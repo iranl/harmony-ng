@@ -35,7 +35,9 @@
  * the same file system), the staged root file system included.
  *
  * Factory reset: with /cache/kernel6/factory-reset present (rc.sh sets it when the Pair button is
- * held at boot) the data partition is erased before anything is mounted from it.
+ * held at boot) the data partition is erased before anything is mounted from it. The stock
+ * firmware's PSKEY files (kernel6/firmware) are put back: they are in no image, and without them
+ * the Bluetooth chip never starts again (#602).
  */
 #include <dirent.h>
 #include <errno.h>
@@ -59,6 +61,11 @@
 #define RESCUE_BUSYBOX "/cache/kernel6/busybox"
 #define RC "/cache/kernel6/rc.sh"
 #define RESET_FLAG "/cache/kernel6/factory-reset"
+/* the CSR8811 PSKEY files of the stock firmware (/lib/firmware points there), and where they are
+ * kept in RAM while a factory reset erases the data partition */
+#define PSKEY_DIR "/overlay/upper/kernel6/firmware"
+#define PSKEY_DIR_OLD "/overlay/kernel6/firmware"   /* before the first boot moved it to upper/ */
+#define PSKEY_KEEP "/tmp/pskeys-keep"
 #define PENDING_ROOT "/cache/kernel6/rootfs.sqfs"
 /* what tools/install_kernel6.py puts for /cache while the cache partition is still separate (a
  * stock Hub, or one on the old layout): moved into cache/ at the next boot */
@@ -173,6 +180,45 @@ static void merge_into(const char *from, const char *to) {
     }
     closedir(d);
     if (rmdir(from) != 0) msg("left behind:", from, errno);
+}
+
+/* Copies one file whole: written under another name first, so a cut copy never has the real one.
+ * 0 when it is there. */
+static int copy_file(const char *from, const char *to) {
+    char buf[4096], part[300];
+    ssize_t n = -1;
+    int in = open(from, O_RDONLY), out, ok;
+    if (in < 0) return -1;
+    snprintf(part, sizeof(part), "%s.new", to);
+    out = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    ok = out >= 0;
+    while (ok && (n = read(in, buf, sizeof(buf))) > 0) ok = write(out, buf, n) == n;
+    ok = ok && n == 0;
+    if (out >= 0 && close(out) != 0) ok = 0;
+    close(in);
+    if (ok && rename(part, to) == 0) return 0;
+    msg("cannot copy", from, errno);
+    unlink(part);
+    return -1;
+}
+
+/* Copies the PSKEY files (*.psr) of one folder into another; returns how many */
+static int copy_pskeys(const char *from, const char *to) {
+    char a[256], b[256];
+    struct dirent *e;
+    int count = 0;
+    DIR *d = opendir(from);
+    if (!d) return 0;
+    while ((e = readdir(d))) {
+        size_t len = strlen(e->d_name);
+        if (len < 5 || strcmp(e->d_name + len - 4, ".psr") != 0) continue;
+        mkdir(to, 0755);
+        snprintf(a, sizeof(a), "%s/%s", from, e->d_name);
+        snprintf(b, sizeof(b), "%s/%s", to, e->d_name);
+        if (copy_file(a, b) == 0) count++;
+    }
+    closedir(d);
+    return count;
 }
 
 /* the data partition on /overlay, its cache/ bound on /cache */
@@ -479,11 +525,19 @@ int main(void) {
         sync();
     }
     if (access(RESET_FLAG, F_OK) == 0) {
+        int kept = copy_pskeys(PSKEY_DIR, PSKEY_KEEP);
+        if (kept == 0) kept = copy_pskeys(PSKEY_DIR_OLD, PSKEY_KEEP);
         msg("factory reset:", "erasing the data partition", 0);
         umount("/cache");
         umount("/overlay");
         erase_mtd("data", 0);
-        mount_flash();
+        if (mount_flash() == 0 && kept > 0) {
+            mkdir("/overlay/upper", 0755);
+            mkdir("/overlay/upper/kernel6", 0755);
+            if (copy_pskeys(PSKEY_KEEP, PSKEY_DIR) != kept)
+                msg("factory reset:", "not every Bluetooth PSKEY file could be kept", 0);
+            sync();
+        }
     }
 
 #ifdef HARMONY_RECOVERY_SERIAL
