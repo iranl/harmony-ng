@@ -2298,7 +2298,9 @@ a script) sends what the remote sends without copying the key map's rules. Capab
 #### `GET /api/activity-keys?slot=1`
 The keys whose press runs something now in slot `slot` (default 1): the layer's, the running
 activity's, the fallback entry's, the number keys `numpadDevice` has a command for, and
-`PowerOffActivity` while an activity runs. Sorted by name; `layer` the name of the layer that is
+`PowerOffActivity` while an activity runs. A `layer_toggle` key is listed only while an activity
+runs, and not when it names a layer the map's `layers` lacks (its press answers `no_activity` or
+`unbound` then); during an activity switch it stays listed. Sorted by name; `layer` the name of the layer that is
 on (its activity for an unnamed one), `null` for none. Errors as above (`invalid_slot`, `no_map`,
 `rf_unavailable`).
 ```json

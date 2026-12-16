@@ -258,14 +258,18 @@ int main(void) {
     expect(digits_ok, "\"105\" as Number1, Number0, Number5: each digit resolved as its key");
 
     /* 5. The layer: a layer_toggle key through the API turns it, the layer's keys come first */
+    char lact0[32], lname0[24];
     const char *layer_map =
         "{\"activities\":{"
         "\"1\":{\"DirectionUp\":" BTN("2", "Up") ",\"Select\":" BTN("2", "Select") ","
                "\"Guide\":{\"action\":\"layer_toggle\",\"on\":{\"deviceId\":\"3\",\"command\":\"Green\"},"
                                                   "\"off\":{\"deviceId\":\"3\",\"command\":\"Blue\"}},"
-               "\"Menu\":{\"action\":\"layer_toggle\"}},"
+               "\"Menu\":{\"action\":\"layer_toggle\"},"
+               "\"Red\":{\"action\":\"layer_toggle\",\"layer\":\"nope\"},"
+               "\"Yellow\":{\"action\":\"layer_toggle\",\"layer\":\"movies\"}},"
         "\"2\":{}"
-        "},\"layers\":{\"1\":{\"DirectionUp\":" BTN("3", "DirectionUp") ",\"Back\":" BTN("3", "Return") "}}}";
+        "},\"layers\":{\"1\":{\"DirectionUp\":" BTN("3", "DirectionUp") ",\"Back\":" BTN("3", "Return") "},"
+        "\"movies\":{\"Back\":" BTN("3", "Stop") "}}}";
     set_map(layer_map, "1\n");
     check_key("layer off: the activity's arrow", 1, "DirectionUp", RF_API_OK, "2", "Up");
     check_key("layer off: a key only the layer binds is unbound", 1, "Back", RF_API_UNBOUND, NULL, NULL);
@@ -273,7 +277,11 @@ int main(void) {
     expect(keys && !keys_have(keys, "Back") && keys_have(keys, "Guide") &&
            cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(keys, "layer")),
            "key list with the layer off: no Back, layer null");
+    expect(keys && keys_have(keys, "Yellow") && !keys_have(keys, "Red"),
+           "a key naming a layer the map has is listed, one naming a layer it lacks is not");
     cJSON_Delete(keys);
+    check_key("a key naming a layer the map lacks: unbound, as the list says", 1, "Red", RF_API_UNBOUND, NULL, NULL);
+    expect(rf_keymap_layer_active(1, lact0, sizeof(lact0), lname0, sizeof(lname0)) == 0, "and no layer turned on");
     check_key("Guide turns the layer on and hands back its on command", 1, "Guide", RF_API_OK, "3", "Green");
     char lact[32], lname[24];
     expect(rf_keymap_layer_active(1, lact, sizeof(lact), lname, sizeof(lname)) == 1, "the layer is on");
@@ -322,9 +330,13 @@ int main(void) {
                 "\"Yellow\":{\"action\":\"sleep_timer\",\"minutes\":30},"
                 "\"Green\":{\"action\":\"sleep_timer\"}},"
         "\"20\":{},"
-        "\"-1\":{\"Info\":{\"type\":\"help\"},\"Blue\":{\"action\":\"activity_stop\"}}"
+        "\"-1\":{\"Info\":{\"type\":\"help\"},\"Blue\":{\"action\":\"activity_stop\"},"
+                "\"Exit\":{\"action\":\"layer_toggle\"}}"
         "}}";
     set_map(kinds_map, "10\n");
+    keys = rf_keymap_api_keys(1, &why);
+    expect(keys && keys_have(keys, "Exit"), "an activity runs: the \"-1\" layer key Exit is listed");
+    cJSON_Delete(keys);
     check_kind("activity_start: kind and activity, not started here", "Red", "tap", RF_API_OK, RF_KEY_ACTIVITY_START, &r);
     expect(strcmp(r.activity, "20") == 0, "and the result names it");
     check_kind("activity_stop: kind, not stopped here", "Blue", "tap", RF_API_OK, RF_KEY_ACTIVITY_STOP, &r);
@@ -339,8 +351,10 @@ int main(void) {
     check_kind("nothing running: a \"-1\" Help binding has nothing to repair (no_activity)", "Info", "tap",
                RF_API_NO_ACTIVITY, RF_KEY_NONE, &r);
     check_kind("nothing running: a \"-1\" stop binding (no_activity)", "Blue", "tap", RF_API_NO_ACTIVITY, RF_KEY_NONE, &r);
+    check_kind("nothing running: a \"-1\" layer key (no_activity)", "Exit", "tap", RF_API_NO_ACTIVITY, RF_KEY_NONE, &r);
     keys = rf_keymap_api_keys(1, &why);
-    expect(keys && !keys_have(keys, "Info") && !keys_have(keys, "Blue") && !keys_have(keys, "PowerOffActivity"),
+    expect(keys && !keys_have(keys, "Info") && !keys_have(keys, "Blue") && !keys_have(keys, "PowerOffActivity") &&
+           !keys_have(keys, "Exit"),
            "and the key list with nothing running has none of them");
     cJSON_Delete(keys);
 

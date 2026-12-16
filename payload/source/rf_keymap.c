@@ -2548,9 +2548,26 @@ cJSON *rf_keymap_api_favorites(uint8_t slot, const char *activity, rf_api_reason
     return root;
 }
 
+/* Whether a layer_toggle's press turns a layer, as apply_layer_toggle_unlocked() decides: only
+ * while an activity runs, and a named layer the map does not have never turns on. During an
+ * activity switch the key stays listed (pressed again after it, it turns). layer_on and
+ * layer_name: the slot's layer as the list found it. */
+static int api_layer_toggle_runs(const cJSON *b, int running, const cJSON *map, int layer_on,
+                                 const char *layer_name) {
+    if (!running) return 0;
+    const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "layer");
+    const char *target = (cJSON_IsString(jl) && layer_name_ok(jl->valuestring)) ? jl->valuestring : "";
+    int this_on = target[0] ? (layer_on && strcmp(layer_name, target) == 0) : layer_on;
+    if (this_on || !target[0]) return 1;
+    const cJSON *layers = map ? cJSON_GetObjectItemCaseSensitive(map, "layers") : NULL;
+    return cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(layers, target));
+}
+
 /* Whether a key binding's press does something (the classes run_remote_button_stage_at() runs,
- * and rf_keymap_api_key() answers ok for); running: an activity runs */
-static int api_binding_runs(const cJSON *b, int running) {
+ * and rf_keymap_api_key() answers ok for); running: an activity runs; map, layer_on and
+ * layer_name: for a layer_toggle (api_layer_toggle_runs()) */
+static int api_binding_runs(const cJSON *b, int running, const cJSON *map, int layer_on,
+                            const char *layer_name) {
     if (!cJSON_IsObject(b)) return 0;
     const cJSON *ja = cJSON_GetObjectItemCaseSensitive(b, "action");
     if (!ja) ja = cJSON_GetObjectItemCaseSensitive(b, "type");
@@ -2567,7 +2584,7 @@ static int api_binding_runs(const cJSON *b, int running) {
         return (cJSON_IsString(jt) && jt->valuestring[0]) || has_dev;
     }
     if (strcmp(a, "activity_stop") == 0 || strcmp(a, "poweroff") == 0 || strcmp(a, "help") == 0) return running;
-    if (strcmp(a, "layer_toggle") == 0) return 1;
+    if (strcmp(a, "layer_toggle") == 0) return api_layer_toggle_runs(b, running, map, layer_on, layer_name);
     if (strcmp(a, "sleep_timer") == 0) return rf_sleep_binding_minutes(b) >= 0;
     return 0;
 }
@@ -2664,7 +2681,7 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
              cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "doublePress")))) {
             runs = api_running(act); /* Off bound only to a long or double press: its press ends the activity */
         } else if (b) {
-            runs = api_binding_runs(b, api_running(act));
+            runs = api_binding_runs(b, api_running(act), map, layer_on, layer_name);
         } else if (np[0]) {
             char c[64], ci[32], tr[16], pl[64], v[RF_VALUE_MAX];
             runs = lookup_device_fallback_cmd_ref(map, np, name, c, sizeof(c), ci, sizeof(ci), tr, sizeof(tr),
