@@ -832,6 +832,8 @@ const nl: Catalog = {
       'Toetstoewijzingen van plek {from} gekopieerd naar plek {to}; plek {from} heeft geen opgeslagen instellingen.',
     copy_failed: 'De Hub heeft de plek niet gekopieerd: {error}',
     picture_label: 'Toetsen van de afstandsbediening',
+    live_hint: 'Druk op een toets van de afstandsbediening om hem hier te vinden.',
+    live_last: 'Laatst ingedrukt op de afstandsbediening: {key}',
     headless: 'Zonder scherm',
     preview_show: 'Scherm tonen',
     preview_label:

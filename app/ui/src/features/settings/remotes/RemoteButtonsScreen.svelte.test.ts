@@ -7,6 +7,7 @@ import { createRouter } from '../../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../../lib/services/http';
 import type { RemotePreviewModule } from '../../../lib/services/remote-renderer';
 import type {
+  ButtonEvent,
   ConfigChangedEvent,
   ConfigFileName,
   Device,
@@ -66,6 +67,7 @@ function setup({
     configChanged: null as ConfigChangedEvent | null,
     staleFiles: [] as ConfigFileName[],
     markFresh: vi.fn(),
+    lastButton: null as ButtonEvent | null,
   });
   const snackbar = { show: vi.fn() };
   const loadRenderer = vi.fn();
@@ -346,6 +348,48 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Copy from a slot' }));
     expect(await screen.findByRole('dialog', { name: 'Copy to slot 1' })).toBeTruthy();
     expect(posts).toEqual([]);
+  });
+
+  it('lights and selects the key pressed on the physical remote', async () => {
+    const { hub } = setup();
+    await ready();
+    expect(screen.getByText('Press a key on the remote to find it here.')).toBeTruthy();
+
+    // A command a client sent gives a button event too: it is not a key of the remote.
+    hub.lastButton = {
+      type: 'button',
+      seq: 3,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'api',
+    };
+    await Promise.resolve();
+    expect(key('Mute')).not.toHaveClass('pressed');
+
+    hub.lastButton = {
+      type: 'button',
+      seq: 4,
+      slot: 2,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'remote_rf',
+    };
+    await Promise.resolve();
+    expect(key('Mute')).not.toHaveClass('pressed');
+
+    hub.lastButton = {
+      type: 'button',
+      seq: 5,
+      slot: 1,
+      button: 'VolumeMute',
+      action: 'press',
+      source: 'remote_rf',
+    };
+    await waitFor(() => expect(key('Mute')).toHaveClass('pressed'));
+    expect(key('Mute')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Last pressed on the remote: Mute')).toBeTruthy();
+    // Selecting it opens no editor: the key's panel shows what it does.
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it("copies another slot's mappings to this one and shows the copy", async () => {

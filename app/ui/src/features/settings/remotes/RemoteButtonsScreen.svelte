@@ -56,7 +56,8 @@
    */
   interface Props extends ScreenProps {
     http?: Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
-    hub?: Pick<HubStore, 'rfStatus' | 'configChanged' | 'staleFiles' | 'markFresh'>;
+    hub?: Pick<HubStore, 'rfStatus' | 'configChanged' | 'staleFiles' | 'markFresh'> &
+      Partial<Pick<HubStore, 'lastButton'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     loadRenderer?: typeof loadRemoteRenderer;
@@ -318,6 +319,7 @@
         {http}
         {loadRenderer}
         bind:activityId
+        button={hub.lastButton ?? null}
       />
       <SaveBar
         label={t('remote_map.save')}

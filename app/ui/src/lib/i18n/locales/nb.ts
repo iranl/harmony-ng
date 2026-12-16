@@ -831,6 +831,8 @@ const nb: Catalog = {
       'Tastetilordningene for plass {from} er kopiert til plass {to}; plass {from} har ingen lagrede innstillinger.',
     copy_failed: 'Huben kopierte ikke plassen: {error}',
     picture_label: 'Taster på fjernkontrollen',
+    live_hint: 'Trykk på en tast på fjernkontrollen for å finne den her.',
+    live_last: 'Sist trykket på fjernkontrollen: {key}',
     headless: 'Hodeløs: ingen skjerm',
     preview_show: 'Vis skjermen',
     preview_label:

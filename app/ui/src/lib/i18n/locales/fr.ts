@@ -841,6 +841,8 @@ const fr: Catalog = {
       "Affectations de l'emplacement {from} copiées vers l'emplacement {to} ; l'emplacement {from} n'a pas de réglages enregistrés.",
     copy_failed: "Le Hub n'a pas copié l'emplacement : {error}",
     picture_label: 'Touches de la télécommande',
+    live_hint: 'Appuyez sur une touche de la télécommande pour la trouver ici.',
+    live_last: 'Dernière touche pressée sur la télécommande : {key}',
     headless: 'Sans écran',
     preview_show: "Afficher l'écran",
     preview_label:

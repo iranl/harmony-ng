@@ -842,6 +842,8 @@ const de: Catalog = {
       'Tastenbelegung von Platz {from} in Platz {to} kopiert; Platz {from} hat keine gespeicherten Einstellungen.',
     copy_failed: 'Der Hub hat den Platz nicht kopiert: {error}',
     picture_label: 'Tasten der Fernbedienung',
+    live_hint: 'Drücke eine Taste auf der Fernbedienung, um sie hier zu finden.',
+    live_last: 'Zuletzt auf der Fernbedienung gedrückt: {key}',
     headless: 'Ohne Bildschirm',
     preview_show: 'Bildschirm zeigen',
     preview_label:

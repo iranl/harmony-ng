@@ -26,6 +26,8 @@
     keys: (id: string) => KeyState;
     selected: string | null;
     onselect: (id: string) => void;
+    /** The key held down on the physical remote, lit in whichever picture draws it. */
+    pressed?: string | null;
     /** The slot's remote reported it has no gesture screen (an older software). */
     gesturesMissing: boolean;
     /** The remote's own number pad setting, which turns the pad off in every activity. */
@@ -50,6 +52,7 @@
     keys,
     selected,
     onselect,
+    pressed = null,
     gesturesMissing,
     numpadEnabled,
     numpadDisabled,
@@ -92,6 +95,7 @@
     {keys}
     {selected}
     {onselect}
+    {pressed}
   >
     {#snippet screen()}
       {#if touch}
@@ -131,6 +135,7 @@
       {keys}
       {selected}
       {onselect}
+      {pressed}
     >
       {#if at.scope === 'activity'}
         <SwitchRow
@@ -162,6 +167,7 @@
       {keys}
       {selected}
       {onselect}
+      {pressed}
     />
   {/if}
 </div>

@@ -22,7 +22,7 @@
   /**
    * A remote drawn with its keys (docs/UI_INVENTORY.md 11.3.06 to 11.3.09): each key is a button
    * that selects it, marked by where its binding comes from. A touch remote's screen holds the
-   * `screen` content.
+   * `screen` content. `pressed` lights the key that is down on the physical remote now.
    */
   interface Props {
     drawing: RemoteDrawing;
@@ -31,10 +31,12 @@
     keys: (id: string) => KeyState;
     selected: string | null;
     onselect: (id: string) => void;
+    /** The key held down on the physical remote, from the Hub's button events. */
+    pressed?: string | null;
     screen?: Snippet;
   }
 
-  let { drawing, label, keys, selected, onselect, screen }: Props = $props();
+  let { drawing, label, keys, selected, onselect, pressed = null, screen }: Props = $props();
 
   const [vx, vy, vw, vh] = $derived(drawing.view);
   const [bx, by, bw, bh, br] = $derived(drawing.body);
@@ -130,6 +132,7 @@
         class:bound={state.bound}
         class:reserved={state.reserved}
         class:selected={selected === key.id}
+        class:pressed={pressed === key.id}
         role="button"
         tabindex="0"
         aria-label={state.label}
@@ -231,6 +234,17 @@
     stroke-width: 7;
   }
 
+  /* Down on the physical remote now: lit, whatever the key's binding. */
+  .key.pressed > :first-child {
+    fill: var(--primary);
+    stroke: var(--primary);
+    transition: none;
+  }
+
+  .key.pressed :is(text, .glyph) {
+    fill: var(--on-primary);
+  }
+
   /* The focus ring is drawn apart from the selection: focus can be on another key. */
   .key:focus-visible {
     outline: 3px solid var(--text);
@@ -293,6 +307,11 @@
 
     .key.selected > :first-child {
       stroke-width: 11;
+    }
+
+    .key.pressed > :first-child {
+      fill: Highlight;
+      stroke: Highlight;
     }
   }
 

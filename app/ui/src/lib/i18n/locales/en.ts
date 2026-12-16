@@ -827,6 +827,8 @@ const en = {
       'Key mappings of slot {from} copied to slot {to}; slot {from} has no stored settings.',
     copy_failed: 'The Hub did not copy the slot: {error}',
     picture_label: 'Remote keys',
+    live_hint: 'Press a key on the remote to find it here.',
+    live_last: 'Last pressed on the remote: {key}',
     headless: 'Headless: no screen',
     preview_show: 'Show the screen',
     preview_label: "The remote's screen, as the remote draws it with this key map",
