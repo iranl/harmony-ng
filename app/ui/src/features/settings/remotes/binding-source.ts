@@ -56,7 +56,8 @@ export function fallbackEntry(activities: Activities): Entry | null {
   return isEntry(entry) ? entry : null;
 }
 
-const explicitFallback = (id: string | null) => id === OFF_ID || id === 'default';
+/** Whether the fallback entry is one for every activity (`-1`, `default`), not another activity. */
+export const explicitFallback = (id: string | null): boolean => id === OFF_ID || id === 'default';
 
 /**
  * The activities with their fallback written as `-1`: a copy of the only activity's keys (its
