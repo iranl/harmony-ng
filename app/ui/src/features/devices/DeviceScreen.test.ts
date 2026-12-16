@@ -53,8 +53,9 @@ describe('DeviceScreen', () => {
     ).toEqual(['TV', 'Media Player', 'Receiver', 'Lamp']);
 
     await userEvent.selectOptions(select, '2004');
-    // The same tab of the other device, as a page of its own.
-    expect(navigate).toHaveBeenCalledWith('/devices/2004/commands');
+    // The same tab of the other device, as a page of its own. The shell leaves the focus on the
+    // field, so the arrows of a closed select go on through the devices.
+    expect(navigate).toHaveBeenCalledWith('/devices/2004/commands', { keepFocus: true });
   });
 
   it('lists a hidden device while it is the one shown', async () => {

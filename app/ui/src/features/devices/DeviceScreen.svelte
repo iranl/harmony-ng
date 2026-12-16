@@ -136,7 +136,7 @@
     untrack(() => {
       query = '';
       picked = null;
-      sender.status = '';
+      sender.clearStatus();
       editing = null;
       macroOpen = false;
       sendAllOpen = false;
@@ -183,9 +183,14 @@
     if (device && command) void sender.send(device, command);
   }
 
-  /** Opens another device on the same tab, as a new page: Back comes back to this one. */
+  /**
+   * Opens another device on the same tab, as a new page: Back comes back to this one. The field
+   * keeps the focus, as the screen stays: the arrows of a closed select step through the devices.
+   */
   function switchTo(next: string): void {
-    if (next !== id) void router.navigate(fillPattern(VIEW_PATHS[view], { id: next }));
+    if (next !== id) {
+      void router.navigate(fillPattern(VIEW_PATHS[view], { id: next }), { keepFocus: true });
+    }
   }
 
   /** Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays. */
