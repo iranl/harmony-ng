@@ -365,6 +365,18 @@ void render_activities_screen(void) {
             if (i == g_selected_activity && (g_physical_nav_enabled || !g_touch_enabled))
                 fb_fill_rect(0, y, 4, STOCK_ROW_PITCH - 1, RGB_WHITE);
             if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
+            if (active) {
+                if (!blit_png_file_tinted(19, y + 20, 32, 32, "/opt/luadraws/appscommon/asset/home/power_icon.png", 0x5ef9)) {
+                    /* Keep the off target recognizable even without stock assets. */
+                    for (int dy = -11; dy <= 11; dy++)
+                        for (int dx = -11; dx <= 11; dx++) {
+                            int r2 = dx * dx + dy * dy;
+                            if (r2 >= 81 && r2 <= 121 && (dy >= 0 || abs(dx) >= 5))
+                                fb_fill_rect(35 + dx, y + 37 + dy, 1, 1, 0x5ef9);
+                        }
+                    fb_fill_rect(34, y + 23, 3, 13, 0x5ef9);
+                }
+            } else
             if (!g_activities[i].icon_path[0] ||
                 !blit_png_file(12, y + 15, 42, 42, g_activities[i].icon_path)) {
                 fb_draw_rect(19, y + 25, 28, 18, RGB_WHITE);
