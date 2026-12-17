@@ -1,0 +1,21 @@
+{"v": 1, "type": "step", "id": "detect", "status": "start", "message": "Looking for the Hub"}
+{"v": 1, "type": "prompt", "id": "method", "kind": "choice", "label": "How is the Hub connected?", "choices": [{"value": "usb", "label": "USB cable (Harmony Hub)"}, {"value": "lan", "label": "Network only (Harmony Pro 2400, or a Hub USB does not see)"}], "default": "usb"}
+{"v": 1, "type": "prompt", "id": "hub_ip", "kind": "text", "label": "The Hub's IP address on your network"}
+{"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ uname -r; [ -e /data/harmony ] && echo harmony-ng; true; cat /proc/mtd"}
+{"v": 1, "type": "log", "level": "debug", "source": "hub", "message": "ssh: connect to host 192.0.2.1 port 22: Operation not permitted"}
+{"v": 1, "type": "step", "id": "detect", "status": "done", "message": "Hub on the network at 192.0.2.1 (not rooted yet)"}
+{"v": 1, "type": "step", "id": "wifi", "status": "skipped", "message": "The hub is already on the network"}
+{"v": 1, "type": "step", "id": "root", "status": "start", "message": "Rooting the Hub (SSH access, stock backup)"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "$ root_hub_lan.py 192.0.2.1 --no-shell"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "***"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": " LOGITECH HARMONY HUB LAN ROOT & PERSISTENCE TOOL (XMPP)"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "***"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[+] Found MIPS Dropbear binary: dropbearmulti_mips (303,628 bytes)"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[+] Authorized public key: ssh-ed25519 harmony-owner"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[+] Built payload: 5 files in 612 chunks."}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": ""}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[*] Probing Hub on 192.0.2.1..."}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[*] Port 5222 (XMPP) is closed. Checking port 8088..."}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[-] Error: Neither port 5222 nor 8088 is reachable on 192.0.2.1."}
+{"v": 1, "type": "step", "id": "root", "status": "failed", "message": "The root tool stopped (exit status 1); see its output."}
+{"v": 1, "type": "result", "status": "failed", "hub": {"address": "192.0.2.1"}, "error": {"step": "root", "code": "root_failed", "message": "The root tool stopped (exit status 1); see its output.", "hint": "Fix the cause it names, then run the install again."}}

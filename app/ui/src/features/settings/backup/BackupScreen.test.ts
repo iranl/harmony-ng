@@ -26,11 +26,19 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
+/** The Hub's exports (docs/API.md 9.1): what a restore of each type reads back. */
+const exports: Record<string, () => unknown> = {
+  '/export/bundle': bundleFixture,
+  '/export/wifi': () => 'network={}\n',
+  '/export/devices': () => bundleFixture().devices,
+  '/export/mqtt': () => bundleFixture().mqtt,
+};
+
 function renderScreen(post: (path: string, body: Record<string, unknown>) => Promise<unknown>) {
   const http = mockHubHttp(async (path: string) => {
-    if (path === '/export/bundle') return bundleFixture();
-    if (path === '/export/wifi') return 'network={}\n';
-    throw new Error(`unexpected GET ${path}`);
+    const read = exports[path];
+    if (!read) throw new Error(`unexpected GET ${path}`);
+    return read();
   }, post);
   render(BackupScreen, { http, job: new RestoreJob() });
   return http;
@@ -135,6 +143,77 @@ describe('BackupScreen, restore', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('This is a full backup');
     expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();
+  });
+
+  it('restores pasted devices on their own, and compares them with the list the Hub stores', async () => {
+    const http = renderScreen(async () => ({ ok: true }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Backup type' }), 'devices');
+    expect(screen.queryByRole('switch', { name: 'Restore Wi-Fi and Ethernet too' })).toBeNull();
+    await userEvent.click(screen.getByLabelText('Or paste the file’s text'));
+    await userEvent.paste(JSON.stringify(bundleFixture().devices));
+
+    expect(screen.getByRole('status')).toHaveTextContent('Ready to restore: Devices (2).');
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Restore Devices?' });
+    expect(dialog).not.toHaveTextContent('The Hub may leave the network');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
+
+    expect(
+      await screen.findByText('Restored: the Hub stores what the file holds.'),
+    ).toBeInTheDocument();
+    expect(http.post.mock.calls[0]?.slice(0, 2)).toEqual([
+      '/import',
+      { target: 'devices', payload: bundleFixture().devices, restore_network: false },
+    ]);
+    expect(http.get.mock.calls.map((call) => call[0])).toEqual(['/export/devices']);
+  });
+
+  it('sends pasted Wi-Fi text as it is, after the network warning', async () => {
+    const http = renderScreen(async () => ({ ok: true }));
+    const wifi = 'network={\n  ssid="placeholder"\n}\n';
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Backup type' }), 'wifi');
+    await userEvent.click(screen.getByLabelText('Or paste the file’s text'));
+    await userEvent.paste(wifi);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Restore Wi-Fi?' });
+    expect(dialog).toHaveTextContent('The Hub may leave the network');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
+
+    // The Hub stores another text than the one sent: the report says so.
+    expect(
+      await screen.findByText('Restored, but the Hub stores some parts otherwise than the file.'),
+    ).toBeInTheDocument();
+    expect(http.post.mock.calls[0]?.[1]).toEqual({
+      target: 'wifi',
+      payload: wifi,
+      restore_network: false,
+    });
+  });
+
+  it('restores the MQTT settings from their own file', async () => {
+    const http = renderScreen(async () => ({ ok: true }));
+    await userEvent.upload(
+      screen.getByLabelText('Choose a file', { selector: 'input' }),
+      new File([JSON.stringify(bundleFixture().mqtt)], 'mqtt.json'),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Backup type' })).toHaveValue('mqtt'),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Restore' }),
+    );
+
+    expect(
+      await screen.findByText('Restored: the Hub stores what the file holds.'),
+    ).toBeInTheDocument();
+    expect(http.post.mock.calls[0]?.[1]).toEqual({
+      target: 'mqtt',
+      payload: bundleFixture().mqtt,
+      restore_network: false,
+    });
   });
 
   it('says nothing was changed when the Hub refuses, with its message under Details', async () => {

@@ -109,6 +109,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #491 |
 | 2.1.08 | Layout switches on window width (mobile tabs, desktop columns) | `css/*.css` | ✅ | 6.1 | ☑ #378 |
 | 2.1.09 | Each view has an address (`#<view>`): Back returns to the previous view, a reload reopens it | `switchTab` (`app_activities_state.js`), `popstate` in `app_core.js` | ✅ `router.js` | 6.2 routes | ☑ #378 |
+| 2.1.10 | "New app" link in the header to the active Hub's new app (`/app/`), opened in a new tab; hidden while no Hub is chosen | `index.html` `#newAppLink`, `setNewAppLink` (`app/app_activities_state.js`) | ❌ | 7.6 App | ☑ #700, the other way: Settings, App, About links to the legacy web UI (`/index.html`) |
 
 ### 2.2 Banners and overlays (above every view)
 
@@ -213,7 +214,7 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☑ #616 |
 | 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
 | 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
-| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ lot 09: waits for the phase 3 engine (roadmap 3.2, 3.10), whose preview the simulator shows |
+| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☑ #723 (the rules of the Hub's own plan, `orch_build_steps()`, less Home Assistant power by class, the Bluetooth link close and a device-power job just taken over; phase 3, roadmap 3.2 and 3.10, may change them) |
 | 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
 
 ## 7. Devices setup (Device Studio)
@@ -248,7 +249,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.08 | Power sequences modal: power-on and power-off steps (command, delay) | `#powerSeqModal`, `saveDevicePowerSequences` | ❌ | 7.5 | ☑ #539 |
 | 7.2.09 | Visibility: hide on remote, hide in Devices tab | `#devHideOnRemote`, `#devHideInDevicesTab` | ✅ | 7.5 | ☑ #539 |
 | 7.2.10 | BT auto-reconnect: on or off, duration, delay, trigger command | `#devEditBtReconnectBox` | ❌ | 7.5 | ☑ #539 |
-| 7.2.11 | BT delay auto-detect: sends the power command, times the connection, suggests and applies the delay | `#btDelayCalibrateModal`, `startBtDelayCalibration` | ❌ | 7.5 | ☑ #539 |
+| 7.2.11 | BT delay auto-detect: sends the power command, times the connection, suggests and applies the delay | `#btDelayCalibrateModal`, `startBtDelayCalibration` | ❌ | 7.5 | ☑ #539, the measure completes since #704 |
 | 7.2.12 | IR blaster assignment: none, all, Hub internal, blaster 1, blaster 2, and the three pairs | `#curDevPortSelect` | 🟡 four choices, when the device is created only | 7.5 | ☑ #539 |
 | 7.2.13 | BT host of the device: state, connect, disconnect, unpair, pair (keyboard or PS3 profile), link a known host, pairing help | `#curDevBtBox` | ❌ | 7.5 | ☑ #539 |
 | 7.2.14 | Plugin settings of a plugin device | `plugin_fields.js` | ✅ `plugin-fields.js` | 7.5 | ☑ #539 |
@@ -271,12 +272,12 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 7.4.01 | Learn: capture from a remote (auto, keycode, NEC, raw), shows NEC hex, Harmony code, raw timings; test; save | `#addModeLearn`, `captureIrSignal` | 🟡 capture, test, save without the format choice | 7.5 tools | ☐ all but the format choice and the NEC and Harmony code fields, which the Hub no longer gives: #628 |
+| 7.4.01 | Learn: capture from a remote (auto, keycode, NEC, raw), shows NEC hex, Harmony code, raw timings; test; save | `#addModeLearn`, `captureIrSignal` | 🟡 capture, test, save without the format choice | 7.5 tools | ☑ #628, #695 (the app reads NEC from the raw timings; the Hub gives those only) |
 | 7.4.02 | Harmony archive: manufacturer then model (datalists), specs card, power commands, target device, select all or none, filter, test blast, import selected | `#harmonySearchPanel`, `setupHarmonyArchiveSearch` | 🟡 manufacturer, model, target device, import of the whole codeset; no specs card, power commands, selection, filter or test | 7.5 | ☑ #628 |
-| 7.4.03 | Community databases: Flipper-IRDB, probonopd/irdb, LIRC, SmartIR; search index, load file, preview, import | `#legacyDbSearchPanel`, `app_devices_irdb.js` | ❌ (`utils/irdb.js` is there, no screen) | 7.5 | ☑ #643 (the SmartIR air-conditioner picker left out) |
+| 7.4.03 | Community databases: Flipper-IRDB, probonopd/irdb, LIRC, SmartIR; search index, load file, preview, import | `#legacyDbSearchPanel`, `app_devices_irdb.js` | ❌ (`utils/irdb.js` is there, no screen) | 7.5 | ☑ #643; the SmartIR air-conditioner picker is 7.4.12 (#659) |
 | 7.4.04 | Pronto hex or raw paste: blast, save | `#addModePaste` | ✅ | 7.5 | ☑ #643 |
 | 7.4.05 | BT standard keys: filtered catalog of HID keys, test on host, add | `#addModeBtPresets`, `renderBtPresetsList` | ❌ | 7.5 | ☑ #621 |
-| 7.4.06 | BT custom HID code or script (`HID:<page>:<usage>`, `BT:SCRIPT:`), quick suggestions, test, save | `#addModeBtCustom` | ❌ | 7.5 | ☐ all but the test of a script: #621 |
+| 7.4.06 | BT custom HID code or script (`HID:<page>:<usage>`, `BT:SCRIPT:`), quick suggestions, test, save | `#addModeBtCustom` | ❌ | 7.5 | ☑ #621, #703 (the test of a script) |
 | 7.4.07 | MQTT command: name, common actions, topic (with the base topic of the Hub) and payload preview, test publish, save | `#addModeMqtt`, `updateMqttTopicPreview`, `app/mqtt_topic.js` | ❌ | 7.5 | ☑ #621 |
 | 7.4.08 | HTTP or TCP connection: host, port, timeout, TLS (verify, pin, insecure), headers, auth (none, basic, bearer); save, test, forget pinned key | `#addModeNet`, `saveNetConnection`, `forgetNetPin` | ❌ | 7.5 | ☑ #624 |
 | 7.4.09 | HTTP or TCP command: method, path, body, content type, headers; TCP payload as text or hex; placeholders; test, save | `#addModeNet`, `saveNetCommand` | ❌ | 7.5 | ☑ #624 |
@@ -307,8 +308,8 @@ Legacy: `#view-bt-keyboard`, `app/app_bluetooth.js`. `frontend/`: `views/setup/b
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 9.01 | Target host picker (automatic or a paired host), Release all | `#btTargetHostSelect`, `#btReleaseAll` | 🟡 Release all in the Remote tab; no picker | 7.3 | ☑ #617, #622 |
-| 9.02 | Full keyboard: Esc, F1 to F12, Ins, Del, numbers, QWERTY, Caps, Shift, Ctrl and other modifiers, Space, Home, End, Page Up, Page Down, Backspace, Enter | `#btKeyboardContainer` | 🟡 no F1 to F12, Ins, Del, Home, End, Page Up, Page Down or modifiers | 7.3 keyboard mode | ☐ all but Home: #617; `hub_btstack` has no name for the keyboard's Home key yet (its `home` is Android's Home, in the navigation block) |
+| 9.01 | Target host picker (automatic or a paired host), Release all | `#btTargetHostSelect`, `#btReleaseAll` | 🟡 Release all in the Remote tab; no picker | 7.3 | ☑ #617, #622: automatic is the host the Hub's keys go to, picked first while connected, until another host is chosen |
+| 9.02 | Full keyboard: Esc, F1 to F12, Ins, Del, numbers, QWERTY, Caps, Shift, Ctrl and other modifiers, Space, Home, End, Page Up, Page Down, Backspace, Enter | `#btKeyboardContainer` | 🟡 no F1 to F12, Ins, Del, Home, End, Page Up, Page Down or modifiers | 7.3 keyboard mode | ☑ #617, #696 (`keyboardhome`; `home` stays Android's Home, in the navigation block) |
 | 9.03 | D-pad and OK, Back, Home, Menu | `index.html` | ✅ | 7.3 | ☑ #617 |
 | 9.04 | Media: volume up and down, mute, play-pause, rewind, forward | `index.html` | ❌ | 7.3 | ☑ #617 |
 | 9.05 | Touchpad with speed (3 to 20), ripple, scroll zone, left, middle, right click, wheel, coordinates | `#btMouseContainer`, `setupBtTouchpad` | 🟡 drag, left and right click only | 7.3 | ☑ #617 |
@@ -497,7 +498,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 17.01 | 📱 Saved Hubs: active mark, connect, edit, delete | `renderHubsList` | 🟡 no edit | 7.6 Hubs | ☑ #514 |
+| 17.01 | 📱 Saved Hubs: active mark, connect, edit, delete. Android normalizes older pasted HTTP addresses on read and matches saved profiles by ID first | `renderHubsList` | 🟡 no edit | 7.6 Hubs | ☑ #514 |
 | 17.02 | 📱 Scan the local subnet on port 8089, progress, cancel, add found Hubs | `scanNetwork`, `stopNetworkScan`, `detectLocalIp` | ❌ | 7.6 Hubs, 7.7 | ☑ #514 |
 | 17.03 | 📱 Add or edit: name, host, port, user and password (optional); test | `openEditHubModal` | 🟡 no user and password | 7.6 Hubs | ☑ #514 |
 | 17.04 | 📱 App token per Hub: signs in once, keeps a token, not the password; revokes it when the Hub is removed | `app_token.js` | ❌ | 7.7 | ☑ #514 |
@@ -516,6 +517,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.09 | Form limits: user name, password, Wi-Fi passphrase, device delay | `app/form_limits.js` | 🟡 user and Wi-Fi only | 10.3 | ☑ #514 (user name and password), #515 (Wi-Fi passphrase), #539 (device delays) |
+| 18.10 | Account name rule (1–63 bytes of `A-Z a-z 0-9 _ . @ + -`, trimmed), with stored legacy names exempted when updating | `app/form_limits.js`, `app/app_auth_users.js` | ✅ `login-modal.js`, `views/setup/users.js` | 7.6 Users and access | ☑ #599 |
 
 ## 19. Background behaviour
 
@@ -524,7 +526,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.01 | Health poll; offline after 3 failures; auto-reconnect timer | `pollHubHealth`, `ensureAutoReconnect` | ✅ `utils/connection.js` | 9 | ☑ #374 |
 | 19.02 | Re-check when the app comes back to the foreground | `visibilitychange` | ❌ the health poll only | 9 | ☑ #374 |
 | 19.03 | WebSocket events: `activity_state`, `activity_progress`, `config_changed`, `rf_status`, `bt_status`, `mqtt_status` | `setupWebSocket`, `onLiveState` | ✅ plus `snapshot` | 9 | ☑ #374 |
-| 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☐ |
+| 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☑ #722 (a screen with unsaved changes keeps them over a live update and says so, with Reload; an edit made while the change is read is kept too, and the change is shown once the form is saved or discarded; fields without changes, searches, the PIN box and the Bluetooth host pages follow the Hub without losing what is typed or the focus) |
 | 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☑ #374, #630 (the poll stops at the first settled state, as the legacy one did; `GET /api/activity` carries no `failedSteps`, so failed steps arrive over the socket only; the Activities tab shows the polled state, the remote shows "unknown" while the socket is down) |
 | 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☑ #630 |
 | 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ routes, Settings rows and Users and access: #492, #514; activity editing: #510; Devices setup: #537; "Save to Hub": the on-screen buttons editor is for admins (#642), following the session's role once it is read: #647 |

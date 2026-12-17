@@ -21,6 +21,7 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <errno.h>
 #include <sys/stat.h>
@@ -761,6 +762,44 @@ static void ipv6_marker_refresh(void) {
     pthread_mutex_unlock(&s_ipv6_lock);
 }
 
+/* A daemon can start with some standard descriptors closed. Keep the write
+ * end out of the range the child redirects before exec. */
+static int launch_pipe(int ack[2]) {
+    if (pipe2(ack, O_CLOEXEC)) return -1;
+    if (ack[1] > STDERR_FILENO) return 0;
+    int fd = fcntl(ack[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+    close(ack[1]);
+    if (fd < 0) { close(ack[0]); return -1; }
+    ack[1] = fd;
+    return 0;
+}
+
+/* A successful fork alone does not mean the program was executable. A child
+ * reports a setup/exec error on this close-on-exec pipe. This acknowledges
+ * launch only, not a plugin's later service health or pairing status. */
+static void launch_failed(int fd) {
+    char failed = 1;
+    ssize_t n;
+    do { n = write(fd, &failed, 1); } while (n < 0 && errno == EINTR);
+    _exit(127);
+}
+
+static int launch_confirmed(pid_t pid, int fd) {
+    struct pollfd p = { .fd = fd, .events = POLLIN };
+    int rc;
+    do { rc = poll(&p, 1, 5000); } while (rc < 0 && errno == EINTR);
+    if (rc > 0 && (p.revents & (POLLHUP | POLLIN))) {
+        char failed;
+        ssize_t n;
+        do { n = read(fd, &failed, 1); } while (n < 0 && errno == EINTR);
+        if (!n) return 1;
+    }
+    /* Still our unreaped child, never a pid from a file or another plugin. */
+    kill(pid, SIGKILL);
+    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+    return 0;
+}
+
 /* Start and stop with the plugin's busy flag held by the caller */
 static int do_start(const char *plugin_id) {
     char plug_dir[256];
@@ -855,28 +894,33 @@ static int do_start(const char *plugin_id) {
         return 0; /* already running */
     }
     for (slot = 0; slot < MAX_CHILDREN && s_kids[slot].pid > 0; slot++) {}
-    if (slot >= MAX_CHILDREN) {
+    int ack[2];
+    if (slot >= MAX_CHILDREN || launch_pipe(ack)) {
         rc = -1;
     } else {
         unlink(sock_path);
         pid_t pid = fork();
         if (pid == 0) {
+            close(ack[0]);
             /* own session and process group: a stop signals the plugin and its helpers */
             setsid();
             for (int s = 1; s < 32; s++) sigaction(s, &sa_dfl, NULL);
             sigprocmask(SIG_SETMASK, &no_mask, NULL);
-            if (chdir(plug_dir) != 0) _exit(126);
+            if (chdir(plug_dir) != 0) launch_failed(ack[1]);
             int nul = open("/dev/null", O_RDONLY);
             /* O_APPEND: the watchdog empties a log that grows too large (/tmp is RAM) */
             int lg = open(log_path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
             if (nul >= 0) dup2(nul, 0);
             if (lg >= 0) { dup2(lg, 1); dup2(lg, 2); }
             /* hub_daemon's sockets and files stay with hub_daemon */
-            for (int fd = 3; fd < 1024; fd++) close(fd);
+            for (int fd = 3; fd < 1024; fd++) if (fd != ack[1]) close(fd);
             execve(exe, argv, envp);
-            _exit(127);
+            launch_failed(ack[1]);
         }
-        if (pid < 0) {
+        close(ack[1]);
+        int launched = pid > 0 && launch_confirmed(pid, ack[0]);
+        close(ack[0]);
+        if (!launched) {
             rc = -1;
         } else {
             snprintf(s_kids[slot].id, sizeof(s_kids[slot].id), "%s", plugin_id);

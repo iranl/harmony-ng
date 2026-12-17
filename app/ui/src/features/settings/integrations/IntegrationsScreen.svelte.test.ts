@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { HubError } from '../../../lib/services/http';
@@ -8,7 +9,7 @@ import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { mqttStatusFixture, mqttStatusResponseFixture } from '../../../test/fixtures/mqttStatus';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import IntegrationsScreen from './IntegrationsScreen.svelte';
 
 /** A Hub that stores the MQTT settings it is sent, as `POST /api/mqtt-save` does. */
@@ -36,6 +37,7 @@ function fakeHub() {
 function renderScreen(
   http: ReturnType<typeof fakeHub>['http'],
   mqttStatus: MqttStatusEvent | null = mqttStatusFixture,
+  router = createRouter(),
 ) {
   const hub = $state({ mqttStatus, sendCommand: vi.fn() });
   const props = {
@@ -43,7 +45,7 @@ function renderScreen(
     hub,
     inventory: { devices: [], error: null, follow: vi.fn(), load: vi.fn() },
   };
-  render(IntegrationsScreen, { props, context: routerContext(createRouter()) });
+  render(IntegrationsScreen, { props, context: routerContext(router) });
   return hub;
 }
 
@@ -66,6 +68,22 @@ describe('IntegrationsScreen', () => {
     expect(await screen.findByText('Not connected')).toBeVisible();
   });
 
+  it('keeps what is typed, and its focus, while the broker’s state is pushed (UI_INVENTORY 19.04)', async () => {
+    const { http } = fakeHub();
+    const hub = renderScreen(http);
+    const address = await screen.findByRole('textbox', { name: 'Broker address' });
+    await userEvent.clear(address);
+    await userEvent.type(address, 'mqtt.lan');
+
+    hub.mqttStatus = { ...mqttStatusFixture, connected: false };
+    hub.mqttStatus = { ...mqttStatusFixture, connected: true };
+    flushSync();
+
+    expect(address).toHaveValue('mqtt.lan');
+    expect(address).toHaveFocus();
+    expect(save()).toBeEnabled();
+  });
+
   it('saves what changed, keeps the stored password unless one is typed, and reads it back', async () => {
     const { http } = fakeHub();
     renderScreen(http);
@@ -82,6 +100,81 @@ describe('IntegrationsScreen', () => {
     await userEvent.click(save());
     expect(http.post).toHaveBeenLastCalledWith('/api/mqtt-save', { password: 'n3w-secret' });
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveValue(''));
+  });
+
+  it('waits for the save before leaving, without asking', async () => {
+    const { http } = fakeHub();
+    const router = createRouter();
+    renderScreen(http, mqttStatusFixture, router);
+    const host = await screen.findByRole('textbox', { name: 'Broker address' });
+    await userEvent.clear(host);
+    await userEvent.type(host, 'broker.lan');
+    const answer = holdNextCall(http.post);
+    await userEvent.click(save());
+    await router.navigate('/remote');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/remote'));
+  });
+
+  it('saves the switches, the port, the client id and the discovery prefix', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const port = await screen.findByRole('spinbutton', { name: 'Port' });
+    await userEvent.click(screen.getByRole('switch', { name: 'Use MQTT' }));
+    await userEvent.clear(port);
+    await userEvent.type(port, '8883');
+    const clientId = screen.getByRole('textbox', { name: 'Client ID' });
+    await userEvent.clear(clientId);
+    await userEvent.type(clientId, ' hub-2 ');
+    const prefix = screen.getByRole('textbox', { name: 'Discovery prefix' });
+    await userEvent.clear(prefix);
+    await userEvent.type(prefix, 'ha');
+    await userEvent.click(screen.getByRole('switch', { name: /Home Assistant entities/ }));
+    await userEvent.click(save());
+
+    expect(http.post).toHaveBeenLastCalledWith('/api/mqtt-save', {
+      enabled: false,
+      port: 8883,
+      clientId: 'hub-2',
+      discoveryPrefix: 'ha',
+      haDiscovery: false,
+    });
+    await waitFor(() => expect(save()).toBeDisabled());
+    expect(screen.getByRole('switch', { name: 'Use MQTT' })).not.toBeChecked();
+  });
+
+  it('never sends an emptied client id, which the Hub would ignore', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    await userEvent.clear(await screen.findByRole('textbox', { name: 'Client ID' }));
+    expect(save()).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Base topic' }), '2');
+    await userEvent.click(save());
+
+    expect(http.post).toHaveBeenLastCalledWith('/api/mqtt-save', { baseTopic: 'harmony/hub2' });
+  });
+
+  it.each([
+    ['Broker address', '', 'Enter the broker’s address.'],
+    ['Port', '70000', 'Enter a port from 1 to 65535.'],
+    ['Client ID', 'hub 2', 'The client ID cannot hold spaces.'],
+    [
+      'Discovery prefix',
+      'home/#',
+      'Enter a topic without spaces, + or #, and without an empty level.',
+    ],
+  ])('keeps %s from being saved as %j', async (label, value, error) => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const field = await screen.findByLabelText(label, { selector: 'input' });
+    await userEvent.clear(field);
+    if (value) await userEvent.type(field, value);
+
+    expect(screen.getAllByText(error).length).toBeGreaterThan(0);
+    expect(save()).toBeDisabled();
   });
 
   it('keeps the input when the Hub refuses, and blocks what it would refuse', async () => {
@@ -101,11 +194,37 @@ describe('IntegrationsScreen', () => {
   });
 
   it('lists the topics and the script under the stored base topic', async () => {
-    const { http } = fakeHub();
+    const { http, stored } = fakeHub();
+    // Another base topic than the default, which a reference fixed to it would not show.
+    stored.baseTopic = stored.config!.baseTopic = 'home/harmony';
     renderScreen(http);
-    expect(await screen.findByText('harmony/hub/send_command')).toBeInTheDocument();
+    expect(await screen.findByText('home/harmony/send_command')).toBeInTheDocument();
+    // The topics of docs/API.md 8.1 an automation uses, the legacy page's retained ones included.
+    expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(
+      [
+        'status',
+        'hub',
+        'activity_state',
+        'bt',
+        'rf',
+        'activity/set',
+        'send_command',
+        'command/<device>/<command>',
+        'cmd',
+        'cmd/response',
+        'sync',
+        'config',
+        'inventory/index',
+        'remote/<slot>/button',
+        'sleep_timer/set',
+      ].map((topic) => `home/harmony/${topic}`),
+    );
+    const definitions = screen.getAllByRole('definition');
+    expect(definitions[3]).toHaveTextContent(/^The Bluetooth state/);
+    expect(definitions[4]).toHaveTextContent(/^The state of the RF remotes/);
+    expect(definitions.filter((item) => item.textContent?.includes('retained'))).toHaveLength(7);
     expect(screen.getByLabelText('Send command script (scripts.yaml)')).toHaveTextContent(
-      'topic: "harmony/hub/send_command"',
+      'topic: "home/harmony/send_command"',
     );
   });
 

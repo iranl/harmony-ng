@@ -1,0 +1,132 @@
+import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
+import { Install } from '../lib/install.svelte';
+import { fakeBackend, READY, step } from '../test/fake-backend';
+import RunScreen from './RunScreen.svelte';
+
+async function running(setup = READY) {
+  const backend = fakeBackend(setup);
+  const install = new Install(backend);
+  await install.load();
+  await install.start();
+  render(RunScreen, { install });
+  return { backend, install };
+}
+
+function row(name: string): HTMLElement {
+  const steps = screen.getByRole('list', { name: 'Install steps' });
+  const item = within(steps)
+    .getAllByRole('listitem')
+    .find((li) => li.textContent?.includes(name));
+  if (!item) throw new Error(`no step ${name}`);
+  return item;
+}
+
+describe('RunScreen', () => {
+  it('says why a stop takes time, and offers no second Cancel meanwhile', async () => {
+    const { backend, install } = await running();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(backend.cancel).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/given up to a minute to clean up/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cancel/ })).toBeDisabled();
+    install.stopping = 'quit';
+    expect(await screen.findByText(/then the app closes/)).toBeInTheDocument();
+  });
+
+  it('says on Windows that the running step ends at once', async () => {
+    const { install } = await running({ ...READY, stop_mode: 'kill' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      await screen.findByText(/^Stopping\. On Windows the running step is ended at once/),
+    ).toBeInTheDocument();
+    install.stopping = 'quit';
+    expect(await screen.findByText(/then the app closes\. On Windows/)).toBeInTheDocument();
+  });
+
+  it('lists every step with its live status', async () => {
+    const { backend } = await running();
+    backend.emit(step('detect', 'done'));
+    backend.emit(step('wifi', 'skipped'));
+    backend.emit(step('root', 'failed'));
+    backend.emit(step('backup', 'progress', 40));
+    await tick();
+    expect(
+      within(screen.getByRole('list', { name: 'Install steps' })).getAllByRole('listitem'),
+    ).toHaveLength(7);
+    expect(row('Find the Hub')).toHaveTextContent('Done');
+    expect(row('Find the Hub')).toHaveTextContent('detect done');
+    expect(row('Wi-Fi')).toHaveTextContent('Skipped');
+    expect(row('Open the Hub')).toHaveTextContent('Failed');
+    expect(row('Back up the original firmware')).toHaveTextContent('40%');
+    expect(row('Check the Hub')).toHaveTextContent('Waiting');
+    backend.emit(step('backup', 'start'));
+    await tick();
+    expect(row('Back up the original firmware')).toHaveTextContent('In progress');
+  });
+
+  it('shows one progress bar, for the install; the step percentage stays in its row', async () => {
+    const { backend } = await running();
+    backend.emit(step('detect', 'done'));
+    backend.emit(step('backup', 'progress', 75));
+    await tick();
+    const bars = screen.getAllByRole('progressbar');
+    expect(bars).toHaveLength(1);
+    expect(bars[0]).toHaveAccessibleName('Install steps');
+    expect(bars[0]).toHaveAttribute('aria-valuenow', '1');
+    expect(row('Back up the original firmware')).toHaveTextContent('75%');
+  });
+
+  it('announces the step that moves to screen readers', async () => {
+    const { backend } = await running();
+    backend.emit(step('root', 'start'));
+    await tick();
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Open the Hub: root start',
+    );
+  });
+
+  it('warns while the Hub is being written', async () => {
+    const { backend } = await running();
+    expect(screen.queryByText(/keep it plugged in/)).not.toBeInTheDocument();
+    backend.emit(step('kernel6', 'start'));
+    await tick();
+    expect(
+      await screen.findByText('The Hub is being written: keep it plugged in.'),
+    ).toBeInTheDocument();
+  });
+
+  it('cancels from its Cancel button', async () => {
+    const { backend } = await running();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(backend.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('shows a prompt as a sheet titled with its step and sends the answer', async () => {
+    const { backend } = await running();
+    backend.emit(step('wifi', 'start'));
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'wifi_ssid', kind: 'text', label: 'Wi-Fi network name' },
+    });
+    await tick();
+    const sheet = screen.getByRole('dialog', { name: 'Wi-Fi' });
+    await userEvent.type(within(sheet).getByLabelText('Wi-Fi network name'), 'Home');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
+    expect(backend.answer).toHaveBeenCalledWith({ id: 'wifi_ssid', value: 'Home' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the sheet open with the reason when an answer is refused', async () => {
+    const { backend } = await running();
+    backend.answer.mockRejectedValueOnce({ code: 'reply', detail: 'the installer is not running' });
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'deploy', kind: 'confirm', label: 'Install now?' },
+    });
+    await tick();
+    await userEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('the installer is not running');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});

@@ -52,12 +52,24 @@ async function seriousViolations(page: Page): Promise<string[]> {
     .flatMap(({ id, nodes }) => nodes.map(({ target }) => `${id}: ${target.join(' ')}`));
 }
 
-for (const colorScheme of ['light', 'dark'] as const) {
+for (const theme of ['light', 'dark', 'signature'] as const) {
   for (const width of [360, 1440]) {
-    test.describe(`${colorScheme} theme at ${width} px`, () => {
+    test.describe(`${theme} theme at ${width} px`, () => {
       // Tall enough that no text scrolls under the top, save or bottom bar, where axe cannot
       // read its background; the reduced motion gives the settled screen, not a transition frame.
-      test.use({ colorScheme, reducedMotion: 'reduce', viewport: { width, height: 4000 } });
+      if (theme === 'signature') {
+        test.beforeEach(async ({ page }) => {
+          await page.addInitScript(() => localStorage.setItem('harmony-ng.theme', 'signature'));
+        });
+        test.afterEach(async ({ page }) => {
+          await expect(page.locator('html')).toHaveAttribute('data-theme', 'signature');
+        });
+      }
+      test.use({
+        colorScheme: theme === 'signature' ? 'light' : theme,
+        reducedMotion: 'reduce',
+        viewport: { width, height: 4000 },
+      });
 
       for (const [screen, text] of Object.entries(screens)) {
         test(`${screen} has no serious accessibility violation`, async ({ page }) => {
@@ -92,6 +104,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
           expect(await seriousViolations(page)).toEqual([]);
         });
       }
+
+      test('the transition preview with its result has no serious accessibility violation', async ({
+        page,
+      }) => {
+        await a11yHub(page);
+        await page.goto('/#/activities');
+        await page.getByText('Transition preview').click();
+        await page.getByRole('button', { name: 'Simulate' }).click();
+        await expect(page.getByText('The remote and the app switch to Watch TV')).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      });
 
       test('the dry run and Hub out of reach banners have no serious violation', async ({
         page,

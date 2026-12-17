@@ -107,7 +107,7 @@ The tool automatically:
 > # Extract all 1,350 official icons directly from firmware bundle (no remote connection needed):
 > python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 > ```
-> `extract-icons` needs 7-Zip (`7z` or `7zz` in the PATH) and downloads the remote firmware to `firmware/` when no bundle is there yet. The archive is for the Hub deploy, which looks for `build/icons.tar.gz` in a git checkout and for `icons.tar.gz` in the folder of the Hub release bundle (there: `--archive icons.tar.gz`).
+> With only `--archive`, `extract-icons` takes the icons from a rooted remote's backup on this computer when there is one with the full set. Otherwise it needs 7-Zip (`7z` or `7zz` in the PATH) and downloads the remote firmware to `firmware/` when no bundle is there yet. The archive is for the Hub deploy, which looks for `build/icons.tar.gz` in a git checkout and for `icons.tar.gz` in the folder of the Hub release bundle (there: `--archive icons.tar.gz`).
 > `flash` writes a bundle only when its intended skins list the skin the device reports over USB (a remote without a bundle of its own gets the remote bundle the tool picks for it); `--force` overrides that check.
 > Certificates: queries and downloads always check certificates, with the system CA store first, then the `certifi` package when installed, then the CA file shipped with the tools (`config/cacert.pem` in a release bundle). `check-certs` says which one verifies Logitech's service; `install-certs` installs root certificates for Python (the python.org macOS installer, otherwise `pip install certifi`) and does nothing when the system store already works.
 
@@ -181,7 +181,7 @@ Other options: `--key <file>` (the SSH private key; default: the file named by `
 
 1. On the remote, open **Settings** (the gear in the status bar) -> **SYSTEM** -> **RF Pairing & Link**.
 2. Select **Start Pairing to Hub**.
-3. In the Hub Web console (`http://<YOUR_HUB_IP>:8089`), open the RF remote page and click **Pair Slot 1** (or **Pair Slot 2**); in the new web UI the button is **Pair Remote (Hub Listen)**. The Hub keeps pairing open for 30 seconds.
+3. In the Hub's web app (`http://<YOUR_HUB_IP>:8089`), open **Settings**, **Remotes** and click **Pair** on the card of slot 1 (or slot 2); in the legacy web UI (`/index.html`) open the RF remote page and click **Pair Slot 1** (or **Pair Slot 2**). The Hub keeps pairing open for 30 seconds.
 4. Within 5 seconds, the Hub and remote exchange RF security tokens, the status badge turns green, and activities and button maps synchronize automatically over 2.4 GHz RF.
 
 ---

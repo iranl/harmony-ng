@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { accountNameProblem, passwordProblem, tokenNameProblem } from './credentials';
 
 describe('the limits the Hub puts on names and passwords (docs/API.md 11.1, 11.3)', () => {
-  it('takes an account name under 32 bytes, without a colon or a line break', () => {
+  it('takes an account name under 64 bytes of letters, digits and . _ @ + -', () => {
     expect(accountNameProblem('bob')).toBeNull();
     expect(accountNameProblem(' ')).toBe('users.name_required');
-    expect(accountNameProblem('é'.repeat(16))).toBe('users.name_too_long');
+    expect(accountNameProblem('user+home@example.com')).toBeNull();
+    expect(accountNameProblem('x'.repeat(63))).toBeNull();
+    expect(accountNameProblem('x'.repeat(64))).toBe('users.name_too_long');
     expect(accountNameProblem('a:b')).toBe('users.name_invalid');
+    expect(accountNameProblem('a b')).toBe('users.name_invalid');
+    expect(accountNameProblem('bob ')).toBeNull();
+    expect(accountNameProblem('é')).toBe('users.name_invalid');
     expect(accountNameProblem('a\nb')).toBe('users.name_invalid');
   });
 

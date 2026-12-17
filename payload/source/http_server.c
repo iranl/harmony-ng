@@ -74,8 +74,8 @@ static int static_cache_fits(size_t size) {
     return size > 0 && size <= cache_file_limit;
 }
 
-/* The new app (app/ui, roadmap 5.2) is served under /app/, next to the legacy web UI at /, until
- * it becomes the default */
+/* The new app (app/ui, roadmap 5.2) is served under /app/ and is the default: / is sent there.
+ * The legacy web UI stays at /index.html, and at / on a Hub without the app */
 #define APP_PREFIX "/app/"
 #define APP_PAGE "/app/index.html"
 
@@ -322,30 +322,50 @@ static int serve_packed_icon(int client_fd, const char *req, const char *name, i
     return 1;
 }
 
-/* /app without its slash, or an address with a folder below /app/ (/app/a/b/): the app's files
- * are relative ("./assets/..."), and from there they would resolve to /assets/, the legacy web
- * UI's folder, or to /app/a/b/assets/, which does not exist. The app routes by #hash only, so its
- * page is always at /app/. The browser keeps the #route over a redirect. */
-static int send_app_redirect(int client_fd, int keep_alive) {
-    char header[256];
+/* Sends the browser to the new app's page, always at /app/: the app routes by #hash only, and the
+ * browser keeps the #route over a redirect. permanent for /app without its slash or an address
+ * with a folder below /app/ (the app's files are relative, "./assets/...", and from there they
+ * would resolve to /assets/, the legacy web UI's folder, or to /app/a/b/assets/, which does not
+ * exist). Not for /, so that a browser does not keep it: / opens the legacy web UI again once the
+ * app is gone (an update to a version without it) or no longer the default. */
+static int send_app_redirect(int client_fd, int keep_alive, int permanent) {
+    char header[320];
     int hlen = snprintf(header, sizeof(header),
-        "HTTP/1.1 301 Moved Permanently\r\n"
+        "HTTP/1.1 %s\r\n"
         "Location: " APP_PREFIX "\r\n"
+        "%s"
         "Content-Length: 0\r\n"
         "Connection: %s\r\n"
         "%s\r\n",
+        permanent ? "301 Moved Permanently" : "302 Found",
+        permanent ? "" : "Cache-Control: no-store\r\n",
         keep_alive ? "keep-alive" : "close", keep_alive ? "Keep-Alive: timeout=2, max=64\r\n" : "");
     http_send_all(client_fd, header, (size_t)hlen);
     return 1;
 }
 
+/* The new app's page is in one of the web roots serve_static_file reads, plain or compressed */
+static int app_installed(void) {
+    static const char *const roots[] = {HARMONY_TMP_WWW, "/data/harmony/www", "/cache/www"};
+    char page[96];
+    for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); i++) {
+        snprintf(page, sizeof(page), "%s" APP_PAGE, roots[i]);
+        if (access(page, F_OK) == 0) return 1;
+        strncat(page, ".gz", sizeof(page) - strlen(page) - 1);
+        if (access(page, F_OK) == 0) return 1;
+    }
+    return 0;
+}
+
 static int serve_static_file(int client_fd, const char *req, const char *path, int keep_alive) {
     if (strstr(path, "..")) return 0;
-    /* An address with no file name opens a page: the new app's under /app/, else the legacy one.
-     * The app's page is not replaced by the legacy one when it is missing (a Hub without it). */
+    /* An address with no file name opens a page: the new app's under /app/ (and for /, when the
+     * Hub has it), else the legacy one. The app's page is not replaced by the legacy one when it
+     * is missing (a Hub without it). */
     int app_page = strncmp(path, APP_PREFIX, strlen(APP_PREFIX)) == 0 && !strchr(path, '.');
     if (strcmp(path, "/app") == 0 || (app_page && strchr(path + strlen(APP_PREFIX), '/')))
-        return send_app_redirect(client_fd, keep_alive);
+        return send_app_redirect(client_fd, keep_alive, 1);
+    if (strcmp(path, "/") == 0 && app_installed()) return send_app_redirect(client_fd, keep_alive, 0);
 
     char rel_path[256];
     if (app_page) {

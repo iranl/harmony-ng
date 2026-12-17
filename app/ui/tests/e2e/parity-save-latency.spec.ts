@@ -1,0 +1,95 @@
+import { expect, test, type Page } from '@playwright/test';
+import { hubSettingsFixture } from '../../src/test/fixtures/settings.ts';
+import { a11yHub } from './support/a11y-hub.ts';
+
+/**
+ * A slow Hub (the parity audit ran the suite with 100 ms of round trip, docs/PARITY_REPORT.md):
+ * the answer to a save of `path` waits until the test lets it go, so what the page does while
+ * the save runs is checked, not raced.
+ */
+async function holdSave(
+  page: Page,
+  path: string,
+  answer: (body: unknown) => { status?: number; json: unknown },
+): Promise<() => void> {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    return route.fulfill(answer(route.request().postDataJSON()));
+  });
+  return release;
+}
+
+const discard = (page: Page) => page.getByRole('alertdialog', { name: 'Discard changes?' });
+const tab = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name });
+
+test.beforeEach(async ({ page }) => {
+  await a11yHub(page);
+});
+
+test('a settings page left during its save waits for it, then goes without asking', async ({
+  page,
+}) => {
+  const release = await holdSave(page, '/api/settings', (body) => ({
+    json: { ...hubSettingsFixture, ...(body as object) },
+  }));
+  await page.goto('/#/settings/hub');
+  await page.getByRole('textbox', { name: 'Hub name' }).fill('Living room');
+  await page.getByRole('button', { name: 'Save' }).click();
+
+  await tab(page, 'Remote').click();
+  await expect(page).toHaveURL(/#\/settings\/hub$/);
+  await expect(discard(page)).toHaveCount(0);
+
+  release();
+  await expect(page).toHaveURL(/#\/remote$/);
+  await expect(page.getByText('Hub settings saved')).toBeVisible();
+  await expect(discard(page)).toHaveCount(0);
+});
+
+test('device settings left during a save that fails stay, and ask', async ({ page }) => {
+  const release = await holdSave(page, '/api/device-save', () => ({
+    status: 500,
+    json: { ok: false, error: 'Storage full' },
+  }));
+  await page.goto('/#/devices/2001/settings');
+  await page.getByRole('textbox', { name: 'Name' }).fill('Living TV');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(discard(page)).toHaveCount(0);
+
+  release();
+  await expect(discard(page)).toBeVisible();
+  await discard(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page).toHaveURL(/#\/devices\/2001\/settings$/);
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
+});
+
+test('the on-screen buttons editor keeps Done off while it saves, and an edit made meanwhile asks', async ({
+  page,
+}) => {
+  const release = await holdSave(page, '/api/ui-remote-layout', () => ({ json: { ok: true } }));
+  await page.goto('/#/remote');
+  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
+  const editor = page.getByRole('region', { name: 'On-screen buttons' });
+  const addButton = async (index: number) => {
+    await editor.getByRole('button', { name: 'Add a button' }).click();
+    const sheet = page.getByRole('dialog', { name: 'New button' });
+    await sheet.getByLabel('Command').selectOption({ index });
+    await sheet.getByRole('button', { name: 'Save' }).click();
+  };
+  await addButton(1);
+  await editor.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect(editor.getByRole('button', { name: 'Done' })).toBeDisabled();
+
+  // Not in the request: still unsaved once the Hub answers.
+  await addButton(2);
+  await tab(page, 'Devices').click();
+  await expect(discard(page)).toHaveCount(0);
+  release();
+  await expect(discard(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/remote$/);
+});

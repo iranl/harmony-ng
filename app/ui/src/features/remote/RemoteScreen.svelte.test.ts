@@ -106,6 +106,7 @@ describe('RemoteScreen', () => {
     // The devices line: the activity's devices by name, read from the inventory.
     expect(await within(card).findByText('TV')).toBeInTheDocument();
 
+    expect(screen.getByRole('link', { name: 'TV' })).toHaveAttribute('href', '#/devices/2001');
     await user.click(card);
     expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
   });
@@ -129,6 +130,12 @@ describe('RemoteScreen', () => {
 
     expect(screen.getByRole('heading', { name: 'State unknown' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Watch TV/ })).toBeDisabled();
+    // A device's page still opens: the list has its own name, and an icon in each row.
+    const devices = within(screen.getByRole('list', { name: 'Devices' }));
+    const link = devices.getByRole('link', { name: 'TV' });
+    expect(link).toHaveAttribute('href', '#/devices/2001');
+    expect(link.querySelector('svg')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Devices' })).toBeVisible();
   });
 
   it('offers admins to create the first activity', async () => {
@@ -145,7 +152,9 @@ describe('RemoteScreen', () => {
     setup({ activities: [], admin: false });
 
     expect(await screen.findByText('No activities yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Create an activity' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'TV' })).toHaveAttribute('href', '#/devices/2001');
+    expect(screen.queryByRole('link', { name: 'Projector' })).toBeNull();
   });
 
   it('offers admins a first device before an activity on an empty Hub', async () => {
