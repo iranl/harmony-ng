@@ -1,5 +1,5 @@
-/* hub_btstack's BLE remote (bt_remote.c, the real one, against the fake BTstack) sharing an RF
- * remote slot's key layer (the map's "layerSlot"), whose state hub_rf keeps:
+/* The key layers of hub_btstack's BLE remote (bt_remote.c, the real one, against the fake BTstack).
+ * First an RF remote slot's, shared (the map's "layerSlot"), whose state hub_rf keeps:
  *
  * - while the layer is off, the keys are the activity's, and hub_rf is asked only for a key a
  *   layer binds or one that turns the layer over;
@@ -13,6 +13,10 @@
  * - a layer_toggle that names a layer turns that one over, also as a long press;
  * - when hub_rf does not answer, the keys are the activity's.
  *
+ * Then the remote's own, for a map without "layerSlot": the same keys, with no hub_rf asked. It
+ * goes off when an activity switch begins, one that ends in the same activity included, and does
+ * not come on during one (a Help re-send, which says "starting" too, is none).
+ *
  * hub_daemon is a listener on 127.0.0.1:DAEMON_PORT that keeps every /api/ir-send body, and
  * hub_rf one on RF_API_PORT that answers /api/rf/layer as rf_api.c does. */
 #define TEST_DIR "/tmp/hng_bt_remote_layer_test"
@@ -20,6 +24,8 @@
 #define RF_API_PORT 9696
 #define ACTIVITY_TARGET_FILE TEST_DIR "/activity_target"
 #define ACTIVITY_NOW_FILE TEST_DIR "/no_such_file"
+#define ACTIVITY_STATE_FILE TEST_DIR "/activity_state"
+#define ACTIVITY_SWITCHES_FILE TEST_DIR "/activity_switches"
 #define BT_FAKE_WITH_REMOTE
 #include "bt_fake_btstack.h"
 
@@ -191,6 +197,13 @@ static void set_activity(const char *id) {
         fprintf(f, "%s\n", id);
         fclose(f);
     }
+}
+
+static void write_file(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    if (!f) exit(2);
+    fprintf(f, "%s\n", text);
+    fclose(f);
 }
 
 static void set_layer(int on, const char *act, const char *name) {
@@ -459,19 +472,112 @@ int main(void) {
     s_rf_silent = 0;
     pthread_mutex_unlock(&s_lock);
 
-    printf("-- a map without layerSlot never asks hub_rf\n");
+    printf("-- the remote's own layer (no layerSlot): on and off\n");
     f = fopen(MAP_FILE, "w");
-    fprintf(f, "{\"activities\":{\"1\":{\"up\":" CMD("2", "DirectionUp") ",\"settings\":" SAMSUNG_TOGGLE "}},"
-               "\"layers\":{\"1\":{\"up\":" CMD("3", "DirectionUp") "}}}\n");
+    if (!f) return 2;
+    fprintf(f, "{\"activities\":{"
+               "\"1\":{\"up\":" CMD("2", "DirectionUp") ",\"red\":" CMD("2", "Red") ",\"vol_up\":" CMD("1", "VolumeUp")
+               ",\"settings\":" SAMSUNG_TOGGLE ",\"menu\":" TV_TOGGLE
+               ",\"home\":{\"action\":\"device_cmd\",\"deviceId\":\"2\",\"command\":\"Home\",\"longPress\":" SAMSUNG_TOGGLE "}"
+               ",\"input\":{\"action\":\"layer_toggle\",\"layer\":\"none\",\"on\":" CMD("3", "Green") "}},"
+               "\"2\":{\"settings\":" SAMSUNG_TOGGLE "},\"-1\":{\"settings\":" SAMSUNG_TOGGLE "}},"
+               "\"layers\":{\"1\":{\"up\":" CMD("3", "DirectionUp") ",\"red\":{\"type\":\"none\",\"action\":\"none\"}},"
+               "\"2\":{\"up\":" CMD("5", "DirectionUp") "},\"tv\":{\"up\":" CMD("4", "DirectionUp") "}}}\n");
     fclose(f);
     bt_remote_invalidate_map();
+    set_layer(1, "1", ""); /* the RF slot's layer is on: this remote does not share it */
+    write_file(ACTIVITY_SWITCHES_FILE, "4");
     counts(&gets, &posts);
     key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "off: the activity's key: %s", ir);
     key("settings");
     sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/Green release:3/Green") == 0, "the toggle turns it on and sends \"on\": %s", ir);
+    key("up");
+    key("vol_up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/DirectionUp release:3/DirectionUp press:1/VolumeUp release:1/VolumeUp") == 0,
+          "on: its keys first, the others still the activity's: %s", ir);
+    key("red");
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0', "a key bound to nothing in it sends nothing: %s", ir);
+    dispatch_button_event("settings", 1);
+    dispatch_button_event("settings", 2);
+    dispatch_button_event("settings", 0);
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/Blue hold:3/Blue release:3/Blue") == 0, "held, the toggle turns it off once: %s", ir);
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "off again: %s", ir);
+
+    printf("-- its named layers\n");
+    key("menu");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/Menu release:3/Menu press:4/DirectionUp release:4/DirectionUp") == 0, "on by name: %s", ir);
+    key("settings");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/Blue release:3/Blue") == 0, "a toggle without a name turns off whichever is on: %s", ir);
+    key("settings");
+    key("menu");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/Green release:3/Green press:3/Menu release:3/Menu press:4/DirectionUp release:4/DirectionUp") == 0,
+          "from the activity's own layer to the named one: %s", ir);
+    key("input");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:4/DirectionUp release:4/DirectionUp") == 0, "a layer the map lacks: nothing sent, the layer as it was: %s", ir);
+
+    printf("-- an activity switch turns it off\n");
+    write_file(ACTIVITY_SWITCHES_FILE, "5");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "also one that ends in the same activity: %s", ir);
+    key("settings");
+    write_file(ACTIVITY_SWITCHES_FILE, "6");
+    set_activity("2");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/Green release:3/Green") == 0, "in the next activity its layer is off (Up is in no other entry): %s", ir);
+    write_file(ACTIVITY_SWITCHES_FILE, "7");
+    set_activity("1");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "back in the first one it is still off: %s", ir);
+
+    printf("-- it does not come on during a switch\n");
+    write_file(ACTIVITY_STATE_FILE, "starting");
+    write_file(ACTIVITY_TARGET_FILE, "1");
+    key("settings");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "the toggle sends nothing: %s", ir);
+    unlink(ACTIVITY_TARGET_FILE);
+    key("settings");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/Green release:3/Green press:3/DirectionUp release:3/DirectionUp") == 0,
+          "a Help re-send (no target) is no switch: it comes on: %s", ir);
+    key("settings");
+    unlink(ACTIVITY_STATE_FILE);
+    sent(ir, sizeof(ir));
+    dispatch_button_event("home", 1);
+    write_file(ACTIVITY_SWITCHES_FILE, "8");
+    set_activity("2");
+    run_for(600);
+    dispatch_button_event("home", 0);
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0', "a long press whose activity was switched while it was down turns nothing: %s", ir);
+    set_activity("-1");
+    key("settings");
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0', "nor does a toggle with no activity: %s", ir);
+    set_activity("1");
     counts(&gets, &posts);
-    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0 && gets == 0 && posts == 0,
-          "Up is the activity's, the toggle sends nothing, hub_rf not asked: %s (%d GET, %d POST)", ir, gets, posts);
+    CHECK(gets == 0 && posts == 0 && s_rf_on, "hub_rf never asked, the RF slot's layer untouched: %d GET, %d POST", gets, posts);
 
     shutdown(s_daemon_fd, SHUT_RDWR);
     close(s_daemon_fd);
@@ -479,6 +585,7 @@ int main(void) {
     close(s_rf_fd);
     unlink(MAP_FILE);
     unlink(CURRENT_ACT_FILE);
+    unlink(ACTIVITY_SWITCHES_FILE);
     if (s_fail) {
         printf("BLE remote key layer: FAILED\n");
         return 1;

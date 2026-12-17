@@ -17,6 +17,12 @@
 #ifndef ACTIVITY_NOW_FILE
 #define ACTIVITY_NOW_FILE "/tmp/current_activity"
 #endif
+#ifndef ACTIVITY_STATE_FILE
+#define ACTIVITY_STATE_FILE "/tmp/activity_state"
+#endif
+#ifndef ACTIVITY_SWITCHES_FILE
+#define ACTIVITY_SWITCHES_FILE "/tmp/activity_switches" /* orchestrator.c: one more at every switch */
+#endif
 #ifndef RF_API_PORT
 #define RF_API_PORT 8092 /* hub_rf's API, on the loopback only (rf_api.c) */
 #endif
@@ -517,11 +523,12 @@ static int bt_cmd_is_repeatable(const char *target, const char *command_id, cons
     return repeatable;
 }
 
-/* The key layer the remote shares with an RF remote's slot: the map's "layerSlot" (1 to
- * REMOTE_SLOT_MAX), 0 for none. hub_rf keeps the layer (rf_keymap.h); while the slot's is on, the
- * keys of this map's "layers" -> <the layer's name, or its activity's id for the activity's own>
- * come before the activity's, and a key bound as layer_toggle turns it over, as an RF remote's
- * does (docs/API.md 7.6). An app turns it on through POST /api/rf/layer while its menu is up. */
+/* Key layers (docs/API.md 6.7), as an RF remote's (7.6): while one is on, the keys of the map's
+ * "layers" -> <the layer's name, or its activity's id for the activity's own> come before the
+ * activity's, and a key bound as layer_toggle turns it over. The remote has a layer of its own,
+ * kept here, so it needs no RF remote and no hub_rf. With "layerSlot" (1 to REMOTE_SLOT_MAX) in
+ * the map it shares that RF slot's instead, which hub_rf keeps (rf_keymap.h): both remotes turn
+ * the same one over, and an app turns it on through POST /api/rf/layer while its menu is up. */
 static int remote_layer_slot(const cJSON *map) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(map, "layerSlot");
     return (cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 0;
@@ -535,6 +542,69 @@ static bool remote_layers_bind(const cJSON *map, const char *btn) {
         if (cJSON_IsObject(layer) && cJSON_GetObjectItemCaseSensitive(layer, btn)) return true;
     }
     return false;
+}
+
+/* The remote's own layer: on while s_own_layer_act is set, with its name, "" for the activity's
+ * own. In memory only, and for the run of the activity it was turned on in: every switch counts
+ * one more in ACTIVITY_SWITCHES_FILE, so one that ends in the same activity turns it off too. */
+static char s_own_layer_act[32] = "";
+static char s_own_layer_name[RF_LAYER_NAME_MAX] = "";
+static unsigned long s_own_layer_switches = 0;
+
+static unsigned long read_activity_switches(void) {
+    unsigned long n = 0;
+    FILE *f = fopen(ACTIVITY_SWITCHES_FILE, "r");
+    if (!f) return 0;
+    if (fscanf(f, "%lu", &n) != 1) n = 0;
+    fclose(f);
+    return n;
+}
+
+/* An activity is being started or stopped: the state says so and hub_daemon has written the
+ * activity it goes to. A Help re-send of the running activity says "starting" without one. */
+static bool activity_switch_under_way(void) {
+    char st[32] = "", target[32] = "";
+    FILE *f = fopen(ACTIVITY_STATE_FILE, "r");
+    if (!f) return false;
+    if (fscanf(f, "%31s", st) != 1) st[0] = '\0';
+    fclose(f);
+    if (strcmp(st, "starting") != 0 && strcmp(st, "stopping") != 0) return false;
+    f = fopen(ACTIVITY_TARGET_FILE, "r");
+    if (!f) return false;
+    if (fscanf(f, "%31s", target) != 1) target[0] = '\0';
+    fclose(f);
+    return target[0] != '\0';
+}
+
+static bool own_layer_on(const char *act_id, unsigned long switches) {
+    if (!s_own_layer_act[0]) return false;
+    if (strcmp(act_id, "-1") != 0 && strcmp(s_own_layer_act, act_id) == 0 && s_own_layer_switches == switches) return true;
+    s_own_layer_act[0] = s_own_layer_name[0] = '\0';
+    log_msg("Key layer of the remote off: the activity was switched");
+    return false;
+}
+
+/* Turns the remote's own layer over for a key that went down in act_id: "on" or "off" as it
+ * turned, NULL when it did not. name: the named layer the key asks for, "" for whichever is on,
+ * or the activity's own. */
+static const char *own_layer_toggle(const cJSON *map, const char *name, const char *act_id) {
+    /* the count before the rest, as hub_rf reads them: a switch that begins in between is seen as
+     * one below, or leaves this layer with the count from before it, which is off */
+    unsigned long switches = read_activity_switches();
+    char now[32] = "-1";
+    read_current_activity(now, sizeof(now));
+    if (strcmp(now, act_id) != 0) return NULL; /* switched while the key was down */
+    if (own_layer_on(act_id, switches) && (!name[0] || strcmp(s_own_layer_name, name) == 0)) {
+        s_own_layer_act[0] = s_own_layer_name[0] = '\0';
+        return "off";
+    }
+    if (activity_switch_under_way()) return NULL;
+    if (name[0] && !cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(map, "layers"), name)))
+        return NULL;
+    snprintf(s_own_layer_act, sizeof(s_own_layer_act), "%s", act_id);
+    snprintf(s_own_layer_name, sizeof(s_own_layer_name), "%s", name);
+    s_own_layer_switches = switches;
+    return "on";
 }
 
 /* The slot's layer from hub_rf: set_on -1 asks (GET), 0 or 1 sets it first (POST, with the name
@@ -595,15 +665,22 @@ static int rf_layer_call(int slot, int set_on, const char *name, char *key_out, 
 /* What a press is looked up in: the running activity and, after a newline (an activity id read
  * from a file never has one), the key layer that is on. Taken once, when the key goes down, and
  * kept with it (key_disambig.h's ctx): its long press, or the short press told apart only after
- * the double press window, belongs to the layer the key was pressed in. hub_rf is asked only for
- * a key some layer binds; when it does not answer, the keys are the activity's. */
+ * the double press window, belongs to the layer the key was pressed in. hub_rf is asked, for a
+ * shared layer, only about a key some layer binds; when it does not answer, the keys are the
+ * activity's. */
 static void bt_press_ctx(const char *btn, char *out, size_t outlen) {
     char act_id[32] = "-1", lkey[40] = "";
+    unsigned long switches = read_activity_switches();
     read_current_activity(act_id, sizeof(act_id));
     cJSON *map = get_cached_map();
-    int lslot = map ? remote_layer_slot(map) : 0;
-    if (lslot && remote_layers_bind(map, btn) && rf_layer_call(lslot, -1, NULL, lkey, sizeof(lkey)) < 0) {
-        hub_bt_log_debug("hub_rf did not answer for the key layer: the activity's keys");
+    if (map && remote_layers_bind(map, btn)) {
+        int lslot = remote_layer_slot(map);
+        if (!lslot) {
+            if (own_layer_on(act_id, switches))
+                snprintf(lkey, sizeof(lkey), "%s", s_own_layer_name[0] ? s_own_layer_name : act_id);
+        } else if (rf_layer_call(lslot, -1, NULL, lkey, sizeof(lkey)) < 0) {
+            hub_bt_log_debug("hub_rf did not answer for the key layer: the activity's keys");
+        }
     }
     snprintf(out, outlen, "%s%s%s", act_id, lkey[0] ? "\n" : "", lkey);
 }
@@ -645,34 +722,35 @@ static bool bt_layer_name_ok(const char *name) {
            strspn(name, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-") == n;
 }
 
+/* Turns the shared layer of an RF slot over through hub_rf, as own_layer_toggle() does the
+ * remote's own. hub_rf refuses a switch under way and a named layer the slot's map lacks. */
+static const char *rf_layer_toggle(int lslot, const char *name, const char *act_id) {
+    char lkey[40];
+    int on = rf_layer_call(lslot, -1, NULL, lkey, sizeof(lkey));
+    if (on < 0) return NULL;
+    if (on && (!name[0] || strcmp(lkey, name) == 0)) return rf_layer_call(lslot, 0, name, NULL, 0) == 0 ? "off" : NULL;
+    return (rf_layer_call(lslot, 1, name, lkey, sizeof(lkey)) == 1 && strcmp(lkey, name[0] ? name : act_id) == 0) ? "on" : NULL;
+}
+
 /* A layer_toggle's press, as hub_rf's apply_layer_toggle_unlocked() for an RF remote. With a
  * "layer" it turns that named layer on or off; without one it turns off whichever is on, or the
  * activity's own on. Returns the binding's "on" or "off" to send, NULL when the layer did not
- * turn: no activity runs, one is being switched, the slot's map lacks the named layer (hub_rf
- * refuses these), or hub_rf did not answer. */
+ * turn: no activity runs, one is being switched, there is no such named layer, or hub_rf did not
+ * answer for a shared one. */
 static const cJSON *bt_layer_toggle(const cJSON *b, const char *act_id) {
-    cJSON *map = get_cached_map();
+    const cJSON *map = get_cached_map();
     int lslot = map ? remote_layer_slot(map) : 0;
-    if (!lslot) {
-        hub_bt_log_debug("layer_toggle without a layerSlot in the map: nothing sent");
-        return NULL;
-    }
     const char *send = NULL;
-    if (act_id[0] && strcmp(act_id, "-1") != 0) {
+    if (map && act_id[0] && strcmp(act_id, "-1") != 0) {
         const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "layer");
         const char *name = (cJSON_IsString(jl) && bt_layer_name_ok(jl->valuestring)) ? jl->valuestring : "";
-        char lkey[40];
-        int on = rf_layer_call(lslot, -1, NULL, lkey, sizeof(lkey));
-        if (on == 1 && (!name[0] || strcmp(lkey, name) == 0)) {
-            if (rf_layer_call(lslot, 0, name, NULL, 0) == 0) send = "off";
-        } else if (on >= 0) {
-            if (rf_layer_call(lslot, 1, name, lkey, sizeof(lkey)) == 1 &&
-                strcmp(lkey, name[0] ? name : act_id) == 0) send = "on";
-        }
+        send = lslot ? rf_layer_toggle(lslot, name, act_id) : own_layer_toggle(map, name, act_id);
     }
-    char msg[160];
-    snprintf(msg, sizeof(msg), "Key layer of RF slot %d %s in activity %s", lslot,
-             send ? send : "not turned (no activity, a switch under way, no such layer or no hub_rf)", act_id);
+    char whose[24] = "the remote", msg[176];
+    if (lslot) snprintf(whose, sizeof(whose), "RF slot %d", lslot);
+    snprintf(msg, sizeof(msg), "Key layer of %s %s in activity %s", whose,
+             send ? send : lslot ? "not turned (no activity, a switch under way, no such layer or no hub_rf)"
+                                 : "not turned (no activity, a switch under way or no such layer)", act_id);
     log_msg(msg);
     return send ? cJSON_GetObjectItemCaseSensitive(b, send) : NULL;
 }
