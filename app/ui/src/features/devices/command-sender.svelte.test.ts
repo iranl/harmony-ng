@@ -102,6 +102,23 @@ describe('CommandSender', () => {
     expect(sender.status).toBe('Sent PowerOff to TV');
   });
 
+  it('drops the answer of a press made before the status line was cleared', async () => {
+    const { http, sender } = setup();
+    let answer: (value: unknown) => void = () => {};
+    http.post.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+
+    const press = sender.send(tv, powerOn);
+    // Another device opens while the press is on its way.
+    sender.clearStatus();
+    answer({ ok: true });
+    await press;
+
+    expect(sender.status).toBe('');
+    // A press after it writes the line again.
+    await sender.send(tv, powerOn);
+    expect(sender.status).toBe('Sent PowerOn to TV');
+  });
+
   it('says which remote key sent what, and logs each press with its outcome', async () => {
     const { http, sender } = setup();
     http.post.mockResolvedValueOnce({ ok: true });

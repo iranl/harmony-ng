@@ -304,6 +304,7 @@ void rf_state_note_config_pushed(int slot, int config_ver);
 int http_request_local(int port, const char *method, const char *endpoint, const char *json_body,
                        char *resp, size_t resp_len, int timeout_ms);
 bool is_companion_slot(uint8_t slot);
+bool rf_slot_keeps_pushed_map(uint8_t slot);
 bool is_smart_keyboard_slot(uint8_t slot);
 /* The slot named by rf_sync_pending_details.json (0: every remote, or no details); its "diff"
  * text goes to diff when one is given */

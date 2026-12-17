@@ -227,6 +227,21 @@ describe('ActivityBanner', () => {
       await user.click(screen.getByRole('button', { name: 'Sleep timer' }));
       const menu = screen.getByRole('menu', { name: 'Sleep timer' });
       expect(within(menu).queryByRole('menuitem', { name: 'Cancel the timer' })).toBeNull();
+      // The legacy page's delays, 15 minutes to 4 hours.
+      expect(
+        within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent?.trim()),
+      ).toEqual([
+        '15 minutes',
+        '30 minutes',
+        '45 minutes',
+        '1 hour',
+        '90 minutes',
+        '2 hours',
+        '3 hours',
+        '4 hours',
+      ]);
       await user.click(within(menu).getByRole('menuitem', { name: '1 hour' }));
 
       expect(http.post).toHaveBeenCalledWith('/api/sleep-timer', { minutes: 60, activity: '1001' });

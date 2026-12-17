@@ -19,6 +19,12 @@
  * out at once */
 extern __thread int g_live_remote_key;
 
+/* Set while hw_macro_tick() sends a step of a command sequence. The 90 ms duplicate filter, which
+ * is for a remote's pulses, leaves the step alone, and a send that is skipped without an error for
+ * other callers (Bluetooth without a paired host, MQTT without a broker) returns one: stopOnError
+ * must know that nothing went out. */
+extern __thread int g_macro_step;
+
 /* Key trace (debug logging only): when hub_rf received the key this thread is sending and when
  * hub_daemon took it from the key channel, both CLOCK_MONOTONIC in ms; 0 = not a key from a
  * remote. With debug logging on they go to hub_btstack in a "TS" line before the command;
@@ -195,6 +201,9 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
 /* an infrared command without a code (keyCode and raw empty): nothing to send */
 #define HW_ERR_NO_CODE (-1030)
 #define HW_ERR_NO_CODE_TEXT "The command has no code to send"
+/* only with g_macro_step, 0 for any other caller: no host paired, no broker connected */
+#define HW_ERR_BT_NO_HOST (-1031)
+#define HW_ERR_MQTT_OFF (-1032)
 /* a Home Assistant device named by its name, not its id (docs/API.md 12.2): refused from the
  * first use, so a caller never works until a rename and then breaks */
 #define HW_ERR_HA_BY_NAME (-1012)
@@ -324,7 +333,8 @@ void hw_get_hub_name(char *out, size_t len);
 
 /*
  * In-process handler for commands of MQTT-type devices: hub_mqtt publishes the device's pulse
- * (its topic template, "1" then "0" after mqttPulseMs). Registered by hub_mqtt_init(); the
+ * (its topic template, "1" then "0" after mqttPulseMs); not 0 when it could not (no broker).
+ * Registered by hub_mqtt_init(); the
  * command is also posted to /api/button-press so the bus gets the button event.
  */
 typedef int (*hw_mqtt_button_handler_t)(const char *device_id, const char *dev_name, const char *command);

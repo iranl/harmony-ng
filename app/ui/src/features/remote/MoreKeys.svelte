@@ -38,6 +38,8 @@
   // The keypad shows Home, or Menu when the devices have no Home: the other one is here.
   const extraRoles = $derived<KeyRole[]>([
     ...(bindings.home && bindings.menu ? (['menu'] as const) : []),
+    ...(bindings.pageUp ? (['pageUp'] as const) : []),
+    ...(bindings.pageDown ? (['pageDown'] as const) : []),
     'guide',
     'info',
     'dvr',

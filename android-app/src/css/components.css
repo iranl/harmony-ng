@@ -123,7 +123,9 @@
   gap: 12px;
   box-sizing: border-box;
 }
-.row > :empty {
+/* an <input> is always :empty, a <textarea> while it has no text in the markup (typed text does not
+   count) and a <select> without options: without the exceptions a field directly in a row is hidden */
+.row > :empty:not(input):not(textarea):not(select) {
   display: none;
 }
 @media (max-width: 520px) {

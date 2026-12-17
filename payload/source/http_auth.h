@@ -6,8 +6,9 @@
 #include "cJSON.h"
 
 #define MAX_HTTP_USERS 16
-#define MAX_USERNAME_LEN 32
+#define MAX_USERNAME_LEN 64
 #define MAX_PASSWORD_LEN 64
+#define MAX_PASSWORD_BYTES 128 /* compute_ha1 hashes "user:realm:password" from a 256-byte buffer */
 #define MAX_AUTH_SESSIONS 32
 #define AUTH_SESSION_TTL 86400  /* 24 hours */
 #define HARMONY_AUTH_REALM "Harmony Hub"
@@ -49,6 +50,7 @@ extern "C" {
 #endif
 
 void compute_ha1(const char *username, const char *realm, const char *password, char ha1_out[65]);
+int http_auth_valid_username(const char *s);
 int load_user_accounts(struct user_account *users, int max_users, int *auth_enabled);
 int save_user_accounts(const struct user_account *users, int count, int auth_enabled);
 /* 1 when authentication is on (accounts exist and it is not switched off) */
@@ -110,7 +112,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
  * headers on a WebSocket). out_cred (HTTP_AUTH_CRED_MAX bytes, may be NULL) gets the credential
  * the role was given for, for http_auth_credential_role() to check again while the WebSocket
  * stays open. */
-#define HTTP_AUTH_CRED_MAX 128
+#define HTTP_AUTH_CRED_MAX 160
 enum http_role http_auth_check_ws_upgrade(const char *req, const char *client_ip,
                                           char *out_user, size_t out_user_len,
                                           char *out_cred, size_t out_cred_len);

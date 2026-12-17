@@ -828,6 +828,9 @@ def main() -> None:
     ap.add_argument("--force", "-f", action="store_true",
                     help="update: write the kernel and root file system also when the Hub's partitions hold them")
     ap.add_argument("--no-deploy", action="store_true", help="do not run build/deploy_hub.py afterwards")
+    ap.add_argument("--start-fresh", action="store_true",
+                    help="passed to build/deploy_hub.py: leave out the Logitech setup already on the Hub "
+                         "(a second-hand Hub's devices and activities)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation before installing or updating")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
     backup_location.add_option(ap)
@@ -864,12 +867,20 @@ def main() -> None:
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
-        print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install Harmony-NG."))
+        flag = " --start-fresh" if a.start_fresh else ""
+        if a.no_deploy and a.start_fresh:
+            print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG without the stock setup.")
+        elif a.no_deploy:
+            print("Done.")
+        else:
+            print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG.")
         return
     print("=== Harmony-NG (build/deploy_hub.py) ===")
     # the Hub holds these images now (or held them already): no second comparison by the deploy,
     # which would compare with its own folder, not with --files
     cmd = [sys.executable, str(deploy), a.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
+    if a.start_fresh:
+        cmd.append("--start-fresh")
     sys.exit(subprocess.call(cmd))
 
 

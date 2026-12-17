@@ -119,6 +119,14 @@ await t.check('plugin defaults at the plugin\'s place in the transport order', a
   assert.deepEqual(d2.commands.map(c => `${c.name}:${c.keyCode}`), ['POWERON:PLUGIN:demo-plug:mine', 'Home:PLUGIN:demo-plug:home']);
 });
 
+await t.check('a command sequence of the plugin stays one', async () => {
+  const macroSteps = [{ type: 'command', command: 'Home', stopOnError: true }, { type: 'delay', delay: 500 }];
+  const plug = { id: 'demo-plug', device_definition: { default_commands: [
+    { name: 'Home' }, { name: 'Wake', transport: 'macro', macroSteps }] } };
+  const d = tpl.buildDeviceFromTemplate(TPL, ['plugin'], {}, plug);
+  assert.deepEqual(d.commands.find(c => c.name === 'Wake'), { name: 'Wake', transport: 'macro', macroSteps });
+});
+
 await t.check('typed values: trimmed, host from a URL, whole numbers only', async () => {
   const T3 = { ...TPL, setup: { fields: [...TPL.setup.fields, { key: 'host', label: 'dup' }, { key: 'port2', type: 'number', min: 1, max: 65535 }] } };
   const v = tpl.setupValues(T3, { host: ' http://10.0.0.5/api ', port: '8080.5', psk: ' k ', port2: '70000' });

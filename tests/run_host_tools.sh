@@ -72,6 +72,8 @@ python3 "$SCRIPT_DIR/test_migrate_keep_transport.py"
 # tools/migrate_hub_configs.py: remote maps written compact, one the Hub would not read stops it
 python3 "$SCRIPT_DIR/test_migrate_map_size.py"
 python3 "$SCRIPT_DIR/test_root_hub_lan.py"
+# The release bundles (release.yml packaging step, fake build outputs): tools, documents, links
+python3 "$SCRIPT_DIR/test_release_bundle_docs.py"
 
 # Test groups of the host tools kept in their own files (tests/suite.d/*host-tools*.sh)
 for suite_part in "$SCRIPT_DIR"/suite.d/*host-tools*.sh; do

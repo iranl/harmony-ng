@@ -119,6 +119,7 @@ int main(void) {
     CHECK(m && cJSON_GetObjectItem(cJSON_GetObjectItem(m, "activities"), "7"), "slot 3 map saved again but hub_rf kept the old one");
 
     /* A touchscreen slot keeps the pushed map: its on-screen buttons are indexes into it */
+    g_paired_remotes[3].active = true;
     g_paired_remotes[3].model = REMOTE_MODEL_JUNIPER;
     mf = fopen("/data/harmony/remote_slot4_map.json", "w");
     if (mf) { fputs("{\"activities\":{\"5\":{}}}", mf); fclose(mf); }
@@ -132,6 +133,14 @@ int main(void) {
     rf_keymap_invalidate_map(4);
     m = get_remote_map_unlocked(4);
     CHECK(m && cJSON_GetObjectItem(cJSON_GetObjectItem(m, "activities"), "6"), "slot 4 kept the old map after the push");
+    /* with no remote paired any more there is no screen to match: a saved map counts at once
+     * (the API's keys, docs/API.md 4.12) */
+    g_paired_remotes[3].active = false;
+    rename("/data/harmony/remote_slot4_map.json", "/data/harmony/remote_slot4_map.old");
+    mf = fopen("/data/harmony/remote_slot4_map.json", "w");
+    if (mf) { fputs("{\"activities\":{\"8\":{}}}", mf); fclose(mf); }
+    m = get_remote_map_unlocked(4);
+    CHECK(m && cJSON_GetObjectItem(cJSON_GetObjectItem(m, "activities"), "8"), "unpaired slot 4 kept the old map");
 
     /* 1. The remote in slot 1 unpairs itself */
     for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {

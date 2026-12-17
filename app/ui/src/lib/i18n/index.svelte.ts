@@ -13,7 +13,7 @@ import en, { type Catalog, type Message, type MessageKey, type PluralMessage } f
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
-export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl';
+export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn';
 
 export interface LocaleInfo {
   /** Language code used in the catalogue filename and in `<html lang>`. */
@@ -32,12 +32,20 @@ export const LOCALES: readonly LocaleInfo[] = [
   { code: 'fr', name: 'Français' },
   { code: 'it', name: 'Italiano' },
   { code: 'nl', name: 'Nederlands' },
+  { code: 'nb', name: 'Norsk bokmål' },
+  { code: 'nn', name: 'Norsk nynorsk' },
 ];
 
 /** Key within the app storage prefix. */
 export const LOCALE_STORAGE_KEY = 'locale';
 
 type OtherLocale = Exclude<Locale, 'en'>;
+
+/**
+ * What showing a language does to the saved choice: `pick` saves it, `browser` clears it so the
+ * app follows the browser language, `startup` leaves the storage as it is.
+ */
+type Origin = 'pick' | 'browser' | 'startup';
 
 /** One lazy loader per non-English catalogue; Vite turns each into its own chunk. */
 const loaders: Record<OtherLocale, () => Promise<{ default: Catalog }>> = {
@@ -46,12 +54,22 @@ const loaders: Record<OtherLocale, () => Promise<{ default: Catalog }>> = {
   fr: () => import('./locales/fr'),
   it: () => import('./locales/it'),
   nl: () => import('./locales/nl'),
+  nb: () => import('./locales/nb'),
+  nn: () => import('./locales/nn'),
 };
 
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
 const isDevelopment = import.meta.env.DEV;
 
 let locale = $state<Locale>(DEFAULT_LOCALE);
+/** True while no language is saved, so the app shows the browser language. */
+let followingBrowser = $state(true);
+/** Whether the browser's `languagechange` is listened to (from the first `initLocale()`). */
+let watchingBrowser = false;
+/** Counts the browser's `languagechange` events, so a component reading the language reacts. */
+let browserLanguageChanges = $state(0);
+/** The latest `setLocale()` request while it is loading, 0 when none is. */
+let pickRequest = 0;
 // The catalogue is always replaced whole, never changed in place: no deep proxy is needed.
 let catalog = $state.raw<Catalog>(en);
 /** The selected language's catalogue, kept while a test shows another one. */
@@ -75,6 +93,14 @@ let parkedStartup: { next: Locale; catalog: Catalog } | null = null;
 /** The language currently shown. Reactive when read from a component or a template. */
 export function getLocale(): Locale {
   return locale;
+}
+
+/**
+ * True while no language is saved and the app follows the browser language. Reactive when read
+ * from a component or a template.
+ */
+export function isFollowingBrowser(): boolean {
+  return followingBrowser;
 }
 
 export function isLocale(value: unknown): value is Locale {
@@ -106,6 +132,15 @@ function interpolate(text: string, params: Readonly<Record<string, string | numb
 }
 
 /**
+ * The languages `Intl` gets for `code`, best first. Chromium has no number, date or name data for
+ * Nynorsk (its ICU keeps `nn` as an accept language only), and would fall back to the browser's
+ * language: Bokmål comes next instead. A browser with `nn` data keeps using it.
+ */
+export function intlLocales(code: Locale = locale): Locale[] {
+  return code === 'nn' ? ['nn', 'nb'] : [code];
+}
+
+/**
  * Picks the plural form with the rules of `rulesLocale`: the language the text is written in,
  * which is English for a fallback text.
  */
@@ -121,7 +156,7 @@ function selectPlural(
     }
     return interpolate(message.other, params);
   }
-  const category = new Intl.PluralRules(rulesLocale).select(count);
+  const category = new Intl.PluralRules(intlLocales(rulesLocale)).select(count);
   return interpolate(message[category] ?? message.other, params);
 }
 
@@ -158,14 +193,16 @@ async function loadCatalog(next: Locale): Promise<Catalog> {
   return next === 'en' ? en : (await loaders[next]()).default;
 }
 
-function show(next: Locale, nextCatalog: Catalog, persist: boolean): void {
+function show(next: Locale, nextCatalog: Catalog, origin: Origin): void {
   catalog = nextCatalog;
   selectedCatalog = nextCatalog;
   locale = next;
   if (typeof document !== 'undefined') {
     document.documentElement.lang = next;
   }
-  if (persist) storeLocale(next);
+  if (origin === 'pick') appStorage().set(LOCALE_STORAGE_KEY, next);
+  if (origin === 'browser') appStorage().remove(LOCALE_STORAGE_KEY);
+  if (origin !== 'startup') followingBrowser = origin === 'browser';
 }
 
 /** True when every request made after the start-up one has ended unapplied. */
@@ -181,7 +218,7 @@ function settleAfterStartup(request: number): void {
   if (startupRequest === 0 || request <= startupRequest) return;
   unappliedAfterStartup += 1;
   if (!parkedStartup || !onlyUnappliedSinceStartup()) return;
-  show(parkedStartup.next, parkedStartup.catalog, false);
+  show(parkedStartup.next, parkedStartup.catalog, 'startup');
   startupRequest = 0;
   parkedStartup = null;
 }
@@ -192,7 +229,7 @@ function settleAfterStartup(request: number): void {
  * changes nothing. A failed import throws before anything is touched. The start-up request is
  * the one exception, see {@link startupRequest}.
  */
-async function applyLocale(next: Locale, request: number, persist: boolean): Promise<boolean> {
+async function applyLocale(next: Locale, request: number, origin: Origin): Promise<boolean> {
   let nextCatalog: Catalog;
   try {
     nextCatalog = await loadCatalog(next);
@@ -202,7 +239,7 @@ async function applyLocale(next: Locale, request: number, persist: boolean): Pro
   }
 
   if (request === localeRequest || (request === startupRequest && onlyUnappliedSinceStartup())) {
-    show(next, nextCatalog, persist);
+    show(next, nextCatalog, origin);
     startupRequest = 0;
     parkedStartup = null;
     return true;
@@ -217,15 +254,22 @@ function readStoredLocale(): Locale | null {
   return isLocale(stored) ? stored : null;
 }
 
-function storeLocale(next: Locale): void {
-  appStorage().set(LOCALE_STORAGE_KEY, next);
+/** A browser language's code as the app names it: `no`, Norwegian without a written form, is Bokmål. */
+function baseLanguage(tag: string): string {
+  const base = tag.toLowerCase().split('-')[0];
+  return base === 'no' ? 'nb' : base;
 }
 
-function detectBrowserLocale(): Locale {
+/**
+ * The first browser language the app has, else English (`fr-CA` → `fr`). Reactive when read
+ * from a component, once `initLocale()` listens to the browser's changes.
+ */
+export function detectBrowserLocale(): Locale {
+  void browserLanguageChanges;
   if (typeof navigator === 'undefined') return DEFAULT_LOCALE;
   const tags = navigator.languages?.length ? navigator.languages : [navigator.language];
   for (const tag of tags) {
-    const base = tag.toLowerCase().split('-')[0];
+    const base = baseLanguage(tag);
     if (isLocale(base)) return base;
   }
   return DEFAULT_LOCALE;
@@ -239,13 +283,42 @@ function detectBrowserLocale(): Locale {
  * the stored choice untouched, and the error is rethrown. The language `initLocale()` is still
  * loading is the one exception: it is applied (not stored) when no later request was applied.
  *
- * @throws when `next` is not one of the six supported language codes, or when its catalogue
+ * @throws when `next` is not one of the supported language codes, or when its catalogue
  * cannot be loaded.
  */
 export async function setLocale(next: Locale): Promise<void> {
   if (!isLocale(next)) throw new Error(`Unsupported locale "${String(next)}".`);
   const request = ++localeRequest;
-  await applyLocale(next, request, true);
+  pickRequest = request;
+  try {
+    await applyLocale(next, request, 'pick');
+  } finally {
+    if (pickRequest === request) pickRequest = 0;
+  }
+}
+
+/**
+ * Forget the saved language and show the browser language, else English, as at a first start.
+ * It follows the same rules as {@link setLocale}: the last request wins, and a catalogue that
+ * fails to load keeps the current language and the saved choice, and rejects.
+ */
+export async function followBrowserLocale(): Promise<void> {
+  const request = ++localeRequest;
+  await applyLocale(detectBrowserLocale(), request, 'browser');
+}
+
+/**
+ * While no language is saved, a change of the browser (or system) language shows the new one.
+ * One that cannot be loaded keeps the language shown; Settings then offers "System" again. A
+ * language picked and still loading wins: the change is not followed then.
+ */
+function watchBrowserLanguage(): void {
+  if (watchingBrowser || typeof window === 'undefined') return;
+  watchingBrowser = true;
+  window.addEventListener('languagechange', () => {
+    browserLanguageChanges += 1;
+    if (followingBrowser && pickRequest === 0) followBrowserLocale().catch(() => undefined);
+  });
 }
 
 /**
@@ -253,29 +326,34 @@ export async function setLocale(next: Locale): Promise<void> {
  * The browser's choice is not persisted until the user picks a language. A concurrent
  * `setLocale` (or another `initLocale`) started later wins; when every later request ends
  * unapplied (failed, or replaced by a newer one), this language is shown after all (and the
- * promise may then already have resolved with the language shown before).
+ * promise may then already have resolved with the language shown before). From then on, while
+ * no language is saved, a change of the browser language is followed.
  *
  * @throws when the chosen language's catalogue cannot be loaded; the UI then stays in English.
  * Callers at start-up should catch it and go on.
  */
 export async function initLocale(): Promise<Locale> {
-  const next = readStoredLocale() ?? detectBrowserLocale();
+  watchBrowserLanguage();
+  const stored = readStoredLocale();
+  // Set now, so a start-up catalogue that fails does not show "System" for a saved language.
+  followingBrowser = stored === null;
+  const next = stored ?? detectBrowserLocale();
   const request = ++localeRequest;
   startupRequest = request;
   unappliedAfterStartup = 0;
   parkedStartup = null;
-  const applied = await applyLocale(next, request, false);
+  const applied = await applyLocale(next, request, 'startup');
   return applied ? next : getLocale();
 }
 
 /** Number in the current language, e.g. `1 234` in French and `1,234` in English. */
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
-  return new Intl.NumberFormat(locale, options).format(value);
+  return new Intl.NumberFormat(intlLocales(), options).format(value);
 }
 
 /** Date in the current language; pass `options` to choose date, time or both. */
 export function formatDate(value: Date | number, options?: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(locale, options).format(value);
+  return new Intl.DateTimeFormat(intlLocales(), options).format(value);
 }
 
 /** Relative time, e.g. `formatRelativeTime(-2, 'hour')` → "2 hours ago". */
@@ -284,7 +362,16 @@ export function formatRelativeTime(
   unit: Intl.RelativeTimeFormatUnit,
   options?: Intl.RelativeTimeFormatOptions,
 ): string {
-  return new Intl.RelativeTimeFormat(locale, options).format(value, unit);
+  return new Intl.RelativeTimeFormat(intlLocales(), options).format(value, unit);
+}
+
+/** A country's name in the current language (`DE` is "Germany"), or the code when `Intl` has none. */
+export function formatRegion(code: string): string {
+  try {
+    return new Intl.DisplayNames(intlLocales(), { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
 }
 
 /**

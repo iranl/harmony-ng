@@ -178,6 +178,26 @@ for (const layout of layouts) {
       await expect(page.getByRole('radio', { name: /Discrete/ })).toBeChecked();
     });
 
+    test('adds an input with the command that selects it, and saves the list', async ({ page }) => {
+      const hub = await fakeHub(page);
+      await page.goto('/#/devices/2001/settings');
+      const inputs = page.getByRole('region', { name: 'Inputs' });
+      await inputs.getByRole('button', { name: 'Add input' }).click();
+      const row = inputs.getByRole('group', { name: 'Input 1' });
+      await row.getByRole('textbox', { name: 'Input name' }).fill('HDMI 1');
+      await row.getByRole('combobox', { name: 'Command' }).selectOption('Input HDMI 1');
+      await page.getByRole('button', { name: 'Save' }).click();
+
+      await expect(page.getByText('Device settings saved.')).toBeVisible();
+      expect(hub.posts).toEqual([
+        [
+          'device-save',
+          { deviceId: '2001', inputs: [{ name: 'HDMI 1', command: 'Input HDMI 1' }] },
+        ],
+      ]);
+      await expect(row.getByRole('textbox', { name: 'Input name' })).toHaveValue('HDMI 1');
+    });
+
     test('asks before leaving with unsaved changes', async ({ page }) => {
       await fakeHub(page);
       await page.goto('/#/devices/2001/settings');

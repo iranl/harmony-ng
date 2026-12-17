@@ -26,6 +26,7 @@ async function fakeHub(page: Page) {
       wifi_ip: '192.0.2.10',
       wifi_ssid: 'HomeNet',
       wifi_fallbacks: [] as string[],
+      wifi_country: '',
       config: { eth_mode: 'dhcp', eth_netmask: '255.255.255.0', usb_wifi_setup: true },
       ifconfig: 'ath0      Link encap:Ethernet  HWaddr 02:00:00:00:00:02\n',
     } as Record<string, unknown> & { wifi_fallbacks: string[]; config: Record<string, unknown> },
@@ -46,15 +47,24 @@ async function fakeHub(page: Page) {
     sockets: [] as WebSocketRoute[],
   };
 
-  const mqttStatus = () => ({
-    ok: true,
-    enabled: hub.mqtt.enabled,
+  const broker = () => ({
     connected: true,
     broker: hub.mqtt.host,
     port: hub.mqtt.port,
     baseTopic: hub.mqtt.baseTopic,
-    haDiscovery: hub.mqtt.haDiscovery,
     v2: true,
+  });
+  // The snapshot's `mqtt_status` carries the two switches (docs/API.md 10.13a)...
+  const mqttStatus = () => ({
+    ok: true,
+    enabled: hub.mqtt.enabled,
+    haDiscovery: hub.mqtt.haDiscovery,
+    ...broker(),
+  });
+  // ...which `GET /api/mqtt-status` has only in `config` (8.1).
+  const mqttStatusAnswer = () => ({
+    ok: true,
+    ...broker(),
     defaultClientId: 'harmony_hub_00000000001',
     config: hub.mqtt,
   });
@@ -91,11 +101,15 @@ async function fakeHub(page: Page) {
       hub.network.wifi_ssid = body.ssid;
       return { ok: true, message: 'Wi-Fi settings verified and applied' };
     },
+    '/api/wifi-country': (body) => {
+      hub.network.wifi_country = body.country;
+      return { ok: true, country: body.country };
+    },
     '/api/wifi-forget': (body) => {
       hub.network.wifi_fallbacks = hub.network.wifi_fallbacks.filter((s) => s !== body.ssid);
       return { ok: true };
     },
-    '/api/mqtt-status': mqttStatus,
+    '/api/mqtt-status': mqttStatusAnswer,
     '/api/mqtt-save': (body) => {
       const { password, ...rest } = body;
       Object.assign(hub.mqtt, rest);
@@ -253,6 +267,29 @@ test.describe('Network page', () => {
       .click();
     await expect(page.getByText('None.')).toBeVisible();
     expect(hub.posts.at(-1)).toEqual({ path: '/api/wifi-forget', body: { ssid: 'HomeNet' } });
+  });
+
+  test('names the countries in Bokmål for Nynorsk, which Chromium has no names for', async ({
+    page,
+  }) => {
+    await fakeHub(page);
+    await page.addInitScript(() => localStorage.setItem('harmony-ng.locale', 'nn'));
+    await page.goto('/#/settings/network');
+    const country = page.getByRole('combobox', { name: 'Land eller region' });
+    await expect(country.getByRole('option', { name: 'Tyskland (DE)' })).toHaveCount(1);
+  });
+
+  test('sets the Wi-Fi country, named in the language of the page', async ({ page }) => {
+    const hub = await fakeHub(page);
+    await page.goto('/#/settings/network');
+    const country = page.getByRole('combobox', { name: 'Country or region' });
+    await expect(country).toHaveValue('');
+    await country.selectOption({ label: 'Norway (NO)' });
+    await page.getByRole('button', { name: 'Apply country' }).click();
+
+    await expect(page.getByText('Wi-Fi country updated.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Apply country' })).toBeDisabled();
+    expect(hub.posts.at(-1)).toEqual({ path: '/api/wifi-country', body: { country: 'NO' } });
   });
 });
 

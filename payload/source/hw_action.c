@@ -369,6 +369,7 @@ void hw_set_macro_handler(hw_macro_handler_t handler) {
 int g_dry_run = 0;
 
 __thread int g_live_remote_key = 0;
+__thread int g_macro_step = 0;
 __thread unsigned long long g_key_trace_rx_ms = 0;
 __thread unsigned long long g_key_trace_daemon_ms = 0;
 
@@ -1410,9 +1411,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
      * window runs from the arrival of the previous accepted press or tap: it used to run from
      * the end of the last send or release, which dropped a real quick second press. */
     /* A Home Assistant slider or select value is a new request, not a second press: a slider
-     * dragged sends its values in a burst, and the last one counts (12.4) */
+     * dragged sends its values in a burst, and the last one counts (12.4). A sequence's step
+     * is no pulse of a remote either: dropped, it would count as sent (g_macro_step) */
     int ha_valued = is_ha && ha_cmd.has_value;
-    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued) {
+    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !g_macro_step) {
         if (s_last_press_ms > 0 &&
             strcmp(s_last_press_dev, actual_dev_id) == 0 &&
             strcmp(s_last_press_cmd, debounce_cmd) == 0) {
@@ -1517,7 +1519,8 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             pthread_mutex_unlock(&s_hw_cmd_lock);
             printf("[!] BT command '%s' skipped: Device '%s' (%s) has no host paired\n",
                    command, dev_name[0] ? dev_name : "BT-Device", actual_dev_id);
-            return 0; /* Skip gracefully without failing activity switch */
+            /* Skip gracefully without failing activity switch */
+            return g_macro_step ? HW_ERR_BT_NO_HOST : 0;
         }
 
         char pipe_cmd[128] = {0};
@@ -1688,8 +1691,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         const char *actual_dev_id_str = target_id_str[0] ? target_id_str : target;
         /* MQTT-type devices: the pulse on the device's own topic (handler registered by
          * hub_mqtt), plus the button event on the daemon's bus */
-        if (g_mqtt_button_handler && action != HW_BTN_ACTION_RELEASE) {
-            g_mqtt_button_handler(actual_dev_id_str, dev_name, command);
+        ret = 0;
+        if (g_mqtt_button_handler && action != HW_BTN_ACTION_RELEASE &&
+            g_mqtt_button_handler(actual_dev_id_str, dev_name, command) != 0 && g_macro_step) {
+            ret = HW_ERR_MQTT_OFF;
         }
         /* The event as POST /api/button-press emits it for this request (press and release only:
          * a held key's repeats are not events). It used to be an HTTP request to the daemon's own
@@ -1707,7 +1712,6 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                 hub_events_emit(HUB_EV_BUTTON, ev);
             }
         }
-        ret = 0;
     } else if (keycode_str[0]) {
         ret = send_ir_command(target_dev, target_cmd, keycode_str, ir_ports, actual_dev_id, command, action, 1);
     } else {
@@ -1717,7 +1721,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
          * logs nothing (one line per key press, not one per beat of a held key) */
         if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
             printf("[!] Command '%s' of device '%s' not sent: it has no code\n", command, dev_name[0] ? dev_name : target);
-            s_last_press_ms = 0;
+            if (!g_macro_step) s_last_press_ms = 0;
         }
         ret = HW_ERR_NO_CODE;
     }
@@ -2439,12 +2443,13 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         clock_gettime(CLOCK_MONOTONIC, &ts);
         cJSON_AddNumberToObject(msg, "ts", (double)((uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL));
         if (config) {
-            /* A device with no "config" object goes as itself, but not its command list: the
-             * datagram outgrew the plugin's buffer and the fields after it were lost */
+            /* A device with no "config" object goes as itself, but not its command list nor its
+             * input list (up to 32 entries of 63-byte names): the datagram outgrew the plugin's
+             * 4 KB buffer and the fields after them were lost */
             cJSON *cfg = cJSON_CreateObject();
             const cJSON *it = NULL;
             cJSON_ArrayForEach(it, config) {
-                if (it->string && strcmp(it->string, "commands") != 0) {
+                if (it->string && strcmp(it->string, "commands") != 0 && strcmp(it->string, "inputs") != 0) {
                     cJSON_AddItemReferenceToObject(cfg, it->string, (cJSON *)it);
                 }
             }

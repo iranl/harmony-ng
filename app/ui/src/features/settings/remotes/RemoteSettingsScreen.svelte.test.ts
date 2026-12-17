@@ -115,6 +115,60 @@ describe('RemoteSettingsScreen', () => {
     expect(save()).toBeDisabled();
   });
 
+  it('sends each setting changed on the page under all its names', async () => {
+    const { posts } = setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await choose(/Language/, 'עברית');
+    await choose(/Night ends/, '06:00');
+    await choose(/Text size/, 'Extra large');
+    await choose(/Touch sensitivity/, 'High');
+    for (const name of [
+      /Confirm activity switch/,
+      /Number pad/,
+      /Touch buttons/,
+      /Wake on motion/,
+      /Power debug log/,
+    ]) {
+      await userEvent.click(screen.getByRole('switch', { name }));
+    }
+    expect(row(/Language/)).toHaveTextContent('עברית');
+    expect(row(/Night ends/)).toHaveTextContent('06:00');
+    expect(row(/Text size/)).toHaveTextContent('Extra large');
+    await userEvent.click(save());
+
+    expect(posts[0]?.body).toEqual({
+      ...remoteConfigFixture,
+      slot: 1,
+      language: 'he',
+      language_id: 6,
+      confirmActivity: false,
+      confirm_act: 0,
+      numpadEnabled: false,
+      nightEnd: 6,
+      night_end: 6,
+      fontSize: 'xlarge',
+      font_size: 2,
+      capButtonsEnabled: false,
+      cap_buttons: 0,
+      touchSensitivity: 3,
+      touch_sensitivity: 3,
+      gyroEnabled: false,
+      gyro: 0,
+      debugLogging: true,
+      debug_logging: 1,
+      powerDebug: true,
+      power_debug: 1,
+      // The settings left alone go back as they were read, under every name too.
+      no_screen: 0,
+      btn_backlight: 1,
+      night_start: 16,
+      touch: 1,
+      physical_nav: 0,
+      key_ack_enabled: 1,
+    });
+  });
+
   it('links the button map of the remote', async () => {
     setup();
     await screen.findByText('Harmony Ultimate · Slot 1');
@@ -227,7 +281,7 @@ describe('RemoteSettingsScreen', () => {
     expect(router.leavePending).toBe(true);
   });
 
-  it('keeps the form off while it saves, as the save reads the stored file again', async () => {
+  it('keeps the form off while it saves, and leaving waits for the save', async () => {
     const { http, router } = setup();
     await screen.findByText('Harmony Ultimate · Slot 1');
     let stored: (reply: { status: string; ok: boolean }) => void = () => {};
@@ -239,10 +293,13 @@ describe('RemoteSettingsScreen', () => {
     expect(screen.getByRole('switch', { name: /Number pad/ })).toBeDisabled();
     // The Hub has not stored the settings yet: Push still waits for them.
     expect(router.pushHeld).toBe(true);
+    await router.navigate('/settings/remotes');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
 
     stored({ status: 'saved_and_pushed', ok: true });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Brighter' })).toBeEnabled());
-    expect(router.pushHeld).toBe(false);
+    await waitFor(() => expect(router.path).toBe('/settings/remotes'));
+    expect(router.leavePending).toBe(false);
   });
 
   it('keeps the input and shows the Hub refusing a save', async () => {
