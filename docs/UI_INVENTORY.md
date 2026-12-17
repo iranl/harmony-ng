@@ -497,7 +497,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 17.01 | 📱 Saved Hubs: active mark, connect, edit, delete | `renderHubsList` | 🟡 no edit | 7.6 Hubs | ☑ #514 |
+| 17.01 | 📱 Saved Hubs: active mark, connect, edit, delete. Android normalizes older pasted HTTP addresses on read and matches saved profiles by ID first | `renderHubsList` | 🟡 no edit | 7.6 Hubs | ☑ #514 |
 | 17.02 | 📱 Scan the local subnet on port 8089, progress, cancel, add found Hubs | `scanNetwork`, `stopNetworkScan`, `detectLocalIp` | ❌ | 7.6 Hubs, 7.7 | ☑ #514 |
 | 17.03 | 📱 Add or edit: name, host, port, user and password (optional); test | `openEditHubModal` | 🟡 no user and password | 7.6 Hubs | ☑ #514 |
 | 17.04 | 📱 App token per Hub: signs in once, keeps a token, not the password; revokes it when the Hub is removed | `app_token.js` | ❌ | 7.7 | ☑ #514 |
