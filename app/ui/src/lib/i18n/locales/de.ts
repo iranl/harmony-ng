@@ -1800,10 +1800,8 @@ const de: Catalog = {
     running: 'Läuft',
     no_devices: 'Keine Geräte',
     steps: 'Schritte: {start} beim Einschalten, {stop} beim Ausschalten',
-    steps_power_off: {
-      one: '{count} Schritt, wenn alles ausgeschaltet wird',
-      other: '{count} Schritte, wenn alles ausgeschaltet wird',
-    },
+    steps_power_off:
+      'Schritte: {off} wenn alles ausgeschaltet wird, {leave} beim Verlassen von Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Schaltet alles aus',
     turn_off_all: 'Alles ausschalten',
@@ -2079,7 +2077,8 @@ const de: Catalog = {
     sequences_help: 'Schritte nach dem Einschalten der Geräte und vor dem Ausschalten.',
     review_question: 'Bereit zum Speichern?',
     review_help: 'Das speichert der Hub. Wähle eine Zeile, um sie zu ändern.',
-    power_off_help: 'Diese Schritte laufen jedes Mal, wenn alles ausgeschaltet wird.',
+    power_off_help:
+      'Schritte, die der Hub ausführt, wenn alles ausgeschaltet wird und wenn eine Aktivität aus Power Off startet.',
     next: 'Weiter: {step}',
     save: 'Aktion speichern',
     name: 'Name',
@@ -2116,6 +2115,12 @@ const de: Catalog = {
     turn_on_steps: 'Einschalten',
     turn_off_steps: 'Ausschalten',
     power_off_steps: 'Schritte beim Ausschalten',
+    power_off_enter_steps: 'Wenn alles ausgeschaltet wird',
+    power_off_enter_help:
+      'Diese Schritte laufen jedes Mal, wenn alles ausgeschaltet wird, nachdem der Hub die Geräte der laufenden Aktivität ausgeschaltet hat.',
+    power_off_leave_steps: 'Beim Verlassen von Power Off',
+    power_off_leave_help:
+      'Diese Schritte laufen einmal, wenn Sie eine Aktivität aus Power Off starten, bevor der Hub deren Geräte einschaltet und ihre eigenen Schritte sendet. Nutzen Sie sie, um einzuschalten, was jede Aktivität braucht, etwa eine smarte Steckdose, den Fernseher oder den Receiver.',
     turn_on_help: 'Gesendet, nachdem der Hub die Geräte eingeschaltet hat.',
     turn_off_help: 'Gesendet, bevor der Hub die Geräte ausschaltet.',
     test_live: 'Live testen',

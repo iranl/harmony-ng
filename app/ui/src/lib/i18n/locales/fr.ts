@@ -1787,10 +1787,7 @@ const fr: Catalog = {
     running: 'En cours',
     no_devices: 'Aucun appareil',
     steps: 'Étapes : {start} à l’allumage, {stop} à l’extinction',
-    steps_power_off: {
-      one: '{count} étape quand tout s’éteint',
-      other: '{count} étapes quand tout s’éteint',
-    },
+    steps_power_off: 'Étapes : {off} quand tout s’éteint, {leave} en quittant Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Éteint tout',
     turn_off_all: 'Tout éteindre',
@@ -2068,7 +2065,8 @@ const fr: Catalog = {
     sequences_help: 'Étapes envoyées après l’allumage des appareils, et avant leur extinction.',
     review_question: 'Prêt à enregistrer ?',
     review_help: 'Voici ce que le Hub va enregistrer. Choisissez une ligne pour la modifier.',
-    power_off_help: 'Ces étapes s’exécutent chaque fois que tout s’éteint.',
+    power_off_help:
+      'Étapes que le Hub exécute quand tout s’éteint, et quand une activité démarre depuis Power Off.',
     next: 'Suivant : {step}',
     save: 'Enregistrer l’activité',
     name: 'Nom',
@@ -2105,6 +2103,12 @@ const fr: Catalog = {
     turn_on_steps: 'Allumage',
     turn_off_steps: 'Extinction',
     power_off_steps: 'Étapes d’extinction générale',
+    power_off_enter_steps: 'Quand tout s’éteint',
+    power_off_enter_help:
+      'Ces étapes s’exécutent chaque fois que tout s’éteint, après que le Hub a éteint les appareils de l’activité en cours.',
+    power_off_leave_steps: 'En quittant Power Off',
+    power_off_leave_help:
+      'Ces étapes s’exécutent une fois quand vous démarrez une activité depuis Power Off, avant que le Hub allume ses appareils et envoie ses propres étapes. Servez-vous-en pour alimenter ce dont toutes les activités ont besoin, comme une prise connectée, la TV ou l’ampli.',
     turn_on_help: 'Envoyées après que le Hub a allumé les appareils.',
     turn_off_help: 'Envoyées avant que le Hub éteigne les appareils.',
     test_live: 'Tester en direct',

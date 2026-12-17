@@ -522,7 +522,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     send.mockRestore();
   });
 
-  it('tests the Power Off steps live', async () => {
+  it('tests each Power Off sequence live', async () => {
     const { http } = open({ id: '-1' });
     await screen.findByText('Step 1 of 2');
     await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
@@ -532,6 +532,18 @@ describe('ActivityEditorScreen, an existing activity', () => {
       '/api/activity-test-sequence',
       { steps: [{ type: 'Delay', deviceId: '0', command: '', delay: 1000 }] },
       { timeoutMs: 12000 + 1000 },
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: 'When leaving Power Off' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/api/activity-test-sequence',
+      { steps: Array(2).fill({ type: 'Delay', deviceId: '0', command: '', delay: 1000 }) },
+      { timeoutMs: 12000 + 2000 },
     );
   });
 
@@ -615,19 +627,51 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves[0]).toMatchObject({ name: 'Music (copy)', order: 3, deviceIds: ['1'] });
   });
 
-  it('edits the Power Off steps on their own', async () => {
+  it('edits both Power Off sequences on their own, each with what it does', async () => {
     const { saves } = open({ id: '-1' });
 
     expect(await screen.findByText('Step 1 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'When everything turns off' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText(/each time everything turns off, after the Hub/)).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+
+    await userEvent.click(screen.getByRole('tab', { name: 'When leaving Power Off' }));
+    expect(screen.getByText(/once when you start any activity from Power Off/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'TV');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'PowerOn');
     await next('Next: Review');
+    expect(
+      screen.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
+    ).toBeInTheDocument();
     await next('Save activity');
 
     expect(saves[0]).toMatchObject({
       id: '-1',
       name: 'PowerOff',
       startSequence: [{ type: 'Delay', delay: 1000 }],
+      stopSequence: [{ type: 'Command', deviceId: '3', command: 'PowerOn' }],
     });
+  });
+
+  it('names the Power Off sequence a problem is in', async () => {
+    const powerOff: Activity = {
+      ...music,
+      id: '-1',
+      name: 'PowerOff',
+      deviceIds: [],
+      startSequence: [],
+      stopSequence: [{ type: 'Command', deviceId: '3', command: '' }],
+    };
+    open({ id: '-1' }, fakeHub([powerOff]));
+    await userEvent.click(await screen.findByRole('button', { name: 'Next: Review' }));
+
+    expect(
+      await screen.findByText('When leaving Power Off, step 1: choose a command.'),
+    ).toBeInTheDocument();
   });
 
   it('says so when the activity is no longer on the Hub', async () => {

@@ -1783,10 +1783,7 @@ const nl: Catalog = {
     running: 'Actief',
     no_devices: 'Geen apparaten',
     steps: 'Stappen: {start} bij aan, {stop} bij uit',
-    steps_power_off: {
-      one: '{count} stap als alles uitgaat',
-      other: '{count} stappen als alles uitgaat',
-    },
+    steps_power_off: 'Stappen: {off} als alles uitgaat, {leave} bij het verlaten van Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Schakelt alles uit',
     turn_off_all: 'Alles uitschakelen',
@@ -2064,7 +2061,8 @@ const nl: Catalog = {
       'Stappen die worden verstuurd nadat de apparaten aan zijn, en voordat ze uitgaan.',
     review_question: 'Klaar om op te slaan?',
     review_help: 'Dit slaat de Hub op. Kies een regel om hem te wijzigen.',
-    power_off_help: 'Deze stappen lopen telkens als alles uitgaat.',
+    power_off_help:
+      'Stappen die de Hub uitvoert als alles uitgaat, en als een activiteit vanuit Power Off start.',
     next: 'Volgende: {step}',
     save: 'Activiteit opslaan',
     name: 'Naam',
@@ -2101,6 +2099,12 @@ const nl: Catalog = {
     turn_on_steps: 'Aanzetten',
     turn_off_steps: 'Uitschakelen',
     power_off_steps: 'Stappen bij alles uit',
+    power_off_enter_steps: 'Als alles uitgaat',
+    power_off_enter_help:
+      'Deze stappen lopen telkens als alles uitgaat, nadat de Hub de apparaten van de lopende activiteit heeft uitgezet.',
+    power_off_leave_steps: 'Bij het verlaten van Power Off',
+    power_off_leave_help:
+      'Deze stappen lopen één keer als je een activiteit vanuit Power Off start, voordat de Hub de apparaten ervan aanzet en de eigen stappen verstuurt. Gebruik ze om aan te zetten wat elke activiteit nodig heeft, zoals een slimme stekker, de tv of de receiver.',
     turn_on_help: 'Verstuurd nadat de Hub de apparaten heeft aangezet.',
     turn_off_help: 'Verstuurd voordat de Hub de apparaten uitschakelt.',
     test_live: 'Live testen',

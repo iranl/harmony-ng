@@ -1747,10 +1747,7 @@ const en = {
     running: 'Running',
     no_devices: 'No devices',
     steps: 'Steps: {start} on, {stop} off',
-    steps_power_off: {
-      one: '{count} step when everything turns off',
-      other: '{count} steps when everything turns off',
-    },
+    steps_power_off: 'Steps: {off} when everything turns off, {leave} when leaving Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Turns everything off',
     turn_off_all: 'Turn everything off',
@@ -2021,7 +2018,8 @@ const en = {
     sequences_help: 'Steps sent after the devices are on, and before they turn off.',
     review_question: 'Ready to save?',
     review_help: 'This is what the Hub will store. Choose a line to change it.',
-    power_off_help: 'These steps run each time everything turns off.',
+    power_off_help:
+      'Steps the Hub runs when everything turns off, and when an activity starts from Power Off.',
     next: 'Next: {step}',
     save: 'Save activity',
     name: 'Name',
@@ -2057,6 +2055,12 @@ const en = {
     turn_on_steps: 'Turn on',
     turn_off_steps: 'Turn off',
     power_off_steps: 'Power-off steps',
+    power_off_enter_steps: 'When everything turns off',
+    power_off_enter_help:
+      'These steps run each time everything turns off, after the Hub turned off the devices of the activity that ran.',
+    power_off_leave_steps: 'When leaving Power Off',
+    power_off_leave_help:
+      'These steps run once when you start any activity from Power Off, before the Hub turns that activity’s devices on and sends its own steps. Use them to power what every activity needs, such as a smart plug, the TV or the receiver.',
     turn_on_help: 'Sent after the Hub turned the devices on.',
     turn_off_help: 'Sent before the Hub turns the devices off.',
     test_live: 'Test live',
