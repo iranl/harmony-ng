@@ -8,11 +8,25 @@
 # 192.168.2.2 (a PC set to that static address works too).
 G=/sys/kernel/config/usb_gadget/remote
 
-# udhcpd_alive PID: PID is a udhcpd that still runs. A stale pid file may name another program
-# now, and a killed udhcpd can stay a while as a zombie, which keeps its /proc entry and name.
+# udhcpd_alive PID IFACE: PID is a udhcpd that still runs, for IFACE. A stale pid file may name
+# another program now, or another interface's udhcpd, and a killed udhcpd can stay a while as a
+# zombie, which keeps its /proc entry and name.
 udhcpd_alive() {
     [ -n "$1" ] && [ "$(cat "/proc/$1/comm" 2>/dev/null)" = udhcpd ] &&
-        ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status" 2>/dev/null
+        ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status" 2>/dev/null &&
+        tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" | grep -q "udhcpd\.$2\.conf"
+}
+
+# udhcpd_end PID IFACE: stops it and waits until it is gone; one that is still there after 5 s
+# gets SIGKILL. An exiting udhcpd deletes its pid file, and would then take a new one's pid with it.
+udhcpd_end() {
+    kill "$1" 2>/dev/null
+    n=0
+    while udhcpd_alive "$1" "$2" && [ $n -lt 30 ]; do
+        [ $n = 25 ] && kill -9 "$1" 2>/dev/null
+        sleep 0.2
+        n=$((n + 1))
+    done
 }
 
 case "$1" in
@@ -82,14 +96,11 @@ start)
         printf 'start 192.168.2.2\nend 192.168.2.2\ninterface %s\nlease_file %s\npidfile %s\noption subnet 255.255.255.0\n' \
             "$iface" "$leases" "$pid" > "$conf"
         # A udhcpd that still serves this interface stays. On new interfaces the old one serves
-        # nothing: it goes, and the new one starts only once it is gone, since a udhcpd that exits
-        # deletes the pid file, which would then lose the new one's pid.
+        # nothing: it goes before the new one starts.
         old=$(cat "$pid" 2>/dev/null)
-        if udhcpd_alive "$old"; then
+        if udhcpd_alive "$old" "$iface"; then
             [ $bound = 0 ] && continue
-            kill "$old" 2>/dev/null
-            n=0
-            while udhcpd_alive "$old" && [ $n -lt 5 ]; do sleep 1; n=$((n + 1)); done
+            udhcpd_end "$old" "$iface"
         fi
         udhcpd "$conf"
     done
@@ -97,7 +108,8 @@ start)
 stop)
     for pid in /var/run/udhcpd.*.pid; do
         old=$(cat "$pid" 2>/dev/null)
-        udhcpd_alive "$old" && kill "$old" 2>/dev/null
+        iface=${pid##*/udhcpd.}
+        udhcpd_alive "$old" "${iface%.pid}" && kill "$old" 2>/dev/null
     done
     [ -d $G ] || exit 0
     echo "" > $G/UDC 2>/dev/null
