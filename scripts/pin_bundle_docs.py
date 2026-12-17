@@ -23,8 +23,8 @@ from urllib.parse import unquote
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 REPO = "iranl/harmony-ng"
-# ](target), ](target "title"), src="target", href="target"
-LINK = re.compile(r"""(?P<pre>\]\(\s*|\b(?:src|href)=["'])(?P<target>[^)\s"']+)""")
+# ](target), ](target "title"), src="target", srcset="target" (one image), href="target"
+LINK = re.compile(r"""(?P<pre>\]\(\s*|\b(?:src(?:set)?|href)=["'])(?P<target>[^)\s"']+)""")
 # [name]: target (a footnote "[^1]: text" is none)
 REFERENCE = re.compile(r"^[ \t>]*\[[^\]^][^\]]*\]:[ \t]*(?P<target>\S+)", re.M)
 # Code is left alone: fenced blocks, then `inline code` on one line

@@ -1,7 +1,8 @@
 # Harmony-NG app design
 
-Design document, version 0.2 (2026-11-30). Status: starting draft for roadmap phase 5 (discussion
-#314), open to revision and contributions. Not implemented.
+Design document, version 0.2 (2026-11-30) for roadmap phase 5 (discussion #314), open to revision
+and contributions. Status: the web app (`app/ui`) is built and is the Hub's default page; the
+[parity report](PARITY_REPORT.md) lists what is missing. The Android, iOS and desktop apps are open.
 
 One design for every Harmony-NG client: the web app the Hub serves, and the same app as an
 Android, iOS and desktop app. It covers identity, tokens, layout, every screen, components,
@@ -425,8 +426,9 @@ be left and returned to, and say plainly when the room will be interrupted.
 
 ## 13. Languages
 
-- Six languages today (English, German, Spanish, French, Italian, Dutch); every string goes
-  through the language files, including this design's new ones. No text in images.
+- Eight languages today (English, German, Spanish, French, Italian, Dutch, Norwegian Bokmål and
+  Nynorsk); every string goes through the language files, including this design's new ones. No
+  text in images.
 - One term list for the whole app (Activity, Device, Command, Input, Remote, Hub, Turn off,
   Fix it), translated once and reused. Command names (`PowerOn`, `InputHdmi2`) are data, shown
   as they are.
@@ -500,7 +502,7 @@ has, then it and `frontend/` are retired.
 - open on what is running, with Turn off one tap away;
 - show the command behind every key and the state behind every device;
 - keep every function reachable from the four tabs in three taps or fewer;
-- write new strings in all six languages in the same change.
+- write new strings in all eight languages in the same change.
 
 **Don't**
 - add a colour, radius or type size outside the tokens;

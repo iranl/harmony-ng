@@ -61,21 +61,22 @@ The Hub uses JFFS2 on SPI NOR flash, which is shared with the CC2544 RF transcei
 ## User Guide
 
 ### Accessing the Marketplace
-Open the Harmony-NG Web UI or Android Companion App:
-1. Tap the **Menu Drawer** in the upper left.
-2. Select **Plugins & Marketplace** (or tap the **Plugins & Marketplace** card on the Settings Overview screen).
+Open the web app (`http://<YOUR_HUB_IP>:8089`) and go to **Settings**, **Plugins**.
+
+In the legacy web UI (`/index.html`) and the Android companion app: tap the **Menu Drawer** in the upper left and select **Plugins & Marketplace** (or the card on the Settings Overview screen).
 
 ### Installing & Managing Plugins
-The Plugins view has three tabs:
+The Plugins page has three tabs, **Installed**, **Marketplace** and **Repositories**:
 - **Installed**: Shows all installed plugin daemons, their running state, PID, version, and controls:
-  - **Enable / Disable Toggle**: Disabling a plugin prevents it from starting on boot.
+  - **Enabled** (Starts with the Hub): Disabling a plugin prevents it from starting on boot.
   - **Start / Stop / Restart**: Instantly control the live process.
   - **Uninstall**: Stops the daemon and removes its folder, its state in `/data/harmony/plugin-data/<id>` (pairing keys) and its log. Refused while a device uses the plugin.
 - **Marketplace**: Browse community plugins from configured repositories.
   - Click **Install** for 1-click installation.
-  - If a newer version is released, an **Update** button appears automatically.
-  - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the WebUI downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
-- **Upload Archive**: Click **Upload Archive (.tar.gz)** in the top bar to install a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
+  - If a newer version is released, an **Update to v…** button appears automatically.
+  - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the web app downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
+- **Repositories**: The catalogs the marketplace reads. Paste the address of a `repository.json` and click **Add repository**.
+- **Upload an archive**: In the web app, use **Upload an archive** under **Install another way**; in the legacy web UI, click **Upload Archive (.tar.gz)** in the top bar. It installs a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
 - **Authentication**: a plugin runs as root on the Hub. Install, pull and repository changes are refused (HTTP 403) while authentication is off. All plugin routes, `GET /api/plugins` included, need the admin role.
 - **Space**. The complete download and unpacked files still have to fit in temporary storage. The Hub stages the replacement beside the installed version and keeps a 256 KiB reserve on the plugin partition. Only one install can run at a time (HTTP 409 for a second one).
 
@@ -578,7 +579,7 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
 }
 ```
 
-Users can simply paste your repository URL into the **Repositories** tab in their WebUI or Android App to install your plugin.
+Users paste your repository URL into the **Repositories** tab (web app: **Settings**, **Plugins**) and then install your plugin from the **Marketplace** tab.
 
 **Unpacked size** *(optional)*: `unpacked_bytes` (a non-negative integer, in bytes) is the total
 size of the files in the archive at `download_url`, the figure the Hub adds up from `tar -tvzf`
