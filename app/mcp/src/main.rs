@@ -15,6 +15,7 @@ use std::{ffi::OsString, net::SocketAddr};
 const USAGE: &str = "\
 Usage: hng-mcp [--config PATH] [--enable-controls] [--http [ADDR]] [--allow-lan]
                [--allowed-host NAME]... [--allowed-origin ORIGIN]...
+       hng-mcp --discover
 
   --config PATH          Owner policy (JSON): Hubs, addresses, unit ids and grants.
   --enable-controls      Allow the activity grants in the config. Off by default.
@@ -23,12 +24,15 @@ Usage: hng-mcp [--config PATH] [--enable-controls] [--http [ADDR]] [--allow-lan]
   --allow-lan            Allow a non-loopback ADDR. Requires HNG_MCP_HTTP_TOKEN.
   --allowed-host NAME    Extra Host header value clients use (name or address).
   --allowed-origin URL   Browser origin allowed to call the server (scheme://host:port).
+  --discover             Print the unit id and address of each Harmony-NG Hub that answers
+                         on mDNS, for the config, and exit.
 ";
 
 #[derive(Debug, Default)]
 struct Args {
     config: Option<OsString>,
     controls: bool,
+    discover: bool,
     http: Option<http::Options>,
 }
 
@@ -47,6 +51,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.config = Some(args.next().ok_or("--config needs a path")?);
             }
             Some("--enable-controls") => out.controls = true,
+            Some("--discover") => out.discover = true,
             Some("--http") => {
                 want_http = true;
                 if let Some(next) = args.peek().and_then(|a| a.to_str()) {
@@ -75,6 +80,9 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
     if http_only && !want_http {
         return Err("--allow-lan, --allowed-host and --allowed-origin need --http".into());
     }
+    if out.discover && (want_http || out.config.is_some() || out.controls) {
+        return Err("--discover takes no other option".into());
+    }
     out.http = want_http.then_some(http);
     Ok(out)
 }
@@ -90,6 +98,9 @@ fn fail(message: &str) -> ! {
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() {
     let args = parse(std::env::args_os().skip(1)).unwrap_or_else(|e| fail(&e));
+    if args.discover {
+        std::process::exit(discover());
+    }
     let cfg = match &args.config {
         None => Config::default(),
         Some(path) => {
@@ -116,6 +127,34 @@ async fn main() {
     if let Err(e) = result {
         eprintln!("hng-mcp: {e}");
         std::process::exit(1);
+    }
+}
+
+/// Lists the Hubs that answer on mDNS, one line each, for writing the config.
+fn discover() -> i32 {
+    use identity::Finder;
+    match identity::Mdns.find() {
+        Err(e) => {
+            eprintln!("hng-mcp: {}", e.message);
+            1
+        }
+        Ok(seen) if seen.is_empty() => {
+            eprintln!("hng-mcp: no Harmony-NG Hub answered. Check that mDNS is on in the Hub's settings and that multicast reaches this computer.");
+            1
+        }
+        Ok(seen) => {
+            for s in seen {
+                let addresses: Vec<String> = s.addresses.iter().map(|a| a.to_string()).collect();
+                println!(
+                    "unit_id={} address={} auth={} firmware={}",
+                    s.unit_id.as_deref().unwrap_or("?"),
+                    addresses.join(","),
+                    s.auth.map_or("?".into(), |a| a.to_string()),
+                    s.firmware.as_deref().unwrap_or("?"),
+                );
+            }
+            0
+        }
     }
 }
 
@@ -156,5 +195,7 @@ mod arg_tests {
         assert!(p(&["--http", "nonsense"]).is_err());
         assert!(p(&["--config", "a", "--config", "b"]).is_err());
         assert!(p(&["--fingerprint-usb"]).is_err());
+        assert!(p(&["--discover"]).unwrap().discover);
+        assert!(p(&["--discover", "--http"]).is_err());
     }
 }

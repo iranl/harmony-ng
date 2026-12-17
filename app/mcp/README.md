@@ -35,7 +35,7 @@ Create a JSON file outside Git and cloud storage. It lists each Hub by an alias 
 ```
 
 - `address`: the Hub's private IPv4 address. Reserve it in your router's DHCP settings.
-- `unit_id`: the Hub's own id. `hng hub discover` (the command-line tool in `app/cli`) prints it as `unit id`, and `GET /api/status` reports it as `hub_id`. Before every request the server checks that the Hub at `address` reports this id, so a device that took over the address gets no command and its answers are not returned.
+- `unit_id`: the Hub's own id. `hng-mcp --discover` prints it with the address of each Hub that answers on mDNS (as does `hng hub discover` in `app/cli`), and `GET /api/status` reports it as `hub_id`. Before every request the server checks that the Hub at `address` reports this id, so a device that took over the address gets no command and its answers are not returned.
 - `blocked_addresses` (optional): addresses no entry may use, as a guard against typing a router's or a NAS's address.
 
 Without `--config` no Hub is enrolled, and only `harmony_hubs` and `harmony_discover` do anything.
