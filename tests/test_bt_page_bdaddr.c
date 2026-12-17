@@ -10,7 +10,11 @@
  *   - another manufacturer: the page is dropped (nothing sent) and the next page is not busy
  *   - without a spoof address no vendor command is sent, whatever the controller
  *   - a page with no Connection Complete ends at its timer and restores the address
- *   - a spoof command the stack does not send drops the page */
+ *   - a spoof command the stack does not send drops the page
+ *   - the controller's own address from bt_bd_addr.conf (a Raspberry Pi's Broadcom chip starts
+ *     with a placeholder address): the file is read only when it holds one address that is not
+ *     zero, and the command BTstack sends at power on fits the controller (Write_BD_ADDR on
+ *     Broadcom, BCCMD on CSR, Read_BD_ADDR and a log line on any other) */
 #define TEST_DIR "/tmp/hng_bt_page_test"
 #define DAEMON_PORT 9246 /* nothing listens */
 #include "bt_fake_btstack.h"
@@ -124,6 +128,52 @@ int main(void) {
     execute_btstack_cmd("bt_page " TARGET_STR);
     CHECK(s_hci_n == 1 && is_create_connection(0), "the next page is not busy");
     complete_page();
+
+    printf("[-] bt_bd_addr.conf\n");
+    static const uint8_t CONF[6] = {0xB8, 0x27, 0xEB, 0x01, 0x02, 0x03};
+    bd_addr_t got = {0};
+    unlink(BT_BD_ADDR_FILE);
+    CHECK(!bt_bd_addr_conf_read(got), "no file: no address");
+    const char *bad[] = {"", "\n", "b8:27:eb:01:02\n", "b8:27:eb:01:02:03:04\n", "00:00:00:00:00:00\n",
+                         "not an address\n"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        FILE *f = fopen(BT_BD_ADDR_FILE, "w");
+        fputs(bad[i], f);
+        fclose(f);
+        CHECK(!bt_bd_addr_conf_read(got), "not used: \"%.*s\"", (int)strcspn(bad[i], "\n"), bad[i]);
+    }
+    FILE *cf = fopen(BT_BD_ADDR_FILE, "w");
+    fputs("b8:27:eb:01:02:03\n", cf);
+    fclose(cf);
+    CHECK(bt_bd_addr_conf_read(got) && memcmp(got, CONF, 6) == 0, "b8:27:eb:01:02:03 is read");
+
+    uint8_t cmd[64];
+    bd_addr_t conf;
+    memcpy(conf, CONF, 6);
+    const uint16_t bcm[] = {BLUETOOTH_COMPANY_ID_BROADCOM_CORPORATION, BLUETOOTH_COMPANY_ID_CYPRESS_SEMICONDUCTOR,
+                            BLUETOOTH_COMPANY_ID_INFINEON_TECHNOLOGIES_AG};
+    for (size_t i = 0; i < sizeof(bcm) / sizeof(bcm[0]); i++) {
+        s_fake_manufacturer = bcm[i];
+        memset(cmd, 0xEE, sizeof(cmd));
+        bt_bd_addr_set_command(conf, cmd);
+        bool ok = cmd[0] == 0x01 && cmd[1] == 0xFC && cmd[2] == 6;
+        for (int k = 0; k < 6; k++) ok = ok && cmd[3 + k] == CONF[5 - k];
+        CHECK(ok, "manufacturer 0x%04x: Write_BD_ADDR with the address in HCI order", bcm[i]);
+    }
+    s_fake_manufacturer = BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO;
+    memset(cmd, 0xEE, sizeof(cmd));
+    bt_bd_addr_set_command(conf, cmd);
+    CHECK(cmd[0] == 0x00 && cmd[1] == 0xFC && cmd[2] == 25 && cmd[20] == CONF[3] && cmd[27] == CONF[0],
+          "CSR: the BCCMD write");
+    s_fake_manufacturer = 0x005D; /* Realtek */
+    memset(cmd, 0xEE, sizeof(cmd));
+    bt_bd_addr_set_command(conf, cmd);
+    CHECK(cmd[0] == 0x09 && cmd[1] == 0x10 && cmd[2] == 0, "another controller: Read_BD_ADDR instead");
+    char logbuf[8192] = "";
+    FILE *lf = fopen(LOG_FILE, "r");
+    if (lf) { size_t n = fread(logbuf, 1, sizeof(logbuf) - 1, lf); logbuf[n] = '\0'; fclose(lf); }
+    CHECK(strstr(logbuf, "manufacturer 0x005d) cannot change its address") != NULL, "and the log says so");
+    unlink(BT_BD_ADDR_FILE);
 
     if (s_fail) {
         printf("[-] test_bt_page_bdaddr: FAILED\n");

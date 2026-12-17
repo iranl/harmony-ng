@@ -11,6 +11,9 @@
 #ifndef TLV_DB_PATH
 #define TLV_DB_PATH "/data/harmony/btstack_keys.tlv"
 #endif
+#ifndef BT_BD_ADDR_FILE
+#define BT_BD_ADDR_FILE "/data/harmony/bt_bd_addr.conf"
+#endif
 /* A command left in CMD_FILE longer than this is not run: it was written while hub_btstack was
  * not running (hub_send_btstack_cmd falls back to the file), maybe long ago */
 #define CMD_FILE_MAX_AGE_S 10
@@ -203,6 +206,34 @@ static int bd_addr_cmd(const bd_addr_t a, uint8_t *pkt) {
     default:
         return 0;
     }
+}
+
+int bt_bd_addr_conf_read(bd_addr_t out) {
+    FILE *f = fopen(BT_BD_ADDR_FILE, "r");
+    if (!f) return 0;
+    char line[64] = "";
+    int ok = fgets(line, sizeof(line), f) != NULL;
+    fclose(f);
+    if (!ok) return 0;
+    line[strcspn(line, " \t\r\n")] = '\0';
+    bd_addr_t a;
+    if (strlen(line) != 17 || !parse_bd_addr(line, a)) return 0;
+    static const bd_addr_t zero = {0};
+    if (memcmp(a, zero, 6) == 0) return 0;
+    memcpy(out, a, 6);
+    return 1;
+}
+
+void bt_bd_addr_set_command(bd_addr_t addr, uint8_t *cmd) {
+    char msg[128];
+    if (bd_addr_cmd(addr, cmd) > 0) {
+        snprintf(msg, sizeof(msg), "BD_ADDR: setting %s (from %s)", bd_addr_to_str(addr), BT_BD_ADDR_FILE);
+    } else {
+        cmd[0] = 0x09; cmd[1] = 0x10; cmd[2] = 0; /* Read_BD_ADDR */
+        snprintf(msg, sizeof(msg), "BD_ADDR: this controller (manufacturer 0x%04x) cannot change its "
+                 "address, %s not used", hci_get_manufacturer(), BT_BD_ADDR_FILE);
+    }
+    log_msg(msg);
 }
 
 static void bt_page_restore_addr(void) {

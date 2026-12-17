@@ -15,7 +15,8 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
     "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
     && "$BUILD_DIR/test_bt_forget_host_cmd"
 # bt_page <target> [spoof]: the command that changes BD_ADDR for the page fits the controller (CSR
-# BCCMD on the Hub, Write_BD_ADDR on Broadcom/Cypress/Infineon), none known drops the page
+# BCCMD on the Hub, Write_BD_ADDR on Broadcom/Cypress/Infineon), none known drops the page; the
+# controller's own address from bt_bd_addr.conf and the command BTstack sends for it at power on
 build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_page_bdaddr" "$SCRIPT_DIR/test_bt_page_bdaddr.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \

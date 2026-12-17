@@ -45,6 +45,7 @@
 #define CURRENT_ACT_FILE TEST_DIR "/current_activity"
 #define TARGET_FILE TEST_DIR "/bt_remote_target"
 #define TLV_DB_PATH TEST_DIR "/btstack_keys.tlv"
+#define BT_BD_ADDR_FILE TEST_DIR "/bt_bd_addr.conf"
 #define DEBUG_LOG_CONFIG TEST_DIR "/debug_logging.conf"
 #define BT_DEBUG_FLAG TEST_DIR "/bt_remote_debug"
 #define CMD_FILE TEST_DIR "/hub_btstack_cmd"
