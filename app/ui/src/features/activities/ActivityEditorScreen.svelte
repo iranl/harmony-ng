@@ -20,7 +20,7 @@
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
-  import type { ActivityStep, Device } from '../../lib/services/types';
+  import type { Activity, ActivityStep, Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
   import {
     checkDraft,
@@ -114,24 +114,35 @@
     draft = structuredClone($state.snapshot(from)) as ActivityDraft;
   }
 
-  async function load(): Promise<void> {
+  /** The Hub's activities, read for the address opened as `address`. */
+  interface Read {
+    readonly address: number;
+    readonly activities: Activity[];
+  }
+
+  async function read(): Promise<Read> {
     const address = opening;
     try {
-      const activities = (await getActivities(http)).activities;
-      if (address !== opening) return;
-      const opened = openDraft(activities, params);
-      missing = opened === null;
-      failed = false;
-      // A copy or a new activity is not on the Hub: a change made there leaves it as it is.
-      if (opened && (saved === null || editId !== undefined)) {
-        edit(opened);
-        if (editId !== undefined) reached = steps.length - 1;
-      }
+      return { address, activities: (await getActivities(http)).activities };
     } catch (error) {
       if (address === opening) failed = true;
       throw error;
     }
   }
+
+  function show({ address, activities }: Read): void | false {
+    if (address !== opening) return false;
+    const opened = openDraft(activities, params);
+    missing = opened === null;
+    failed = false;
+    // A copy or a new activity is not on the Hub: a change made there leaves it as it is.
+    if (opened && (saved === null || editId !== undefined)) {
+      edit(opened);
+      if (editId !== undefined) reached = steps.length - 1;
+    }
+  }
+
+  const load = async (): Promise<void> => void show(await read());
 
   // The shell keeps this screen when only the address's activity changes (another edit, a
   // duplicate): each address opens afresh. Leaving unsaved changes was already confirmed.
@@ -154,7 +165,8 @@
   const configChanges = followConfigChanges({
     files: ['activities'],
     dirty: () => changed,
-    reload: load,
+    read,
+    show,
     hub,
   });
   // svelte-ignore state_referenced_locally
@@ -326,7 +338,7 @@
           message={t('activity_editor.changed_elsewhere')}
           action={{
             label: t('activity_editor.reload'),
-            onclick: () => void configChanges.reload(),
+            onclick: () => void configChanges.reload().catch(() => undefined),
           }}
         />
       {/if}

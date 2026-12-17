@@ -405,7 +405,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   async getWebUiHtml() {
-    return this.request('/');
+    return this.request('/index.html');
   }
 
   async saveSystemAction(action, extra = {}) {

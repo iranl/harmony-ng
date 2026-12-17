@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help with a setup
+    url: https://github.com/iranl/harmony-ng/discussions/categories/q-a
+    about: Ask in Discussions, Q&A. Other users can answer there too.
+  - name: Chat on Discord
+    url: https://discord.gg/jRBYkZa4sG
+    about: For quick questions and talk with the team and other users.

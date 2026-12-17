@@ -6,7 +6,7 @@ import { createRouter } from '../../../lib/router/router.svelte';
 import type { BtRemoteMap, BtRemoteStatus, Device } from '../../../lib/services/types';
 import { activitiesFixture } from '../../../test/fixtures/activities';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import BtRemoteScreen from './BtRemoteScreen.svelte';
 
 const devices = inventoryFixture.devices as Device[];
@@ -48,8 +48,9 @@ function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
   );
   const snackbar = { show: vi.fn(() => 0) };
   const props = { http, inventory: { devices, follow: () => {} }, snackbar, pollMs: 60_000 };
-  render(BtRemoteScreen, { props, context: routerContext(createRouter()) });
-  return { hub, http, snackbar };
+  const router = createRouter();
+  render(BtRemoteScreen, { props, context: routerContext(router) });
+  return { hub, http, router, snackbar };
 }
 
 const key = (name: string | RegExp) =>
@@ -165,6 +166,21 @@ describe('BtRemoteScreen', () => {
     expect(key('Volume up: Other action (passthrough_bt)')).toBeInTheDocument();
   });
 
+  it('waits for the save before leaving, without asking', async () => {
+    const { http, router } = setup();
+    await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
+    await userEvent.click(key(/^Power/));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
+    const answer = holdNextCall(http.post);
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    await router.navigate('/remote');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/remote'));
+  });
+
   it('maps keys to a device command, an activity and Turn off, then saves and reads back', async () => {
     const { hub, http, snackbar } = setup();
     const save = screen.getByRole('button', { name: 'Save mappings' });
@@ -192,6 +208,12 @@ describe('BtRemoteScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
     expect(key('Power: not mapped')).toBeInTheDocument();
 
+    await userEvent.click(key(/^Mute/));
+    sheet = within(screen.getByRole('dialog', { name: 'Key: Mute' }));
+    await userEvent.selectOptions(sheet.getByLabelText('Action'), 'Turn off');
+    await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+    expect(key('Mute: Turn off')).toBeInTheDocument();
+
     // Pairing another remote meanwhile wrote its address into the Hub's file.
     hub.map = { ...hub.map, remote: { name: 'Homatics B25', bdaddr: '11:22:33:44:55:77' } };
     await userEvent.click(save);
@@ -212,6 +234,7 @@ describe('BtRemoteScreen', () => {
                 transport: 'ir',
               },
               home: { action: 'activity_start', activityId: '1002' },
+              mute: { action: 'activity_stop' },
             },
             '1001': storedMap.activities!['1001'],
           },
@@ -287,17 +310,32 @@ describe('BtRemoteScreen', () => {
     expect(screen.getByRole('button', { name: 'Save mappings' })).toBeEnabled();
   });
 
-  it('clears every key in the editor once confirmed', async () => {
-    const { http } = setup();
+  it('clears every key in the editor once confirmed, and saves the empty map', async () => {
+    const { http, snackbar } = setup();
     await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
+    const dialog = () => within(screen.getByRole('alertdialog', { name: 'Clear every key?' }));
     await userEvent.click(screen.getByRole('button', { name: 'Clear map' }));
-    await userEvent.click(
-      within(screen.getByRole('alertdialog', { name: 'Clear every key?' })).getByRole('button', {
-        name: 'Clear map',
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    expect(key('Power: Turn off')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear map' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Clear map' }));
+    expect(key('Power: not mapped')).toBeInTheDocument();
+    expect(snackbar.show).toHaveBeenCalledWith(
+      'Map cleared in the editor: save to apply it on the Hub.',
+    );
+    expect(http.post).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    // Every activity's keys go, the remote stays pinned.
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/api/remote-mapping-save', {
+        remote: storedMap.remote,
+        activities: {},
       }),
     );
-    expect(key('Power: not mapped')).toBeInTheDocument();
-    expect(http.post).not.toHaveBeenCalled();
+    await userEvent.selectOptions(screen.getByLabelText('Activity'), '1001');
+    expect(key('Volume up: not mapped')).toBeInTheDocument();
   });
 
   it('offers Retry when the map cannot be read', async () => {

@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../../lib/i18n/index.svelte';
@@ -11,7 +12,8 @@ import type { HubSettings } from '../../../lib/services/types';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
 import { HubUpdate } from '../../update/hub-update.svelte';
 import HubScreen from './HubScreen.svelte';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { configHub } from '../../../test/harness/config-hub.svelte';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 
 /** A Hub that stores what it is sent, trimmed as `POST /api/settings` answers it. */
 function fakeHub(stored: HubSettings = { ...hubSettingsFixture }) {
@@ -28,13 +30,15 @@ function fakeHub(stored: HubSettings = { ...hubSettingsFixture }) {
   return { http, stored };
 }
 
-function renderScreen(http: ReturnType<typeof fakeHub>['http']) {
+function renderScreen(http: ReturnType<typeof fakeHub>['http'], hub = configHub()) {
   const props = {
     http,
-    hub: { rfStatus: null, configChanged: null, staleFiles: [], markFresh: vi.fn() },
+    hub,
     update: new HubUpdate(http, new LocalStorageStore(null), { show: vi.fn() }),
   };
-  render(HubScreen, { props, context: routerContext(createRouter()) });
+  const router = createRouter();
+  render(HubScreen, { props, context: routerContext(router) });
+  return router;
 }
 
 const save = () => screen.getByRole('button', { name: 'Save' });
@@ -66,6 +70,20 @@ describe('HubScreen', () => {
     }
   });
 
+  it('waits for the save before leaving, without asking', async () => {
+    const { http } = fakeHub();
+    const router = renderScreen(http);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Hub name' }), ' 2');
+    const answer = holdNextCall(http.post);
+    await userEvent.click(save());
+    await router.navigate('/remote');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/remote'));
+  });
+
   it('saves only what changed, then shows what the Hub stored', async () => {
     const { http, stored } = fakeHub();
     renderScreen(http);
@@ -87,6 +105,26 @@ describe('HubScreen', () => {
     await waitFor(() => expect(name).toHaveValue('Living room'));
     expect(save()).toBeDisabled();
     expect(appSnackbar().current?.message).toBe('Hub settings saved');
+  });
+
+  it('saves a mirror as the Hub reads it, and refuses an address it would not take', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const source = await screen.findByRole('textbox', { name: 'Address' });
+    await userEvent.type(source, 'ftp://mirror.example.net');
+    expect(
+      screen.getAllByText('Enter an http:// or https:// address without spaces or quotes.').length,
+    ).toBeGreaterThan(0);
+    expect(save()).toBeDisabled();
+
+    await userEvent.clear(source);
+    await userEvent.type(source, ' https://mirror.example.net/ota/bin/mips/ ');
+    await userEvent.click(save());
+    expect(http.post).toHaveBeenCalledWith('/api/settings', {
+      update_repo: 'https://mirror.example.net/ota',
+    });
+    await waitFor(() => expect(source).toHaveValue('https://mirror.example.net/ota'));
+    expect(save()).toBeDisabled();
   });
 
   it('locks the form while the Hub saves it', async () => {
@@ -191,5 +229,55 @@ describe('HubScreen', () => {
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('textbox', { name: 'Hub name' })).toHaveValue('Test Hub');
+  });
+
+  describe('a change made on the Hub (UI_INVENTORY 19.04)', () => {
+    async function typed(hub = configHub()) {
+      const { http, stored } = fakeHub();
+      renderScreen(http, hub);
+      const name = await screen.findByRole('textbox', { name: 'Hub name' });
+      return { http, stored, hub, name };
+    }
+
+    it('shows the new values at once while nothing was changed here', async () => {
+      const { stored, hub, name } = await typed();
+
+      stored.hub_name = 'Den';
+      hub.push('settings');
+
+      await waitFor(() => expect(name).toHaveValue('Den'));
+      expect(screen.queryByText('The Hub settings changed elsewhere.')).toBeNull();
+    });
+
+    it('keeps what is typed while the change is read, then reads it again once saved', async () => {
+      const { http, stored, hub, name } = await typed();
+      const release = holdNextCall(http.get);
+      stored.ntp_server = 'time.example.net';
+      hub.push('settings');
+
+      await userEvent.click(name);
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Den');
+      release();
+
+      await http.get.mock.results[1]!.value;
+      await tick();
+      expect(name).toHaveValue('Den');
+      expect(await screen.findByText('The Hub settings changed elsewhere.')).toBeInTheDocument();
+      expect(name).toHaveFocus();
+      expect(screen.getByRole('textbox', { name: 'Time server' })).not.toHaveValue(
+        'time.example.net',
+      );
+
+      await userEvent.click(save());
+      // Saved: the form is clean, and the waiting change is read with what was saved.
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Time server' })).toHaveValue(
+          'time.example.net',
+        ),
+      );
+      expect(name).toHaveValue('Den');
+      expect(screen.queryByText('The Hub settings changed elsewhere.')).toBeNull();
+    });
   });
 });

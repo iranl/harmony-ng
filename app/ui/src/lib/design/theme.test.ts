@@ -65,10 +65,11 @@ describe('resolveTheme', () => {
 });
 
 describe('isThemePreference', () => {
-  it('accepts the three preferences only', () => {
+  it('accepts the four preferences only', () => {
     expect(isThemePreference('system')).toBe(true);
     expect(isThemePreference('dark')).toBe(true);
     expect(isThemePreference('light')).toBe(true);
+    expect(isThemePreference('signature')).toBe(true);
     expect(isThemePreference('sepia')).toBe(false);
     expect(isThemePreference(null)).toBe(false);
   });

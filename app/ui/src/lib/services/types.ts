@@ -83,7 +83,13 @@ export interface ButtonEvent extends HubEventEnvelope {
   /** Present only for a key of an RF remote. */
   slot?: number;
   button: string;
-  action: 'press' | 'release';
+  /**
+   * `tap`: one event with no release, for a key with a long or double press: its short press, or a
+   * long press the Hub saw only at its release.
+   */
+  action: 'press' | 'release' | 'tap';
+  /** Present only for a key with a long or double press. */
+  pressType?: 'short' | 'long' | 'double';
   source: string;
   deviceId?: string;
   command?: string;
@@ -1381,6 +1387,12 @@ export interface PluginStorage {
   total_formatted: string;
   free_formatted: string;
   used_formatted: string;
+  /** Flash headroom reserved during installs/updates (PR #561; defaults to 256 KiB). */
+  reserve_bytes?: number;
+  /** True on Hubs that hard-link unchanged files during updates (PR #561). */
+  reuse_unchanged?: boolean;
+  /** Staging batch window in bytes during low-space updates (PR #561). */
+  update_window_bytes?: number;
 }
 
 /** `GET /api/plugins` (docs/PLUGINS.md, admin only). */
@@ -1403,6 +1415,8 @@ export interface MarketplacePlugin {
   repository?: string;
   /** False for a community repository without a signature (docs/PLUGINS.md, Security). */
   verified?: boolean;
+  /** Unpacked plugin size in bytes, optional in repository.json (docs/PLUGINS.md). */
+  unpacked_bytes?: number;
   version?: string;
   download_url?: string;
   sha256?: string;

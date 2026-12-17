@@ -76,7 +76,16 @@ describe('Bluetooth keys', () => {
 
   it('has the full keyboard: Esc, F1 to F12, Ins, Del, End, Page up and down', () => {
     const codes = KEYBOARD_ROWS.flatMap((row) => row.keys.map(({ code }) => code));
-    for (const code of ['escape', 'f1', 'f12', 'insert', 'delete', 'end', 'pageup']) {
+    for (const code of [
+      'escape',
+      'f1',
+      'f12',
+      'insert',
+      'delete',
+      'keyboardhome',
+      'end',
+      'pageup',
+    ]) {
       expect(codes).toContain(code);
     }
     // hub_btstack's `home` is Android's Home key, not the keyboard's: it is in the D-pad block.
