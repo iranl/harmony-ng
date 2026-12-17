@@ -1,8 +1,9 @@
 # Legacy UI inventory
 
 What the legacy web UI (`android-app/`) does, screen by screen, and whether `frontend/` has it.
-It is the parity checklist of roadmap phase 5 (discussion #314): the legacy UI stays the default
-until the new app has every function listed here (task 5.10), then both old UIs are retired.
+It is the parity checklist of roadmap phase 5 (discussion #314): the new app is the default
+page of the Hub (#700), and the legacy UI stays at `/index.html` until the new app has every
+function listed here (task 5.10); then both old UIs are retired.
 
 ## How to use this list
 

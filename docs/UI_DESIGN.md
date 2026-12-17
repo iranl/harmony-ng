@@ -1,7 +1,8 @@
 # Harmony-NG app design
 
-Design document, version 0.2 (2026-11-30). Status: starting draft for roadmap phase 5 (discussion
-#314), open to revision and contributions. Not implemented.
+Design document, version 0.2 (2026-11-30) for roadmap phase 5 (discussion #314), open to revision
+and contributions. Status: the web app (`app/ui`) is built and is the Hub's default page; the
+[parity report](PARITY_REPORT.md) lists what is missing. The Android, iOS and desktop apps are open.
 
 One design for every Harmony-NG client: the web app the Hub serves, and the same app as an
 Android, iOS and desktop app. It covers identity, tokens, layout, every screen, components,

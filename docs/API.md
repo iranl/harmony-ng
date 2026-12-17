@@ -4714,8 +4714,9 @@ Harmony Hub supports a multi-tier authentication model:
 (`/data/harmony/config/users.json`, or the older `webui_auth.conf`) enables it, and the installers
 create none. Until then every client on the LAN is admin on every route of port 8089, the
 WebSocket included. To turn it on:
-- web UI, System page, "User Accounts & Access Control": enter the admin user name and password,
-  tick "Require authentication" and save;
+- web app, Settings, Users and access: set up the administrator account, then switch on "Require
+  sign-in" (legacy web UI: System page, "User Accounts & Access Control": enter the admin user name
+  and password, tick "Require authentication" and save);
 - or `POST /api/system-action` with
   `{"action": "auth", "authUsername": "admin", "authPassword": "<password>", "authEnabled": true}`
   (refused with `400` while no admin account exists and no password is given).
