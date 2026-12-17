@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import pathlib
 import subprocess
 import sys
@@ -245,6 +246,9 @@ class Base(unittest.TestCase):
         self.inst = FakeInstaller(ui, args, self.hub, self.timeline)
         with mock.patch("builtins.input", side_effect=list(inputs)):
             rc = ih.install(ui, self.inst)
+        for hint in re.findall(r"Hint: (.*)", out.getvalue()):
+            if "install_hub.py" in hint and self.inst.ip:
+                self.assertIn(f"install_hub.py --hub-ip {self.inst.ip}", hint, "a new run needs the address")
         return rc, out.getvalue(), err.getvalue()
 
     @property
@@ -287,6 +291,12 @@ class HappyPaths(Base):
         self.assertEqual(self.inst.calls[2][1], [IP, "--skip-kernel-check", "--key", "/k/id", "--password-stdin"],
                          "kernel6 compared the system already; same key; no console for a password")
         self.assertIn("--password-stdin", self.inst.calls[0][1])
+
+    def test_start_fresh_goes_to_the_deploy(self):
+        self.run_json("--start-fresh", answers=USB_ANSWERS)
+        deploy = next(argv for name, argv, _ in self.inst.calls if name == "deploy_hub.py")
+        self.assertIn("--start-fresh", deploy)
+        self.assertNotIn("--start-fresh", self.inst.calls[1][1], "kernel6 runs with --no-deploy")
 
     def test_lan_hub(self):
         self.run_json("--method", "lan", answers=[{"id": "hub_ip", "value": IP}, {"id": "battery", "value": True}])
@@ -416,6 +426,7 @@ class Resume(Base):
         self.hub.rooted, self.hub.rel = True, K6_REL
         self.run_json("--hub-ip", IP, "--no-kernel6")
         self.assertTrue(any(e["type"] == "log" and e["level"] == "warn" and "No stock backup" in e["message"]
+                            and "source" not in e
                             for e in self.events))
         self.assertEqual(self.result["status"], "ok")
 
@@ -601,6 +612,15 @@ class Hints(Base):
         rc, out, _ = self.run_text("--hub-ip", IP)
         self.assertIn("Hint: Check the address (--hub-ip).", out)
 
+    def test_after_a_usb_root_the_hint_names_the_address(self):
+        """the root tool named the address: a new run without it would root the Hub over USB again"""
+        rc, out, _ = self.run_text("--method", "usb", "--yes", "--no-kernel6")
+        self.assertIn(f"Hint: Run install_hub.py --hub-ip {IP} again without --no-kernel6.", out)
+        self.hub = FakeHub(self.hub.backups)
+        with mock.patch.object(ih.install_kernel6, "find_deploy_tool", return_value=None):
+            rc, out, _ = self.run_text("--method", "usb", "--yes")
+        self.assertIn(f"Hint: Run install_hub.py --hub-ip {IP} from the release bundle", out)
+
 
 class PromptDefaults(unittest.TestCase):
     """prompt.default is typed by kind, and never sent for a secret"""
@@ -625,8 +645,7 @@ class PromptDefaults(unittest.TestCase):
         inst = ih.Installer(ih.Ui(True, out=(out := EventSink([])), err=io.StringIO(),
                                   inp=io.StringIO('{"id":"icons","value":true}\n{"id":"tool_confirm","value":false}\n')),
                             ih.parse_args([]))
-        self.assertEqual(inst.answer("Download official remote firmware, extract 1,350 icons, and build icons.tar.gz "
-                                     "now? [Y/n] "), "y")
+        self.assertEqual(inst.answer("Build icons.tar.gz now (about 1,350 device and activity icons: ...)? [Y/n] "), "y")
         self.assertEqual(inst.answer("Go on? [y/N] "), "n")
         self.assertEqual([e["default"] for e in out.events if e["type"] == "prompt"], [True, False])
 
@@ -849,6 +868,63 @@ class TextMode(Base):
 class ToolQuestions(Base):
     """--json: the tools' questions become prompts; their stdin carries only the answers"""
 
+    # every question of the tools install_hub.py runs, by a piece of its text: the prompt id it gets
+    # (None: never asked, install_hub.py gives the answer on the command line)
+    TOOL_QUESTIONS = {
+        "Enter Wi-Fi password for": "wifi_password",
+        "Enter Wi-Fi SSID (2.4 GHz)": "wifi_ssid",
+        "SSID cannot be empty": "wifi_ssid",
+        "latest official firmware": "firmware_update",
+        "Enter Harmony Hub IP address": None,
+        "battery-backed power source": "tool_confirm",
+        "runs the stock kernel": "tool_confirm",
+        "Write these local images": "tool_confirm",
+        "icons": "icons",
+        "Enter fallback Wi-Fi SSID": "fallback_wifi_ssid",
+        "Enter fallback Wi-Fi password": "fallback_wifi_password",
+    }
+
+    @staticmethod
+    def source_questions() -> list[tuple[str, str]]:
+        """(where, text) of each input(), getpass() and ask_secret() question in the tools' source; an
+        f-string's fields are kept as their expressions"""
+        import ast
+
+        def text(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                return node.value
+            if isinstance(node, ast.JoinedStr):
+                return "".join(v.value if isinstance(v, ast.Constant) else ast.unparse(v.value) for v in node.values)
+            return None
+
+        found = []
+        for rel in ("tools/root_hub_usb.py", "tools/root_hub_lan.py", "tools/install_kernel6.py", "build/deploy_hub.py"):
+            for fn in ast.walk(ast.parse((REPO_DIR / rel).read_text())):
+                if not isinstance(fn, ast.FunctionDef):
+                    continue
+                strings = {t.id: text(a.value) for a in ast.walk(fn) if isinstance(a, ast.Assign)
+                           for t in a.targets if isinstance(t, ast.Name)}
+                for call in ast.walk(fn):
+                    if isinstance(call, ast.Call) and call.args and (
+                            getattr(call.func, "id", None) == "input" or getattr(call.func, "attr", None) in ("getpass", "ask_secret")):
+                        arg = call.args[0]
+                        q = strings.get(arg.id) if isinstance(arg, ast.Name) else text(arg)
+                        if q:   # None: ask_secret's own getpass(prompt), a parameter
+                            found.append((f"{rel}:{call.lineno}", q))
+        return found
+
+    def test_each_tool_question_gets_its_prompt_id(self):
+        """Taken from the tools' source: a reworded question fails here, not on a Hub"""
+        questions = self.source_questions()
+        for where, q in questions:
+            keys = [k for k in self.TOOL_QUESTIONS if k in q]
+            with self.subTest(where, question=q):
+                self.assertEqual(len(keys), 1, "a question not in TOOL_QUESTIONS (or in two of its entries)")
+                ids = [pid for pattern, pid, *_ in ih.QUESTIONS if re.search(pattern, q.rstrip("\n").lstrip("\n"))]
+                self.assertEqual(ids[0] if ids else None, self.TOOL_QUESTIONS[keys[0]])
+        self.assertEqual({k for k in self.TOOL_QUESTIONS if any(k in q for _, q in questions)}, set(self.TOOL_QUESTIONS),
+                         "a TOOL_QUESTIONS entry no tool asks any more")
+
     def run_child(self, code: str, answers: list[dict], *argv, tool_argv=()) -> tuple[int, str, io.StringIO]:
         script = self.tmp / "tool.py"
         script.write_text(code)
@@ -856,8 +932,8 @@ class ToolQuestions(Base):
         inp = io.StringIO("".join(json.dumps(a) + "\n" for a in answers) + "left for install_hub\n")
         args = ih.parse_args(list(argv))
         ui = ih.Ui(True, out=self.out, err=io.StringIO(), inp=inp, assume_yes=args.yes)
-        rc, text = ih.Installer(ui, args).run_tool(script, list(tool_argv))
-        self.ui = ui
+        self.ui, self.installer = ui, ih.Installer(ui, args)
+        rc, text = self.installer.run_tool(script, list(tool_argv))
         return rc, text, inp
 
     def prompt(self, pid):
@@ -876,7 +952,7 @@ class ToolQuestions(Base):
 
     def test_yes_still_asks_the_firmware_question_and_builds_the_icons(self):
         code = ("a = input('[?] Download and install latest official firmware (4) first? (y/N): ')\n"
-                "b = input('Download official remote firmware, extract 1,350 icons, and build icons.tar.gz now? [Y/n] ')\n"
+                "b = input('Build icons.tar.gz now (about 1,350 device and activity icons: ...)? [Y/n] ')\n"
                 "print('got', a, b)\n")
         rc, text, _ = self.run_child(code, [{"id": "firmware_update", "value": False}], "--yes")
         self.assertIn("got n y", text)
@@ -908,11 +984,66 @@ class ToolQuestions(Base):
         self.assertIn(PASSWORD, self.ui.secrets)
         self.assertNotIn(PASSWORD, self.out.getvalue())
 
+    # a tool whose cleanup must run when it is stopped, as deploy_hub.py starts the Hub's services again;
+    # the end of its input is a yes (deploy_hub.py's icon question), so only Ctrl+C stops it
+    CLEANUP = ("import time\ntry:\n    try:\n        a = input('Go on? [y/N] ')\n    except EOFError:\n"
+               "        a = 'y'\n    time.sleep(30)\nfinally:\n    print('services started again', flush=True)\n")
+
+    def setUp(self):
+        super().setUp()
+        stop_wait = mock.patch.object(ih, "STOP_WAIT", 5)
+        stop_wait.start()
+        self.addCleanup(stop_wait.stop)
+
     def test_unknown_yes_no_question_and_cancel(self):
-        code = "import time\na = input('Go on? [y/N] ')\ntime.sleep(30)\n"
         with self.assertRaises(ih.Cancelled):
-            self.run_child(code, [{"id": "tool_confirm", "cancel": True}])
+            self.run_child(self.CLEANUP, [{"id": "tool_confirm", "cancel": True}])
         self.assertEqual(self.prompt("tool_confirm")["label"], "Go on? [y/N]")
+        self.assertIn("services started again", self.ui.err.getvalue(), self.installer.tool_stop)  # not killed
+        self.assertIn("tool.py was stopped in the middle of its step and ended it", self.installer.tool_stop)
+
+    def test_stop_from_the_window_reaches_the_tool_once(self):
+        """--json: the window's Stop (SIGINT) reaches install_hub.py alone; the tool gets it and cleans up"""
+        with mock.patch.object(ih.Installer, "answer", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.run_child(self.CLEANUP, [])
+        self.assertIn("services started again", self.ui.err.getvalue())
+
+    def started(self, code: str) -> subprocess.Popen:
+        """a child tool that has printed its first line (its Ctrl+C handling is in place)"""
+        proc = subprocess.Popen([sys.executable, "-c", "print('ready', flush=True)\n" + code],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+        self.addCleanup(lambda: (proc.kill(), proc.wait(), proc.stdout.close()))
+        self.assertEqual(proc.stdout.readline(), b"ready\n")
+        return proc
+
+    def stop(self, proc, name="deploy_hub.py", interrupted=False) -> tuple[ih.Installer, str]:
+        ui = ih.Ui(True, out=EventSink([]), err=io.StringIO())
+        inst = ih.Installer(ui, ih.parse_args([]))
+        chunks: list[bytes] = []
+        inst.stop_tool(proc, name, chunks, interrupted)
+        return inst, b"".join(chunks).decode()
+
+    def test_killed_only_after_the_time_limit(self):
+        """Ctrl+C in a terminal reached the tool already: it is not sent a second one, which would cut
+        its cleanup short; a tool that does not end is killed after STOP_WAIT"""
+        proc = self.started("import signal, time\nsignal.signal(signal.SIGINT, lambda *a: print('second ctrl+c'))\n"
+                            "time.sleep(30)\n")
+        with mock.patch.object(ih, "STOP_WAIT", 1):
+            inst, out = self.stop(proc, interrupted=True)
+        self.assertNotIn("second ctrl+c", out)
+        self.assertIsNotNone(proc.poll())
+        self.assertIn("was killed: the Hub may be half done", inst.tool_stop)
+
+    def test_kernel_tool_ends_its_step(self):
+        proc = self.started("import time\ntry:\n    time.sleep(1)\n    print('kernel written')\n"
+                            "except KeyboardInterrupt:\n    print('interrupted')\n")
+        with mock.patch.object(ih, "STOP_WAIT", 0.2):   # no time limit either
+            inst, out = self.stop(proc, name="install_kernel6.py")
+        self.assertIn("kernel written", out)
+        self.assertNotIn("interrupted", out)
+        self.assertEqual(proc.returncode, 0)
 
     def test_tool_output_is_utf8(self):
         rc, text, _ = self.run_child("import os\nprint('encoding', os.environ.get('PYTHONIOENCODING'))\n", [])
@@ -965,6 +1096,7 @@ class Process(unittest.TestCase):
         events = [json.loads(ln) for ln in res.stdout.splitlines()]
         check_event(events[-1])
         self.assertEqual((res.returncode, events[-1]["error"]["code"]), (1, "no_ssh_client"))
+        self.assertEqual(events[-1]["hub"], {"address": IP}, "the address given, as in every result")
         self.assertIn("OpenSSH", events[-1]["error"]["hint"])
         self.assertEqual(res.stderr, "", "no traceback")
 

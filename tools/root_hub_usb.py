@@ -134,7 +134,7 @@ def wifi_password(args, ssid: str) -> str | None:
     if args.wifi_enc.upper() in ("NONE", "OPEN"):
         return None
     prompt = f"Enter Wi-Fi password for '{ssid}': "
-    if args.password_stdin:
+    if getattr(args, "password_stdin", False):   # restore_stock.py passes its own arguments, without it
         print(prompt, end="", flush=True)
         return sys.stdin.readline().rstrip("\r\n")
     import getpass

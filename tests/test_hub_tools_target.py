@@ -330,6 +330,25 @@ class HubToolKeysAndPasswords(unittest.TestCase):
             self.assertEqual(deployer.ask_secret("Pw: "), "typed")
         self.assertEqual(gp.call_count, 2, "without the flag: the console, as before")
 
+    def test_restore_stock_arguments_still_ask_the_password(self):
+        """restore_stock.py calls wifi_password() with its own arguments, which have no --password-stdin"""
+        import argparse
+        import root_hub_usb
+        import restore_stock
+        parse, parsed = argparse.ArgumentParser.parse_args, []
+
+        def capture(parser, *a, **kw):
+            parsed.append(parse(parser, *a, **kw))
+            raise InterruptedError   # restore_stock's arguments are all we need
+
+        with mock.patch.object(argparse.ArgumentParser, "parse_args", capture), \
+                mock.patch("sys.argv", ["restore_stock.py", "--wifi-ssid", "net"]), self.assertRaises(InterruptedError):
+            restore_stock.main()
+        with mock.patch.dict(os.environ), mock.patch("getpass.getpass", return_value="typed"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop(root_hub_usb.WIFI_PASS_ENV, None)
+            self.assertEqual(root_hub_usb.wifi_password(parsed[0], "net"), "typed")
+
     def test_wait_for_ssh_waits_for_reboot_drop(self):
         import root_hub_usb
         # Stock Hub: port 22 starts closed (1st check breaks down-wait), then opens on 3rd up-probe.
