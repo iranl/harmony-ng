@@ -45,7 +45,8 @@
 
   const renamed = $derived(adminAccount !== null && name.trim() !== adminAccount.username);
   // A password is needed to make the account, and to rename it (docs/API.md 11.6).
-  const nameError = $derived(accountNameProblem(name));
+  // Skip the charset rule when keeping an existing account's stored name.
+  const nameError = $derived(adminAccount === null || renamed ? accountNameProblem(name) : null);
   const passwordError = $derived(passwordProblem(password, adminAccount === null || renamed));
 
   function openSheet(mode: 'turn-on' | 'edit'): void {

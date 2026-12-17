@@ -1,0 +1,62 @@
+name: Feature request
+description: Ask for something Harmony-NG does not do yet.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Please check the [roadmap](https://github.com/iranl/harmony-ng/blob/main/docs/ROADMAP.md) first: it may be planned already.
+        For a loose idea you would like to discuss first, [Discussions, Ideas](https://github.com/iranl/harmony-ng/discussions/categories/ideas) is a better place.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The problem or the use, not yet the solution. For example "I want the TV to come on when I pick up the remote".
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How could it work?
+      description: "What you would like to see: on the remote, in the web UI, in Home Assistant, in the API."
+    validations:
+      required: true
+
+  - type: textarea
+    id: stock
+    attributes:
+      label: Did the stock Harmony firmware do this?
+      description: If it did, how did it work there? This helps us match what users know.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: What would it touch?
+      multiple: true
+      options:
+        - Hub (activities, devices, IR, the web UI)
+        - Touchscreen remote
+        - Companion or Smart Control remote
+        - Bluetooth
+        - Home Assistant or MQTT
+        - Plugins or the marketplace
+        - Install, rooting or update tools
+        - Android app
+        - The new app (`/app/`)
+        - Something else
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the existing issues and the roadmap, and this is not there yet.
+          required: true
+        - label: I would like to help build or test it.
+          required: false

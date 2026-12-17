@@ -118,6 +118,7 @@ describe('RemotesScreen', () => {
     expect(first.getByText('87% · 3.98 V')).toBeTruthy();
     expect(first.getByText(/1,520 frames received · 97% of 412 acknowledged/)).toBeTruthy();
     expect(first.getByText(/3 of 640 key presses lost/)).toBeTruthy();
+    expect(first.getByText('12345678')).toBeTruthy();
     expect(first.getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
       '#/settings/remotes/1',
@@ -323,7 +324,7 @@ describe('RemotesScreen', () => {
   });
 
   it('unpairs a remote and every remote only once confirmed', async () => {
-    const { posts } = setup();
+    const { posts, snackbar } = setup();
     await screen.findByText('Harmony Ultimate');
 
     await userEvent.click(within(slotGroup(1)).getByRole('button', { name: 'Actions for slot 1' }));
@@ -332,13 +333,20 @@ describe('RemotesScreen', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(posts).toEqual([]);
 
+    await userEvent.click(within(slotGroup(1)).getByRole('button', { name: 'Actions for slot 1' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Unpair' }));
+    dialog = await screen.findByRole('alertdialog', { name: 'Unpair Harmony Ultimate?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpair' }));
+    expect(posts).toEqual(['/api/rf/unpair?slot=1']);
+    await waitFor(() => expect(snackbar.show).toHaveBeenCalledWith('Slot 1 is free.'));
+
     await userEvent.click(screen.getByRole('button', { name: 'Unpair all' }));
     dialog = await screen.findByRole('alertdialog', { name: 'Unpair every remote?' });
     expect(
       within(dialog).getByText('2 remotes stop working with this Hub until they are paired again.'),
     ).toBeTruthy();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpair all' }));
-    expect(posts).toEqual(['/api/rf/unpair?slot=0']);
+    expect(posts).toEqual(['/api/rf/unpair?slot=1', '/api/rf/unpair?slot=0']);
   });
 
   it.each([
@@ -397,6 +405,20 @@ describe('RemotesScreen', () => {
     expect(screen.getByRole('button', { name: 'Pair a remote to slot 3' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Unpair all' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Push settings' })).toBeDisabled();
+    // Each card's own actions too, the slot updating and the others alike; its Refresh stays.
+    for (const slot of [1, 2]) {
+      await userEvent.click(
+        within(slotGroup(slot)).getByRole('button', { name: `Actions for slot ${slot}` }),
+      );
+      expect(screen.getByRole('menuitem', { name: 'Unpair' })).toBeDisabled();
+      expect(screen.getByRole('menuitem', { name: 'Refresh' })).toBeEnabled();
+      await userEvent.keyboard('{Escape}');
+    }
+    await userEvent.click(within(slotGroup(1)).getByRole('button', { name: 'Actions for slot 1' }));
+    for (const name of ['Wake', 'Sleep', 'Get its settings']) {
+      expect(screen.getByRole('menuitem', { name })).toBeDisabled();
+    }
+    await userEvent.keyboard('{Escape}');
 
     // Back to idle without a result: the transfer stopped.
     hub.rfStatus = rf({}, { ota_available: true });
@@ -524,6 +546,16 @@ describe('RemotesScreen', () => {
     );
     // The page keeps the last status it had.
     expect(screen.getByText('Harmony Ultimate')).toBeTruthy();
+
+    // A card's own Refresh reads the status as the page's does.
+    snackbar.show.mockClear();
+    await userEvent.click(within(slotGroup(1)).getByRole('button', { name: 'Actions for slot 1' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith('The action failed: Cannot reach the Hub', {
+        duration: 8000,
+      }),
+    );
   });
 
   it('shows the Hub refusing an action', async () => {

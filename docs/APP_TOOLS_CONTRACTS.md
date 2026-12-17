@@ -680,7 +680,7 @@ Steps that only read or only ask (`usb_find`, `usb_open`, `hub_usb_status`, `sto
 - Verify: the tool's result says "written" or "wrote nothing"; on any other result, do not restart, run again at once.
 - Writes: `flash`, the kernel partition; the journal entries before and after carry the incomplete mark.
 - Observe: the kernel partition equals the release image (SHA-256 of the partition, as `install_kernel6.py:191-198` reads it on the 6.18 system).
-- Way back: "wrote nothing" leaves the old kernel; otherwise automatic: `system_rollback` with the M3.3 backup. A Hub that no longer boots needs the serial recovery (`OFFLINE_UNBRICK_AND_ROOT_GUIDE.md` section 9), which the app names and does not automate.
+- Way back: "wrote nothing" leaves the old kernel; otherwise automatic: `system_rollback` with the M3.3 backup. A Hub that no longer boots needs the serial recovery (`OFFLINE_UNBRICK_AND_ROOT_GUIDE.md` section 6), which the app names and does not automate.
 
 **M3.7 `restart_wait`**
 - Run: flush, restart (detached, 6.4 item 4), wait up to several minutes (the first boot writes the root file system), with progress in `seconds` (6.1).

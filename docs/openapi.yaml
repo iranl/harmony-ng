@@ -243,6 +243,7 @@ paths:
         identity: hub_id (factory unit id from the mfg partition), version and commit of this
         firmware, api_version (2; changes only on a breaking change) and the capability flags of
         the compiled-in features (events, snapshot, ws_auth, ws_keepalive, ir_raw, rf_wake, ...).
+        mem_total_kb is the Linux MemTotal, left out when unknown and by older Hubs.
         boot_time is null until the clock is set. ir_capture_error is present only while the
         IR receiver has a problem. updating, update_state, update_run (while there is a record of
         the last apply), update_target (restarting only) and update_error (failed only) are those
@@ -255,6 +256,7 @@ paths:
               example:
                 ok: true
                 hub_name: Living Room Hub
+                mem_total_kb: 61440
                 firmware: 4.15.600
                 hub_id: "20140101120000-000001"
                 version: 2.2.0
@@ -679,7 +681,10 @@ paths:
       tags:
         - Authentication & Users
       summary: Get current authenticated session & RBAC status
-      description: Returns active username, role (admin or user), and whether HTTP authentication is enabled.
+      description: |
+        Returns active username, role (admin or user), and whether HTTP authentication is enabled.
+        `lifecycle` (left out by older Hubs) is the session and token policy of this firmware, not
+        the time the caller's own credential has left (docs/API.md 11.6).
       responses:
         '200':
           description: Session info retrieved
@@ -691,6 +696,7 @@ paths:
                 authenticated: true
                 username: admin
                 role: admin
+                lifecycle: {version: 1, session_ttl_seconds: 86400, session_sliding: false, pat_expires: false}
 
   /api/auth/token:
     post:
@@ -957,8 +963,9 @@ paths:
       description: |
         Adds a new user account or updates password and role of an existing account.
         auth_enabled in the same request turns authentication on or off. Rules (400 otherwise):
-        the name is shorter than 32 bytes and has no ":" or line break; the password is at most
-        128 bytes and is required for a new account; at most 16 accounts; the change must leave
+        new account names are 1 to 63 bytes of A-Z, a-z, 0-9, "_", ".", "@", "+" or "-" (existing
+        accounts stored under an older name keep working); the password is at most 128 bytes
+        without line breaks and is required for a new account; at most 16 accounts; the change must leave
         at least one admin account ("Create an admin account first", "Cannot demote the last
         admin account"). 500 when the accounts cannot be saved.
       requestBody:
@@ -1135,7 +1142,7 @@ paths:
         Reboot the hub, run factory reset, configure authentication, or send raw MQTT messages. Also available under /system.
         mqtt_publish sends payload on topic as it is (an empty payload is sent as "cmd") and
         answers {"ok": true}; there is no retain option. The auth action answers
-        {"ok": true, "auth_enabled": <bool>, "message": "Authentication settings updated"}; a
+        {"ok": true, "auth_enabled": <bool>, "username": "<admin>", "message": "Authentication settings updated"}; a
         request without authEnabled keeps the current state. log_level saves logLevel (0 to 3
         or error, default, developer, debug; quiet for 0) and applies it to hub_daemon and
         hub_rf: {"ok": true, "log_level": 2, "log_level_name": "developer", "debug_logging": false,
@@ -1201,7 +1208,7 @@ paths:
                 ok: true
                 message: Rebooting hub now
         '400':
-          description: "factory_reset without confirm RESET; auth: a name of 32 bytes or more or with ':' or a line break, a password over 128 bytes, renaming the admin without the password, or turning authentication on with no admin account and no password"
+          description: "factory_reset without confirm RESET; auth: a new or renamed name outside 1 to 63 bytes of [A-Za-z0-9_.@+-], a password over 128 bytes or with line breaks, renaming the admin without the password, or turning authentication on with no admin account and no password"
         '409':
           description: "reboot while a software update runs (Software update in progress. Manual reboot blocked.); auth: the admin name is taken by another account"
         '500':
