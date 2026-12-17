@@ -1,124 +1,157 @@
-# Harmony Hub: Complete Offline Unbrick, Recovery & Cloud-Free Root Guide
+# Harmony Hub: Offline Recovery and Unbrick Guide
 
-This guide documents the complete hardware and software procedure for recovering a bricked, boot-looping, or factory-reset Logitech Harmony Hub and restoring persistent root SSH access **without requiring the Logitech Cloud, the MyHarmony desktop app, or the Harmony mobile app**.
+How to get a Hub working again that is out of reach, keeps restarting or does not start, without the
+Logitech cloud, the MyHarmony program or the Harmony app.
 
----
+This guide is for Hubs on the **Linux 6.18 system** (Harmony-NG 4). For a Hub that still runs the
+stock Logitech kernel (2.6.31), with or without Harmony-NG 3.x, use [Appendix A](#appendix-a-hubs-on-the-stock-kernel-2631).
+For the screen remotes, see [section 8](#8-screen-remotes).
 
 > [!IMPORTANT]
-> ### ⚠️ Factory Reset is ALWAYS Preferred Above Serial Console Recovery
-> **Do NOT open the Hub casing or solder UART wires unless a hardware factory reset fails!**
-> 
-> - **Zero Risk & No Disassembly**: The Hub's read-only factory filesystem (`mtd3`, SquashFS) is physically immutable. Custom software, boot scripts (`rcS.local`), and configuration files only live on the writable UnionFS overlay (`mtd4` /mnt/data and `mtd5` /cache).
-> - **Instant Recovery**: Performing a **Hardware Factory Reset** (holding the Pair/Reset button while plugging USB into your PC) completely wipes corrupted writable partitions back to pristine factory state in 30 seconds.
-> - **Automated Re-Root & Full Configuration Restore**: After factory resetting, you can immediately restore your Hub with full configuration intact using `python tools/restore_stock.py`, or re-root offline over USB HID in 60 seconds using `python tools/root_hub_usb.py`.
-> - **Serial Console UART Recovery** (Sections 2–9 below) is an emergency last-resort procedure intended for **failed/interrupted kernel installations** (power cut while writing `kernel`/`kernel2` to flash, which a hardware factory reset cannot fix), rare bootloader (U-Boot) issues, or hardware diagnostic debugging.
+> Start with the first step that fits, and go on only when it does not help. **Do not open the Hub
+> before you have tried the hardware factory reset.** You only need the serial console if the kernel
+> does not start, you cannot log in, or a Pro 2400 was reset.
+
+## 1. Which way back?
+
+| What you see | What to do |
+|---|---|
+| The Hub runs, but is not on your network (new router, changed password) | Set the Wi-Fi over USB: [ETHERNET_AND_NETWORK_SETUP.md](ETHERNET_AND_NETWORK_SETUP.md), section 5. Nothing is erased. |
+| The web UI is gone | Log in over SSH and deploy again ([section 2, step 4](#2-emergency-boot-ssh-without-harmony-ng)) |
+| No SSH either, or the Hub keeps restarting | Wait for the emergency boot and log in over SSH: [section 2](#2-emergency-boot-ssh-without-harmony-ng) |
+| The emergency boot did not help, a lost SSH key, or a broken configuration | Hardware factory reset: [section 3](#3-hardware-factory-reset), then [section 4](#4-after-the-reset) |
+| A kernel installation or update was cut, or the light and USB stay dead and the reset does nothing | Recovery over the serial console: [section 6](#6-recover-a-hub-whose-kernel-does-not-start) |
+| You want the Logitech firmware back | `tools/rollback_kernel6.py`: [section 4](#option-b-back-to-the-stock-firmware) |
+
+What is where in the Hub's 16 MB flash explains what a reset can repair:
+
+| Partition | Contents | Factory reset |
+|---|---|---|
+| U-Boot | Boot loader; Harmony-NG never writes it | kept |
+| `kernel`, `kernel2` | One Linux 6.18 kernel image over both | **kept, so a broken kernel stays broken** |
+| `root` | Read-only root file system of the 6.18 system | kept |
+| `data` | `/data` and `/cache`: Harmony-NG, its configuration, Wi-Fi, SSH keys | erased (the Bluetooth chip's stock files are kept) |
+| `mfg` | The Hub's own identity and calibration data | kept |
+
+The switch to 6.18 replaced the Logitech kernel and root file system. A factory reset of a 6.18 Hub
+therefore does **not** bring the Logitech firmware back; only the backup made at the switch does.
+
+Run the commands below from the unpacked Hub release bundle, or from a git checkout. Where the two
+differ, the text says so. `tools/uboot_catch.py` is not in the bundle: run it from a git checkout.
+`tools/set_wifi_usb.py` and `tools/root_hub_lan.py` are in the bundle from the first release after
+v4.0.0; with an older bundle, download them from `main` into the bundle's `tools/` folder.
 
 ---
 
-## 0. Overview & Architecture
+## 2. Emergency boot: SSH without Harmony-NG
 
-### The Hardware
-- **SoC**: Atheros AR9330 "Hornet" (MIPS 24Kc big-endian, 400 MHz; 64 MB RAM, 16 MB SPI NOR).
-- **RAM**: 64 MB DDR.
-- **Flash**: 16 MB SPI Flash.
-  - `mtd0`: U-Boot bootloader (`ar7240`).
-  - `mtd1`: Kernel image 1 (`0x9f010000`).
-  - `mtd2`: Kernel image 2 (`0x9f100000`).
-  - `mtd3`: Root filesystem (SquashFS, read-only factory image).
-  - `mtd4`: User data partition (`/mnt/data`, JFFS2, read-write overlay).
-  - `mtd5`: Cache partition (`/cache`, JFFS2).
+The Hub counts its boots, and sets the count back to 0 once it has stayed up for 5 minutes. After 5
+boots in a row that did not, the next one is an **emergency boot**: only Wi-Fi, the USB network and SSH
+start, none of the Harmony-NG services. Let a Hub that restarts by itself go on until it stays up; one that
+hangs can be unplugged and plugged in again until then.
 
-### The UnionFS Layer
-The Hub boots with a UnionFS overlay where `/` is composed of:
-```text
-none on / type unionfs (rw,dirs=/mnt/data=rw:/mnt/root=ro)
-```
-- Any file modified in `/etc`, `/usr`, or `/data` is stored on `/mnt/data`.
-- If an init script (such as `/etc/init.d/rcS` or `/etc/init.d/rcS.local`) is corrupted or causes a panic loop, the original untouched factory copy still exists in the read-only SquashFS `/mnt/root/etc/init.d/rcS`.
-- The factory reset function simply formats and wipes `/mnt/data` and `/cache`, instantly reverting all modifications to stock.
+1. Connect the Hub's micro-USB port to your computer with a data cable, or use its usual Wi-Fi address.
+2. Log in: `ssh root@<HUB_IP>`, or over USB `ssh root@192.168.7.1`. Use your usual key
+   (`-i ~/.ssh/harmony_owner_ed25519`).
+3. `cat /tmp/emergency_recovery.log` confirms the emergency boot.
+4. From the computer, save what is there and install Harmony-NG again:
 
-### Why the Stock Firmware Blocks Root Without Cloud
-When a hub is factory reset, `/data/resources/Context.json` is erased. In this state, Logitech's stock daemon (`luaworks`) on port 8088 rejects all local WebSocket connections with `401 Wrong hubId` because no account or device profile has been loaded yet. 
-**Our USB HID root tools bypass the entire cloud provisioning step** and directly install persistent SSH into the system overlay over USB without needing serial console access.
+   ```bash
+   python tools/backup_hub.py <HUB_IP>
+   python deploy_hub.py <HUB_IP>          # git checkout: python build/deploy_hub.py <HUB_IP>
+   ```
+
+The two boots after an emergency boot are normal tries again. If the Hub also has no network, set the
+Wi-Fi over USB; that works in an emergency boot too, unless you turned the USB setup off.
 
 ---
 
-## 1. Hardware Factory Reset via Pair Button (Preferred Method)
+## 3. Hardware factory reset
 
-To revert any changes, fix a boot-loop, or recover an unresponsive Hub without opening the case:
+If the web UI still opens, download a backup from it first (**Backup & Restore**): the reset erases
+everything.
 
-> [!TIP]
-> **Try SSH first.** A Hub with Harmony-NG counts its boots. When 5 boots in a row did not stay up for 5 minutes, the next boot is an emergency boot: the boot script starts only Wi-Fi and Dropbear SSH, none of the Harmony-NG services, and writes `/tmp/emergency_recovery.log`. The Hub then still answers `ssh`, so you can look at it or deploy again (`deploy_hub.py`) without a reset. The two boots after an emergency boot are normal tries again.
+This erases the whole `data` partition: Harmony-NG, devices, activities, accounts, plugins, Wi-Fi and
+SSH keys (only the Bluetooth chip's stock files are kept). The Linux 6.18 system stays. Data you
+moved to a USB stick stays on the stick.
 
-### Step 1.1: Initiate Factory Reset
-1. **Unplug the micro-USB cable** from the rear of the Harmony Hub (Hub powered OFF).
-2. Locate the circular **Pair/Reset** button on the back panel (next to the micro-USB port and 3.5mm IR blaster jacks).
-3. **Press and hold down the Pair/Reset button**.
-4. While keeping the button pressed down firmly, **plug the micro-USB cable into a USB port on your PC** (or USB power adapter).
-5. **Continue holding the Pair/Reset button for 15 to 20 seconds**.
-6. Observe the front status LED:
-   - The LED will initially turn off or flash briefly.
-   - Once the front LED begins **flashing red rapidly**, release the Pair/Reset button.
-7. The Hub will execute U-Boot factory recovery:
-   - Formats and clears the JFFS2 writable overlay partitions (`/data` and `/cache`).
-   - Removes all custom daemons (`hub_daemon`, `hub_rf`), startup scripts, and Dropbear keys.
-   - Preserves the untouched, read-only factory SquashFS filesystem.
-   - Automatically reboots into clean Logitech factory firmware (~30–45 seconds).
-8. Factory reset is complete when the front LED transitions to a **slow, steady red pulse** (indicating unconfigured factory state, waiting for setup).
+> [!WARNING]
+> **Harmony Pro 2400:** read [section 7](#7-harmony-pro-2400) first. After a reset on 6.18 nothing
+> starts its Ethernet port.
 
-### Step 1.2: Post-Reset Recovery Options
+1. Unplug the Hub's micro-USB cable.
+2. Press and hold the **Pair/Reset** button on the back.
+3. Keep holding it and plug the cable in, into a computer you can leave connected.
+4. **Keep holding until the front light flashes red fast.** Go by the light, not by a clock: the Hub
+   looks at the button only after its drivers are loaded (about 10 to 20 s after power-on) and it
+   must then stay pressed for 5 s more. The red flash lasts about 2 s before the Hub restarts;
+   releasing later does no harm.
+5. Release the button and leave the Hub powered. It restarts, erases the partition and starts the 6.18
+   base system.
 
-After the factory reset completes, choose one of two paths:
+The running system does the reset, not U-Boot. When the light never flashes red, the kernel does not
+get that far: go to [section 6](#6-recover-a-hub-whose-kernel-does-not-start).
 
-#### Option A: Return to Stock with Full Configuration Restored (All-In-One Script)
-If you previously backed up your Hub or gained root using `tools/root_hub_usb.py` (which creates an automatic stock backup of `/cache` and `/data` in plain `.tar` format), restore your original configuration, Wi-Fi credentials, activities, and devices in a single command:
+The software reset (`factory_reset.sh`, `tools/factory_reset.py` and the web UI) is blocked on 6.18,
+because it cannot put the Logitech system back.
+
+---
+
+## 4. After the reset
+
+The base system runs, without Harmony-NG. Over the USB cable the Hub is **192.168.7.1** and gives your
+computer 192.168.7.2.
+
+Install your SSH public key over USB. Add the Wi-Fi network with a second command if you want it now:
 
 ```bash
-# All-in-one restore (gains root over USB, stops daemons, restores /cache and /data, syncs, reboots)
-python tools/restore_stock.py
-
-# Or specify a custom backup file:
-python tools/restore_stock.py --backup backups/stock_hub_backup_latest.tar
-
-# Optional: remove SSH access again (Dropbear, /etc/tdeenable, /etc/nowatchdog); the emptied root password stays:
-python tools/restore_stock.py --pure-stock
+python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub
+python tools/set_wifi_usb.py --ssid "YourNetworkName"       # asks for the password
+ssh -i ~/.ssh/harmony_owner_ed25519 root@192.168.7.1 "uname -a"
 ```
 
-The script automatically:
-1. Connects to the Hub over USB HID (`046D:C129` only: on a Pro 2400, which has no USB data port, pass `--skip-usb-root --hub-ip <ip>` while SSH works; after a reset root it over LAN first with `python tools/root_hub_lan.py <ip> --no-backup`).
-2. Configures Wi-Fi credentials over USB if needed.
-3. Stages the Dropbear payload to `/sys/dropbear` and boots into root SSH.
-4. Kills the stock and Harmony-NG daemons (a fixed list; Dropbear keeps running) to release flash file locks.
-5. Transfers and extracts your backed-up `/cache` and `/data` partitions (plain uncompressed tar, no gzip on Hub).
-6. Safely flushes eraseblock buffers (`sync; sync; sleep 2; verify /bin/sh -c 'true'`).
-7. Reboots the Hub into fully configured stock Logitech firmware.
+- No key yet: `ssh-keygen -t ed25519 -f ~/.ssh/harmony_owner_ed25519`. Other key types are refused.
+- The Hub made a new host key. For `ssh` itself: `ssh-keygen -R 192.168.7.1` (and the same for its
+  Wi-Fi address). For the tools (`deploy_hub.py`, `backup_hub.py`, `rollback_kernel6.py`,
+  `install_kernel6.py`): add `--reset-host-key`.
+- A Hub without any key takes a plain `ssh` password login of `root` with the Hub's unit id as the
+  password (for example, the Hub ID shown in the web UI earlier, or from `mfg.bin` in the switch
+  backup). Note that `deploy_hub.py` requires key-based SSH (`BatchMode=yes`).
+- On Linux, USB access needs the udev rule of [FIRST_INSTALL_HUB.md](FIRST_INSTALL_HUB.md), or `sudo`.
 
-Before it starts:
-- The script asks you to type `RESTORE` before it changes anything (`--force` skips the question).
-- A factory-reset Hub has no BusyBox with `tar`, so the script copies one from the PC: `tools/bin/busybox` of the release bundle. In a git checkout build it first with `TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips` (it writes `payload/bin/busybox_stock`: the stock kernel needs the 2017.05 build); without it the restore stops.
-- The PC must reach the Hub's Wi-Fi address (port 8088 or 22), so both must be on the same network.
-- Without `--backup` the script takes `backups/stock_hub_backup_latest.tar`. Every run of `tools/root_hub_usb.py` replaces that file, so if you rooted the Hub again after the reset, name the dated backup with `--backup`.
+Do not run `tools/root_hub_usb.py` or `tools/restore_stock.py`: both are for the stock firmware.
 
-#### Option B: Re-Root and Deploy Harmony-NG
-If you wish to reinstall Harmony-NG after a clean reset:
-
-> [!CAUTION]
-> **Battery-Backed Power Required**: Only run `tools/install_kernel6.py` when the Hub is powered from a **battery-backed device** (e.g., a power bank or laptop). Losing power during kernel installation risks soft-bricking the Hub and requiring serial recovery (Section 9).
+### Option A: Install Harmony-NG again
 
 ```bash
-# 1. Provision Wi-Fi and gain root over USB (with automatic stock backup):
-python tools/root_hub_usb.py --wifi-ssid "YourNetwork"   # asks for the Wi-Fi password
-
-# 2. Switch to the Linux 6.18 system and deploy Harmony-NG (the tool runs the deployment itself;
-#    deploy_hub.py alone refuses a Hub on the stock kernel):
-python tools/install_kernel6.py <HUB_IP>
+python deploy_hub.py 192.168.7.1        # git checkout: python build/deploy_hub.py 192.168.7.1
 ```
 
-The backup that step 1 takes is of the reset Hub, and it replaces `backups/stock_hub_backup_latest.tar`. The dated `stock_hub_backup_<timestamp>.tar` files of earlier runs stay; pass `--no-backup` in step 1 to keep the latest one as it is.
+The kernel and root file system are still there, so this is all (if the bundle's system images differ
+from the Hub's, `deploy_hub.py` first offers to write them). Then restore the configuration file
+you saved on the web UI's **Backup** page (`http://<HUB_IP>:8089`).
+
+**Bluetooth:** the reset keeps the Bluetooth chip's three stock files; a Hub reset under v4.0.0 lost
+them. If Bluetooth does not start, see
+[Bluetooth after a factory reset](FIRST_INSTALL_HUB.md#bluetooth-after-a-factory-reset-linux-618).
+
+### Option B: Back to the stock firmware
+
+This needs the folder `backups/<hub>-<date>/` that `tools/install_kernel6.py` made at the switch:
+
+```bash
+python tools/rollback_kernel6.py 192.168.7.1 backups/<hub>-<date>
+```
+
+The Hub is then as it was on that day. Do not cut the power until it is back: a cut write needs the
+serial console.
 
 ---
 
-## 2. Hardware Preparation & UART Pinout
+## 5. Serial console: opening and wiring the Hub
+
+Only needed for sections 6 and 7 and for the stock steps of Appendix A. You need a 3.3 V USB-UART adapter and
+`pyserial` (`pip install pyserial`).
 
 ### Disassembly
 1. Peel back or remove the 2 rubber foot pads on the bottom of the Hub to expose 4 Phillips screws.
@@ -164,47 +197,192 @@ The backup that step 1 takes is of the reset Hub, and it replaces `backups/stock
 
 ---
 
-## 3. Entering Single-User Mode (U-Boot Interruption)
+## 6. Recover a Hub whose kernel does not start
 
-Stock U-Boot prints `Hit any key to stop autoboot: 0` (`bootdelay=0` on Pro 2400) and gives only a tiny window before booting the kernel. A single Enter keystroke usually misses it—use a **continuous key flood** (with 1 ms USB-serial latency set above):
+When the power went while `tools/install_kernel6.py`, `tools/rollback_kernel6.py` or an update wrote the
+kernel, the image in flash is incomplete: U-Boot cannot start it and no factory reset repairs it.
 
-1. Run the included U-Boot catcher before powering the Hub (requires `pyserial`):
-   ```bash
-   python tools/uboot_catch.py COM4
-   ```
-   *(Or in PuTTY / Tera Term / `picocom -b 115200 /dev/ttyUSB0`, hold/spam **Enter** before applying power.)*
-2. Plug in the micro-USB power cable (or PoE Ethernet on Pro 2400).
-3. U-Boot halts autoboot and drops to:
-   ```text
-   ar7240> 
-   ```
-4. Close `uboot_catch.py` and open your serial terminal on the same port, then press Enter.
+> [!TIP]
+> If the Hub is **still running** after a failed kernel write, do not restart or unplug it. Run
+> the same tool again right away; no serial console is needed.
 
-5. In U-Boot, boot into a single-user root shell with active serial console:
-   ```text
-   setenv bootargs console=ttyS0,115200 init=/bin/sh
-   bootm 0x9f010000
-   ```
-   *(Note: This does not modify the flash environment; it only applies to the current boot).*
+The way back is to load a recovery kernel into the Hub's RAM over the serial console. It starts SSH
+and the USB network, and `tools/install_kernel6.py` then writes the flash as usual.
 
-6. Linux will boot directly to a root prompt:
-   ```text
-   /# 
-   ```
+### What you need
 
-   **Linux 6.18 system:** its kernel ignores `init=` (its init always runs the boot script, and
-   Bluetooth then takes the serial port). Ask the boot script to keep the serial console for this
-   boot instead; the system starts as usual, with a root shell on the serial port and Bluetooth + RF (`harmony_cc2544`) off:
-   ```text
-   setenv bootargs console=ttyATH0,115200 harmony.serial=1
-   bootm 0x9f010000
-   ```
+- The serial console of [section 5](#5-serial-console-opening-and-wiring-the-hub).
+- A micro-USB **data** cable from the Hub to the computer, for power and the USB network. Use a laptop on
+  battery or another battery-backed supply. The Pro 2400 has no USB data port: see [section 7](#7-harmony-pro-2400).
+- `tools/uboot_mm_load.py` and `kernel6/harmony-hub-recovery.uImage`, both in the Hub release bundle. In a git
+  checkout, build the image (it becomes `build/output/kernel6/harmony-hub-recovery.uImage`):
+
+  ```bash
+  LINK=static bash build/build_busybox.sh mips
+  BUSYBOX="$PWD/payload/bin/busybox" bash build/build_kernel6.sh
+  ```
+
+### Step 1: Load the recovery kernel into RAM
+
+Leave the Hub off, close any other program that uses the serial port, and start the loader:
+
+```bash
+# Windows (replace COM6 with your port)
+python tools/uboot_mm_load.py COM6 kernel6/harmony-hub-recovery.uImage --catch --boot
+
+# Linux, macOS
+python tools/uboot_mm_load.py /dev/ttyUSB0 kernel6/harmony-hub-recovery.uImage --catch --boot
+```
+
+Plug the Hub in when the tool says `Power the Hub on now`. It stops U-Boot, types the image into RAM
+(about 9 minutes per MB, 20 to 25 minutes in all) and starts it. A damaged transfer is refused, not
+started. If the tool never catches U-Boot, check the 1 ms latency setting of section 5.
+
+Loading writes nothing to flash. The started kernel does use the `data` partition: on a Hub that was
+still on the stock or the older 6.18 flash layout it erases the old `/cache` at once, so going back to stock
+then needs the backup of the switch.
+
+### Step 2: Check the network and your key
+
+`uboot_mm_load.py` shows the first 60 s of the boot and exits, so the recovery banner normally appears
+in its output. Open a serial terminal (115200 8N1) on the same port only if you need the shell
+afterwards (press Enter to get a prompt):
+
+```text
+=== Harmony Hub 6.18.x-harmony Emergency Recovery (RAM) ===
+USB network: 192.168.7.1 (connect micro-USB to PC)
+Run on PC:   python tools/install_kernel6.py 192.168.7.1
+```
+
+If it also says `No SSH authorized_keys found on flash`, paste your public key into the serial shell:
+
+```sh
+echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys
+```
+
+### Step 3: Write the system again
+
+```bash
+python tools/install_kernel6.py 192.168.7.1
+# SSH reports a changed host key:
+python tools/install_kernel6.py 192.168.7.1 --reset-host-key
+```
+
+The tool writes the kernel, restarts the Hub from flash, waits for the root file system to be written and
+installs Harmony-NG. Keep the power connected until it is done. Your configuration is kept when the
+`data` partition was intact.
+
+### The kernel starts, but you cannot log in
+
+When the kernel in flash is good, a root shell on the serial port needs no recovery image. Stop U-Boot with
+`python tools/uboot_catch.py COM6`, power the Hub on, close the tool at the `ar7240>` prompt, open a serial
+terminal and type:
+
+```text
+setenv bootargs console=ttyATH0,115200 harmony.serial=1
+bootm 0x9f010000
+```
+
+This is for one boot and writes nothing to flash. The system starts as usual, with Bluetooth and RF off. The
+6.18 system ignores `init=/bin/sh`.
+
+To add your SSH public key from the serial shell:
+
+```sh
+mkdir -p /home/root/.ssh && chmod 700 /home/root/.ssh
+echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys
+```
 
 ---
 
-## 4. Initializing Filesystems in Single-User Mode
+## 7. Harmony Pro 2400
 
-Because `/bin/sh` bypassed `/sbin/init`, standard filesystems must be mounted manually:
+The Pro 2400's micro-USB port is for power only, so the USB network (192.168.7.1), `set_wifi_usb.py`
+and step 3 of section 6 do not work on it.
+
+- **Try SSH over Ethernet first.** An emergency boot (section 2) starts Wi-Fi only, so a Hub on Ethernet alone is
+  out of reach then; restart it, the two boots after it are normal ones.
+- **Avoid the hardware factory reset on 6.18.** The base system asks for an address on Wi-Fi only, and the
+  reset erased the Wi-Fi settings, so the Hub is then on no network.
+- **After such a reset**, connect the serial console (section 5), start the Hub with `harmony.serial=1`
+  (end of section 6), and bring the Ethernet port up in the serial shell:
+
+  ```sh
+  ifconfig eth1 up
+  udhcpc -i eth1
+  mkdir -p /home/root/.ssh && chmod 700 /home/root/.ssh
+  echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys
+  ```
+
+  Then run `deploy_hub.py` against the address `udhcpc` prints (`deploy_hub.py` requires key-based
+  SSH and does not prompt for a password).
+- **The kernel does not start**: the recovery image only has the USB network, so it gives a Pro 2400 a serial
+  shell but no way to run `install_kernel6.py`. There is no documented way back yet; ask on
+  [Discord](https://discord.gg/jRBYkZa4sG) or in an issue before you try anything else.
+
+> [!NOTE]
+> This section follows from the boot scripts; the steps have not been tried on a Pro 2400.
+
+---
+
+## 8. Screen remotes
+
+A remote whose `remote_ui` does not start: [REMOTE.md](REMOTE.md#recovery-when-remote_ui-does-not-start-or-keeps-restarting).
+The hardware factory reset (`Menu` + `Off`) and the way back from Linux 6.18 are in
+[FIRST_INSTALL_REMOTE.md](FIRST_INSTALL_REMOTE.md), sections 7 and 8. Unlike the Hub, a remote keeps its
+stock system: on 6.18 the reset first puts the stock kernel back, then resets to the Logitech firmware.
+
+---
+
+## Appendix A: Hubs on the stock kernel (2.6.31)
+
+For Hubs that were never switched to Linux 6.18, or were rolled back. None of this works on 6.18.
+
+On these Hubs the Logitech system is in a read-only partition, and every change lives in a writable layer
+over it (`/mnt/data` and `/cache`). A reset empties that layer, so it repairs everything except a broken kernel
+or boot loader.
+
+### A.1 Factory reset
+
+The button steps are those of [section 3](#3-hardware-factory-reset): hold Pair/Reset while plugging the cable in,
+15 to 20 s, until the light flashes red fast. The Hub restarts into the Logitech firmware within a minute; the light then
+pulses red slowly. Afterwards, either:
+
+- **Install Harmony-NG 4**, on a battery-backed supply:
+
+  ```bash
+  python tools/root_hub_usb.py --wifi-ssid "YourNetwork" --no-backup   # asks for the Wi-Fi password
+  python tools/install_kernel6.py <HUB_IP>
+  ```
+
+  `--no-backup` keeps your earlier `backups/stock_hub_backup_latest.tar` from being replaced by one of the
+  empty Hub.
+- **Restore your Logitech configuration** from the backup the root tool made:
+
+  ```bash
+  python tools/restore_stock.py --backup backups/stock_hub_backup_latest.tar
+  ```
+
+  Options and requirements: [FIRST_INSTALL_HUB.md](FIRST_INSTALL_HUB.md#restore-stock-with-full-configuration).
+
+The reset Hub refuses the local connection on port 8088 (`401 Wrong hubId`) until it has an account. The USB root
+tool does not need that connection, so no cloud is involved. A Pro 2400 is rooted over the network instead
+(`tools/root_hub_lan.py`).
+
+### A.2 SSH over the serial console
+
+Only when the reset and the USB root tool both fail. You need section 5, a git checkout
+(`tools/unbrick_recovery/` is not in the bundles) and a Hub that still has its Wi-Fi settings in
+`/etc/wpa_supplicant.conf`.
+
+**1. Start a root shell.** Stop U-Boot with `python tools/uboot_catch.py COM4`, then in a serial terminal:
+
+```text
+setenv bootargs console=ttyS0,115200 init=/bin/sh
+bootm 0x9f010000
+```
+
+**2. Mount the file systems:**
 
 ```sh
 # Mount volatile ramfs and link /tmp
@@ -220,11 +398,7 @@ mkdir -p /usr/sbin
 touch /usr/sbin/test && rm -f /usr/sbin/test
 ```
 
----
-
-## 5. Bringing Up Wi-Fi in Single-User Mode
-
-The Wi-Fi kernel modules must be inserted in their exact dependency order:
+**3. Start the Wi-Fi**, with the modules in this order:
 
 ```sh
 D=/lib/modules/$(uname -r)
@@ -241,53 +415,23 @@ wpa_supplicant -B -iath0 -c /etc/wpa_supplicant.conf
 udhcpc -i ath0
 ```
 
-Wait 3–5 seconds. You will see:
-```text
-Sending select for <Hub_IP>...
-Lease of <Hub_IP> obtained, lease time ...
-```
+**4. Copy the SSH server to the Hub.** On the computer, on the same network:
 
----
-
-## 6. Transferring Dropbear SSH Without Cloud
-
-The factory SquashFS on Harmony Hub does not include `dropbear`. We use a tiny 4 KB TCP receiver helper that can be pasted over serial, which then pulls the full 577 KB `dropbearmulti` binary over Wi-Fi in 1 second.
-
-All required tools are stored in [`tools/unbrick_recovery/`](../tools/unbrick_recovery) of the git repository. The release bundles do not contain them, so sections 6 to 8 need a git checkout:
-
-### Step A: Start the TCP Server on your PC
-On your computer (connected to the same Wi-Fi/LAN), run:
 ```bash
 python tools/unbrick_recovery/serve_dropbear.py --hub <HUB_IP>
 ```
-This prints your PC's IP, the MD5 of the file it serves, and begins listening on port `9999`. With `--hub` only the Hub's address gets the file (another host that connects first is turned away); add `--bind <PC_IP>` when the printed address is not the one the Hub can reach (VPN, several networks).
 
-### Step B: Create `/tmp/recv` on the Hub
-In your serial terminal on the Hub, paste the contents of [`tools/unbrick_recovery/upload_recv.sh`](../tools/unbrick_recovery/upload_recv.sh):
-*(This script has 70 lines: 68 of them `echo -ne "\x..." >> /tmp/recv`, and it finishes with `chmod +x /tmp/recv`).*
+It prints the computer's address and the file's MD5, and waits on port 9999. Add `--bind <PC_IP>` when it
+shows an address the Hub cannot reach. In the Hub's serial shell, paste the contents of
+[`upload_recv.sh`](../tools/unbrick_recovery/upload_recv.sh), which makes `/tmp/recv` (4332 bytes), then:
 
-Verify on the Hub:
-```sh
-ls -l /tmp/recv
-# Output should show: 4332 bytes
-```
-
-### Step C: Pull `dropbearmulti` over Wi-Fi
-On the Hub, run:
 ```sh
 /tmp/recv <YOUR_PC_IP> 9999 > /tmp/dropbearmulti
-```
-Verify the downloaded binary against the MD5 the server printed, and move it into place only if it matches (a transfer cut short leaves a shorter file):
-```sh
-md5sum /tmp/dropbearmulti
+md5sum /tmp/dropbearmulti        # must be the MD5 the computer printed
 mv /tmp/dropbearmulti /usr/sbin/dropbearmulti
 ```
 
----
-
-## 7. Installing Dropbear Permanently
-
-Now configure the system so Dropbear starts on every normal boot:
+**5. Install it permanently:**
 
 ```sh
 # 1. Make executable; /usr/sbin/dropbear is a small wrapper that allows key logins only
@@ -321,75 +465,5 @@ sed -i 's/^root:[^:]*:/root::/' /etc/passwd
 
 ```
 
----
-
-## 8. Rebooting into Production Multi-User Mode
-
-Reboot the Hub cleanly:
-```sh
-reboot -f
-```
-
-The Hub will now boot normally into `/sbin/init`:
-
-Verify from your PC:
-```bash
-ssh -i ~/.ssh/harmony_owner_ed25519 root@<Hub_IP> "uname -a; id"
-```
-
-You now have permanent root SSH access again when recovering from a bricked state.
-
----
-
-## 9. Recovering from a Failed Linux 6.18 Kernel Install
-
-If power was disconnected while `tools/install_kernel6.py` (or an OTA update) was writing `kernel`/`kernel2`, the kernel partition in SPI NOR flash may be incomplete. In that state U-Boot cannot boot from flash, and a **hardware factory reset will not fix it** (factory reset only wipes `data` and `cache`).
-
-You can recover without desoldering the flash chip by loading the emergency recovery kernel (`harmony-hub-recovery.uImage`) into RAM over the serial console with `tools/uboot_mm_load.py`. Its minimal RAM filesystem mounts your flash `data` partition, starts Dropbear SSH, and brings up USB Gadget networking (`192.168.7.1`) so `tools/install_kernel6.py` can run normally to re-flash the Hub.
-
-### Prerequisites
-- Serial UART adapter wired to J2 (Section 2).
-- `pyserial` installed on your PC (`pip install pyserial`).
-- **Battery-backed power** and a **micro-USB data cable** connecting the Hub to your PC (for example, a laptop USB port powering both the Hub and USB Gadget network, or a powered USB hub on a battery-backed UPS).
-- `tools/uboot_mm_load.py` and `kernel6/harmony-hub-recovery.uImage` (included in tagged release bundles; in a git checkout, built with `LINK=static bash build/build_busybox.sh mips && BUSYBOX="$PWD/payload/bin/busybox" bash build/build_kernel6.sh` into `build/output/kernel6/harmony-hub-recovery.uImage`).
-
-### Step 1: Load and Boot the Recovery Kernel into RAM
-Close any other serial terminal program holding the COM/tty port, then start `uboot_mm_load.py` **before** powering on the Hub:
-
-```bash
-# Windows example (replace COM6 with your USB-UART port):
-python tools/uboot_mm_load.py COM6 kernel6/harmony-hub-recovery.uImage --catch --boot
-
-# Linux/macOS example:
-python tools/uboot_mm_load.py /dev/ttyUSB0 kernel6/harmony-hub-recovery.uImage --catch --boot
-```
-
-Plug in the Hub when prompted (`Power the Hub on now...`). `uboot_mm_load.py` stops U-Boot autoboot, transfers the image word-by-word at 115200 baud (~9 minutes per MB; ~20–25 minutes total), and runs `bootm 0x81000000`. Nothing is written to flash while the image loads into RAM; once booted, the recovery kernel mounts `data` (on a stock or old-layout Hub, this erases `/cache` at once just like the first 6.18 boot, so returning to stock requires your switch backup).
-
-### Step 2: Verify USB Network and SSH Key
-Once `uboot_mm_load.py` finishes (it exits after `--watch`), open a serial terminal (115200 8N1) on the same port. Once the recovery kernel finishes booting, it prints:
-```text
-=== Harmony Hub 6.18.65-harmony Emergency Recovery (RAM) ===
-USB network: 192.168.7.1 (connect micro-USB to PC)
-Run on PC:   python tools/install_kernel6.py 192.168.7.1
-```
-
-Your PC should receive `192.168.7.2` over the Hub's USB CDC NCM network adapter.
-- If the recovery console warns `No SSH authorized_keys found on flash`, paste your Ed25519 public key (from `~/.ssh/harmony_owner_ed25519.pub`) directly into the serial shell:
-  ```sh
-  echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys
-  ```
-
-### Step 3: Re-Run `install_kernel6.py`
-From your PC, run `install_kernel6.py` against the recovery IP `192.168.7.1`:
-
-```bash
-python tools/install_kernel6.py 192.168.7.1
-```
-
-If SSH reports a changed host key (for example, if the Hub previously only had an RSA host key), re-run with `--reset-host-key`:
-```bash
-python tools/install_kernel6.py 192.168.7.1 --reset-host-key
-```
-
-`install_kernel6.py` will stage `harmony-hub-rootfs.sqfs`, write `harmony-hub-flash.uImage` to `kernel`/`kernel2`, reboot into the flash-installed 6.18 system, and deploy Harmony-NG. Keep the Hub connected to battery-backed power until the entire process completes.
+**6. Restart** with `reboot -f` and log in: `ssh -i ~/.ssh/harmony_owner_ed25519 root@<HUB_IP>`. From here,
+`tools/install_kernel6.py` can switch the Hub to Harmony-NG 4.

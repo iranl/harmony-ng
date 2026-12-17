@@ -42,7 +42,7 @@ int ws_handle_upgrade(int client_fd, const char *http_req, int role, int legacy)
 /* The same for a port 8089 client, with the credential the role was given for (opaque here, at
  * most WS_CRED_MAX - 1 bytes) and the auth generation read before that check:
  * ws_recheck_clients() checks the client again whenever the generation moves. */
-#define WS_CRED_MAX 128
+#define WS_CRED_MAX 160
 int ws_handle_upgrade_cred(int client_fd, const char *http_req, int role, const char *cred, unsigned int auth_gen);
 /* The same with WS_FLAG_* bits kept with the client */
 #define WS_FLAG_ADMIN_TOKEN 1 /* upgraded with an admin token (session or access token) while

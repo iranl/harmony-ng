@@ -144,18 +144,36 @@ describe('BtInput, keyboard', () => {
 
     await user.click(within(keyboard()).getByRole('button', { name: 'F5' }));
     await user.click(within(keyboard()).getByRole('button', { name: 'Page down' }));
-    await user.click(screen.getByRole('button', { name: 'Up' }));
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
-    await user.click(screen.getByRole('button', { name: 'Next track' }));
+    await user.click(within(keyboard()).getByRole('button', { name: 'Home' }));
+    // Android's Home, in the navigation block, has the same name as the keyboard's.
+    for (const name of ['Up', 'OK', 'Back', 'Home', 'Menu']) {
+      const keys = screen.getAllByRole('button', { name });
+      const outside = keys.filter((key) => !keyboard().contains(key));
+      expect(outside).toHaveLength(1);
+      await user.click(outside[0]!);
+    }
+    const media = [
+      'Previous track',
+      'Rewind',
+      'Play/pause',
+      'Fast forward',
+      'Next track',
+      'Volume down',
+      'Mute',
+      'Volume up',
+    ];
+    for (const name of media) await user.click(screen.getByRole('button', { name }));
 
     expect(sent().map(({ key, keyAction }) => `${key} ${keyAction}`)).toEqual([
       'f5 tap',
       'pagedown tap',
-      'up tap',
-      'menu tap',
-      'next tap',
+      'keyboardhome tap',
+      ...['up', 'select', 'back', 'home', 'menu'].map((key) => `${key} tap`),
+      ...['prev', 'rewind', 'play_pause', 'fastforward', 'next', 'vol_down', 'mute', 'vol_up'].map(
+        (key) => `${key} tap`,
+      ),
     ]);
-    expect(screen.getByText('Next track → Streaming Box')).toBeInTheDocument();
+    expect(screen.getByText('Volume up → Streaming Box')).toBeInTheDocument();
   });
 
   it('applies the modifiers to the next key only', async () => {
@@ -497,8 +515,17 @@ describe('Touchpad', () => {
   it('sends the quick shortcuts as keys', async () => {
     const { sent, user } = setup('touchpad');
 
-    await user.click(screen.getByRole('button', { name: 'Volume up' }));
+    for (const name of ['Back', 'Home', 'Play/pause', 'Volume down', 'Volume up']) {
+      await user.click(screen.getByRole('button', { name }));
+    }
 
-    expect(sent()).toEqual([{ action: 'bt_key', key: 'vol_up', keyAction: 'tap', target: host }]);
+    expect(sent()).toEqual(
+      ['back', 'home', 'play_pause', 'vol_down', 'vol_up'].map((key) => ({
+        action: 'bt_key',
+        key,
+        keyAction: 'tap',
+        target: host,
+      })),
+    );
   });
 });

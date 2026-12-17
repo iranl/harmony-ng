@@ -3,6 +3,7 @@ import { sendDeviceCommand } from '../../../lib/services/devices';
 import type { DeviceCommand } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
 import { hostConnected } from '../../settings/bluetooth/bt-model';
+import { BT_DELAY_S } from './device-form';
 
 /** How long the measure waits for the host, as the legacy page did; the Hub's reconnect lasts as long. */
 export const CALIBRATION_TIMEOUT_MS = 60000;
@@ -11,10 +12,10 @@ const TICK_MS = 100;
 
 /**
  * The delay to store for a host that connected after `ms`: the whole seconds it took, rounded up
- * from tenths as the legacy page showed them, and one more to spare.
+ * from tenths as the legacy page showed them, and one more to spare, at most the field's maximum.
  */
 export function suggestedDelay(ms: number): number {
-  return Math.max(1, Math.ceil(Math.round(ms / 100) / 10) + 1);
+  return Math.min(BT_DELAY_S.max, Math.max(1, Math.ceil(Math.round(ms / 100) / 10) + 1));
 }
 
 export type CalibrationPhase = 'idle' | 'running' | 'done' | 'timeout' | 'failed';

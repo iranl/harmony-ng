@@ -79,6 +79,13 @@ map) passes `{ holdsPush: true }`: the RF banner holds Push back while they are 
 (`router.pushHeld`), since a push would leave them out. Other screens (the Hub, the network)
 keep Push offered. A save in flight should still count as unsaved.
 
+A screen that saves in place passes `{ saving }` too, true while its save waits for the Hub. A way
+out taken meanwhile, the top bar Back included, is held: the address is put back and no dialog
+opens. When the save ends (`saving()` turns false), the way out goes on if the changes are stored,
+or asks "Discard changes?" if they are still unsaved (the save failed, or the form changed while
+it ran). A held way out waits for every save of the page; it goes at once if the screen goes
+during its save, and another move that goes through drops it. A reload or a closed tab still asks.
+
 A language change only redraws the texts, so the unsaved values stay
 (docs/UI_INVENTORY.md 19.06). A screen whose data the Hub can change meanwhile uses
 `followConfigChanges()` from `../services/config-changes.svelte.ts` so a live refresh does not

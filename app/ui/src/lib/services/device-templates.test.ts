@@ -273,6 +273,20 @@ describe('buildDeviceFromTemplate', () => {
     }
   });
 
+  it('keeps a command sequence of the plugin as one', () => {
+    const macroSteps = [
+      { type: 'command' as const, command: 'Home', stopOnError: true },
+      { type: 'delay' as const, delay: 500 },
+    ];
+    const device = buildDeviceFromTemplate(template, ['plugin'], {}, '', {
+      ...plugin,
+      default_commands: [{ name: 'Home' }, { name: 'Wake', transport: 'macro', macroSteps }],
+    });
+    const wake = device.commands?.find((command) => command.name === 'Wake');
+    expect(wake).toMatchObject({ transport: 'macro', macroSteps });
+    expect(wake?.keyCode).toBeUndefined();
+  });
+
   it('gives an MQTT transport a topic level made from the name', () => {
     const mqtt = { ...template, transports: { mqtt: { default: true } }, commands: [] };
     expect(buildDeviceFromTemplate(mqtt, ['mqtt'], {}, 'Den / AVR').mqttTopic).toBe(

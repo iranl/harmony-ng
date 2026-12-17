@@ -754,7 +754,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
       // The login as stored now, in the profile this save replaces (the same id, or the same
       // address, as saveHub() matches): the dialog's copy can be older than a login made since
       const stored = await getSavedHubs();
-      const prev = stored.find(x => x.id === next.id || x.host === next.host) || null;
+      const prev = (next.id && stored.find(x => x.id === next.id)) || stored.find(x => x.host === next.host) || null;
       next.token = prev && prev.token ? prev.token : null;
       next.tokenId = prev && prev.tokenId ? prev.tokenId : null;
       const prevUser = prev ? (prev.username || '') : '';

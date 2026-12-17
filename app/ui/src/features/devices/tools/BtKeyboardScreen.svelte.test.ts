@@ -256,6 +256,19 @@ describe('BtKeyboardScreen', () => {
     ).toBeInTheDocument();
   });
 
+  it('stops a running macro on Stop, before its next step', async () => {
+    const { keys, user } = setup();
+    await screen.findByRole('option', { name: 'Television' });
+    await user.type(screen.getByRole('textbox', { name: 'Script' }), 'WAIT 200{Enter}KEY home');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(await screen.findByText('Macro stopped')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(keys()).toEqual([]);
+  });
+
   it('stops the macro when the screen goes', async () => {
     const { keys, view, user } = setup();
     await screen.findByRole('option', { name: 'Television' });

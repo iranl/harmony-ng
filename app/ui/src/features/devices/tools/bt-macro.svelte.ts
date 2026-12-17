@@ -9,6 +9,7 @@ import {
   untypeableChars,
   type BtHub,
 } from '../../../lib/services/bluetooth';
+import { t } from '../../../lib/i18n/index.svelte';
 import type { BtStatus, Device, DeviceCommand } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
 
@@ -69,12 +70,31 @@ export function parseBtScript(script: string): BtMacroStep[] | BtScriptError {
   return steps.length > 0 ? steps : { reason: 'empty' };
 }
 
+/** What is wrong with a script, for its field. */
+export function btScriptErrorMessage(error: BtScriptError): string {
+  if (error.reason === 'empty') return t('bt_tool.script_empty');
+  if (error.reason === 'chars') {
+    return t('bt_tool.script_chars', { line: error.line, chars: error.chars.join(' ') });
+  }
+  const messages = {
+    syntax: 'bt_tool.script_syntax',
+    wait: 'bt_tool.script_wait',
+    key: 'bt_tool.script_key',
+    text: 'bt_tool.script_text',
+  } as const;
+  return t(messages[error.reason], { line: error.line });
+}
+
 const SCRIPT_PREFIX = 'BT:SCRIPT:';
+
+/** The script of a Bluetooth macro's code (docs/API.md 3.5); undefined for another code. */
+export function btScriptOfCode(code: string): string | undefined {
+  return code.startsWith(SCRIPT_PREFIX) ? code.slice(SCRIPT_PREFIX.length) : undefined;
+}
 
 /** The script of a saved Bluetooth macro (docs/API.md 3.5); undefined for another command. */
 export function btScriptOf(command: DeviceCommand): string | undefined {
-  const code = command.raw ?? command.keyCode ?? '';
-  return code.startsWith(SCRIPT_PREFIX) ? code.slice(SCRIPT_PREFIX.length) : undefined;
+  return btScriptOfCode(command.raw ?? command.keyCode ?? '');
 }
 
 /** The devices with saved Bluetooth macros, each with them (UI_INVENTORY 9.09). */
@@ -91,12 +111,24 @@ export function savedMacros(
   });
 }
 
-export type BtMacroBlock = 'not_connected' | 'no_keyboard' | 'ps3';
+export type BtMacroBlock = 'no_host' | 'not_connected' | 'no_keyboard' | 'ps3';
+
+/** Why a macro cannot run on `host` (a name). */
+export function macroBlockedMessage(reason: BtMacroBlock, host: string): string {
+  const messages = {
+    not_connected: 'bt_tool.run_not_connected',
+    no_keyboard: 'bt_tool.run_no_keyboard',
+    ps3: 'bt_tool.run_ps3',
+    no_host: 'bt_tool.no_host',
+  } as const;
+  return t(messages[reason], { host });
+}
 
 /**
  * Why a macro cannot reach the host, though every step would be acked: `hub_btstack` drops a
  * text for a host that is not connected or has no keyboard page, and keeps only the first key
- * for a host it has to connect again. Unknown until the Hub sends its status: then it runs.
+ * for a host it has to connect again; with no host paired there is none to connect. Unknown
+ * until the Hub sends its status: then it runs.
  */
 export function macroBlocked(
   steps: readonly BtMacroStep[],
@@ -104,7 +136,8 @@ export function macroBlocked(
   host: string | undefined,
 ): BtMacroBlock | null {
   const sends = steps.some(({ op }) => op !== 'wait');
-  if (sends && btHostState(status, host) === 'disconnected') return 'not_connected';
+  const state = btHostState(status, host);
+  if (sends && state === 'disconnected') return status?.hosts.length ? 'not_connected' : 'no_host';
   for (const step of steps) {
     const refused = step.op === 'text' && btTextRefused(status, host, step.text);
     if (refused) return refused;
@@ -122,6 +155,18 @@ export type BtMacroOutcome =
   | { readonly kind: 'stopped' }
   | { readonly kind: 'failed' | 'unsure'; readonly step: number; readonly error: string }
   | { readonly kind: 'blocked'; readonly step: number; readonly reason: BtMacroBlock };
+
+/** How a run on `host` (a name) ended, for a status line. */
+export function macroOutcomeMessage(outcome: BtMacroOutcome, host: string): string {
+  if (outcome.kind === 'done') return t('bt_tool.run_done');
+  if (outcome.kind === 'stopped') return t('bt_tool.run_stopped');
+  if (outcome.kind === 'blocked') {
+    const error = macroBlockedMessage(outcome.reason, host);
+    return t('bt_tool.run_failed', { step: outcome.step, error });
+  }
+  const message = outcome.kind === 'failed' ? 'bt_tool.run_failed' : 'bt_tool.run_unsure';
+  return t(message, { step: outcome.step, error: outcome.error });
+}
 
 /**
  * Runs a macro from the app, step after step with a gap between them: the Hub has no route that

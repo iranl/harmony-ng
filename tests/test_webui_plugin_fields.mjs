@@ -322,6 +322,31 @@ await t.check('legacy UI: "+ Add defaults" adds the defaults of the plugin the s
   const { t: tr } = await import('../android-app/src/i18n.js');
   assert.equal(alerts[0], tr('plg_no_default_cmds'));
   assert.notEqual(tr('plg_no_default_cmds'), tr('plg_all_cmds_added'));
+  // a sequence listed first is saved last (its steps must exist), as a sequence with its steps
+  alerts.length = 0;
+  plugins.push({ id: 'seq', device_definition: { default_commands: [
+    { name: 'Wake', transport: 'macro', macroSteps: [{ command: 'Check', stopOnError: true }, { type: 'delay', delay: 500 }] },
+    { name: 'Check', keyCode: 'PLUGIN:seq:Check' }] } });
+  ctx.inventory.devices.push({ id: '79', plugin: 'seq', type: 'plugin:seq', commands: [] });
+  ctx.selectedIrDeviceId = '79';
+  await HarmonyAppEventsNav.prototype.addPluginDefaultPresets.call(ctx);
+  assert.deepEqual(alerts, []);
+  assert.deepEqual(posted.map(p => p.payload.name), ['Check', 'Wake']);
+  assert.deepEqual(posted[1].payload, { deviceId: '79', name: 'Wake', transport: 'macro',
+    macroSteps: [{ command: 'Check', stopOnError: true }, { type: 'delay', delay: 500 }] });
+});
+
+await t.check('a sequence on a Combined device: its steps name this plugin', async () => {
+  const c = { name: 'Wake', transport: 'macro', macroSteps: [{ command: 'Check', stopOnError: true }, { type: 'delay', delay: 500 }] };
+  assert.deepEqual(legacy.pluginCombinedCommand(c, 'seq'), { name: 'Wake', transport: 'macro', macroSteps: [
+    { command: 'Check', stopOnError: true, transport: 'plugin', plugin: 'seq' }, { type: 'delay', delay: 500 }] });
+  // added from the studio, which shows the device with its plugin's type
+  const req = legacy.pluginPresetRequest(c, { id: '7', type: 'plugin:seq', transports: ['ir', 'plugin'] }, 'seq', d => d);
+  assert.equal(req.deviceId, '7');
+  assert.equal(req.transport, 'macro');
+  assert.equal(req.macroSteps[0].plugin, 'seq');
+  assert.deepEqual(legacy.pluginCombinedCommand({ name: 'Home' }, 'seq'),
+    { name: 'Home', keyCode: 'PLUGIN:seq:Home', raw: 'PLUGIN:seq:Home', transport: 'plugin', plugin: 'seq' });
 });
 
 t.finish();

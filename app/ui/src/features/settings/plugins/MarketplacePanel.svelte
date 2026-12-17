@@ -10,8 +10,13 @@
     installFromMarketplace,
     marketplaceOffer,
   } from '../../../lib/services/plugins';
-  import type { InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
+  import type {
+    InstalledPlugin,
+    MarketplacePlugin,
+    PluginStorage,
+  } from '../../../lib/services/types';
   import PluginFrame from './PluginFrame.svelte';
+  import { pluginStorageFit } from './fit';
   import { errorMessage } from '../../../lib/util/errors';
 
   /**
@@ -21,11 +26,12 @@
   interface Props {
     http: HubHttpClient;
     installed: readonly InstalledPlugin[];
+    storage?: PluginStorage | null;
     canInstall: boolean;
     oninstalled: () => Promise<void>;
   }
 
-  let { http, installed, canInstall, oninstalled }: Props = $props();
+  let { http, installed, storage = null, canInstall, oninstalled }: Props = $props();
 
   let entries = $state.raw<MarketplacePlugin[] | null>(null);
   let loading = $state(false);
@@ -83,6 +89,10 @@
         entry,
         installed.find((plugin) => plugin.id === entry.id),
       )}
+      {@const fit =
+        offer.kind === 'install' || offer.kind === 'update'
+          ? pluginStorageFit(entry, storage, { mode: offer.kind })
+          : 'unknown'}
       {@const name = entry.name ?? entry.id}
       <PluginFrame
         {name}
@@ -93,6 +103,11 @@
           .filter(Boolean)
           .join(' · ')}
       >
+        {#snippet status()}
+          {#if fit === 'needs_space'}
+            <Badge label={t('plugins.fit_needs_space')} />
+          {/if}
+        {/snippet}
         {#if entry.description}<p class="text">{entry.description}</p>{/if}
         {#if entry.device_definition}
           <p class="text">

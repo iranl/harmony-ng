@@ -234,6 +234,20 @@ describe('DeviceScreen', () => {
       expect(screen.queryByRole('tab', { name: 'Keyboard' })).toBeNull();
     });
 
+    it('sends a digit of the number pad in More keys to the device', async () => {
+      const { http } = renderDevice('#/devices/3003', { tab: remoteTab() });
+      await userEvent.click(within(await keypad()).getByRole('button', { name: 'More keys' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'More keys' }));
+
+      await userEvent.click(sheet.getByRole('button', { name: '5' }));
+
+      expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+        deviceId: '3003',
+        command: 'Number5',
+        live: true,
+      });
+    });
+
     it('offers a Bluetooth device’s keyboard and touchpad', async () => {
       renderDevice('#/devices/3002', { tab: remoteTab() });
 
