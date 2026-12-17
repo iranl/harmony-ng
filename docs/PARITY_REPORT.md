@@ -53,8 +53,8 @@ and #599 adds row 18.10. 265 rows, 255 ticked.
 
 | Status | Rows |
 |---|---|
-| proven | 238 |
-| weak | 17 |
+| proven | 244 |
+| weak | 11 |
 | untested | 0 |
 | wrong | 0 |
 | open | 10 |
@@ -272,17 +272,17 @@ the names of its tests. Depth in bold is over three.
 | 11.3.22 | proven | #619 | `ScreenButtonList.svelte.test.ts` › edits a button's label, width and confirmation in its place | rf-mapping-save | 3 | width, confirm, iconOnly. |
 | 11.3.23 | proven | #506, #540 | › keeps what a key inherits through an edit of one of its presses; › saves a change of a key's timing alone | rf-mapping-save | **4** | Long/double press; key > Long press tab. |
 | 11.3.24 | weak | #540, #658 | › creates a key layer…; › renames a key layer…; `button-map.test.ts` › takes the layer names the Hub takes… | rf-mapping-save | **4** | Create, rename asserted; the Delete button (`ButtonMapContext.svelte:125`) and the Toggle Key Layer fields (`BindingEditor.svelte:236-246`) model only. |
-| 12.01 | weak | #515 | `src/features/settings/integrations/IntegrationsScreen.svelte.test.ts` › saves what changed, keeps the stored password unless one is typed…; `mqtt-form.test.ts` | `/api/mqtt-status`, `/api/mqtt-save` | 1 | Enabled switch, client id, discovery prefix, HA discovery (`IntegrationsScreen.svelte:116,156,164,172`) model only. |
-| 12.02 | weak | #515 | › lists the topics and the script under the stored base topic | – | 2 | One topic of six asserted (`home-assistant.ts:7`). The legacy guide's `channel/set` and `state` are left out: the Hub has no `channel/set` topic, and `state` is only among the old topics it clears (`hub_mqtt.c:481`). |
+| 12.01 | proven | #515, #709 | `src/features/settings/integrations/IntegrationsScreen.svelte.test.ts` › saves what changed, keeps the stored password unless one is typed…; › saves the switches, the port, the client id and the discovery prefix; › never sends an emptied client id, which the Hub would ignore; › keeps %s from being saved as %j; `mqtt-form.test.ts` | `/api/mqtt-status`, `/api/mqtt-save` | 1 | Enabled, port, client id, discovery prefix and HA discovery saved, trimmed; an emptied client id not sent; the address, port, client id and prefix rules. |
+| 12.02 | proven | #515, #709 | › lists the topics and the script under the stored base topic | – | 2 | Every topic in full under a stored base topic other than the default, the seven retained ones, and the `bt` and `rf` texts. The legacy guide's `channel/set` and `state` are left out: the Hub has no `channel/set` topic, and `state` is only among the old topics it clears (`hub_mqtt.c:481`). |
 | 12.03 | proven | #515 | same; `home-assistant.test.ts` | – | 2 | Script under the base topic. |
 | 12.04 | proven | #515, #716 | `ActionBuilder.test.ts` › holds each key as long as set, up to the 10 s the script takes, in the step and the test; e2e `network-integrations.spec.ts` › builds a Home Assistant action… | WS `send_command` | 1 | Queue, delay, hold, indent, YAML, test. |
 | 12.05 | proven | #515 | › shows the stored broker and its live state | WS `mqtt_status` | 0 | Pushed state. |
-| 13.01 | weak | #515 | `src/features/settings/network/NetworkScreen.test.ts` › shows the state, ifconfig and the routes | `/api/network-status`; `network.ts` | 1 | Connection, IP, adapters; netmask, gateway, MAC, USB mode (`StatusSection.svelte:65-68`) not asserted. |
+| 13.01 | proven | #515, #710 | `src/features/settings/network/NetworkScreen.test.ts` › shows the state, ifconfig and the routes | `/api/network-status`; `network.ts` | 1 | Connection, IP, adapters, netmask, gateway, MAC, USB port mode. |
 | 13.02 | proven | #515 | same | `/api/network-status`, `/api/system-info` | 2 | Both blocks. |
 | 13.03 | proven | #515 | › says where the Hub goes before it applies a static address; e2e `network-integrations.spec.ts` › applies a static address… | `/api/ethernet-save` | 2 | Body and read-back. |
-| 13.04 | weak | #515 | › restarts the Hub itself after an Ethernet save, which never does | `/api/ethernet-save` | 2 | USB Wi-Fi setup switch asserted; the adapter switch and its state text (`EthernetSection.svelte:158-166`) not. |
-| 13.05 | weak | #515 | › keeps the stored password when none is typed / › restarts the Hub itself… | `/api/ethernet-save`, `/api/wifi-save`, `/api/system-action` | 2 | Wi-Fi Save and restart (`WifiSection.svelte:262-269`) not tested. |
-| 13.06 | weak | #515 | › fills the Wi-Fi form from a scan…; `network-form.test.ts` | `/api/wifi-scan` | 2 | Scan and pick; the signal text (`WifiScanSheet.svelte:79`) not asserted. |
+| 13.04 | proven | #515, #710 | › restarts the Hub itself after an Ethernet save, which never does; › turns the USB Wi-Fi adapter on, and says when the Hub found none; › says when the USB Wi-Fi adapter is the Hub’s Wi-Fi | `/api/ethernet-save` | 2 | USB Wi-Fi setup switch; the adapter switch saved, and its text from the stored setting: not found, in use. |
+| 13.05 | proven | #515, #710 | › keeps the stored password when none is typed / › restarts the Hub itself…; › saves the Wi-Fi network and restarts the Hub after asking | `/api/ethernet-save`, `/api/wifi-save`, `/api/system-action` | 2 | Wi-Fi Save and restart: asks first, one `/api/wifi-save` with `apply: "reboot"`, the restart notice. |
+| 13.06 | proven | #515, #710 | › fills the Wi-Fi form from a scan…; `network-form.test.ts` | `/api/wifi-scan` | 2 | Scan and pick; the signal text, strong and weak. |
 | 13.07 | proven | #515 | › keeps the stored password when none is typed | `/api/wifi-save` | 2 | SSID, keep, hidden, open. |
 | 13.08 | proven | #515 | › reads no answer to a switch as a move, and a refusal as a failure | `/api/wifi-test` | 2 | Both outcomes. |
 | 13.09 | proven | #515 | › fills the Wi-Fi form from a scan and switches after the Hub's test | `/api/wifi-save` | 2 | Dialog, snackbar, lost answer. |
@@ -522,15 +522,15 @@ P1 blocks the switch (task 5.10), P2 should be fixed before it, P3 can wait.
 | 1 | Open rows covered by open PRs | 7.4.01 (#695), 9.02 (#696), 19.04 (#698) | P1 | avias8 |
 | 2 | ~~Test of a Bluetooth script~~: closed by #703 | 7.4.06 | – | – |
 | 2a | ~~Bluetooth delay auto-detect never completes on the page~~: closed by #704 | 7.2.11 | – | – |
-| 3 | Leaving a page, or Done in the on-screen buttons editor, during a save asks to discard the changes being saved | 3.07 to 3.12, design 10.2 | P2 | #702 (shared guard; Hub, device settings, remote settings, network, Integrations, B25, the buttons editor) |
+| 3 | ~~Leaving a page, or Done in the on-screen buttons editor, during a save asks to discard the changes being saved~~: closed by #702 | 3.07 to 3.12, design 10.2 | – | – |
 | 4 | The same for the pages #702 leaves, which end a leave asked during their save by themselves: the activity editor, the device wizard, the command editor and the add-command forms; the button map page (in #693). The device wizard also leaves "Discard changes?" open over the new device's page when it was asked during the save (on `main`) | 6.07, 7.1, 7.3, 7.4, 11.3 | P2 | Triskae |
 | 5 | ~~Device settings controls never driven by a test~~: closed by #704 | 7.2.03 to 7.2.16, 18.09 | – | – |
 | 6 | ~~The Remotes page's own Push only tested for its failures~~: closed by #719 | 11.1.08 | – | – |
 | 7 | Button map: copy settings, number-pad switch, layer delete and Toggle Key Layer, the full key lists of the touch remote and the Companion | 11.3.04, 11.3.06, 11.3.08, 11.3.20, 11.3.24 | P2 | after avias8's remotes PRs |
 | 8 | ~~B25: Stop activity never picked; Clear map not followed by a save~~: closed by #707 | 10.05, 10.08 | – | – |
 | 9 | ~~Restore of a type other than the bundle, or of pasted text, never sent~~: closed by #708 | 14.02 | – | – |
-| 10 | MQTT form: Enabled, client id, discovery prefix, HA discovery driven only in the model; one topic of six asserted | 12.01, 12.02 | P2 | #709 (open) |
-| 10a | Network: status rows, USB adapter switch, Wi-Fi Save and restart, scan signal | 13.01, 13.04, 13.05, 13.06 | P2 | #710 (open) |
+| 10 | ~~MQTT form: Enabled, client id, discovery prefix, HA discovery driven only in the model; one topic of six asserted~~: closed by #709 | 12.01, 12.02 | – | – |
+| 10a | ~~Network: status rows, USB adapter switch, Wi-Fi Save and restart, scan signal~~: closed by #710 | 13.01, 13.04, 13.05, 13.06 | – | – |
 | 11 | Other weak rows: the remote's activity icon, the device touchpad, LIRC on the screen, TLS `insecure` and auth `none`, the touchpad ripple, the marketplace's supported device, the RF link statistics' retries, NAKs and last seen (section 21) | 3.04, 4.03, 7.4.03, 7.4.08, 9.05, 15.04 | P3 | Triskae |
 | 12 | Native and wrapped app rows, and the no-Hub card's Scan Network (the card is the native app's) | 2.3.01 to 2.3.04, 3.01, 16.20 | P3 for serving the new app by default; P1 for retiring the Capacitor app | native shell (lots 32 to 34) |
 | 13 | No state strip and no Fix it sheet on the running remote; the legacy UI has neither | design 7.3 | P3, after V4 | design |
