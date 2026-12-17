@@ -2470,7 +2470,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "es": [
     "terms.activity",
@@ -4944,7 +4945,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "fr": [
     "terms.activity",
@@ -7419,7 +7421,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "it": [
     "terms.activity",
@@ -9893,7 +9896,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "nl": [
     "terms.activity",
@@ -12368,7 +12372,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "nb": [
     "terms.activity",
@@ -14940,7 +14945,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "nn": [
     "terms.activity",
@@ -17512,6 +17518,7 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ]
 }

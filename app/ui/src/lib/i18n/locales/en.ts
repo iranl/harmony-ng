@@ -1476,6 +1476,7 @@ const en = {
     save_failed: 'The settings were not saved: {error}',
   },
   remote: {
+    pin_command: 'Pin {command}',
     key_page_up: 'Page up',
     key_page_down: 'Page down',
     control_layout: 'Control layout',

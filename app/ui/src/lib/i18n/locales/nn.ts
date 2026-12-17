@@ -1493,6 +1493,7 @@ const nn: Catalog = {
     save_failed: 'Innstillingane vart ikkje lagra: {error}',
   },
   remote: {
+    pin_command: 'Fest {command}',
     key_page_up: 'Side opp',
     key_page_down: 'Side ned',
     control_layout: 'Kontrolloppsett',

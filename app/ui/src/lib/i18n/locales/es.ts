@@ -1489,6 +1489,7 @@ const es: Catalog = {
     save_failed: 'Los ajustes no se han guardado: {error}',
   },
   remote: {
+    pin_command: 'Fijar {command}',
     key_page_up: 'Página anterior',
     key_page_down: 'Página siguiente',
     control_layout: 'Distribución de controles',

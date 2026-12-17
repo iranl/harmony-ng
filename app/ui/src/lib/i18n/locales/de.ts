@@ -1521,6 +1521,7 @@ const de: Catalog = {
     save_failed: 'Die Einstellungen wurden nicht gespeichert: {error}',
   },
   remote: {
+    pin_command: '{command} anheften',
     key_page_up: 'Seite hoch',
     key_page_down: 'Seite runter',
     control_layout: 'Tastenanordnung',

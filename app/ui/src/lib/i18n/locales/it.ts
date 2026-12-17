@@ -1493,6 +1493,7 @@ const it: Catalog = {
     save_failed: 'Le impostazioni non sono state salvate: {error}',
   },
   remote: {
+    pin_command: 'Fissa {command}',
     key_page_up: 'Pagina su',
     key_page_down: 'Pagina giù',
     control_layout: 'Disposizione comandi',
