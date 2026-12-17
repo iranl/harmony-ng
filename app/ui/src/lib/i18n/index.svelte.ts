@@ -353,6 +353,14 @@ export function formatDate(value: Date | number, options?: Intl.DateTimeFormatOp
   return new Intl.DateTimeFormat(intlLocales(), options).format(value);
 }
 
+/** A list in the current language: "A, B and C", or with `disjunction` "A, B or C". */
+export function formatList(
+  items: readonly string[],
+  type: Intl.ListFormatType = 'conjunction',
+): string {
+  return new Intl.ListFormat(intlLocales(), { type }).format(items);
+}
+
 /** Relative time, e.g. `formatRelativeTime(-2, 'hour')` → "2 hours ago". */
 export function formatRelativeTime(
   value: number,
