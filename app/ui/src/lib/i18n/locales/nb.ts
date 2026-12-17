@@ -66,6 +66,8 @@ const nb: Catalog = {
     title: 'Forhåndsvisning av overgang',
     description:
       'Simuler bytte fra én aktivitet til en annen for å se hver kommando som sendes, og når.',
+    left_out:
+      'Vises ikke: hvordan Huben slår Home Assistant-enheter av og på (etter kommandoklasse), steget som lukker forbindelsen til en Bluetooth-enhet som slås av, og hva en av/på-kommando sendt like før endrer.',
     from: 'Fra',
     to: 'Til',
     simulate: 'Simuler',

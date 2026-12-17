@@ -65,6 +65,8 @@ const es: Catalog = {
   transition: {
     title: 'Vista previa de la transición',
     description: 'Simula el cambio de una actividad a otra para ver cada comando enviado y cuándo.',
+    left_out:
+      'No se muestra: cómo enciende y apaga el Hub los dispositivos de Home Assistant (por clase de comando), el paso que cierra el enlace de un dispositivo Bluetooth que se apaga, ni lo que cambia un comando de encendido o apagado enviado justo antes.',
     from: 'De',
     to: 'A',
     simulate: 'Simular',

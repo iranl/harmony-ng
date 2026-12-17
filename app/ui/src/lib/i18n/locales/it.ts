@@ -66,6 +66,8 @@ const it: Catalog = {
     title: 'Anteprima della transizione',
     description:
       'Simula il passaggio da un’attività a un’altra per vedere ogni comando inviato e quando.',
+    left_out:
+      'Non mostrato: come l’Hub accende e spegne i dispositivi Home Assistant (per classe di comando), il passo che chiude il collegamento di un dispositivo Bluetooth che si spegne, e cosa cambia un comando di accensione o spegnimento inviato poco prima.',
     from: 'Da',
     to: 'A',
     simulate: 'Simula',

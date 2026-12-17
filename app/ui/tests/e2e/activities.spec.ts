@@ -279,14 +279,16 @@ test('simulates a transition from Power off and back, for every role', async ({ 
   await expect(page.getByRole('combobox', { name: 'To' })).toHaveValue('2');
   await page.getByRole('button', { name: 'Simulate' }).click();
   const result = page.getByRole('list').filter({ hasText: 'Switched' });
-  // Music's older text steps: the receiver turns on, then its input and the wait (docs/API.md 4.6).
+  // The receiver turns on with the Hub's 500 ms and 1.5 s warm-up (it stores neither), then
+  // Music's older text steps: its input and the wait (docs/API.md 4.6).
   await expect(result.getByRole('listitem')).toHaveText([
-    /1\. Power on Receiver\s*Send PowerOn to Receiver \(250 ms, at 0\.0 s\)\s*Command/,
-    /2\. Enter Music\s*Send InputCd to Receiver \(300 ms, at 0\.3 s\)\s*Command/,
-    /3\. Enter Music\s*Wait 1,500 ms \(0\.6 s to 2\.1 s\)\s*Delay/,
-    /The remote and the app switch to Music at 2\.1 s \(2,050 ms\)\s*Switched/,
+    /1\. Power on Receiver\s*Send PowerOn to Receiver \(500 ms, at 0\.0 s\)\s*Command/,
+    /2\. Warm-up\s*Wait 1,500 ms \(0\.5 s to 2\.0 s\)\s*Delay/,
+    /3\. Enter Music\s*Send InputCd to Receiver \(300 ms, at 2\.0 s\)\s*Command/,
+    /4\. Enter Music\s*Wait 1,500 ms \(2\.3 s to 3\.8 s\)\s*Delay/,
+    /The remote and the app switch to Music at 3\.8 s \(3,800 ms\)\s*Switched/,
   ]);
-  await expect(page.getByText('3 steps')).toBeVisible();
+  await expect(page.getByText('4 steps', { exact: true })).toBeVisible();
 
   await page.getByRole('combobox', { name: 'From' }).selectOption('Music');
   await page.getByRole('combobox', { name: 'To' }).selectOption('Power Off');
@@ -295,13 +297,15 @@ test('simulates a transition from Power off and back, for every role', async ({ 
   await expect(result.getByRole('listitem')).toHaveText([
     /The remote and the app switch to Power Off at 0\.0 s \(0 ms\)/,
   ]);
-  await expect(page.getByText('0 steps')).toBeVisible();
+  await expect(page.getByText('0 steps', { exact: true })).toBeVisible();
 
   await page.getByRole('combobox', { name: 'To' }).selectOption('Music');
   await page.getByRole('button', { name: 'Simulate' }).click();
-  await expect(page.getByText('Already on this activity: nothing to do.')).toBeVisible();
+  // Shown, and announced on its own.
+  await expect(page.getByText('Already on this activity: nothing to do.')).toHaveCount(2);
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByText('Simulated transition')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Simulate' })).toBeFocused();
 });
 
 test('lets the user role run activities, and not edit them even by address', async ({ page }) => {

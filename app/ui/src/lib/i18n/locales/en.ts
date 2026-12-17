@@ -77,6 +77,8 @@ const en = {
     title: 'Transition preview',
     description:
       'Simulate switching from one activity to another to see each command sent and when.',
+    left_out:
+      'Not shown: how the Hub powers Home Assistant devices (by command class), the step that closes a departing Bluetooth device’s link, and what a power command sent just before changes.',
     from: 'From',
     to: 'To',
     simulate: 'Simulate',

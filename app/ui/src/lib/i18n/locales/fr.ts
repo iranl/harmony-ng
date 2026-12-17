@@ -66,6 +66,8 @@ const fr: Catalog = {
     title: 'Aperçu de transition',
     description:
       'Simulez le passage d’une activité à une autre pour voir chaque commande envoyée et à quel moment.',
+    left_out:
+      'Non montré : comment le Hub allume et éteint les appareils Home Assistant (par classe de commande), l’étape qui ferme la liaison d’un appareil Bluetooth qui s’éteint, et ce que change une commande d’alimentation envoyée juste avant.',
     from: 'De',
     to: 'Vers',
     simulate: 'Simuler',

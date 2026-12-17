@@ -65,7 +65,9 @@ const nl: Catalog = {
   transition: {
     title: 'Overgangsvoorbeeld',
     description:
-      'Simuleer het wisselen van de ene activiteit naar de andere om elk verzonden commando en het moment te zien.',
+      'Simuleer het wisselen van de ene activiteit naar de andere om elke verzonden opdracht en het moment te zien.',
+    left_out:
+      'Niet getoond: hoe de Hub Home Assistant-apparaten aan- en uitzet (per opdrachtklasse), de stap die de verbinding van een uitgeschakeld Bluetooth-apparaat sluit, en wat een kort ervoor verzonden aan/uit-opdracht verandert.',
     from: 'Van',
     to: 'Naar',
     simulate: 'Simuleren',
@@ -93,14 +95,14 @@ const nl: Catalog = {
     switched_row: 'Afstandsbediening en app wisselen naar {name} na {sec} s ({ms} ms)',
     deferred: 'Achtergrondwachtrij',
     deferred_count: {
-      one: '{count} commando',
-      other: '{count} commando’s',
+      one: '{count} opdracht',
+      other: '{count} opdrachten',
     },
     send_deferred: '{command} naar {device} sturen op {start} s ({ms} ms)',
     send_deferred_hub: '{command} sturen op {start} s ({ms} ms)',
     source_stop: 'Rest van het stoppen van {name}',
     source_start: 'Rest van het starten van {name}',
-    command: 'Commando',
+    command: 'Opdracht',
     delay: 'Vertraging',
     deferred_badge: 'Uitgesteld',
     device_id: 'Apparaat {id}',

@@ -44,9 +44,14 @@ describe('TransitionSimulator', () => {
         .getAllByRole('option')
         .map((option) => option.textContent);
     // The Power off entry is offered once, under its own label.
-    expect(labels(from)).toEqual(['Power Off', 'Watch TV', 'Listen to Music', 'Movie', 'Empty']);
-    expect(labels(to)).toEqual(['Watch TV', 'Listen to Music', 'Movie', 'Empty', 'Power Off']);
+    const names = ['Watch TV', 'Listen to Music', 'Movie', 'Empty', 'Game'];
+    expect(labels(from)).toEqual(['Power Off', ...names]);
+    expect(labels(to)).toEqual([...names, 'Power Off']);
     expect(lists()).toEqual([]);
+    // What the preview leaves out of the Hub's rules.
+    expect(
+      screen.getByText(/^Not shown: how the Hub powers Home Assistant devices/),
+    ).toBeInTheDocument();
   });
 
   it('shows the summary, the timeline with its markers and the background queue', async () => {
@@ -55,33 +60,44 @@ describe('TransitionSimulator', () => {
 
     expect(screen.getByRole('heading', { name: 'Simulated transition' })).toBeInTheDocument();
     expect(screen.getByText('Movie → Watch TV')).toBeInTheDocument();
-    expect(screen.getByText('11 steps')).toBeInTheDocument();
-    expect(screen.getByText('Switched at 4.6 s (4,550 ms)')).toBeInTheDocument();
-    expect(screen.getByText('All sent at 5.0 s (4,950 ms)')).toBeInTheDocument();
+    expect(screen.getByText('6 steps')).toBeInTheDocument();
+    expect(screen.getByText('Switched at 2.4 s (2,400 ms)')).toBeInTheDocument();
+    expect(screen.getByText('All sent at 2.8 s (2,800 ms)')).toBeInTheDocument();
     const [main, background] = lists();
     expect(rowsOf(main!)).toEqual([
       'Movie counts as stopped at 0.0 s; the rest of its stop steps runs in the background Handover',
-      '1. Power off Projector Send PowerToggle to Projector (250 ms, at 0.0 s) Command',
-      '2. Power on Receiver Send Play to Receiver (0 ms, at 0.3 s) Command',
-      '3. Power on Receiver Wait 50 ms (0.3 s to 0.3 s) Delay',
-      '4. Power on Media Player Send PowerToggle to Media Player (250 ms, at 0.3 s) Command',
-      '5. Warm-up Wait 2,000 ms (0.6 s to 2.6 s) Delay',
-      '6. Enter Watch TV Send PowerOn to TV (250 ms, at 2.6 s) Command',
-      '7. Enter Watch TV Wait 1,500 ms (2.8 s to 4.3 s) Delay',
-      '8. Enter Watch TV Send Input HDMI 1 to TV (250 ms, at 4.3 s) Command',
-      'The remote and the app switch to Watch TV at 4.6 s (4,550 ms) Switched',
+      '1. Enter Watch TV Send PowerOn to TV (250 ms, at 0.0 s) Command',
+      '2. Enter Watch TV Wait 1,500 ms (0.3 s to 1.8 s) Delay',
+      // Its key is held 400 ms, then the 250 ms delay.
+      '3. Enter Watch TV Send Input HDMI 1 to TV (650 ms, at 1.8 s) Command',
+      'The remote and the app switch to Watch TV at 2.4 s (2,400 ms) Switched',
     ]);
     expect(screen.getByRole('heading', { name: 'Background queue' })).toBeInTheDocument();
     expect(screen.getByText('3 commands')).toBeInTheDocument();
     expect(rowsOf(background!)).toEqual([
-      '9. Stop tail of Movie Send PowerToggle to Projector at 0.2 s (200 ms) Deferred',
-      '10. Start tail of Watch TV Send Play to Receiver at 4.6 s (4,550 ms) Deferred',
-      '11. Start tail of Watch TV Send Play to Receiver at 4.7 s (4,700 ms) Deferred',
+      '4. Stop tail of Movie Send PowerToggle to Projector at 0.2 s (200 ms) Deferred',
+      '5. Start tail of Watch TV Send Play to Receiver at 2.4 s (2,400 ms) Deferred',
+      '6. Start tail of Watch TV Send PowerOn to Receiver at 2.6 s (2,550 ms) Deferred',
     ]);
   });
 
+  it('announces the summary only', async () => {
+    const { pick } = open();
+    await pick('Watch TV', 'Game');
+    const live = document.querySelector('[aria-live]');
+    expect(live?.textContent).toBe(
+      'Watch TV → Game. 3 steps. Switched at 1.2 s (1,150 ms). All sent at 1.2 s (1,150 ms)',
+    );
+    expect(screen.getByText('2. Power off Receiver').closest('[aria-live]')).toBeNull();
+
+    await pick('Game', 'Game');
+    expect(live?.textContent).toBe('Already on this activity: nothing to do.');
+  });
+
   it('names a device by its model, else its id, and the Hub by nothing', async () => {
-    const devices: Device[] = [{ id: '7', name: '', model: 'Beam-2', type: 'IR', commands: [] }];
+    const devices: Device[] = [
+      { id: '7', name: '', model: 'Beam-2', type: 'IR', commands: [], powerOnDelay: 0 },
+    ];
     const steps = {
       ...watchTv,
       deviceIds: [],
@@ -106,27 +122,28 @@ describe('TransitionSimulator', () => {
     expect(screen.getByText('Power Off → Empty')).toBeInTheDocument();
   });
 
-  it('says so when both sides are the same activity, and closes', async () => {
+  it('says so when both sides are the same activity, and closes back to Simulate', async () => {
     const { pick, user } = open();
     await pick('Movie', 'Movie');
-    expect(screen.getByText('Already on this activity: nothing to do.')).toBeInTheDocument();
+    expect(screen.getAllByText('Already on this activity: nothing to do.')).toHaveLength(2);
     expect(lists()).toEqual([]);
 
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('heading', { name: 'Simulated transition' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Simulate' })).toHaveFocus();
   });
 
   it('follows the activities and devices as they change, and forgets a deleted activity', async () => {
     const { pick, rerender } = open();
     await pick('Watch TV', 'Movie');
     expect(screen.getByText('Watch TV → Movie')).toBeInTheDocument();
-    expect(screen.getByText('4. Power off TV')).toBeInTheDocument();
+    expect(screen.getByText('2. Power off Receiver')).toBeInTheDocument();
 
     const renamed = transitionDevices.map((device) =>
-      device.id === '2001' ? { ...device, name: 'Big TV' } : device,
+      device.id === '2004' ? { ...device, name: 'Amplifier' } : device,
     );
     await rerender({ activities: transitionActivities, devices: renamed });
-    expect(screen.getByText('4. Power off Big TV')).toBeInTheDocument();
+    expect(screen.getByText('2. Power off Amplifier')).toBeInTheDocument();
 
     // Movie is gone: the result goes, and To falls back to the first activity.
     const left = transitionActivities.filter((activity) => activity !== movie);

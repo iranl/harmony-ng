@@ -86,16 +86,14 @@ export function readSequence(stored: StoredSequence | null | undefined): Activit
 
 /**
  * The ids of the devices an activity uses: its own, then those its sequences name (start, then
- * stop), each once. `"0"`, the Hub itself, is not a device.
+ * stop, or only those given), each once. `"0"`, the Hub itself, is not a device.
  */
 export function activityDeviceIds(
   activity: Pick<Activity, 'deviceIds' | 'startSequence' | 'stopSequence'>,
+  sequences: readonly ('startSequence' | 'stopSequence')[] = ['startSequence', 'stopSequence'],
 ): string[] {
   const ids = new Set(activity.deviceIds.map(String));
-  for (const step of [
-    ...readSequence(activity.startSequence),
-    ...readSequence(activity.stopSequence),
-  ]) {
+  for (const step of sequences.flatMap((key) => readSequence(activity[key]))) {
     const id = String(step.deviceId ?? '');
     if (id !== '' && id !== '0') ids.add(id);
   }

@@ -66,6 +66,8 @@ const de: Catalog = {
     title: 'Übergangsvorschau',
     description:
       'Simuliere den Wechsel von einer Aktivität zu einer anderen, um jeden gesendeten Befehl und seinen Zeitpunkt zu sehen.',
+    left_out:
+      'Nicht gezeigt: wie der Hub Home-Assistant-Geräte ein- und ausschaltet (nach Befehlsklasse), der Schritt, der die Verbindung eines ausgeschalteten Bluetooth-Geräts schließt, und was ein kurz zuvor gesendeter Ein- oder Ausschaltbefehl ändert.',
     from: 'Von',
     to: 'Nach',
     simulate: 'Simulieren',

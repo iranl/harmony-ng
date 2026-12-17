@@ -154,4 +154,13 @@ describe('activityDeviceIds', () => {
       }),
     ).toEqual(['2', '1', '3', '4']);
   });
+
+  it('reads only the sequences given, as the Hub, which counts the start steps only', () => {
+    const activity = {
+      deviceIds: ['2'],
+      startSequence: [commandStep('3', 'PowerOn')],
+      stopSequence: [commandStep('4', 'PowerOff')],
+    };
+    expect(activityDeviceIds(activity, ['startSequence'])).toEqual(['2', '3']);
+  });
 });
