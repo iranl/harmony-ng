@@ -565,7 +565,12 @@ void stop_usbeth_and_dropbear(void) {
 void start_usbeth_and_dropbear(void) {
     log_power_debug("[*] Starting USB Ethernet and Dropbear...\n");
     system("chmod -x /usr/bin/usbhid 2>/dev/null; killall -9 usbhid 2>/dev/null; "
-           "if [ ! -d /sys/class/net/usb0 ]; then /usr/bin/usbeth start 2>/dev/null & fi; "
+           /* Linux 6.18: usb_gadget.sh start is safe to repeat, and it starts udhcpd only when
+            * none serves the interface. It runs before system() returns, so a quick unplug's
+            * stop cannot run in the middle of it. A usb0 left from before would otherwise skip
+            * the whole start, the DHCP server included, while dropbear below still came back. */
+           "if [ -x /etc/usb_gadget.sh ]; then /etc/usb_gadget.sh start >/dev/null 2>&1; "
+           "elif [ ! -d /sys/class/net/usb0 ]; then /usr/bin/usbeth start 2>/dev/null & fi; "
            "if ! pidof dropbear >/dev/null 2>&1 && ! pidof dropbearmulti >/dev/null 2>&1; then "
            /* the Linux 6.18 root file system (it has /etc/usb_gadget.sh) ships its own dropbear */
            "if [ -x /etc/usb_gadget.sh ]; then /usr/sbin/dropbear -R -p 22 2>/dev/null & else "

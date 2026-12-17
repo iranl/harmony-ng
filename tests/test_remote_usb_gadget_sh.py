@@ -127,6 +127,26 @@ class TestRemoteUsbGadgetSh(unittest.TestCase):
             self.assertEqual(res_stop.returncode, 0, res_stop.stderr)
             self.assertFalse(g.exists(), "stop should remove the configfs gadget directory")
 
+            # Cable plugged again after an unplug (remote_ui runs start): the DHCP servers come back
+            log.write_text("")
+            res_replug = subprocess.run(["sh", str(test_script), "start"], env=env, capture_output=True, text=True)
+            self.assertEqual(res_replug.returncode, 0, res_replug.stderr)
+            calls = log.read_text()
+            self.assertIn(f"udhcpd {root}/tmp/udhcpd.usb0.conf", calls)
+            self.assertIn(f"udhcpd {root}/tmp/udhcpd.usb1.conf", calls)
+
+            # start again while bound and a udhcpd still serves usb0: that one stays, usb1's
+            # pid file names no udhcpd, so usb1 gets a new one
+            (root / "proc/9999").mkdir()
+            (root / "proc/9999/comm").write_text("udhcpd\n")
+            (root / "var/run/udhcpd.usb1.pid").write_text("1\n")
+            log.write_text("")
+            res_again = subprocess.run(["sh", str(test_script), "start"], env=env, capture_output=True, text=True)
+            self.assertEqual(res_again.returncode, 0, res_again.stderr)
+            calls = log.read_text()
+            self.assertNotIn("udhcpd.usb0.conf", calls)
+            self.assertIn(f"udhcpd {root}/tmp/udhcpd.usb1.conf", calls)
+
 
 if __name__ == "__main__":
     unittest.main()

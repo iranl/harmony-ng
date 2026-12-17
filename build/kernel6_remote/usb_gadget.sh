@@ -45,7 +45,12 @@ start)
         echo 500 > configs/c.2/MaxPower
         ln -s functions/ecm.usb0 configs/c.2/
     fi
-    grep -q '[^[:space:]]' "$G/UDC" 2>/dev/null || ls /sys/class/udc > $G/UDC || exit 1
+    # bound=1: the gadget was bound here, so its network interfaces are new
+    bound=0
+    if ! grep -q '[^[:space:]]' "$G/UDC" 2>/dev/null; then
+        ls /sys/class/udc > $G/UDC || exit 1
+        bound=1
+    fi
 
     ifaces=""
     for f in $G/functions/rndis.usb0 $G/functions/ecm.usb0; do
@@ -69,13 +74,24 @@ start)
         touch "$leases"
         printf 'start 192.168.2.2\nend 192.168.2.2\ninterface %s\nlease_file %s\npidfile %s\noption subnet 255.255.255.0\n' \
             "$iface" "$leases" "$pid" > "$conf"
-        kill "$(cat "$pid" 2>/dev/null)" 2>/dev/null
+        # A udhcpd that still serves this interface stays. Its pid file is checked by name, as a
+        # stale file may name another program now. On new interfaces the old one serves nothing:
+        # it goes, and the new one starts only once it is gone, since a udhcpd that exits deletes
+        # the pid file, which would then lose the new one's pid.
+        old=$(cat "$pid" 2>/dev/null)
+        if [ -n "$old" ] && [ "$(cat "/proc/$old/comm" 2>/dev/null)" = udhcpd ]; then
+            [ $bound = 0 ] && continue
+            kill "$old" 2>/dev/null
+            n=0
+            while [ -d "/proc/$old" ] && [ $n -lt 5 ]; do sleep 1; n=$((n + 1)); done
+        fi
         udhcpd "$conf"
     done
     ;;
 stop)
     for pid in /var/run/udhcpd.*.pid; do
-        [ -f "$pid" ] && kill "$(cat "$pid" 2>/dev/null)" 2>/dev/null
+        old=$(cat "$pid" 2>/dev/null)
+        [ -n "$old" ] && [ "$(cat "/proc/$old/comm" 2>/dev/null)" = udhcpd ] && kill "$old" 2>/dev/null
     done
     [ -d $G ] || exit 0
     echo "" > $G/UDC 2>/dev/null
