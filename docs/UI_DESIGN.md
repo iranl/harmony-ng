@@ -426,8 +426,9 @@ be left and returned to, and say plainly when the room will be interrupted.
 
 ## 13. Languages
 
-- Six languages today (English, German, Spanish, French, Italian, Dutch); every string goes
-  through the language files, including this design's new ones. No text in images.
+- Eight languages today (English, German, Spanish, French, Italian, Dutch, Norwegian Bokmål and
+  Nynorsk); every string goes through the language files, including this design's new ones. No
+  text in images.
 - One term list for the whole app (Activity, Device, Command, Input, Remote, Hub, Turn off,
   Fix it), translated once and reused. Command names (`PowerOn`, `InputHdmi2`) are data, shown
   as they are.
@@ -501,7 +502,7 @@ has, then it and `frontend/` are retired.
 - open on what is running, with Turn off one tap away;
 - show the command behind every key and the state behind every device;
 - keep every function reachable from the four tabs in three taps or fewer;
-- write new strings in all six languages in the same change.
+- write new strings in all eight languages in the same change.
 
 **Don't**
 - add a colour, radius or type size outside the tokens;

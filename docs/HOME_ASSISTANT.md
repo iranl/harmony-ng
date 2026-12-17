@@ -7,8 +7,8 @@ what it costs, and how to switch it on. The wire details are in [API.md](API.md)
 | Layer | Needs in Home Assistant | Needs on the Hub | Discovery | Gives |
 | --- | --- | --- | --- | --- |
 | 1. harmony-ng integration | the `ha-harmony-ng` custom integration (HACS) | nothing (a token if authentication is on) | mDNS (`_harmony-ng._tcp`) | the full entity set, pushed over the WebSocket |
-| 2. MQTT discovery | the MQTT integration and a broker, no custom code | MQTT settings with "Create Home Assistant entities" on | the broker (discovery topics) | an activity select, sensors and buttons |
-| 3. Logitech protocol | the core `harmony` integration, no custom code | "Logitech protocol compatibility" on | SSDP | the entities of a stock Hub: remote and activity select |
+| 2. MQTT discovery | the MQTT integration and a broker, no custom code | MQTT settings with "Home Assistant entities" on | the broker (discovery topics) | an activity select, sensors and buttons |
+| 3. Logitech protocol | the core `harmony` integration, no custom code | "Answer as a Logitech Hub" on | SSDP | the entities of a stock Hub: remote and activity select |
 
 ## 1. The harmony-ng integration
 
@@ -131,7 +131,7 @@ command the Hub sends to it, so an automation needs no MQTT trigger on the devic
 
 ## 3. The Logitech protocol (core Harmony integration)
 
-**What it is.** With "Logitech protocol compatibility" on, the Hub answers SSDP searches like a stock
+**What it is.** With "Answer as a Logitech Hub" on, the Hub answers SSDP searches like a stock
 Harmony Hub and serves the stock protocol on port 8088: the provisioning handshake, the WebSocket
 envelope, the configuration in the stock layout, activity changes with the stock progress sequence,
 `holdAction` commands and `changeChannel`. Home Assistant's core `harmony` integration and any other
@@ -155,15 +155,15 @@ not trust; the stock protocol polls where layer 1 pushes.
    page, "Logitech protocol compatibility (port 8088)", Save). The Hub announces itself by SSDP at once.
 2. Home Assistant: the core Harmony integration discovers the Hub within a minute (Settings,
    Devices and services, discovered); confirm it. If the Hub was named like your old one, the
-   previous entities come back. Untick the setting to close the port; the entities go unavailable.
+   previous entities come back. Turn the setting off to close the port; the entities go unavailable.
 
 ## Which one
 
 - You run Home Assistant and want everything the Hub can do: layer 1. Home Assistant must reach
   the Hub's port 8089.
-- You want nothing custom in Home Assistant and a broker is already there: layer 2. Untick
-  "Create Home Assistant entities automatically" if you run layer 1 next to it, or both sets of
-  entities appear.
+- You want nothing custom in Home Assistant and a broker is already there: layer 2. Turn
+  "Home Assistant entities" off (legacy web UI: "Create Home Assistant entities automatically") if
+  you run layer 1 next to it, or both sets of entities appear.
 - You want nothing custom and no broker, or you have automations built on the stock Harmony
   integration: layer 3.
 - Node-RED, Grafana or other MQTT consumers next to Home Assistant: the Hub's MQTT topics

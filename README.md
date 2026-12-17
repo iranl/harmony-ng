@@ -45,8 +45,8 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
 | **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable (or over Wi-Fi when the PC never sees it on USB), or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux) with Python 3.13 or newer |
 | **Harmony Touchscreen Remotes** | [**Harmony Remote Installation Guide**](docs/FIRST_INSTALL_REMOTE.md) | Harmony Elite, 950, Ultimate or Pro 2400 Remote (Skin 116), Micro-USB cable, PC with Python 3.13 or newer *(tested on a Harmony Ultimate, 2013; Ultimate Home, Touch and Pro 2400 supported, untested on physical hardware)* |
 | **Harmony Companion & Smart Control** | [**RF Remotes Guide**](docs/REMOTE.md#harmony-companion--smart-control-screenless-remotes) | Harmony Companion or Smart Control remote; pairs directly over 2.4 GHz RF (no USB connection or rooting needed) |
-| **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); still has the previous interface, and the web app also works in the phone's browser; with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-app--android-app)) |
-| **Web App** | Pre-installed on Hub at `http://<hub-ip>:8089` ([tour](#-web-app)); the previous web UI stays at `/index.html` | Chrome or Edge 111, Firefox 114, Safari or iOS 16.4, or newer |
+| **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); still has the legacy web UI, and the web app also works in the phone's browser; with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-app--android-app)) |
+| **Web App** | Pre-installed on Hub at `http://<hub-ip>:8089` ([tour](#-web-app)); the legacy web UI stays at `/index.html` | Chrome or Edge 111, Firefox 114, Safari or iOS 16.4, or newer |
 | **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`) |
 | **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN) via 1-click marketplace |
 
@@ -110,7 +110,7 @@ The Hub serves the app itself at `http://<YOUR_HUB_IP>:8089`: no account and no 
 
 System, dark, light and signature themes; English, German, French, Dutch, Spanish, Italian and Norwegian (Bokmål and Nynorsk).
 
-**Previous web UI**: still at `http://<YOUR_HUB_IP>:8089/index.html` until the new app replaces it fully ([parity report](docs/PARITY_REPORT.md)). Each links to the other: **Settings**, **App**, **About** in the app, **New app** in the header of the previous one. The Android companion app still uses the previous interface; its successor is on the [roadmap](docs/ROADMAP.md#phase-5-one-app).
+**Legacy web UI**: still at `http://<YOUR_HUB_IP>:8089/index.html` until the new app replaces it fully ([parity report](docs/PARITY_REPORT.md)). Each links to the other: **Settings**, **App**, **About** in the app, **New app** in the header of the legacy web UI. The Android companion app still uses the legacy web UI; its successor is on the [roadmap](docs/ROADMAP.md#phase-5-one-app).
 
 ---
 
@@ -120,7 +120,7 @@ System, dark, light and signature themes; English, German, French, Dutch, Spanis
                       +-----------------------------------+
                       |              Clients              |
                       |  - Web app (Svelte 5, TypeScript) |
-                      |  - Previous web UI (/index.html)  |
+                      |  - Legacy web UI (/index.html)    |
                       |  - Android companion (Capacitor)  |
                       |  - Home Assistant, scripts        |
                       +-----------------+-----------------+
@@ -139,7 +139,7 @@ System, dark, light and signature themes; English, German, French, Dutch, Spanis
 |                                                                               |
 |  [hub_daemon] (Lean Native C Micro-Daemon & Master select() Loop)             |
 |   ├── Non-blocking select() event loop, supervised by init.sh                 |
-|   ├── Static web server: web app (/app/), previous web UI (/index.html)       |
+|   ├── Static web server: web app (/app/), legacy web UI (/index.html)         |
 |   ├── REST JSON API (/api/status, /api/inventory, /api/activities)            |
 |   ├── WebSocket Server (/ws - live status & bidirectional button streaming)  |
 |   ├── Activity Orchestrator (interlocks, start/stop step queues, delays)      |
@@ -172,7 +172,7 @@ The table below details every major functional component for both the **Harmony 
 | :--- | :--- | :--- |
 | **Cloud Dependency** | **100% Mandatory**: Requires Logitech AWS cloud servers for account authentication, provisioning, configuration sync, and unbricking. Bricked once servers go offline. | **No Cloud**: Fully autonomous local operation. No account, no cloud service and no telemetry. The Hub contacts an NTP server and, for updates, plugins and code databases, GitHub. |
 | **Kernel & Base OS** | **End-of-Life Linux 2.6.31 (2011)**: Ancient vendor kernel without Device Tree, monolithic Lua 5.1 runtime consuming 12–16 MB RAM and 15–30% CPU, guarded by aggressive watchdog (`/usr/bin/watchdog`). | **Modern Linux 6.18 LTS Kernel**: Custom AR9330 port with an own device tree on the upstream AR9331 description, kernel futexes, SquashFS XZ rootfs + writable overlay, single ~10 MB storage partition, and a daemon supervisor loop in `init.sh`. |
-| **Web & App Interface** | **Cloud-Mediated Mobile App**: iOS/Android app routes all initial discovery and setups through remote AWS endpoints. Local WebUI was completely removed in v4.x. | **Local Web App & Android App**: Svelte 5 app served directly from Hub flash (gzip-compressed) at `/app/`, the default page of the Hub: four tabs (Remote, Activities, Devices, Settings), phone to desktop layouts, dark and light themes, eight languages and live updates over WebSocket. The previous web UI stays at `/index.html`, and the Capacitor Android companion app still uses it. Optional sign-in with user accounts (admin/operator roles) and access tokens. See [Web App](#-web-app). |
+| **Web & App Interface** | **Cloud-Mediated Mobile App**: iOS/Android app routes all initial discovery and setups through remote AWS endpoints. Local WebUI was completely removed in v4.x. | **Local Web App & Android App**: Svelte 5 app served directly from Hub flash (gzip-compressed) at `/app/`, the default page of the Hub: four tabs (Remote, Activities, Devices, Settings), phone to desktop layouts, dark and light themes, eight languages and live updates over WebSocket. The legacy web UI stays at `/index.html`, and the Capacitor Android companion app still uses it. Optional sign-in with user accounts (admin/operator roles) and access tokens. See [Web App](#-web-app). |
 | **Networking & Wi-Fi** | **Wi-Fi 2.4 GHz Only (WPA2)**: Restricted to 802.11b/g/n wireless. Micro-USB port locked to device gadget mode (USB serial / HID). No Ethernet support. | **Dual Network (Wi-Fi + Ethernet) & WPA3**: WPA3-Personal (SAE) + WPA2 via upstream mac80211 and `wpa_supplicant 2.11`. Supports optional **USB Wi-Fi 5 (802.11ac / 5 GHz)** adapters (fixed list), with a return to the built-in radio when unplugged. Ethernet over a USB adapter on the Standard Hub (Device Tree EHCI USB host mode). Pro 2400 onboard Ethernet (`eth1`, PoE): supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`). Link-state failover and unified static IP handover. See [Ethernet & Network Setup Guide](docs/ETHERNET_AND_NETWORK_SETUP.md). |
 | **Ethernet Subsystem** | **Zero / Unsupported**: No Ethernet hardware on standard Hub; Pro 2400 locked to factory network configuration. | **Native In-Tree USB Host & Ethernet**: High-Speed (480 Mbps) USB 2.0 host controller probed natively via Device Tree on Linux 6.18 (retiring legacy `/dev/mem` `register_ehci` hacks). Upstream kernel drivers (Realtek RTL8152/8153, ASIX, CDC-Ethernet), no `eth_fix` needed. |
 | **IR Transmission** | **HAL Subsystem**: Closed-source `hal` binary driving proprietary I2S kernel driver, restricted to fixed cloud database code sets. | **Own I2S IR Engine**: Own kernel driver (`harmony_i2s.c`) and userspace engine (`ir_i2s.c` / `ir_encoder.c`). Supports raw Pronto hex, Harmony raw timings, NEC family, Sony, RC5, RC5x, Sharp, Samsung, Toshiba, GoVideo, Roku, Saitek, Cambridge, and Sky 28 Bit keycodes across Port 1, Port 2, or front blaster. Hardware learning receiver with one-shot and continuous capture modes. |
@@ -308,7 +308,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
    - Independent per-slot configuration (`/data/harmony/remote_slot<N>_map.json`, N = 1 to 6), one-click mapping copy between slots, and slot-specific MQTT event topics.
 
 3. **Physical Bluetooth BLE Remotes (e.g. Homatics B25)**:
-   - Fully supported via the Hub Bluetooth stack with per-activity button mapping in the web app (**Settings**, **Remotes**).
+   - Fully supported via the Hub Bluetooth stack with per-activity button mapping in the web app (**Settings**, **Bluetooth**, **Bluetooth remote**).
    - *Note: When a sleeping BLE remote is pressed, the first button press wakes the remote (showing a red light on the B25) and will drop; the second button press will register once the BLE remote finishes reconnecting to the Harmony Hub.*
 
 ---
@@ -321,7 +321,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── ui/                 # Web app (Svelte 5, TypeScript, Vite): the Hub's default page, at /app/
 │   ├── core/, cli/         # Device tools in Rust: the hng-core library and the hng command line
 │   └── installer/          # Graphical Hub installer (Tauri; not part of the release yet)
-├── android-app/            # Previous web UI (at /index.html) & Android Capacitor project
+├── android-app/            # Legacy web UI (at /index.html) & Android Capacitor project
 ├── frontend/               # Second web UI (frozen, see ROADMAP phase 5)
 ├── build/                  # Cross-compilation toolchains, build, and deploy scripts
 │   ├── kernel6/            # Linux 6.18 LTS port: Device Tree, drivers, config, scripts
@@ -333,7 +333,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── build_kernel6.sh    # Kernel 6.18 MIPS cross-compilation builder
 │   ├── build_rootfs6.sh    # SquashFS XZ root filesystem builder
 │   ├── build_btstack.sh    # MIPS32 BTstack cross-compilation script
-│   ├── build_webui.py      # Builds the web app and the previous web UI (Vite), gzip compressed
+│   ├── build_webui.py      # Builds the web app and the legacy web UI (Vite), gzip compressed
 │   ├── compile_all.sh      # Master build script for Hub and remote binaries
 │   └── deploy_hub.py       # Hub deployment script (cross-platform Python)
 ├── CONTRIBUTING.md         # Rules for issues and pull requests
@@ -354,8 +354,8 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Hub recovery: emergency boot, factory reset, serial console
 │   ├── ROADMAP.md          # What is done and what is open
 │   ├── DEV_BUILDS.md       # Development builds over OTA (nightly, pull requests, branches)
-│   ├── UI_DESIGN.md        # Design of the app (web app built; Android, iOS and desktop shells open)
-│   ├── UI_INVENTORY.md     # Previous web UI inventory: the parity checklist for roadmap phase 5
+│   ├── UI_DESIGN.md        # Design of the app (web app built; Android and desktop shells open)
+│   ├── UI_INVENTORY.md     # Legacy web UI inventory: the parity checklist for roadmap phase 5
 │   ├── PARITY_REPORT.md    # New app parity audit: proof per inventory row, gaps, what needs hardware
 │   └── TRANSLATIONS.md     # Web UI languages: keys, checks, machine translations to check
 ├── drivers/windows/rndis/  # Windows RNDIS driver package for the remote's USB network
@@ -439,7 +439,7 @@ bash build/build_bluez_tools.sh && bash build/build_e2fsprogs.sh
 bash build/build_kernel6.sh && bash build/build_rootfs6.sh
 
 # 5. The web app (app/ui, served at /app/, the Hub's default page) into payload/www/app and the
-#    previous web UI (android-app/, served at /index.html) into payload/www, gzipped as the Hub
+#    legacy web UI (android-app/, served at /index.html) into payload/www, gzipped as the Hub
 #    serves them. The packages are installed when missing (npm ci; the web app needs
 #    Node ^22.22.2, ^24.15.0 or >=26). --app-only builds just the web app
 python3 build/build_webui.py
@@ -451,7 +451,7 @@ Deploy to Hub over SSH:
 ```bash
 python build/deploy_hub.py <HUB_IP>
 ```
-Options: `--ui legacy|new` (the web UI at `/index.html`: `android-app/`, the default, or `frontend/`; the web app at `/app/` is always deployed), `--webui-only`, `--reboot` (default is a hot restart), `--dry-run` / `-n` (reports what would change), `--no-backup`, `--stage-remote-ota`, `--dev-btstack` (installs `build/output/hub_btstack_dev`, the Bluetooth daemon with BTstack info logs; from a git checkout only), `--key <private key>`, `--user` and `--skip-kernel-check`.
+Options: `--ui legacy|new` (the web UI at `/index.html`: `android-app/`, the default, or `frontend/`; the web app at `/app/` is built and deployed with either; when its build fails, the deploy goes on without it and removes the Hub's `/app/`, so the Hub opens the legacy web UI), `--webui-only`, `--reboot` (default is a hot restart), `--dry-run` / `-n` (reports what would change), `--no-backup`, `--stage-remote-ota`, `--dev-btstack` (installs `build/output/hub_btstack_dev`, the Bluetooth daemon with BTstack info logs; from a git checkout only), `--key <private key>`, `--user` and `--skip-kernel-check`.
 
 `deploy_hub.py` does not deploy to a Hub on the stock kernel: it offers to run `tools/install_kernel6.py` first. It compares the Hub's kernel and root file system with the local images (`--skip-kernel-check` skips that).
 
@@ -465,7 +465,7 @@ bash tests/run_mock_suite.sh  # firmware tests
 
 CI runs both test suites on Python 3.13 against mock hardware; neither needs a Hub or a remote.
 
-The web app and the previous web UI come in eight languages; see [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) for how texts are translated and how to check them.
+The web app and the legacy web UI come in eight languages; see [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) for how texts are translated and how to check them.
 
 ---
 
