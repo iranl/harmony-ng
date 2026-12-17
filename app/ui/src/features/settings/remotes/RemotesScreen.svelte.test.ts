@@ -527,6 +527,21 @@ describe('RemotesScreen', () => {
     await waitFor(() => expect(screen.queryByText('Harmony Ultimate')).toBeNull());
   });
 
+  it('pushes the settings to the remotes from its own button, then reads the status again', async () => {
+    const { http, posts, snackbar } = setup();
+    await screen.findByText('Harmony Ultimate');
+    const reads = () => http.get.mock.calls.filter(([path]) => path === '/api/rf/status').length;
+    const before = reads();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Push settings' }));
+
+    expect(posts).toEqual(['/api/rf/push-config']);
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith('Settings sent to the remotes.'),
+    );
+    expect(reads()).toBe(before + 1);
+  });
+
   it('reports a failed read only when Refresh asked for it', async () => {
     const { http, snackbar } = setup();
     await screen.findByText('Harmony Ultimate');
