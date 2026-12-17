@@ -146,6 +146,8 @@ describe('NetworkScreen', () => {
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('switch', { name: 'USB Wi-Fi adapter' }));
+    // Not saved yet: the text still follows what the Hub stores.
+    expect(screen.queryByText('On, but no adapter was found at the last start.')).toBeNull();
     await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() =>
       expect(http.post.mock.calls[0]?.[1]).toMatchObject({ usb_wifi_adapter: true }),
