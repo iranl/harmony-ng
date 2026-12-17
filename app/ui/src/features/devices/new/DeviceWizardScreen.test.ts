@@ -123,6 +123,11 @@ function fakeHub(options: HubOptions = {}) {
         installed = [...installed, receiverPlugin];
         return { ok: true };
       }
+      // A pairing done at once. Its config holds only declared fields (docs/PLUGINS.md): here
+      // the address the TV answered from.
+      if (path === '/api/plugins/pair') {
+        return { ok: true, stage: 'done', config: { host: '192.0.2.40' } };
+      }
       if (path !== '/api/device-save') throw new Error(`unexpected POST ${path}`);
       saves.push(body);
       if (options.holdSaves) await new Promise<void>((resolve) => (answer = resolve));
@@ -399,6 +404,32 @@ describe('DeviceWizardScreen', () => {
       plugin: 'demo-tv',
       config: { host: '10.0.0.9' },
     });
+  });
+
+  it('creates the device with what its pairing found, over the address typed', async () => {
+    const hub = open({ plugin: 'demo-tv' });
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Hostname / IP Address' }),
+      '10.0.0.9',
+    );
+
+    await click('Pair with TV');
+    const sheet = within(await screen.findByRole('dialog'));
+    expect(sheet.getByLabelText('Device address')).toHaveValue('10.0.0.9');
+    // The plugin names the pairing's button, in the sheet too.
+    await userEvent.click(sheet.getByRole('button', { name: 'Pair with TV' }));
+    expect(await sheet.findByText('192.0.2.40')).toBeInTheDocument();
+    expect(hub.http.post).toHaveBeenCalledWith(
+      '/api/plugins/pair',
+      { id: 'demo-tv', action: 'start', host: '10.0.0.9' },
+      expect.anything(),
+    );
+    await userEvent.click(sheet.getAllByRole('button', { name: /^(Done|Close)$/ })[0]);
+    await click('Next: Icon');
+    await click('Create device');
+
+    await waitFor(() => expect(hub.saves).toHaveLength(1));
+    expect(hub.saves[0].config).toEqual({ host: '192.0.2.40' });
   });
 
   it('says so when the plugin of the address is not installed', async () => {
