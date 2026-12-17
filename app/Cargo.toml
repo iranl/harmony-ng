@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["core", "cli", "installer/src-tauri"]
 # The graphical installer (installer/src-tauri) needs the system WebView libraries to build; it is
-# built by its own CI job (installer.yml). A plain `cargo build`, `test` or `clippy` here still
+# built by its own CI job (installer-app.yml). A plain `cargo build`, `test` or `clippy` here still
 # covers only the library and the command-line tool.
 default-members = ["core", "cli"]
 
