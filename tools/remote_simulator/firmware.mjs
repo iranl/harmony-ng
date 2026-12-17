@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { hash } from './digest.mjs'
 const require = createRequire(import.meta.url)
 const builds = join(import.meta.dirname, 'builds')
+if (!fs.existsSync(builds)) throw Error('No builds yet. Run `node build.mjs ../.. m2 HEAD` first.')
 export const catalog = new Map()
 for (const id of fs.readdirSync(builds)) {
   const root = join(builds, id)
@@ -84,7 +85,7 @@ export async function firmware(id, options, onEvent) {
   m.ccall(
     'setup',
     null,
-    ['string', 'string', 'string', 'string', 'number', 'number'],
+    ['string', 'string', 'string', 'string', 'number', 'number', 'number'],
     [
       options.theme ?? 'dark',
       options.layout ?? 'list',
@@ -92,6 +93,7 @@ export async function firmware(id, options, onEvent) {
       options.language ?? 'en',
       +(options.confirm ?? true),
       +(options.pages ?? true),
+      +(options.physical_nav ?? false),
     ],
   )
   return {

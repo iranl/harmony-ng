@@ -10,6 +10,7 @@
 #include "remote_power.h"
 #include "remote_rf.h"
 #include "remote_present.h"
+#include <linux/input.h>
 #if __has_include("device_layouts.h")
 #include "device_layouts.h"
 #endif
@@ -23,6 +24,9 @@ static uint16_t panel[FB_WIDTH * FB_HEIGHT];
 static unsigned ms, serial, last_progress, repeat_at;
 static unsigned latency=800;
 static bool flip, fail_pan, swallow, drop;
+static int nav_hold;
+static uint64_t nav_hold_next;
+static bool swallowed[KEY_MAX + 1];
 char g_timezone_str[64] = "UTC0";
 time_t g_host_wall_time;
 
@@ -134,7 +138,7 @@ void execute_settings_action(int i) {
     g_screen_dirty=true;
 }
 
-API void setup(const char *theme,const char *layout,const char *size,const char *lang,int confirm,int pages) {
+API void setup(const char *theme,const char *layout,const char *size,const char *lang,int confirm,int pages,int physical_nav) {
     flip=pages;
     g_fb_mem=panel;
     g_fb_size=FB_SIZE;
@@ -142,6 +146,7 @@ API void setup(const char *theme,const char *layout,const char *size,const char 
     g_has_hub_config=true;
     g_rf_fd=42; /* sentinel accepted only by sim_rf_write */
     g_confirm_activity=confirm;
+    g_physical_nav_enabled=physical_nav;
 
     render_options_t o={.root="/r",.view="activities",.theme=theme,.layout=layout,
         .font_size=size,.minutes=930,.battery=82,.language=lang};
@@ -181,9 +186,50 @@ API int hit(int x,int y) {
     if(g_current_view==VIEW_ACTIVITIES) return home_activity_at(x,y);
     return list_item_at(x,y);
 }
+static bool input_locked(void) { return g_is_switching_activity || g_is_syncing_config || g_is_ota_updating; }
+/* The bottom keys. A held rocker steps the selection again in tick(). */
+static bool nav_key(int code) {
+    return code==78 || code==74 || code==149 || code==203 || code==148 || code==202;
+}
+static void nav_key_event(int code,int down) {
+    if(down && (code==78 || code==74)) {
+        nav_hold=code;
+        nav_hold_next=get_monotonic_ms()+KEY_HOLD_INTERVAL_MS;
+    }
+    handle_navigation_key(code,down);
+}
+/* The key rules of the main loop in remote_main.c, in its order. That file is not compiled
+ * here: it opens the devices. */
+static void hard_key(int code,int down) {
+    if(!down && remote_release_held_rf_key(code)) return;
+    if(!down && code==nav_hold) nav_hold=0;
+    if(swallowed[code]) {
+        swallowed[code]=false;
+        if(!down) return;
+    }
+    if(input_locked()) return;
+    if(down && (ui_charging_page_dismiss() || ui_key_hint_dismiss())) {
+        swallowed[code]=true;
+        return;
+    }
+    if(down) ui_link_panel_dismiss(); /* the key still acts */
+    if(g_menu_open && down && ui_menu_handle_key(code)) return;
+    if(!g_menu_open && ui_help_active() && down && ui_help_handle_key(code)) return;
+    if(!g_menu_open && ui_sleep_active() && down && ui_sleep_handle_key(code)) return;
+    if((g_physical_nav_enabled && nav_key(code)) ||
+       ((!g_touch_enabled || g_current_view==VIEW_SETTINGS || g_current_view==VIEW_PAIRING) &&
+        (nav_key(code) || code==158))) {
+        nav_key_event(code,down);
+        return;
+    }
+    uint16_t rf=linux_to_harmony_rf_key(code);
+    if(!rf) return;
+    if(down) remote_key_down(rf);
+    else if(!remote_key_trigger(rf)) remote_key_up(rf);
+}
 API void key(int code,int down,int cancel) {
     if(code==-1) { /* Explicit simulator Back shortcut. The physical Back key sends RF. */
-        if(down && !g_is_switching_activity) {
+        if(down && !input_locked()) {
             if(g_menu_open) ui_menu_close();
             else if(g_link_panel_open) g_link_panel_open=false;
             else if(g_confirm_pending_idx>=0) ui_clear_activity_confirm();
@@ -191,17 +237,17 @@ API void key(int code,int down,int cancel) {
             render_screen();
         }
     } else if(cancel && code==364) g_act_key_down_ms=0;
-    else if(code==364 || code==102)
+    else if(code==364 || code==102) { /* capacitive: these come from the touch device */
+        if(down) ui_link_panel_dismiss();
         handle_navigation_key(code,down);
-    else if(down) remote_key_down(linux_to_harmony_rf_key(code));
-    else if(!remote_key_trigger(linux_to_harmony_rf_key(code))) remote_key_up(linux_to_harmony_rf_key(code));
+    } else hard_key(code,down);
     if(g_screen_dirty) render_screen();
 }
 API void touch(int phase,int x,int y) {
     uint64_t now=get_monotonic_ms();
     g_touch_cur_x=x; g_touch_cur_y=y;
     if(!phase) {
-        swallow=g_is_switching_activity || g_is_syncing_config || g_is_ota_updating;
+        swallow=input_locked();
         if(swallow) return;
         g_touch_is_down=true;
         g_touch_down_x=x; g_touch_down_y=y; g_touch_down_ms=now;
@@ -251,6 +297,13 @@ API void tick(unsigned t,int refresh) {
     }
     if(g_act_key_down_ms && !g_act_key_long_fired && now-g_act_key_down_ms>=ACT_KEY_LONG_MS) {
         g_act_key_long_fired=true; ui_menu_open(); g_screen_dirty=true;
+    }
+    if(nav_hold && now>=nav_hold_next) {
+        if(!g_screen_on || g_menu_open || ui_help_active() || ui_sleep_active()) nav_hold=0;
+        else {
+            if(!input_locked()) handle_navigation_key(nav_hold,2);
+            nav_hold_next=now+NAV_HOLD_REPEAT_MS;
+        }
     }
     if(g_held_rf_code && ms>=repeat_at) {
         rf_send_button_event(g_held_rf_code,2);

@@ -33,6 +33,8 @@ const inputs = () => [
 ]
 const before = inputs()
 const image = 'emscripten/emsdk:6.0.13'
+// On Linux the build output belongs to the caller, not to root.
+const user = process.getuid ? ['--user', process.getuid() + ':' + process.getgid(), '-e', 'HOME=/tmp'] : []
 execFileSync(
   'docker',
   [
@@ -40,6 +42,7 @@ execFileSync(
     '--rm',
     '--pull=never',
     '--network=none',
+    ...user,
     ...Object.entries(mounts).flatMap(([name, path]) => ['-v', join(src, path) + ':/src/' + name + ':ro']),
     '-v',
     here + ':/sim:ro',

@@ -73,6 +73,7 @@ const options = object({
   language: choice('en', 'de', 'fr', 'nl', 'es', 'it', 'he'),
   confirm: bool,
   pages: bool,
+  physical_nav: bool,
   idle_ms: integer(60000, 1000),
   icons: choice('normal', 'missing', 'corrupt'),
   content: choice('normal', 'mixed', 'empty_commands', 'partial'),

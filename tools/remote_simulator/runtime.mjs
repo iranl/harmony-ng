@@ -5,6 +5,7 @@ import { scenario, compare } from './scenario.mjs'
 import { sha, png } from './frame.mjs'
 
 const FRAME = 28,
+  FADE = 500, // BL_FADE_OUT_MS in remote_power.h
   MAX_TIME = 86400000
 const fidelity = {
   lcd: 'firmware',
@@ -178,8 +179,8 @@ class Home {
       const fade = this.ms - this.last - this.config.options.idle_ms
       if (this.light && fade >= 0) {
         if (fade === 0) this.emit({ kind: 'fade' })
-        if (fade >= 400) this.power(false)
-        else this.light = 1 - (fade + 1) / 401
+        if (fade >= FADE) this.power(false)
+        else this.light = 1 - (fade + 1) / (FADE + 1)
       }
     }
     return {
@@ -229,14 +230,21 @@ class Home {
     this.last = this.ms
     const down = type === 'down' || type === 'key_down'
     const wake = down && this.light < 1
-    const suppress = wake || (key ? this.keys.get(key) : this.contact)?.suppress || false
+    const dark = this.light === 0
+    // A touch that finds the panel dark or fading only lights it, and so does a capacitive key in
+    // the dark. Any other key goes to the Hub first, then the panel lights (remote_main.c).
+    const capacitive = [364, 102].includes(this.codes[key])
+    const held = key ? this.keys.get(key) : this.contact
+    const suppress = (wake && (key ? dark && capacitive : true)) || held?.suppress || false
     const target = key ?? (suppress || type === 'cancel' ? -1 : this.f.hit(x, y))
     this.emit({ ...e, kind: 'input', target, suppress, cancel })
-    if (wake) this.power(true)
+    const keyFirst = wake && dark && key && !suppress
+    if (wake && !keyFirst) this.power(true)
     if (key) {
       if (down) this.keys.set(key, { client, suppress })
       else this.keys.delete(key)
       if (!suppress) this.f.key(this.codes[key], +down, +cancel)
+      if (keyFirst) this.power(true)
     } else {
       this.contact = type === 'up' || type === 'cancel' ? null : { client, x, y, suppress, target }
       if (!suppress) this.f.touch(['down', 'move', 'up', 'cancel'].indexOf(type), x, y)

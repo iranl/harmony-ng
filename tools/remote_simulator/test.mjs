@@ -18,7 +18,7 @@ const save = (name, data) => {
 const json = (data) => JSON.stringify(data, null, 2)
 assert.equal(
   sha(JSON.stringify(tools)),
-  '791daf2cbb25a452b6b714fef4eaab4be7af41e8635ed9d0cdee5b432c73ae31',
+  'ae308f6ac79ccee6d877cbc4aaa7bcc6b5f7b82c29a120c65eb9242f577dd8be',
   'Review schema changes before updating v1',
 )
 save('tools.json', json(tools))
@@ -138,7 +138,10 @@ async function trace(model, pages) {
   assert.notEqual(visible.sha256, (await op('capture')).sha256)
   s = await input(key('VolumeUp'))
   assert.equal(s.light, 1)
-  assert.equal(s.equipment['101'].volume, 20)
+  // The key that wakes the panel acts too, and its report goes out before the light.
+  assert.equal(s.equipment['101'].volume, 21)
+  const woke = s.emitted.map((e) => e.kind)
+  assert(woke.includes('button') && woke.indexOf('button') < woke.indexOf('light'))
   const events = []
   let cursor = 0
   while (cursor < s.cursor) {
@@ -245,6 +248,84 @@ try {
     await op('reset')
     console.log('PASS firmware report bytes and scheduled switch')
   }
+  const press = (...keys) => op('input', { events: keys.map(key) })
+  const reports = (s) => s.emitted.filter((e) => e.report_hex)
+  // The firmware takes the press only: its release can still go out.
+  const presses = (s) => reports(s).filter((e) => e.value === 1).length
+  // Keys are dropped during a switch. The release of a key held from before still goes out.
+  await op('input', { events: { type: 'key_down', key: 'VolumeUp' } })
+  let k = await op('input', { events: [tap(120, 64), tap(120, 64), key('Mute')] })
+  assert.equal(k.switching, 1)
+  assert.equal(k.equipment['101'].mute, false)
+  assert.equal(reports(k).filter((e) => e.kind === 'button').length, 0)
+  k = await op('input', { events: { type: 'key_up', key: 'VolumeUp' } })
+  assert.deepEqual(
+    reports(k).map((e) => [e.kind, e.value]),
+    [['button', 0]],
+  )
+  await op('reset')
+  // The open menu takes the D-pad, OK and Back. Volume still acts.
+  const menu = async () => {
+    await op('input', { events: { type: 'key_down', key: 'Activities' } })
+    await op('advance', { ms: 1500 })
+    const s = await op('input', { events: { type: 'key_up', key: 'Activities' } })
+    assert.equal(s.view, 'menu')
+  }
+  await op('input', { events: [tap(120, 64), tap(120, 64)] }) // Help and Settings need an activity
+  await op('advance', { ms: 900 })
+  await menu()
+  const opened = (await op('capture')).raw_sha256
+  k = await press('Down')
+  assert.deepEqual([k.view, presses(k)], ['menu', 0])
+  assert.notEqual((await op('capture')).raw_sha256, opened)
+  k = await press('VolumeUp')
+  assert.equal(k.equipment['101'].volume, 21)
+  k = await press('BackRF')
+  assert.equal(k.view, 'commands')
+  assert.equal(presses(k), 0)
+  await menu()
+  k = await press('Down', 'OK')
+  assert.equal(k.view, 'settings')
+  assert.equal(presses(k), 0)
+  await op('reset')
+  // The bottom keys and Back go to the Hub, except in Settings, where they drive the screen.
+  k = await press('RockerDown')
+  assert.deepEqual([k.selected, reports(k).length], [0, 2])
+  await menu()
+  k = await press('OK')
+  assert.equal(k.view, 'settings')
+  const settings = (await op('capture')).raw_sha256
+  k = await press('RockerDown')
+  assert.equal(reports(k).length, 0)
+  assert.notEqual((await op('capture')).raw_sha256, settings)
+  k = await press('BackRF')
+  assert.equal(k.view, 'devices')
+  assert.equal(presses(k), 0)
+  // With Physical Button Nav the bottom keys do so on every screen, and a held rocker repeats.
+  const nav = await call('start', { ...config, options: { ...config.options, physical_nav: true } })
+  const navOp = (k, args) => call(k, { session_id: nav.session_id, ...args })
+  k = await navOp('input', { events: { type: 'key_down', key: 'RockerDown' } })
+  assert.deepEqual([k.selected, reports(k).length], [1, 0])
+  assert.equal((await navOp('advance', { ms: 299 })).selected, 1)
+  assert.equal((await navOp('advance', { ms: 1 })).selected, 2)
+  assert.equal((await navOp('advance', { ms: 150 })).selected, 3)
+  await navOp('input', { events: { type: 'key_up', key: 'RockerDown' } })
+  assert.equal((await navOp('advance', { ms: 600 })).selected, 3)
+  k = await navOp('input', { events: key('BackRF') })
+  assert.equal(reports(k).length, 2)
+  await navOp('close')
+  // In the dark a capacitive key only lights the panel. During the fade it acts, a touch does not.
+  await op('reset')
+  await op('advance', { until: 'asleep' })
+  k = await press('Devices')
+  assert.deepEqual([k.view, k.light], ['activities', 1])
+  await op('advance', { ms: 30100 })
+  k = await op('input', { events: tap(120, 64) })
+  assert.deepEqual([k.accepted[0].suppress, k.confirm, k.light], [true, -1, 1])
+  await op('advance', { ms: 30100 })
+  assert.equal((await press('Devices')).view, 'devices')
+  await op('reset')
+  console.log('PASS key rules of the remote main loop')
   await op('inject', { change: { lose_ack: true } })
   await op('input', { events: [tap(120, 64), tap(120, 64)] })
   assert.equal((await op('advance', { ms: 900 })).activity, '')

@@ -17,7 +17,7 @@ Three users share a runtime.
 1. Run fully offline after the build. Start with synthetic fixtures. Give this project its own executable, work area and MCP namespace. Treat every session as a simulated home.
 2. Never discover, enroll, address, wake, control, pair, update, flash or reset real hardware. Do not link production Hub clients, discover USB, open serial or RF devices, use SSH, issue real IR, CEC, Bluetooth or network commands, or read the user's MCP credentials. Reset, power, OTA and pairing actions change in-memory state only. Fail closed on missing mocks.
 3. Compile the production C renderer, hit testing, scrolling, input recognizers and compositor. Keep the shell, simulation timeline and scenario controls outside the LCD. Do not duplicate firmware layouts, gesture thresholds or drawing logic in a second language.
-4. Keep the production firmware, app setup paths, and existing live `hng-mcp` behavior independent. Source-level seams should be narrow, separately reviewed and tested against production defaults. Ship no simulator dependencies in the remote image. No release or device operation is part of this project.
+4. Keep the production firmware, app setup paths and the app's other tools independent. Source-level seams should be narrow, separately reviewed and tested against production defaults. Ship no simulator dependencies in the remote image. No release or device operation is part of this project.
 5. Identify fidelity for each subsystem as firmware, modeled, scripted, or unavailable. Software tests cannot certify LCD ghosting, glare, frame pacing on ARM, signal quality, battery life, haptic strength, touch-controller noise or real equipment compatibility. Expose those limits in the UI and in MCP results.
 
 ## Starting points in this repository
@@ -28,9 +28,9 @@ Three users share a runtime.
 | Device | `payload/source/remote/remote_main.c`, `remote_input.c`, `remote_nav.c`, `remote_ui*.c`, `remote_transition.c`, `remote_present.c` and `remote_power.c` define the actual state machine, input, presentation and power behavior. |
 | Themes | `remote/themes`, `tools/remote_render/build_theme.py` and `build/vendor/theme-sources` provide reproducible assets. Record asset hashes, include licenses, and exercise missing-asset fallbacks. Use a user-supplied stock asset pack locally only if permitted. |
 | Hardware and RF | Inspect `tests/mock_hardware/mock_hardware.c`, `mock_controller.py`, `mock_rf_router.py`, `payload/source/rf_proto.h` and the remote RF decoders. `tests/test_co_simulation.py` exercises the mock Hub without a remote process. Verify the router against current framing before claiming co-simulation. |
-| MCP | `app/mcp/Cargo.toml` uses Rust and rmcp. Study `app/mcp/tests/stdio.rs` for wire tests. Reuse conventions and the SDK without inheriting live tools, configuration or discovery. |
-| Device shell | Check `app/gpui-ios/assets/products/harmony-elite.png`, `harmony-ultimate.png` and `harmony-ultimate-home.png`. Use the verified model catalog for button maps. Confirm asset rights before redistribution. |
-| Regression tests | Start with `tests/test_remote_motion.c`, `test_remote_mock_ui.c`, `test_remote_key_wake.c`, `test_remote_settings_screens.c`, `test_remote_render_select.sh` and the remote sections of `tests/suite.d`. |
+| MCP | The adapter in `tools/remote_simulator/src/main.rs` uses Rust and rmcp, and `tools/remote_simulator/test.mjs` holds the wire tests. It has no live tools, configuration or discovery. |
+| Device shell | The shells are drawn in CSS, without product pictures. Check their button maps against `linux_to_harmony_rf_key()` in `remote_input.c` and a real remote. Confirm asset rights before adding a picture. |
+| Regression tests | Start with `tests/test_remote_mock_ui.c`, `test_remote_key_wake.c`, `test_remote_settings_screens.c`, `test_remote_render_select.sh` and the remote sections of `tests/suite.d`. |
 
 ## Architecture and fidelity
 
