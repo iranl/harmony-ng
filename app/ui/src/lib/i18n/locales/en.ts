@@ -1440,6 +1440,7 @@ const en = {
     night_start: 'Night starts',
     night_end: 'Night ends',
     theme: 'Theme',
+    theme_on_remote: 'Set on remote',
     theme_classic: 'Classic',
     theme_dark: 'Dark',
     theme_light: 'Light',

@@ -60,7 +60,7 @@ https://busybox.net/downloads/, check the hash (`sha256sum -c`), replace the fil
 | Licences | Phosphor MIT, Tabler MIT, Simple Icons CC0-1.0 (the logos stay trademarks of their owners), Inter OFL-1.1: each package's licence file is in the folder |
 | Checksums | `theme-sources/SHA256SUMS` |
 
-Only the files the three themes in `remote/themes` use, each at `<host>/<path>` of its URL, as
+Only the files the themes in `remote/themes` use, each at `<host>/<path>` of its URL, as
 the CDN serves it (`.gitattributes` turns off line ending conversion: Phosphor's `LICENSE` has
 CRLF lines). `tools/remote_render/build_theme.py` reads them from here and never downloads; a
 CI build failed on a TLS handshake timeout with the CDN (2026-11-29). The licence texts go into

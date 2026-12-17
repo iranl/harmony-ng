@@ -1453,6 +1453,7 @@ const es: Catalog = {
     night_start: 'La noche empieza',
     night_end: 'La noche termina',
     theme: 'Tema',
+    theme_on_remote: 'Configurado en el mando',
     theme_classic: 'Clásico',
     theme_dark: 'Oscuro',
     theme_light: 'Claro',
