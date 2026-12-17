@@ -30,7 +30,7 @@ export const POWER_ON_DELAY_MS = 1500;
 
 export type SimPhase = 'exit' | 'power-off' | 'power-on' | 'warmup' | 'enter';
 
-/** One step of the main queue, from `start` ms for `delay` ms, then its key held `hold` ms. */
+/** One step of the main queue, from `start` ms: its key held `hold` ms, then its `delay` ms. */
 export interface SimStep {
   kind: 'command' | 'delay';
   phase: SimPhase;
