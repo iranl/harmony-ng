@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.95 (2026-12-17). Status: proposal for review. It collects the
+Version 0.96 (2026-12-17). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -75,7 +75,7 @@ Released since: v3.1.0, v3.1.1 and v3.1.2 (2026-11-28), and v4.0.0 as a pre-rele
 | 2. Keys, holds and touch | Every key behaves the same from every source; the touch remotes get long press, gestures, number pad and device screens | P1 | none |
 | 3. Activity engine | Activities start and stop as a state machine that knows what happened | P1 | 1 (reply channel), 2 (command classes) |
 | 4. Home Assistant, both ways | State from Home Assistant drives the engine; the Hub and remotes control Home Assistant devices | P1 | 3 |
-| 5. One app | One designed app for web, Android, iOS and desktop | P1 | none to start; 3 for state and repair screens |
+| 5. One app | One designed app for web, Android, iOS and desktop (the native shells in their own repositories) | P1 | none to start; 3 for state and repair screens |
 | 6. Setup and operations | Easier first install, safer updates, more code sources | P2 | none |
 
 ## Phase 0. Foundation
@@ -209,6 +209,22 @@ changes. Exit test: every function of the legacy interface is reachable in the n
 three taps from one of four tabs, in six languages, and the legacy interface and `frontend/` are
 removed.
 
+Where the parts live (decided in discussion #314, two official app projects with their own
+maintainers):
+
+- **This repository:** the firmware, the web app `app/ui` (served by the Hub), the Rust library
+  `hng-core` (`app/core`) and the command line `hng` (`app/cli`). Official apps that root, flash,
+  back up or restore a device do it through `hng-core`.
+- **`Harmony-NG/harmony-ng-tauri`** (to be created): the Tauri shell for Android, Windows, Linux
+  and macOS. It builds on tagged versions of `app/ui` and `hng-core`, so a screen or a fix shared
+  with the web app lands in this repository first and reaches the shell with the next tag. Tasks
+  5.11, 5.12, 5.13, 5.16 and 5.19 move there; they stay in the table below with their ids.
+- **`Harmony-NG/harmony-ng-apps`:** the apps for Apple devices (and the GPUI apps), maintained
+  by avias8 and Triskae. Task 5.18 (iOS in Tauri) is dropped.
+- **`app/installer`** (the minimal graphical installer of #718) stays in this repository for the
+  V4 release; after V4 it moves to the Tauri repository or is replaced by an install flow on
+  `hng-core` (see 6.2).
+
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 5.1 | Decide the base: continue the new interface (`frontend/`) or start a new unified one, and agree a design document | P1 | S | done (#314: new app, Svelte 5, Tauri 2, Rust library; design draft `docs/UI_DESIGN.md`) |
@@ -221,15 +237,15 @@ removed.
 | 5.8 | State strip and repair sheet (needs 3.7, 3.8) | P1 | M | open |
 | 5.9 | Light theme, accessibility pass, language pass | P1 | M | in progress (six-language support of the new app #377 merged; a language change that keeps what a form holds, tested in #630 merged; the theme choice (System, Dark, Light) with Light checked on the main screens #638 merged; Norwegian Bokmål and Nynorsk #654 merged; the axe-core audit of 22 screens in Light and Dark, with its fixes, #655 merged; the Light review of the overlays with the scrim fix #666 and the reduced motion check #673 merged; the keyboard pass #663 and long texts and 200 % text at 360 px #664 merged; the remote's keypad at 200 % text #665 merged; a screen reader pass and a language pass over the screens open) |
 | 5.10 | Legacy interface and `frontend/` retired | P1 | S | in progress (the new app served at `/` by default, the legacy web UI kept at `/index.html`, #700 merged; the legacy interface and `frontend/` removed open) |
-| 5.11 | Android app in Tauri, replacing the Capacitor app (same app id and signing key, so it updates in place): Hub discovery and connect screen, haptics, volume keys | P1 | M | open |
-| 5.12 | Android extras, each a small native plugin: Quick Settings tile, home-screen widget, notification and lock-screen remote, deep links | P2 | L | open |
-| 5.13 | Desktop app in Tauri (Windows, macOS, Linux): the same app, discovery, tray menu, media keys, and the Hub and remote tools of 5.17 with no external scripts | P1 | L | open |
+| 5.11 | Android app in Tauri, replacing the Capacitor app (same app id and signing key, so it updates in place): Hub discovery and connect screen, haptics, volume keys | P1 | M | moved to `Harmony-NG/harmony-ng-tauri` (#314) |
+| 5.12 | Android extras, each a small native plugin: Quick Settings tile, home-screen widget, notification and lock-screen remote, deep links | P2 | L | moved to `Harmony-NG/harmony-ng-tauri` (#314) |
+| 5.13 | Desktop app in Tauri (Windows, macOS, Linux): the same app, discovery, tray menu, media keys, and the Hub and remote tools of 5.17 with no external scripts | P1 | L | moved to `Harmony-NG/harmony-ng-tauri` (#314) |
 | 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | in progress (first-load and whole-app size budgets of the new app in CI #524, the whole-app budget raised from 500 to 700 KiB #627 merged; on today's interface the translation keys shipped once, with a smaller static file cache on 32 MB Hubs, #560 merged; in the new app one stylesheet for the whole app #678 merged, the translations shipped without their keys #675 merged; the measure at each release, the chosen language only and the remote preview's wasm open) |
 | 5.15 | Every interface text behind translation keys, six languages (machine translated, human review later) | P1 | M | done (#235); human review open |
-| 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured | P1 | S | open |
+| 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured | P1 | S | moved to `Harmony-NG/harmony-ng-tauri` (#314) |
 | 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0; contracts of the step engine, journal, events and redaction #547 merged; the ssh module #550 merged; the step engine #551 merged; the ssh follow-up (host key recorded after the login, records file lock, exit code 14) #603 merged, brought to `main` by #614; Hub discovery over mDNS #604 merged; signed release verification and `hng release verify` #605 merged; the device steps (USB, firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import) open) |
-| 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | open |
-| 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | open |
+| 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | dropped (#314: the Apple apps are in `Harmony-NG/harmony-ng-apps`) |
+| 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | moved to `Harmony-NG/harmony-ng-tauri` (#314) |
 
 ## Phase 6. Setup and operations
 
@@ -241,7 +257,7 @@ version.
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 6.1 | Deploy and update with a preflight (space, versions, reachability), staged files, verified switch-over and automatic roll back, on Hub and remote | P1 | L | in progress (signed updates, verify then install #197, atomic remote install #198, remote falls back to `remote_ui.bak` #199, deploy dry run #61, real update state and service restart #249, #326, #328, room check before writing #322, #323, #324, Ed25519 checks #254, #276, kernel checksum check #344, power-loss warning #393; the update archive freed from RAM before the room check, for 32 MB Hubs, #578 merged; automatic roll back of a Hub update open) |
-| 6.2 | One guided installer for the first install (root, back up, install, migrate stock configuration) with a dry run | P1 | L | in progress (`tools/install_hub.py`: root, back up, Linux 6.18 and deploy with the stock configuration import in one command, resumable, with JSON events for a graphical installer, #712 merged; a minimal graphical installer in Tauri on those events #718 merged; a dry run open) |
+| 6.2 | One guided installer for the first install (root, back up, install, migrate stock configuration) with a dry run | P1 | L | in progress (`tools/install_hub.py`: root, back up, Linux 6.18 and deploy with the stock configuration import in one command, resumable, with JSON events for a graphical installer, #712 merged; a minimal graphical installer in Tauri on those events #718 merged, in this repository for V4, then moved to `Harmony-NG/harmony-ng-tauri` or replaced by an install flow on `hng-core`; a dry run open) |
 | 6.3 | Setting up a factory-fresh Hub without a Logitech account: research, then document or automate | P2 | M | not needed: Harmony-NG installs on a factory-fresh Hub with no Logitech account the same way as on a set-up Hub |
 | 6.4 | Infrared encoder coverage: list of protocols seen in the stock database against the encoder, add the missing common ones | P1 | M | done (Samsung and Toshiba #47, Sky 28 Bit #279, stock polarity #282, START once #283, RC5 toggle #286, press frames as stock #288, #353, all 631 protocols of the stock IR archive #371); left from the #371 review: the gap between parts hides leading spaces in 5 protocols |
 | 6.5 | Code import from more formats (Pronto, Flipper, LIRC, pasted lists) with a preview that explains what was skipped | P1 | M | in progress (learning from the Hub's IR receiver #98, #291, capture mode #104; Pronto, Flipper, LIRC and SmartIR import in the IR wizard; SmartIR AC and Broadlink Base64 #347; in the new app, Flipper, irdb, LIRC and SmartIR files and a pasted code, with the commands the Hub cannot send marked and counted, #643 merged; ReadyWare JSON files in the new app #694 open; a preview that says why a command was skipped, and pasted lists in the new app, open) |
@@ -394,3 +410,4 @@ state.
 | 0.93 | 2026-12-17 | #564 merged: 1.1 records that a plugin update whose program cannot start fails and the previous version is started again, and stays done (#563 open). #696 merged: 5.4 records the keyboard's Home key apart from Android's Home and stays done. #695 merged: 5.6 records the format choice of IR learning with the NEC and Harmony code fields and stays done. #675 merged: 5.14 records the new app's translations shipped without their keys and stays in progress |
 | 0.94 | 2026-12-17 | #722 merged: 5.3 records what is typed kept over a live refresh and stays in progress (today's sections moved open). #723 merged: 5.5 records the transition simulator on the Activities tab and stays done. #693 merged: 5.7 records the key pressed on the remote highlighted in the button map and stays in progress (#697 open, haptics open). #700 merged: 5.10 records the new app served at `/` by default with the legacy web UI at `/index.html`, and stays in progress (the legacy interface and `frontend/` removed open). #712 merged: 6.2 records the one-command Hub install `tools/install_hub.py` and stays in progress (#718 open, a dry run open). #634 merged: 4.4 records the two other points of #450 (a press refused with 503 not counted for the duplicate filter, `test_ha_command` under the sanitizers) and stays in progress (#633 open) |
 | 0.95 | 2026-12-17 | #692 merged: 5.4 records the standby grid of activity tiles with device shortcuts and stays done. #718 merged: 6.2 records the minimal graphical installer in Tauri on the JSON events of `tools/install_hub.py` and stays in progress (a dry run open) |
+| 0.96 | 2026-12-17 | Phase 5 after the decision in discussion #314: the Tauri shell gets its own repository, `Harmony-NG/harmony-ng-tauri`, on tagged versions of `app/ui` and `hng-core`, which stay here with the firmware and `hng`; 5.11, 5.12, 5.13, 5.16 and 5.19 moved there; 5.18 dropped (the Apple apps are in `Harmony-NG/harmony-ng-apps`). 6.2 records that `app/installer` stays here for V4, then moves to the Tauri repository or is replaced by an install flow on `hng-core`; 6.2 stays in progress |
