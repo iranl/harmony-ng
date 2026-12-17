@@ -2068,9 +2068,20 @@ do_apply() {
       mkdir -p /cache/www 2>/dev/null
       [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ] && rm -rf /data/harmony/www 2>/dev/null || true
       ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-      # the new app (/app/) comes whole with the web UI, as in the package (step E)
-      rm -rf /cache/www/app 2>/dev/null || true
       if $TAR -xzf "$TMPDIR/www.tar.gz" -C /cache/www/ 2>/dev/null; then
+        # The new app (/app/) comes whole with the web UI. Its old files go only now: after a failed
+        # unpack the Hub still needs them (the room check counts them as kept)
+        if $TAR -tzf "$TMPDIR/www.tar.gz" > "$TMPDIR/www.list" 2>/dev/null && [ -s "$TMPDIR/www.list" ]; then
+          sed 's#^\./##' "$TMPDIR/www.list" > "$TMPDIR/www.names"
+          if grep -q '^app/' "$TMPDIR/www.names"; then
+            (cd /cache/www && find app -type f 2>/dev/null) | while read -r _wf; do
+              grep -qxF "$_wf" "$TMPDIR/www.names" || rm -f "/cache/www/$_wf" 2>/dev/null
+            done
+          else
+            rm -rf /cache/www/app 2>/dev/null || true
+          fi
+        fi
+        rm -f "$TMPDIR/www.list" "$TMPDIR/www.names"
         echo "[+] WebUI bundle updated in /cache/www."
       else
         echo "[-] WebUI bundle could not be unpacked to /cache/www (flash full?)."

@@ -904,6 +904,38 @@ done
         self.assertFalse((self.root / "cache/www/app").exists())
         self.assertEqual(self.version(), NEW_VER)
 
+    def test_modular_fallback_keeps_the_web_ui_when_it_cannot_be_unpacked(self):
+        """The new app is the Hub's web page: a www.tar.gz that does not unpack leaves it there"""
+        self.stock_layout()
+        listed = ["hub_util", "hub_daemon"]
+        self.serve_modular(listed, listed)
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
+        self.write(self.root / "cache/www/app/assets/index-old-app.js.gz", "old chunk\n")
+        (self.root / "serve/www.tar.gz").write_bytes(b"\x1f\x8b not a whole archive")
+        r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertIn("could not be unpacked", r.stdout)
+        self.assertEqual((self.root / "cache/www/app/index.html.gz").read_text(), "old app\n")
+        self.assertTrue((self.root / "cache/www/app/assets/index-old-app.js.gz").exists())
+        self.assertNotEqual(self.version(), NEW_VER)
+
+    def test_modular_fallback_replaces_the_new_app(self):
+        """Once unpacked, the files of the old app that the new one does not have are gone"""
+        self.stock_layout()
+        listed = ["hub_util", "hub_daemon"]
+        self.serve_modular(listed, listed)
+        new = self.root / "www-new"
+        self.write(new / "index.html.gz", "new\n")
+        self.write(new / "app/index.html.gz", "new app\n")
+        self.write(new / "app/assets/index-new-app.js.gz", "new chunk\n")
+        subprocess.run(["tar", "-czf", str(self.root / "serve/www.tar.gz"), "-C", str(new), "."], check=True)
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
+        self.write(self.root / "cache/www/app/assets/index-old-app.js.gz", "old chunk\n")
+        r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertIn("WebUI bundle updated", r.stdout)
+        self.assertEqual((self.root / "cache/www/app/index.html.gz").read_text(), "new app\n")
+        self.assertTrue((self.root / "cache/www/app/assets/index-new-app.js.gz").exists())
+        self.assertFalse((self.root / "cache/www/app/assets/index-old-app.js.gz").exists())
+
     def test_modular_fallback_keeps_the_applet_links(self):
         """The fallback downloads hub_sntp too (copy of hub_util):
         over its link it is not written and needs no room"""
