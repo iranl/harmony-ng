@@ -6,6 +6,3 @@ contact_links:
   - name: Chat on Discord
     url: https://discord.gg/jRBYkZa4sG
     about: For quick questions and talk with the team and other users.
-  - name: Security problem
-    url: https://github.com/iranl/harmony-ng/security/advisories/new
-    about: Report it privately, not in a public issue.
