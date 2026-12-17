@@ -59,13 +59,13 @@ Signature is an optional dark palette with cyan actions and mint status indicato
 | `--outline` | `#64748b` | `#64748b` | `#7791a6` | field borders, focus ring outer layer |
 | `--text` | `#f1f5f9` | `#0f172a` | `#f3f7fb` | titles, body |
 | `--text-variant` | `#9ca3af` | `#475569` | `#a2b2c4` | subtitles, captions, inactive icons |
-| `--primary` | `#38bdf8` | `#0369a1` | `#5ccfe6` | main action, selected tab, links, section labels |
-| `--on-primary` | `#04263a` | `#ffffff` | `#04263a` | text on a primary fill |
-| `--primary-container` | `#0c4a6e` | `#d6efff` | `#10465a` | selected segment, tonal buttons, tab pill |
-| `--on-primary-container` | `#cfeafc` | `#0c4a6e` | `#c8f5ff` | text on it |
-| `--running` | `#10283d` | `#e0f2fe` | `#123a38` | the running activity's card, info notes |
+| `--primary` | `#f2b036` | `#a14d00` | `#5ccfe6` | main action, selected tab, links, section labels |
+| `--on-primary` | `#3a2300` | `#ffffff` | `#04263a` | text on a primary fill |
+| `--primary-container` | `#5c3b06` | `#fde6c2` | `#10465a` | selected segment, tonal buttons, tab pill |
+| `--on-primary-container` | `#ffe7bd` | `#6b3500` | `#c8f5ff` | text on it |
+| `--running` | `#2a1f0f` | `#fdf1dc` | `#123a38` | the running activity's card, info notes |
 | `--live` | `#34d399` | `#047857` | `#66efbd` | running, connected, in sync |
-| `--warning` | `#fbbf24` | `#b45309` | same as Dark | needs attention, state unknown, dry run |
+| `--warning` | `#fde047` | `#8a6400` | same as Dark | needs attention, state unknown, dry run |
 | `--error` | `#fda4af` | `#be123c` | same as Dark | failures, error text |
 | `--power-container` | `#4c1420` | `#ffe4e6` | same as Dark | power and destructive buttons |
 | `--on-power-container` | `#fda4af` | `#9f1239` | same as Dark | text and icon on them |
@@ -75,17 +75,18 @@ Signature is an optional dark palette with cyan actions and mint status indicato
 
 Contrast, computed (WCAG): body text on every surface is above 11:1 in Dark and Light; variant
 text is 6.5:1 or more on canvas and cards and 4.9:1 at its lowest (on a raised key, dark);
-primary as text is 7.0:1 or more in dark and 5.1:1 or more in light, on canvas, card, key and
+primary as text is 7.8:1 or more in dark and 5.0:1 or more in light, on canvas, card, key and
 the running card; text on primary, on primary container and on the power container is above
-5.9:1; `--live`, `--warning` and `--error` as text on a card are above 5:1. `--outline` on
+5.8:1; `--live`, `--warning` and `--error` as text on a card are above 5:1. `--outline` on
 canvas is 4.1:1 (dark) and 4.5:1 (light), enough for borders, not used for text.
 
 ### 3.2 Rules
 
-- **Primary** is for the one main action of a screen, the selected tab and section labels.
+- **Primary** is for the one main action of a screen, the selected tab and section labels. It is
+  the orange of the brand mark (`--mark-dot`), darker in Light so it reads on white.
 - **Green means running, connected or in sync.** Nothing else is green.
 - **Power and destructive actions use the power container**, never primary.
-- **Amber means "look at this"**: unknown state, a remote out of sync, dry-run mode.
+- **Yellow means "look at this"**: unknown state, a remote out of sync, dry-run mode.
 - A key with no command stays in place, at 35% opacity, and does nothing.
 - No colour outside the tokens. A new need gets a new token with values for every theme.
 - State is never shown by colour alone: a dot or tint always comes with a word or an icon.
