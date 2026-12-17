@@ -13,7 +13,7 @@ what it costs, and how to switch it on. The wire details are in [API.md](API.md)
 ## 1. The harmony-ng integration
 
 **What it is.** A native Home Assistant integration,
-[alexdelprete/ha-harmony-ng](https://github.com/alexdelprete/ha-harmony-ng), that connects to the
+[Harmony-NG/ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng), that connects to the
 Hub's REST API and WebSocket on port 8089. The Hub pushes every change (activity state and
 progress, Bluetooth hosts, remote status, configuration, every key pressed on a remote); Home
 Assistant never polls. Commands are acknowledged.

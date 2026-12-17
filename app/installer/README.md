@@ -65,6 +65,6 @@ the contract tests read them.
 ## Icon
 
 The Harmony-NG mark is alexdelprete's, from
-[ha-harmony-ng](https://github.com/alexdelprete/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand)
+[ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand)
 (MIT): `src-tauri/icons/` is generated from its `icon@2x.png` with `tauri icon`, and
 `src/assets/mark.png` and `mark-dark.png` are its `icon.png` and `dark_icon.png`.

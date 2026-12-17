@@ -2,7 +2,7 @@
 """
 The Home Assistant bridge against hub_daemon_test (docs/API.md 12.1, 12.2, 12.3 and 12.6), with
 this test as the integration: a fake bridge on port 8089's WebSocket that sends ha_catalog as
-alexdelprete/ha-harmony-ng does (its tests/bridge_hub.py is the matching fake Hub).
+Harmony-NG/ha-harmony-ng does (its tests/bridge_hub.py is the matching fake Hub).
 
 Covers: who may be the bridge (403 without a token, from loopback, with a user token, with
 authentication off), the accepted catalog and its ack, the devices it stores after the real ones,
