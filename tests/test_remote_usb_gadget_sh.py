@@ -147,6 +147,13 @@ class TestRemoteUsbGadgetSh(unittest.TestCase):
             self.assertNotIn("udhcpd.usb0.conf", calls)
             self.assertIn(f"udhcpd {root}/tmp/udhcpd.usb1.conf", calls)
 
+            # usb0's udhcpd was killed and is an unreaped zombie: a new one starts
+            (root / "proc/9999/status").write_text("Name:\tudhcpd\nState:\tZ (zombie)\n")
+            log.write_text("")
+            res_zombie = subprocess.run(["sh", str(test_script), "start"], env=env, capture_output=True, text=True)
+            self.assertEqual(res_zombie.returncode, 0, res_zombie.stderr)
+            self.assertIn(f"udhcpd {root}/tmp/udhcpd.usb0.conf", log.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

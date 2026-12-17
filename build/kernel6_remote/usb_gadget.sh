@@ -8,6 +8,13 @@
 # 192.168.2.2 (a PC set to that static address works too).
 G=/sys/kernel/config/usb_gadget/remote
 
+# udhcpd_alive PID: PID is a udhcpd that still runs. A stale pid file may name another program
+# now, and a killed udhcpd can stay a while as a zombie, which keeps its /proc entry and name.
+udhcpd_alive() {
+    [ -n "$1" ] && [ "$(cat "/proc/$1/comm" 2>/dev/null)" = udhcpd ] &&
+        ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status" 2>/dev/null
+}
+
 case "$1" in
 start)
     grep -q ' /sys/kernel/config ' /proc/mounts || mount -t configfs none /sys/kernel/config || exit 1
@@ -74,16 +81,15 @@ start)
         touch "$leases"
         printf 'start 192.168.2.2\nend 192.168.2.2\ninterface %s\nlease_file %s\npidfile %s\noption subnet 255.255.255.0\n' \
             "$iface" "$leases" "$pid" > "$conf"
-        # A udhcpd that still serves this interface stays. Its pid file is checked by name, as a
-        # stale file may name another program now. On new interfaces the old one serves nothing:
-        # it goes, and the new one starts only once it is gone, since a udhcpd that exits deletes
-        # the pid file, which would then lose the new one's pid.
+        # A udhcpd that still serves this interface stays. On new interfaces the old one serves
+        # nothing: it goes, and the new one starts only once it is gone, since a udhcpd that exits
+        # deletes the pid file, which would then lose the new one's pid.
         old=$(cat "$pid" 2>/dev/null)
-        if [ -n "$old" ] && [ "$(cat "/proc/$old/comm" 2>/dev/null)" = udhcpd ]; then
+        if udhcpd_alive "$old"; then
             [ $bound = 0 ] && continue
             kill "$old" 2>/dev/null
             n=0
-            while [ -d "/proc/$old" ] && [ $n -lt 5 ]; do sleep 1; n=$((n + 1)); done
+            while udhcpd_alive "$old" && [ $n -lt 5 ]; do sleep 1; n=$((n + 1)); done
         fi
         udhcpd "$conf"
     done
@@ -91,7 +97,7 @@ start)
 stop)
     for pid in /var/run/udhcpd.*.pid; do
         old=$(cat "$pid" 2>/dev/null)
-        [ -n "$old" ] && [ "$(cat "/proc/$old/comm" 2>/dev/null)" = udhcpd ] && kill "$old" 2>/dev/null
+        udhcpd_alive "$old" && kill "$old" 2>/dev/null
     done
     [ -d $G ] || exit 0
     echo "" > $G/UDC 2>/dev/null
