@@ -142,6 +142,7 @@
     <MarketplacePanel
       {http}
       installed={plugins ?? []}
+      {storage}
       {canInstall}
       {query}
       {oneColumn}

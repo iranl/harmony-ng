@@ -2335,6 +2335,16 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                         cJSON_AddStringToObject(clone, "transport", "plugin");
                                     if (!cJSON_GetObjectItemCaseSensitive(clone, "plugin"))
                                         cJSON_AddStringToObject(clone, "plugin", pc->string);
+                                    /* a sequence's steps are this plugin's commands, also when
+                                     * another plugin of the device has one of that name */
+                                    cJSON *mst = NULL;
+                                    cJSON_ArrayForEach(mst, cJSON_GetObjectItemCaseSensitive(clone, "macroSteps")) {
+                                        if (!cJSON_IsObject(mst) || !cJSON_GetObjectItemCaseSensitive(mst, "command")) continue;
+                                        cJSON_DeleteItemFromObjectCaseSensitive(mst, "transport");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(mst, "plugin");
+                                        cJSON_AddStringToObject(mst, "transport", "plugin");
+                                        cJSON_AddStringToObject(mst, "plugin", pc->string);
+                                    }
                                     cJSON_AddItemToArray(new_cmds, clone);
                                 }
                                 cJSON_Delete(dd);

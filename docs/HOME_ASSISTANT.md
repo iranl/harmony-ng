@@ -54,7 +54,8 @@ Home Assistant must reach port 8089 of the Hub directly.
    the Hub's address.
 
 What the token's role allows: a token of role User can start and stop activities and send device
-commands, raw IR and Bluetooth keys. Checking for and installing a firmware update, the activity
+commands, raw IR and Bluetooth keys, and press a remote slot's keys and favorites in the running
+activity (API.md 4.12, 4.13). Checking for and installing a firmware update, the activity
 Help flow, `Sync`, remote wake and sleep and the IR capture mode need a token of role Admin; with a
 User token the Hub answers them with `403`. Where to find the settings: in the legacy web UI (the
 default) the "Require authentication" switch and the Personal Access Tokens are both on the System

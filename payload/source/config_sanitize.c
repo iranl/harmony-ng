@@ -119,10 +119,12 @@ static const cJSON *find_macro_target_cmd(const cJSON *cmds, const char *cid, co
     cJSON_ArrayForEach(c, cmds) {
         const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
         if (!n || !command_names_same(n, cname)) continue;
-        if (tr && tr[0]) {
-            const char *ct = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "transport"));
-            if (!ct || strcasecmp(ct, tr) != 0) continue;
-        }
+        /* only a Combined device's commands name a transport (and plugin): on any other device the
+         * command goes over the device's one, whatever the step says ("transport": "plugin" in a
+         * plugin's manifest) */
+        const char *ct = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "transport"));
+        if (!ct || !ct[0]) return c;
+        if (tr && tr[0] && strcasecmp(ct, tr) != 0) continue;
         if (plug && plug[0]) {
             const char *cp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "plugin"));
             if (!cp || strcmp(cp, plug) != 0) continue;
@@ -180,6 +182,12 @@ int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_s
                          (cname && cname[0]) ? cname : (cid ? cid : ""));
                 return -1;
             }
+            /* the steps after a stopOnError step are not to run without it */
+            int guard = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s, "stopOnError"));
+            fprintf(stderr, "[!] Config: macro step left out%s, the device has no command '%s'\n",
+                    guard ? " (stopOnError: with the steps after it)" : "",
+                    (cname && cname[0]) ? cname : (cid ? cid : ""));
+            if (guard) break;
             continue;
         }
         const char *tid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "id"));
@@ -189,6 +197,7 @@ int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_s
                 snprintf(err, err_sz, "macro step cannot call another macro ('%s')", tname ? tname : "");
                 return -1;
             }
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s, "stopOnError"))) break; /* as above */
             continue;
         }
         const cJSON *j_hold = cJSON_GetObjectItemCaseSensitive(s, "hold");
@@ -208,6 +217,9 @@ int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_s
             const char *tplug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "plugin"));
             if (tplug && tplug[0]) cJSON_AddStringToObject(cs, "plugin", tplug);
             if (hold_val > 0) cJSON_AddNumberToObject(cs, "hold", hold_val);
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s, "stopOnError"))) {
+                cJSON_AddBoolToObject(cs, "stopOnError", 1);
+            }
             cJSON_AddItemToArray(out_steps, cs);
         }
         count++;

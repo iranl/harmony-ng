@@ -32,7 +32,7 @@ interface Hub {
   map: BtRemoteMap;
 }
 
-function setup(start: Partial<Hub> = {}, fail?: string) {
+function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
   const hub: Hub = { status: paired, map: storedMap, ...start };
   const http = mockHubHttp(
     async (path: string) => {
@@ -41,6 +41,7 @@ function setup(start: Partial<Hub> = {}, fail?: string) {
       return path === '/api/activities' ? activitiesFixture : hub.map;
     },
     async (path: string, body?: unknown) => {
+      if (path === failPost) throw new Error('HTTP 500');
       if (path === '/api/remote-mapping-save') hub.map = body as BtRemoteMap;
       return { ok: true };
     },
@@ -104,6 +105,54 @@ describe('BtRemoteScreen', () => {
     expect(screen.getByText(/Pairing with 11:22:33:44:55:02/)).toBeInTheDocument();
   });
 
+  it('unpairs the remote once confirmed, and keeps the key map', async () => {
+    const remote = { name: 'Bedroom remote', bdaddr: '11:22:33:44:55:66' };
+    const { hub, http } = setup({ map: { ...storedMap, remote } });
+    await screen.findByText('Bedroom remote');
+    await userEvent.click(await screen.findByRole('button', { name: 'Unpair' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Unpair Bedroom remote?' }));
+    expect(http.post).not.toHaveBeenCalled();
+
+    hub.status = { state: 'standby', running: true };
+    await userEvent.click(dialog.getByRole('button', { name: 'Unpair' }));
+    expect(http.post.mock.calls).toEqual([['/api/remote-unpair']]);
+    const status = screen.getByRole('list', { name: 'Remote' });
+    await waitFor(() => expect(status).toHaveTextContent('Not paired'));
+    expect(status).toHaveTextContent('Bedroom remote');
+    expect(screen.getByText(/^Remote unpaired/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unpair' })).not.toBeInTheDocument();
+    expect(key('Power: Turn off')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save mappings' })).toBeDisabled();
+  });
+
+  it('keeps the remote when the unpair fails, and offers it again', async () => {
+    // the status names no remote: the address shown is the one of the editor's copy
+    const status = { state: 'idle', running: true };
+    const { hub, snackbar } = setup({ status }, undefined, '/api/remote-unpair');
+    await userEvent.click(await screen.findByRole('button', { name: 'Unpair' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Unpair Homatics B25?' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Unpair' }));
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith('Bluetooth remote: HTTP 500', expect.anything()),
+    );
+    expect(screen.getByRole('list', { name: 'Remote' })).toHaveTextContent('11:22:33:44:55:66');
+    expect(screen.queryByText(/^Remote unpaired/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unpair' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save mappings' })).toBeDisabled();
+    expect(hub.map).toEqual(storedMap);
+  });
+
+  it('offers no unpair while the Bluetooth service is off: the Hub would not forget it', async () => {
+    setup({ status: { ...paired, running: false } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unpair' })).toBeDisabled());
+  });
+
+  it('offers no unpair when no remote is paired', async () => {
+    setup({ status: { state: 'idle', running: true }, map: { activities: {} } });
+    await screen.findByText('Idle');
+    expect(screen.queryByRole('button', { name: 'Unpair' })).not.toBeInTheDocument();
+  });
+
   it('draws the 38 keys, each saying what it does in the activity chosen', async () => {
     setup();
     const keys = within(await screen.findByRole('group', { name: 'Keys of the Homatics B25' }));
@@ -143,6 +192,12 @@ describe('BtRemoteScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
     expect(key('Power: not mapped')).toBeInTheDocument();
 
+    await userEvent.click(key(/^Mute/));
+    sheet = within(screen.getByRole('dialog', { name: 'Key: Mute' }));
+    await userEvent.selectOptions(sheet.getByLabelText('Action'), 'Turn off');
+    await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+    expect(key('Mute: Turn off')).toBeInTheDocument();
+
     // Pairing another remote meanwhile wrote its address into the Hub's file.
     hub.map = { ...hub.map, remote: { name: 'Homatics B25', bdaddr: '11:22:33:44:55:77' } };
     await userEvent.click(save);
@@ -163,6 +218,7 @@ describe('BtRemoteScreen', () => {
                 transport: 'ir',
               },
               home: { action: 'activity_start', activityId: '1002' },
+              mute: { action: 'activity_stop' },
             },
             '1001': storedMap.activities!['1001'],
           },
@@ -238,17 +294,32 @@ describe('BtRemoteScreen', () => {
     expect(screen.getByRole('button', { name: 'Save mappings' })).toBeEnabled();
   });
 
-  it('clears every key in the editor once confirmed', async () => {
-    const { http } = setup();
+  it('clears every key in the editor once confirmed, and saves the empty map', async () => {
+    const { http, snackbar } = setup();
     await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
+    const dialog = () => within(screen.getByRole('alertdialog', { name: 'Clear every key?' }));
     await userEvent.click(screen.getByRole('button', { name: 'Clear map' }));
-    await userEvent.click(
-      within(screen.getByRole('alertdialog', { name: 'Clear every key?' })).getByRole('button', {
-        name: 'Clear map',
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    expect(key('Power: Turn off')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear map' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Clear map' }));
+    expect(key('Power: not mapped')).toBeInTheDocument();
+    expect(snackbar.show).toHaveBeenCalledWith(
+      'Map cleared in the editor: save to apply it on the Hub.',
+    );
+    expect(http.post).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    // Every activity's keys go, the remote stays pinned.
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/api/remote-mapping-save', {
+        remote: storedMap.remote,
+        activities: {},
       }),
     );
-    expect(key('Power: not mapped')).toBeInTheDocument();
-    expect(http.post).not.toHaveBeenCalled();
+    await userEvent.selectOptions(screen.getByLabelText('Activity'), '1001');
+    expect(key('Volume up: not mapped')).toBeInTheDocument();
   });
 
   it('offers Retry when the map cannot be read', async () => {

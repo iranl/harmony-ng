@@ -92,6 +92,14 @@ export function withBinding(
   return { ...map, activities: { ...map.activities, [context]: keys } };
 }
 
+/** The map without the remote's address, as the Hub keeps it after an unpair; its name stays. */
+export function withoutAddress(map: BtRemoteMap): BtRemoteMap {
+  if (!map.remote) return map;
+  const remote = { ...map.remote };
+  delete remote.bdaddr;
+  return { ...map, remote };
+}
+
 /** Every key of every context unbound, the remote's name and address kept. */
 export function withoutBindings(map: BtRemoteMap): BtRemoteMap {
   return { ...map, activities: {} };

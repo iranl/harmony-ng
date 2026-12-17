@@ -1,8 +1,8 @@
 /*
  * Harmony-NG design tokens.
  *
- * Dark is the default theme: every token lives on :root. The light theme
- * overrides the colour tokens on [data-theme='light'] on <html>.
+ * Dark is the default theme: every token lives on :root. Light and Signature
+ * override colour tokens via data-theme on <html>.
  * Components read these custom properties only; no raw colour, radius or type
  * size belongs in a component.
  */
@@ -10,6 +10,7 @@
 :root {
   /* Colours, section 3.1 of docs/UI_DESIGN.md. */
   --canvas: #0a0e17;
+  --shell-background: var(--canvas);
   --nav: #0f1522;
   --card: #161f2e;
   --key: #1c2739;
@@ -123,7 +124,7 @@
 }
 
 /*
- * First paint on a light system: a saved Dark or Light is set by public/theme-boot.js before it,
+ * First paint on a light system: a saved Dark, Light or Signature is set by public/theme-boot.js before it,
  * but "system" waits for initTheme() in a module script (the CSP rules out an inline one), so
  * until it runs the light tokens come from the media query.
  */
@@ -232,4 +233,26 @@ textarea {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Signature keeps opaque controls over a soft wash of colour. */
+[data-theme='signature'] {
+  --canvas: #0a1017;
+  --shell-background:
+    radial-gradient(ellipse 105% 30rem at 0 0, #123c40, transparent),
+    radial-gradient(ellipse 95% 32rem at 100% 100%, #112645, transparent), var(--canvas);
+  --nav: #0d1822;
+  --card: #151f2b;
+  --key: #202e3e;
+  --key-raised: #2a4054;
+  --divider: #293949;
+  --outline: #7791a6;
+  --text: #f3f7fb;
+  --text-variant: #a2b2c4;
+  --primary: #5ccfe6;
+  --on-primary: #04263a;
+  --primary-container: #10465a;
+  --on-primary-container: #c8f5ff;
+  --running: #123a38;
+  --live: #66efbd;
 }

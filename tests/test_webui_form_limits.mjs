@@ -38,19 +38,41 @@ function input(id, value, extra = {}) {
 
 const t = makeChecker('Legacy web UI form limits');
 
-await t.check('a user name of 32 bytes or more is not sent', async () => {
-  input('newUserName', 'living-room-harmony-hub-owner-2026');
+await t.check('a user name of 64 bytes or more or invalid characters is not sent', async () => {
+  input('newUserName', 'living-room-harmony-hub-owner-account-exceeds-63-bytes-limit-2026');
   input('newUserPassword', 'secret');
   input('newUserStatus', '');
   calls = [];
   await app().addNonAdminUser();
   assert.equal(posts().length, 0, `sent: ${posts().map(c => c.path).join(', ')}`);
   assert.match(document.getElementById('newUserStatus').innerHTML, /too long/);
+  input('newUserName', 'bad space');
+  await app().addNonAdminUser();
+  assert.equal(posts().length, 0, `sent: ${posts().map(c => c.path).join(', ')}`);
+});
+
+await t.check('accounts stored under an older name can still get a new password', async () => {
+  const a = app();
+  a._storedAdminUsername = 'my admin';
+  a._storedUsernames = ['my admin', 'old user'];
+  input('newUserName', 'old user');
+  input('newUserPassword', 'secret');
+  input('newUserStatus', '');
+  calls = [];
+  await a.addNonAdminUser();
+  assert.equal(posts().length, 1, 'the stored user was refused');
+  input('authEnabledCheck', '', { checked: true });
+  input('authUsername', 'my admin');
+  input('authPassword', 'secret');
+  input('authSaveStatus', '');
+  calls = [];
+  await a.saveWebUiAuth();
+  assert.ok(posts().length >= 1, 'the stored admin was refused');
 });
 
 await t.check('the admin account card refuses such a name before turning auth on', async () => {
   input('authEnabledCheck', '', { checked: true });
-  input('authUsername', 'living-room-harmony-hub-owner-2026');
+  input('authUsername', 'living-room-harmony-hub-owner-account-exceeds-63-bytes-limit-2026');
   input('authPassword', 'secret');
   input('authSaveStatus', '');
   calls = [];
@@ -75,9 +97,11 @@ await t.check('delay and name limits match the Hub', async () => {
   assert.equal(limits.deviceDelayError('Inter-key delay', 10000), null);
   assert.match(limits.deviceDelayError('Inter-key delay', 150000), /0 to 10000/);
   assert.match(limits.deviceDelayError('Inter-key delay', -5), /0 to 10000/);
-  assert.equal(limits.credentialsError('a'.repeat(31), 'x'), null);
-  assert.match(limits.credentialsError('é'.repeat(16), 'x'), /too long/); // 32 bytes
-  assert.match(limits.credentialsError('ab:c', 'x'), /":"/);
+  assert.equal(limits.credentialsError('a'.repeat(63), 'x'), null);
+  assert.equal(limits.credentialsError('user+home@example.com', 'x'), null);
+  assert.match(limits.credentialsError('é'.repeat(32), 'x'), /too long/); // 64 bytes
+  assert.match(limits.credentialsError('ab:c', 'x'), /letters, digits/);
+  assert.match(limits.credentialsError('has space', 'x'), /letters, digits/);
   assert.match(limits.credentialsError('abc', 'p'.repeat(129)), /Password too long/);
   assert.equal(limits.wifiPassphraseError('g'.repeat(64)), 'Wi-Fi password must be 8 to 63 characters (or 64 hex digits)');
   assert.equal(limits.wifiPassphraseError('ab'.repeat(32).replace(/b/g, 'f')), null);
@@ -87,7 +111,7 @@ await t.check('delay and name limits match the Hub', async () => {
 await t.check('the user name fields and delay fields carry the limits', async () => {
   const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
   for (const id of ['authUsername', 'newUserName', 'loginUsername']) {
-    assert.match(html, new RegExp(`id="${id}"[^>]*maxlength="31"`), `${id} has no maxlength`);
+    assert.match(html, new RegExp(`id="${id}"[^>]*maxlength="63"`), `${id} has no maxlength`);
   }
   for (const id of ['devInterDeviceDelay', 'devInterKeyDelay', 'devHoldInterKeyDelay']) {
     assert.match(html, new RegExp(`id="${id}"[^>]*max="10000"`), `${id} max differs from the Hub's 10000`);
