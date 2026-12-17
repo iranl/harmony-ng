@@ -21,6 +21,7 @@
 #include "plugin_ipc.h"
 #include "net_device.h"
 #include "device_state.h"
+#include "orchestrator.h"
 #include "net_action.h"
 #include "cJSON.h"
 #include "bt_common.h"
@@ -1046,6 +1047,28 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         cJSON_Delete(req_j);
         send_cjson_resp(client_fd, code, ans);
         cJSON_Delete(ans);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Read or correct an estimate without sending a button or rewriting flash. */
+    if (!strcmp(clean_path, "/api/input-position") && !strcmp(method, "POST")) {
+        cJSON *req = body ? cJSON_Parse(body) : NULL;
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "deviceId"));
+        const cJSON *value = cJSON_GetObjectItemCaseSensitive(req, "input");
+        char current[64];
+        int code = id && (!value || cJSON_IsString(value))
+                   ? orch_input_position(id, cJSON_GetStringValue(value), current) : 400;
+        cJSON_Delete(req);
+        if (code == 200) {
+            cJSON *answer = cJSON_CreateObject();
+            cJSON_AddTrueToObject(answer, "ok");
+            cJSON_AddStringToObject(answer, "input", current);
+            send_cjson_resp(client_fd, 200, answer);
+            cJSON_Delete(answer);
+        } else {
+            send_json_error(client_fd, code, code == 409 ? "Wait for the activity to finish" : "Unknown device or input");
+        }
         close(client_fd);
         return 1;
     }
@@ -2487,6 +2510,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 cJSON_Delete(in_list);
                 /* Device state (13.1, 13.3): left out keeps the stored value; null, "" or
                  * "assumed" removes the source (assumed is the default), null removes the probe */
+                const cJSON *profile = cJSON_GetObjectItemCaseSensitive(p, "inputSwitching");
+                if (profile && !cJSON_IsNull(profile) && !input_profile_valid(profile)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "Invalid inputSwitching mode, input list, commands or delays");
+                } else if (profile) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "inputSwitching");
+                    if (!cJSON_IsNull(profile))
+                        cJSON_AddItemToObject(found_dev, "inputSwitching", cJSON_Duplicate(profile, 1));
+                }
                 const cJSON *j_ss = cJSON_GetObjectItemCaseSensitive(p, "stateSource");
                 if (j_ss && !bad_msg[0]) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateSource");

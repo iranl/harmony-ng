@@ -223,7 +223,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -262,7 +262,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1315,6 +1315,19 @@ paths:
                 manufacturer: {type: string}
                 model: {type: string}
                 controlPort: {type: integer}
+                inputSwitching:
+                  description: "Ordered input profile. Omit to keep it or send null to remove it. See API.md 4.6a."
+                  type: [object, "null"]
+                  required: [mode, inputs]
+                  properties:
+                    mode: {type: string, enum: [direct, fixed, current, cycle]}
+                    inputs: {type: array, items: {type: string}, minItems: 1, maxItems: 32, uniqueItems: true}
+                    open: {type: string}
+                    next: {type: string}
+                    previous: {type: string}
+                    confirm: {type: string}
+                    menuDelayMs: {type: integer, minimum: 100, maximum: 5000}
+                    stepDelayMs: {type: integer, minimum: 100, maximum: 5000}
                 mqttTopic: {type: string}
                 mqttEnabled: {type: boolean}
                 mqttPulseMs: {type: integer, default: 1000, description: "Length of the MQTT pulse in ms (mqttPulse is ignored here)"}
@@ -2088,6 +2101,34 @@ paths:
         '500':
           description: devices.json could not be read or written
 
+  /api/input-position:
+    post:
+      tags: [Devices & Commands]
+      summary: Read or correct the estimated input on one device
+      description: "Admin only. No command is sent. Requires the input_switching capability."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId]
+              properties:
+                deviceId: {type: string}
+                input: {type: string, description: "Omit to read, empty to forget, or supply a listed input."}
+      responses:
+        "200":
+          description: Current estimate or an empty string if unknown
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  input: {type: string}
+        "400": {description: Unknown input or device without an input profile}
+        "409": {description: Cannot change the position during an activity transition}
+
   /api/device-state:
     get:
       tags:
@@ -2418,6 +2459,11 @@ paths:
                 type: {type: string}
                 icon: {type: string}
                 order: {type: integer, description: "Display Order. Left out, an existing activity keeps its order and a new one is put after the highest (99 at most)"}
+                inputTargets:
+                  type: object
+                  maxProperties: 8
+                  additionalProperties: {type: string}
+                  description: "Participating device IDs mapped to desired input names. Omit to preserve, send {} to clear."
                 startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
                 stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
                 deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices)"}

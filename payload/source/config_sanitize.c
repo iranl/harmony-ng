@@ -23,6 +23,62 @@
 #include <unistd.h>
 #include <stdint.h>
 
+static int input_text(const char *s) {
+    if (!s || !*s || strlen(s) >= 64 || *s == ' ' || s[strlen(s)-1] == ' ') return 0;
+    for (; *s; s++) if ((unsigned char)*s < 32 || *s == 127 || *s == '<' || *s == '>') return 0;
+    return 1;
+}
+
+int input_index(const cJSON *profile, const char *name) {
+    const cJSON *v;
+    int i = 0;
+    if (!name) return -1;
+    cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(profile, "inputs")) {
+        if (cJSON_IsString(v) && !strcmp(v->valuestring, name)) return i;
+        i++;
+    }
+    return -1;
+}
+
+int input_profile_valid(const cJSON *p) {
+    const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "mode"));
+    const cJSON *names = cJSON_GetObjectItemCaseSensitive(p, "inputs"), *v;
+    if (!cJSON_IsObject(p) || !mode || !cJSON_IsArray(names) || cJSON_GetArraySize(names) > 32) return 0;
+    int direct = !strcmp(mode, "direct"), cycle = !strcmp(mode, "cycle");
+    if (!direct && !cycle && strcmp(mode, "fixed") && strcmp(mode, "current")) return 0;
+    int n = 0;
+    cJSON_ArrayForEach(v, names) {
+        if (!input_text(cJSON_GetStringValue(v)) || input_index(p, v->valuestring) != n++) return 0;
+    }
+    if (n < (direct ? 1 : 2)) return 0;
+    if (!direct && !cJSON_HasObjectItem(p, "next")) return 0;
+    if (!direct && !cycle && !cJSON_HasObjectItem(p, "open")) return 0;
+    cJSON_ArrayForEach(v, p) {
+        const char *k = v->string;
+        if (!k || cJSON_GetObjectItemCaseSensitive(p, k) != v) return 0;
+        if (!strcmp(k, "mode") || !strcmp(k, "inputs")) continue;
+        if (!strcmp(k, "menuDelayMs") || !strcmp(k, "stepDelayMs")) {
+            if (!cJSON_IsNumber(v) || v->valueint != v->valuedouble || v->valueint < 100 || v->valueint > 5000) return 0;
+        } else if (!direct && (!strcmp(k, "next") || (!cycle && (!strcmp(k, "open") || !strcmp(k, "confirm"))) ||
+                               (!strcmp(mode, "current") && !strcmp(k, "previous")))) {
+            if (!input_text(cJSON_GetStringValue(v))) return 0;
+        } else return 0;
+    }
+    return 1;
+}
+
+int input_targets_valid(const cJSON *targets) {
+    if (!cJSON_IsObject(targets)) return 0;
+    int count = 0;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, targets) {
+        if (++count > MAX_INPUT_TARGETS || !input_text(item->string) || strlen(item->string) >= 32 ||
+            !input_text(cJSON_GetStringValue(item)) || cJSON_GetObjectItemCaseSensitive(targets, item->string) != item)
+            return 0;
+    }
+    return 1;
+}
+
 /* Names end up in HTML (both web UIs, Home Assistant cards, other clients): keep '<', '>'
  * and control characters out of them, so a name can never become markup. Every other
  * character is kept. A name longer than out holds is cut on a UTF-8 character. Returns out. */
@@ -1386,6 +1442,9 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         /* Device state (13.1, 13.3): a known source name is kept as stored, also one the device
          * cannot have (the device state then runs it as assumed and logs why); "assumed" is the
          * default and not written. A stateProbe is kept in its checked form. */
+        const cJSON *profile = cJSON_GetObjectItemCaseSensitive(src_d, "inputSwitching");
+        if (input_profile_valid(profile))
+            cJSON_AddItemToObject(cdev, "inputSwitching", cJSON_Duplicate(profile, 1));
         const cJSON *jss = cJSON_GetObjectItemCaseSensitive(src_d, "stateSource");
         if (cJSON_IsString(jss) && jss->valuestring && jss->valuestring[0]) {
             int ss = state_source_from_name(jss->valuestring);

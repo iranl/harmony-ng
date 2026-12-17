@@ -51,7 +51,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -126,6 +126,7 @@ use it to decide whether an install or update fits.
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `input_switching` (an activity picks a device's input from its menu, 4.6a),
     `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
     `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
     `bt_ack` (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1,
@@ -2141,6 +2142,62 @@ Saves activity configuration with start and stop sequence steps.
   (flash full); the stored activities are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to
   1,000,000 bytes or more (3.6); the stored activities are kept.
+
+### 4.6a Activity inputs
+
+For a device whose input is picked from an on-screen menu, or by pressing one key several
+times, so no single command selects it. Check for `input_switching` in the Hub capabilities.
+`POST /api/device-save` stores the device's `inputSwitching` profile, and
+`POST /api/activity-save` the input each device gets in the activity. No web UI edits them
+yet. The profile's `inputs` are plain names in menu order, not the `inputs` of 3.2, which
+name a command for each input. Remove any start steps that also switch that input. The Hub
+runs the selection after the foreground start steps and before the Switched marker. Allow time for the TV
+to wake in the power settings or, for an explicit PowerOn step, in the start sequence.
+
+Each device has its own ordered list. Include every selectable entry, even sources no
+activity uses. Skip hidden entries. Use the names of commands already on that device.
+Example body for `POST /api/device-save` on a TV that wraps in both directions
+
+```json
+{
+  "id": "tv",
+  "inputSwitching": {
+    "mode": "current",
+    "inputs": ["TV", "HDMI 1", "HDMI 2", "HDMI 3"],
+    "open": "Source", "next": "DirectionDown", "previous": "DirectionUp",
+    "confirm": "Select", "menuDelayMs": 600, "stepDelayMs": 250
+  }
+}
+```
+
+| Mode | Selection |
+| --- | --- |
+| `direct` | List the exact input command names in `inputs`. Send the requested command once. |
+| `fixed` | Open the menu at the first item, press `next` as needed and optionally `confirm`. |
+| `current` | Open on the current input. Wrap with `next`, or use the optional `previous` when shorter. Optionally `confirm`. |
+| `cycle` | Each press of `next` advances one input, including the first press. No menu or confirmation command. |
+
+The list has 2 to 32 unique names (1 to 32 for direct), each at most 63 UTF-8 bytes.
+The example shows the default delays. Each accepts 100 to 5000 ms. Omit the profile on
+other edits to preserve it. Send `null` to disable it and remove the corresponding targets
+from activities. On a normal `POST /api/activity-save`, include e.g.
+`"inputTargets": {"tv":"HDMI 2","receiver":"Game"}`. Up to eight targets are supported.
+Omitting the map preserves targets for retained devices. An empty object clears them.
+
+For current and cycle, tell the Hub which input the TV shows before the first use. The admin
+call `POST /api/input-position` takes
+`{"deviceId":"tv","input":"HDMI 1"}` and returns `{"ok":true,"input":"HDMI 1"}`.
+Omit `input` to read the estimate or send an empty string to forget it. A correction
+during a transition returns 409. Unknown devices or unlisted inputs return 400.
+
+The estimate lives in RAM and assumes the TV retains its source through standby.
+Only a completed command group advances it. A preview or simulated send never does.
+Use sync after a Hub restart, a change to the menu, a missed IR press, or a source
+change outside this feature (including CEC). The Hub cannot see the actual IR result.
+If the starting position is unknown, the Hub reports a failed step and continues the
+activity without guessing. A dry run shows the reason in `notSent`. After syncing,
+use activity Help to retry or switch activities. Check every pair of sources and a
+cold start before relying on a profile.
 
 ### 4.7 Delete Activity
 #### `POST /api/activity-delete`
@@ -4692,7 +4749,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
