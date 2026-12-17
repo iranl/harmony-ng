@@ -1139,6 +1139,9 @@ const nn: Catalog = {
   },
   plugins: {
     tabs: 'Utvidingsvisingar',
+    search: 'Søk i utvidingar',
+    no_match: 'Ingen utvidingar passar',
+    one_column: 'Éi kolonne',
     installed: 'Installert',
     marketplace: 'Marknadsplass',
     repositories: 'Kodelager',

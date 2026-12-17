@@ -1134,6 +1134,9 @@ const it: Catalog = {
   },
   plugins: {
     tabs: 'Viste dei plugin',
+    search: 'Cerca plugin',
+    no_match: 'Nessun plugin corrispondente',
+    one_column: 'Una colonna',
     installed: 'Installati',
     marketplace: 'Marketplace',
     repositories: 'Repository',

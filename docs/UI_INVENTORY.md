@@ -455,6 +455,7 @@ Legacy: `#view-plugins`, `app/app_plugins.js`. `frontend/`: `views/setup/plugins
 | 15.05 | Install through the browser when the Hub cannot download (fallback) | `installPluginWithFallback` | ✅ | 7.6 Plugins | ☑ #516 |
 | 15.06 | Upload an archive; install a dev plugin from a URL | `handlePluginArchiveUpload`, `bindPluginEvents` | ✅ | 7.6 Plugins | ☑ #516 |
 | 15.07 | Repositories: add by URL, remove | `renderRepositories` | ✅ | 7.6 Plugins | ☑ #516 |
+| 15.08 | Search the installed plugins and the marketplace (name, id, description, author, device type, version), and show the cards in one column | none, new in the new app | ❌ | 7.6 Plugins | ☑ #697 |
 
 ## 16. System
 

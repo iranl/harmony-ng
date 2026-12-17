@@ -1132,6 +1132,9 @@ const es: Catalog = {
   },
   plugins: {
     tabs: 'Vistas de plugins',
+    search: 'Buscar plugins',
+    no_match: 'Ningún plugin coincide',
+    one_column: 'Una columna',
     installed: 'Instalados',
     marketplace: 'Marketplace',
     repositories: 'Repositorios',

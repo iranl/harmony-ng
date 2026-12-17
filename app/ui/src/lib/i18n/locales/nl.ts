@@ -1140,6 +1140,9 @@ const nl: Catalog = {
   },
   plugins: {
     tabs: 'Plug-inweergaven',
+    search: 'Plug-ins zoeken',
+    no_match: 'Geen overeenkomende plug-ins',
+    one_column: 'Eén kolom',
     installed: 'Geïnstalleerd',
     marketplace: 'Marktplaats',
     repositories: 'Repository’s',

@@ -1150,6 +1150,9 @@ const de: Catalog = {
   },
   plugins: {
     tabs: 'Plugin-Ansichten',
+    search: 'Plugins suchen',
+    no_match: 'Keine passenden Plugins',
+    one_column: 'Eine Spalte',
     installed: 'Installiert',
     marketplace: 'Marktplatz',
     repositories: 'Repositorys',

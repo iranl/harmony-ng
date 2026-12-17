@@ -6,6 +6,7 @@
   import Icon from '../../../lib/components/Icon.svelte';
   import Progress from '../../../lib/components/Progress.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
+  import TextField from '../../../lib/components/TextField.svelte';
   import SegmentedTabs from '../../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../../lib/components/segmented-tabs';
   import { t } from '../../../lib/i18n/index.svelte';
@@ -16,6 +17,7 @@
   import { getPlugins } from '../../../lib/services/plugins';
   import type { SessionStore } from '../../../lib/services/session.svelte';
   import type { InstalledPlugin, PluginStorage } from '../../../lib/services/types';
+  import { pluginMatcher } from './library';
   import ManualInstall from './ManualInstall.svelte';
   import MarketplacePanel from './MarketplacePanel.svelte';
   import PluginCard from './PluginCard.svelte';
@@ -37,7 +39,11 @@
   const tabsId = 'plugin-tabs';
   const panelId = (id: string) => `${tabsId}-panel-${id}`;
   let tab = $state<Tab>('installed');
+  /** The search and the one-column view, shared by the Installed and Marketplace tabs. */
+  let query = $state('');
+  let oneColumn = $state(false);
   let plugins = $state.raw<InstalledPlugin[] | null>(null);
+  const matches = $derived((plugins ?? []).filter(pluginMatcher(query)));
   let storage = $state.raw<PluginStorage | null>(null);
   let loadFailed = $state(false);
 
@@ -105,6 +111,7 @@
       </p>
     {/if}
 
+    {#if plugins?.length && !loadFailed}{@render filters()}{/if}
     <SectionLabel label={t('plugins.installed')} />
     {#if loadFailed}
       <p class="note" role="alert">{t('plugins.load_failed')}</p>
@@ -121,8 +128,9 @@
         {/snippet}
       </EmptyState>
     {:else}
-      <div class="cards">
-        {#each plugins as plugin (plugin.id)}
+      <p class="note" role="status">{matches.length === 0 ? t('plugins.no_match') : ''}</p>
+      <div class="cards" class:one-column={oneColumn}>
+        {#each matches as plugin (plugin.id)}
           <PluginCard {http} {plugin} {canInstall} onchanged={load} />
         {/each}
       </div>
@@ -135,6 +143,9 @@
       installed={plugins ?? []}
       {storage}
       {canInstall}
+      {query}
+      {oneColumn}
+      {filters}
       oninstalled={installed}
     />
   {:else}
@@ -142,7 +153,37 @@
   {/if}
 </div>
 
+{#snippet filters()}
+  <div class="filters">
+    <TextField label={t('plugins.search')} type="search" bind:value={query} />
+    <Button variant="outlined" aria-pressed={oneColumn} onclick={() => (oneColumn = !oneColumn)}>
+      {t('plugins.one_column')}
+    </Button>
+  </div>
+{/snippet}
+
 <style>
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-2);
+  }
+
+  .filters > :global(:first-child) {
+    flex: 1 1 14rem;
+  }
+
+  .cards.one-column {
+    grid-template-columns: 1fr;
+  }
+
+  /* A pressed toggle is filled, as its state is not in its text. */
+  .filters :global([aria-pressed='true']) {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+
   .panel {
     margin-top: var(--space-4);
     display: flex;
@@ -160,5 +201,10 @@
     margin: 0;
     color: var(--text-variant);
     font-size: var(--size-caption);
+  }
+
+  /* Out of the layout while it has no text, so it adds no gap above the cards. */
+  .note:empty {
+    position: absolute;
   }
 </style>

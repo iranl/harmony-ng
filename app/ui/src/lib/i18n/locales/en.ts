@@ -1127,6 +1127,9 @@ const en = {
   },
   plugins: {
     tabs: 'Plugin views',
+    search: 'Search plugins',
+    no_match: 'No matching plugins',
+    one_column: 'One column',
     installed: 'Installed',
     marketplace: 'Marketplace',
     repositories: 'Repositories',
