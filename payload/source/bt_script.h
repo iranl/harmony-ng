@@ -11,7 +11,7 @@
 #define BT_SCRIPT_PREFIX_LEN 10
 #define BT_SCRIPT_MAX_ACTIVE 4
 #define BT_SCRIPT_WAIT_MAX_MS 10000
-#define BT_SCRIPT_MAX_LEN 1013 /* bytes of a script the command routes save */
+#define BT_SCRIPT_MAX_LEN 1013 /* bytes of a script a save takes */
 
 /* 0 when every line is a step and there is at least one, else the number of the first line that is
  * none (the last line when the script has no step at all) */

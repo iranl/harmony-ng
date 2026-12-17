@@ -1360,7 +1360,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). An inputs list that breaks a rule: {"ok": false, "error": "inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device"} (naming the entry).'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). An inputs list that breaks a rule: {"ok": false, "error": "inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device"} (naming the entry). A command whose code starts with BT:SCRIPT: and is over 1013 bytes or has a line that is no step, unless the device already has it (ok false, with error).'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1490,7 +1490,7 @@ paths:
                 ok: true
                 commandId: c_1a2b3c4d
         '400':
-          description: A combined device's command with a transport the device does not list or does not know, or a save into a (transport, plugin) slot where another command has the same name, by a rename or because the device holds such a pair from before; a name of only <, > and control characters (ok false, with error)
+          description: A combined device's command with a transport the device does not list or does not know, or a save into a (transport, plugin) slot where another command has the same name, by a rename or because the device holds such a pair from before; a name of only <, > and control characters; a script, or a raw or code that starts with BT:SCRIPT:, over 1013 bytes or with a line that is no TEXT, KEY or WAIT step (ok false, with error)
         '404':
           description: commandId was given but not found on the device (ok false, with error)
         '409':
@@ -1576,7 +1576,7 @@ paths:
         '200':
           description: Commands imported
         '400':
-          description: A command of a combined device names a transport the device does not list or does not know; nothing is saved
+          description: A command of a combined device names a transport the device does not list or does not know, or a raw or code that starts with BT:SCRIPT: is over 1013 bytes or has a line that is no TEXT, KEY or WAIT step; nothing is saved
           content:
             application/json:
               example:

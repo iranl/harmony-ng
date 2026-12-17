@@ -129,6 +129,28 @@ static int fld_is_boolean(const cJSON *fld) {
     return cJSON_IsString(t) && strcasecmp(t->valuestring, "boolean") == 0;
 }
 
+/* The code a command of a save is stored and run with: keyCode, else raw (config_sanitize.c) */
+static const char *cmd_list_code(const cJSON *cmd) {
+    const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "keyCode"));
+    if (!code || !code[0]) code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "raw"));
+    return code ? code : "";
+}
+
+/* 0 when every Bluetooth script of the list can run, else -1 with the reason in err. A script the
+ * device already has is taken as it is: a save that sends the list back still works. */
+static int cmd_scripts_check(const cJSON *cmds, const cJSON *stored, char *err, size_t err_len) {
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, cmds) {
+        const char *code = cmd_list_code(c);
+        if (strncmp(code, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) != 0) continue;
+        const cJSON *s = NULL;
+        int known = 0;
+        cJSON_ArrayForEach(s, stored) known |= strcmp(cmd_list_code(s), code) == 0;
+        if (!known && bt_script_check_save(code + BT_SCRIPT_PREFIX_LEN, err, err_len) != 0) return -1;
+    }
+    return 0;
+}
+
 static void cmd_ids_keep_stored(const cJSON *dev, cJSON *cmds, const cJSON *stored) {
     if (!cJSON_IsArray(cmds) || !cJSON_IsArray(stored)) return;
     int scount = cJSON_GetArraySize(stored);
@@ -2287,6 +2309,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         }
                     }
                     if (arr) {
+                        /* refused below, before the device is stored */
+                        if (!bad_msg[0]) cmd_scripts_check(arr, stored_cmds, bad_msg, sizeof(bad_msg));
                         cmd_ids_keep_stored(found_dev, arr, stored_cmds);
                         cmd_ranges_keep_stored(arr, stored_cmds);
                         cmd_ir_alt_keep_stored(arr, stored_cmds);

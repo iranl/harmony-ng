@@ -1275,6 +1275,9 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   error starts with the field's name) when the device cannot have the source or the probe target
   cannot be used; `{"ok": false, "error": "at most 32 devices can have a probe"}` for a 33rd
   probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
+- **Response `400`**: `{"ok": false, "error": "..."}` when the `commands` list has a Bluetooth script
+  (`BT:SCRIPT:`) over 1013 bytes or with a line that is no step (3.5). A script the device already
+  has is not checked again.
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
@@ -1415,8 +1418,8 @@ Adds or updates a single command for a device.
     replaces `raw`. Sending the command runs it on the device's host, once per press, without
     waiting for its end (errors: 5.1, [Scripts](BLUETOOTH_HID_CODES.md#scripts)). `cancel_commands`
     and `cancel_activity` stop it. A script longer than 1013 bytes or with a line that is no step
-    is refused with `400`, also as a `raw` or `code` that starts with `BT:SCRIPT:`, here and in
-    `commands-batch` (then nothing of the batch is saved).
+    is refused with `400`, also as a `raw` or `code` that starts with `BT:SCRIPT:`, here, in
+    `commands-batch` and in the `commands` of `device-save` (then nothing of it is saved).
   - `repeats` (1 to 20, higher is 20) and `port` are numbers or, from a form post, numeric text.
     `repeats` left out keeps the stored value (3 for a new command). It is stored and kept for
     clients, but it does not set how many frames a press sends: the device's `pressMinRepeats`
@@ -1467,7 +1470,9 @@ Imports multiple commands into a device in one atomic write.
   `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
 - **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
-  come from its catalog"}` for a `HomeAssistant` device (12.3).
+  come from its catalog"}` for a `HomeAssistant` device (12.3). Also, with an `error`, when a `raw`
+  or `code` is a Bluetooth script (`BT:SCRIPT:`) over 1013 bytes or with a line that is no step:
+  nothing of the batch is saved.
 - **Response `409`**: `"catalog being applied"` while a Home Assistant catalog is applied (12.1).
 - **Response `500`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` could not be
   written (flash full); nothing was stored.

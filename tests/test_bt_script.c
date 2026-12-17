@@ -24,7 +24,11 @@ uint32_t bt_ack_begin(const char *label, int log_nack) { (void)label; (void)log_
 uint32_t bt_ack_track_end(void) { return s_req; }
 void bt_ack_cancel(uint32_t id) { (void)id; s_cancelled++; }
 void bt_ack_release(uint32_t id) { (void)id; s_released++; }
-const char *bt_ack_reason_text(const char *reason) { return reason; }
+const char *bt_ack_reason_text(const char *reason) {
+    return strcmp(reason, "no_link") == 0 ? "host not connected" : "not sent";
+}
+static volatile int s_linked;   /* the host's link is up */
+int bt_ack_host_linked(const char *addr) { (void)addr; return s_linked; }
 bt_ack_state_t bt_ack_wait(uint32_t id, int timeout_ms, bt_ack_result_t *out) {
     memset(out, 0, sizeof(*out));
     if (s_pending) {
@@ -146,6 +150,27 @@ int main(void) {
     CHECK(wait_done(2000), "the lost script does not end");
     CHECK(strcmp(s_out, HOST " req=105 KEY a\n") == 0, "after hub_btstack left:\n%s", s_out);
     s_answer = BT_ACK_ACKED;
+
+    /* hub_btstack keeps another key for the disconnected host and refuses the script's first one at
+     * once: it goes out again, once, a while after the host connected */
+    s_out[0] = '\0';
+    s_nack_at = 106;
+    CHECK(bt_script_start("2", HOST, "KEY a\nTEXT b") == 0, "the script behind a kept key did not start");
+    usleep(300 * 1000);
+    CHECK(strcmp(s_out, HOST " req=106 KEY a\n") == 0 && bt_script_active_count() == 1, "before the host connected:\n%s", s_out);
+    s_linked = 1;
+    usleep(1500 * 1000);
+    CHECK(strcmp(s_out, HOST " req=106 KEY a\n") == 0, "sent before the kept key went out:\n%s", s_out);
+    CHECK(wait_done(3000), "the script behind a kept key does not end");
+    CHECK(strcmp(s_out, HOST " req=106 KEY a\n" HOST " req=107 KEY a\n" HOST " req=108 TEXT b\n") == 0, "after the host connected:\n%s", s_out);
+    s_linked = 0;
+    s_out[0] = '\0';
+    s_nack_at = 109;
+    CHECK(bt_script_start("2", HOST, "KEY a") == 0, "the script of a host that stays off did not start");
+    usleep(50 * 1000);
+    bt_script_cancel(NULL);
+    CHECK(wait_done(1000) && strcmp(s_out, HOST " req=109 KEY a\n") == 0, "a cancel does not end the wait for the link:\n%s", s_out);
+    s_nack_at = 0;
 
     /* a cancel ends the wait for a disconnected host */
     s_pending = 1000;

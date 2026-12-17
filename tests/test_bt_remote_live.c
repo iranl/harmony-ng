@@ -82,6 +82,28 @@ static const char *find_body(const char *path, int nth) {
     return found;
 }
 
+/* Forgets the requests so far, once the posts still under way have arrived (each runs on its own
+ * thread): a late one counted as the next press's */
+static void reset_requests(void) {
+    for (int quiet = 0, last = -1; quiet < 30; quiet++) {
+        pthread_mutex_lock(&s_req_lock);
+        if (s_req_count != last) quiet = 0;
+        last = s_req_count;
+        pthread_mutex_unlock(&s_req_lock);
+        usleep(10000);
+    }
+    pthread_mutex_lock(&s_req_lock);
+    s_req_count = 0;
+    pthread_mutex_unlock(&s_req_lock);
+}
+
+/* The first POST to path, waited for up to 5 s */
+static const char *wait_body(const char *path) {
+    const char *b = NULL;
+    for (int i = 0; i < 500 && !(b = find_body(path, 0)); i++) usleep(10000);
+    return b;
+}
+
 static void wait_requests(int n) {
     for (int i = 0; i < 200; i++) {
         pthread_mutex_lock(&s_req_lock);
@@ -194,21 +216,31 @@ int main(void) {
     dispatch_button_event("b_hid", 3);
     CHECK(s_reports[0] > 0 && s_reports[1] == 0, "without a target the connected host of the device gets its key from here");
 
+    /* the device is on the second connected host: its key must not go to the first */
+    memcpy(g_hosts[0].addr, tv, 6);
+    memcpy(g_hosts[1].addr, box, 6);
+    reset_requests();
+    s_reports[0] = s_reports[1] = 0;
+    dispatch_button_event("b_hid", 3);
+    const char *second = wait_body("/api/ir-send");
+    CHECK(second && strstr(second, "Go to Home") && s_reports[0] + s_reports[1] == 0,
+          "without a target the key of a device on the second host goes to hub_daemon: %s", second ? second : "(none)");
+    memcpy(g_hosts[0].addr, box, 6);
+    memcpy(g_hosts[1].addr, tv, 6);
+
     /* a script runs in hub_daemon, also one with the name of a key */
     g_active_host_idx = 0;
+    reset_requests();
     s_reports[0] = s_reports[1] = 0;
-    s_req_count = 0;
     dispatch_button_event("b_script", 1);
-    wait_requests(2);
-    const char *script = find_body("/api/ir-send", 0);
+    const char *script = wait_body("/api/ir-send");
     CHECK(script && strstr(script, "Mute") && s_reports[0] + s_reports[1] == 0, "a script goes to hub_daemon: %s", script ? script : "(none)");
 
     /* the other host is the target: hub_daemon sends the key, to the device's host */
     g_active_host_idx = 1;
-    s_req_count = 0;
+    reset_requests();
     dispatch_button_event("b_hid", 1);
-    wait_requests(2);
-    const char *other = find_body("/api/ir-send", 0);
+    const char *other = wait_body("/api/ir-send");
     CHECK(other && strstr(other, "Go to Home") && s_reports[0] + s_reports[1] == 0, "a key of another host than the target goes to hub_daemon: %s", other ? other : "(none)");
 
     shutdown(s_listen_fd, SHUT_RDWR);

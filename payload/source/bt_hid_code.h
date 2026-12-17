@@ -9,7 +9,8 @@
 #include <strings.h>
 
 /* 1 when code is one hub_btstack can send: its descriptor has a keyboard (0x07) and a consumer
- * (0x0C) page only. 0 for any other code: the command is then sent by its name. */
+ * (0x0C) page only. 0 for any other code: the command is then sent by its name. Text after the
+ * usage is ignored. */
 static inline int bt_hid_code_parse(const char *code, unsigned int *page, unsigned int *usage) {
     unsigned int p = 0, u = 0;
     if (!code) return 0;

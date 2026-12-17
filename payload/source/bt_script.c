@@ -20,6 +20,10 @@
 /* The longest a step waits for its answer: hub_btstack gives up a key kept for a disconnected host
  * after 12.5 s (BT_REQ_WAKE_MAX_MS, hub_btstack/bt_reply.h) */
 #define STEP_ACK_MS  13500
+/* A key refused because hub_btstack keeps another one for the same disconnected host goes out again
+ * this long after the host connected: behind the kept key (WAKE_KEY_SETTLE_MS, 1500), and an
+ * Android TV box drops a key sent at once (hub_btstack/bt_wake_key.h) */
+#define LINK_SETTLE_MS 1750
 #define KEY_NAME_MAX 64 /* as the bt_key action (docs/API.md 10.7) */
 
 typedef struct {
@@ -114,10 +118,12 @@ static void pause_ms(run_t *r, int ms, int until_cancel) {
     }
 }
 
-/* Sends one step and waits until hub_btstack says it went out; NULL then, else why not. A key waits
- * here for a disconnected host to connect. Without request ids (an older hub_btstack) a line the
- * pipe took counts as sent. until_cancel: a cancel ends the wait. */
-static const char *send_line(run_t *r, const char *line, int until_cancel) {
+/* Sends one step and waits until hub_btstack says it went out; NULL then, else why not (no_link: the
+ * host is not connected). Without request ids (an older hub_btstack) a line the pipe took counts as
+ * sent. until_cancel: a cancel ends the wait. waited_ms: the time it took. */
+static const char *send_once(run_t *r, const char *line, int until_cancel, int *waited_ms, int *no_link) {
+    *waited_ms = 0;
+    *no_link = 0;
     if (g_dry_run) {
         printf("[DRY-RUN] BT script step simulated (%s): %s", r->bdaddr, line);
         return NULL;
@@ -135,11 +141,28 @@ static const char *send_line(run_t *r, const char *line, int until_cancel) {
     if (!id) return NULL;
     bt_ack_result_t res;
     bt_ack_state_t st = BT_ACK_PENDING;
-    for (int ms = 0; ms < STEP_ACK_MS && st == BT_ACK_PENDING && !(until_cancel && cancelled(r)); ms += 100)
+    for (; *waited_ms < STEP_ACK_MS && st == BT_ACK_PENDING && !(until_cancel && cancelled(r)); *waited_ms += 100)
         st = bt_ack_wait(id, 100, &res);
     bt_ack_release(id);
     if (st == BT_ACK_ACKED) return NULL;
+    *no_link = st == BT_ACK_NACKED && strcmp(res.reason, "no_link") == 0;
     return st == BT_ACK_NACKED ? bt_ack_reason_text(res.reason) : "no answer from hub_btstack";
+}
+
+/* Sends one step. A key waits for a disconnected host: hub_btstack keeps it until the host connects,
+ * but only one a host. With another key kept it refuses this one at once; it is then sent again, once,
+ * when the host has connected. */
+static const char *send_line(run_t *r, const char *line, int is_key) {
+    int waited, no_link;
+    const char *why = send_once(r, line, is_key, &waited, &no_link);
+    if (!no_link || !is_key) return why;
+    while (!bt_ack_host_linked(r->bdaddr)) {
+        if (waited >= STEP_ACK_MS || cancelled(r)) return why;
+        pause_ms(r, 100, 1);
+        waited += 100;
+    }
+    pause_ms(r, LINK_SETTLE_MS, 1);
+    return cancelled(r) ? why : send_once(r, line, 1, &waited, &no_link);
 }
 
 static void *run_thread(void *arg) {

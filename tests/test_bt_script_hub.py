@@ -4,6 +4,7 @@ of sent), payload/source/bt_script.c, docs/BLUETOOTH_HID_CODES.md "Scripts":
 
   - POST /api/command-save and /api/commands-batch refuse a script that is too long (it was cut) or
     has a line that is no step, as "script" and as "raw"/"code" with the BT:SCRIPT: prefix
+  - POST /api/device-save refuses one in its commands list, unless the device already has it
   - POST /api/ir-send runs a script; a second one on the same host answers 503, also for a retry
     at once, and by WebSocket send_command; a stored script with a bad line answers 409
   - cancel_commands, cancel_activity and the delete of the device stop it
@@ -20,7 +21,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import SAMPLE_CONFIG, HubHarness  # noqa: E402
 
-PORT = 9446
+PORT = 9453
 BUSY = "another Bluetooth script is still running"
 failed = 0
 
@@ -94,6 +95,20 @@ def main():
                     {"name": "Fine", "raw": "HID:07:0028"}, {"name": "B", how: "BT:SCRIPT:WAIT 10001"}]})
                 check(st == 400 and "line 1 " in str(r) and stored("Fine") is None,
                       "commands-batch with a bad script as %s: 400, nothing stored" % how, (st, r))
+
+            def save_device(*cmds):
+                return hub.http_post("/api/device-save", {"deviceId": "70", "commands": list(cmds)})
+
+            _, r = hub.http_get("/api/devices")
+            had = next(d for d in r["devices"] if d["id"] == "70")["commands"]
+            for how in ("raw", "keyCode"):
+                for script, why in (("WAIT 10000\n" * 400, "1013 bytes"), ("KEY up\nJUMP 4", "line 2 ")):
+                    st, r = save_device(*had, {"name": "Fine", how: "BT:SCRIPT:" + script})
+                    check(st == 400 and why in str(r) and stored("Fine") is None,
+                          "device-save with a bad script as %s: 400, nothing stored" % how, (st, r))
+            st, r = save_device(*had, {"name": "Fine", "raw": "BT:SCRIPT:KEY end"})
+            check(st == 200 and stored("Fine") == "BT:SCRIPT:KEY end" and stored("Bad"),
+                  "device-save with a good script, and the bad one the device already had: 200", (st, r))
 
             print("[-] sending")
             st, r = send("Bad")

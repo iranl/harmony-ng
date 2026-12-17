@@ -123,6 +123,13 @@ int main(void) {
     reset_reports();
     CHECK(send_host_named_key("G:HID 16 Bit:()(0C000223)():1") && s_reports == 1 && s_last_report[1] == 0x02 &&
           s_last_report[2] == 0x23 && s_last_report[3] == 0x02, "the stock form of consumer 0x0223");
+    /* text after the usage is ignored, as hub_daemon always did */
+    reset_reports();
+    CHECK(send_host_named_key("HID:0C:E9x") && s_reports == 1 && s_last_report[1] == 0x02 && s_last_report[2] == 0xE9,
+          "\"HID:0C:E9x\" must be consumer 0x00E9");
+    reset_reports();
+    CHECK(send_host_named_key("HID:07:0036 extra") && s_reports == 1 && s_last_report[1] == 0x01 && s_last_report[4] == 0x36,
+          "\"HID:07:0036 extra\" must be the comma key");
     /* A known name is unchanged */
     reset_reports();
     CHECK(send_host_named_key("VolumeUp") && s_reports == 1 && s_last_report[2] == 0xE9, "VolumeUp must be consumer 0x00E9");
