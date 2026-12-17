@@ -104,7 +104,7 @@ def main():
             for how in ("raw", "keyCode"):
                 for script, why in (("WAIT 10000\n" * 400, "1013 bytes"), ("KEY up\nJUMP 4", "line 2 ")):
                     st, r = save_device(*had, {"name": "Fine", how: "BT:SCRIPT:" + script})
-                    check(st == 400 and why in str(r) and stored("Fine") is None,
+                    check(st == 400 and why in str(r) and 'Command "Fine": ' in r.get("error", "") and stored("Fine") is None,
                           "device-save with a bad script as %s: 400, nothing stored" % how, (st, r))
             st, r = save_device(*had, {"name": "Fine", "raw": "BT:SCRIPT:KEY end"})
             check(st == 200 and stored("Fine") == "BT:SCRIPT:KEY end" and stored("Bad"),

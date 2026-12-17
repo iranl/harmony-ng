@@ -8,6 +8,7 @@
 #include <time.h>
 
 static int take_line(const char *target, const char *line);
+#define STEP_ACK_MS 2000 /* the longest wait for an answer or a host, short here */
 #define BT_SCRIPT_SEND(target, line) take_line(target, line)
 #include "../payload/source/bt_script.c"
 
@@ -17,7 +18,8 @@ int g_dry_run = 0;
 static uint32_t s_req;          /* the last request id; 0: an older hub_btstack, no answers */
 static int s_pending;           /* waits that end without an answer before it comes */
 static bt_ack_state_t s_answer = BT_ACK_ACKED;
-static int s_nack_at;           /* the request refused with no_link, 0 none */
+static int s_nack_at;           /* the request refused, 0 none */
+static const char *s_nack_reason = "no_link";
 static int s_released, s_cancelled;
 void bt_ack_track_begin(void) {}
 uint32_t bt_ack_begin(const char *label, int log_nack) { (void)label; (void)log_nack; return s_req ? ++s_req : 0; }
@@ -37,7 +39,7 @@ bt_ack_state_t bt_ack_wait(uint32_t id, int timeout_ms, bt_ack_result_t *out) {
         return BT_ACK_PENDING;
     }
     if (s_nack_at && id == (uint32_t)s_nack_at) {
-        snprintf(out->reason, sizeof(out->reason), "no_link");
+        snprintf(out->reason, sizeof(out->reason), "%s", s_nack_reason);
         return BT_ACK_NACKED;
     }
     return s_answer;
@@ -170,6 +172,38 @@ int main(void) {
     usleep(50 * 1000);
     bt_script_cancel(NULL);
     CHECK(wait_done(1000) && strcmp(s_out, HOST " req=109 KEY a\n") == 0, "a cancel does not end the wait for the link:\n%s", s_out);
+
+    /* the host never connects: the wait ends by itself and the host is free for the next script */
+    s_out[0] = '\0';
+    s_nack_at = 110;
+    CHECK(bt_script_start("2", HOST, "KEY a\nKEY b") == 0, "the script of a host that never connects did not start");
+    usleep(1000 * 1000);
+    CHECK(bt_script_active_count() == 1, "the script did not wait for its host");
+    CHECK(wait_done(4000), "the wait for a host that never connects does not end");
+    CHECK(strcmp(s_out, HOST " req=110 KEY a\n") == 0, "to a host that never connected:\n%s", s_out);
+    bt_script_cancel(NULL);
+    wait_done(1000);
+
+    /* a cancel in the pause after the host connected: the key does not go out again */
+    s_linked = 1;
+    s_out[0] = '\0';
+    s_nack_at = (int)s_req + 1;
+    CHECK(bt_script_start("2", HOST, "KEY a") == 0, "the script to cancel in the pause did not start");
+    usleep(500 * 1000);
+    CHECK(bt_script_active_count() == 1, "no pause after the host connected");
+    bt_script_cancel(NULL);
+    CHECK(wait_done(1000), "a cancel does not end the pause after the host connected");
+    CHECK(strstr(s_out, "KEY a\n") && !strstr(strstr(s_out, "KEY a\n") + 1, "KEY a\n"), "a key cancelled in the pause:\n%s", s_out);
+
+    /* any other refusal ends the script at once */
+    s_out[0] = '\0';
+    s_nack_at = (int)s_req + 1;
+    s_nack_reason = "queue_full";
+    CHECK(bt_script_start("2", HOST, "KEY a\nKEY b") == 0, "the script with a full queue did not start");
+    CHECK(wait_done(1000), "a key refused for a full queue is waited for");
+    CHECK(strstr(s_out, "KEY a\n") && !strstr(strstr(s_out, "KEY a\n") + 1, "KEY"), "after a full queue:\n%s", s_out);
+    s_nack_reason = "no_link";
+    s_linked = 0;
     s_nack_at = 0;
 
     /* a cancel ends the wait for a disconnected host */

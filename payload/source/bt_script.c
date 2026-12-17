@@ -19,7 +19,9 @@
 #define TEXT_CHAR_MS 30 /* hub_btstack types a character every 25 ms, its work on top */
 /* The longest a step waits for its answer: hub_btstack gives up a key kept for a disconnected host
  * after 12.5 s (BT_REQ_WAKE_MAX_MS, hub_btstack/bt_reply.h) */
+#ifndef STEP_ACK_MS /* the unit test sets a shorter one */
 #define STEP_ACK_MS  13500
+#endif
 /* A key refused because hub_btstack keeps another one for the same disconnected host goes out again
  * this long after the host connected: behind the kept key (WAKE_KEY_SETTLE_MS, 1500), and an
  * Android TV box drops a key sent at once (hub_btstack/bt_wake_key.h) */

@@ -1275,7 +1275,7 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   error starts with the field's name) when the device cannot have the source or the probe target
   cannot be used; `{"ok": false, "error": "at most 32 devices can have a probe"}` for a 33rd
   probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
-- **Response `400`**: `{"ok": false, "error": "..."}` when the `commands` list has a Bluetooth script
+- **Response `400`**: `{"ok": false, "error": "Command \"<name>\": ..."}` when the `commands` list has a Bluetooth script
   (`BT:SCRIPT:`) over 1013 bytes or with a line that is no step (3.5). A script the device already
   has is not checked again.
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a

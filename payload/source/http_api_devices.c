@@ -146,7 +146,11 @@ static int cmd_scripts_check(const cJSON *cmds, const cJSON *stored, char *err, 
         const cJSON *s = NULL;
         int known = 0;
         cJSON_ArrayForEach(s, stored) known |= strcmp(cmd_list_code(s), code) == 0;
-        if (!known && bt_script_check_save(code + BT_SCRIPT_PREFIX_LEN, err, err_len) != 0) return -1;
+        char why[128], name[81];
+        if (known || bt_script_check_save(code + BT_SCRIPT_PREFIX_LEN, why, sizeof(why)) == 0) continue;
+        utf8_copy(name, sizeof(name), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name")));
+        snprintf(err, err_len, "Command \"%s\": %s", name, why);
+        return -1;
     }
     return 0;
 }
