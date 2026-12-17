@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../../../lib/router/router.svelte';
@@ -25,6 +25,8 @@ import {
   archiveIndexFixture,
   archiveModelsFixture,
 } from '../../../test/fixtures/harmonyArchive';
+import { btScriptCodeFixture, btScriptFramesFixture } from '../../../test/fixtures/btScript';
+import { BtMacroRun } from '../tools/bt-macro.svelte';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { cataloguePlugin, pluginsFixture } from '../../../test/fixtures/plugins';
@@ -820,7 +822,7 @@ describe('AddCommandScreen', () => {
       expect(status()).toHaveTextContent('Subtitles added.');
     });
 
-    it('starts from a suggestion and tests it, but not a script', async () => {
+    it('starts from a suggestion and tests it', async () => {
       const { hub } = await openCustom();
       await userEvent.click(screen.getByRole('button', { name: 'Search' }));
       expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue('Search');
@@ -832,13 +834,107 @@ describe('AddCommandScreen', () => {
         keyAction: 'tap',
         target: 'AA:BB:CC:DD:EE:FF',
       });
+    });
 
-      await userEvent.clear(screen.getByLabelText('HID code or script'));
-      await userEvent.type(screen.getByLabelText('HID code or script'), 'BT:SCRIPT:TEXT hello');
-      expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
-      expect(screen.getByLabelText('HID code or script')).toHaveAccessibleDescription(
-        'A script is saved as it is: Test sends single keys only.',
-      );
+    describe('a script', () => {
+      const code = () => screen.getByLabelText('HID code or script');
+
+      async function typeScript(script: string) {
+        await userEvent.clear(code());
+        await userEvent.type(code(), script);
+      }
+
+      it('runs it on the device’s host a step at a time, as it would be saved', async () => {
+        const { hub } = await openCustom();
+        await typeScript(` ${btScriptCodeFixture} `);
+        expect(code()).toHaveAccessibleDescription(
+          'Test runs the script from here, a step at a time, as the macro studio does.',
+        );
+
+        await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+        await waitFor(() => expect(status()).toHaveTextContent('Macro finished'));
+        expect(status()).not.toHaveClass('error');
+        expect(
+          hub.sendAction.mock.calls.map(([action, payload]) => ({ action, ...payload })),
+        ).toEqual(
+          btScriptFramesFixture.map((frame) => ({ ...frame, target: 'AA:BB:CC:DD:EE:FF' })),
+        );
+      });
+
+      it('sends nothing of a script with a wrong step, and says which', async () => {
+        const { hub, http } = await openCustom();
+        await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Wait');
+        await typeScript('BT:SCRIPT:WAIT soon');
+        await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+        expect(code()).toHaveAccessibleDescription('Line 1: WAIT takes 0 to 10000 milliseconds.');
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+        expect(hub.sendAction).not.toHaveBeenCalled();
+        expect(http.post).not.toHaveBeenCalled();
+
+        await typeScript('BT:SCRIPT:WAIT 10');
+        expect(code()).toHaveAccessibleDescription(
+          'Test runs the script from here, a step at a time, as the macro studio does.',
+        );
+      });
+
+      it.each([
+        [
+          'is not connected',
+          btStatusFixture.hosts,
+          'Step 1 not sent: Den is not connected: the Hub would type nothing of this macro. Connect it first.',
+        ],
+        [
+          'has no host paired',
+          [],
+          'Step 1 not sent: No paired host: pair one in Settings, Bluetooth, to type on it.',
+        ],
+      ])('sends nothing when the Hub says it %s', async (_case, hosts, said) => {
+        const { hub } = renderScreen('3020', 'bt', undefined, undefined, {
+          btStatus: { ...btStatusFixture, host: null, hosts },
+        });
+        await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
+        await typeScript('BT:SCRIPT:KEY HID:0C:00E9');
+        await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+        await waitFor(() => expect(status()).toHaveTextContent(said));
+        expect(hub.sendAction).not.toHaveBeenCalled();
+      });
+
+      it('says which step the Hub refused', async () => {
+        const { hub } = await openCustom();
+        hub.sendAction.mockImplementation(async (action: string) => btRefusedFixture(action));
+        await typeScript('BT:SCRIPT:KEY HID:0C:00E9');
+        await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+        await waitFor(() =>
+          expect(status()).toHaveTextContent('Step 1 not sent: Bluetooth stack not running'),
+        );
+        expect(status()).toHaveClass('error');
+      });
+
+      it('stops a run on its way, then lets it be tested again', async () => {
+        const { hub } = await openCustom();
+        await typeScript('BT:SCRIPT:WAIT 10000');
+        await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+        expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true');
+        await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+        await waitFor(() => expect(status()).toHaveTextContent('Macro stopped'));
+        expect(status()).not.toHaveClass('error');
+        expect(screen.getByRole('button', { name: 'Test' })).toBeEnabled();
+        expect(hub.sendAction).not.toHaveBeenCalled();
+      });
+
+      it('stops a run on its way when the screen goes away', async () => {
+        const stop = vi.spyOn(BtMacroRun.prototype, 'stop');
+        await openCustom();
+        await typeScript('BT:SCRIPT:WAIT 10000');
+        await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
+        const [run] = stop.mock.contexts as BtMacroRun[];
+        expect(run.running).toBe(true);
+
+        cleanup();
+        expect(run.running).toBe(false);
+        stop.mockRestore();
+      });
     });
 
     it('lets the user leave once a save asked to leave during is done', async () => {

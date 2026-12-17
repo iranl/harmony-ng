@@ -41,38 +41,38 @@ wording, icons and code here are Harmony-NG's own.
 
 ## 3. Colour
 
-Two themes, dark (default) and light, chosen by the system setting with a manual override in
-Settings. The values keep today's Harmony-NG look (deep navy, sky blue accent) and give every
-colour a role.
+System follows Dark or Light. Settings also lets users choose Dark, Light or Signature.
+Signature is an optional dark palette with cyan actions and mint status indicators.
 
 ### 3.1 Tokens
 
-| Token | Dark | Light | Role |
-|---|---|---|---|
-| `--canvas` | `#0a0e17` | `#f6f8fb` | page background |
-| `--nav` | `#0f1522` | `#eef2f7` | bottom bar, rail, top bar |
-| `--card` | `#161f2e` | `#ffffff` | cards, list groups, sheets |
-| `--key` | `#1c2739` | `#e9eef5` | remote keys, rockers, tiles |
-| `--key-raised` | `#26344d` | `#dbe3ee` | pressed key, OK, secondary buttons |
-| `--divider` | `#243045` | `#dde4ec` | hairlines between rows |
-| `--outline` | `#64748b` | `#64748b` | field borders, focus ring outer layer |
-| `--text` | `#f1f5f9` | `#0f172a` | titles, body |
-| `--text-variant` | `#9ca3af` | `#475569` | subtitles, captions, inactive icons |
-| `--primary` | `#38bdf8` | `#0369a1` | main action, selected tab, links, section labels |
-| `--on-primary` | `#04263a` | `#ffffff` | text on a primary fill |
-| `--primary-container` | `#0c4a6e` | `#d6efff` | selected segment, tonal buttons, tab pill |
-| `--on-primary-container` | `#cfeafc` | `#0c4a6e` | text on it |
-| `--running` | `#10283d` | `#e0f2fe` | the running activity's card, info notes |
-| `--live` | `#34d399` | `#047857` | running, connected, in sync |
-| `--warning` | `#fbbf24` | `#b45309` | needs attention, state unknown, dry run |
-| `--error` | `#fda4af` | `#be123c` | failures, error text |
-| `--power-container` | `#4c1420` | `#ffe4e6` | power and destructive buttons |
-| `--on-power-container` | `#fda4af` | `#9f1239` | text and icon on them |
-| `--inverse` / `--on-inverse` | `#e2e8f0` / `#0f172a` | `#1e293b` / `#f1f5f9` | snackbars |
-| `--scrim` | canvas at 72 % | `#0f172a` at 32 % | behind sheets and dialogs: dims the page |
-| `--key-red` `--key-green` `--key-yellow` `--key-blue` | `#ef4444` `#22c55e` `#eab308` `#3b82f6` | same | colour keys |
+| Token | Dark | Light | Signature | Role |
+|---|---|---|---|---|
+| `--canvas` | `#0a0e17` | `#f6f8fb` | `#0a1017` | page background |
+| `--shell-background` | canvas | canvas | teal and navy gradients over canvas | app shell |
+| `--nav` | `#0f1522` | `#eef2f7` | `#0d1822` | bottom bar, rail, top bar |
+| `--card` | `#161f2e` | `#ffffff` | `#151f2b` | cards, list groups, sheets |
+| `--key` | `#1c2739` | `#e9eef5` | `#202e3e` | remote keys, rockers, tiles |
+| `--key-raised` | `#26344d` | `#dbe3ee` | `#2a4054` | pressed key, OK, secondary buttons |
+| `--divider` | `#243045` | `#dde4ec` | `#293949` | hairlines between rows |
+| `--outline` | `#64748b` | `#64748b` | `#7791a6` | field borders, focus ring outer layer |
+| `--text` | `#f1f5f9` | `#0f172a` | `#f3f7fb` | titles, body |
+| `--text-variant` | `#9ca3af` | `#475569` | `#a2b2c4` | subtitles, captions, inactive icons |
+| `--primary` | `#38bdf8` | `#0369a1` | `#5ccfe6` | main action, selected tab, links, section labels |
+| `--on-primary` | `#04263a` | `#ffffff` | `#04263a` | text on a primary fill |
+| `--primary-container` | `#0c4a6e` | `#d6efff` | `#10465a` | selected segment, tonal buttons, tab pill |
+| `--on-primary-container` | `#cfeafc` | `#0c4a6e` | `#c8f5ff` | text on it |
+| `--running` | `#10283d` | `#e0f2fe` | `#123a38` | the running activity's card, info notes |
+| `--live` | `#34d399` | `#047857` | `#66efbd` | running, connected, in sync |
+| `--warning` | `#fbbf24` | `#b45309` | same as Dark | needs attention, state unknown, dry run |
+| `--error` | `#fda4af` | `#be123c` | same as Dark | failures, error text |
+| `--power-container` | `#4c1420` | `#ffe4e6` | same as Dark | power and destructive buttons |
+| `--on-power-container` | `#fda4af` | `#9f1239` | same as Dark | text and icon on them |
+| `--inverse` / `--on-inverse` | `#e2e8f0` / `#0f172a` | `#1e293b` / `#f1f5f9` | same as Dark | snackbars |
+| `--scrim` | canvas at 72 % | `#0f172a` at 32 % | same as Dark | behind sheets and dialogs: dims the page |
+| `--key-red` `--key-green` `--key-yellow` `--key-blue` | `#ef4444` `#22c55e` `#eab308` `#3b82f6` | same | same as Dark | colour keys |
 
-Contrast, computed (WCAG): body text on every surface is above 11:1 in both themes; variant
+Contrast, computed (WCAG): body text on every surface is above 11:1 in Dark and Light; variant
 text is 6.5:1 or more on canvas and cards and 4.9:1 at its lowest (on a raised key, dark);
 primary as text is 7.0:1 or more in dark and 5.1:1 or more in light, on canvas, card, key and
 the running card; text on primary, on primary container and on the power container is above
@@ -86,7 +86,7 @@ canvas is 4.1:1 (dark) and 4.5:1 (light), enough for borders, not used for text.
 - **Power and destructive actions use the power container**, never primary.
 - **Amber means "look at this"**: unknown state, a remote out of sync, dry-run mode.
 - A key with no command stays in place, at 35% opacity, and does nothing.
-- No colour outside the tokens. A new need gets a new token with both theme values.
+- No colour outside the tokens. A new need gets a new token with values for every theme.
 - State is never shown by colour alone: a dot or tint always comes with a word or an icon.
 
 ### 3.3 From today's tokens
@@ -282,7 +282,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light), language, control layout, about (version, licences, support); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 

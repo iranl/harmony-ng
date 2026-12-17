@@ -248,7 +248,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.08 | Power sequences modal: power-on and power-off steps (command, delay) | `#powerSeqModal`, `saveDevicePowerSequences` | ❌ | 7.5 | ☑ #539 |
 | 7.2.09 | Visibility: hide on remote, hide in Devices tab | `#devHideOnRemote`, `#devHideInDevicesTab` | ✅ | 7.5 | ☑ #539 |
 | 7.2.10 | BT auto-reconnect: on or off, duration, delay, trigger command | `#devEditBtReconnectBox` | ❌ | 7.5 | ☑ #539 |
-| 7.2.11 | BT delay auto-detect: sends the power command, times the connection, suggests and applies the delay | `#btDelayCalibrateModal`, `startBtDelayCalibration` | ❌ | 7.5 | ☐ #539, but the measure never completes on the page: the sheet resets it as it starts (docs/PARITY_REPORT.md) |
+| 7.2.11 | BT delay auto-detect: sends the power command, times the connection, suggests and applies the delay | `#btDelayCalibrateModal`, `startBtDelayCalibration` | ❌ | 7.5 | ☑ #539, the measure completes since #704 |
 | 7.2.12 | IR blaster assignment: none, all, Hub internal, blaster 1, blaster 2, and the three pairs | `#curDevPortSelect` | 🟡 four choices, when the device is created only | 7.5 | ☑ #539 |
 | 7.2.13 | BT host of the device: state, connect, disconnect, unpair, pair (keyboard or PS3 profile), link a known host, pairing help | `#curDevBtBox` | ❌ | 7.5 | ☑ #539 |
 | 7.2.14 | Plugin settings of a plugin device | `plugin_fields.js` | ✅ `plugin-fields.js` | 7.5 | ☑ #539 |
@@ -276,7 +276,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.4.03 | Community databases: Flipper-IRDB, probonopd/irdb, LIRC, SmartIR; search index, load file, preview, import | `#legacyDbSearchPanel`, `app_devices_irdb.js` | ❌ (`utils/irdb.js` is there, no screen) | 7.5 | ☑ #643; the SmartIR air-conditioner picker is 7.4.12 (#659) |
 | 7.4.04 | Pronto hex or raw paste: blast, save | `#addModePaste` | ✅ | 7.5 | ☑ #643 |
 | 7.4.05 | BT standard keys: filtered catalog of HID keys, test on host, add | `#addModeBtPresets`, `renderBtPresetsList` | ❌ | 7.5 | ☑ #621 |
-| 7.4.06 | BT custom HID code or script (`HID:<page>:<usage>`, `BT:SCRIPT:`), quick suggestions, test, save | `#addModeBtCustom` | ❌ | 7.5 | ☐ all but the test of a script: #621 |
+| 7.4.06 | BT custom HID code or script (`HID:<page>:<usage>`, `BT:SCRIPT:`), quick suggestions, test, save | `#addModeBtCustom` | ❌ | 7.5 | ☑ #621, #703 (the test of a script) |
 | 7.4.07 | MQTT command: name, common actions, topic (with the base topic of the Hub) and payload preview, test publish, save | `#addModeMqtt`, `updateMqttTopicPreview`, `app/mqtt_topic.js` | ❌ | 7.5 | ☑ #621 |
 | 7.4.08 | HTTP or TCP connection: host, port, timeout, TLS (verify, pin, insecure), headers, auth (none, basic, bearer); save, test, forget pinned key | `#addModeNet`, `saveNetConnection`, `forgetNetPin` | ❌ | 7.5 | ☑ #624 |
 | 7.4.09 | HTTP or TCP command: method, path, body, content type, headers; TCP payload as text or hex; placeholders; test, save | `#addModeNet`, `saveNetCommand` | ❌ | 7.5 | ☑ #624 |
@@ -497,7 +497,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 17.01 | 📱 Saved Hubs: active mark, connect, edit, delete | `renderHubsList` | 🟡 no edit | 7.6 Hubs | ☑ #514 |
+| 17.01 | 📱 Saved Hubs: active mark, connect, edit, delete. Android normalizes older pasted HTTP addresses on read and matches saved profiles by ID first | `renderHubsList` | 🟡 no edit | 7.6 Hubs | ☑ #514 |
 | 17.02 | 📱 Scan the local subnet on port 8089, progress, cancel, add found Hubs | `scanNetwork`, `stopNetworkScan`, `detectLocalIp` | ❌ | 7.6 Hubs, 7.7 | ☑ #514 |
 | 17.03 | 📱 Add or edit: name, host, port, user and password (optional); test | `openEditHubModal` | 🟡 no user and password | 7.6 Hubs | ☑ #514 |
 | 17.04 | 📱 App token per Hub: signs in once, keeps a token, not the password; revokes it when the Hub is removed | `app_token.js` | ❌ | 7.7 | ☑ #514 |
@@ -516,6 +516,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.09 | Form limits: user name, password, Wi-Fi passphrase, device delay | `app/form_limits.js` | 🟡 user and Wi-Fi only | 10.3 | ☑ #514 (user name and password), #515 (Wi-Fi passphrase), #539 (device delays) |
+| 18.10 | Account name rule (1–63 bytes of `A-Z a-z 0-9 _ . @ + -`, trimmed), with stored legacy names exempted when updating | `app/form_limits.js`, `app/app_auth_users.js` | ✅ `login-modal.js`, `views/setup/users.js` | 7.6 Users and access | ☑ #599 |
 
 ## 19. Background behaviour
 

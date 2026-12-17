@@ -41,6 +41,13 @@ function setup(
 
 const posts = (http: ReturnType<typeof setup>['http']) => http.post.mock.calls;
 
+/** A row of the status list as read aloud: its title, then what it says. */
+const row = (title: string) =>
+  within(screen.getByRole('list', { name: 'Status' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent?.replace(/\s+/g, ' ').trim())
+    .find((text) => text?.startsWith(title));
+
 describe('BluetoothScreen', () => {
   it('shows the stack, the connected host, the keyboard link and the Bluetooth remote', async () => {
     setup();
@@ -54,6 +61,41 @@ describe('BluetoothScreen', () => {
       '#/settings/remotes/b25',
     );
     expect(screen.queryByText(/Bluetooth is not running/)).toBeNull();
+  });
+
+  it('shows the keyboard link and the Bluetooth remote as the Hub pushes them', async () => {
+    const { push } = setup();
+    await waitFor(() => expect(row('Keyboard link')).toBe('Keyboard link Connected'));
+    expect(row('Bluetooth remote')).toBe('Bluetooth remote 11:22:33:44:55:66 Connected');
+
+    push({
+      host: { connected: false, addr: '', name: '', pairing: true },
+      remote: { connected: false, addr: '' },
+    });
+    expect(row('Keyboard link')).toBe('Keyboard link Pairing');
+    expect(row('Bluetooth remote')).toBe('Bluetooth remote Homatics B25 Not connected');
+  });
+
+  it('reads the state again on Refresh, and says when that fails', async () => {
+    const { http, snackbar } = setup();
+    const status = screen.getByRole('list', { name: 'Status' });
+    await waitFor(() => expect(status).toHaveTextContent('Media Player'));
+    http.get.mockResolvedValueOnce({
+      ...btStatusFixture,
+      host: { connected: false, addr: '', name: '', pairing: false },
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(status).not.toHaveTextContent('Media Player'));
+    expect(row('Keyboard link')).toBe('Keyboard link Not connected');
+
+    http.get.mockRejectedValueOnce(new Error('Cannot reach the Hub'));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith('Bluetooth: Cannot reach the Hub', {
+        duration: 8000,
+      }),
+    );
   });
 
   it('says when Bluetooth does not run and offers no pairing', async () => {

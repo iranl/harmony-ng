@@ -227,17 +227,19 @@ Add `--dry-run` (or `-n`) to see what a deployment would change without changing
 
 Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--ui legacy|new` (the web UI a git checkout builds and deploys; default `legacy`), `--webui-only` (uploads only the web UI: no backup, no service stop or restart; the Hub serves the new files at once), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed and `npm install` done in `android-app/` (or `frontend/` for `--ui new`).
 
+**A second-hand Hub**: the first deployment brings the Logitech setup already on the Hub (its
+devices and activities) into Harmony-NG, and names the activities it brings in. When they are
+the previous owner's, deploy with `--start-fresh`: the Hub starts with no devices and activities,
+later deployments leave the old setup out too, and the stock files stay on the Hub (a restore to
+stock uses them). To bring it in after all, deploy with `--import-stock-setup` while the Hub has
+no devices or activities of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
+
 The installer automatically:
 1. Validates available flash memory before writing.
 2. Installs `hub_daemon` (Hub micro-daemon) to `/data/harmony/bin/`.
 3. Deploys the startup scripts, and the rescue BusyBox of the fallback boot to `/cache/kernel6` (`bin/busybox` of a git checkout, the `LINK=static` build; `tools/bin/busybox` of the release bundle).
 4. Deploys the lightweight Web UI to `/cache/www/`.
-5. **Auto-extracts Remote UI Icons**: If the icon archive is not yet built (`icons.tar.gz` in the folder of the release bundle, `build/icons.tar.gz` in a git checkout), the script asks:
-   ```text
-   [?] icons.tar.gz not found on host.
-   Download official remote firmware, extract 1,350 icons, and build icons.tar.gz now? [Y/n]
-   ```
-   If confirmed, it downloads the official Elite firmware (`remote_111_4.15.330.hfw2`), extracts the device & activity icons (about 1,350) from the internal SquashFS filesystem (7-Zip must be installed), packages them into that archive, and stages them to `/cache/icons.tar.gz` on the Hub. Without 7-Zip, or when you answer `n`, the deploy goes on and leaves the Hub's icons as they are.
+5. **Device and activity icons**: when the icon archive is not built yet (`icons.tar.gz` in the folder of the release bundle, `build/icons.tar.gz` in a git checkout), the script offers to build it (with no input to read, as in a script, it goes ahead). It takes the 1,350 stock icons from a rooted Harmony remote's backup on this computer when there is one (`backups/remote/*.tar`, written by `setup_remote.py`: `remote/setup_remote.py` in a git checkout, `tools/setup_remote.py` in the release bundle; here or in a `harmony-remote-*` folder next to this one), else it downloads the Elite remote firmware (`remote_111_4.15.330.hfw2`) from Logitech and extracts them (7-Zip must be installed), and stages the archive to `/cache/icons.tar.gz` on the Hub. When Logitech's update service does not answer it gives up after one 5 s check. Without icons Harmony-NG works as before, with plain icons; put a `.hfw2` in `firmware/` or a remote backup in `backups/remote/` and deploy again to add them.
 6. Restarts the services (`init.sh restart`) and checks with `pidof`, for up to 60 s, that a new `hub_daemon` runs (one that was not running before the restart). When the Hub stops answering over SSH during that wait, it says so. With `--reboot` it reboots the Hub and checks nothing; with `--webui-only` it restarts nothing (only flushes the flash). It requests no API: open `http://<YOUR_HUB_IP>:8089` to check the Hub answers.
 
 The installer also changes the Hub outside `/data/harmony` and removes old files, on every run:
@@ -315,7 +317,7 @@ The line must start with `ssh-ed25519 ` and the whole key, or with one options f
 ### The Linux 6.18 Hub system
 
 > [!CAUTION]
-> **Power Safety**: You are strongly advised to **only** install or update the Linux 6.18 kernel when the Hub is powered from a **battery-backed device** (e.g., a power bank or a laptop). Cutting or losing power during the flash write or first reboot risks **soft-bricking** the Hub, which cannot be fixed by a hardware factory reset and requires **serial UART recovery** ([OFFLINE_UNBRICK_AND_ROOT_GUIDE.md](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#9-recovering-from-a-failed-linux-618-kernel-install)). The `install_kernel6.py` script will ask you to confirm this before proceeding.
+> **Power Safety**: You are strongly advised to **only** install or update the Linux 6.18 kernel when the Hub is powered from a **battery-backed device** (e.g., a power bank or a laptop). Cutting or losing power during the flash write or first reboot risks **soft-bricking** the Hub, which cannot be fixed by a hardware factory reset and requires **serial UART recovery** ([OFFLINE_UNBRICK_AND_ROOT_GUIDE.md](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#6-recover-a-hub-whose-kernel-does-not-start)). The `install_kernel6.py` script will ask you to confirm this before proceeding.
 
 Harmony-NG 4 runs on its own Linux 6.18 system (kernel, root file system, one data partition) instead of the stock 2.6.31 firmware. Only the install tool switches a Hub to it; an online update never does (it only updates a Hub that already runs it).
 
@@ -324,7 +326,7 @@ Harmony-NG 4 runs on its own Linux 6.18 system (kernel, root file system, one da
 python tools/install_kernel6.py <YOUR_HUB_IP>
 ```
 
-If a kernel installation or update was interrupted by a power cut and the Hub no longer boots, see [Recovering from a Failed Linux 6.18 Kernel Install](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#9-recovering-from-a-failed-linux-618-kernel-install) (`tools/uboot_mm_load.py` with `kernel6/harmony-hub-recovery.uImage`).
+If a kernel installation or update was interrupted by a power cut and the Hub no longer boots, see [Recover a Hub whose kernel does not start](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#6-recover-a-hub-whose-kernel-does-not-start) (`tools/uboot_mm_load.py` with `kernel6/harmony-hub-recovery.uImage`).
 
 On a stock Hub the tool first backs up the kernel, root, data, cache and mfg partitions to `backups/<hub>-<date>/`, removes the stock-era Harmony-NG binaries (and, if the data partition is still short of room, the web UI and icons), stages the new system, writes the kernel and restarts. On a Hub with an older 6.18 install it merges the data and cache partitions into one (everything in `/cache` except the boot flags goes). On a Hub that already has one data partition it updates the kernel and root file system. In every case the Hub writes its root file system at the first boot (a few minutes, **do not cut the power**). The tool then waits for it and runs `deploy_hub.py`.
 
@@ -371,7 +373,7 @@ of reach, connect it to a computer over USB and set the network with
 
 ## 6. Factory Reset & Returning to Stock
 
-If you ever wish to revert any changes, test official firmware, or recover from an unexpected state:
+To revert changes, test official firmware, or recover from an unexpected state. When the Hub is out of reach or does not start, begin with the [Offline Recovery and Unbrick Guide](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md):
 
 ### Software Factory Reset (Web UI or SSH)
 On stock-kernel Hubs, the web UI's "Revert to Stock Firmware" and `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` both run the Hub's one reset script, `factory_reset.sh`. It puts back the stock boot files (`/etc/init.d/rcS.local`, `/etc/network/interfaces`) and deletes what harmony-ng keeps on the Hub: devices, activities and button maps, web UI accounts and tokens, the MQTT settings with their password, the Bluetooth keys, the Wi-Fi configuration (back to the stock firmware's copy, so the Hub needs Wi-Fi setup again) and SSH access. Save a backup first (`python tools/backup_hub.py`) to keep any of it. On Linux 6.18 Hubs, `factory_reset.sh` and the web UI reset are blocked because they cannot restore the stock kernel and root filesystem; use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` over SSH instead.
@@ -384,7 +386,7 @@ It removes harmony-ng's data only. The stock firmware's own data stays (`/data/r
 1. **Unplug the micro-USB cable** from the back of the Hub.
 2. **Press and hold the Pair/Reset button** on the rear of the Hub.
 3. While holding the button, **plug the micro-USB cable into your PC**.
-4. Keep holding for **15–20 seconds** until the front LED flashes red rapidly, then release.
+4. Keep holding until the front LED flashes red rapidly (15–20 s on the stock kernel, about 20 to 30 s on Linux 6.18; go by the light), then release.
 5. On a stock-kernel Hub, the Hub formats the writable overlay (`/data` and `/cache`) and reboots to pristine stock SquashFS firmware (~30–45s); the front LED pulses red slowly.
 6. On a Linux 6.18 Hub, the Hub erases the whole `data` partition (`/data` and `/cache`, including Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi config, and SSH keys; only the Bluetooth chip's stock files are kept, see below) and boots into the Linux 6.18 base system with USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) active. To get back in over SSH:
    - Install your SSH public key (and optionally Wi-Fi) over USB: `python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub`

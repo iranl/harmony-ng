@@ -130,7 +130,13 @@
 
     <ManualInstall {http} {canInstall} oninstalled={load} />
   {:else if tab === 'marketplace'}
-    <MarketplacePanel {http} installed={plugins ?? []} {canInstall} oninstalled={installed} />
+    <MarketplacePanel
+      {http}
+      installed={plugins ?? []}
+      {storage}
+      {canInstall}
+      oninstalled={installed}
+    />
   {:else}
     <RepositoriesPanel {http} {canInstall} />
   {/if}

@@ -1153,7 +1153,7 @@ export default {
     "remote_button_mappings": "Asignaciones de botones de {remote}",
     "username_required": "Se requiere un nombre de usuario",
     "username_too_long": "Nombre de usuario demasiado largo (máximo {max} bytes)",
-    "username_bad_chars": "El nombre de usuario no debe contener \":\" ni saltos de línea",
+    "username_bad_chars": "Los nombres de usuario usan letras, dígitos, '.', '_', '@', '+' o '-'",
     "password_too_long": "Contraseña demasiado larga (máximo {max} bytes)",
     "login_to_hub": "Iniciar sesión en el Harmony Hub",
     "logged_in": "¡Sesión iniciada correctamente!",

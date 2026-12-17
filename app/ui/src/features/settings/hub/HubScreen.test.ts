@@ -89,6 +89,26 @@ describe('HubScreen', () => {
     expect(appSnackbar().current?.message).toBe('Hub settings saved');
   });
 
+  it('saves a mirror as the Hub reads it, and refuses an address it would not take', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const source = await screen.findByRole('textbox', { name: 'Address' });
+    await userEvent.type(source, 'ftp://mirror.example.net');
+    expect(
+      screen.getAllByText('Enter an http:// or https:// address without spaces or quotes.').length,
+    ).toBeGreaterThan(0);
+    expect(save()).toBeDisabled();
+
+    await userEvent.clear(source);
+    await userEvent.type(source, ' https://mirror.example.net/ota/bin/mips/ ');
+    await userEvent.click(save());
+    expect(http.post).toHaveBeenCalledWith('/api/settings', {
+      update_repo: 'https://mirror.example.net/ota',
+    });
+    await waitFor(() => expect(source).toHaveValue('https://mirror.example.net/ota'));
+    expect(save()).toBeDisabled();
+  });
+
   it('locks the form while the Hub saves it', async () => {
     const { http } = fakeHub();
     let answer!: (value: unknown) => void;
