@@ -145,6 +145,11 @@ export function necKeycode(
       (reverseBits(command) << 8) |
       reverseBits(last)) >>>
     0;
+  return necValueKeycode(header, value);
+}
+
+/** The keycode of a whole 32-bit NEC-family value, in the order it is sent (first bit highest). */
+export function necValueKeycode(header: NecHeader, value: number): string {
   const bits = `0x${hex(value).padStart(8, '0')}`;
   return header === 'samsung'
     ? `G:Samsung 32 Bit:()(${bits})():3`

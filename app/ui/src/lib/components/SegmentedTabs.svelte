@@ -107,9 +107,12 @@
   }
 
   .segment {
+    /* Segments share the track; a label too long for its share wraps instead of running out. */
+    flex: 0 1 auto;
+    min-width: 0;
     min-height: var(--touch-min);
     /* Narrower on a phone: three labels such as Installed, Marketplace, Repositories fit 360 px. */
-    padding: 0 clamp(var(--space-3), 4vw, var(--space-5));
+    padding: var(--space-1) clamp(var(--space-3), 4vw, var(--space-5));
     border: 0;
     border-radius: var(--radius-full);
     background: transparent;
@@ -117,7 +120,7 @@
     font-family: var(--font-sans);
     font-size: var(--size-label);
     font-weight: 500;
-    white-space: nowrap;
+    line-height: 1.2;
     cursor: pointer;
   }
 

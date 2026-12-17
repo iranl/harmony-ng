@@ -78,8 +78,8 @@ describe('TemplateCatalog', () => {
 
     await expect(catalog.index()).resolves.toEqual([index.templates[0]]);
     expect(download.mock.calls.map(([url]) => url)).toEqual([
-      'https://cdn.jsdelivr.net/gh/iranl/harmony-ng-plugins@main/devices/index.json',
-      'https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/devices/index.json',
+      'https://cdn.jsdelivr.net/gh/Harmony-NG/harmony-ng-plugins@main/devices/index.json',
+      'https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/devices/index.json',
     ]);
     // jsDelivr keeps a file 7 days: without no-cache a template merged since stays hidden.
     for (const [, init] of download.mock.calls) {
@@ -271,6 +271,20 @@ describe('buildDeviceFromTemplate', () => {
       const home = device.commands?.filter((command) => command.name.toLowerCase() === 'home');
       expect(home?.map((command) => command.transport)).toEqual([kept]);
     }
+  });
+
+  it('keeps a command sequence of the plugin as one', () => {
+    const macroSteps = [
+      { type: 'command' as const, command: 'Home', stopOnError: true },
+      { type: 'delay' as const, delay: 500 },
+    ];
+    const device = buildDeviceFromTemplate(template, ['plugin'], {}, '', {
+      ...plugin,
+      default_commands: [{ name: 'Home' }, { name: 'Wake', transport: 'macro', macroSteps }],
+    });
+    const wake = device.commands?.find((command) => command.name === 'Wake');
+    expect(wake).toMatchObject({ transport: 'macro', macroSteps });
+    expect(wake?.keyCode).toBeUndefined();
   });
 
   it('gives an MQTT transport a topic level made from the name', () => {

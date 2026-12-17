@@ -2,7 +2,7 @@
 """Build Web UI static assets and gzip compress for embedded HTTP delivery.
 
 The web UI chosen with --ui goes to payload/www (served at /), and the new app (app/ui) to
-payload/www/app (served at /app/ until it becomes the default). --app-only builds just the new
+payload/www/app (served at /app/, where the Hub sends /). --app-only builds just the new
 app: the release and development builds build the legacy web UI with their own steps.
 
 Usage:

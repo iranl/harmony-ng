@@ -9,24 +9,24 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef enum { MENU_HELP, MENU_SETTINGS, MENU_FIX, MENU_DEVICES, MENU_EDIT, MENU_SLEEP, MENU_FAVORITES } menu_item_t;
+typedef enum { MENU_HELP, MENU_SETTINGS, MENU_DEVICES, MENU_EDIT, MENU_SLEEP, MENU_FAVORITES } menu_item_t;
 
 #define MENU_X     4
 #define MENU_Y     36
 #define MENU_W     150
 #define MENU_ROW_H 34
-#define MENU_MAX   7
+#define MENU_MAX   6
 
 static int menu_items(menu_item_t *out) {
     int n = 0;
-    if(g_theme.footer_navigation) {
-        out[0]=MENU_HELP;out[1]=MENU_FIX;out[2]=MENU_DEVICES;
-        out[3]=MENU_SETTINGS;out[4]=MENU_EDIT;out[5]=MENU_SLEEP;
-        if(activity_favorites_enabled()){out[6]=MENU_FAVORITES;return 7;}
-        return 6;
-    }
     if (remote_activity_running()) out[n++] = MENU_HELP;
+    if (g_theme.footer_navigation) out[n++] = MENU_DEVICES;
     out[n++] = MENU_SETTINGS;
+    if (g_theme.footer_navigation) {
+        out[n++] = MENU_EDIT;
+        out[n++] = MENU_SLEEP;
+        if (activity_favorites_enabled()) out[n++] = MENU_FAVORITES;
+    }
     return n;
 }
 
@@ -58,7 +58,7 @@ static void menu_activate(int idx) {
     ui_menu_close();
     if (idx < 0 || idx >= n) return;
     switch (items[idx]) {
-        case MENU_FIX: case MENU_DEVICES: open_device_browser(); break;
+        case MENU_DEVICES: open_device_browser(); break;
         case MENU_SLEEP: ui_sleep_open(); break;
         case MENU_FAVORITES: favorites_open(); break;
         case MENU_EDIT:
@@ -76,27 +76,30 @@ static void menu_activate(int idx) {
 }
 
 void render_menu(void) {
-    if(g_theme.footer_navigation) {
-        const char *labels[]={tr(STR_HELP),tr(STR_MANUAL_FIX),tr(STR_DEVICES),tr(STR_SETTINGS),tr(STR_EDIT_WEBUI),tr(STR_SLEEP_TIMER),tr(STR_FAVORITES)};
+    menu_item_t items[MENU_MAX];
+    int n = menu_items(items);
+    if (g_theme.footer_navigation) {
+        static const remote_str_id_t labels[] = {
+            [MENU_HELP] = STR_HELP, [MENU_DEVICES] = STR_DEVICES, [MENU_SETTINGS] = STR_SETTINGS,
+            [MENU_EDIT] = STR_EDIT_WEBUI, [MENU_SLEEP] = STR_SLEEP_TIMER, [MENU_FAVORITES] = STR_FAVORITES
+        };
         fb_fill_rect(0,0,240,320,0x1b53);fb_fill_rect(0,0,240,36,0x120c);
         fb_draw_text_aa(8,8,tr(STR_ORIGINAL_MENU),RGB_WHITE,&g_font_title);
         fb_draw_text_aa(213,8,"X",RGB_WHITE,&g_font_title);
         int off=list_scroll_offset(); fb_clip_rows(38,320);
-        for(int i=0;i<ui_menu_item_count();i++) {
+        for(int i=0;i<n;i++) {
             int y=38+i*54-off;
             if(y+54<=38 || y>=320)continue;
             if (i == g_menu_sel)
                 fb_fill_rect(0, y, 4, 53, RGB_WHITE);
             char fit[128];
             fb_draw_text_aa(14, y + (54 - g_font_title.height) / 2,
-                            fb_fit_text_aa(fit, sizeof(fit), labels[i], &g_font_title, FB_WIDTH - 28),
+                            fb_fit_text_aa(fit, sizeof(fit), tr(labels[items[i]]), &g_font_title, FB_WIDTH - 28),
                             RGB_WHITE, &g_font_title);
             fb_fill_rect(8,y+53,224,1,0x5497);
         }
         fb_clip_reset();return;
     }
-    menu_item_t items[MENU_MAX];
-    int n = menu_items(items);
     int h = n * MENU_ROW_H + 4;
     fb_fill_rect(MENU_X, MENU_Y, MENU_W, h, RGB_CARD);
     fb_draw_rect(MENU_X, MENU_Y, MENU_W, h, RGB_TEAL);

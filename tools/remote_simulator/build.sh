@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+mkdir -p /tmp/tree/{payload,tools,remote,build/vendor}
+cd /tmp/tree
+cp /src/LICENSE .
+cp -r /src/source payload/
+cp -r /src/remote_render tools/
+cp -r /src/themes remote/
+cp -r /src/theme-sources build/vendor/
+chmod +x tools/remote_render/build.sh
+export TZ=UTC
+python3 tools/remote_render/build_theme.py -o /out/data/themes
+cp /sim/fixture.json /out/data/remote_rf_config.json
+build/tmp/remote-render/remote_render render --root /out --theme dark --layout list --font-size large --time 15:30 --battery 82 -o /out/reference.png
+R=payload/source/remote
+H=tools/remote_render
+flags=(-O2 -Wall -Wno-unused-function -Ipayload/source -I"$R" -I"$H" -I"$H/wasm_compat" -I/sim/compat)
+motion=()
+if ! printf '#include "remote_transition.h"\nvoid probe(void){ transition_tick(); }\n' |
+    emcc "${flags[@]}" -Werror=implicit-function-declaration -x c -fsyntax-only - >/dev/null 2>&1; then
+    flags+=(-DSIM_BLOCKING_TRANSITIONS)
+    motion=(-Dtransition_play=sim_run_motion -Dfb_present=sim_collect -Dget_monotonic_ms=sim_motion_ms)
+fi
+emcc "${flags[@]}" "${motion[@]}" -c "$R/remote_transition.c" -o motion.o
+emcc "${flags[@]}" -Dclock_gettime=sim_clock_gettime -c "$R/remote_state.c" -o state.o
+emcc "${flags[@]}" -Dopen=sim_no_device -c "$R/remote_input.c" -o input.o
+# Keep only the outbound report encoders. Other operations use host callbacks.
+rf=(-Dwrite=sim_rf_write -Dopen=sim_no_device -ffunction-sections)
+for fn in build_combined_activity_sequence rf_send_{help_request,help_answer,sleep_request,pair_input,bt_pair_request,full_sync_request,sync_query} rf_{query_device_info,start_pairing,stop_pairing,unpair} send_{remote_config_backup,version_report}_rf; do
+    rf+=("-D$fn=unused_$fn")
+done
+emcc "${flags[@]}" "${rf[@]}" -c "$R/remote_rf.c" -o rf.o
+sources=(motion.o "$R"/remote_{fb,config,ui,ui_activities,ui_devices,ui_numpad,ui_favorites,ui_gestures,ui_settings,nav,ui_pairing,ui_menu,ui_help,ui_sleep,ui_activity,link,rf_ota,i18n,theme,ui_scroll}.c
+         payload/source/{remote_stock_icons,sha256,cJSON}.c "$H/render_state.c" /sim/host.c state.o input.o rf.o)
+for src in "$R"/remote_{ui_netpair,layouts,ui_btpair}.c; do
+    if [[ -f "$src" ]]; then sources+=("$src"); fi
+done
+options=(-sMODULARIZE=1 -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=524288 -sEXPORTED_RUNTIME_METHODS=ccall,FS,HEAPU8 -sEXPORTED_FUNCTIONS=_main,_malloc,_free -sSINGLE_FILE=1)
+emcc --version > /out/compiler.txt
+printf '%s\n' "${flags[@]}" 'remote_transition.c:' "${motion[@]}" 'remote_state.c: -Dclock_gettime=sim_clock_gettime' 'remote_input.c: -Dopen=sim_no_device' 'remote_rf.c:' "${rf[@]}" '-Dtime=sim_time' "${sources[@]}" "${options[@]}" > /out/flags.txt
+emcc "${flags[@]}" -Dtime=sim_time "${sources[@]}" "${options[@]}" -o /out/firmware.js

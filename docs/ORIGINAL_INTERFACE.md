@@ -1,8 +1,7 @@
 # Original theme
 
 Install the Original theme package and choose **Settings → Display → Theme → Manual → original**.
-Choose **classic** to return to standard navigation. The earlier draft’s
-`stock_ux` setting is ignored. Existing themes keep their defaults.
+Choose **classic** to return to standard navigation. Existing themes keep their defaults.
 
 ## Theme options
 
@@ -45,9 +44,8 @@ and run the host renderer with `render --root ROOT --theme original --view activ
 - The keypad shows 1–9 and centered 0, with telephone letters. Physical navigation
   skips the two empty cells; underlying Plus/Enter key mappings are untouched.
 - Menu slides vertically, scrolls, and preserves the underlying list position.
-  Help and Sleep Timer use the existing implementations. Fix It Myself opens manual
-  device controls. Edit in WebUI explicitly refers to the hub editor; a full original-style
-  activity editor is outside this implementation.
+  Help and Sleep Timer use the existing implementations. Devices opens manual
+  device controls. Edit in WebUI directs you to the Hub editor.
 - The footer opens Devices, gestures and the menu. Configured Favorites are
   available from the menu. RF mappings and long-press handling are unchanged.
 

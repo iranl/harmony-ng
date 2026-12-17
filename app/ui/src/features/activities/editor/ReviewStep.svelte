@@ -15,6 +15,7 @@
   } from '../draft';
   import { activityIconName } from '../icons';
   import type { ActivityButtons } from './activity-buttons.svelte';
+  import { sequenceTexts } from './steps';
 
   /**
    * What will be saved, each part a way back to its step, and what the checks found before the
@@ -54,16 +55,20 @@
   );
 
   const stepCount = $derived(
-    t('activities.steps', { start: draft.startSequence.length, stop: draft.stopSequence.length }),
+    powerOff
+      ? t('activities.steps_power_off', {
+          off: draft.startSequence.length,
+          leave: draft.stopSequence.length,
+        })
+      : t('activities.steps', {
+          start: draft.startSequence.length,
+          stop: draft.stopSequence.length,
+        }),
   );
 
   function describe(problem: DraftProblem): string {
-    const sequence =
-      problem.sequence === 'stop'
-        ? t('activity_editor.turn_off_steps')
-        : t(powerOff ? 'activity_editor.power_off_steps' : 'activity_editor.turn_on_steps');
     return t(problemKeys[problem.code], {
-      sequence,
+      sequence: t(sequenceTexts(powerOff)[problem.sequence ?? 'start'].label),
       step: problem.step ?? '',
       device: problem.device ?? '',
       command: problem.command ?? '',

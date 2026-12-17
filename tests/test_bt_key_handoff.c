@@ -27,6 +27,8 @@ int g_log_level = 3; /* hub_log.h: every line, as before the levels */
 
 #define PIPE_PATH "/tmp/bthid_input"
 #define HOST_ADDR "00:11:22:33:44:55"
+#define A16 "aaaaaaaaaaaaaaaa"
+#define A64 A16 A16 A16 A16
 
 /* ---- what hw_action.c needs from the rest of hub_daemon ---- */
 orch_state_t orch_get_state(void) { return ORCH_STATE_RUNNING; }
@@ -42,7 +44,14 @@ static cJSON *device_list_new(void) {
     return cJSON_Parse("{\"devices\":[{\"id\":\"2\",\"name\":\"Box\",\"type\":\"BT\",\"bdaddr\":\"" HOST_ADDR "\","
                        "\"btAutoReconnect\":0,\"interDeviceDelay\":0,\"interKeyDelay\":0,\"holdInterKeyDelay\":0,"
                        "\"commands\":[{\"name\":\"DirectionRight\",\"keyCode\":\"HID:07:4F\"},"
-                       "{\"name\":\"Home\",\"keyCode\":\"HID:0C:223\"}]}]}");
+                       "{\"name\":\"Home\",\"keyCode\":\"HID:0C:223\"},"
+                       "{\"name\":\"Seek Backward\",\"keyCode\":\"comma\"},"
+                       "{\"name\":\"Menu\",\"keyCode\":\"HID:01:0082\"},"
+                       "{\"name\":\"Enter\",\"keyCode\":\"enter\"},"
+                       "{\"name\":\"Long64\",\"keyCode\":\"" A64 "\"},"
+                       "{\"name\":\"Long65\",\"keyCode\":\"" A64 "a\"},"
+                       "{\"name\":\"Stock\",\"keyCode\":\"G:HID 16 Bit:()(0C000223)():1\"},"
+                       "{\"name\":\"Login\",\"keyCode\":\"BT:SCRIPT:KEY tab\\nTEXT me\"}]}]}");
 }
 cJSON *get_device_list_copy(void);
 cJSON *get_device_list_copy(void) { return device_list_new(); }
@@ -150,6 +159,15 @@ static int take_writes(char out[4][256]) {
     return n;
 }
 
+static char s_script[128];
+static int s_scripts;
+static int s_script_rc;
+static int take_script(const char *device_id, const char *bdaddr, const char *script) {
+    s_scripts++;
+    snprintf(s_script, sizeof(s_script), "%s %s %s", device_id, bdaddr, script);
+    return s_script_rc;
+}
+
 static void one_key(const char *command, int action, const char *want) {
     char got[4][256] = {{0}};
     int ret = hw_device_command_send_action("2", 0, command, action);
@@ -173,6 +191,43 @@ int main(void) {
     one_key("DirectionRight", HW_BTN_ACTION_PRESS, "TARGET " HOST_ADDR "\nKBD_DOWN 4F\n");
     one_key("DirectionRight", HW_BTN_ACTION_RELEASE, "TARGET " HOST_ADDR "\nRELEASE\n");
     one_key("Home", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nCONSUMER 223\n");
+
+    /* 1a. A code that is a key name is sent, with the command's name for a code that is none (#680);
+     * a code that cannot be sent leaves the name alone */
+    one_key("Seek Backward", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY comma\tSeek Backward\n");
+    one_key("Seek Backward", HW_BTN_ACTION_RELEASE, "TARGET " HOST_ADDR "\nKEYUP comma\tSeek Backward\n");
+    one_key("Menu", HW_BTN_ACTION_PRESS, "TARGET " HOST_ADDR "\nKEYDOWN Menu\n");
+    one_key("Enter", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY enter\n");
+
+    /* a key name has at most 64 characters, as the bt_key action */
+    one_key("Long64", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY " A64 "\tLong64\n");
+    one_key("Long65", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY Long65\n");
+    one_key("Stock", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nCONSUMER 223\n");
+
+    /* 1b. A saved script: once per press, nothing on the pipe from here */
+    char none[4][256];
+    hw_set_bt_script_handler(take_script);
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_PRESS) == 0, "a script's press failed");
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_REPEAT) == 0, "a script's hold failed");
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_RELEASE) == 0, "a script's release failed");
+    CHECK(s_scripts == 1 && strcmp(s_script, "2 " HOST_ADDR " KEY tab\nTEXT me") == 0, "%d script(s) started, last '%s'", s_scripts, s_script);
+    CHECK(take_writes(none) == 0, "a script's press wrote a key line");
+    /* it sends nothing itself, so a caller does not wait for its answer (hw_device_command_is_bt) */
+    CHECK(!hw_device_command_is_bt("2", 0, "Login") && hw_device_command_is_bt("2", 0, "Home"), "a script counts as a Bluetooth key");
+
+    /* a script that did not start: its own error, also for a retry at once */
+    static const struct { int rc, http; } refused[] = { { HW_ERR_BT_SCRIPT_BUSY, 503 }, { HW_ERR_BT_SCRIPT_BAD, 409 } };
+    for (int i = 0; i < 2; i++) {
+        const char *text = NULL;
+        usleep(100 * 1000); /* past the 90 ms same-button filter */
+        s_script_rc = refused[i].rc;
+        for (int n = 0; n < 2; n++) {
+            int rc = hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_TAP);
+            CHECK(rc == refused[i].rc, "a refused script, try %d: %d, expected %d", n + 1, rc, refused[i].rc);
+        }
+        CHECK(hw_send_result_http(refused[i].rc, &text) == refused[i].http && text && strstr(text, "Bluetooth script"),
+              "%d answers '%s'", refused[i].rc, text ? text : "(none)");
+    }
 
     /* 2. A pipe that refuses the write: the key is not reported as sent, and the log says so */
     char got[4][256] = {{0}};

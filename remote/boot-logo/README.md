@@ -23,4 +23,4 @@ From the stock Ultimate firmware (4.15.330; the Elite is the same platform): the
 
 ## Source
 
-Made from the Harmony-NG brand icons of the Home Assistant integration (`custom_components/harmony_ng/brand/` in `alexdelprete/ha-harmony-ng`, the dark variants), scaled and centred with Pillow.
+Made from the Harmony-NG brand icons of the Home Assistant integration (`custom_components/harmony_ng/brand/` in `Harmony-NG/ha-harmony-ng`, the dark variants), scaled and centred with Pillow.

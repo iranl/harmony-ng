@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
 import { Router } from '../../lib/router/router.svelte';
@@ -232,6 +233,20 @@ describe('DeviceScreen', () => {
       // The keys of the device alone: the TV's channels are not its.
       expect(within(await keypad()).getByRole('button', { name: 'Channel up' })).toBeDisabled();
       expect(screen.queryByRole('tab', { name: 'Keyboard' })).toBeNull();
+    });
+
+    it('sends a digit of the number pad in More keys to the device', async () => {
+      const { http } = renderDevice('#/devices/3003', { tab: remoteTab() });
+      await userEvent.click(within(await keypad()).getByRole('button', { name: 'More keys' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'More keys' }));
+
+      await userEvent.click(sheet.getByRole('button', { name: '5' }));
+
+      expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+        deviceId: '3003',
+        command: 'Number5',
+        live: true,
+      });
     });
 
     it('offers a Bluetooth device’s keyboard and touchpad', async () => {
@@ -534,6 +549,27 @@ describe('DeviceScreen', () => {
       await userEvent.click(screen.getByRole('button', { name: 'New sequence' }));
       expect(screen.getByRole('dialog', { name: 'New sequence' })).toBeTruthy();
       expect(screen.getByLabelText('Command name')).toHaveValue('');
+    });
+
+    it('keeps the command name being typed, and its focus, while the Hub’s list is read again (UI_INVENTORY 19.04)', async () => {
+      const { hub, inventoryHttp } = renderDevice('#/devices/3001/commands', {
+        role: 'admin',
+        tab: tab(),
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit Home' }));
+      const name = within(screen.getByRole('dialog', { name: 'Edit Home' })).getByLabelText(
+        'Command name',
+      );
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Menu');
+
+      hub.changeDevices();
+      await waitFor(() => expect(inventoryHttp.get).toHaveBeenCalledTimes(2));
+      await tick();
+
+      expect(name).toBeInTheDocument();
+      expect(name).toHaveValue('Menu');
+      expect(name).toHaveFocus();
     });
 
     it('marks the commands of the Bluetooth link as locked', async () => {

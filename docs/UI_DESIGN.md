@@ -1,7 +1,8 @@
 # Harmony-NG app design
 
-Design document, version 0.2 (2026-11-30). Status: starting draft for roadmap phase 5 (discussion
-#314), open to revision and contributions. Not implemented.
+Design document, version 0.2 (2026-11-30) for roadmap phase 5 (discussion #314), open to revision
+and contributions. Status: the web app (`app/ui`) is built and is the Hub's default page; the
+[parity report](PARITY_REPORT.md) lists what is missing. The Android, iOS and desktop apps are open.
 
 One design for every Harmony-NG client: the web app the Hub serves, and the same app as an
 Android, iOS and desktop app. It covers identity, tokens, layout, every screen, components,
@@ -41,51 +42,53 @@ wording, icons and code here are Harmony-NG's own.
 
 ## 3. Colour
 
-Two themes, dark (default) and light, chosen by the system setting with a manual override in
-Settings. The values keep today's Harmony-NG look (deep navy, sky blue accent) and give every
-colour a role.
+System follows Dark or Light. Settings also lets users choose Dark, Light or Signature.
+Signature is an optional dark palette with cyan actions and mint status indicators.
 
 ### 3.1 Tokens
 
-| Token | Dark | Light | Role |
-|---|---|---|---|
-| `--canvas` | `#0a0e17` | `#f6f8fb` | page background |
-| `--nav` | `#0f1522` | `#eef2f7` | bottom bar, rail, top bar |
-| `--card` | `#161f2e` | `#ffffff` | cards, list groups, sheets |
-| `--key` | `#1c2739` | `#e9eef5` | remote keys, rockers, tiles |
-| `--key-raised` | `#26344d` | `#dbe3ee` | pressed key, OK, secondary buttons |
-| `--divider` | `#243045` | `#dde4ec` | hairlines between rows |
-| `--outline` | `#64748b` | `#64748b` | field borders, focus ring outer layer |
-| `--text` | `#f1f5f9` | `#0f172a` | titles, body |
-| `--text-variant` | `#9ca3af` | `#475569` | subtitles, captions, inactive icons |
-| `--primary` | `#38bdf8` | `#0369a1` | main action, selected tab, links, section labels |
-| `--on-primary` | `#04263a` | `#ffffff` | text on a primary fill |
-| `--primary-container` | `#0c4a6e` | `#d6efff` | selected segment, tonal buttons, tab pill |
-| `--on-primary-container` | `#cfeafc` | `#0c4a6e` | text on it |
-| `--running` | `#10283d` | `#e0f2fe` | the running activity's card, info notes |
-| `--live` | `#34d399` | `#047857` | running, connected, in sync |
-| `--warning` | `#fbbf24` | `#b45309` | needs attention, state unknown, dry run |
-| `--error` | `#fda4af` | `#be123c` | failures, error text |
-| `--power-container` | `#4c1420` | `#ffe4e6` | power and destructive buttons |
-| `--on-power-container` | `#fda4af` | `#9f1239` | text and icon on them |
-| `--inverse` / `--on-inverse` | `#e2e8f0` / `#0f172a` | `#1e293b` / `#f1f5f9` | snackbars |
-| `--key-red` `--key-green` `--key-yellow` `--key-blue` | `#ef4444` `#22c55e` `#eab308` `#3b82f6` | same | colour keys |
+| Token | Dark | Light | Signature | Role |
+|---|---|---|---|---|
+| `--canvas` | `#0a0e17` | `#f6f8fb` | `#0a1017` | page background |
+| `--shell-background` | canvas | canvas | teal and navy gradients over canvas | app shell |
+| `--nav` | `#0f1522` | `#eef2f7` | `#0d1822` | bottom bar, rail, top bar |
+| `--card` | `#161f2e` | `#ffffff` | `#151f2b` | cards, list groups, sheets |
+| `--key` | `#1c2739` | `#e9eef5` | `#202e3e` | remote keys, rockers, tiles |
+| `--key-raised` | `#26344d` | `#dbe3ee` | `#2a4054` | pressed key, OK, secondary buttons |
+| `--divider` | `#243045` | `#dde4ec` | `#293949` | hairlines between rows |
+| `--outline` | `#64748b` | `#64748b` | `#7791a6` | field borders, focus ring outer layer |
+| `--text` | `#f1f5f9` | `#0f172a` | `#f3f7fb` | titles, body |
+| `--text-variant` | `#9ca3af` | `#475569` | `#a2b2c4` | subtitles, captions, inactive icons |
+| `--primary` | `#f2b036` | `#a14d00` | `#5ccfe6` | main action, selected tab, links, section labels |
+| `--on-primary` | `#3a2300` | `#ffffff` | `#04263a` | text on a primary fill |
+| `--primary-container` | `#5c3b06` | `#fde6c2` | `#10465a` | selected segment, tonal buttons, tab pill |
+| `--on-primary-container` | `#ffe7bd` | `#6b3500` | `#c8f5ff` | text on it |
+| `--running` | `#2a1f0f` | `#fdf1dc` | `#123a38` | the running activity's card, info notes |
+| `--live` | `#34d399` | `#047857` | `#66efbd` | running, connected, in sync |
+| `--warning` | `#fde047` | `#8a6400` | same as Dark | needs attention, state unknown, dry run |
+| `--error` | `#fda4af` | `#be123c` | same as Dark | failures, error text |
+| `--power-container` | `#4c1420` | `#ffe4e6` | same as Dark | power and destructive buttons |
+| `--on-power-container` | `#fda4af` | `#9f1239` | same as Dark | text and icon on them |
+| `--inverse` / `--on-inverse` | `#e2e8f0` / `#0f172a` | `#1e293b` / `#f1f5f9` | same as Dark | snackbars |
+| `--scrim` | canvas at 72 % | `#0f172a` at 32 % | same as Dark | behind sheets and dialogs: dims the page |
+| `--key-red` `--key-green` `--key-yellow` `--key-blue` | `#ef4444` `#22c55e` `#eab308` `#3b82f6` | same | same as Dark | colour keys |
 
-Contrast, computed (WCAG): body text on every surface is above 11:1 in both themes; variant
+Contrast, computed (WCAG): body text on every surface is above 11:1 in Dark and Light; variant
 text is 6.5:1 or more on canvas and cards and 4.9:1 at its lowest (on a raised key, dark);
-primary as text is 7.0:1 or more in dark and 5.1:1 or more in light, on canvas, card, key and
+primary as text is 7.8:1 or more in dark and 5.0:1 or more in light, on canvas, card, key and
 the running card; text on primary, on primary container and on the power container is above
-5.9:1; `--live`, `--warning` and `--error` as text on a card are above 5:1. `--outline` on
+5.8:1; `--live`, `--warning` and `--error` as text on a card are above 5:1. `--outline` on
 canvas is 4.1:1 (dark) and 4.5:1 (light), enough for borders, not used for text.
 
 ### 3.2 Rules
 
-- **Primary** is for the one main action of a screen, the selected tab and section labels.
+- **Primary** is for the one main action of a screen, the selected tab and section labels. It is
+  the orange of the brand mark (`--mark-dot`), darker in Light so it reads on white.
 - **Green means running, connected or in sync.** Nothing else is green.
 - **Power and destructive actions use the power container**, never primary.
-- **Amber means "look at this"**: unknown state, a remote out of sync, dry-run mode.
+- **Yellow means "look at this"**: unknown state, a remote out of sync, dry-run mode.
 - A key with no command stays in place, at 35% opacity, and does nothing.
-- No colour outside the tokens. A new need gets a new token with both theme values.
+- No colour outside the tokens. A new need gets a new token with values for every theme.
 - State is never shown by colour alone: a dot or tint always comes with a word or an icon.
 
 ### 3.3 From today's tokens
@@ -181,9 +184,13 @@ layout with the remote scaled to the height.
 
 ### 7.1 Remote, nothing running
 
-Title "Everything's off", subtitle "What do you want to do?". One card per activity (icon tile,
-name, its devices in one line, a start glyph). Tapping a card starts it. With no activities, an
-empty state with one button, "Create an activity".
+Title "Everything's off", subtitle "What do you want to do?". A grid of tiles, one per activity:
+its icon tile, its name and its devices. Tapping a tile starts the activity. With no activities,
+an empty state with one button, "Create an activity" (admins only).
+
+Below it, under the label "Devices", a list of the devices of the Devices tab, so without those
+set to "Hide in Devices". A row opens the device's page, also while the Hub's state is unknown.
+The list shows under the empty state too.
 
 ### 7.2 Remote, starting or stopping
 
@@ -192,6 +199,8 @@ command, state (sent, confirmed, skipped, waiting, failed). A request made meanw
 as "Next: <activity>". A failed step offers Retry, Fix, Stop.
 
 ### 7.3 Remote, running
+
+In All device commands, a pin takes effect immediately and the list reorders on its next opening. Each client stores a flag keyed by Hub origin, device ID, and command ID. Commands without an ID use their name instead. Removing a command, device or Hub leaves its old pin key in local storage. Changing the Hub address starts a separate set of pins. Pinning sends nothing to the Hub.
 
 Top to bottom:
 
@@ -281,7 +290,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light), language, control layout, about (version, licences, support); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 
@@ -371,8 +380,10 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 **Settings page** (a device's settings, MQTT, remote settings):
 - section labels over list groups; a Save bar fixed at the bottom, disabled until something
   changed, showing the first problem above the button;
-- leaving with unsaved changes asks; switches that act at once (a toggle that needs no other
-  field) save at once and say so in a snackbar.
+- leaving with unsaved changes asks; leaving while they are being saved waits for the Hub
+  without asking, then goes on, or asks if they are still unsaved (the save failed, or the
+  form changed meanwhile); switches that act at once (a toggle that needs no other field) save
+  at once and say so in a snackbar.
 
 **Saves:** the Hub is the only source of truth. A save shows progress, then re-reads what the
 Hub stored; a refused save keeps the user's input and shows the Hub's message. If the
@@ -418,8 +429,9 @@ be left and returned to, and say plainly when the room will be interrupted.
 
 ## 13. Languages
 
-- Six languages today (English, German, Spanish, French, Italian, Dutch); every string goes
-  through the language files, including this design's new ones. No text in images.
+- Eight languages today (English, German, Spanish, French, Italian, Dutch, Norwegian Bokmål and
+  Nynorsk); every string goes through the language files, including this design's new ones. No
+  text in images.
 - One term list for the whole app (Activity, Device, Command, Input, Remote, Hub, Turn off,
   Fix it), translated once and reused. Command names (`PowerOn`, `InputHdmi2`) are data, shown
   as they are.
@@ -483,8 +495,9 @@ need USB or SSH and exist only in the desktop app.
    Python scripts into the Rust library one at a time, each tested on a Hub and a remote before
    its script is retired.
 
-The legacy web UI stays the default until the new app has every function it has, then it and
-`frontend/` are retired.
+The new app is the Hub's default web UI: `/` is redirected to `/app/`. The legacy web UI stays
+at `/index.html` (and at `/` on a Hub without the app) until the new app has every function it
+has, then it and `frontend/` are retired.
 
 ## 18. Do and don't
 
@@ -492,7 +505,7 @@ The legacy web UI stays the default until the new app has every function it has,
 - open on what is running, with Turn off one tap away;
 - show the command behind every key and the state behind every device;
 - keep every function reachable from the four tabs in three taps or fewer;
-- write new strings in all six languages in the same change.
+- write new strings in all eight languages in the same change.
 
 **Don't**
 - add a colour, radius or type size outside the tokens;

@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -14,6 +15,8 @@ import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { InventoryStore } from '../../lib/services/inventory.svelte';
 import type { Activity, Inventory, RemoteSlotMap, RfStatusEvent } from '../../lib/services/types';
 import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
+import { configHub } from '../../test/harness/config-hub.svelte';
+import { holdNextCall } from '../../test/mock-hub-http';
 import ActivityEditorScreen from './ActivityEditorScreen.svelte';
 import { appHubHttp } from '../../lib/services/app-hub';
 import { LiveTest } from './editor/live-test.svelte';
@@ -128,13 +131,8 @@ function open(
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
   const http = hub.http as unknown as HubHttpClient;
-  const store = {
-    configChanged: null,
-    configRevisions: {},
-    staleFiles: [],
-    markFresh: vi.fn(),
-    rfStatus,
-  };
+  const store = configHub();
+  store.rfStatus = rfStatus;
   const { rerender, unmount } = render(ActivityEditorScreen, {
     context: routerContext(router),
     props: {
@@ -149,7 +147,7 @@ function open(
       ),
     },
   });
-  return { ...hub, back, snackbar, rerender, unmount, router };
+  return { ...hub, back, snackbar, rerender, unmount, router, store };
 }
 
 const next = (name: RegExp | string = /^Next/) =>
@@ -393,6 +391,36 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
+  it('saves the display order, a later power-on and the Switched point added back', async () => {
+    const { saves } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    expect(screen.getByRole('button', { name: 'Power on TV later' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Power on Receiver later' }));
+    expect(screen.getByText('1. TV')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete step 3' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add the Switched point' }));
+    // One Switched point a sequence: it is offered no more.
+    expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to review' }));
+    await next('Save activity');
+
+    expect(saves[0]).toMatchObject({ order: 4, deviceIds: ['3', '1'] });
+    expect(saves[0].startSequence).toEqual([
+      { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
+      { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+      { type: 'Switched', deviceId: '0', command: 'Switched', delay: 0 },
+    ]);
+  });
+
   it('edits a step: tap or hold, hold time, wait, move and delete', async () => {
     const { saves } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
@@ -494,7 +522,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     send.mockRestore();
   });
 
-  it('tests the Power Off steps live', async () => {
+  it('tests each Power Off sequence live', async () => {
     const { http } = open({ id: '-1' });
     await screen.findByText('Step 1 of 2');
     await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
@@ -504,6 +532,18 @@ describe('ActivityEditorScreen, an existing activity', () => {
       '/api/activity-test-sequence',
       { steps: [{ type: 'Delay', deviceId: '0', command: '', delay: 1000 }] },
       { timeoutMs: 12000 + 1000 },
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: 'When leaving Power Off' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/api/activity-test-sequence',
+      { steps: Array(2).fill({ type: 'Delay', deviceId: '0', command: '', delay: 1000 }) },
+      { timeoutMs: 12000 + 2000 },
     );
   });
 
@@ -587,19 +627,51 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves[0]).toMatchObject({ name: 'Music (copy)', order: 3, deviceIds: ['1'] });
   });
 
-  it('edits the Power Off steps on their own', async () => {
+  it('edits both Power Off sequences on their own, each with what it does', async () => {
     const { saves } = open({ id: '-1' });
 
     expect(await screen.findByText('Step 1 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'When everything turns off' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText(/each time everything turns off, after the Hub/)).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+
+    await userEvent.click(screen.getByRole('tab', { name: 'When leaving Power Off' }));
+    expect(screen.getByText(/once when you start any activity from Power Off/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'TV');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'PowerOn');
     await next('Next: Review');
+    expect(
+      screen.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
+    ).toBeInTheDocument();
     await next('Save activity');
 
     expect(saves[0]).toMatchObject({
       id: '-1',
       name: 'PowerOff',
       startSequence: [{ type: 'Delay', delay: 1000 }],
+      stopSequence: [{ type: 'Command', deviceId: '3', command: 'PowerOn' }],
     });
+  });
+
+  it('names the Power Off sequence a problem is in', async () => {
+    const powerOff: Activity = {
+      ...music,
+      id: '-1',
+      name: 'PowerOff',
+      deviceIds: [],
+      startSequence: [],
+      stopSequence: [{ type: 'Command', deviceId: '3', command: '' }],
+    };
+    open({ id: '-1' }, fakeHub([powerOff]));
+    await userEvent.click(await screen.findByRole('button', { name: 'Next: Review' }));
+
+    expect(
+      await screen.findByText('When leaving Power Off, step 1: choose a command.'),
+    ).toBeInTheDocument();
   });
 
   it('says so when the activity is no longer on the Hub', async () => {
@@ -1062,5 +1134,78 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
 
     expect(await screen.findByRole('combobox', { name: 'Volume' })).toBeInTheDocument();
     expect(hub.http.get).toHaveBeenCalledWith('/api/rf/status');
+  });
+
+  describe('a change made on the Hub (UI_INVENTORY 19.04)', () => {
+    const activityReads = (http: { get: { mock: { calls: unknown[][] } } }) =>
+      http.get.mock.calls.filter(([path]) => path === '/api/activities').length;
+
+    it('shows the activity as changed at once while nothing was changed here', async () => {
+      const hub = fakeHub([music]);
+      const { store } = open({ id: '2' }, hub);
+      const name = await screen.findByRole('textbox', { name: 'Name' });
+
+      await hub.http.post('/api/activity-save', {
+        ...music,
+        name: 'Records',
+        startSequence: [],
+        stopSequence: [],
+      });
+      store.push('activities');
+
+      await waitFor(() => expect(name).toHaveValue('Records'));
+      expect(screen.queryByText(/changed on the Hub/)).toBeNull();
+    });
+
+    it('keeps the name typed while the change is read, with its focus', async () => {
+      const hub = fakeHub([music]);
+      const { store } = open({ id: '2' }, hub);
+      const name = await screen.findByRole('textbox', { name: 'Name' });
+      const release = holdNextCall(hub.http.get);
+
+      store.push('activities');
+      await userEvent.type(name, ' room');
+      release();
+      await hub.http.get.mock.results.at(-1)!.value;
+      await tick();
+
+      expect(name).toHaveValue('Music room');
+      expect(name).toHaveFocus();
+      expect(
+        await screen.findByText('The activities changed on the Hub while you were editing.'),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps the name typed and says so when the change read meanwhile fails', async () => {
+      const hub = fakeHub([music]);
+      const { store } = open({ id: '2' }, hub);
+      const name = await screen.findByRole('textbox', { name: 'Name' });
+      const release = holdNextCall(hub.http.get, new Error('Hub unreachable'));
+
+      store.push('activities');
+      await userEvent.type(name, ' room');
+      release();
+      await hub.http.get.mock.results.at(-1)!.value.catch(() => undefined);
+      await tick();
+
+      expect(name).toHaveValue('Music room');
+      expect(
+        await screen.findByText('The activities changed on the Hub while you were editing.'),
+      ).toBeInTheDocument();
+    });
+
+    it('reads nothing more once the editor is left with a change waiting', async () => {
+      const hub = fakeHub([music]);
+      const { store, unmount } = open({ id: '2' }, hub);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), ' room');
+      store.push('activities');
+      const reads = activityReads(hub.http);
+
+      unmount();
+      store.push('activities');
+      await tick();
+
+      expect(activityReads(hub.http)).toBe(reads);
+    });
   });
 });

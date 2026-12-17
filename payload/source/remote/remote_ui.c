@@ -101,7 +101,7 @@ void stock_label(int x,int y,int w,int h,const char *label,uint16_t color) {
         *p=0;bool fits=fb_text_width_aa(first,f)<=w;*p=' ';
         if(fits)split=p;else break;
     }
-    if(!split) {
+    if (!split || 2 * f->height + 2 >= h) {
         fb_draw_text_aa(x,y+(h-f->height)/2,fb_fit_text_aa(first,sizeof(first),label,f,w),color,f);return;
     }
     *split=0;
@@ -110,9 +110,9 @@ void stock_label(int x,int y,int w,int h,const char *label,uint16_t color) {
     fb_draw_text_aa(x,top,first,color,f);fb_draw_text_aa(x,top+f->height+2,second,color,f);
 }
 
-static void render_stock_header(void) {
+static void render_footer_title(const header_layout_t *l) {
     const font_aa_t *font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
-    char title[64], fit[64], clock[16] = "";
+    char title[64], fit[64];
     snprintf(title,sizeof(title),"%s",tr(STR_ACTIVITIES));
     if (g_current_view == VIEW_DEVICES) {
         for (int i=0; i<g_activity_count; i++)
@@ -122,16 +122,9 @@ static void render_stock_header(void) {
     else if (g_current_view == VIEW_GESTURES) snprintf(title,sizeof(title),"%s",tr(STR_ORIGINAL_GESTURE_PAGE));
     else if (g_current_view == VIEW_FAVORITES) snprintf(title,sizeof(title),"%s",tr(STR_FAVORITES));
     else if (g_current_view == VIEW_SETTINGS) snprintf(title,sizeof(title),"%s",tr(STR_SETTINGS));
-    /* A fixed compact strip leaves the wallpaper visible, without decoding per frame. */
-    fb_fill_rect(0,0,240,25,g_theme.pal.status_bg);
-    fb_draw_text_aa(5,4,fb_fit_text_aa(fit,sizeof(fit),title,font,142),RGB_WHITE,font);
-    read_remote_battery();
-    int pct=g_battery_info.percent; if(pct<0)pct=0; if(pct>100)pct=100;
-    fb_draw_rect(158,8,20,10,RGB_WHITE); fb_fill_rect(178,11,2,4,RGB_WHITE);
-    fb_fill_rect(160,10,16*pct/100,6,RGB_WHITE);
-    time_t now=ui_wall_time(); struct tm *tm=localtime(&now);
-    if(tm)strftime(clock,sizeof(clock),"%H:%M",tm);
-    fb_draw_text_aa(185,4,clock,RGB_WHITE,font);
+    int right = l->update_x >= 0 ? l->update_x : l->sleep_x >= 0 ? l->sleep_x : l->link_x;
+    if (right > 10 + fb_text_width_aa("...", font))
+        fb_draw_text_aa(5, HDR_Y, fb_fit_text_aa(fit, sizeof(fit), title, font, right - 10), RGB_WHITE, font);
     int current = -1;
     int count = ui_top_nav_pages(NULL, 0, &current);
     if (count > 1 && current >= 0)
@@ -199,15 +192,20 @@ static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
 }
 
 void render_header(void) {
-    if (ui_footer_visible()) { render_stock_header(); return; }
-    if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
+    bool footer = ui_footer_visible();
+    if (footer) {
         fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
-    }
+    } else {
+        if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
+            fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
+        }
 
-    uint16_t gear_col = g_menu_open ? RGB_TEAL : RGB_WHITE;
-    if (g_menu_open) fb_fill_rect(2, 3, HDR_GEAR_W - 4, 28, RGB_CARD_SEL);
-    if (!blit_png_file(6, 6, 22, 22, "/opt/luadraws/appscommon/asset/footer/settings.png")) {
-        fb_draw_cog(17, 17, gear_col);
+        uint16_t gear_col = g_menu_open ? RGB_TEAL : RGB_WHITE;
+        if (g_menu_open) fb_fill_rect(2, 3, HDR_GEAR_W - 4, 28, RGB_CARD_SEL);
+        if (!blit_png_file(6, 6, 22, 22, "/opt/luadraws/appscommon/asset/footer/settings.png")) {
+            fb_draw_cog(17, 17, gear_col);
+        }
+
     }
 
     read_remote_battery();
@@ -283,7 +281,8 @@ void render_header(void) {
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
     fb_draw_text_aa(FB_WIDTH - 4 - fb_text_width_aa(time_str, hdr_font), HDR_Y, time_str, RGB_WHITE, hdr_font);
 
-    render_activity_page_dots(&l);
+    if (footer) render_footer_title(&l);
+    else render_activity_page_dots(&l);
     fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
 }
 
@@ -333,7 +332,7 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
         ui_view_t target = g_current_view;
         if (target == VIEW_PAIRING) target = VIEW_SETTINGS;
         else if (target == VIEW_GESTURES) target = VIEW_DEVICES;
-        *cur_idx = 0;
+        *cur_idx = -1;
         for (int i = 0; i < n; i++) {
             if (list[i] == target) { *cur_idx = i; break; }
         }
@@ -366,7 +365,7 @@ int page_dots_x(const header_layout_t *l, int pages) {
 void render_activity_page_dots(const header_layout_t *l) {
     int cur = 0;
     int pages = activity_pages(&cur);
-    if (pages < 2) return;
+    if (pages < 2 || cur < 0) return;
     int x = page_dots_x(l, pages);
     if (x < 0) return;
     int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;

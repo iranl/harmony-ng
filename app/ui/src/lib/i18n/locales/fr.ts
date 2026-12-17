@@ -62,6 +62,51 @@ const fr: Catalog = {
       other: '{count} commandes',
     },
   },
+  transition: {
+    title: 'Aperçu de transition',
+    description:
+      'Simulez le passage d’une activité à une autre pour voir chaque commande envoyée et à quel moment.',
+    left_out:
+      'Non montré : comment le Hub allume et éteint les appareils Home Assistant (par classe de commande), l’étape qui ferme la liaison d’un appareil Bluetooth qui s’éteint, et ce que change une commande d’alimentation envoyée juste avant.',
+    from: 'De',
+    to: 'Vers',
+    simulate: 'Simuler',
+    result: 'Transition simulée',
+    same: 'Déjà sur cette activité : rien à faire.',
+    pair: '{from} → {to}',
+    steps: {
+      one: '{count} étape',
+      other: '{count} étapes',
+    },
+    switched_at: 'Basculée à {sec} s ({ms} ms)',
+    end_at: 'Tout envoyé à {sec} s ({ms} ms)',
+    phase_exit: 'Quitter {name}',
+    phase_power_off: 'Éteindre {name}',
+    phase_power_on: 'Allumer {name}',
+    phase_warmup: 'Préchauffage',
+    phase_enter: 'Entrer dans {name}',
+    wait: 'Attendre {delay} ms (de {start} s à {end} s)',
+    send: 'Envoyer {command} à {device} ({delay} ms, à {start} s)',
+    send_hub: 'Envoyer {command} ({delay} ms, à {start} s)',
+    handover: 'Passage de relais',
+    handover_row:
+      '{name} compte comme arrêtée à {sec} s ; la suite de ses étapes d’arrêt s’exécute en arrière-plan',
+    switched: 'Basculée',
+    switched_row: 'La télécommande et l’app passent à {name} à {sec} s ({ms} ms)',
+    deferred: 'File en arrière-plan',
+    deferred_count: {
+      one: '{count} commande',
+      other: '{count} commandes',
+    },
+    send_deferred: 'Envoyer {command} à {device} à {start} s ({ms} ms)',
+    send_deferred_hub: 'Envoyer {command} à {start} s ({ms} ms)',
+    source_stop: 'Fin de l’arrêt de {name}',
+    source_start: 'Fin du démarrage de {name}',
+    command: 'Commande',
+    delay: 'Délai',
+    deferred_badge: 'Différée',
+    device_id: 'Appareil {id}',
+  },
   devices: {
     settings: 'Réglages de l’appareil',
     search: 'Rechercher des appareils et des commandes',
@@ -361,8 +406,8 @@ const fr: Catalog = {
     delete_title: 'Supprimer {name} ?',
     delete_message: 'Ses jetons d’accès sont supprimés avec lui, et ses sessions se terminent.',
     name_required: 'Saisissez un nom.',
-    name_too_long: 'Le nom est trop long : 31 octets au plus.',
-    name_invalid: 'Un nom ne peut contenir ni deux-points ni saut de ligne.',
+    name_too_long: 'Le nom est trop long : 63 octets au plus.',
+    name_invalid: 'Un nom ne peut contenir que des lettres, des chiffres et . _ @ + -',
     name_taken: 'Un compte porte déjà ce nom.',
     password_required: 'Saisissez un mot de passe.',
     password_too_long: 'Le mot de passe est trop long : 128 octets au plus.',
@@ -575,7 +620,7 @@ const fr: Catalog = {
     suggestions: 'Suggestions',
     bt_code: 'Code HID ou script',
     bt_code_hint: 'HID:<page>:<usage>, PS3:<code>, un nom de touche, ou BT:SCRIPT: et un script.',
-    bt_script_hint: 'Un script est enregistré tel quel : Tester n’envoie que des touches seules.',
+    bt_script_hint: 'Tester lance le script d’ici, étape par étape, comme le studio de macros.',
     bt_reference: 'Référence des codes HID Bluetooth',
     mqtt_actions: 'Commandes courantes',
     mqtt_topic: 'Topic',
@@ -664,6 +709,14 @@ const fr: Catalog = {
       other: 'Appris : {count} trames, {ms} ms à {khz} kHz.',
     },
     learn_code: 'Code appris',
+    learn_format: 'Format',
+    learn_format_auto: 'Automatique',
+    learn_format_keycode: 'Code de touche Harmony',
+    learn_format_nec: 'Code NEC (32 bits)',
+    learn_format_raw: 'Durées brutes',
+    learn_format_hex: 'NEC en hexadécimal',
+    learn_format_compact: 'Code de touche Harmony',
+    learn_format_not_nec: 'Ce n’est pas un code NEC : choisissez Automatique ou Durées brutes.',
     learn_first: 'Apprenez d’abord un code.',
     learn_none:
       'Aucun appui en 10 s : rapprochez la télécommande et appuyez une fois sur la touche.',
@@ -806,6 +859,10 @@ const fr: Catalog = {
     slot: 'Emplacement de télécommande',
     no_remote_paired:
       "Aucune télécommande n'est appairée au Hub. Vous pouvez quand même régler les touches de chaque emplacement : une télécommande appairée ensuite les utilisera.",
+    no_buttons: 'Aucune touche attribuée.',
+    setup_here: 'Aucune touche attribuée. Attribuez des touches ci-dessous.',
+    setup_empty:
+      'Aucune touche attribuée. Copiez les touches d’un autre emplacement ou configurez-les ici.',
     slot_empty:
       "Pas encore de télécommande dans l'emplacement {slot} : ces touches s'appliqueront à celle qui y sera appairée.",
     load_failed: "La carte des touches de l'emplacement n'a pas pu être lue : {error}",
@@ -835,8 +892,12 @@ const fr: Catalog = {
     copied: "Emplacement {from} copié vers l'emplacement {to}.",
     copied_without_settings:
       "Affectations de l'emplacement {from} copiées vers l'emplacement {to} ; l'emplacement {from} n'a pas de réglages enregistrés.",
+    copy_empty:
+      'Aucune copie. La source ne contient aucune affectation de touche utilisable par cette télécommande.',
     copy_failed: "Le Hub n'a pas copié l'emplacement : {error}",
     picture_label: 'Touches de la télécommande',
+    live_hint: 'Appuyez sur une touche de la télécommande pour la trouver ici.',
+    live_last: 'Dernière touche pressée sur la télécommande : {key}',
     headless: 'Sans écran',
     preview_show: "Afficher l'écran",
     preview_label:
@@ -900,6 +961,13 @@ const fr: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Ajouter un favori',
+    help_favorites:
+      'La grille des favoris de l’activité sur l’écran de la télécommande : trois par rangée, quatre rangées par écran, défilement au-delà de 12.',
+    none_favorites: 'Aucun favori pour l’instant.',
+    favorites_on: 'Afficher la grille des favoris',
+    favorites_icon_only: 'Icônes seules',
+    favorites_icon_only_hint: 'Pas de libellé sous les favoris qui ont une icône.',
     help_activity:
       'Les boutons de l’écran de la télécommande pendant cette activité, dans cet ordre.',
     help_device: 'Les boutons de la page de cet appareil sur l’écran de la télécommande.',
@@ -1081,6 +1149,9 @@ const fr: Catalog = {
   },
   plugins: {
     tabs: 'Vues des plugins',
+    search: 'Rechercher des plugins',
+    no_match: 'Aucun plugin correspondant',
+    one_column: 'Une colonne',
     installed: 'Installés',
     marketplace: 'Marketplace',
     repositories: 'Dépôts',
@@ -1164,6 +1235,7 @@ const fr: Catalog = {
     update_to: 'Mettre à jour vers v{version}',
     installed_badge: 'Installé',
     needs_version: 'Nécessite Harmony-NG {version}',
+    fit_needs_space: 'Espace insuffisant',
     docs: 'Documentation',
     installed_done: '{name} installé',
     installed_browser: '{name} installé : ce navigateur l’a téléchargé pour le Hub',
@@ -1404,6 +1476,7 @@ const fr: Catalog = {
     night_start: 'Début de la nuit',
     night_end: 'Fin de la nuit',
     theme: 'Thème',
+    theme_on_remote: 'Défini sur la télécommande',
     theme_classic: 'Classique',
     theme_dark: 'Sombre',
     theme_light: 'Clair',
@@ -1440,6 +1513,7 @@ const fr: Catalog = {
     save_failed: 'Les réglages n’ont pas été enregistrés : {error}',
   },
   remote: {
+    pin_command: 'Épingler {command}',
     key_page_up: 'Page précédente',
     key_page_down: 'Page suivante',
     control_layout: 'Disposition des commandes',
@@ -1563,6 +1637,7 @@ const fr: Catalog = {
     key_caps_lock: 'Verr. maj',
     key_enter: 'Entrée',
     key_space: 'Espace',
+    key_home: 'Début',
     key_end: 'Fin',
     key_page_up: 'Page préc.',
     key_page_down: 'Page suiv.',
@@ -1635,7 +1710,7 @@ const fr: Catalog = {
       '{host} est une PlayStation 3 : le Hub ne taperait que les chiffres du texte de la macro.',
     save_title: 'Enregistrer comme commande',
     save_hint:
-      'Le Hub la garde avec les commandes de l’appareil ; elle se lance depuis cette page, pas depuis un bouton de télécommande.',
+      'Le Hub la garde avec les commandes de l’appareil : les boutons de télécommande et les activités peuvent aussi la lancer.',
     save_device: 'Appareil',
     save_name: 'Nom de la commande',
     save: 'Enregistrer',
@@ -1713,10 +1788,7 @@ const fr: Catalog = {
     running: 'En cours',
     no_devices: 'Aucun appareil',
     steps: 'Étapes : {start} à l’allumage, {stop} à l’extinction',
-    steps_power_off: {
-      one: '{count} étape quand tout s’éteint',
-      other: '{count} étapes quand tout s’éteint',
-    },
+    steps_power_off: 'Étapes : {off} quand tout s’éteint, {leave} en quittant Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Éteint tout',
     turn_off_all: 'Tout éteindre',
@@ -1851,7 +1923,8 @@ const fr: Catalog = {
     hide_on_remote_detail:
       'Absent des pages appareils et des cartes d’activité de la télécommande. Ses commandes marchent toujours depuis les touches.',
     hide_in_devices: 'Masquer dans Appareils',
-    hide_in_devices_detail: 'Absent de l’onglet Appareils des applications.',
+    hide_in_devices_detail:
+      'Absent de l’onglet Appareils et de la liste des appareils de l’onglet Télécommande.',
     port: 'Émetteurs IR',
     port_hint:
       'Les émetteurs par lesquels partent ses commandes infrarouges, sauf si une commande a le sien.',
@@ -1993,7 +2066,8 @@ const fr: Catalog = {
     sequences_help: 'Étapes envoyées après l’allumage des appareils, et avant leur extinction.',
     review_question: 'Prêt à enregistrer ?',
     review_help: 'Voici ce que le Hub va enregistrer. Choisissez une ligne pour la modifier.',
-    power_off_help: 'Ces étapes s’exécutent chaque fois que tout s’éteint.',
+    power_off_help:
+      'Étapes que le Hub exécute quand tout s’éteint, et quand une activité démarre depuis Power Off.',
     next: 'Suivant : {step}',
     save: 'Enregistrer l’activité',
     name: 'Nom',
@@ -2030,6 +2104,12 @@ const fr: Catalog = {
     turn_on_steps: 'Allumage',
     turn_off_steps: 'Extinction',
     power_off_steps: 'Étapes d’extinction générale',
+    power_off_enter_steps: 'Quand tout s’éteint',
+    power_off_enter_help:
+      'Ces étapes s’exécutent chaque fois que tout s’éteint, après que le Hub a éteint les appareils de l’activité en cours.',
+    power_off_leave_steps: 'En quittant Power Off',
+    power_off_leave_help:
+      'Ces étapes s’exécutent une fois quand vous démarrez une activité depuis Power Off, avant que le Hub allume ses appareils et envoie ses propres étapes. Servez-vous-en pour alimenter ce dont toutes les activités ont besoin, comme une prise connectée, la TV ou l’ampli.',
     turn_on_help: 'Envoyées après que le Hub a allumé les appareils.',
     turn_off_help: 'Envoyées avant que le Hub éteigne les appareils.',
     test_live: 'Tester en direct',
@@ -2530,6 +2610,8 @@ const fr: Catalog = {
     topic_status: 'online ou offline',
     topic_hub: 'L’état du Hub',
     topic_activity_state: 'L’activité en cours',
+    topic_bt: 'L’état du Bluetooth',
+    topic_rf: 'L’état des télécommandes RF',
     topic_activity_set: 'Lancer une activité : son nom ou son id, ou PowerOff',
     topic_send_command:
       'Envoyer des commandes : appareil, liste de commandes, répétitions, délai et maintien',
@@ -2636,6 +2718,7 @@ const fr: Catalog = {
     uptime: 'En marche depuis {uptime}',
     free: '{size} libres',
     this_hub: 'Ce Hub',
+    theme_signature: 'Signature',
     theme_system: 'Thème du système',
     theme_dark: 'Sombre',
     theme_light: 'Clair',
@@ -2775,6 +2858,11 @@ const fr: Catalog = {
     unnamed: 'Télécommande Bluetooth',
     pair: 'Appairer',
     pairing_with: 'Appairage avec {addr} : la télécommande a 2 minutes pour se joindre.',
+    unpair: 'Désappairer',
+    unpair_title: 'Désappairer {name} ?',
+    unpair_message:
+      'Le Hub oublie cette télécommande jusqu’au prochain appairage. L’affectation de ses touches est conservée.',
+    unpaired: 'Télécommande désappairée : le Hub l’a oubliée.',
     failed: 'Télécommande Bluetooth : {error}',
     mapping: 'Affectation des touches',
     load_failed: 'Impossible de lire l’affectation des touches : {error}',
@@ -2967,6 +3055,8 @@ const fr: Catalog = {
     licences_failed: 'Les licences n’ont pas pu être chargées : {error}',
     support: 'Aide',
     support_hint: 'Questions et signalements de bugs, sur GitHub',
+    legacy_ui: 'Ancienne interface web',
+    legacy_ui_hint: 'L’interface précédente du Hub, conservée le temps que cette app la remplace',
   },
   errors: {
     generic: 'Une erreur est survenue : {error}',

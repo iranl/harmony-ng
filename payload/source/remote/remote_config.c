@@ -1046,7 +1046,8 @@ void record_activity_start(const char *id) {
 }
 
 static void apply_theme_visual(const char *name, bool scheduled) {
-    if (scheduled && name && !strcmp(name, g_theme.name)) return;
+    /* A scheduled palette can have the requested name but still use manual navigation. */
+    if (name && !strcmp(name, g_theme.name) && (scheduled || !strcmp(name, g_theme_manual))) return;
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
     theme_layout_t manual_layout = g_theme.layout;
     bool footer = g_theme.footer_navigation;
@@ -1125,7 +1126,7 @@ void load_settings_conf(void) {
         if (sscanf(line, "%63[^=]=%63[^\n\r]", key, sval) == 2) {
             int val = atoi(sval);
             if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
-            if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
+            else if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
             else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
             else if (strcmp(key, "cap_buttons") == 0 || strcmp(key, "capacitive_buttons") == 0) g_cap_buttons_enabled = (val != 0);
