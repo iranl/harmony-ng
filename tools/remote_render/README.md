@@ -83,6 +83,10 @@ Options: `-o DIR` / `--out DIR` (where the packages go, default `build/tmp/remot
 
 In `sources.json`, `glyphs.controls` and `glyphs.settings` opt in to the local control and settings SVGs. The builder applies the theme's glyph color and outputs `controls/*.png` (40 px) and `settings/*.png` (20 px). The optional `display` face in the font map serves Extra large activity names.
 
+Light also opts into `glyphs.categories` for multi-colour 28 px symbols, and `keywords.colors` for icon-specific colours. Its `glass_controls` setting applies to the controls on a flat field with `wallpaper` set to `none`.
+
+To add a colour variant, see `remote/themes/aurora/`. Set `palette_of` in `sources.json` to the ID of a full sibling theme. In `theme.json` supply only `name` and the `palette` roles that change. The builder merges those roles with the base theme. Building both together produces a small manifest with an `assets` field that names the directory containing the shared artwork and fonts. Install both packages together. The web preview fetches the shared package once. Building just the variant, for example `python3 tools/remote_render/build_theme.py aurora`, includes all its assets and licences for a standalone export.
+
 The icon sets and fonts the themes use:
 
 | Source | Licence |

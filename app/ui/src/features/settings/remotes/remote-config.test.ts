@@ -34,6 +34,13 @@ describe('remote-config', () => {
     });
   });
 
+  it.each(['aurora', 'dusk', 'tide'])('keeps %s when editing another setting', (theme) => {
+    const stored = { ...remoteConfigFixture, theme };
+    const edited = { ...readRemoteSettings(stored), brightness: 4 };
+    expect(edited.theme).toBe(theme);
+    expect(remoteConfigBody(stored, edited, 1)).toMatchObject({ theme, brightness: 4 });
+  });
+
   it('reads the snake_case and older names, and defaults for what is missing or invalid', () => {
     const settings = readRemoteSettings({
       language_id: 3,

@@ -132,6 +132,49 @@ class BuildThemeCache(unittest.TestCase):
                         self.assertEqual(cmd[cmd.index("--size") + 1], size)
                         self.assertEqual(cmd[cmd.index("--color") + 1], tint)
 
+    def test_palette_variants_share_artwork_but_export_standalone(self):
+        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text(encoding="utf-8"))
+        builder = self.mod.Builder(cfg, str(self.work), "unused")
+        themes = REPO_DIR / "remote" / "themes"
+        out = self.work / "out"
+        base = json.loads((themes / "colourful" / "theme.json").read_text(encoding="utf-8"))
+        accents = {base["palette"]["accent"]}
+        for name in ("aurora", "dusk", "tide"):
+            with self.subTest(theme=name), mock.patch.object(self.mod.subprocess, "run") as run:
+                self.mod.build(name, cfg, str(out), builder, packages=[name, "colourful"])
+                run.assert_not_called()
+                self.assertEqual([p.name for p in (out / name).iterdir()], ["theme.json"])
+                path = out / name / "theme.json"
+                shared = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(shared.pop("assets"), "colourful")
+                self.assertEqual(shared["name"], name.title())
+                for key, value in base.items():
+                    if key not in ("name", "palette"):
+                        self.assertEqual(shared[key], value, key)
+                self.assertEqual(shared["palette"].keys(), base["palette"].keys())
+                for colour in shared["palette"].values():
+                    self.assertRegex(colour, "^#[0-9a-fA-F]{6}$")
+                accents.add(shared["palette"]["accent"])
+
+                self.mod.build(name, cfg, str(out), builder, packages=[name])
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), shared)
+                self.assertTrue((out / name / "LICENSES.md").is_file())
+                commands = [c.args[0] for c in run.call_args_list]
+                paths = {pathlib.Path(cmd[cmd.index("-o") + 1]) for cmd in commands}
+                self.assertIn(out / name / shared["fonts"]["display"], paths)
+                self.assertIn(out / name / "controls" / "play.png", paths)
+        self.assertEqual(len(accents), 4)
+
+    def test_palette_source_is_a_single_sibling(self):
+        themes = self.work / "src"
+        for name in ("a", "b"):
+            (themes / name).mkdir(parents=True)
+        (themes / "b" / "sources.json").write_text('{"palette_of": "a"}', encoding="utf-8")
+        for source in ("a", "b", "../b", "/b", "b\\c", "", "b" * 32):
+            with self.subTest(parent=source), self.assertRaisesRegex(SystemExit, "palette_of"):
+                (themes / "a" / "sources.json").write_text(json.dumps({"palette_of": source}), encoding="utf-8")
+                self.mod.build("a", {}, str(self.work / "out"), mock.Mock(), str(themes))
+
     def test_vendored_file_used_without_network(self):
         with mock.patch.object(self.mod.urllib.request, "urlopen", self.fake_urlopen), \
                 mock.patch.dict(os.environ, {"THEME_FETCH": "1"}):

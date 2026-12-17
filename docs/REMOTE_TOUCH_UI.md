@@ -6,7 +6,13 @@ The LCD is 240 × 320 in RGB565. Judge a screen at arm's length on its handset. 
 | :---: | :---: | :---: | :---: |
 | <img src="images/remote_touch_home.png" width="170" alt="Activities"> | <img src="images/remote_touch_overview.png" width="170" alt="Running activity"> | <img src="images/remote_touch_receiver.png" width="170" alt="Receiver commands"> | <img src="images/remote_touch_settings.png" width="170" alt="Settings"> |
 
-*Host renders using the example below, Colourful and Large text. These are simulated screens.*
+*Host renders using the example below. Activities, the running activity and receiver use Colourful. Settings uses Light. All use Large text.*
+
+| Aurora | Dusk | Tide | Colour |
+| :---: | :---: | :---: | :---: |
+| <img src="images/remote_touch_aurora.png" width="170" alt="Aurora activities"> | <img src="images/remote_touch_dusk.png" width="170" alt="Dusk activities"> | <img src="images/remote_touch_tide.png" width="170" alt="Tide activities"> | <img src="images/remote_touch_colour.png" width="170" alt="Colour and automatic switching in Light"> |
+
+The three palettes adapt the artwork colours from [@taylormadearmy’s Aurora, Dusk and Tide](https://github.com/iranl/harmony-ng/pull/670) to the Colourful layout. The header, text metrics, keys, icons and swipe behaviour are shared. Each palette uses the existing unillustrated background with a tinted status area. On the remote, open **Settings → Display → Theme → Colour**.
 
 ## What should stand out
 
@@ -18,11 +24,15 @@ The LCD is 240 × 320 in RGB565. Judge a screen at arm's length on its handset. 
 
 ### Type and artwork
 
-Colourful, Dark and Light use Inter SemiBold at 17, 20 and 23 px for short activity names at Normal, Large and Extra large. Equipment rows use smaller type. `ui_label()` tries a balanced second line where it fits, then smaller faces, then truncation. Keep a model number together where possible. The title in the status bar has a separate width budget between the gear and the link, battery and time.
+Colourful and its three palettes, Dark and Light use Inter SemiBold at 17, 20 and 23 px for short activity names at Normal, Large and Extra large. Equipment rows use smaller type. `ui_label()` tries a balanced second line where it fits, then smaller faces, then truncation. Keep a model number together where possible. The gear and RF signal sit on the left. The battery and clock sit on the right. The title stays centred on the 120 px midpoint, even when a translated link warning, timer or update symbol is present.
+
+Light keeps the field flat. A straight highlight and a narrow lower edge give the keys depth. Check the depressed state, the brightness steps, both positions of a toggle and the contrast of category and brand marks against the pale field.
 
 The theme builder makes 40 px list icons and 70 px activity icons. It also rasterizes the local SVGs in `remote/themes/icons/controls/` and `settings/` for themes that opt in. An explicit button icon has priority. Use exact command names and aliases for inferred symbols so that “Input Media Player” never gets the Play symbol. Older packages can omit the display font and the new symbols. Check the fallback in Classic as well.
 
 ## Motion and input
+
+The active page is an 18 × 4 px stroke. Its leading edge advances first and the trailing edge catches up as the next page settles. Both follow the current swipe position, including a reversal. The marker uses the same frame as the moving page, with no separate timer or display update. On a wallpaper the renderer preserves just four rows under the track.
 
 | Action | Full duration | What to watch |
 | --- | ---: | --- |
@@ -46,7 +56,7 @@ Run from the repository root with the [host renderer prerequisites](../tools/rem
 ```sh
 set -eu
 root=$(mktemp -d)
-python3 tools/remote_render/build_theme.py colourful --out "$root/data/themes"
+python3 tools/remote_render/build_theme.py colourful light aurora dusk tide --out "$root/data/themes"
 R=build/tmp/remote-render/remote_render
 cat >"$root/data/remote_rf_config.json" <<'EOF'
 {
@@ -66,14 +76,19 @@ cat >"$root/data/remote_rf_config.json" <<'EOF'
 EOF
 render() {
     out=$1
-    shift
-    "$R" render --root "$root" --time 15:30 --battery 82 --theme colourful \
+    theme=$2
+    shift 2
+    "$R" render --root "$root" --time 15:30 --battery 82 --theme "$theme" \
         --font-size large -o "$root/$out.png" "$@"
 }
-render home --view activities
-render overview --view commands --active 1
-render receiver --view device --select 1
-render settings --view settings
+render home colourful --view activities
+render overview colourful --view commands --active 1
+render receiver colourful --view device --select 1
+render settings light --view settings
+render colour light --view settings --settings-page 10
+for palette in aurora dusk tide; do
+    render "$palette" "$palette" --view activities
+done
 printf 'Review the PNGs in %s\n' "$root"
 ```
 

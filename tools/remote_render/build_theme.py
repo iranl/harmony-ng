@@ -31,6 +31,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -140,15 +141,44 @@ class Builder:
             f.write("\n".join(lines))
 
 
-def build(name, cfg, out_root, builder, themes=THEMES):
+def build(name, cfg, out_root, builder, themes=THEMES, packages=()):
     src_dir = os.path.join(themes, name)
     with open(os.path.join(src_dir, "sources.json"), encoding="utf-8") as src:
         sources = json.load(src)
     out = os.path.join(out_root, name)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
-    shutil.copy(os.path.join(src_dir, "theme.json"), out)
     builder.used = set()
+    parent = sources.get("palette_of")
+    if parent is None:
+        shutil.copy(os.path.join(src_dir, "theme.json"), out)
+    else:
+        # A colour choice inherits the exact same sizes, glyphs and layout.
+        # Merge here so the handset only parses one small file at selection.
+        if not isinstance(parent, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,31}", parent) or parent == name:
+            raise SystemExit(f"[-] {name}: invalid palette_of")
+        base = os.path.join(themes, parent)
+        with open(os.path.join(base, "sources.json"), encoding="utf-8") as src:
+            sources = json.load(src)
+        if "palette_of" in sources:
+            raise SystemExit(f"[-] {name}: palette_of must name a full theme")
+        with open(os.path.join(base, "theme.json"), encoding="utf-8") as src:
+            manifest = json.load(src)
+        with open(os.path.join(src_dir, "theme.json"), encoding="utf-8") as src:
+            variant = json.load(src)
+        if set(variant) != {"name", "palette"}:
+            raise SystemExit(f"[-] {name}: a palette can only set name and palette")
+        manifest["name"] = variant["name"]
+        manifest.setdefault("palette", {}).update(variant["palette"])
+        if parent in packages:
+            manifest["assets"] = parent
+        with open(os.path.join(out, "theme.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(manifest, f, indent=2)
+            f.write("\n")
+        if parent in packages:
+            print(out)
+            return
+        # A single-package export must work without its parent installed.
 
     for role, f in sources.get("fonts", {}).items():
         ttf, _ = builder.download(f["source"], role)
@@ -223,7 +253,7 @@ def main():
     if not args.names:
         remove_stale_packages(args.out, names)
     for name in names:
-        build(name, cfg, args.out, builder, args.themes)
+        build(name, cfg, args.out, builder, args.themes, names)
     if args.tar:
         os.makedirs(args.tar, exist_ok=True)
         index = [{"id": "classic", "name": "Classic"}]

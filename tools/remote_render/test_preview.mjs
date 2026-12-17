@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 const dir = resolve(process.argv[2] || 'build/tmp/remote-render/web');
 const built = name => pathToFileURL(resolve(dir, name));
 const { default: create } = await import(built('remote_render.js'));
-const { render, hitTest } = await import(built('remote_preview.js'));
+const { render, hitTest, loadTheme } = await import(built('remote_preview.js'));
 const binary = await readFile(built('remote_render.wasm'));
 const renderer = await create({
   locateFile: () => 'data:application/wasm;base64,' + binary.toString('base64'),
@@ -67,3 +67,30 @@ assert.ok(changed(0, 35), 'language must reach the heading');
 draw('activities');
 assert.ok(!changed(0, 320), 'the default settings must restore the original frame');
 console.log('Preview checks passed for hit targets, overlays, type size and language.');
+
+// Two palette requests share one fetch for their base. A standalone
+// export needs only its own archive. Build just the tar fields writeTar reads.
+const requests = [];
+const fetchBefore = globalThis.fetch;
+try {
+  globalThis.fetch = async url => {
+    const name = new URL(url).pathname.split('/').pop().replace(/\.tar$/, '');
+    requests.push(name);
+    const assets = { aurora: 'colourful', dusk: 'colourful', invalid: '../private' }[name];
+    const manifest = Buffer.from(JSON.stringify({ name, assets }));
+    const tar = Buffer.alloc(2048);
+    tar.write('theme.json');
+    tar.write(manifest.length.toString(8).padStart(11, '0'), 124);
+    manifest.copy(tar, 512);
+    return { ok: true, arrayBuffer: async () => tar.buffer };
+  };
+  const results = await Promise.all(['aurora', 'dusk'].map(name => loadTheme(renderer, name)));
+  assert.deepEqual(results, [true, true]);
+  assert.equal(await loadTheme(renderer, 'colourful'), true);
+  assert.equal(await loadTheme(renderer, 'standalone'), true);
+  assert.equal(await loadTheme(renderer, 'invalid'), false);
+  assert.deepEqual(requests.sort(), ['aurora', 'colourful', 'dusk', 'invalid', 'standalone']);
+} finally {
+  globalThis.fetch = fetchBefore;
+}
+console.log('Palette checks passed for shared artwork, standalone packs and sibling paths.');

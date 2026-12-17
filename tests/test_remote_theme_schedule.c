@@ -134,6 +134,18 @@ int main(void) {
     unsigned char frame[32];
     assert(read(pipefd[0], frame, sizeof(frame)) == 32);
     assert(frame[5] == RF_MSG_REMOTE_CONFIG_BACKUP && frame[7 + 20] == rf_theme_id("classic"));
+    /* Colour choices keep the same frame shape and the first four IDs.
+       A scheduled visual switch still backs up the manual colour. */
+    const char *names[] = { "classic", "dark", "light", "colourful", "aurora", "dusk", "tide" };
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        assert(rf_theme_id(names[i]) == i + 1);
+        assert(!strcmp(rf_theme_name(i + 1), names[i]));
+        strcpy(g_theme_manual, names[i]);
+        send_remote_config_backup_rf();
+        assert(read(pipefd[0], frame, sizeof(frame)) == 32);
+        assert(frame[5] == RF_MSG_REMOTE_CONFIG_BACKUP && frame[7 + 20] == i + 1);
+    }
+    assert(!rf_theme_name(0) && !rf_theme_name(8) && !rf_theme_name(255) && !rf_theme_id("custom"));
     close(pipefd[0]);
     close(pipefd[1]);
     g_rf_fd = -1;

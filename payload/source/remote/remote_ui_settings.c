@@ -207,15 +207,12 @@ static void draw_brightness(int x, int cy, bool rtl) {
 /* Keep custom theme IDs verbatim. The built-in labels fit at the base
  * size even when the selected list size is XL. */
 static void schedule_label(char out[32], const char *name) {
-    if (!g_theme.glass_controls) {
-        fb_fit_text_aa(out, 32, name, &g_font_main, 85);
-        return;
-    }
-    if (!strcmp(name, "classic")) name = "Classic";
-    else if (!strcmp(name, "colourful")) name = "Colourful";
-    else if (!strcmp(name, "light")) name = "Light";
-    else if (!strcmp(name, "dark")) name = "Dark";
-    fb_fit_text_aa(out, 32, name, g_theme.font_main_base, 85);
+    /* The schedule stores IDs, including when the other theme is active.
+       Capitalise the built-ins without reading theme files during a draw. */
+    char label[32];
+    snprintf(label, sizeof(label), "%s", name);
+    if (rf_theme_id(name)) label[0] = (char)(label[0] - 'a' + 'A');
+    fb_fit_text_aa(out, 32, label, g_theme.glass_controls ? g_theme.font_main_base : &g_font_main, 85);
 }
 
 static void render_settings_items(const char *title, int count, const char **labels,

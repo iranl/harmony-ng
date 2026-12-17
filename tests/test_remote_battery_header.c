@@ -79,12 +79,13 @@ static void check_layout(const header_layout_t *l, bool usb, bool timer, bool up
 int main(void) {
     g_fb_mem=calloc(1,FB_SIZE);assert(g_fb_mem);g_fb_size=FB_SIZE;g_screen_on=true;g_rf_fd=-1;
     uint16_t *before=malloc(FB_SIZE);assert(before);
-    const char *themes[]={"classic","light","dark","colourful"};
+    const char *themes[]={"classic","light","dark","colourful","aurora","dusk","tide"};
     const int levels[]={0,1,9,10,20,87,99,100,255};
     g_current_view = VIEW_SETTINGS;
     int cases=0;
-    for(int theme=0;theme<4;theme++) {
+    for(size_t theme=0;theme<sizeof(themes)/sizeof(themes[0]);theme++) {
         theme_load(themes[theme]);
+        assert(!strcmp(g_theme.name, themes[theme]));
         for(int size=0;size<3;size++) {
             theme_apply_font_size(size);
             for(int lang=0;lang<REMOTE_LANG_COUNT;lang++)

@@ -229,7 +229,14 @@ void theme_load(const char *name) {
         free(json);
         if (root) {
             snprintf(g_theme.name, sizeof(g_theme.name), "%s", name);
-            snprintf(g_theme.dir, sizeof(g_theme.dir), THEME_DIR "/%s", name);
+            /* A bundled palette only changes colour roles. Resolve all artwork
+               and fonts from the same sibling, keeping its own settings ID. */
+            const cJSON *assets = cJSON_GetObjectItem(root, "assets");
+            const char *dir = cJSON_IsString(assets) ? assets->valuestring : "";
+            if (!*dir || strlen(dir) >= sizeof(g_theme.name) ||
+                dir[strspn(dir, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")])
+                dir = name;
+            snprintf(g_theme.dir, sizeof(g_theme.dir), THEME_DIR "/%s", dir);
             const cJSON *label = cJSON_GetObjectItem(root, "name");
             snprintf(g_theme.label, sizeof(g_theme.label), "%s", cJSON_IsString(label) ? label->valuestring : name);
         } else {

@@ -442,6 +442,12 @@ Night Starts and Night Ends. Auto switch is off by default. Tap Colour to cycle 
 installed themes and turn off automatic switching. Turning Auto switch off restores
 the last Colour choice. Back or a back swipe returns to Display.
 
+Colourful remains the default. Aurora (green and indigo), Dusk (plum and peach)
+and Tide (blue and teal) use its exact type sizes, icons and controls. See the
+[handset screen examples](REMOTE_TOUCH_UI.md). The three choices are also available
+as day and night themes. Use matching Hub and remote builds to select them from
+the Hub. Earlier builds only recognise Classic, Dark, Light and Colourful.
+
 The schedule shares the existing night hours with Button Backlight. Start is inclusive and
 end is exclusive, including windows across midnight. Equal hours mean no night period.
 The remote uses its local clock and time zone. An awake screen switches in the existing main
@@ -454,7 +460,7 @@ They survive a runtime update but are not included in the Hub's RF settings back
 existing `theme` key and RF theme backup retain the manual choice, not the scheduled theme.
 A settings push from the Hub can update that manual choice without disabling the local
 schedule. A full remote backup includes these local settings; restoring only the Hub's
-settings does not restore the schedule. No RF protocol change or new assets are required.
+settings does not restore the schedule. The schedule itself uses no extra RF fields.
 
 ### 3. `TOUCH`
 - **`Touchscreen`**: `[ ON ]` or `[ OFF ]`.
