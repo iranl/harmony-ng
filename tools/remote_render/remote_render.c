@@ -30,7 +30,7 @@ static void usage(void) {
     fprintf(stderr,
         "usage: remote_render render|sheet|compare|rasterize|font [options] -o out.png\n"
         "  --language CODE   remote UI language (en, de, fr, nl, es, it, he)\n"
-        "  --settings-page N settings subpage 0..9 (render)\n"
+        "  --settings-page N settings subpage 0..11 (10 schedule, 11 colour)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
         "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|not-paired|switching|power-off|ota|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
         "  --select N        selected list row (render)\n"

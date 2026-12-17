@@ -51,7 +51,7 @@ time_t __wrap_ui_wall_time(void) { return 1700000000; }
 bool __wrap_blit_png_file(int x,int y,int w,int h,const char *p) {
     (void)x; (void)w;
     if (checking_power && y >= SETTINGS_LIST_Y) {
-        int row = settings_item_at(y + h / 2);
+        int row = settings_item_at(120, y + h / 2);
         if (row == SETTINGS_POWER_STANDBY) { assert(strstr(p, "footermenu_sleeptimer.png")); power_icons++; }
         if (row == SETTINGS_POWER_BATTERY_DISPLAY) { assert(strstr(p, "battery/level100.png")); power_icons++; }
     }
@@ -169,7 +169,7 @@ int main(void) {
     g_battery_display=0;load_settings_conf();assert(g_battery_display==0);
     assert(get_settings_sub_count()==6);
     for (int row = 0; row < 6; row++)
-        assert(settings_item_at(SETTINGS_LIST_Y + 21 + row * 42) == row);
+        assert(settings_item_at(120, SETTINGS_LIST_Y + 21 + row * 42) == row);
     printf("PASS: %d icon/percentage pairs, identical pixels outside 21x11 battery slot; centred titles, markers and full warning text; one read; no simultaneous icon; seven-language translations, Power screen values/icons; setting cycle/persistence/range/geometry\n",cases);
     free(before);free(g_fb_mem);
 }

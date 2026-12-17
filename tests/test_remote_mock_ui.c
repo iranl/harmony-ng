@@ -868,12 +868,12 @@ int main(void) {
         execute_settings_action(SETTINGS_DISPLAY_THEME);
         assert(g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE);
         g_night_start_hour = 23; g_night_end_hour = 8;
-        execute_settings_action(4);
+        execute_settings_action(SETTINGS_NIGHT_START);
         assert(g_night_start_hour == 0 && g_night_end_hour == 8);
-        execute_settings_action(5);
+        execute_settings_action(SETTINGS_NIGHT_END);
         assert(g_night_start_hour == 0 && g_night_end_hour == 9);
         g_night_end_hour = 23;
-        execute_settings_action(5);
+        execute_settings_action(SETTINGS_NIGHT_END);
         assert(g_night_end_hour == 0);
         g_night_start_hour = 21; g_night_end_hour = 8;
         assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_THEME);

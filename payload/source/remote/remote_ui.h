@@ -265,14 +265,22 @@ int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
 int get_settings_sub_count(void);
-/* The item of the current Settings page drawn at screen row y, -1 = none. The drawing and the
+/* The item of the current Settings page at (x,y), -1 = none. The drawing and the
  * touch handling share the row geometry, so a tap selects the row it lands on. */
-int settings_item_at(int y);
+int settings_item_at(int x, int y);
+void settings_open_theme_picker(int row);
+int settings_theme_picker_row(void);
+const char *settings_theme_choice(int idx);
+#define SETTINGS_PICKER_PAGE 8
 /* Keep the drawn order, actions and return focus in agreement. */
 enum {
     SETTINGS_DISPLAY_BRIGHTNESS, SETTINGS_DISPLAY_TIMEOUT, SETTINGS_DISPLAY_KEYS,
     SETTINGS_DISPLAY_FONT, SETTINGS_DISPLAY_LAYOUT, SETTINGS_DISPLAY_THEME,
     SETTINGS_DISPLAY_COUNT
+};
+enum {
+    SETTINGS_COLOUR, SETTINGS_AUTO, SETTINGS_DAY, SETTINGS_NIGHT,
+    SETTINGS_NIGHT_START, SETTINGS_NIGHT_END, SETTINGS_THEME_COUNT
 };
 enum {
     SETTINGS_POWER_TILT, SETTINGS_POWER_CLEAN_WAKE, SETTINGS_POWER_STANDBY,

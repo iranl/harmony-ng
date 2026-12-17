@@ -108,6 +108,10 @@ bool settings_go_back(void) {
             g_settings_subview = SETTINGS_VIEW_POWER;
             g_selected_sub_item = SETTINGS_POWER_SUSPEND_ITEM;
             break;
+        case SETTINGS_VIEW_THEME_PICKER:
+            g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
+            g_selected_sub_item = settings_theme_picker_row();
+            break;
         case SETTINGS_VIEW_THEME_SCHEDULE:
             g_settings_subview = SETTINGS_VIEW_DISPLAY;
             g_selected_sub_item = SETTINGS_DISPLAY_THEME;
@@ -213,31 +217,41 @@ void execute_settings_action(int idx) {
         return;
     }
 
+    if (g_settings_subview == SETTINGS_VIEW_THEME_PICKER) {
+        const char *choice = settings_theme_choice(idx);
+        if (!choice || !theme_available(choice)) return;
+        int row = settings_theme_picker_row();
+        if (row == SETTINGS_COLOUR) {
+            g_theme_auto = false;
+            apply_theme(choice);
+        } else if (row == SETTINGS_DAY) {
+            snprintf(g_theme_day, sizeof(g_theme_day), "%s", choice);
+        } else {
+            snprintf(g_theme_night, sizeof(g_theme_night), "%s", choice);
+        }
+        settings_go_back();
+        theme_schedule_tick(time(NULL));
+        save_settings_conf();
+        g_screen_dirty = true;
+        return;
+    }
+
     if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-        char next[32];
         switch (idx) {
-            case 0:
-                theme_next_after(g_theme_manual, next, sizeof(next));
-                g_theme_auto = false;
-                apply_theme(next);
-                break;
-            case 1:
+            case SETTINGS_COLOUR:
+            case SETTINGS_DAY:
+            case SETTINGS_NIGHT:
+                settings_open_theme_picker(idx);
+                return;
+            case SETTINGS_AUTO:
                 g_theme_auto = !g_theme_auto;
                 if (!g_theme_auto) apply_theme(g_theme_manual);
                 break;
-            case 2:
-                theme_next_after(g_theme_day, next, sizeof(next));
-                snprintf(g_theme_day, sizeof(g_theme_day), "%s", next);
-                break;
-            case 3:
-                theme_next_after(g_theme_night, next, sizeof(next));
-                snprintf(g_theme_night, sizeof(g_theme_night), "%s", next);
-                break;
-            case 4:
+            case SETTINGS_NIGHT_START:
                 g_night_start_hour = (g_night_start_hour + 1) % 24;
                 fb_set_blank(!g_screen_on);
                 break;
-            case 5:
+            case SETTINGS_NIGHT_END:
                 g_night_end_hour = (g_night_end_hour + 1) % 24;
                 fb_set_blank(!g_screen_on);
                 break;

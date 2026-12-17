@@ -76,11 +76,15 @@ void theme_load(const char *name);
 /* Scales the loaded theme fonts for Normal (0), Large (1), Extra-Large (2) display. */
 void theme_apply_font_size(int font_size);
 
-/* The name of the theme after the current one: Classic, then the themes in THEME_DIR in
-   name order */
-void theme_next_name(char *out, size_t len);
-void theme_next_after(const char *current, char *out, size_t len);
 bool theme_available(const char *name);
+
+/* Read palette metadata on entry to the picker. No fonts or images are
+ * loaded, and no change is made to the active theme. Caller frees *out. */
+typedef struct {
+    char name[32], label[24];
+    theme_palette_t pal;
+} theme_preview_t;
+int theme_list_previews(theme_preview_t **out);
 
 /* The theme's icon for an activity keyword: <dir>/icons/<keyword>_small.png, with a large
    version beside it as <keyword>.png. False when the theme has none (Classic draws it). */

@@ -197,6 +197,8 @@ void render_load(const render_options_t *o) {
         }
     }
     set_view(o);
+    if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER)
+        settings_open_theme_picker(SETTINGS_COLOUR);
     home_scroll_set_offset(o->scroll);
     if (o->has_list_top) list_scroll_to(o->list_top);
     else list_scroll_set_drag(o->scroll);

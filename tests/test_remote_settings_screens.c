@@ -76,7 +76,7 @@ void __wrap_execute_settings_action(int idx) {
 static const char *page_name(int v) {
     if (v == -1) return "OTA";
     static const char *names[] = { "categories", "config", "display", "touch", "power", "system", "update",
-                                   "factory reset", "reboot", "suspend", "schedule" };
+                                   "factory reset", "reboot", "suspend", "schedule", "theme picker" };
     return v >= 0 && v < (int)(sizeof(names) / sizeof(names[0])) ? names[v] : "?";
 }
 
@@ -239,7 +239,14 @@ static void check_return(settings_subview_t parent, int item, settings_subview_t
         g_settings_subview = parent;
         g_selected_sub_item = item;
         __real_execute_settings_action(item);
-        if (g_settings_subview != child || g_selected_sub_item != 0) {
+        int expected = 0;
+        if (child == SETTINGS_VIEW_THEME_PICKER) {
+            const char *selected = item == SETTINGS_DAY ? g_theme_day :
+                                   item == SETTINGS_NIGHT ? g_theme_night : g_theme_manual;
+            for (int j = 0; j < get_settings_sub_count(); j++)
+                if (settings_theme_choice(j) && !strcmp(settings_theme_choice(j), selected)) expected = j;
+        }
+        if (g_settings_subview != child || g_selected_sub_item != expected) {
             printf("[-] %s item %d did not open %s with safe initial focus\n",
                    page_name(parent), item, page_name(child));
             s_fail = 1;
@@ -250,7 +257,7 @@ static void check_return(settings_subview_t parent, int item, settings_subview_t
             if (g_factory_reset_stage != 1 || g_selected_sub_item != 0) s_fail = 1;
         }
         if (keys[i]) handle_navigation_key(keys[i], 1);
-        else if (child == SETTINGS_VIEW_THEME_SCHEDULE) ui_go_back();
+        else if (child == SETTINGS_VIEW_THEME_SCHEDULE || child == SETTINGS_VIEW_THEME_PICKER) ui_go_back();
         else __real_execute_settings_action(0);
         if (g_current_view != VIEW_SETTINGS || g_settings_subview != parent ||
             g_selected_sub_item != item || g_factory_reset_stage || g_suspend_countdown_start_ms) {
@@ -287,6 +294,10 @@ int main(void) {
         g_pairing_state = paired ? 2 : 0;
         check_return(SETTINGS_VIEW_POWER, SETTINGS_POWER_SUSPEND_ITEM, SETTINGS_VIEW_SUSPEND);
         check_return(SETTINGS_VIEW_DISPLAY, SETTINGS_DISPLAY_THEME, SETTINGS_VIEW_THEME_SCHEDULE);
+        /* Back restores the source row for each entry into the picker. */
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_COLOUR, SETTINGS_VIEW_THEME_PICKER);
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_DAY, SETTINGS_VIEW_THEME_PICKER);
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_NIGHT, SETTINGS_VIEW_THEME_PICKER);
         check_return(SETTINGS_VIEW_SYSTEM, SETTINGS_SYSTEM_REBOOT, SETTINGS_VIEW_REBOOT);
         check_return(SETTINGS_VIEW_SYSTEM, SETTINGS_SYSTEM_RESET, SETTINGS_VIEW_FACTORY_RESET);
     }

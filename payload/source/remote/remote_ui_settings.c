@@ -11,12 +11,45 @@
 #include <unistd.h>
 #include <sys/reboot.h>
 
+/* Only the palette and labels are kept here. Moving focus never loads
+ * theme assets, changes the schedule or writes a preference. */
+static theme_preview_t *s_previews;
+static int s_preview_count, s_picker_row;
+
+static const char *picker_current(void) {
+    return s_picker_row == SETTINGS_DAY ? g_theme_day :
+           s_picker_row == SETTINGS_NIGHT ? g_theme_night : g_theme_manual;
+}
+
+void settings_open_theme_picker(int row) {
+    theme_preview_t *previews;
+    int count = theme_list_previews(&previews);
+    if (!count) return;
+    pthread_mutex_lock(&g_render_mutex);
+    free(s_previews);
+    s_previews = previews;
+    s_preview_count = count;
+    s_picker_row = row;
+    g_selected_sub_item = 0;
+    for (int i = 0; i < count; ++i)
+        if (!strcmp(previews[i].name, picker_current())) g_selected_sub_item = i;
+    g_settings_subview = SETTINGS_VIEW_THEME_PICKER;
+    pthread_mutex_unlock(&g_render_mutex);
+}
+
+int settings_theme_picker_row(void) { return s_picker_row; }
+
+const char *settings_theme_choice(int idx) {
+    return idx >= 0 && idx < s_preview_count ? s_previews[idx].name : NULL;
+}
+
 int get_settings_sub_count(void) {
     switch (g_settings_subview) {
         case SETTINGS_VIEW_CATEGORIES: return 6;
         case SETTINGS_VIEW_ACTIVITIES: return 5;
         case SETTINGS_VIEW_DISPLAY:    return SETTINGS_DISPLAY_COUNT;
-        case SETTINGS_VIEW_THEME_SCHEDULE: return 6;
+        case SETTINGS_VIEW_THEME_SCHEDULE: return SETTINGS_THEME_COUNT;
+        case SETTINGS_VIEW_THEME_PICKER: return s_preview_count;
         case SETTINGS_VIEW_TOUCH:      return 6;
         case SETTINGS_VIEW_POWER:      return SETTINGS_POWER_COUNT;
         case SETTINGS_VIEW_SYSTEM:     return SETTINGS_SYSTEM_COUNT;
@@ -57,9 +90,30 @@ static int settings_action_y(int i) {
     return SETTINGS_BOTTOM_Y - (1 - i) * (SETTINGS_ACTION_H + SETTINGS_ACTION_GAP);
 }
 
-int settings_item_at(int y) {
+/* Three pairs and a full-width Classic swatch with the bundled packages.
+ * Additional installed themes paginate in the same two-column grid. */
+typedef struct { int x, y, w, h; } picker_rect_t;
+
+static picker_rect_t picker_rect(int i) {
+    int slot = i % SETTINGS_PICKER_PAGE;
+    int pair = FB_WIDTH / 2;
+    bool single = i == s_preview_count - 1 && !(slot & 1);
+    bool right = ((slot & 1) != 0) != remote_lang_is_rtl();
+    return (picker_rect_t){ right && !single ? pair + 4 : 8, SETTINGS_LIST_Y + 6 + (slot / 2) * 62,
+                            single ? FB_WIDTH - 16 : pair - 12, 54 };
+}
+
+int settings_item_at(int x, int y) {
     int n = get_settings_sub_count();
     if (!n) return -1;
+    if (g_settings_subview == SETTINGS_VIEW_THEME_PICKER) {
+        int first = g_selected_sub_item / SETTINGS_PICKER_PAGE * SETTINGS_PICKER_PAGE;
+        for (int i = first; i < n && i < first + SETTINGS_PICKER_PAGE; i++) {
+            picker_rect_t r = picker_rect(i);
+            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
+        }
+        return -1;
+    }
     bool categories = g_settings_subview == SETTINGS_VIEW_CATEGORIES;
     bool actions = g_settings_subview == SETTINGS_VIEW_UPDATE || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET ||
                    g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_SUSPEND;
@@ -166,6 +220,48 @@ void render_settings_categories(void) {
 
 static void setting_heading(const char *text) {
     ui_back_heading(text, FB_WIDTH);
+}
+
+static void render_theme_picker(void) {
+    remote_str_id_t heading = s_picker_row == SETTINGS_DAY ? STR_THEME_DAY :
+                              s_picker_row == SETTINGS_NIGHT ? STR_THEME_NIGHT : STR_THEME_MANUAL;
+    setting_heading(tr(heading));
+    int first = g_selected_sub_item / SETTINGS_PICKER_PAGE * SETTINGS_PICKER_PAGE;
+    for (int i = first; i < s_preview_count && i < first + SETTINGS_PICKER_PAGE; i++) {
+        picker_rect_t r = picker_rect(i);
+        const theme_preview_t *preview = &s_previews[i];
+        const theme_palette_t *p = &preview->pal;
+        bool current = !strcmp(preview->name, picker_current());
+        bool down = ui_pressed(r.x, r.y, r.w, r.h);
+        bool focused = ui_local_focus() && i == g_selected_sub_item;
+        uint16_t bg = down ? p->card_sel : p->bg;
+        fb_fill_rect(r.x, r.y, r.w, r.h, bg);
+        fb_fill_rect(r.x, r.y, r.w, 17, p->status_bg);
+        fb_fill_rect(r.x, r.y + 17, r.w, 1, p->divider);
+        /* Sample the status bar, accent, focus and text on the real palette. */
+        int x = remote_lang_is_rtl() ? r.x + r.w - 42 : r.x + 8;
+        fb_round(x, r.y + 7, 17, 4, 1, p->accent, p->accent);
+        fb_fill_rect(x + 21, r.y + 7, 4, 4, p->text);
+        fb_fill_rect(x + 29, r.y + 7, 4, 4, p->text_muted);
+        ui_label(r.x + 4, r.y + 18, r.w - 8, r.h - 18, preview->label, &g_font_title, p->text, true);
+        if (current) {
+            int cx = remote_lang_is_rtl() ? r.x + 13 : r.x + r.w - 14;
+            for (int k = 0; k <= 8; k++) {
+                if (k <= 4) fb_fill_rect(cx - 6 + k, r.y + 7 + k, 2, 2, p->accent);
+                fb_fill_rect(cx - 2 + k, r.y + 11 - k, 2, 2, p->accent);
+            }
+        }
+        fb_draw_rect(r.x, r.y, r.w, r.h, current ? p->accent : RGB_DIVIDER);
+        if (down || focused) {
+            fb_draw_rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, RGB_TEAL);
+            fb_draw_rect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, RGB_TEAL);
+        }
+    }
+    if (s_preview_count > SETTINGS_PICKER_PAGE) {
+        int pages = (s_preview_count + SETTINGS_PICKER_PAGE - 1) / SETTINGS_PICKER_PAGE;
+        int page = first / SETTINGS_PICKER_PAGE;
+        fb_fill_rect(FB_WIDTH - 4, SETTINGS_LIST_Y + 6 + 208 * page / (pages - 1), 2, 32, RGB_TEAL);
+    }
 }
 
 /* These are readouts of the same full-width tap targets. Only a genuine
@@ -399,6 +495,9 @@ void render_settings_screen(void) {
             render_settings_items(tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, controls);
             break;
         }
+        case SETTINGS_VIEW_THEME_PICKER:
+            render_theme_picker();
+            break;
         case SETTINGS_VIEW_THEME_SCHEDULE: {
             const char *labels[] = { tr(STR_THEME_MANUAL), tr(STR_THEME_AUTO),
                 tr(STR_THEME_DAY), tr(STR_THEME_NIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END) };
@@ -414,7 +513,10 @@ void render_settings_screen(void) {
                 { NULL, "hue/brightness" }, { NULL, "clock_small" },
                 { "settings/lights", "juniperHomeAutomation/lamp_on" }, { "settings/sunrise", "clock_small" }
             };
-            const setting_control_t controls[6] = { [1] = toggle(g_theme_auto) };
+            const setting_control_t controls[SETTINGS_THEME_COUNT] = {
+                [SETTINGS_COLOUR] = SUBPAGE, [SETTINGS_AUTO] = toggle(g_theme_auto),
+                [SETTINGS_DAY] = SUBPAGE, [SETTINGS_NIGHT] = SUBPAGE
+            };
             render_settings_items(tr(STR_DISPLAY_THEME), 6, labels, values, NULL,
                                   g_theme.glass_controls ? icons : NULL, controls);
             break;

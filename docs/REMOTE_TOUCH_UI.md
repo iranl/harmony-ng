@@ -8,11 +8,15 @@ The LCD is 240 × 320 in RGB565. Judge a screen at arm's length on its handset. 
 
 *Host renders using the example below. Activities, the running activity and receiver use Colourful. Settings uses Light. All use Large text.*
 
-| Aurora | Dusk | Tide | Colour |
+| Aurora | Dusk | Tide | Theme schedule |
 | :---: | :---: | :---: | :---: |
 | <img src="images/remote_touch_aurora.png" width="170" alt="Aurora activities"> | <img src="images/remote_touch_dusk.png" width="170" alt="Dusk activities"> | <img src="images/remote_touch_tide.png" width="170" alt="Tide activities"> | <img src="images/remote_touch_colour.png" width="170" alt="Colour and automatic switching in Light"> |
 
 The three palettes adapt the artwork colours from [@taylormadearmy’s Aurora, Dusk and Tide](https://github.com/iranl/harmony-ng/pull/670) to the Colourful layout. The header, text metrics, keys, icons and swipe behaviour are shared. Each palette uses the existing unillustrated background with a tinted status area. On the remote, open **Settings → Display → Theme → Colour**.
+
+| Display | Colour | Remote update |
+| :---: | :---: | :---: |
+| <img src="images/remote_touch_display.png" width="170" alt="Six Display controls"> | <img src="images/remote_touch_picker.png" width="170" alt="Seven installed themes with Light selected"> | <img src="images/remote_touch_ota.png" width="170" alt="Remote receiving an update over RF"> |
 
 ## What should stand out
 
@@ -24,6 +28,8 @@ The three palettes adapt the artwork colours from [@taylormadearmy’s Aurora, D
 
 The Settings lists fit five or six rows below the back heading. Each target is 38–47 px high. Thin dividers separate related groups. In Display, light and timeout controls sit above text size, layout and theme. Power groups the wake controls together. In System, the divider separates pairing and logging from restart and reset. The two actions on a confirmation screen have a 10 px gap.
 
+Colour, Day theme and Night theme open the same two-column picker. Each 54 px target previews the installed theme’s own background, text and accent. Moving focus or leaving the page preserves the saved choices. Picking a manual colour turns off automatic switching.
+
 ### Type and artwork
 
 Colourful and its three palettes, Dark and Light use Inter SemiBold at 17, 20 and 23 px for short activity names at Normal, Large and Extra large. Equipment rows use smaller type. `ui_label()` tries a balanced second line where it fits, then smaller faces, then truncation. Keep a model number together where possible. The gear and RF signal sit on the left. The battery and clock sit on the right. The title stays centred on the 120 px midpoint, even when a translated link warning, timer or update symbol is present.
@@ -33,6 +39,8 @@ Light keeps the field flat. A straight highlight and a narrow lower edge give th
 The theme builder makes 40 px list icons and 70 px activity icons. It also rasterizes the local SVGs in `remote/themes/icons/controls/` and `settings/` for themes that opt in. An explicit button icon has priority. Use exact command names and aliases for inferred symbols so that “Input Media Player” never gets the Play symbol. Older packages can omit the display font and the new symbols. Check the fallback in Classic as well.
 
 ## Motion and input
+
+During a remote update the dial follows received bytes. The display refreshes at most ten times per second during transfer. After four seconds without a packet the dial holds its position and the screen shows a waiting message. Checking, installing and restarting have distinct symbols. The check mark appears only after installation succeeds. The remote runs the old firmware until it restarts, so this screen first appears on the next update.
 
 The active page is an 18 × 4 px stroke. Its leading edge advances first and the trailing edge catches up as the next page settles. Both follow the current swipe position, including a reversal. The marker uses the same frame as the moving page, with no separate timer or display update. On a wallpaper the renderer preserves just four rows under the track.
 
@@ -58,7 +66,7 @@ Run from the repository root with the [host renderer prerequisites](../tools/rem
 ```sh
 set -eu
 root=$(mktemp -d)
-python3 tools/remote_render/build_theme.py colourful light aurora dusk tide --out "$root/data/themes"
+python3 tools/remote_render/build_theme.py colourful light dark aurora dusk tide --out "$root/data/themes"
 R=build/tmp/remote-render/remote_render
 cat >"$root/data/remote_rf_config.json" <<'EOF'
 {
@@ -89,6 +97,8 @@ render receiver colourful --view device --select 1
 render settings light --view settings
 render display light --view settings --settings-page 2
 render colour light --view settings --settings-page 10
+render picker light --view settings --settings-page 11
+render ota light --view ota
 for palette in aurora dusk tide; do
     render "$palette" "$palette" --view activities
 done

@@ -434,9 +434,14 @@ Tap the page heading, swipe left to right or press Back to return to the categor
 #### Day and night themes
 
 Display > Theme opens a subpage with Colour, Auto switch, Day theme, Night theme,
-Night starts and Night ends. Each tap on a time advances it by one hour. Auto switch is off by default. Tap Colour to cycle through
-installed themes and turn off automatic switching. Turning Auto switch off restores
-the last Colour choice. Back or a back swipe returns to Display.
+Night starts and Night ends. Tap **Colour** to see the installed palettes. The
+check mark shows the saved choice. Tap a palette to use it now and turn off Auto
+switch, or go Back to leave everything unchanged. If more than eight themes are
+installed, swipe up or down to see another page.
+
+Auto switch is off by default. Pick **Day theme** and **Night theme** separately,
+then enable **Auto switch**. Each tap on a time advances it by one hour. Turning
+Auto switch off restores the last Colour choice. Back returns to Display.
 
 Colourful remains the default. Aurora (green and indigo), Dusk (plum and peach)
 and Tide (blue and teal) use its exact type sizes, icons and controls. See the

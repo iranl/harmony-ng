@@ -433,6 +433,14 @@ void handle_screen_touch_tap(int x, int y) {
 
     if (!is_tap && abs(dy) >= v_thresh && abs(dy) >= (abs(dx) * 3 / 2)) {
         if (g_current_view == VIEW_SETTINGS) ui_local_key_used();
+        if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER) {
+            int first = (g_selected_sub_item / SETTINGS_PICKER_PAGE + (dy < 0 ? 1 : -1)) * SETTINGS_PICKER_PAGE;
+            if (first >= 0 && first < get_settings_sub_count()) {
+                g_selected_sub_item = first;
+                render_screen();
+            }
+            return;
+        }
         if (dy < 0) {
             printf("[*] Swipe Up (dy=%d) -> next page\n", dy);
             if (g_current_view == VIEW_ACTIVITIES) {
@@ -565,7 +573,7 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     } else if (g_current_view == VIEW_SETTINGS) {
         /* The rows as the page draws them (settings_item_at) */
-        int i = settings_item_at(y);
+        int i = settings_item_at(x, y);
         if (i >= 0) {
             if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) g_selected_category = i;
             else g_selected_sub_item = i;
