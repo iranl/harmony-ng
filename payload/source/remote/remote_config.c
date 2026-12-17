@@ -82,10 +82,11 @@ static const char *added_keyword_stock_icon(uint8_t type) {
     return type > 17 && type <= RF_ACTIVITY_ICON_COUNT ? get_stock_icon_path(lookup_stock_icon_id(added[type - 18])) : NULL;
 }
 
-/* Per-activity files distributed by the Hub take precedence in every activity view. */
+/* A theme can override Hub-supplied activity artwork by activity ID. */
 void resolve_activity_icon_for_id(const char *activity_id, uint16_t icon_id, const char *image_key,
                                   const char *name, char *out, size_t len) {
     if (!out || !len) return;
+    if (theme_item_icon("activities", activity_id, out, len)) return;
     if (activity_id && activity_id[0] && !strchr(activity_id, '/') &&
         !strchr(activity_id, '\\') && strcmp(activity_id, ".") && strcmp(activity_id, "..")) {
         char path[128];
@@ -226,6 +227,7 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
 
 bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev_name, const char *dev_id, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
+    if (theme_item_icon("devices", dev_id, out_path, max_len)) return true;
     out_path[0] = '\0';
 
     if (icon_id & 0x8000) {
@@ -927,21 +929,10 @@ void build_activity_list(void) {
     for (int i = 0; i < g_rf_activity_count && g_activity_count < MAX_ACTIVITIES; i++) {
         copy_str(g_activities[g_activity_count].id, sizeof(g_activities[0].id), g_rf_activities[i].id);
         strncpy(g_activities[g_activity_count].name, g_rf_activities[i].name, sizeof(g_activities[0].name) - 1);
-        char cpath[128];
-        const int idlen = (int)sizeof(g_rf_activities[0].id) - 1;
-        snprintf(cpath, sizeof(cpath), "/data/assets/custom/activity_%.*s.png", idlen, g_rf_activities[i].id);
-        if (!fs_readable(cpath)) {
-            snprintf(cpath, sizeof(cpath), "/data/assets/custom/%.*s.png", idlen, g_rf_activities[i].id);
-        }
-        if (fs_readable(cpath)) {
-            copy_str(g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path), cpath);
-        } else {
-            resolve_activity_icon_for_id(g_rf_activities[i].id, g_rf_activities[i].icon_id,
-                                  g_rf_activities[i].icon,
-                                  g_rf_activities[i].name,
-                                  g_activities[g_activity_count].icon_path,
-                                  sizeof(g_activities[0].icon_path));
-        }
+        resolve_activity_icon_for_id(g_rf_activities[i].id, g_rf_activities[i].icon_id,
+                                     g_rf_activities[i].icon, g_rf_activities[i].name,
+                                     g_activities[g_activity_count].icon_path,
+                                     sizeof(g_activities[0].icon_path));
         g_activity_count++;
     }
     sort_activity_list();
