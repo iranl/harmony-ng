@@ -1168,6 +1168,7 @@ const nl: Catalog = {
     update_to: 'Bijwerken naar v{version}',
     installed_badge: 'Geïnstalleerd',
     needs_version: 'Vereist Harmony-NG {version}',
+    fit_needs_space: 'Meer ruimte nodig',
     docs: 'Documentatie',
     installed_done: '{name} geïnstalleerd',
     installed_browser: '{name} geïnstalleerd: deze browser heeft de plug-in voor de Hub gedownload',

@@ -1178,6 +1178,7 @@ const de: Catalog = {
     update_to: 'Auf v{version} aktualisieren',
     installed_badge: 'Installiert',
     needs_version: 'Benötigt Harmony-NG {version}',
+    fit_needs_space: 'Mehr Speicher nötig',
     docs: 'Dokumentation',
     installed_done: '{name} installiert',
     installed_browser: '{name} installiert: Dieser Browser hat es für den Hub heruntergeladen',

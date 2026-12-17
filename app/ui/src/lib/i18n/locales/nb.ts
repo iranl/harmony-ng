@@ -1163,6 +1163,7 @@ const nb: Catalog = {
     update_to: 'Oppdater til v{version}',
     installed_badge: 'Installert',
     needs_version: 'Krever Harmony-NG {version}',
+    fit_needs_space: 'Trenger mer plass',
     docs: 'Dokumentasjon',
     installed_done: '{name} er installert',
     installed_browser: '{name} er installert: denne nettleseren lastet den ned for huben',

@@ -1167,6 +1167,7 @@ const nn: Catalog = {
     update_to: 'Oppdater til v{version}',
     installed_badge: 'Installert',
     needs_version: 'Krev Harmony-NG {version}',
+    fit_needs_space: 'Treng meir plass',
     docs: 'Dokumentasjon',
     installed_done: '{name} er installert',
     installed_browser: '{name} er installert: denne nettlesaren lasta ho ned for huben',

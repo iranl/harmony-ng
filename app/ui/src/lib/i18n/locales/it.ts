@@ -1161,6 +1161,7 @@ const it: Catalog = {
     update_to: 'Aggiorna a v{version}',
     installed_badge: 'Installato',
     needs_version: 'Richiede Harmony-NG {version}',
+    fit_needs_space: 'Serve più spazio',
     docs: 'Documentazione',
     installed_done: '{name} installato',
     installed_browser: '{name} installato: questo browser lo ha scaricato per l’Hub',
