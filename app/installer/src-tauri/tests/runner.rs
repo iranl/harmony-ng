@@ -345,7 +345,12 @@ fn stops_at_an_invalid_line_and_logs_it() {
     assert_eq!(*code, FailureCode::InvalidLine);
     assert!(detail.starts_with("invalid line"));
     // The fake sleeps after its bad line: SIGINT ends it, not the kill after the grace period.
-    assert!(asked.elapsed() < TEST_GRACE);
+    assert!(
+        asked.elapsed() < TEST_GRACE,
+        "{:?} {:#?}",
+        asked.elapsed(),
+        fake.run.log()
+    );
     // The log keeps the first 300 characters of the line.
     let refused = fake
         .run
@@ -392,7 +397,12 @@ fn lets_a_script_say_how_it_stopped_after_a_refused_line() {
             "{:#?}",
             fake.run.log()
         );
-        assert!(asked.elapsed() < TEST_GRACE);
+        assert!(
+            asked.elapsed() < TEST_GRACE,
+            "{:?} {:#?}",
+            asked.elapsed(),
+            fake.run.log()
+        );
     }
 }
 
@@ -465,7 +475,12 @@ fn cancel_lets_the_script_end_with_its_own_result() {
         .as_deref()
         .unwrap()
         .contains("do not restart the Hub"));
-    assert!(asked.elapsed() < TEST_GRACE);
+    assert!(
+        asked.elapsed() < TEST_GRACE,
+        "{:?} {:#?}",
+        asked.elapsed(),
+        fake.run.log()
+    );
     assert!(!fake.run.is_running());
     assert_eq!(
         fake.run.answer(&Reply::Cancel {

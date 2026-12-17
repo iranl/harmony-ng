@@ -15,9 +15,9 @@ seconds between events, for screenshots. Like install_hub.py, a SIGINT ends the 
 import argparse
 import json
 import os
+import select
 import signal
 import sys
-import threading
 import time
 
 SCENARIOS = (
@@ -65,6 +65,24 @@ current = "detect"
 known = None
 
 
+# A long sleep or read is done in short slices: CPython runs a signal's handler only between two
+# bytecodes, so a SIGINT that lands just before a long blocking call would wait for its end. The
+# runner sends one right after a line it refuses, which is just that moment.
+SLICE = 0.05
+
+
+def idle(seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        time.sleep(SLICE)
+
+
+def wait_for_input():
+    if os.name != "nt":  # select() cannot wait on a pipe on Windows, which has no SIGINT here
+        while not select.select([sys.stdin], [], [], SLICE)[0]:
+            pass
+
+
 def send(event_type, **fields):
     print(json.dumps({"v": 1, "type": event_type, **fields}), flush=True)
     time.sleep(DELAY)
@@ -91,6 +109,7 @@ def step(step_id, status, message, **extra):
 
 def ask(prompt_id, kind, label, **extra):
     send("prompt", id=prompt_id, kind=kind, label=label, **extra)
+    wait_for_input()
     line = sys.stdin.readline()
     if not line:
         raise Cancelled("the input ended")
@@ -182,17 +201,20 @@ def kernel6_deploy_verify():
 
 
 def catch_sigint():
-    """A SIGINT from now on only sets the returned event: one sent before the step's events are
-    read must not end the run early."""
-    stop = threading.Event()
-    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    """A SIGINT from now on only sets the returned flag: one sent before the step's events are
+    read must not end the run early. A plain flag, not a threading.Event: the handler runs in the
+    main thread, which may hold the Event's lock at that moment."""
+    stop = []
+    signal.signal(signal.SIGINT, lambda *_: stop.append(True))
     return stop
 
 
 def slow_stop(stop, cleanup, seconds, status):
     """Runs until SIGINT, then ends the step after the tool's cleanup and says the run stopped."""
     know(HUB)
-    stop.wait(60)
+    end = time.monotonic() + 60
+    while not stop and time.monotonic() < end:
+        time.sleep(SLICE)
     debug("tool", cleanup)
     time.sleep(seconds)
     step(current, status, "Ended its step" if status == "done" else "Stopped")
@@ -266,7 +288,7 @@ def play(scenario, hub_ip):
         step("detect", "done", f"Hub at {HUB} answers over SSH")
         skip_done(["wifi", "root", "backup"])
         step("kernel6", "start", "Switching to the Linux 6.18 system")
-        time.sleep(60)
+        idle(60)
     elif scenario == "kernel6_slow_stop":
         # As install_hub.py: install_kernel6.py gets no SIGINT and is waited for until it ends its
         # step, however long that takes.
@@ -285,7 +307,7 @@ def play(scenario, hub_ip):
         # A script that ignores SIGINT: only the kill after the grace period ends it.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         step("detect", "start", "Looking for the Hub")
-        time.sleep(60)
+        idle(60)
     elif scenario == "bad_line_in_deploy":
         know(HUB)
         step("detect", "done", f"Hub at {HUB} answers over SSH")
@@ -298,21 +320,21 @@ def play(scenario, hub_ip):
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         step("detect", "start", "Looking for the Hub")
         print("Rooting the Hub...", flush=True)
-        time.sleep(60)
+        idle(60)
     elif scenario == "invalid_line":
         step("detect", "start", "Looking for the Hub")
         # Longer than the part of a refused line the app logs.
         print("Rooting the Hub" + "." * 400, flush=True)
-        time.sleep(30)
+        idle(30)
     elif scenario == "unknown_version":
         print(json.dumps({"v": 2, "type": "step", "id": "detect", "status": "start"}), flush=True)
-        time.sleep(30)
+        idle(30)
     elif scenario == "no_result":
         step("detect", "start", "Looking for the Hub")
         sys.exit(3)
     elif scenario == "hang":
         step("detect", "start", "Looking for the Hub")
-        time.sleep(60)
+        idle(60)
 
 
 def rerun_hint():
