@@ -134,7 +134,10 @@
       pad.keys.map((key) => key.id),
     ),
   );
-  /** The last key pressed on the remote and what it did then: an edit later announces nothing. */
+  /**
+   * The last key pressed on the remote and its binding in the context shown then: a later edit or
+   * context change announces nothing.
+   */
   let lastPressed = $state('');
   const slotNumber = $derived(remote?.slot);
   $effect(() => {

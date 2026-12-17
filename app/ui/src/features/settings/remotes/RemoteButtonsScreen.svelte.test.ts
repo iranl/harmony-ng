@@ -422,6 +422,7 @@ describe('RemoteButtonsScreen', () => {
     await waitFor(() => expect(named('Mute')).toHaveClass('pressed'));
     expect(named('Guide')).toHaveClass('selected');
     expect(named('Mute')).not.toHaveClass('selected');
+    expect(screen.getByText(/^Last pressed on the remote: Mute:/)).toBeInTheDocument();
     expect(editor).toBeVisible();
   });
 

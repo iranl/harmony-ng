@@ -286,5 +286,8 @@ test('lights a key bound here while it is down on the remote, with a readable le
   // Dark, where the system's highlighted text and the app's own differ.
   await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
   await expect(body).toHaveCSS('fill', await colour('Highlight'));
-  await expect(mute.locator('.multi')).toHaveCSS('fill', await colour('HighlightText'));
+  const highlightText = await colour('HighlightText');
+  await expect(mute.locator('.multi')).toHaveCSS('fill', highlightText);
+  await expect(mute.locator('.glyph')).toHaveCSS('fill', highlightText);
+  await expect(mute.locator('.glyph .line').first()).toHaveCSS('stroke', highlightText);
 });

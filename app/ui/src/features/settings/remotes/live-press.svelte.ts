@@ -27,7 +27,8 @@ export function physicalKey(
 }
 
 /**
- * The physical key of one RF slot that is down now, from the Hub's button events. `take` is given each new event; it answers the key of a new press.
+ * The physical key of one RF slot that is down now, from the Hub's button events. `take` is given
+ * each new event; it answers the key of a new press.
  */
 export class LivePress {
   /** The key lit in the picture. */
