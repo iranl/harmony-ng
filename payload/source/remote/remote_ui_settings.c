@@ -73,17 +73,17 @@ int get_settings_sub_count(void) {
  * times). The other pages have a group of three followed by two or three. */
 #define SETTINGS_GROUP_GAP 6
 
-static int settings_group(int i) {
-    return g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE ? i / 2 : i / 3;
+static int settings_group(settings_subview_t page, int i) {
+    return page == SETTINGS_VIEW_THEME_SCHEDULE ? i / 2 : i / 3;
 }
 
-static int settings_list_height(int count) {
-    int gaps = count - 1 + settings_group(count - 1) * SETTINGS_GROUP_GAP;
+static int settings_list_height(settings_subview_t page, int count) {
+    int gaps = count - 1 + settings_group(page, count - 1) * SETTINGS_GROUP_GAP;
     return (FB_HEIGHT - 5 - (SETTINGS_LIST_Y + 4) - gaps) / count;
 }
 
-static int settings_list_y(int i, int height) {
-    return SETTINGS_LIST_Y + 4 + i * (height + 1) + settings_group(i) * SETTINGS_GROUP_GAP;
+static int settings_list_y(settings_subview_t page, int i, int height) {
+    return SETTINGS_LIST_Y + 4 + i * (height + 1) + settings_group(page, i) * SETTINGS_GROUP_GAP;
 }
 
 static int settings_action_y(int i) {
@@ -117,10 +117,10 @@ int settings_item_at(int x, int y) {
     bool categories = g_settings_subview == SETTINGS_VIEW_CATEGORIES;
     bool actions = g_settings_subview == SETTINGS_VIEW_UPDATE || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET ||
                    g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_SUSPEND;
-    int h = categories ? SETTINGS_CAT_H : actions ? SETTINGS_ACTION_H : settings_list_height(n);
+    int h = categories ? SETTINGS_CAT_H : actions ? SETTINGS_ACTION_H : settings_list_height(g_settings_subview, n);
     for (int i = 0; i < n; i++) {
         int top = categories ? SETTINGS_CAT_Y + i * (h + SETTINGS_CAT_GAP) :
-                  actions ? settings_action_y(i) : settings_list_y(i, h);
+                  actions ? settings_action_y(i) : settings_list_y(g_settings_subview, i, h);
         if (y >= top && y < top + h) return i;
     }
     return -1;
@@ -304,20 +304,21 @@ static void schedule_label(char out[32], const char *name) {
     fb_fit_text_aa(out, 32, label, g_theme.glass_controls ? g_theme.font_main_base : &g_font_main, 85);
 }
 
-static void render_settings_items(const char *title, int count, const char **labels,
+static void render_settings_items(settings_subview_t page, int selected, const char *title,
+                                  int count, const char **labels,
                                   const char values[][32], const uint16_t *val_colors,
                                   const setting_icon_t *icons, const setting_control_t *controls) {
     setting_heading(title);
-    int card_h = settings_list_height(count);
+    int card_h = settings_list_height(page, count);
     bool rtl = remote_lang_is_rtl();
     bool glass = g_theme.glass_controls;
 
     for (int i = 0; i < count; i++) {
-        int y = settings_list_y(i, card_h);
+        int y = settings_list_y(page, i, card_h);
         int cy = y + card_h / 2;
-        if (i && settings_group(i) != settings_group(i - 1))
+        if (i && settings_group(page, i) != settings_group(page, i - 1))
             fb_fill_rect(14, y - SETTINGS_GROUP_GAP / 2 - 1, FB_WIDTH - 28, 1, RGB_DIVIDER);
-        setting_row(y, card_h, i == g_selected_sub_item, true);
+        setting_row(y, card_h, i == selected, true);
         bool icon = icons && setting_icon(rtl ? FB_WIDTH - 34 : 14, y + (card_h - 20)/2, 20, icons[i]);
         int inset = icon ? (glass ? 42 : 38) : 14;
         int end = 14;
@@ -461,9 +462,9 @@ static void render_settings_update(void) {
     }
 }
 
-void render_settings_screen(void) {
-    if (g_has_wallpaper && g_settings_subview != SETTINGS_VIEW_CATEGORIES) ui_clear_panel();
-    switch (g_settings_subview) {
+static void render_settings_view(settings_subview_t page, int selected) {
+    if (g_has_wallpaper && page != SETTINGS_VIEW_CATEGORIES) ui_clear_panel();
+    switch (page) {
         case SETTINGS_VIEW_CATEGORIES:
             render_settings_categories();
             break;
@@ -492,7 +493,7 @@ void render_settings_screen(void) {
             const setting_control_t controls[5] = {
                 [4] = toggle(g_numpad_enabled)
             };
-            render_settings_items(tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, controls);
+            render_settings_items(page, selected, tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_THEME_PICKER:
@@ -517,7 +518,7 @@ void render_settings_screen(void) {
                 [SETTINGS_COLOUR] = SUBPAGE, [SETTINGS_AUTO] = toggle(g_theme_auto),
                 [SETTINGS_DAY] = SUBPAGE, [SETTINGS_NIGHT] = SUBPAGE
             };
-            render_settings_items(tr(STR_DISPLAY_THEME), 6, labels, values, NULL,
+            render_settings_items(page, selected, tr(STR_DISPLAY_THEME), 6, labels, values, NULL,
                                   g_theme.glass_controls ? icons : NULL, controls);
             break;
         }
@@ -556,7 +557,7 @@ void render_settings_screen(void) {
             const setting_control_t controls[SETTINGS_DISPLAY_COUNT] = {
                 [SETTINGS_DISPLAY_BRIGHTNESS] = BRIGHTNESS, [SETTINGS_DISPLAY_THEME] = SUBPAGE
             };
-            render_settings_items(tr(STR_CAT_DISPLAY), SETTINGS_DISPLAY_COUNT, labels, values, cols, icons, controls);
+            render_settings_items(page, selected, tr(STR_CAT_DISPLAY), SETTINGS_DISPLAY_COUNT, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_TOUCH: {
@@ -590,7 +591,7 @@ void render_settings_screen(void) {
             const setting_control_t controls[6] = {
                 [0] = toggle(g_touch_enabled), [1] = toggle(g_cap_buttons_enabled), [3] = toggle(g_physical_nav_enabled)
             };
-            render_settings_items(tr(STR_CAT_TOUCH), 6, labels, values, cols, icons, controls);
+            render_settings_items(page, selected, tr(STR_CAT_TOUCH), 6, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_POWER: {
@@ -631,7 +632,7 @@ void render_settings_screen(void) {
                 [SETTINGS_POWER_CLEAN_WAKE] = toggle(g_clean_wake),
                 [SETTINGS_POWER_SUSPEND_ITEM] = SUBPAGE
             };
-            render_settings_items(tr(STR_CAT_POWER), SETTINGS_POWER_COUNT, labels, values, cols, icons, controls);
+            render_settings_items(page, selected, tr(STR_CAT_POWER), SETTINGS_POWER_COUNT, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_SYSTEM: {
@@ -655,7 +656,7 @@ void render_settings_screen(void) {
             const setting_control_t controls[SETTINGS_SYSTEM_COUNT] = {
                 SUBPAGE, toggle(g_debug_logging), SUBPAGE, SUBPAGE
             };
-            render_settings_items(tr(STR_CAT_SYSTEM), SETTINGS_SYSTEM_COUNT, labels, values, cols, icons, controls);
+            render_settings_items(page, selected, tr(STR_CAT_SYSTEM), SETTINGS_SYSTEM_COUNT, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_UPDATE:
@@ -674,4 +675,37 @@ void render_settings_screen(void) {
             render_settings_categories();
             break;
     }
+}
+
+void render_settings_screen(void) {
+    render_settings_view(g_settings_subview, g_selected_sub_item);
+}
+
+/* A right swipe can stop or reverse at any point. Its preview must agree
+ * with Back without committing a selection or cancelling a countdown. */
+settings_subview_t settings_parent(int *row) {
+    switch (g_settings_subview) {
+        case SETTINGS_VIEW_REBOOT:
+        case SETTINGS_VIEW_FACTORY_RESET:
+            *row = g_settings_subview == SETTINGS_VIEW_REBOOT ? SETTINGS_SYSTEM_REBOOT : SETTINGS_SYSTEM_RESET;
+            return SETTINGS_VIEW_SYSTEM;
+        case SETTINGS_VIEW_SUSPEND:
+            *row = SETTINGS_POWER_SUSPEND_ITEM;
+            return SETTINGS_VIEW_POWER;
+        case SETTINGS_VIEW_THEME_PICKER:
+            *row = settings_theme_picker_row();
+            return SETTINGS_VIEW_THEME_SCHEDULE;
+        case SETTINGS_VIEW_THEME_SCHEDULE:
+            *row = SETTINGS_DISPLAY_THEME;
+            return SETTINGS_VIEW_DISPLAY;
+        default:
+            *row = (int)g_settings_subview - SETTINGS_VIEW_ACTIVITIES;
+            return SETTINGS_VIEW_CATEGORIES;
+    }
+}
+
+void render_settings_parent(void) {
+    int row;
+    settings_subview_t page = settings_parent(&row);
+    render_settings_view(page, row);
 }

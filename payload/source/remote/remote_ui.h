@@ -218,6 +218,8 @@ void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);
 void render_settings_categories(void);
+settings_subview_t settings_parent(int *row);
+void render_settings_parent(void);
 void ui_open_pairing_screen(void);
 void render_pairing_screen(void);
 void render_not_paired_screen(void);

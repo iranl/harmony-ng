@@ -33,6 +33,8 @@ void transition_hint_forward(void);
 /* Request a drag frame, or pass zero to end the drag. The input layer
  * alone decides whether releasing it navigates. */
 bool transition_drag(int dx);
+/* Pass false for a fresh contact. Keep the returned claim until lift. */
+bool transition_track_swipe(bool claimed);
 /* Only a touch that started on the gesture pad's handle, never a command. */
 bool transition_drag_pad(int dy);
 /* Carry the icon into the switching screen or onward to the activity.

@@ -246,6 +246,13 @@ static void check_return(settings_subview_t parent, int item, settings_subview_t
             for (int j = 0; j < get_settings_sub_count(); j++)
                 if (settings_theme_choice(j) && !strcmp(settings_theme_choice(j), selected)) expected = j;
         }
+        int row = -1;
+        s_cards = s_boxes = 0;
+        render_settings_parent();
+        if (settings_parent(&row) != parent || row != item) {
+            printf("[-] %s swipe preview went to the wrong parent or row\n", page_name(child));
+            s_fail = 1;
+        }
         if (g_settings_subview != child || g_selected_sub_item != expected) {
             printf("[-] %s item %d did not open %s with safe initial focus\n",
                    page_name(parent), item, page_name(child));

@@ -95,32 +95,11 @@ static void execute_remote_factory_reset(void) {
 /* Cancel, swipe and both hardware Back keys restore the same parent row.
  * The top-level page order belongs to the caller. */
 bool settings_go_back(void) {
-    switch (g_settings_subview) {
-        case SETTINGS_VIEW_CATEGORIES:
-            return false;
-        case SETTINGS_VIEW_REBOOT:
-        case SETTINGS_VIEW_FACTORY_RESET:
-            g_selected_sub_item = g_settings_subview == SETTINGS_VIEW_REBOOT
-                                ? SETTINGS_SYSTEM_REBOOT : SETTINGS_SYSTEM_RESET;
-            g_settings_subview = SETTINGS_VIEW_SYSTEM;
-            break;
-        case SETTINGS_VIEW_SUSPEND:
-            g_settings_subview = SETTINGS_VIEW_POWER;
-            g_selected_sub_item = SETTINGS_POWER_SUSPEND_ITEM;
-            break;
-        case SETTINGS_VIEW_THEME_PICKER:
-            g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
-            g_selected_sub_item = settings_theme_picker_row();
-            break;
-        case SETTINGS_VIEW_THEME_SCHEDULE:
-            g_settings_subview = SETTINGS_VIEW_DISPLAY;
-            g_selected_sub_item = SETTINGS_DISPLAY_THEME;
-            break;
-        default:
-            g_selected_category = (int)g_settings_subview - SETTINGS_VIEW_ACTIVITIES;
-            g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-            break;
-    }
+    if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) return false;
+    int row;
+    g_settings_subview = settings_parent(&row);
+    if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) g_selected_category = row;
+    else g_selected_sub_item = row;
     g_factory_reset_stage = 0;
     g_suspend_countdown_start_ms = 0;
     return true;

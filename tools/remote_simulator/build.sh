@@ -24,6 +24,9 @@ fi
 if grep -q 'bool transition_drag(' "$R/remote_transition.h"; then
     flags+=(-DSIM_PAGE_DRAG)
 fi
+if grep -q 'bool transition_track_swipe(' "$R/remote_transition.h"; then
+    flags+=(-DSIM_TRACK_SWIPE)
+fi
 emcc "${flags[@]}" "${motion[@]}" -c "$R/remote_transition.c" -o motion.o
 emcc "${flags[@]}" -Dclock_gettime=sim_clock_gettime -c "$R/remote_state.c" -o state.o
 emcc "${flags[@]}" -Dopen=sim_no_device -c "$R/remote_input.c" -o input.o

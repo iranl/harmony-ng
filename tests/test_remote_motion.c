@@ -17,14 +17,14 @@ enum { PIXELS = FB_WIDTH * FB_HEIGHT, TOP = 35 * FB_WIDTH };
 static uint16_t a[PIXELS], b[PIXELS], out[PIXELS], other[PIXELS], shown[PIXELS];
 static uint64_t now = 1000;
 static int presents;
-static bool can_flip = true, fail_next;
+static bool can_flip = true, fail_next, paced_copy;
 
 uint64_t __wrap_get_monotonic_ms(void) { return now; }
-bool __wrap_fb_can_animate(void) { return can_flip; }
+bool __wrap_fb_can_animate(void) { return can_flip || paced_copy; }
 
 bool __wrap_fb_present(const uint16_t *frame, bool pace) {
     assert(g_screen_on && g_fb_mem);
-    assert(pace == can_flip);
+    assert(pace == (can_flip || paced_copy));
     memcpy(shown, frame, FB_SIZE);
     presents++;
     if (fail_next) {
@@ -144,7 +144,7 @@ static void playback(void) {
     paint(TRANSITION_FADE, b);
     assert(!transition_active() && !memcmp(shown, b, FB_SIZE));
     g_current_view = VIEW_ACTIVITIES;
-    paint(TRANSITION_NONE, a); /* single-page LCD */
+    paint(TRANSITION_NONE, a); /* no usable presentation clock */
 }
 
 static void drag_frame(int dx) {
@@ -220,6 +220,35 @@ static void drag(void) {
     assert(g_current_view == VIEW_ACTIVITIES && g_browse_dev == 3 && g_browse_sel == 5);
     g_touch_is_down = true;
     assert(!transition_drag(32)); /* first page */
+    /* Repeat a real horizontal trace on a copy-only panel, without a
+     * page flip. Check the actual LCD at each move and on reversal. */
+    paced_copy = true;
+    can_flip = false;
+    g_touch_down_x = g_touch_cur_x = 210;
+    g_touch_down_y = g_touch_cur_y = 132;
+    assert(!transition_track_swipe(false));
+    g_touch_cur_x -= 3;
+    assert(!transition_track_swipe(false));
+    int path[] = {16, 37, 68, 109, 163, 132, 77, 21};
+    for (size_t i = 0; i < sizeof(path)/sizeof(path[0]); i++) {
+        g_touch_cur_x = g_touch_down_x - path[i];
+        assert(transition_track_swipe(i > 0));
+        assert(transition_prepare(screen_place()) == TRANSITION_FOLLOW);
+        int count = presents;
+        transition_play(TRANSITION_FOLLOW);
+        assert(presents == count + 1 && g_current_view == VIEW_ACTIVITIES);
+        transition_compose(TRANSITION_PUSH, a, b, out, (path[i]*256 + FB_WIDTH/2)/FB_WIDTH);
+        assert(!memcmp(shown + TOP, out + TOP, FB_SIZE - 2 * TOP));
+    }
+    g_touch_is_down = false;
+    transition_drag(0);
+    render_screen();
+    assert(transition_active());
+    now += 300;
+    transition_tick();
+    assert(!transition_active() && !memcmp(shown + TOP, a + TOP, FB_SIZE - 2 * TOP));
+    paced_copy = false;
+    can_flip = g_touch_is_down = true;
     drag_frame(-120);
     transition_compose(TRANSITION_PUSH, a, b, out, 128);
     assert(!memcmp(shown + TOP, out + TOP, FB_SIZE - 2 * TOP));

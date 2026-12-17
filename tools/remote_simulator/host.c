@@ -42,7 +42,13 @@ time_t sim_time(time_t *out) {
     return t;
 }
 int sim_no_device(const char *p, int flags, ...) { return -1; }
-bool fb_can_animate(void) { return flip; }
+bool fb_can_animate(void) {
+#ifdef SIM_TRACK_SWIPE
+    return true; /* newer firmware paces a mapped page even after a failed pan */
+#else
+    return flip;
+#endif
+}
 #ifdef SIM_BLOCKING_TRANSITIONS
 /* Older firmware runs the entire animation inside transition_play(). Run that
  * loop against a private refresh clock, then present its frames on host ticks.
@@ -80,7 +86,12 @@ bool fb_present(const uint16_t *frame, bool wait) {
 #ifdef SIM_BLOCKING_TRANSITIONS
     frame_count = next_frame = 0;
 #endif
-    if (wait && fail_pan) { flip = fail_pan = false; return false; }
+    if (wait && fail_pan) {
+        flip = fail_pan = false;
+#ifndef SIM_TRACK_SWIPE
+        return false;
+#endif
+    }
     memcpy(panel, frame, sizeof(panel));
     serial++;
     return flip;
@@ -283,10 +294,17 @@ API void touch(int phase,int x,int y) {
         if(gestures_touch_active()) gestures_touch_move(x,y);
         else {
             if(abs(g_touch_down_x-x)>touch_tap_slop() || abs(g_touch_down_y-y)>touch_tap_slop()) ui_press_cancel();
-            screen_btn_touch_move(x,y);
-            if(home_scroll_touch_move(x,y,now)) g_screen_dirty=true;
-            if(list_scroll_touch_move(x,y,now)) g_screen_dirty=true;
-#ifdef SIM_PAGE_DRAG
+#ifdef SIM_TRACK_SWIPE
+            if(!page_drag)
+#endif
+            {
+                screen_btn_touch_move(x,y);
+                if(home_scroll_touch_move(x,y,now)) g_screen_dirty=true;
+                if(list_scroll_touch_move(x,y,now)) g_screen_dirty=true;
+            }
+#ifdef SIM_TRACK_SWIPE
+            page_drag=transition_track_swipe(page_drag);
+#elif defined(SIM_PAGE_DRAG)
             /* The same horizontal preview gate as the input loop in remote_main.c. */
             int dx=x-g_touch_down_x, dy=y-g_touch_down_y, slop=touch_tap_slop();
             bool across=g_touch_down_y>=UI_CONTENT_Y && abs(dx)>slop && abs(dx)>=abs(dy)*3/2 &&

@@ -52,6 +52,7 @@ const { call, request, send, end } = await client()
 async function trace(model, pages) {
   const start = await call('start', { ...config, model, options: { ...config.options, pages } })
   const { session_id } = start
+  const animated = pages || start.build.flags.includes('-DSIM_TRACK_SWIPE')
   const grouped = start.build.flags.some((arg) => arg.endsWith('/remote_layouts.c'))
   const checkpoints = [],
     steps = []
@@ -91,15 +92,15 @@ async function trace(model, pages) {
   const commands = await snap('commands')
   s = await input(swipe)
   assert.equal(s.view, 'numpad')
-  assert.equal(s.transition, +pages)
+  assert.equal(s.transition, +animated)
   assert.equal(s.accepted.length, 10)
   const first = await snap('swipe')
   for (let i = 0; i < 3; i++) await op('advance', { frames: 1 })
   const middle = await snap('mid')
-  assert.equal(middle !== first, pages)
+  assert.equal(middle !== first, animated)
   s = await input(key('Back'))
   assert.equal(s.view, 'commands')
-  assert.equal(s.transition, +pages)
+  assert.equal(s.transition, +animated)
   await snap('interrupted')
   await advance(300)
   assert.equal(await snap('returned'), commands)
@@ -395,7 +396,7 @@ if (s.build.flags.includes('-DSIM_PAGE_DRAG')) {
   finger('up', 190)
   h.advance({ until: 'idle', budget_ms: 1000 })
   assert.equal(h.f.read().view, heldView)
-  assert.deepEqual(sha(h.f.raw()), sha(commands))
+  assert.equal(sha(h.f.raw()), sha(commands))
   console.log('PASS drag previews its neighbour and returns to the same command page')
 }
 h.input(swipe, 'test')

@@ -57,7 +57,7 @@ These are target times for full travel. A partial swipe settles over the remaini
 
 `remote_transition.c` holds two 150 KiB RGB565 snapshots. A moving icon uses a temporary private RGBA copy of up to 19,600 bytes so a cache reload can safely discard the source. The main loop presents one frame per tick and can handle input between frames. Blank clears motion state. The first full wake frame follows the existing backlight policy.
 
-Page transitions require framebuffer panning. With one page or after a failed pan the remote presents a complete frame directly. On a 72 Hz panel the paced path targets every second refresh. Check [frame timing](REMOTE.md#frame-timing) on the actual remote before drawing conclusions about smoothness.
+Horizontal drags track the finger once the gesture is clear. The remote draws the two pages once, then moves the seam between them. A lift settles from the last visible position. Returning to the start cancels without activating a row. On a single framebuffer page or after a failed pan, the remote paces direct copies using display refreshes or the monotonic clock. On a 72 Hz panel the paced path targets every second refresh. Check [frame timing](REMOTE.md#frame-timing) on the actual remote before drawing conclusions about smoothness.
 
 ## Reproduce the screen review
 

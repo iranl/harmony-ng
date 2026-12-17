@@ -209,8 +209,7 @@ static bool neighbour(int delta, bool vertical, ui_view_t *target) {
     }
     if (g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
         *target = VIEW_SETTINGS;
-        return delta > 0 && g_settings_subview >= SETTINGS_VIEW_ACTIVITIES &&
-               g_settings_subview <= SETTINGS_VIEW_UPDATE;
+        return delta > 0;
     }
     if (g_current_view == VIEW_GESTURES || g_current_view == VIEW_PAIRING ||
         (g_current_view == VIEW_ACTIVITIES && home_layout_is_carousel()) ||
@@ -241,6 +240,22 @@ static bool request_drag(int delta, bool vertical) {
 
 bool transition_drag(int dx) { return request_drag(dx, false); }
 bool transition_drag_pad(int dy) { return request_drag(dy, true); }
+
+/* Use a small dead zone to decide intent, then move one pixel per pixel.
+ * The larger tap/commit thresholds still apply when the finger lifts.
+ * Once claimed, the swipe may reverse without a list stealing the touch. */
+bool transition_track_swipe(bool claimed) {
+    int dx = g_touch_cur_x - g_touch_down_x, dy = g_touch_cur_y - g_touch_down_y;
+    if (!claimed && (g_touch_down_y < UI_CONTENT_Y || abs(dx) <= touch_tap_slop() / 2 ||
+                     abs(dx) * 2 < abs(dy) * 3 || screen_btn_held() || ui_scroll_active()))
+        return false;
+    if (transition_drag(dx) && !claimed) {
+        ui_press_cancel();
+        screen_btn_touch_up(); /* discard a pending hold before it can fire */
+        claimed = true;
+    }
+    return claimed;
+}
 
 static transition_t reversed(transition_t t) {
     switch (t) {
@@ -451,7 +466,8 @@ static bool follow_finger(void) {
     s_drag.amount = (px * 256 + length/2) / length;
     transition_compose(dir, s_from, s_to, g_backbuffer, s_drag.amount);
     ui_blend_heading(s_from, s_to, s_from_heading, s_to_heading, s_drag.amount);
-    if (fb_present(g_backbuffer, true)) return true;
+    bool flipped = fb_present(g_backbuffer, true);
+    if (flipped || fb_can_animate()) return flipped;
     memset(&s_drag, 0, sizeof(s_drag));
     render_frame();
     fb_present(g_backbuffer, false);
@@ -475,14 +491,15 @@ static bool step(void) {
     else ui_blend_heading(s_from, s_to, s_from_heading, s_to_heading, progress);
     uint64_t t1 = get_monotonic_us();
     bool flipped = fb_present(g_backbuffer, true);
-    if (!flipped && progress < 256) {
-        /* A failed pan permanently switches fb_present to copying. Do not
-         * strand a partial frame or busy-loop without refresh pacing. */
+    /* fb_present reports the presentation method, not whether a copied
+     * frame made it to the display. Only stop if we lost pacing entirely. */
+    bool paced = flipped || fb_can_animate();
+    if (!paced && progress < 256) {
         memcpy(g_backbuffer, s_to, sizeof(s_to));
         draw_mark(256);
         fb_present(g_backbuffer, false);
     }
-    if (progress >= 256 || !flipped) {
+    if (progress >= 256 || !paced) {
         s_motion = TRANSITION_NONE;
         clear_mark();
     }

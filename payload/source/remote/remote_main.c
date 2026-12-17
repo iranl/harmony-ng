@@ -260,6 +260,11 @@ static bool s_page_drag;
 /* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
  * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
+    /* An evdev read burst can include movement and lift. Present the
+     * newest pending position while the finger still owns the page. */
+    if (s_page_drag && g_screen_dirty) render_screen();
+    g_touch_is_down = false;
+    g_touch_need_down_latch = false;
     ui_press_cancel();
     bool was_drag = s_page_drag;
     s_page_drag = false;
@@ -1098,16 +1103,14 @@ int main(int argc, char **argv) {
                     if (ev.code == 330) {
                         printf("[*] Touch BTN_TOUCH: val=%d at (%d, %d)\n", ev.value, g_touch_cur_x, g_touch_cur_y);
                         if (ev.value == 0) {
-                            if (g_touch_is_down) {
-                                g_touch_is_down = false;
-                                g_touch_need_down_latch = false;
-                                touch_released();
-                            }
+                            if (g_touch_is_down) touch_released();
                         } else {
-                            if (!g_touch_is_down) s_touch_swallowed = g_screen_fading_out;
+                            if (!g_touch_is_down) {
+                                s_touch_swallowed = g_screen_fading_out;
+                                g_touch_is_down = true;
+                                g_touch_need_down_latch = true;
+                            }
                             reset_idle_timer();
-                            g_touch_is_down = true;
-                            g_touch_need_down_latch = true;
                         }
                     }
                 } else if (ev.type == EV_ABS) {
@@ -1125,11 +1128,7 @@ int main(int argc, char **argv) {
                                 g_touch_need_down_latch = true;
                             }
                         } else {
-                            if (g_touch_is_down) {
-                                g_touch_is_down = false;
-                                g_touch_need_down_latch = false;
-                                touch_released();
-                            }
+                            if (g_touch_is_down) touch_released();
                         }
                     }
                 } else if (ev.type == EV_SYN) {
@@ -1157,16 +1156,16 @@ int main(int argc, char **argv) {
                         uint64_t ms = get_monotonic_ms();
                         if (abs(g_touch_cur_x - g_touch_down_x) > touch_tap_slop() ||
                             abs(g_touch_cur_y - g_touch_down_y) > touch_tap_slop()) ui_press_cancel();
-                        screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
-                        if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
-                        if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
-                        int dx = g_touch_cur_x - g_touch_down_x;
-                        int dy = g_touch_cur_y - g_touch_down_y;
-                        int slop = touch_tap_slop();
-                        bool across = g_touch_down_y >= UI_CONTENT_Y && abs(dx) > slop &&
-                                      abs(dx) >= abs(dy) * 3 / 2 && !screen_btn_held() && !ui_scroll_active();
-                        if ((across || s_page_drag) && transition_drag(across ? dx + (dx > 0 ? -slop : slop) : 0))
-                            s_page_drag = true;
+                        if (!s_page_drag) {
+                            screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
+                            if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                            if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                        }
+                        bool first = !s_page_drag;
+                        s_page_drag = transition_track_swipe(s_page_drag);
+                        /* Show the first preview promptly. Later reports in a
+                         * burst coalesce to the most recent finger position. */
+                        if (first && s_page_drag) break;
                     }
                 }
             }

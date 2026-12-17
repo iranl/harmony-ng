@@ -139,6 +139,12 @@ cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
 HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
 rm -rf "$BATTERY_HEADER_DIR"
 
+# The framebuffer driver can offer just one page or lose panning on wake.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_present" "$SCRIPT_DIR/test_remote_present.c" \
+    "$REPO_ROOT/payload/source/remote/remote_present.c" -Wl,--wrap=ioctl,--wrap=usleep -lpthread
+"$BUILD_DIR/test_remote_present"
+
 # Drive complete and interrupted page transitions without waiting on a real LCD.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     -o "$BUILD_DIR/test_remote_motion" "$SCRIPT_DIR/test_remote_motion.c" \
