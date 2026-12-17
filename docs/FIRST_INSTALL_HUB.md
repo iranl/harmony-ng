@@ -368,12 +368,16 @@ python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
    ```text
    http://<YOUR_HUB_IP>:8089
    ```
-2. Use the header language selector for English, Deutsch, Français, Nederlands, Español, or Italiano.
+   This opens the Hub's web app (`/app/`). The legacy web UI is still at
+   `http://<YOUR_HUB_IP>:8089/index.html`; each one links to the other (in the app: **Settings**,
+   **App**, **About**; in the legacy web UI: **New app** in the header).
+2. Choose the language in **Settings**, **App**, **Language** (the legacy web UI has a language
+   selector in its header).
 3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) to control devices and activities directly from your phone.
 4. If authentication is on, log in once in the app. The app does not save your password: it creates a
    personal access token named "Android app (<phone model>, <date>)" for your account and keeps only
    that token. Log out in the app deletes the token on the Hub; an admin can also delete it in the
-   token list (User Accounts & Access Control), where each token shows its owner. A new password
+   token list (**Settings**, **Users and access**, **Access tokens**), where each token shows its owner. A new password
    does not log the app out: to lock out a lost phone, delete its token there. An operator account
    can hold 10 tokens; logging in again replaces the app's own token. If the app reports that
    `config/tokens.json` cannot be read, an admin moves it aside with `POST /api/auth/tokens-reset`
@@ -381,7 +385,7 @@ python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
    stays as `config/tokens.json.bad` until the next reset; delete it over SSH once looked at.
 
 > [!IMPORTANT]
-> **Authentication is off after install.** Until you turn it on, every device on your network is admin on the Hub's API and web UI (port 8089): it can change the configuration, install updates and send any command. Turn it on in the web UI: **System** page, **User Accounts & Access Control**, enter an admin user name and password, tick **Require authentication** and save. Then use a personal access token for Home Assistant and scripts (`docs/API.md`, section 11). Commands sent over MQTT always run as admin, so the MQTT broker must be protected too (`docs/API.md`, section 8.1), and the Logitech protocol port 8088 (off by default) has no authentication at all.
+> **Authentication is off after install.** Until you turn it on, every device on your network is admin on the Hub's API and web UI (port 8089): it can change the configuration, install updates and send any command. Turn it on in the web app: **Settings**, **Users and access**, set up the **Administrator account** (name and password), then switch on **Require sign-in** and confirm with **Turn on**. In the legacy web UI (`/index.html`) it is on the **System** page, **User Accounts & Access Control**. Then use a personal access token for Home Assistant and scripts (`docs/API.md`, section 11). Commands sent over MQTT always run as admin, so the MQTT broker must be protected too (`docs/API.md`, section 8.1), and the Logitech protocol port 8088 (off by default) has no authentication at all.
 
 ### Hub on no network
 When the Hub cannot join its Wi-Fi any more (a new router, a changed password) and the web UI is out
@@ -420,10 +424,10 @@ To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are 
 - **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
 - **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
 - **From the backup of the switch**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
-  1. In the web UI, download the full backup bundle (**Backup & Restore**). It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
+  1. In the web app, download the full backup bundle (**Settings**, **Backup**, **Full backup**, **Download**; **Backup & Restore** in the legacy web UI). It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
   2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
   3. Switch again: `python tools/install_kernel6.py <hub-ip>`. It copies the files from the stock system and deploys Harmony-NG.
-  4. Import the bundle in the web UI and install your plugins again.
+  4. Restore the bundle in the web app (**Settings**, **Backup**, **Restore**) and install your plugins again.
 
 ### Restore Stock with Full Configuration
 On a **stock-kernel** Hub, to restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs Harmony-NG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the Harmony-NG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay. On a **Linux 6.18** Hub, `restore_stock.py` is not used—use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` instead.

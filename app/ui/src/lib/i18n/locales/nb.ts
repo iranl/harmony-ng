@@ -3006,6 +3006,8 @@ const nb: Catalog = {
     licences_failed: 'Kunne ikke laste inn lisensene: {error}',
     support: 'Støtte',
     support_hint: 'Spørsmål og feilrapporter, på GitHub',
+    legacy_ui: 'Gammelt nettgrensesnitt',
+    legacy_ui_hint: 'Hubens tidligere grensesnitt, beholdt mens denne appen erstatter det',
   },
   errors: {
     generic: 'Noe gikk galt: {error}',

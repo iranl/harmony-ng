@@ -282,7 +282,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 
@@ -486,8 +486,9 @@ need USB or SSH and exist only in the desktop app.
    Python scripts into the Rust library one at a time, each tested on a Hub and a remote before
    its script is retired.
 
-The legacy web UI stays the default until the new app has every function it has, then it and
-`frontend/` are retired.
+The new app is the Hub's default web UI: `/` is redirected to `/app/`. The legacy web UI stays
+at `/index.html` (and at `/` on a Hub without the app) until the new app has every function it
+has, then it and `frontend/` are retired.
 
 ## 18. Do and don't
 

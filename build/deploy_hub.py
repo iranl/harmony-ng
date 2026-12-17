@@ -583,8 +583,8 @@ class HubDeployer:
     def build_web(self) -> bool:
         """In the source repository, build the web UI into payload/www before anything on the Hub
         changes: a failed build stops the deploy with the Hub as it was, its services running. The
-        new app (www/app) only warns when it fails: the legacy web UI is the default, and a web UI
-        deployed without the app removes the Hub's (deploy_webui_files). False when the web UI
+        new app (www/app) only warns when it fails: a web UI deployed without the app removes the
+        Hub's (deploy_webui_files), and the Hub then serves the legacy web UI at / again. False when the web UI
         build failed."""
         if self.www_dir != self.repo_root / "payload" / "www" or not (self.repo_root / "frontend").is_dir():
             return True
