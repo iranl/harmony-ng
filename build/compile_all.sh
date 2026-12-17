@@ -185,6 +185,8 @@ check_needed() {
     needed=$("$READELF" -d "$1" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/' | tr '\n' ' ')
     case "$needed" in
         "$2"|"$2""ld-uClibc.so.1 ") ;;
+        # a host build: glibc before 2.40 (e.g. Ubuntu 24.04) also links its dynamic loader
+        "$2"ld-linux-*.so.[0-9]" ") [ "$HOST_BUILD" = 1 ] || { echo "[!] $1 needs '$needed', not '$2'" >&2; exit 1; } ;;
         *)
             echo "[!] $1 needs '$needed', not '$2'" >&2
             exit 1
