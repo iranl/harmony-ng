@@ -1,0 +1,495 @@
+/* The real compositor with a controlled clock and a fake page flip. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+#include "remote_test_icon.h"
+
+#include "remote/remote_fb.h"
+#include "remote/remote_transition.h"
+#include "remote/remote_ui.h"
+#include "remote/remote_ui_scroll.h"
+
+enum { PIXELS = FB_WIDTH * FB_HEIGHT, TOP = 35 * FB_WIDTH };
+static uint16_t a[PIXELS], b[PIXELS], out[PIXELS], other[PIXELS], shown[PIXELS];
+static uint64_t now = 1000;
+static int presents;
+static bool can_flip = true, fail_next;
+
+uint64_t __wrap_get_monotonic_ms(void) { return now; }
+bool __wrap_fb_can_animate(void) { return can_flip; }
+
+bool __wrap_fb_present(const uint16_t *frame, bool pace) {
+    assert(g_screen_on && g_fb_mem);
+    assert(pace == can_flip);
+    memcpy(shown, frame, FB_SIZE);
+    presents++;
+    if (fail_next) {
+        fail_next = false;
+        can_flip = false;
+    }
+    return can_flip;
+}
+
+static void compositor(void) {
+    for (int i = 0; i < PIXELS; i++) {
+        a[i] = (uint16_t)(i * 7);
+        b[i] = (uint16_t)(i * 19);
+    }
+    for (int t = TRANSITION_PUSH; t <= TRANSITION_ARRIVE; t++) {
+        int previous = 0;
+        for (int ms = 0; ms <= 240; ms++) {
+            int p = transition_progress(t, ms);
+            assert(p >= previous && p <= 256);
+            previous = p;
+        }
+        assert(previous == 256 && transition_progress(t, 0) == 0);
+        transition_compose(t, a, b, out, -1);
+        if (t == TRANSITION_REVEAL || t == TRANSITION_ARRIVE) assert(!memcmp(out, a, FB_SIZE));
+        else assert(!memcmp(out, b, 2 * TOP) && !memcmp(out + TOP, a + TOP, FB_SIZE - 2 * TOP));
+        transition_compose(t, a, b, out, 257);
+        assert(!memcmp(out, b, FB_SIZE));
+    }
+    for (int p = 0; p <= 256; p++) {
+        transition_compose(TRANSITION_PUSH, a, b, out, p);
+        transition_compose(TRANSITION_POP, b, a, other, 256 - p);
+        assert(!memcmp(out + TOP, other + TOP, FB_SIZE - 2 * TOP));
+        transition_compose(TRANSITION_RISE, a, b, out, p);
+        transition_compose(TRANSITION_LOWER, b, a, other, 256 - p);
+        assert(!memcmp(out + TOP, other + TOP, FB_SIZE - 2 * TOP));
+        assert(!memcmp(out, b, 2 * TOP));
+    }
+    transition_compose(TRANSITION_REVEAL, a, b, out, 210);
+    assert(!memcmp(out, b, 100 * FB_WIDTH * sizeof(*out)));
+    assert(memcmp(out + 280 * FB_WIDTH, b + 280 * FB_WIDTH, 40 * FB_WIDTH * sizeof(*out)));
+    transition_compose(TRANSITION_RISE, a, b, out, 128);
+    assert(out[177 * FB_WIDTH + 3] == b[TOP + 3]);
+    assert(out[TOP + 8] == a[TOP + 28 * FB_WIDTH + 8]);
+}
+
+static void paint(transition_t want, const uint16_t *target) {
+    transition_t t = transition_prepare(screen_place());
+    assert(t == want);
+    memcpy(g_backbuffer, target, FB_SIZE);
+    if (t != TRANSITION_NONE) transition_play(t);
+}
+
+static void playback(void) {
+    g_key_hint_pending = false;
+    g_screen_dirty = false;
+    g_fb_mem = shown;
+    g_fb_size = FB_SIZE;
+    g_screen_on = true;
+    g_current_view = VIEW_ACTIVITIES;
+    transition_reset();
+    paint(TRANSITION_NONE, a);
+    g_current_view = VIEW_DEVICES;
+    paint(TRANSITION_PUSH, b);
+    assert(presents == 1 && transition_active() && memcmp(shown, b, FB_SIZE));
+    now += 28;
+    transition_tick();
+    assert(presents == 2 && transition_active());
+
+    /* Interrupt from the pixels on the LCD, without skipping ahead to b. */
+    memcpy(other, shown, FB_SIZE);
+    g_current_view = VIEW_ACTIVITIES;
+    paint(TRANSITION_POP, a);
+    transition_compose(TRANSITION_POP, other, a, out, transition_progress(TRANSITION_POP, 12));
+    assert(!memcmp(out, shown, FB_SIZE));
+    now += 110;
+    paint(TRANSITION_POP, a); /* clock repaint does not restart the slide */
+    now += 90;
+    transition_tick();
+    assert(!transition_active() && !memcmp(shown, a, FB_SIZE));
+    int done = presents;
+    transition_tick();
+    assert(presents == done);
+
+    g_current_view = VIEW_DEVICE_BROWSER;
+    transition_hint_forward();
+    paint(TRANSITION_PUSH, b);
+    g_touch_is_down = true;
+    paint(TRANSITION_NONE, b);
+    assert(!transition_active());
+    g_touch_is_down = false;
+    g_current_view = VIEW_DEVICES;
+    transition_hint_back();
+    paint(TRANSITION_POP, a);
+    g_is_syncing_config = true;
+    paint(TRANSITION_NONE, b);
+    assert(!transition_active());
+    g_is_syncing_config = false;
+    paint(TRANSITION_NONE, a);
+
+    g_current_view = VIEW_GESTURES;
+    paint(TRANSITION_RISE, b);
+    g_current_view = VIEW_DEVICES;
+    transition_hint_back();
+    paint(TRANSITION_LOWER, a);
+    g_menu_open = true;
+    paint(TRANSITION_FADE, b);
+    done = presents;
+    transition_reset();
+    g_screen_on = false;
+    transition_tick();
+    assert(!transition_active() && presents == done);
+    g_menu_open = false;
+    g_screen_on = true;
+    paint(TRANSITION_NONE, a); /* wake with the complete destination */
+    g_current_view = VIEW_SETTINGS;
+    fail_next = true;
+    paint(TRANSITION_FADE, b);
+    assert(!transition_active() && !memcmp(shown, b, FB_SIZE));
+    g_current_view = VIEW_ACTIVITIES;
+    paint(TRANSITION_NONE, a); /* single-page LCD */
+}
+
+static void drag_frame(int dx) {
+    assert(transition_drag(dx));
+    g_screen_dirty = false;
+    assert(transition_prepare(screen_place()) == TRANSITION_FOLLOW);
+    transition_play(TRANSITION_FOLLOW);
+    assert(!transition_active()); /* no refresh while a finger is still */
+}
+
+static void drag(void) {
+    can_flip = true;
+    transition_reset();
+    g_touch_enabled = g_rf_link_connected = true;
+    g_touch_is_down = g_physical_nav_enabled = false;
+    g_key_hint_pending = false;
+    g_home_layout = HOME_LAYOUT_LIST;
+    g_activity_count = 1;
+    strcpy(g_activities[0].id, "42");
+    strcpy(g_activities[0].name, "Listen to music");
+    g_rf_device_count = 12;
+    for (int i = 0; i < g_rf_device_count; i++)
+        snprintf(g_rf_devices[i].name, sizeof(g_rf_devices[i].name), "Receiver %d", i);
+    g_current_view = VIEW_ACTIVITIES;
+    g_browse_dev = 3;
+    g_browse_sel = 5;
+    g_selected_activity = 0;
+    g_active_activity_id[0] = 0;
+    assert(transition_prepare(screen_place()) == TRANSITION_NONE);
+    render_frame();
+    memcpy(a, g_backbuffer, FB_SIZE);
+    ui_heading_t first = ui_heading();
+    render_adjacent_page(VIEW_DEVICE_BROWSER);
+    memcpy(b, g_backbuffer, FB_SIZE);
+    assert(g_current_view == VIEW_ACTIVITIES && g_browse_dev == 3 && g_browse_sel == 5);
+    g_touch_is_down = true;
+    assert(!transition_drag(32)); /* first page */
+    drag_frame(-120);
+    transition_compose(TRANSITION_PUSH, a, b, out, 128);
+    assert(!memcmp(shown + TOP, out + TOP, FB_SIZE - 2 * TOP));
+    assert(first.pages == 3);
+    assert(shown[first.y * FB_WIDTH + first.x + first.pitch/2 + 3] == RGB_TEAL);
+    assert(g_current_view == VIEW_ACTIVITIES && !g_is_switching_activity);
+    drag_frame(-34);
+    transition_compose(TRANSITION_PUSH, a, b, out, 36);
+    assert(!memcmp(shown + TOP, out + TOP, FB_SIZE - 2 * TOP));
+
+    g_touch_is_down = false;
+    transition_drag(0);
+    g_screen_dirty = false;
+    assert(transition_prepare(screen_place()) == TRANSITION_POP);
+    render_frame();
+    transition_play(TRANSITION_POP);
+    now += 240;
+    transition_tick();
+    assert(!transition_active() && !memcmp(shown + TOP, a + TOP, FB_SIZE - 2 * TOP));
+    assert(g_browse_dev == 3 && g_browse_sel == 5);
+
+    g_touch_is_down = true;
+    drag_frame(-120);
+    g_touch_is_down = false;
+    transition_drag(0);
+    open_device_browser();
+    transition_hint_forward();
+    g_screen_dirty = false;
+    assert(transition_prepare(screen_place()) == TRANSITION_PUSH);
+    render_frame();
+    transition_play(TRANSITION_PUSH);
+    /* A committed swipe continues past half way, never starts over. */
+    transition_compose(TRANSITION_PUSH, a, b, out,
+                       128 + (transition_progress(TRANSITION_PUSH, 24) + 1) / 2);
+    assert(!memcmp(shown + TOP, out + TOP, FB_SIZE - 2 * TOP));
+    now += 240;
+    transition_tick();
+    assert(!transition_active() && !memcmp(shown + TOP, b + TOP, FB_SIZE - 2 * TOP));
+
+    list_scroll_to(81);
+    assert(list_scroll_offset() == 81);
+    render_frame();
+    memcpy(b, g_backbuffer, FB_SIZE);
+    g_current_view = VIEW_SETTINGS;
+    render_adjacent_page(VIEW_DEVICE_BROWSER);
+    assert(!memcmp(g_backbuffer + TOP, b + TOP, FB_SIZE - 2 * TOP));
+    g_current_view = VIEW_DEVICE_BROWSER;
+    device_browser_activate(5);
+    assert(g_browse_dev == 5);
+    transition_reset();
+    assert(transition_prepare(screen_place()) == TRANSITION_NONE);
+    render_frame();
+    g_touch_is_down = true;
+    assert(!transition_drag(-110));
+    drag_frame(240);
+    assert(g_browse_dev == 5 && !memcmp(shown + TOP, b + TOP, FB_SIZE - 2 * TOP));
+    g_touch_is_down = false;
+    transition_drag(0);
+    assert(ui_go_back() && g_browse_dev == -1 && g_browse_sel == 5);
+    assert(transition_prepare(screen_place()) == TRANSITION_POP);
+    render_frame();
+    transition_play(TRANSITION_POP);
+    assert(list_scroll_offset() == 81 && !memcmp(shown + TOP, b + TOP, FB_SIZE - 2 * TOP));
+    g_touch_is_down = true;
+    drag_frame(87);
+    drag_frame(-62); /* crossing the starting point swaps neighbours */
+    assert(g_current_view == VIEW_DEVICE_BROWSER && list_scroll_offset() == 81);
+    g_is_ota_updating = true;
+    assert(!transition_drag(57) && transition_prepare(screen_place()) == TRANSITION_NONE);
+    g_is_ota_updating = false;
+    transition_reset();
+    g_touch_is_down = false;
+    g_current_view = VIEW_ACTIVITIES;
+    assert(transition_prepare(screen_place()) == TRANSITION_NONE);
+    g_touch_is_down = true;
+    g_home_layout = HOME_LAYOUT_CAROUSEL;
+    assert(!transition_drag(-42));
+    g_home_layout = HOME_LAYOUT_LIST;
+    fail_next = true;
+    drag_frame(-57);
+    assert(!can_flip && !memcmp(shown + TOP, a + TOP, FB_SIZE - 2 * TOP));
+    assert(!transition_drag(-52));
+    g_touch_is_down = false;
+}
+
+static void feedback(void) {
+    transition_reset();
+    g_touch_enabled = g_screen_on = can_flip = true;
+    g_current_view = VIEW_ACTIVITIES;
+    g_is_switching_activity = g_touch_is_down = false;
+    g_touch_down_x = 66;
+    g_touch_down_y = UI_CONTENT_Y + 16;
+    assert(transition_prepare(screen_place()) == TRANSITION_NONE);
+    render_frame();
+    memcpy(a, g_backbuffer, FB_SIZE);
+    g_touch_is_down = true;
+    ui_press_begin();
+    assert(transition_prepare(screen_place()) == TRANSITION_NONE);
+    render_frame();
+    assert(ui_press_was_drawn() && memcmp(g_backbuffer, a, FB_SIZE));
+    ui_press_cancel();
+    g_touch_is_down = false;
+    assert(transition_prepare(screen_place()) == TRANSITION_RELEASE);
+    render_frame();
+    transition_play(TRANSITION_RELEASE);
+    assert(transition_active() && memcmp(shown, a, FB_SIZE));
+    g_touch_is_down = true;
+    assert(transition_prepare(screen_place()) == TRANSITION_NONE && !transition_active());
+    render_frame();
+    g_touch_is_down = false;
+    g_is_switching_activity = true;
+    paint(TRANSITION_REVEAL, b);
+    assert(transition_active());
+    now += 95;
+    paint(TRANSITION_REVEAL, b);
+    now += 110;
+    g_screen_dirty = false;
+    transition_tick();
+    assert(!transition_active() && !memcmp(shown, b, FB_SIZE));
+    g_is_switching_activity = false;
+    g_current_view = VIEW_DEVICES;
+    paint(TRANSITION_ARRIVE, a);
+    transition_reset();
+    g_current_view = VIEW_ACTIVITIES;
+    paint(TRANSITION_NONE, b);
+    assert(!transition_active());
+}
+
+/* The selected icon must outlive the PNG cache, but not a transition.
+ * Compare the last frame against a direct draw, including after a pan error. */
+static void launch(void) {
+    char path[] = "/tmp/hng_mark_XXXXXX";
+    int fd = mkstemp(path);
+    assert(fd >= 0 && write(fd, k_png, sizeof(k_png)) == sizeof(k_png));
+    assert(close(fd) == 0);
+    g_current_view = VIEW_ACTIVITIES;
+    g_touch_is_down = false;
+    g_selected_activity = 0;
+    g_activity_count = 1;
+    strcpy(g_activities[0].id, "42");
+    strcpy(g_activities[0].icon_path, path);
+    memcpy(g_backbuffer, a, FB_SIZE);
+    assert(fb_activity_icon(85, 46, 70, path, true));
+    memcpy(b, g_backbuffer, FB_SIZE);
+    assert(memcmp(a, b, FB_SIZE));
+    for (int run = 0; run < 4; run++) {
+        int decodes, scales;
+        transition_reset();
+        g_screen_dirty = g_is_switching_activity = false;
+        can_flip = true;
+        g_home_layout = run % 2 ? HOME_LAYOUT_GRID : HOME_LAYOUT_LIST;
+        assert(transition_prepare(screen_place()) == TRANSITION_NONE);
+        render_frame();
+        strcpy(g_switching_target_id, "42");
+        g_is_switching_activity = true;
+        assert(transition_prepare(screen_place()) == TRANSITION_REVEAL);
+        memcpy(g_backbuffer, a, FB_SIZE);
+        assert(transition_stage_icon(path, 120, 81, 70));
+        fb_invalidate_png_cache(path);
+        fb_png_work_take(&decodes, &scales);
+        transition_play(TRANSITION_REVEAL);
+        assert(transition_active() && memcmp(shown, b, FB_SIZE));
+        now += 55;
+        if (run == 1) fail_next = true;
+        transition_tick();
+        if (run == 2) {
+            transition_reset(); /* blank during the move */
+            assert(!transition_active() && !transition_stage_icon(path, 120, 81, 70));
+        } else if (run == 3) {
+            strcpy(g_switching_target_id, "13"); /* Hub changed target */
+            assert(transition_prepare(screen_place()) == TRANSITION_REVEAL);
+            assert(!transition_stage_icon(path, 120, 81, 70));
+            memcpy(g_backbuffer, a, FB_SIZE);
+            transition_play(TRANSITION_REVEAL);
+            now += 240;
+            transition_tick();
+            assert(!transition_active() && !memcmp(shown, a, FB_SIZE));
+        } else {
+            if (run == 0) {
+                assert(transition_active() && memcmp(shown, b, FB_SIZE));
+                now += 240;
+                transition_tick();
+            }
+            assert(!transition_active() && !memcmp(shown, b, FB_SIZE));
+        }
+        fb_png_work_take(&decodes, &scales);
+        assert(!decodes && !scales);
+    }
+    /* The Hub can complete the request, or return to the previous activity
+     * and overwrite the target ID. Only the former can keep the mark. */
+    for (int success = 0; success <= 1; success++) {
+        transition_reset();
+        can_flip = true;
+        g_is_switching_activity = true;
+        strcpy(g_switching_target_id, "42");
+        strcpy(g_switching_target_name, "TV");
+        assert(transition_prepare(screen_place()) == TRANSITION_NONE);
+        memset(g_backbuffer, 0, FB_SIZE);
+        assert(fb_activity_icon(85, 46, 70, path, true));
+        uint16_t color = g_backbuffer[81 * FB_WIDTH + 120];
+        assert(color != 0);
+        g_is_switching_activity = false;
+        g_current_view = VIEW_DEVICES;
+        strcpy(g_active_activity_id, success ? "42" : "51");
+        strcpy(g_switching_target_id, g_active_activity_id);
+        assert(transition_prepare(screen_place()) == TRANSITION_ARRIVE);
+        memset(g_backbuffer, 0, FB_SIZE);
+        assert(!transition_stage_icon(path, 120, 130, 48));
+        transition_stage_name("TV", 158);
+        assert(fb_activity_icon(96, 106, 48, path, true));
+        memcpy(a, g_backbuffer, FB_SIZE);
+        fb_invalidate_png_cache(path);
+        int decodes, scales;
+        fb_png_work_take(&decodes, &scales);
+        g_screen_dirty = false;
+        transition_play(TRANSITION_ARRIVE);
+        assert((shown[81 * FB_WIDTH + 120] == color) == success);
+        now += 55;
+        transition_tick();
+        now += 160;
+        transition_tick();
+        assert(!transition_active() && !memcmp(shown, a, FB_SIZE));
+        fb_png_work_take(&decodes, &scales);
+        assert(!decodes && !scales);
+    }
+    transition_reset();
+    g_activities[0].icon_path[0] = g_switching_target_id[0] = 0;
+    g_is_switching_activity = false;
+    g_home_layout = HOME_LAYOUT_LIST;
+    assert(unlink(path) == 0);
+}
+
+static void pull_pad(void) {
+    transition_reset();
+    can_flip = g_touch_enabled = true;
+    g_current_view = VIEW_DEVICES;
+    strcpy(g_active_activity_id, "42");
+    g_rf_activity_count = 1;
+    strcpy(g_rf_activities[0].id, "42");
+    strcpy(g_rf_activities[0].name, "TV");
+    assert(transition_prepare(screen_place()) == TRANSITION_NONE);
+    render_frame();
+    memcpy(a, g_backbuffer, FB_SIZE);
+    render_adjacent_page(VIEW_GESTURES);
+    memcpy(b, g_backbuffer, FB_SIZE);
+    render_frame();
+
+    for (int run = 0; run < 3; run++) {
+        bool down = run == 2, cancel = !run;
+        int y = down ? UI_CONTENT_Y + 9 : FB_HEIGHT - 6;
+        int target = y + (down ? 105 : -105);
+        g_touch_is_down = true;
+        assert(gestures_touch_down(120, y));
+        assert(gestures_touch_move(120, target));
+        assert(transition_prepare(screen_place()) == TRANSITION_FOLLOW);
+        transition_play(TRANSITION_FOLLOW);
+        assert(g_current_view == (down ? VIEW_GESTURES : VIEW_DEVICES));
+        assert(!gestures_key_held() && !transition_active());
+        transition_compose(down ? TRANSITION_LOWER : TRANSITION_RISE, down ? b : a, down ? a : b,
+                           other, (105 * 256 + 285/2) / 285);
+        assert(!memcmp(shown + TOP, other + TOP, FB_SIZE - 2 * TOP));
+        g_touch_is_down = false;
+        transition_drag(0);
+        assert(gestures_touch_up(120, cancel ? y : target));
+        assert(!gestures_key_held());
+        assert(g_current_view == (run == 1 ? VIEW_GESTURES : VIEW_DEVICES));
+        transition_t t = transition_prepare(screen_place());
+        assert(t == (run == 1 ? TRANSITION_RISE : TRANSITION_LOWER));
+        render_frame();
+        transition_play(t);
+        g_screen_dirty = false;
+        now += 230;
+        transition_tick();
+        assert(!transition_active());
+        assert(!memcmp(shown + TOP, (run == 1 ? b : a) + TOP, FB_SIZE - 2 * TOP));
+    }
+    g_rf_activity_count = 0;
+    g_active_activity_id[0] = 0;
+    g_current_view = VIEW_ACTIVITIES;
+    transition_reset();
+}
+
+static void presses(void) {
+    g_touch_enabled = true;
+    g_physical_nav_enabled = false;
+    assert(!ui_key_focus());
+    g_touch_is_down = true;
+    g_touch_down_x = 12;
+    g_touch_down_y = 38;
+    assert(!ui_pressed(12, 38, 100, 48)); /* no SYN yet */
+    ui_press_begin();
+    assert(ui_pressed(12, 38, 100, 48) && !ui_pressed(12, 86, 100, 48));
+    g_current_view = VIEW_DEVICE_BROWSER;
+    assert(!ui_pressed(12, 38, 100, 48));
+    g_current_view = VIEW_ACTIVITIES;
+    ui_press_cancel();
+    assert(!ui_pressed(12, 38, 100, 48));
+    g_touch_enabled = false;
+    assert(ui_key_focus());
+}
+
+int main(void) {
+    compositor();
+    playback();
+    drag();
+    feedback();
+    launch();
+    pull_pad();
+    presses();
+    puts("[+] Remote motion: drag, reverse, commit, cancel, scroll preservation, pad drag, interrupt, repaint, wake, pan failure, switch, Hub result, icon lifetime, key release, presses");
+    return 0;
+}

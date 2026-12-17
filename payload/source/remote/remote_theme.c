@@ -255,8 +255,10 @@ void theme_load(const char *name) {
     set_font(&g_theme.font_main_xlarge, NULL, fonts, "main_xlarge");
     set_font(&g_theme.font_title_large, NULL, fonts, "title_large");
     set_font(&g_theme.font_title_xlarge, NULL, fonts, "title_xlarge");
+    set_font(&g_theme.font_display, NULL, fonts, "display");
     g_theme.font_main = g_theme.font_main_base;
     g_theme.font_title = g_theme.font_title_base;
+    g_theme.icon_light = cJSON_IsTrue(cJSON_GetObjectItem(root, "icon_light"));
     const cJSON *layout = cJSON_GetObjectItem(root, "layout");
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "grid") == 0) g_theme.layout = THEME_LAYOUT_GRID;
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "carousel") == 0) g_theme.layout = THEME_LAYOUT_CAROUSEL;

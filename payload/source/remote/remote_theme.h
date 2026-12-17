@@ -56,6 +56,8 @@ typedef struct {
     const font_aa_t *font_main_xlarge;
     const font_aa_t *font_title_large;
     const font_aa_t *font_title_xlarge;
+    const font_aa_t *font_display;
+    bool icon_light;          /* subtle light sampled from the activity icon */
     theme_layout_t layout;
     char wallpaper[96];        /* remote path of the wallpaper; empty: Classic's; "none": pal.bg */
     uint8_t line_art[3];       /* RGB the dark pixels of stock line art are drawn in: near-white on

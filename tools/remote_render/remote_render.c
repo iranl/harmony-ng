@@ -32,7 +32,7 @@ static void usage(void) {
         "  --language CODE   remote UI language (en, de, fr, nl, es, it, he)\n"
         "  --settings-page N settings subpage 0..9 (render)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
-        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|not-paired|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
+        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|not-paired|switching|power-off|ota|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
         "  --select N        selected list row (render)\n"
         "  --active ID       running activity ID\n"
         "  --theme NAME      theme in /data/themes under the root (default classic)\n"

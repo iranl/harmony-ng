@@ -76,7 +76,7 @@ void numpad_press(int n) {
 }
 
 void render_numpad_screen(void) {
-    fb_draw_text_aa(14, SETTINGS_HEADING_Y, tr(STR_NUMPAD), RGB_CYAN, &g_font_title);
+    ui_label(14, UI_CONTENT_Y, 212, 28, tr(STR_NUMPAD), &g_font_title, RGB_TEAL, false);
     uint64_t now = get_monotonic_ms();
     for (int n = 0; n < NUMPAD_KEYS; n++) {
         int x, y;
@@ -85,13 +85,19 @@ void render_numpad_screen(void) {
         bool confirming = (g_confirm_pending_rf_code == (int)code && now < g_confirm_pending_rf_deadline_ms);
         /* The selection shows only where the rocker drives the screen */
         bool sel = n == g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled);
-        fb_fill_rect(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, confirming ? g_theme.pal.warning_bg : (sel ? RGB_CARD_SEL : RGB_CARD));
-        fb_draw_rect(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, confirming ? RGB_YELLOW : (sel ? RGB_TEAL : g_theme.pal.outline));
+        bool pressed = ui_pressed(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H);
+        if (confirming) ui_confirm_key(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H);
+        else ui_cell(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, sel, pressed);
         const char *label = confirming ? tr(STR_CONFIRM_QUESTION) : (k_labels[n] ? k_labels[n] : tr(STR_NUMPAD_ENTER));
         const font_aa_t *font = confirming ? &g_font_main : (k_labels[n] ? &g_font_title : &g_font_main);
+        /* Single digits have the whole key to themselves. */
+        if (!confirming && k_labels[n]) {
+            const font_aa_t *big = g_theme.font_display ? g_theme.font_display : g_theme.font_title_xlarge;
+            if (big && big->height < NUMPAD_CELL_H - 4) font = big;
+        }
         char fit[24];
         fb_fit_text_aa(fit, sizeof(fit), label, font, NUMPAD_CELL_W - 6);
         int w = fb_text_width_aa(fit, font);
-        fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, fit, confirming ? RGB_YELLOW : RGB_WHITE, font);
+        fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, fit, confirming ? RGB_YELLOW : n == 11 ? RGB_TEAL : RGB_WHITE, font);
     }
 }

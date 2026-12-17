@@ -9,6 +9,7 @@
 #include "remote_ui.h"
 #include "remote_input.h"
 #include "remote_present.h"
+#include "remote_transition.h"
 #include "remote_ui_scroll.h"
 #include "harmony_version.h"
 #include "remote_migrate.h"
@@ -254,10 +255,15 @@ static int touch_scale(int v, int max, int out) {
 /* A touch that began while the screen faded to sleep only keeps it on: the whole touch, down to
  * the lift, goes to nothing else (no button, swipe, scroll or tap) */
 static bool s_touch_swallowed = false;
+static bool s_page_drag;
 
 /* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
  * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
+    ui_press_cancel();
+    bool was_drag = s_page_drag;
+    s_page_drag = false;
+    transition_drag(0);
     uint64_t ms = get_monotonic_ms();
     if (s_touch_swallowed) {
         s_touch_swallowed = false;
@@ -276,6 +282,13 @@ static void touch_released(void) {
         list_scroll_touch_up(g_touch_cur_x, g_touch_cur_y, ms)) {
         reset_idle_timer();
         g_screen_dirty = true;
+        return;
+    }
+    /* Returning to the original key after a page preview is cancellation,
+     * never a tap on the key the finger started on. */
+    if (was_drag && abs(g_touch_cur_x - g_touch_down_x) <= touch_tap_slop() &&
+        abs(g_touch_cur_y - g_touch_down_y) <= touch_tap_slop()) {
+        reset_idle_timer();
         return;
     }
     handle_screen_touch_tap(g_touch_cur_x, g_touch_cur_y);
@@ -660,9 +673,9 @@ int main(int argc, char **argv) {
         }
 
         struct timeval tv;
-        if (g_screen_on && (ui_scroll_settling() || g_screen_dirty)) {
+        if (g_screen_on && (ui_scroll_settling() || g_screen_dirty || transition_active())) {
             tv.tv_sec = 0;
-            tv.tv_usec = 0; /* draw now; settle frames are paced by fb_present() */
+            tv.tv_usec = 0; /* draw now; motion is paced by fb_present() */
         } else if (g_screen_on) {
             tv.tv_sec = 0;
             tv.tv_usec = 100000;
@@ -907,6 +920,9 @@ int main(int argc, char **argv) {
         theme_schedule_tick(time(NULL));
         if (g_screen_dirty && g_screen_on) {
             render_screen();
+        } else if (g_screen_on && sel == 0) {
+            /* A ready key or touch wins over the next flip. */
+            transition_tick();
         }
 
         frame_timing_poll();
@@ -1057,6 +1073,7 @@ int main(int argc, char **argv) {
                         (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
+                        ui_press_cancel();
                         s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
@@ -1116,8 +1133,10 @@ int main(int argc, char **argv) {
                         g_touch_down_x = g_touch_cur_x;
                         g_touch_down_y = g_touch_cur_y;
                         g_touch_down_ms = get_monotonic_ms();
+                        s_page_drag = false;
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
+                        ui_press_begin();
                         /* The gesture screen and the activity screen's handle take their touches
                          * whole: no list or page scrolls under them */
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
@@ -1130,9 +1149,18 @@ int main(int argc, char **argv) {
                         gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
+                        if (abs(g_touch_cur_x - g_touch_down_x) > touch_tap_slop() ||
+                            abs(g_touch_cur_y - g_touch_down_y) > touch_tap_slop()) ui_press_cancel();
                         screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
                         if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
                         if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                        int dx = g_touch_cur_x - g_touch_down_x;
+                        int dy = g_touch_cur_y - g_touch_down_y;
+                        int slop = touch_tap_slop();
+                        bool across = g_touch_down_y >= UI_CONTENT_Y && abs(dx) > slop &&
+                                      abs(dx) >= abs(dy) * 3 / 2 && !screen_btn_held() && !ui_scroll_active();
+                        if ((across || s_page_drag) && transition_drag(across ? dx + (dx > 0 ? -slop : slop) : 0))
+                            s_page_drag = true;
                     }
                 }
             }

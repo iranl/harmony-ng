@@ -107,51 +107,22 @@ static bool ota_load_meta(uint32_t tot_b, uint32_t crc, uint16_t *out_contig) {
 }
 
 void render_ota_overlay(void) {
-    /* Header */
-    fb_fill_rect(0, 0, FB_WIDTH, 34, RGB_HEADER);
-    fb_draw_text_aa(14, 9, tr(STR_OTA_TITLE), RGB_YELLOW, &g_font_title);
-    fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
-
-    int card_y = 52;
-
-    /* Title */
-    fb_draw_text_aa(8, card_y + 18, tr(STR_UPDATING_FIRMWARE), RGB_WHITE, &g_font_title);
-    fb_draw_text_aa(8, card_y + 40, tr(STR_RECEIVING_OVER_RF), RGB_TEXT_MUTED, &g_font_main);
-
-    /* Progress Stats */
-    char prog_str[48];
-    int pct = (g_ota_total_bytes > 0) ? (int)((g_ota_received_bytes * 100ULL) / g_ota_total_bytes) : 0;
+    ui_status_title(tr(STR_OTA_TITLE));
+    ui_label(10, 40, 220, 44, tr(STR_UPDATING_FIRMWARE), &g_font_title, RGB_WHITE, true);
+    ui_label(10, 84, 220, 38, tr(STR_RECEIVING_OVER_RF), &g_font_main, RGB_TEXT_MUTED, true);
+    int pct = g_ota_total_bytes ? (int)(g_ota_received_bytes * 100ULL / g_ota_total_bytes) : 0;
     if (pct > 100) pct = 100;
-    snprintf(prog_str, sizeof(prog_str), "Progress: %d%% (%u / %u KB)",
-             pct, g_ota_received_bytes / 1024, g_ota_total_bytes / 1024);
-    fb_draw_text_aa(8, card_y + 72, prog_str, RGB_YELLOW, &g_font_main);
-
-    char chunk_str[48];
-    snprintf(chunk_str, sizeof(chunk_str), "Chunks: %u / %u",
-             g_ota_received_chunks, g_ota_total_chunks);
-    fb_draw_text_aa(8, card_y + 96, chunk_str, RGB_TEXT_MUTED, &g_font_main);
-
-    /* Progress Bar */
-    int bar_x = 8;
-    int max_w = FB_WIDTH - 16;
-    int bar_w = (int)((pct * max_w) / 100);
-    fb_fill_rect(bar_x, card_y + 124, max_w, 10, RGB_BG);
-    fb_draw_rect(bar_x, card_y + 124, max_w, 10, g_theme.pal.outline);
-    if (bar_w > 0) {
-        fb_fill_rect(bar_x, card_y + 124, bar_w, 10, RGB_YELLOW);
-    }
-
-    fb_draw_text_aa(8, card_y + 148, tr(STR_DO_NOT_POWER_OFF), RGB_RED, &g_font_main);
-    fb_draw_text_aa(8, card_y + 172, tr(STR_KEEP_CLOSE_TO_HUB), RGB_TEXT_MUTED, &g_font_main);
-
-    /* Lock banner / stall indication */
-    fb_fill_rect(0, FB_HEIGHT - 30, FB_WIDTH, 30, RGB_HEADER);
-    uint64_t quiet_ms = (g_ota_last_packet_ms > 0) ? ms_since(get_monotonic_ms(), g_ota_last_packet_ms) : 0;
-    if (quiet_ms > 4000) {
-        fb_draw_text_aa(18, FB_HEIGHT - 22, "Waiting for Hub...", RGB_YELLOW, &g_font_main);
-    } else {
-        fb_draw_text_aa(18, FB_HEIGHT - 22, tr(STR_UPDATE_IN_PROGRESS), RGB_YELLOW, &g_font_main);
-    }
+    char value[64];
+    snprintf(value, sizeof(value), "%d%%   %u / %u KB", pct, g_ota_received_bytes / 1024, g_ota_total_bytes / 1024);
+    ui_label(12, 122, 216, 28, value, &g_font_main, RGB_TEAL, true);
+    ui_progress(159, g_ota_total_bytes ? pct : -1, RGB_TEAL);
+    snprintf(value, sizeof(value), "%u / %u", g_ota_received_chunks, g_ota_total_chunks);
+    ui_label(12, 166, 216, 24, value, g_theme.font_main_base, RGB_TEXT_MUTED, true);
+    ui_label(10, 194, 220, 44, tr(STR_DO_NOT_POWER_OFF), &g_font_main, RGB_YELLOW, true);
+    ui_label(10, 239, 220, 36, tr(STR_KEEP_CLOSE_TO_HUB), g_theme.font_main_base, RGB_WHITE, true);
+    uint64_t quiet_ms = g_ota_last_packet_ms ? ms_since(get_monotonic_ms(), g_ota_last_packet_ms) : 0;
+    ui_label(10, 277, 220, 40, tr(quiet_ms > 4000 ? STR_WAIT_FOR_HUB : STR_UPDATE_IN_PROGRESS),
+             g_theme.font_main_base, quiet_ms > 4000 ? RGB_YELLOW : RGB_TEXT_MUTED, true);
 }
 
 void remote_rf_set_power_mode(uint8_t mode) {

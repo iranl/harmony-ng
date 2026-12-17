@@ -20,8 +20,13 @@ static void check_badge(const char *text, bool rtl) {
 }
 void __real_fb_draw_text_aa(int, int, const char *, uint16_t, const font_aa_t *);
 void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t color, const font_aa_t *font) {
-    if (!checking_power && y == 9 && color == RGB_WHITE && quality.state != LINK_OK &&
-        !strchr(text, ':')) check_badge(text, true);
+    if (!checking_power && y == 18 && quality.state != LINK_OK && (color == RGB_RED || color == RGB_YELLOW)) {
+        check_badge(text, remote_lang_is_rtl());
+        header_layout_t l;
+        header_layout(&l);
+        assert(x >= l.link_x && x + fb_text_width_aa(text, font) <= FB_WIDTH && y + font->height <= UI_CONTENT_Y);
+        assert(color == (quality.state == LINK_NO_HUB ? RGB_RED : RGB_YELLOW));
+    }
     if (checking_power && expected_mode && !strcmp(text, expected_mode)) power_values++;
     __real_fb_draw_text_aa(x, y, text, color, font);
 }
@@ -83,6 +88,7 @@ int main(void) {
                 memcpy(before,g_backbuffer,FB_SIZE);
                 g_battery_display=BATTERY_DISPLAY_PERCENT;header_layout(&percent);
                 assert(icon.link_x==percent.link_x && icon.link_w==percent.link_w);
+                assert(icon.link_w == 15); /* even the longest localised warning leaves the page title intact */
                 reads=icons=numeric_pixels=0;memset(g_backbuffer,0,FB_SIZE);render_header();
                 assert(reads==1 && icons==0 && numeric_pixels>0);
                 for(int y=0;y<34;y++) for(int x=0;x<FB_WIDTH;x++)
@@ -109,9 +115,7 @@ int main(void) {
         g_language = lang;
         for (int i = 0; i < 4; i++) assert(!strcmp(tr(ids[i]), expected[lang][i]));
         for (int mode = 0; mode < BATTERY_DISPLAY_COUNT; mode++) {
-            char value[32];
-            snprintf(value, sizeof(value), "[ %s ]", expected[lang][mode + 2]);
-            expected_mode = value;
+            expected_mode = expected[lang][mode + 2];
             g_battery_display = mode;
             power_icons = power_values = reads = 0;
             render_settings_screen();

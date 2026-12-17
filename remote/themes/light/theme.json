@@ -10,13 +10,13 @@
     "text": "#1C1C1E",
     "text_muted": "#5B6270",
     "on_accent": "#FFFFFF",
-    "accent": "#0A64D6",
-    "success": "#1E9E52",
-    "danger": "#D93030",
+    "accent": "#0754B0",
+    "success": "#006236",
+    "danger": "#AC2231",
     "danger_dim": "#F6D5D5",
-    "warning": "#B7791F",
+    "warning": "#794400",
     "warning_bg": "#FFF3D6",
-    "info": "#0A64D6",
+    "info": "#0754B0",
     "header": "#E9EAEF",
     "status_bg": "#E9EAEF",
     "icon_well": "#F2F2F7",
@@ -31,7 +31,8 @@
     "main_xlarge": "fonts/main_xlarge.faa",
     "title": "fonts/title.faa",
     "title_large": "fonts/title_large.faa",
-    "title_xlarge": "fonts/title_xlarge.faa"
+    "title_xlarge": "fonts/title_xlarge.faa",
+    "display": "fonts/display.faa"
   },
   "layout": "list",
   "wallpaper": "none"

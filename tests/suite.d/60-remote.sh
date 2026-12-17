@@ -66,7 +66,7 @@ rm -rf "$HAPTIC_DIR"
 # leaving the Suspend page returns to its own Power item
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=fb_draw_text_aa,--wrap=fb_fill_rect,--wrap=execute_settings_action -lpthread -lm
+    -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=execute_settings_action -lpthread -lm
 SETTINGS_SCREENS_DIR="$(mktemp -d /tmp/hng_settings_screens.XXXXXX)"
 HARMONY_MOCK_DIR="$SETTINGS_SCREENS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_settings_screens"
 rm -rf "$SETTINGS_SCREENS_DIR"
@@ -138,3 +138,9 @@ mkdir -p "$BATTERY_HEADER_DIR/data/themes"
 cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
 HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
 rm -rf "$BATTERY_HEADER_DIR"
+
+# Drive complete and interrupted page transitions without waiting on a real LCD.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_motion" "$SCRIPT_DIR/test_remote_motion.c" \
+    "${REMOTE_TEST_SRCS[@]}" -Wl,--wrap=get_monotonic_ms,--wrap=fb_can_animate,--wrap=fb_present -lpthread -lm
+"$BUILD_DIR/test_remote_motion"

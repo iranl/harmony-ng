@@ -10,6 +10,8 @@ package OUT/<name>/ is what the remote reads from /data/themes/<name>/:
   theme.json                  palette, fonts, layout, wallpaper
   fonts/<role>.faa            fonts converted by the host renderer ("font")
   icons/<keyword>_small.png   activity icons, 40 px (list); <keyword>.png 70 px (activity screen)
+  controls/<command>.png      optional transport and navigation symbols (40 px)
+  settings/<symbol>.png       optional row symbols (20 px)
   stock/<path>                replacements for stock assets (status bar, menu and settings glyphs)
   LICENSES.md                 licences of the fonts and icon sets used
 
@@ -131,14 +133,16 @@ class Builder:
                 text, err = fetch(url, os.path.join(self.work, "svg", "licences", url.split("//", 1)[1].replace("/", "_")))
             if not text:
                 raise SystemExit(f"[-] {url}: {err}")
-            lines += [f"## {title} ({licence})", "", open(text, encoding="utf-8").read().strip(), ""]
-        with open(out, "w") as f:
+            with open(text, encoding="utf-8") as src:
+                lines += [f"## {title} ({licence})", "", src.read().strip(), ""]
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines))
 
 
 def build(name, cfg, out_root, builder, themes=THEMES):
     src_dir = os.path.join(themes, name)
-    sources = json.load(open(os.path.join(src_dir, "sources.json")))
+    with open(os.path.join(src_dir, "sources.json"), encoding="utf-8") as src:
+        sources = json.load(src)
     out = os.path.join(out_root, name)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
@@ -167,6 +171,16 @@ def build(name, cfg, out_root, builder, themes=THEMES):
     glyphs = sources.get("glyphs", {})
     for path, (src_id, icon, size) in glyphs.get("icons", {}).items():
         builder.icon(src_id, icon, size, glyphs.get("color"), os.path.join(out, "stock", path))
+    # The settings symbols are drawn at 20 px. Transport keys use a
+    # 2x master for the larger, icon-only layout as well as the 20 px grid.
+    for group, size in (("controls", 40), ("settings", 20)):
+        if not glyphs.get(group):
+            continue
+        for svg in sorted(os.listdir(os.path.join(THEMES, "icons", group))):
+            if svg.endswith(".svg"):
+                stem = svg[:-4]
+                builder.icon("custom", group + "/" + stem, size, glyphs.get("color"),
+                             os.path.join(out, group, stem + ".png"))
     for path, (w, h, colour) in sources.get("solid", {}).items():
         os.makedirs(os.path.dirname(os.path.join(out, "stock", path)), exist_ok=True)
         solid_png(os.path.join(out, "stock", path), w, h, colour)
@@ -194,7 +208,8 @@ def main():
     ap.add_argument("--themes", default=THEMES, help="directory of theme sources (default: remote/themes)")
     args = ap.parse_args()
 
-    cfg = json.load(open(os.path.join(HERE, "icon_sets.json")))
+    with open(os.path.join(HERE, "icon_sets.json"), encoding="utf-8") as src:
+        cfg = json.load(src)
     renderer = os.path.join(args.work, "remote_render")
     if subprocess.run([os.path.join(HERE, "build.sh"), renderer], stdout=subprocess.DEVNULL).returncode != 0:
         raise SystemExit("[-] Cannot build the host renderer (needs a C compiler)")
@@ -211,8 +226,9 @@ def main():
             with tarfile.open(os.path.join(args.tar, f"{name}.tar"), "w", format=tarfile.USTAR_FORMAT) as t:
                 for entry in sorted(os.listdir(os.path.join(args.out, name))):
                     t.add(os.path.join(args.out, name, entry), arcname=entry)
-            index.append({"id": name, "name": json.load(open(os.path.join(args.out, name, "theme.json"))).get("name", name)})
-        with open(os.path.join(args.tar, "index.json"), "w") as f:
+            with open(os.path.join(args.out, name, "theme.json"), encoding="utf-8") as src:
+                index.append({"id": name, "name": json.load(src).get("name", name)})
+        with open(os.path.join(args.tar, "index.json"), "w", encoding="utf-8") as f:
             json.dump(index, f)
 
 

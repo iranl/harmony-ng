@@ -289,6 +289,9 @@ typedef enum {
 
     STR_KEY_HINT_HOME_ACTIVITIES,
 
+    STR_ACTIVITY_OVERVIEW,
+    STR_WAIT_FOR_HUB,
+    STR_SYNC_CONTENTS,
     STR_COUNT
 } remote_str_id_t;
 

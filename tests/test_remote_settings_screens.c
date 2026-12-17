@@ -48,14 +48,14 @@ void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t fg, const f
 static struct { int y, h; } s_card[MAX_CARDS];
 static int s_cards;
 
-void __real_fb_fill_rect(int x, int y, int w, int h, uint16_t color);
-void __wrap_fb_fill_rect(int x, int y, int w, int h, uint16_t color) {
+void __real_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule);
+void __wrap_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule) {
     if (x == 8 && w == FB_WIDTH - 16 && s_cards < MAX_CARDS) {
         s_card[s_cards].y = y;
         s_card[s_cards].h = h;
         s_cards++;
     }
-    __real_fb_fill_rect(x, y, w, h, color);
+    __real_ui_row(x, y, w, h, focus, press, rule);
 }
 
 static int s_action = -2;
@@ -68,7 +68,7 @@ void __wrap_execute_settings_action(int idx) {
 
 static const char *page_name(int v) {
     static const char *names[] = { "categories", "config", "display", "touch", "power", "system", "update",
-                                   "factory reset", "reboot", "suspend" };
+                                   "factory reset", "reboot", "suspend", "schedule" };
     return v >= 0 && v < (int)(sizeof(names) / sizeof(names[0])) ? names[v] : "?";
 }
 
@@ -85,6 +85,15 @@ static void draw_page(int page) {
 
 static void check_text(int page, remote_lang_t lang) {
     for (int a = 0; a < s_boxes; a++) {
+        if (s_box[a].y < UI_CONTENT_Y || s_box[a].y + s_box[a].h > FB_HEIGHT) {
+            printf("[-] %s, %s: \"%s\" y %d..%d is off the page\n", remote_lang_code(lang), page_name(page),
+                   s_box[a].text, s_box[a].y, s_box[a].y + s_box[a].h);
+            s_fail = 1;
+        }
+        if (page >= SETTINGS_VIEW_FACTORY_RESET && page <= SETTINGS_VIEW_SUSPEND && strstr(s_box[a].text, "...")) {
+            printf("[-] %s, %s: incomplete warning \"%s\"\n", remote_lang_code(lang), page_name(page), s_box[a].text);
+            s_fail = 1;
+        }
         if (s_box[a].x < 0 || s_box[a].x + s_box[a].w > FB_WIDTH) {
             printf("[-] %s, %s: \"%s\" x %d..%d is off the screen\n", remote_lang_code(lang), page_name(page),
                    s_box[a].text, s_box[a].x, s_box[a].x + s_box[a].w);
@@ -125,24 +134,30 @@ int main(void) {
     snprintf(g_hub_ota_version, sizeof(g_hub_ota_version), "%s", "99.0.0");
     for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
         g_language = (remote_lang_t)lang;
-        for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_UPDATE; page++) {
-            draw_page(page);
-            check_text(page, (remote_lang_t)lang);
+        for (int size = RF_FONT_NORMAL; size <= RF_FONT_XLARGE; size++) {
+            g_font_size = size;
+            theme_apply_font_size(size);
+            for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_THEME_SCHEDULE; page++) {
+                draw_page(page);
+                check_text(page, g_language);
+            }
+            g_factory_reset_stage = 1;
+            draw_page(SETTINGS_VIEW_FACTORY_RESET);
+            check_text(SETTINGS_VIEW_FACTORY_RESET, g_language);
+            g_factory_reset_stage = 0;
         }
+        g_font_size = RF_FONT_NORMAL;
+        theme_apply_font_size(g_font_size);
         for (int activities = 0; activities <= 1; activities++) {
             g_home_key_activities = activities;
             draw_page(SETTINGS_VIEW_TOUCH);
             check_text(SETTINGS_VIEW_TOUCH, g_language);
-            char value[64];
-            snprintf(value, sizeof(value), "[ %s ]", tr(activities ? STR_ACTIVITIES : STR_DEVICES));
-            expect_text(value);
+            expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
             s_boxes = 0;
             render_key_hint();
             expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
         }
         g_home_key_activities = false;
-        draw_page(SETTINGS_VIEW_THEME_SCHEDULE);
-        check_text(SETTINGS_VIEW_THEME_SCHEDULE, (remote_lang_t)lang);
     }
     if (!s_fail) printf("[+] Settings pages: every text fits beside its value or badge, in every language\n");
     g_language = (remote_lang_t)0;

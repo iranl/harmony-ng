@@ -65,7 +65,7 @@ class BuildThemeCache(unittest.TestCase):
             pathlib.Path(cache).write_text("x")
             return cache, None
 
-        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text())
+        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text(encoding="utf-8"))
         builder = self.mod.Builder(cfg, str(self.work), "unused")
         themes = REPO_DIR / "remote" / "themes"
         with mock.patch.object(self.mod, "fetch", record), mock.patch.object(self.mod.subprocess, "run"):
@@ -82,11 +82,37 @@ class BuildThemeCache(unittest.TestCase):
             listed[rel] = digest
         for rel, digest in listed.items():
             self.assertEqual(hashlib.sha256((vendor / rel).read_bytes()).hexdigest(), digest, f"{rel} changed")
-        present = {str(p.relative_to(vendor)) for p in vendor.rglob("*") if p.is_file()} - {"SHA256SUMS"}
+        present = {p.relative_to(vendor).as_posix() for p in vendor.rglob("*") if p.is_file()} - {"SHA256SUMS"}
         self.assertEqual(present, set(listed), "files in the vendor folder and SHA256SUMS differ")
         needed = {u.split("//", 1)[1] for u in self.theme_urls()}
         self.assertEqual(sorted(needed - present), [], "files the themes need that are not vendored")
         self.assertEqual(sorted(present - needed), [], "vendored files no theme uses")
+
+    def test_display_fonts_and_symbols_reach_the_packaged_paths(self):
+        """Check the paths consumed by the remote, including each theme's own tint."""
+        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text(encoding="utf-8"))
+        builder = self.mod.Builder(cfg, str(self.work), "unused")
+        themes = REPO_DIR / "remote" / "themes"
+        out = self.work / "out"
+        for name in ("colourful", "dark", "light"):
+            with self.subTest(theme=name), mock.patch.object(self.mod.subprocess, "run") as run:
+                self.mod.build(name, cfg, str(out), builder, str(themes))
+                commands = [call.args[0] for call in run.call_args_list]
+                by_path = {pathlib.Path(cmd[cmd.index("-o") + 1]): cmd for cmd in commands}
+                package = out / name
+                manifest = json.loads((package / "theme.json").read_text(encoding="utf-8"))
+                for role in ("title_large", "title_xlarge", "display"):
+                    cmd = by_path[package / manifest["fonts"][role]]
+                    self.assertEqual(cmd[1], "font")
+                tint = json.loads((themes / name / "sources.json").read_text(encoding="utf-8"))["glyphs"]["color"]
+                for group, size, example in (("controls", "40", "play"), ("settings", "20", "language")):
+                    icons = themes / "icons" / group
+                    self.assertTrue((icons / (example + ".svg")).is_file())
+                    for src in icons.glob("*.svg"):
+                        cmd = by_path[package / group / (src.stem + ".png")]
+                        self.assertEqual(pathlib.Path(cmd[cmd.index("--svg") + 1]), src)
+                        self.assertEqual(cmd[cmd.index("--size") + 1], size)
+                        self.assertEqual(cmd[cmd.index("--color") + 1], tint)
 
     def test_vendored_file_used_without_network(self):
         with mock.patch.object(self.mod.urllib.request, "urlopen", self.fake_urlopen), \

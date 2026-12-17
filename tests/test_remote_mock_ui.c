@@ -64,6 +64,36 @@ static int file_exists(const char *path) {
     return stat(path, &st) == 0;
 }
 
+static void text_fit(void) {
+    char line[64], next[64];
+    const font_aa_t *f = &g_font_main;
+    int w = fb_text_width_aa("AVR-X1800H", f);
+    assert(fb_split_text(line, next, sizeof(line), "Denon AVR-X1800H", f, w, false) == 2);
+    assert(!strcmp(line, "Denon") && !strcmp(next, "AVR-X1800H"));
+    assert(fb_split_text(line, next, sizeof(line), "Audio/Video", f, fb_text_width_aa("Audio/", f), false) == 2);
+    assert(!strcmp(line, "Audio/") && !strcmp(next, "Video"));
+    assert(fb_split_text(line, next, sizeof(line), "HDMI2", f, w, false) == 1);
+    assert(!strcmp(line, "HDMI2"));
+    /* A label ending in real dots is still a complete label. */
+    w = fb_text_width_aa("Joining...", f);
+    assert(fb_split_text(line, next, sizeof(line), "WiFi Joining...", f, w, false) == 2);
+    assert(!strcmp(next, "Joining..."));
+    const char *raw = "\xd7\x91\xd7\x91\xd7\x91\xd7\x91";
+    w = fb_text_width_aa("\xd7\x91\xd7\x91", f);
+    assert(fb_split_text(line, next, sizeof(line), raw, f, w, true) == 2);
+    assert(strlen(line) == 4 && !strcmp(next, raw + 4));
+    /* Small buffers, a missing UTF-8 continuation and a width below one glyph. */
+    for (size_t n = 1; n <= sizeof(line); n++) {
+        for (int i = 0; i < 80; i++) {
+            const char *text = i % 2 ? "Subtitles" : "TV / \xd7\x91\xd7";
+            fb_split_text(line, next, n, text, f, i, true);
+            assert(strlen(line) < n && strlen(next) < n);
+            assert(fb_text_width_aa(line, f) <= i && fb_text_width_aa(next, f) <= i);
+        }
+    }
+    puts("[+] Remote labels: intact models, punctuation, dots, RTL and small buffers");
+}
+
 int main(void) {
     printf("[*] Running Headless Remote UI Engine Mock Test...\n");
 
@@ -86,6 +116,17 @@ int main(void) {
     fb_fill_rect(0, 2, -1, 1, 0xffff);
     assert(g_backbuffer[2 * FB_WIDTH] == 0x1234);
     assert(g_backbuffer[2 * FB_WIDTH + 3] == 0);
+    fb_clip_reset();
+
+    text_fit();
+    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+    fb_clip_rows(31, 35);
+    fb_light(20, 32, 80, 40, 0xffff, 32);
+    fb_light(INT_MIN, INT_MAX, 640, 640, 0xffff, 32);
+    fb_light(0, 0, 0, INT_MAX, 0xffff, 32);
+    assert(g_backbuffer[32 * FB_WIDTH + 20] == 0xffff);
+    for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++)
+        if (i / FB_WIDTH < 31 || i / FB_WIDTH >= 35) assert(!g_backbuffer[i]);
     fb_clip_reset();
 
     /* Compare the optimized fill to a per-pixel coverage reference. */
@@ -758,16 +799,16 @@ int main(void) {
         assert(transition_between(home, screen_place()) == TRANSITION_NONE);
         g_link_panel_open = false;
 
-        /* A slide halfway: the old screen's right half, then the new screen's left half;
+        /* A slide halfway: the page underneath travels one third as far as the new page;
            the status bar is the new screen's */
         static uint16_t from[FB_WIDTH * FB_HEIGHT], to[FB_WIDTH * FB_HEIGHT], out[FB_WIDTH * FB_HEIGHT];
         for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) { from[i] = (uint16_t)(i % FB_WIDTH); to[i] = (uint16_t)(0x8000 | (i % FB_WIDTH)); }
         transition_compose(TRANSITION_PUSH, from, to, out, 128);
         assert(out[10 * FB_WIDTH + 5] == to[10 * FB_WIDTH + 5]);
-        assert(out[200 * FB_WIDTH + 0] == from[200 * FB_WIDTH + 120]);
+        assert(out[200 * FB_WIDTH + 0] == from[200 * FB_WIDTH + 40]);
         assert(out[200 * FB_WIDTH + 120] == to[200 * FB_WIDTH + 0]);
         transition_compose(TRANSITION_POP, from, to, out, 128);
-        assert(out[200 * FB_WIDTH + 0] == to[200 * FB_WIDTH + 120]);
+        assert(out[200 * FB_WIDTH + 0] == to[200 * FB_WIDTH + 40]);
         assert(out[200 * FB_WIDTH + 120] == from[200 * FB_WIDTH + 0]);
         for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) { from[i] = 0x0000; to[i] = 0xFFFF; }
         transition_compose(TRANSITION_FADE, from, to, out, 256);
@@ -815,7 +856,15 @@ int main(void) {
         device_browser_activate(0);
         assert(g_browse_dev == 0 && g_browse_sel == 0 && browser_item_count() == 2 && browser_cmd(0) == &g_rf_dev_cmds[0]);
         assert(ui_go_back() && g_browse_dev == -1);
-        printf("[+] Back: one level up by swipe or key, no Back rows, device name as a heading\n");
+        device_browser_activate(0);
+        tap(21, UI_CONTENT_Y + 14);
+        assert(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1);
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = SETTINGS_VIEW_DISPLAY;
+        tap(90, UI_CONTENT_Y + 14);
+        assert(g_settings_subview == SETTINGS_VIEW_CATEGORIES && g_selected_category == 1);
+        open_device_browser();
+        printf("[+] Back: one level up by swipe, heading or key, no Back rows\n");
     }
 
     /* 15. Free-scrolling lists and device rows on the running activity's card */
@@ -830,6 +879,7 @@ int main(void) {
         list_geom_t g;
         assert(list_geometry(&g) && g.rows == 7 && g.count == MAX_RF_DEVICES && list_scroll_offset() == 0);
         int max = (MAX_RF_DEVICES - 7) * LIST_ROW_PITCH;
+        assert(g.row_pitch == LIST_ROW_PITCH && g.total_h - g.view_h == max);
 
         /* A slow drag moves the list with the finger and comes to rest with a row at the top */
         list_scroll_touch_down(120, 250, ms);
@@ -909,9 +959,13 @@ int main(void) {
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
         g_current_view = VIEW_DEVICES;
         assert(get_active_dev_cmd_count() == 0);
-        int ry = FB_HEIGHT - 8 - 2 * 30;
+        int ry = FB_HEIGHT - 8 - 2 * 40;
         assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry - 1) == -1);
-        tap(120, ry + 30 + 5);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry) == 2);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 39) == 2);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 40) == 1);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 80) == -1);
+        tap(120, ry + 40 + 5);
         assert(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == 1);
         assert(ui_go_back() && g_current_view == VIEW_DEVICES && g_browse_dev == -1);
 
@@ -927,7 +981,7 @@ int main(void) {
         g_home_layout = HOME_LAYOUT_CAROUSEL;
         snprintf(g_activities[0].id, sizeof(g_activities[0].id), "40001");
         g_selected_activity = 0;
-        int cry = UI_CONTENT_Y + HOME_PAGE_PITCH - 8 - 2 * 30;
+        int cry = UI_CONTENT_Y + HOME_PAGE_PITCH - 8 - 2 * 40;
         assert(home_card_device_at(cry + 5) == 2 && home_card_device_at(cry - 5) == -1);
         assert(home_activity_at(120, cry - 5) == 0);
         g_selected_activity = 1; /* not the running activity: its card has no device taps */
@@ -1285,6 +1339,25 @@ int main(void) {
     load_settings_conf(); /* The row itself must have saved the explicit zero. */
     assert(!g_home_key_activities);
     printf("[+] Home destination preference, both input paths, disabled keys and persistence passed\n");
+
+    /* Cancelling does not touch RF state. Two taps or two OK presses
+     * at the original position must never accept a destructive prompt. */
+    g_current_view = VIEW_PAIRING;
+    g_screen_on = g_touch_enabled = true;
+    g_pairing_state = 2;
+    g_unpair_confirm_active = false;
+    g_selected_pair_opt = 0;
+    int cy = pair_opt_y(0) + PAIR_ACTION_H / 2;
+    tap(120, cy);
+    assert(g_unpair_confirm_active && g_selected_pair_opt == 1);
+    assert(pair_opt_y(0) + PAIR_ACTION_H <= cy && pair_opt_y(1) + PAIR_ACTION_H / 2 == cy);
+    tap(120, cy);
+    assert(!g_unpair_confirm_active && g_selected_pair_opt == 0 && g_pairing_state == 2);
+    handle_navigation_key(148, 1);
+    assert(g_unpair_confirm_active && g_selected_pair_opt == 1);
+    handle_navigation_key(148, 1);
+    assert(!g_unpair_confirm_active && g_selected_pair_opt == 0 && g_pairing_state == 2);
+    puts("[+] Unpair defaults to Cancel on touch and hardware OK");
 
     free(g_fb_mem);
     printf("\n[+] ALL HEADLESS REMOTE UI CHECKS PASSED!\n");
