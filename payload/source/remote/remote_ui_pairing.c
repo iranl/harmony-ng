@@ -93,7 +93,9 @@ void render_pairing_screen(void) {
                                  searching ? STR_STOP_PAIRING : paired ? STR_UNPAIR_FROM_HUB : STR_START_PAIRING;
         bool down = ui_pressed(0, y, FB_WIDTH, PAIR_ACTION_H);
         bool selected = i == g_selected_pair_opt;
-        if (wipe) {
+        if (g_theme.glass_controls) {
+            ui_key(10, y, FB_WIDTH - 20, PAIR_ACTION_H, selected, down);
+        } else if (wipe) {
             if (g_has_wallpaper) fb_fill_rect(10, y, FB_WIDTH - 20, PAIR_ACTION_H, RGB_BG);
             if (selected || down) {
                 fb_light(10, y + PAIR_ACTION_H/2, 236, PAIR_ACTION_H/2, RGB_RED, down ? 10 : 5);
@@ -108,13 +110,15 @@ void render_pairing_screen(void) {
 }
 
 void render_not_paired_screen(void) {
-    fb_light(120, 72, 107, 42, RGB_TEAL, 5);
+    if (!g_theme.glass_controls) fb_light(120, 72, 107, 42, RGB_TEAL, 5);
     if (!blit_png_file(99, 51, 42, 42, "/opt/luadraws/appscommon/asset/pairing/connectHub.png"))
         fb_draw_cog(120, 72, RGB_TEAL);
     ui_label(10, 94, 220, 42, tr(STR_REMOTE_NOT_PAIRED), ui_display_font(), RGB_WHITE, true);
     ui_label(10, 136, 220, 25, tr(STR_CONNECT_WITH_HUB), &g_font_main, RGB_TEXT_MUTED, true);
     ui_label(10, 161, 220, 25, tr(STR_CONTROL_ACTS_DEVS), &g_font_main, RGB_TEXT_MUTED, true);
-    ui_row(10, 201, FB_WIDTH - 20, 52, true, ui_pressed(16, 190, FB_WIDTH - 32, 76), false);
+    bool pressed = ui_pressed(16, 190, FB_WIDTH - 32, 76);
+    if (g_theme.glass_controls) ui_key(10, 201, FB_WIDTH - 20, 52, true, pressed);
+    else ui_row(10, 201, FB_WIDTH - 20, 52, true, pressed, false);
     ui_label(22, 201, FB_WIDTH - 44, 52, tr(STR_PAIR_TO_HUB), &g_font_title, RGB_WHITE, true);
     /* The physical shortcut still works when the touch sensor does not. */
     ui_label(10, 264, 220, 50, tr(STR_HOLD_KEYS_TO_PAIR), &g_font_main, RGB_TEXT_MUTED, true);

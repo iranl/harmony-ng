@@ -22,6 +22,8 @@ extern "C" {
 #define SETTINGS_HEADING_Y 42 /* heading of a Settings page, below the status bar */
 #define SETTINGS_LIST_Y   66
 #define HDR_GEAR_W        34  /* touch width of the gear at the left of the status bar */
+#define HDR_BADGE_Y       18  /* warnings and the hit region below the signal */
+#define HDR_STATUS_Y      19  /* lower row of USB / timer / update icons */
 #define ACT_KEY_LONG_MS   800 /* Activities key held this long opens the menu */
 #define NAV_HOLD_REPEAT_MS 150 /* a held rocker moves the selection again this often */
 
@@ -29,8 +31,10 @@ extern "C" {
 typedef struct {
     int update_x, update_w;
     int nav_x, nav_w;
-    int link_x, link_w;
-    int sleep_x;          /* the sleep timer icon while a timer runs, else -1 */
+    int link_x, link_w;   /* signal or disconnected mark, beside the gear */
+    int badge_x, badge_w; /* translated warning below the signal, else -1 and 0 */
+    int battery_x, usb_x, sleep_x;
+    int clock_y;          /* lift clock and battery when secondary icons are present */
     link_quality_t link;
 } header_layout_t;
 
@@ -51,6 +55,8 @@ bool ui_panel_pressed(int x, int y, int w, int h);
 void ui_panel_heading(const char *title);
 /* The detail heading is also a way back, leaving all command rows available. */
 void ui_back_heading(const char *title, int width);
+/* Edge-lit surface for a single active target on an otherwise flat list. */
+void ui_highlight(int x, int y, int w, int h, uint16_t tint, bool pressed);
 void ui_confirm_key(int x, int y, int w, int h);
 void ui_key(int x, int y, int w, int h, bool focused, bool pressed);
 void ui_cell(int x, int y, int w, int h, bool focused, bool pressed);
@@ -61,7 +67,9 @@ void ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *fon
               uint16_t color, bool center);
 /* Coordinates of the status title and the moving page marker. */
 typedef struct {
-    int right, x, y, pitch, pages, marker;
+    int right, bottom; /* title fade area, mirrored about the LCD centre */
+    int x, y, pitch, pages;
+    int position;  /* 256 units per page, including a partially completed drag */
 } ui_heading_t;
 ui_heading_t ui_heading(void);
 void ui_blend_heading(const uint16_t *from, const uint16_t *to, ui_heading_t a, ui_heading_t b, int progress);
@@ -70,19 +78,21 @@ void render_frame(void);
 void render_screen(void);
 void render_header(void);
 void header_layout(header_layout_t *l);
-/* Page dots in the middle of the status bar: the pages of the running activity a swipe moves
- * between (its commands, then its number pad), as the carousel home's dots */
-#define PAGE_DOT_SIZE  6
+/* The active page gets a longer stroke within a fixed, centred track. */
+#define PAGE_DOT_SIZE  4
 #define PAGE_DOT_PITCH 10
-/* How many such pages there are (0 on any other screen, over Help or the Sleep Timer, or with no
- * activity running) and, in *current, the one shown (0 the commands, 1 the number pad) */
+#define PAGE_MARK_W    18
+#define PAGE_MARK_H    4
+void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_left, bool more_right);
+/* Number of reachable primary pages and the current zero-based stop.
+ * Overlays such as Help and the Sleep Timer suppress the track. */
 int activity_pages(int *current);
 int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
 int ui_screen_btn_row_h(void);
 int ui_list_row_h(void);
 int ui_list_row_pitch(void);
 int ui_list_page_size(void);
-/* Where the first dot goes, -1 when the status bar has no room left for them */
+/* Start of the centred track, or -1 if there is no room. */
 int page_dots_x(const header_layout_t *l, int pages);
 /* The name of the page shown, for the middle of the status bar like the stock "ACTIVITIES" and
  * "DEVICES" headers: NULL on screens without one and over Help or the Sleep Timer */

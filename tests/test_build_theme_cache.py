@@ -104,7 +104,25 @@ class BuildThemeCache(unittest.TestCase):
                 for role in ("title_large", "title_xlarge", "display"):
                     cmd = by_path[package / manifest["fonts"][role]]
                     self.assertEqual(cmd[1], "font")
-                tint = json.loads((themes / name / "sources.json").read_text(encoding="utf-8"))["glyphs"]["color"]
+                sources = json.loads((themes / name / "sources.json").read_text(encoding="utf-8"))
+                tint = sources["glyphs"]["color"]
+                categories = {p.stem for p in by_path if p.parent == package / "categories"}
+                self.assertEqual(bool(manifest.get("glass_controls")), name == "light")
+                if name == "light":
+                    self.assertEqual(categories, {"preferences", "display", "controls", "power", "system", "updates"})
+                    for icon in categories:
+                        cmd = by_path[package / "categories" / (icon + ".png")]
+                        self.assertEqual(cmd[cmd.index("--size") + 1], "28")
+                        self.assertNotIn("--color", cmd)  # preserve the original multi-colour artwork
+                    overrides = sources["keywords"]["colors"]
+                    self.assertLessEqual(overrides.keys(), set(cfg["keywords"]))
+                    for keyword in cfg["keywords"]:
+                        expected = overrides.get(keyword, sources["keywords"]["color"])
+                        for suffix in ("", "_small"):
+                            cmd = by_path[package / "icons" / f"{keyword}{suffix}.png"]
+                            self.assertEqual(cmd[cmd.index("--color") + 1], expected)
+                else:
+                    self.assertFalse(categories)
                 for group, size, example in (("controls", "40", "play"), ("settings", "20", "language")):
                     icons = themes / "icons" / group
                     self.assertTrue((icons / (example + ".svg")).is_file())

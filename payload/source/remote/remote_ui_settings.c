@@ -46,6 +46,7 @@ static void settings_list_rows(int count, int *card_h, int *spacing) {
     int max_h = (count > 0) ? ((318 - SETTINGS_LIST_Y - (count - 1) * gap) / count) : 36;
     int target_h = g_font_main.height + 14;
     int base_h = (count >= 9) ? 25 : ((count >= 8) ? 28 : ((count >= 7) ? 30 : ((count >= 6) ? 34 : 36)));
+    if (g_theme.glass_controls && count <= 5) base_h = 44;
     if (target_h < base_h) target_h = base_h;
     if (target_h > max_h) target_h = max_h;
     *card_h = target_h;
@@ -95,6 +96,7 @@ static bool setting_icon(int x, int y, int size, setting_icon_t icon) {
         snprintf(path, sizeof(path), "%s/%s.png", g_theme.dir, icon.symbol);
         if (blit_png_file(x, y, size, size, path)) return true;
     }
+    if (!icon.stock) return false;
     snprintf(path, sizeof(path), "/opt/luadraws/appscommon/asset/%s.png", icon.stock);
     return blit_png_file(x, y, size, size, path);
 }
@@ -127,13 +129,22 @@ void render_settings_categories(void) {
         { "settings/download", "footer/footermenu_sleeptimer" },
     };
 
+    static const char *const art[] = {
+        "categories/preferences", "categories/display", "categories/controls",
+        "categories/power", "categories/system", "categories/updates"
+    };
     bool rtl = remote_lang_is_rtl();
     bool ota = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
     for (int i = 0; i < 6; i++) {
         int y = SETTINGS_CAT_Y + i * (card_h + SETTINGS_CAT_GAP);
-        setting_row(y, card_h, i == g_selected_category, i == 5);
-        bool has_icon = setting_icon(rtl ? FB_WIDTH - 36 : 16, y + (card_h - 20)/2, 20, cat_icons[i]);
-        int inset = has_icon ? 47 : 16;
+        setting_row(y, card_h, i == g_selected_category, i == 5 || g_theme.glass_controls);
+        bool large = g_theme.glass_controls &&
+                     setting_icon(rtl ? FB_WIDTH - 40 : 12, y + (card_h - 28)/2, 28,
+                                  (setting_icon_t){art[i], NULL});
+        bool has_icon = large || setting_icon(rtl ? FB_WIDTH - 36 : 16, y + (card_h - 20)/2, 20, cat_icons[i]);
+        int inset = large ? 51 : has_icon ? 47 : 16;
+        if (g_theme.glass_controls && i < 5)
+            fb_fill_rect(rtl ? 12 : inset, y + card_h + 1, FB_WIDTH - inset - 12, 1, RGB_DIVIDER);
         const char *badge = i == 5 && ota ? tr(STR_DETAIL_FORMAT_UPDATE) :
                             i == 0 && g_update_config_available ? tr(STR_DETAIL_FORMAT_SYNC) : NULL;
         const font_aa_t *small = g_theme.font_main_base;
@@ -164,36 +175,105 @@ static void setting_heading(const char *text) {
     ui_back_heading(text, FB_WIDTH);
 }
 
-static void render_settings_items(const char *title, int count, const char **labels, const char values[][32], const uint16_t *val_colors, const setting_icon_t *icons, int sel_idx) {
+/* These are readouts of the same full-width tap targets. Only a genuine
+ * two-state preference gets a switch. Timeouts, Night mode, haptic length
+ * and other cycling values keep their labels. */
+typedef enum { VALUE, SWITCH_OFF, SWITCH_ON, BRIGHTNESS, SUBPAGE } setting_control_t;
+static setting_control_t toggle(bool on) { return on ? SWITCH_ON : SWITCH_OFF; }
+
+static void draw_switch(int x, int cy, bool on, bool rtl) {
+    /* The I/O marks keep the state readable on a dim LCD and mirror with
+     * the thumb. The whole row remains the touch target. */
+    uint16_t track = on ? RGB_TEAL : fb_mix(RGB_TEXT_MUTED, RGB_CARD, 7);
+    int thumb = x + (on != rtl ? 17 : 2);
+    int mark = x + (on != rtl ? 8 : 23);
+    fb_round(x, cy - 8, 32, 16, 3, track, track);
+    fb_round(thumb, cy - 6, 13, 12, 2, RGB_CARD, RGB_HEADER);
+    if (on) fb_fill_rect(mark, cy - 3, 1, 6, RGB_CARD);
+    else {
+        fb_round(mark - 3, cy - 3, 6, 6, 3, RGB_CARD, RGB_CARD);
+        fb_round(mark - 2, cy - 2, 4, 4, 2, track, track);
+    }
+}
+
+static void draw_brightness(int x, int cy, bool rtl) {
+    for (int i = 0; i < 5; i++) {
+        int dx = x + (rtl ? 4 - i : i) * 9;
+        uint16_t ink = i < g_brightness_val ? RGB_TEAL : RGB_CARD_BORDER;
+        fb_round(dx, cy - 4, 7, 8, 1, fb_mix(ink, RGB_CARD, 6), ink);
+    }
+}
+
+/* Keep custom theme IDs verbatim. The built-in labels fit at the base
+ * size even when the selected list size is XL. */
+static void schedule_label(char out[32], const char *name) {
+    if (!g_theme.glass_controls) {
+        fb_fit_text_aa(out, 32, name, &g_font_main, 85);
+        return;
+    }
+    if (!strcmp(name, "classic")) name = "Classic";
+    else if (!strcmp(name, "colourful")) name = "Colourful";
+    else if (!strcmp(name, "light")) name = "Light";
+    else if (!strcmp(name, "dark")) name = "Dark";
+    fb_fit_text_aa(out, 32, name, g_theme.font_main_base, 85);
+}
+
+static void render_settings_items(const char *title, int count, const char **labels,
+                                  const char values[][32], const uint16_t *val_colors,
+                                  const setting_icon_t *icons, const setting_control_t *controls) {
     setting_heading(title);
     int card_h, spacing;
     settings_list_rows(count, &card_h, &spacing);
     bool rtl = remote_lang_is_rtl();
+    bool glass = g_theme.glass_controls;
 
     for (int i = 0; i < count; i++) {
         int y = SETTINGS_LIST_Y + i * (card_h + spacing);
-        setting_row(y, card_h, i == sel_idx, i + 1 == count);
+        int cy = y + card_h / 2;
+        setting_row(y, card_h, i == g_selected_sub_item, i + 1 == count);
         bool icon = icons && setting_icon(rtl ? FB_WIDTH - 34 : 14, y + (card_h - 20)/2, 20, icons[i]);
-        int inset = icon ? 38 : 14;
-        int room = FB_WIDTH - inset - 14;
+        int inset = icon ? (glass ? 42 : 38) : 14;
+        int end = 14;
+        setting_control_t control = glass && controls ? controls[i] : VALUE;
+        if (control == SUBPAGE) {
+            fb_chevron(rtl ? 15 : FB_WIDTH - 16, cy, rtl, RGB_TEXT_MUTED);
+            end += 14;
+        }
+        int room = FB_WIDTH - inset - end;
         const char *value = values[i];
         const font_aa_t *vf = &g_font_main;
         const font_aa_t *lf = &g_font_main;
-        if (fb_text_width_aa(labels[i], lf) + 7 + fb_text_width_aa(value, vf) > room)
-            vf = g_theme.font_main_base;
+        int vw;
         char fit[96];
-        fb_fit_text_aa(fit, sizeof(fit), value, vf, room - 44);
-        int vw = fb_text_width_aa(fit, vf);
-        uint16_t tone = val_colors ? val_colors[i] : RGB_TEAL;
-        if (tone == RGB_GREEN) tone = RGB_TEAL;
-        if (tone == RGB_RED && !strcmp(value, tr(STR_DETAIL_OFF))) tone = RGB_TEXT_MUTED;
-        fb_draw_text_aa(rtl ? 14 : FB_WIDTH - 14 - vw, y + (card_h - vf->height)/2, fit, tone, vf);
+        if (control == SWITCH_ON || control == SWITCH_OFF) {
+            vw = 32;
+            draw_switch(rtl ? end : FB_WIDTH - end - vw, cy, control == SWITCH_ON, rtl);
+        } else if (control == BRIGHTNESS) {
+            vw = 43;
+            draw_brightness(rtl ? end : FB_WIDTH - end - vw, cy, rtl);
+        } else {
+            if (fb_text_width_aa(labels[i], lf) + 7 + fb_text_width_aa(value, vf) > room)
+                vf = g_theme.font_main_base;
+            fb_fit_text_aa(fit, sizeof(fit), value, vf, room - 44);
+            vw = fb_text_width_aa(fit, vf);
+            uint16_t tone = val_colors ? val_colors[i] : RGB_TEAL;
+            if (tone == RGB_GREEN) tone = RGB_TEAL;
+            if (tone == RGB_RED && !strcmp(value, tr(STR_DETAIL_OFF))) tone = RGB_TEXT_MUTED;
+            fb_draw_text_aa(rtl ? end : FB_WIDTH - end - vw, y + (card_h - vf->height)/2, fit, tone, vf);
+        }
         int width = room - vw - 7;
         if (fb_text_width_aa(labels[i], lf) > width) lf = g_theme.font_main_base;
         fb_fit_text_aa(fit, sizeof(fit), labels[i], lf, width);
         fb_draw_text_aa(rtl ? FB_WIDTH - inset - fb_text_width_aa(fit, lf) : inset,
                         y + (card_h - lf->height)/2, fit, RGB_WHITE, lf);
     }
+}
+
+static void setting_action(int y, int h, int i) {
+    if (g_theme.glass_controls) {
+        ui_key(8, y, FB_WIDTH - 16, h, i == g_selected_sub_item && ui_local_focus(),
+               ui_pressed(0, y, FB_WIDTH, h));
+    } else setting_row(y, h, i == g_selected_sub_item, i == 1);
 }
 
 /* Keep a warning to four short lines. Use the largest face that fits the
@@ -215,7 +295,7 @@ static void settings_message(const char *title, const char *a, const char *b,
 static void settings_decision(const char *accept, uint16_t color) {
     for (int i = 0; i < 2; i++) {
         int y = SETTINGS_CONFIRM_Y + i * (SETTINGS_CONFIRM_H + SETTINGS_CONFIRM_GAP);
-        setting_row(y, SETTINGS_CONFIRM_H, i == g_selected_sub_item, i == 1);
+        setting_action(y, SETTINGS_CONFIRM_H, i);
         ui_label(14, y, FB_WIDTH - 28, SETTINGS_CONFIRM_H, i ? accept : tr(STR_CANCEL),
                  &g_font_title, i ? color : RGB_WHITE, true);
     }
@@ -277,7 +357,7 @@ static void render_settings_update(void) {
         ui_label(14, SETTINGS_UPDATE_INFO_Y + 28 * i, FB_WIDTH - 28, 28, info[i], &g_font_main, tones[i], false);
     for (int i = 0; i < 2; i++) {
         int y = SETTINGS_UPDATE_Y + i * (SETTINGS_UPDATE_H + SETTINGS_UPDATE_GAP);
-        setting_row(y, SETTINGS_UPDATE_H, i == g_selected_sub_item, i == 1);
+        setting_action(y, SETTINGS_UPDATE_H, i);
         ui_label(14, y, FB_WIDTH - 28, SETTINGS_UPDATE_H, tr(i ? STR_CHECK_UPDATES : STR_PULL_FIRMWARE_OTA),
                  &g_font_title, !i && ota ? RGB_TEAL : RGB_WHITE, true);
     }
@@ -311,20 +391,30 @@ void render_settings_screen(void) {
                 { "settings/order", "footer/menu" },
                 { "settings/keypad", "footer/menu" },
             };
-            render_settings_items(tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, g_selected_sub_item);
+            const setting_control_t controls[5] = {
+                [4] = toggle(g_numpad_enabled)
+            };
+            render_settings_items(tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_THEME_SCHEDULE: {
             const char *labels[] = { tr(STR_THEME_MANUAL), tr(STR_THEME_AUTO),
                 tr(STR_THEME_DAY), tr(STR_THEME_NIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END) };
             char values[6][32] = {{0}};
-            fb_fit_text_aa(values[0], sizeof(values[0]), g_theme_manual, &g_font_main, 85);
+            schedule_label(values[0], g_theme_manual);
             snprintf(values[1], sizeof(values[1]), "%s", tr(g_theme_auto ? STR_THEME_ON : STR_THEME_OFF));
-            fb_fit_text_aa(values[2], sizeof(values[2]), g_theme_day, &g_font_main, 85);
-            fb_fit_text_aa(values[3], sizeof(values[3]), g_theme_night, &g_font_main, 85);
+            schedule_label(values[2], g_theme_day);
+            schedule_label(values[3], g_theme_night);
             snprintf(values[4], sizeof(values[4]), "%02d:00", g_night_start_hour);
             snprintf(values[5], sizeof(values[5]), "%02d:00", g_night_end_hour);
-            render_settings_items(tr(STR_DISPLAY_THEME), 6, labels, values, NULL, NULL, g_selected_sub_item);
+            static const setting_icon_t icons[6] = {
+                { "settings/theme", "hue/color" }, { "settings/sync", "footer/settings" },
+                { NULL, "hue/brightness" }, { NULL, "clock_small" },
+                { "settings/lights", "juniperHomeAutomation/lamp_on" }, { "settings/sunrise", "clock_small" }
+            };
+            const setting_control_t controls[6] = { [1] = toggle(g_theme_auto) };
+            render_settings_items(tr(STR_DISPLAY_THEME), 6, labels, values, NULL,
+                                  g_theme.glass_controls ? icons : NULL, controls);
             break;
         }
         case SETTINGS_VIEW_DISPLAY: {
@@ -364,7 +454,10 @@ void render_settings_screen(void) {
                 { "settings/cleanwake", "battery/level100" },
                 { "settings/type", "footer/settings" },
             };
-            render_settings_items(tr(STR_CAT_DISPLAY), 9, labels, values, cols, icons, g_selected_sub_item);
+            const setting_control_t controls[9] = {
+                [0] = BRIGHTNESS, [5] = SUBPAGE, [7] = toggle(g_clean_wake)
+            };
+            render_settings_items(tr(STR_CAT_DISPLAY), 9, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_TOUCH: {
@@ -395,7 +488,10 @@ void render_settings_screen(void) {
                 { "settings/vibration", "footer/gesture_cue" },
                 { "controls/home", "footer/wiihome" },
             };
-            render_settings_items(tr(STR_CAT_TOUCH), 6, labels, values, cols, icons, g_selected_sub_item);
+            const setting_control_t controls[6] = {
+                [0] = toggle(g_touch_enabled), [1] = toggle(g_cap_buttons_enabled), [3] = toggle(g_physical_nav_enabled)
+            };
+            render_settings_items(tr(STR_CAT_TOUCH), 6, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_POWER: {
@@ -431,7 +527,10 @@ void render_settings_screen(void) {
                 { NULL, "footer/footermenu_sleeptimer" },
                 { NULL, "battery/level100" },
             };
-            render_settings_items(tr(STR_CAT_POWER), 6, labels, values, cols, icons, g_selected_sub_item);
+            const setting_control_t controls[6] = {
+                [0] = toggle(g_gyro_enabled), [3] = toggle(g_power_debug), [SETTINGS_POWER_SUSPEND_ITEM] = SUBPAGE
+            };
+            render_settings_items(tr(STR_CAT_POWER), 6, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_SYSTEM: {
@@ -450,7 +549,10 @@ void render_settings_screen(void) {
                 { NULL, "home/power_icon" },
                 { "settings/restore", "footer/close" },
             };
-            render_settings_items(tr(STR_CAT_SYSTEM), 3, labels, values, cols, icons, g_selected_sub_item);
+            const setting_control_t controls[3] = {
+                SUBPAGE, SUBPAGE, SUBPAGE
+            };
+            render_settings_items(tr(STR_CAT_SYSTEM), 3, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_UPDATE:

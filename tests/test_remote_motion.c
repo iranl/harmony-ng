@@ -154,6 +154,43 @@ static void drag_frame(int dx) {
     assert(!transition_active()); /* no refresh while a finger is still */
 }
 
+/* The marker must match the finger in both directions. Only the title and
+ * the four marker rows may change. Rendering a marker cannot present a frame. */
+static void check_heading(ui_heading_t first, ui_heading_t next) {
+    assert(first.pages == 3 && first.position == 0 && next.position == 256);
+    int width = (first.pages - 1) * first.pitch + PAGE_MARK_W;
+    assert(first.x == (FB_WIDTH - width) / 2 && next.x == first.x);
+    int flips = presents, changes = 0;
+    for (int p = 0; p <= 256; p++) {
+        memcpy(g_backbuffer, b, TOP * sizeof(uint16_t));
+        ui_blend_heading(a, b, first, next, p);
+        assert(ui_heading().position == p);
+        int row = (first.y + 1) * FB_WIDTH;
+        if (p && memcmp(out + row, g_backbuffer + row, FB_WIDTH * sizeof(uint16_t))) changes++;
+        memcpy(out, g_backbuffer, TOP * sizeof(uint16_t));
+        memcpy(g_backbuffer, a, TOP * sizeof(uint16_t));
+        ui_blend_heading(b, a, next, first, 256 - p);
+        assert(ui_heading().position == p);
+        for (int y = 0; y < 35; y++) for (int x = 0; x < FB_WIDTH; x++) {
+            bool track = y >= first.y && y < first.y + PAGE_MARK_H && x >= first.x && x < first.x + width;
+            bool title = y < first.bottom && x >= FB_WIDTH - first.right && x < first.right;
+            int i = y * FB_WIDTH + x;
+            if (track) assert(out[i] == g_backbuffer[i]);
+            else if (!title) assert(out[i] == b[i] && g_backbuffer[i] == a[i]);
+        }
+    }
+    assert(changes > 100 && presents == flips);
+    /* A reversal before the first settle finishes starts at the displayed
+     * position, not at the first or second stop. */
+    memcpy(g_backbuffer, b, TOP * sizeof(uint16_t));
+    ui_blend_heading(a, b, first, next, 96);
+    ui_heading_t partial = ui_heading();
+    memcpy(other, g_backbuffer, TOP * sizeof(uint16_t));
+    memcpy(g_backbuffer, a, TOP * sizeof(uint16_t));
+    ui_blend_heading(other, a, partial, first, 128);
+    assert(ui_heading().position == 48 && presents == flips);
+}
+
 static void drag(void) {
     can_flip = true;
     transition_reset();
@@ -178,16 +215,18 @@ static void drag(void) {
     ui_heading_t first = ui_heading();
     render_adjacent_page(VIEW_DEVICE_BROWSER);
     memcpy(b, g_backbuffer, FB_SIZE);
+    check_heading(first, ui_heading());
     assert(g_current_view == VIEW_ACTIVITIES && g_browse_dev == 3 && g_browse_sel == 5);
     g_touch_is_down = true;
     assert(!transition_drag(32)); /* first page */
     drag_frame(-120);
     transition_compose(TRANSITION_PUSH, a, b, out, 128);
     assert(!memcmp(shown + TOP, out + TOP, FB_SIZE - 2 * TOP));
-    assert(first.pages == 3);
-    assert(shown[first.y * FB_WIDTH + first.x + first.pitch/2 + 3] == RGB_TEAL);
+    assert(ui_heading().position == 128);
+    assert(shown[(first.y + 1) * FB_WIDTH + first.x + first.pitch/2 + 3] == RGB_TEAL);
     assert(g_current_view == VIEW_ACTIVITIES && !g_is_switching_activity);
     drag_frame(-34);
+    assert(ui_heading().position == 36);
     transition_compose(TRANSITION_PUSH, a, b, out, 36);
     assert(!memcmp(shown + TOP, out + TOP, FB_SIZE - 2 * TOP));
 
@@ -200,6 +239,7 @@ static void drag(void) {
     now += 240;
     transition_tick();
     assert(!transition_active() && !memcmp(shown + TOP, a + TOP, FB_SIZE - 2 * TOP));
+    assert(ui_heading().position == 0);
     assert(g_browse_dev == 3 && g_browse_sel == 5);
 
     g_touch_is_down = true;
@@ -213,6 +253,7 @@ static void drag(void) {
     render_frame();
     transition_play(TRANSITION_PUSH);
     /* A committed swipe continues past half way, never starts over. */
+    assert(ui_heading().position > 128 && ui_heading().position <= 256);
     transition_compose(TRANSITION_PUSH, a, b, out,
                        128 + (transition_progress(TRANSITION_PUSH, 24) + 1) / 2);
     assert(!memcmp(shown + TOP, out + TOP, FB_SIZE - 2 * TOP));
@@ -220,6 +261,7 @@ static void drag(void) {
     transition_tick();
     assert(!transition_active() && !memcmp(shown + TOP, b + TOP, FB_SIZE - 2 * TOP));
 
+    assert(ui_heading().position == 256);
     list_scroll_to(81);
     assert(list_scroll_offset() == 81);
     render_frame();

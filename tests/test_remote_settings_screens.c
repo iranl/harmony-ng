@@ -48,13 +48,21 @@ void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t fg, const f
 static struct { int y, h; } s_card[MAX_CARDS];
 static int s_cards;
 
-void __real_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule);
-void __wrap_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule) {
+static void record_target(int x, int y, int w, int h) {
     if (x == 8 && w == FB_WIDTH - 16 && s_cards < MAX_CARDS) {
         s_card[s_cards].y = y;
         s_card[s_cards].h = h;
         s_cards++;
     }
+}
+void __real_ui_key(int x, int y, int w, int h, bool focus, bool press);
+void __wrap_ui_key(int x, int y, int w, int h, bool focus, bool press) {
+    record_target(x, y, w, h);
+    __real_ui_key(x, y, w, h, focus, press);
+}
+void __real_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule);
+void __wrap_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule) {
+    record_target(x, y, w, h);
     __real_ui_row(x, y, w, h, focus, press, rule);
 }
 
@@ -119,15 +127,7 @@ static void expect_text(const char *expected) {
     s_fail = 1;
 }
 
-int main(void) {
-    g_fb_size = FB_SIZE;
-    g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
-    if (!g_fb_mem) return 1;
-    g_screen_on = true;
-    g_touch_enabled = true;
-    g_rf_fd = -1;
-    snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "battery");
-
+static void check_settings_layout(void) {
     /* 1. Text fits, with every badge shown */
     g_update_config_available = true;
     g_update_ota_available = true;
@@ -194,6 +194,24 @@ int main(void) {
     }
     if (!tap_fail) printf("[+] Settings pages: every tap selects the card it lands on\n");
     s_fail |= tap_fail;
+}
+
+int main(void) {
+    g_fb_size = FB_SIZE;
+    g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
+    if (!g_fb_mem) return 1;
+    g_screen_on = true;
+    g_touch_enabled = true;
+    g_rf_fd = -1;
+    snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "battery");
+
+    /* Exercise both control styles in the asset-free mock too. */
+    bool original = g_theme.glass_controls;
+    for (int glass = 0; glass <= 1; glass++) {
+        g_theme.glass_controls = glass;
+        check_settings_layout();
+    }
+    g_theme.glass_controls = original;
 
     /* 3. Leaving the Suspend page */
     s_pass_actions = true;

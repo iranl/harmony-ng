@@ -9,13 +9,22 @@
     "display": { "source": "inter-semibold", "px": 23, "height": 29, "baseline": 23 }
   },
   "keywords": {
-    "set": "phosphor-bold", "map": "phosphor", "color": "#1C1C1E",
+    "set": "phosphor-bold", "map": "phosphor", "color": "#005698",
+    "colors": {
+      "apple": "#142940", "xbox": "#00733F", "switch": "#C52040", "ps": "#2044AE",
+      "shield": "#417000", "sonos": "#223F61", "roku": "#66249B", "netflix": "#BD1333",
+      "firetv": "#A84400", "watchtv": "#005CB6", "movie": "#964600", "music": "#AC226A",
+      "receiver": "#915000", "game": "#00735C", "projector": "#006890", "bluray": "#2752AD",
+      "light": "#996000", "power": "#B62C42", "night": "#55349A", "sunrise": "#AC4800",
+      "soundbar": "#87471C", "fireplace": "#B63424", "hifi": "#A44A00", "fan": "#006F76"
+    },
     "brands": { "sonos": ["custom", "sonos-bold"], "roku": ["custom", "roku-bold"] }
   },
   "glyphs": {
     "controls": true,
     "settings": true,
-    "color": "#1C1C1E",
+    "categories": true,
+    "color": "#0A5286",
     "icons": {
       "footer/settings.png": ["phosphor-bold", "gear-six", 22],
       "footer/help.png": ["phosphor-bold", "question", 22],
@@ -36,5 +45,5 @@
       "footer/menu.png": ["phosphor-bold", "squares-four", 20]
     }
   },
-  "solid": { "footer/toolbarBG.png": [240, 34, "#E9EAEF"] }
+  "solid": { "footer/toolbarBG.png": [240, 34, "#E1EFF9"] }
 }

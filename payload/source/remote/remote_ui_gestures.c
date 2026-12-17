@@ -345,7 +345,7 @@ void render_gestures_screen(void) {
     int cx = FB_WIDTH / 2;
     int shown = s_touch.shown;
     char themed[160];
-    if (!g_has_wallpaper) {
+    if (!g_has_wallpaper && !g_theme.glass_controls) {
         int mid = FB_HEIGHT - 40 - GESTURE_THEME_HAND / 2;
         fb_light(cx, mid, FB_WIDTH/2, 109, RGB_TEAL, 5);
     }

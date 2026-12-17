@@ -12,6 +12,7 @@ package OUT/<name>/ is what the remote reads from /data/themes/<name>/:
   icons/<keyword>_small.png   activity icons, 40 px (list); <keyword>.png 70 px (activity screen)
   controls/<command>.png      optional transport and navigation symbols (40 px)
   settings/<symbol>.png       optional row symbols (20 px)
+  categories/<name>.png       optional full-colour Settings categories (28 px)
   stock/<path>                replacements for stock assets (status bar, menu and settings glyphs)
   LICENSES.md                 licences of the fonts and icon sets used
 
@@ -165,6 +166,8 @@ def build(name, cfg, out_root, builder, themes=THEMES):
                 src_id, icon = kw.get("brands", {}).get(keyword) or cfg["brands"][keyword]
             # "tint" colours each keyword with its own colour from icon_sets.json
             colour = cfg["tint"][keyword] if kw.get("color") == "tint" else kw.get("color")
+            # A palette designed for a light surface can override individual marks.
+            colour = kw.get("colors", {}).get(keyword, colour)
             for size, suffix in ((LIST_ICON, "_small"), (HERO_ICON, "")):
                 builder.icon(src_id, icon, size, colour, os.path.join(out, "icons", f"{keyword}{suffix}.png"))
 
@@ -173,13 +176,15 @@ def build(name, cfg, out_root, builder, themes=THEMES):
         builder.icon(src_id, icon, size, glyphs.get("color"), os.path.join(out, "stock", path))
     # The settings symbols are drawn at 20 px. Transport keys use a
     # 2x master for the larger, icon-only layout as well as the 20 px grid.
-    for group, size in (("controls", 40), ("settings", 20)):
+    for group, size in (("controls", 40), ("settings", 20), ("categories", 28)):
         if not glyphs.get(group):
             continue
         for svg in sorted(os.listdir(os.path.join(THEMES, "icons", group))):
             if svg.endswith(".svg"):
                 stem = svg[:-4]
-                builder.icon("custom", group + "/" + stem, size, glyphs.get("color"),
+                # Category artwork carries its own colours and highlights.
+                tint = None if group == "categories" else glyphs.get("color")
+                builder.icon("custom", group + "/" + stem, size, tint,
                              os.path.join(out, group, stem + ".png"))
     for path, (w, h, colour) in sources.get("solid", {}).items():
         os.makedirs(os.path.dirname(os.path.join(out, "stock", path)), exist_ok=True)

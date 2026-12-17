@@ -1,6 +1,7 @@
 #include "remote_ui.h"
 #include "remote_config.h"
 #include "remote_fb.h"
+#include "remote_status_glyphs.h"
 #include "remote_power.h"
 #include "remote_rf.h"
 #include "remote_rf_ota.h"
@@ -68,7 +69,7 @@ void ui_clear_panel(void) {
 /* An empty list keeps its own page heading and status indicators. */
 void ui_empty(const char *title, const char *hint, const char *detail) {
     int cx = FB_WIDTH / 2, y = UI_CONTENT_Y + 70;
-    if (!g_has_wallpaper) fb_light(cx, y, 106, 62, RGB_TEAL, 4);
+    if (!g_has_wallpaper && !g_theme.glass_controls) fb_light(cx, y, 106, 62, RGB_TEAL, 4);
     for (int i = -1; i <= 1; i++) {
         uint16_t ink = i ? RGB_TEXT_MUTED : RGB_TEAL;
         fb_fill_rect(cx - 18, y + i*10 - 2, 4, 4, ink);
@@ -89,7 +90,8 @@ void ui_back_heading(const char *title, int width) {
     int h = SETTINGS_LIST_Y - UI_CONTENT_Y;
     bool rtl = remote_lang_is_rtl();
     bool down = ui_pressed(0, UI_CONTENT_Y, width, h);
-    if (down) fb_light(rtl ? width : 0, UI_CONTENT_Y + h/2, width, h/2, RGB_TEAL, 10);
+    if (down && g_theme.glass_controls) ui_highlight(0, UI_CONTENT_Y, width, h, RGB_TEAL, true);
+    else if (down) fb_light(rtl ? width : 0, UI_CONTENT_Y + h/2, width, h/2, RGB_TEAL, 10);
     fb_chevron(rtl ? width - 18 : 18, UI_CONTENT_Y + h/2, !rtl, down ? RGB_WHITE : RGB_TEAL);
     ui_label(rtl ? 12 : 34, UI_CONTENT_Y, width - 46, h, title,
              &g_font_title, down ? RGB_WHITE : RGB_TEAL, false);
@@ -101,14 +103,45 @@ void ui_scrim(void) {
         g_backbuffer[i] = fb_mix(g_backbuffer[i], RGB_BG, 23);
 }
 
-/* Colour and a single leading edge distinguish focus from a press.
- * No nested outlines or bevels on the 240 px wide display. */
+/* A fine reflection on the selected row. The colour belongs to the
+ * control, so the field behind idle rows stays flat during a scroll. */
+void ui_highlight(int x, int y, int w, int h, uint16_t tint, bool pressed) {
+    uint16_t face = tint == RGB_YELLOW ? g_theme.pal.warning_bg :
+                    tint == RGB_TEAL ? RGB_CARD_SEL : fb_mix(RGB_CARD, tint, 5);
+    if (pressed) face = fb_mix(face, tint, 6);
+    fb_fill_rect(x, y, w, h, face);
+    fb_fill_rect(x, y + 1, w, h * 2/5, fb_mix(face, RGB_CARD, 10));
+    fb_fill_rect(x, y, w, 1, pressed ? fb_mix(face, tint, 11) : RGB_CARD);
+    fb_fill_rect(x, y + h - 1, w, 1, pressed ? RGB_CARD : fb_mix(face, tint, 8));
+}
+
 void ui_confirm_key(int x, int y, int w, int h) {
-    fb_fill_rect(x, y, w, h, g_theme.pal.warning_bg);
+    if (g_theme.glass_controls) ui_highlight(x, y, w, h, RGB_YELLOW, false);
+    else fb_fill_rect(x, y, w, h, g_theme.pal.warning_bg);
     fb_fill_rect(x, y, 3, h, RGB_YELLOW);
 }
 
+/* Straight reflections on the key surfaces. Two solid fills avoid colour
+ * banding on RGB565. Reverse the highlight on contact. */
+static void glass_key(int x, int y, int w, int h, bool focused, bool pressed) {
+    uint16_t rim = pressed || focused ? RGB_TEAL : g_theme.pal.outline;
+    uint16_t face = pressed ? fb_mix(RGB_CARD_SEL, RGB_BLUE, 8) :
+                    focused ? RGB_CARD_SEL : RGB_CARD;
+    uint16_t lower = pressed ? fb_mix(face, RGB_CARD, 7) :
+                     focused ? fb_mix(face, RGB_BLUE, 2) : fb_mix(face, RGB_BG, 18);
+    int split = h * 2/5;
+    fb_round(x, y, w, h, 3, pressed || focused ? rim : RGB_CARD, rim);
+    fb_round(x+1, y+1, w-2, h-2, 2, face, face);
+    fb_fill_rect(x+1, y+split, w-2, h-split-2, lower);
+    fb_fill_rect(x+3, y+h-2, w-6, 1, pressed ? RGB_CARD : lower);
+    if (focused) fb_fill_rect(x+1, y+2, 2, h-4, RGB_TEAL);
+}
+
 void ui_key(int x, int y, int w, int h, bool focused, bool pressed) {
+    if (g_theme.glass_controls) {
+        glass_key(x, y, w, h, focused, pressed);
+        return;
+    }
     uint16_t surface = pressed ? fb_mix(RGB_CARD_SEL, RGB_TEAL, 13)
                      : focused ? fb_mix(RGB_CARD_SEL, RGB_TEAL, 4)
                      : fb_mix(RGB_CARD, RGB_WHITE, 2);
@@ -116,9 +149,13 @@ void ui_key(int x, int y, int w, int h, bool focused, bool pressed) {
     if (focused) fb_fill_rect(x, y + 2, 2, h - 4, RGB_TEAL);
 }
 
-/* Flush keys share one surface. Mark the gutters in the existing tap grid
+/* Themes with flush keys share one surface. Mark the gutters in the tap grid
  * with inset rules, reserving a brighter fill for a real press or focus. */
 void ui_cell(int x, int y, int w, int h, bool focused, bool pressed) {
+    if (g_theme.glass_controls) {
+        glass_key(x, y, w, h, focused, pressed);
+        return;
+    }
     if (pressed || focused) ui_key(x, y, w, h, focused, pressed);
     else if (g_has_wallpaper) fb_fill_rect(x, y, w, h, RGB_CARD);
     fb_fill_rect(x + 4, y + h + 1, w - 8, 1, RGB_DIVIDER);
@@ -130,7 +167,9 @@ void ui_row(int x, int y, int w, int h, bool focused, bool pressed, bool divider
     if (g_has_wallpaper) fb_fill_rect(x, y, w, h, RGB_CARD);
     if (pressed || focused) {
         int edge = remote_lang_is_rtl() ? x + w - 2 : x;
-        if (w >= FB_WIDTH - 20) {
+        if (g_theme.glass_controls) {
+            ui_highlight(x, y, w, h, RGB_TEAL, pressed);
+        } else if (w >= FB_WIDTH - 20) {
             fb_light(edge, y + h/2, w + 60, h/2 + 1, RGB_TEAL, pressed ? 14 : 8);
         } else {
             fb_fill_rect(x, y, w, h, pressed ? fb_mix(RGB_CARD_SEL, RGB_TEAL, 10) : RGB_CARD_SEL);
@@ -208,17 +247,16 @@ void show_notice(const char *msg, int duration_ms) {
     g_screen_dirty = true;
 }
 
-/* Right side of the status bar, laid out from the right edge: time, battery (icon or percentage), USB, RF link,
-   sleep timer, NAV indicator, update badge. The gear sits alone at the left. */
-#define HDR_Y 9
-
-#define LINK_BARS_W 15  /* four 3 px bars, 1 px apart */
-#define BATT_W      21  /* 19 px body and a 2 px terminal */
-#define SLEEP_ICON_W 13 /* a stopwatch: an 11 px dial, its button above */
-
-/* Bars, USB and battery stand on the clock's baseline and are no taller than its digits */
-#define HDR_GLYPH_H 9
-#define HDR_BASE    (HDR_Y + 11)  /* last row of the digits */
+/* Three independent groups. The gear and RF link stay on the left.
+ * The right group has an optional second line for USB, timer and updates.
+ * The title and its page track always share the physical centreline. */
+enum { HDR_Y = 9, STATUS_W = 15, STATUS_H = 13,
+       BATT_W = 21, BATT_H = 11 };
+_Static_assert(sizeof(status_battery) == BATT_W * BATT_H + 1, "battery mask has the wrong size");
+_Static_assert(sizeof(status_lost) == STATUS_W * STATUS_H + 1 &&
+               sizeof(status_silent) == sizeof(status_lost) && sizeof(status_timer) == sizeof(status_lost) &&
+               sizeof(status_usb) == sizeof(status_lost) && sizeof(status_update) == sizeof(status_lost),
+               "status masks must match the native icon slot");
 
 static const char *link_badge(const link_quality_t *q) {
     return q->state == LINK_NO_HUB ? tr(STR_NO_HUB) : q->state == LINK_HUB_SILENT ? tr(STR_HUB_SILENT) : NULL;
@@ -226,69 +264,75 @@ static const char *link_badge(const link_quality_t *q) {
 
 void header_layout(header_layout_t *l) {
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
-    int x = FB_WIDTH - 4 - fb_text_width_aa("00:00", hdr_font); /* time */
-    x -= 4 + BATT_W + 4;                                          /* battery */
-    if (strcmp(g_battery_info.powersource, "usb") == 0) x -= 2 + 18; /* USB */
     link_quality(get_monotonic_ms(), &l->link);
-    /* Keep the space for the page name stable when the link drops. The
-     * translated warning fits below the status icons, in the dots' row. */
-    l->link_w = LINK_BARS_W;
-    l->link_x = x - l->link_w;
-    x -= 4 + l->link_w;
-    l->sleep_x = -1;
-    if (ui_sleep_timer_running()) {
-        x -= 2 + SLEEP_ICON_W;
-        l->sleep_x = x;
-        x -= 4;
-    }
+    const char *badge = link_badge(&l->link);
+    l->badge_w = badge ? fb_text_width_aa(badge, hdr_font) : 0;
+    l->badge_x = badge ? HDR_GEAR_W : -1;
+    /* A long translation can use the gap after the 22px gear. */
+    if (l->badge_w > 56) l->badge_x -= 4;
+    l->link_w = STATUS_W;
+    l->link_x = badge ? l->badge_x + (l->badge_w - STATUS_W)/2 : HDR_GEAR_W + 4;
     l->nav_x = -1;
     l->nav_w = 0;
-    bool ota_avail = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
-    l->update_x = -1;
-    l->update_w = 18;
-    if (g_update_config_available || ota_avail) {
-        x -= 6 + l->update_w;
-        l->update_x = x;
-    }
+
+    int right = FB_WIDTH - 5;
+    l->battery_x = right - fb_text_width_aa("00:00", hdr_font) - 5 - BATT_W;
+    bool usb = !strcmp(g_battery_info.powersource, "usb");
+    bool sleep = ui_sleep_timer_running();
+    bool update = g_update_config_available ||
+                  (g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0);
+    int n = usb + sleep + update;
+    int pitch = STATUS_W + 7;
+    int x = (l->battery_x + right - (n * pitch - 7)) / 2;
+    l->clock_y = n ? 2 : HDR_Y;
+    l->usb_x = usb ? x : -1;
+    if (usb) x += pitch;
+    l->sleep_x = sleep ? x : -1;
+    if (sleep) x += pitch;
+    l->update_x = update ? x : -1;
+    l->update_w = STATUS_W;
 }
 
-/* The sleep timer icon: a stopwatch SLEEP_ICON_W wide standing on the baseline (bottom row) */
-static void draw_stopwatch(int x, int base, uint16_t col) {
-    /* an 11 px ring, row by row: the half widths of its outer and inner edge */
-    static const int8_t outer[11] = { 2, 4, 5, 5, 5, 5, 5, 5, 5, 4, 2 };
-    static const int8_t inner[11] = { -1, 2, 3, 4, 4, 4, 4, 4, 3, 2, -1 };
-    int cx = x + SLEEP_ICON_W / 2, top = base - 10;
-    for (int r = 0; r < 11; r++) {
-        int o = outer[r], i = inner[r];
-        if (i < 0) fb_fill_rect(cx - o, top + r, 2 * o + 1, 1, col);
-        else {
-            fb_fill_rect(cx - o, top + r, o - i, 1, col);
-            fb_fill_rect(cx + i + 1, top + r, o - i, 1, col);
+/* Small, palette-tinted coverage masks. Only called on the unclipped
+ * header. The normal connected state draws just the battery outline. */
+static void status_mask(int x, int y, int w, int h, const char *mask, uint16_t ink) {
+    if (x < 0 || x > FB_WIDTH - w || y < 0 || y > FB_HEIGHT - h) return;
+    for (int j = 0; j < h; j++) {
+        uint16_t *row = g_backbuffer + (y + j) * FB_WIDTH + x;
+        for (int i = 0; i < w; i++) {
+            char c = *mask++;
+            if (c == ' ') continue;
+            row[i] = c == '#' ? ink : fb_mix(row[i], ink, c == '*' ? 24 : c == '+' ? 16 : 8);
         }
     }
-    fb_fill_rect(cx - 1, top - 3, 3, 2, col);   /* the button */
-    fb_fill_rect(cx, top + 2, 1, 4, col);       /* the hand, from the centre up */
-    fb_fill_rect(cx, top + 5, 3, 1, col);       /* and to the right */
 }
 
-/* Four-pixel digits plus a one-pixel gap: even 100% fits the 21px icon slot.
- * Keep this independent of theme/list font scaling so link warnings retain their width. */
+static void status_symbol(int x, int y, const char *mask, uint16_t ink) {
+    status_mask(x, y, STATUS_W, STATUS_H, mask, ink);
+}
+
+/* A 5x9 typeface drawn on the pixel grid. Only the leading 1 of 100%
+ * needs a two-column form to fit the same slot as the battery icon. */
 static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
-    static const uint8_t glyphs[11][7] = {
-        {6,9,9,9,9,9,6}, {2,6,2,2,2,2,7}, {6,9,1,2,4,8,15},
-        {14,1,1,6,1,1,14}, {2,6,10,10,15,2,2}, {15,8,8,14,1,1,14},
-        {6,8,8,14,9,9,6}, {15,1,2,2,4,4,4}, {6,9,9,6,9,9,6},
-        {6,9,9,7,1,1,6}, {9,10,2,4,8,5,9}
+    static const uint8_t glyphs[][9] = {
+        {14,17,17,17,17,17,17,17,14}, {4,12,4,4,4,4,4,4,14},
+        {14,17,1,1,2,4,8,16,31},      {30,1,1,1,14,1,1,1,30},
+        {2,6,10,10,18,31,2,2,2},      {31,16,16,30,1,1,1,17,14},
+        {6,8,16,30,17,17,17,17,14},   {31,1,1,2,2,4,4,8,8},
+        {14,17,17,17,14,17,17,17,14}, {14,17,17,17,15,1,1,2,12},
+        {24,25,1,2,4,8,16,19,3},      {1,3,1,1,1,1,1,1,1}
     };
-    char text[8];
-    snprintf(text, sizeof(text), "%d%%", percent);
-    int width = (int)strlen(text) * 5 - 1;
+    int digits[] = {11, percent / 10 % 10, percent % 10, 10};
+    int first = percent == 100 ? 0 : percent < 10 ? 2 : 1;
+    int width = first == 0 ? 20 : (4 - first) * 6 - 1;
     x += (BATT_W - width) / 2;
-    for (const char *c = text; *c; c++, x += 5) {
-        int glyph = *c == '%' ? 10 : *c - '0';
-        for (int row = 0; row < 7; row++)
-            for (int col = 0; col < 4; col++)
-                if (glyphs[glyph][row] & (1 << (3-col))) fb_fill_rect(x+col, y+row, 1, 1, color);
+    for (int i = first; i < 4; i++) {
+        int w = i == 0 ? 2 : 5;
+        const uint8_t *bits = glyphs[digits[i]];
+        for (int row = 0; row < 9; row++)
+            for (int col = 0; col < w; col++)
+                if (bits[row] & (1 << (w-1-col))) fb_fill_rect(x+col, y+row, 1, 1, color);
+        x += w + 1;
     }
 }
 
@@ -311,77 +355,47 @@ static void draw_header(ui_view_t page, bool sample) {
     header_layout(&l);
 
     if (l.update_x >= 0) {
-        bool ota_avail = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
-        int nx = l.update_x, ny = HDR_Y;
-        uint16_t n_fg = RGB_BLACK;
-        fb_fill_rect(nx, ny, l.update_w, 16, ota_avail ? RGB_YELLOW : RGB_TEAL);
-        fb_draw_rect(nx, ny, l.update_w, 16, RGB_WHITE);
-        fb_fill_rect(nx + 8, ny + 3, 2, 5, n_fg);
-        fb_fill_rect(nx + 5, ny + 8, 8, 1, n_fg);
-        fb_fill_rect(nx + 6, ny + 9, 6, 1, n_fg);
-        fb_fill_rect(nx + 7, ny + 10, 4, 1, n_fg);
-        fb_fill_rect(nx + 8, ny + 11, 2, 1, n_fg);
-        fb_fill_rect(nx + 4, ny + 13, 10, 1, n_fg);
+        bool ota = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
+        status_symbol(l.update_x, HDR_STATUS_Y, status_update, ota ? RGB_YELLOW : RGB_TEAL);
     }
+    if (l.sleep_x >= 0) status_symbol(l.sleep_x, HDR_STATUS_Y, status_timer, RGB_TEAL);
+    if (l.usb_x >= 0) status_symbol(l.usb_x, HDR_STATUS_Y, status_usb, RGB_TEXT_MUTED);
 
-    if (l.nav_x >= 0) {
-        int cx = l.nav_x + l.nav_w / 2;
-        int cy = HDR_Y + 8;
-        fb_fill_rect(l.nav_x, HDR_Y, l.nav_w, 16, RGB_TEAL);
-        fb_draw_rect(l.nav_x, HDR_Y, l.nav_w, 16, RGB_WHITE);
-        fb_fill_rect(cx - 1, cy - 5, 3, 11, RGB_BLACK);
-        fb_fill_rect(cx - 5, cy - 1, 11, 3, RGB_BLACK);
-        fb_fill_rect(cx, cy, 1, 1, RGB_TEAL);
-    }
-
-    if (l.sleep_x >= 0) draw_stopwatch(l.sleep_x, HDR_BASE, RGB_CYAN);
-
-    int x = l.link_x;
-    const char *badge = link_badge(&l.link);
-    int offset = badge ? -6 : 0;
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    const char *badge = link_badge(&l.link);
     if (badge) {
-        uint16_t alert = l.link.state == LINK_NO_HUB ? RGB_RED : RGB_YELLOW;
-        for (int i = 0; i < 9; i++) {
-            fb_fill_rect(x + 2 + i, HDR_BASE + offset - 8 + i, 2, 1, alert);
-            fb_fill_rect(x + 10 - i, HDR_BASE + offset - 8 + i, 2, 1, alert);
-        }
-        int tx = FB_WIDTH - 4 - fb_text_width_aa(badge, hdr_font);
-        fb_draw_text_aa(tx, 18, badge, alert, hdr_font);
+        bool lost = l.link.state == LINK_NO_HUB;
+        uint16_t ink = lost ? RGB_RED : RGB_YELLOW;
+        /* On a dark bar pure red loses contrast at this size. */
+        if (lost && (RGB_HEADER & 0x07e0) < 0x0400) ink = fb_mix(ink, RGB_WHITE, 9);
+        status_symbol(l.link_x, 3, lost ? status_lost : status_silent, ink);
+        fb_draw_text_aa(l.badge_x, HDR_BADGE_Y, badge, ink, hdr_font);
     } else {
-        /* Signal bars, like Wi-Fi: one bar is amber */
         uint16_t on = l.link.bars == 1 ? RGB_YELLOW : RGB_TEAL;
-        for (int b = 0; b < 4; b++) {
-            int h = 3 + 2 * b;
-            fb_fill_rect(x + 4 * b, HDR_BASE + 1 - h, 3, h, b < l.link.bars ? on : RGB_CARD_BORDER);
+        for (int i = 0; i < 4; i++) {
+            int h = 3 + 3*i;
+            uint16_t ink = i < l.link.bars ? on : RGB_CARD_BORDER;
+            fb_round(l.link_x + 4*i, 22 - h, 3, h, 1, ink, ink);
         }
     }
-    x += l.link_w;
 
-    if (strcmp(g_battery_info.powersource, "usb") == 0) {
-        blit_png_file(x + 2, HDR_Y + offset, 18, 14, "/opt/luadraws/appscommon/asset/header/usb.png");
-        x += 2 + 18;
-    }
-
-    /* Battery outline with a fill for the level: teal while charging, red at 20 % or less */
-    int bx = x + 4, by = HDR_BASE + offset + 1 - HDR_GLYPH_H, bw = BATT_W - 2;
+    int bx = l.battery_x, by = l.clock_y + 2;
     int pct = g_battery_info.percent > 100 ? 100 : g_battery_info.percent;
     uint16_t fill = g_battery_info.charging ? RGB_TEAL : pct <= 20 ? RGB_RED : RGB_WHITE;
     if (g_battery_display == BATTERY_DISPLAY_PERCENT) {
-        draw_battery_percent(bx, HDR_BASE + offset - 6, pct, fill);
+        draw_battery_percent(bx, by + 1, pct, fill);
     } else {
-        fb_draw_rect(bx, by, bw, HDR_GLYPH_H, RGB_WHITE);
-        fb_fill_rect(bx + bw, by + 3, 2, HDR_GLYPH_H - 6, RGB_WHITE);
-        int fw = (bw - 4) * pct / 100;
+        status_mask(bx, by, BATT_W, BATT_H, status_battery, RGB_WHITE);
+        int fw = (BATT_W - 6) * pct / 100;
         if (fw < 1) fw = 1;
-        fb_fill_rect(bx + 2, by + 2, fw, HDR_GLYPH_H - 4, fill);
+        fb_round(bx + 2, by + 2, fw, BATT_H - 4, 1, fill, fill);
     }
 
     time_t now = ui_wall_time();
     struct tm *tm_info = localtime(&now);
     char time_str[16] = "12:00";
     if (tm_info) strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
-    fb_draw_text_aa(FB_WIDTH - 4 - fb_text_width_aa(time_str, hdr_font), HDR_Y + offset, time_str, RGB_WHITE, hdr_font);
+    fb_draw_text_aa(FB_WIDTH - 5 - fb_text_width_aa(time_str, hdr_font), l.clock_y, time_str, RGB_WHITE, hdr_font);
 
     draw_page_title(&l, page);
 }
@@ -453,32 +467,39 @@ int activity_pages(int *current) {
     return ui_top_nav_pages(NULL, 0, current);
 }
 
-/* Left edge of the leftmost element at the right of the status bar */
-static int header_right_edge(const header_layout_t *l) {
-    int right = l->link_x;
+/* Keep the title and the entire marker track on the centreline of the
+ * LCD. A wider group on either side reduces the space by the same amount
+ * on both sides. Changing a status icon must never slide a title sideways. */
+static int header_margin(const header_layout_t *l, bool lower) {
+    int left = l->link_x + l->link_w, right = l->battery_x;
+    if (lower && l->badge_x >= 0) left = l->badge_x + l->badge_w;
+    if (l->usb_x >= 0 && l->usb_x < right) right = l->usb_x;
     if (l->sleep_x >= 0 && l->sleep_x < right) right = l->sleep_x;
-    if (l->nav_x >= 0 && l->nav_x < right) right = l->nav_x;
     if (l->update_x >= 0 && l->update_x < right) right = l->update_x;
-    return right;
+    if (l->nav_x >= 0 && l->nav_x < right) right = l->nav_x;
+    return left > FB_WIDTH - right ? left : FB_WIDTH - right;
 }
 
-/* The middle of the room between the gear and the elements at the right, where the page title
-   and the dots under it are centred */
-static int header_centre_x(const header_layout_t *l) {
-    return (HDR_GEAR_W + header_right_edge(l)) / 2;
+/* Preserve the 18px stroke even alongside the longest translated warning.
+ * Only the space between dots tightens. */
+enum { MAX_BAR_PAGES = 8, MAX_TRACK_W = PAGE_MARK_W + (MAX_BAR_PAGES - 1) * 8 };
+static int track_pitch(const header_layout_t *l, int pages) {
+    if (pages < 2 || pages > MAX_BAR_PAGES) return 0;
+    int space = FB_WIDTH - 2 * (header_margin(l, true) + 3) - PAGE_MARK_W;
+    int pitch = pages > 4 ? 8 : PAGE_DOT_PITCH;
+    if (space < pitch * (pages - 1)) pitch = space / (pages - 1);
+    return pitch >= PAGE_DOT_SIZE + 1 ? pitch : 0;
 }
+
+static int track_width(int pages, int pitch) { return PAGE_MARK_W + (pages - 1) * pitch; }
 
 int page_dots_x(const header_layout_t *l, int pages) {
-    /* centred in the room between the gear and the leftmost element at the right */
-    int right = header_right_edge(l);
-    int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;
-    int w = (pages - 1) * pitch + PAGE_DOT_SIZE;
-    if (right - HDR_GEAR_W < w + 8) return -1;
-    return header_centre_x(l) - w / 2;
+    int pitch = track_pitch(l, pages);
+    return pitch ? (FB_WIDTH - track_width(pages, pitch)) / 2 : -1;
 }
 
 int page_dots_y(bool titled) {
-    return titled ? PAGE_TITLE_Y + 24 : HDR_Y + 8 - PAGE_DOT_SIZE / 2;
+    return titled ? 27 : (34 - PAGE_MARK_H) / 2;
 }
 
 static const char *page_title(ui_view_t page) {
@@ -509,52 +530,92 @@ const char *ui_page_title(void) {
 
 ui_heading_t ui_heading(void) { return s_heading; }
 
-static void draw_marker(ui_heading_t bar) {
-    uint16_t tint = fb_mix(RGB_HEADER, RGB_WHITE, 14);
-    for (int i = 0; i < bar.pages; i++)
-        fb_fill_rect(bar.x + i * bar.pitch + 1, bar.y, 4, 3, tint);
-    fb_fill_rect(bar.marker - 1, bar.y, 8, 3, RGB_TEAL);
+/* The ends of the stroke move in opposite easing curves. At a half
+ * swipe it spans both stops. Reversing a drag retraces the same pixels.
+ * Distances are in 1/32 px for antialiasing on a very short (8-10 px)
+ * journey. A gap between stops never needs a second animation clock. */
+static void mark_line(int x, int y, int start, int end, uint16_t ink) {
+    if ((unsigned)y >= FB_HEIGHT) return;
+    int left = x + (start >> 5), right = x + (end >> 5);
+    uint16_t *row = g_backbuffer + y * FB_WIDTH;
+    if ((unsigned)left < FB_WIDTH) row[left] = fb_mix(row[left], ink, 32 - (start & 31));
+    fb_fill_rect(left + 1, y, right - left - 1, 1, ink);
+    if ((end & 31) && (unsigned)right < FB_WIDTH) row[right] = fb_mix(row[right], ink, end & 31);
 }
 
-/* The clock, alerts and battery always show the newest values. Only the title
- * changes opacity. Move one marker instead of flashing two selected pages. */
-void ui_blend_heading(const uint16_t *from, const uint16_t *to, ui_heading_t a, ui_heading_t b, int progress) {
-    if (!a.pages || a.pages != b.pages || a.x != b.x || a.y != b.y || b.right <= HDR_GEAR_W + 3 ||
-        a.right != b.right || progress >= 256) return;
-    /* Two overlapping words are hard to read if a finger stops halfway.
-     * Move the outgoing title a few pixels and fade through the clear
-     * background. Identical titles (e.g. Number pad to Favorites) stay put. */
-    int left = HDR_GEAR_W + 3;
-    bool changed = false;
-    for (int y = 0; y < b.y && !changed; y++) {
-        int off = y * FB_WIDTH + left;
-        changed = memcmp(from + off, to + off, (b.right - left) * sizeof(uint16_t)) != 0;
+void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_left, bool more_right) {
+    int at = position >> 8, u = position & 255;
+    int start = at * pitch * 32 + ((pitch * u * u + 1024) >> 11);
+    int end = (at * pitch + PAGE_MARK_W) * 32 + ((pitch * u * (512 - u) + 1024) >> 11);
+    uint16_t quiet = fb_mix(RGB_TEXT_MUTED, RGB_HEADER, 9);
+    for (int i = 0; i < pages; i++) {
+        int dx = i * pitch;
+        if (i > at) dx += PAGE_MARK_W - PAGE_DOT_SIZE;
+        int gap = i <= at ? start - dx * 32 : (dx + PAGE_DOT_SIZE) * 32 - end;
+        /* Each stop dissolves into the travelling edge. The dimmed rim
+         * clears first, then the 2px core. Stationary stops take one draw. */
+        if (gap <= 2 * 32) continue;
+        bool small = (i == 0 && more_left) || (i == pages - 1 && more_right);
+        if (gap >= 6 * 32 && !small) {
+            fb_round(x + dx, y, PAGE_DOT_SIZE, PAGE_DOT_SIZE, 2, quiet, quiet);
+            continue;
+        }
+        if ((unsigned)(x+dx+1) >= FB_WIDTH || (unsigned)(y+1) >= FB_HEIGHT) continue;
+        uint16_t bg = g_backbuffer[(y+1)*FB_WIDTH + x+dx+1];
+        if (!small && gap > 4 * 32) {
+            uint16_t rim = fb_mix(bg, quiet, (gap - 4 * 32) / 2);
+            fb_round(x + dx, y, PAGE_DOT_SIZE, PAGE_DOT_SIZE, 2, rim, rim);
+        }
+        fb_fill_rect(x + dx + 1, y + 1, 2, 2, fb_mix(bg, quiet, (gap - 2 * 32) / 2));
     }
-    if (changed) {
-        bool leaving = progress < 128;
+    for (int j = 0; j < PAGE_MARK_H; j++) {
+        int inset = j == 0 || j == PAGE_MARK_H - 1 ? 22 : 0;
+        mark_line(x, y + j, start + inset, end - inset, RGB_TEAL);
+    }
+}
+
+/* The current destination supplies the clean strip underneath the marks.
+ * Flat themes already cache it. On Classic the header covers a wallpaper,
+ * so save just the four rows underneath its marker, never another frame. */
+static uint16_t s_track_bg[PAGE_MARK_H][MAX_TRACK_W];
+
+static void track_background(ui_heading_t bar, bool save) {
+    if (save && !g_has_wallpaper) return;
+    int width = track_width(bar.pages, bar.pitch);
+    for (int row = 0; row < PAGE_MARK_H; row++) {
+        int off = (bar.y + row) * FB_WIDTH + bar.x;
+        uint16_t *pixels = g_backbuffer + off;
+        if (save) memcpy(s_track_bg[row], pixels, width * sizeof(*pixels));
+        else memcpy(pixels, g_has_wallpaper ? s_track_bg[row] : g_bg_wallpaper + off, width * sizeof(*pixels));
+    }
+}
+
+/* The clock, battery and link always show their newest values. Only the
+ * centred label fades. At mid-drag keep one legible word in view. */
+void ui_blend_heading(const uint16_t *from, const uint16_t *to, ui_heading_t a, ui_heading_t b, int progress) {
+    s_heading = b;
+    if (!a.pages || a.pages != b.pages || a.x != b.x || a.y != b.y || a.pitch != b.pitch || progress >= 256) return;
+    int left = FB_WIDTH - b.right;
+    if (a.right == b.right && a.bottom == b.bottom && left < b.right) {
         int strength = abs(progress - 128);
         if (strength > 64 || g_has_wallpaper) strength = 64;
-        int shift = (64 - strength) * 7 / 64;
-        if (leaving == (b.marker > a.marker)) shift = -shift;
-        const uint16_t *title = leaving ? from : to;
-        for (int y = 0; y < b.y; y++) {
-            int off = y * FB_WIDTH;
-            for (int x = left; x < b.right; x++) {
-                int src = x - shift;
-                uint16_t bg = g_bg_wallpaper[off + x];
-                uint16_t c = src >= left && src < b.right ? title[off + src] : bg;
-                g_backbuffer[off + x] = fb_mix(bg, c, 8 + strength * 24 / 64);
+        const uint16_t *title = progress < 128 ? from : to;
+        for (int y = 0; y < b.bottom; y++) {
+            int off = y * FB_WIDTH + left;
+            int bytes = (b.right - left) * sizeof(uint16_t);
+            if (!memcmp(from + off, to + off, bytes)) continue;
+            if (strength == 64) {
+                if (title == from) memcpy(g_backbuffer + off, title + off, bytes);
+            } else {
+                for (int i = off; i < off + b.right - left; i++)
+                    g_backbuffer[i] = fb_mix(g_bg_wallpaper[i], title[i], 16 + strength/4);
             }
         }
     }
-    if (!g_has_wallpaper && a.marker != b.marker) {
-        int width = (b.pages - 1) * b.pitch + 8;
-        for (int y = b.y; y < b.y + 3; y++) {
-            int off = y * FB_WIDTH + b.x - 1;
-            memcpy(g_backbuffer + off, g_bg_wallpaper + off, width * sizeof(uint16_t));
-        }
-        b.marker = (a.marker * (256 - progress) + b.marker * progress + 128) >> 8;
-        draw_marker(b);
+    if (a.position != b.position) {
+        track_background(b, false);
+        s_heading.position = (a.position * (256 - progress) + b.position * progress + 128) >> 8;
+        ui_page_marks(b.x, b.y, b.pages, b.pitch, s_heading.position, false, false);
     }
 }
 
@@ -569,7 +630,8 @@ static void draw_page_title(const header_layout_t *l, ui_view_t page) {
     }
     s_heading = (ui_heading_t){0};
     const char *title = page_title(page);
-    int left = HDR_GEAR_W + 4, right = header_right_edge(l) - 6;
+    int left = header_margin(l, false) + 5, right = FB_WIDTH - left;
+    int lower_left = header_margin(l, true) + 3;
     bool titled = false;
     if (title && title[0] && right - left > 24) {
         /* The status bar's font, which does not grow with the list font size, like the clock */
@@ -578,21 +640,37 @@ static void draw_page_title(const header_layout_t *l, ui_view_t page) {
             fb_text_width_aa(title, g_theme.font_title_large) <= right - left) font = g_theme.font_title_large;
         if (fb_text_width_aa(title, font) > right - left && g_theme.font_main_base)
             font = g_theme.font_main_base;
+        /* The warning is wider than the RF icon above it. Long titles can
+         * use the upper row at clock size instead of losing their ending. */
+        bool raised = (FB_WIDTH - fb_text_width_aa(title, font)) / 2 < lower_left;
+        if (raised && g_theme.font_main_base) font = g_theme.font_main_base;
+        if (raised && font->height > HDR_BADGE_Y) {
+            left = lower_left;
+            right = FB_WIDTH - left;
+            raised = false;
+        }
         char fitted[96];
         const char *text = fb_fit_text_aa(fitted, sizeof(fitted), title, font, right - left);
         int w = fb_text_width_aa(text, font);
-        int x = header_centre_x(l) - w / 2;
-        if (x + w > right) x = right - w;
-        if (x < left) x = left;
-        fb_draw_text_aa(x, pages >= 2 ? PAGE_TITLE_Y + (23 - font->height) / 2 : (34 - font->height) / 2, text, RGB_WHITE, font);
+        int x = (FB_WIDTH - w) / 2;
+        int y = raised ? (HDR_BADGE_Y - font->height) / 2 :
+                pages >= 2 ? PAGE_TITLE_Y + (23 - font->height) / 2 : (34 - font->height) / 2;
+        fb_draw_text_aa(x, y, text, RGB_WHITE, font);
+        s_heading.bottom = raised ? HDR_BADGE_Y : page_dots_y(true);
+        s_heading.right = raised || left >= lower_left ? right : FB_WIDTH - lower_left;
         titled = pages >= 2;
     }
     if (pages < 2) return;
-    int x = page_dots_x(l, pages);
-    if (x < 0) return;
-    int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;
-    s_heading = (ui_heading_t){right, x, page_dots_y(titled) + 2, pitch, pages, x + cur * pitch};
-    draw_marker(s_heading);
+    int pitch = track_pitch(l, pages);
+    if (!pitch) return;
+    int x = (FB_WIDTH - track_width(pages, pitch)) / 2;
+    s_heading.x = x;
+    s_heading.y = page_dots_y(titled);
+    s_heading.pitch = pitch;
+    s_heading.pages = pages;
+    s_heading.position = cur * 256;
+    track_background(s_heading, true);
+    ui_page_marks(x, s_heading.y, pages, s_heading.pitch, s_heading.position, false, false);
 }
 
 /* Vertical position at the edge, distinct from the horizontal navigation dots. */
@@ -657,7 +735,8 @@ void render_charging_page(void) {
     int pct = g_battery_info.percent > 100 ? 100 : g_battery_info.percent;
     const int x = 66, y = 93, w = 104, h = 52;
     uint16_t accent = pct < 15 ? RGB_YELLOW : RGB_TEAL;
-    fb_light(FB_WIDTH/2, y + h/2, 152, 113, accent, 6);
+    if (g_theme.glass_controls) fb_fill_rect(0, 0, FB_WIDTH, 35, RGB_BG);
+    else fb_light(FB_WIDTH/2, y + h/2, 152, 113, accent, 6);
     fb_round(x, y, w, h, 6, RGB_WHITE, RGB_WHITE);
     fb_round(x + 2, y + 2, w - 4, h - 4, 4, RGB_BG, RGB_BG);
     fb_round(x + w + 2, y + 17, 4, 18, 2, RGB_WHITE, RGB_WHITE);

@@ -268,6 +268,8 @@ void theme_load(const char *name) {
     } else if (cJSON_IsString(wallpaper) && wallpaper->valuestring[0]) {
         snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
     }
+    g_theme.glass_controls = !strcmp(g_theme.wallpaper, "none") &&
+                             cJSON_IsTrue(cJSON_GetObjectItem(root, "glass_controls"));
     cJSON_Delete(root);
     theme_apply_font_size(g_font_size);
 }

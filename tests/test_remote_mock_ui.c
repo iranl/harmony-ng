@@ -197,6 +197,22 @@ int main(void) {
     header_layout_t hl;
     header_layout(&hl);
     assert(hl.nav_x < 0);
+    assert(hl.link_x >= HDR_GEAR_W && hl.link_x + hl.link_w < FB_WIDTH / 2);
+    tap(hl.link_x + 7, 12);
+    assert(g_link_panel_open && !g_menu_open);
+    tap(120, 160);
+    assert(!g_link_panel_open);
+    bool old_update = g_update_config_available;
+    g_update_config_available = true;
+    header_layout(&hl);
+    assert(hl.update_x >= hl.battery_x - 4);
+    tap(hl.update_x + 7, 8); /* clock */
+    assert(g_current_view == VIEW_ACTIVITIES);
+    tap(hl.update_x + 7, 26);
+    assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_UPDATE);
+    g_current_view = VIEW_ACTIVITIES;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    g_update_config_available = old_update;
     g_selected_activity = 0;
     handle_navigation_key(74, 1); /* rocker down */
     assert(g_selected_activity == 0);
@@ -442,11 +458,19 @@ int main(void) {
     g_rf_link_connected = false;
     link_quality(T, &lq);
     assert(lq.state == LINK_NO_HUB);
+    g_is_syncing_config = false; /* the device list chunk above started a sync */
+    header_layout(&hl);
+    assert(hl.badge_w > 0 && hl.badge_x + hl.badge_w < FB_WIDTH / 2);
+    tap(FB_WIDTH / 2, 26);
+    assert(!g_link_panel_open);
+    tap(hl.badge_x + hl.badge_w - 1, 26);
+    assert(g_link_panel_open);
+    tap(120, 160);
+    assert(!g_link_panel_open);
     printf("[+] Link quality: bars from the weaker measure, late replies ignored, silent Hub detected\n");
 
     /* 11. Help: listed in the menu only while an activity runs; follows the Hub's
        status frames, ignores repeats and frames after it closed */
-    g_is_syncing_config = false; /* the device list chunk above started a sync */
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
     g_current_view = VIEW_ACTIVITIES;
     ui_menu_open();
@@ -547,7 +571,7 @@ int main(void) {
     handle_hub_frame_remote(&rf);
     assert(!ui_sleep_active() && ui_sleep_timer_running());
     header_layout(&shl);
-    assert(shl.sleep_x > HDR_GEAR_W && shl.sleep_x < shl.link_x);
+    assert(shl.sleep_x >= shl.battery_x - 4 && shl.sleep_x > shl.link_x);
     SLEEP_ST(RF_SLEEP_OFF, 0, -1, 13);
     handle_hub_frame_remote(&rf);
     assert(!ui_sleep_timer_running());

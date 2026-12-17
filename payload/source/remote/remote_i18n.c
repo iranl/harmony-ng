@@ -20,7 +20,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_NOT_PAIRED */
     { "NOT PAIRED", "NICHT GEKOPPELT", "NON PAIRE", "NIET GEKOPPELD", "NO VINCULADO", "NON ABBINATO", "לא מצומד" },
     /* STR_NO_HUB */
-    { "NO HUB", "KEIN HUB", "PAS DE HUB", "GEEN HUB", "SIN HUB", "NO HUB", "אין רכזת" },
+    { "No Hub", "Kein Hub", "Sans Hub", "Geen Hub", "Sin Hub", "No Hub", "אין רכזת" },
     /* STR_TAB_ACT */
     { "ACT", "AKT", "ACT", "ACT", "ACT", "ATT", "פעילות" },
     /* STR_TAB_CMD */
@@ -275,7 +275,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_KEY_HINT_DISMISS */
     { "Press any key to continue", "Taste druecken", "Appuyez sur une touche", "Druk op een toets", "Pulse una tecla", "Premi un tasto", "לחץ על כפתור להמשך" },
     /* STR_HUB_SILENT */
-    { "HUB?", "HUB?", "HUB?", "HUB?", "HUB?", "HUB?", "רכזת?" },
+    { "Hub?", "Hub?", "Hub?", "Hub?", "Hub?", "Hub?", "רכזת?" },
     /* STR_LINK_TITLE */
     { "RF link to the Hub", "Funk zum Hub", "Liaison radio au Hub", "Radioverbinding met Hub", "Enlace de radio al Hub", "Collegamento radio all'Hub", "חיבור אלחוטי לרכזת" },
     /* STR_LINK_UP */
@@ -461,7 +461,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_DETAIL_FORMAT_REVERT */
     { "Restore", "REVERT", "REVERT", "REVERT", "REVERT", "REVERT", "שחזור" },
     /* STR_THEME_MANUAL */
-    { "Manual theme", "Manuelles Design", "Theme manuel", "Handmatig thema", "Tema manual", "Tema manuale", "ערכה ידנית" },
+    { "Colour", "Farbe", "Couleur", "Kleur", "Color", "Colore", "צבע" },
     /* STR_THEME_AUTO */
     { "Auto switch", "Automatisch", "Automatique", "Automatisch", "Automatico", "Automatico", "החלפה אוטומטית" },
     /* STR_THEME_DAY */

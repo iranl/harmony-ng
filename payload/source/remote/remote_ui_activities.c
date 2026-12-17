@@ -280,7 +280,8 @@ static void render_activity_page(int page_start, int y_off) {
             if (g_has_wallpaper) fb_fill_rect(0, y, FB_WIDTH, h, RGB_CARD);
             if (status || focused || pressed) {
                 uint16_t ink = confirm ? RGB_YELLOW : pressed || focused ? RGB_TEAL : RGB_GREEN;
-                fb_light(20, y + h/2, 292, 43, ink, pressed ? 15 : 8);
+                if (g_theme.glass_controls) ui_highlight(0, y, FB_WIDTH, h, ink, pressed);
+                else fb_light(20, y + h/2, 292, 43, ink, pressed ? 15 : 8);
                 fb_fill_rect(1, y + 8, 3, h - 16, ink);
             }
             int tx = 58, room = FB_WIDTH - tx - (focused && !active ? 26 : 12);
@@ -328,26 +329,21 @@ static void render_carousel_page(int idx, int x_off) {
                        confirm ? RGB_YELLOW : RGB_GREEN);
 }
 
-/* A dot per activity below the content, the current one filled */
+/* Use the same moving mark on the carousel. A smaller end dot
+ * indicates more activities beyond this window. */
 static void render_page_dots(int page, int pages) {
     if (pages <= 1) return;
     int shown = pages > 15 ? 15 : pages;
     int first = page - shown/2;
     if (first < 0) first = 0;
     if (first + shown > pages) first = pages - shown;
-    int left = (FB_WIDTH - (shown - 1) * PAGE_DOT_PITCH - PAGE_DOT_SIZE) / 2;
-    int y = UI_CONTENT_Y + HOME_PAGE_PITCH + 4;
+    int left = (FB_WIDTH - (shown - 1) * PAGE_DOT_PITCH - PAGE_MARK_W) / 2;
     int travel = (page - first) * FB_WIDTH - home_scroll_offset();
     if (travel < 0) travel = 0;
     if (travel > (shown - 1) * FB_WIDTH) travel = (shown - 1) * FB_WIDTH;
-    for (int i = 0; i < shown; i++) {
-        int x = left + i * PAGE_DOT_PITCH;
-        bool more = (!i && first) || (i == shown - 1 && first + shown < pages);
-        if (more) fb_fill_rect(x + 2, y + 1, 2, 2, RGB_TEXT_MUTED);
-        else fb_round(x + 1, y, 4, 4, 2, RGB_TEXT_MUTED, RGB_TEXT_MUTED);
-    }
-    int marker = left + (travel * PAGE_DOT_PITCH + FB_WIDTH/2) / FB_WIDTH;
-    fb_round(marker - 1, y, 8, 4, 2, RGB_TEAL, RGB_TEAL);
+    int position = (travel * 256 + FB_WIDTH/2) / FB_WIDTH;
+    ui_page_marks(left, UI_CONTENT_Y + HOME_PAGE_PITCH + 4, shown, PAGE_DOT_PITCH,
+                  position, first != 0, first + shown < pages);
 }
 
 void render_activities_screen(void) {

@@ -314,8 +314,7 @@
     {activities}
     {devices}
     remoteMap={map}
-    theme={String(config['theme'] ?? 'classic')}
-    layout={String(config['layout'] ?? 'theme')}
+    {config}
     {loadRenderer}
   />
   {#if model === 'smart_keyboard'}

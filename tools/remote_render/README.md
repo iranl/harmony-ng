@@ -28,6 +28,17 @@ The WebAssembly build is the same code with `remote_render_wasm.c` as its entry 
 (cd build/tmp/remote-render/web && python3 -m http.server 8765)    # open http://localhost:8765
 ```
 
+The button editor passes the selected remote's text size and language to the preview along with its layout and theme. In `render(module, canvas, state)`, `state.fontSize` takes `normal`, `large` or `xlarge`. `state.language` takes the two-letter remote language code. Omitting both keeps Normal and English.
+
+To check hit targets, text size and language in the compiled preview, use the default WebAssembly build and Node.js. The test supplies a sample configuration and a canvas stub. It runs the actual preview module offline.
+
+```sh
+tools/remote_render/build.sh --wasm
+node tools/remote_render/test_preview.mjs
+```
+
+If the module was written to a different directory, pass that directory to the test as its first argument.
+
 ## Filesystem root
 
 The renderer reads files as the remote does, under `--root`:
@@ -57,7 +68,7 @@ $R font --ttf Inter-Medium.ttf --px 12 --height 15 --baseline 12 -o main.faa
 
 `rasterize` also takes `--pad F`: the share of the size left empty on each side (default 0).
 
-`render` options: `--theme NAME`, `--layout list|grid|carousel` (the home layout; the theme's when unset), `--view` (`activities`, `menu` (the status bar menu open over the activities), `hint` (the one-time key hint), `link` (the RF link panel), `charging` (the page shown after docking), `commands`, `numpad` (the running activity's number pad, the key at `--select` selected when the bottom keys drive the screen), `gestures` (the running activity's gesture screen), `devices`, `device` (the device at `--select`), `settings`, `pairing`, `unpair`, `not-paired`, `switching` (target activity at `--select`), `power-off`, `ota` (example transfer), `sync`, the activity Help pages `help-wait`, `help-question` and `help-done`, and the Sleep Timer screen `sleep` (no timer) and `sleep-on` (28 minutes left, with the status bar icon; `--select` 0..7 a duration, 8 Cancel), which need `--active`), `--scroll PX` (the home pages or a list dragged PX pixels, as in the middle of a drag; negative towards the next page or rows), `--select N`, `--active ID`, `--icons DIR`, `--time HH:MM`, `--battery PCT`, `--usb`, `--charging`, `--no-hub`, `--link-loss PCT` (share of link reports and Hub replies lost), `--hub-silent` (link up, Hub not answering), `--scale N`.
+`render` options: `--theme NAME`, `--language CODE`, `--font-size normal|large|xlarge`, `--layout list|grid|carousel` (the home layout; the theme's when unset), `--view` (`activities`, `menu` (the status bar menu open over the activities), `hint` (the one-time key hint), `link` (the RF link panel), `charging` (the page shown after docking), `commands`, `numpad` (the running activity's number pad, the key at `--select` selected when the bottom keys drive the screen), `gestures` (the running activity's gesture screen), `devices`, `device` (the device at `--select`), `settings`, `pairing`, `unpair`, `not-paired`, `switching` (target activity at `--select`), `power-off`, `ota` (example transfer), `sync`, the activity Help pages `help-wait`, `help-question` and `help-done`, and the Sleep Timer screen `sleep` (no timer) and `sleep-on` (28 minutes left, with the status bar icon; `--select` 0..7 a duration, 8 Cancel), which need `--active`), `--scroll PX` (the home pages or a list dragged PX pixels, as in the middle of a drag; negative towards the next page or rows), `--select N`, `--active ID`, `--icons DIR`, `--time HH:MM`, `--battery PCT`, `--usb`, `--charging`, `--no-hub`, `--link-loss PCT` (share of link reports and Hub replies lost), `--hub-silent` (link up, Hub not answering), `--scale N`.
 
 ## Themes
 

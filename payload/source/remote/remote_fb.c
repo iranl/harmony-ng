@@ -245,8 +245,15 @@ void fb_background(void) {
      * on themes without an image, never generate that during a drag. */
     if (!g_has_wallpaper && !s_background_cached) {
         fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, RGB_BG);
-        fb_light(10, -20, 294, 162, g_theme.pal.status_bg, 31);
-        fb_light(250, -48, 212, 167, g_theme.pal.info, g_theme.icon_light ? 9 : 2);
+        if (g_theme.glass_controls) {
+            /* Leave the page flat. Cache the strip with the field so a
+             * title change can reveal the same surface between labels. */
+            fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
+            fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
+        } else {
+            fb_light(10, -20, 294, 162, g_theme.pal.status_bg, 31);
+            fb_light(250, -48, 212, 167, g_theme.pal.info, g_theme.icon_light ? 9 : 2);
+        }
         memcpy(g_bg_wallpaper, g_backbuffer, FB_SIZE);
         s_background_cached = true;
     } else memcpy(g_backbuffer, g_bg_wallpaper, FB_SIZE);

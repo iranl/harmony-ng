@@ -381,11 +381,11 @@ void handle_screen_touch_tap(int x, int y) {
         if (x < HDR_GEAR_W) {
             ui_menu_open();
             render_screen();
-        } else if (x >= l.link_x - 4 && (x < l.link_x + l.link_w + 4 ||
-                   (l.link.state != LINK_OK && y >= 18))) {
+        } else if (x < l.link_x + l.link_w + 4 ||
+                   (l.badge_x >= 0 && y >= HDR_BADGE_Y && x < l.badge_x + l.badge_w + 3)) {
             g_link_panel_open = true;
             render_screen();
-        } else if (l.update_x >= 0 && x >= l.update_x - 4 && x < l.update_x + l.update_w + 4) {
+        } else if (l.update_x >= 0 && y >= HDR_STATUS_Y - 3 && x >= l.update_x - 4 && x < l.update_x + l.update_w + 4) {
             printf("[*] Touch tap on update badge -> jump to UPDATE & SYNC\n");
             g_current_view = VIEW_SETTINGS;
             g_settings_subview = SETTINGS_VIEW_UPDATE;
