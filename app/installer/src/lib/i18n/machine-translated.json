@@ -35,7 +35,6 @@
     "prompt.yes",
     "prompt.no",
     "prompt.choose",
-    "prompt.send_failed",
     "stop.title",
     "stop.message",
     "stop.confirm",
@@ -51,7 +50,6 @@
     "failed.invalid_line",
     "failed.unsupported_version",
     "failed.no_result",
-    "failed.io",
     "errors.python_missing",
     "errors.python_too_old",
     "errors.script_missing",
@@ -76,7 +74,8 @@
     "log.saved",
     "log.save_failed",
     "log.empty",
-    "log.shown"
+    "log.shown",
+    "start.picked"
   ],
   "es": [
     "start.title",
@@ -113,7 +112,6 @@
     "prompt.yes",
     "prompt.no",
     "prompt.choose",
-    "prompt.send_failed",
     "stop.title",
     "stop.message",
     "stop.confirm",
@@ -129,7 +127,6 @@
     "failed.invalid_line",
     "failed.unsupported_version",
     "failed.no_result",
-    "failed.io",
     "errors.python_missing",
     "errors.python_too_old",
     "errors.script_missing",
@@ -154,7 +151,8 @@
     "log.saved",
     "log.save_failed",
     "log.empty",
-    "log.shown"
+    "log.shown",
+    "start.picked"
   ],
   "fr": [
     "start.title",
@@ -191,7 +189,6 @@
     "prompt.yes",
     "prompt.no",
     "prompt.choose",
-    "prompt.send_failed",
     "stop.title",
     "stop.message",
     "stop.confirm",
@@ -207,7 +204,6 @@
     "failed.invalid_line",
     "failed.unsupported_version",
     "failed.no_result",
-    "failed.io",
     "errors.python_missing",
     "errors.python_too_old",
     "errors.script_missing",
@@ -232,7 +228,8 @@
     "log.saved",
     "log.save_failed",
     "log.empty",
-    "log.shown"
+    "log.shown",
+    "start.picked"
   ],
   "it": [
     "start.title",
@@ -269,7 +266,6 @@
     "prompt.yes",
     "prompt.no",
     "prompt.choose",
-    "prompt.send_failed",
     "stop.title",
     "stop.message",
     "stop.confirm",
@@ -285,7 +281,6 @@
     "failed.invalid_line",
     "failed.unsupported_version",
     "failed.no_result",
-    "failed.io",
     "errors.python_missing",
     "errors.python_too_old",
     "errors.script_missing",
@@ -310,7 +305,8 @@
     "log.saved",
     "log.save_failed",
     "log.empty",
-    "log.shown"
+    "log.shown",
+    "start.picked"
   ],
   "nl": [
     "start.title",
@@ -347,7 +343,6 @@
     "prompt.yes",
     "prompt.no",
     "prompt.choose",
-    "prompt.send_failed",
     "stop.title",
     "stop.message",
     "stop.confirm",
@@ -363,7 +358,6 @@
     "failed.invalid_line",
     "failed.unsupported_version",
     "failed.no_result",
-    "failed.io",
     "errors.python_missing",
     "errors.python_too_old",
     "errors.script_missing",
@@ -388,7 +382,8 @@
     "log.saved",
     "log.save_failed",
     "log.empty",
-    "log.shown"
+    "log.shown",
+    "start.picked"
   ],
   "nb": [
     "start.title",
@@ -425,7 +420,6 @@
     "prompt.yes",
     "prompt.no",
     "prompt.choose",
-    "prompt.send_failed",
     "stop.title",
     "stop.message",
     "stop.confirm",
@@ -441,7 +435,6 @@
     "failed.invalid_line",
     "failed.unsupported_version",
     "failed.no_result",
-    "failed.io",
     "errors.python_missing",
     "errors.python_too_old",
     "errors.script_missing",
@@ -466,7 +459,8 @@
     "log.saved",
     "log.save_failed",
     "log.empty",
-    "log.shown"
+    "log.shown",
+    "start.picked"
   ],
   "nn": [
     "start.title",
@@ -503,7 +497,6 @@
     "prompt.yes",
     "prompt.no",
     "prompt.choose",
-    "prompt.send_failed",
     "stop.title",
     "stop.message",
     "stop.confirm",
@@ -519,7 +512,6 @@
     "failed.invalid_line",
     "failed.unsupported_version",
     "failed.no_result",
-    "failed.io",
     "errors.python_missing",
     "errors.python_too_old",
     "errors.script_missing",
@@ -544,6 +536,7 @@
     "log.saved",
     "log.save_failed",
     "log.empty",
-    "log.shown"
+    "log.shown",
+    "start.picked"
   ]
 }

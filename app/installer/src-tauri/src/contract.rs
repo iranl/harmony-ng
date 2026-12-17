@@ -69,8 +69,9 @@ pub struct PromptEvent {
     /// The options of a `choice` prompt, empty for the other kinds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
+    /// The answer to offer first, of the same type as an answer: a boolean for `confirm`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default: Option<String>,
+    pub default: Option<AnswerValue>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +189,14 @@ fn check(event: &Event) -> Result<(), &'static str> {
         Event::Prompt(prompt) if prompt.kind == PromptKind::Choice && prompt.choices.is_empty() => {
             Err("a \"choice\" prompt has no choices")
         }
+        Event::Prompt(prompt)
+            if prompt
+                .default
+                .as_ref()
+                .is_some_and(|value| !prompt.fits(value)) =>
+        {
+            Err("the \"default\" does not fit the prompt's kind")
+        }
         Event::Result(result)
             if result.status == ResultStatus::Failed && result.error.is_none() =>
         {
@@ -238,15 +247,19 @@ impl PromptEvent {
     pub fn accepts(&self, reply: &Reply) -> bool {
         match reply {
             Reply::Cancel { id, cancel } => *id == self.id && *cancel,
-            Reply::Answer { id, value } if *id == self.id => match (self.kind, value) {
-                (PromptKind::Confirm, AnswerValue::Bool(_)) => true,
-                (PromptKind::Choice, AnswerValue::Text(text)) => {
-                    self.choices.iter().any(|choice| choice.value == *text)
-                }
-                (PromptKind::Text | PromptKind::Secret, AnswerValue::Text(_)) => true,
-                _ => false,
-            },
-            Reply::Answer { .. } => false,
+            Reply::Answer { id, value } => *id == self.id && self.fits(value),
+        }
+    }
+
+    /// Whether `value` can answer this prompt (an answer, or the default it offers).
+    fn fits(&self, value: &AnswerValue) -> bool {
+        match (self.kind, value) {
+            (PromptKind::Confirm, AnswerValue::Bool(_)) => true,
+            (PromptKind::Choice, AnswerValue::Text(text)) => {
+                self.choices.iter().any(|choice| choice.value == *text)
+            }
+            (PromptKind::Text | PromptKind::Secret, AnswerValue::Text(_)) => true,
+            _ => false,
         }
     }
 
@@ -309,7 +322,7 @@ mod tests {
             panic!("not a prompt")
         };
         assert_eq!(prompt.choices.len(), 1);
-        assert_eq!(prompt.default.as_deref(), Some("usb"));
+        assert_eq!(prompt.default, Some(AnswerValue::Text("usb".into())));
         assert_eq!(
             parse_line(r#"{"v":1,"type":"log","level":"warn","message":"w"}"#).unwrap(),
             Event::Log(LogEvent {
@@ -366,6 +379,9 @@ mod tests {
             r#"{"v":1,"type":"step","id":"root","status":"start","message":"m","percent":5}"#,
             r#"{"v":1,"type":"step","id":"root","status":"progress","message":"m","percent":101}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l"}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"confirm","label":"l","default":"true"}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"text","label":"l","default":false}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l","choices":[{"value":"usb","label":"U"}],"default":"lan"}"#,
             r#"{"v":1,"type":"result","status":"failed"}"#,
             r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,
             r#"{"v":1,"type":"log","level":"debug","source":"serial","message":"m"}"#,
@@ -385,6 +401,37 @@ mod tests {
         assert!(parse_line(no_percent).is_ok());
         let cancelled = r#"{"v":1,"type":"result","status":"cancelled"}"#;
         assert!(parse_line(cancelled).is_ok());
+        // As install_hub.py sends them: a boolean default for a confirm, a value for a choice.
+        let confirm = r#"{"v":1,"type":"prompt","id":"battery","kind":"confirm","label":"l","default":false}"#;
+        assert!(parse_line(confirm).is_ok());
+        let text = r#"{"v":1,"type":"prompt","id":"hub_ip","kind":"text","label":"l","default":"192.0.2.1"}"#;
+        assert!(parse_line(text).is_ok());
+    }
+
+    /// Lines `tools/install_hub.py --json` wrote (#712 at 3da1f89d), recorded with no network
+    /// and no Hub on USB: the USB path to the failed root step, and the LAN path to the root tool.
+    const RECORDED: [&str; 2] = [
+        include_str!("../../tests/recorded/usb-no-hub.jsonl"),
+        include_str!("../../tests/recorded/lan-unreachable.jsonl"),
+    ];
+
+    #[test]
+    fn reads_every_line_install_hub_py_wrote() {
+        let events: Vec<Event> = RECORDED
+            .iter()
+            .flat_map(|recording| recording.lines())
+            .map(|line| parse_line(line).unwrap_or_else(|error| panic!("{error}: {line}")))
+            .collect();
+        let wifi_setup = events.iter().find_map(|event| match event {
+            Event::Prompt(prompt) if prompt.kind == PromptKind::Confirm => Some(prompt),
+            _ => None,
+        });
+        assert_eq!(wifi_setup.unwrap().default, Some(AnswerValue::Bool(false)));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::Result(ResultEvent { status: ResultStatus::Failed, error: Some(error), .. })
+                if error.code == "root_failed"
+        )));
     }
 
     #[test]

@@ -4,7 +4,7 @@ const nb: InstallerCatalog = {
   start: {
     title: 'Installer Harmony-NG på en Hub',
     intro:
-      'Harmony-NG erstatter programvaren på en Logitech Harmony Hub. Den opprinnelige fastvaren blir lagret og kontrollert før noe skrives til Huben.',
+      'Harmony-NG erstatter programvaren på en Logitech Harmony Hub. Den opprinnelige fastvaren blir lagret og kontrollert før Harmony-NG installeres.',
     needs: 'Dette trenger du',
     need_link: 'En USB-datakabel, eller Huben på samme nettverk som denne datamaskinen',
     need_wifi: 'Navnet og passordet til Wi-Fi-nettverket Huben skal koble seg til',
@@ -14,12 +14,14 @@ const nb: InstallerCatalog = {
     script_missing:
       'Fant ikke install_hub.py ved siden av denne appen. Velg den i tools-mappen i Harmony-NG-utgivelsen.',
     choose_script: 'Velg install_hub.py',
+    picked:
+      'Denne filen kjøres som et program på denne datamaskinen: velg den bare fra en Harmony-NG-utgivelse.',
     python_missing:
       'Python 3.13 eller nyere trengs og ble ikke funnet. Installer det fra python.org, og åpne denne appen på nytt.',
     python_too_old:
       'Python {version} er for gammel. Installer Python 3.13 eller nyere fra python.org, og åpne denne appen på nytt.',
     begin: 'Start',
-    stopped: 'Installasjonen ble stoppet. Start på nytt for å fortsette der den stoppet.',
+    stopped: 'Installasjonen ble stoppet. Start på nytt: trinnene Huben allerede har, hoppes over.',
   },
   steps: {
     label: 'Installasjonstrinn',
@@ -48,7 +50,6 @@ const nb: InstallerCatalog = {
     yes: 'Ja',
     no: 'Nei',
     choose: 'Velg et alternativ.',
-    send_failed: 'Svaret kunne ikke sendes: {error}',
   },
   stop: {
     title: 'Stoppe installasjonen?',
@@ -67,12 +68,12 @@ const nb: InstallerCatalog = {
   failed: {
     title: 'Installasjonen stoppet',
     step: 'Ved trinnet {step}',
-    retry_hint: 'Prøv igjen fortsetter der installasjonen stoppet.',
+    retry_hint:
+      'Prøv igjen kjører installasjonen på nytt: trinnene Huben allerede har, hoppes over.',
     invalid_line: 'Installasjonsprogrammet sendte en linje denne appen ikke kan lese.',
     unsupported_version:
       'Dette installasjonsprogrammet er nyere enn denne appen. Bruk appen fra samme Harmony-NG-utgivelse.',
     no_result: 'Installasjonsprogrammet stoppet uten å si hvordan installasjonen endte.',
-    io: 'Meldingene fra installasjonsprogrammet kunne ikke leses.',
   },
   log: {
     title: 'Feilsøkingslogg',

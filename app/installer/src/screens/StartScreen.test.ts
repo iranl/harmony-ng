@@ -27,6 +27,8 @@ describe('StartScreen', () => {
     expect(needs).toHaveTextContent('Wi-Fi network');
     expect(needs).toHaveTextContent('Python 3.13 on this computer');
     expect(screen.getByText('Installer: /bundle/tools/install_hub.py')).toBeInTheDocument();
+    // Found beside the app: no warning about running a file the user picked.
+    expect(screen.queryByText(/runs as a program/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenCalledOnce();
   });
@@ -38,6 +40,7 @@ describe('StartScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Choose install_hub.py' }));
     expect(backend.pickScript).toHaveBeenCalledOnce();
     expect(await screen.findByText('Installer: /picked/install_hub.py')).toBeInTheDocument();
+    expect(screen.getByText(/runs as a program on this computer/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
   });
 
@@ -57,7 +60,20 @@ describe('StartScreen', () => {
   it('says that a stopped install resumes where it stopped', async () => {
     const { install } = await show();
     install.stopped = true;
-    expect(await screen.findByText(/continue where it stopped/)).toBeInTheDocument();
+    expect(await screen.findByText(/already has are skipped/)).toBeInTheDocument();
+  });
+
+  it('shows what the installer said when it stopped, its hint included', async () => {
+    const { install } = await show();
+    install.stopped = true;
+    install.stopReason = {
+      step: 'kernel6',
+      code: 'interrupted',
+      message: 'Interrupted.',
+      hint: 'Do not restart the Hub and run install_hub.py again at once.',
+    };
+    expect(await screen.findByText('Interrupted.')).toBeInTheDocument();
+    expect(screen.getByText(/Do not restart the Hub/)).toBeInTheDocument();
   });
 
   it('says why a start failed', async () => {

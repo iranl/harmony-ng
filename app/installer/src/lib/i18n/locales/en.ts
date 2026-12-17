@@ -7,7 +7,7 @@ const en = {
   start: {
     title: 'Install Harmony-NG on a Hub',
     intro:
-      'Harmony-NG replaces the software of a Logitech Harmony Hub. The original firmware is saved and checked before anything is written to the Hub.',
+      'Harmony-NG replaces the software of a Logitech Harmony Hub. The original firmware is saved and checked before Harmony-NG is installed.',
     needs: 'What you need',
     need_link: 'A USB data cable, or the Hub on the same network as this computer',
     need_wifi: 'The name and password of the Wi-Fi network the Hub should join',
@@ -17,12 +17,14 @@ const en = {
     script_missing:
       'install_hub.py was not found next to this app. Choose it in the tools folder of the Harmony-NG release.',
     choose_script: 'Choose install_hub.py',
+    picked:
+      'This file runs as a program on this computer: choose it only from a Harmony-NG release.',
     python_missing:
       'Python 3.13 or newer is needed and was not found. Install it from python.org, then open this app again.',
     python_too_old:
       'Python {version} is too old. Install Python 3.13 or newer from python.org, then open this app again.',
     begin: 'Start',
-    stopped: 'The install was stopped. Start again to continue where it stopped.',
+    stopped: 'The install was stopped. Start again: the steps the Hub already has are skipped.',
   },
   steps: {
     label: 'Install steps',
@@ -51,7 +53,6 @@ const en = {
     yes: 'Yes',
     no: 'No',
     choose: 'Choose an option.',
-    send_failed: 'The answer could not be sent: {error}',
   },
   stop: {
     title: 'Stop the install?',
@@ -70,12 +71,11 @@ const en = {
   failed: {
     title: 'The install stopped',
     step: 'At the step {step}',
-    retry_hint: 'Retry continues where the install stopped.',
+    retry_hint: 'Retry runs the install again: the steps the Hub already has are skipped.',
     invalid_line: 'The installer sent a line this app cannot read.',
     unsupported_version:
       'This installer is newer than this app. Use the app from the same Harmony-NG release.',
     no_result: 'The installer stopped without saying how the install ended.',
-    io: 'The installer’s messages could not be read.',
   },
   log: {
     title: 'Debug log',

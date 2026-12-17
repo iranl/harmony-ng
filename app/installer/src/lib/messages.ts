@@ -29,7 +29,6 @@ const RUNNER_FAILURES: Record<Extract<Failure, { kind: 'runner' }>['code'], Inst
   invalid_line: 'failed.invalid_line',
   unsupported_version: 'failed.unsupported_version',
   no_result: 'failed.no_result',
-  io: 'failed.io',
 };
 
 /** What the failed screen says: the message, and a hint when there is one. */

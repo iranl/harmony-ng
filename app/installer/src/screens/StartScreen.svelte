@@ -23,6 +23,13 @@
 <p class="intro">{ti('start.intro')}</p>
 
 {#if install.stopped}
+  <!-- What the installer said when it stopped: its hint can say not to restart the Hub. -->
+  {#if install.stopReason}
+    <Banner tone="warning" message={install.stopReason.message} />
+    {#if install.stopReason.hint}
+      <p class="hint">{install.stopReason.hint}</p>
+    {/if}
+  {/if}
   <Banner message={ti('start.stopped')} />
 {/if}
 {#if install.startError}
@@ -47,6 +54,9 @@
 {#if install.setup}
   {#if install.script}
     <p class="script">{ti('start.script', { path: install.script })}</p>
+    {#if install.scriptPicked}
+      <p class="picked">{ti('start.picked')}</p>
+    {/if}
   {:else}
     <Banner
       tone="warning"
@@ -76,6 +86,13 @@
   .intro {
     margin: 0;
     color: var(--text-variant);
+    font-size: var(--size-body);
+    line-height: 1.5;
+  }
+
+  .hint,
+  .picked {
+    margin: 0;
     font-size: var(--size-body);
     line-height: 1.5;
   }

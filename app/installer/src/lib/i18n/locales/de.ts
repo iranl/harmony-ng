@@ -4,7 +4,7 @@ const de: InstallerCatalog = {
   start: {
     title: 'Harmony-NG auf einem Hub installieren',
     intro:
-      'Harmony-NG ersetzt die Software eines Logitech Harmony Hub. Die Original-Firmware wird gesichert und geprüft, bevor etwas auf den Hub geschrieben wird.',
+      'Harmony-NG ersetzt die Software eines Logitech Harmony Hub. Die Original-Firmware wird gesichert und geprüft, bevor Harmony-NG installiert wird.',
     needs: 'Was Sie brauchen',
     need_link: 'Ein USB-Datenkabel oder den Hub im selben Netzwerk wie dieser Computer',
     need_wifi: 'Name und Passwort des WLANs, mit dem sich der Hub verbinden soll',
@@ -14,13 +14,15 @@ const de: InstallerCatalog = {
     script_missing:
       'install_hub.py wurde neben dieser App nicht gefunden. Wählen Sie die Datei im Ordner tools des Harmony-NG-Release.',
     choose_script: 'install_hub.py wählen',
+    picked:
+      'Diese Datei läuft als Programm auf diesem Computer: Wählen Sie sie nur aus einem Harmony-NG-Release.',
     python_missing:
       'Python 3.13 oder neuer wird benötigt und wurde nicht gefunden. Installieren Sie es von python.org und öffnen Sie diese App erneut.',
     python_too_old:
       'Python {version} ist zu alt. Installieren Sie Python 3.13 oder neuer von python.org und öffnen Sie diese App erneut.',
     begin: 'Starten',
     stopped:
-      'Die Installation wurde angehalten. Starten Sie erneut, um dort weiterzumachen, wo sie angehalten hat.',
+      'Die Installation wurde angehalten. Starten Sie erneut: Schritte, die der Hub schon hat, werden übersprungen.',
   },
   steps: {
     label: 'Installationsschritte',
@@ -49,7 +51,6 @@ const de: InstallerCatalog = {
     yes: 'Ja',
     no: 'Nein',
     choose: 'Wählen Sie eine Option.',
-    send_failed: 'Die Antwort konnte nicht gesendet werden: {error}',
   },
   stop: {
     title: 'Installation anhalten?',
@@ -68,12 +69,12 @@ const de: InstallerCatalog = {
   failed: {
     title: 'Die Installation wurde angehalten',
     step: 'Beim Schritt {step}',
-    retry_hint: 'Erneut versuchen macht dort weiter, wo die Installation angehalten hat.',
+    retry_hint:
+      'Erneut versuchen startet die Installation neu: Schritte, die der Hub schon hat, werden übersprungen.',
     invalid_line: 'Der Installer hat eine Zeile gesendet, die diese App nicht lesen kann.',
     unsupported_version:
       'Dieser Installer ist neuer als diese App. Verwenden Sie die App aus demselben Harmony-NG-Release.',
     no_result: 'Der Installer wurde beendet, ohne zu melden, wie die Installation ausging.',
-    io: 'Die Meldungen des Installers konnten nicht gelesen werden.',
   },
   log: {
     title: 'Debug-Protokoll',

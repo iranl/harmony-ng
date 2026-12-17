@@ -23,7 +23,9 @@
 
   // A new prompt starts from its default; a secret is never kept once sent.
   $effect.pre(() => {
-    value = prompt.default ?? (prompt.kind === 'choice' ? undefined : '');
+    // A confirm's default (a boolean) only says which answer is offered first.
+    const offered = typeof prompt.default === 'string' ? prompt.default : undefined;
+    value = offered ?? (prompt.kind === 'choice' ? undefined : '');
     missingChoice = false;
   });
 

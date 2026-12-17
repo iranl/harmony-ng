@@ -12,7 +12,7 @@ describe('Install', () => {
   it('uses the script found next to the app and starts it', async () => {
     const backend = fakeBackend();
     const install = await started(backend);
-    expect(backend.start).toHaveBeenCalledWith(READY.script, expect.any(Function));
+    expect(backend.start).toHaveBeenCalledWith(READY.script, null, expect.any(Function));
     expect(install.screen).toBe('run');
   });
 
@@ -20,8 +20,10 @@ describe('Install', () => {
     const noScript = new Install(fakeBackend({ ...READY, script: null }));
     await noScript.load();
     expect(noScript.canStart).toBe(false);
+    expect(noScript.scriptPicked).toBe(false);
     await noScript.chooseScript();
     expect(noScript.script).toBe('/picked/install_hub.py');
+    expect(noScript.scriptPicked).toBe(true);
     expect(noScript.canStart).toBe(true);
 
     const tooOld = fakeBackend({ ...READY, python: { status: 'too_old', version: '3.12' } });
@@ -62,6 +64,12 @@ describe('Install', () => {
   it('knows when the Hub is being written', async () => {
     const backend = fakeBackend();
     const install = await started(backend);
+    backend.emit(step('wifi', 'start'));
+    expect(install.writingHub).toBe(false);
+    // Rooting writes the Wi-Fi settings and the root access, and may flash the firmware.
+    backend.emit(step('root', 'start'));
+    expect(install.writingHub).toBe(true);
+    backend.emit(step('root', 'done'));
     backend.emit(step('backup', 'progress', 10));
     expect(install.writingHub).toBe(false);
     backend.emit(step('deploy', 'start'));
@@ -107,6 +115,88 @@ describe('Install', () => {
     const other = await started(idle);
     other.requestClose();
     expect(idle.quit).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets a close request when the run ends before the dialog is answered', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    backend.emit(step('deploy', 'start'));
+    install.requestClose();
+    backend.emit({ kind: 'failure', code: 'no_result', detail: 'exited' });
+    expect(install.confirmingStop).toBe(false);
+    await install.start();
+    install.requestStop();
+    expect(backend.cancel).toHaveBeenCalledOnce();
+    expect(backend.quit).not.toHaveBeenCalled();
+  });
+
+  it('asks before cancelling a prompt while the Hub is being written', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    backend.emit(step('deploy', 'start'));
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'icons', kind: 'confirm', label: 'Icons?' },
+    });
+    await install.reply({ id: 'icons', cancel: true });
+    expect(install.confirmingStop).toBe(true);
+    expect(backend.answer).not.toHaveBeenCalled();
+    install.keepInstalling();
+    expect(install.prompt?.id).toBe('icons');
+
+    await install.reply({ id: 'icons', cancel: true });
+    await install.stop();
+    expect(backend.answer).toHaveBeenCalledWith({ id: 'icons', cancel: true });
+    expect(backend.cancel).not.toHaveBeenCalled();
+  });
+
+  it('cancels a prompt at once while nothing is being written', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'method', kind: 'choice', label: 'How?', choices: [] },
+    });
+    await install.reply({ id: 'method', cancel: true });
+    expect(install.confirmingStop).toBe(false);
+    expect(backend.answer).toHaveBeenCalledWith({ id: 'method', cancel: true });
+  });
+
+  it('names the Hub a run reached when it runs again', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    const error = { step: 'backup' as const, code: 'backup_failed', message: 'No space' };
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'result',
+        status: 'failed',
+        hub: { address: '192.0.2.10', web_ui: 'http://192.0.2.10/app/' },
+        error,
+      },
+    });
+    await install.start();
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      '192.0.2.10',
+      expect.any(Function),
+    );
+  });
+
+  it('keeps what the installer said when it stopped, until the next run', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    const error = {
+      step: 'kernel6' as const,
+      code: 'interrupted',
+      message: 'Interrupted.',
+      hint: 'Do not restart the Hub.',
+    };
+    backend.emit({ kind: 'event', event: { type: 'result', status: 'cancelled', error } });
+    expect(install.screen).toBe('start');
+    expect(install.stopReason).toEqual(error);
+    await install.start();
+    expect(install.stopReason).toBeNull();
   });
 
   it('keeping on after a close request makes Cancel cancel again', async () => {
@@ -205,7 +295,7 @@ describe('Install', () => {
     const install = await started(backend);
     backend.emit(step('detect', 'done'));
     backend.emit(step('root', 'failed'));
-    backend.start.mockImplementationOnce(async (_script, handler) => {
+    backend.start.mockImplementationOnce(async (_script, _hubIp, handler) => {
       handler(step('detect', 'skipped'));
     });
     await install.start();

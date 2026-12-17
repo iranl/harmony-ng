@@ -18,7 +18,7 @@ own. Until then it uses the computer's Python (3.13 or newer, as the other host 
 | `src-tauri/src/contract.rs` | The events of `install_hub.py --json` (contract version 1) and the answers to its prompts.                                                                                              |
 | `src-tauri/src/runner.rs`   | Starts the script, reads its lines, writes answers, stops it. The `Installer` trait is the boundary: hng-core can take the script's place behind it.                                    |
 | `src-tauri/src/session.rs`  | The prompts waiting for an answer and the last 5,000 log lines, for Export log; never the value of a secret.                                                                            |
-| `src-tauri/src/locate.rs`   | Finds `install_hub.py` (in `tools/` next to the app or a few folders up) and a Python 3.13 or newer.                                                                                    |
+| `src-tauri/src/locate.rs`   | Finds `install_hub.py` where a bundle puts it (beside the app, one folder up, beside a macOS `.app` or an AppImage) and a Python 3.13 or newer.                                         |
 | `tests/fake_install_hub.py` | A stand-in for the script that plays scenarios; it touches nothing.                                                                                                                     |
 
 The window imports `app/ui`'s design tokens, components, icons and i18n through the `@ui` alias
@@ -53,7 +53,10 @@ HNG_INSTALL_HUB_SCRIPT=$PWD/tests/fake_install_hub.py FAKE_INSTALL_HUB_SCENARIO=
 ```
 
 Scenarios: `ok`, `fail_root`, `cancel_wifi`, `resume`, `invalid_line`, `unknown_version`,
-`no_result`, `hang`, `kernel6_required`, `tool_confirm`, `fallback_wifi`, `no_ssh_client`.
+`no_result`, `hang`, `kernel6_required`, `tool_confirm`, `fallback_wifi`, `no_ssh_client`,
+`interrupted` (ends with its own `cancelled` result on SIGINT), `deaf` (ignores SIGINT),
+`bad_line_in_deploy`. `tests/recorded/` holds lines the real `install_hub.py --json` wrote, with no
+network and no Hub on USB; the contract tests read them.
 
 ## Icon
 

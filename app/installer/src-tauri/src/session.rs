@@ -4,6 +4,8 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
+use zeroize::Zeroizing;
+
 use crate::contract::{Event, PromptEvent, Reply, ReplyError};
 
 /// How many log lines a run keeps: enough for the debug lines of a whole install.
@@ -43,9 +45,9 @@ impl Session {
         self.push(format!("  {line}"));
     }
 
-    /// Checks `reply` against the prompt it answers and returns the line to write on stdin. The
-    /// log gets the reply without the value of a secret.
-    pub fn take_reply(&mut self, reply: &Reply) -> Result<String, ReplyError> {
+    /// Checks `reply` against the prompt it answers and returns the line to write on stdin, wiped
+    /// once dropped. The log gets the reply without the value of a secret.
+    pub fn take_reply(&mut self, reply: &Reply) -> Result<Zeroizing<String>, ReplyError> {
         let index = self
             .pending
             .iter()
@@ -56,7 +58,7 @@ impl Session {
             return Err(ReplyError::Mismatch(reply.id().into()));
         }
         let logged = serde_json::to_string(&prompt.loggable(reply)).unwrap_or_default();
-        let wire = serde_json::to_string(reply).unwrap_or_default();
+        let wire = Zeroizing::new(serde_json::to_string(reply).unwrap_or_default());
         self.pending.remove(index);
         self.push(format!("> {logged}"));
         Ok(wire)
@@ -115,7 +117,7 @@ mod tests {
         let wire = session
             .take_reply(&answer("wifi_password", "hunter2"))
             .unwrap();
-        assert_eq!(wire, r#"{"id":"wifi_password","value":"hunter2"}"#);
+        assert_eq!(wire.as_str(), r#"{"id":"wifi_password","value":"hunter2"}"#);
         assert!(session.log().iter().all(|line| !line.contains("hunter2")));
         assert!(session.log().last().unwrap().contains("wifi_password"));
     }

@@ -98,7 +98,7 @@ impl AppState {
 }
 
 /// The one place that picks what installs: swap it for hng-core when it can.
-fn installer(script: PathBuf) -> Result<Box<dyn Installer>, CommandError> {
+fn installer(script: PathBuf, hub_ip: Option<&str>) -> Result<Box<dyn Installer>, CommandError> {
     if !script.is_file() {
         return Err(CommandError::ScriptMissing {
             path: script.display().to_string(),
@@ -106,16 +106,18 @@ fn installer(script: PathBuf) -> Result<Box<dyn Installer>, CommandError> {
     }
     let python = find_python()?;
     Ok(Box::new(ProcessInstaller {
-        launch: Launch::python(&python, &script),
+        launch: Launch::python(&python, &script, hub_ip),
     }))
 }
 
-#[tauri::command]
+// The Python lookup starts processes: off the main thread, as `start` and `quit`.
+#[tauri::command(async)]
 fn setup() -> Setup {
     let script = std::env::var_os(SCRIPT_ENV).map(PathBuf::from).or_else(|| {
+        let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
         std::env::current_exe()
             .ok()
-            .and_then(|exe| find_script(&exe))
+            .and_then(|exe| find_script(&exe, appimage.as_deref()))
     });
     let python = match find_python() {
         Ok(python) => PythonStatus::Found {
@@ -129,17 +131,19 @@ fn setup() -> Setup {
     Setup { script, python }
 }
 
-#[tauri::command]
+/// Starts the installer; `hub_ip` is the Hub an earlier run reached, so a retry resumes.
+#[tauri::command(async)]
 fn start(
     state: State<'_, AppState>,
     script: PathBuf,
+    hub_ip: Option<String>,
     on_output: Channel<Output>,
 ) -> Result<(), CommandError> {
     let mut current = state.run.lock().unwrap_or_else(|e| e.into_inner());
     if current.as_deref().is_some_and(Run::is_running) {
         return Err(CommandError::Busy);
     }
-    let run = installer(script)?
+    let run = installer(script, hub_ip.as_deref())?
         .start(Box::new(move |output| {
             // The window may be gone while the run ends: nothing is left to tell.
             let _ = on_output.send(output);
@@ -175,9 +179,9 @@ fn export_log(state: State<'_, AppState>, path: PathBuf) -> Result<(), CommandEr
 }
 
 /// Closes the app once the UI has confirmed it, stopping a run first.
-#[tauri::command]
-fn quit(app: tauri::AppHandle, state: State<'_, AppState>) {
-    state.with_run(Run::shutdown);
+#[tauri::command(async)]
+fn quit(app: tauri::AppHandle) {
+    app.state::<AppState>().with_run(Run::shutdown);
     app.exit(0);
 }
 

@@ -44,8 +44,6 @@ pub enum FailureCode {
     UnsupportedVersion,
     /// The installer exited without a `result`.
     NoResult,
-    /// Reading the installer's output failed.
-    Io,
 }
 
 /// Receives the outputs of a run, in order, on a background thread.
@@ -69,6 +67,9 @@ pub trait Run: Send + Sync {
     fn log(&self) -> Vec<String>;
 }
 
+/// How much of a refused line the log keeps.
+const REFUSED_LINE_CHARS: usize = 300;
+
 /// How long a stopped installer has to clean up before it is killed.
 const GRACE: Duration = Duration::from_secs(5);
 /// How long the app waits for it when the app closes.
@@ -83,12 +84,17 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// `python [-u] script --json`, run from the script's folder, unbuffered and in UTF-8.
-    pub fn python(python: &Python, script: &Path) -> Self {
+    /// `python -u script --json [--hub-ip address]`, run from the script's folder, unbuffered and
+    /// in UTF-8. The address lets a new run inspect a Hub it found before, and resume.
+    pub fn python(python: &Python, script: &Path, hub_ip: Option<&str>) -> Self {
         let mut args = python.args.clone();
         args.push("-u".into());
         args.push(script.to_string_lossy().into_owned());
         args.push("--json".into());
+        if let Some(address) = hub_ip {
+            args.push("--hub-ip".into());
+            args.push(address.into());
+        }
         Launch {
             program: python.program.clone(),
             args,
@@ -156,6 +162,12 @@ impl Installer for ProcessInstaller {
         let reader = Arc::clone(&run);
         thread::spawn(move || {
             let ending = reader.read_events(stdout, &mut sink);
+            if matches!(ending, Ending::Refused(_)) {
+                // Stopped as Cancel stops it, so a script writing to the Hub can clean up.
+                signal(reader.pid, false);
+                let run = Arc::clone(&reader);
+                thread::spawn(move || run.kill_after(GRACE));
+            }
             let status = child.wait();
             reader.ended.store(true, Ordering::SeqCst);
             // The stderr lines that come last explain a crash: keep them before the ending.
@@ -201,9 +213,9 @@ struct ProcessRun {
 impl ProcessRun {
     fn read_events(&self, stdout: impl Read, sink: &mut Sink) -> Ending {
         for line in lines(stdout) {
-            let parsed = String::from_utf8(line)
+            let parsed = std::str::from_utf8(&line)
                 .map_err(|_| LineError::Invalid("not UTF-8".into()))
-                .and_then(|text| parse_line(&text));
+                .and_then(parse_line);
             match parsed {
                 Ok(event) => {
                     lock(&self.session).record_event(&event);
@@ -214,8 +226,12 @@ impl ProcessRun {
                     }
                 }
                 Err(error) => {
-                    // Past a line it cannot read, the app could miss a prompt or a failure.
-                    signal(self.pid, true);
+                    // Past a line it cannot read, the app could miss a prompt or a failure, so
+                    // the run stops. The log keeps what was sent, cut.
+                    let text = String::from_utf8_lossy(&line);
+                    let shown: String = text.chars().take(REFUSED_LINE_CHARS).collect();
+                    let cut = if shown.len() < text.len() { " …" } else { "" };
+                    lock(&self.session).record_text(&format!("refused line: {shown}{cut}"));
                     let code = match error {
                         LineError::UnsupportedVersion(_) => FailureCode::UnsupportedVersion,
                         LineError::Invalid(_) => FailureCode::InvalidLine,
@@ -264,7 +280,7 @@ impl Run for RunHandle {
         let wire = lock(&self.0.session).take_reply(reply)?;
         let mut stdin = lock(&self.0.stdin);
         let pipe = stdin.as_mut().ok_or(ReplyError::NotRunning)?;
-        writeln!(pipe, "{wire}")
+        writeln!(pipe, "{}", wire.as_str())
             .and_then(|()| pipe.flush())
             .map_err(|_| ReplyError::NotRunning)
     }
@@ -344,5 +360,38 @@ fn signal(pid: u32, hard: bool) {
         command.args(["/PID", &pid.to_string(), "/T", "/F"]);
         hide_console(&mut command);
         let _ = command.output();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn python() -> Python {
+        Python {
+            program: "py".into(),
+            args: vec!["-3".into()],
+            version: (3, 13),
+        }
+    }
+
+    #[test]
+    fn starts_the_script_in_json_mode_from_its_folder() {
+        let launch = Launch::python(&python(), Path::new("/b/tools/install_hub.py"), None);
+        assert_eq!(launch.program, PathBuf::from("py"));
+        assert_eq!(
+            launch.args,
+            ["-3", "-u", "/b/tools/install_hub.py", "--json"]
+        );
+        assert_eq!(launch.dir, Some(PathBuf::from("/b/tools")));
+    }
+
+    #[test]
+    fn names_the_hub_it_found_before() {
+        let launch = Launch::python(&python(), Path::new("install_hub.py"), Some("192.0.2.10"));
+        assert_eq!(
+            &launch.args[launch.args.len() - 2..],
+            ["--hub-ip", "192.0.2.10"]
+        );
     }
 }

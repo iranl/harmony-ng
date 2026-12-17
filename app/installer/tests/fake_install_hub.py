@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """A stand-in for tools/install_hub.py --json that plays scripted scenarios.
 
-It speaks contract version 1 (one JSON object per line on stdout, answers on stdin) and touches
-nothing: the installer app's tests and screenshots run against it, never against a Hub.
+It speaks the script's contract (docs/INSTALL_HUB_EVENTS.md: one JSON object per line on stdout,
+answers on stdin) with the script's own prompt ids and value types, and touches nothing: the
+installer app's tests and screenshots run against it, never against a Hub.
 
-    fake_install_hub.py --json [--scenario NAME]
+    fake_install_hub.py --json [--scenario NAME] [--hub-ip ADDRESS]
 
 The scenario can also come from FAKE_INSTALL_HUB_SCENARIO; FAKE_INSTALL_HUB_DELAY waits that many
-seconds between events, for screenshots.
+seconds between events, for screenshots. Like install_hub.py, a SIGINT ends the run with a
+`cancelled` result of code `interrupted`.
 """
 
 import argparse
 import json
 import os
+import signal
 import sys
 import time
 
@@ -29,10 +32,28 @@ SCENARIOS = (
     "tool_confirm",
     "fallback_wifi",
     "no_ssh_client",
+    "interrupted",
+    "deaf",
+    "bad_line_in_deploy",
+    "deaf_bad_line",
 )
 # What the script keeps of a long Hub reply, then " … (+N bytes)".
 REPLY_LIMIT = 2048
+HUB = "192.0.2.10"
 DELAY = float(os.environ.get("FAKE_INSTALL_HUB_DELAY", "0"))
+
+
+class Cancelled(Exception):
+    """A prompt was cancelled."""
+
+
+class Failed(Exception):
+    def __init__(self, code, message, hint):
+        super().__init__(message)
+        self.code, self.message, self.hint = code, message, hint
+
+
+current = "detect"
 
 
 def send(event_type, **fields):
@@ -54,6 +75,8 @@ def reply(text):
 
 
 def step(step_id, status, message, **extra):
+    global current
+    current = step_id
     send("step", id=step_id, status=status, message=message, **extra)
 
 
@@ -61,80 +84,177 @@ def ask(prompt_id, kind, label, **extra):
     send("prompt", id=prompt_id, kind=kind, label=label, **extra)
     line = sys.stdin.readline()
     if not line:
-        sys.exit("stdin closed")
-    reply = json.loads(line)
-    if reply.get("id") != prompt_id:
-        sys.exit(f"answer for {reply.get('id')!r}, expected {prompt_id!r}")
-    if reply.get("cancel"):
-        send("result", status="cancelled")
-        sys.exit(1)
-    return reply["value"]
+        raise Cancelled("the input ended")
+    answer = json.loads(line)
+    if answer.get("id") != prompt_id:
+        sys.exit(f"answer for {answer.get('id')!r}, expected {prompt_id!r}")
+    if answer.get("cancel"):
+        raise Cancelled(prompt_id)
+    return answer["value"]
+
+
+def skip_done(steps):
+    for step_id in steps:
+        step(step_id, "skipped", "Already done on this Hub")
 
 
 def detect():
-    step("detect", "start", "Looking for a Hub on USB and on the network")
+    step("detect", "start", "Looking for the Hub")
     debug("usb", "HID 046d:c129 → GET_REPORT 0x01")
     reply("0x01 0x10 harmony hub 4.15.250")
-    link = ask(
-        "link",
+    method = ask(
+        "method",
         "choice",
         "How is the Hub connected?",
-        choices=[
-            {"value": "usb", "label": "USB cable"},
-            {"value": "lan", "label": "Network (LAN)"},
-        ],
         default="usb",
+        choices=[
+            {"value": "usb", "label": "USB cable (Harmony Hub)"},
+            {"value": "lan", "label": "Network only (Harmony Pro 2400)"},
+        ],
     )
-    step("detect", "done", f"Harmony Hub found ({link.upper()})")
+    step("detect", "done", "Hub on USB" if method == "usb" else f"Hub on the network at {HUB}")
 
 
 def wifi():
-    step("wifi", "start", "Wi-Fi details for the Hub")
-    ssid = ask("wifi_ssid", "text", "Wi-Fi network name", default="Home")
-    password = ask("wifi_password", "secret", "Wi-Fi password")
+    step("wifi", "start", "Wi-Fi settings")
+    if not ask("wifi_setup", "confirm", "Set the Hub's Wi-Fi now?", default=False):
+        step("wifi", "skipped", "The Hub keeps its Wi-Fi")
+        return
+    ssid = ask("wifi_ssid", "text", "Wi-Fi network name (2.4 GHz)")
+    password = ask("wifi_password", "secret", f"Wi-Fi password for '{ssid}'")
     send("log", level="info", message=f"Wi-Fi {ssid}: password of {len(password)} characters")
-    step("wifi", "done", f"Hub joins {ssid}")
+    step("wifi", "done", f"The root step sends the settings for '{ssid}' over USB")
 
 
-def install(start_at="root"):
-    order = ["root", "backup", "kernel6", "deploy", "verify"]
-    for step_id in order[: order.index(start_at)]:
-        step(step_id, "skipped", "Already done on this Hub")
-    if start_at == "root":
-        step("root", "start", "Opening a root shell")
-        debug("tool", "root_hub_usb.py: loading the root image")
-        debug("ssh", "$ cat /etc/version")
-        reply("4.15.250")
-        step("root", "done", "Root shell open")
-        step("backup", "start", "Saving the stock firmware")
-        debug("ssh", "$ cat /proc/mtd")
-        # A long reply, which the script cuts.
-        reply("\n".join(f"mtd{n}: 00800000 00020000 \"part{n}\"" for n in range(120)))
-        for percent in (25, 50, 75, 100):
-            step("backup", "progress", "Saving the stock firmware", percent=percent)
-        step("backup", "done", "Stock backup verified")
-    if start_at in ("root", "backup", "kernel6"):
-        if not ask("deploy", "confirm", "Install Harmony-NG on this Hub now?", default="true"):
-            send("result", status="cancelled")
-            sys.exit(1)
-        step("kernel6", "start", "Writing the Linux 6.18 system")
-        debug("tool", "install_kernel6.py --no-deploy")
-        step("kernel6", "progress", "Writing the Linux 6.18 system", percent=40)
-        step("kernel6", "done", "Linux 6.18 written")
-    if start_at in ("root", "backup", "kernel6", "deploy"):
-        step("deploy", "start", "Copying Harmony-NG to the Hub")
-        step("deploy", "progress", "Copying Harmony-NG to the Hub", percent=60)
-        step("deploy", "done", "Harmony-NG installed")
+def root_and_backup():
+    step("root", "start", "Opening a root shell")
+    debug("tool", "root_hub_usb.py: loading the root image")
+    debug("ssh", "$ cat /etc/version")
+    reply("4.15.250")
+    step("root", "done", "Root shell open")
+    step("backup", "start", "Saving the stock firmware")
+    debug("ssh", "$ cat /proc/mtd")
+    # A long reply, which the script cuts.
+    reply("\n".join(f'mtd{n}: 00800000 00020000 "part{n}"' for n in range(120)))
+    for percent in (25, 50, 75, 100):
+        step("backup", "progress", "Saving the stock firmware", percent=percent)
+    step("backup", "done", "Saved and checked: /home/user/harmony-ng-backups/hub-stock.tar")
+
+
+def kernel6_deploy_verify():
+    if not ask(
+        "battery",
+        "confirm",
+        "Is the Hub powered from a battery-backed source? A power cut while the kernel is written "
+        "can brick it.",
+        default=False,
+    ):
+        raise Cancelled("battery")
+    step("kernel6", "start", "Switching to the Linux 6.18 system")
+    debug("tool", "install_kernel6.py --no-deploy --yes")
+    step("kernel6", "progress", "Switching to the Linux 6.18 system", percent=40)
+    step("kernel6", "done", "Linux 6.18 written")
+    step("deploy", "start", "Copying Harmony-NG to the Hub")
+    step("deploy", "progress", "Copying Harmony-NG to the Hub", percent=60)
+    step("deploy", "done", "Harmony-NG installed")
     step("verify", "start", "Waiting for the Hub's services")
-    debug("http", "GET http://192.0.2.10/app/")
-    reply("200 OK (1532 bytes)")
-    step("verify", "done", "The web UI answers")
-    send(
-        "result",
-        status="ok",
-        hub={"address": "192.0.2.10", "web_ui": "http://192.0.2.10/app/"},
-        backup="/home/user/harmony-ng-backups/hub-stock.tar",
-    )
+    debug("http", f"GET http://{HUB}/app/")
+    reply("HTTP 200")
+    step("verify", "done", "Services run and the web UI answers")
+
+
+def play(scenario, hub_ip):
+    if scenario == "ok":
+        detect()
+        wifi()
+        root_and_backup()
+        kernel6_deploy_verify()
+    elif scenario == "fail_root":
+        step("detect", "done", "Hub on USB")
+        step("wifi", "skipped", "The Hub keeps its Wi-Fi")
+        step("root", "start", "Opening a root shell")
+        send("log", level="error", source="usb", message="The Hub did not answer on USB")
+        raise Failed(
+            "root_failed",
+            "The Hub did not answer on USB.",
+            "Unplug the Hub, wait 10 seconds, plug it in again and retry.",
+        )
+    elif scenario == "cancel_wifi":
+        step("detect", "done", "Hub on USB")
+        wifi()
+    elif scenario == "resume":
+        # A run that names the Hub (--hub-ip) finds what is done on it already.
+        where = f"Hub at {hub_ip} answers over SSH" if hub_ip else "Hub on the network"
+        step("detect", "done", where)
+        skip_done(["wifi", "root", "backup"])
+        kernel6_deploy_verify()
+    elif scenario == "kernel6_required":
+        step("detect", "done", "Hub on USB")
+        skip_done(["wifi", "root", "backup"])
+        step("kernel6", "start", "Checking the kernel")
+        raise Failed(
+            "kernel6_required",
+            "This Harmony-NG needs the Linux 6.18 system; the Hub runs the stock kernel.",
+            "Run the install again without --no-kernel6.",
+        )
+    elif scenario == "tool_confirm":
+        # A yes/no question a tool asked, relayed by the script.
+        step("detect", "done", "Hub on USB")
+        step("backup", "start", "Saving the stock firmware")
+        debug("tool", "backup_hub.py: a backup of this Hub already exists")
+        keep = ask(
+            "tool_confirm",
+            "confirm",
+            "A backup of this Hub exists. Keep it and skip this step? [Y/n]",
+            default=True,
+        )
+        send("log", level="info", message=f"tool_confirm answered {'yes' if keep else 'no'}")
+        step("backup", "skipped" if keep else "done", "Kept" if keep else "Saved and checked")
+    elif scenario == "fallback_wifi":
+        step("wifi", "start", "Wi-Fi settings")
+        ssid = ask("fallback_wifi_ssid", "text", "Fallback Wi-Fi network name")
+        password = ask("fallback_wifi_password", "secret", "Fallback Wi-Fi password")
+        send("log", level="info", message=f"fallback Wi-Fi {ssid}: password of {len(password)} characters")
+        step("wifi", "done", f"Fallback network {ssid} set")
+    elif scenario == "no_ssh_client":
+        step("detect", "start", "Looking for the Hub")
+        send("log", level="error", source="tool", message="ssh: command not found")
+        raise Failed("no_ssh_client", "This computer has no SSH client.", "Install OpenSSH, then run the install again.")
+    elif scenario == "interrupted":
+        step("detect", "done", f"Hub at {HUB} answers over SSH")
+        skip_done(["wifi", "root", "backup"])
+        step("kernel6", "start", "Switching to the Linux 6.18 system")
+        time.sleep(60)
+    elif scenario == "deaf":
+        # A script that ignores SIGINT: only the kill after the grace period ends it.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        step("detect", "start", "Looking for the Hub")
+        time.sleep(60)
+    elif scenario == "bad_line_in_deploy":
+        step("detect", "done", f"Hub at {HUB} answers over SSH")
+        skip_done(["wifi", "root", "backup", "kernel6"])
+        step("deploy", "start", "Copying Harmony-NG to the Hub")
+        # A default of the wrong type for a confirm: the app refuses the line.
+        ask("icons", "confirm", "Download the icon pack?", default="yes")
+    elif scenario == "deaf_bad_line":
+        # A bad line from a script that ignores SIGINT: the kill after the grace period ends it.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        step("detect", "start", "Looking for the Hub")
+        print("Rooting the Hub...", flush=True)
+        time.sleep(60)
+    elif scenario == "invalid_line":
+        step("detect", "start", "Looking for the Hub")
+        print("Rooting the Hub...", flush=True)
+        time.sleep(30)
+    elif scenario == "unknown_version":
+        print(json.dumps({"v": 2, "type": "step", "id": "detect", "status": "start"}), flush=True)
+        time.sleep(30)
+    elif scenario == "no_result":
+        step("detect", "start", "Looking for the Hub")
+        sys.exit(3)
+    elif scenario == "hang":
+        step("detect", "start", "Looking for the Hub")
+        time.sleep(60)
 
 
 def main():
@@ -145,104 +265,41 @@ def main():
         choices=SCENARIOS,
         default=os.environ.get("FAKE_INSTALL_HUB_SCENARIO", "ok"),
     )
-    scenario = parser.parse_args().scenario
-    print(f"fake install_hub: scenario {scenario}", file=sys.stderr)
-
-    if scenario == "ok":
-        detect()
-        wifi()
-        install()
-    elif scenario == "fail_root":
-        step("detect", "start", "Looking for a Hub")
-        step("detect", "done", "Harmony Hub found (USB)")
-        step("wifi", "skipped", "Wi-Fi already set")
-        step("root", "start", "Opening a root shell")
-        send("log", level="error", message="The Hub did not answer on USB")
-        step("root", "failed", "The Hub did not answer")
-        send(
-            "result",
-            status="failed",
-            error={
-                "step": "root",
-                "code": "usb_timeout",
-                "message": "The Hub did not answer on USB.",
-                "hint": "Unplug the Hub, wait 10 seconds, plug it in again and retry.",
-            },
+    parser.add_argument("--hub-ip")
+    args = parser.parse_args()
+    print(f"fake install_hub: scenario {args.scenario}, hub-ip {args.hub_ip}", file=sys.stderr)
+    # The rest of the run, as install_hub.py words it in its hints.
+    again = "Run install_hub.py again: it checks the Hub and skips the steps already done."
+    try:
+        play(args.scenario, args.hub_ip)
+    except Failed as error:
+        step(current, "failed", error.message)
+        send("result", status="failed", hub={"address": HUB, "web_ui": f"http://{HUB}/app/"},
+             error={"step": current, "code": error.code, "message": error.message, "hint": error.hint})
+        return 1
+    except Cancelled:
+        send("result", status="cancelled",
+             error={"step": current, "code": "cancelled", "message": "Cancelled: nothing more was done.", "hint": again})
+        return 2
+    except KeyboardInterrupt:
+        print("fake install_hub: interrupted (SIGINT)", file=sys.stderr)
+        hint = (
+            "Read the last lines of install_kernel6.py: when it says the kernel write failed, do not restart the Hub."
+            if current == "kernel6"
+            else again
         )
-        sys.exit(1)
-    elif scenario == "cancel_wifi":
-        step("detect", "start", "Looking for a Hub")
-        step("detect", "done", "Harmony Hub found (USB)")
-        wifi()
-    elif scenario == "resume":
-        step("detect", "start", "Looking for a Hub")
-        step("detect", "done", "Harmony Hub found (LAN)")
-        step("wifi", "skipped", "Already done on this Hub")
-        if not ask("deploy", "confirm", "Install Harmony-NG on this Hub now?", default="true"):
-            send("result", status="cancelled")
-            sys.exit(1)
-        install(start_at="deploy")
-    elif scenario == "tool_confirm":
-        # A yes/no question a tool asked, relayed by the script.
-        step("detect", "done", "Harmony Hub found (USB)")
-        step("backup", "start", "Saving the stock firmware")
-        debug("tool", "backup_hub.py: a backup of this Hub already exists")
-        keep = ask("tool_confirm", "confirm", "A backup of this Hub exists. Keep it and skip this step?")
-        send("log", level="info", message=f"tool_confirm answered {'yes' if keep else 'no'}")
-        step("backup", "skipped" if keep else "done", "Stock backup kept" if keep else "Stock backup verified")
-        send("result", status="ok", hub={"address": "192.0.2.10", "web_ui": "http://192.0.2.10/app/"})
-    elif scenario == "fallback_wifi":
-        step("wifi", "start", "Wi-Fi details for the Hub")
-        ssid = ask("fallback_wifi_ssid", "text", "Fallback Wi-Fi network name")
-        password = ask("fallback_wifi_password", "secret", "Fallback Wi-Fi password")
-        send("log", level="info", message=f"fallback Wi-Fi {ssid}: password of {len(password)} characters")
-        step("wifi", "done", f"Fallback network {ssid} set")
-        send("result", status="ok", hub={"address": "192.0.2.10", "web_ui": "http://192.0.2.10/app/"})
-    elif scenario == "no_ssh_client":
-        step("detect", "start", "Looking for a Hub")
-        send("log", level="error", source="tool", message="ssh: command not found")
-        step("detect", "failed", "No SSH client on this computer")
-        send(
-            "result",
-            status="failed",
-            error={
-                "step": "detect",
-                "code": "no_ssh_client",
-                "message": "This computer has no SSH client.",
-                "hint": "Install OpenSSH, then run the install again.",
-            },
-        )
-        sys.exit(1)
-    elif scenario == "kernel6_required":
-        step("detect", "done", "Harmony Hub found (USB)")
-        for step_id in ("wifi", "root", "backup"):
-            step(step_id, "skipped", "Already done on this Hub")
-        step("kernel6", "failed", "This Hub runs the stock kernel")
-        send(
-            "result",
-            status="failed",
-            error={
-                "step": "kernel6",
-                "code": "kernel6_required",
-                "message": "Harmony-NG needs the Linux 6.18 system on this Hub.",
-                "hint": "Run the install again without --no-kernel6.",
-            },
-        )
-        sys.exit(1)
-    elif scenario == "invalid_line":
-        step("detect", "start", "Looking for a Hub")
-        print("Rooting the Hub...", flush=True)
-        time.sleep(30)
-    elif scenario == "unknown_version":
-        print(json.dumps({"v": 2, "type": "step", "id": "detect", "status": "start"}), flush=True)
-        time.sleep(30)
-    elif scenario == "no_result":
-        step("detect", "start", "Looking for a Hub")
-        sys.exit(3)
-    elif scenario == "hang":
-        step("detect", "start", "Looking for a Hub")
-        time.sleep(60)
+        step(current, "failed", "Interrupted")
+        send("result", status="cancelled",
+             error={"step": current, "code": "interrupted", "message": "Interrupted.", "hint": hint})
+        return 2
+    send(
+        "result",
+        status="ok",
+        hub={"address": HUB, "web_ui": f"http://{HUB}/app/"},
+        backup="/home/user/harmony-ng-backups/hub-stock.tar",
+    )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

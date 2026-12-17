@@ -42,7 +42,8 @@ export interface PromptEvent {
   kind: PromptKind;
   label: string;
   choices?: Choice[];
-  default?: string;
+  /** The answer offered first: a boolean for `confirm`, text otherwise. */
+  default?: string | boolean;
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -73,7 +74,7 @@ export interface ResultEvent {
 
 export type InstallEvent = StepEvent | PromptEvent | LogEvent | ResultEvent;
 
-export type FailureCode = 'invalid_line' | 'unsupported_version' | 'no_result' | 'io';
+export type FailureCode = 'invalid_line' | 'unsupported_version' | 'no_result';
 
 /** What a run sends. It ends with a `result` event, a `failure` or `stopped`. */
 export type Output =
@@ -108,7 +109,8 @@ export type CommandError =
 /** Everything the UI asks of the backend; tests give their own. */
 export interface Backend {
   setup(): Promise<Setup>;
-  start(script: string, onOutput: (output: Output) => void): Promise<void>;
+  /** Starts the installer; `hubIp` names the Hub an earlier run reached, so it resumes. */
+  start(script: string, hubIp: string | null, onOutput: (output: Output) => void): Promise<void>;
   answer(reply: Reply): Promise<void>;
   cancel(): Promise<void>;
   exportLog(path: string): Promise<void>;
@@ -132,9 +134,9 @@ export function isCommandError(value: unknown): value is CommandError {
 /** The backend of the desktop app, over Tauri's IPC. */
 export const tauriBackend: Backend = {
   setup: () => invoke<Setup>('setup'),
-  start: (script, onOutput) => {
+  start: (script, hubIp, onOutput) => {
     const onOutputChannel = new Channel<Output>(onOutput);
-    return invoke('start', { script, onOutput: onOutputChannel });
+    return invoke('start', { script, hubIp, onOutput: onOutputChannel });
   },
   answer: (reply) => invoke('answer', { reply }),
   cancel: () => invoke('cancel'),

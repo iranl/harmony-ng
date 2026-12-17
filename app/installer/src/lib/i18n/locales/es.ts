@@ -4,7 +4,7 @@ const es: InstallerCatalog = {
   start: {
     title: 'Instalar Harmony-NG en un Hub',
     intro:
-      'Harmony-NG sustituye el software de un Logitech Harmony Hub. El firmware original se guarda y se comprueba antes de escribir nada en el Hub.',
+      'Harmony-NG sustituye el software de un Logitech Harmony Hub. El firmware original se guarda y se comprueba antes de instalar Harmony-NG.',
     needs: 'Qué necesita',
     need_link: 'Un cable USB de datos, o el Hub en la misma red que este ordenador',
     need_wifi: 'El nombre y la contraseña de la red Wi-Fi a la que se unirá el Hub',
@@ -14,12 +14,14 @@ const es: InstallerCatalog = {
     script_missing:
       'No se encontró install_hub.py junto a esta app. Elíjalo en la carpeta tools de la versión de Harmony-NG.',
     choose_script: 'Elegir install_hub.py',
+    picked:
+      'Este archivo se ejecuta como un programa en este ordenador: elíjalo solo de una versión de Harmony-NG.',
     python_missing:
       'Se necesita Python 3.13 o posterior y no se encontró. Instálelo desde python.org y vuelva a abrir esta app.',
     python_too_old:
       'Python {version} es demasiado antiguo. Instale Python 3.13 o posterior desde python.org y vuelva a abrir esta app.',
     begin: 'Empezar',
-    stopped: 'La instalación se detuvo. Empiece de nuevo para continuar donde se detuvo.',
+    stopped: 'La instalación se detuvo. Empiece de nuevo: los pasos que el Hub ya tiene se omiten.',
   },
   steps: {
     label: 'Pasos de la instalación',
@@ -48,7 +50,6 @@ const es: InstallerCatalog = {
     yes: 'Sí',
     no: 'No',
     choose: 'Elija una opción.',
-    send_failed: 'No se pudo enviar la respuesta: {error}',
   },
   stop: {
     title: '¿Detener la instalación?',
@@ -67,12 +68,12 @@ const es: InstallerCatalog = {
   failed: {
     title: 'La instalación se detuvo',
     step: 'En el paso {step}',
-    retry_hint: 'Reintentar continúa donde se detuvo la instalación.',
+    retry_hint:
+      'Reintentar vuelve a ejecutar la instalación: los pasos que el Hub ya tiene se omiten.',
     invalid_line: 'El instalador envió una línea que esta app no puede leer.',
     unsupported_version:
       'Este instalador es más reciente que esta app. Use la app de la misma versión de Harmony-NG.',
     no_result: 'El instalador se detuvo sin decir cómo terminó la instalación.',
-    io: 'No se pudieron leer los mensajes del instalador.',
   },
   log: {
     title: 'Registro de depuración',

@@ -47,8 +47,14 @@ export interface LogEntry extends Omit<LogEvent, 'type'> {
 /** How many lines the debug log keeps, as the backend's log does. */
 export const LOG_LINES = 5000;
 
-/** The steps that write to the Hub: stopping during one asks first. */
-const WRITE_STEPS: readonly StepId[] = ['deploy', 'kernel6'];
+/**
+ * The steps that write to the Hub: stopping during one asks first. `root` writes the Wi-Fi
+ * settings and the root access, and may flash Logitech's latest firmware.
+ */
+const WRITE_STEPS: readonly StepId[] = ['root', 'kernel6', 'deploy'];
+
+/** What stopping does once confirmed: stop the run, close the app, or cancel the open prompt. */
+type StopAction = 'cancel' | 'quit' | Extract<Reply, { cancel: true }>;
 
 const STEP_STATES: Record<StepEvent['status'], StepState> = {
   start: 'running',
@@ -82,6 +88,10 @@ export class Install {
   failure = $state<Failure | null>(null);
   /** The last run was stopped (by the user, or at a prompt). */
   stopped = $state(false);
+  /** What the installer said when it stopped: its message and hint, if it sent them. */
+  stopReason = $state<ResultError | null>(null);
+  /** The user picked the script, rather than the app finding it next to itself. */
+  scriptPicked = $state(false);
   /** Why the last start failed. */
   startError = $state<ActionError | null>(null);
   starting = $state(false);
@@ -89,8 +99,10 @@ export class Install {
   confirmingStop = $state(false);
   /** The installer's log lines of the current run, oldest first. */
   log = $state.raw<LogEntry[]>([]);
-  /** The dialog was opened by closing the window: stopping also closes the app. */
-  #closing = false;
+  /** What the open "Stop the install?" dialog does when confirmed. */
+  #stopAction: StopAction | null = null;
+  /** The Hub an earlier run reached, so a new run can inspect it and resume. */
+  #hubAddress: string | null = null;
   #nextLogId = 0;
 
   readonly running = $derived(this.screen === 'run');
@@ -121,10 +133,16 @@ export class Install {
 
   async chooseScript(): Promise<void> {
     const path = await this.#backend.pickScript();
-    if (path !== null) this.script = path;
+    if (path !== null) {
+      this.script = path;
+      this.scriptPicked = true;
+    }
   }
 
-  /** Starts a run, or runs again after a failure: the installer resumes on its own. */
+  /**
+   * Starts a run, or runs again after a failure. The Hub an earlier run reached is named to the
+   * installer, which then skips the steps already done on it.
+   */
   async start(): Promise<void> {
     if (!this.canStart || this.script === null) return;
     this.starting = true;
@@ -135,9 +153,10 @@ export class Install {
     this.result = null;
     this.failure = null;
     this.stopped = false;
+    this.stopReason = null;
     this.screen = 'run';
     try {
-      await this.#backend.start(this.script, (output) => this.receive(output));
+      await this.#backend.start(this.script, this.#hubAddress, (output) => this.receive(output));
     } catch (error) {
       this.startError = actionError(error);
       this.screen = 'start';
@@ -188,8 +207,10 @@ export class Install {
         break;
       }
       case 'result':
+        if (event.hub) this.#hubAddress = event.hub.address;
         if (event.status === 'cancelled') {
           this.#stopped();
+          this.stopReason = event.error ?? null;
         } else if (event.status === 'ok') {
           this.#end('done');
           this.result = event;
@@ -201,8 +222,19 @@ export class Install {
     }
   }
 
-  /** Answers or cancels the prompt; a cancelled prompt ends the run cleanly. */
+  /**
+   * Answers or cancels the prompt; a cancelled prompt ends the run cleanly. While the Hub is being
+   * written, a cancel asks first, as Cancel does.
+   */
   async reply(reply: Reply): Promise<void> {
+    if ('cancel' in reply && this.writingHub) {
+      this.#askToStop(reply);
+      return;
+    }
+    await this.#send(reply);
+  }
+
+  async #send(reply: Reply): Promise<void> {
     const answered = this.prompt;
     try {
       await this.#backend.answer(reply);
@@ -216,34 +248,38 @@ export class Install {
 
   /** Cancel: at once, unless the Hub is being written, which asks first. */
   requestStop(): void {
-    if (this.writingHub) {
-      this.confirmingStop = true;
-    } else {
-      void this.stop();
-    }
+    this.#askToStop('cancel');
   }
 
   /** The window is being closed during a run: same rule as Cancel, then the app closes. */
   requestClose(): void {
-    this.#closing = true;
-    if (this.writingHub) {
-      this.confirmingStop = true;
-    } else {
-      void this.stop();
-    }
+    this.#askToStop('quit');
   }
 
   keepInstalling(): void {
     this.confirmingStop = false;
-    this.#closing = false;
+    this.#stopAction = null;
   }
 
+  /** Does what the stop dialog was opened for. */
   async stop(): Promise<void> {
-    this.confirmingStop = false;
-    if (this.#closing) {
+    const action = this.#stopAction;
+    this.keepInstalling();
+    if (action === 'quit') {
       await this.#backend.quit();
-    } else {
+    } else if (action === 'cancel') {
       await this.#backend.cancel();
+    } else if (action !== null) {
+      await this.#send(action);
+    }
+  }
+
+  #askToStop(action: StopAction): void {
+    this.#stopAction = action;
+    if (this.writingHub) {
+      this.confirmingStop = true;
+    } else {
+      void this.stop();
     }
   }
 
@@ -273,6 +309,6 @@ export class Install {
   #end(screen: Screen): void {
     this.screen = screen;
     this.prompt = null;
-    this.confirmingStop = false;
+    this.keepInstalling();
   }
 }

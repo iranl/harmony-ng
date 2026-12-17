@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Harmony-NG Installer",
   "mainBinaryName": "hng-installer",
-  "identifier": "io.github.iranl.harmony-ng.installer",
+  "identifier": "org.harmony-ng.installer",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5174",

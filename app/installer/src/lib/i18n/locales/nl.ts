@@ -4,7 +4,7 @@ const nl: InstallerCatalog = {
   start: {
     title: 'Harmony-NG op een Hub installeren',
     intro:
-      'Harmony-NG vervangt de software van een Logitech Harmony Hub. De originele firmware wordt bewaard en gecontroleerd voordat er iets naar de Hub wordt geschreven.',
+      'Harmony-NG vervangt de software van een Logitech Harmony Hub. De originele firmware wordt bewaard en gecontroleerd voordat Harmony-NG wordt geïnstalleerd.',
     needs: 'Wat u nodig hebt',
     need_link: 'Een USB-datakabel, of de Hub op hetzelfde netwerk als deze computer',
     need_wifi: 'De naam en het wachtwoord van het wifi-netwerk waarmee de Hub verbinding maakt',
@@ -14,12 +14,15 @@ const nl: InstallerCatalog = {
     script_missing:
       'install_hub.py is niet naast deze app gevonden. Kies het in de map tools van de Harmony-NG-release.',
     choose_script: 'install_hub.py kiezen',
+    picked:
+      'Dit bestand draait als programma op deze computer: kies het alleen uit een Harmony-NG-release.',
     python_missing:
       'Python 3.13 of nieuwer is nodig en is niet gevonden. Installeer het via python.org en open deze app opnieuw.',
     python_too_old:
       'Python {version} is te oud. Installeer Python 3.13 of nieuwer via python.org en open deze app opnieuw.',
     begin: 'Starten',
-    stopped: 'De installatie is gestopt. Start opnieuw om verder te gaan waar ze stopte.',
+    stopped:
+      'De installatie is gestopt. Start opnieuw: de stappen die de Hub al heeft, worden overgeslagen.',
   },
   steps: {
     label: 'Installatiestappen',
@@ -48,7 +51,6 @@ const nl: InstallerCatalog = {
     yes: 'Ja',
     no: 'Nee',
     choose: 'Kies een optie.',
-    send_failed: 'Het antwoord kon niet worden verstuurd: {error}',
   },
   stop: {
     title: 'De installatie stoppen?',
@@ -67,12 +69,12 @@ const nl: InstallerCatalog = {
   failed: {
     title: 'De installatie is gestopt',
     step: 'Bij de stap {step}',
-    retry_hint: 'Opnieuw proberen gaat verder waar de installatie stopte.',
+    retry_hint:
+      'Opnieuw proberen voert de installatie opnieuw uit: de stappen die de Hub al heeft, worden overgeslagen.',
     invalid_line: 'Het installatieprogramma stuurde een regel die deze app niet kan lezen.',
     unsupported_version:
       'Dit installatieprogramma is nieuwer dan deze app. Gebruik de app uit dezelfde Harmony-NG-release.',
     no_result: 'Het installatieprogramma stopte zonder te melden hoe de installatie afliep.',
-    io: 'De berichten van het installatieprogramma konden niet worden gelezen.',
   },
   log: {
     title: 'Foutopsporingslogboek',

@@ -13,9 +13,11 @@ export function fakeBackend(setup: Setup = READY): FakeBackend {
   let onOutput: ((output: Output) => void) | null = null;
   return {
     setup: vi.fn(async () => setup),
-    start: vi.fn(async (_script: string, handler: (output: Output) => void) => {
-      onOutput = handler;
-    }),
+    start: vi.fn(
+      async (_script: string, _hubIp: string | null, handler: (output: Output) => void) => {
+        onOutput = handler;
+      },
+    ),
     answer: vi.fn(async () => {}),
     cancel: vi.fn(async () => {}),
     exportLog: vi.fn(async () => {}),

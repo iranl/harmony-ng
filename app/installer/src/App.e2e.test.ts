@@ -29,11 +29,13 @@ const OK: Scenario = [
     stepOut('detect', 'start', 'Looking for a Hub'),
     ev({ type: 'log', level: 'debug', source: 'usb', message: 'HID 046d:c129 → GET_REPORT 0x01' }),
     ev({ type: 'log', level: 'debug', source: 'hub', message: '0x01 0x10 harmony hub 4.15.250' }),
+    // install_hub.py's own prompts and default types.
     ev({
       type: 'prompt',
-      id: 'link',
+      id: 'method',
       kind: 'choice',
       label: 'How is the Hub connected?',
+      default: 'usb',
       choices: [
         { value: 'usb', label: 'USB cable' },
         { value: 'lan', label: 'Network (LAN)' },
@@ -43,8 +45,15 @@ const OK: Scenario = [
   [
     stepOut('detect', 'done', 'Harmony Hub found (USB)'),
     stepOut('wifi', 'start', 'Wi-Fi details for the Hub'),
-    ev({ type: 'prompt', id: 'wifi_password', kind: 'secret', label: 'Wi-Fi password' }),
+    ev({
+      type: 'prompt',
+      id: 'wifi_setup',
+      kind: 'confirm',
+      label: "Set the Hub's Wi-Fi now?",
+      default: false,
+    }),
   ],
+  [ev({ type: 'prompt', id: 'wifi_password', kind: 'secret', label: 'Wi-Fi password' })],
   [
     stepOut('wifi', 'done', 'Hub joins Home'),
     ev({ type: 'log', level: 'info', message: 'Wi-Fi Home: password of 7 characters' }),
@@ -60,13 +69,15 @@ const OK: Scenario = [
     stepOut('backup', 'done', 'Stock backup verified'),
     ev({
       type: 'prompt',
-      id: 'deploy',
+      id: 'battery',
       kind: 'confirm',
-      label: 'Install Harmony-NG on this Hub now?',
+      label: 'Is the Hub powered from a battery-backed source?',
+      default: false,
     }),
   ],
   [
-    stepOut('kernel6', 'skipped', 'Linux 6.18 already on this Hub'),
+    stepOut('kernel6', 'start', 'Switching to the Linux 6.18 system'),
+    stepOut('kernel6', 'done', 'Linux 6.18 written'),
     stepOut('deploy', 'start', 'Copying Harmony-NG to the Hub'),
     stepOut('deploy', 'done', 'Harmony-NG installed'),
     stepOut('verify', 'done', 'The web UI answers'),
@@ -93,7 +104,17 @@ const FAIL_ROOT: Scenario = [
         message: 'The Hub did not answer on USB.',
         hint: 'Unplug the Hub, wait 10 seconds, plug it in again and retry.',
       },
+      // The address the run reached, so a retry can name the Hub.
+      hub: { address: '192.0.2.10', web_ui: 'http://192.0.2.10/app/' },
     }),
+  ],
+];
+
+const ICONS_DURING_DEPLOY: Scenario = [
+  [
+    stepOut('detect', 'done', 'Hub at 192.0.2.10 answers over SSH'),
+    stepOut('deploy', 'start', 'Copying Harmony-NG to the Hub'),
+    ev({ type: 'prompt', id: 'icons', kind: 'confirm', label: 'Download the icon pack?' }),
   ],
 ];
 
@@ -221,7 +242,16 @@ function mockBackend(...runs: Scenario[]): Ipc {
           const reply = payload.reply as Reply;
           ipc.replies.push(reply);
           if ('cancel' in reply) {
-            queueMicrotask(() => channel?.onmessage(ev({ type: 'result', status: 'cancelled' })));
+            // As install_hub.py ends a cancelled prompt: with a message and a hint.
+            const error = {
+              step: 'wifi' as const,
+              code: 'cancelled',
+              message: 'Cancelled: nothing more was done.',
+              hint: 'Run install_hub.py again: it checks the Hub and skips the steps already done.',
+            };
+            queueMicrotask(() =>
+              channel?.onmessage(ev({ type: 'result', status: 'cancelled', error })),
+            );
           } else {
             queueMicrotask(playNext);
           }
@@ -268,23 +298,27 @@ describe('the installer window', () => {
     await userEvent.click(start);
     expect(commands(ipc, 'start')[0]).toMatchObject({ script: READY.script });
 
-    const link = await screen.findByRole('dialog', { name: 'Find the Hub' });
-    await userEvent.click(within(link).getByRole('radio', { name: 'USB cable' }));
-    await userEvent.click(within(link).getByRole('button', { name: 'Continue' }));
+    const method = await screen.findByRole('dialog', { name: 'Find the Hub' });
+    // The choice's default is selected.
+    expect(within(method).getByRole('radio', { name: 'USB cable' })).toBeChecked();
+    await userEvent.click(within(method).getByRole('button', { name: 'Continue' }));
 
-    const wifi = await screen.findByRole('dialog', { name: 'Wi-Fi' });
-    await userEvent.type(within(wifi).getByLabelText('Wi-Fi password'), 'hunter2{Enter}');
+    const wifiSetup = await screen.findByRole('dialog', { name: 'Wi-Fi' });
+    await userEvent.click(within(wifiSetup).getByRole('button', { name: 'Yes' }));
+    const wifi = await screen.findByLabelText('Wi-Fi password');
+    await userEvent.type(wifi, 'hunter2{Enter}');
 
     // Between two steps, the sheet carries the window's title.
-    const deploy = await screen.findByRole('dialog', { name: 'Installing Harmony-NG' });
-    expect(within(deploy).getByText('Install Harmony-NG on this Hub now?')).toBeInTheDocument();
-    await userEvent.click(within(deploy).getByRole('button', { name: 'Yes' }));
+    const battery = await screen.findByRole('dialog', { name: 'Installing Harmony-NG' });
+    expect(within(battery).getByText(/battery-backed source/)).toBeInTheDocument();
+    await userEvent.click(within(battery).getByRole('button', { name: 'Yes' }));
 
     expect(await screen.findByRole('heading', { name: 'Harmony-NG is installed' })).toHaveFocus();
     expect(ipc.replies).toEqual([
-      { id: 'link', value: 'usb' },
+      { id: 'method', value: 'usb' },
+      { id: 'wifi_setup', value: true },
       { id: 'wifi_password', value: 'hunter2' },
-      { id: 'deploy', value: true },
+      { id: 'battery', value: true },
     ]);
     expect(screen.getByText('/home/user/harmony-ng-backups/hub-stock.tar')).toBeInTheDocument();
 
@@ -317,6 +351,8 @@ describe('the installer window', () => {
     expect(
       await screen.findByRole('heading', { name: 'Installing Harmony-NG' }),
     ).toBeInTheDocument();
+    // The retry names the Hub the first run reached, so the installer can resume on it.
+    expect(commands(ipc, 'start')).toMatchObject([{ hubIp: null }, { hubIp: '192.0.2.10' }]);
     const steps = screen.getByRole('list', { name: 'Install steps' });
     expect(await within(steps).findAllByText('Skipped')).toHaveLength(4);
     expect(within(steps).getByText('60%')).toBeInTheDocument();
@@ -393,17 +429,31 @@ describe('the installer window', () => {
     );
   });
 
+  it('asks before closing a prompt sheet while the Hub is being written', async () => {
+    const ipc = mockBackend(ICONS_DURING_DEPLOY);
+    await startInstall();
+    const sheet = await screen.findByRole('dialog', { name: 'Install Harmony-NG' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Stop the install?' });
+    expect(ipc.replies).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop' }));
+    expect(ipc.replies).toEqual([{ id: 'icons', cancel: true }]);
+    expect(commands(ipc, 'cancel')).toHaveLength(0);
+  });
+
   it('cancels at the Wi-Fi prompt and offers to start again', async () => {
     const ipc = mockBackend(OK);
     await startInstall();
-    const link = await screen.findByRole('dialog', { name: 'Find the Hub' });
-    await userEvent.click(within(link).getByRole('radio', { name: 'USB cable' }));
-    await userEvent.click(within(link).getByRole('button', { name: 'Continue' }));
+    const method = await screen.findByRole('dialog', { name: 'Find the Hub' });
+    await userEvent.click(within(method).getByRole('button', { name: 'Continue' }));
     await screen.findByRole('dialog', { name: 'Wi-Fi' });
     await userEvent.keyboard('{Escape}');
 
-    expect(ipc.replies.at(-1)).toEqual({ id: 'wifi_password', cancel: true });
-    expect(await screen.findByText(/continue where it stopped/)).toBeInTheDocument();
+    expect(ipc.replies.at(-1)).toEqual({ id: 'wifi_setup', cancel: true });
+    expect(await screen.findByText(/already has are skipped/)).toBeInTheDocument();
+    // What the installer said when it stopped is shown too.
+    expect(await screen.findByText('Cancelled: nothing more was done.')).toBeInTheDocument();
+    expect(screen.getByText(/skips the steps already done/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
   });
 
@@ -432,8 +482,8 @@ describe('the installer window', () => {
     // The sheet covers the run's Cancel button; its own Cancel cancels the prompt, which stops
     // the run cleanly.
     await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
-    expect(ipc.replies.at(-1)).toEqual({ id: 'link', cancel: true });
-    expect(await screen.findByText(/continue where it stopped/)).toBeInTheDocument();
+    expect(ipc.replies.at(-1)).toEqual({ id: 'method', cancel: true });
+    expect(await screen.findByText(/already has are skipped/)).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });

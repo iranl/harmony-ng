@@ -1,8 +1,8 @@
 //! Finds `install_hub.py` and a Python able to run it.
 //!
-//! The release bundle holds the script in `tools/`; the app looks for it there from its own
-//! folder up, so it works next to the bundle's root, in a subfolder, or as a macOS `.app` in the
-//! bundle. The user can also pick the script by hand.
+//! The release bundle holds the script in `tools/`. The app looks for it only where a bundle puts
+//! it: beside the app, one folder up, beside a macOS `.app`, or beside an AppImage. It never climbs
+//! further, into folders other users can write to (`/tmp`, `C:\`). The user can also pick it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,18 +13,22 @@ pub const SCRIPT_NAME: &str = "install_hub.py";
 /// The oldest Python the host tools run on (README, "Host tools").
 pub const MIN_PYTHON: (u32, u32) = (3, 13);
 
-/// How many folders up from the app the script is looked for.
-const SEARCH_DEPTH: usize = 6;
-
 /// Development and tests: a script to use instead of looking for one.
 pub const SCRIPT_ENV: &str = "HNG_INSTALL_HUB_SCRIPT";
 
-/// The script next to the app: `tools/install_hub.py` or `install_hub.py` in the app's folder
-/// or one of the folders above it.
-pub fn find_script(app: &Path) -> Option<PathBuf> {
-    app.ancestors()
-        .skip(1)
-        .take(SEARCH_DEPTH)
+/// The script next to the app: `tools/install_hub.py` or `install_hub.py` in the app's folder,
+/// its parent, or the folder that holds the macOS `.app`. `appimage` is the AppImage file
+/// (`$APPIMAGE`), whose folder counts instead of the mount the binary runs from.
+pub fn find_script(app: &Path, appimage: Option<&Path>) -> Option<PathBuf> {
+    let start = appimage.unwrap_or(app);
+    let folder = start.parent()?;
+    let bundle_holder = start
+        .ancestors()
+        .find(|path| path.extension().is_some_and(|extension| extension == "app"))
+        .and_then(Path::parent);
+    [Some(folder), folder.parent(), bundle_holder]
+        .into_iter()
+        .flatten()
         .flat_map(|folder| {
             [
                 folder.join("tools").join(SCRIPT_NAME),
@@ -92,6 +96,9 @@ pub fn candidates() -> Vec<(PathBuf, Vec<String>)> {
         }
     }
     for name in names {
+        if *name == "python3" && !bare_python3_runs() {
+            continue;
+        }
         let args = if *name == "py" {
             vec!["-3".to_string()]
         } else {
@@ -100,6 +107,16 @@ pub fn candidates() -> Vec<(PathBuf, Vec<String>)> {
         list.push((PathBuf::from(name), args));
     }
     list
+}
+
+/// A bare `python3` from a macOS desktop app is `/usr/bin/python3`, which on a Mac without the
+/// Command Line Tools opens Apple's install dialog instead of running: ask `xcode-select` first.
+fn bare_python3_runs() -> bool {
+    !cfg!(target_os = "macos")
+        || Command::new("/usr/bin/xcode-select")
+            .arg("-p")
+            .output()
+            .is_ok_and(|output| output.status.success())
 }
 
 /// The first candidate new enough, using `version_of` to ask each one its version.
@@ -163,22 +180,27 @@ mod tests {
     use super::*;
     use std::fs;
 
-    #[test]
-    fn finds_the_script_in_the_bundle_tools() {
+    fn bundle() -> tempfile::TempDir {
         let bundle = tempfile::tempdir().unwrap();
         fs::create_dir_all(bundle.path().join("tools")).unwrap();
         fs::write(bundle.path().join("tools").join(SCRIPT_NAME), "").unwrap();
+        bundle
+    }
+
+    #[test]
+    fn finds_the_script_in_the_bundle_tools() {
+        let bundle = bundle();
+        let script = bundle.path().join("tools").join(SCRIPT_NAME);
         let app = bundle
             .path()
             .join("Harmony-NG Installer.app/Contents/MacOS/hng-installer");
+        assert_eq!(find_script(&app, None), Some(script.clone()));
         assert_eq!(
-            find_script(&app),
-            Some(bundle.path().join("tools").join(SCRIPT_NAME))
+            find_script(&bundle.path().join("hng-installer"), None),
+            Some(script.clone())
         );
-        assert_eq!(
-            find_script(&bundle.path().join("hng-installer")),
-            Some(bundle.path().join("tools").join(SCRIPT_NAME))
-        );
+        let one_down = bundle.path().join("installer").join("hng-installer");
+        assert_eq!(find_script(&one_down, None), Some(script));
     }
 
     #[test]
@@ -186,22 +208,33 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         fs::write(folder.path().join(SCRIPT_NAME), "").unwrap();
         assert_eq!(
-            find_script(&folder.path().join("hng-installer")),
+            find_script(&folder.path().join("hng-installer"), None),
             Some(folder.path().join(SCRIPT_NAME))
         );
     }
 
     #[test]
-    fn does_not_look_further_than_its_depth() {
-        let root = tempfile::tempdir().unwrap();
-        fs::write(root.path().join(SCRIPT_NAME), "").unwrap();
-        let mut deep = root.path().to_path_buf();
-        for _ in 0..SEARCH_DEPTH {
-            deep.push("d");
-        }
-        assert_eq!(find_script(&deep.join("app")), None);
-        deep.pop();
-        assert!(find_script(&deep.join("app")).is_some());
+    fn does_not_climb_into_shared_folders() {
+        // Scripts above the app's folder and its parent, as /tmp above an AppImage mount.
+        let shared = tempfile::tempdir().unwrap();
+        fs::write(shared.path().join(SCRIPT_NAME), "").unwrap();
+        let app = shared.path().join(".mount_hng12345/usr/bin/hng-installer");
+        assert_eq!(find_script(&app, None), None);
+        let two_up = shared.path().join("usr/bin/hng-installer");
+        assert_eq!(find_script(&two_up, None), None);
+    }
+
+    #[test]
+    fn looks_beside_the_appimage_not_in_its_mount() {
+        let shared = tempfile::tempdir().unwrap();
+        fs::write(shared.path().join(SCRIPT_NAME), "").unwrap();
+        let app = shared.path().join(".mount_hng12345/usr/bin/hng-installer");
+        let bundle = bundle();
+        let appimage = bundle.path().join("Harmony-NG_Installer.AppImage");
+        assert_eq!(
+            find_script(&app, Some(&appimage)),
+            Some(bundle.path().join("tools").join(SCRIPT_NAME))
+        );
     }
 
     #[test]
