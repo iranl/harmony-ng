@@ -60,6 +60,7 @@ static const char *map_body_problem(const char *body, int *code) {
 #include <sys/un.h>
 #include "hub_key_channel.h"
 #include "ha_command.h"
+#include "hub_cmd.h"
 
 /* Tell hub_rf and the UIs that a slot's saved mappings differ from what the remote has */
 static void mark_rf_sync_pending(int slot, const char *diff) {
@@ -501,6 +502,60 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(resp, "changed", emitted ? 1 : 0);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Routes: POST /api/activity-key, POST /api/favorite (docs/API.md 4.12, 4.13): a key or a
+     * favorite of the running activity, as a remote slot's; the WebSocket actions activity_key
+     * and favorite (hub_cmd.c) */
+    if ((strcmp(clean_path, "/api/activity-key") == 0 || strcmp(clean_path, "/api/favorite") == 0) &&
+        strcmp(method, "POST") == 0) {
+        cJSON *bj = (body && body[0]) ? cJSON_Parse(body) : NULL;
+        cJSON *resp = NULL;
+        int code;
+        if (!cJSON_IsObject(bj)) {
+            code = 400;
+            resp = cJSON_CreateObject();
+            if (resp) {
+                cJSON_AddBoolToObject(resp, "ok", 0);
+                cJSON_AddStringToObject(resp, "reason", "bad_request");
+                cJSON_AddStringToObject(resp, "error", "the body must be a JSON object");
+            }
+        } else {
+            /* the route's role was checked before (11.5): the send runs as the admin's */
+            code = hub_cmd_activity_key_rest(bj, strcmp(clean_path, "/api/favorite") == 0, 2 /* ROLE_ADMIN */, &resp);
+        }
+        cJSON_Delete(bj);
+        if (resp) send_cjson_resp(client_fd, code, resp);
+        else send_json_error(client_fd, 500, "out of memory");
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Routes: GET /api/activity-keys?slot=N, GET /api/favorites?slot=N[&activity=ID] */
+    if ((strcmp(clean_path, "/api/activity-keys") == 0 || strcmp(clean_path, "/api/favorites") == 0) &&
+        strcmp(method, "GET") == 0) {
+        char sv[8] = "", act[64] = "";
+        http_query_param(query, "slot", sv, sizeof(sv));
+        int slot = !sv[0] ? 1 : (sv[0] >= '1' && sv[0] <= '0' + REMOTE_SLOT_MAX && sv[1] == '\0') ? sv[0] - '0' : 0;
+        int favs = strcmp(clean_path, "/api/favorites") == 0;
+        if (favs) http_query_param(query, "activity", act, sizeof(act));
+        cJSON *resp = NULL;
+        int code = hub_cmd_key_list(slot, favs, act[0] ? act : NULL, &resp);
+        if (resp) send_cjson_resp(client_fd, code, resp);
+        else send_json_error(client_fd, 500, "out of memory");
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* hub_rf's internal routes of the activity keys and favorites: hub_rf runs the key and hands
+     * the device command back unsent, for hub_daemon to send (hub_cmd.c). Not passed on. */
+    if (strcmp(clean_path, "/api/rf/key-run") == 0 || strcmp(clean_path, "/api/rf/key-list") == 0 ||
+        strcmp(clean_path, "/api/rf/favorite-list") == 0) {
+        send_json_error(client_fd, 404, "Not found");
         close(client_fd);
         return 1;
     }

@@ -16,7 +16,6 @@
 
 #include <pthread.h>
 
-#define MAX_PASSWORD_BYTES 128 /* compute_ha1 hashes "user:realm:password" from a 256-byte buffer */
 
 /* Delete the personal access tokens created by owner. Returns how many were removed. */
 static int remove_tokens_of(const char *owner) {
@@ -92,6 +91,13 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         cJSON_AddBoolToObject(resp, "authenticated", current_role != ROLE_NONE);
         cJSON_AddStringToObject(resp, "username", current_user[0] ? current_user : (current_role != ROLE_NONE ? "admin" : "anonymous"));
         cJSON_AddStringToObject(resp, "role", current_role == ROLE_USER ? "user" : (current_role == ROLE_ADMIN ? "admin" : "anonymous"));
+        /* Policy facts, not a credential's remaining lifetime or a refresh grant: the request
+         * guard and auth_enabled stay authoritative. One raw node instead of a tree per poll. */
+        char lifecycle[128];
+        snprintf(lifecycle, sizeof(lifecycle),
+                 "{\"version\":1,\"session_ttl_seconds\":%d,\"session_sliding\":false,\"pat_expires\":false}",
+                 AUTH_SESSION_TTL);
+        cJSON_AddRawToObject(resp, "lifecycle", lifecycle);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
@@ -591,15 +597,9 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
             close(client_fd);
             return 1;
         }
-        if (strlen(new_user) >= MAX_USERNAME_LEN || strchr(new_user, ':') || strchr(new_user, '\n')) {
+        if (strlen(new_pass) > MAX_PASSWORD_BYTES || strchr(new_pass, '\r') || strchr(new_pass, '\n')) {
             cJSON_Delete(params);
-            send_json_error(client_fd, 400, "Username must be shorter than 32 bytes, without ':' or line breaks");
-            close(client_fd);
-            return 1;
-        }
-        if (strlen(new_pass) > MAX_PASSWORD_BYTES) {
-            cJSON_Delete(params);
-            send_json_error(client_fd, 400, "Password longer than 128 bytes");
+            send_json_error(client_fd, 400, "Password must be at most 128 bytes without line breaks");
             close(client_fd);
             return 1;
         }
@@ -615,6 +615,15 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
                 found_idx = i;
                 break;
             }
+        }
+
+        /* Apply the charset rule only to new accounts; existing accounts saved under an
+         * older name keep working so their password or role can still be updated. */
+        if (found_idx < 0 && !http_auth_valid_username(new_user)) {
+            cJSON_Delete(params);
+            send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -)");
+            close(client_fd);
+            return 1;
         }
 
         int ends_sessions = 0;

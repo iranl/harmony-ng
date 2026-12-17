@@ -77,7 +77,7 @@ const PLUG = { id: 'demo-plug', device_definition: { default_commands: [
 await t.check('index from the raw fallback, odd entries left out', async () => {
   const idx = await tpl.fetchTemplateIndex();
   assert.deepEqual(idx.map(e => e.id), ['demo-avr', 'evil"><b>']);
-  assert.ok(calls.some(c => c.url.startsWith('https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/devices/index.json')));
+  assert.ok(calls.some(c => c.url.startsWith('https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/devices/index.json')));
 });
 
 await t.check('device: template order decides, placeholders filled', async () => {
@@ -117,6 +117,14 @@ await t.check('plugin defaults at the plugin\'s place in the transport order', a
   const own = { ...plugFirst, commands: [{ name: 'POWERON', transport: 'plugin', keyCode: 'PLUGIN:demo-plug:mine' }] };
   const d2 = tpl.buildDeviceFromTemplate(own, ['plugin'], {}, PLUG);
   assert.deepEqual(d2.commands.map(c => `${c.name}:${c.keyCode}`), ['POWERON:PLUGIN:demo-plug:mine', 'Home:PLUGIN:demo-plug:home']);
+});
+
+await t.check('a command sequence of the plugin stays one', async () => {
+  const macroSteps = [{ type: 'command', command: 'Home', stopOnError: true }, { type: 'delay', delay: 500 }];
+  const plug = { id: 'demo-plug', device_definition: { default_commands: [
+    { name: 'Home' }, { name: 'Wake', transport: 'macro', macroSteps }] } };
+  const d = tpl.buildDeviceFromTemplate(TPL, ['plugin'], {}, plug);
+  assert.deepEqual(d.commands.find(c => c.name === 'Wake'), { name: 'Wake', transport: 'macro', macroSteps });
 });
 
 await t.check('typed values: trimmed, host from a URL, whole numbers only', async () => {

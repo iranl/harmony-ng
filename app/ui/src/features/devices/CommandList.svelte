@@ -1,4 +1,6 @@
 <script lang="ts">
+  import pinIcon from '@phosphor-icons/core/assets/regular/push-pin.svg?raw';
+  import pinnedIcon from '@phosphor-icons/core/assets/fill/push-pin-fill.svg?raw';
   import sendIcon from '@phosphor-icons/core/assets/regular/paper-plane-tilt.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import Icon from '../../lib/components/Icon.svelte';
@@ -25,6 +27,8 @@
   // Commands a tap sends at once, from the device page or from a search of the Devices tab.
   interface Props {
     matches: readonly CommandMatch[];
+    /** Local pin state and toggle for each command. When both are set, onedit takes precedence. */
+    pins?: { has: (match: CommandMatch) => boolean; toggle: (match: CommandMatch) => void };
     /** The id of the section label that names the list. */
     labelledby: string;
     /** Under each command, the device it goes to: a search lists several devices' commands. */
@@ -43,6 +47,7 @@
 
   let {
     matches,
+    pins,
     labelledby,
     showDevice = false,
     sender,
@@ -63,6 +68,8 @@
     ];
   }
 
+  const pinPaths = phosphorPaths(pinIcon);
+  const pinnedPaths = phosphorPaths(pinnedIcon);
   const sendPaths = phosphorPaths(sendIcon);
   const editPaths = phosphorPaths(editIcon);
 </script>
@@ -83,10 +90,23 @@
       disabled={disabled || unsentReason(device, command, devices) !== null}
       onclick={() =>
         void sender.send(device, command, { title: commandTitle(device, command, devices) })}
-      trailing={onedit ? editButton : undefined}
+      trailing={onedit ? editButton : pins ? pinButton : undefined}
     >
       {#snippet leading()}<span class="send"><Icon paths={sendPaths} size={20} /></span>{/snippet}
     </ListRow>
+    {#snippet pinButton()}
+      {#snippet glyph()}<Icon
+          paths={pins?.has(match) ? pinnedPaths : pinPaths}
+          size={20}
+        />{/snippet}
+      <IconButton
+        variant="ghost"
+        aria-pressed={pins?.has(match)}
+        aria-label={t('remote.pin_command', { command: command.name })}
+        icon={glyph}
+        onclick={() => pins?.toggle(match)}
+      />
+    {/snippet}
     {#snippet editButton()}
       <IconButton
         variant="ghost"

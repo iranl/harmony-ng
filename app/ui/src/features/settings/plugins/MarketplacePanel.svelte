@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import Badge from '../../../lib/components/Badge.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
@@ -10,8 +10,14 @@
     installFromMarketplace,
     marketplaceOffer,
   } from '../../../lib/services/plugins';
-  import type { InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
+  import type {
+    InstalledPlugin,
+    MarketplacePlugin,
+    PluginStorage,
+  } from '../../../lib/services/types';
+  import { pluginMatcher } from './library';
   import PluginFrame from './PluginFrame.svelte';
+  import { pluginStorageFit } from './fit';
   import { errorMessage } from '../../../lib/util/errors';
 
   /**
@@ -21,13 +27,29 @@
   interface Props {
     http: HubHttpClient;
     installed: readonly InstalledPlugin[];
+    storage?: PluginStorage | null;
     canInstall: boolean;
+    /** The text of the search field in `filters`. */
+    query?: string;
+    oneColumn?: boolean;
+    /** The search and the one-column toggle, shown once there is a catalog to search. */
+    filters?: Snippet;
     oninstalled: () => Promise<void>;
   }
 
-  let { http, installed, canInstall, oninstalled }: Props = $props();
+  let {
+    http,
+    installed,
+    storage = null,
+    canInstall,
+    query = '',
+    oneColumn = false,
+    filters,
+    oninstalled,
+  }: Props = $props();
 
   let entries = $state.raw<MarketplacePlugin[] | null>(null);
+  const matches = $derived((entries ?? []).filter(pluginMatcher(query)));
   let loading = $state(false);
   let loadError = $state('');
   let installing = $state<string | null>(null);
@@ -77,12 +99,18 @@
 {:else if entries.length === 0}
   <p class="note">{t('plugins.market_empty')}</p>
 {:else}
-  <div class="cards">
-    {#each entries as entry (`${entry.repository}/${entry.id}`)}
+  {@render filters?.()}
+  <p class="note" role="status">{matches.length === 0 ? t('plugins.no_match') : ''}</p>
+  <div class="cards" class:one-column={oneColumn}>
+    {#each matches as entry (`${entry.repository}/${entry.id}`)}
       {@const offer = marketplaceOffer(
         entry,
         installed.find((plugin) => plugin.id === entry.id),
       )}
+      {@const fit =
+        offer.kind === 'install' || offer.kind === 'update'
+          ? pluginStorageFit(entry, storage, { mode: offer.kind })
+          : 'unknown'}
       {@const name = entry.name ?? entry.id}
       <PluginFrame
         {name}
@@ -93,6 +121,11 @@
           .filter(Boolean)
           .join(' · ')}
       >
+        {#snippet status()}
+          {#if fit === 'needs_space'}
+            <Badge label={t('plugins.fit_needs_space')} />
+          {/if}
+        {/snippet}
         {#if entry.description}<p class="text">{entry.description}</p>{/if}
         {#if entry.device_definition}
           <p class="text">
@@ -132,6 +165,10 @@
 {/if}
 
 <style>
+  .cards.one-column {
+    grid-template-columns: 1fr;
+  }
+
   .bar {
     display: flex;
     flex-wrap: wrap;
@@ -150,5 +187,10 @@
     margin: 0;
     color: var(--text-variant);
     font-size: var(--size-caption);
+  }
+
+  /* Out of the layout while it has no text, so it adds no gap above the cards. */
+  .note:empty {
+    position: absolute;
   }
 </style>

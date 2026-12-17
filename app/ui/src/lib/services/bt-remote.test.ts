@@ -7,6 +7,7 @@ import {
   saveBtRemoteMap,
   startBtRemoteScan,
   stopBtRemoteScan,
+  unpairBtRemote,
 } from './bt-remote';
 import type { BtRemoteMap } from './types';
 
@@ -29,16 +30,18 @@ describe('Bluetooth remote service', () => {
     expect(http.get.mock.calls).toEqual([['/api/remote-status'], ['/api/remote-mapping']]);
   });
 
-  it('scans, stops, pairs and saves', async () => {
+  it('scans, stops, pairs, unpairs and saves', async () => {
     const http = hub();
     await startBtRemoteScan(http);
     await stopBtRemoteScan(http);
     await pairBtRemote(http, '11:22:33:44:55:66');
+    await unpairBtRemote(http);
     await saveBtRemoteMap(http, map);
     expect(http.post.mock.calls).toEqual([
       ['/api/remote-scan'],
       ['/api/remote-scan-stop'],
       ['/api/remote-pair', { bdaddr: '11:22:33:44:55:66' }],
+      ['/api/remote-unpair'],
       ['/api/remote-mapping-save', map],
     ]);
   });

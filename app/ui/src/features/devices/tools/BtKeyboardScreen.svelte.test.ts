@@ -83,6 +83,22 @@ describe('BtKeyboardScreen', () => {
     ]);
   });
 
+  it('keeps the host picked and the script being typed while the Hub pushes its state (UI_INVENTORY 19.04)', async () => {
+    const { hub, user } = setup();
+    await screen.findByRole('option', { name: 'Media Player (connected)' });
+    await user.selectOptions(hostPicker(), 'Television');
+    const script = screen.getByRole('textbox', { name: 'Script' });
+    await user.type(script, 'KEY home');
+
+    hub.btStatus = { ...structuredClone(btStatusFixture), type: 'bt_status', seq: 2, ts: 2 };
+    hub.btStatus = { ...structuredClone(btStatusFixture), type: 'bt_status', seq: 3, ts: 3 };
+    flushSync();
+
+    expect(script).toHaveValue('KEY home');
+    expect(script).toHaveFocus();
+    expect(hostPicker()).toHaveValue('AA:BB:CC:DD:EE:01');
+  });
+
   it('lists the paired hosts with an address only', async () => {
     const { hub } = setup();
     hub.btStatus = {
@@ -254,6 +270,19 @@ describe('BtKeyboardScreen', () => {
         'Television is not connected: the Hub would type nothing of this macro. Connect it first.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('stops a running macro on Stop, before its next step', async () => {
+    const { keys, user } = setup();
+    await screen.findByRole('option', { name: 'Television' });
+    await user.type(screen.getByRole('textbox', { name: 'Script' }), 'WAIT 200{Enter}KEY home');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(await screen.findByText('Macro stopped')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(keys()).toEqual([]);
   });
 
   it('stops the macro when the screen goes', async () => {

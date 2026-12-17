@@ -4,6 +4,7 @@
 /* Hub identity (factory unit id), API version and capability flags, see docs/API.md 1.2
  * (GET /api/status) and 10.14 (the snapshot). */
 
+#include <stdint.h>
 #include "cJSON.h"
 #include "config_store.h"
 
@@ -16,6 +17,15 @@ extern "C" {
 /* Reads the unit id once (mfg partition, or mfg_path / HARMONY_MFG_FILE for the harness);
  * falls back to the ath0 MAC with a warning. */
 void hub_info_init(const char *mfg_path);
+/* Linux usable total in KiB and a display-only estimate of the installed class.
+ * Zero means unknown. Never use either value to decide whether an update fits. */
+static inline unsigned hub_ram_class(uint32_t kib) {
+    if (kib >= 24576 && kib <= 32768) return 32;
+    if (kib >= 57344 && kib <= 65536) return 64;
+    return 0;
+}
+uint32_t hub_info_mem_total_kb(void);
+unsigned hub_info_ram_mb(void);
 const char *hub_info_id(void);
 int hub_info_id_is_fallback(void);
 /* New JSON array of the capability flags of this firmware */

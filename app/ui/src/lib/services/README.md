@@ -29,8 +29,11 @@ store. Feature-specific logic stays in `src/features/`.
   `staleFiles` after a reconnect, reloads the form at once when it has no unsaved changes;
   otherwise the reload waits until the form is saved or discarded, and `changedElsewhere` lets
   the screen say so and offer its `reload()` instead of overwriting the input
-  (docs/UI_DESIGN.md 10.2, Saves). A reload that read the files calls `markFresh()`; one that
-  fails shows its own error and leaves them stale.
+  (docs/UI_DESIGN.md 10.2, Saves). The screen gives `read` and `show` apart: what was read is
+  shown only if the form is still clean then, so an edit made during the read is kept and the
+  reload waits again (also when that read fails), and only the last reload started shows its
+  answer. A reload that showed the files calls `markFresh()`; one that fails shows its own error
+  and leaves them stale, as does a `show` that returns false (another item opened meanwhile).
 - `hubs.svelte.ts` — `HubsStore`: the saved Hubs (`hubs.saved`) and the active one
   (`hubs.active`), none meaning the Hub that serves the page; `hubUrl.ts` turns an address as
   typed into the Hub's origin (`normalizeHubUrl()`, a bare host gets port 8089). The web app served by a Hub only talks to that

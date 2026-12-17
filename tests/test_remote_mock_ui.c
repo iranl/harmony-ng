@@ -809,7 +809,8 @@ int main(void) {
         assert(g_night_end_hour == 0);
         g_night_start_hour = 21; g_night_end_hour = 8;
         assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_CATEGORIES && g_selected_category == 1);
-        assert(ui_go_back() && g_current_view == VIEW_ACTIVITIES);
+        assert(ui_go_back() && g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1);
+        g_current_view = VIEW_ACTIVITIES;
         assert(!ui_go_back());
         g_current_view = VIEW_DEVICES;
         assert(ui_go_back() && g_current_view == VIEW_ACTIVITIES);
@@ -1281,6 +1282,19 @@ int main(void) {
             assert(g_theme.telephone_keypad == (i == 2 || i == 4));
             assert(g_theme.footer_navigation == (i >= 3));
             assert((numpad_key_at(40, 270) == -1) == g_theme.telephone_keypad);
+            if (i == 1) {
+                for (int size = 0; size <= RF_FONT_XLARGE; size++) {
+                    theme_apply_font_size(size);
+                    int h = ui_list_row_h();
+                    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+                    stock_label(10, 60, 100, h, "Very long device name", RGB_WHITE);
+                    for (int y = 40; y < 60 + h + 20; y++) {
+                        if (y >= 60 && y < 60 + h - 1) continue;
+                        for (int x = 0; x < FB_WIDTH; x++) assert(!g_backbuffer[y * FB_WIDTH + x]);
+                    }
+                }
+                theme_apply_font_size(g_font_size);
+            }
             if (i >= 3) assert(numpad_key_at(120, STOCK_FOOTER_Y) == -1);
         }
         mkdir("/data/themes/scheduled", 0755);
@@ -1296,6 +1310,8 @@ int main(void) {
         assert(g_theme.layout == THEME_LAYOUT_LIST);
         assert(g_theme.footer_navigation && g_theme.telephone_keypad);
         g_theme_auto = false;
+        apply_theme("scheduled");
+        assert(!g_theme.footer_navigation && !g_theme.telephone_keypad);
         apply_theme("example");
         g_screen_on=true;g_touch_enabled=true;g_cap_buttons_enabled=true;
         g_pairing_state=2;g_initial_sync_received=true;g_rf_link_connected=true;
@@ -1310,6 +1326,13 @@ int main(void) {
         snprintf(g_active_activity_id,sizeof(g_active_activity_id),"101");
         g_current_view=VIEW_ACTIVITIES;list_scroll_to(0);
         assert(home_layout()==HOME_LAYOUT_LIST);
+        g_rf_link_connected = false;
+        render_header();
+        header_layout_t header;
+        header_layout(&header);
+        assert(header.link.state == LINK_NO_HUB);
+        assert(g_backbuffer[10 * FB_WIDTH + header.link_x + 1] == RGB_RED);
+        g_rf_link_connected = true;
         bool physical = g_physical_nav_enabled;
         g_physical_nav_enabled = true;
         render_activities_screen();
@@ -1366,7 +1389,7 @@ int main(void) {
         g_rf_activities[0].ui_flags=RF_ACT_FLAG_FAVORITES_ENABLED | RF_ACT_FLAG_NUMPAD_DISABLED;
         snprintf(g_rf_buttons[0].context_id,sizeof(g_rf_buttons[0].context_id),"101");
         g_rf_buttons[0].context_type=RF_CTYPE_FAVORITE;
-        assert(ui_menu_item_count()==7);
+        assert(ui_menu_item_count()==6);
         list_scroll_to(53);
         g_confirm_pending_idx = 2;
         g_confirm_pending_deadline_ms = get_monotonic_ms() + 4000;
@@ -1380,7 +1403,7 @@ int main(void) {
         g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
         assert(g_current_view == VIEW_ACTIVITIES && !g_is_switching_activity);
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "101");
-        ui_menu_open();list_scroll_to(96);
+        ui_menu_open();list_scroll_to(42);
         ui_menu_handle_tap(80,300);
         assert(g_current_view==VIEW_FAVORITES);
         g_rf_activity_count=0;g_rf_button_count=0;
@@ -1396,11 +1419,20 @@ int main(void) {
         ui_menu_handle_tap(220,12);assert(!g_menu_open && g_current_view==VIEW_ACTIVITIES);
         assert(transition_between(screen_place(),menu)==TRANSITION_MENU_UP);
         assert(transition_between(menu,screen_place())==TRANSITION_MENU_DOWN);
+        g_confirm_pending_idx = 2;
+        g_confirm_pending_deadline_ms = get_monotonic_ms() + 4000;
         assert(stock_footer_tap(20,306) && g_current_view==VIEW_DEVICE_BROWSER);
+        assert(g_confirm_pending_idx == -1 && g_confirm_pending_deadline_ms == 0);
+        int page;
+        assert(ui_top_nav_pages(NULL, 0, &page) > 1 && page == -1);
+        assert(ui_go_back() && g_current_view == VIEW_ACTIVITIES);
+        assert(stock_footer_tap(20,306) && g_current_view == VIEW_DEVICE_BROWSER);
         assert(stock_footer_tap(20,306) && g_current_view==VIEW_ACTIVITIES);
-        ui_menu_open();list_scroll_to(42);
-        assert(list_item_at(80,319)==5);
-        ui_menu_handle_tap(80,200);assert(g_current_view==VIEW_SETTINGS);
+        assert(ui_menu_item_count() == 5);
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+        assert(ui_menu_item_count() == 4);
+        ui_menu_open();
+        ui_menu_handle_tap(80,110);assert(g_current_view==VIEW_SETTINGS);
         stock_go_home();
         g_current_view=VIEW_NUMPAD;
         assert(numpad_key_at(40,45)==0);

@@ -43,7 +43,8 @@ DROPBEAR_MIPS_PATH = BIN_DIR / "dropbearmulti_mips"
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from tools.harmony_hid import HarmonyHid, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS, usb_open_failure_message
+from tools.harmony_hid import (HarmonyHid, HidErrorResponse, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS,
+                               usb_open_failure_message)
 
 # Shared SSH host key policy (tools/ssh_hostkeys.py, next to this file)
 if str(SCRIPT_DIR) not in sys.path:
@@ -122,7 +123,8 @@ def ssh_failure_text(e: Exception) -> str:
 
 def wifi_password(args, ssid: str) -> str | None:
     """The Wi-Fi password: --wifi-pass, else $HARMONY_WIFI_PASS, else a prompt (open networks:
-    none). On the command line it lands in the shell history and the process list, so say so."""
+    none; --password-stdin: one line of stdin, for a caller with no console). On the command line
+    it lands in the shell history and the process list, so say so."""
     if args.wifi_pass is not None:
         print(f"[!] --wifi-pass puts the password in your shell history and the process list; "
               f"leave it out to be asked, or set {WIFI_PASS_ENV}.")
@@ -131,9 +133,13 @@ def wifi_password(args, ssid: str) -> str | None:
         return os.environ[WIFI_PASS_ENV]
     if args.wifi_enc.upper() in ("NONE", "OPEN"):
         return None
+    prompt = f"Enter Wi-Fi password for '{ssid}': "
+    if getattr(args, "password_stdin", False):   # restore_stock.py passes its own arguments, without it
+        print(prompt, end="", flush=True)
+        return sys.stdin.readline().rstrip("\r\n")
     import getpass
     print("Note: If password contains special characters (like $), interactive prompt preserves them literally.")
-    return getpass.getpass(f"Enter Wi-Fi password for '{ssid}': ")
+    return getpass.getpass(prompt)
 
 
 def parse_skin_id(value: object) -> int | None:
@@ -236,6 +242,22 @@ def find_dropbear_binary() -> pathlib.Path:
         if c.is_file():
             return c
     raise FileNotFoundError(f"MIPS Dropbear binary missing. Checked: {[str(c) for c in candidates]}")
+
+
+def wifi_refused_message(ssid: str, err: HidErrorResponse) -> str:
+    """What a refused Wi-Fi write means. The stock firmware tries the network before it answers
+    the write of the settings and refuses the write when it cannot join: on 2026-12-10 a Hub on
+    4.15.330 refused a mistyped password so ("Write at offset 0/74 ... code 0x00"), and this tool
+    ended in a traceback. Other codes say nothing about the network. A refused open is a Hub that
+    offers no Wi-Fi setup over USB."""
+    if err.cmd == 0x03 and err.code == 0x00:
+        return (f"[-] The Hub could not join '{ssid}' and did not take the settings ({err}).\n"
+                "    The usual cause is the password: it is case-sensitive, and nothing shows as you\n"
+                "    type it. Also check that this is a 2.4 GHz network and that the Hub is in reach\n"
+                "    of the router, and that --wifi-enc matches it (an open network needs its own value).\n"
+                "    Nothing was rooted: run the same command again and type the password carefully.")
+    return (f"[-] The Hub refused the Wi-Fi setup over USB ({err}).\n"
+            "    Unplug it, wait five seconds, plug it in again and run the same command again.")
 
 
 def build_payload(pubkey_str: str) -> bytes:
@@ -811,6 +833,9 @@ def main() -> None:
     parser.add_argument("--wifi-ssid", help="Wi-Fi SSID to provision over USB")
     parser.add_argument("--wifi-pass", default=None,
                         help=f"Wi-Fi password (better: leave it out to be asked, or set ${WIFI_PASS_ENV})")
+    parser.add_argument("--password-stdin", action="store_true",
+                        help="read an asked Wi-Fi password as one line of stdin, not from the console "
+                             "(tools/install_hub.py --json: no console)")
     parser.add_argument("--wifi-enc", default="WPA2-PSK", help="Wi-Fi encryption (default: WPA2-PSK)")
     parser.add_argument("--wifi-only", action="store_true", help="Only configure Wi-Fi and reboot without restaging Dropbear")
     parser.add_argument("--hub-ip", help="Known Hub LAN IP address to verify SSH after reboot")
@@ -971,7 +996,12 @@ def main() -> None:
             target_pass = wifi_password(args, target_ssid)
 
             print(f"[*] Provisioning Wi-Fi SSID '{target_ssid}' over USB HID...")
-            if not hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc):
+            try:
+                sent = hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc)
+            except HidErrorResponse as e:
+                print(wifi_refused_message(target_ssid, e))
+                sys.exit(1)
+            if not sent:
                 print("[-] Error: Failed to send Wi-Fi credentials over USB HID.")
                 sys.exit(1)
 

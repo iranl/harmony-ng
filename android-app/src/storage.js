@@ -1,3 +1,4 @@
+import { parseHubAddress } from './hub_address.js';
 import { Preferences } from '@capacitor/preferences';
 
 const HUBS_KEY = 'harmony_saved_hubs';
@@ -31,11 +32,21 @@ async function prefRemove(key) {
   }
 }
 
+// Older versions could save the entire HTTP URL in the host field. Reuse the
+// editor's parser without rewriting storage or changing a bare IPv6 endpoint.
+function normalizeSavedAddress(hub) {
+  const host = hub?.host;
+  if (typeof host !== 'string' || !/\/|:\d+$/.test(host)) return hub;
+  // A pasted endpoint uses one port for HTTP and WebSocket, overriding a stale template wsPort.
+  const address = parseHubAddress(host, hub.port);
+  return address ? { ...hub, ...address, wsPort: address.port } : hub;
+}
+
 export async function getSavedHubs() {
   const hubs = await prefGet(HUBS_KEY);
   if (!Array.isArray(hubs)) return [];
   // Filter out any invalid, empty, or legacy localhost hubs
-  return hubs.filter(h => h && h.host && h.host !== 'localhost' && h.host !== '127.0.0.1');
+  return hubs.map(normalizeSavedAddress).filter(h => h && h.host && h.host !== 'localhost' && h.host !== '127.0.0.1');
 }
 
 // A Hub profile is stored without a password: the app keeps an access token instead
@@ -45,7 +56,8 @@ export async function saveHub(hub) {
     return await getSavedHubs();
   }
   const hubs = await getSavedHubs();
-  const index = hubs.findIndex(h => h.id === hub.id || h.host === hub.host);
+  let index = hub.id ? hubs.findIndex(h => h.id === hub.id) : -1;
+  if (index < 0) index = hubs.findIndex(h => h.host === hub.host);
   const merged = index >= 0 ? { ...hubs[index], ...hub } : { ...hub };
   delete merged.password;
   if (index >= 0) {

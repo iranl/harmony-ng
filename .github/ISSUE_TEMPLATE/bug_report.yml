@@ -1,0 +1,119 @@
+name: Bug report
+description: Something in Harmony-NG does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please fill in every field: without the version, the steps and the logs we usually cannot find the cause.
+
+        - Questions and help with a setup: [Discussions, Q&A](https://github.com/iranl/harmony-ng/discussions/categories/q-a) or [Discord](https://discord.gg/jRBYkZa4sG).
+        - Security problems: [report them privately](https://github.com/iranl/harmony-ng/security/advisories/new), not here.
+        - Please check that it is not [already reported](https://github.com/iranl/harmony-ng/issues?q=is%3Aissue).
+
+  - type: input
+    id: version
+    attributes:
+      label: Harmony-NG version
+      description: |
+        The version in Settings, or `version` and `commit` from `http://<hub address>:8089/api/system-info`.
+        For a problem with the install tools: the release bundle you used.
+      placeholder: "4.0.1 (commit abc1234)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is affected?
+      multiple: true
+      options:
+        - Hub (activities, devices, IR, the web UI)
+        - Touchscreen remote (Elite, 950, Ultimate, Ultimate Home, Touch, Pro 2400)
+        - Companion or Smart Control remote
+        - Bluetooth (hosts, keyboard, BLE remote)
+        - Home Assistant or MQTT
+        - Plugins or the marketplace
+        - Install, rooting or update tools
+        - Android app
+        - The new app (`/app/`)
+        - Something else
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: Where did you see it?
+      multiple: true
+      options:
+        - Legacy web UI
+        - The new app (`/app/`)
+        - Android app
+        - Home Assistant
+        - On the remote itself
+        - The API or a script
+        - Install or rooting tool (console)
+        - Not applicable
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, with any error message as it was shown. Screenshots help.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact steps, from a known state, so that we can make it happen on our Hub.
+      placeholder: |
+        1. Open Settings, Devices, TV
+        2. Press Save
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        In the web UI or the new app: Settings, System, Logs. Pick the log that fits (Hub, Bluetooth, RF receiver, Network, System) and copy the lines from just before the problem to just after it.
+        For the install tools: their whole console output.
+        Remove passwords, tokens and anything else private first. Pasted text is formatted as a log, no backticks needed.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: |
+        Anything that may matter: the remote model, the devices involved, Wi-Fi or Ethernet, how Harmony-NG was installed (release bundle, online update, development build), and what changed just before the problem started.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the existing issues and this is not reported yet.
+          required: true
+        - label: I use the latest release, or I say above why not.
+          required: true
+        - label: I removed passwords, tokens and other private data from the logs and screenshots.
+          required: true

@@ -55,15 +55,57 @@ export function pluginInputValue(inp) {
 
 // A device command made from a default_commands entry of the plugin's manifest
 export function pluginDefaultCommand(c, pluginId) {
+  if (c.transport === 'macro') {
+    return {
+      name: c.name,
+      transport: 'macro',
+      ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
+      ...(Array.isArray(c.macroSteps) ? { macroSteps: c.macroSteps } : {}),
+    };
+  }
   const code = c.keyCode || `PLUGIN:${pluginId}:${c.name}`;
   return {
     name: c.name,
     keyCode: code,
     raw: c.raw || code,
+    ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
     ...(Array.isArray(c.range) ? { range: c.range } : {}),
     ...(typeof c.irKeyCode === 'string' && c.irKeyCode ? { irKeyCode: c.irKeyCode } : {}),
     ...(typeof c.irWhen === 'string' && c.irWhen ? { irWhen: c.irWhen } : {}),
   };
+}
+
+// A default_commands entry as a command of a Combined device: over the plugin transport, to this
+// plugin. A sequence (transport "macro") stays one, and its steps name this plugin's commands:
+// another plugin of the device may have one of the same name.
+export function pluginCombinedCommand(c, pluginId) {
+  const cmd = pluginDefaultCommand(c, pluginId);
+  if (cmd.transport !== 'macro') return { ...cmd, transport: 'plugin', plugin: pluginId };
+  return {
+    ...cmd,
+    macroSteps: (cmd.macroSteps || []).map(s => (s?.command ? { ...s, transport: 'plugin', plugin: pluginId } : s)),
+  };
+}
+
+// The /api/command-save body that adds a manifest's command to a device (its plugin: pluginId)
+export function pluginPresetRequest(c, dev, pluginId, withTransport) {
+  const deviceId = String(dev.id);
+  if (c.transport === 'macro') {
+    // the studio's view of a Combined device has the type of its plugin: the list tells
+    const combined = String(dev.type || '').toLowerCase() === 'combined' || (dev.transports || []).length > 0;
+    return { deviceId, ...(combined ? pluginCombinedCommand(c, pluginId) : pluginDefaultCommand(c, pluginId)) };
+  }
+  // withTransport: on a combined device, the plugin transport the studio shows
+  return withTransport({
+    deviceId,
+    name: c.name,
+    raw: c.keyCode,
+    mode: 'plugin',
+    ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
+    ...(Array.isArray(c.range) ? { range: c.range } : {}),
+    ...(c.irKeyCode ? { irKeyCode: c.irKeyCode } : {}),
+    ...(c.irWhen ? { irWhen: c.irWhen } : {})
+  });
 }
 
 // The manifest's default_commands with a usable name (what "+ Add defaults" adds)

@@ -11,7 +11,7 @@
 #define SLIDE_MS         200
 #define FADE_MS          150
 
-enum { SECTION_HOME = 0, SECTION_DEVICES, SECTION_SETTINGS, SECTION_OTHER };
+enum { SECTION_HOME = 0, SECTION_DEVICES, SECTION_SETTINGS, SECTION_OTHER, SECTION_MENU };
 
 static uint16_t s_from[FB_WIDTH * FB_HEIGHT];
 static uint16_t s_to[FB_WIDTH * FB_HEIGHT];
@@ -44,15 +44,19 @@ screen_place_t screen_place(void) {
         case VIEW_PAIRING:    p.section = SECTION_SETTINGS; p.depth = 2; p.id = 100; break;
         default: break;
     }
-    if(g_theme.footer_navigation && g_menu_open){p.section=4;p.depth=0;p.id=0;}
+    if (g_theme.footer_navigation && g_menu_open) {
+        p.section = SECTION_MENU;
+        p.depth = 0;
+        p.id = 0;
+    }
     return p;
 }
 
 transition_t transition_between(screen_place_t from, screen_place_t to) {
     if (from.overlay || to.overlay) return TRANSITION_NONE;
-    if(g_theme.footer_navigation && from.section!=to.section) {
-        if(to.section==4)return TRANSITION_MENU_UP;
-        if(from.section==4)return TRANSITION_MENU_DOWN;
+    if (g_theme.footer_navigation && from.section != to.section) {
+        if (to.section == SECTION_MENU) return TRANSITION_MENU_UP;
+        if (from.section == SECTION_MENU) return TRANSITION_MENU_DOWN;
     }
     if (from.section == to.section && from.depth == to.depth && from.id == to.id) return TRANSITION_NONE;
     if (from.section != to.section || from.depth == to.depth) return TRANSITION_FADE;

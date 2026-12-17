@@ -1153,7 +1153,7 @@ export default {
     "remote_button_mappings": "Mappature tasti {remote}",
     "username_required": "Nome utente obbligatorio",
     "username_too_long": "Nome utente troppo lungo (al massimo {max} byte)",
-    "username_bad_chars": "Il nome utente non deve contenere \":\" né interruzioni di riga",
+    "username_bad_chars": "I nomi utente usano lettere, cifre, '.', '_', '@', '+' o '-'",
     "password_too_long": "Password troppo lunga (al massimo {max} byte)",
     "login_to_hub": "Accedi all'Harmony Hub",
     "logged_in": "Accesso effettuato!",

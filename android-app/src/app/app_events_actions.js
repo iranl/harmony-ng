@@ -326,6 +326,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('b25RunPresetBtn')?.addEventListener('click', () => this.autoMapB25Preset());
     document.getElementById('b25ScanBtn')?.addEventListener('click', () => this.scanB25Remote());
     document.getElementById('b25PairBtn')?.addEventListener('click', () => this.pairB25Remote());
+    document.getElementById('b25UnpairBtn')?.addEventListener('click', () => this.unpairB25Remote());
     document.getElementById('b25RefreshBtn')?.addEventListener('click', () => this.loadRemotesView());
 
     // Harmony Remote Buttons

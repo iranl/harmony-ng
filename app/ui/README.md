@@ -20,7 +20,7 @@ Run every command from `app/ui`.
 | `npm run build`        | Production build into `dist/`.                                       |
 | `npm run preview`      | Serves `dist/` locally (build first).                                |
 | `npm run check`        | Type checks Svelte and TypeScript sources (`svelte-check` + `tsc`).  |
-| `npm run i18n:check`   | Checks the six catalogues against English (keys, placeholders).      |
+| `npm run i18n:check`   | Checks keys and placeholders against English; lists machine texts.   |
 | `npm run lint`         | ESLint, flat config with typescript-eslint and eslint-plugin-svelte. |
 | `npm run format`       | Formats the tree with Prettier.                                      |
 | `npm run format:check` | Fails when a file is not formatted.                                  |
@@ -28,7 +28,6 @@ Run every command from `app/ui`.
 | `npm run test:watch`   | Component tests in watch mode.                                       |
 | `npm run test:e2e`     | Playwright smoke test against `vite preview` (build first).          |
 | `npm run size`         | Size budgets (first load, whole app) on `dist/` (build first).       |
-| `npm run i18n:check`   | Checks the six catalogues against English; lists machine texts.      |
 | `npm run contract:hub` | Read-only contract check against a real Hub (below).                 |
 
 Playwright needs its Chromium once on a development machine:
@@ -138,8 +137,10 @@ and loads the language before mounting; the shell starts the Hub connection.
 
 ## On the Hub
 
-The Hub serves this app at `/app/`, next to the legacy web UI at `/`, until it becomes the
-default. `build/build_webui.py`, `build/deploy_hub.py`, the release and the development builds
+The Hub serves this app at `/app/`, its default web UI: `/` is redirected there (`302`, which
+the browser does not keep) when the Hub has the app, and opens the legacy web UI otherwise. The
+legacy web UI stays at `/index.html`; Settings > App > About links to it, and its header links
+back to the app. `build/build_webui.py`, `build/deploy_hub.py`, the release and the development builds
 build it into `payload/www/app` (gzipped), and the Hub installs it in `/cache/www/app`, whole: a
 web UI without it removes the Hub's. `/app`, and an address with a folder below `/app/`, are
 redirected to `/app/` because every asset URL is relative (`base: './'`); an address under

@@ -480,8 +480,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
 
     /* STR_ORIGINAL_MENU */
     { "MENU", "MENUE", "MENU", "MENU", "MENU", "MENU", "תפריט" },
-    /* STR_MANUAL_FIX */
-    { "Fix it myself", "Manuell beheben", "Corriger moi-meme", "Zelf herstellen", "Corregir manualmente", "Correggi manualmente", "תיקון ידני" },
     /* STR_EDIT_WEBUI */
     { "Edit in WebUI", "In WebUI bearbeiten", "Modifier via WebUI", "Bewerken in WebUI", "Editar en WebUI", "Modifica in WebUI", "עריכה בממשק האינטרנט" },
     /* STR_EDIT_WEBUI_NOTICE */

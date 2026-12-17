@@ -96,8 +96,7 @@ export const KEYBOARD_ROWS: readonly BtKeyRow[] = [
     before: ['ctrl', 'win', 'alt'],
     keys: [
       named('space', 'bt_input.key_space', true),
-      // No Home: `hub_btstack`'s `home` is Android's Home, in the navigation block; it has no
-      // name for the keyboard's Home (usage 0x4A) yet.
+      named('keyboardhome', 'bt_input.key_home'),
       named('end', 'bt_input.key_end'),
       named('pageup', 'bt_input.key_page_up', true),
       named('pagedown', 'bt_input.key_page_down', true),

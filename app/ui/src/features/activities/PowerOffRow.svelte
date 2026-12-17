@@ -12,7 +12,7 @@
 
   /**
    * Power Off as a real function (docs/UI_INVENTORY.md 6.05): Turn off stops what runs, and admins
-   * edit the steps the Hub runs each time everything turns off.
+   * edit the steps the Hub runs when everything turns off and when an activity starts from it.
    */
   interface Props {
     /** The stored Power Off entry; none until its steps were saved. */
@@ -32,7 +32,10 @@
   <ListRow
     title={t('activities.power_off')}
     subtitle={entry
-      ? t('activities.steps_power_off', { count: readSequence(entry.startSequence).length })
+      ? t('activities.steps_power_off', {
+          off: readSequence(entry.startSequence).length,
+          leave: readSequence(entry.stopSequence).length,
+        })
       : t('activities.power_off_detail')}
   >
     {#snippet leading()}

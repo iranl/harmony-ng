@@ -375,6 +375,7 @@ int browser_list_y(void) {
 static int s_card_view = -1;
 
 void open_device_browser(void) {
+    ui_clear_activity_confirm();
     g_current_view = VIEW_DEVICE_BROWSER;
     g_browse_dev = -1;
     g_browse_sel = 0;
@@ -389,8 +390,7 @@ void open_device_from_card(int dev) {
     g_browse_sel = 0;
 }
 
-/* From a device back to the card it was opened from, or to the device list; from the list to
-   the running activity, or home */
+/* From a device back to the card it was opened from, or to the device list */
 void device_browser_back(void) {
     if (g_browse_dev >= 0 && s_card_view >= 0) {
         g_current_view = (ui_view_t)s_card_view;
@@ -399,10 +399,6 @@ void device_browser_back(void) {
     } else if (g_browse_dev >= 0) {
         g_browse_sel = g_browse_dev;
         g_browse_dev = -1;
-    } else if (remote_activity_running()) {
-        g_current_view = VIEW_DEVICES;
-    } else {
-        g_current_view = VIEW_ACTIVITIES;
     }
 }
 
@@ -453,7 +449,7 @@ void render_device_browser_view(void) {
 
     if (g_browse_dev >= 0) {
         char fit[RF_NAME_SIZE];
-        fb_draw_text_aa(14, SETTINGS_HEADING_Y, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[g_browse_dev].name, &g_font_title, FB_WIDTH - 28), RGB_CYAN, &g_font_title);
+        fb_draw_text_aa(14, SETTINGS_HEADING_Y, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[g_browse_dev].name, &g_font_title, FB_WIDTH - 28), g_theme.flat_rows && total > 0 ? 0x18e3 : RGB_CYAN, &g_font_title);
         if (total <= 0) {
             fb_draw_text_aa(14, start_y + 10, tr(STR_CONFIGURE_IN_WEBUI), RGB_TEXT_MUTED, &g_font_main);
             return;
@@ -505,7 +501,7 @@ void render_device_browser_view(void) {
         if(g_theme.flat_rows)stock_label(text_x,y,FB_WIDTH-30-text_x,card_h,label,0x18e3);
         else fb_draw_text_aa(text_x, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
         if (g_browse_dev < 0) {
-            fb_draw_text_aa(FB_WIDTH - 24, y + (card_h - g_font_title.height) / 2, ">", is_sel ? RGB_CYAN : RGB_TEXT_MUTED, &g_font_title);
+            fb_draw_text_aa(FB_WIDTH - 24, y + (card_h - g_font_title.height) / 2, ">", g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_CYAN : RGB_TEXT_MUTED), &g_font_title);
         }
     }
     fb_clip_reset();

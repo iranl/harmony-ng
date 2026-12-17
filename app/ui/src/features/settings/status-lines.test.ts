@@ -1,8 +1,9 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { HubSnapshot } from '../../lib/services/types';
+import type { HubSnapshot, PluginList } from '../../lib/services/types';
 import { btStatusFixture, btStatusStoppedFixture } from '../../test/fixtures/btStatus';
 import { mqttStatusDisabledFixture, mqttStatusFixture } from '../../test/fixtures/mqttStatus';
+import { pluginsFixture } from '../../test/fixtures/plugins';
 import { rfStatusFixture } from '../../test/fixtures/rfStatus';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
 import type { UpdateOffer } from '../../lib/services/update';
@@ -17,9 +18,14 @@ const oneRemote = {
   slots: rfStatusFixture.slots.map((slot, index) => ({ ...slot, active: index === 0 })),
 };
 
-function setup(hub: Partial<StatusHub> = {}, offer: UpdateOffer | null = null) {
+function setup(
+  hub: Partial<StatusHub> = {},
+  offer: UpdateOffer | null = null,
+  plugins?: PluginList,
+) {
   const http = mockHubHttp(
     async (path: string): Promise<unknown> => {
+      if (path === '/api/plugins' && plugins) return plugins;
       switch (path) {
         case '/api/status':
           return { uptime_sec: 2 * 86_400 + 3 * 3_600, free_kb: 3072, cache_free_kb: 1024 };
@@ -67,6 +73,16 @@ describe('SettingsStatus', () => {
       hubs: 'This Hub',
       app: 'Dark · English',
     });
+  });
+
+  it.each([
+    [pluginsFixture, '3 installed'],
+    [{ ...pluginsFixture, plugins: pluginsFixture.plugins.slice(0, 1) }, '1 installed'],
+    [{ ...pluginsFixture, plugins: [] }, 'None installed'],
+  ])('counts the plugins the Hub lists', async (plugins, line) => {
+    const { status } = setup({}, null, plugins);
+    status.load();
+    await vi.waitFor(() => expect(status.lines.plugins).toBe(line));
   });
 
   it('says what is off, and an update to install', () => {

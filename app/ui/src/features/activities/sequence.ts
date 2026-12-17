@@ -1,4 +1,4 @@
-import type { ActivityStep, StoredSequence } from '../../lib/services/types';
+import type { Activity, ActivityStep, StoredSequence } from '../../lib/services/types';
 
 /**
  * The steps of a turn-on or turn-off sequence (docs/API.md 4.6), as the Hub reads and stores
@@ -82,6 +82,22 @@ export function readSequence(stored: StoredSequence | null | undefined): Activit
     .split(/[\r\n]+/)
     .filter((line) => line !== '')
     .map(readLine);
+}
+
+/**
+ * The ids of the devices an activity uses: its own, then those its sequences name (start, then
+ * stop, or only those given), each once. `"0"`, the Hub itself, is not a device.
+ */
+export function activityDeviceIds(
+  activity: Pick<Activity, 'deviceIds' | 'startSequence' | 'stopSequence'>,
+  sequences: readonly ('startSequence' | 'stopSequence')[] = ['startSequence', 'stopSequence'],
+): string[] {
+  const ids = new Set(activity.deviceIds.map(String));
+  for (const step of sequences.flatMap((key) => readSequence(activity[key]))) {
+    const id = String(step.deviceId ?? '');
+    if (id !== '' && id !== '0') ids.add(id);
+  }
+  return [...ids];
 }
 
 /** A command step whose device has a command of that name, letter case aside as on the Hub. */
