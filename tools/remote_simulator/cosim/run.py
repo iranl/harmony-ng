@@ -54,4 +54,9 @@ with hub_harness.HubHarness(port=8089, config_dir='/nonexistent', dry_run=True,
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=2)
+        # Let the router leave its select loop before stop() closes the listeners.
+        router.running = False
+        router.worker_thread.join(timeout=2)
         router.stop()
+        if router.worker_thread.is_alive():
+            raise RuntimeError('virtual RF router failed to stop')
