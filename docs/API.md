@@ -2663,7 +2663,9 @@ older `hub_daemon`): `{"button": <key name>, "action", "source": "remote_rf", "s
 `deviceId` and `command` when the key was mapped to a device command; other callers may keep
 posting the key as `command`. Only a request with a `slot` gives an event with a slot: the
 Bluetooth remote's keys (`source` `"bt_remote"`, posted by `hub_btstack`) and other calls without
-one go to `<base>/button`.
+one go to `<base>/button`. `hub_btstack` posts the key as it goes down and as it comes up, with the
+`deviceId` and `command` it sent, when it sent one: a key with a long or double press has sent
+none yet when it goes down, and its release names the one it sent.
 
 **Key channel from `hub_rf`.** One UNIX datagram per press, hold and release on
 `/tmp/hub_daemon_keys.sock`, read in order by one thread of `hub_daemon` (no HTTP worker, no
@@ -3013,6 +3015,38 @@ A stored map of 262144 bytes or more answers `500` with `{"ok": false, "error": 
 #### `POST /api/remote-mapping-save`
 Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A binding without a value is saved.
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
+
+#### The map
+`activities` holds each activity's keys by activity id, with `-1` for no activity running: a key an
+activity does not bind is looked up there.
+
+**Key layers.** The map may hold `layers` beside `activities`, with the bindings and the rules of an
+RF slot's mapping (7.6): `layers` → `<activity id>` is the activity's own layer, `layers` →
+`<name>` a named one, and a key bound as `layer_toggle` turns a layer on and off. `"layer"` in the
+toggle names a layer; without it the key turns off whichever is on, or the activity's own on. A key
+bound to `{}`, `null` or `{"action": "none"}` in a layer sends nothing.
+- Without `layerSlot` the layer is the remote's own. `hub_btstack` keeps it in memory, so it needs
+  neither an RF remote nor `hub_rf`. It goes off when an activity switch begins, does not come on
+  during one, and is off after `hub_btstack` restarts. No API call sets it.
+- `"layerSlot": 1` to `6` shares the layer of that RF slot, which `hub_rf` keeps: a toggle on either
+  remote, or `POST /api/rf/layer` (7.6), turns it over for both, and each remote has its own keys in
+  it. A named layer must also be in the slot's mapping, as `hub_rf` turns on no other. When `hub_rf`
+  does not answer, the keys are the activity's and a toggle sends nothing.
+```json
+{
+  "remote": {"name": "Homatics B25", "bdaddr": "11:22:33:44:55:66"},
+  "layerSlot": 2,
+  "activities": {
+    "1": {
+      "up": {"action": "device_cmd", "deviceId": "2", "command": "DirectionUp"},
+      "settings": {"action": "layer_toggle", "on": {"deviceId": "3", "command": "Green"}, "off": {"deviceId": "3", "command": "Blue"}}
+    }
+  },
+  "layers": {
+    "1": {"up": {"action": "device_cmd", "deviceId": "3", "command": "DirectionUp"}, "red": {}}
+  }
+}
+```
 
 ### 6.8 Bluetooth Mouse
 #### `POST /api/bt-mouse` or `POST /api/v1/bt/mouse`
