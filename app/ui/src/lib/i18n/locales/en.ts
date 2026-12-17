@@ -2480,6 +2480,8 @@ const en = {
     topic_status: 'online or offline',
     topic_hub: 'The Hub’s state',
     topic_activity_state: 'The running activity',
+    topic_bt: 'The Bluetooth state',
+    topic_rf: 'The state of the RF remotes',
     topic_activity_set: 'Start an activity: its name or id, or PowerOff',
     topic_send_command: 'Send commands: device, command list, repeats, delay and hold',
     topic_command: 'Send one command',

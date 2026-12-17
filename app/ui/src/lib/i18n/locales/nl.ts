@@ -2537,6 +2537,8 @@ const nl: Catalog = {
     topic_status: 'online of offline',
     topic_hub: 'De status van de Hub',
     topic_activity_state: 'De lopende activiteit',
+    topic_bt: 'De status van Bluetooth',
+    topic_rf: 'De status van de RF-afstandsbedieningen',
     topic_activity_set: 'Een activiteit starten: naam of id, of PowerOff',
     topic_send_command:
       'Commando’s sturen: apparaat, commandolijst, herhalingen, pauze en vasthouden',

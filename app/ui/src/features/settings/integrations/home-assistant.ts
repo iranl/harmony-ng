@@ -8,6 +8,8 @@ export const MQTT_TOPICS: readonly { topic: string; key: MessageKey; retained?: 
   { topic: 'status', key: 'ha.topic_status', retained: true },
   { topic: 'hub', key: 'ha.topic_hub', retained: true },
   { topic: 'activity_state', key: 'ha.topic_activity_state', retained: true },
+  { topic: 'bt', key: 'ha.topic_bt', retained: true },
+  { topic: 'rf', key: 'ha.topic_rf', retained: true },
   { topic: 'activity/set', key: 'ha.topic_activity_set' },
   { topic: 'send_command', key: 'ha.topic_send_command' },
   { topic: 'command/<device>/<command>', key: 'ha.topic_command' },

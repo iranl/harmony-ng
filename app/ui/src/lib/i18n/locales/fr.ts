@@ -2542,6 +2542,8 @@ const fr: Catalog = {
     topic_status: 'online ou offline',
     topic_hub: 'L’état du Hub',
     topic_activity_state: 'L’activité en cours',
+    topic_bt: 'L’état du Bluetooth',
+    topic_rf: 'L’état des télécommandes RF',
     topic_activity_set: 'Lancer une activité : son nom ou son id, ou PowerOff',
     topic_send_command:
       'Envoyer des commandes : appareil, liste de commandes, répétitions, délai et maintien',

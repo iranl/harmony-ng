@@ -2509,6 +2509,8 @@ const nb: Catalog = {
     topic_status: 'online eller offline',
     topic_hub: 'Tilstanden til huben',
     topic_activity_state: 'Aktiviteten som kjører',
+    topic_bt: 'Bluetooth-tilstanden',
+    topic_rf: 'Tilstanden til RF-fjernkontrollene',
     topic_activity_set: 'Start en aktivitet: navnet eller id-en, eller PowerOff',
     topic_send_command: 'Send kommandoer: enhet, kommandoliste, gjentakelser, pause og hold',
     topic_command: 'Send én kommando',

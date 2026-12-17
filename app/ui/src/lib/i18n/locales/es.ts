@@ -2517,6 +2517,8 @@ const es: Catalog = {
     topic_status: 'online u offline',
     topic_hub: 'El estado del Hub',
     topic_activity_state: 'La actividad en curso',
+    topic_bt: 'El estado del Bluetooth',
+    topic_rf: 'El estado de los mandos RF',
     topic_activity_set: 'Iniciar una actividad: su nombre o id, o PowerOff',
     topic_send_command:
       'Enviar comandos: dispositivo, lista de comandos, repeticiones, pausa y pulsación',
