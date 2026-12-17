@@ -6,7 +6,7 @@ import { createRouter } from '../../../lib/router/router.svelte';
 import type { BtRemoteMap, BtRemoteStatus, Device } from '../../../lib/services/types';
 import { activitiesFixture } from '../../../test/fixtures/activities';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import BtRemoteScreen from './BtRemoteScreen.svelte';
 
 const devices = inventoryFixture.devices as Device[];
@@ -48,8 +48,9 @@ function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
   );
   const snackbar = { show: vi.fn(() => 0) };
   const props = { http, inventory: { devices, follow: () => {} }, snackbar, pollMs: 60_000 };
-  render(BtRemoteScreen, { props, context: routerContext(createRouter()) });
-  return { hub, http, snackbar };
+  const router = createRouter();
+  render(BtRemoteScreen, { props, context: routerContext(router) });
+  return { hub, http, router, snackbar };
 }
 
 const key = (name: string | RegExp) =>
@@ -163,6 +164,21 @@ describe('BtRemoteScreen', () => {
     await userEvent.selectOptions(screen.getByLabelText('Activity'), '1001');
     expect(key('Power: Turn off, from no activity')).toBeInTheDocument();
     expect(key('Volume up: Other action (passthrough_bt)')).toBeInTheDocument();
+  });
+
+  it('waits for the save before leaving, without asking', async () => {
+    const { http, router } = setup();
+    await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
+    await userEvent.click(key(/^Power/));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
+    const answer = holdNextCall(http.post);
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    await router.navigate('/remote');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/remote'));
   });
 
   it('maps keys to a device command, an activity and Turn off, then saves and reads back', async () => {

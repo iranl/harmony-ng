@@ -182,9 +182,13 @@ layout with the remote scaled to the height.
 
 ### 7.1 Remote, nothing running
 
-Title "Everything's off", subtitle "What do you want to do?". One card per activity (icon tile,
-name, its devices in one line, a start glyph). Tapping a card starts it. With no activities, an
-empty state with one button, "Create an activity".
+Title "Everything's off", subtitle "What do you want to do?". A grid of tiles, one per activity:
+its icon tile, its name and its devices. Tapping a tile starts the activity. With no activities,
+an empty state with one button, "Create an activity" (admins only).
+
+Below it, under the label "Devices", a list of the devices of the Devices tab, so without those
+set to "Hide in Devices". A row opens the device's page, also while the Hub's state is unknown.
+The list shows under the empty state too.
 
 ### 7.2 Remote, starting or stopping
 
@@ -282,7 +286,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 
@@ -372,8 +376,10 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 **Settings page** (a device's settings, MQTT, remote settings):
 - section labels over list groups; a Save bar fixed at the bottom, disabled until something
   changed, showing the first problem above the button;
-- leaving with unsaved changes asks; switches that act at once (a toggle that needs no other
-  field) save at once and say so in a snackbar.
+- leaving with unsaved changes asks; leaving while they are being saved waits for the Hub
+  without asking, then goes on, or asks if they are still unsaved (the save failed, or the
+  form changed meanwhile); switches that act at once (a toggle that needs no other field) save
+  at once and say so in a snackbar.
 
 **Saves:** the Hub is the only source of truth. A save shows progress, then re-reads what the
 Hub stored; a refused save keeps the user's input and shows the Hub's message. If the
@@ -484,8 +490,9 @@ need USB or SSH and exist only in the desktop app.
    Python scripts into the Rust library one at a time, each tested on a Hub and a remote before
    its script is retired.
 
-The legacy web UI stays the default until the new app has every function it has, then it and
-`frontend/` are retired.
+The new app is the Hub's default web UI: `/` is redirected to `/app/`. The legacy web UI stays
+at `/index.html` (and at `/` on a Hub without the app) until the new app has every function it
+has, then it and `frontend/` are retired.
 
 ## 18. Do and don't
 

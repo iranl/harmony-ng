@@ -154,7 +154,7 @@ class ReleaseBundles(unittest.TestCase):
             self.assertIn("--ref", err.getvalue())
 
     def test_hub_tools_start_from_the_bundle(self):
-        for tool in ("root_hub_usb.py", "root_hub_lan.py", "set_wifi_usb.py"):
+        for tool in ("install_hub.py", "root_hub_usb.py", "root_hub_lan.py", "set_wifi_usb.py"):
             with self.subTest(tool=tool):
                 self.assertIn(f"tools/{tool}", self.zipped["hub"])
                 res = subprocess.run([sys.executable, "-I", str(self.bundle["hub"] / "tools" / tool), "--help"],

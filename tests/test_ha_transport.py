@@ -548,15 +548,31 @@ def main():
             threads.append(in_thread(send, lights, c, session))
             time.sleep(0.03)
         time.sleep(0.15)
+        # The fifth waits for the gaps of the four before it (interKeyDelay, under the send lock), so a
+        # retry sent after its answer would come well past 90 ms. The retry goes ~20 ms after the fifth,
+        # while the fifth is still handled: its arrival is taken before it waits for the lock.
+        def timed_send(*a):
+            t = time.time()
+            return send(*a) + (time.time() - t,)
         t0 = time.time()
-        st, r = send(lights, "Slow5", session)
-        el = time.time() - t0
-        check(st == 503 and (r or {}).get("error") == "too many waiting Home Assistant commands" and el < 0.5,
-              "a fifth waiting REST request: 503 at once", "%s %s %.2f" % (st, r, el))
+        fifth, fbox = in_thread(timed_send, lights, "Slow5", session)
+        time.sleep(0.02)
+        t_retry = time.time()
+        st2, r2 = send(lights, "Slow5", session)
+        fifth.join(4)
+        st, r, el = fbox.get("r", (0, None, 0.0))
+        too_many = "too many waiting Home Assistant commands"
+        check(st == 503 and (r or {}).get("error") == too_many and el < 0.5,
+              "a fifth waiting REST request: 503 without waiting for a result", "%s %s %.2f" % (st, r, el))
+        # the refused tap did not count for the 90 ms duplicate filter: the same command again within
+        # 90 ms is refused too, not answered 200 as if it had been sent
+        check(t_retry - t0 < 0.09, "the retry started within 90 ms of the fifth", "%.3f" % (t_retry - t0))
+        check(st2 == 503 and (r2 or {}).get("error") == too_many,
+              "the same command again within 90 ms: 503 too, not a silent 200", "%s %s" % (st2, r2))
         for t, box in threads:
             t.join(4)
         sts = [box.get("r", (0,))[0] for _, box in threads]
-        check(sts == [504] * 4 and len(br.since(m6)) == 4, "the four waiters get 504; the fifth sent nothing",
+        check(sts == [504] * 4 and len(br.since(m6)) == 4, "the four waiters get 504; the fifth and its retry sent nothing",
               "%s %d" % (sts, len(br.since(m6))))
 
         # ---- WebSocket send_command: single tap acked with the result; lists answered at once

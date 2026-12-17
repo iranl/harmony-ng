@@ -203,6 +203,16 @@ static void test_space_updates(void) {
     assert(installed_field(UPDATE_ID, "pid") > 1);
     assert(access(UPDATE_NEW, F_OK) && access(UPDATE_OLD, F_OK));
 
+    /* A successful fork is not an acknowledgement that the new image ran. */
+    pack_projector("3", 0);
+    write_file(SRC "/bin/drv", "not an executable image", 1);
+    sh("tar -czf " UPDATE_TGZ " -C " SRC " manifest.json bin");
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
+    assert(strstr(err, "could not start"));
+    assert(access(UPDATE_NEW, F_OK) && access(UPDATE_OLD, F_OK));
+    check_installed_version("2");
+    assert(installed_field(UPDATE_ID, "pid") > 1);
+
     /* A failed switch rolls back. A failed rollback must never erase the only copy. */
     pack_projector("3", 0);
     fail_switch = 1;

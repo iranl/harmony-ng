@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../../lib/i18n/index.svelte';
@@ -196,6 +197,24 @@ describe('RemoteSettingsScreen', () => {
     });
   });
 
+  it('keeps the changes made here while the Hub pushes its RF state (UI_INVENTORY 19.04)', async () => {
+    const hub = $state({ rfStatus: rfStatusFixture as RfStatusEvent | null });
+    const { posts } = setup({ hub });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+    await userEvent.click(screen.getByRole('switch', { name: /Key delivery ACK/ }));
+    const longer = screen.getByRole('button', { name: 'Longer long press' });
+    await userEvent.click(longer);
+
+    hub.rfStatus = structuredClone(rfStatusFixture);
+    hub.rfStatus = structuredClone(rfStatusFixture);
+    flushSync();
+
+    expect(longer).toHaveFocus();
+    expect(screen.getByRole('switch', { name: /Key delivery ACK/ })).not.toBeChecked();
+    await userEvent.click(save());
+    expect(posts[0]?.body).toMatchObject({ keyAckEnabled: false, longPressMs: 650 });
+  });
+
   it('keeps the saved settings when reading them back fails', async () => {
     const { snackbar } = setup({
       answers: [remoteConfigFixture, new Error('Cannot reach the Hub')],
@@ -281,7 +300,7 @@ describe('RemoteSettingsScreen', () => {
     expect(router.leavePending).toBe(true);
   });
 
-  it('keeps the form off while it saves, as the save reads the stored file again', async () => {
+  it('keeps the form off while it saves, and leaving waits for the save', async () => {
     const { http, router } = setup();
     await screen.findByText('Harmony Ultimate · Slot 1');
     let stored: (reply: { status: string; ok: boolean }) => void = () => {};
@@ -293,10 +312,13 @@ describe('RemoteSettingsScreen', () => {
     expect(screen.getByRole('switch', { name: /Number pad/ })).toBeDisabled();
     // The Hub has not stored the settings yet: Push still waits for them.
     expect(router.pushHeld).toBe(true);
+    await router.navigate('/settings/remotes');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
 
     stored({ status: 'saved_and_pushed', ok: true });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Brighter' })).toBeEnabled());
-    expect(router.pushHeld).toBe(false);
+    await waitFor(() => expect(router.path).toBe('/settings/remotes'));
+    expect(router.leavePending).toBe(false);
   });
 
   it('keeps the input and shows the Hub refusing a save', async () => {

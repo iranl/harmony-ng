@@ -640,6 +640,8 @@ export default {
     "loading_tokens": "Laster inn tokener …",
     "loading_users": "Laster inn brukere …",
     "local_console": "Lokal konsoll",
+    "new_app": "Ny app",
+    "new_app_title": "Hubens nye nettapp, som erstatter dette grensesnittet",
     "login_btn": "Logg inn",
     "logitech_catalogue_desc": "Få tilgang til Logitechs omfattende katalog med 276 236 enheter, med Pronto Hex-bølgeformer og diskrete strømkoder.",
     "logout": "Logg ut",
