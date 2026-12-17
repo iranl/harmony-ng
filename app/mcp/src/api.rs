@@ -363,7 +363,7 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation<'_>) -> Reply {
     {
         return Err(ToolError::new(
             Code::IdentityMismatch,
-            "The device at this address is not the configured Hub. Nothing was sent. The owner should check the address and unit_id.",
+            "The device at this address is not the configured Hub. Only its status was read, and nothing else was sent or returned. The owner should check the address and unit_id.",
         ));
     }
     match op {
@@ -450,6 +450,11 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation<'_>) -> Reply {
                 .map(|s| {
                     s.iter()
                         .take(16)
+                        // An empty slot reports model "unknown" and battery 0: leave it out.
+                        .filter(|r| {
+                            r["active"] == true
+                                || !matches!(r["model"].as_str(), None | Some("" | "unknown"))
+                        })
                         .map(|r| {
                             json!({
                                 "slot": r["slot"].as_u64(),

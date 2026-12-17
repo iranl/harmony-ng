@@ -206,7 +206,8 @@ impl Api for Fake {
             }
             "/api/rf/status" => {
                 json!({"running":true,"rf_address":"SECRET","slots":[{"slot":1,"model_name":"Harmony Elite","active":true,
-                "address":"SECRET","remote_id":"SECRET","battery":{"percent":62,"charging":false}}]})
+                "address":"SECRET","remote_id":"SECRET","battery":{"percent":62,"charging":false}},
+                {"slot":2,"model":"unknown","model_name":"unknown","active":false,"battery":{"percent":0}}]})
             }
             "/api/bt-status" => {
                 json!({"running":true,"connected":true,"hosts":[{"addr":"SECRET","name":"SECRET"}],"target":"SECRET"})
@@ -242,6 +243,12 @@ fn projection_does_not_return_private_fields_or_change_a_hub() {
     assert_eq!(
         acts["activities"][1]["id"], "13",
         "numeric ids are read too"
+    );
+    let remotes = api::execute(hub, &fake, Operation::Remotes).unwrap();
+    assert_eq!(
+        remotes["remotes"].as_array().unwrap().len(),
+        1,
+        "empty slots are left out"
     );
     assert!(api::execute(hub, &fake, Operation::PowerOff).is_err());
     assert!(api::execute(hub, &fake, Operation::Start("12")).is_err());

@@ -174,6 +174,9 @@ pub fn router(shared: Arc<Shared>, plan: &Plan, cancel: CancellationToken) -> ax
 pub async fn serve(shared: Arc<Shared>, plan: Plan) -> std::io::Result<()> {
     let cancel = CancellationToken::new();
     let app = router(shared, &plan, cancel.child_token());
+    // Listen for the stop signals before announcing the address, so a
+    // supervisor that stops the server right after start is honoured.
+    let stop = shutdown_signal()?;
     let listener = tokio::net::TcpListener::bind(plan.bind).await?;
     // Clients and tests read the address from here; stdout stays unused.
     eprintln!(
@@ -187,29 +190,26 @@ pub async fn serve(shared: Arc<Shared>, plan: Plan) -> std::io::Result<()> {
     );
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
-            shutdown_signal().await;
+            stop.await;
             cancel.cancel();
         })
         .await
 }
 
-async fn shutdown_signal() {
+/// Ctrl+C, and SIGTERM on Unix. The handlers are installed when this returns.
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
     #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut term = match signal(SignalKind::terminate()) {
-            Ok(s) => s,
-            Err(_) => return std::future::pending().await,
-        };
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let ctrl_c = tokio::signal::ctrl_c();
+    Ok(async move {
+        #[cfg(unix)]
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => {},
+            _ = ctrl_c => {},
             _ = term.recv() => {},
         }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
+        #[cfg(not(unix))]
+        let _ = ctrl_c.await;
+    })
 }
 
 #[cfg(test)]
