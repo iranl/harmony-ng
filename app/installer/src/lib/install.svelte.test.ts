@@ -183,6 +183,15 @@ describe('Install', () => {
     );
   });
 
+  it('runs again without naming a Hub when no result named one', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    const error = { step: 'root' as const, code: 'root_failed', message: 'No answer' };
+    backend.emit({ kind: 'event', event: { type: 'result', status: 'failed', error } });
+    await install.start();
+    expect(backend.start).toHaveBeenLastCalledWith(READY.script, null, expect.any(Function));
+  });
+
   it('keeps what the installer said when it stopped, until the next run', async () => {
     const backend = fakeBackend();
     const install = await started(backend);

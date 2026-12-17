@@ -69,7 +69,8 @@ pub struct PromptEvent {
     /// The options of a `choice` prompt, empty for the other kinds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
-    /// The answer to offer first, of the same type as an answer: a boolean for `confirm`.
+    /// The answer to offer first, of the same type as an answer: a boolean for `confirm`, one of
+    /// the values for `choice`, text for `text`; never for `secret`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<AnswerValue>,
 }
@@ -196,6 +197,10 @@ fn check(event: &Event) -> Result<(), &'static str> {
                 .is_some_and(|value| !prompt.fits(value)) =>
         {
             Err("the \"default\" does not fit the prompt's kind")
+        }
+        // A secret is never offered back.
+        Event::Prompt(prompt) if prompt.kind == PromptKind::Secret && prompt.default.is_some() => {
+            Err("a \"secret\" prompt has a \"default\"")
         }
         Event::Result(result)
             if result.status == ResultStatus::Failed && result.error.is_none() =>
@@ -381,6 +386,7 @@ mod tests {
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"confirm","label":"l","default":"true"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"text","label":"l","default":false}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"secret","label":"l","default":"hunter2"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l","choices":[{"value":"usb","label":"U"}],"default":"lan"}"#,
             r#"{"v":1,"type":"result","status":"failed"}"#,
             r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,

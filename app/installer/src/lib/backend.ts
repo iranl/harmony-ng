@@ -42,7 +42,7 @@ export interface PromptEvent {
   kind: PromptKind;
   label: string;
   choices?: Choice[];
-  /** The answer offered first: a boolean for `confirm`, text otherwise. */
+  /** The answer offered first: a boolean for `confirm`, text for `text` and `choice`; never for `secret`. */
   default?: string | boolean;
 }
 
