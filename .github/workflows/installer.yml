@@ -128,6 +128,12 @@ jobs:
       - name: Build the app
         working-directory: app/installer
         run: npx tauri build --bundles ${{ matrix.bundles }}
+      # upload-artifact drops file permissions, so an .app uploaded as is would not start: a tar
+      # keeps them.
+      - name: Pack the macOS app
+        if: runner.os == 'macOS'
+        working-directory: app/target/release/bundle/macos
+        run: tar -czf hng-installer.app.tar.gz *.app
       - name: Upload the app
         uses: actions/upload-artifact@v7
         with:
@@ -135,7 +141,7 @@ jobs:
           path: |
             app/target/release/bundle/deb/*.deb
             app/target/release/bundle/appimage/*.AppImage
-            app/target/release/bundle/macos/*.app
+            app/target/release/bundle/macos/*.app.tar.gz
             app/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
