@@ -49,9 +49,9 @@ valid_ha1() {
 # User names as hub_daemon accepts them; ":" would break the conf format and a quote the JSON
 valid_name() {
     case "$1" in
-        ''|*[!A-Za-z0-9_.-]*) return 1 ;;
+        ''|*[!A-Za-z0-9_.@+-]*) return 1 ;;
     esac
-    [ ${#1} -lt 32 ]
+    [ ${#1} -lt 64 ]
 }
 
 need_ha1() {
@@ -328,7 +328,7 @@ case "$cmd" in
             exit 1
         fi
         if ! valid_name "$user"; then
-            echo "Error: user names use letters, digits, '.', '_' and '-' only (at most 31)"
+            echo "Error: user names use letters, digits, '.', '_', '@', '+' and '-' only (at most 63)"
             exit 1
         fi
         need_ha1 "$user" "$pass"
@@ -366,7 +366,7 @@ case "$cmd" in
             exit 1
         fi
         if ! valid_name "$user"; then
-            echo "Error: user names use letters, digits, '.', '_' and '-' only (at most 31)"
+            echo "Error: user names use letters, digits, '.', '_', '@', '+' and '-' only (at most 63)"
             exit 1
         fi
         need_ha1 "$user" "$pass"

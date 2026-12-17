@@ -282,8 +282,8 @@ export function sendBtMouse(ws: BtSocket, report: BtMouseReport, target?: string
 }
 
 /**
- * The longest script the Hub stores whole: it keeps `BT:SCRIPT:<script>` in 1024 bytes
- * (payload/source/http_api_commands.c), so a longer one would be cut.
+ * The longest script the Hub saves (BT_SCRIPT_MAX_LEN, payload/source/bt_script.h): it refuses a
+ * longer one with `400`.
  */
 export const BT_SCRIPT_MAX_BYTES = 1013;
 

@@ -4,6 +4,9 @@
 </script>
 
 <script lang="ts">
+  import { getButtonMap } from '../../../lib/services/button-maps';
+  import type { RfHttp } from '../../../lib/services/rf';
+  import { emptyButtonMap } from './button-map';
   import moreIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
   import Button from '../../../lib/components/Button.svelte';
   import Icon from '../../../lib/components/Icon.svelte';
@@ -31,6 +34,9 @@
 
   interface Props {
     slot: RfSlot;
+    http: RfHttp;
+    mapRevision: number;
+    hubAddress: string | undefined;
     /** The version of the Hub's configuration, which an in-sync remote reports too. */
     hubConfigVersion: number | undefined;
     /** The Hub's own version: a development build changes what an update offer means. */
@@ -46,8 +52,51 @@
     onaction: (action: SlotAction) => void;
   }
 
-  let { slot, hubConfigVersion, hubVersion, ota, stopped, locked, updateLocked, onaction }: Props =
-    $props();
+  let {
+    slot,
+    http,
+    hubAddress,
+    mapRevision,
+    hubConfigVersion,
+    hubVersion,
+    ota,
+    stopped,
+    locked,
+    updateLocked,
+    onaction,
+  }: Props = $props();
+
+  // Check on pairing, a reported version change or a Hub map change.
+  // Link counter polls and battery updates keep the same identity.
+  const mapIdentity = $derived(
+    isRemote(slot)
+      ? JSON.stringify([
+          hubAddress,
+          slot.slot,
+          slot.rf_address,
+          slot.address,
+          slot.config_version,
+          mapRevision,
+        ])
+      : null,
+  );
+  const slotNumber = $derived(slot.slot);
+  let emptyMap = $state(false);
+  $effect(() => {
+    emptyMap = false;
+    if (!mapIdentity) return;
+    let current = true;
+    void getButtonMap(http, slotNumber)
+      .then((map) => {
+        if (current) emptyMap = emptyButtonMap(map);
+      })
+      .catch(() => {
+        // A failed read is not an empty slot. The editor reports errors and offers retry.
+      });
+    return () => {
+      current = false;
+    };
+  });
 
   const kind = $derived(slotKind(slot));
   const name = $derived(remoteName(slot));
@@ -224,6 +273,7 @@
     {#if isRemote(slot)}
       <ListRow
         title={t('screen.remote_buttons')}
+        subtitle={emptyMap ? t('remote_map.no_buttons') : undefined}
         href={`#/settings/remotes/${slot.slot}/buttons`}
         chevron
       />

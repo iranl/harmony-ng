@@ -12,6 +12,13 @@
 #include <string.h>
 #include <ctype.h>
 #include <sys/utsname.h>
+#include <sys/sysinfo.h>
+
+static uint32_t g_mem_total_kb;
+static unsigned char g_ram_mb;
+
+uint32_t hub_info_mem_total_kb(void) { return g_mem_total_kb; }
+unsigned hub_info_ram_mb(void) { return g_ram_mb; }
 
 static char g_hub_id[MFG_UNITID_MAX] = "unknown";
 static int g_hub_id_fallback = 1;
@@ -37,6 +44,8 @@ static const char *const k_capabilities[] = {
     "bt_ack",
     "device_inputs",
     "device_power",
+    "activity_keys", /* POST /api/activity-key, GET /api/activity-keys, activity_key (API.md 4.12) */
+    "favorites",     /* GET /api/favorites, POST /api/favorite, favorite (4.13) */
     /* "ha_bridge" (API.md 12): not yet, although the commands of 12.4 are in (discussion #461):
      * it goes here once the remote capability filter (12.3) and the bindings' values are in */
     NULL
@@ -54,6 +63,14 @@ static int mac_fallback(char *out, size_t out_len) {
 }
 
 void hub_info_init(const char *mfg_path) {
+    struct sysinfo si;
+    g_mem_total_kb = 0;
+    if (sysinfo(&si) == 0 && si.mem_unit) {
+        uint64_t kib = (uint64_t)si.totalram * si.mem_unit / 1024;
+        if (kib <= UINT32_MAX) g_mem_total_kb = (uint32_t)kib;
+    }
+    g_ram_mb = hub_ram_class(g_mem_total_kb);
+
     const char *path = (mfg_path && mfg_path[0]) ? mfg_path : getenv("HARMONY_MFG_FILE");
     if (mfg_read_unitid(path, g_hub_id, sizeof(g_hub_id)) == 0) {
         g_hub_id_fallback = 0;

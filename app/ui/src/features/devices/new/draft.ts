@@ -1,6 +1,6 @@
 import type { MessageKey } from '../../../lib/i18n/index.svelte';
 import { deviceNameTooLong, mqttButtonTopic, type NewDevice } from '../../../lib/services/devices';
-import { pluginDefaultCommands } from '../../../lib/services/plugins';
+import { pluginCombinedCommands, pluginDefaultCommands } from '../../../lib/services/plugins';
 import type { DeviceCommand, InstalledPlugin } from '../../../lib/services/types';
 import type { CombinedTransport } from '../devices';
 import { configValues, defaultConfig, type ConfigValue } from '../plugin-config';
@@ -191,13 +191,7 @@ export function deviceRequest(draft: DeviceDraft, plugins: readonly InstalledPlu
       picked.map((plugin) => [plugin.id, configValues(plugin, draft.config[plugin.id])]),
     );
     const commands = usesPlugin
-      ? picked.flatMap((plugin) =>
-          pluginDefaultCommands(plugin.id, plugin.device_definition).map((command) => ({
-            ...command,
-            transport: 'plugin',
-            plugin: plugin.id,
-          })),
-        )
+      ? picked.flatMap((plugin) => pluginCombinedCommands(plugin.id, plugin.device_definition))
       : [];
     return {
       ...typed,

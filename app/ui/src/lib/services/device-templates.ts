@@ -11,8 +11,8 @@ import type { DeviceCommand, PluginDeviceDefinition } from './types';
  * text is untrusted: the screens show it as text, and the Hub checks the device it becomes.
  */
 export const TEMPLATE_SOURCES = [
-  'https://cdn.jsdelivr.net/gh/iranl/harmony-ng-plugins@main/',
-  'https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/',
+  'https://cdn.jsdelivr.net/gh/Harmony-NG/harmony-ng-plugins@main/',
+  'https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/',
 ] as const;
 
 /** The transports a template may offer, as a Combined device names them (docs/API.md 3.10). */
@@ -349,7 +349,7 @@ export function buildDeviceFromTemplate(
     }
     if (transport === 'plugin' && plugin.default_commands === true) {
       for (const command of pluginDefaultCommands(pluginId, pluginDefinition)) {
-        add(command, 'plugin');
+        add(command, command.transport ?? 'plugin');
       }
     }
   }

@@ -172,6 +172,9 @@
     "b25_scan_error",
     "b25_pairing_with",
     "b25_pairing_started",
+    "b25_unpair_title",
+    "b25_unpair_confirm",
+    "b25_unpaired",
     "pairing_failed_error",
     "edit_activity_name",
     "create_new_activity",
@@ -1095,7 +1098,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "fr": [
     "setup_empty_map",
@@ -1269,6 +1274,9 @@
     "b25_scan_error",
     "b25_pairing_with",
     "b25_pairing_started",
+    "b25_unpair_title",
+    "b25_unpair_confirm",
+    "b25_unpaired",
     "pairing_failed_error",
     "edit_activity_name",
     "create_new_activity",
@@ -2189,7 +2197,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "nl": [
     "setup_empty_map",
@@ -2363,6 +2373,9 @@
     "b25_scan_error",
     "b25_pairing_with",
     "b25_pairing_started",
+    "b25_unpair_title",
+    "b25_unpair_confirm",
+    "b25_unpaired",
     "pairing_failed_error",
     "edit_activity_name",
     "create_new_activity",
@@ -3286,7 +3299,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "es": [
     "setup_empty_map",
@@ -3460,6 +3475,9 @@
     "b25_scan_error",
     "b25_pairing_with",
     "b25_pairing_started",
+    "b25_unpair_title",
+    "b25_unpair_confirm",
+    "b25_unpaired",
     "pairing_failed_error",
     "edit_activity_name",
     "create_new_activity",
@@ -4383,7 +4401,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "it": [
     "setup_empty_map",
@@ -4557,6 +4577,9 @@
     "b25_scan_error",
     "b25_pairing_with",
     "b25_pairing_started",
+    "b25_unpair_title",
+    "b25_unpair_confirm",
+    "b25_unpaired",
     "pairing_failed_error",
     "edit_activity_name",
     "create_new_activity",
@@ -5480,7 +5503,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "nb": [
     "setup_empty_map",
@@ -6126,6 +6151,8 @@
     "loading_tokens",
     "loading_users",
     "local_console",
+    "new_app",
+    "new_app_title",
     "login_btn",
     "logitech_catalogue_desc",
     "logout",
@@ -6932,6 +6959,9 @@
     "b25_scan_error",
     "b25_pairing_with",
     "b25_pairing_started",
+    "b25_unpair_title",
+    "b25_unpair_confirm",
+    "b25_unpaired",
     "pairing_failed_error",
     "edit_activity_name",
     "create_new_activity",
@@ -8466,6 +8496,8 @@
     "loading_tokens",
     "loading_users",
     "local_console",
+    "new_app",
+    "new_app_title",
     "login_btn",
     "logitech_catalogue_desc",
     "logout",
@@ -9272,6 +9304,9 @@
     "b25_scan_error",
     "b25_pairing_with",
     "b25_pairing_started",
+    "b25_unpair_title",
+    "b25_unpair_confirm",
+    "b25_unpaired",
     "pairing_failed_error",
     "edit_activity_name",
     "create_new_activity",

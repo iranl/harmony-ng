@@ -2,6 +2,7 @@
   import lockIcon from '@phosphor-icons/core/assets/regular/lock.svg?raw';
   import { untrack } from 'svelte';
   import BottomBar, { type NavigationItem } from '../../lib/components/BottomBar.svelte';
+  import BrandMark from '../../lib/components/BrandMark.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
@@ -10,6 +11,7 @@
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { setScreenStatus } from '../../lib/components/screen-status';
   import Snackbar from '../../lib/components/Snackbar.svelte';
+  import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
@@ -53,6 +55,7 @@
       | 'start'
       | 'dispose'
       | 'retry'
+      | 'requireSignIn'
     >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
@@ -146,6 +149,14 @@
       : fillPattern(router.route.parent, router.params),
   );
 
+  // The bottom bar and a bar stuck above it (a Save bar): what Tab reaches scrolls clear of both.
+  $effect(() => {
+    const root = document.documentElement;
+    const height = shellHeight - mainHeight + appSnackbar().clearance;
+    root.style.setProperty('--shell-scroll-bottom', `${height}px`);
+    return () => root.style.removeProperty('--shell-scroll-bottom');
+  });
+
   $effect(() => {
     const stopActivities = untrack(() => {
       router.start();
@@ -158,6 +169,12 @@
       router.stop();
       windowSize.destroy();
     };
+  });
+
+  // The account read already says this Hub wants a sign-in: the store stops saying it is
+  // connecting (the banner, the screen status) while its socket is refused.
+  $effect(() => {
+    if (session.status === 'signed-out') untrack(() => hub.requireSignIn());
   });
 
   $effect(() => {
@@ -328,13 +345,7 @@
   {/if}
 {/snippet}
 
-{#snippet markIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <circle cx="12" cy="12" r="8" />
-    <circle cx="12" cy="12" r="3" />
-    <path d="M12 4v5M12 15v5M4 12h5M15 12h5" stroke-linecap="round" />
-  </svg>
-{/snippet}
+{#snippet markIcon()}<BrandMark />{/snippet}
 
 <style>
   :global(html),
@@ -351,7 +362,7 @@
 
   .shell {
     min-height: 100dvh;
-    background: var(--canvas);
+    background: var(--shell-background, var(--canvas));
   }
 
   .shell--expanded {

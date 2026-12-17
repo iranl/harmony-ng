@@ -1,16 +1,16 @@
 # Translating the web UIs
 
-The legacy and new web UIs show their texts in English, German, French, Dutch, Spanish, Italian and
-Norwegian (Bokmål and Nynorsk); the unified app in the first six. This page is for translators and
+All three web UIs show their texts in English, German, French, Dutch, Spanish, Italian and
+Norwegian (Bokmål and Nynorsk). This page is for translators and
 for contributors who add or change a text.
 
 | UI | Language files | Look-up functions |
 |---|---|---|
-| Legacy UI (the one the Hub serves, also the Android app) | `android-app/src/i18n/<lang>.js` | `t()`, `tf()`, `tfHtml()` in `android-app/src/i18n.js` |
-| New UI | `frontend/src/i18n/<lang>.js` | `t()` in `frontend/src/i18n/index.js` |
-| Unified app (roadmap phase 5) | `app/ui/src/lib/i18n/locales/<lang>.ts` | `t()` in `app/ui/src/lib/i18n/index.svelte.ts` |
+| Legacy UI (at `/index.html` on the Hub, also the Android app) | `android-app/src/i18n/<lang>.js` | `t()`, `tf()`, `tfHtml()` in `android-app/src/i18n.js` |
+| New UI (frozen; a Hub has it only after a deploy with `--ui new`) | `frontend/src/i18n/<lang>.js` | `t()` in `frontend/src/i18n/index.js` |
+| Unified app (the web app the Hub opens by default, at `/app/`) | `app/ui/src/lib/i18n/locales/<lang>.ts` | `t()` in `app/ui/src/lib/i18n/index.svelte.ts` |
 
-`<lang>` is `en`, `de`, `fr`, `nl`, `es` or `it`, and in the legacy and new UIs also `nb` or `nn`. In
+`<lang>` is `en`, `de`, `fr`, `nl`, `es`, `it`, `nb` or `nn`. In
 the legacy and new UIs each file is a flat object of `"key": "text"`; in the unified app each catalogue is a TypeScript module with nested
 keys (`nav.settings`) and plural forms (`{ one, other }`), typed by the English one, and
 [`app/ui/src/lib/i18n/README.md`](../app/ui/src/lib/i18n/README.md) describes it. English is the

@@ -2,10 +2,14 @@
  * test_remote_key_wake.c - the remote's main loop (the real remote_main.c, its main() renamed)
  * on the mock hardware: hard keys arrive on the button pipe, touches on the touch pipe. What the
  * remote does is recorded in order: every write to the radio (the re-sync packet, each frame by
- * type), the unblank of the display (its backlight lit) and every drawn frame. The unblank and the
- * drawing are slowed down by 40 ms each, as a stand-in for the real display, so the order is beyond
- * doubt. The framebuffer blank ioctls are recorded too: by default the panel is powered down at
- * every blank and up at every wake, with Clean Wake on it is never touched.
+ * type), the unblank of the display (the panel powered up), every drawn frame and the backlight
+ * lit. The unblank and the drawing are slowed down by 40 ms each, as a stand-in for the real
+ * display, so the order is beyond doubt. The framebuffer blank ioctls are recorded too: by default
+ * the panel is powered down at every blank and up at every wake, with Clean Wake on it is never
+ * touched.
+ *
+ * The backlight is lit only after the first frame is shown (a powered-up panel is white until
+ * then: the white flash at every wake), and fades up; the idle blank fades it down first.
  *
  * A hard key pressed while the screen is off must reach the Hub first:
  *   radio re-sync, key frame, and only then unblank and first frame.
@@ -106,8 +110,17 @@ static void order(int from, char *out, size_t len) {
 int __wrap_system(const char *cmd) { (void)cmd; return 0; }
 int __wrap_settimeofday(const struct timeval *tv, const void *tz) { (void)tv; (void)tz; return 0; }
 
-/* The backlight's sysfs file while it is open (set_backlight_level() opens it for each write) */
+/* No thread can be started while this is set, as with no memory left */
+static volatile bool s_no_threads = false;
+int __real_pthread_create(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+    return s_no_threads ? EAGAIN : __real_pthread_create(th, attr, fn, arg);
+}
+
+/* The backlight's sysfs file while it is open (each write opens it), the writes and the last level */
 static int s_backlight_fd = -1;
+static volatile int s_bl_writes = 0;
+static volatile int s_bl_last = -1;
 
 int __real_open(const char *path, int flags, ...);
 int __wrap_open(const char *path, int flags, ...) {
@@ -135,12 +148,14 @@ int __wrap_open(const char *path, int flags, ...) {
 ssize_t __real_write(int fd, const void *buf, size_t n);
 ssize_t __wrap_write(int fd, const void *buf, size_t n) {
     if (fd >= 0 && fd == s_backlight_fd && buf && n > 0) {
-        if (((const char *)buf)[0] != '0') { /* lit: the display is unblanked */
-            note("unblank");
-            usleep(UNBLANK_MS * 1000);
-        } else {
-            note("blank");
-        }
+        /* the first step of a fade up (or a lit level) after a dark one */
+        static bool s_lit = true;
+        bool lit = ((const char *)buf)[0] != '0';
+        s_bl_writes++;
+        s_bl_last = atoi((const char *)buf);
+        if (lit && !s_lit) note("light");
+        else if (!lit && s_lit) note("blank");
+        s_lit = lit;
     }
     if (fd >= 0 && fd == g_rf_fd && buf) {
         const uint8_t *b = (const uint8_t *)buf;
@@ -165,7 +180,14 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
     va_start(ap, request);
     void *arg = va_arg(ap, void *);
     va_end(ap);
-    if (request == FBIOBLANK) note((long)arg == FB_BLANK_UNBLANK ? "panel-on" : "panel-off");
+    if (request == FBIOBLANK) {
+        bool on = (long)arg == FB_BLANK_UNBLANK;
+        note(on ? "panel-on" : "panel-off");
+        if (on) {
+            note("unblank");
+            usleep(UNBLANK_MS * 1000);
+        }
+    }
     return __real_ioctl(fd, request, arg);
 }
 
@@ -235,6 +257,20 @@ static int screen_off(void) {
     return mark();
 }
 
+/* A touch 150 ms into a fade down, lifted after the fade has stopped */
+static void *touch_soon(void *arg) {
+    (void)arg;
+    usleep(150000);
+    touch_event(EV_ABS, ABS_X, 400);
+    touch_event(EV_ABS, ABS_Y, 500);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    usleep(300000);
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
+    return NULL;
+}
+
 static bool blank_file_says_on(const char *md) {
     char path[512], buf[8] = "";
     snprintf(path, sizeof(path), "%s/sysfs/fb0_blank", md);
@@ -280,6 +316,17 @@ int main(void) {
         return 1;
     }
 
+    /* 0. No thread for the fades: the level is set at once, or a wake would stay dark. The wakes
+     *    below fade, so the next request has started the thread. */
+    printf("[-] the backlight without a thread for its fades\n");
+    s_no_threads = true;
+    set_backlight_level(0);
+    backlight_fade_to(3, BL_FADE_IN_MS);
+    CHECK(s_bl_last == 18 && backlight_current_raw() == 18, "a level is set at once (%d, want 18)", s_bl_last);
+    backlight_fade_to(0, BL_FADE_OUT_MS);
+    CHECK(s_bl_last == 0 && backlight_current_raw() == 0, "and so is dark (%d)", s_bl_last);
+    s_no_threads = false;
+
     pthread_t th;
     pthread_create(&th, NULL, run_remote, NULL);
     int radio = accept(srv, NULL, NULL);
@@ -320,12 +367,20 @@ int main(void) {
     CHECK(g_screen_on && blank_file_says_on(md) && unblank >= 0 && render > unblank,
           "the screen is on afterwards and a frame was drawn");
     CHECK(g_suspend_hold_until_ms > get_monotonic_ms(), "no suspend can start right behind the key");
+    int wake = m;
     m = mark();
     key_event(0);
     usleep(150000);
     CHECK(count("release", m) == 1 && count("press", m) == 0 && count("hold", press) == 0,
           "the release of the key that woke the screen: one release frame, no hold frame (%d, %d)",
           count("release", m), count("hold", press));
+    wait_for("light", wake, 1500);
+    int light = first("light", wake);
+    CHECK(light >= 0 && render >= 0 && light > render && s_ev[light].us - s_ev[render].us >= 25000,
+          "the backlight is lit only after the first frame is shown, not at the unblank (%.1f ms after it)",
+          (light > render && render >= 0) ? (s_ev[light].us - s_ev[render].us) / 1000.0 : -1.0);
+    usleep(BL_FADE_IN_MS * 1000 + 100000);
+    CHECK(s_bl_last == g_brightness_val * 6, "and it fades up to the set level (%d, want %d)", s_bl_last, g_brightness_val * 6);
 
     /* 2. A quick tap, press and release both waiting when the remote reads them */
     printf("[-] a quick tap with the screen off, press and release read together\n");
@@ -412,7 +467,7 @@ int main(void) {
           count("panel-off", later_wakes), count("panel-on", later_wakes));
 
     /* 7. Clean Wake on: only the backlight goes off, so the kernel does not initialise the
-     *    panel again at the wake (that shows a flash of static before the first frame) */
+     *    panel again at the wake (it then shows white until it has settled) */
     printf("[-] a blank and a wake with Clean Wake on\n");
     g_clean_wake = true;
     m = screen_off();
@@ -423,12 +478,51 @@ int main(void) {
     usleep(150000);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
-    CHECK(g_screen_on && first("unblank", m) >= 0 && first("render", m) > first("unblank", m),
-          "the screen wakes and a frame is drawn");
+    wait_for("light", m, 1500);
+    CHECK(g_screen_on && first("render", m) >= 0 && first("light", m) > first("render", m),
+          "the screen wakes, a frame is drawn and only then is the backlight lit");
     CHECK(count("panel-off", m) == 0 && count("panel-on", m) == 0,
           "the panel is neither powered down nor up (%d, %d)",
           count("panel-off", m), count("panel-on", m));
     g_clean_wake = false;
+
+    /* 7b. The idle blank fades the backlight down, in steps, and then blanks; activity during the
+     *     fade stops it and the screen stays on */
+    printf("[-] the idle blank fades down\n");
+    usleep(BL_FADE_IN_MS * 1000 + 200000);
+    int timeout_was = g_timeout_seconds;
+    g_timeout_seconds = 0; /* the fades below are this test's: the power thread's idle blank stays out */
+    g_last_activity_time = time(NULL) - 1000; /* idle long ago, as at the timeout */
+    int writes_before = s_bl_writes;
+    uint64_t t_fade = now_us();
+    bool blanked = fb_fade_out_and_blank();
+    uint64_t fade_ms = (now_us() - t_fade) / 1000;
+    CHECK(blanked && !g_screen_on && s_bl_last == 0, "the screen is off and dark afterwards (%d, %d, %d)", blanked, g_screen_on, s_bl_last);
+    CHECK(fade_ms >= BL_FADE_OUT_MS - 50 && s_bl_writes - writes_before >= 5,
+          "after a fade of %llu ms in %d steps", (unsigned long long)fade_ms, s_bl_writes - writes_before);
+    m = mark();
+    reset_idle_timer(); /* wakes, as a touch does */
+    wait_for("light", m, 1500);
+    usleep(BL_FADE_IN_MS * 1000 + 200000);
+    g_last_activity_time = time(NULL) - 1000;
+    /* on the gesture screen, where any tap is a key (Tap) */
+    g_charging_page_until_ms = 0;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    CHECK(gestures_open(), "the gesture screen is open for the touch below");
+    ui_view_t view_fade = g_current_view;
+    m = mark();
+    {
+        pthread_t toucher;
+        pthread_create(&toucher, NULL, touch_soon, NULL);
+        blanked = fb_fade_out_and_blank();
+        pthread_join(toucher, NULL);
+    }
+    usleep(BL_FADE_BACK_MS * 1000 + 150000);
+    CHECK(!blanked && g_screen_on && s_bl_last == g_brightness_val * 6,
+          "a touch during the fade stops it: the screen stays on and comes back to its level (%d)", s_bl_last);
+    CHECK(count("press", m) + count("release", m) + count("other-key", m) + count("activity", m) == 0 &&
+          g_current_view == view_fade, "and the touch does nothing else, also at its lift (no Tap or other frame, same view)");
+    g_timeout_seconds = timeout_was;
 
     /* 8. The gesture screen, through the touch device and the real main loop: a swipe up goes out
      *    while the finger is still on the screen, hold frames follow while it stays, and the

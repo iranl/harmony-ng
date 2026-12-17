@@ -191,6 +191,30 @@ async function fakeHub(page: Page) {
   return hub;
 }
 
+test('the line for a search with no match takes no room while there are matches', async ({
+  page,
+}) => {
+  await fakeHub(page);
+  await page.goto('/#/settings/plugins');
+  for (const [tab, name] of [
+    ['Installed', 'Demo TV'],
+    ['Marketplace', 'Demo Receiver'],
+  ]) {
+    await page.getByRole('tab', { name: tab }).click();
+    const card = page.getByRole('article', { name });
+    const line = page.getByRole('tabpanel').locator('p[role="status"]');
+    await expect(card).toBeVisible();
+    await expect(line).toBeEmpty();
+    const top = (await card.boundingBox())!.y;
+    await line.evaluate((element) => (element.style.display = 'none'));
+    expect((await card.boundingBox())!.y).toBe(top);
+    await line.evaluate((element) => (element.style.display = ''));
+    await page.getByLabel('Search plugins').fill('no such plugin');
+    await expect(page.getByText('No matching plugins')).toBeVisible();
+    await page.getByLabel('Search plugins').fill('');
+  }
+});
+
 test('runs a plugin lifecycle, installs from the marketplace and by hand, and edits repositories', async ({
   page,
 }) => {

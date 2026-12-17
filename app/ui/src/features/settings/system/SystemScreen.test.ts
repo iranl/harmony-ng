@@ -137,6 +137,9 @@ describe('SystemScreen', () => {
     expect(within(system).getByText('6.18.65-harmony')).toBeInTheDocument();
     expect(within(system).getByText('0.42 0.30 0.25')).toBeInTheDocument();
     expect(within(system).getByText('8.0 MB of 32.0 MB used (25%)')).toBeInTheDocument();
+    expect(within(system).getByText('4.15.206')).toBeInTheDocument();
+    expect(within(system).getByText('10.0 MB free of 60.0 MB')).toBeInTheDocument();
+    expect(within(system).getByText('30.0 MB available')).toBeInTheDocument();
     // Linux 6.18 goes back to the stock firmware over SSH only.
     expect(screen.getByRole('button', { name: 'Revert' })).toBeDisabled();
   });
@@ -152,6 +155,27 @@ describe('SystemScreen', () => {
     const storage = await screen.findByRole('list', { name: 'Storage' });
     await waitFor(() => expect(within(storage).getByText('Data')).toBeInTheDocument());
     expect(within(storage).queryByText('Cache')).toBeNull();
+  });
+
+  it('reads the storage again on its own Refresh', async () => {
+    const http = fakeHub();
+    render(SystemScreen, {
+      http,
+      hub: { activityState: null, connection: 'connected' },
+      inventory: inventory(),
+    });
+    const storage = await screen.findByRole('list', { name: 'Storage' });
+    await waitFor(() =>
+      expect(within(storage).getByText('50.0 MB used of 100.0 MB')).toBeInTheDocument(),
+    );
+    http.get.mockImplementation(async (path: string) =>
+      path === '/api/disk-space' ? { ...disk, used_kb: 61440, free_kb: 40960 } : info,
+    );
+
+    // The first Refresh is the storage's, under its list; the second the system's.
+    await userEvent.click(screen.getAllByRole('button', { name: 'Refresh' })[0]);
+    expect(await within(storage).findByText('60.0 MB used of 100.0 MB')).toBeInTheDocument();
+    expect(http.get).toHaveBeenLastCalledWith('/api/disk-space');
   });
 
   it('says when the Hub does not answer, and reads again on Refresh', async () => {
@@ -353,6 +377,14 @@ describe('LogsSection', () => {
     answerDaemon({ ok: true, source: 'daemon', logs: 'stale daemon line' });
     await vi.advanceTimersByTimeAsync(0);
     expect(log).toHaveTextContent('system line');
+  });
+
+  it('offers the log detail only once the Hub has said its level', async () => {
+    const { rerender } = render(LogsSection, { http: fakeHub(), level: null });
+    expect(screen.queryByRole('radio', { name: /^Default/ })).toBeNull();
+
+    await rerender({ level: 1 });
+    expect(screen.getByRole('radio', { name: /^Default/ })).toBeChecked();
   });
 
   it('changes the log detail and says when the RF receiver takes it later', async () => {

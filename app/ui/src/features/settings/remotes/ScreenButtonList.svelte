@@ -7,6 +7,7 @@
   import ListRow from '../../../lib/components/ListRow.svelte';
   import Menu, { type MenuItem } from '../../../lib/components/Menu.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
+  import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import type { Device, RemoteSlotMap } from '../../../lib/services/types';
@@ -15,11 +16,13 @@
   import {
     changeScreenButtons,
     deviceScreenButtons,
+    favoritesOption,
     MAX_SCREEN_BUTTONS,
     SLOT_SCREEN_ROOM,
     slotScreenEntries,
     storedScreenButtons,
     widthOf,
+    withFavoritesOption,
     withScreenButtons,
     type ScreenButton,
     type ScreenButtonsAt,
@@ -28,9 +31,10 @@
   import type { IconPickerHttp } from '../../../lib/components/IconPicker.svelte';
 
   /**
-   * The on-screen buttons of an activity or a device page (docs/UI_INVENTORY.md 11.3.14): add,
-   * edit, move and remove them. A device page without buttons of its own shows every command of
-   * the device; choosing its buttons starts from those. Edits change `map` only; the page saves it.
+   * The on-screen buttons of an activity or a device page, or an activity's favourites grid
+   * (docs/UI_INVENTORY.md 11.3.14, 11.3.21): add, edit, move and remove them, and turn the grid
+   * on or its labels off. A device page without buttons of its own shows every command of the
+   * device; choosing its buttons starts from those. Edits change `map` only; the page saves it.
    */
   interface Props {
     map: RemoteSlotMap;
@@ -57,7 +61,28 @@
   const limit = $derived(MAX_SCREEN_BUTTONS[at.scope]);
   const commandCount = $derived(commandsOf(device).length);
   // Every activity's buttons and favourites share one push: past its room, the last are left out.
-  const slotEntries = $derived(at.scope === 'activity' ? slotScreenEntries(map) : 0);
+  const slotEntries = $derived(at.scope === 'device' ? 0 : slotScreenEntries(map));
+  const TEXTS = {
+    activity: {
+      label: 'remotes.screen_buttons_section',
+      help: 'screen_buttons.help_activity',
+      none: 'screen_buttons.none_activity',
+      add: 'screen_buttons.add',
+    },
+    favorites: {
+      label: 'remotes.favorites_section',
+      help: 'screen_buttons.help_favorites',
+      none: 'screen_buttons.none_favorites',
+      add: 'screen_buttons.add_favorite',
+    },
+    device: {
+      label: 'remotes.screen_buttons_section',
+      help: 'screen_buttons.help_device',
+      none: 'screen_buttons.none_device',
+      add: 'screen_buttons.add',
+    },
+  } as const;
+  const texts = $derived(TEXTS[at.scope]);
   const morePaths = phosphorPaths(moreIcon);
   const widthLabels = {
     '50': 'screen_buttons.width_half',
@@ -70,7 +95,8 @@
   function subtitle(button: ScreenButton): string {
     const width = widthOf(button);
     const summary = summarizeBinding(button, names);
-    return width === '100' || at.scope === 'device'
+    // A device page's buttons are full width, favourites a third.
+    return width === '100' || at.scope !== 'activity'
       ? summary
       : `${summary} · ${t(widthLabels[width])}`;
   }
@@ -120,10 +146,22 @@
 </script>
 
 <section class="screen-buttons">
-  <SectionLabel label={t('remotes.screen_buttons_section')} />
-  <p class="note">
-    {t(at.scope === 'activity' ? 'screen_buttons.help_activity' : 'screen_buttons.help_device')}
-  </p>
+  <SectionLabel label={t(texts.label)} />
+  <p class="note">{t(texts.help)}</p>
+  {#if at.scope === 'favorites'}
+    {@const activityId = at.activityId}
+    <SwitchRow
+      label={t('screen_buttons.favorites_on')}
+      checked={favoritesOption(map, activityId, 'enabled')}
+      onchange={(on) => (map = withFavoritesOption(map, activityId, 'enabled', on))}
+    />
+    <SwitchRow
+      label={t('screen_buttons.favorites_icon_only')}
+      description={t('screen_buttons.favorites_icon_only_hint')}
+      checked={favoritesOption(map, activityId, 'iconOnly')}
+      onchange={(on) => (map = withFavoritesOption(map, activityId, 'iconOnly', on))}
+    />
+  {/if}
 
   {#if stored === null}
     <p class="note">
@@ -150,10 +188,10 @@
   {:else}
     {#if buttons.length === 0}
       <p class="note">
-        {t(at.scope === 'activity' ? 'screen_buttons.none_activity' : 'screen_buttons.none_device')}
+        {t(texts.none)}
       </p>
     {:else}
-      <ListGroup label={t('remotes.screen_buttons_section')}>
+      <ListGroup label={t(texts.label)}>
         {#each buttons as button, index (index)}
           <ListRow
             title={title(button, index)}
@@ -183,7 +221,7 @@
         disabled={buttons.length >= limit}
         onclick={() => open(null)}
       >
-        {t('screen_buttons.add')}
+        {t(texts.add)}
       </Button>
       {#if at.scope === 'device'}
         <Button

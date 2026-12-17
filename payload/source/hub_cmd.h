@@ -37,6 +37,20 @@ void hub_cmd_poll(void);
  * hub_rf is not running */
 int hub_rf_request(const char *method, const char *path, const char *body);
 
+/* POST to hub_rf's API on the loopback with a JSON body (NULL: none); *out the answer's JSON
+ * body, NULL when it has none (the caller frees it). Returns the HTTP status, -1 when hub_rf does
+ * not answer. */
+int hub_rf_call(const char *path, const cJSON *body, cJSON **out);
+
+/* Activity keys and favorites (docs/API.md 4.12, 4.13). POST /api/activity-key (favorite 0) and
+ * POST /api/favorite (favorite 1) with their JSON body: the WebSocket actions activity_key and
+ * favorite (the body's "action" is the key's, cmdAction there). role: enum http_role. Returns
+ * the HTTP code, *out the answer ({"ok", ...} with "reason" and "error" on a refusal). */
+int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON **out);
+/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1; activity NULL for the
+ * running one). Returns the HTTP code, *out the answer. */
+int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out);
+
 /* POST /api/ir-raw body -> hw_ir_send_raw. Returns the HTTP code and the reply object in *reply. */
 int hub_cmd_ir_raw(const cJSON *req, cJSON **reply);
 

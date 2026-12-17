@@ -11,6 +11,19 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_h
 # Home Assistant commands (12.4): the frame, the results, the 2 s, the table, held keys, the waiters
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ha_command" "$SCRIPT_DIR/test_ha_command.c" \
     "$REPO_ROOT"/payload/source/{ha_command,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_ha_command"
+# the same under AddressSanitizer/UBSan, and under ThreadSanitizer (waiters on several threads)
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$REPO_ROOT/payload/source" \
+    -o "$BUILD_DIR/test_ha_command_asan" "$SCRIPT_DIR/test_ha_command.c" \
+    "$REPO_ROOT"/payload/source/{ha_command,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_ha_command_asan"
+# (TSan needs ASLR off: setarch -R, as test_settings_threads_tsan.py; skipped without setarch, or
+# where setarch -R is refused, as in a container that blocks personality())
+if command -v setarch >/dev/null 2>&1 && setarch "$(uname -m)" -R true 2>/dev/null; then
+    build_test -Wall -Wextra -O1 -g -fsanitize=thread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ha_command_tsan" \
+        "$SCRIPT_DIR/test_ha_command.c" "$REPO_ROOT"/payload/source/{ha_command,cJSON}.c -lpthread -lm && \
+        TSAN_OPTIONS=halt_on_error=1 setarch "$(uname -m)" -R "$BUILD_DIR/test_ha_command_tsan"
+else
+    echo "[*] SKIP: test_ha_command under TSan (setarch -R not available)"
+fi
 # the bridge's sends come from other threads: one that loses its client gets nothing through
 build_test -Wall -Wextra -O2 -DTEST_HARNESS=1 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ws_send_gen" "$SCRIPT_DIR/test_ws_send_gen.c" \
     "$REPO_ROOT/payload/source/ws_server.c" -lpthread && "$BUILD_DIR/test_ws_send_gen"

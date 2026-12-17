@@ -111,6 +111,54 @@ for (const layout of layouts) {
   });
 }
 
+test('names a tab icon for each scheme and a home-screen icon, which the app serves', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const icons = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((links) =>
+      links.map((link) => [
+        link.getAttribute('rel'),
+        link.getAttribute('media'),
+        link.getAttribute('href'),
+      ]),
+    );
+  expect(icons).toEqual([
+    ['icon', null, './icon.png'],
+    ['icon', '(prefers-color-scheme: dark)', './icon-dark.png'],
+    ['apple-touch-icon', null, './apple-touch-icon.png'],
+  ]);
+  for (const [, , href] of icons) {
+    const icon = await page.request.get(new URL(href ?? '', page.url()).href);
+    expect(icon.ok()).toBe(true);
+    expect(icon.headers()['content-type']).toBe('image/png');
+  }
+});
+
+test('draws the Harmony-NG mark at the top of the rail in the colours of each scheme', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto('/');
+  const mark = page.locator('.nav-rail__mark svg');
+  const fills = () =>
+    mark.evaluate((svg) =>
+      ['path', 'circle'].map((part) => getComputedStyle(svg.querySelector(part)!).fill),
+    );
+
+  // The letters take the text colour, the dot that of the brand image for the scheme.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(fills).toEqual(['rgb(15, 23, 42)', 'rgb(237, 158, 32)']);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(fills).toEqual(['rgb(241, 245, 249)', 'rgb(242, 176, 54)']);
+
+  // Forced colours: the whole mark in the system's text colour.
+  await page.emulateMedia({ forcedColors: 'active' });
+  const text = await page.evaluate(() => getComputedStyle(document.body).color);
+  await expect.poll(fills).toEqual([text, text]);
+});
+
 for (const protocol of ['http', 'https']) {
   test(`allows a configured ${protocol} Hub origin through CSP`, async ({ page }) => {
     const hubUrl = `${protocol}://hub.example:8089/health`;

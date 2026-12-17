@@ -118,6 +118,25 @@ describe('DevicesScreen', () => {
     expect(await screen.findByText('Sent Input HDMI 1 to TV')).toBeTruthy();
   });
 
+  it('keeps the search being typed, and its focus, while the Hub’s list is read again (UI_INVENTORY 19.04)', async () => {
+    const { hub, inventoryHttp } = renderScreen();
+    await deviceList();
+    const search = screen.getByRole('searchbox', { name: 'Search devices and commands' });
+    await userEvent.type(search, 'hd');
+
+    hub.changeDevices();
+    await waitFor(() => expect(inventoryHttp.get).toHaveBeenCalledTimes(2));
+    await userEvent.type(search, 'mi');
+
+    expect(search).toHaveValue('hdmi');
+    expect(search).toHaveFocus();
+    expect(
+      within(screen.getByRole('list', { name: 'Commands' })).getByRole('button', {
+        name: /Input HDMI 1/,
+      }),
+    ).toBeTruthy();
+  });
+
   it('keeps the commands of a hidden device out of the search', async () => {
     renderScreen();
     await deviceList();

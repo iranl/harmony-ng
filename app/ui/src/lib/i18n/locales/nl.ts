@@ -62,6 +62,51 @@ const nl: Catalog = {
       other: '{count} opdrachten',
     },
   },
+  transition: {
+    title: 'Overgangsvoorbeeld',
+    description:
+      'Simuleer het wisselen van de ene activiteit naar de andere om elke verzonden opdracht en het moment te zien.',
+    left_out:
+      'Niet getoond: hoe de Hub Home Assistant-apparaten aan- en uitzet (per opdrachtklasse), de stap die de verbinding van een uitgeschakeld Bluetooth-apparaat sluit, en wat een kort ervoor verzonden aan/uit-opdracht verandert.',
+    from: 'Van',
+    to: 'Naar',
+    simulate: 'Simuleren',
+    result: 'Gesimuleerde overgang',
+    same: 'Al op deze activiteit: niets te doen.',
+    pair: '{from} → {to}',
+    steps: {
+      one: '{count} stap',
+      other: '{count} stappen',
+    },
+    switched_at: 'Gewisseld na {sec} s ({ms} ms)',
+    end_at: 'Alles verzonden na {sec} s ({ms} ms)',
+    phase_exit: '{name} verlaten',
+    phase_power_off: '{name} uitschakelen',
+    phase_power_on: '{name} inschakelen',
+    phase_warmup: 'Opwarmen',
+    phase_enter: '{name} starten',
+    wait: '{delay} ms wachten ({start} s tot {end} s)',
+    send: '{command} naar {device} sturen ({delay} ms, op {start} s)',
+    send_hub: '{command} sturen ({delay} ms, op {start} s)',
+    handover: 'Overdracht',
+    handover_row:
+      '{name} geldt als gestopt na {sec} s; de rest van de stopstappen loopt op de achtergrond',
+    switched: 'Gewisseld',
+    switched_row: 'Afstandsbediening en app wisselen naar {name} na {sec} s ({ms} ms)',
+    deferred: 'Achtergrondwachtrij',
+    deferred_count: {
+      one: '{count} opdracht',
+      other: '{count} opdrachten',
+    },
+    send_deferred: '{command} naar {device} sturen op {start} s ({ms} ms)',
+    send_deferred_hub: '{command} sturen op {start} s ({ms} ms)',
+    source_stop: 'Rest van het stoppen van {name}',
+    source_start: 'Rest van het starten van {name}',
+    command: 'Opdracht',
+    delay: 'Vertraging',
+    deferred_badge: 'Uitgesteld',
+    device_id: 'Apparaat {id}',
+  },
   devices: {
     settings: 'Apparaatinstellingen',
     search: 'Apparaten en opdrachten zoeken',
@@ -358,8 +403,8 @@ const nl: Catalog = {
     delete_title: '{name} verwijderen?',
     delete_message: 'De toegangstokens worden mee verwijderd en de sessies eindigen.',
     name_required: 'Voer een naam in.',
-    name_too_long: 'De naam is te lang: hoogstens 31 bytes.',
-    name_invalid: 'Een naam mag geen dubbele punt of regeleinde bevatten.',
+    name_too_long: 'De naam is te lang: hoogstens 63 bytes.',
+    name_invalid: 'Een naam mag alleen letters, cijfers en . _ @ + - bevatten.',
     name_taken: 'Er is al een account met deze naam.',
     password_required: 'Voer een wachtwoord in.',
     password_too_long: 'Het wachtwoord is te lang: hoogstens 128 bytes.',
@@ -570,7 +615,7 @@ const nl: Catalog = {
     suggestions: 'Suggesties',
     bt_code: 'HID-code of script',
     bt_code_hint: 'HID:<pagina>:<usage>, PS3:<code>, een toetsnaam, of BT:SCRIPT: en een script.',
-    bt_script_hint: 'Een script wordt bewaard zoals het is: Testen stuurt alleen losse toetsen.',
+    bt_script_hint: 'Testen voert het script van hieruit stap voor stap uit, zoals de macrostudio.',
     bt_reference: 'Overzicht van Bluetooth-HID-codes',
     mqtt_actions: 'Gangbare opdrachten',
     mqtt_topic: 'Topic',
@@ -656,6 +701,14 @@ const nl: Catalog = {
       other: 'Geleerd: {count} frames, {ms} ms op {khz} kHz.',
     },
     learn_code: 'Geleerde code',
+    learn_format: 'Formaat',
+    learn_format_auto: 'Automatisch',
+    learn_format_keycode: 'Harmony-toetscode',
+    learn_format_nec: 'NEC-code (32 bits)',
+    learn_format_raw: 'Ruwe tijden',
+    learn_format_hex: 'NEC-hexwaarde',
+    learn_format_compact: 'Harmony-toetscode',
+    learn_format_not_nec: 'Geen NEC-code: gebruik Automatisch of Ruwe tijden.',
     learn_first: 'Leer eerst een code.',
     learn_none:
       'Geen toetsdruk in 10 s: houd de afstandsbediening dichterbij en druk één keer op de toets.',
@@ -797,6 +850,10 @@ const nl: Catalog = {
     slot: 'Afstandsbedieningsplek',
     no_remote_paired:
       'Er is geen afstandsbediening aan de Hub gekoppeld. Je kunt de toetsen van elke plek toch instellen: een afstandsbediening die er later wordt gekoppeld, gebruikt ze.',
+    no_buttons: 'Geen knoppen toegewezen.',
+    setup_here: 'Geen knoppen toegewezen. Wijs hieronder knoppen toe.',
+    setup_empty:
+      'Geen knoppen toegewezen. Kopieer de knoppen van een andere plek of stel ze hier in.',
     slot_empty:
       'Nog geen afstandsbediening op plek {slot}: deze toetsen gelden voor de afstandsbediening die daar wordt gekoppeld.',
     load_failed: 'De toetsindeling van de plek kon niet worden gelezen: {error}',
@@ -828,6 +885,8 @@ const nl: Catalog = {
       'Toetstoewijzingen van plek {from} gekopieerd naar plek {to}; plek {from} heeft geen opgeslagen instellingen.',
     copy_failed: 'De Hub heeft de plek niet gekopieerd: {error}',
     picture_label: 'Toetsen van de afstandsbediening',
+    live_hint: 'Druk op een toets van de afstandsbediening om hem hier te vinden.',
+    live_last: 'Laatst ingedrukt op de afstandsbediening: {key}',
     headless: 'Zonder scherm',
     preview_show: 'Scherm tonen',
     preview_label:
@@ -891,6 +950,13 @@ const nl: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Favoriet toevoegen',
+    help_favorites:
+      'Het favorietenraster van de activiteit op het scherm van de afstandsbediening: drie per rij, vier rijen per scherm, scrollen vanaf 12.',
+    none_favorites: 'Nog geen favorieten.',
+    favorites_on: 'Favorietenraster tonen',
+    favorites_icon_only: 'Alleen pictogrammen',
+    favorites_icon_only_hint: 'Geen label onder favorieten met een pictogram.',
     help_activity:
       'De knoppen op het scherm van de afstandsbediening tijdens deze activiteit, in deze volgorde.',
     help_device:
@@ -1074,6 +1140,9 @@ const nl: Catalog = {
   },
   plugins: {
     tabs: 'Plug-inweergaven',
+    search: 'Plug-ins zoeken',
+    no_match: 'Geen overeenkomende plug-ins',
+    one_column: 'Eén kolom',
     installed: 'Geïnstalleerd',
     marketplace: 'Marktplaats',
     repositories: 'Repository’s',
@@ -1157,6 +1226,7 @@ const nl: Catalog = {
     update_to: 'Bijwerken naar v{version}',
     installed_badge: 'Geïnstalleerd',
     needs_version: 'Vereist Harmony-NG {version}',
+    fit_needs_space: 'Meer ruimte nodig',
     docs: 'Documentatie',
     installed_done: '{name} geïnstalleerd',
     installed_browser: '{name} geïnstalleerd: deze browser heeft de plug-in voor de Hub gedownload',
@@ -1433,6 +1503,7 @@ const nl: Catalog = {
     save_failed: 'De instellingen zijn niet opgeslagen: {error}',
   },
   remote: {
+    pin_command: '{command} vastmaken',
     key_page_up: 'Pagina omhoog',
     key_page_down: 'Pagina omlaag',
     control_layout: 'Bedieningsindeling',
@@ -1557,6 +1628,7 @@ const nl: Catalog = {
     key_caps_lock: 'Caps',
     key_enter: 'Enter',
     key_space: 'Spatie',
+    key_home: 'Home',
     key_end: 'End',
     key_page_up: 'Page up',
     key_page_down: 'Page down',
@@ -1630,7 +1702,7 @@ const nl: Catalog = {
       '{host} is een PlayStation 3: de Hub zou van de tekst van de macro alleen de cijfers typen.',
     save_title: 'Opslaan als opdracht',
     save_hint:
-      'De Hub bewaart hem bij de opdrachten van het apparaat; hij loopt vanaf deze pagina, niet vanaf een knop van de afstandsbediening.',
+      'De Hub bewaart hem bij de opdrachten van het apparaat: knoppen van de afstandsbediening en activiteiten kunnen hem ook starten.',
     save_device: 'Apparaat',
     save_name: 'Naam van de opdracht',
     save: 'Opslaan',
@@ -1846,7 +1918,8 @@ const nl: Catalog = {
     hide_on_remote_detail:
       'Niet op de apparaatpagina’s en activiteitkaarten van de afstandsbediening. De commando’s werken nog via toetsen.',
     hide_in_devices: 'Verbergen in Apparaten',
-    hide_in_devices_detail: 'Niet op het tabblad Apparaten van de apps.',
+    hide_in_devices_detail:
+      'Niet op het tabblad Apparaten en niet in de apparatenlijst op het tabblad Afstandsbediening.',
     port: 'IR-zenders',
     port_hint:
       'De zenders waar de infraroodcommando’s uit gaan, tenzij een commando een eigen zender heeft.',
@@ -2525,6 +2598,8 @@ const nl: Catalog = {
     topic_status: 'online of offline',
     topic_hub: 'De status van de Hub',
     topic_activity_state: 'De lopende activiteit',
+    topic_bt: 'De status van Bluetooth',
+    topic_rf: 'De status van de RF-afstandsbedieningen',
     topic_activity_set: 'Een activiteit starten: naam of id, of PowerOff',
     topic_send_command:
       'Commando’s sturen: apparaat, commandolijst, herhalingen, pauze en vasthouden',
@@ -2633,6 +2708,7 @@ const nl: Catalog = {
     uptime: 'Draait sinds {uptime}',
     free: '{size} vrij',
     this_hub: 'Deze Hub',
+    theme_signature: 'Signature',
     theme_system: 'Systeemthema',
     theme_dark: 'Donker',
     theme_light: 'Licht',
@@ -2770,6 +2846,11 @@ const nl: Catalog = {
     unnamed: 'Bluetooth-afstandsbediening',
     pair: 'Koppelen',
     pairing_with: 'Koppelen met {addr}: de afstandsbediening heeft 2 minuten om te koppelen.',
+    unpair: 'Ontkoppelen',
+    unpair_title: '{name} ontkoppelen?',
+    unpair_message:
+      'De Hub vergeet deze afstandsbediening tot ze opnieuw is gekoppeld. De toetstoewijzing blijft bewaard.',
+    unpaired: 'Afstandsbediening ontkoppeld: de Hub is ze vergeten.',
     failed: 'Bluetooth-afstandsbediening: {error}',
     mapping: 'Toetstoewijzing',
     load_failed: 'De toetstoewijzing kon niet worden gelezen: {error}',
@@ -2963,6 +3044,8 @@ const nl: Catalog = {
     licences_failed: 'De licenties konden niet worden geladen: {error}',
     support: 'Hulp',
     support_hint: 'Vragen en foutmeldingen, op GitHub',
+    legacy_ui: 'Oude webinterface',
+    legacy_ui_hint: 'De vorige interface van de Hub, bewaard zolang deze app hem vervangt',
   },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
