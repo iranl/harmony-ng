@@ -104,7 +104,15 @@
   // svelte-ignore state_referenced_locally
   inventory.follow();
 
-  async function load(): Promise<void> {
+  /** One read of the slot: its map, the activities and its settings. */
+  interface Read {
+    readonly run: number;
+    readonly map: RemoteSlotMap;
+    readonly activities: Activity[];
+    readonly config: RemoteSlotConfig;
+  }
+
+  async function read(): Promise<Read> {
     const run = ++reads;
     const asked = slot;
     try {
@@ -114,23 +122,37 @@
         // Only the touch remotes have settings; a slot without them still has its map.
         getRemoteConfig(http, asked).catch(() => ({})),
       ]);
-      if (run !== reads) return;
-      activities = Array.isArray(list?.activities) ? list.activities : [];
-      // An old link may name a deleted activity: the map opens on Off rather than store keys
-      // under that id.
-      if (!activities.some(({ id }) => String(id) === activityId)) activityId = OFF_ID;
-      config = settings as RemoteSlotConfig;
-      stored = JSON.stringify(map);
-      draft = map;
-      loadError = null;
+      return {
+        run,
+        map,
+        activities: Array.isArray(list?.activities) ? list.activities : [],
+        config: settings as RemoteSlotConfig,
+      };
     } catch (error) {
-      if (run !== reads) return;
-      // Saving would replace the Hub's map with an empty one: the page keeps no map to save.
-      loadError = errorMessage(error);
-      draft = stored = null;
-      throw new Error(loadError, { cause: error });
+      const reason = errorMessage(error);
+      // Unsaved changes stay (the change waits). Otherwise saving would replace the Hub's map
+      // with an empty one: the page keeps no map to save.
+      if (run === reads && !dirty) {
+        loadError = reason;
+        draft = stored = null;
+      }
+      throw new Error(reason, { cause: error });
     }
   }
+
+  function show(answer: Read): void | false {
+    if (answer.run !== reads) return false;
+    activities = answer.activities;
+    // An old link may name a deleted activity: the map opens on Off rather than store keys
+    // under that id.
+    if (!activities.some(({ id }) => String(id) === activityId)) activityId = OFF_ID;
+    config = answer.config;
+    stored = JSON.stringify(answer.map);
+    draft = answer.map;
+    loadError = null;
+  }
+
+  const load = async (): Promise<void> => void show(await read());
 
   // The shell keeps this page when only the address's activity changes: the map follows it. Before
   // the first read, load() checks it against the activities.
@@ -162,7 +184,8 @@
   const changes = followConfigChanges({
     files: ['remote_map', 'activities'],
     dirty: () => dirty,
-    reload: load,
+    read,
+    show,
     hub,
   });
 
@@ -297,7 +320,10 @@
       <Banner
         tone="warning"
         message={t('remote_map.changed_elsewhere')}
-        action={{ label: t('remote_map.reload'), onclick: () => void changes.reload() }}
+        action={{
+          label: t('remote_map.reload'),
+          onclick: () => void changes.reload().catch(() => undefined),
+        }}
       />
     {/if}
 

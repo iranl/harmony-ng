@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { HubError } from '../../../lib/services/http';
@@ -65,6 +66,22 @@ describe('IntegrationsScreen', () => {
 
     hub.mqttStatus = { ...mqttStatusFixture, connected: false };
     expect(await screen.findByText('Not connected')).toBeVisible();
+  });
+
+  it('keeps what is typed, and its focus, while the broker’s state is pushed (UI_INVENTORY 19.04)', async () => {
+    const { http } = fakeHub();
+    const hub = renderScreen(http);
+    const address = await screen.findByRole('textbox', { name: 'Broker address' });
+    await userEvent.clear(address);
+    await userEvent.type(address, 'mqtt.lan');
+
+    hub.mqttStatus = { ...mqttStatusFixture, connected: false };
+    hub.mqttStatus = { ...mqttStatusFixture, connected: true };
+    flushSync();
+
+    expect(address).toHaveValue('mqtt.lan');
+    expect(address).toHaveFocus();
+    expect(save()).toBeEnabled();
   });
 
   it('saves what changed, keeps the stored password unless one is typed, and reads it back', async () => {

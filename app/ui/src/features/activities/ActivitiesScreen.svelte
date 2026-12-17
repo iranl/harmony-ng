@@ -34,7 +34,12 @@
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import { isRemote, rfSlots } from '../../lib/services/rf-status';
   import type { SessionStore } from '../../lib/services/session.svelte';
-  import type { Activity, ActivityStateCode, RfSlot } from '../../lib/services/types';
+  import type {
+    ActivitiesResponse,
+    Activity,
+    ActivityStateCode,
+    RfSlot,
+  } from '../../lib/services/types';
   import ActivityIconPicker from './ActivityIconPicker.svelte';
   import ActivityRow, { type ActivityAction } from './ActivityRow.svelte';
   import CurrentActivityCard from './CurrentActivityCard.svelte';
@@ -105,20 +110,25 @@
       : (entries.find((activity) => activity.id === queuedId)?.name ?? null),
   );
 
-  async function load(): Promise<void> {
+  async function read(): Promise<ActivitiesResponse> {
     try {
-      const list = await getActivities(http);
-      activities = list.activities;
-      listed = { id: list.currentId ?? POWER_OFF_ID, state: list.state ?? 0 };
-      failed = false;
+      return await getActivities(http);
     } catch (error) {
       failed = true;
       throw error;
     }
   }
 
+  function show(list: ActivitiesResponse): void {
+    activities = list.activities;
+    listed = { id: list.currentId ?? POWER_OFF_ID, state: list.state ?? 0 };
+    failed = false;
+  }
+
+  const load = async (): Promise<void> => show(await read());
+
   // svelte-ignore state_referenced_locally
-  followConfigChanges({ files: ['activities'], dirty: () => false, reload: load, hub });
+  followConfigChanges({ files: ['activities'], dirty: () => false, read, show, hub });
   // svelte-ignore state_referenced_locally
   inventory.follow();
   onMount(() => void load().catch(() => undefined));
