@@ -640,6 +640,8 @@ export default {
     "loading_tokens": "Caricamento token...",
     "loading_users": "Caricamento utenti...",
     "local_console": "Console locale",
+    "new_app": "Nuova app",
+    "new_app_title": "La nuova app web dell'Hub, che sostituisce questa interfaccia",
     "login_btn": "Accedi",
     "logitech_catalogue_desc": "Accedi al catalogo completo Logitech di 276.236 dispositivi con forme d'onda Pronto Hex native e codici discreti.",
     "logout": "Disconnetti",

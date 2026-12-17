@@ -640,6 +640,8 @@ export default {
     "loading_tokens": "Tokens laden...",
     "loading_users": "Gebruikers laden...",
     "local_console": "Lokale console",
+    "new_app": "Nieuwe app",
+    "new_app_title": "De nieuwe webapp van de Hub, die deze interface vervangt",
     "login_btn": "Inloggen",
     "logitech_catalogue_desc": "Toegang tot de uitgebreide catalogus van Logitech met 276.236 apparaten met native Pronto Hex-golfvormen en discrete stroomcodes.",
     "logout": "Uitloggen",

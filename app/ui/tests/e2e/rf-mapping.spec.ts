@@ -247,3 +247,47 @@ test("keeps a Smart Keyboard's keys 48 px on a phone, its typing keys scrolling 
   await expect(frame).toHaveCSS('mask-image', 'none');
   expect(await frame.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 });
+
+test('lights a key bound here while it is down on the remote, with a readable legend', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, {
+    maps: {
+      '1': { activities: { '-1': { VolumeMute: { ...ampMute, longPress: ampMute } } } },
+    },
+  });
+  await page.goto('/#/settings/remotes/1/buttons');
+  const mute = key(page, 'Mute');
+  await expect(mute).toHaveAccessibleName(/\(Set here\)$/);
+  const colour = (value: string) =>
+    page.evaluate((name) => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = name;
+      const computed = getComputedStyle(probe).color;
+      probe.remove();
+      return computed;
+    }, value);
+  const body = mute.locator('> :first-child');
+  await expect(body).toHaveCSS('fill', await colour('var(--primary-container)'));
+
+  hub.push({
+    type: 'button',
+    slot: 1,
+    button: 'VolumeMute',
+    action: 'press',
+    source: 'remote_rf',
+  });
+  await expect(body).toHaveCSS('fill', await colour('var(--primary)'));
+  const onPrimary = await colour('var(--on-primary)');
+  await expect(mute.locator('.glyph')).toHaveCSS('fill', onPrimary);
+  await expect(mute.locator('.multi')).toHaveCSS('fill', onPrimary);
+  await expect(mute.locator('.glyph .line').first()).toHaveCSS('stroke', onPrimary);
+
+  // Dark, where the system's highlighted text and the app's own differ.
+  await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
+  await expect(body).toHaveCSS('fill', await colour('Highlight'));
+  const highlightText = await colour('HighlightText');
+  await expect(mute.locator('.multi')).toHaveCSS('fill', highlightText);
+  await expect(mute.locator('.glyph')).toHaveCSS('fill', highlightText);
+  await expect(mute.locator('.glyph .line').first()).toHaveCSS('stroke', highlightText);
+});

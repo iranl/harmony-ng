@@ -34,7 +34,12 @@
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import { isRemote, rfSlots } from '../../lib/services/rf-status';
   import type { SessionStore } from '../../lib/services/session.svelte';
-  import type { Activity, ActivityStateCode, RfSlot } from '../../lib/services/types';
+  import type {
+    ActivitiesResponse,
+    Activity,
+    ActivityStateCode,
+    RfSlot,
+  } from '../../lib/services/types';
   import ActivityIconPicker from './ActivityIconPicker.svelte';
   import ActivityRow, { type ActivityAction } from './ActivityRow.svelte';
   import CurrentActivityCard from './CurrentActivityCard.svelte';
@@ -42,13 +47,15 @@
   import { deviceNames, reorder } from './list';
   import PowerOffRow from './PowerOffRow.svelte';
   import RemoteChoiceSheet from './RemoteChoiceSheet.svelte';
+  import TransitionSimulator from './TransitionSimulator.svelte';
 
   /**
    * The Activities tab (docs/UI_DESIGN.md 7.4, docs/UI_INVENTORY.md 6.01 to 6.06 and 6.15 to
    * 6.17): what runs, every activity with Run or Turn off, and for admins the way to create,
    * edit, duplicate, reorder, re-icon and delete them. The `user` role runs them only. Starts and
    * power offs go through the app's activity control, as on the Remote tab: the activity banner
-   * follows them and reports a refusal, with Retry.
+   * follows them and reports a refusal, with Retry. The transition preview, for every role as in
+   * the legacy page, closes the screen.
    */
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
@@ -105,20 +112,25 @@
       : (entries.find((activity) => activity.id === queuedId)?.name ?? null),
   );
 
-  async function load(): Promise<void> {
+  async function read(): Promise<ActivitiesResponse> {
     try {
-      const list = await getActivities(http);
-      activities = list.activities;
-      listed = { id: list.currentId ?? POWER_OFF_ID, state: list.state ?? 0 };
-      failed = false;
+      return await getActivities(http);
     } catch (error) {
       failed = true;
       throw error;
     }
   }
 
+  function show(list: ActivitiesResponse): void {
+    activities = list.activities;
+    listed = { id: list.currentId ?? POWER_OFF_ID, state: list.state ?? 0 };
+    failed = false;
+  }
+
+  const load = async (): Promise<void> => show(await read());
+
   // svelte-ignore state_referenced_locally
-  followConfigChanges({ files: ['activities'], dirty: () => false, reload: load, hub });
+  followConfigChanges({ files: ['activities'], dirty: () => false, read, show, hub });
   // svelte-ignore state_referenced_locally
   inventory.follow();
   onMount(() => void load().catch(() => undefined));
@@ -315,6 +327,8 @@
       onturnoff={turnOff}
       onedit={() => void router.navigate(`/activities/${POWER_OFF_ID}/edit`)}
     />
+
+    <TransitionSimulator {activities} {devices} />
   </div>
 {/if}
 
