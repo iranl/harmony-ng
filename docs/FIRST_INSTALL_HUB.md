@@ -68,9 +68,10 @@ tar -xJf mips32--uclibc--stable-2026.08-1.tar.xz -C build/toolchains/
 #    hub_btstack, and the deploy then installs no Bluetooth daemon). Fetches BTstack with git.
 ./build/compile_all.sh
 
-# 2. Compile WebUI bundle (deploy_hub.py runs "npm run build" again itself, so npm and
-#    "npm install" are needed in any case)
-cd android-app && npm install && npm run build && cd ..
+# 2. Build the web app (app/ui) and the legacy web UI (android-app/) into payload/www. Installs
+#    the npm packages when they are missing (deploy_hub.py runs the same build again itself, so
+#    npm is needed in any case; the web app needs Node ^22.22.2, ^24.15.0 or >=26)
+python3 build/build_webui.py
 ```
 
 > [!NOTE]
@@ -231,7 +232,7 @@ switches to the Linux 6.18 system with `python tools/install_kernel6.py <YOUR_HU
 itself at the end. `deploy_hub.py` refuses a Hub on the stock kernel: its binaries need the 6.18
 system and do not start there.
 
-On a Hub that runs the 6.18 system, the deployment script pushes `hub_daemon`, the WebUI and the
+On a Hub that runs the 6.18 system, the deployment script pushes `hub_daemon`, the web app, the legacy web UI and the
 scripts:
 
 ```bash
@@ -245,7 +246,7 @@ python deploy_hub.py <YOUR_HUB_IP>
 
 Add `--dry-run` (or `-n`) to see what a deployment would change without changing anything: it reads the Hub's checksums, lists the files it would upload or purge and the steps it would run (backup, service stop, restart or reboot), and leaves the Hub and the local tree as they are. It does not build the web UI; from the repository it compares the files already in `payload/www`.
 
-Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--ui legacy|new` (the web UI a git checkout builds and deploys; default `legacy`), `--webui-only` (uploads only the web UI: no backup, no service stop or restart; the Hub serves the new files at once), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed and `npm install` done in `android-app/` (or `frontend/` for `--ui new`).
+Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--ui legacy|new` (the web UI a git checkout builds for `/index.html`: `android-app/`, the default, or `frontend/`; the web app at `/app/` is built and deployed with either), `--webui-only` (uploads only the web UI: no backup, no service stop or restart; the Hub serves the new files at once), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed; the packages are installed when missing.
 
 **A second-hand Hub**: the first deployment brings the Logitech setup already on the Hub (its
 devices and activities) into Harmony-NG, and names the activities it brings in. When they are
@@ -258,7 +259,7 @@ The installer automatically:
 1. Validates available flash memory before writing.
 2. Installs `hub_daemon` (Hub micro-daemon) to `/data/harmony/bin/`.
 3. Deploys the startup scripts, and the rescue BusyBox of the fallback boot to `/cache/kernel6` (`bin/busybox` of a git checkout, the `LINK=static` build; `tools/bin/busybox` of the release bundle).
-4. Deploys the lightweight Web UI to `/cache/www/`.
+4. Deploys the legacy web UI to `/cache/www/` and the web app to `/cache/www/app/`.
 5. **Device and activity icons**: when the icon archive is not built yet (`icons.tar.gz` in the folder of the release bundle, `build/icons.tar.gz` in a git checkout), the script offers to build it (with no input to read, as in a script, it goes ahead). It takes the 1,350 stock icons from a rooted Harmony remote's backup on this computer when there is one (`backups/remote/*.tar`, written by `setup_remote.py`: `remote/setup_remote.py` in a git checkout, `tools/setup_remote.py` in the release bundle; here or in a `harmony-remote-*` folder next to this one), else it downloads the Elite remote firmware (`remote_111_4.15.330.hfw2`) from Logitech and extracts them (7-Zip must be installed), and stages the archive to `/cache/icons.tar.gz` on the Hub. When Logitech's update service does not answer it gives up after one 5 s check. Without icons Harmony-NG works as before, with plain icons; put a `.hfw2` in `firmware/` or a remote backup in `backups/remote/` and deploy again to add them.
 6. Restarts the services (`init.sh restart`) and checks with `pidof`, for up to 60 s, that a new `hub_daemon` runs (one that was not running before the restart). When the Hub stops answering over SSH during that wait, it says so. With `--reboot` it reboots the Hub and checks nothing; with `--webui-only` it restarts nothing (only flushes the flash). It requests no API: open `http://<YOUR_HUB_IP>:8089` to check the Hub answers.
 
@@ -362,9 +363,9 @@ python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
 
 ---
 
-## 5. Accessing the Web Console & Android App
+## 5. Accessing the Web App & Android App
 
-1. In your browser or companion app, navigate to:
+1. In your browser, navigate to:
    ```text
    http://<YOUR_HUB_IP>:8089
    ```
@@ -373,7 +374,7 @@ python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
    **App**, **About**; in the legacy web UI: **New app** in the header).
 2. Choose the language in **Settings**, **App**, **Language** (the legacy web UI has a language
    selector in its header).
-3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) to control devices and activities directly from your phone.
+3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) to control devices and activities directly from your phone. It still has the legacy interface; the web app also works in the phone's browser.
 4. If authentication is on, log in once in the app. The app does not save your password: it creates a
    personal access token named "Android app (<phone model>, <date>)" for your account and keeps only
    that token. Log out in the app deletes the token on the Hub; an admin can also delete it in the

@@ -77,7 +77,7 @@ const PLUG = { id: 'demo-plug', device_definition: { default_commands: [
 await t.check('index from the raw fallback, odd entries left out', async () => {
   const idx = await tpl.fetchTemplateIndex();
   assert.deepEqual(idx.map(e => e.id), ['demo-avr', 'evil"><b>']);
-  assert.ok(calls.some(c => c.url.startsWith('https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/devices/index.json')));
+  assert.ok(calls.some(c => c.url.startsWith('https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/devices/index.json')));
 });
 
 await t.check('device: template order decides, placeholders filled', async () => {

@@ -381,9 +381,9 @@ Every device configured on the Hub can be controlled directly, without starting 
 - **Hub Device Browser**: Selecting a device lists all of its commands (6 per page) for touch execution, below the device's name.
 - **Physical Button Control in Device Browser**: When viewing any device in the Hub Device Browser, physical remote button presses (Volume, Mute, D-pad, Play/Pause, Channel, etc.) automatically transmit the target device ID to the Hub.
 - **Hub Mapping & Auto-Fallback**:
-  - The Hub WebUI provides a **Mapping Scope** toggle (`Per Activity` vs `Per Device (Device Browser)`) to configure custom physical button actions per device.
+  - The button map in the web app (**Settings**, **Remotes**, **Button map**) has a **Mapping scope** (**Activity**, **Device** or **Key layer**; `Per Activity` and `Per Device (Device Browser)` in the legacy web UI) to configure custom physical button actions per device.
   - If a physical button is not explicitly mapped for a device, the Hub automatically matches standard button names (e.g. `VolumeUp`, `Mute`, `Play`, `DirectionUp`, `Select`) against available device commands in `devices.json`.
-  - Outside the Device Browser a key uses the running activity's mapping. A key that activity does not map (or any key while nothing runs) uses the map's `-1` (all off) entry, then a `default` entry, then the map's only activity when it has exactly one. With several activities and none of those entries, the key does nothing: with everything off, a map without a `-1` entry sends nothing for ordinary hard keys, and an activity key of a Companion or Smart Control (`WatchTVActivity`, `MusicActivity`, `MovieActivity`) bound in one activity's entry starts nothing from Off or from the other activities. `Off` (`PowerOffActivity`) always works, and the activity and Off keys of a touchscreen remote are not affected. Keys that must work in every activity and with everything off (Companion activity keys, volume) belong under **Off / Idle (Default)** in the legacy web UI, **No activity (defaults for all activities)** in the new one (`-1`). The "only activity" counts the non-empty entries in the map, not the activities on the Hub.
+  - Outside the Device Browser a key uses the running activity's mapping. A key that activity does not map (or any key while nothing runs) uses the map's `-1` (all off) entry, then a `default` entry, then the map's only activity when it has exactly one. With several activities and none of those entries, the key does nothing: with everything off, a map without a `-1` entry sends nothing for ordinary hard keys, and an activity key of a Companion or Smart Control (`WatchTVActivity`, `MusicActivity`, `MovieActivity`) bound in one activity's entry starts nothing from Off or from the other activities. `Off` (`PowerOffActivity`) always works, and the activity and Off keys of a touchscreen remote are not affected. Keys that must work in every activity and with everything off (Companion activity keys, volume) belong under **Off / Idle (Default)** in the button map (`-1`). The "only activity" counts the non-empty entries in the map, not the activities on the Hub.
 - **Shortened Device IDs**: Device IDs are automatically migrated and shortened (`"1"`, `"2"`, ...) across all config files, freeing RF payload space for longer device names. Names longer than the list chunk holds arrive in `RF_MSG_NAME_TAIL_CHUNK` frames, up to 39 UTF-8 bytes (whole code points).
 - **Back**: Swipe left-to-right; with touch disabled, press `Prev Tab` (`KEY_PROG2`) or `Back`. At the root device list, going back goes to the page before it in the status bar's dots: the favourites, else the number pad, else the running activity's commands; the activity list when none is running.
 
@@ -421,6 +421,7 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
 ### 2. `DISPLAY`
 - **`Display Brightness`**: `[ LVL 1 ]` to `[ LVL 5 ]`. Adjusts LCD backlight PWM duty cycle.
 - **`Display Timeout`**: `[ 10s ]`, `[ 15s ]`, `[ 30s ]`, `[ 60s ]`, `[ 120s ]`. Screen idle blanking timer. The Hub can set any value from 5 to 600 s.
+- **Fades**: the screen fades up from black at a wake and down to black at the idle blank. At a wake the backlight stays at 0 until the first frame has been shown (and a panel powered up again has settled, 120 ms), then rises over 300 ms; at the idle blank it falls over 500 ms first. A touch or a key during the fade down keeps the screen on (the touch only does that) and brings it back to its level. Other blanks (a forced suspend, Settings, the Hub) are immediate. The level follows the square of the time, so the fade looks even to the eye.
 - **`Button Backlight`**: `[ OFF ]`, `[ ON ]`, `[ NIGHT ]`.
   - `OFF`: Keypad white LEDs disabled.
   - `ON`: Keypad LEDs illuminated while screen is awake.
@@ -428,10 +429,10 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
 - **`Night Starts`**, **`Night Ends`**: `[ HH:00 ]`, one hour per tap. The window of the `NIGHT` backlight.
 - **`Theme`**: opens the manual/day/night theme settings described below.
 - **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways — with two or more activities, sideways swipes page between activity cards rather than opening commands; tap a card to open or start it). Shows `[ LIST ]` while Physical Button Nav is on.
-- **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the screen wakes without a flash of static; takes effect from the next blank.
+- **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the panel stays powered while the screen is off; takes effect from the next blank.
 - **`Font Size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
-  - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again and lights the backlight while it still shows noise: a short flash of static before the first frame.
-  - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery.
+  - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
+  - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume).
 
 #### Day and night themes
 
@@ -593,13 +594,13 @@ Harmony-NG provides complete, native support for Logitech's button-only screenle
 Unlike the touchscreen remotes, Companion and Smart Control remotes do not run Linux and have no USB interface. They communicate directly with the Hub via the Texas Instruments CC2544 2.4 GHz RF link:
 
 1. **Start Pairing on Hub**:
-   - In the Harmony-NG Web UI, navigate to the **Remotes** tab and click **Pair** on the card of the slot (1 to 6).
+   - In the web app, open **Settings**, **Remotes** and click **Pair** on the card of the slot (1 to 6).
    - Alternatively, call the REST API: `POST /api/rf/pair?slot=N` (N = 1 to 6), or press the physical **Pair/Reset** button on the back of the Harmony Hub.
 2. **Put Remote into Pairing Mode**:
    - Hold **`Menu`** and **`Mute`** buttons simultaneously until the status LED at the top of the remote starts flashing rapidly.
 3. **Automatic Binding**:
    - The Hub radio exchanges pairing keys, assigns the remote to the selected slot, and persists the RF pairing table.
-   - The Web UI immediately detects the remote type, updates the status badge (e.g. `Harmony Companion (Slot 1)`), and loads the appropriate button layout.
+   - The web app detects the remote type, shows its name on the card of the slot (e.g. `Harmony Companion`), and loads the appropriate button layout.
 
 ### eQuad RF Framing & Key Dispatching
 
@@ -618,7 +619,7 @@ When a button is pressed or released on a Companion or Smart Control remote, it 
 - **Independent Mapping Files**:
   - The mappings of slot N (1 to 6) are stored in `/data/harmony/remote_slotN_map.json` (`hub_rf` reads only this name and reads it again after a save; only the copy route falls back to the old `elite_remote_map.json` for slot 1).
 - **Copy Mappings Between Slots**:
-  - If you use identical remotes or want to replicate mappings from one slot to another, use the **Copy from Slot** button in the Web UI, or invoke `POST /api/rf-mapping-copy?from=1&to=2`.
+  - If you use identical remotes or want to replicate mappings from one slot to another, use **Copy from a slot** in the button map of the web app, or invoke `POST /api/rf-mapping-copy?from=1&to=2`.
 - **Remotes Without a Screen**: a Companion or Smart Control cannot pick a device, so its keys use the activity mappings only: the Web UI offers no per-device scope for them. Unpairing one sends it no unpair notice (only a touchscreen remote handles it).
 - **Dynamic Feature Hiding**:
   - For screenless remotes, the Web UI automatically hides touchscreen configuration ("DEVICES" touch buttons) and over-the-air firmware updates (`/api/rf/ota-*`), focusing purely on physical button assignments.

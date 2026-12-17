@@ -941,6 +941,9 @@
     "devices.edit_command",
     "commands.remove_step",
     "plugins.tabs",
+    "plugins.search",
+    "plugins.no_match",
+    "plugins.one_column",
     "plugins.installed",
     "plugins.marketplace",
     "plugins.repositories",
@@ -2467,7 +2470,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "es": [
     "terms.activity",
@@ -3412,6 +3416,9 @@
     "devices.edit_command",
     "commands.remove_step",
     "plugins.tabs",
+    "plugins.search",
+    "plugins.no_match",
+    "plugins.one_column",
     "plugins.installed",
     "plugins.marketplace",
     "plugins.repositories",
@@ -4938,7 +4945,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "fr": [
     "terms.activity",
@@ -5884,6 +5892,9 @@
     "devices.edit_command",
     "commands.remove_step",
     "plugins.tabs",
+    "plugins.search",
+    "plugins.no_match",
+    "plugins.one_column",
     "plugins.installed",
     "plugins.marketplace",
     "plugins.repositories",
@@ -7410,7 +7421,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "it": [
     "terms.activity",
@@ -8355,6 +8367,9 @@
     "devices.edit_command",
     "commands.remove_step",
     "plugins.tabs",
+    "plugins.search",
+    "plugins.no_match",
+    "plugins.one_column",
     "plugins.installed",
     "plugins.marketplace",
     "plugins.repositories",
@@ -9881,7 +9896,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "nl": [
     "terms.activity",
@@ -10827,6 +10843,9 @@
     "devices.edit_command",
     "commands.remove_step",
     "plugins.tabs",
+    "plugins.search",
+    "plugins.no_match",
+    "plugins.one_column",
     "plugins.installed",
     "plugins.marketplace",
     "plugins.repositories",
@@ -12353,7 +12372,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "nb": [
     "terms.activity",
@@ -13261,6 +13281,9 @@
     "dry_run.turn_off",
     "dry_run.turn_off_failed",
     "plugins.tabs",
+    "plugins.search",
+    "plugins.no_match",
+    "plugins.one_column",
     "plugins.installed",
     "plugins.marketplace",
     "plugins.repositories",
@@ -14922,7 +14945,8 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ],
   "nn": [
     "terms.activity",
@@ -15830,6 +15854,9 @@
     "dry_run.turn_off",
     "dry_run.turn_off_failed",
     "plugins.tabs",
+    "plugins.search",
+    "plugins.no_match",
+    "plugins.one_column",
     "plugins.installed",
     "plugins.marketplace",
     "plugins.repositories",
@@ -17491,6 +17518,7 @@
     "transition.command",
     "transition.delay",
     "transition.deferred_badge",
-    "transition.device_id"
+    "transition.device_id",
+    "remote.pin_command"
   ]
 }

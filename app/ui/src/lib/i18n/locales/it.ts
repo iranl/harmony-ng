@@ -1134,6 +1134,9 @@ const it: Catalog = {
   },
   plugins: {
     tabs: 'Viste dei plugin',
+    search: 'Cerca plugin',
+    no_match: 'Nessun plugin corrispondente',
+    one_column: 'Una colonna',
     installed: 'Installati',
     marketplace: 'Marketplace',
     repositories: 'Repository',
@@ -1490,6 +1493,7 @@ const it: Catalog = {
     save_failed: 'Le impostazioni non sono state salvate: {error}',
   },
   remote: {
+    pin_command: 'Fissa {command}',
     key_page_up: 'Pagina su',
     key_page_down: 'Pagina giù',
     control_layout: 'Disposizione comandi',
@@ -1685,7 +1689,7 @@ const it: Catalog = {
     run_ps3: '{host} è una PlayStation 3: l’Hub digiterebbe solo le cifre del testo della macro.',
     save_title: 'Salva come comando',
     save_hint:
-      'L’Hub la conserva con i comandi del dispositivo; si esegue da questa pagina, non da un tasto del telecomando.',
+      'L’Hub la conserva con i comandi del dispositivo: anche i tasti del telecomando e le attività possono eseguirla.',
     save_device: 'Dispositivo',
     save_name: 'Nome del comando',
     save: 'Salva',

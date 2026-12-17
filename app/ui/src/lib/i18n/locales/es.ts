@@ -1132,6 +1132,9 @@ const es: Catalog = {
   },
   plugins: {
     tabs: 'Vistas de plugins',
+    search: 'Buscar plugins',
+    no_match: 'Ningún plugin coincide',
+    one_column: 'Una columna',
     installed: 'Instalados',
     marketplace: 'Marketplace',
     repositories: 'Repositorios',
@@ -1486,6 +1489,7 @@ const es: Catalog = {
     save_failed: 'Los ajustes no se han guardado: {error}',
   },
   remote: {
+    pin_command: 'Fijar {command}',
     key_page_up: 'Página anterior',
     key_page_down: 'Página siguiente',
     control_layout: 'Distribución de controles',
@@ -1682,7 +1686,7 @@ const es: Catalog = {
       '{host} es una PlayStation 3: el Hub solo escribiría los dígitos del texto de la macro.',
     save_title: 'Guardar como comando',
     save_hint:
-      'El Hub la guarda con los comandos del dispositivo; se ejecuta desde esta página, no desde un botón del mando.',
+      'El Hub la guarda con los comandos del dispositivo: los botones del mando y las actividades también pueden ejecutarla.',
     save_device: 'Dispositivo',
     save_name: 'Nombre del comando',
     save: 'Guardar',

@@ -201,6 +201,10 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
 /* an infrared command without a code (keyCode and raw empty): nothing to send */
 #define HW_ERR_NO_CODE (-1030)
 #define HW_ERR_NO_CODE_TEXT "The command has no code to send"
+/* A saved Bluetooth script (bt_script.h) did not start: another runs on its host, or
+ * BT_SCRIPT_MAX_ACTIVE run (503); a line of it is no step (409) */
+#define HW_ERR_BT_SCRIPT_BUSY (-1033)
+#define HW_ERR_BT_SCRIPT_BAD (-1034)
 /* only with g_macro_step, 0 for any other caller: no host paired, no broker connected */
 #define HW_ERR_BT_NO_HOST (-1031)
 #define HW_ERR_MQTT_OFF (-1032)
@@ -342,6 +346,11 @@ void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler);
 
 typedef int (*hw_macro_handler_t)(const char *device_id, const cJSON *macro_cmd);
 void hw_set_macro_handler(hw_macro_handler_t handler);
+
+/* Runs a saved Bluetooth script (bt_script.h) on the host bdaddr; hub_daemon registers
+ * bt_script_start(). Without a handler (the unit tests) such a command answers -1. */
+typedef int (*hw_bt_script_handler_t)(const char *device_id, const char *bdaddr, const char *script);
+void hw_set_bt_script_handler(hw_bt_script_handler_t handler);
 
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).

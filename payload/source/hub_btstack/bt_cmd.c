@@ -299,6 +299,14 @@ static void bthid_fifo_process(btstack_data_source_t *ds, btstack_data_source_ca
     if (callback_type == DATA_SOURCE_CALLBACK_READ) poll_bthid_fifo();
 }
 
+/* "KEY <key>" or "KEY <code>\t<command name>": hub_daemon sends both when a command's code may be a
+ * key name; the command's name counts only when the code is none. */
+static void send_key_or_name(char *keys, int hold_mode) {
+    char *name = strchr(keys, '\t');
+    if (name) *name++ = '\0';
+    if (!send_host_named_key_ex(keys, hold_mode) && name) send_host_named_key_ex(name, hold_mode);
+}
+
 void poll_bthid_fifo(void) {
     if (g_bthid_fifo_fd < 0) {
         struct stat st;
@@ -432,11 +440,11 @@ void poll_bthid_fifo(void) {
                     send_host_keyboard_report(0, (uint8_t)kcode);
                 }
             } else if (strncmp(line, "KEYDOWN ", 8) == 0) {
-                send_host_named_key_ex(line + 8, 1);
+                send_key_or_name(line + 8, 1);
             } else if (strncmp(line, "KEYUP ", 6) == 0) {
                 send_host_release_all();
             } else if (strncmp(line, "KEY ", 4) == 0) {
-                send_host_named_key_ex(line + 4, 0);
+                send_key_or_name(line + 4, 0);
             } else if (strncmp(line, "PS3_DOWN ", 9) == 0 || strncmp(line, "PS3 ", 4) == 0) {
                 /* A BD Remote key code (hex) for a PS3 host; PS3_DOWN holds it until RELEASE */
                 bool hold = line[3] == '_';

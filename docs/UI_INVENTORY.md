@@ -1,8 +1,9 @@
 # Legacy UI inventory
 
 What the legacy web UI (`android-app/`) does, screen by screen, and whether `frontend/` has it.
-It is the parity checklist of roadmap phase 5 (discussion #314): the legacy UI stays the default
-until the new app has every function listed here (task 5.10), then both old UIs are retired.
+It is the parity checklist of roadmap phase 5 (discussion #314): the new app is the default
+page of the Hub (#700), and the legacy UI stays at `/index.html` until the new app has every
+function listed here (task 5.10); then both old UIs are retired.
 
 ## How to use this list
 
@@ -315,7 +316,7 @@ Legacy: `#view-bt-keyboard`, `app/app_bluetooth.js`. `frontend/`: `views/setup/b
 | 9.05 | Touchpad with speed (3 to 20), ripple, scroll zone, left, middle, right click, wheel, coordinates | `#btMouseContainer`, `setupBtTouchpad` | 🟡 drag, left and right click only | 7.3 | ☑ #617 |
 | 9.06 | Type text: send, clear | `sendBtDirectText` | 🟡 Send (empties the box), no Clear button | 7.3 | ☑ #617 |
 | 9.07 | Macro script studio: `TEXT`, `KEY`, `WAIT`, delay between keys, run, stop | `runBtMacroScript` | ❌ | ? 7.5 tools | ☑ #622 |
-| 9.08 | Save a macro as a device command | `saveBtMacroCommand` (`/bt/command`) | ❌ | ? 7.5 tools | ☑ #622 (runs from the tool: the Hub does not play `BT:SCRIPT:` commands) |
+| 9.08 | Save a macro as a device command | `saveBtMacroCommand` (`/bt/command`) | ❌ | ? 7.5 tools | ☑ #622 (since #680 the Hub runs the saved macro too, from any button or activity) |
 | 9.09 | Saved BT devices and macros, delete a macro | `renderBtSavedCommands` (`/bt/delete-command`) | ❌ | ? 7.5 tools | ☑ #622 |
 
 ## 10. Bluetooth remote (Homatics B25)
@@ -455,6 +456,7 @@ Legacy: `#view-plugins`, `app/app_plugins.js`. `frontend/`: `views/setup/plugins
 | 15.05 | Install through the browser when the Hub cannot download (fallback) | `installPluginWithFallback` | ✅ | 7.6 Plugins | ☑ #516 |
 | 15.06 | Upload an archive; install a dev plugin from a URL | `handlePluginArchiveUpload`, `bindPluginEvents` | ✅ | 7.6 Plugins | ☑ #516 |
 | 15.07 | Repositories: add by URL, remove | `renderRepositories` | ✅ | 7.6 Plugins | ☑ #516 |
+| 15.08 | Search the installed plugins and the marketplace (name, id, description, author, device type, version), and show the cards in one column | none, new in the new app | ❌ | 7.6 Plugins | ☑ #697 |
 
 ## 16. System
 

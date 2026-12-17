@@ -1127,6 +1127,9 @@ const en = {
   },
   plugins: {
     tabs: 'Plugin views',
+    search: 'Search plugins',
+    no_match: 'No matching plugins',
+    one_column: 'One column',
     installed: 'Installed',
     marketplace: 'Marketplace',
     repositories: 'Repositories',
@@ -1473,6 +1476,7 @@ const en = {
     save_failed: 'The settings were not saved: {error}',
   },
   remote: {
+    pin_command: 'Pin {command}',
     key_page_up: 'Page up',
     key_page_down: 'Page down',
     control_layout: 'Control layout',
@@ -1664,7 +1668,7 @@ const en = {
     run_ps3: "{host} is a PlayStation 3: the Hub would type only the digits of the macro's text.",
     save_title: 'Save as a command',
     save_hint:
-      "The Hub keeps it with the device's commands; it runs from this page, not from a remote button.",
+      "The Hub keeps it with the device's commands: remote buttons and activities can run it too.",
     save_device: 'Device',
     save_name: 'Command name',
     save: 'Save',

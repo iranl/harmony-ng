@@ -103,7 +103,8 @@ int main(void) {
     g_hosts[0].connected = true;
 
     const char *unknown[] = {"Eject", "Clear", "Dvr", "Display", "Favorite", "AudioSelect", "F13",
-                             "Connect", "Disconnect", "cafe", "0x", "0x12zz", "0x10000"};
+                             "Connect", "Disconnect", "cafe", "0x", "0x12zz", "0x10000",
+                             "HID:01:0082", "HID:07:0000", "HID:07:0100", "HID:0C:0400", "HID:0C", "G:HID 16 Bit:()(01000082)():1", "G:HID 16 Bit:()():1"};
     for (size_t i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++) check_unknown_name(unknown[i]);
 
     /* An explicit usage still works */
@@ -112,6 +113,23 @@ int main(void) {
     CHECK(handled && s_reports == 1 && s_last_len == 4 && s_last_report[1] == 0x02 &&
           s_last_report[2] == 0xE9 && s_last_report[3] == 0x00,
           "\"0x00E9\" must be sent as consumer usage 0x00E9 (handled=%d, reports=%d)", handled, s_reports);
+    /* The code of a saved command, as the web UIs' Test button sends it */
+    reset_reports();
+    CHECK(send_host_named_key("HID:0C:00E9") && s_reports == 1 && s_last_report[1] == 0x02 && s_last_report[2] == 0xE9,
+          "\"HID:0C:00E9\" must be consumer 0x00E9");
+    reset_reports();
+    CHECK(send_host_named_key("HID:07:0036") && s_reports == 1 && s_last_report[1] == 0x01 && s_last_report[4] == 0x36,
+          "\"HID:07:0036\" must be the comma key");
+    reset_reports();
+    CHECK(send_host_named_key("G:HID 16 Bit:()(0C000223)():1") && s_reports == 1 && s_last_report[1] == 0x02 &&
+          s_last_report[2] == 0x23 && s_last_report[3] == 0x02, "the stock form of consumer 0x0223");
+    /* text after the usage is ignored, as hub_daemon always did */
+    reset_reports();
+    CHECK(send_host_named_key("HID:0C:E9x") && s_reports == 1 && s_last_report[1] == 0x02 && s_last_report[2] == 0xE9,
+          "\"HID:0C:E9x\" must be consumer 0x00E9");
+    reset_reports();
+    CHECK(send_host_named_key("HID:07:0036 extra") && s_reports == 1 && s_last_report[1] == 0x01 && s_last_report[4] == 0x36,
+          "\"HID:07:0036 extra\" must be the comma key");
     /* A known name is unchanged */
     reset_reports();
     CHECK(send_host_named_key("VolumeUp") && s_reports == 1 && s_last_report[2] == 0xE9, "VolumeUp must be consumer 0x00E9");

@@ -1135,6 +1135,9 @@ const nb: Catalog = {
   },
   plugins: {
     tabs: 'Utvidelsesvisninger',
+    search: 'Søk i utvidelser',
+    no_match: 'Ingen utvidelser passer',
+    one_column: 'Én kolonne',
     installed: 'Installert',
     marketplace: 'Markedsplass',
     repositories: 'Kodelagre',
@@ -1488,6 +1491,7 @@ const nb: Catalog = {
     save_failed: 'Innstillingene ble ikke lagret: {error}',
   },
   remote: {
+    pin_command: 'Fest {command}',
     key_page_up: 'Side opp',
     key_page_down: 'Side ned',
     control_layout: 'Kontrolloppsett',
@@ -1682,7 +1686,7 @@ const nb: Catalog = {
     run_ps3: '{host} er en PlayStation 3: huben ville bare skrevet sifrene i teksten i makroen.',
     save_title: 'Lagre som kommando',
     save_hint:
-      'Huben lagrer den sammen med kommandoene til enheten; den kjøres fra denne siden, ikke fra en knapp på fjernkontrollen.',
+      'Huben lagrer den sammen med kommandoene til enheten: knapper på fjernkontrollen og aktiviteter kan også kjøre den.',
     save_device: 'Enhet',
     save_name: 'Kommandonavn',
     save: 'Lagre',

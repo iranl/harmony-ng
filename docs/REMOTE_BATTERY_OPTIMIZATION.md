@@ -39,9 +39,10 @@ else if (!blank && s_panel_powered_down) ioctl(g_fb_fd, FBIOBLANK, FB_BLANK_UNBL
 This properly cuts power to the display controller, saving ~68.5 mA and extending standby from 12.8h to 40h.
 
 The Display setting **Clean Wake** (off by default) turns this off: a blank then only switches
-the backlight off, and the wake shows no flash of static (a powered-down panel is initialised
-again at the unblank and shows noise under the backlight before the first frame), at the price of
-the display controller running until the remote suspends.
+the backlight off, at the price of the display controller running until the remote suspends. A
+powered-down panel is initialised again at the unblank and shows white until it has settled and
+the first frame is scanned out; the backlight stays at 0 through that (at least 120 ms after the
+unblank and 30 ms after the first frame) and then fades up, so neither setting shows a flash.
 
 ---
 

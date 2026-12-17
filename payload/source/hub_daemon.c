@@ -4,6 +4,7 @@
 #include "ir_i2s.h"
 #include "hw_action.h"
 #include "hw_macro.h"
+#include "bt_script.h"
 #include "http_server.h"
 #include "plugin_mgr.h"
 #include "plugin_ipc.h"
@@ -310,6 +311,7 @@ int main(int argc, char **argv) {
     hub_events_init();
     orch_init();
     hw_set_macro_handler(hw_macro_start);
+    hw_set_bt_script_handler(bt_script_start);
     hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
     orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
@@ -507,6 +509,7 @@ int main(int argc, char **argv) {
     plugin_mgr_shutdown();
     plugin_ipc_shutdown();
     hw_macro_cancel_all();
+    bt_script_cancel(NULL);
     orch_cancel();
     hub_mdns_shutdown();
     hub_ssdp_shutdown();

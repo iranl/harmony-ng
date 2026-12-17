@@ -1140,6 +1140,9 @@ const nl: Catalog = {
   },
   plugins: {
     tabs: 'Plug-inweergaven',
+    search: 'Plug-ins zoeken',
+    no_match: 'Geen overeenkomende plug-ins',
+    one_column: 'Eén kolom',
     installed: 'Geïnstalleerd',
     marketplace: 'Marktplaats',
     repositories: 'Repository’s',
@@ -1500,6 +1503,7 @@ const nl: Catalog = {
     save_failed: 'De instellingen zijn niet opgeslagen: {error}',
   },
   remote: {
+    pin_command: '{command} vastmaken',
     key_page_up: 'Pagina omhoog',
     key_page_down: 'Pagina omlaag',
     control_layout: 'Bedieningsindeling',
@@ -1698,7 +1702,7 @@ const nl: Catalog = {
       '{host} is een PlayStation 3: de Hub zou van de tekst van de macro alleen de cijfers typen.',
     save_title: 'Opslaan als opdracht',
     save_hint:
-      'De Hub bewaart hem bij de opdrachten van het apparaat; hij loopt vanaf deze pagina, niet vanaf een knop van de afstandsbediening.',
+      'De Hub bewaart hem bij de opdrachten van het apparaat: knoppen van de afstandsbediening en activiteiten kunnen hem ook starten.',
     save_device: 'Apparaat',
     save_name: 'Naam van de opdracht',
     save: 'Opslaan',

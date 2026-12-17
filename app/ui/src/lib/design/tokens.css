@@ -19,13 +19,13 @@
   --outline: #64748b;
   --text: #f1f5f9;
   --text-variant: #9ca3af;
-  --primary: #38bdf8;
-  --on-primary: #04263a;
-  --primary-container: #0c4a6e;
-  --on-primary-container: #cfeafc;
-  --running: #10283d;
+  --primary: #f2b036;
+  --on-primary: #3a2300;
+  --primary-container: #5c3b06;
+  --on-primary-container: #ffe7bd;
+  --running: #2a1f0f;
   --live: #34d399;
-  --warning: #fbbf24;
+  --warning: #fde047;
   --error: #fda4af;
   --power-container: #4c1420;
   --on-power-container: #fda4af;
@@ -37,6 +37,8 @@
   --key-green: #22c55e;
   --key-yellow: #eab308;
   --key-blue: #3b82f6;
+  /* The dot of the Harmony-NG mark (BrandMark), as in its light and dark brand images. */
+  --mark-dot: #f2b036;
 
   /* Fonts, section 4. No web font is loaded. */
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -104,19 +106,20 @@
   --outline: #64748b;
   --text: #0f172a;
   --text-variant: #475569;
-  --primary: #0369a1;
+  --primary: #a14d00;
   --on-primary: #ffffff;
-  --primary-container: #d6efff;
-  --on-primary-container: #0c4a6e;
-  --running: #e0f2fe;
+  --primary-container: #fde6c2;
+  --on-primary-container: #6b3500;
+  --running: #fdf1dc;
   --live: #047857;
-  --warning: #b45309;
+  --warning: #8a6400;
   --error: #be123c;
   --power-container: #ffe4e6;
   --on-power-container: #9f1239;
   --inverse: #1e293b;
   --on-inverse: #f1f5f9;
   --scrim: rgb(15 23 42 / 32%);
+  --mark-dot: #ed9e20;
 
   --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 
@@ -139,19 +142,20 @@
     --outline: #64748b;
     --text: #0f172a;
     --text-variant: #475569;
-    --primary: #0369a1;
+    --primary: #a14d00;
     --on-primary: #ffffff;
-    --primary-container: #d6efff;
-    --on-primary-container: #0c4a6e;
-    --running: #e0f2fe;
+    --primary-container: #fde6c2;
+    --on-primary-container: #6b3500;
+    --running: #fdf1dc;
     --live: #047857;
-    --warning: #b45309;
+    --warning: #8a6400;
     --error: #be123c;
     --power-container: #ffe4e6;
     --on-power-container: #9f1239;
     --inverse: #1e293b;
     --on-inverse: #f1f5f9;
     --scrim: rgb(15 23 42 / 32%);
+    --mark-dot: #ed9e20;
 
     --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 

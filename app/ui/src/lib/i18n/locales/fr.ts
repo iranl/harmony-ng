@@ -1147,6 +1147,9 @@ const fr: Catalog = {
   },
   plugins: {
     tabs: 'Vues des plugins',
+    search: 'Rechercher des plugins',
+    no_match: 'Aucun plugin correspondant',
+    one_column: 'Une colonne',
     installed: 'Installés',
     marketplace: 'Marketplace',
     repositories: 'Dépôts',
@@ -1507,6 +1510,7 @@ const fr: Catalog = {
     save_failed: 'Les réglages n’ont pas été enregistrés : {error}',
   },
   remote: {
+    pin_command: 'Épingler {command}',
     key_page_up: 'Page précédente',
     key_page_down: 'Page suivante',
     control_layout: 'Disposition des commandes',
@@ -1703,7 +1707,7 @@ const fr: Catalog = {
       '{host} est une PlayStation 3 : le Hub ne taperait que les chiffres du texte de la macro.',
     save_title: 'Enregistrer comme commande',
     save_hint:
-      'Le Hub la garde avec les commandes de l’appareil ; elle se lance depuis cette page, pas depuis un bouton de télécommande.',
+      'Le Hub la garde avec les commandes de l’appareil : les boutons de télécommande et les activités peuvent aussi la lancer.',
     save_device: 'Appareil',
     save_name: 'Nom de la commande',
     save: 'Enregistrer',
