@@ -17,8 +17,9 @@
 ### 1.1 Health Check
 #### `GET /health` or `GET /`
 Returns service status. `/health` needs no credentials. `GET /` gives this answer only on a Hub
-without a web UI: when one is installed, `/` is its `index.html`. The new app (`app/ui`) is
-served at `/app/` (`/app` is redirected there).
+without a web UI. The new app (`app/ui`) is served at `/app/` (`/app` is redirected there), and
+`/` is redirected there too (`302`, with `Cache-Control: no-store`) when the Hub has it. The
+legacy web UI is at `/index.html`, and at `/` on a Hub without the new app.
 - **Response `200 OK`**:
   ```json
   {
@@ -1135,8 +1136,9 @@ Creates or updates a device definition. A field that is left out keeps its store
 with another name than those below is ignored without an error. Also read: `icon`, `powerOnDelay`,
 `isPowerAlwaysOn`, `hideOnRemote` (true leaves the device out of the Elite's device pages and
 activity cards at the next config push; its commands still work from activity screen buttons
-and keys), `hideInDevicesTab` (true leaves the device out of the Devices tab of both web UIs;
-the remote and the device editor still list it), `powerOnSequence`, `powerOffSequence`, and for a Bluetooth device `bdaddr`
+and keys), `hideInDevicesTab` (true leaves the device out of the Devices tab of both web UIs
+and of the device list on the Remote tab of `app/ui`; the physical remote and the device editor
+still list it), `powerOnSequence`, `powerOffSequence`, and for a Bluetooth device `bdaddr`
 (older name `btHost`), `btAutoReconnect` (default on), `btReconnectDurationSec`,
 `btReconnectDelaySec`, `btTriggerDeviceId` and `btTriggerCommandName`. The MQTT pulse length is
 `mqttPulseMs` (milliseconds, default 1000); only `POST /api/device-mqtt-test` also takes `mqttPulse`.
@@ -2517,7 +2519,8 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
   arrives within 90 ms of the first is not sent, and is still answered `"ok": true`. A command
-  without a code (`409` below) does not count as the first.
+  without a code (`409` below), or a Home Assistant tap or press refused with `503` before it went
+  out (no bridge, too many waiting), does not count as the first.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "command": "PowerToggle"}` (`deviceId`
   and `command` as far as the request had them; a raw Pronto request gets `{"ok": true}`)
 - **Error `400`**: `{"ok": false, "error": "Missing deviceId/command or pronto code"}` when the
@@ -4550,7 +4553,11 @@ The `GET /api/rf/status` object (section 7.1), sent when it changes (the `link` 
 One event for the first press and one for the release of a physical key on an RF remote (held
 keys repeat on the Hub but give no further events). `button` is the key name as the remote's
 keymap knows it; `deviceId` and `command` are the device command the key was mapped to in the
-current activity, absent when the key was not mapped to a device command. Calls of
+current activity, absent when the key was not mapped to a device command. A key with a long or
+double press gives no event on its press: once the Hub has told the presses apart, a short press
+gives one event with `action` `"tap"` and `pressType` `"short"`, and a long or double press gives
+`"press"` and `"release"` with `pressType` `"long"` or `"double"` (a long press the Hub recognises
+only on its release gives one `"tap"` with `"long"`). Calls of
 `POST /api/button-press` from other sources give the same event with `source` `"api"` (the
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
 (8.1). A key a client presses for a remote slot (4.12) gives it with `source` `"activity_key"` and
@@ -5526,7 +5533,8 @@ on the main loop blocks at all:
   would be (logged, nothing sent), and one started by a remote key goes out with origin `remote`
   and the remote's slot. The macro's start is answered as before; its other steps still run.
 - A refused command is logged once per key press, not again for each beat of a held key.
-- The same order and gaps as any other command: the 90 ms duplicate filter, `interKeyDelay` and
+- The same order and gaps as any other command: the 90 ms duplicate filter (a tap or press
+  refused with `503` before it went out does not count as the first), `interKeyDelay` and
   `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a
   device reach the bridge in the order they were sent.
 - `hold` of a command whose class is not `step` sends nothing, and so does a `hold` with no held

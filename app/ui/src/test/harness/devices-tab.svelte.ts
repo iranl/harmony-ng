@@ -19,6 +19,11 @@ export class FakeDevicesHub implements InventoryHub {
   configRevisions = $state.raw<InventoryHub['configRevisions']>({});
   staleFiles = $state<ConfigFileName[]>([]);
   markFresh = vi.fn();
+
+  /** A `config_changed` naming devices.json, counted as `HubStore` counts it. */
+  changeDevices(): void {
+    this.configRevisions = { devices: (this.configRevisions.devices ?? 0) + 1 };
+  }
 }
 
 /**

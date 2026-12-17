@@ -27,6 +27,7 @@ test('types keys, shortcuts and text on the host of the activity’s Bluetooth d
   const hub = await openMode(page, 'Keyboard');
   const keyboard = page.getByRole('group', { name: 'Keyboard' });
 
+  await keyboard.getByRole('button', { name: 'Home', exact: true }).click();
   await keyboard.getByRole('button', { name: 'Ctrl' }).click();
   await keyboard.getByRole('button', { name: 'Ctrl+L' }).click();
   await page.getByRole('button', { name: 'Next track' }).click();
@@ -37,6 +38,7 @@ test('types keys, shortcuts and text on the host of the activity’s Bluetooth d
   await expect
     .poll(() => sent(hub.frames))
     .toEqual([
+      { action: 'bt_key', key: 'keyboardhome', keyAction: 'tap', text: undefined, target: host },
       { action: 'bt_key', key: 'ctrl+l', keyAction: 'tap', text: undefined, target: host },
       { action: 'bt_key', key: 'next', keyAction: 'tap', text: undefined, target: host },
       { action: 'bt_text', key: undefined, keyAction: undefined, text: 'news', target: host },

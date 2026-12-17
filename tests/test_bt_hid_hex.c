@@ -115,6 +115,17 @@ int main(void) {
     /* A known name is unchanged */
     reset_reports();
     CHECK(send_host_named_key("VolumeUp") && s_reports == 1 && s_last_report[2] == 0xE9, "VolumeUp must be consumer 0x00E9");
+    /* The keyboard's Home has its own name and takes modifiers; "home" stays Android's Home */
+    static const struct { const char *name; uint8_t modifier; } kbd_home[] = {{"keyboardhome", 0x00}, {"ctrl+keyboardhome", 0x01}};
+    for (size_t i = 0; i < sizeof(kbd_home) / sizeof(kbd_home[0]); i++) {
+        reset_reports();
+        CHECK(send_host_named_key(kbd_home[i].name) && s_reports == 1 && s_last_report[1] == 0x01 &&
+              s_last_report[2] == kbd_home[i].modifier && s_last_report[4] == 0x4A,
+              "\"%s\" must be keyboard usage 0x4A with modifier 0x%02x", kbd_home[i].name, kbd_home[i].modifier);
+    }
+    reset_reports();
+    CHECK(send_host_named_key("home") && s_reports == 1 && s_last_report[1] == 0x02 &&
+          s_last_report[2] == 0x23 && s_last_report[3] == 0x02, "\"home\" must be consumer 0x0223");
 
     /* parse_hex_bytes: the string ends after an odd digit; what follows must not be read */
     char buf[] = "a1010\0a10100";

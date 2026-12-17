@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
 import { Router } from '../../lib/router/router.svelte';
@@ -548,6 +549,27 @@ describe('DeviceScreen', () => {
       await userEvent.click(screen.getByRole('button', { name: 'New sequence' }));
       expect(screen.getByRole('dialog', { name: 'New sequence' })).toBeTruthy();
       expect(screen.getByLabelText('Command name')).toHaveValue('');
+    });
+
+    it('keeps the command name being typed, and its focus, while the Hub’s list is read again (UI_INVENTORY 19.04)', async () => {
+      const { hub, inventoryHttp } = renderDevice('#/devices/3001/commands', {
+        role: 'admin',
+        tab: tab(),
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit Home' }));
+      const name = within(screen.getByRole('dialog', { name: 'Edit Home' })).getByLabelText(
+        'Command name',
+      );
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Menu');
+
+      hub.changeDevices();
+      await waitFor(() => expect(inventoryHttp.get).toHaveBeenCalledTimes(2));
+      await tick();
+
+      expect(name).toBeInTheDocument();
+      expect(name).toHaveValue('Menu');
+      expect(name).toHaveFocus();
     });
 
     it('marks the commands of the Bluetooth link as locked', async () => {

@@ -73,16 +73,18 @@ The Linux 6.18 Hub system carries these drivers in its root file system (`build/
 ## 3. Configuration & Web Console
 
 ### Viewing Network Status
-Open the Web Console at `http://<YOUR_HUB_IP>:8089` and navigate to the **Network** view:
+Open the web app at `http://<YOUR_HUB_IP>:8089` and go to **Settings**, **Network**:
 
-- **Active Connection**: Displays `Ethernet` or `Dual (Ethernet Active + Wi-Fi Standby)`.
-- **Active Interface**: Shows the active network device (e.g., `eth2` or `ath0`).
-- **Ethernet Adapter**: Shows connection state, speed (`100Base-TX Link Up`), interface name, and IP address.
-- **Wi-Fi Status**: Shows `Connected` with the SSID and the IP address, or `Disconnected`. Which link is on standby is shown in the Active Interface row.
+- **Connection**: the link in use and its interface, for example `Ethernet (eth2), Wi-Fi standing by`.
+- **IP address**, **Subnet mask**, **Gateway** and **MAC address** of that link.
+- **Ethernet**: the port or USB adapter, whether a cable is in, and its address.
+- **Wi-Fi**: `Connected to <SSID>` with the address, or `Not connected`.
+
+The legacy web UI (`http://<YOUR_HUB_IP>:8089/index.html`) shows the same in its **Network** view.
 
 ### Configuring IP Assignment (DHCP vs. Static IP)
 
-You can configure IP assignment directly in the Web Console under **Network Configuration**
+You can configure IP assignment in the web app under **Settings**, **Network**, **Ethernet and IP address** (**Network Configuration** in the legacy web UI)
 
 The settings are stored on the Hub in `/data/harmony/ethernet.conf`, one `KEY=value` per line: `ETH_ENABLED` (`1` or `0`; with `0` the USB port stays in device mode), `ETH_FALLBACK_WIFI` (`1` or `0`), `ETH_MODE` (`dhcp` or `static`), `ETH_IP`, `ETH_NETMASK`, `ETH_GATEWAY` and `ETH_DNS` (one or several servers, separated by commas or spaces), and `USB_WIFI_SETUP` (`1` or `0`, Wi-Fi setup over USB, section 5). Without the file the Hub uses Ethernet with DHCP, falls back to Wi-Fi, and offers the USB setup.
 
