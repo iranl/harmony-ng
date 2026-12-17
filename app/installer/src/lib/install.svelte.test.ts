@@ -12,7 +12,11 @@ describe('Install', () => {
   it('uses the script found next to the app and starts it', async () => {
     const backend = fakeBackend();
     const install = await started(backend);
-    expect(backend.start).toHaveBeenCalledWith(READY.script, null, expect.any(Function));
+    expect(backend.start).toHaveBeenCalledWith(
+      READY.script,
+      { hubIp: null, startFresh: false },
+      expect.any(Function),
+    );
     expect(install.screen).toBe('run');
   });
 
@@ -173,7 +177,7 @@ describe('Install', () => {
     await install.start();
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      '192.0.2.10',
+      { hubIp: '192.0.2.10', startFresh: false },
       expect.any(Function),
     );
     // A stop in kernel6 names the Hub as well.
@@ -183,7 +187,7 @@ describe('Install', () => {
     await install.start();
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      '192.0.2.20',
+      { hubIp: '192.0.2.20', startFresh: false },
       expect.any(Function),
     );
   });
@@ -197,7 +201,11 @@ describe('Install', () => {
     install.forgetHub();
     expect(install.hubAddress).toBeNull();
     await install.start();
-    expect(backend.start).toHaveBeenLastCalledWith(READY.script, null, expect.any(Function));
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      { hubIp: null, startFresh: false },
+      expect.any(Function),
+    );
   });
 
   it('runs again without naming a Hub when no result named one', async () => {
@@ -206,7 +214,11 @@ describe('Install', () => {
     const error = { step: 'root' as const, code: 'root_failed', message: 'No answer' };
     backend.emit({ kind: 'event', event: { type: 'result', status: 'failed', error } });
     await install.start();
-    expect(backend.start).toHaveBeenLastCalledWith(READY.script, null, expect.any(Function));
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      { hubIp: null, startFresh: false },
+      expect.any(Function),
+    );
   });
 
   it('keeps what the installer said when it stopped, until the next run', async () => {
@@ -316,12 +328,41 @@ describe('Install', () => {
     expect(install.stopped).toBe(true);
   });
 
+  it('says a stop is under way until the run ends, however it was asked for', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    expect(install.stopping).toBeNull();
+    install.requestStop();
+    expect(install.stopping).toBe('cancel');
+    backend.emit({ kind: 'event', event: { type: 'result', status: 'cancelled' } });
+    expect(install.stopping).toBeNull();
+
+    await install.start();
+    install.requestClose();
+    expect(install.stopping).toBe('quit');
+    expect(backend.quit).toHaveBeenCalledOnce();
+    backend.emit({ kind: 'stopped' });
+    expect(install.stopping).toBeNull();
+
+    // A cancelled tool question stops the tool too.
+    await install.start();
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'tool_confirm', kind: 'confirm', label: 'Go on?' },
+    });
+    await install.reply({ id: 'tool_confirm', cancel: true });
+    expect(install.stopping).toBe('cancel');
+    // A new run starts with no stop under way.
+    await install.start();
+    expect(install.stopping).toBeNull();
+  });
+
   it('starts again from waiting steps, and keeps the first outputs of the new run', async () => {
     const backend = fakeBackend();
     const install = await started(backend);
     backend.emit(step('detect', 'done'));
     backend.emit(step('root', 'failed'));
-    backend.start.mockImplementationOnce(async (_script, _hubIp, handler) => {
+    backend.start.mockImplementationOnce(async (_script, _options, handler) => {
       handler(step('detect', 'skipped'));
     });
     await install.start();

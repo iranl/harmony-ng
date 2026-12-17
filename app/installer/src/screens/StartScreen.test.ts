@@ -33,6 +33,25 @@ describe('StartScreen', () => {
     expect(backend.start).toHaveBeenCalledOnce();
   });
 
+  it('starts fresh on a second-hand Hub only when asked', async () => {
+    const { backend } = await show();
+    const fresh = screen.getByRole('switch', { name: /Second-hand Hub/ });
+    expect(fresh).not.toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      { hubIp: null, startFresh: false },
+      expect.any(Function),
+    );
+    await userEvent.click(fresh);
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      { hubIp: null, startFresh: true },
+      expect.any(Function),
+    );
+  });
+
   it('asks for the script when none is next to the app', async () => {
     const { backend } = await show({ ...READY, script: null });
     expect(await screen.findByText(/install_hub\.py was not found/)).toBeInTheDocument();
@@ -61,8 +80,8 @@ describe('StartScreen', () => {
     const { install } = await show();
     install.stopped = true;
     expect(await screen.findByText('The install was stopped.')).toBeInTheDocument();
-    expect(screen.queryByText(/skips the steps/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Use another Hub' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/already has are skipped/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Forget this address' })).not.toBeInTheDocument();
   });
 
   it('shows the Hub the next run is given, and forgets it on request', async () => {
@@ -73,14 +92,18 @@ describe('StartScreen', () => {
       kind: 'event',
       event: { type: 'result', status: 'cancelled', hub: { address: '10.0.0.99' }, error },
     });
-    expect(await screen.findByText('Hub at 10.0.0.99')).toBeInTheDocument();
+    expect(await screen.findByText('Hub address for the next run: 10.0.0.99')).toBeInTheDocument();
     expect(
-      screen.getByText(/checks this Hub and skips the steps it already has/),
+      screen.getByText(/answers at this address, the steps it already has are skipped/),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Use another Hub' }));
-    expect(screen.queryByText('Hub at 10.0.0.99')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Forget this address' }));
+    expect(screen.queryByText('Hub address for the next run: 10.0.0.99')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
-    expect(backend.start).toHaveBeenLastCalledWith(READY.script, null, expect.any(Function));
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      { hubIp: null, startFresh: false },
+      expect.any(Function),
+    );
   });
 
   it('shows what the installer said when it stopped, its hint included', async () => {

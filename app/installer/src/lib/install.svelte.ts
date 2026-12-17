@@ -90,6 +90,8 @@ export class Install {
   stopped = $state(false);
   /** What the installer said when it stopped: its message and hint, if it sent them. */
   stopReason = $state<ResultError | null>(null);
+  /** A second-hand Hub: the first deploy leaves the previous owner's setup out (--start-fresh). */
+  startFresh = $state(false);
   /** The user picked the script, rather than the app finding it next to itself. */
   scriptPicked = $state(false);
   /** Why the last start failed. */
@@ -97,11 +99,19 @@ export class Install {
   starting = $state(false);
   /** The "Stop the install?" dialog is open. */
   confirmingStop = $state(false);
+  /**
+   * A stop was sent and the run has not ended yet: the installer gives the running tool up to a
+   * minute to clean up, and lets the Linux 6.18 write end its step. `quit` closes the app then.
+   */
+  stopping = $state<'cancel' | 'quit' | null>(null);
   /** The installer's log lines of the current run, oldest first. */
   log = $state.raw<LogEntry[]>([]);
   /** What the open "Stop the install?" dialog does when confirmed. */
   #stopAction: StopAction | null = null;
-  /** The Hub an earlier run named, so a new run can inspect it and resume. */
+  /**
+   * The address the last result named: given, typed or found by the root tool, and not checked
+   * until root logs in over SSH. A new run inspects the Hub there and resumes if it answers.
+   */
   #hubAddress = $state<string | null>(null);
   #nextLogId = 0;
 
@@ -118,7 +128,7 @@ export class Install {
     this.steps.filter((step) => step.state === 'done' || step.state === 'skipped').length,
   );
 
-  /** The Hub the next run is given: the address the last result named, until the user forgets it. */
+  /** The address the next run is given, until the user forgets it. */
   get hubAddress(): string | null {
     return this.#hubAddress;
   }
@@ -145,8 +155,8 @@ export class Install {
   }
 
   /**
-   * Starts a run, or runs again after a failure. The Hub an earlier run named is given to the
-   * installer, which then skips the steps already done on it.
+   * Starts a run, or runs again after a failure. The address an earlier result named is given to
+   * the installer, which inspects the Hub there and skips what is done if it answers.
    */
   async start(): Promise<void> {
     if (!this.canStart || this.script === null) return;
@@ -159,9 +169,11 @@ export class Install {
     this.failure = null;
     this.stopped = false;
     this.stopReason = null;
+    this.stopping = null;
     this.screen = 'run';
     try {
-      await this.#backend.start(this.script, this.#hubAddress, (output) => this.receive(output));
+      const options = { hubIp: this.#hubAddress, startFresh: this.startFresh };
+      await this.#backend.start(this.script, options, (output) => this.receive(output));
     } catch (error) {
       this.startError = actionError(error);
       this.screen = 'start';
@@ -170,7 +182,7 @@ export class Install {
     }
   }
 
-  /** "Use another Hub": the next run asks for the Hub again (the address may have been mistyped). */
+  /** "Forget this address": the next run asks for the Hub again (the address may never have answered). */
   forgetHub(): void {
     this.#hubAddress = null;
   }
@@ -246,6 +258,8 @@ export class Install {
 
   async #send(reply: Reply): Promise<void> {
     const answered = this.prompt;
+    // A cancelled tool question stops the tool the way Cancel does.
+    if ('cancel' in reply) this.stopping = 'cancel';
     try {
       await this.#backend.answer(reply);
       // The next prompt can come before the answer call returns: keep it.
@@ -276,8 +290,10 @@ export class Install {
     const action = this.#stopAction;
     this.keepInstalling();
     if (action === 'quit') {
+      this.stopping = 'quit';
       await this.#backend.quit();
     } else if (action === 'cancel') {
+      this.stopping = 'cancel';
       await this.#backend.cancel();
     } else if (action !== null) {
       await this.#send(action);
@@ -319,6 +335,7 @@ export class Install {
   #end(screen: Screen): void {
     this.screen = screen;
     this.prompt = null;
+    this.stopping = null;
     this.keepInstalling();
   }
 }

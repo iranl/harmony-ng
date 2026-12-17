@@ -21,6 +21,9 @@ const fr: InstallerCatalog = {
     python_too_old:
       'Python {version} est trop ancien. Installez Python 3.13 ou plus récent depuis python.org, puis rouvrez cette app.',
     begin: 'Commencer',
+    fresh: 'Hub d’occasion : commencer sans appareils ni activités',
+    fresh_hint:
+      'Laisse hors de Harmony-NG la configuration Logitech de l’ancien propriétaire. À choisir avant la première installation : impossible de revenir en arrière depuis cette application.',
     stopped: 'L’installation a été arrêtée.',
   },
   steps: {
@@ -44,6 +47,10 @@ const fr: InstallerCatalog = {
   run: {
     title: 'Installation de Harmony-NG',
     writing: 'Le Hub est en cours d’écriture : laissez-le branché.',
+    stopping:
+      'Arrêt en cours. L’étape en cours dispose d’une minute au plus pour faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
+    stopping_quit:
+      'Arrêt en cours, puis l’application se ferme. L’étape en cours dispose d’une minute au plus pour faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
   },
   prompt: {
     submit: 'Continuer',
@@ -75,9 +82,9 @@ const fr: InstallerCatalog = {
     no_result: 'L’installateur s’est arrêté sans dire comment l’installation s’est terminée.',
   },
   hub: {
-    address: 'Hub à l’adresse {address}',
-    resume: 'La prochaine exécution vérifie ce Hub et ignore les étapes déjà faites.',
-    forget: 'Utiliser un autre Hub',
+    address: 'Adresse du Hub pour la prochaine exécution : {address}',
+    resume: 'Si le Hub répond à cette adresse, les étapes déjà faites sont ignorées.',
+    forget: 'Oublier cette adresse',
   },
   log: {
     title: 'Journal de débogage',

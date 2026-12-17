@@ -1,5 +1,5 @@
 import { vi, type Mocked } from 'vitest';
-import type { Backend, Output, Setup, StepEvent } from '../lib/backend';
+import type { Backend, Output, Setup, StartOptions, StepEvent } from '../lib/backend';
 
 export const READY: Setup = {
   script: '/bundle/tools/install_hub.py',
@@ -14,7 +14,7 @@ export function fakeBackend(setup: Setup = READY): FakeBackend {
   return {
     setup: vi.fn(async () => setup),
     start: vi.fn(
-      async (_script: string, _hubIp: string | null, handler: (output: Output) => void) => {
+      async (_script: string, _options: StartOptions, handler: (output: Output) => void) => {
         onOutput = handler;
       },
     ),

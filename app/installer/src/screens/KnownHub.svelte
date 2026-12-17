@@ -4,8 +4,8 @@
   import type { Install } from '../lib/install.svelte';
 
   /**
-   * The Hub the next run is given, with a way to forget it: an address the user mistyped would
-   * otherwise be tried again on every run.
+   * The address the next run is given, with a way to forget it. It may never have answered (a
+   * mistyped address): the texts promise nothing until the Hub answers there.
    */
   interface Props {
     install: Install;

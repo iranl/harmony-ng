@@ -5,6 +5,7 @@
   import ListRow from '@ui/lib/components/ListRow.svelte';
   import ScreenTitle from '@ui/lib/components/ScreenTitle.svelte';
   import SectionLabel from '@ui/lib/components/SectionLabel.svelte';
+  import SwitchRow from '@ui/lib/components/SwitchRow.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
   import { actionErrorText } from '../lib/messages';
@@ -52,6 +53,12 @@
     <ListRow title={ti('start.python', { version: python.version })} />
   {/if}
 </ListGroup>
+
+<SwitchRow
+  label={ti('start.fresh')}
+  description={ti('start.fresh_hint')}
+  bind:checked={install.startFresh}
+/>
 
 {#if install.setup}
   {#if install.script}

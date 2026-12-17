@@ -24,6 +24,9 @@ const en = {
     python_too_old:
       'Python {version} is too old. Install Python 3.13 or newer from python.org, then open this app again.',
     begin: 'Start',
+    fresh: 'Second-hand Hub: start with no devices or activities',
+    fresh_hint:
+      'Leaves the previous owner’s Logitech setup out of Harmony-NG. Choose it before the first install: it cannot be undone from this app.',
     stopped: 'The install was stopped.',
   },
   steps: {
@@ -47,6 +50,10 @@ const en = {
   run: {
     title: 'Installing Harmony-NG',
     writing: 'The Hub is being written: keep it plugged in.',
+    stopping:
+      'Stopping. The running step is given up to a minute to clean up; writing the Linux 6.18 system is never cut short.',
+    stopping_quit:
+      'Stopping, then the app closes. The running step is given up to a minute to clean up; writing the Linux 6.18 system is never cut short.',
   },
   prompt: {
     submit: 'Continue',
@@ -78,9 +85,9 @@ const en = {
     no_result: 'The installer stopped without saying how the install ended.',
   },
   hub: {
-    address: 'Hub at {address}',
-    resume: 'The next run checks this Hub and skips the steps it already has.',
-    forget: 'Use another Hub',
+    address: 'Hub address for the next run: {address}',
+    resume: 'If the Hub answers at this address, the steps it already has are skipped.',
+    forget: 'Forget this address',
   },
   log: {
     title: 'Debug log',

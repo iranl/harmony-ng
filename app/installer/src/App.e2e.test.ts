@@ -352,7 +352,10 @@ describe('the installer window', () => {
       await screen.findByRole('heading', { name: 'Installing Harmony-NG' }),
     ).toBeInTheDocument();
     // The retry names the Hub the first run reached, so the installer can resume on it.
-    expect(commands(ipc, 'start')).toMatchObject([{ hubIp: null }, { hubIp: '192.0.2.10' }]);
+    expect(commands(ipc, 'start')).toMatchObject([
+      { options: { hubIp: null } },
+      { options: { hubIp: '192.0.2.10' } },
+    ]);
     const steps = screen.getByRole('list', { name: 'Install steps' });
     expect(await within(steps).findAllByText('Skipped')).toHaveLength(4);
     expect(within(steps).getByText('60%')).toBeInTheDocument();
@@ -361,15 +364,18 @@ describe('the installer window', () => {
   it('retries without the Hub once the user says to use another one', async () => {
     const ipc = mockBackend(FAIL_ROOT, RESUME);
     await startInstall();
-    expect(await screen.findByText('Hub at 192.0.2.10')).toBeInTheDocument();
+    expect(await screen.findByText('Hub address for the next run: 192.0.2.10')).toBeInTheDocument();
     expect(screen.getByText('Retry runs the install again.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Use another Hub' }));
-    expect(screen.queryByText('Hub at 192.0.2.10')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Forget this address' }));
+    expect(screen.queryByText('Hub address for the next run: 192.0.2.10')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(
       await screen.findByRole('heading', { name: 'Installing Harmony-NG' }),
     ).toBeInTheDocument();
-    expect(commands(ipc, 'start')).toMatchObject([{ hubIp: null }, { hubIp: null }]);
+    expect(commands(ipc, 'start')).toMatchObject([
+      { options: { hubIp: null } },
+      { options: { hubIp: null } },
+    ]);
   });
 
   it('lists Linux 6.18 before the deploy, and says when a Hub needs it', async () => {
@@ -468,7 +474,7 @@ describe('the installer window', () => {
     expect(ipc.replies.at(-1)).toEqual({ id: 'wifi_setup', cancel: true });
     expect(await screen.findByText('The install was stopped.')).toBeInTheDocument();
     // Stopped before the Hub's address was known: no promise of skipped steps.
-    expect(screen.queryByText(/skips the steps/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/already has are skipped/)).not.toBeInTheDocument();
     // What the installer said when it stopped is shown too.
     expect(await screen.findByText('Cancelled: nothing more was done.')).toBeInTheDocument();
     expect(screen.getByText('Run the install again.')).toBeInTheDocument();
@@ -503,7 +509,7 @@ describe('the installer window', () => {
     expect(ipc.replies.at(-1)).toEqual({ id: 'method', cancel: true });
     expect(await screen.findByText('The install was stopped.')).toBeInTheDocument();
     // Stopped before the Hub's address was known: no promise of skipped steps.
-    expect(screen.queryByText(/skips the steps/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/already has are skipped/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });

@@ -35,14 +35,24 @@
   max={STEP_IDS.length}
   label={ti('steps.label')}
 />
-{#if install.writingHub}
+{#if install.stopping}
+  <!-- A stop can take a minute or more: say why the window has not moved on yet. -->
+  <Banner message={ti(install.stopping === 'quit' ? 'run.stopping_quit' : 'run.stopping')} />
+{:else if install.writingHub}
   <Banner tone="warning" message={ti('run.writing')} />
 {/if}
 
 <StepList steps={install.steps} />
 
 <div class="actions">
-  <Button variant="outlined" onclick={() => install.requestStop()}>{t('actions.cancel')}</Button>
+  <Button
+    variant="outlined"
+    loading={install.stopping !== null}
+    disabled={install.stopping !== null}
+    onclick={() => install.requestStop()}
+  >
+    {t('actions.cancel')}
+  </Button>
 </div>
 
 <p class="announcer" aria-live="polite">{announcement}</p>

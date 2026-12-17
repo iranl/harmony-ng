@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::contract::{parse_line, Event, LineError, Reply, ReplyError};
+use crate::contract::{parse_line, Event, LineError, Reply, ReplyError, StepId, StepStatus};
 use crate::locate::{hide_console, Python};
 use crate::session::Session;
 
@@ -60,7 +60,7 @@ pub trait Run: Send + Sync {
     fn answer(&self, reply: &Reply) -> Result<(), ReplyError>;
     /// Stops the run; it ends with [`Output::Stopped`] unless it sends its own result first.
     fn cancel(&self);
-    /// Stops the run and waits a moment for it, for when the app closes.
+    /// Stops the run as [`Run::cancel`] does and waits for it to end, for when the app closes.
     fn shutdown(&self);
     fn is_running(&self) -> bool;
     /// The last log lines, without the values of secrets.
@@ -70,10 +70,9 @@ pub trait Run: Send + Sync {
 /// How much of a refused line the log keeps.
 const REFUSED_LINE_CHARS: usize = 300;
 
-/// How long a stopped installer has to clean up before it is killed.
-const GRACE: Duration = Duration::from_secs(5);
-/// How long the app waits for it when the app closes.
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+/// How long a stopped installer has to end before it is killed: install_hub.py gives the tool
+/// running at that moment 60 s for its own cleanup, then writes its result.
+pub const GRACE: Duration = Duration::from_secs(70);
 
 /// A program and its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,16 +83,19 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// `python -u script --json [--hub-ip address]`, run from the script's folder, unbuffered and
-    /// in UTF-8. The address lets a new run inspect a Hub it found before, and resume.
-    pub fn python(python: &Python, script: &Path, hub_ip: Option<&str>) -> Self {
+    /// `python -u script --json [--hub-ip address] [--start-fresh]`, run from the script's folder,
+    /// unbuffered and in UTF-8.
+    pub fn python(python: &Python, script: &Path, options: &StartOptions) -> Self {
         let mut args = python.args.clone();
         args.push("-u".into());
         args.push(script.to_string_lossy().into_owned());
         args.push("--json".into());
-        if let Some(address) = hub_ip {
+        if let Some(address) = &options.hub_ip {
             args.push("--hub-ip".into());
-            args.push(address.into());
+            args.push(address.clone());
+        }
+        if options.start_fresh {
+            args.push("--start-fresh".into());
         }
         Launch {
             program: python.program.clone(),
@@ -103,9 +105,30 @@ impl Launch {
     }
 }
 
+/// What the window starts a run with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartOptions {
+    /// The address an earlier result named, so the new run inspects that Hub and resumes.
+    pub hub_ip: Option<String>,
+    /// A second-hand Hub: the deploy leaves the previous owner's devices and activities out.
+    pub start_fresh: bool,
+}
+
 /// Runs the installer as a child process.
 pub struct ProcessInstaller {
     pub launch: Launch,
+    /// How long a stopped run has before it is killed: [`GRACE`], shorter in tests.
+    pub grace: Duration,
+}
+
+impl ProcessInstaller {
+    pub fn new(launch: Launch) -> Self {
+        Self {
+            launch,
+            grace: GRACE,
+        }
+    }
 }
 
 impl Installer for ProcessInstaller {
@@ -121,7 +144,8 @@ impl Installer for ProcessInstaller {
         if let Some(dir) = &self.launch.dir {
             command.current_dir(dir);
         }
-        // Its own process group, so stopping it also stops what it started (ssh...). SIGINT back
+        // Its own process group, so SIGINT reaches its ssh commands too; with --json it starts the
+        // tools in a session of their own and forwards one SIGINT to the running one. SIGINT back
         // to its default: a parent that ignores it (CI runners, some launchers) would pass that on,
         // and Python then never turns SIGINT into the KeyboardInterrupt that lets it clean up.
         #[cfg(unix)]
@@ -149,6 +173,8 @@ impl Installer for ProcessInstaller {
             session: Arc::new(Mutex::new(Session::default())),
             stopped: Arc::new(AtomicBool::new(false)),
             ended: Arc::new(AtomicBool::new(false)),
+            writing_kernel: AtomicBool::new(false),
+            grace: self.grace,
         });
 
         let session = Arc::clone(&run.session);
@@ -166,9 +192,9 @@ impl Installer for ProcessInstaller {
             if matches!(ending, Ending::Refused(_)) {
                 // Stopped as Cancel stops it. stdout stays open, so the script can still say how
                 // it stopped: those lines go to the log only, as the run has already failed.
-                signal(reader.pid, false);
+                reader.interrupt();
                 let run = Arc::clone(&reader);
-                thread::spawn(move || run.kill_after(GRACE));
+                thread::spawn(move || run.kill_after(run.grace()));
                 for line in stdout {
                     lock(&reader.session).record_text(&String::from_utf8_lossy(&line));
                 }
@@ -213,6 +239,9 @@ struct ProcessRun {
     session: Arc<Mutex<Session>>,
     stopped: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
+    /// install_kernel6.py is writing the Linux 6.18 system: nothing kills the run meanwhile.
+    writing_kernel: AtomicBool,
+    grace: Duration,
 }
 
 impl ProcessRun {
@@ -224,6 +253,13 @@ impl ProcessRun {
             match parsed {
                 Ok(event) => {
                     lock(&self.session).record_event(&event);
+                    if let Event::Step(step) = &event {
+                        if step.id == StepId::Kernel6 {
+                            let writing =
+                                matches!(step.status, StepStatus::Start | StepStatus::Progress);
+                            self.writing_kernel.store(writing, Ordering::SeqCst);
+                        }
+                    }
                     let is_result = matches!(event, Event::Result(_));
                     sink(Output::Event { event });
                     if is_result {
@@ -256,21 +292,37 @@ impl ProcessRun {
             return false;
         }
         lock(&self.session).record_text("stopped by the user");
-        signal(self.pid, false);
+        self.interrupt();
         true
     }
 
-    /// Kills the installer if it has not ended within `grace`.
+    /// SIGINT, which install_hub.py turns into a clean stop. Windows has no such signal for a
+    /// process without a console: there the stop is the kill after [`ProcessRun::grace`].
+    fn interrupt(&self) {
+        #[cfg(unix)]
+        signal(self.pid, false);
+    }
+
+    /// How long a stopped run has before it is killed; at once on Windows, where only the kill
+    /// stops it.
+    fn grace(&self) -> Duration {
+        if cfg!(unix) {
+            self.grace
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    /// Kills the installer if it has not ended within `grace`, but never while the Linux 6.18
+    /// system is written: install_hub.py waits for install_kernel6.py to end its step, then ends.
     fn kill_after(&self, grace: Duration) {
         let deadline = Instant::now() + grace;
-        while Instant::now() < deadline {
-            if self.ended.load(Ordering::SeqCst) {
+        while !self.ended.load(Ordering::SeqCst) {
+            if Instant::now() >= deadline && !self.writing_kernel.load(Ordering::SeqCst) {
+                signal(self.pid, true);
                 return;
             }
             thread::sleep(Duration::from_millis(50));
-        }
-        if !self.ended.load(Ordering::SeqCst) {
-            signal(self.pid, true);
         }
     }
 }
@@ -293,13 +345,13 @@ impl Run for RunHandle {
     fn cancel(&self) {
         if self.0.stop() {
             let run = Arc::clone(&self.0);
-            thread::spawn(move || run.kill_after(GRACE));
+            thread::spawn(move || run.kill_after(run.grace()));
         }
     }
 
     fn shutdown(&self) {
         self.0.stop();
-        self.0.kill_after(SHUTDOWN_GRACE);
+        self.0.kill_after(self.0.grace());
     }
 
     fn is_running(&self) -> bool {
@@ -372,6 +424,21 @@ fn signal(pid: u32, hard: bool) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn gives_install_hub_py_time_to_stop_its_tool() {
+        // install_hub.py waits 60 s for the tool it stopped, then writes its result.
+        assert!(GRACE > Duration::from_secs(60));
+        assert_eq!(
+            ProcessInstaller::new(Launch::python(
+                &python(),
+                Path::new("/i.py"),
+                &StartOptions::default()
+            ))
+            .grace,
+            GRACE
+        );
+    }
+
     fn python() -> Python {
         Python {
             program: "py".into(),
@@ -382,7 +449,11 @@ mod tests {
 
     #[test]
     fn starts_the_script_in_json_mode_from_its_folder() {
-        let launch = Launch::python(&python(), Path::new("/b/tools/install_hub.py"), None);
+        let launch = Launch::python(
+            &python(),
+            Path::new("/b/tools/install_hub.py"),
+            &StartOptions::default(),
+        );
         assert_eq!(launch.program, PathBuf::from("py"));
         assert_eq!(
             launch.args,
@@ -392,11 +463,28 @@ mod tests {
     }
 
     #[test]
-    fn names_the_hub_it_found_before() {
-        let launch = Launch::python(&python(), Path::new("install_hub.py"), Some("192.0.2.10"));
+    fn names_the_hub_it_found_before_and_a_fresh_start() {
+        let options = StartOptions {
+            hub_ip: Some("192.0.2.10".into()),
+            start_fresh: true,
+        };
+        let launch = Launch::python(&python(), Path::new("install_hub.py"), &options);
         assert_eq!(
-            &launch.args[launch.args.len() - 2..],
-            ["--hub-ip", "192.0.2.10"]
+            &launch.args[launch.args.len() - 3..],
+            ["--hub-ip", "192.0.2.10", "--start-fresh"]
+        );
+    }
+
+    #[test]
+    fn reads_the_options_the_window_sends() {
+        let options: StartOptions =
+            serde_json::from_str(r#"{"hubIp":null,"startFresh":true}"#).unwrap();
+        assert_eq!(
+            options,
+            StartOptions {
+                hub_ip: None,
+                start_fresh: true
+            }
         );
     }
 }

@@ -10,9 +10,13 @@ use hng_installer::contract::{
     ResultEvent, ResultStatus, StepId, StepStatus,
 };
 use hng_installer::locate::{ask_version, Python};
-use hng_installer::runner::{FailureCode, Installer, Launch, Output, ProcessInstaller, Run};
+use hng_installer::runner::{
+    FailureCode, Installer, Launch, Output, ProcessInstaller, Run, StartOptions,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// The grace period of a stopped run in these tests, instead of the app's 70 s.
+const TEST_GRACE: Duration = Duration::from_secs(3);
 
 fn fake_script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fake_install_hub.py")
@@ -53,12 +57,16 @@ struct Started {
     outputs: Receiver<Output>,
 }
 
-fn start_with(scenario: &str, hub_ip: Option<&str>) -> Started {
+fn start_with(scenario: &str, options: &StartOptions) -> Started {
     ignore_sigint_like_ci();
-    let mut launch = Launch::python(&python(), &fake_script(), hub_ip);
+    let mut launch = Launch::python(&python(), &fake_script(), options);
     launch.args.extend(["--scenario".into(), scenario.into()]);
     let (sender, outputs) = channel();
-    let run = ProcessInstaller { launch }
+    let installer = ProcessInstaller {
+        launch,
+        grace: TEST_GRACE,
+    };
+    let run = installer
         .start(Box::new(move |output| {
             let _ = sender.send(output);
         }))
@@ -67,7 +75,7 @@ fn start_with(scenario: &str, hub_ip: Option<&str>) -> Started {
 }
 
 fn start(scenario: &str) -> Started {
-    start_with(scenario, None)
+    start_with(scenario, &StartOptions::default())
 }
 
 impl Started {
@@ -229,7 +237,11 @@ fn cancels_at_the_wifi_prompt() {
 
 #[test]
 fn resumes_with_skipped_steps_on_the_hub_it_names() {
-    let fake = start_with("resume", Some("192.0.2.10"));
+    let options = StartOptions {
+        hub_ip: Some("192.0.2.10".into()),
+        start_fresh: true,
+    };
+    let fake = start_with("resume", &options);
     let mut skipped = Vec::new();
     loop {
         match fake.next() {
@@ -254,6 +266,8 @@ fn resumes_with_skipped_steps_on_the_hub_it_names() {
     }
     assert_eq!(skipped, [StepId::Wifi, StepId::Root, StepId::Backup]);
     assert_eq!(result(&fake.rest()).status, ResultStatus::Ok);
+    // The fake says on stderr what it was started with.
+    assert!(fake.logged("hub-ip 192.0.2.10, start-fresh True"));
 }
 
 #[test]
@@ -323,7 +337,7 @@ fn stops_at_an_invalid_line_and_logs_it() {
     assert_eq!(*code, FailureCode::InvalidLine);
     assert!(detail.starts_with("invalid line"));
     // The fake sleeps after its bad line: SIGINT ends it, not the kill after the grace period.
-    assert!(asked.elapsed() < Duration::from_secs(4));
+    assert!(asked.elapsed() < TEST_GRACE);
     // The log keeps the first 300 characters of the line.
     let refused = fake
         .run
@@ -362,7 +376,7 @@ fn lets_a_script_say_how_it_stopped_after_a_refused_line() {
     {
         assert!(fake.logged("interrupted (SIGINT)"));
         assert!(fake.logged(r#""type": "result", "status": "cancelled""#));
-        assert!(asked.elapsed() < Duration::from_secs(4));
+        assert!(asked.elapsed() < TEST_GRACE);
     }
 }
 
@@ -379,11 +393,7 @@ fn kills_a_script_that_ignores_sigint_after_a_refused_line() {
         })
     ));
     #[cfg(unix)]
-    assert!(
-        asked.elapsed() >= Duration::from_secs(4),
-        "{:?}",
-        asked.elapsed()
-    );
+    assert!(asked.elapsed() >= TEST_GRACE, "{:?}", asked.elapsed());
     let _ = asked;
 }
 
@@ -439,7 +449,7 @@ fn cancel_lets_the_script_end_with_its_own_result() {
         .as_deref()
         .unwrap()
         .contains("do not restart the Hub"));
-    assert!(asked.elapsed() < Duration::from_secs(4));
+    assert!(asked.elapsed() < TEST_GRACE);
     assert!(!fake.run.is_running());
     assert_eq!(
         fake.run.answer(&Reply::Cancel {
@@ -459,12 +469,31 @@ fn cancel_kills_a_script_that_ignores_sigint_after_the_grace_period() {
     assert_eq!(fake.rest(), vec![Output::Stopped]);
     // Unix waits the grace period first; Windows ends the tree at once.
     #[cfg(unix)]
-    assert!(
-        asked.elapsed() >= Duration::from_secs(4),
-        "{:?}",
-        asked.elapsed()
-    );
+    assert!(asked.elapsed() >= TEST_GRACE, "{:?}", asked.elapsed());
     let _ = asked;
+}
+
+/// install_hub.py waits for install_kernel6.py to end its step, past the grace period: the run is
+/// not killed meanwhile, and ends with the script's own result.
+#[cfg(unix)]
+#[test]
+fn never_kills_the_run_while_the_kernel_is_written() {
+    let fake = start("kernel6_slow_stop");
+    while !matches!(
+        fake.next(),
+        Output::Event { event: Event::Step(step) }
+            if step.id == StepId::Kernel6 && step.status == StepStatus::Progress
+    ) {}
+    let asked = Instant::now();
+    fake.run.cancel();
+    let outputs = fake.rest();
+    assert!(asked.elapsed() > TEST_GRACE, "{:?}", asked.elapsed());
+    assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
+    assert!(outputs.iter().any(|output| matches!(
+        output,
+        Output::Event { event: Event::Step(step) }
+            if step.id == StepId::Kernel6 && step.status == StepStatus::Done
+    )));
 }
 
 #[test]
@@ -476,21 +505,21 @@ fn shutdown_kills_a_script_that_ignores_sigint() {
     assert!(!fake.run.is_running());
 }
 
-/// Closing the app gives the script its grace period: its SIGINT handler runs.
+/// Closing the app stops the run as Cancel does: install_hub.py gets the time to let the tool
+/// clean up and to write its own result.
 #[cfg(unix)]
 #[test]
 fn shutdown_lets_the_script_end_with_its_own_result() {
-    let fake = start("interrupted");
+    let fake = start("deploy_slow_stop");
     while !matches!(
         fake.next(),
-        Output::Event {
-            event: Event::Step(step)
-        } if step.id == StepId::Kernel6
+        Output::Event { event: Event::Step(step) }
+            if step.id == StepId::Deploy && step.status == StepStatus::Start
     ) {}
     fake.run.shutdown();
     let outputs = fake.rest();
     assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
-    assert!(fake.logged("interrupted (SIGINT)"));
+    assert!(fake.logged("starting the Hub's services again"));
 }
 
 #[test]

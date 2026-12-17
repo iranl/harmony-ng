@@ -21,6 +21,9 @@ const es: InstallerCatalog = {
     python_too_old:
       'Python {version} es demasiado antiguo. Instale Python 3.13 o posterior desde python.org y vuelva a abrir esta app.',
     begin: 'Empezar',
+    fresh: 'Hub de segunda mano: empezar sin dispositivos ni actividades',
+    fresh_hint:
+      'Deja fuera de Harmony-NG la configuración Logitech del dueño anterior. Elíjalo antes de la primera instalación: no se puede deshacer desde esta aplicación.',
     stopped: 'La instalación se detuvo.',
   },
   steps: {
@@ -44,6 +47,10 @@ const es: InstallerCatalog = {
   run: {
     title: 'Instalando Harmony-NG',
     writing: 'Se está escribiendo en el Hub: déjelo enchufado.',
+    stopping:
+      'Deteniendo. El paso en curso tiene hasta un minuto para terminar de limpiar; la escritura del sistema Linux 6.18 nunca se interrumpe.',
+    stopping_quit:
+      'Deteniendo; después la aplicación se cierra. El paso en curso tiene hasta un minuto para terminar de limpiar; la escritura del sistema Linux 6.18 nunca se interrumpe.',
   },
   prompt: {
     submit: 'Continuar',
@@ -75,9 +82,9 @@ const es: InstallerCatalog = {
     no_result: 'El instalador se detuvo sin decir cómo terminó la instalación.',
   },
   hub: {
-    address: 'Hub en {address}',
-    resume: 'La próxima ejecución revisa este Hub y omite los pasos que ya tiene.',
-    forget: 'Usar otro Hub',
+    address: 'Dirección del Hub para la próxima ejecución: {address}',
+    resume: 'Si el Hub responde en esta dirección, se omiten los pasos que ya tiene.',
+    forget: 'Olvidar esta dirección',
   },
   log: {
     title: 'Registro de depuración',

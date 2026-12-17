@@ -21,6 +21,9 @@ const nn: InstallerCatalog = {
     python_too_old:
       'Python {version} er for gammal. Installer Python 3.13 eller nyare frå python.org, og opne denne appen på nytt.',
     begin: 'Start',
+    fresh: 'Bruka Hub: start utan einingar eller aktivitetar',
+    fresh_hint:
+      'Held den førre eigaren sitt Logitech-oppsett utanfor Harmony-NG. Vel dette før den første installasjonen: det kan ikkje angrast frå denne appen.',
     stopped: 'Installasjonen vart stoppa.',
   },
   steps: {
@@ -44,6 +47,10 @@ const nn: InstallerCatalog = {
   run: {
     title: 'Installerer Harmony-NG',
     writing: 'Det blir skrive til Huben: la han vere tilkopla.',
+    stopping:
+      'Stoppar. Steget som køyrer, får opptil eitt minutt til å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
+    stopping_quit:
+      'Stoppar, så blir appen lukka. Steget som køyrer, får opptil eitt minutt til å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
   },
   prompt: {
     submit: 'Hald fram',
@@ -75,9 +82,9 @@ const nn: InstallerCatalog = {
     no_result: 'Installasjonsprogrammet stoppa utan å seie korleis installasjonen enda.',
   },
   hub: {
-    address: 'Hub på {address}',
-    resume: 'Neste køyring sjekkar denne Huben og hoppar over stega han allereie har.',
-    forget: 'Bruk ein annan Hub',
+    address: 'Hub-adresse for neste køyring: {address}',
+    resume: 'Viss Huben svarar på denne adressa, blir stega han allereie har, hoppa over.',
+    forget: 'Gløym denne adressa',
   },
   log: {
     title: 'Feilsøkingslogg',

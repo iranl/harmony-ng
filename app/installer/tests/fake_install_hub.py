@@ -5,7 +5,7 @@ It speaks the script's contract (docs/INSTALL_HUB_EVENTS.md: one JSON object per
 answers on stdin) with the script's own prompt ids and value types, and touches nothing: the
 installer app's tests and screenshots run against it, never against a Hub.
 
-    fake_install_hub.py --json [--scenario NAME] [--hub-ip ADDRESS]
+    fake_install_hub.py --json [--scenario NAME] [--hub-ip ADDRESS] [--start-fresh]
 
 The scenario can also come from FAKE_INSTALL_HUB_SCENARIO; FAKE_INSTALL_HUB_DELAY waits that many
 seconds between events, for screenshots. Like install_hub.py, a SIGINT ends the run with a
@@ -36,7 +36,13 @@ SCENARIOS = (
     "deaf",
     "bad_line_in_deploy",
     "deaf_bad_line",
+    "kernel6_slow_stop",
+    "deploy_slow_stop",
 )
+# How long a stopped tool takes to end its step: install_kernel6.py past the tests' grace period,
+# deploy_hub.py within it.
+KERNEL_STOP_SECONDS = 4
+DEPLOY_STOP_SECONDS = 1
 # What the script keeps of a long Hub reply, then " … (+N bytes)".
 REPLY_LIMIT = 2048
 HUB = "192.0.2.10"
@@ -174,6 +180,21 @@ def kernel6_deploy_verify():
     step("verify", "done", "Services run and the web UI answers")
 
 
+def slow_stop(cleanup, seconds, status):
+    """Runs until SIGINT, then ends the step after the tool's cleanup and says the run stopped."""
+    know(HUB)
+    try:
+        time.sleep(60)
+    except KeyboardInterrupt:
+        debug("tool", cleanup)
+        time.sleep(seconds)
+        step(current, status, "Ended its step" if status == "done" else "Stopped")
+        send("result", status="cancelled", **named(),
+             error={"step": current, "code": "interrupted",
+                    "message": "Stopped once the tool had ended its step.", "hint": rerun_hint()})
+        sys.exit(2)
+
+
 def play(scenario, hub_ip):
     know(hub_ip)
     if scenario == "ok":
@@ -239,6 +260,18 @@ def play(scenario, hub_ip):
         skip_done(["wifi", "root", "backup"])
         step("kernel6", "start", "Switching to the Linux 6.18 system")
         time.sleep(60)
+    elif scenario == "kernel6_slow_stop":
+        # As install_hub.py: install_kernel6.py gets no SIGINT and is waited for until it ends its
+        # step, however long that takes.
+        skip_done(["wifi", "root", "backup"])
+        step("kernel6", "start", "Switching to the Linux 6.18 system")
+        step("kernel6", "progress", "Switching to the Linux 6.18 system", percent=40)
+        slow_stop("install_kernel6.py: finishing the kernel write", KERNEL_STOP_SECONDS, "done")
+    elif scenario == "deploy_slow_stop":
+        # As install_hub.py: the deploy gets one SIGINT and a moment to start the services again.
+        skip_done(["wifi", "root", "backup", "kernel6"])
+        step("deploy", "start", "Copying Harmony-NG to the Hub")
+        slow_stop("deploy_hub.py: starting the Hub's services again", DEPLOY_STOP_SECONDS, "failed")
     elif scenario == "deaf":
         # A script that ignores SIGINT: only the kill after the grace period ends it.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -295,8 +328,10 @@ def main():
         default=os.environ.get("FAKE_INSTALL_HUB_SCENARIO", "ok"),
     )
     parser.add_argument("--hub-ip")
+    parser.add_argument("--start-fresh", action="store_true")
     args = parser.parse_args()
-    print(f"fake install_hub: scenario {args.scenario}, hub-ip {args.hub_ip}", file=sys.stderr)
+    print(f"fake install_hub: scenario {args.scenario}, hub-ip {args.hub_ip}, start-fresh {args.start_fresh}",
+          file=sys.stderr)
     try:
         play(args.scenario, args.hub_ip)
     except Failed as error:

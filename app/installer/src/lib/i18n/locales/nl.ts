@@ -21,6 +21,9 @@ const nl: InstallerCatalog = {
     python_too_old:
       'Python {version} is te oud. Installeer Python 3.13 of nieuwer via python.org en open deze app opnieuw.',
     begin: 'Starten',
+    fresh: 'Tweedehands Hub: beginnen zonder apparaten of activiteiten',
+    fresh_hint:
+      'Laat de Logitech-instellingen van de vorige eigenaar buiten Harmony-NG. Kies dit vóór de eerste installatie: in deze app kan het niet ongedaan worden gemaakt.',
     stopped: 'De installatie is gestopt.',
   },
   steps: {
@@ -44,6 +47,10 @@ const nl: InstallerCatalog = {
   run: {
     title: 'Harmony-NG wordt geïnstalleerd',
     writing: 'Er wordt naar de Hub geschreven: laat hem aangesloten.',
+    stopping:
+      'Bezig met stoppen. De lopende stap krijgt tot een minuut om op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
+    stopping_quit:
+      'Bezig met stoppen, daarna sluit de app. De lopende stap krijgt tot een minuut om op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
   },
   prompt: {
     submit: 'Doorgaan',
@@ -75,9 +82,9 @@ const nl: InstallerCatalog = {
     no_result: 'Het installatieprogramma stopte zonder te melden hoe de installatie afliep.',
   },
   hub: {
-    address: 'Hub op {address}',
-    resume: 'De volgende run controleert deze Hub en slaat de stappen over die hij al heeft.',
-    forget: 'Een andere Hub gebruiken',
+    address: 'Hub-adres voor de volgende run: {address}',
+    resume: 'Als de Hub op dit adres antwoordt, worden de stappen die hij al heeft overgeslagen.',
+    forget: 'Dit adres vergeten',
   },
   log: {
     title: 'Foutopsporingslogboek',

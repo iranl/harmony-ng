@@ -106,11 +106,18 @@ export type CommandError =
   | { code: 'no_log' }
   | { code: 'write'; detail: string };
 
+/** What a run is started with. */
+export interface StartOptions {
+  /** The address an earlier result named, so the new run inspects that Hub and resumes. */
+  hubIp: string | null;
+  /** A second-hand Hub: the deploy leaves the previous owner's devices and activities out. */
+  startFresh: boolean;
+}
+
 /** Everything the UI asks of the backend; tests give their own. */
 export interface Backend {
   setup(): Promise<Setup>;
-  /** Starts the installer; `hubIp` names the Hub an earlier run reached, so it resumes. */
-  start(script: string, hubIp: string | null, onOutput: (output: Output) => void): Promise<void>;
+  start(script: string, options: StartOptions, onOutput: (output: Output) => void): Promise<void>;
   answer(reply: Reply): Promise<void>;
   cancel(): Promise<void>;
   exportLog(path: string): Promise<void>;
@@ -134,9 +141,9 @@ export function isCommandError(value: unknown): value is CommandError {
 /** The backend of the desktop app, over Tauri's IPC. */
 export const tauriBackend: Backend = {
   setup: () => invoke<Setup>('setup'),
-  start: (script, hubIp, onOutput) => {
+  start: (script, options, onOutput) => {
     const onOutputChannel = new Channel<Output>(onOutput);
-    return invoke('start', { script, hubIp, onOutput: onOutputChannel });
+    return invoke('start', { script, options, onOutput: onOutputChannel });
   },
   answer: (reply) => invoke('answer', { reply }),
   cancel: () => invoke('cancel'),

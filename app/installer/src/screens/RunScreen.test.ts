@@ -24,6 +24,16 @@ function row(name: string): HTMLElement {
 }
 
 describe('RunScreen', () => {
+  it('says why a stop takes time, and offers no second Cancel meanwhile', async () => {
+    const { backend, install } = await running();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(backend.cancel).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/given up to a minute to clean up/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cancel/ })).toBeDisabled();
+    install.stopping = 'quit';
+    expect(await screen.findByText(/then the app closes/)).toBeInTheDocument();
+  });
+
   it('lists every step with its live status', async () => {
     const { backend } = await running();
     backend.emit(step('detect', 'done'));
