@@ -131,7 +131,7 @@ static const tz_entry_t s_iana_mappings[] = {
     { "America/St_Johns",           "NST3:30NDT,M3.2.0,M11.1.0" },
     { "America/Mexico_City",        "CST6" },
     { "America/Cancun",             "EST5" },
-    { "America/Havana",             "CST5CDT,M3.2.0/0,M11.1.0/1" },
+    { "America/Havana",             "CDT4" }, /* summer time all winter 2026-27; the rule CST5CDT,M3.2.0/0,M11.1.0/1 is right again from 2027-11-07 */
 
     /* Central & South America */
     { "America/Costa_Rica",         "CST6" },

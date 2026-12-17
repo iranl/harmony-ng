@@ -30,7 +30,7 @@ int main(void) {
     /* Places that stopped changing clocks or changed offset, and what the remote makes of them */
     static const char *const fixed[][2] = {
         {"America/Vancouver", "MST7"}, {"America/Edmonton", "CST6"}, {"America/Winnipeg", "EST5"},
-        {"America/Asuncion", "PYT3"}, {"Asia/Almaty", "ALMT-5"},
+        {"America/Asuncion", "PYT3"}, {"Asia/Almaty", "ALMT-5"}, {"America/Havana", "CDT4"},
     };
     for (size_t i = 0; i < sizeof(fixed) / sizeof(fixed[0]); i++) {
         char rf[32];
