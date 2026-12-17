@@ -18,7 +18,8 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
     && "$BUILD_DIR/test_bt_remote_hold"
-# hub_btstack's BLE remote: an RF remote slot's key layer shared through hub_rf (the map's layerSlot)
+# hub_btstack's BLE remote: key layers of its own, and an RF remote slot's shared through hub_rf
+# (the map's layerSlot)
 build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -pthread -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_remote_layer" "$SCRIPT_DIR/test_bt_remote_layer.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
