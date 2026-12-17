@@ -174,11 +174,15 @@ fn runs_a_whole_install_with_its_prompts() {
     assert_eq!(result(&outputs).status, ResultStatus::Ok);
 
     // The fake's own report proves the password reached its stdin...
-    assert!(fake.logged("password of 7 characters"));
+    assert!(
+        fake.logged("password of 7 characters"),
+        "{:#?}",
+        fake.run.log()
+    );
     // ...and the log never holds it.
     assert!(fake.run.log().iter().all(|line| !line.contains("hunter2")));
     // stderr is kept in the log too.
-    assert!(fake.logged("scenario ok"));
+    assert!(fake.logged("scenario ok"), "{:#?}", fake.run.log());
 }
 
 #[test]
@@ -267,7 +271,11 @@ fn resumes_with_skipped_steps_on_the_hub_it_names() {
     assert_eq!(skipped, [StepId::Wifi, StepId::Root, StepId::Backup]);
     assert_eq!(result(&fake.rest()).status, ResultStatus::Ok);
     // The fake says on stderr what it was started with.
-    assert!(fake.logged("hub-ip 192.0.2.10, start-fresh True"));
+    assert!(
+        fake.logged("hub-ip 192.0.2.10, start-fresh True"),
+        "{:#?}",
+        fake.run.log()
+    );
 }
 
 #[test]
@@ -311,7 +319,7 @@ fn passes_debug_lines_on_with_their_source() {
         .iter()
         .any(|log| log.message.ends_with("(+2051 bytes)")));
     // And the run's log keeps every one of them.
-    assert!(fake.logged("cat /proc/mtd"));
+    assert!(fake.logged("cat /proc/mtd"), "{:#?}", fake.run.log());
 }
 
 #[test]
@@ -369,13 +377,21 @@ fn lets_a_script_say_how_it_stopped_after_a_refused_line() {
             event: Event::Result(_)
         }
     )));
-    assert!(fake.logged(r#"refused line: {"v": 1, "type": "prompt", "id": "icons""#));
+    assert!(
+        fake.logged(r#"refused line: {"v": 1, "type": "prompt", "id": "icons""#),
+        "{:#?}",
+        fake.run.log()
+    );
     // Its SIGINT handler ran to the end: stdout stayed open for its failed step and its result,
     // and it ended by itself, not by the kill after the grace period.
     #[cfg(unix)]
     {
-        assert!(fake.logged("interrupted (SIGINT)"));
-        assert!(fake.logged(r#""type": "result", "status": "cancelled""#));
+        assert!(fake.logged("interrupted (SIGINT)"), "{:#?}", fake.run.log());
+        assert!(
+            fake.logged(r#""type": "result", "status": "cancelled""#),
+            "{:#?}",
+            fake.run.log()
+        );
         assert!(asked.elapsed() < TEST_GRACE);
     }
 }
@@ -519,7 +535,11 @@ fn shutdown_lets_the_script_end_with_its_own_result() {
     fake.run.shutdown();
     let outputs = fake.rest();
     assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
-    assert!(fake.logged("starting the Hub's services again"));
+    assert!(
+        fake.logged("starting the Hub's services again"),
+        "{:#?}",
+        fake.run.log()
+    );
 }
 
 #[test]
@@ -543,7 +563,11 @@ fn relays_a_tool_question_by_its_kind_alone() {
     fake.reply("tool_confirm", AnswerValue::Bool(false));
     let outputs = fake.rest();
     assert_eq!(result(&outputs).status, ResultStatus::Ok);
-    assert!(fake.logged("tool_confirm answered no"));
+    assert!(
+        fake.logged("tool_confirm answered no"),
+        "{:#?}",
+        fake.run.log()
+    );
 }
 
 #[test]
@@ -559,9 +583,17 @@ fn sends_the_fallback_wifi_password_but_never_logs_it() {
     fake.reply("fallback_wifi_password", text("s3cret!"));
     let outputs = fake.rest();
     assert_eq!(result(&outputs).status, ResultStatus::Ok);
-    assert!(fake.logged("password of 7 characters"));
+    assert!(
+        fake.logged("password of 7 characters"),
+        "{:#?}",
+        fake.run.log()
+    );
     assert!(fake.run.log().iter().all(|line| !line.contains("s3cret!")));
-    assert!(fake.logged(r#"{"id":"fallback_wifi_password","value":"(hidden)"}"#));
+    assert!(
+        fake.logged(r#"{"id":"fallback_wifi_password","value":"(hidden)"}"#),
+        "{:#?}",
+        fake.run.log()
+    );
 }
 
 #[test]
