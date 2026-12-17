@@ -128,8 +128,8 @@ typedef struct {
     char icon_path[128];
 } activity_item_t;
 
-#define MAX_ACTIVITIES 16
-#define MAX_RF_ACTIVITIES 16
+#define MAX_ACTIVITIES    RF_MAX_ACTIVITIES
+#define MAX_RF_ACTIVITIES RF_MAX_ACTIVITIES
 #define MAX_RF_DEVICES    RF_MAX_DEVICES
 #define MAX_RF_BUTTONS    RF_BUTTON_LIST_MAX   /* rf_proto.h: the most a push can carry */
 #define MAX_RF_STEPS      64
