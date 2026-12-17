@@ -21,6 +21,7 @@ import {
   tv,
 } from '../../test/fixtures/remote';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
+import { holdNextCall } from '../../test/mock-hub-http';
 import { HOLD_BEAT_MS, REPEAT_DELAY_MS } from './key-press';
 import { activityDevices, bindKeys } from './keys';
 import { defaultOnScreenKeys } from './layout';
@@ -57,6 +58,7 @@ function setup({
     return post(path, body);
   });
   const inventory = new InventoryStore(harness.http as unknown as InventoryHttp, harness.hub);
+  const router = createRouter();
   render(RemoteScreen, {
     props: {
       control: harness.control,
@@ -66,13 +68,13 @@ function setup({
       http: harness.http as unknown as HubHttpClient,
     },
     // The on-screen buttons editor holds unsaved changes against leaving the page.
-    context: routerContext(createRouter()),
+    context: routerContext(router),
   });
   const sends = () =>
     harness.http.post.mock.calls
       .filter(([path]) => path === '/api/ir-send')
       .map(([, body]) => body as { command: string; action?: string });
-  return { ...harness, sends, user: userEvent.setup() };
+  return { ...harness, router, sends, user: userEvent.setup() };
 }
 
 describe('RunningRemote', () => {
@@ -912,12 +914,7 @@ describe('the on-screen buttons editor', () => {
     });
     expect(screen.getByRole('button', { name: 'Turn off' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeDisabled();
-    let answer: (value: unknown) => void = () => undefined;
-    const post = http.post.getMockImplementation()!;
-    http.post.mockImplementationOnce(async (path: string, body?: unknown) => {
-      await new Promise((done) => (answer = done));
-      return post(path, body);
-    });
+    const answer = holdNextCall(http.post);
 
     await user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
     await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
@@ -926,7 +923,7 @@ describe('the on-screen buttons editor', () => {
     await vi.waitFor(() => expect(saved(http)).toHaveLength(1));
     await user.click(within(editor()).getByRole('button', { name: 'More for TV power' }));
     await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
-    answer(undefined);
+    answer();
 
     // Once it answers, the removal is still to save: Take the Hub's back is on again.
     const restore = within(editor()).getByRole('button', { name: 'Take the Hub’s back' });
@@ -936,6 +933,31 @@ describe('the on-screen buttons editor', () => {
       layouts: { activity_1101: { grid: gridOf(toggle, tvPower) } },
     });
     expect(rows()).toEqual(['Lamp Lamp › Toggle']);
+  });
+
+  it('keeps Done off while the Hub saves, then closes without asking', async () => {
+    const { http, router, user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower, toggle) } },
+    });
+    const answer = holdNextCall(http.post);
+
+    await user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    await vi.waitFor(() => expect(saved(http)).toHaveLength(1));
+    // The changes are on their way: Done would offer to discard them.
+    const done = within(editor()).getByRole('button', { name: 'Done' });
+    expect(done).toBeDisabled();
+    // Leaving the page waits for the save.
+    expect(router.saving).toBe(true);
+
+    answer();
+    await vi.waitFor(() => expect(done).toBeEnabled());
+    expect(router.saving).toBe(false);
+    await user.click(done);
+    expect(screen.queryByRole('alertdialog', { name: 'Discard changes?' })).toBeNull();
+    expect(await findKeypad()).toBeInTheDocument();
   });
 
   it('asks before leaving unsaved changes, and offers no editing to the user role', async () => {

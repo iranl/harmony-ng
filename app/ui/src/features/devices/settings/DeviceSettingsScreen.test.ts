@@ -9,7 +9,7 @@ import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { pluginsFixture } from '../../../test/fixtures/plugins';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import DeviceSettingsScreen from './DeviceSettingsScreen.svelte';
 
 const plugged: Device = {
@@ -85,6 +85,19 @@ afterEach(() => {
 });
 
 describe('DeviceSettingsScreen', () => {
+  it('waits for the save before leaving, without asking', async () => {
+    const { http, router } = setup('2001');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), ' 2');
+    const answer = holdNextCall(http.post);
+    await userEvent.click(save());
+    await router.navigate('/devices');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/devices'));
+  });
+
   it('saves only what changed, then shows what the Hub stored', async () => {
     const { http, inventoryHttp, snackbar } = setup('2001');
     const name = await screen.findByRole('textbox', { name: 'Name' });

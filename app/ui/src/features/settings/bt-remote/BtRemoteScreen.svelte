@@ -90,7 +90,7 @@
   // The screen follows the list it opened with: the shell never passes another one.
   // svelte-ignore state_referenced_locally
   inventory.follow();
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { saving: () => saving });
 
   const deviceName = (id: string) =>
     devices.find((device) => device.id === id)?.name ?? t('b25.missing', { id });

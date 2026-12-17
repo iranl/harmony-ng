@@ -45,7 +45,8 @@
     country: string | undefined;
     hubId: string | undefined;
     mdns: boolean;
-    onsaved: (notice?: MoveNotice) => void;
+    /** Reads the network again; the save counts as running until the forms show what it stored. */
+    onsaved: (notice?: MoveNotice) => Promise<void>;
   }
 
   let { http, ssid, fallbacks, country, hubId, mdns, onsaved }: Props = $props();
@@ -64,7 +65,7 @@
   const firstError = $derived(Object.values(errors)[0]);
   const dirty = $derived(wifiDirty(form, savedSsid));
   const countryChanged = $derived(storedCountry !== undefined && selectedCountry !== storedCountry);
-  guardUnsavedChanges(() => dirty || countryChanged);
+  guardUnsavedChanges(() => dirty || countryChanged, { saving: () => running !== null });
 
   // A new network gives the Hub another address: its mDNS name follows it.
   const addresses = $derived(hubAddresses({ hubId, mdns }));
@@ -111,7 +112,7 @@
           { ssid: form.ssid },
         ),
       );
-      onsaved(
+      await onsaved(
         mode === 'save'
           ? undefined
           : {
@@ -126,7 +127,7 @@
       );
     } catch (error) {
       if (mode !== 'save' && error instanceof HubError && error.status === null) {
-        onsaved({ message: t('network.notice_no_answer', { ssid: form.ssid }), addresses });
+        await onsaved({ message: t('network.notice_no_answer', { ssid: form.ssid }), addresses });
       } else {
         // The Hub went back to its network: the form keeps what was typed.
         appSnackbar().show(t('network.wifi_failed', { error: errorMessage(error) }));
@@ -160,7 +161,7 @@
     try {
       await forgetWifi(http, name);
       appSnackbar().show(t('network.forgotten', { ssid: name }));
-      onsaved();
+      await onsaved();
     } catch (error) {
       appSnackbar().show(t('network.forget_failed', { error: errorMessage(error) }));
     }

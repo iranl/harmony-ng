@@ -11,7 +11,7 @@ import type { HubSettings } from '../../../lib/services/types';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
 import { HubUpdate } from '../../update/hub-update.svelte';
 import HubScreen from './HubScreen.svelte';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 
 /** A Hub that stores what it is sent, trimmed as `POST /api/settings` answers it. */
 function fakeHub(stored: HubSettings = { ...hubSettingsFixture }) {
@@ -34,7 +34,9 @@ function renderScreen(http: ReturnType<typeof fakeHub>['http']) {
     hub: { rfStatus: null, configChanged: null, staleFiles: [], markFresh: vi.fn() },
     update: new HubUpdate(http, new LocalStorageStore(null), { show: vi.fn() }),
   };
-  render(HubScreen, { props, context: routerContext(createRouter()) });
+  const router = createRouter();
+  render(HubScreen, { props, context: routerContext(router) });
+  return router;
 }
 
 const save = () => screen.getByRole('button', { name: 'Save' });
@@ -64,6 +66,20 @@ describe('HubScreen', () => {
     } finally {
       await setLocale('en');
     }
+  });
+
+  it('waits for the save before leaving, without asking', async () => {
+    const { http } = fakeHub();
+    const router = renderScreen(http);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Hub name' }), ' 2');
+    const answer = holdNextCall(http.post);
+    await userEvent.click(save());
+    await router.navigate('/remote');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/remote'));
   });
 
   it('saves only what changed, then shows what the Hub stored', async () => {
