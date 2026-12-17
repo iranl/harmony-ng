@@ -143,6 +143,9 @@ def build(name, cfg, out_root, builder, themes=THEMES):
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
     shutil.copy(os.path.join(src_dir, "theme.json"), out)
+    wallpaper = os.path.join(src_dir, "wallpaper.png")
+    if os.path.isfile(wallpaper):
+        shutil.copy(wallpaper, out)
     builder.used = set()
 
     for role, f in sources.get("fonts", {}).items():

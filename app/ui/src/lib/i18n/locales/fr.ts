@@ -1476,6 +1476,7 @@ const fr: Catalog = {
     night_start: 'Début de la nuit',
     night_end: 'Fin de la nuit',
     theme: 'Thème',
+    theme_on_remote: 'Défini sur la télécommande',
     theme_classic: 'Classique',
     theme_dark: 'Sombre',
     theme_light: 'Clair',

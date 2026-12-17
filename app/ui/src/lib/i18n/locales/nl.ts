@@ -1468,6 +1468,7 @@ const nl: Catalog = {
     night_start: 'Nacht begint',
     night_end: 'Nacht eindigt',
     theme: 'Thema',
+    theme_on_remote: 'Ingesteld op de afstandsbediening',
     theme_classic: 'Klassiek',
     theme_dark: 'Donker',
     theme_light: 'Licht',

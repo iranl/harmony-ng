@@ -377,7 +377,7 @@ void handle_screen_touch_tap(int x, int y) {
         pthread_mutex_lock(&g_render_mutex); /* measures text with the theme fonts, which a theme change frees */
         header_layout(&l);
         pthread_mutex_unlock(&g_render_mutex);
-        if (x < HDR_GEAR_W) {
+        if (!ui_footer_visible() && x < HDR_GEAR_W) {
             ui_menu_open();
             render_screen();
         } else if (x >= l.link_x - 4 && x < l.link_x + l.link_w + 4) {
@@ -393,15 +393,22 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     }
 
+    if (g_theme.footer_navigation && is_tap && stock_footer_tap(x, y)) {
+        render_screen();
+        return;
+    }
     /* Left to right goes back along the primary pages, right to left advances
      * (activities -> commands -> number pad -> favorites -> device browser -> settings) */
     if (!is_tap && abs(dx) >= h_thresh && abs(dx) >= (abs(dy) * 3 / 2) && y < FB_HEIGHT) {
         if (dx > 0 && ui_go_back()) render_screen();
         else if (dx < 0) {
             bool changed = false;
-            if (g_current_view == VIEW_ACTIVITIES) {
+            if (g_theme.footer_navigation && g_current_view != VIEW_NOT_PAIRED) {
+                /* Original uses the footer and menu for pages beyond the keypad. */
+                if (g_current_view == VIEW_ACTIVITIES) changed = ui_open_running_activity();
+                else if (g_current_view == VIEW_DEVICES) changed = numpad_open();
+            } else if (g_current_view == VIEW_ACTIVITIES) {
                 if (!ui_open_running_activity()) {
-                    ui_clear_activity_confirm();
                     open_device_browser();
                 }
                 changed = true;
@@ -477,10 +484,13 @@ void handle_screen_touch_tap(int x, int y) {
             show_notice("Remote not paired - pair first", 2500);
             return;
         }
-        if ((x < FB_WIDTH / 2 || g_home_key_activities) && has_configured_activities()) {
+        if ((x < FB_WIDTH / 2 || home_opens_activities()) && has_configured_activities()) {
             printf("[*] Capacitive tap: Activities (x=%d, y=%d)\n", x, y);
-            home_select_running();
-            g_current_view = VIEW_ACTIVITIES;
+            if (g_theme.footer_navigation) stock_go_home();
+            else {
+                home_select_running();
+                g_current_view = VIEW_ACTIVITIES;
+            }
         } else {
             printf("[*] Capacitive tap: Devices (x=%d, y=%d)\n", x, y);
             open_device_browser();
@@ -642,9 +652,11 @@ void handle_navigation_key(int code, int value) {
             return;
         }
         ui_menu_close();
-        bool activities = g_home_key_activities && has_configured_activities();
+        bool activities = home_opens_activities() && has_configured_activities();
         printf("[*] Capacitive key pressed: %s (code=102)\n", activities ? "Activities" : "Devices");
-        if (activities) {
+        if (activities && g_theme.footer_navigation) {
+            stock_go_home();
+        } else if (activities) {
             g_current_view = VIEW_ACTIVITIES;
             home_select_running();
         } else {
@@ -669,12 +681,14 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity > 0) ? g_selected_activity - 1 : count - 1;
-                if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
+                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
+                else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(-1);
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_NUMPAD) {
-                g_numpad_sel = (g_numpad_sel + NUMPAD_KEYS - 1) % NUMPAD_KEYS;
+                do { g_numpad_sel = (g_numpad_sel + NUMPAD_KEYS - 1) % NUMPAD_KEYS; }
+                while(g_theme.telephone_keypad && (g_numpad_sel==9 || g_numpad_sel==11));
             } else if (g_current_view == VIEW_FAVORITES) {
                 int count = get_active_btn_count(RF_CTYPE_FAVORITE);
                 if (count > 0) g_fav_sel = (g_fav_sel > 0) ? g_fav_sel - 1 : count - 1;
@@ -701,12 +715,14 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity < count - 1) ? g_selected_activity + 1 : 0;
-                if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
+                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
+                else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(1);
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_NUMPAD) {
-                g_numpad_sel = (g_numpad_sel + 1) % NUMPAD_KEYS;
+                do { g_numpad_sel = (g_numpad_sel + 1) % NUMPAD_KEYS; }
+                while(g_theme.telephone_keypad && (g_numpad_sel==9 || g_numpad_sel==11));
             } else if (g_current_view == VIEW_FAVORITES) {
                 int count = get_active_btn_count(RF_CTYPE_FAVORITE);
                 if (count > 0) g_fav_sel = (g_fav_sel < count - 1) ? g_fav_sel + 1 : 0;

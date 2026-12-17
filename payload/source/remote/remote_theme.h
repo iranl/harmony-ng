@@ -57,6 +57,10 @@ typedef struct {
     const font_aa_t *font_title_large;
     const font_aa_t *font_title_xlarge;
     theme_layout_t layout;
+    /* Navigation geometry stays stable across automatic colour changes. */
+    bool footer_navigation;
+    bool telephone_keypad;
+    bool flat_rows;
     char wallpaper[96];        /* remote path of the wallpaper; empty: Classic's; "none": pal.bg */
     uint8_t line_art[3];       /* RGB the dark pixels of stock line art are drawn in: near-white on
                                   dark themes, dark on light ones (theme.json "line_art") */
@@ -70,6 +74,7 @@ extern theme_t g_theme;
 void theme_load(const char *name);
 
 /* Scales the loaded theme fonts for Normal (0), Large (1), Extra-Large (2) display. */
+const font_aa_t *theme_keypad_font(void);
 void theme_apply_font_size(int font_size);
 
 /* The name of the theme after the current one: Classic, then the themes in THEME_DIR in

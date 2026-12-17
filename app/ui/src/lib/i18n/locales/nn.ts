@@ -1459,6 +1459,7 @@ const nn: Catalog = {
     night_start: 'Natta startar',
     night_end: 'Natta sluttar',
     theme: 'Tema',
+    theme_on_remote: 'Valt på fjernkontrollen',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',

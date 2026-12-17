@@ -2,35 +2,53 @@
  * The menu opens from the gear at the left of the status bar, or from a long press of the
  * Activities key, and holds actions that have no physical key. */
 #include "remote_ui.h"
+#include "remote_ui_scroll.h"
 #include "remote_fb.h"
 #include "remote_config.h"
 
 #include <stdio.h>
 #include <string.h>
 
-typedef enum { MENU_HELP, MENU_SETTINGS } menu_item_t;
+typedef enum { MENU_HELP, MENU_SETTINGS, MENU_DEVICES, MENU_EDIT, MENU_SLEEP, MENU_FAVORITES } menu_item_t;
 
 #define MENU_X     4
 #define MENU_Y     36
 #define MENU_W     150
 #define MENU_ROW_H 34
-#define MENU_MAX   4
+#define MENU_MAX   6
 
 static int menu_items(menu_item_t *out) {
     int n = 0;
     if (remote_activity_running()) out[n++] = MENU_HELP;
+    if (g_theme.footer_navigation) out[n++] = MENU_DEVICES;
     out[n++] = MENU_SETTINGS;
+    if (g_theme.footer_navigation) {
+        out[n++] = MENU_EDIT;
+        out[n++] = MENU_SLEEP;
+        if (activity_favorites_enabled()) out[n++] = MENU_FAVORITES;
+    }
     return n;
 }
 
+int ui_menu_item_count(void) {
+    menu_item_t items[MENU_MAX];
+    return menu_items(items);
+}
+
+static int saved_list_offset;
+
 void ui_menu_open(void) {
+    if(g_theme.footer_navigation && !g_menu_open)saved_list_offset=list_scroll_offset();
     g_menu_open = true;
     g_menu_sel = 0;
+    if(g_theme.footer_navigation)list_scroll_to(0);
     g_screen_dirty = true;
 }
 
 void ui_menu_close(void) {
+    bool was_open=g_menu_open;
     g_menu_open = false;
+    if(g_theme.footer_navigation && was_open)list_scroll_to(saved_list_offset);
     g_screen_dirty = true;
 }
 
@@ -40,6 +58,11 @@ static void menu_activate(int idx) {
     ui_menu_close();
     if (idx < 0 || idx >= n) return;
     switch (items[idx]) {
+        case MENU_DEVICES: open_device_browser(); break;
+        case MENU_SLEEP: ui_sleep_open(); break;
+        case MENU_FAVORITES: favorites_open(); break;
+        case MENU_EDIT:
+            show_notice(tr(STR_EDIT_WEBUI_NOTICE),3000);break;
         case MENU_HELP:
             ui_help_start();
             break;
@@ -55,6 +78,28 @@ static void menu_activate(int idx) {
 void render_menu(void) {
     menu_item_t items[MENU_MAX];
     int n = menu_items(items);
+    if (g_theme.footer_navigation) {
+        static const remote_str_id_t labels[] = {
+            [MENU_HELP] = STR_HELP, [MENU_DEVICES] = STR_DEVICES, [MENU_SETTINGS] = STR_SETTINGS,
+            [MENU_EDIT] = STR_EDIT_WEBUI, [MENU_SLEEP] = STR_SLEEP_TIMER, [MENU_FAVORITES] = STR_FAVORITES
+        };
+        fb_fill_rect(0,0,240,320,0x1b53);fb_fill_rect(0,0,240,36,0x120c);
+        fb_draw_text_aa(8,8,tr(STR_ORIGINAL_MENU),RGB_WHITE,&g_font_title);
+        fb_draw_text_aa(213,8,"X",RGB_WHITE,&g_font_title);
+        int off=list_scroll_offset(); fb_clip_rows(38,320);
+        for(int i=0;i<n;i++) {
+            int y=38+i*54-off;
+            if(y+54<=38 || y>=320)continue;
+            if (i == g_menu_sel)
+                fb_fill_rect(0, y, 4, 53, RGB_WHITE);
+            char fit[128];
+            fb_draw_text_aa(14, y + (54 - g_font_title.height) / 2,
+                            fb_fit_text_aa(fit, sizeof(fit), tr(labels[items[i]]), &g_font_title, FB_WIDTH - 28),
+                            RGB_WHITE, &g_font_title);
+            fb_fill_rect(8,y+53,224,1,0x5497);
+        }
+        fb_clip_reset();return;
+    }
     int h = n * MENU_ROW_H + 4;
     fb_fill_rect(MENU_X, MENU_Y, MENU_W, h, RGB_CARD);
     fb_draw_rect(MENU_X, MENU_Y, MENU_W, h, RGB_TEAL);
@@ -72,6 +117,7 @@ void render_menu(void) {
                 icon = "/opt/luadraws/appscommon/asset/footer/settings.png";
                 label = tr(STR_SETTINGS);
                 break;
+            default: break;
         }
         if (!blit_png_file(MENU_X + 8, y + 6, 22, 22, icon)) {
             if (items[i] == MENU_SETTINGS) fb_draw_cog(MENU_X + 19, y + 17, RGB_WHITE);
@@ -101,6 +147,7 @@ bool ui_menu_handle_key(int code) {
         default:
             return false;
     }
+    if(g_theme.footer_navigation && g_menu_open)list_scroll_reveal(get_monotonic_ms());
     render_screen();
     return true;
 }
@@ -109,6 +156,11 @@ bool ui_menu_handle_key(int code) {
 void ui_menu_handle_tap(int x, int y) {
     menu_item_t items[MENU_MAX];
     int n = menu_items(items);
+    if(g_theme.footer_navigation) {
+        if(y<38){if(x>=195)ui_menu_close();}
+        else {int idx=list_item_at(x,y);if(idx>=0)menu_activate(idx);}
+        render_screen();return;
+    }
     int row = (y - MENU_Y - 2) / MENU_ROW_H;
     if (x >= MENU_X && x < MENU_X + MENU_W && y >= MENU_Y + 2 && row < n) {
         menu_activate(row);

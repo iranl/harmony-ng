@@ -312,7 +312,14 @@ extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
 extern bool g_physical_nav_enabled;
 extern bool g_cap_buttons_enabled;
+/* Local interface preference; never changes RF command mappings. */
 extern bool g_home_key_activities;
+extern bool g_original_home_activities;
+
+/* Switching interfaces keeps each Home destination, including its own default. */
+static inline bool home_opens_activities(void) {
+    return g_theme.footer_navigation ? g_original_home_activities : g_home_key_activities;
+}
 extern int g_haptic_ms;
 extern int g_touch_sensitivity;
 extern uint64_t g_last_switch_completed_ms;

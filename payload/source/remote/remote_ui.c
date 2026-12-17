@@ -89,6 +89,87 @@ static void draw_stopwatch(int x, int base, uint16_t col) {
     fb_fill_rect(cx, top + 5, 3, 1, col);       /* and to the right */
 }
 
+void stock_label(int x,int y,int w,int h,const char *label,uint16_t color) {
+    const font_aa_t *f=&g_font_title;
+    char first[128],second[128];
+    if(fb_text_width_aa(label,f)<=w) {
+        fb_draw_text_aa(x,y+(h-f->height)/2,label,color,f);return;
+    }
+    snprintf(first,sizeof(first),"%s",label);
+    char *split=NULL;
+    for(char *p=first;*p;p++)if(*p==' ') {
+        *p=0;bool fits=fb_text_width_aa(first,f)<=w;*p=' ';
+        if(fits)split=p;else break;
+    }
+    if (!split || 2 * f->height + 2 >= h) {
+        fb_draw_text_aa(x,y+(h-f->height)/2,fb_fit_text_aa(first,sizeof(first),label,f,w),color,f);return;
+    }
+    *split=0;
+    fb_fit_text_aa(second,sizeof(second),label+(split-first)+1,f,w);
+    int top=y+(h-2*f->height-2)/2;
+    fb_draw_text_aa(x,top,first,color,f);fb_draw_text_aa(x,top+f->height+2,second,color,f);
+}
+
+static void render_footer_title(const header_layout_t *l) {
+    const font_aa_t *font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    char title[64], fit[64];
+    snprintf(title,sizeof(title),"%s",tr(STR_ACTIVITIES));
+    if (g_current_view == VIEW_DEVICES) {
+        for (int i=0; i<g_activity_count; i++)
+            if (!strcmp(g_activities[i].id, g_active_activity_id)) snprintf(title,sizeof(title),"%s",g_activities[i].name);
+    } else if (g_current_view == VIEW_NUMPAD) snprintf(title,sizeof(title),"123");
+    else if (g_current_view == VIEW_DEVICE_BROWSER) snprintf(title,sizeof(title),"%s",tr(STR_DEVICES));
+    else if (g_current_view == VIEW_GESTURES) snprintf(title,sizeof(title),"%s",tr(STR_ORIGINAL_GESTURE_PAGE));
+    else if (g_current_view == VIEW_FAVORITES) snprintf(title,sizeof(title),"%s",tr(STR_FAVORITES));
+    else if (g_current_view == VIEW_SETTINGS) snprintf(title,sizeof(title),"%s",tr(STR_SETTINGS));
+    int right = l->update_x >= 0 ? l->update_x : l->sleep_x >= 0 ? l->sleep_x : l->link_x;
+    if (right > 10 + fb_text_width_aa("...", font))
+        fb_draw_text_aa(5, HDR_Y, fb_fit_text_aa(fit, sizeof(fit), title, font, right - 10), RGB_WHITE, font);
+    int current = -1;
+    int count = ui_top_nav_pages(NULL, 0, &current);
+    if (count > 1 && current >= 0)
+        for (int i = 0; i < count; ++i)
+            fb_fill_rect((FB_WIDTH - 4) / 2 + (2*i - count + 1)*6, 29, 4, 4,
+                         i == current ? RGB_WHITE : RGB_DIVIDER);
+}
+
+void stock_go_home(void) {
+    ui_menu_close();
+    g_current_view=VIEW_ACTIVITIES;
+    home_scroll_cancel(); list_scroll_cancel(); list_scroll_to(0);
+}
+
+bool ui_footer_visible(void) {
+    return g_theme.footer_navigation &&
+        (g_current_view == VIEW_ACTIVITIES || g_current_view == VIEW_DEVICES ||
+         g_current_view == VIEW_NUMPAD || g_current_view == VIEW_DEVICE_BROWSER);
+}
+
+void render_stock_footer(void) {
+    if (!ui_footer_visible()) return;
+    fb_fill_rect(0,STOCK_FOOTER_Y,240,28,g_theme.pal.header);
+    if(!blit_png_file(14,294,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
+        fb_draw_rect(19,297,12,18,RGB_WHITE);
+    if (!blit_png_file(110,300,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
+        fb_draw_text_aa(113,296,"^",RGB_WHITE,&g_font_title);
+    if (!blit_png_file(204,294,24,24,"/opt/luadraws/appscommon/asset/footer/menu.png"))
+        for(int i=0;i<3;i++)fb_fill_rect(207,298+i*6,20,2,RGB_WHITE);
+}
+
+bool stock_footer_tap(int x,int y) {
+    if (!ui_footer_visible() || y < ui_content_bottom() || y >= FB_HEIGHT ||
+        x < 0 || x >= FB_WIDTH) return false;
+    if (footer_gesture_area(x, y)) {
+        if (!gestures_open()) show_notice(tr(STR_NO_GESTURES), 1500);
+    } else if (x < FB_WIDTH / 3) {
+        if (g_current_view == VIEW_DEVICE_BROWSER) stock_go_home();
+        else open_device_browser();
+    } else {
+        ui_menu_open();
+    }
+    return true;
+}
+
 /* Four-pixel digits plus a one-pixel gap: even 100% fits the 21px icon slot.
  * Keep this independent of theme/list font scaling so link warnings retain their width. */
 static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
@@ -111,14 +192,20 @@ static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
 }
 
 void render_header(void) {
-    if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
+    bool footer = ui_footer_visible();
+    if (footer) {
         fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
-    }
+    } else {
+        if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
+            fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
+        }
 
-    uint16_t gear_col = g_menu_open ? RGB_TEAL : RGB_WHITE;
-    if (g_menu_open) fb_fill_rect(2, 3, HDR_GEAR_W - 4, 28, RGB_CARD_SEL);
-    if (!blit_png_file(6, 6, 22, 22, "/opt/luadraws/appscommon/asset/footer/settings.png")) {
-        fb_draw_cog(17, 17, gear_col);
+        uint16_t gear_col = g_menu_open ? RGB_TEAL : RGB_WHITE;
+        if (g_menu_open) fb_fill_rect(2, 3, HDR_GEAR_W - 4, 28, RGB_CARD_SEL);
+        if (!blit_png_file(6, 6, 22, 22, "/opt/luadraws/appscommon/asset/footer/settings.png")) {
+            fb_draw_cog(17, 17, gear_col);
+        }
+
     }
 
     read_remote_battery();
@@ -194,16 +281,19 @@ void render_header(void) {
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
     fb_draw_text_aa(FB_WIDTH - 4 - fb_text_width_aa(time_str, hdr_font), HDR_Y, time_str, RGB_WHITE, hdr_font);
 
-    render_activity_page_dots(&l);
+    if (footer) render_footer_title(&l);
+    else render_activity_page_dots(&l);
     fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
 }
 
 int ui_screen_btn_row_h(void) {
+    if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;
     return h < 40 ? 40 : h;
 }
 
 int ui_list_row_h(void) {
+    if (g_theme.footer_navigation) return STOCK_ROW_PITCH - LIST_ROW_GAP;
     int h = g_font_main.height + 19;
     return h < LIST_ROW_H ? LIST_ROW_H : h;
 }
@@ -231,10 +321,9 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
         if (running) {
             list[n++] = VIEW_DEVICES;
             if (activity_numpad_enabled()) list[n++] = VIEW_NUMPAD;
-            if (activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
+            if (!g_theme.footer_navigation && activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
         }
-        list[n++] = VIEW_DEVICE_BROWSER;
-        list[n++] = VIEW_SETTINGS;
+        if(!g_theme.footer_navigation) { list[n++] = VIEW_DEVICE_BROWSER; list[n++] = VIEW_SETTINGS; }
     }
     if (out) {
         for (int i = 0; i < n && i < max; i++) out[i] = list[i];
@@ -243,7 +332,7 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
         ui_view_t target = g_current_view;
         if (target == VIEW_PAIRING) target = VIEW_SETTINGS;
         else if (target == VIEW_GESTURES) target = VIEW_DEVICES;
-        *cur_idx = 0;
+        *cur_idx = -1;
         for (int i = 0; i < n; i++) {
             if (list[i] == target) { *cur_idx = i; break; }
         }
@@ -276,7 +365,7 @@ int page_dots_x(const header_layout_t *l, int pages) {
 void render_activity_page_dots(const header_layout_t *l) {
     int cur = 0;
     int pages = activity_pages(&cur);
-    if (pages < 2) return;
+    if (pages < 2 || cur < 0) return;
     int x = page_dots_x(l, pages);
     if (x < 0) return;
     int pitch = (pages > 4) ? 9 : PAGE_DOT_PITCH;
@@ -301,9 +390,9 @@ void render_key_hint(void) {
     fb_fill_rect(0, UI_CONTENT_Y - 4, FB_WIDTH, FB_HEIGHT - UI_CONTENT_Y + 4, RGB_CARD);
     fb_draw_text_aa(x, y + 12, tr(STR_KEY_HINT_TITLE), RGB_WHITE, &g_font_title);
     fb_draw_text_aa(x, y + 44, tr(STR_KEY_HINT_ACTIVITIES), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 66, tr(g_home_key_activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES), RGB_TEXT_MUTED, &g_font_main);
+    fb_draw_text_aa(x, y + 66, tr(home_opens_activities() ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 88, tr(STR_KEY_HINT_OFF), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 110, tr(STR_KEY_HINT_MENU), RGB_TEXT_MUTED, &g_font_main);
+    fb_draw_text_aa(x, y + 110, tr(g_theme.footer_navigation ? STR_ORIGINAL_MENU_HINT : STR_KEY_HINT_MENU), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 138, tr(STR_KEY_HINT_DISMISS), RGB_CYAN, &g_font_main);
 }
 
@@ -444,6 +533,7 @@ void render_frame(void) {
             default: break;
         }
 
+        render_stock_footer();
         if (ui_help_active()) render_help();
         if (ui_sleep_active()) render_sleep();
         if (g_menu_open) render_menu();
