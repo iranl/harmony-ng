@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.99 (2026-12-17). Status: proposal for review. It collects the
+Version 0.100 (2026-12-17). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -248,6 +248,7 @@ maintainers):
 | 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | dropped (#314: the Apple apps are in `Harmony-NG/harmony-ng-apps`) |
 | 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | moved to `Harmony-NG/harmony-ng-tauri` (#314) |
 | 5.20 | Releases of `app/ui` and `hng-core` for `Harmony-NG/harmony-ng-tauri`: their own tags, built and published by CI apart from the firmware's `v*` tags, so the Tauri shell pins to them; the `hng` binaries of this repository's releases signed (Windows and macOS) | P1 | M | open |
+| 5.21 | Local MCP server for Harmony-NG Hubs (`hng-mcp` in `app/mcp`, agreed in #314): an MCP client reads a Hub's status, activities, devices, plugins and remotes through its HTTP API and, when granted, starts an activity or powers off; over stdio or Streamable HTTP, with the Hub's identity checked before a token is sent | P2 | M | done (#577) |
 
 ## Phase 6. Setup and operations
 
@@ -417,3 +418,4 @@ state.
 | 0.97 | 2026-12-17 | #668 merged: 5.4 records commands pinned per device in the running remote's command list and stays done. #697 merged: 5.7 records search on the Plugins page (the type filter was dropped) and stays in progress (haptics open). #677 merged: 6.15 records no static at the screen remotes' wake after a deep standby, not yet tested on hardware, and stays in progress. New task 6.18: the remote simulator for developers, done (#730). Open pull requests recorded: 5.17 the frames of the Hub's USB HID protocol in `hng-core` (#732), stays in progress; 6.4 the repeat frames inside a Toshiba 32 Bit start group (#734), stays done |
 | 0.98 | 2026-12-17 | Open pull request recorded: 3.14 the input picked at an activity start from a device's source menu or with a key that steps through the inputs (#735); 3.14 stays done |
 | 0.99 | 2026-12-17 | Open pull request recorded: 6.1 the installed web app kept when the new one cannot be unpacked in a file-by-file update (#739); 6.1 stays in progress |
+| 0.100 | 2026-12-17 | New task 5.21: the local MCP server for Harmony-NG Hubs (`hng-mcp` in `app/mcp`, over stdio or Streamable HTTP), done (#577) |
