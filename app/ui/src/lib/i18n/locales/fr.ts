@@ -2648,6 +2648,7 @@ const fr: Catalog = {
     uptime: 'En marche depuis {uptime}',
     free: '{size} libres',
     this_hub: 'Ce Hub',
+    theme_signature: 'Signature',
     theme_system: 'Thème du système',
     theme_dark: 'Sombre',
     theme_light: 'Clair',

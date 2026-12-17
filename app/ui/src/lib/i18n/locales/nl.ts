@@ -2645,6 +2645,7 @@ const nl: Catalog = {
     uptime: 'Draait sinds {uptime}',
     free: '{size} vrij',
     this_hub: 'Deze Hub',
+    theme_signature: 'Signature',
     theme_system: 'Systeemthema',
     theme_dark: 'Donker',
     theme_light: 'Licht',
