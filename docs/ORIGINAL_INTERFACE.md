@@ -1,6 +1,7 @@
 # Original theme
 
 Install the Original theme package and choose **Settings → Display → Theme → Manual → original**.
+The **original-aurora**, **original-dusk** and **original-tide** variants in the same menu use the same navigation, rows and keypad with different wallpapers and palettes.
 Choose **classic** to return to standard navigation. Existing themes keep their defaults.
 
 ## Theme options

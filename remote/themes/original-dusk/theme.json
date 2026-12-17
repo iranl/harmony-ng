@@ -6,9 +6,9 @@
   "keypad": "telephone",
   "wallpaper": "wallpaper.png",
   "palette": {
-    "status_bg": "#081819",
-    "header": "#081819",
-    "divider": "#20404d",
-    "icon_well_sel": "#105450"
+    "status_bg": "#19162f",
+    "header": "#19162f",
+    "divider": "#593b52",
+    "icon_well_sel": "#502e70"
   }
 }
