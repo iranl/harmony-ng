@@ -12,12 +12,15 @@
  * when it went dark. Here: prepare = reset, registers and sleep out, enable = display on,
  * disable = display off, unprepare = sleep in.
  *
- * The panel loses its set-up in a suspend to RAM, and tilcdc's suspend and resume switch the whole
- * display pipeline off and on again: every resume (and every unblank after a powerdown blank) sets
- * the panel up again, and remote_ui lights the backlight right after. Display on used to come 5 ms
- * after sleep out and before tilcdc sent any frame, so the panel showed static under the
- * backlight. Now prepare waits until the panel has come out of sleep (as the mainline ILI9341
- * driver does), and display on comes in enable, after tilcdc's CRTC is on, followed by one frame.
+ * The panel loses its set-up in a suspend to RAM, and tilcdc's suspend and resume switch the
+ * display pipeline off and back to its saved state. So the panel is set up again at every resume
+ * with the pipeline on (Clean Wake on) and at every unblank after a powerdown blank (Clean Wake
+ * off: the resume leaves the pipeline off), and remote_ui lights the backlight right after. The
+ * atomic helpers turn the CRTC on first (the LCDC sends frames from then on), then call prepare,
+ * then enable. Display on used to come at the end of prepare, about 5 ms after sleep out, before
+ * the panel had settled, and the panel showed static under the backlight. Now prepare waits
+ * SLEEP_OUT_MS after sleep out (as the mainline ILI9341 drivers do), and display on comes in
+ * enable, followed by one frame.
  *
  * Mode: the timing a stock remote programs into the LCDC (228 MHz / 35 = 6.514 MHz pixel clock,
  * h 240+11+11+21, v 320+4+3+2, syncs active low, about 70 Hz).
