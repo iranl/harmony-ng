@@ -2517,7 +2517,8 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
   arrives within 90 ms of the first is not sent, and is still answered `"ok": true`. A command
-  without a code (`409` below) does not count as the first.
+  without a code (`409` below), or a Home Assistant tap or press refused with `503` before it went
+  out (no bridge, too many waiting), does not count as the first.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "command": "PowerToggle"}` (`deviceId`
   and `command` as far as the request had them; a raw Pronto request gets `{"ok": true}`)
 - **Error `400`**: `{"ok": false, "error": "Missing deviceId/command or pronto code"}` when the
@@ -5530,7 +5531,8 @@ on the main loop blocks at all:
   would be (logged, nothing sent), and one started by a remote key goes out with origin `remote`
   and the remote's slot. The macro's start is answered as before; its other steps still run.
 - A refused command is logged once per key press, not again for each beat of a held key.
-- The same order and gaps as any other command: the 90 ms duplicate filter, `interKeyDelay` and
+- The same order and gaps as any other command: the 90 ms duplicate filter (a tap or press
+  refused with `503` before it went out does not count as the first), `interKeyDelay` and
   `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a
   device reach the bridge in the order they were sent.
 - `hold` of a command whose class is not `step` sends nothing, and so does a `hold` with no held
