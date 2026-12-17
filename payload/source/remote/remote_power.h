@@ -30,6 +30,23 @@ extern volatile sig_atomic_t g_deep_sleep_requested;
 void get_cpu_freq_status(char *out, size_t max_len);
 bool is_night_time(void);
 void fb_set_blank(bool blank);
+/* Screen fades: a wake (fb_set_blank(false) with the screen off) keeps the backlight dark until
+ * the first frame is shown, then fades it up over BL_FADE_IN_MS; the idle blank fades it down over
+ * BL_FADE_OUT_MS first. set_backlight_level() is immediate and stops a fade in progress. */
+#define BL_FADE_IN_MS   300
+#define BL_FADE_OUT_MS  500
+#define BL_FADE_BACK_MS 150 /* activity during the fade down: back up this fast */
+/* Fades the backlight to a level (1..5, 0 = dark) on the backlight thread; returns at once */
+void backlight_fade_to(int level, int ms);
+/* A frame has been shown (fb_present()): a wake's fade up may start */
+void backlight_frame_shown(void);
+/* The level last written to the backlight (0..31) */
+int backlight_current_raw(void);
+/* The idle blank: fades the backlight down, then blanks. Activity during the fade (a touch, a
+ * key, a wake request) stops it and fades back up: returns false, the screen stays on */
+bool fb_fade_out_and_blank(void);
+/* Set while fb_fade_out_and_blank() fades: a touch then only keeps the screen on */
+extern volatile bool g_screen_fading_out;
 bool read_usb_hardware_connected(bool *connected);
 bool is_usb_hardware_connected(void);
 void read_remote_battery(void);
