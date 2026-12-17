@@ -5581,6 +5581,7 @@ paths:
       tags:
         - Plugins
       summary: List plugin repository URLs
+      description: "The official repository's former URL (iranl/harmony-ng-plugins) is returned as the current one, listed once."
       responses:
         '200':
           description: Repository URLs
@@ -5594,7 +5595,7 @@ paths:
       tags:
         - Plugins
       summary: Add or remove a plugin repository URL
-      description: "Admin role only. Refused with 403 while authentication is off: a plugin runs as root."
+      description: "Admin role only. Refused with 403 while authentication is off: a plugin runs as root. The official repository's former URL (iranl/harmony-ng-plugins) is handled as the current one."
       requestBody:
         required: true
         content:

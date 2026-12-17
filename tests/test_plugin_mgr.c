@@ -1394,20 +1394,23 @@ int main(void) {
     printf("[+] Marketplace: verified official entries stay when the signature is wrong or missing.\n");
 
     /* 24. A Hub from before the official repository moved: its saved list, its cached catalog and
-     * its installed plugin name the old URL (which serves nothing here) */
+     * its installed plugin name the old URL (which serves nothing here). A community repository
+     * answers too: with none, the whole old cache is served whatever URL its entries name */
     {
         char sha[65], repo[512];
         sh("mkdir -p /tmp/test_offi_srv");
-        write_file(ROOT "/config/repositories.json", "[\"" HARMONY_OLD_REPO_URL "\"]\n", 0);
+        write_file(ROOT "/config/repositories.json",
+                   "[\"" HARMONY_OLD_REPO_URL "\", \"http://127.0.0.1:9988/comm.json\"]\n", 0);
         sh("python3 -m http.server 9988 --directory /tmp/test_offi_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
         int moved_ok = wait_port(9988);
         put_official("5", 0); /* still refused without a signature */
         cJSON *cat = plugin_mgr_get_marketplace_catalog(1);
         moved_ok = moved_ok && cJSON_GetArraySize(cat) == 0;
         cJSON_Delete(cat);
+        write_file("/tmp/test_offi_srv/comm.json", "{\"plugins\": [{\"id\": \"comm\", \"version\": \"1\"}]}", 0);
         write_file(RUN "/marketplace_cache.json", "[{\"id\": \"offi\", \"version\": \"4\", \"verified\": true,"
                    " \"repository\": \"" HARMONY_OLD_REPO_URL "\"}]", 0);
-        moved_ok = moved_ok && market_has("offi", "4", 1);
+        moved_ok = moved_ok && market_has("offi", "4", 1) && market_has("comm", "1", 0);
         put_official("5", 1);
         moved_ok = moved_ok && market_has("offi", "5", 1);
 
