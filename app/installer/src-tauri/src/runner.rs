@@ -174,6 +174,7 @@ impl Installer for ProcessInstaller {
             stopped: Arc::new(AtomicBool::new(false)),
             ended: Arc::new(AtomicBool::new(false)),
             writing_kernel: AtomicBool::new(false),
+            prompt_cancelled: AtomicBool::new(false),
             grace: self.grace,
         });
 
@@ -241,6 +242,8 @@ struct ProcessRun {
     ended: Arc<AtomicBool>,
     /// install_kernel6.py is writing the Linux 6.18 system: nothing kills the run meanwhile.
     writing_kernel: AtomicBool,
+    /// The stop cancelled an open prompt: the script then ends by itself, Windows included.
+    prompt_cancelled: AtomicBool,
     grace: Duration,
 }
 
@@ -303,6 +306,8 @@ impl ProcessRun {
     /// its own `cancelled` result.
     fn end_input(&self) {
         let cancels = lock(&self.session).cancel_pending();
+        self.prompt_cancelled
+            .store(!cancels.is_empty(), Ordering::SeqCst);
         if let Some(mut pipe) = lock(&self.stdin).take() {
             for line in &cancels {
                 let _ = writeln!(pipe, "{}", line.as_str());
@@ -312,20 +317,19 @@ impl ProcessRun {
     }
 
     /// SIGINT, which install_hub.py turns into a clean stop. Windows has no such signal for a
-    /// process without a console: there the stop is the kill after [`ProcessRun::grace`].
+    /// process without a console: there a running tool is stopped by the kill.
     fn interrupt(&self) {
         #[cfg(unix)]
         signal(self.pid, false);
     }
 
-    /// How long a stopped run has before it is killed; at once on Windows, where only the kill
-    /// stops it.
+    /// How long a stopped run has before it is killed (see [`grace_for`]).
     fn grace(&self) -> Duration {
-        if cfg!(unix) {
-            self.grace
-        } else {
-            Duration::ZERO
-        }
+        grace_for(
+            cfg!(unix),
+            self.prompt_cancelled.load(Ordering::SeqCst),
+            self.grace,
+        )
     }
 
     /// Kills the installer if it has not ended within `grace`, but never while the Linux 6.18
@@ -387,6 +391,18 @@ impl Drop for RunHandle {
     }
 }
 
+/// How long a stopped run has before it is killed. On Unix, `grace`: the SIGINT lets the script
+/// stop its tool and write its result. On Windows, where only the kill stops a running tool, at
+/// once, unless the stop cancelled an open prompt: no tool runs then, and the cancel line lets the
+/// script end with its own result, as on Unix.
+fn grace_for(unix: bool, prompt_cancelled: bool, grace: Duration) -> Duration {
+    if unix || prompt_cancelled {
+        grace
+    } else {
+        Duration::ZERO
+    }
+}
+
 /// The lines of `input`, without their end of line, as bytes.
 fn lines(input: impl Read) -> impl Iterator<Item = Vec<u8>> {
     let mut reader = BufReader::new(input);
@@ -438,6 +454,15 @@ fn signal(pid: u32, hard: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_on_windows_only_for_a_script_stopped_at_a_prompt() {
+        let grace = Duration::from_secs(7);
+        assert_eq!(grace_for(true, false, grace), grace);
+        assert_eq!(grace_for(true, true, grace), grace);
+        assert_eq!(grace_for(false, true, grace), grace);
+        assert_eq!(grace_for(false, false, grace), Duration::ZERO);
+    }
 
     #[test]
     fn gives_install_hub_py_time_to_stop_its_tool() {
