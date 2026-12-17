@@ -52,14 +52,12 @@
   import type { KeyState } from './RemotePicture.svelte';
   import RemoteKeysView from './RemoteKeysView.svelte';
   import ScreenButtonList from './ScreenButtonList.svelte';
+  import { shownPictures } from './shown-pictures';
   import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
   import {
-    DRAWINGS,
-    GESTURE_PAD,
     isHeadless,
     KEYBOARD,
     keyName,
-    NUMBER_PAD,
     PHYSICAL_NAV_KEYS,
     physicalNavOn,
     remoteModel,
@@ -128,19 +126,24 @@
 
   const live = new LivePress(untrack(() => button));
   onDestroy(() => live.dispose());
-  /** The keys this remote's pictures draw, to match the Hub's key names to. */
-  const drawnKeys = $derived(
-    [
-      ...[DRAWINGS[model], NUMBER_PAD, GESTURE_PAD],
-      ...(model === 'smart_keyboard' ? [KEYBOARD] : []),
-    ].flatMap((pad) => pad.keys.map((key) => key.id)),
+  /** The slot's remote reported it has no gesture screen (an older software). */
+  const gesturesMissing = $derived(remote?.active === true && remote.gestures !== true);
+  /** The keys the page shows now, to match the Hub's key names to. */
+  const shownKeys = $derived(
+    shownPictures(model, headless, at, gesturesMissing).drawings.flatMap((pad) =>
+      pad.keys.map((key) => key.id),
+    ),
   );
+  /** The last key pressed on the remote and what it did then: an edit later announces nothing. */
+  let lastPressed = $state('');
   const slotNumber = $derived(remote?.slot);
   $effect(() => {
     const event = button;
     untrack(() => {
-      const key = live.take(event, slotNumber, drawnKeys);
-      if (key !== null && editing === null && preset === null) selected = key;
+      const key = live.take(event, slotNumber, shownKeys);
+      if (key === null) return;
+      lastPressed = keyState(key).label;
+      if (editing === null && preset === null) selected = key;
     });
   });
 
@@ -283,8 +286,8 @@
 </div>
 
 <p class="live" aria-live="polite">
-  {#if live.last}
-    {t('remote_map.live_last', { key: keyState(live.last).label })}
+  {#if lastPressed}
+    {t('remote_map.live_last', { key: lastPressed })}
   {:else if remote?.active}
     {t('remote_map.live_hint')}
   {/if}
@@ -299,7 +302,7 @@
     {selected}
     onselect={select}
     pressed={live.pressed}
-    gesturesMissing={remote?.active === true && remote.gestures !== true}
+    {gesturesMissing}
     numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
     numpadDisabled={Boolean(activityOption('numpadDisabled'))}
     numpadDevice={String(activityOption('numpadDevice') ?? '')}

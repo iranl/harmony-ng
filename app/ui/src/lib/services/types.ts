@@ -83,8 +83,10 @@ export interface ButtonEvent extends HubEventEnvelope {
   /** Present only for a key of an RF remote. */
   slot?: number;
   button: string;
-  /** `tap`: the press of a key with a long or double press, told apart by the Hub. */
+  /** `tap`: the short press of a key with a long or double press, sent once, with no release. */
   action: 'press' | 'release' | 'tap';
+  /** Present only for a key with a long or double press. */
+  pressType?: 'short' | 'long' | 'double';
   source: string;
   deviceId?: string;
   command?: string;

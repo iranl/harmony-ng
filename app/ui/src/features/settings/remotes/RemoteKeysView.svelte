@@ -12,6 +12,7 @@
   import PadSection from './PadSection.svelte';
   import { DRAWINGS, GESTURE_PAD, NUMBER_PAD, type RemoteModel } from './remote-drawings';
   import ScreenPreview from './ScreenPreview.svelte';
+  import { shownPictures } from './shown-pictures';
 
   /**
    * The remote's keys as pictures (docs/UI_INVENTORY.md 11.3.06 to 11.3.10 and the slot view of
@@ -68,9 +69,7 @@
   }: Props = $props();
 
   const touch = $derived(model === 'touch' && !headless);
-  /** The number pad and the gesture screen are pages of a running activity's screen. */
-  const activityPages = $derived(touch && at.scope === 'activity' && at.activityId !== OFF_ID);
-  const showNumpad = $derived(activityPages || (touch && at.scope === 'layer' && at.layer !== ''));
+  const shown = $derived(shownPictures(model, headless, at, gesturesMissing));
 
   type BarView = Exclude<RemoteScreenView, 'device'>;
   let ready = $state(false);
@@ -127,7 +126,7 @@
     />
   {/if}
 
-  {#if showNumpad}
+  {#if shown.numpad}
     <PadSection
       label={t('remote_map.numpad')}
       hint={t('remote_map.numpad_hint')}
@@ -159,7 +158,7 @@
     </PadSection>
   {/if}
 
-  {#if activityPages}
+  {#if shown.gestures}
     <PadSection
       label={t('remote_map.gestures')}
       hint={t(gesturesMissing ? 'remote_map.gestures_missing' : 'remote_map.gestures_hint')}

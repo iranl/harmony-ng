@@ -58,7 +58,14 @@ describe('LivePress', () => {
     expect(live.pressed).toBe('VolumeUp');
     vi.advanceTimersByTime(RELEASE_HOLD_MS);
     expect(live.pressed).toBeNull();
-    expect(live.last).toBe('VolumeUp');
+  });
+
+  it('goes dark on the release of a key the page no longer shows', () => {
+    const live = new LivePress();
+    live.take(rf('VolumeUp', 'press'), 1, ids);
+    live.take(rf('VolumeUp', 'release'), 1, ['VolumeMute']);
+    vi.advanceTimersByTime(RELEASE_HOLD_MS);
+    expect(live.pressed).toBeNull();
   });
 
   it('goes dark when a release never comes', () => {

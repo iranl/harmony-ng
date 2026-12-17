@@ -319,6 +319,15 @@
       fill: Highlight;
       stroke: Highlight;
     }
+
+    .key.pressed :is(text, .glyph, .multi) {
+      fill: HighlightText;
+    }
+
+    .key.pressed .glyph .line {
+      fill: none;
+      stroke: HighlightText;
+    }
   }
 
   .screen-content {
