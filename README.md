@@ -449,6 +449,12 @@ bash build/build_kernel6.sh && bash build/build_rootfs6.sh
 python3 build/build_webui.py
 ```
 
+`./build/compile_all.sh host` builds hub_daemon, hub_fetch (with `lib/libbearssl.so.0`) and hub_btstack
+for a Linux host with glibc instead of a Hub, with the host `gcc` or the compiler in `CC` (e.g.
+`CC=aarch64-linux-gnu-gcc`), into `build/output/host`; no MIPS toolchain is needed and `payload/` is
+left alone. It is the base for projects that run the firmware on other hardware: they give their own IR
+backend (`IR_SRC`), output folder (`HOST_OUT`) and compiler flags (`EXTRA_CFLAGS`).
+
 The host tools (`build/deploy_hub.py`, `remote/setup_remote.py`, `remote/deploy_remote.py` and the Python tools in `tools/`) need Python 3.13 or newer and stop with a message on an older one.
 
 Deploy to Hub over SSH:
