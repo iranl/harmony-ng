@@ -264,6 +264,56 @@ describe('Router leave guards', () => {
     expect(app.path).toBe('/devices/tv-1');
   });
 
+  it('waits for every save of the screen before it lets a way out go', async () => {
+    const app = await started();
+    await app.navigate('/settings/network');
+    let ethernet = true;
+    let country = true;
+    app.addLeaveGuard(() => ethernet, { saving: () => ethernet });
+    app.addLeaveGuard(() => true, { saving: () => country });
+    await app.navigate('/remote');
+
+    ethernet = false;
+    app.saveEnded();
+    expect(app.leavePending).toBe(false);
+    expect(app.path).toBe('/settings/network');
+    country = false;
+    app.saveEnded();
+    expect(app.leavePending).toBe(true);
+  });
+
+  it('lets a held way out go when its screen goes during the save, and not on a later screen', async () => {
+    const app = await started();
+    await app.navigate('/remote');
+    const remove = app.addLeaveGuard(() => true, { saving: () => true });
+    await app.navigate('/devices');
+    expect(app.path).toBe('/remote');
+
+    // The activity turned off: the editor went with its save still running.
+    remove();
+    await vi.waitFor(() => expect(app.path).toBe('/devices'));
+
+    await app.navigate('/settings/hub');
+    app.addLeaveGuard(() => false, { saving: () => false });
+    app.saveEnded();
+    await Promise.resolve();
+    expect(app.path).toBe('/settings/hub');
+  });
+
+  it('drops a held way out once another move goes through', async () => {
+    const app = await started();
+    await app.navigate('/remote');
+    let saving = true;
+    const remove = app.addLeaveGuard(() => true, { saving: () => saving });
+    await app.navigate('/devices');
+    saving = false;
+    remove();
+    await app.open('/settings');
+    await Promise.resolve();
+
+    expect(app.path).toBe('/settings');
+  });
+
   it('asks before navigating away, and stays on "Keep editing"', async () => {
     const app = await onForm();
 

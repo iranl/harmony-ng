@@ -212,6 +212,9 @@ export class Router {
     this.leaveGuards = [...untrack(() => this.leaveGuards), guard];
     return () => {
       this.leaveGuards = untrack(() => this.leaveGuards).filter((other) => other !== guard);
+      // The screen went while it saved (another activity, a sign-in): the way out held for it
+      // goes now, after the screen's teardown, and not on a later screen.
+      if (this.heldLeave !== null) queueMicrotask(() => this.saveEnded());
     };
   }
 
@@ -272,6 +275,8 @@ export class Router {
 
   /** Loads a path. Public so tests and the shell can restore a route without a click. */
   async open(rawPath: string, kind: NavigationKind = 'push', keepFocus = false): Promise<void> {
+    // Another move went through: a way out held for a save is not taken any more.
+    this.heldLeave = null;
     const path = normalizePath(rawPath);
     this.targetPath = path;
     const token = (this.loadToken += 1);

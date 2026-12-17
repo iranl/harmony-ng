@@ -172,6 +172,20 @@ describe('NetworkScreen', () => {
     await waitFor(() => expect(router.path).toBe('/settings'));
   });
 
+  it('waits for a Wi-Fi save and the network read again before leaving, without asking', async () => {
+    const { http } = fakeHub();
+    const router = renderScreen(http);
+    await userEvent.click(await screen.findByRole('switch', { name: 'Hidden network' }));
+    const answer = holdNextCall(http.post);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]);
+    await router.navigate('/settings');
+    expect(router.leavePending).toBe(false);
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/settings'));
+    expect(router.leavePending).toBe(false);
+  });
+
   it('keeps the stored password when none is typed', async () => {
     const { http } = fakeHub();
     renderScreen(http);
