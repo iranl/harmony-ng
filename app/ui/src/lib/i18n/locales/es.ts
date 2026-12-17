@@ -1767,10 +1767,7 @@ const es: Catalog = {
     running: 'En curso',
     no_devices: 'Sin dispositivos',
     steps: 'Pasos: {start} al encender, {stop} al apagar',
-    steps_power_off: {
-      one: '{count} paso cuando todo se apaga',
-      other: '{count} pasos cuando todo se apaga',
-    },
+    steps_power_off: 'Pasos: {off} cuando todo se apaga, {leave} al salir de Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Apaga todo',
     turn_off_all: 'Apagar todo',
@@ -2045,7 +2042,8 @@ const es: Catalog = {
     sequences_help: 'Pasos enviados tras encender los dispositivos y antes de apagarlos.',
     review_question: '¿Listo para guardar?',
     review_help: 'Esto es lo que guardará el Hub. Elige una línea para cambiarla.',
-    power_off_help: 'Estos pasos se ejecutan cada vez que todo se apaga.',
+    power_off_help:
+      'Pasos que el Hub ejecuta cuando todo se apaga y cuando una actividad empieza desde Power Off.',
     next: 'Siguiente: {step}',
     save: 'Guardar actividad',
     name: 'Nombre',
@@ -2082,6 +2080,12 @@ const es: Catalog = {
     turn_on_steps: 'Encender',
     turn_off_steps: 'Apagar',
     power_off_steps: 'Pasos del apagado general',
+    power_off_enter_steps: 'Cuando todo se apaga',
+    power_off_enter_help:
+      'Estos pasos se ejecutan cada vez que todo se apaga, después de que el Hub apague los dispositivos de la actividad en curso.',
+    power_off_leave_steps: 'Al salir de Power Off',
+    power_off_leave_help:
+      'Estos pasos se ejecutan una vez cuando inicias cualquier actividad desde Power Off, antes de que el Hub encienda sus dispositivos y envíe sus propios pasos. Úsalos para alimentar lo que necesita cada actividad, como un enchufe inteligente, la TV o el receptor.',
     turn_on_help: 'Enviados después de que el Hub encienda los dispositivos.',
     turn_off_help: 'Enviados antes de que el Hub apague los dispositivos.',
     test_live: 'Probar en vivo',

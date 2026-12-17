@@ -1770,10 +1770,7 @@ const it: Catalog = {
     running: 'In corso',
     no_devices: 'Nessun dispositivo',
     steps: 'Passi: {start} all’accensione, {stop} allo spegnimento',
-    steps_power_off: {
-      one: '{count} passo quando tutto si spegne',
-      other: '{count} passi quando tutto si spegne',
-    },
+    steps_power_off: 'Passi: {off} quando tutto si spegne, {leave} uscendo da Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Spegne tutto',
     turn_off_all: 'Spegni tutto',
@@ -2050,7 +2047,8 @@ const it: Catalog = {
     sequences_help: 'Passi inviati dopo l’accensione dei dispositivi e prima del loro spegnimento.',
     review_question: 'Pronto a salvare?',
     review_help: 'Ecco cosa salverà l’Hub. Scegli una riga per modificarla.',
-    power_off_help: 'Questi passi vengono eseguiti ogni volta che tutto si spegne.',
+    power_off_help:
+      'Passi che l’Hub esegue quando tutto si spegne e quando un’attività parte da Power Off.',
     next: 'Avanti: {step}',
     save: 'Salva attività',
     name: 'Nome',
@@ -2087,6 +2085,12 @@ const it: Catalog = {
     turn_on_steps: 'Accensione',
     turn_off_steps: 'Spegnimento',
     power_off_steps: 'Passi dello spegnimento generale',
+    power_off_enter_steps: 'Quando tutto si spegne',
+    power_off_enter_help:
+      'Questi passi vengono eseguiti ogni volta che tutto si spegne, dopo che l’Hub ha spento i dispositivi dell’attività in corso.',
+    power_off_leave_steps: 'Uscendo da Power Off',
+    power_off_leave_help:
+      'Questi passi vengono eseguiti una volta quando avvii un’attività da Power Off, prima che l’Hub ne accenda i dispositivi e invii i suoi passi. Usali per alimentare ciò che serve a ogni attività, come una presa smart, la TV o il ricevitore.',
     turn_on_help: 'Inviati dopo che l’Hub ha acceso i dispositivi.',
     turn_off_help: 'Inviati prima che l’Hub spenga i dispositivi.',
     test_live: 'Prova dal vivo',
