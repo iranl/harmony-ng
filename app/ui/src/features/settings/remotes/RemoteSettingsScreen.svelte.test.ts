@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../../lib/i18n/index.svelte';
@@ -194,6 +195,24 @@ describe('RemoteSettingsScreen', () => {
       longPressMs: 650,
       doublePressMs: 290,
     });
+  });
+
+  it('keeps the changes made here while the Hub pushes its RF state (UI_INVENTORY 19.04)', async () => {
+    const hub = $state({ rfStatus: rfStatusFixture as RfStatusEvent | null });
+    const { posts } = setup({ hub });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+    await userEvent.click(screen.getByRole('switch', { name: /Key delivery ACK/ }));
+    const longer = screen.getByRole('button', { name: 'Longer long press' });
+    await userEvent.click(longer);
+
+    hub.rfStatus = structuredClone(rfStatusFixture);
+    hub.rfStatus = structuredClone(rfStatusFixture);
+    flushSync();
+
+    expect(longer).toHaveFocus();
+    expect(screen.getByRole('switch', { name: /Key delivery ACK/ })).not.toBeChecked();
+    await userEvent.click(save());
+    expect(posts[0]?.body).toMatchObject({ keyAckEnabled: false, longPressMs: 650 });
   });
 
   it('keeps the saved settings when reading them back fails', async () => {

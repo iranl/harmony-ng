@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import { routerContext } from '../../../lib/router/context';
@@ -14,6 +15,7 @@ import type {
   RfStatusEvent,
 } from '../../../lib/services/types';
 import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
+import { holdNextCall } from '../../../test/mock-hub-http';
 import RemoteButtonsScreen from './RemoteButtonsScreen.svelte';
 
 const devices = [
@@ -297,6 +299,27 @@ describe('RemoteButtonsScreen', () => {
     expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Set here)');
     // Clean again: the waiting reload runs by itself.
     await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('keeps a key changed while a change on the Hub is read (UI_INVENTORY 19.04)', async () => {
+    const { hub, http, hubMap } = setup();
+    await ready();
+    const release = holdNextCall(http.get);
+    hubMap.current = { activities: { '-1': { VolumeMute: tvMute } } };
+    hub.configChanged = { type: 'config_changed', files: ['remote_map'], seq: 2, ts: 2 };
+    flushSync();
+
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    release();
+
+    expect(await screen.findByText(/The key map changed on the Hub/)).toBeTruthy();
+    expect(key('Mute')).toHaveAccessibleName('Mute: Unmapped (Unbound)');
+    // Reload drops the change made here for the Hub's map.
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)'));
   });
 
   it('keeps setup guidance off an unpaired slot', async () => {

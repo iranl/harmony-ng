@@ -2,16 +2,18 @@ import { untrack } from 'svelte';
 import { getHub, type HubStore } from './hub.svelte';
 import type { ConfigFileName } from './types';
 
-export interface ConfigChangesOptions {
+export interface ConfigChangesOptions<T> {
   /** The config files the screen shows. */
   readonly files: readonly ConfigFileName[];
   /** Whether the screen's form has unsaved changes. */
   readonly dirty: () => boolean;
   /**
-   * Reads the files again and puts their values in the form. When the files cannot be read it
-   * shows the error itself and rejects: the files then stay stale.
+   * Reads the files again. When they cannot be read it shows the error itself and rejects: the
+   * files then stay stale.
    */
-  readonly reload: () => void | Promise<void>;
+  readonly read: () => Promise<T>;
+  /** Puts what `read` returned in the form. */
+  readonly show: (read: T) => void;
   readonly hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
 }
 
@@ -20,7 +22,7 @@ export interface ConfigChanges {
   readonly changedElsewhere: boolean;
   /**
    * The screen's "Reload" action: reads the files again, dropping the unsaved changes. Rejects
-   * as the `reload` option does.
+   * as the `read` option does.
    */
   reload(): Promise<void>;
 }
@@ -31,25 +33,36 @@ export interface ConfigChanges {
  * was down). A change reloads the form at once while it has no unsaved changes. Otherwise the
  * reload waits, so the input is never overwritten: `changedElsewhere` turns true for the screen
  * to say so and offer `reload()` (docs/UI_DESIGN.md 10.2, Saves), and the reload runs by itself
- * once the form is clean again (saved or discarded). A reload that read the files marks them
- * fresh; a file already stale when the screen opens is read again at once. Call it while the
- * screen initialises.
+ * once the form is clean again (saved or discarded). The same holds for an edit made while the
+ * files are read: what was read is not shown, and the reload waits again. Only the last reload
+ * started shows what it read. A reload that showed the files marks them fresh; a file already
+ * stale when the screen opens is read again at once. Call it while the screen initialises.
  */
-export function followConfigChanges({
+export function followConfigChanges<T>({
   files,
   dirty,
-  reload,
+  read,
+  show,
   hub = getHub(),
-}: ConfigChangesOptions): ConfigChanges {
+}: ConfigChangesOptions<T>): ConfigChanges {
   let waiting = $state(false);
+  let reads = 0;
   // The last event from before the screen opened: its data are already what the screen read.
   const seen = hub.configChanged;
   const shown = (file: ConfigFileName): boolean => files.includes(file);
 
-  async function run(): Promise<void> {
+  /** Reads the files and shows them; unless `keepEdits` finds unsaved changes by then. */
+  async function run(keepEdits: boolean): Promise<void> {
     waiting = false;
+    const mine = ++reads;
     const stale = hub.staleFiles.filter(shown);
-    await reload();
+    const answer = await read();
+    if (mine !== reads) return;
+    if (keepEdits && dirty()) {
+      waiting = true;
+      return;
+    }
+    show(answer);
     if (stale.length > 0) hub.markFresh(stale);
   }
 
@@ -66,13 +79,13 @@ export function followConfigChanges({
   $effect(() => {
     if (!waiting || dirty()) return;
     // A failed reload already showed its error, and its files stay stale.
-    untrack(() => run().catch(() => undefined));
+    untrack(() => run(true).catch(() => undefined));
   });
 
   return {
     get changedElsewhere() {
       return waiting;
     },
-    reload: run,
+    reload: () => run(false),
   };
 }

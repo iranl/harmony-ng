@@ -617,6 +617,24 @@ describe('RunningRemote', () => {
       expect(sends()).toEqual([{ deviceId: '3001', command: 'InputHdmi1', live: true }]);
     });
 
+    it('keeps the search being typed while the activities and devices change on the Hub (UI_INVENTORY 19.04)', async () => {
+      const { sheet, http, push, user } = await openMore();
+      await user.click(within(sheet).getByRole('button', { name: 'All device commands' }));
+      const search = within(sheet).getByRole('searchbox', { name: 'Search commands' });
+      await user.type(search, 'hd');
+      const reads = http.get.mock.calls.length;
+
+      push({ configChanged: { type: 'config_changed', files: ['activities'], seq: 2, ts: 2 } });
+      push({ configRevisions: { devices: 1 } });
+      await vi.waitFor(() => expect(http.get.mock.calls.length).toBe(reads + 2));
+      await user.type(search, 'mi');
+
+      expect(screen.getByRole('dialog', { name: 'More keys' })).toBe(sheet);
+      expect(search).toHaveValue('hdmi');
+      expect(search).toHaveFocus();
+      expect(within(sheet).getByRole('status')).toHaveTextContent('1 command');
+    });
+
     it('gives the focus back to the row that opened a page', async () => {
       const { sheet, user } = await openMore();
       const row = within(sheet).getByRole('button', { name: 'Send log' });

@@ -322,6 +322,20 @@ describe('DeviceSettingsScreen', () => {
     expect(save()).toBeDisabled();
   });
 
+  it('keeps the name being typed, and its focus, while the Hub’s list is read again (UI_INVENTORY 19.04)', async () => {
+    const { inventory, devices } = setup('2001');
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Den TV');
+
+    devices[0] = { ...devices[0], commands: [...devices[0].commands, { name: 'PowerToggle' }] };
+    await inventory.load();
+    await inventory.load();
+
+    expect(name).toHaveValue('Den TV');
+    expect(name).toHaveFocus();
+  });
+
   it('converts a device to a combined device after asking, keeping its commands', async () => {
     const { http } = setup('2001');
     await userEvent.click(
