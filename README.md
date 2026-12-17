@@ -45,6 +45,8 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
 
 ### 3-Step Hub Setup Workflow
 
+`python tools/install_hub.py` runs the three steps below in one command (root, stock backup, Linux 6.18, deploy, check): see [One command](docs/FIRST_INSTALL_HUB.md#one-command).
+
 1. **Step 1: Root Hub** (Standard Hub over USB HID, or over LAN when it never shows up on USB; Pro 2400 over LAN):
    Connect a Standard Hub to your PC via Micro-USB and run:
    ```bash
@@ -343,6 +345,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
     ├── factory_reset.py    # Revert to stock: runs the device's factory_reset.sh
     ├── harmony_firmware.py # SUS firmware check, download, flasher & icon extractor
     ├── harmony_hid.py      # USB HID client for Hub and touchscreen remotes
+    ├── install_hub.py      # One-command install: root, stock backup, Linux 6.18, deploy, check
     ├── install_kernel6.py  # Automated transition to Linux 6.18 LTS system
     ├── rollback_kernel6.py # Rollback tool from Linux 6.18 LTS back to stock firmware
     ├── migrate_hub_configs.py # Migrate stock configurations to current devices/activities

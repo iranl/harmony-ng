@@ -2,6 +2,26 @@
 
 This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`) on a stock Logitech Harmony Hub (Standard Model O-R0004 or Harmony Pro 2400).
 
+## One command
+
+With the prerequisites of section 1 in place, `tools/install_hub.py` runs the whole install from the release bundle or the repository:
+
+```bash
+python tools/install_hub.py                          # asks how the Hub is connected
+python tools/install_hub.py --wifi-ssid "YourNetwork"  # sets the Hub's Wi-Fi over USB; asks for the password
+python tools/install_hub.py --method lan --hub-ip <YOUR_HUB_IP>   # Pro 2400, or a Hub USB does not see
+```
+
+It runs the tools of the manual steps below, one after the other: `root_hub_usb.py` (or `root_hub_lan.py <ip> --no-shell`), which roots the Hub and takes the stock backup; `--backup-only` when that backup is missing; `install_kernel6.py <ip> --no-deploy --yes` after it asks whether the Hub is on battery-backed power; `deploy_hub.py <ip> --skip-kernel-check`; then it checks that `hub_daemon` runs and that the web UI answers on port 8089, and prints its address.
+
+- Nothing more is written to the Hub until a stock backup taken in this run opens as a tar with entries. When there is none, it stops. A Hub rooted earlier keeps the stock backup taken then, and a Hub that already runs Harmony-NG 3.x is no longer stock: no new backup is taken (a warning says when the folder has none).
+- Run it again after any stop, with the `--hub-ip` the hint names: a Hub that answers over SSH is inspected, and the steps it has done (Wi-Fi, root, stock backup, an unchanged 6.18 system) are skipped. The deploy runs again: it only uploads what changed, but it restarts the services.
+- A changed SSH host key stops it until you answer; `--yes` does not answer that question.
+- The Wi-Fi password is only asked (or read from the GUI's answer), never taken from the command line.
+- Other options: `--key <file>` (the SSH private key), `--no-kernel6` (keeps the 6.18 system of a Hub that runs it; refused on a stock Hub, which needs it), `--start-fresh` (a second-hand Hub: the deploy leaves the previous owner's Logitech setup out, see "A second-hand Hub" below), `--skip-fw-check` (no Logitech firmware check in the USB root step), `--yes` (answers yes to the battery question, keeps the Hub's Wi-Fi and, with `--json`, builds the icon archive; the firmware update question is still asked), `--verbose` (prints its SSH commands, HTTP requests and the Hub's answers to stderr) and `--json` (events for a graphical installer, [docs/INSTALL_HUB_EVENTS.md](INSTALL_HUB_EVENTS.md); the tools' questions, the firmware update included, become its prompts).
+
+The sections below are the same install step by step.
+
 ---
 
 ## 1. Prerequisites & Getting the Files
@@ -229,7 +249,7 @@ Other options: `--key <file>` or `-k` (the SSH private key; default: the file na
 
 **A second-hand Hub**: the first deployment brings the Logitech setup already on the Hub (its
 devices and activities) into Harmony-NG, and names the activities it brings in. When they are
-the previous owner's, deploy with `--start-fresh`: the Hub starts with no devices and activities,
+the previous owner's, deploy with `--start-fresh` (`install_hub.py --start-fresh` on a first install): the Hub starts with no devices and activities,
 later deployments leave the old setup out too, and the stock files stay on the Hub (a restore to
 stock uses them). To bring it in after all, deploy with `--import-stock-setup` while the Hub has
 no devices or activities of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
