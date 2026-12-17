@@ -93,6 +93,8 @@ export interface Setup {
   /** The script found next to the app, or null. */
   script: string | null;
   python: PythonStatus;
+  /** How a stop ends the running step: `kill` on Windows, at once unless a prompt is open. */
+  stop_mode: 'graceful' | 'kill';
 }
 
 /** A command's failure, as src-tauri's `CommandError` serialises it. */

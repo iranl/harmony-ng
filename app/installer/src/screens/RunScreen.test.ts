@@ -2,11 +2,11 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { Install } from '../lib/install.svelte';
-import { fakeBackend, step } from '../test/fake-backend';
+import { fakeBackend, READY, step } from '../test/fake-backend';
 import RunScreen from './RunScreen.svelte';
 
-async function running() {
-  const backend = fakeBackend();
+async function running(setup = READY) {
+  const backend = fakeBackend(setup);
   const install = new Install(backend);
   await install.load();
   await install.start();
@@ -32,6 +32,16 @@ describe('RunScreen', () => {
     expect(screen.getByRole('button', { name: /Cancel/ })).toBeDisabled();
     install.stopping = 'quit';
     expect(await screen.findByText(/then the app closes/)).toBeInTheDocument();
+  });
+
+  it('says on Windows that the running step ends at once', async () => {
+    const { install } = await running({ ...READY, stop_mode: 'kill' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      await screen.findByText(/^Stopping\. On Windows the running step is ended at once/),
+    ).toBeInTheDocument();
+    install.stopping = 'quit';
+    expect(await screen.findByText(/then the app closes\. On Windows/)).toBeInTheDocument();
   });
 
   it('lists every step with its live status', async () => {

@@ -51,6 +51,10 @@ const es: InstallerCatalog = {
       'Deteniendo. El paso en curso tiene hasta un minuto para terminar de limpiar; la escritura del sistema Linux 6.18 nunca se interrumpe.',
     stopping_quit:
       'Deteniendo; después la aplicación se cierra. El paso en curso tiene hasta un minuto para terminar de limpiar; la escritura del sistema Linux 6.18 nunca se interrumpe.',
+    stopping_kill:
+      'Deteniendo. En Windows, el paso en curso se termina de inmediato, sin limpiar; la escritura del sistema Linux 6.18 nunca se interrumpe.',
+    stopping_quit_kill:
+      'Deteniendo; después la aplicación se cierra. En Windows, el paso en curso se termina de inmediato, sin limpiar; la escritura del sistema Linux 6.18 nunca se interrumpe.',
   },
   prompt: {
     submit: 'Continuar',
@@ -62,6 +66,8 @@ const es: InstallerCatalog = {
     title: '¿Detener la instalación?',
     message:
       'Se está escribiendo en el Hub. Detenerla ahora puede dejarlo a medio instalar: empiece de nuevo para terminar. La copia del firmware original se conserva.',
+    message_kill:
+      'Se está escribiendo en el Hub. En Windows, detener termina el paso en curso de inmediato, sin limpiar: el Hub puede quedar a medio instalar, sin Harmony-NG en marcha, hasta que vuelva a empezar. La copia de seguridad del firmware original se conserva.',
     confirm: 'Detener',
     keep: 'Seguir instalando',
   },

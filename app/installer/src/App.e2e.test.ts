@@ -10,7 +10,7 @@ import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import App from './App.svelte';
-import type { InstallEvent, Output, Reply } from './lib/backend';
+import type { InstallEvent, Output, Reply, Setup } from './lib/backend';
 import { READY } from './test/fake-backend';
 
 /** What the installer sends, up to and including each prompt; the next part waits for its answer. */
@@ -212,11 +212,13 @@ const NO_SSH_CLIENT: Scenario = [
 interface Ipc {
   calls: { cmd: string; args: unknown }[];
   replies: Reply[];
+  /** What `setup` answers; a test can change it before the window loads. */
+  setup: Setup;
 }
 
 /** Mocks the IPC: each `start` plays the next scenario of `runs`. */
 function mockBackend(...runs: Scenario[]): Ipc {
-  const ipc: Ipc = { calls: [], replies: [] };
+  const ipc: Ipc = { calls: [], replies: [], setup: READY };
   let channel: Channel<Output> | null = null;
   let parts: Output[][] = [];
 
@@ -231,7 +233,7 @@ function mockBackend(...runs: Scenario[]): Ipc {
       const payload = args as Record<string, unknown>;
       switch (cmd) {
         case 'setup':
-          return READY;
+          return ipc.setup;
         case 'start':
           channel = payload.onOutput as Channel<Output>;
           parts = [...(runs.shift() ?? [])];
@@ -497,6 +499,18 @@ describe('the installer window', () => {
     await userEvent.click(within(closing).getByRole('button', { name: 'Stop' }));
     expect(commands(ipc, 'quit')).toHaveLength(1);
     expect(commands(ipc, 'cancel')).toHaveLength(0);
+  });
+
+  it('says on Windows that a stop ends the step being written at once', async () => {
+    const ipc = mockBackend(RESUME);
+    ipc.setup = { ...READY, stop_mode: 'kill' };
+    await startInstall();
+    await screen.findByText('60%');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Stop the install?' });
+    expect(dialog).toHaveTextContent(/On Windows, stopping ends the running step at once/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop' }));
+    expect(commands(ipc, 'cancel')).toHaveLength(1);
   });
 
   it('stops from a prompt sheet without asking', async () => {

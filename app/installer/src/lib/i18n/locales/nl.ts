@@ -51,6 +51,10 @@ const nl: InstallerCatalog = {
       'Bezig met stoppen. De lopende stap krijgt tot een minuut om op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
     stopping_quit:
       'Bezig met stoppen, daarna sluit de app. De lopende stap krijgt tot een minuut om op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
+    stopping_kill:
+      'Bezig met stoppen. Op Windows wordt de lopende stap meteen beëindigd, zonder op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
+    stopping_quit_kill:
+      'Bezig met stoppen, daarna sluit de app. Op Windows wordt de lopende stap meteen beëindigd, zonder op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
   },
   prompt: {
     submit: 'Doorgaan',
@@ -62,6 +66,8 @@ const nl: InstallerCatalog = {
     title: 'De installatie stoppen?',
     message:
       'Er wordt naar de Hub geschreven. Nu stoppen kan hem half geïnstalleerd achterlaten: start opnieuw om af te ronden. De back-up van de originele firmware blijft bewaard.',
+    message_kill:
+      'Er wordt naar de Hub geschreven. Op Windows beëindigt stoppen de lopende stap meteen, zonder op te ruimen: de Hub kan half geïnstalleerd blijven, zonder dat Harmony-NG draait, tot u opnieuw begint. De back-up van de originele firmware blijft bewaard.',
     confirm: 'Stoppen',
     keep: 'Verder installeren',
   },

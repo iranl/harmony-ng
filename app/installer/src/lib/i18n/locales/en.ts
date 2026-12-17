@@ -54,6 +54,10 @@ const en = {
       'Stopping. The running step is given up to a minute to clean up; writing the Linux 6.18 system is never cut short.',
     stopping_quit:
       'Stopping, then the app closes. The running step is given up to a minute to clean up; writing the Linux 6.18 system is never cut short.',
+    stopping_kill:
+      'Stopping. On Windows the running step is ended at once, without cleaning up; writing the Linux 6.18 system is never cut short.',
+    stopping_quit_kill:
+      'Stopping, then the app closes. On Windows the running step is ended at once, without cleaning up; writing the Linux 6.18 system is never cut short.',
   },
   prompt: {
     submit: 'Continue',
@@ -65,6 +69,8 @@ const en = {
     title: 'Stop the install?',
     message:
       'The Hub is being written. Stopping now can leave it half installed: start again to finish. The backup of the original firmware is kept.',
+    message_kill:
+      'The Hub is being written. On Windows, stopping ends the running step at once, without cleaning up: the Hub can be left half installed, with Harmony-NG not running, until you start again. The backup of the original firmware is kept.',
     confirm: 'Stop',
     keep: 'Keep installing',
   },

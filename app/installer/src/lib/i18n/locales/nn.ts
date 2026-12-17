@@ -51,6 +51,10 @@ const nn: InstallerCatalog = {
       'Stoppar. Steget som køyrer, får opptil eitt minutt til å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
     stopping_quit:
       'Stoppar, så blir appen lukka. Steget som køyrer, får opptil eitt minutt til å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
+    stopping_kill:
+      'Stoppar. På Windows blir steget som køyrer, avslutta med ein gong, utan å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
+    stopping_quit_kill:
+      'Stoppar, så blir appen lukka. På Windows blir steget som køyrer, avslutta med ein gong, utan å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
   },
   prompt: {
     submit: 'Hald fram',
@@ -62,6 +66,8 @@ const nn: InstallerCatalog = {
     title: 'Stoppe installasjonen?',
     message:
       'Det blir skrive til Huben. Stoppar du no, kan han bli halvvegs installert: start på nytt for å fullføre. Tryggingskopien av den opphavlege fastvara blir halden på.',
+    message_kill:
+      'Huben blir skriven til. På Windows avsluttar stopp steget som køyrer, med ein gong, utan å rydde opp: Huben kan bli ståande halvvegs installert, utan at Harmony-NG køyrer, til du startar på nytt. Tryggleikskopien av den opphavlege fastvaren blir teken vare på.',
     confirm: 'Stopp',
     keep: 'Hald fram med å installere',
   },

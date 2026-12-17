@@ -51,6 +51,10 @@ const it: InstallerCatalog = {
       'Interruzione in corso. Il passaggio in corso ha fino a un minuto per completare la pulizia; la scrittura del sistema Linux 6.18 non viene mai interrotta.',
     stopping_quit:
       'Interruzione in corso, poi l’app si chiude. Il passaggio in corso ha fino a un minuto per completare la pulizia; la scrittura del sistema Linux 6.18 non viene mai interrotta.',
+    stopping_kill:
+      'Interruzione in corso. Su Windows il passaggio in corso viene terminato subito, senza pulizia; la scrittura del sistema Linux 6.18 non viene mai interrotta.',
+    stopping_quit_kill:
+      'Interruzione in corso, poi l’app si chiude. Su Windows il passaggio in corso viene terminato subito, senza pulizia; la scrittura del sistema Linux 6.18 non viene mai interrotta.',
   },
   prompt: {
     submit: 'Continua',
@@ -62,6 +66,8 @@ const it: InstallerCatalog = {
     title: 'Interrompere l’installazione?',
     message:
       'L’Hub è in fase di scrittura. Interrompere ora può lasciarlo installato a metà: ricomincia per finire. Il backup del firmware originale viene conservato.',
+    message_kill:
+      'È in corso la scrittura dell’Hub. Su Windows, interrompere termina subito il passaggio in corso, senza pulizia: l’Hub può restare installato a metà, senza Harmony-NG in funzione, finché non ricominci. Il backup del firmware originale viene conservato.',
     confirm: 'Interrompi',
     keep: 'Continua l’installazione',
   },

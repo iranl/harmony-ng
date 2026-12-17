@@ -20,6 +20,15 @@
   const running = $derived(install.steps.find((step) => step.state === 'running'));
   /** The step under way, else the last one that moved. */
   const current = $derived(running ?? install.steps.findLast((step) => step.state !== 'waiting'));
+  const stoppingKey = $derived(
+    install.stopping === 'quit'
+      ? install.stoppingAtOnce
+        ? 'run.stopping_quit_kill'
+        : 'run.stopping_quit'
+      : install.stoppingAtOnce
+        ? 'run.stopping_kill'
+        : 'run.stopping',
+  );
   /** What a screen reader hears when a step moves. */
   const announcement = $derived(
     current
@@ -37,7 +46,7 @@
 />
 {#if install.stopping}
   <!-- A stop can take a minute or more: say why the window has not moved on yet. -->
-  <Banner message={ti(install.stopping === 'quit' ? 'run.stopping_quit' : 'run.stopping')} />
+  <Banner message={ti(stoppingKey)} />
 {:else if install.writingHub}
   <Banner tone="warning" message={ti('run.writing')} />
 {/if}

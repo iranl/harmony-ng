@@ -51,6 +51,10 @@ const de: InstallerCatalog = {
       'Wird angehalten. Der laufende Schritt hat bis zu einer Minute zum Aufräumen; das Schreiben des Linux-6.18-Systems wird nie abgebrochen.',
     stopping_quit:
       'Wird angehalten, dann schließt sich die App. Der laufende Schritt hat bis zu einer Minute zum Aufräumen; das Schreiben des Linux-6.18-Systems wird nie abgebrochen.',
+    stopping_kill:
+      'Wird angehalten. Unter Windows wird der laufende Schritt sofort beendet, ohne aufzuräumen; das Schreiben des Linux-6.18-Systems wird nie abgebrochen.',
+    stopping_quit_kill:
+      'Wird angehalten, dann schließt sich die App. Unter Windows wird der laufende Schritt sofort beendet, ohne aufzuräumen; das Schreiben des Linux-6.18-Systems wird nie abgebrochen.',
   },
   prompt: {
     submit: 'Weiter',
@@ -62,6 +66,8 @@ const de: InstallerCatalog = {
     title: 'Installation anhalten?',
     message:
       'Der Hub wird gerade beschrieben. Wenn Sie jetzt anhalten, kann er halb installiert bleiben: Starten Sie erneut, um fertig zu werden. Die Sicherung der Original-Firmware bleibt erhalten.',
+    message_kill:
+      'Der Hub wird gerade beschrieben. Unter Windows beendet das Anhalten den laufenden Schritt sofort, ohne aufzuräumen: Der Hub kann halb installiert bleiben, ohne laufendes Harmony-NG, bis Sie erneut starten. Die Sicherung der Originalfirmware bleibt erhalten.',
     confirm: 'Anhalten',
     keep: 'Weiter installieren',
   },

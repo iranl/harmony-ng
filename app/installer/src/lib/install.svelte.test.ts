@@ -357,6 +357,27 @@ describe('Install', () => {
     expect(install.stopping).toBeNull();
   });
 
+  it('stops at once on Windows, unless the stop cancels the open prompt', async () => {
+    expect((await started()).stopKills).toBe(false);
+
+    const backend = fakeBackend({ ...READY, stop_mode: 'kill' });
+    const install = await started(backend);
+    expect(install.stopKills).toBe(true);
+    install.requestStop();
+    expect(install.stoppingAtOnce).toBe(true);
+
+    await install.start();
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'tool_confirm', kind: 'confirm', label: 'Go on?' },
+    });
+    expect(install.stopKills).toBe(false);
+    await install.reply({ id: 'tool_confirm', cancel: true });
+    // The prompt is gone once answered, but this stop still lets the installer end on its own.
+    expect(install.stopping).toBe('cancel');
+    expect(install.stoppingAtOnce).toBe(false);
+  });
+
   it('shows no prompt that comes after a stop', async () => {
     const backend = fakeBackend();
     const install = await started(backend);

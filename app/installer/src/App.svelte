@@ -67,7 +67,7 @@
   open={install.confirmingStop}
   destructive
   title={ti('stop.title')}
-  message={ti('stop.message')}
+  message={ti(install.stopKills ? 'stop.message_kill' : 'stop.message')}
   confirmLabel={ti('stop.confirm')}
   cancelLabel={ti('stop.keep')}
   onconfirm={() => void install.stop()}

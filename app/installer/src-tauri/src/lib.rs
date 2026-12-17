@@ -9,7 +9,7 @@ pub mod runner;
 pub mod session;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -17,7 +17,7 @@ use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{Reply, ReplyError};
 use locate::{find_python, find_script, AppImage, PythonError, SCRIPT_ENV};
-use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions};
+use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode};
 
 /// What the start screen needs to know.
 #[derive(Debug, Serialize)]
@@ -25,6 +25,7 @@ pub struct Setup {
     /// The script found next to the app, if any.
     script: Option<PathBuf>,
     python: PythonStatus,
+    stop_mode: StopMode,
 }
 
 #[derive(Debug, Serialize)]
@@ -83,12 +84,14 @@ impl From<ReplyError> for CommandError {
 /// The current run, or the last one until the next starts (its log can still be exported).
 #[derive(Default)]
 struct AppState {
-    run: Mutex<Option<Box<dyn Run>>>,
+    run: Mutex<Option<Arc<dyn Run>>>,
 }
 
 impl AppState {
+    /// Calls `action` on the run with the lock released: [`Run::shutdown`] can wait minutes, and
+    /// the close handler and the other commands run on the main thread meanwhile.
     fn with_run<T>(&self, action: impl FnOnce(&(dyn Run + 'static)) -> T) -> Option<T> {
-        let run = self.run.lock().unwrap_or_else(|e| e.into_inner());
+        let run = self.run.lock().unwrap_or_else(|e| e.into_inner()).clone();
         run.as_deref().map(action)
     }
 
@@ -133,7 +136,11 @@ fn setup() -> Setup {
             version: version_text(version),
         },
     };
-    Setup { script, python }
+    Setup {
+        script,
+        python,
+        stop_mode: StopMode::CURRENT,
+    }
 }
 
 /// Starts the installer with what the window chose (see [`StartOptions`]).
@@ -156,7 +163,7 @@ fn start(
         .map_err(|error| CommandError::Spawn {
             detail: error.to_string(),
         })?;
-    *current = Some(run);
+    *current = Some(Arc::from(run));
     Ok(())
 }
 
@@ -195,8 +202,41 @@ fn quit(app: tauri::AppHandle) {
 /// Event the UI gets when the window is closed during a run: it asks before stopping it.
 pub const CLOSE_REQUESTED: &str = "close-requested";
 
+/// The menu item that replaces the standard Quit of the macOS app menu, which ends the app
+/// without closing its window, so without the "Stop the install?" question.
+#[cfg(target_os = "macos")]
+const QUIT_MENU_ITEM: &str = "quit";
+
+/// Tauri's standard menu, with a Quit that closes the window instead.
+#[cfg(target_os = "macos")]
+fn macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app)?;
+    if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() {
+        let quit = app_menu.items()?.iter().position(|item| {
+            matches!(item, MenuItemKind::Predefined(item) if item.text().is_ok_and(|text| text.contains("Quit")))
+        });
+        if let Some(position) = quit {
+            app_menu.remove_at(position)?;
+            let text = format!("Quit {}", app.package_info().name);
+            let item = MenuItem::with_id(app, QUIT_MENU_ITEM, text, true, Some("CmdOrCtrl+Q"))?;
+            app_menu.insert(&item, position)?;
+        }
+    }
+    Ok(menu)
+}
+
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(macos_menu).on_menu_event(|app, event| {
+        if event.id() == QUIT_MENU_ITEM {
+            for window in app.webview_windows().into_values() {
+                let _ = window.close();
+            }
+        }
+    });
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
@@ -213,9 +253,70 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("the installer window can be created");
+    // The Dock's Quit and a log-out still end the app without asking: the run is stopped then.
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             handle.state::<AppState>().with_run(Run::shutdown);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{channel, Receiver, Sender};
+    use std::thread;
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A run whose shutdown lasts until the test ends it.
+    struct SlowShutdown {
+        started: Sender<()>,
+        end: Mutex<Receiver<()>>,
+    }
+
+    impl Run for SlowShutdown {
+        fn answer(&self, _: &Reply) -> Result<(), ReplyError> {
+            Ok(())
+        }
+        fn cancel(&self) {}
+        fn shutdown(&self) {
+            self.started.send(()).unwrap();
+            let _ = self.end.lock().unwrap().recv();
+        }
+        fn is_running(&self) -> bool {
+            true
+        }
+        fn log(&self) -> Vec<String> {
+            vec!["line".into()]
+        }
+    }
+
+    #[test]
+    fn answers_the_window_while_a_run_is_shut_down() {
+        let (started, shutting_down) = channel();
+        let (end, ended) = channel();
+        let state = Arc::new(AppState::default());
+        *state.run.lock().unwrap() = Some(Arc::new(SlowShutdown {
+            started,
+            end: Mutex::new(ended),
+        }));
+        let quit = {
+            let state = Arc::clone(&state);
+            thread::spawn(move || state.with_run(Run::shutdown))
+        };
+        shutting_down.recv().unwrap();
+
+        // The close handler and the main-thread commands, from another thread: a lock held by
+        // the shutdown would block them until it ends.
+        let (answer, answered) = channel();
+        {
+            let state = Arc::clone(&state);
+            thread::spawn(move || answer.send((state.is_running(), state.with_run(Run::log))));
+        }
+        let reply = answered.recv_timeout(Duration::from_secs(5));
+        end.send(()).unwrap();
+        quit.join().unwrap();
+        assert_eq!(reply, Ok((true, Some(vec!["line".to_string()]))));
+    }
 }

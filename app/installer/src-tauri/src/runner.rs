@@ -326,7 +326,7 @@ impl ProcessRun {
     /// How long a stopped run has before it is killed (see [`grace_for`]).
     fn grace(&self) -> Duration {
         grace_for(
-            cfg!(unix),
+            StopMode::CURRENT,
             self.prompt_cancelled.load(Ordering::SeqCst),
             self.grace,
         )
@@ -391,12 +391,33 @@ impl Drop for RunHandle {
     }
 }
 
-/// How long a stopped run has before it is killed. On Unix, `grace`: the SIGINT lets the script
-/// stop its tool and write its result. On Windows, where only the kill stops a running tool, at
-/// once, unless the stop cancelled an open prompt: no tool runs then, and the cancel line lets the
-/// script end with its own result, as on Unix.
-fn grace_for(unix: bool, prompt_cancelled: bool, grace: Duration) -> Duration {
-    if unix || prompt_cancelled {
+/// How a stop ends the step that is running; the window says so before a stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopMode {
+    /// A SIGINT: install_hub.py stops its tool, gives it [`GRACE`] to clean up, and writes its
+    /// result (Unix).
+    Graceful,
+    /// Only a kill stops a running tool, so the run is killed at once, unless the stop cancels an
+    /// open prompt (Windows).
+    Kill,
+}
+
+impl StopMode {
+    /// This system's.
+    pub const CURRENT: Self = if cfg!(unix) {
+        Self::Graceful
+    } else {
+        Self::Kill
+    };
+}
+
+/// How long a stopped run has before it is killed: `grace` when the stop is graceful or cancelled
+/// an open prompt, as the cancel line lets install_hub.py end with its own result. On a question
+/// it relays from a tool, that tool is waiting for the answer and install_hub.py stops it once
+/// cancelled, within the same grace.
+fn grace_for(mode: StopMode, prompt_cancelled: bool, grace: Duration) -> Duration {
+    if mode == StopMode::Graceful || prompt_cancelled {
         grace
     } else {
         Duration::ZERO
@@ -456,12 +477,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn kills_on_stop_only_where_no_signal_reaches_the_tool() {
+        assert_eq!(StopMode::CURRENT == StopMode::Graceful, cfg!(unix));
+        assert_eq!(serde_json::to_value(StopMode::Kill).unwrap(), "kill");
+        assert_eq!(
+            serde_json::to_value(StopMode::Graceful).unwrap(),
+            "graceful"
+        );
+    }
+
+    #[test]
     fn waits_on_windows_only_for_a_script_stopped_at_a_prompt() {
         let grace = Duration::from_secs(7);
-        assert_eq!(grace_for(true, false, grace), grace);
-        assert_eq!(grace_for(true, true, grace), grace);
-        assert_eq!(grace_for(false, true, grace), grace);
-        assert_eq!(grace_for(false, false, grace), Duration::ZERO);
+        assert_eq!(grace_for(StopMode::Graceful, false, grace), grace);
+        assert_eq!(grace_for(StopMode::Graceful, true, grace), grace);
+        assert_eq!(grace_for(StopMode::Kill, true, grace), grace);
+        assert_eq!(grace_for(StopMode::Kill, false, grace), Duration::ZERO);
     }
 
     #[test]

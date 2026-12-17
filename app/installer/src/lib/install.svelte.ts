@@ -101,9 +101,12 @@ export class Install {
   confirmingStop = $state(false);
   /**
    * A stop was sent and the run has not ended yet: the installer gives the running tool up to a
-   * minute to clean up, and lets the Linux 6.18 write end its step. `quit` closes the app then.
+   * minute to clean up (unless {@link stoppingAtOnce}), and lets the Linux 6.18 write end its step.
+   * `quit` closes the app then.
    */
   stopping = $state<'cancel' | 'quit' | null>(null);
+  /** The stop under way ends the running step at once (see {@link stopKills}). */
+  stoppingAtOnce = $state(false);
   /** The installer's log lines of the current run, oldest first. */
   log = $state.raw<LogEntry[]>([]);
   /** What the open "Stop the install?" dialog does when confirmed. */
@@ -120,6 +123,11 @@ export class Install {
     this.running &&
       this.steps.some((step) => WRITE_STEPS.includes(step.id) && step.state === 'running'),
   );
+  /**
+   * A stop now ends the running step at once, without cleanup: on Windows, unless it cancels the
+   * open prompt, which lets the installer end on its own.
+   */
+  readonly stopKills = $derived(this.setup?.stop_mode === 'kill' && this.prompt === null);
   readonly canStart = $derived(
     this.script !== null && this.setup?.python.status === 'found' && !this.starting,
   );
@@ -262,7 +270,7 @@ export class Install {
   async #send(reply: Reply): Promise<void> {
     const answered = this.prompt;
     // A cancelled tool question stops the tool the way Cancel does.
-    if ('cancel' in reply) this.stopping = 'cancel';
+    if ('cancel' in reply) this.#markStopping('cancel');
     try {
       await this.#backend.answer(reply);
       // The next prompt can come before the answer call returns: keep it.
@@ -293,14 +301,19 @@ export class Install {
     const action = this.#stopAction;
     this.keepInstalling();
     if (action === 'quit') {
-      this.stopping = 'quit';
+      this.#markStopping('quit');
       await this.#backend.quit();
     } else if (action === 'cancel') {
-      this.stopping = 'cancel';
+      this.#markStopping('cancel');
       await this.#backend.cancel();
     } else if (action !== null) {
       await this.#send(action);
     }
+  }
+
+  #markStopping(action: 'cancel' | 'quit'): void {
+    this.stoppingAtOnce = this.stopKills;
+    this.stopping = action;
   }
 
   #askToStop(action: StopAction): void {

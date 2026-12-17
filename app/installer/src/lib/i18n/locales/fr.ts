@@ -51,6 +51,10 @@ const fr: InstallerCatalog = {
       'Arrêt en cours. L’étape en cours dispose d’une minute au plus pour faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
     stopping_quit:
       'Arrêt en cours, puis l’application se ferme. L’étape en cours dispose d’une minute au plus pour faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
+    stopping_kill:
+      'Arrêt en cours. Sous Windows, l’étape en cours est arrêtée tout de suite, sans faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
+    stopping_quit_kill:
+      'Arrêt en cours, puis l’application se ferme. Sous Windows, l’étape en cours est arrêtée tout de suite, sans faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
   },
   prompt: {
     submit: 'Continuer',
@@ -62,6 +66,8 @@ const fr: InstallerCatalog = {
     title: 'Arrêter l’installation ?',
     message:
       'Le Hub est en cours d’écriture. Arrêter maintenant peut le laisser à moitié installé : recommencez pour terminer. La sauvegarde du firmware d’origine est conservée.',
+    message_kill:
+      'Le Hub est en cours d’écriture. Sous Windows, arrêter met fin tout de suite à l’étape en cours, sans faire le ménage : le Hub peut rester à moitié installé, sans Harmony-NG en marche, jusqu’à ce que vous recommenciez. La sauvegarde du firmware d’origine est conservée.',
     confirm: 'Arrêter',
     keep: 'Continuer l’installation',
   },
