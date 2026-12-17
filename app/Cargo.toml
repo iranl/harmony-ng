@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["core", "cli"]
+members = ["core", "cli", "installer/src-tauri"]
+# The graphical installer (installer/src-tauri) needs the system WebView libraries to build; it is
+# built by its own CI job (installer-app.yml). A plain `cargo build`, `test` or `clippy` here still
+# covers only the library and the command-line tool.
+default-members = ["core", "cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -46,6 +50,14 @@ ring = "0.17.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tar = { version = "0.4.45", default-features = false }
 ureq = { version = "3.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+
+# The graphical installer (installer/src-tauri): Tauri 2 and its file dialog and opener plugins.
+tauri = "2.13"
+tauri-build = "2.8"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
+# Stops the installer's whole process group on Unix (kill(2) on a negative pid).
+libc = "0.2"
 
 assert_cmd = "2.0"
 predicates = "3.1"

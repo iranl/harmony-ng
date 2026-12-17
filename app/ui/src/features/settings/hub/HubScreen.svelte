@@ -77,21 +77,24 @@
     form = hubForm(settings);
   }
 
-  async function load(): Promise<void> {
+  async function read(): Promise<HubSettings> {
     loadError = '';
     try {
-      show(await getHubSettings(http));
+      return await getHubSettings(http);
     } catch (error) {
       loadError = errorMessage(error);
       throw error;
     }
   }
 
+  const load = async (): Promise<void> => show(await read());
+
   guardUnsavedChanges(() => dirty, { saving: () => saving });
   const configChanges = followConfigChanges({
     files: ['settings'],
     dirty: () => dirty,
-    reload: load,
+    read,
+    show,
     hub: untrack(() => hub),
   });
 

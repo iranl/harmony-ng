@@ -17,8 +17,9 @@
 ### 1.1 Health Check
 #### `GET /health` or `GET /`
 Returns service status. `/health` needs no credentials. `GET /` gives this answer only on a Hub
-without a web UI: when one is installed, `/` is its `index.html`. The new app (`app/ui`) is
-served at `/app/` (`/app` is redirected there).
+without a web UI. The new app (`app/ui`) is served at `/app/` (`/app` is redirected there), and
+`/` is redirected there too (`302`, with `Cache-Control: no-store`) when the Hub has it. The
+legacy web UI is at `/index.html`, and at `/` on a Hub without the new app.
 - **Response `200 OK`**:
   ```json
   {
@@ -1135,8 +1136,9 @@ Creates or updates a device definition. A field that is left out keeps its store
 with another name than those below is ignored without an error. Also read: `icon`, `powerOnDelay`,
 `isPowerAlwaysOn`, `hideOnRemote` (true leaves the device out of the Elite's device pages and
 activity cards at the next config push; its commands still work from activity screen buttons
-and keys), `hideInDevicesTab` (true leaves the device out of the Devices tab of both web UIs;
-the remote and the device editor still list it), `powerOnSequence`, `powerOffSequence`, and for a Bluetooth device `bdaddr`
+and keys), `hideInDevicesTab` (true leaves the device out of the Devices tab of both web UIs
+and of the device list on the Remote tab of `app/ui`; the physical remote and the device editor
+still list it), `powerOnSequence`, `powerOffSequence`, and for a Bluetooth device `bdaddr`
 (older name `btHost`), `btAutoReconnect` (default on), `btReconnectDurationSec`,
 `btReconnectDelaySec`, `btTriggerDeviceId` and `btTriggerCommandName`. The MQTT pulse length is
 `mqttPulseMs` (milliseconds, default 1000); only `POST /api/device-mqtt-test` also takes `mqttPulse`.
@@ -1283,6 +1285,9 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   error starts with the field's name) when the device cannot have the source or the probe target
   cannot be used; `{"ok": false, "error": "at most 32 devices can have a probe"}` for a 33rd
   probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
+- **Response `400`**: `{"ok": false, "error": "Command \"<name>\": ..."}` when the `commands` list has a Bluetooth script
+  (`BT:SCRIPT:`) over 1013 bytes or with a line that is no step (3.5). A script the device already
+  has is not checked again.
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
@@ -1420,7 +1425,11 @@ Adds or updates a single command for a device.
     - Wait step: `{"type": "delay", "delay": 500}` (`delay` `1..120000` ms).
     - Macros cannot reference themselves or other macros (returns `400`).
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
-    replaces `raw`.
+    replaces `raw`. Sending the command runs it on the device's host, once per press, without
+    waiting for its end (errors: 5.1, [Scripts](BLUETOOTH_HID_CODES.md#scripts)). `cancel_commands`
+    and `cancel_activity` stop it. A script longer than 1013 bytes or with a line that is no step
+    is refused with `400`, also as a `raw` or `code` that starts with `BT:SCRIPT:`, here, in
+    `commands-batch` and in the `commands` of `device-save` (then nothing of it is saved).
   - `repeats` (1 to 20, higher is 20) and `port` are numbers or, from a form post, numeric text.
     `repeats` left out keeps the stored value (3 for a new command). It is stored and kept for
     clients, but it does not set how many frames a press sends: the device's `pressMinRepeats`
@@ -1471,7 +1480,9 @@ Imports multiple commands into a device in one atomic write.
   `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
 - **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
-  come from its catalog"}` for a `HomeAssistant` device (12.3).
+  come from its catalog"}` for a `HomeAssistant` device (12.3). Also, with an `error`, when a `raw`
+  or `code` is a Bluetooth script (`BT:SCRIPT:`) over 1013 bytes or with a line that is no step:
+  nothing of the batch is saved.
 - **Response `409`**: `"catalog being applied"` while a Home Assistant catalog is applied (12.1).
 - **Response `500`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` could not be
   written (flash full); nothing was stored.
@@ -2361,6 +2372,9 @@ Transmits an IR command either by device ID and one command name, or raw Pronto 
 (also accepted as `name`) must be one string: a list answers `400`. The reply also carries
 `deviceId` and `command`; a failed send answers `500` with `"error": "IR transmit failed"`, and a
 command of an HTTP or TCP device that finds their send queue full `503` `"send queue full"`.
+A saved Bluetooth script (3.5) that does not start answers `503` `"another Bluetooth script is
+still running"` (on the same host, or four on other hosts), or `409` `"the Bluetooth script has a
+line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the same.
 - **Request by Device Command**:
   ```json
   {
@@ -2517,7 +2531,8 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
   arrives within 90 ms of the first is not sent, and is still answered `"ok": true`. A command
-  without a code (`409` below) does not count as the first.
+  without a code (`409` below), or a Home Assistant tap or press refused with `503` before it went
+  out (no bridge, too many waiting), does not count as the first.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "command": "PowerToggle"}` (`deviceId`
   and `command` as far as the request had them; a raw Pronto request gets `{"ok": true}`)
 - **Error `400`**: `{"ok": false, "error": "Missing deviceId/command or pronto code"}` when the
@@ -4371,7 +4386,7 @@ refused with `403` (4.4b, 12.4).
 ```
 - `keyAction`: `"tap"` (default), `"down"` (or `"press"`), `"up"` (or `"release"`), or
   `"release_all"` (releases every key, as `key` `"release_all"` does).
-- `key`: Key name or `"release_all"`; at most 64 characters, no control characters (`400`).
+- `key`: Key name, `HID:<page>:<usage>` code or `"release_all"`; at most 64 characters, no control characters (`400`).
 - `target` (also `bdaddr`): Optional Bluetooth host MAC address, `XX:XX:XX:XX:XX:XX` (`400`
   otherwise; the same for `bt_text` and `bt_mouse`). `bt_text` takes at most 240 characters, and
   the `bt_mouse` `button` is a name of at most 16 characters without control characters.
@@ -4550,7 +4565,11 @@ The `GET /api/rf/status` object (section 7.1), sent when it changes (the `link` 
 One event for the first press and one for the release of a physical key on an RF remote (held
 keys repeat on the Hub but give no further events). `button` is the key name as the remote's
 keymap knows it; `deviceId` and `command` are the device command the key was mapped to in the
-current activity, absent when the key was not mapped to a device command. Calls of
+current activity, absent when the key was not mapped to a device command. A key with a long or
+double press gives no event on its press: once the Hub has told the presses apart, a short press
+gives one event with `action` `"tap"` and `pressType` `"short"`, and a long or double press gives
+`"press"` and `"release"` with `pressType` `"long"` or `"double"` (a long press the Hub recognises
+only on its release gives one `"tap"` with `"long"`). Calls of
 `POST /api/button-press` from other sources give the same event with `source` `"api"` (the
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
 (8.1). A key a client presses for a remote slot (4.12) gives it with `source` `"activity_key"` and
@@ -5526,7 +5545,8 @@ on the main loop blocks at all:
   would be (logged, nothing sent), and one started by a remote key goes out with origin `remote`
   and the remote's slot. The macro's start is answered as before; its other steps still run.
 - A refused command is logged once per key press, not again for each beat of a held key.
-- The same order and gaps as any other command: the 90 ms duplicate filter, `interKeyDelay` and
+- The same order and gaps as any other command: the 90 ms duplicate filter (a tap or press
+  refused with `503` before it went out does not count as the first), `interKeyDelay` and
   `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a
   device reach the bridge in the order they were sent.
 - `hold` of a command whose class is not `step` sends nothing, and so does a `hold` with no held

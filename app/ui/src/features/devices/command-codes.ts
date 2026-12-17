@@ -62,7 +62,7 @@ const LINK_NAMES: readonly string[] = ['connect', 'disconnect', 'bt_connect', 'b
  * way (hw_action.c, `hw_execute_command`).
  */
 export function bluetoothCode(code: string): boolean {
-  return BLUETOOTH_CODE.test(code) || code.startsWith('BLEADV:');
+  return BLUETOOTH_CODE.test(code) || code.startsWith('BLEADV:') || code.startsWith('BT:SCRIPT:');
 }
 
 /** Whether a command of a device that is not Combined goes over Bluetooth, by its code or name. */

@@ -109,6 +109,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #491 |
 | 2.1.08 | Layout switches on window width (mobile tabs, desktop columns) | `css/*.css` | ✅ | 6.1 | ☑ #378 |
 | 2.1.09 | Each view has an address (`#<view>`): Back returns to the previous view, a reload reopens it | `switchTab` (`app_activities_state.js`), `popstate` in `app_core.js` | ✅ `router.js` | 6.2 routes | ☑ #378 |
+| 2.1.10 | "New app" link in the header to the active Hub's new app (`/app/`), opened in a new tab; hidden while no Hub is chosen | `index.html` `#newAppLink`, `setNewAppLink` (`app/app_activities_state.js`) | ❌ | 7.6 App | ☑ #700, the other way: Settings, App, About links to the legacy web UI (`/index.html`) |
 
 ### 2.2 Banners and overlays (above every view)
 
@@ -213,7 +214,7 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☑ #616 |
 | 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
 | 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
-| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ lot 09: waits for the phase 3 engine (roadmap 3.2, 3.10), whose preview the simulator shows |
+| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☑ #723 (the rules of the Hub's own plan, `orch_build_steps()`, less Home Assistant power by class, the Bluetooth link close and a device-power job just taken over; phase 3, roadmap 3.2 and 3.10, may change them) |
 | 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
 
 ## 7. Devices setup (Device Studio)
@@ -271,7 +272,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 7.4.01 | Learn: capture from a remote (auto, keycode, NEC, raw), shows NEC hex, Harmony code, raw timings; test; save | `#addModeLearn`, `captureIrSignal` | 🟡 capture, test, save without the format choice | 7.5 tools | ☐ all but the format choice and the NEC and Harmony code fields, which the Hub no longer gives: #628 |
+| 7.4.01 | Learn: capture from a remote (auto, keycode, NEC, raw), shows NEC hex, Harmony code, raw timings; test; save | `#addModeLearn`, `captureIrSignal` | 🟡 capture, test, save without the format choice | 7.5 tools | ☑ #628, #695 (the app reads NEC from the raw timings; the Hub gives those only) |
 | 7.4.02 | Harmony archive: manufacturer then model (datalists), specs card, power commands, target device, select all or none, filter, test blast, import selected | `#harmonySearchPanel`, `setupHarmonyArchiveSearch` | 🟡 manufacturer, model, target device, import of the whole codeset; no specs card, power commands, selection, filter or test | 7.5 | ☑ #628 |
 | 7.4.03 | Community databases: Flipper-IRDB, probonopd/irdb, LIRC, SmartIR; search index, load file, preview, import | `#legacyDbSearchPanel`, `app_devices_irdb.js` | ❌ (`utils/irdb.js` is there, no screen) | 7.5 | ☑ #643; the SmartIR air-conditioner picker is 7.4.12 (#659) |
 | 7.4.04 | Pronto hex or raw paste: blast, save | `#addModePaste` | ✅ | 7.5 | ☑ #643 |
@@ -308,13 +309,13 @@ Legacy: `#view-bt-keyboard`, `app/app_bluetooth.js`. `frontend/`: `views/setup/b
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
 | 9.01 | Target host picker (automatic or a paired host), Release all | `#btTargetHostSelect`, `#btReleaseAll` | 🟡 Release all in the Remote tab; no picker | 7.3 | ☑ #617, #622: automatic is the host the Hub's keys go to, picked first while connected, until another host is chosen |
-| 9.02 | Full keyboard: Esc, F1 to F12, Ins, Del, numbers, QWERTY, Caps, Shift, Ctrl and other modifiers, Space, Home, End, Page Up, Page Down, Backspace, Enter | `#btKeyboardContainer` | 🟡 no F1 to F12, Ins, Del, Home, End, Page Up, Page Down or modifiers | 7.3 keyboard mode | ☐ all but Home: #617; `hub_btstack` has no name for the keyboard's Home key yet (its `home` is Android's Home, in the navigation block) |
+| 9.02 | Full keyboard: Esc, F1 to F12, Ins, Del, numbers, QWERTY, Caps, Shift, Ctrl and other modifiers, Space, Home, End, Page Up, Page Down, Backspace, Enter | `#btKeyboardContainer` | 🟡 no F1 to F12, Ins, Del, Home, End, Page Up, Page Down or modifiers | 7.3 keyboard mode | ☑ #617, #696 (`keyboardhome`; `home` stays Android's Home, in the navigation block) |
 | 9.03 | D-pad and OK, Back, Home, Menu | `index.html` | ✅ | 7.3 | ☑ #617 |
 | 9.04 | Media: volume up and down, mute, play-pause, rewind, forward | `index.html` | ❌ | 7.3 | ☑ #617 |
 | 9.05 | Touchpad with speed (3 to 20), ripple, scroll zone, left, middle, right click, wheel, coordinates | `#btMouseContainer`, `setupBtTouchpad` | 🟡 drag, left and right click only | 7.3 | ☑ #617 |
 | 9.06 | Type text: send, clear | `sendBtDirectText` | 🟡 Send (empties the box), no Clear button | 7.3 | ☑ #617 |
 | 9.07 | Macro script studio: `TEXT`, `KEY`, `WAIT`, delay between keys, run, stop | `runBtMacroScript` | ❌ | ? 7.5 tools | ☑ #622 |
-| 9.08 | Save a macro as a device command | `saveBtMacroCommand` (`/bt/command`) | ❌ | ? 7.5 tools | ☑ #622 (runs from the tool: the Hub does not play `BT:SCRIPT:` commands) |
+| 9.08 | Save a macro as a device command | `saveBtMacroCommand` (`/bt/command`) | ❌ | ? 7.5 tools | ☑ #622 (since #680 the Hub runs the saved macro too, from any button or activity) |
 | 9.09 | Saved BT devices and macros, delete a macro | `renderBtSavedCommands` (`/bt/delete-command`) | ❌ | ? 7.5 tools | ☑ #622 |
 
 ## 10. Bluetooth remote (Homatics B25)
@@ -525,7 +526,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.01 | Health poll; offline after 3 failures; auto-reconnect timer | `pollHubHealth`, `ensureAutoReconnect` | ✅ `utils/connection.js` | 9 | ☑ #374 |
 | 19.02 | Re-check when the app comes back to the foreground | `visibilitychange` | ❌ the health poll only | 9 | ☑ #374 |
 | 19.03 | WebSocket events: `activity_state`, `activity_progress`, `config_changed`, `rf_status`, `bt_status`, `mqtt_status` | `setupWebSocket`, `onLiveState` | ✅ plus `snapshot` | 9 | ☑ #374 |
-| 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☐ |
+| 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☑ #722 (a screen with unsaved changes keeps them over a live update and says so, with Reload; an edit made while the change is read is kept too, and the change is shown once the form is saved or discarded; fields without changes, searches, the PIN box and the Bluetooth host pages follow the Hub without losing what is typed or the focus) |
 | 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☑ #374, #630 (the poll stops at the first settled state, as the legacy one did; `GET /api/activity` carries no `failedSteps`, so failed steps arrive over the socket only; the Activities tab shows the polled state, the remote shows "unknown" while the socket is down) |
 | 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☑ #630 |
 | 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ routes, Settings rows and Users and access: #492, #514; activity editing: #510; Devices setup: #537; "Save to Hub": the on-screen buttons editor is for admins (#642), following the session's role once it is read: #647 |

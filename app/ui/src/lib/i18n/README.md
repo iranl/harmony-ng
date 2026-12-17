@@ -9,6 +9,7 @@ pseudo-localisation used by tests. English is the reference language.
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Always bundled.                                                                         |
 | `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`, `nb` (Bokmål), `nn` (Nynorsk); typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
+| `catalog-pack.ts`              | Ships the translations without their keys: the build packs each one's messages along English's keys, its chunk rebuilds the catalogue.        |
 | `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                                               |
 | `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                                                |
 | `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                                                   |
@@ -47,9 +48,10 @@ The public API:
   language's format (1234 is `1.234` in German); every other value is inserted as given, so pass
   a quantity through `formatNumber()` first, and ports, years, ids or codes as they are. Plural
   forms follow the rules of the language the text is written in, so an English fallback uses the
-  English rules. In development a key missing from
-  the selected catalogue falls back to English with a `console.warn`; an unknown key returns
-  itself and warns. In production the English fallback still applies, without the warning.
+  English rules. In development a key missing from the selected catalogue falls back to English
+  with a `console.warn`; an unknown key returns itself and warns. In production the English
+  fallback still applies, without the warning. A built translation keeps this per-key fallback:
+  the build warns about each missing key and ships the rest (see Lazy loading).
 - `formatNumber(value, options?)`, `formatDate(value, options?)`,
   `formatRelativeTime(value, unit, options?)`, `formatRegion(code)`: `Intl` formatting in the
   current language.
@@ -91,11 +93,17 @@ and the wording stays the same across the app.
 
 ## Lazy loading
 
-English is imported statically because it is the fallback. The five other catalogues are
+English is imported statically because it is the fallback. The seven other catalogues are
 `import()`ed by `index.svelte.ts`; Vite emits one chunk per language and only the selected one is
-fetched. A production build that imports the entry point contains them as `de-*.js`, `es-*.js`,
-`fr-*.js`, `it-*.js` and `nl-*.js` (until the app shell imports `index.svelte.ts`, Rollup
-tree-shakes the whole module out of the skeleton build).
+fetched: `de-*.js`, `es-*.js`, `fr-*.js`, `it-*.js`, `nl-*.js`, `nb-*.js` and `nn-*.js`.
+
+These chunks carry no keys. The build (`scripts/pack-catalogs.ts`, with `catalog-pack.ts`) packs
+each translation as one slot per English message, in English's key order, and the chunk rebuilds
+the catalogue along English's keys when it loads. English is therefore in its own chunk,
+`en-*.js`, which the page preloads and every translation chunk imports. A key the translation
+lacks is an empty slot, left out of the rebuilt catalogue so that `t()` shows it in English, and
+the build warns with its name. A key English does not have, or a message where English has a
+group, stops the build with its name: a rename cannot move messages under other keys.
 
 ## Pseudo-localisation (tests only)
 
@@ -133,8 +141,8 @@ exist. It prints how many machine translations each language still has.
 ## Adding a key or a language
 
 1. Add the text to `locales/en.ts` first. Other catalogues then fail to type-check until they
-   have it too.
-2. Translate it in the five other catalogues; keep the placeholders and plural categories.
+   have it too. Until then, `npm run build` and `npm run dev` warn about it and show it in English.
+2. Translate it in the seven other catalogues; keep the placeholders and plural categories.
 3. If you translated it without a fluent speaker checking it, add the key to the language's list
    in `machine-translated.json`, then run the checker.
 4. For a new language: add the code to `Locale`, `LOCALES` and the loaders in `index.svelte.ts`, create

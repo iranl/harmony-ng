@@ -41,9 +41,9 @@ Hub; one integration for several Hubs.
 Home Assistant must reach port 8089 of the Hub directly.
 
 **Configure.**
-1. Hub: nothing. If "Require authentication" is on (legacy web UI: System page, card "User Accounts
-   & Access Control"), create a Personal Access Token there with role Admin and keep it for the
-   next step (the new web UI has the tokens on its "Users & Auth" page). A User token covers only
+1. Hub: nothing. If sign-in is on (web app: Settings, Users and access, "Require sign-in"), make an
+   access token there with role Admin ("Make an access token") and keep it for the next step (legacy
+   web UI at `/index.html`: System page, card "User Accounts & Access Control"). A User token covers only
    activities, device commands, raw IR and Bluetooth keys. An operator account can also create its
    own token (role User) with `POST /api/auth/tokens` (API.md 11.1).
    Each time authentication is turned on, the web UI lists every other account and every token
@@ -57,11 +57,12 @@ What the token's role allows: a token of role User can start and stop activities
 commands, raw IR and Bluetooth keys, and press a remote slot's keys and favorites in the running
 activity (API.md 4.12, 4.13). Checking for and installing a firmware update, the activity
 Help flow, `Sync`, remote wake and sleep and the IR capture mode need a token of role Admin; with a
-User token the Hub answers them with `403`. Where to find the settings: in the legacy web UI (the
-default) the "Require authentication" switch and the Personal Access Tokens are both on the System
-page, in the card "User Accounts & Access Control"; the new web UI has the tokens on its
-"Users & Auth" page and no "Require authentication" switch. mDNS discovery is on by default and can
-be switched off on the System page ("mDNS discovery"); the names and TXT keys the Hub announces are
+User token the Hub answers them with `403`. Where to find the settings: in the web app (the
+default) the "Require sign-in" switch and the access tokens are both under Settings, Users and
+access; in the legacy web UI (`/index.html`) they are on the System page, in the card "User
+Accounts & Access Control". mDNS discovery is on by default and can be switched off in the web app
+under Settings, Network ("Find the Hub on the network (mDNS)"), or on the legacy System page
+("mDNS discovery"); the names and TXT keys the Hub announces are
 in API.md, section 1.11.
 
 **The MQTT transport is gone.** Up to its release 0.1.12 the integration could also reach the Hub

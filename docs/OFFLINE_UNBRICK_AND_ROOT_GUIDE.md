@@ -68,7 +68,7 @@ Wi-Fi over USB; that works in an emergency boot too, unless you turned the USB s
 
 ## 3. Hardware factory reset
 
-If the web UI still opens, download a backup from it first (**Backup & Restore**): the reset erases
+If the web UI still opens, download a backup from it first (web app: **Settings**, **Backup**; legacy web UI: **Backup & Restore**): the reset erases
 everything.
 
 This erases the whole `data` partition: Harmony-NG, devices, activities, accounts, plugins, Wi-Fi and
@@ -129,7 +129,7 @@ python deploy_hub.py 192.168.7.1        # git checkout: python build/deploy_hub.
 
 The kernel and root file system are still there, so this is all (if the bundle's system images differ
 from the Hub's, `deploy_hub.py` first offers to write them). Then restore the configuration file
-you saved on the web UI's **Backup** page (`http://<HUB_IP>:8089`).
+you saved, in the web app under **Settings**, **Backup**, **Restore** (`http://<HUB_IP>:8089`).
 
 **Bluetooth:** the reset keeps the Bluetooth chip's three stock files; a Hub reset under v4.0.0 lost
 them. If Bluetooth does not start, see

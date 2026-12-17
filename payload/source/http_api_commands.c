@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <ctype.h>
+#include "bt_script.h"
 #include "net_device.h"
 #include "ha_bridge.h"
 #include "ha_catalog.h"
@@ -298,12 +299,22 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             const char *name = (j_name && cJSON_IsString(j_name)) ? j_name->valuestring : "";
             const char *old_name = (j_old && cJSON_IsString(j_old)) ? j_old->valuestring : "";
             const char *raw_data = (j_raw && cJSON_IsString(j_raw)) ? j_raw->valuestring : "";
-            char macro_buf[1024] = {0};
+            char macro_buf[BT_SCRIPT_PREFIX_LEN + BT_SCRIPT_MAX_LEN + 1] = {0};
             int is_macro = 0;
             if (j_script && cJSON_IsString(j_script) && j_script->valuestring[0]) {
-                snprintf(macro_buf, sizeof(macro_buf), "BT:SCRIPT:%s", j_script->valuestring);
+                /* a longer one is refused below, not cut */
+                if (bt_script_check_save(j_script->valuestring, macro_err, sizeof(macro_err)) == 0)
+                    snprintf(macro_buf, sizeof(macro_buf), "%s%s", BT_SCRIPT_PREFIX, j_script->valuestring);
                 raw_data = macro_buf;
                 is_macro = 1;
+            } else if (strncmp(raw_data, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0) {
+                bt_script_check_save(raw_data + BT_SCRIPT_PREFIX_LEN, macro_err, sizeof(macro_err));
+            }
+            if (macro_err[0]) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 400, macro_err);
+                close(client_fd);
+                return 1;
             }
 
             if (dev_id[0] && name[0]) {
@@ -655,6 +666,16 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             if (cJSON_IsObject(rc_in) && !cmd_class_request_ok(rc_in)) {
                 cJSON_Delete(p);
                 send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");
+                close(client_fd);
+                return 1;
+            }
+            const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(rc_in, "raw"));
+            if (!code) code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(rc_in, "code"));
+            char script_err[128];
+            if (code && strncmp(code, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0 &&
+                bt_script_check_save(code + BT_SCRIPT_PREFIX_LEN, script_err, sizeof(script_err)) != 0) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 400, script_err);
                 close(client_fd);
                 return 1;
             }

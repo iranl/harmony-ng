@@ -37,8 +37,10 @@
   const ps3 = $derived(host.profile === 'ps3');
   const allowed = $derived(allowedPages(host));
   const linked = $derived(linkedDevices(host.addr, devices)[0]?.id ?? '');
-  // The pages chosen here; a pushed status with other pages for the host resets them.
-  let pages = $derived(hostPages(host));
+  // The host's stored pages as a primitive: a pushed status that keeps them (each push is a new
+  // host object) does not reset the pages chosen here; one with other pages does.
+  const storedPages = $derived(hostPages(host).join(' '));
+  let pages = $derived(BT_PAGES.filter((page) => storedPages.split(' ').includes(page)));
 
   const subtitle = $derived(
     [host.addr, t(`bt.state_${state}`), ps3 ? t('bt.profile_ps3_short') : null]

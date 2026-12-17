@@ -116,6 +116,8 @@ int main(void) {
     const bt_ack_link_t *a = link_of(l[0].addr), *b = link_of(l[1].addr), *c = link_of(l[2].addr);
     CHECK(g_n == 3 && a && b && c, "three hosts arrive (n %d)", g_n);
     CHECK(a && a->connected && a->ms == 123456789012LL, "LINK_UP: connected, ms kept over 32 bits (%lld)", a ? a->ms : -1);
+    CHECK(bt_ack_host_linked(l[0].addr) && !bt_ack_host_linked(l[1].addr) && !bt_ack_host_linked("00:11:22:33:44:09"),
+          "bt_ack_host_linked: only the connected host");
     CHECK(b && !b->connected && b->end == BT_ACK_END_HOST && b->ms == 5000, "LINK_DOWN host with its time");
     CHECK(c && !c->connected && c->end == BT_ACK_END_NONE && c->ms == 0, "LINK_DOWN none 0 for a host with no event");
     pthread_mutex_unlock(&lk);

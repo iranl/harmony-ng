@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivityStep } from '../../lib/services/types';
 import {
+  activityDeviceIds,
   commandStep,
   delayStep,
   readSequence,
@@ -140,5 +141,26 @@ describe('stepUsesCommand', () => {
     expect(stepUsesCommand(step, '3', ['InputHdmi1'])).toBe(true);
     expect(stepUsesCommand(step, '2', ['InputHdmi1'])).toBe(false);
     expect(stepUsesCommand(delayStep(), '0', [''])).toBe(false);
+  });
+});
+
+describe('activityDeviceIds', () => {
+  it('lists its devices, then those its start and stop steps name, once, without the Hub', () => {
+    expect(
+      activityDeviceIds({
+        deviceIds: ['2', '1'],
+        startSequence: [commandStep('3', 'PowerOn'), delayStep(), commandStep('1', 'Up')],
+        stopSequence: 'Command|4|PowerOff|0\nCommand||Down|0\nSwitched|0|Switched|0',
+      }),
+    ).toEqual(['2', '1', '3', '4']);
+  });
+
+  it('reads only the sequences given, as the Hub, which counts the start steps only', () => {
+    const activity = {
+      deviceIds: ['2'],
+      startSequence: [commandStep('3', 'PowerOn')],
+      stopSequence: [commandStep('4', 'PowerOff')],
+    };
+    expect(activityDeviceIds(activity, ['startSequence'])).toEqual(['2', '3']);
   });
 });
