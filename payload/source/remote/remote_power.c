@@ -174,7 +174,18 @@ static void *backlight_thread(void *arg) {
     return NULL;
 }
 
-/* With s_bl_lock held: a new request for the thread */
+/* With s_bl_lock held: a level at once, with nothing left for the thread to do */
+static void backlight_set_locked(int raw) {
+    s_bl_gen++;                 /* a fade in progress stops */
+    s_bl_done_gen = s_bl_gen;   /* and nothing is due */
+    s_bl_wait_frame = false;
+    s_bl_target = raw;
+    s_bl_raw = raw;
+    write_backlight_raw(raw);   /* under the lock, so a fade step can't land after it */
+}
+
+/* With s_bl_lock held: a new request for the thread. Without a thread (it could not be started;
+ * the next request tries again) the level is set at once: a wake must never stay dark. */
 static void backlight_request_locked(int raw, int ms, bool wait_frame) {
     if (!s_bl_thread_started) {
         pthread_t th;
@@ -185,6 +196,10 @@ static void backlight_request_locked(int raw, int ms, bool wait_frame) {
         if (pthread_create(&th, &attr, backlight_thread, NULL) == 0) s_bl_thread_started = true;
         pthread_attr_destroy(&attr);
     }
+    if (!s_bl_thread_started) {
+        backlight_set_locked(raw);
+        return;
+    }
     s_bl_target = raw;
     s_bl_fade_ms = ms;
     s_bl_wait_frame = wait_frame;
@@ -194,14 +209,8 @@ static void backlight_request_locked(int raw, int ms, bool wait_frame) {
 }
 
 void set_backlight_level(int level) {
-    int raw = backlight_raw(level);
     pthread_mutex_lock(&s_bl_lock);
-    s_bl_gen++;                 /* a fade in progress stops */
-    s_bl_done_gen = s_bl_gen;   /* and nothing is due */
-    s_bl_wait_frame = false;
-    s_bl_target = raw;
-    s_bl_raw = raw;
-    write_backlight_raw(raw);   /* under the lock, so a fade step can't land after it */
+    backlight_set_locked(backlight_raw(level));
     pthread_mutex_unlock(&s_bl_lock);
 }
 

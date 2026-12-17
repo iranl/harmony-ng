@@ -110,6 +110,13 @@ static void order(int from, char *out, size_t len) {
 int __wrap_system(const char *cmd) { (void)cmd; return 0; }
 int __wrap_settimeofday(const struct timeval *tv, const void *tz) { (void)tv; (void)tz; return 0; }
 
+/* No thread can be started while this is set, as with no memory left */
+static volatile bool s_no_threads = false;
+int __real_pthread_create(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *th, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+    return s_no_threads ? EAGAIN : __real_pthread_create(th, attr, fn, arg);
+}
+
 /* The backlight's sysfs file while it is open (each write opens it), the writes and the last level */
 static int s_backlight_fd = -1;
 static volatile int s_bl_writes = 0;
@@ -308,6 +315,17 @@ int main(void) {
         perror("radio socket");
         return 1;
     }
+
+    /* 0. No thread for the fades: the level is set at once, or a wake would stay dark. The wakes
+     *    below fade, so the next request has started the thread. */
+    printf("[-] the backlight without a thread for its fades\n");
+    s_no_threads = true;
+    set_backlight_level(0);
+    backlight_fade_to(3, BL_FADE_IN_MS);
+    CHECK(s_bl_last == 18 && backlight_current_raw() == 18, "a level is set at once (%d, want 18)", s_bl_last);
+    backlight_fade_to(0, BL_FADE_OUT_MS);
+    CHECK(s_bl_last == 0 && backlight_current_raw() == 0, "and so is dark (%d)", s_bl_last);
+    s_no_threads = false;
 
     pthread_t th;
     pthread_create(&th, NULL, run_remote, NULL);

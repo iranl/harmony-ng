@@ -251,12 +251,12 @@ static int touch_scale(int v, int max, int out) {
     return scaled;
 }
 
-/* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
- * pages or a list that settles, anything else is a tap or swipe */
 /* A touch that began while the screen faded to sleep only keeps it on: the whole touch, down to
  * the lift, goes to nothing else (no button, swipe, scroll or tap) */
 static bool s_touch_swallowed = false;
 
+/* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
+ * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
     uint64_t ms = get_monotonic_ms();
     if (s_touch_swallowed) {
