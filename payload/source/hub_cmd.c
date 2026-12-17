@@ -2,6 +2,7 @@
  * tick (also the main loop); the hub_rf calls go over its loopback HTTP API. */
 #define _GNU_SOURCE
 #include "hub_cmd.h"
+#include "utf8_cut.h"
 #include "ir_i2s.h"
 #include "ir_encoder.h"
 #include "hub_ws.h"
@@ -21,6 +22,9 @@
 #include "remote_slots.h"
 #include "device_state.h"
 #include "ha_bridge.h"
+#include "ha_command.h"
+#include "http_api_remotes.h"
+#include "sleep_timer.h"
 #include <pthread.h>
 
 #include <stdio.h>
@@ -72,17 +76,29 @@ static int activity_id_known(const char *id) {
     return found;
 }
 
+/* The device command of an activity key or a favorite (activity_key_run()) is sent by
+ * send_command with a request built here: "_ackAction" names its acks after the client's action,
+ * "_keyReply" adds what the key resolved to (and "reason" "failed" to a refusal), also to
+ * the ack of a Home Assistant command that comes later (ha_send_done()). */
+static const char *key_ack_action(const cJSON *req, const char *action) {
+    const cJSON *aa = cJSON_GetObjectItemCaseSensitive(req, "_ackAction");
+    if (cJSON_IsString(aa) && (strcmp(aa->valuestring, "activity_key") == 0 || strcmp(aa->valuestring, "favorite") == 0))
+        return aa->valuestring;
+    return action;
+}
+
 static cJSON *reply_base(const cJSON *req, const char *type, const char *action) {
     cJSON *r = cJSON_CreateObject();
     if (!r) return NULL;
     cJSON_AddStringToObject(r, "type", type);
+    action = key_ack_action(req, action);
     if (action) cJSON_AddStringToObject(r, "action", action);
     const cJSON *mid = cJSON_GetObjectItemCaseSensitive(req, "msgId");
     if (mid && cJSON_IsNumber(mid) && mid->valueint) cJSON_AddNumberToObject(r, "msgId", mid->valueint);
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(req, "id");
     if (id && cJSON_IsString(id) && id->valuestring[0]) {
         char idbuf[65];
-        snprintf(idbuf, sizeof(idbuf), "%s", id->valuestring);
+        utf8_copy(idbuf, sizeof(idbuf), id->valuestring);
         cJSON_AddStringToObject(r, "id", idbuf);
     }
     return r;
@@ -95,6 +111,15 @@ static cJSON *ack(const cJSON *req, const char *action, int ok, int code, const 
     if (!ok) {
         cJSON_AddNumberToObject(r, "code", code);
         cJSON_AddStringToObject(r, "error", err ? err : "error");
+    }
+    const cJSON *kr = key_ack_action(req, NULL) ? cJSON_GetObjectItemCaseSensitive(req, "_keyReply") : NULL;
+    if (cJSON_IsObject(kr)) {
+        if (!ok) cJSON_AddStringToObject(r, "reason", "failed");
+        const cJSON *it;
+        cJSON_ArrayForEach(it, kr) {
+            if (it->string && !cJSON_GetObjectItemCaseSensitive(r, it->string))
+                cJSON_AddItemToObject(r, it->string, cJSON_Duplicate(it, 1));
+        }
     }
     return r;
 }
@@ -405,12 +430,357 @@ void hub_cmd_poll(void) {
     }
 }
 
+/* The result of a single Home Assistant command sent by send_command (12.4): its ack is a reply
+ * that comes later, delivered by hub_cmd_poll as update_check's is. Called on the main loop. */
+static void ha_send_done(void *arg, int code, const char *error) {
+    deferred_t *d = (deferred_t *)arg;
+    const char *action = json_str(d->req, "action", NULL, NULL);
+    d->reply = code == 200 ? ack(d->req, action, 1, 200, NULL)
+                           : ack(d->req, action, 0, code, code == 503 ? HW_ERR_HA_NO_BRIDGE_TEXT :
+                                                          code == 504 ? "Home Assistant did not answer" : error);
+    pthread_mutex_lock(&g_deferred_lock);
+    d->next = g_deferred_head;
+    g_deferred_head = d;
+    pthread_mutex_unlock(&g_deferred_lock);
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Activity keys and favorites (docs/API.md 4.12, 4.13): hub_rf looks the key up as the slot's    */
+/* remote's and runs what is not a device command; the device command comes back and goes out     */
+/* through send_command, as an API command.                                                       */
+
+static cJSON *execute(const cJSON *req, int role, int origin);
+
+static int rf_call_port(void) {
+#ifdef TEST_HARNESS
+    const char *p = getenv("HARMONY_TEST_RF_PORT"); /* a fake hub_rf in host tests */
+    if (p && atoi(p) > 0) return atoi(p);
+#endif
+    return RF_API_PORT;
+}
+
+/* POST path to hub_rf with a JSON body; *out the answer's JSON body (the caller frees it). Returns
+ * the HTTP status, -1 when hub_rf does not answer. */
+int hub_rf_call(const char *path, const cJSON *body, cJSON **out) {
+    if (out) *out = NULL;
+    int port = rf_call_port();
+    char *txt = body ? cJSON_PrintUnformatted(body) : NULL;
+    int blen = txt ? (int)strlen(txt) : 0;
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) {
+        free(txt);
+        return -1;
+    }
+    /* hub_rf answers one request at a time: a wake or a sleep before this one takes up to 1 s */
+    struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in sin;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons((uint16_t)port);
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    char hdr[256];
+    int n = snprintf(hdr, sizeof(hdr), "POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n"
+                     "Content-Length: %d\r\nConnection: close\r\n\r\n", path, port, blen);
+    if (connect(s, (struct sockaddr *)&sin, sizeof(sin)) != 0 || n <= 0 || n >= (int)sizeof(hdr) ||
+        send(s, hdr, (size_t)n, MSG_NOSIGNAL) != n || (blen && send(s, txt, (size_t)blen, MSG_NOSIGNAL) != blen)) {
+        close(s);
+        free(txt);
+        return -1;
+    }
+    free(txt);
+    size_t cap = 32768, got = 0;
+    char *resp = (char *)malloc(cap);
+    if (!resp) {
+        close(s);
+        return -1;
+    }
+    for (;;) {
+        ssize_t r = recv(s, resp + got, cap - 1 - got, 0);
+        if (r <= 0) break;
+        got += (size_t)r;
+        if (got >= cap - 1) break; /* a list larger than this is cut and does not parse */
+    }
+    close(s);
+    resp[got] = '\0';
+    int status = -1;
+    if (got == 0 || sscanf(resp, "HTTP/%*s %d", &status) != 1) status = -1;
+    const char *b = strstr(resp, "\r\n\r\n");
+    if (status > 0 && out && b) *out = cJSON_Parse(b + 4);
+    free(resp);
+    return status;
+}
+
+/* The HTTP status and text of a reason hub_rf gave */
+static int key_reason_code(const char *reason, const char **text) {
+    static const struct { const char *reason; int code; const char *text; } k[] = {
+        { "invalid_slot", 400, "slot: 1 to 6" },
+        { "bad_request", 400, "a key name (letters, digits, '_' and '-') and an action tap, press, hold or release" },
+        { "no_map", 404, "the slot has no button map" },
+        { "unknown_favorite", 404, "the running activity has no favorite with that label" },
+        { "no_activity", 409, "no activity is running" },
+        { "unbound", 409, "nothing is bound to it in the running activity: nothing was sent" },
+    };
+    for (size_t i = 0; reason && i < sizeof(k) / sizeof(k[0]); i++) {
+        if (strcmp(reason, k[i].reason) == 0) {
+            if (text) *text = k[i].text;
+            return k[i].code;
+        }
+    }
+    if (text) *text = "hub_rf refused";
+    return 500;
+}
+
+static cJSON *key_refusal(const cJSON *req, const char *action, int code, const char *reason, const char *text) {
+    cJSON *r = ack(req, action, 0, code, text);
+    if (r) cJSON_AddStringToObject(r, "reason", reason);
+    return r;
+}
+
+/* The key's action, tap by default; NULL for one that is not allowed */
+static const char *key_action_norm(const char *a) {
+    if (!a || !a[0] || strcasecmp(a, "tap") == 0) return "tap";
+    if (strcasecmp(a, "press") == 0 || strcasecmp(a, "down") == 0) return "press";
+    if (strcasecmp(a, "hold") == 0 || strcasecmp(a, "repeat") == 0) return "hold";
+    if (strcasecmp(a, "release") == 0 || strcasecmp(a, "up") == 0) return "release";
+    return NULL;
+}
+
+static void key_copy(cJSON *dst, const cJSON *src, const char *name) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(src, name);
+    if (j) cJSON_AddItemToObject(dst, name, cJSON_Duplicate(j, 1));
+}
+
+/* activity_key {"slot", "button", "cmdAction"} and favorite {"slot", "label"} */
+static cJSON *activity_key_run(const cJSON *req, const char *action, int role, int origin) {
+    int is_fav = strcmp(action, "favorite") == 0;
+    int slot = 1;
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(req, "slot");
+    if (js) {
+        if (!cJSON_IsNumber(js) || js->valuedouble != (double)js->valueint || js->valueint < 1 || js->valueint > REMOTE_SLOT_MAX)
+            return key_refusal(req, action, 400, "invalid_slot", "slot: 1 to 6");
+        slot = js->valueint;
+    }
+    const char *name = json_str(req, is_fav ? "label" : "button", NULL, NULL);
+    const char *ka = "tap";
+    if (!is_fav) {
+        /* a cmdAction that is not text (a number, null) is refused on every transport, not a tap */
+        const cJSON *jka = cJSON_GetObjectItemCaseSensitive(req, "cmdAction");
+        ka = (jka && !cJSON_IsString(jka)) ? NULL : key_action_norm(json_str(req, "cmdAction", NULL, NULL));
+    }
+    if (!name || !name[0] || !ka)
+        return key_refusal(req, action, 400, "bad_request",
+                           is_fav ? "label required" : "button required; cmdAction tap, press, hold or release");
+
+    cJSON *body = cJSON_CreateObject();
+    cJSON *res = NULL;
+    int st = -1;
+    if (body) {
+        cJSON_AddNumberToObject(body, "slot", slot);
+        cJSON_AddStringToObject(body, is_fav ? "label" : "button", name);
+        if (!is_fav) cJSON_AddStringToObject(body, "action", ka);
+        st = hub_rf_call("/api/rf/key-run", body, &res);
+        cJSON_Delete(body);
+    }
+    if (st != 200 || !cJSON_IsObject(res)) {
+        cJSON_Delete(res);
+        return key_refusal(req, action, 503, "rf_unavailable", st < 0 ? "hub_rf not running" : "hub_rf did not answer");
+    }
+    if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "ok"))) {
+        const char *reason = json_str(res, "reason", NULL, NULL);
+        const char *text = NULL;
+        int code = key_reason_code(reason, &text);
+        cJSON *r = key_refusal(req, action, code, reason ? reason : "bad_request", text);
+        cJSON_Delete(res);
+        return r;
+    }
+
+    const char *kind = json_str(res, "kind", NULL, NULL);
+    cJSON *keyrep = cJSON_CreateObject();
+    if (keyrep) {
+        cJSON_AddNumberToObject(keyrep, "slot", slot);
+        cJSON_AddStringToObject(keyrep, is_fav ? "label" : "button", name);
+        cJSON_AddStringToObject(keyrep, "kind", kind ? kind : "none");
+        key_copy(keyrep, res, "deviceId");
+        key_copy(keyrep, res, "command");
+        key_copy(keyrep, res, "activity");
+        key_copy(keyrep, res, "minutes");
+    }
+    cJSON *r = NULL;
+    int sent = 1;
+    /* hub_rf runs nothing but a layer toggle (rf_keymap.h): what the binding asks for runs here,
+     * through the action that does it for a client (an activity's or Help's ack, or the command's
+     * ack later for a Home Assistant command), named after the client's action and carrying the
+     * key's fields. A binding is the remote's: it runs whatever the token's role, as the remote's
+     * key does (Help is an admin action otherwise). */
+    const char *run = NULL;
+    if (kind && strcmp(kind, "command") == 0) run = "send_command";
+    else if (kind && strcmp(kind, "activity_start") == 0) run = "start_activity";
+    else if (kind && strcmp(kind, "activity_stop") == 0) run = "stop_activity";
+    else if (kind && strcmp(kind, "help") == 0) run = "activity_help";
+    if (run) {
+        cJSON *sreq = cJSON_CreateObject();
+        if (sreq) {
+            cJSON_AddStringToObject(sreq, "action", run);
+            cJSON_AddStringToObject(sreq, "_ackAction", action);
+            key_copy(sreq, req, "msgId");
+            key_copy(sreq, req, "id");
+            if (strcmp(run, "send_command") == 0) {
+                /* the command goes out as send_command's single command with this action (10.3) */
+                key_copy(sreq, res, "deviceId");
+                key_copy(sreq, res, "command");
+                key_copy(sreq, res, "commandId");
+                key_copy(sreq, res, "transport");
+                key_copy(sreq, res, "plugin");
+                key_copy(sreq, res, "value");
+                cJSON_AddStringToObject(sreq, "cmdAction", ka);
+            } else if (strcmp(run, "start_activity") == 0) {
+                key_copy(sreq, res, "activity");
+            }
+            if (keyrep) cJSON_AddItemToObject(sreq, "_keyReply", cJSON_Duplicate(keyrep, 1));
+            r = execute(sreq, strcmp(run, "send_command") == 0 ? role : (int)ROLE_ADMIN, origin);
+            cJSON_Delete(sreq);
+            /* NULL: a Home Assistant command, whose ack comes later (ha_send_done()) */
+            sent = !r || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "ok"));
+        } else {
+            r = ack(req, action, 0, 500, "out of memory");
+            sent = 0;
+        }
+    } else if (kind && strcmp(kind, "sleep_timer") == 0) {
+        const cJSON *jm = cJSON_GetObjectItemCaseSensitive(res, "minutes");
+        int minutes = cJSON_IsNumber(jm) ? jm->valueint : -1;
+        cJSON *st = NULL;
+        int code = 400;
+        if (minutes == 0) {
+            sleep_timer_cancel();
+            st = sleep_timer_status();
+            code = 200;
+        } else if (minutes > 0) {
+            code = sleep_timer_start(minutes, &st);
+        }
+        r = ack_with(req, action, code, st);
+        cJSON_Delete(st);
+        sent = code == 200;
+    } else {
+        /* a layer turned, a hold or release with nothing held, or a layer key during an activity
+         * switch (kind none: bound, but nothing turned yet) */
+        r = ack(req, action, 1, 200, NULL);
+    }
+    if (r && keyrep) {
+        if (!sent && !cJSON_GetObjectItemCaseSensitive(r, "reason")) cJSON_AddStringToObject(r, "reason", "failed");
+        const cJSON *it;
+        cJSON_ArrayForEach(it, keyrep) {
+            if (it->string && !cJSON_GetObjectItemCaseSensitive(r, it->string))
+                cJSON_AddItemToObject(r, it->string, cJSON_Duplicate(it, 1));
+        }
+    }
+    /* the button event of the key, as a remote's key gives (10.13): not for a hold, nor for a
+     * favorite (a remote's favorites give none) */
+    if (sent && !is_fav && strcmp(ka, "hold") != 0) {
+        http_api_remotes_button_event(slot, name, ka, "activity_key", json_str(res, "deviceId", NULL, NULL),
+                                      json_str(res, "command", NULL, NULL));
+    }
+    cJSON_Delete(keyrep);
+    cJSON_Delete(res);
+    return r;
+}
+
+/* POST /api/activity-key and POST /api/favorite: the body as the WebSocket action's request
+ * ("action" of the body is the key's action, cmdAction on the WebSocket). Returns the HTTP code,
+ * *out the answer. */
+int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON **out) {
+    cJSON *req = cJSON_CreateObject();
+    *out = NULL;
+    if (!req) return 500;
+    cJSON_AddStringToObject(req, "action", favorite ? "favorite" : "activity_key");
+    if (cJSON_IsObject(body)) {
+        key_copy(req, body, "slot");
+        key_copy(req, body, favorite ? "label" : "button");
+        if (!favorite) {
+            const cJSON *a = cJSON_GetObjectItemCaseSensitive(body, "action");
+            if (a) cJSON_AddItemToObject(req, "cmdAction", cJSON_Duplicate(a, 1));
+        }
+    }
+    cJSON *r = activity_key_run(req, favorite ? "favorite" : "activity_key", role, HUB_CMD_ORIGIN_NONE);
+    cJSON_Delete(req);
+    if (!r) return 500;
+    int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "ok"));
+    const cJSON *jc = cJSON_GetObjectItemCaseSensitive(r, "code");
+    int code = ok ? 200 : (cJSON_IsNumber(jc) ? jc->valueint : 500);
+    cJSON_DeleteItemFromObject(r, "type");
+    cJSON_DeleteItemFromObject(r, "action");
+    cJSON_DeleteItemFromObject(r, "code");
+    *out = r;
+    return code;
+}
+
+/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1, activity optional) */
+int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out) {
+    *out = NULL;
+    const char *text = NULL;
+    const char *reason = NULL;
+    int code = 200;
+    cJSON *res = NULL;
+    if (slot < 1 || slot > REMOTE_SLOT_MAX) {
+        reason = "invalid_slot";
+        code = key_reason_code(reason, &text);
+    } else {
+        cJSON *body = cJSON_CreateObject();
+        int st = -1;
+        if (body) {
+            cJSON_AddNumberToObject(body, "slot", slot);
+            if (favorites && activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            st = hub_rf_call(favorites ? "/api/rf/favorite-list" : "/api/rf/key-list", body, &res);
+            cJSON_Delete(body);
+        }
+        if (st != 200 || !cJSON_IsObject(res)) {
+            reason = "rf_unavailable";
+            text = st < 0 ? "hub_rf not running" : "hub_rf did not answer";
+            code = 503;
+        } else if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "ok"))) {
+            reason = json_str(res, "reason", NULL, NULL);
+            code = key_reason_code(reason, &text);
+            if (!reason) reason = "bad_request";
+        }
+    }
+    if (code == 200) {
+        *out = res;
+        return 200;
+    }
+    cJSON_Delete(res);
+    cJSON *o = cJSON_CreateObject();
+    if (o) {
+        cJSON_AddBoolToObject(o, "ok", 0);
+        cJSON_AddStringToObject(o, "reason", reason);
+        cJSON_AddStringToObject(o, "error", text);
+    }
+    *out = o;
+    return code;
+}
+
 cJSON *hub_cmd_execute(const cJSON *req, int role) {
     return hub_cmd_execute_from(req, role, HUB_CMD_ORIGIN_NONE);
 }
 
+/* "_ackAction" and "_keyReply" are set by activity_key_run() only: a client's request that
+ * carries them is refused, so no client renames its ack or adds fields to it */
 cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
     if (!req || !cJSON_IsObject(req)) return NULL;
+    if (cJSON_GetObjectItemCaseSensitive(req, "_ackAction") || cJSON_GetObjectItemCaseSensitive(req, "_keyReply")) {
+        const char *a = json_str(req, "action", NULL, NULL);
+        cJSON *bare = cJSON_CreateObject();
+        if (!bare) return NULL;
+        key_copy(bare, req, "msgId");
+        key_copy(bare, req, "id");
+        cJSON *r = ack(bare, a && a[0] ? a : "unknown", 0, 400, "_ackAction and _keyReply are internal fields");
+        cJSON_Delete(bare);
+        return r;
+    }
+    return execute(req, role, origin);
+}
+
+static cJSON *execute(const cJSON *req, int role, int origin) {
     const char *action = json_str(req, "action", NULL, NULL);
     if (!action) action = "";
 
@@ -429,6 +799,8 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "ir_raw") == 0) rest_path = "/api/ir-raw";
         else if (strcmp(action, "ir_capture") == 0) rest_path = "/api/ir-capture";
         else if (strcmp(action, "rf_wake") == 0) rest_path = "/api/rf/wake";
+        else if (strcmp(action, "activity_key") == 0) rest_path = "/api/activity-key";
+        else if (strcmp(action, "favorite") == 0) rest_path = "/api/favorite";
         else if (strcmp(action, "rf_sleep") == 0) rest_path = "/api/rf/sleep";
         else if (strcmp(action, "sync") == 0) rest_path = "/api/sync";
         else if (strcmp(action, "update_check") == 0) rest_path = "/api/update-check";
@@ -437,6 +809,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "activity_help") == 0) rest_path = "/api/activity/help";
         else if (strcmp(action, "activity_help_answer") == 0) rest_path = "/api/activity/help/answer";
         else if (strcmp(action, "device_state") == 0) rest_path = "/api/device-state"; /* admin only */
+        else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -445,6 +818,12 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         }
     }
 
+    /* The integration's answer to an ha_command (12.4): taken only from the bridge's connection,
+     * and never answered (the one action without an ack) */
+    if (strcmp(action, "ha_command_result") == 0) {
+        if (origin >= 0) ha_command_result(req, origin, ws_client_gen(origin));
+        return NULL;
+    }
     if (strcmp(action, "ping") == 0) {
         cJSON *r = reply_base(req, "pong", NULL);
         cJSON_AddStringToObject(r, "activity", orch_get_current_activity());
@@ -471,7 +850,11 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         cJSON *snap = hub_ws_snapshot_object((mid && cJSON_IsNumber(mid)) ? mid->valueint : 0);
         if (!snap) return ack(req, action, 0, 500, "snapshot failed");
         const char *id = json_str(req, "id", NULL, NULL);
-        if (id && id[0]) cJSON_AddStringToObject(snap, "id", id);
+        if (id && id[0]) { /* cut as reply_base() cuts it */
+            char idbuf[65];
+            utf8_copy(idbuf, sizeof(idbuf), id);
+            cJSON_AddStringToObject(snap, "id", idbuf);
+        }
         return snap;
     }
     if (strcmp(action, "device_state") == 0) {
@@ -498,13 +881,13 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (!j_cmd) j_cmd = cJSON_GetObjectItemCaseSensitive(req, "commands");
         if (j_cmd) {
             if (cJSON_IsString(j_cmd) && j_cmd->valuestring && j_cmd->valuestring[0]) {
-                snprintf(cmd_list[cmd_count++], 64, "%s", j_cmd->valuestring);
+                utf8_copy(cmd_list[cmd_count++], 64, j_cmd->valuestring);
             } else if (cJSON_IsArray(j_cmd)) {
                 const cJSON *item = NULL;
                 cJSON_ArrayForEach(item, j_cmd) {
                     if (cmd_count >= 32) break;
                     if (cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
-                        snprintf(cmd_list[cmd_count++], 64, "%s", item->valuestring);
+                        utf8_copy(cmd_list[cmd_count++], 64, item->valuestring);
                     }
                 }
             }
@@ -530,50 +913,124 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (!j_hold) j_hold = cJSON_GetObjectItemCaseSensitive(req, "hold");
         double hold_secs = (j_hold && cJSON_IsNumber(j_hold)) ? j_hold->valuedouble : 0.0;
 
-        /* "value": the number for a plugin command (one with a range needs it); one command only */
+        /* "value": the number for a plugin command (one with a range needs it), or a Home
+         * Assistant slider's number or select's option (12.4); one command only. A value that is
+         * not an integer is refused by the sender unless the command is a Home Assistant one. */
         const cJSON *j_val = cJSON_GetObjectItemCaseSensitive(req, "value");
-        if (j_val && (!cJSON_IsNumber(j_val) || j_val->valuedouble != (double)(int)j_val->valuedouble ||
-                      j_val->valueint == HW_VALUE_NONE))
-            return ack(req, action, 0, 400, "value must be an integer");
+        if (j_val && cJSON_IsNull(j_val)) j_val = NULL;
+        int val_int = j_val && cJSON_IsNumber(j_val) && j_val->valuedouble == (double)(int)j_val->valuedouble &&
+                      j_val->valueint != HW_VALUE_NONE;
         if (j_val && (cmd_count != 1 || num_repeats > 1 || hold_secs > 0.0))
-            return ack(req, action, 0, 400, "value takes a single command");
+            return ack(req, action, 0, 400, val_int ? "value takes a single command" : "value must be an integer");
 
+        /* a Home Assistant command learns its origin and the broker login from the context */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
         int is_live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
-        if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || !hub_mqtt_queue_busy())) {
+        /* a hold beat of a Home Assistant command is never queued behind a running job (12.4:
+         * nothing is queued that could keep stepping after the release): queued, it went out
+         * later as a tap, outside ha_command_send()'s limits. It goes there now, as a hold: it
+         * ticks only a held step command, one in flight, at most every 300 ms */
+        int ha_hold = btn_action == HW_BTN_ACTION_REPEAT && cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 &&
+                      hw_device_command_ha_class_ref(dev_buf, 0, req_cmd_id, cmd_list[0][0] ? cmd_list[0] : NULL, req_tr,
+                                                     req_plug, NULL, 0);
+        if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || ha_hold || !hub_mqtt_queue_busy())) {
+            /* a single tap waits for the integration's result (12.4), delivered later by the main
+             * loop as update_check's reply is; a press, a live tap or a caller that waits inline
+             * (HUB_CMD_ORIGIN_NONE) is answered when the command is handed over. The caller's own
+             * action counts: a press of a command that fires once is sent as a tap (cmd_class.h)
+             * and is still answered at once (5.1) */
+            deferred_t *d = NULL;
+            if (!is_live && btn_action == HW_BTN_ACTION_TAP && (origin >= 0 || origin == HUB_CMD_ORIGIN_MQTT) &&
+                hw_device_command_ha_class_ref(dev_buf, 0, req_cmd_id, cmd_list[0][0] ? cmd_list[0] : NULL, req_tr,
+                                               req_plug, NULL, 0)) {
+                /* only a Home Assistant command answers later: the reply's copy is for it */
+                d = (deferred_t *)calloc(1, sizeof(*d));
+                if (d) {
+                    d->origin = origin;
+                    d->origin_gen = origin >= 0 ? ws_client_gen(origin) : 0;
+                    d->req = cJSON_Duplicate(req, 1);
+                    if (!d->req) {
+                        free(d);
+                        d = NULL;
+                    }
+                }
+            }
+            hctx.value = j_val;
+            hctx.value_not_int = j_val && !val_int;
+            if (d) {
+                hctx.wait = HA_WAIT_CALLBACK;
+                hctx.done = ha_send_done;
+                hctx.done_arg = d;
+            }
+            ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
             /* "live": true, a person's press (a remote view): sent like POST /api/ir-send with live */
             g_live_remote_key = is_live;
             int rc = is_live
                 ? hw_device_command_send_ref(dev_buf, 0, req_cmd_id,
                                              cmd_list[0][0] ? cmd_list[0] : NULL,
                                              req_tr, req_plug,
-                                             btn_action, j_val ? j_val->valueint : HW_VALUE_NONE)
+                                             btn_action, val_int ? j_val->valueint : HW_VALUE_NONE)
                 : hw_device_command_send_api_ref(dev_buf, 0, req_cmd_id,
                                                  cmd_list[0][0] ? cmd_list[0] : NULL,
                                                  req_tr, req_plug,
-                                                 btn_action, j_val ? j_val->valueint : HW_VALUE_NONE);
+                                                 btn_action, val_int ? j_val->valueint : HW_VALUE_NONE);
             g_live_remote_key = 0;
+            ha_ctx_pop(hprev);
+            if (rc == 0 && hctx.waiting) return NULL; /* ha_send_done replies */
+            if (d) {
+                cJSON_Delete(d->req);
+                free(d);
+            }
+            const char *ha_text = NULL;
+            int ha_code = hw_send_result_http(rc, &ha_text);
+            if (rc != 0 && ha_text) return ack(req, action, 0, ha_code, ha_text);
+            /* a value a Home Assistant slider or select does not take (1.5, an unknown option),
+             * also when it is not an integer: as POST /api/ir-send answers */
+            if (rc == HW_ERR_VALUE_RANGE) return ack(req, action, 0, 400, "value out of range");
+            /* a value that is not an integer, sent to no Home Assistant command (an unknown device
+             * or command too): 400 as before 12.4, nothing went out */
+            if (rc != 0 && hctx.value_not_int) return ack(req, action, 0, 400, "value must be an integer");
             if (rc == -5) return ack(req, action, 0, 404, "Device not found");
             if (rc == -6) return ack(req, action, 0, 404, "Command not found");
-            if (rc == HW_ERR_VALUE_RANGE) return ack(req, action, 0, 400, "value out of range");
             if (rc == HW_ERR_VALUE_MISSING) return ack(req, action, 0, 400, "value required (the command has a range)");
             if (rc == HW_ERR_QUEUE_FULL) return ack(req, action, 0, 503, "send queue full");
+            if (rc == HW_ERR_NO_CODE) return ack(req, action, 0, 409, HW_ERR_NO_CODE_TEXT);
             if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
             if (rc == HW_ERR_AMBIGUOUS_CMD) return ack(req, action, 0, 409, "Multiple commands match that name; specify commandId or transport");
-            if (rc == HW_ERR_HA_BY_NAME) return ack(req, action, 0, 400, "address Home Assistant devices by id");
-            if (rc == HW_ERR_HA_NOT_EXPORTED) return ack(req, action, 0, 409, HW_ERR_HA_NOT_EXPORTED_TEXT);
-            if (rc == HW_ERR_HA_NOT_SENT) return ack(req, action, 0, 409, HW_ERR_HA_NOT_SENT_TEXT);
             return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
         }
         /* queued commands carry no value: a ranged plugin command among them is refused now,
-         * not acked and dropped later with a log line */
+         * not acked and dropped later with a log line. A release sends no value (12.4): it is
+         * never refused for one, queued or not */
+        for (int ci = 0; ci < cmd_count && btn_action != HW_BTN_ACTION_RELEASE; ci++) {
+            int nv = hw_device_command_needs_value_ref(dev_buf, 0, req_cmd_id, cmd_list[ci], req_tr, req_plug);
+            if (nv) return ack(req, action, 0, 400, nv == 2 ? "value required" : "value required (the command has a range)");
+        }
+        /* the gates of a Home Assistant command (12.1, 12.4) are checked now: a queued command is
+         * answered at once, so a refusal later would only be a log line */
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         for (int ci = 0; ci < cmd_count; ci++) {
-            if (hw_device_command_needs_value_ref(dev_buf, 0, req_cmd_id, cmd_list[ci], req_tr, req_plug))
-                return ack(req, action, 0, 400, "value required (the command has a range)");
+            int hrc = hw_device_command_ha_check_ref(dev_buf, 0, req_cmd_id, cmd_list[ci], req_tr, req_plug);
+            /* a release skips the value and the bridge check (12.4): it sends nothing */
+            if (btn_action == HW_BTN_ACTION_RELEASE && (hrc == HW_ERR_HA_VALUE_REQUIRED || hrc == HW_ERR_HA_NO_BRIDGE))
+                hrc = 0;
+            const char *ha_text = NULL;
+            int ha_code = hw_send_result_http(hrc, &ha_text);
+            if (hrc != 0) {
+                ha_ctx_pop(hprev);
+                if (hrc == -6) return ack(req, action, 0, 404, "Command not found");
+                if (hrc == HW_ERR_VALUE_RANGE) return ack(req, action, 0, 400, "value out of range");
+                return ack(req, action, 0, ha_code ? ha_code : 500, ha_text ? ha_text : "not sent");
+            }
         }
         int waiting = hub_mqtt_queue_busy();
         int live_single = is_live && cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0;
+        /* the job keeps the origin of this context (api or mqtt) for its sends */
         int rc = hub_mqtt_queue_commands_ref(dev_buf, 0, cmd_list, cmd_count, req_cmd_id, req_tr, req_plug,
                                              num_repeats, btn_action, delay_secs, hold_secs, live_single);
+        ha_ctx_pop(hprev);
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");
         if (rc == -7) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
@@ -683,6 +1140,8 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         int ok = hub_bt_pipe_send(tgt, pipe_cmd);
         return ok ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 503, "Bluetooth stack not running");
     }
+    if (strcmp(action, "activity_key") == 0 || strcmp(action, "favorite") == 0)
+        return activity_key_run(req, action, role, origin);
     if (strcmp(action, "rf_wake") == 0 || strcmp(action, "rf_sleep") == 0) {
         const cJSON *js = cJSON_GetObjectItemCaseSensitive(req, "slot");
         int slot = (js && cJSON_IsNumber(js)) ? js->valueint : 1;
@@ -810,8 +1269,38 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
     }
     if (strcmp(action, "activity_help") == 0 || strcmp(action, "activity_help_answer") == 0) {
         cJSON *rest = NULL;
+        /* Help's answer sends a power toggle with origin repair but on this route: over MQTT it
+         * needs the broker login like any device command (12.1) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
+        ha_ctx_pop(hprev);
         cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "device_power") == 0) {
+        /* POST /api/device-power (4.4b): the reply's fields on success; on a 409 the running job
+         * as well (ack_with keeps only the error of a failure) */
+        cJSON *rest = NULL;
+        /* the job's Home Assistant steps go out with this route's origin (WebSocket api, MQTT
+         * mqtt) and are refused where a direct command from here would be: over MQTT they need
+         * the broker login (12.1, 12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int code = device_power_request(req, &rest);
+        ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        if (r && code == 409 && rest) {
+            const cJSON *b = cJSON_GetObjectItemCaseSensitive(rest, "busy");
+            const cJSON *bi = cJSON_GetObjectItemCaseSensitive(rest, "busyId");
+            if (cJSON_IsString(b)) cJSON_AddStringToObject(r, "busy", b->valuestring);
+            if (cJSON_IsString(bi)) cJSON_AddStringToObject(r, "busyId", bi->valuestring);
+        }
         cJSON_Delete(rest);
         return r;
     }

@@ -28,6 +28,8 @@
  */
 #define HUB_KEY_SOCK      "/tmp/hub_daemon_keys.sock"
 #define HUB_KEY_STALE_MS  1000
+#ifndef HUB_KEY_MAX_DGRAM /* a test sets a smaller one to reach the limit with real fields */
 #define HUB_KEY_MAX_DGRAM 512
+#endif
 
 #endif /* HUB_KEY_CHANNEL_H */

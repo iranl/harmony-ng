@@ -16,7 +16,8 @@
  * (tests/test_ha_bridge.c); hub_daemon installs the real ones (ha_bridge_daemon_init in
  * ha_bridge_daemon.c).
  *
- * Not here yet: commands (ha_command, ha_command_result, 12.4) and state (12.5).
+ * Commands (ha_command, ha_command_result, 12.4) are in ha_command.c; it learns about a change of
+ * the bridge's connection from the listener below. State is section 13.
  */
 
 #include "cJSON.h"
@@ -105,6 +106,11 @@ int ha_bridge_wait_idle(int ms);
 int ha_bridge_applying(void);
 /* 1 when fd/gen is the bridge's connection */
 int ha_bridge_is_bridge(int fd, unsigned int gen);
+/* 1 and the bridge's connection in fd/gen while there is one (any thread) */
+int ha_bridge_current(int *fd, unsigned int *gen);
+/* fn is called (without this file's lock) whenever the bridge's connection changes: it left,
+ * another connection of the same instance took the place, or a forget closed it */
+void ha_bridge_set_change_listener(void (*fn)(void));
 
 /* The status object of 12.6 (without type, seq, ts): connected, instance, name, since, devices,
  * notExported. devices_root: the tree to count in (NULL: a copy through the hooks). */

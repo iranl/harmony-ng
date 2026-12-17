@@ -44,6 +44,26 @@ int wifi_config_has_sae(void) {
     return access(wifi_config_path(WIFI_SAE_MARK_PATH, buf, sizeof(buf)), F_OK) == 0;
 }
 
+/* 0, or -1 when buf is too small */
+static int wifi_append_country(char *buf, size_t len, const char *country) {
+    char cc[8] = {0};
+    if (country) {
+        if (!wifi_country_valid(country)) return -1;
+        if (country[0] && strcmp(country, "00") != 0) snprintf(cc, sizeof(cc), "%s", country);
+    } else {
+        if (wifi_config_get_country(cc, sizeof(cc)) != 0) return -1;
+    }
+    if (!cc[0]) return 0;
+    char copy[1024];
+    if (strlen(buf) + 16 >= sizeof(copy) || strlen(buf) + 16 >= len) return -1;
+    snprintf(copy, sizeof(copy), "%s", buf);
+    const char *uc = strstr(copy, "update_config=1\n");
+    if (!uc) return -1;
+    size_t cut = (size_t)(uc - copy) + 16;
+    int n = snprintf(buf, len, "%.*scountry=%s\n%s", (int)cut, copy, cc, copy + cut);
+    return (n < 0 || (size_t)n >= len) ? -1 : 0;
+}
+
 int wifi_config_text(char *buf, size_t len, const char *ssid, const char *psk, int is_open, int hidden) {
     if (!buf || !len || !ssid) return -1;
     int n;
@@ -490,13 +510,32 @@ fail:
     return -1;
 }
 
+static void wifi_extract_country(const char *text, char *out, size_t len);
+
+static void wifi_cli_set_country(const char *cli, const char *cc) {
+    const char *cval = (cc && cc[0] && strcmp(cc, "00") != 0) ? cc : "00";
+    char cmd[400];
+    snprintf(cmd, sizeof(cmd), "%s -i ath0 set country %s >/dev/null 2>&1", cli, cval);
+    (void)system(cmd);
+}
+
 /* Each file back as it was (removed when it did not exist), wpa_supplicant pointed at it, then
  * the copies removed */
 static void wifi_prev_restore(const struct wifi_prev *p, const char *conf, const char *ath0) {
+    char cli_buf[256], cur_cc[8] = {0}, old_cc[8] = {0};
+    const char *cli = wifi_config_path(WIFI_CLI_PATH, cli_buf, sizeof(cli_buf));
+    size_t cur_len = 0;
+    char *cur = read_file_text_alloc(conf, 16384, &cur_len);
+    if (cur) {
+        wifi_extract_country(cur, cur_cc, sizeof(cur_cc));
+        free(cur);
+    }
+    wifi_extract_country(p->conf ? p->conf : p->ath0, old_cc, sizeof(old_cc));
     if (p->conf) (void)write_file_content(conf, p->conf);
     else unlink(conf);
     if (p->ath0) (void)write_file_content(ath0, p->ath0);
     else unlink(ath0);
+    if (strcmp(cur_cc, old_cc) != 0) wifi_cli_set_country(cli, old_cc);
     if (p->conf) {
         wifi_cli("reconfigure");
     } else {
@@ -547,7 +586,8 @@ int wifi_config_recover(void) {
     return rc;
 }
 
-static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hidden, char *err_msg, size_t err_len) {
+static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hidden, const char *country,
+                        char *err_msg, size_t err_len) {
     char cli_buf[256], conf_buf[256], ath0_buf[256];
     const char *cli = wifi_config_path(WIFI_CLI_PATH, cli_buf, sizeof(cli_buf));
     const char *conf = wifi_config_path(WIFI_CONF_PATH, conf_buf, sizeof(conf_buf));
@@ -567,7 +607,8 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
     (void)wifi_recover_locked();
 
     char test_wpa[1024];
-    if (wifi_config_text(test_wpa, sizeof(test_wpa), ssid, psk, is_open, hidden) != 0) {
+    if (wifi_config_text(test_wpa, sizeof(test_wpa), ssid, psk, is_open, hidden) != 0 ||
+        wifi_append_country(test_wpa, sizeof(test_wpa), country) != 0) {
         if (err_msg && err_len) snprintf(err_msg, err_len, "The Wi-Fi settings are too long");
         return -1;
     }
@@ -598,6 +639,10 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
     /* A Hub with no Wi-Fi network stored has no wpa_supplicant (it cannot start without its
      * file): start it on the candidate, as the scripts would, instead of refusing */
     if (running > 0) {
+        char prev_cc[8] = {0}, new_cc[8] = {0};
+        wifi_extract_country(prev.conf ? prev.conf : prev.ath0, prev_cc, sizeof(prev_cc));
+        wifi_extract_country(test_wpa, new_cc, sizeof(new_cc));
+        if (strcmp(prev_cc, new_cc) != 0) wifi_cli_set_country(cli, new_cc);
         wifi_cli("reconfigure");
     } else {
         printf("[wifi] wpa_supplicant is not running on ath0: starting it for the test\n");
@@ -695,21 +740,31 @@ static int wifi_check_values(const char *ssid, const char *psk, int is_open, cha
     return 0;
 }
 
-int wifi_config_test(const char *ssid, const char *psk, int is_open, int hidden, char *err_msg, size_t err_len) {
+int wifi_config_test_country(const char *ssid, const char *psk, int is_open, int hidden, const char *country,
+                             char *err_msg, size_t err_len) {
+    if (country && !wifi_country_valid(country)) {
+        if (err_msg && err_len) snprintf(err_msg, err_len, "Invalid Wi-Fi country code");
+        return -1;
+    }
     if (wifi_check_values(ssid, psk, is_open, err_msg, err_len) != 0) return -1;
     int lock = wifi_lock_take();
     if (lock < 0) {
         if (err_msg && err_len) snprintf(err_msg, err_len, "Another Wi-Fi test is running, try again in a few seconds");
         return -1;
     }
-    int rc = wifi_test_run(ssid, psk, is_open, hidden, err_msg, err_len);
+    int rc = wifi_test_run(ssid, psk, is_open, hidden, country, err_msg, err_len);
     wifi_lock_release(lock);
     return rc;
 }
 
-static int wifi_save_locked(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
+int wifi_config_test(const char *ssid, const char *psk, int is_open, int hidden, char *err_msg, size_t err_len) {
+    return wifi_config_test_country(ssid, psk, is_open, hidden, NULL, err_msg, err_len);
+}
+
+static int wifi_save_locked(const char *ssid, const char *psk, int is_open, int hidden, const char *country, int apply) {
     char text[1024], merged[WIFI_TEXT_MAX];
-    if (wifi_config_text(text, sizeof(text), ssid, psk, is_open, hidden) != 0) return -1;
+    if (wifi_config_text(text, sizeof(text), ssid, psk, is_open, hidden) != 0 ||
+        wifi_append_country(text, sizeof(text), country) != 0) return -1;
     char conf_buf[256], ath0_buf[256];
     const char *conf = wifi_config_path(WIFI_CONF_PATH, conf_buf, sizeof(conf_buf));
     const char *conf_ath0 = wifi_config_path(WIFI_CONF_ATH0_PATH, ath0_buf, sizeof(ath0_buf));
@@ -742,14 +797,19 @@ static int wifi_save_locked(const char *ssid, const char *psk, int is_open, int 
     return 0;
 }
 
-int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
+int wifi_config_save_country(const char *ssid, const char *psk, int is_open, int hidden, const char *country, int apply) {
+    if (country && !wifi_country_valid(country)) return -1;
     /* read, merge, write under the lock: a forget or a test at the same moment would write back
      * the file this save just changed, or the other way round */
     int lock = wifi_lock_take();
     if (lock < 0) return WIFI_SAVE_BUSY;
-    int rc = wifi_save_locked(ssid, psk, is_open, hidden, apply);
+    int rc = wifi_save_locked(ssid, psk, is_open, hidden, country, apply);
     wifi_lock_release(lock);
     return rc;
+}
+
+int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
+    return wifi_config_save_country(ssid, psk, is_open, hidden, NULL, apply);
 }
 
 int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden, char *err_msg, size_t err_len) {
@@ -759,10 +819,22 @@ int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden
         if (err_msg && err_len) snprintf(err_msg, err_len, "Another Wi-Fi test is running, try again in a few seconds");
         return -1;
     }
-    int rc = wifi_test_run(ssid, psk, is_open, hidden, err_msg, err_len);
+    const char *save_cc = NULL;
+    int rc = wifi_test_run(ssid, psk, is_open, hidden, NULL, err_msg, err_len);
+    if (rc != 0 && (!err_msg || strcmp(err_msg, "Incorrect Wi-Fi password") != 0)) {
+        char stored_cc[8] = {0};
+        if (wifi_config_get_country(stored_cc, sizeof(stored_cc)) == 0 && stored_cc[0]) {
+            /* A stored country (e.g. US) may block the AP's channel; retry with world/default */
+            printf("[usbwifi] Retrying without stored country (%s)\n", stored_cc);
+            fflush(stdout);
+            if (err_msg && err_len) err_msg[0] = '\0';
+            rc = wifi_test_run(ssid, psk, is_open, hidden, "", err_msg, err_len);
+            if (rc == 0) save_cc = "";
+        }
+    }
     /* the test left wpa_supplicant on this very configuration: save it without another
      * reconfigure, which would drop the new link for a moment */
-    if (rc == 0 && wifi_save_locked(ssid, psk, is_open, hidden, 0) != 0) {
+    if (rc == 0 && wifi_save_locked(ssid, psk, is_open, hidden, save_cc, 0) != 0) {
         if (err_msg && err_len) snprintf(err_msg, err_len, "Could not save the Wi-Fi settings (flash full?)");
         rc = -1;
     }
@@ -1048,4 +1120,199 @@ int wifi_usb_setup_setting(const char *conf_path) {
 
 int wifi_usb_adapter_setting(const char *conf_path) {
     return conf_switch(conf_path, "USB_WIFI_ADAPTER", 0);
+}
+
+int wifi_country_valid(const char *cc) {
+    if (!cc || !cc[0] || strcmp(cc, "00") == 0) return 1;
+    return (cc[0] >= 'A' && cc[0] <= 'Z' && cc[1] >= 'A' && cc[1] <= 'Z' && cc[2] == '\0');
+}
+
+static void wifi_extract_country(const char *text, char *out, size_t len) {
+    if (!out || !len) return;
+    out[0] = '\0';
+    if (!text) return;
+    const char *p = text;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t ll = nl ? (size_t)(nl - p) : strlen(p);
+        const char *s = p;
+        size_t rem = ll;
+        while (rem > 0 && (*s == ' ' || *s == '\t')) { s++; rem--; }
+        if (rem >= 9 && strncmp(s, "network={", 9) == 0) break;
+        if (rem >= 8 && strncmp(s, "country=", 8) == 0) {
+            const char *v = s + 8;
+            size_t vl = rem - 8;
+            while (vl > 0 && (v[vl - 1] == '\r' || v[vl - 1] == ' ' || v[vl - 1] == '\t')) vl--;
+            if (vl == 2 && v[0] >= 'A' && v[0] <= 'Z' && v[1] >= 'A' && v[1] <= 'Z') {
+                if (len >= 3) { out[0] = v[0]; out[1] = v[1]; out[2] = '\0'; }
+            } else if (vl == 2 && v[0] == '0' && v[1] == '0') {
+                out[0] = '\0';
+            }
+        }
+        p = nl ? nl + 1 : p + ll;
+    }
+}
+
+int wifi_config_get_country(char *out, size_t len) {
+    if (!out || !len) return -1;
+    out[0] = '\0';
+    char conf_buf[256], ath0_buf[256];
+    const char *conf = wifi_config_path(WIFI_CONF_PATH, conf_buf, sizeof(conf_buf));
+    const char *conf_ath0 = wifi_config_path(WIFI_CONF_ATH0_PATH, ath0_buf, sizeof(ath0_buf));
+    size_t cur_len = 0;
+    char *cur = read_file_text_alloc(conf, 16384, &cur_len);
+    if (!cur) cur = read_file_text_alloc(conf_ath0, 16384, &cur_len);
+    if (!cur) return 0;
+    wifi_extract_country(cur, out, len);
+    free(cur);
+    return 0;
+}
+
+static int wifi_rewrite_country(char *out, size_t out_len, const char *src, const char *cc) {
+    size_t pos = 0;
+    out[0] = '\0';
+    int in_net = 0;
+    int inserted = 0;
+    int want_cc = (cc && cc[0] && strcmp(cc, "00") != 0);
+    const char *p = src;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t ll = nl ? (size_t)(nl - p) : strlen(p);
+        const char *s = p;
+        size_t rem = ll;
+        while (rem > 0 && (*s == ' ' || *s == '\t')) { s++; rem--; }
+        if (!in_net && rem >= 9 && strncmp(s, "network={", 9) == 0) {
+            if (want_cc && !inserted) {
+                char cline[16];
+                int cl = snprintf(cline, sizeof(cline), "country=%s\n", cc);
+                if (cl < 0 || wifi_put(out, out_len, &pos, cline, (size_t)cl) != 0) return -1;
+                inserted = 1;
+            }
+            in_net = 1;
+        }
+        if (!in_net && rem >= 8 && strncmp(s, "country=", 8) == 0) {
+            p = nl ? nl + 1 : p + ll;
+            continue;
+        }
+        if (wifi_put(out, out_len, &pos, p, ll) != 0) return -1;
+        if (nl && wifi_put(out, out_len, &pos, "\n", 1) != 0) return -1;
+        if (!in_net && want_cc && !inserted && rem >= 15 && strncmp(s, "update_config=1", 15) == 0) {
+            if (!nl && wifi_put(out, out_len, &pos, "\n", 1) != 0) return -1;
+            char cline[16];
+            int cl = snprintf(cline, sizeof(cline), "country=%s\n", cc);
+            if (cl < 0 || wifi_put(out, out_len, &pos, cline, (size_t)cl) != 0) return -1;
+            inserted = 1;
+        }
+        p = nl ? nl + 1 : p + ll;
+    }
+    if (want_cc && !inserted) {
+        if (pos > 0 && out[pos - 1] != '\n' && wifi_put(out, out_len, &pos, "\n", 1) != 0) return -1;
+        char cline[16];
+        int cl = snprintf(cline, sizeof(cline), "country=%s\n", cc);
+        if (cl < 0 || wifi_put(out, out_len, &pos, cline, (size_t)cl) != 0) return -1;
+    }
+    return 0;
+}
+
+int wifi_config_set_country(const char *cc, int apply, char *err_msg, size_t err_len) {
+    if (!wifi_country_valid(cc)) {
+        if (err_msg && err_len) snprintf(err_msg, err_len, "Invalid Wi-Fi country code");
+        return -1;
+    }
+#ifdef TEST_HARNESS
+    if (!getenv("HARMONY_WIFI_ROOT")) { (void)apply; return 0; }
+#endif
+    int lock = wifi_lock_take();
+    if (lock < 0) {
+        if (err_msg && err_len) snprintf(err_msg, err_len, "Another Wi-Fi test or save is running, try again in a few seconds");
+        return WIFI_SAVE_BUSY;
+    }
+    char conf_buf[256], ath0_buf[256], cli_buf[256];
+    const char *conf = wifi_config_path(WIFI_CONF_PATH, conf_buf, sizeof(conf_buf));
+    const char *conf_ath0 = wifi_config_path(WIFI_CONF_ATH0_PATH, ath0_buf, sizeof(ath0_buf));
+    const char *cli = wifi_config_path(WIFI_CLI_PATH, cli_buf, sizeof(cli_buf));
+
+    const char *norm_cc = (cc && cc[0] && strcmp(cc, "00") != 0) ? cc : "";
+    char prev_cc[8] = {0};
+    (void)wifi_config_get_country(prev_cc, sizeof(prev_cc));
+    if (strcmp(prev_cc, norm_cc) == 0) {
+        wifi_lock_release(lock);
+        return 0;
+    }
+
+    size_t cur_len = 0;
+    char *cur = read_file_text_alloc(conf, 16384, &cur_len);
+    if (!cur) cur = read_file_text_alloc(conf_ath0, 16384, &cur_len);
+    const char *src = cur ? cur : "ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n";
+    char *out = malloc(16384);
+    if (!out) {
+        free(cur);
+        if (err_msg && err_len) snprintf(err_msg, err_len, "Out of memory");
+        wifi_lock_release(lock);
+        return -1;
+    }
+    int rc = wifi_rewrite_country(out, 16384, src, norm_cc);
+    free(cur);
+    if (rc != 0) {
+        free(out);
+        if (err_msg && err_len) snprintf(err_msg, err_len, "Wi-Fi configuration is too long");
+        wifi_lock_release(lock);
+        return -1;
+    }
+
+    int running = apply ? wifi_supplicant_running(cli) : 0;
+    if (running > 0) {
+        (void)wifi_recover_locked();
+        struct wifi_status before_st;
+        wifi_config_status(&before_st);
+
+        struct wifi_prev prev;
+        if (wifi_prev_read(&prev, conf, conf_ath0) != 0 || wifi_backup_write(&prev) != 0) {
+            free(out);
+            wifi_prev_free(&prev);
+            if (err_msg && err_len) snprintf(err_msg, err_len, "Could not back up the Wi-Fi configuration (flash full?)");
+            wifi_lock_release(lock);
+            return -1;
+        }
+        if (write_file_content(conf, out) != 0 || write_file_content(conf_ath0, out) != 0) {
+            free(out);
+            wifi_prev_restore(&prev, conf, conf_ath0);
+            wifi_prev_free(&prev);
+            if (err_msg && err_len) snprintf(err_msg, err_len, "Could not write the Wi-Fi configuration (flash full?)");
+            wifi_lock_release(lock);
+            return -1;
+        }
+        free(out);
+
+        wifi_cli_set_country(cli, norm_cc);
+        wifi_cli("reconfigure");
+
+        if (before_st.completed) {
+            int connected = 0;
+            int wait_s = wifi_wait_seconds();
+            for (int t = 0; t < wait_s && !connected; t++) {
+                sleep(1);
+                struct wifi_status cur_st;
+                wifi_config_status(&cur_st);
+                if (cur_st.completed) connected = 1;
+            }
+            if (!connected) {
+                wifi_prev_restore(&prev, conf, conf_ath0);
+                wifi_prev_free(&prev);
+                if (err_msg && err_len) {
+                    snprintf(err_msg, err_len, "Wi-Fi connection failed with this country setting; previous country restored");
+                }
+                wifi_lock_release(lock);
+                return WIFI_COUNTRY_CONN_FAILED;
+            }
+        }
+        wifi_backup_remove();
+        wifi_prev_free(&prev);
+    } else {
+        rc = atomic_file_write_pair(conf, conf_ath0, out, 16384);
+        free(out);
+        if (rc != 0 && err_msg && err_len) snprintf(err_msg, err_len, "Could not write the Wi-Fi configuration (flash full?)");
+    }
+    wifi_lock_release(lock);
+    return rc;
 }

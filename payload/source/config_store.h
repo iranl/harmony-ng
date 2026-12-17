@@ -29,6 +29,7 @@ struct activity_step {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    char value[33]; /* STEP_VALUE_MAX (step_value.h): a Home Assistant slider's or select's fixed value, "" none */
     int delay_ms;
     int hold_ms; /* a Command step: how long the key is held (0 = a tap), at most HW_HOLD_MAX_MS */
     int order;
@@ -42,6 +43,8 @@ struct ir_command {
     int protocol_id;
     int learned;
     int has_raw;
+    char cls[16];   /* its class (ha_command_class): a HomeAssistant device's power commands go by it */
+    int unexported; /* a Home Assistant command with ha.exported false: never the one to power by */
 };
 
 struct ir_device {
@@ -52,6 +55,7 @@ struct ir_device {
     char type[80];
     int control_port;
     int transport;
+    int is_ha;      /* a HomeAssistant device (12.3): power and input by class, never by name alone */
     int command_count;
     int command_cap;
     struct ir_command *commands;

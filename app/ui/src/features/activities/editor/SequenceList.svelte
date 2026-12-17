@@ -2,7 +2,8 @@
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { ActivityStep, Device } from '../../../lib/services/types';
-  import { commandStep, delayStep, moveItem, stepKind, switchedStep } from '../sequence';
+  import { moveItem } from '../../../lib/util/list';
+  import { commandStep, delayStep, stepKind, switchedStep } from '../sequence';
   import StepRow from './StepRow.svelte';
 
   /** One sequence's steps, with the buttons that add a command, a delay or the Switched point. */
@@ -11,9 +12,11 @@
     label: string;
     steps: ActivityStep[];
     devices: Device[];
+    /** Offers the Switched point, which only activity sequences have. */
+    switched?: boolean;
   }
 
-  let { label, steps = $bindable(), devices }: Props = $props();
+  let { label, steps = $bindable(), devices, switched = true }: Props = $props();
 
   const hasSwitched = $derived(steps.some((step) => stepKind(step) === 'switched'));
 
@@ -33,6 +36,7 @@
         position={index + 1}
         count={steps.length}
         {devices}
+        {switched}
         onchange={(next) => replace(index, next)}
         onmove={(delta) => (steps = moveItem(steps, index, index + delta))}
         ondelete={() => (steps = steps.filter((_, i) => i !== index))}
@@ -52,7 +56,7 @@
   <Button variant="tonal" size="small" onclick={() => (steps = [...steps, delayStep()])}>
     {t('activity_editor.add_delay')}
   </Button>
-  {#if !hasSwitched}
+  {#if switched && !hasSwitched}
     <Button variant="tonal" size="small" onclick={() => (steps = [...steps, switchedStep()])}>
       {t('activity_editor.add_switched')}
     </Button>

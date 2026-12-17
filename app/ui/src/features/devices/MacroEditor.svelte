@@ -12,7 +12,7 @@
   import { appHubHttp, appInventory } from '../../lib/services/app-hub';
   import {
     commandStep,
-    deleteMacro,
+    deleteCommand,
     MACRO_LIMITS,
     macroTargets,
     saveMacro,
@@ -111,7 +111,13 @@
     const target = targets[Number(value)];
     if (!target) return;
     steps = steps.map((step, i) =>
-      i === index ? { ...commandStep(target), hold: step.hold ?? 0 } : step,
+      i === index
+        ? {
+            ...commandStep(target),
+            hold: step.hold ?? 0,
+            ...(step.stopOnError && { stopOnError: true }),
+          }
+        : step,
     );
   }
 
@@ -163,7 +169,11 @@
 
   function remove(): Promise<void> {
     return run(async () => {
-      await deleteMacro(http, device.id, { oldName, commandId });
+      await deleteCommand(http, device.id, {
+        name: oldName,
+        transport: 'macro',
+        ...(commandId && { id: commandId }),
+      });
       onclose();
       snackbar.show(t('commands.deleted'));
     });
@@ -179,7 +189,7 @@
   <div class="stack">
     {#if error}<Banner tone="error" message={error} />{/if}
     <TextField
-      label={t('commands.macro_name_label')}
+      label={t('commands.name_label')}
       placeholder={t('commands.macro_name_placeholder')}
       bind:value={name}
     />

@@ -3,14 +3,15 @@
 Rust workspace for the device tools of the Harmony-NG app: the library
 `hng-core` and the command-line tool `hng`. It is milestone M0 of
 [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): the workspace, the
-error and output contract, and the command-line skeleton are in place; the
-device modules are empty stubs until their port from the Python tools.
+error and output contract, and the command-line skeleton are in place, with
+the SSH client; the other device modules are empty stubs until their port from
+the Python tools.
 
 ## Crates
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information. Stub modules for `usb`, `ssh`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)), release download and verification (`release`). Stub modules for `usb`, `hub`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -18,7 +19,7 @@ will come later; this workspace only contains the library and the CLI.
 
 ## Requirements
 
-Stable Rust, version 1.85 or newer (`rust-version` in `Cargo.toml`).
+Stable Rust, version 1.89 or newer (`rust-version` in `Cargo.toml`).
 
 ## Build and test
 
@@ -66,7 +67,32 @@ hng version
 hng --json version
 hng hub status --usb
 hng hub status --ip 192.168.1.10
+hng hub discover
+hng --json hub discover --wait 5
+hng release verify ota-staging-v4.0.0.tar.gz
+hng release verify --release 4.0.0
+hng release verify --channel beta [--platform v4-time64] [--source <mirror>]
 ```
+
+`hng hub discover` lists the Harmony-NG Hubs that answer on the local network
+over mDNS (`_harmony-ng._tcp`, `docs/API.md` 1.11): name, unit id, addresses,
+port and the values of their TXT record. It listens for `--wait` seconds (1 to
+60, default 3), and finding no Hub is not an error: the list is empty. A Hub on
+stock firmware, or with mDNS off, does not answer. TXT keys this version does
+not know are kept in `other_txt`. On macOS the tool needs the Local Network
+permission of the app that runs it (Terminal, for example) to see any answer.
+
+`hng release verify` checks a release as the Hub's updater does
+(`payload/source/ota_verify.c`): the Ed25519 signature of `manifest.json` with
+the project's keys, the channel rules, then the size and SHA-256 of every file
+the manifest lists. It takes an offline bundle (a release's signed staging
+archive, the asset `ota-staging-v<version>.tar.gz`), a GitHub release, or the
+current release of a channel's branch or of a mirror; a download must hold
+the version or the platform (`v4` by default) it asked for. It prints the
+version, the platform, the key that signed it and each file; a release that
+does not pass exits with code 10 (`verification_failed`). A mirror's user and
+password are never shown, not even when the mirror is refused. The release zips
+(`harmony-hub-v<version>.zip`) are not signed and are not accepted.
 
 `hng hub status` parses its options but is not implemented yet: it exits with
 code 3 and says so. With `--json` the error is one JSON object on stderr:
@@ -103,17 +129,25 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 5 | Output serialization failure |
 | 6 | No Hub found (reserved for M1) |
 | 7 | No permission on the USB device (reserved for M1) |
-| 8 | Device busy (reserved for M1) |
-| 9 | Precondition failed (reserved for M2 and M3) |
-| 10 | Verification failed (reserved for M2 and M3) |
-| 11 | Interrupted, can resume (reserved for M3) |
+| 8 | Device busy (step engine: another run holds the device; USB in M1) |
+| 9 | Precondition failed (step engine) |
+| 10 | Verification failed (step engine; a release that does not pass its check) |
+| 11 | Interrupted, can resume (step engine) |
+| 14 | The device refused (SSH: the device refused the key) |
+| 16 | SSH host key changed or unknown |
+| 17 | Cancelled by the user at a prompt (step engine) |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 6 to 11 are reserved for the device flows of M1 to M3 and documented in
-`core/src/error.rs`; `hng` does not return them yet. Code 101 is a panic: a bug
+Codes 6 and 7 are reserved for the USB transport of M1, and 12 to 15 are
+agreed for the device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4),
+added with them; codes 8 to 11 and 17 come from the step engine of
+`hng-core`, 8 also from the USB transport later, and 16 from the SSH host key
+check. These are documented in `core/src/error.rs`;
+`hng` returns them once its device commands land, except 10, which
+`hng release verify` returns. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
 
@@ -121,7 +155,7 @@ contract.
 
 `../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
 build of `hng` on Linux, macOS and Windows when the workspace changes, checks
-the workspace against the declared MSRV (1.85) with `cargo check --locked`, and
+the workspace against the declared MSRV (1.89) with `cargo check --locked`, and
 uploads the binary as an artifact.
 
 See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the

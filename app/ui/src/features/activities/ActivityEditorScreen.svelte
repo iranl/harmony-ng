@@ -1,11 +1,16 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
-  import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
-  import WizardSteps from '../../lib/components/WizardSteps.svelte';
+  import type { IconPickerHttp } from '../../lib/components/IconPicker.svelte';
+  import {
+    appSnackbar,
+    showFailure,
+    type SnackbarService,
+  } from '../../lib/components/snackbar.svelte.js';
+  import WizardFrame from '../../lib/components/WizardFrame.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
   import type { ScreenProps } from '../../lib/router/routes';
@@ -16,6 +21,7 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { ActivityStep, Device } from '../../lib/services/types';
+  import { errorMessage } from '../../lib/util/errors';
   import {
     checkDraft,
     draftChanged,
@@ -24,8 +30,11 @@
     proposeInputs,
     type ActivityDraft,
   } from './draft';
+  import { ActivityButtons } from './editor/activity-buttons.svelte';
+  import ButtonsStep from './editor/ButtonsStep.svelte';
   import DevicesStep from './editor/DevicesStep.svelte';
   import InputsStep from './editor/InputsStep.svelte';
+  import { appLiveTest, type LiveTest } from './editor/live-test.svelte';
   import NameStep from './editor/NameStep.svelte';
   import ReviewStep from './editor/ReviewStep.svelte';
   import { openDraft, saveDraft } from './editor/persist';
@@ -41,10 +50,12 @@
    * only.
    */
   interface Props extends ScreenProps {
-    http?: Pick<HubHttpClient, 'get' | 'post'>;
-    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
+    http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
+    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
+    /** The app's, so a test still running keeps the button off in a later editor. */
+    liveTest?: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
   }
 
   let {
@@ -53,9 +64,12 @@
     hub = getHub(),
     snackbar = appSnackbar(),
     inventory = appInventory(),
+    liveTest = appLiveTest(),
   }: Props = $props();
 
   const router = getRouter();
+  // svelte-ignore state_referenced_locally
+  const buttons = new ActivityButtons(http);
   const editId = $derived(params.id);
   const powerOff = $derived(editId === POWER_OFF_ID);
   const steps = $derived(wizardSteps(powerOff));
@@ -69,23 +83,30 @@
   let reached = $state(0);
   let tried = $state(false);
   let saving = $state(false);
-  let saveError = $state<string | null>(null);
+  /** Why the Hub refused the save or the delete, and how the error banner says it. */
+  let saveError = $state<{ reason: string; say: (reason: string) => string } | null>(null);
   let confirmingDelete = $state(false);
   /** The sequence editor, opened from Review: not one of the wizard's steps. */
   let advanced = $state(false);
   /** The turn-on steps from before inputs were proposed, for Undo; null when none were. */
   let beforeProposal = $state<ActivityStep[] | null>(null);
   let proposedFor: string | null = null;
-  /** Counts the addresses opened, so a read started for an earlier one is dropped. */
+  /**
+   * Counts the addresses opened, and the editor's end: a read started for an earlier one is
+   * dropped, and a save or delete answers in a snackbar only (see write()).
+   */
   let opening = 0;
 
   const step = $derived<StepId>(advanced ? 'sequences' : steps[current]);
-  const changed = $derived(draft !== null && saved !== null && draftChanged(draft, saved));
+  const changed = $derived(
+    draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
+  );
   const problems = $derived(draft ? checkDraft(draft, inventory.devices) : []);
   const blocked = $derived(problems.some((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
 
-  guardUnsavedChanges(() => changed && !saving);
+  // A save in flight still holds the changes: the RF banner keeps Push back until the Hub has them.
+  guardUnsavedChanges(() => changed, { holdsPush: true });
 
   /** Edits a copy of `from`, which stays as it was to tell what changed. */
   function edit(from: ActivityDraft): void {
@@ -118,8 +139,11 @@
     void [params.id, params.from];
     untrack(() => {
       opening += 1;
+      // A save still running belongs to the address before: its answer leaves this one alone.
+      saving = false;
       saved = draft = beforeProposal = saveError = null;
       proposedFor = null;
+      buttons.reset();
       missing = failed = tried = advanced = false;
       current = reached = 0;
       void load().catch(() => undefined);
@@ -170,42 +194,84 @@
     else open(current + 1);
   }
 
-  function reason(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+  // Gone, the editor shows no address: a save that answers then leaves the user where they went.
+  onDestroy(() => (opening += 1));
+
+  /**
+   * Saves or deletes the activity of the current address. The answer edits this editor and leaves
+   * it only while it still shows that address: the user may have gone elsewhere by Discard
+   * meanwhile (another page, or another activity's editor), and is then told in a snackbar only,
+   * a failure too. Leaving goes where the user asked while it ran (nothing is left to discard, so
+   * the dialog closes on it), else back to the list.
+   */
+  async function write(
+    request: () => Promise<ActivityDraft>,
+    told: {
+      /** The snackbar once the Hub has it. */
+      done: (stored: ActivityDraft) => string;
+      /** The banner of a refusal on the editor the user is on. */
+      refused: (reason: string) => string;
+      /** The snackbar of a refusal once the user is elsewhere. */
+      failure: (reason: string) => string;
+    },
+  ): Promise<void> {
+    const address = opening;
+    saving = true;
+    saveError = null;
+    try {
+      const stored = await request();
+      snackbar.show(told.done(stored));
+      if (address !== opening) return;
+      edit(stored);
+      if (router.leavePending) router.confirmLeave();
+      else router.back('/activities');
+    } catch (error) {
+      if (address === opening) saveError = { reason: errorMessage(error), say: told.refused };
+      else showFailure(snackbar, told.failure(errorMessage(error)));
+    } finally {
+      if (address === opening) saving = false;
+    }
   }
 
   async function save(): Promise<void> {
     if (!draft || blocked || saving) return;
-    saving = true;
-    saveError = null;
-    try {
-      const stored = await saveDraft(http, draft);
-      // What the Hub stored is the new starting point, with the id it gave a new activity.
-      edit(draftFromActivity(stored));
-      snackbar.show(t('activity_editor.saved', { name: stored.name }));
-      router.back('/activities');
-    } catch (error) {
-      saveError = reason(error);
-    } finally {
-      saving = false;
-    }
+    const changes = draft;
+    // What the Hub stored is the new starting point. The keys, taken now (the user may open
+    // another activity before the answer), go to the remotes after it: a new one has no id before.
+    const keys = buttons.plan(changes, devices);
+    await write(
+      async () => {
+        const stored = await saveDraft(http, changes);
+        await keys.apply(stored.id);
+        return draftFromActivity(stored);
+      },
+      {
+        done: (stored) => keys.message(stored.name),
+        refused: (why) => t('activity_editor.save_failed', { reason: why }),
+        failure: (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
+      },
+    );
   }
 
   async function remove(): Promise<void> {
     confirmingDelete = false;
-    if (!draft?.id) return;
-    saving = true;
-    saveError = null;
-    try {
-      await deleteActivity(http, draft.id);
-      edit($state.snapshot(draft) as ActivityDraft);
-      snackbar.show(t('activities.deleted', { name: draft.name }));
-      router.back('/activities');
-    } catch (error) {
-      saveError = reason(error);
-    } finally {
-      saving = false;
-    }
+    const id = draft?.id;
+    if (!id || !saved) return;
+    // The Hub knows the activity by the name it stored, not by an edit not saved yet.
+    const { name } = saved;
+    const deleted = $state.snapshot(draft) as ActivityDraft;
+    const failure = (why: string) => t('activities.delete_failed', { name, reason: why });
+    await write(
+      async () => {
+        await deleteActivity(http, id);
+        return deleted;
+      },
+      {
+        done: () => t('activities.deleted', { name }),
+        refused: failure,
+        failure,
+      },
+    );
   }
 
   // Past the last step there is none to name: the button saves (and Advanced shows none).
@@ -234,41 +300,37 @@
     {/snippet}
   </EmptyState>
 {:else if draft}
-  <div class="editor">
-    {#if inventory.devices === null && inventory.error}
-      <Banner
-        tone="error"
-        message={t('activity_editor.devices_failed')}
-        action={{ label: t('actions.retry'), onclick: () => void inventory.load() }}
-      />
-    {/if}
-    {#if configChanges.changedElsewhere}
-      <Banner
-        tone="warning"
-        message={t('activity_editor.changed_elsewhere')}
-        action={{ label: t('activity_editor.reload'), onclick: () => void configChanges.reload() }}
-      />
-    {/if}
-
-    <WizardSteps
-      label={t('activity_editor.steps')}
-      counter={t('activity_editor.step_counter', { step: current + 1, total: steps.length })}
-      steps={steps.map((id) => ({ id, label: t(STEP_TITLES[id].label) }))}
-      {current}
-      reachable={reached}
-      onselect={open}
-    />
-
-    <header class="question">
-      <h2 class="title">{t(STEP_TITLES[step].question)}</h2>
-      <p class="help">
-        {t(
-          powerOff && step === 'sequences'
-            ? 'activity_editor.power_off_help'
-            : STEP_TITLES[step].help,
-        )}
-      </p>
-    </header>
+  <WizardFrame
+    label={t('activity_editor.steps')}
+    counter={t('activity_editor.step_counter', { step: current + 1, total: steps.length })}
+    steps={steps.map((id) => ({ id, label: t(STEP_TITLES[id].label) }))}
+    {current}
+    reachable={reached}
+    onselect={open}
+    question={t(STEP_TITLES[step].question)}
+    help={t(
+      powerOff && step === 'sequences' ? 'activity_editor.power_off_help' : STEP_TITLES[step].help,
+    )}
+  >
+    {#snippet top()}
+      {#if inventory.devices === null && inventory.error}
+        <Banner
+          tone="error"
+          message={t('activity_editor.devices_failed')}
+          action={{ label: t('actions.retry'), onclick: () => void inventory.load() }}
+        />
+      {/if}
+      {#if configChanges.changedElsewhere}
+        <Banner
+          tone="warning"
+          message={t('activity_editor.changed_elsewhere')}
+          action={{
+            label: t('activity_editor.reload'),
+            onclick: () => void configChanges.reload(),
+          }}
+        />
+      {/if}
+    {/snippet}
 
     {#if beforeProposal !== null && (step === 'inputs' || step === 'review')}
       <Banner
@@ -278,34 +340,38 @@
     {/if}
 
     {#if step === 'name'}
-      <NameStep bind:draft showErrors={tried} />
+      <NameStep bind:draft showErrors={tried} {http} />
     {:else if step === 'devices'}
       <DevicesStep bind:draft {devices} />
     {:else if step === 'inputs'}
       <InputsStep bind:draft {devices} />
+    {:else if step === 'buttons'}
+      <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
     {:else if step === 'sequences'}
-      <SequencesStep bind:draft {devices} {powerOff} />
+      <SequencesStep bind:draft {devices} {powerOff} {liveTest} />
     {:else}
       <ReviewStep
         {draft}
         {devices}
         {problems}
         {powerOff}
+        {buttons}
         onopen={(id) => (steps.includes(id) ? open(steps.indexOf(id)) : (advanced = true))}
       />
     {/if}
 
     {#if saveError}
-      <Banner tone="error" message={t('activity_editor.save_failed', { reason: saveError })} />
+      <Banner tone="error" message={saveError.say(saveError.reason)} />
     {/if}
 
-    <div class="bar">
-      {#if draft.id !== undefined && !powerOff && step === 'review'}
+    {#snippet start()}
+      {#if draft?.id !== undefined && !powerOff && step === 'review'}
         <Button variant="text" disabled={saving} onclick={() => (confirmingDelete = true)}>
           {t('actions.delete')}
         </Button>
       {/if}
-      <span class="spacer"></span>
+    {/snippet}
+    {#snippet actions()}
       {#if advanced}
         <Button onclick={() => (advanced = false)}>{t('activity_editor.back_to_review')}</Button>
       {:else}
@@ -318,63 +384,17 @@
           {nextLabel}
         </Button>
       {/if}
-    </div>
-  </div>
+    {/snippet}
+  </WizardFrame>
 {/if}
 
 <Dialog
   open={confirmingDelete}
   destructive
-  title={t('activities.delete_title', { name: draft?.name ?? '' })}
+  title={t('activities.delete_title', { name: saved?.name ?? '' })}
   message={t('activities.delete_message')}
   confirmLabel={t('actions.delete')}
   cancelLabel={t('actions.cancel')}
   onconfirm={() => void remove()}
   oncancel={() => (confirmingDelete = false)}
 />
-
-<style>
-  .editor {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    padding-bottom: calc(var(--touch-min) + var(--space-6));
-  }
-
-  .question {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  /* UI_DESIGN.md 10.2 asks 26 px, which section 4 has no size for: the nearest one, 24. */
-  .title {
-    margin: 0;
-    font-size: var(--size-remote-title);
-    font-weight: 500;
-    line-height: 1.2;
-    color: var(--text);
-  }
-
-  .help {
-    margin: 0;
-    color: var(--text-variant);
-  }
-
-  /* Back and Next stay in reach at the bottom of the page (docs/UI_DESIGN.md 10.2). */
-  .bar {
-    position: sticky;
-    bottom: 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) 0;
-    border-top: 1px solid var(--divider);
-    background: var(--canvas);
-  }
-
-  .spacer {
-    flex: 1;
-  }
-</style>

@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import Badge from './Badge.svelte';
+  import Badge, { type BadgeProps } from './Badge.svelte';
 
   interface Props {
     title: string;
     subtitle?: string;
     /** A short label in a pill after the text, part of the row's action: "Admin", "IR". */
     badge?: string;
+    /** More pills after `badge`, each lit or not: "Locked", "IR". */
+    badges?: readonly BadgeProps[];
     /** A plain value shown before the chevron, part of the row's action. */
     value?: string;
     leading?: Snippet;
@@ -18,6 +20,8 @@
      */
     chevron?: boolean;
     href?: string;
+    /** `href` leaves the app: it opens in a new tab. */
+    external?: boolean;
     disabled?: boolean;
     onclick?: (event: MouseEvent) => void;
   }
@@ -26,14 +30,20 @@
     title,
     subtitle,
     badge,
+    badges = [],
     value,
     leading,
     trailing,
     chevron = false,
     href,
+    external = false,
     disabled = false,
     onclick,
   }: Props = $props();
+
+  // Svelte drops the white space between the pills of a list: this one keeps them apart in the
+  // row's accessible name ("Locked IR", not "LockedIR"). A flex box does not draw it.
+  const SPACE = ' ';
 
   const clickable = $derived(Boolean(href || onclick));
   const hasTrailing = $derived(Boolean(trailing));
@@ -61,8 +71,15 @@
     {/if}
   </span>
 
-  {#if badge}
-    <Badge label={badge} />
+  {#if badge || badges.length > 0}
+    <span class="badges">
+      {#if badge}
+        <Badge label={badge} />
+      {/if}
+      {#each badges as pill, index (index)}
+        {SPACE}<Badge {...pill} />
+      {/each}
+    </span>
   {/if}
 
   {#if value}
@@ -85,6 +102,8 @@
       class="row-action"
       class:disabled
       {href}
+      target={external ? '_blank' : undefined}
+      rel={external ? 'noopener noreferrer' : undefined}
       tabindex={disabled ? -1 : undefined}
       aria-disabled={disabled || undefined}
       onclick={handleLinkClick}
@@ -114,6 +133,8 @@
 <style>
   .list-row {
     display: flex;
+    /* A trailing control with no room beside the text (large text) goes under it. */
+    flex-wrap: wrap;
     align-items: center;
     width: 100%;
     min-height: var(--row-min);
@@ -140,7 +161,7 @@
 
   .row-action {
     display: flex;
-    flex: 1;
+    flex: 1 1 8rem;
     align-items: center;
     gap: var(--space-3);
     min-width: 0;
@@ -206,6 +227,13 @@
     min-width: 0;
   }
 
+  .badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1);
+  }
+
   /* Rows grow with their text: long names and longer languages wrap (body's overflow-wrap). */
   .title {
     font-size: var(--size-row);
@@ -227,9 +255,13 @@
   }
 
   .trailing {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
+    max-width: 100%;
+    margin-left: auto;
     padding-right: var(--space-4);
     color: var(--text-variant);
     font-size: var(--size-label);

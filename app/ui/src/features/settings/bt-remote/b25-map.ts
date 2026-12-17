@@ -1,5 +1,6 @@
-import { commandOf, commandSlot } from '../../../lib/services/devices';
+import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
 import type { BtKeyBinding, BtRemoteMap, Device, DeviceCommand } from '../../../lib/services/types';
+import { keptValue } from '../remotes/button-map';
 
 /** The map's entry for no activity running: every activity falls back to it (bt_remote.c). */
 export const DEFAULT_CONTEXT = '-1';
@@ -54,13 +55,28 @@ export function deviceBinding(deviceId: string, command: DeviceCommand): BtKeyBi
   };
 }
 
-/** The command of the device a binding names: by its id when it has one, else by name. */
-export function boundCommand(device: Device, binding: BtKeyBinding): number {
-  const commands = device.commands.map(commandOf);
-  const byId = binding.commandId
-    ? commands.findIndex((command) => String(command.id) === binding.commandId)
-    : -1;
-  return byId >= 0 ? byId : commands.findIndex((command) => command.name === binding.command);
+/** The command of the device a binding names (commandIndex). */
+export const boundCommand = (device: Device, binding: BtKeyBinding): number =>
+  commandIndex(device.commands.map(commandOf), binding);
+
+/**
+ * The key bound to the device's command at `index`, over `prev`, the key's binding it replaces.
+ * A binding that still names the same device and command keeps its fixed value (docs/API.md
+ * 12.4), as the button map's editor: on a combined device the same one of a repeated name
+ * (commandIndex). Another command drops it (it was that command's value).
+ */
+export function keyBinding(
+  device: Device,
+  index: number,
+  prev: BtKeyBinding | null | undefined,
+): BtKeyBinding {
+  const command = commandOf(device.commands[index]);
+  return {
+    ...deviceBinding(device.id, command),
+    ...(prev && boundCommand(device, prev) === index
+      ? keptValue(prev, device.id, command.name)
+      : {}),
+  };
 }
 
 /** The map with that key bound, or unbound for `null`; the map given is not changed. */
@@ -74,6 +90,14 @@ export function withBinding(
   if (binding) keys[key] = binding;
   else delete keys[key];
   return { ...map, activities: { ...map.activities, [context]: keys } };
+}
+
+/** The map without the remote's address, as the Hub keeps it after an unpair; its name stays. */
+export function withoutAddress(map: BtRemoteMap): BtRemoteMap {
+  if (!map.remote) return map;
+  const remote = { ...map.remote };
+  delete remote.bdaddr;
+  return { ...map, remote };
 }
 
 /** Every key of every context unbound, the remote's name and address kept. */
@@ -130,11 +154,18 @@ export function autoMap(
   let next = map;
   let count = 0;
   for (const [key, names] of Object.entries(AUTO_MAP)) {
-    const command = names
-      .map((name) => commands.find((each) => normalise(each.name) === name))
-      .find(Boolean);
-    if (command) {
-      next = withBinding(next, context, key, deviceBinding(device.id, command));
+    const index =
+      names
+        .map((name) => commands.findIndex((each) => normalise(each.name) === name))
+        .find((each) => each >= 0) ?? -1;
+    if (index >= 0) {
+      // a key already bound to that command keeps its value (keyBinding)
+      next = withBinding(
+        next,
+        context,
+        key,
+        keyBinding(device, index, bindingOf(next, context, key)),
+      );
       count += 1;
     }
   }

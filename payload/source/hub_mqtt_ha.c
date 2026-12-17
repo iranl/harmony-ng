@@ -6,6 +6,7 @@
 #include "hub_info.h"
 #include "cJSON.h"
 #include "remote_slots.h"
+#include "utf8_cut.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +70,7 @@ int load_daemon_activities(struct daemon_activity_list *list) {
 
         if (act_id[0] && act_name[0] && strcmp(act_name, "PowerOff") != 0 && strcmp(act_id, "-1") != 0) {
             strncpy(list->items[list->count].id, act_id, sizeof(list->items[0].id) - 1);
-            strncpy(list->items[list->count].name, act_name, sizeof(list->items[0].name) - 1);
+            utf8_copy(list->items[list->count].name, sizeof(list->items[0].name), act_name);
             list->items[list->count].order = act_order;
             list->count++;
         }
