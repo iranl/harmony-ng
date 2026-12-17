@@ -70,11 +70,11 @@ int get_settings_sub_count(void) {
 
 /* Five or six whole rows. Leave one pixel between neighbours and a little
  * more at the group boundaries. Theme has three pairs (choice, colours,
- * times). The other pages have a group of three followed by two or three. */
+ * times). System groups pairing and logging above restart and reset. */
 #define SETTINGS_GROUP_GAP 6
 
 static int settings_group(settings_subview_t page, int i) {
-    return page == SETTINGS_VIEW_THEME_SCHEDULE ? i / 2 : i / 3;
+    return page == SETTINGS_VIEW_THEME_SCHEDULE || page == SETTINGS_VIEW_SYSTEM ? i / 2 : i / 3;
 }
 
 static int settings_list_height(settings_subview_t page, int count) {

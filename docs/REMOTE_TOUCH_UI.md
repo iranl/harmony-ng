@@ -12,7 +12,7 @@ The LCD is 240 × 320 in RGB565. Judge a screen at arm's length on its handset. 
 | :---: | :---: | :---: | :---: |
 | <img src="images/remote_touch_aurora.png" width="170" alt="Aurora activities"> | <img src="images/remote_touch_dusk.png" width="170" alt="Dusk activities"> | <img src="images/remote_touch_tide.png" width="170" alt="Tide activities"> | <img src="images/remote_touch_colour.png" width="170" alt="Colour and automatic switching in Light"> |
 
-The three palettes adapt the artwork colours from [@taylormadearmy’s Aurora, Dusk and Tide](https://github.com/iranl/harmony-ng/pull/670) to the Colourful layout. The header, text metrics, keys, icons and swipe behaviour are shared. Each palette uses the existing unillustrated background with a tinted status area. On the remote, open **Settings → Display → Theme → Colour**.
+The three palettes adapt colours from [@taylormadearmy’s Aurora, Dusk and Tide](https://github.com/iranl/harmony-ng/pull/670) to the Colourful layout. The header, text metrics, keys, icons and swipe behaviour are shared. Each palette uses the existing unillustrated background with a tinted status area. On the remote, open **Settings → Display → Theme → Colour**.
 
 | Display | Colour | Remote update |
 | :---: | :---: | :---: |
@@ -22,11 +22,11 @@ The three palettes adapt the artwork colours from [@taylormadearmy’s Aurora, D
 
 - **Activities** shows five names per list page. The icon and name form one touch target. A thin divider starts under the label. Only a pressed row, key focus, an active activity or a pending confirmation needs emphasis.
 - **Active** uses green and a signal mark. With confirmation enabled, the same target turns amber and asks for the second tap or OK. A short list leaves space below the last item.
-- **Devices** has its own title. Tap a device for commands. Tap the heading or swipe right to return to the previous position. On a device with a Pair action, its part of the heading is reserved for pairing.
+- **Devices** has its own title. Tap a device for commands. Tap the heading or swipe right to return to the previous position.
 - **Running activity** shows its configured keys. Without keys, the activity name and icon sit above its equipment. The overview shows up to four devices and a count for any others. Use Devices to reach the full list of equipment.
 - **Settings** uses a symbol and a short description for each group. Values align on the opposite edge from their names. The unpair prompt puts Cancel under the original button and gives it keyboard focus.
 
-The Settings lists fit five or six rows below the back heading. Each target is 38–47 px high. Thin dividers separate related groups. In Display, light and timeout controls sit above text size, layout and theme. Power groups the wake controls together. In System, the divider separates pairing and logging from restart and reset. The two actions on a confirmation screen have a 10 px gap.
+The Settings lists fit four to six rows below the back heading. Each target is at least 38 px high. Thin dividers separate related groups. In Display, light and timeout controls sit above text size, layout and theme. Power groups the wake controls together. In System, the divider separates pairing and logging from restart and reset. The two actions on a confirmation screen have a 10 px gap.
 
 Colour, Day theme and Night theme open the same two-column picker. Each 54 px target previews the installed theme’s own background, text and accent. Moving focus or leaving the page preserves the saved choices. Picking a manual colour turns off automatic switching.
 

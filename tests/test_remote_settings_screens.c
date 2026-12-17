@@ -275,8 +275,6 @@ static void check_return(settings_subview_t parent, int item, settings_subview_t
     }
 }
 
-/* More devices than fit on a page. Neither a drag nor a tap in the gap
- * between the profiles can start a pairing request. */
 int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
