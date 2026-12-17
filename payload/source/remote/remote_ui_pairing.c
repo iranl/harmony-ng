@@ -46,7 +46,7 @@ void ui_open_pairing_screen(void) {
 /* The second tap of a double tap must never confirm a wipe. Keep the
  * original action at the bottom, then put Cancel in that same place. */
 int pair_opt_y(int idx) {
-    return 237 - (pair_opt_count() - 1 - idx) * (PAIR_ACTION_H + 6);
+    return SETTINGS_BOTTOM_Y - (pair_opt_count() - 1 - idx) * (PAIR_ACTION_H + SETTINGS_ACTION_GAP);
 }
 
 static bool known_address(const uint8_t *a) {
@@ -70,7 +70,7 @@ void render_pairing_screen(void) {
     bool searching = g_pairing_state == 1;
     if (g_unpair_confirm_active) {
         ui_label(12, 49, FB_WIDTH - 24, 46, tr(STR_UNPAIR_CONFIRM), &g_font_title, RGB_WHITE, true);
-        ui_label(12, 98, FB_WIDTH - 24, 64, tr(STR_WIPE_BONDING_CONF), &g_font_main, RGB_YELLOW, true);
+        ui_label(12, 108, FB_WIDTH - 24, 64, tr(STR_WIPE_BONDING_CONF), &g_font_main, RGB_YELLOW, true);
     } else {
         remote_str_id_t status = searching ? STR_STATUS_PAIRING : paired ? STR_STATUS_PAIRED :
                                  g_pairing_state == 3 ? STR_STATUS_FAILED : STR_STATUS_NOT_PAIRED;
@@ -80,10 +80,10 @@ void render_pairing_screen(void) {
         char fallback[32], protocol[48];
         if (g_rf_open_errno) snprintf(fallback, sizeof(fallback), "RF error %d", g_rf_open_errno);
         else snprintf(fallback, sizeof(fallback), "...");
-        radio_address(102, "Remote RF", g_remote_own_addr, fallback);
-        radio_address(142, "Hub", g_paired_hub_addr, searching || paired ? "..." : "-");
+        radio_address(106, "Remote RF", g_remote_own_addr, fallback);
+        radio_address(151, "Hub", g_paired_hub_addr, searching || paired ? "..." : "-");
         snprintf(protocol, sizeof(protocol), "eQuad / CC2544    Slot %u", g_remote_slot);
-        ui_label(12, 181, FB_WIDTH - 24, 28, protocol, g_theme.font_main_base, RGB_TEXT_MUTED, true);
+        ui_label(12, 198, FB_WIDTH - 24, 28, protocol, g_theme.font_main_base, RGB_TEXT_MUTED, true);
     }
 
     for (int i = 0; i < pair_opt_count(); i++) {

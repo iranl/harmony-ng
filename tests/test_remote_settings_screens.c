@@ -4,13 +4,11 @@
  *  1. Every Settings page is drawn in every language; each text box (fb_draw_text_aa, wrapped)
  *     must stay on the screen and must not run into another text on the same rows. Labels used
  *     to be drawn at full width under the right-aligned value or badge.
- *  2. Every row of every page is tapped (handle_screen_touch_tap); a tap must select the card it
- *     lands on (fb_fill_rect and execute_settings_action wrapped). The Update page used rows of
- *     another size than it drew.
- *  3. Leaving the Suspend page (Cancel, the Back keys) returns to its own item of the Power page,
- *     not to the Debug logging item above it.
+ *  2. Rows have room for a finger. Each pixel of the list must select the row drawn there,
+ *     and tapping a gap must never activate a neighbouring item.
+ *  3. Back and Cancel return focus to the row that opened the child page.
  *
- * Linked with -Wl,--wrap=fb_draw_text_aa,--wrap=fb_fill_rect,--wrap=execute_settings_action.
+ * Linked with --wrap for text, row and key drawing and settings actions.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -123,7 +121,7 @@ static void check_text(int page, remote_lang_t lang) {
 static void expect_text(const char *expected) {
     for (int i = 0; i < s_boxes; i++)
         if (strcmp(s_box[i].text, expected) == 0) return;
-    printf("[-] Missing Home text in %s: %s\n", remote_lang_code(g_language), expected);
+    printf("[-] Missing UI text in %s: %s\n", remote_lang_code(g_language), expected);
     s_fail = 1;
 }
 
@@ -167,16 +165,26 @@ static void check_settings_layout(void) {
     for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_THEME_SCHEDULE; page++) {
         draw_page(page);
         int n = page == SETTINGS_VIEW_CATEGORIES ? 6 : get_settings_sub_count();
-        if (s_cards < n) {
+        if (s_cards != n || n > 6) {
             printf("[-] %s: %d cards drawn for %d items\n", page_name(page), s_cards, n);
             tap_fail = 1;
             continue;
         }
-        int first = s_cards - n; /* the item cards are the last ones drawn (the Update page has an info card first) */
+        int bottom = UI_CONTENT_Y;
+        for (int i = 0; i < n; i++) {
+            int y = s_card[i].y, h = s_card[i].h;
+            int min_gap = n == 2 ? 10 : 1;
+            if (h < 38 || y < bottom + (i ? min_gap : 0) || y + h > FB_HEIGHT - 5) {
+                printf("[-] %s: cramped row %d at y=%d, height %d, previous bottom %d\n",
+                       page_name(page), i, y, h, bottom);
+                tap_fail = 1;
+            }
+            bottom = y + h;
+        }
         for (int y = UI_CONTENT_Y; y < FB_HEIGHT; y++) {
             int want = -1;
             for (int i = 0; i < n; i++) {
-                if (y >= s_card[first + i].y && y < s_card[first + i].y + s_card[first + i].h) want = i;
+                if (y >= s_card[i].y && y < s_card[i].y + s_card[i].h) want = i;
             }
             g_settings_subview = (settings_subview_t)page;
             g_current_view = VIEW_SETTINGS;
@@ -196,12 +204,44 @@ static void check_settings_layout(void) {
     s_fail |= tap_fail;
 }
 
+static void check_return(settings_subview_t parent, int item, settings_subview_t child) {
+    const int keys[] = { 0, 158, 149, 202 }; /* Cancel or heading, Back, both previous-tab keys */
+    for (size_t i = 0; i < sizeof(keys)/sizeof(keys[0]); i++) {
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = parent;
+        g_selected_sub_item = item;
+        __real_execute_settings_action(item);
+        if (g_settings_subview != child || g_selected_sub_item != 0) {
+            printf("[-] %s item %d did not open %s with safe initial focus\n",
+                   page_name(parent), item, page_name(child));
+            s_fail = 1;
+            return;
+        }
+        if (child == SETTINGS_VIEW_FACTORY_RESET) {
+            __real_execute_settings_action(1); /* First warning only. Never confirm the reset. */
+            if (g_factory_reset_stage != 1 || g_selected_sub_item != 0) s_fail = 1;
+        }
+        if (keys[i]) handle_navigation_key(keys[i], 1);
+        else if (child == SETTINGS_VIEW_THEME_SCHEDULE) ui_go_back();
+        else __real_execute_settings_action(0);
+        if (g_current_view != VIEW_SETTINGS || g_settings_subview != parent ||
+            g_selected_sub_item != item || g_factory_reset_stage || g_suspend_countdown_start_ms) {
+            printf("[-] Back from %s (key %d): expected %s row %d\n",
+                   page_name(child), keys[i], page_name(parent), item);
+            s_fail = 1;
+        }
+    }
+}
+
+/* More devices than fit on a page. Neither a drag nor a tap in the gap
+ * between the profiles can start a pairing request. */
 int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
     if (!g_fb_mem) return 1;
     g_screen_on = true;
     g_touch_enabled = true;
+    g_key_hint_pending = false; /* First-use instructions have already been dismissed in Settings. */
     g_rf_fd = -1;
     snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "battery");
 
@@ -213,28 +253,16 @@ int main(void) {
     }
     g_theme.glass_controls = original;
 
-    /* 3. Leaving the Suspend page */
     s_pass_actions = true;
     snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "usb");
-    g_current_view = VIEW_SETTINGS;
-    g_settings_subview = SETTINGS_VIEW_POWER;
-    __real_execute_settings_action(SETTINGS_POWER_SUSPEND_ITEM);
-    bool opened = g_settings_subview == SETTINGS_VIEW_SUSPEND;
-    __real_execute_settings_action(0); /* Cancel */
-    bool cancel_ok = opened && g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    g_settings_subview = SETTINGS_VIEW_SUSPEND;
-    handle_navigation_key(158, 1); /* KEY_BACK */
-    bool back_ok = g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    g_settings_subview = SETTINGS_VIEW_SUSPEND;
-    handle_navigation_key(149, 1); /* the bottom Back key */
-    bool back2_ok = g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    if (cancel_ok && back_ok && back2_ok) {
-        printf("[+] Suspend page: Cancel and the Back keys return to its own Power item\n");
-    } else {
-        printf("[-] Suspend page: return to the Power page, item %d expected (cancel %d, back %d, bottom back %d)\n",
-               SETTINGS_POWER_SUSPEND_ITEM, cancel_ok, back_ok, back2_ok);
-        s_fail = 1;
+    for (int paired = 0; paired <= 1; paired++) {
+        g_pairing_state = paired ? 2 : 0;
+        check_return(SETTINGS_VIEW_POWER, SETTINGS_POWER_SUSPEND_ITEM, SETTINGS_VIEW_SUSPEND);
+        check_return(SETTINGS_VIEW_DISPLAY, SETTINGS_DISPLAY_THEME, SETTINGS_VIEW_THEME_SCHEDULE);
+        check_return(SETTINGS_VIEW_SYSTEM, SETTINGS_SYSTEM_REBOOT, SETTINGS_VIEW_REBOOT);
+        check_return(SETTINGS_VIEW_SYSTEM, SETTINGS_SYSTEM_RESET, SETTINGS_VIEW_FACTORY_RESET);
     }
+    if (!s_fail) printf("[+] Settings pages: Cancel and Back restore focus and clear pending actions\n");
 
     if (s_fail) {
         printf("[-] test_remote_settings_screens: FAILED\n");

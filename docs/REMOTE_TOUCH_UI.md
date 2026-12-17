@@ -22,6 +22,8 @@ The three palettes adapt the artwork colours from [@taylormadearmy’s Aurora, D
 - **Running activity** shows its configured keys. Without keys, the activity name and icon sit above its equipment. The overview shows up to four devices and a count for any others. Use Devices to reach the full list of equipment.
 - **Settings** uses a symbol and a short description for each group. Values align on the opposite edge from their names. The unpair prompt puts Cancel under the original button and gives it keyboard focus.
 
+The Settings lists fit five or six rows below the back heading. Each target is 38–47 px high. Thin dividers separate related groups. In Display, light and timeout controls sit above text size, layout and theme. Power groups the wake controls together. In System, the divider separates pairing and logging from restart and reset. The two actions on a confirmation screen have a 10 px gap.
+
 ### Type and artwork
 
 Colourful and its three palettes, Dark and Light use Inter SemiBold at 17, 20 and 23 px for short activity names at Normal, Large and Extra large. Equipment rows use smaller type. `ui_label()` tries a balanced second line where it fits, then smaller faces, then truncation. Keep a model number together where possible. The gear and RF signal sit on the left. The battery and clock sit on the right. The title stays centred on the 120 px midpoint, even when a translated link warning, timer or update symbol is present.
@@ -85,6 +87,7 @@ render home colourful --view activities
 render overview colourful --view commands --active 1
 render receiver colourful --view device --select 1
 render settings light --view settings
+render display light --view settings --settings-page 2
 render colour light --view settings --settings-page 10
 for palette in aurora dusk tide; do
     render "$palette" "$palette" --view activities

@@ -21,6 +21,9 @@ extern "C" {
 #define LIST_ROW_GAP      5
 #define SETTINGS_HEADING_Y 42 /* heading of a Settings page, below the status bar */
 #define SETTINGS_LIST_Y   66
+#define SETTINGS_ACTION_H      49
+#define SETTINGS_ACTION_GAP    10
+#define SETTINGS_BOTTOM_Y      (FB_HEIGHT - SETTINGS_ACTION_H - 8)
 #define HDR_GEAR_W        34  /* touch width of the gear at the left of the status bar */
 #define HDR_BADGE_Y       18  /* warnings and the hit region below the signal */
 #define HDR_STATUS_Y      19  /* lower row of USB / timer / update icons */
@@ -256,7 +259,8 @@ void ui_clear_activity_confirm(void);
 bool ui_open_running_activity(void);
 void execute_active_dev_cmd(int idx);
 void execute_settings_action(int idx);
-#define PAIR_ACTION_H 48
+bool settings_go_back(void);
+#define PAIR_ACTION_H SETTINGS_ACTION_H
 int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
@@ -264,9 +268,21 @@ int get_settings_sub_count(void);
 /* The item of the current Settings page drawn at screen row y, -1 = none. The drawing and the
  * touch handling share the row geometry, so a tap selects the row it lands on. */
 int settings_item_at(int y);
-/* The Power page item that opens the Suspend page: Cancel, Back and the end of the countdown
- * return to it */
-#define SETTINGS_POWER_SUSPEND_ITEM 4
+/* Keep the drawn order, actions and return focus in agreement. */
+enum {
+    SETTINGS_DISPLAY_BRIGHTNESS, SETTINGS_DISPLAY_TIMEOUT, SETTINGS_DISPLAY_KEYS,
+    SETTINGS_DISPLAY_FONT, SETTINGS_DISPLAY_LAYOUT, SETTINGS_DISPLAY_THEME,
+    SETTINGS_DISPLAY_COUNT
+};
+enum {
+    SETTINGS_POWER_TILT, SETTINGS_POWER_CLEAN_WAKE, SETTINGS_POWER_STANDBY,
+    SETTINGS_POWER_BATTERY, SETTINGS_POWER_BATTERY_DISPLAY, SETTINGS_POWER_SUSPEND_ITEM,
+    SETTINGS_POWER_COUNT
+};
+enum {
+    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG,
+    SETTINGS_SYSTEM_REBOOT, SETTINGS_SYSTEM_RESET, SETTINGS_SYSTEM_COUNT
+};
 
 /* Status bar menu (remote_ui_menu.c): opened from the gear or a long press of the Activities key */
 void ui_menu_open(void);

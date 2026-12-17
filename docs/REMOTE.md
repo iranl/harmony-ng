@@ -396,17 +396,17 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
 
 ```
 [SETTINGS]
-  ├── 1. CONFIG          --> Confirm switch, language, sync config from Hub, activity order
-  ├── 2. DISPLAY         --> Brightness, timeout, button backlight, night start and end, theme, home layout
-  ├── 3. TOUCH           --> Touchscreen, capacitive buttons, sensitivity, physical button nav, vibration, Home key
-  ├── 4. POWER           --> Tilt / pickup wake, gyroscope rate, deep standby, battery, debug logging, suspend
-  ├── 5. SYSTEM          --> RF pairing & link, reboot, factory reset
-  └── 6. FIRMWARE UPDATE --> Pull firmware OTA from Hub, check for updates
+  ├── 1. Preferences   --> Switch activity, language, sync with Hub, activity order, number pad
+  ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
+  ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Home key
+  ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
+  ├── 5. System        --> Hub pairing, debug log, restart, factory reset
+  └── 6. Updates       --> Install from Hub, check for updates
 ```
 
 Tap the page heading, swipe left to right or press Back to return to the categories. The Theme subpage returns to Display. From the categories the same goes back to the Device Browser, the page before Settings. A change made on the remote is sent to the Hub as a settings backup while the RF link is up (`RF_MSG_REMOTE_CONFIG_BACKUP`, kept in `/data/harmony/remote_slot<slot>_config.json`).
 
-### 1. `CONFIG`
+### 1. Preferences
 - **`Confirm Switch`**: `[ PROMPT ]` or `[ INSTANT ]`. With `PROMPT`, a tap on the activity list asks for confirmation first ("Press OK or tap to confirm" for 3 s); a second tap, or `OK`, within 4 s starts the switch. Keys no longer follow this setting (they did before this release): a hard key, number pad key, gesture, on-screen button or favourite asks only when it has `"confirm": true` in the remote map (set per key in the web UI, for an activity, the fallback `-1` that covers every activity not binding the key itself, or a device page; `RF_MSG_CONFIRM_KEY`, `RF_MSG_BUTTON_ICON`). It then shows "Press again to confirm" for 4 s, and a second press, or `OK`, within 4 s acts. A start or stop key that should ask needs that flag, also on a remote that had Confirm Switch on.
 - **`Language`**: English, Deutsch, Francais, Nederlands, Espanol, Italiano, עברית. Hebrew requires an updated Hub too; install the remote text support once over USB (`remote/deploy_remote.py`). The static
   `remote_bidi_v1` helper and `remote_fonts_v1.bin` font asset stay in `/data` and are excluded
@@ -419,26 +419,22 @@ Tap the page heading, swipe left to right or press Back to return to the categor
 - **`Activity Order`**: `[ YOURS ]` (the Hub's order) or `[ MOST USED ]`.
 - **`Number Pad`**: `[ ON ]` (default) or `[ OFF ]`: the number pad of every activity (an activity can also turn its own off in the web UI, `numpadDisabled`). Kept by the Hub as `numpadEnabled` of the remote settings.
 
-### 2. `DISPLAY`
+### 2. Display
 - **`Display Brightness`**: `[ LVL 1 ]` to `[ LVL 5 ]`. Adjusts LCD backlight PWM duty cycle.
 - **`Display Timeout`**: `[ 10s ]`, `[ 15s ]`, `[ 30s ]`, `[ 60s ]`, `[ 120s ]`. Screen idle blanking timer. The Hub can set any value from 5 to 600 s.
 - **Fades**: the screen fades up from black at a wake and down to black at the idle blank. At a wake the backlight stays at 0 until the first frame has been shown (and a panel powered up again has settled, 120 ms), then rises over 300 ms; at the idle blank it falls over 500 ms first. A touch or a key during the fade down keeps the screen on (the touch only does that) and brings it back to its level. Other blanks (a forced suspend, Settings, the Hub) are immediate. The level follows the square of the time, so the fade looks even to the eye.
 - **`Button Backlight`**: `[ OFF ]`, `[ ON ]`, `[ NIGHT ]`.
   - `OFF`: Keypad white LEDs disabled.
   - `ON`: Keypad LEDs illuminated while screen is awake.
-  - `NIGHT`: Keypad LEDs illuminated only during the night window below.
-- **`Night Starts`**, **`Night Ends`**: `[ HH:00 ]`, one hour per tap. The window of the `NIGHT` backlight.
-- **`Theme`**: opens the manual/day/night theme settings described below.
+  - `NIGHT`: Keypad LEDs follow **Night starts** and **Night ends** under **Display → Theme**.
+- **`Text size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
 - **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways — with two or more activities, sideways swipes page between activity cards rather than opening commands; tap a card to open or start it). Shows `[ LIST ]` while Physical Button Nav is on.
-- **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the panel stays powered while the screen is off; takes effect from the next blank.
-- **`Font Size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
-  - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
-  - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume).
+- **`Theme`**: opens the manual/day/night theme settings described below.
 
 #### Day and night themes
 
 Display > Theme opens a subpage with Colour, Auto switch, Day theme, Night theme,
-Night Starts and Night Ends. Auto switch is off by default. Tap Colour to cycle through
+Night starts and Night ends. Each tap on a time advances it by one hour. Auto switch is off by default. Tap Colour to cycle through
 installed themes and turn off automatic switching. Turning Auto switch off restores
 the last Colour choice. Back or a back swipe returns to Display.
 
@@ -462,7 +458,7 @@ A settings push from the Hub can update that manual choice without disabling the
 schedule. A full remote backup includes these local settings; restoring only the Hub's
 settings does not restore the schedule. The schedule itself uses no extra RF fields.
 
-### 3. `TOUCH`
+### 3. Controls
 - **`Touchscreen`**: `[ ON ]` or `[ OFF ]`.
   - When `OFF`, the Synaptics Clearpad input device is ignored, and the remote operates exclusively via physical buttons; the bottom keys drive the screen.
 - **`Capacitive Buttons`**: `[ ON ]` or `[ OFF ]`: the two touch keys below the display.
@@ -471,33 +467,36 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
 - **`Vibration`**: `[ OFF ]` (default), `[ 20 ms ]`, `[ 40 ms ]` or `[ 80 ms ]`; each tap on the row steps to the next length and gives one pulse of it. A pulse of the vibration motor when an on-screen button sends a command (an activity, a command of a device or of the running activity) and on the two capacitive keys below the display; menus, swipes and the hard keys give none. The remote has a TI DRV2605 driving an LRA motor: `remote_ui` writes the driver's timed command to `/dev/drv2605` (`03`, then the length in ms, little endian), which returns at once.
 - **`Home key`**: `[ DEVICES ]` (default) or `[ ACTIVITIES ]`: choose where `KEY_HOME` (102) and the right half of the capacitive strip take you. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and Physical Button Nav off, open the top level of Settings and press `Prev Tab`. The remote saves this preference locally as `home_key_activities` in its settings file. A factory reset or a replacement remote starts with Devices again. Home commands inside activities are unchanged.
 
-### 4. `POWER`
+### 4. Power
 - **`Tilt / Pickup Wake`**: `[ ON ]` or `[ OFF ]`. LIS3DH lift-to-wake while the screen is off. The
   sensor runs with the stock setup (`data_rate` 0x30 = 25 Hz, INT1 threshold 10, duration 3) and is
   powered down when this is `OFF`. The rate is not a setting: `data_rate` takes a raw `CTRL_REG1`
   byte, not Hz.
+- **Clean Wake** keeps the LCD powered while the screen is blank. It defaults to off and takes effect when the screen next goes dark.
+  - With Clean Wake off, the remote powers down the panel for the lowest idle draw. On wake, the backlight stays dark until the panel settles and displays its first frame.
+  - With Clean Wake on, only the backlight turns off. The display controller keeps running until deep standby. See [battery behaviour](REMOTE_BATTERY_OPTIMIZATION.md).
 - **`Deep Standby`**: `[ AT ONCE ]` (default), `[ 15m ]`, `[ 30m ]`, `[ 60m ]`, `[ 120m ]`, `[ 240m ]`, `[ NEVER ]`: when the suspend to RAM starts after the screen blanks, on battery (see "Sleep Behavior").
-- **`Battery Level`**: `[ XX% XXXXmV ]`.
+- **Battery level** shows the percentage. Tap the row for voltage and charging state.
   - The percentage (`remote_battery.c`): the voltage maps to a curve through the stock firmware's points for this remote (3.55 V shutdown = 0 %, 3.70 V = 30 %, 3.85 V = 75 %, 3.90 V = 90 %, 3.95 V and up = 100 %, linear between them).
-- **`Debug Logging`**: `[ ON ]` or `[ OFF ]`. Verbose power and RF logging to `/tmp/power_debug.log` (RAM, lost at reboot). The Hub can set it in its settings push; the remote does not report it back.
-- **`Suspend to RAM`**: `[ SLEEP ]` opens a page that counts down 10 s and then suspends; its two buttons cancel or suspend at once. On USB power it refuses ("Unplug USB first!"), on the cradle it only blanks the screen, and it does not suspend while a sync, an update, a pairing or an activity switch runs.
+- **Battery display** switches between an icon and a percentage in the status bar.
+- **Suspend** opens a 10-second countdown. Choose Cancel or Sleep now. On USB power it refuses ("Unplug USB first!"), on the cradle it only blanks the screen, and it does not suspend while a sync, an update, a pairing or an activity switch runs.
 
-### 5. `SYSTEM`
+### 5. System
 - **`RF Pairing & Link`**: `[ LINKED ]` or `[ OPEN ]`.
   - Opens CC2544 pairing management: inspect remote address, paired Hub address, request pairing, or unpair. The confirmation prompt places Cancel under the original button and selects it for the OK key. Choose the separate erase action to unpair.
   - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
   - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
-- **`Reboot Remote`**: Clean reboot confirmation -> flushes flash buffers and executes `reboot -f`.
+- **Debug log** enables verbose power and RF logging to `/tmp/power_debug.log`. The file lives in RAM until reboot. The Hub can set the option in a settings push. The remote omits it from its settings backup.
+- **Restart remote** opens a confirmation with Cancel selected.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.
 
 USB Ethernet and SSH need no setting: they start when the remote boots on USB power (see "Recovery").
-`Reboot Remote` reboots only on the cradle or USB; on battery it restarts `remote_ui` instead (a
-hardware reset on battery switches the remote off).
+On a cradle or USB power, Restart remote reboots the device. On battery it restarts `remote_ui` because a hardware reset on battery would switch the remote off.
 
-### 6. `FIRMWARE UPDATE`
+### 6. Updates
 The page shows the remote's version (`Remote SW`), whether the Hub offers a newer one (`Hub Image: <version> [READY]` or `[UP TO DATE]`) and the battery level.
-- **`Pull Firmware OTA from Hub`**: asks the Hub to start an RF update (`RF_MSG_OTA_REQUEST`); refused below 40 % battery unless charging.
+- **Install from Hub** requests an RF update (`RF_MSG_OTA_REQUEST`). The remote needs at least 40% battery or a charger.
 - **`Check for Updates`**: sends a version report and a sync query, so the Hub offers a waiting config or firmware.
 
 ---

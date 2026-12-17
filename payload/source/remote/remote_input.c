@@ -753,20 +753,8 @@ void handle_navigation_key(int code, int value) {
                     g_settings_subview = SETTINGS_VIEW_SYSTEM;
                     g_selected_sub_item = 0;
                 } else if (g_current_view == VIEW_SETTINGS) {
-                    if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET || g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                        bool was_reboot = (g_settings_subview == SETTINGS_VIEW_REBOOT);
-                        bool was_suspend = (g_settings_subview == SETTINGS_VIEW_SUSPEND);
-                        g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                        g_factory_reset_stage = 0;
-                        g_suspend_countdown_start_ms = 0;
-                        g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                    } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                        g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                        g_selected_sub_item = 5;
-                    } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-                        g_factory_reset_stage = 0;
-                        g_suspend_countdown_start_ms = 0;
+                    if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
+                        ui_go_back();
                     } else {
                         g_current_view = VIEW_NOT_PAIRED;
                     }
@@ -796,20 +784,8 @@ void handle_navigation_key(int code, int value) {
                 g_settings_subview = SETTINGS_VIEW_SYSTEM;
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_SETTINGS) {
-                if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET || g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                    bool was_reboot = (g_settings_subview == SETTINGS_VIEW_REBOOT);
-                    bool was_suspend = (g_settings_subview == SETTINGS_VIEW_SUSPEND);
-                    g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                    g_factory_reset_stage = 0;
-                    g_suspend_countdown_start_ms = 0;
-                    g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                    g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                    g_selected_sub_item = 5;
-                } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-                    g_factory_reset_stage = 0;
-                    g_suspend_countdown_start_ms = 0;
+                if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
+                    ui_go_back();
                 } else {
                     open_device_browser();
                 }

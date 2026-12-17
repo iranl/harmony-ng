@@ -49,11 +49,11 @@ void __wrap_link_quality(uint64_t now, link_quality_t *q) { (void)now; *q = qual
 bool __wrap_ui_sleep_timer_running(void) { return timer_running; }
 time_t __wrap_ui_wall_time(void) { return 1700000000; }
 bool __wrap_blit_png_file(int x,int y,int w,int h,const char *p) {
-    (void)x; (void)w; (void)h;
+    (void)x; (void)w;
     if (checking_power && y >= SETTINGS_LIST_Y) {
-        int row = (y - SETTINGS_LIST_Y) / 38;
-        if (row == 4) { assert(strstr(p, "footermenu_sleeptimer.png")); power_icons++; }
-        if (row == 5) { assert(strstr(p, "battery/level100.png")); power_icons++; }
+        int row = settings_item_at(y + h / 2);
+        if (row == SETTINGS_POWER_STANDBY) { assert(strstr(p, "footermenu_sleeptimer.png")); power_icons++; }
+        if (row == SETTINGS_POWER_BATTERY_DISPLAY) { assert(strstr(p, "battery/level100.png")); power_icons++; }
     }
     return false;
 }
@@ -161,13 +161,15 @@ int main(void) {
     checking_power = false;
     g_settings_subview=SETTINGS_VIEW_POWER;g_battery_display=0;
     for(int mode=1;mode<=BATTERY_DISPLAY_COUNT;mode++) {
-        execute_settings_action(5);int expected=mode%BATTERY_DISPLAY_COUNT;
+        execute_settings_action(SETTINGS_POWER_BATTERY_DISPLAY);
+        int expected=mode%BATTERY_DISPLAY_COUNT;
         assert(g_battery_display==expected);g_battery_display=-1;load_settings_conf();assert(g_battery_display==expected);
     }
     FILE *f=fopen(SETTINGS_CONFIG_FILE,"w");assert(f);fputs("battery_display=99\n",f);fclose(f);
     g_battery_display=0;load_settings_conf();assert(g_battery_display==0);
     assert(get_settings_sub_count()==6);
-    for(int row=0;row<6;row++)assert(settings_item_at(SETTINGS_LIST_Y+row*38+10)==row);
+    for (int row = 0; row < 6; row++)
+        assert(settings_item_at(SETTINGS_LIST_Y + 21 + row * 42) == row);
     printf("PASS: %d icon/percentage pairs, identical pixels outside 21x11 battery slot; centred titles, markers and full warning text; one read; no simultaneous icon; seven-language translations, Power screen values/icons; setting cycle/persistence/range/geometry\n",cases);
     free(before);free(g_fb_mem);
 }

@@ -849,23 +849,34 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 9);
-        /* Clean Wake is row 7: off by default, one tap turns it on, one more off */
+        assert(get_settings_sub_count() == 6);
+        int old_size = g_font_size;
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        assert(g_font_size == (old_size + 1) % 3);
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        assert(g_font_size == old_size);
+        /* Clean Wake now lives with the other wake controls. */
+        g_settings_subview = SETTINGS_VIEW_POWER;
         assert(!g_clean_wake);
-        execute_settings_action(7);
+        execute_settings_action(SETTINGS_POWER_CLEAN_WAKE);
         assert(g_clean_wake);
-        execute_settings_action(7);
+        execute_settings_action(SETTINGS_POWER_CLEAN_WAKE);
         assert(!g_clean_wake);
-        /* night start and end are two rows, one hour per tap, wrapping at midnight */
+        /* The theme schedule is the one editor for the shared night hours. */
+        g_settings_subview = SETTINGS_VIEW_DISPLAY;
+        execute_settings_action(SETTINGS_DISPLAY_THEME);
+        assert(g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE);
         g_night_start_hour = 23; g_night_end_hour = 8;
-        execute_settings_action(3);
-        assert(g_night_start_hour == 0 && g_night_end_hour == 8);
         execute_settings_action(4);
+        assert(g_night_start_hour == 0 && g_night_end_hour == 8);
+        execute_settings_action(5);
         assert(g_night_start_hour == 0 && g_night_end_hour == 9);
         g_night_end_hour = 23;
-        execute_settings_action(4);
+        execute_settings_action(5);
         assert(g_night_end_hour == 0);
         g_night_start_hour = 21; g_night_end_hour = 8;
+        assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_THEME);
         assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_CATEGORIES && g_selected_category == 1);
         assert(ui_go_back() && g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1);
         g_current_view = VIEW_ACTIVITIES;

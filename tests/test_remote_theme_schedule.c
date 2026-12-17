@@ -119,11 +119,11 @@ int main(void) {
     }
     assert(boxes > 60);
     ui_go_back();
-    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == 5);
-    execute_settings_action(5);
+    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_THEME);
+    execute_settings_action(SETTINGS_DISPLAY_THEME);
     assert(g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE);
     ui_go_back();
-    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == 5);
+    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_THEME);
     int pipefd[2];
     assert(pipe(pipefd) == 0);
     g_rf_fd = pipefd[1];
