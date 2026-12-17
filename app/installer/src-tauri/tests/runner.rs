@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use hng_installer::contract::{
     AnswerValue, Event, LogLevel, LogSource, PromptEvent, PromptKind, Reply, ReplyError,
-    ResultEvent, ResultStatus, StepEvent, StepId, StepStatus,
+    ResultEvent, ResultStatus, StepId, StepStatus,
 };
 use hng_installer::locate::{ask_version, Python};
 use hng_installer::runner::{FailureCode, Installer, Launch, Output, ProcessInstaller, Run};
@@ -338,6 +338,7 @@ fn stops_at_an_invalid_line_and_logs_it() {
 #[test]
 fn lets_a_script_say_how_it_stopped_after_a_refused_line() {
     let fake = start("bad_line_in_deploy");
+    #[cfg(unix)]
     let asked = Instant::now();
     let outputs = fake.rest();
     // The run fails on the refused line; what the script writes after it is no event.
@@ -483,11 +484,8 @@ fn shutdown_lets_the_script_end_with_its_own_result() {
     while !matches!(
         fake.next(),
         Output::Event {
-            event: Event::Step(StepEvent {
-                id: StepId::Kernel6,
-                ..
-            })
-        }
+            event: Event::Step(step)
+        } if step.id == StepId::Kernel6
     ) {}
     fake.run.shutdown();
     let outputs = fake.rest();
