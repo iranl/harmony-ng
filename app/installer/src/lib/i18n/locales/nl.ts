@@ -67,7 +67,7 @@ const nl: InstallerCatalog = {
     message:
       'Er wordt naar de Hub geschreven. Nu stoppen kan hem half geïnstalleerd achterlaten: start opnieuw om af te ronden. De back-up van de originele firmware blijft bewaard.',
     message_kill:
-      'Er wordt naar de Hub geschreven. Op Windows beëindigt stoppen de lopende stap meteen, zonder op te ruimen: de Hub kan half geïnstalleerd blijven, zonder dat Harmony-NG draait, tot u opnieuw begint. De back-up van de originele firmware blijft bewaard.',
+      'Er wordt naar de Hub geschreven. Op Windows beëindigt stoppen de lopende stap meteen, zonder op te ruimen: de Hub kan half geïnstalleerd blijven, zonder dat Harmony-NG draait, tot u opnieuw begint. Het schrijven van het Linux 6.18-systeem wordt nooit afgebroken. De back-up van de originele firmware blijft bewaard.',
     confirm: 'Stoppen',
     keep: 'Verder installeren',
   },

@@ -67,7 +67,7 @@ const es: InstallerCatalog = {
     message:
       'Se está escribiendo en el Hub. Detenerla ahora puede dejarlo a medio instalar: empiece de nuevo para terminar. La copia del firmware original se conserva.',
     message_kill:
-      'Se está escribiendo en el Hub. En Windows, detener termina el paso en curso de inmediato, sin limpiar: el Hub puede quedar a medio instalar, sin Harmony-NG en marcha, hasta que vuelva a empezar. La copia de seguridad del firmware original se conserva.',
+      'Se está escribiendo en el Hub. En Windows, detener termina el paso en curso de inmediato, sin limpiar: el Hub puede quedar a medio instalar, sin Harmony-NG en marcha, hasta que vuelva a empezar. La escritura del sistema Linux 6.18 nunca se interrumpe. La copia de seguridad del firmware original se conserva.',
     confirm: 'Detener',
     keep: 'Seguir instalando',
   },

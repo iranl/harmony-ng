@@ -67,7 +67,7 @@ const it: InstallerCatalog = {
     message:
       'L’Hub è in fase di scrittura. Interrompere ora può lasciarlo installato a metà: ricomincia per finire. Il backup del firmware originale viene conservato.',
     message_kill:
-      'È in corso la scrittura dell’Hub. Su Windows, interrompere termina subito il passaggio in corso, senza pulizia: l’Hub può restare installato a metà, senza Harmony-NG in funzione, finché non ricominci. Il backup del firmware originale viene conservato.',
+      'È in corso la scrittura dell’Hub. Su Windows, interrompere termina subito il passaggio in corso, senza pulizia: l’Hub può restare installato a metà, senza Harmony-NG in funzione, finché non ricominci. La scrittura del sistema Linux 6.18 non viene mai interrotta. Il backup del firmware originale viene conservato.',
     confirm: 'Interrompi',
     keep: 'Continua l’installazione',
   },

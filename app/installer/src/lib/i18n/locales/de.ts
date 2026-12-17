@@ -67,7 +67,7 @@ const de: InstallerCatalog = {
     message:
       'Der Hub wird gerade beschrieben. Wenn Sie jetzt anhalten, kann er halb installiert bleiben: Starten Sie erneut, um fertig zu werden. Die Sicherung der Original-Firmware bleibt erhalten.',
     message_kill:
-      'Der Hub wird gerade beschrieben. Unter Windows beendet das Anhalten den laufenden Schritt sofort, ohne aufzuräumen: Der Hub kann halb installiert bleiben, ohne laufendes Harmony-NG, bis Sie erneut starten. Die Sicherung der Originalfirmware bleibt erhalten.',
+      'Der Hub wird gerade beschrieben. Unter Windows beendet das Anhalten den laufenden Schritt sofort, ohne aufzuräumen: Der Hub kann halb installiert bleiben, ohne laufendes Harmony-NG, bis Sie erneut starten. Das Schreiben des Linux-6.18-Systems wird nie abgebrochen. Die Sicherung der Originalfirmware bleibt erhalten.',
     confirm: 'Anhalten',
     keep: 'Weiter installieren',
   },

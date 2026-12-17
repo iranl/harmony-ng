@@ -212,16 +212,25 @@ const QUIT_MENU_ITEM: &str = "quit";
 fn macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, MenuItemKind};
     let menu = Menu::default(app)?;
-    if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() {
-        let quit = app_menu.items()?.iter().position(|item| {
+    let app_menu = match menu.items()?.into_iter().next() {
+        Some(MenuItemKind::Submenu(app_menu)) => Some(app_menu),
+        _ => None,
+    };
+    // Found by its text: muda tells no other way which predefined item it is.
+    let quit = match &app_menu {
+        Some(app_menu) => app_menu.items()?.iter().position(|item| {
             matches!(item, MenuItemKind::Predefined(item) if item.text().is_ok_and(|text| text.contains("Quit")))
-        });
-        if let Some(position) = quit {
+        }),
+        None => None,
+    };
+    match app_menu.zip(quit) {
+        Some((app_menu, position)) => {
             app_menu.remove_at(position)?;
             let text = format!("Quit {}", app.package_info().name);
             let item = MenuItem::with_id(app, QUIT_MENU_ITEM, text, true, Some("CmdOrCtrl+Q"))?;
             app_menu.insert(&item, position)?;
         }
+        None => eprintln!("the app menu has no Quit item: Cmd+Q ends the app without asking"),
     }
     Ok(menu)
 }

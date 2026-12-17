@@ -70,7 +70,7 @@ const en = {
     message:
       'The Hub is being written. Stopping now can leave it half installed: start again to finish. The backup of the original firmware is kept.',
     message_kill:
-      'The Hub is being written. On Windows, stopping ends the running step at once, without cleaning up: the Hub can be left half installed, with Harmony-NG not running, until you start again. The backup of the original firmware is kept.',
+      'The Hub is being written. On Windows, stopping ends the running step at once, without cleaning up: the Hub can be left half installed, with Harmony-NG not running, until you start again. Writing the Linux 6.18 system is never cut short. The backup of the original firmware is kept.',
     confirm: 'Stop',
     keep: 'Keep installing',
   },

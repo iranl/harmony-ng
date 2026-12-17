@@ -509,6 +509,8 @@ describe('the installer window', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Stop the install?' });
     expect(dialog).toHaveTextContent(/On Windows, stopping ends the running step at once/);
+    // install_kernel6.py is never killed: the dialog must not suggest it.
+    expect(dialog).toHaveTextContent(/Linux 6.18 system is never cut short/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Stop' }));
     expect(commands(ipc, 'cancel')).toHaveLength(1);
   });

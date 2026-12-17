@@ -67,7 +67,7 @@ const fr: InstallerCatalog = {
     message:
       'Le Hub est en cours d’écriture. Arrêter maintenant peut le laisser à moitié installé : recommencez pour terminer. La sauvegarde du firmware d’origine est conservée.',
     message_kill:
-      'Le Hub est en cours d’écriture. Sous Windows, arrêter met fin tout de suite à l’étape en cours, sans faire le ménage : le Hub peut rester à moitié installé, sans Harmony-NG en marche, jusqu’à ce que vous recommenciez. La sauvegarde du firmware d’origine est conservée.',
+      'Le Hub est en cours d’écriture. Sous Windows, arrêter met fin tout de suite à l’étape en cours, sans faire le ménage : le Hub peut rester à moitié installé, sans Harmony-NG en marche, jusqu’à ce que vous recommenciez. L’écriture du système Linux 6.18 n’est jamais interrompue. La sauvegarde du firmware d’origine est conservée.',
     confirm: 'Arrêter',
     keep: 'Continuer l’installation',
   },
