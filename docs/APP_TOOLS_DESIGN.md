@@ -204,7 +204,7 @@ Each Python tool is retired only after its Rust replacement passed on hardware, 
 
 ## 15. Open questions
 
-1. ~~Same repository (`app/`) or a separate one?~~ Settled: `app/` in this repository (section 13).
+1. ~~Same repository (`app/`) or a separate one?~~ Settled: `hng-core`, `hng` and `app/ui` in `app/` in this repository; the Tauri shell in `Harmony-NG/harmony-ng-tauri` (section 13, discussion #314).
 2. Should the app also offer the stock firmware update (step 8.1.2), or leave stock firmware alone unless the root needs it?
 3. macOS and the remote: does the remote's USB gadget offer CDC-ECM? If not, remote installs on macOS wait, or go through a Linux helper.
 4. ~~Key storage: one key per computer, or one per device?~~ Settled: one per device (section 6).
