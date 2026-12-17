@@ -47,13 +47,15 @@
   import { deviceNames, reorder } from './list';
   import PowerOffRow from './PowerOffRow.svelte';
   import RemoteChoiceSheet from './RemoteChoiceSheet.svelte';
+  import TransitionSimulator from './TransitionSimulator.svelte';
 
   /**
    * The Activities tab (docs/UI_DESIGN.md 7.4, docs/UI_INVENTORY.md 6.01 to 6.06 and 6.15 to
    * 6.17): what runs, every activity with Run or Turn off, and for admins the way to create,
    * edit, duplicate, reorder, re-icon and delete them. The `user` role runs them only. Starts and
    * power offs go through the app's activity control, as on the Remote tab: the activity banner
-   * follows them and reports a refusal, with Retry.
+   * follows them and reports a refusal, with Retry. The transition preview, for every role as in
+   * the legacy page, closes the screen.
    */
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
@@ -325,6 +327,8 @@
       onturnoff={turnOff}
       onedit={() => void router.navigate(`/activities/${POWER_OFF_ID}/edit`)}
     />
+
+    <TransitionSimulator {activities} {devices} />
   </div>
 {/if}
 
