@@ -26,6 +26,9 @@ SCENARIOS = (
     "no_result",
     "hang",
     "kernel6_required",
+    "tool_confirm",
+    "fallback_wifi",
+    "no_ssh_client",
 )
 # What the script keeps of a long Hub reply, then " … (+N bytes)".
 REPLY_LIMIT = 2048
@@ -179,6 +182,37 @@ def main():
             send("result", status="cancelled")
             sys.exit(1)
         install(start_at="deploy")
+    elif scenario == "tool_confirm":
+        # A yes/no question a tool asked, relayed by the script.
+        step("detect", "done", "Harmony Hub found (USB)")
+        step("backup", "start", "Saving the stock firmware")
+        debug("tool", "backup_hub.py: a backup of this Hub already exists")
+        keep = ask("tool_confirm", "confirm", "A backup of this Hub exists. Keep it and skip this step?")
+        send("log", level="info", message=f"tool_confirm answered {'yes' if keep else 'no'}")
+        step("backup", "skipped" if keep else "done", "Stock backup kept" if keep else "Stock backup verified")
+        send("result", status="ok", hub={"address": "192.0.2.10", "web_ui": "http://192.0.2.10/app/"})
+    elif scenario == "fallback_wifi":
+        step("wifi", "start", "Wi-Fi details for the Hub")
+        ssid = ask("fallback_wifi_ssid", "text", "Fallback Wi-Fi network name")
+        password = ask("fallback_wifi_password", "secret", "Fallback Wi-Fi password")
+        send("log", level="info", message=f"fallback Wi-Fi {ssid}: password of {len(password)} characters")
+        step("wifi", "done", f"Fallback network {ssid} set")
+        send("result", status="ok", hub={"address": "192.0.2.10", "web_ui": "http://192.0.2.10/app/"})
+    elif scenario == "no_ssh_client":
+        step("detect", "start", "Looking for a Hub")
+        send("log", level="error", source="tool", message="ssh: command not found")
+        step("detect", "failed", "No SSH client on this computer")
+        send(
+            "result",
+            status="failed",
+            error={
+                "step": "detect",
+                "code": "no_ssh_client",
+                "message": "This computer has no SSH client.",
+                "hint": "Install OpenSSH, then run the install again.",
+            },
+        )
+        sys.exit(1)
     elif scenario == "kernel6_required":
         step("detect", "done", "Harmony Hub found (USB)")
         for step_id in ("wifi", "root", "backup"):

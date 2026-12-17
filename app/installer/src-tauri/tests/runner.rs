@@ -5,8 +5,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use hng_installer::contract::{
-    AnswerValue, Event, LogLevel, LogSource, PromptEvent, Reply, ReplyError, ResultStatus, StepId,
-    StepStatus,
+    AnswerValue, Event, LogLevel, LogSource, PromptEvent, PromptKind, Reply, ReplyError,
+    ResultStatus, StepId, StepStatus,
 };
 use hng_installer::locate::{ask_version, Python};
 use hng_installer::runner::{FailureCode, Installer, Launch, Output, ProcessInstaller, Run};
@@ -372,4 +372,66 @@ fn dropping_the_run_stops_the_installer() {
     drop(run);
     let output = outputs.recv_timeout(TIMEOUT).expect("an output");
     assert_eq!(output, Output::Stopped);
+}
+
+#[test]
+fn relays_a_tool_question_by_its_kind_alone() {
+    let fake = start("tool_confirm");
+    let prompt = fake.until_prompt();
+    assert_eq!(
+        (prompt.id.as_str(), prompt.kind),
+        ("tool_confirm", PromptKind::Confirm)
+    );
+    fake.reply("tool_confirm", AnswerValue::Bool(false));
+    let outputs = fake.rest();
+    assert_eq!(result_status(&outputs), Some(ResultStatus::Ok));
+    assert!(fake
+        .run
+        .log()
+        .iter()
+        .any(|line| line.contains("tool_confirm answered no")));
+}
+
+#[test]
+fn sends_the_fallback_wifi_password_but_never_logs_it() {
+    let fake = start("fallback_wifi");
+    assert_eq!(fake.until_prompt().id, "fallback_wifi_ssid");
+    fake.reply("fallback_wifi_ssid", text("Guest"));
+    let secret = fake.until_prompt();
+    assert_eq!(
+        (secret.id.as_str(), secret.kind),
+        ("fallback_wifi_password", PromptKind::Secret)
+    );
+    fake.reply("fallback_wifi_password", text("s3cret!"));
+    let outputs = fake.rest();
+    assert_eq!(result_status(&outputs), Some(ResultStatus::Ok));
+    let log = fake.run.log();
+    assert!(log
+        .iter()
+        .any(|line| line.contains("password of 7 characters")));
+    assert!(log.iter().all(|line| !line.contains("s3cret!")));
+    assert!(log
+        .iter()
+        .any(|line| line.contains(r#"{"id":"fallback_wifi_password","value":"(hidden)"}"#)));
+}
+
+#[test]
+fn reports_an_error_code_it_has_never_seen() {
+    let fake = start("no_ssh_client");
+    let outputs = fake.rest();
+    let Some(Output::Event {
+        event: Event::Result(result),
+    }) = outputs.last()
+    else {
+        panic!("no result")
+    };
+    let error = result.error.as_ref().unwrap();
+    assert_eq!(
+        (error.step, error.code.as_str()),
+        (StepId::Detect, "no_ssh_client")
+    );
+    assert_eq!(
+        error.hint.as_deref(),
+        Some("Install OpenSSH, then run the install again.")
+    );
 }

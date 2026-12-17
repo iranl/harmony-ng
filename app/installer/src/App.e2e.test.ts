@@ -125,6 +125,69 @@ const KERNEL6_REQUIRED: Scenario = [
   ],
 ];
 
+const HUB_OK = ev({
+  type: 'result',
+  status: 'ok',
+  hub: { address: '192.0.2.10', web_ui: 'http://192.0.2.10/app/' },
+});
+
+// Prompt ids and error codes this window has no list of: it goes by `kind`, message and hint.
+const TOOL_CONFIRM: Scenario = [
+  [
+    stepOut('backup', 'start', 'Saving the stock firmware'),
+    ev({
+      type: 'prompt',
+      id: 'tool_confirm',
+      kind: 'confirm',
+      label: 'A backup of this Hub exists. Keep it and skip this step?',
+    }),
+  ],
+  [stepOut('backup', 'skipped', 'Stock backup kept'), HUB_OK],
+];
+
+const FALLBACK_WIFI: Scenario = [
+  [
+    stepOut('wifi', 'start', 'Wi-Fi details for the Hub'),
+    ev({
+      type: 'prompt',
+      id: 'fallback_wifi_ssid',
+      kind: 'text',
+      label: 'Fallback Wi-Fi network name',
+    }),
+  ],
+  [
+    ev({
+      type: 'prompt',
+      id: 'fallback_wifi_password',
+      kind: 'secret',
+      label: 'Fallback Wi-Fi password',
+    }),
+  ],
+  [
+    ev({ type: 'log', level: 'info', message: 'fallback Wi-Fi Guest: password of 7 characters' }),
+    stepOut('wifi', 'done', 'Fallback network Guest set'),
+    HUB_OK,
+  ],
+];
+
+const NO_SSH_CLIENT: Scenario = [
+  [
+    stepOut('detect', 'start', 'Looking for a Hub'),
+    ev({ type: 'log', level: 'error', source: 'tool', message: 'ssh: command not found' }),
+    stepOut('detect', 'failed', 'No SSH client on this computer'),
+    ev({
+      type: 'result',
+      status: 'failed',
+      error: {
+        step: 'detect',
+        code: 'no_ssh_client',
+        message: 'This computer has no SSH client.',
+        hint: 'Install OpenSSH, then run the install again.',
+      },
+    }),
+  ],
+];
+
 interface Ipc {
   calls: { cmd: string; args: unknown }[];
   replies: Reply[];
@@ -283,6 +346,51 @@ describe('the installer window', () => {
       'Install Harmony-NG',
       'Check the Hub',
     ]);
+  });
+
+  it('asks a question relayed from a tool, by its kind', async () => {
+    const ipc = mockBackend(TOOL_CONFIRM);
+    await startInstall();
+    const sheet = await screen.findByRole('dialog', { name: 'Back up the original firmware' });
+    expect(within(sheet).getByText(/A backup of this Hub exists/)).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: 'No' }));
+    expect(ipc.replies).toEqual([{ id: 'tool_confirm', value: false }]);
+    expect(
+      await screen.findByRole('heading', { name: 'Harmony-NG is installed' }),
+    ).toBeInTheDocument();
+  });
+
+  it('asks for the fallback Wi-Fi password and never shows it', async () => {
+    const ipc = mockBackend(FALLBACK_WIFI);
+    await startInstall();
+    await userEvent.type(
+      await screen.findByLabelText('Fallback Wi-Fi network name'),
+      'Guest{Enter}',
+    );
+    const password = await screen.findByLabelText('Fallback Wi-Fi password');
+    expect(password).toHaveAttribute('type', 'password');
+    await userEvent.type(password, 's3cret!{Enter}');
+    await screen.findByRole('heading', { name: 'Harmony-NG is installed' });
+    expect(ipc.replies.at(-1)).toEqual({ id: 'fallback_wifi_password', value: 's3cret!' });
+    expect(screen.getByRole('log', { name: 'Debug log' })).toHaveTextContent(
+      'password of 7 characters',
+    );
+    expect(document.body).not.toHaveTextContent('s3cret!');
+  });
+
+  it('shows an error code it does not know with its message and hint', async () => {
+    mockBackend(NO_SSH_CLIENT);
+    await startInstall();
+    expect(await screen.findByRole('heading', { name: 'The install stopped' })).toBeInTheDocument();
+    expect(screen.getByText('At the step Find the Hub')).toBeInTheDocument();
+    expect(await screen.findByText('This computer has no SSH client.')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    expect(screen.getByText('Install OpenSSH, then run the install again.')).toBeInTheDocument();
+    expect(screen.getByRole('log', { name: 'Debug log' })).toHaveTextContent(
+      'ssh: command not found',
+    );
   });
 
   it('cancels at the Wi-Fi prompt and offers to start again', async () => {

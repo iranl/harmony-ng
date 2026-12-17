@@ -53,7 +53,7 @@ HNG_INSTALL_HUB_SCRIPT=$PWD/tests/fake_install_hub.py FAKE_INSTALL_HUB_SCENARIO=
 ```
 
 Scenarios: `ok`, `fail_root`, `cancel_wifi`, `resume`, `invalid_line`, `unknown_version`,
-`no_result`, `hang`, `kernel6_required`.
+`no_result`, `hang`, `kernel6_required`, `tool_confirm`, `fallback_wifi`, `no_ssh_client`.
 
 ## Icon
 
