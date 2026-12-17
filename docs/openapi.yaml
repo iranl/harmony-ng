@@ -1576,7 +1576,7 @@ paths:
         '200':
           description: Commands imported
         '400':
-          description: A command of a combined device names a transport the device does not list or does not know, or a raw or code that starts with BT:SCRIPT: is over 1013 bytes or has a line that is no TEXT, KEY or WAIT step; nothing is saved
+          description: 'A command of a combined device names a transport the device does not list or does not know, or a raw or code that starts with BT:SCRIPT: is over 1013 bytes or has a line that is no TEXT, KEY or WAIT step; nothing is saved'
           content:
             application/json:
               example:
