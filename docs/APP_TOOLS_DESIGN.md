@@ -187,7 +187,7 @@ Starting at no cost:
 
 ## 13. Where the code lives
 
-An `app/` folder in this repository, so the tools always match the firmware they install: the Rust workspace `app/Cargo.toml` with `app/core` (`hng-core`) and `app/cli` (`hng`), the web UI in `app/ui`, and the Tauri shell for the desktop and the phones next to them when it comes. Each part has its own CI job that runs only when it changes (`app-rust.yml` today, `app-ui.yml` with the web UI), as the host tools job does.
+An `app/` folder in this repository, so the tools always match the firmware they install: the Rust workspace `app/Cargo.toml` with `app/core` (`hng-core`) and `app/cli` (`hng`), and the web UI in `app/ui`. The Tauri shell for the desktop and the phones has its own repository, `Harmony-NG/harmony-ng-tauri`, and builds on tagged versions of `app/ui` and `hng-core` (discussion #314). Each part has its own CI job that runs only when it changes (`app-rust.yml` today, `app-ui.yml` with the web UI), as the host tools job does.
 
 ## 14. Milestones
 
@@ -197,14 +197,14 @@ An `app/` folder in this repository, so the tools always match the firmware they
 | M1 | USB HID in `hng-core`; `hng hub status --usb` | Reads a real Hub's state over USB on all three systems (the step users fail at most today) |
 | M2 | Wi-Fi over USB, root, stock backup | Roots our stock test Hub end to end from each system |
 | M3 | Releases (download, verify), the 6.18 install, deploy, update | A stock Hub reaches Harmony-NG 4.x through the CLI alone |
-| M4 | The desktop app (Tauri shell and web UI) and the install wizard in it | A first-time user installs a Hub with the app and nothing else |
+| M4 | The desktop app (Tauri shell and web UI, in `Harmony-NG/harmony-ng-tauri`) and the install wizard in it | A first-time user installs a Hub with the app and nothing else |
 | M5 | Remote flows | A stock Elite gets Harmony-NG through the app |
 
 Each Python tool is retired only after its Rust replacement passed on hardware, and the docs (`FIRST_INSTALL_HUB.md`, `FIRST_INSTALL_REMOTE.md`) switch to the app at the same time.
 
 ## 15. Open questions
 
-1. ~~Same repository (`app/`) or a separate one?~~ Settled: `app/` in this repository (section 13).
+1. ~~Same repository (`app/`) or a separate one?~~ Settled: `hng-core`, `hng` and `app/ui` in `app/` in this repository; the Tauri shell in `Harmony-NG/harmony-ng-tauri` (section 13, discussion #314).
 2. Should the app also offer the stock firmware update (step 8.1.2), or leave stock firmware alone unless the root needs it?
 3. macOS and the remote: does the remote's USB gadget offer CDC-ECM? If not, remote installs on macOS wait, or go through a Linux helper.
 4. ~~Key storage: one key per computer, or one per device?~~ Settled: one per device (section 6).
