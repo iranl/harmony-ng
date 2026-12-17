@@ -10,7 +10,8 @@ import { FOCUS_TRAP_COMPANION } from './focus-trap';
  * Inside an open sheet or dialog the focus trap would pull the focus straight back from the
  * helper textarea, so `copy` then ran on an empty selection: it reported success and copied
  * nothing. The textarea is marked as a trap companion so that it keeps the focus, and a `copy`
- * listener writes the text itself, whatever ends up selected.
+ * listener writes the text itself, whatever ends up selected. The focus then goes back to where
+ * it was: on <body>, Escape would no longer reach an open sheet.
  */
 export async function copyText(text: string): Promise<boolean> {
   if (!text) return false;
@@ -24,6 +25,7 @@ export async function copyText(text: string): Promise<boolean> {
       // permission denied: try the fallback
     }
   }
+  const previous = document.activeElement;
   const area = document.createElement('textarea');
   area.value = text;
   area.readOnly = true;
@@ -48,5 +50,6 @@ export async function copyText(text: string): Promise<boolean> {
   } finally {
     document.removeEventListener('copy', onCopy, true);
     area.remove();
+    if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
   }
 }

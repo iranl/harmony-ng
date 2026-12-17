@@ -37,12 +37,14 @@ describe('copyText', () => {
     await expect(copyText('')).resolves.toBe(false);
   });
 
-  it('keeps the selection when a sheet traps the focus', async () => {
+  it('keeps the selection when a sheet traps the focus, and gives the focus back', async () => {
     vi.stubGlobal('isSecureContext', false);
     const sheet = document.createElement('div');
     sheet.innerHTML = '<input value="token" /><button>Copy</button>';
     document.body.appendChild(sheet);
     const trap = trapFocus(sheet);
+    const button = sheet.querySelector('button')!;
+    button.focus();
     let focused: Element | null = null;
     let selected = '';
     Object.defineProperty(document, 'execCommand', {
@@ -58,6 +60,7 @@ describe('copyText', () => {
       await expect(copyText('pat_secret')).resolves.toBe(true);
       expect(focused).toBeInstanceOf(HTMLTextAreaElement);
       expect(selected).toBe('pat_secret');
+      expect(document.activeElement).toBe(button);
     } finally {
       trap.release();
       sheet.remove();
