@@ -256,9 +256,11 @@ def signal_wakeup():
 
 
 def next_output(fd: int, wake: int | None, timeout: float | None = None) -> bytes | None:
-    """The next piece of a tool's output (b"" at its end; None: none within timeout). Python runs a signal handler only between
-    bytecodes: a SIGINT that lands just before a blocking read, or reaches another thread, would wait
-    for the tool's next line, so a silent tool would not be stopped. The wake pipe ends the wait."""
+    """The next piece of a tool's output (b"" at its end; None: none within timeout).
+
+    Python runs a signal handler only between bytecodes: a SIGINT that lands just before a blocking
+    read, or reaches another thread, would wait for the tool's next line, so a silent tool would not
+    be stopped. The wake pipe ends the wait."""
     if wake is not None:
         while fd not in (ready := select.select([fd, wake], [], [], timeout)[0]):
             if not ready:
@@ -335,7 +337,8 @@ class Installer:
         pending = b""
         try:
             with signal_wakeup() as wake:
-                shown = 0   # bytes of the unfinished last line shown already
+                shown = 0   # bytes of the unfinished last line shown already (up to its last \r, or all
+                #             of it once the tool waits)
                 while (data := next_output(proc.stdout.fileno(), wake,
                                            PARTIAL_WAIT if len(pending) > shown else None)) != b"":
                     if data is not None:
@@ -346,6 +349,10 @@ class Installer:
                             pending, shown = rest, 0
                         else:
                             pending = rest
+                        cr = pending.rfind(b"\r") + 1   # a progress line ends at \r: shown as it moves
+                        if cr > shown:
+                            self.show(pending[shown:cr])
+                            shown = cr
                         for ln in lines:
                             self.ui.debug("tool", ln.decode("utf-8", "replace").rstrip("\r"))
                     if data is None or wake is None:   # the tool waits (Windows: no wait to tell)

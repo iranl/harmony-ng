@@ -790,6 +790,26 @@ class Redaction(Base):
                 self.assertIn("psk is *** set", shown)
                 self.assertNotIn(PASSWORD[:half], shown)
 
+    def test_progress_lines_show_as_they_move(self):
+        """\r progress (an upload, a firmware write) is shown at once, not after the tool falls silent"""
+        import time
+        script = self.tmp / "tool.py"
+        script.write_text("import sys, time\nfor n in range(1, 41):\n    sys.stdout.write(f'\\r{n}/40'); "
+                          "sys.stdout.flush(); time.sleep(0.05)\nprint()\n")
+        seen = []
+
+        class Clock(io.StringIO):
+            def write(self, text):
+                seen.append((time.monotonic(), text))
+                return super().write(text)
+
+        ui = ih.Ui(False, out=Clock(), err=io.StringIO())
+        start = time.monotonic()
+        ih.Installer(ui, ih.parse_args([])).run_tool(script, [])
+        first = next(t for t, text in seen if "/40" in text)
+        self.assertLess(first - start, 1.0, "the first progress step waited for the end")
+        self.assertGreater(sum("/40" in text for _, text in seen), 10, "shown step by step")
+
     def test_tool_output_is_redacted(self):
         script = self.tmp / "tool.py"
         script.write_text("import sys\nsys.stdout.write(" + repr(self.hub_output()) + ")\n")
