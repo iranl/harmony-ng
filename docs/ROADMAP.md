@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.100 (2026-12-17). Status: proposal for review. It collects the
+Version 0.101 (2026-12-17). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -259,7 +259,7 @@ version.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 6.1 | Deploy and update with a preflight (space, versions, reachability), staged files, verified switch-over and automatic roll back, on Hub and remote | P1 | L | in progress (signed updates, verify then install #197, atomic remote install #198, remote falls back to `remote_ui.bak` #199, deploy dry run #61, real update state and service restart #249, #326, #328, room check before writing #322, #323, #324, Ed25519 checks #254, #276, kernel checksum check #344, power-loss warning #393; the update archive freed from RAM before the room check, for 32 MB Hubs, #578 merged; the installed web app kept when the new one cannot be unpacked in a file-by-file update #739 open; automatic roll back of a Hub update open) |
+| 6.1 | Deploy and update with a preflight (space, versions, reachability), staged files, verified switch-over and automatic roll back, on Hub and remote | P1 | L | in progress (signed updates, verify then install #197, atomic remote install #198, remote falls back to `remote_ui.bak` #199, deploy dry run #61, real update state and service restart #249, #326, #328, room check before writing #322, #323, #324, Ed25519 checks #254, #276, kernel checksum check #344, power-loss warning #393; the update archive freed from RAM before the room check, for 32 MB Hubs, #578 merged; the installed web app kept when the new one cannot be unpacked in a file-by-file update #739 merged; automatic roll back of a Hub update open) |
 | 6.2 | One guided installer for the first install (root, back up, install, migrate stock configuration) with a dry run | P1 | L | in progress (`tools/install_hub.py`: root, back up, Linux 6.18 and deploy with the stock configuration import in one command, resumable, with JSON events for a graphical installer, #712 merged; a minimal graphical installer in Tauri on those events #718 merged, in this repository for V4, then moved to `Harmony-NG/harmony-ng-tauri` or replaced by an install flow on `hng-core`; a dry run open) |
 | 6.3 | Setting up a factory-fresh Hub without a Logitech account: research, then document or automate | P2 | M | not needed: Harmony-NG installs on a factory-fresh Hub with no Logitech account the same way as on a set-up Hub |
 | 6.4 | Infrared encoder coverage: list of protocols seen in the stock database against the encoder, add the missing common ones | P1 | M | done (Samsung and Toshiba #47, Sky 28 Bit #279, stock polarity #282, START once #283, RC5 toggle #286, press frames as stock #288, #353, all 631 protocols of the stock IR archive #371); left from the #371 review: the gap between parts hides leading spaces in 5 protocols; repeat frames written inside a Toshiba 32 Bit start group kept, through the table-driven encoder, #734 open |
@@ -419,3 +419,4 @@ state.
 | 0.98 | 2026-12-17 | Open pull request recorded: 3.14 the input picked at an activity start from a device's source menu or with a key that steps through the inputs (#735); 3.14 stays done |
 | 0.99 | 2026-12-17 | Open pull request recorded: 6.1 the installed web app kept when the new one cannot be unpacked in a file-by-file update (#739); 6.1 stays in progress |
 | 0.100 | 2026-12-17 | New task 5.21: the local MCP server for Harmony-NG Hubs (`hng-mcp` in `app/mcp`, over stdio or Streamable HTTP), done (#577) |
+| 0.101 | 2026-12-17 | #739 merged: 6.1 records the installed web app kept when the new one cannot be unpacked in a file-by-file update, and stays in progress (automatic roll back of a Hub update open) |
