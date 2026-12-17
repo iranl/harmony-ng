@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["core", "cli"]
+# The optional MCP server (app/mcp) is a workspace of its own: its MCP SDK and HTTP server
+# stay out of the device tools' builds and lock file.
+exclude = ["mcp"]
 
 [workspace.package]
 version = "0.1.0"
