@@ -378,7 +378,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.01 | No remote paired: message | `#rfNoRemotesPairedMsg` | ❌ | 7.6 Remotes | ☑ #540 |
 | 11.3.02 | Slot switcher | `#rfRemoteSlotSelectorBar`, `switchRemoteSlot` | ✅ | 7.6 Remotes | ☑ #540 |
 | 11.3.03 | Scope: activity or device; activity picker (with Off / idle defaults); device picker | `#remoteActivitySelectCard` | ✅ | 7.4 button maps | ☑ #540 |
-| 11.3.04 | Copy another slot's mappings, its remote settings or both (#421). Android warns on empty maps, checks the source before copying buttons and makes settings opt-in; a remote without a screen leaves out what it cannot show | `copySlotMappings`, `#rfCopySlotModal` | ✅ | 7.6 Remotes | ☑ #540 |
+| 11.3.04 | Copy another slot's mappings, its remote settings or both (#421). The legacy UI warns on empty maps, checks the source before copying buttons and makes settings opt-in; a remote without a screen leaves out what it cannot show | `copySlotMappings`, `#rfCopySlotModal`, `#rfEmptyMapNotice`, `confirmCopySlotModal` | ✅ | 7.6 Remotes | ☑ #540, notice #590, ☐ source check |
 | 11.3.05 | Save all to the Hub; push to the remote | `saveAllRemoteMappings`, `pushRemoteConfiguration` | ✅ | 7.4 | ☑ #540 |
 | 11.3.06 | Touch remote picture with hotspots: Off, transport, Exit, Menu, volume, D-pad, channel, Mute, Back, DVR, Guide, Info, colours, home-automation keys | `#remoteShell` | ✅ drawn by the remote renderer | 7.4 | ☑ #540 |
 | 11.3.07 | Screen preview drawn by the remote's own code (wasm) | `updateRemoteScreenCanvas` | ✅ `remote/remote-renderer.js` | 7.4 | ☑ #540 |

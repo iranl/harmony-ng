@@ -82,6 +82,133 @@ await t.check('RF remote config modal populates and saves fontSize and numpadEna
 
 const populatedMap = async () => ({ activities: { '7': { Home: { command: 'Home' } } } });
 
+const { emptyMap } = await import('../android-app/src/empty-map.js');
+
+await t.check('legacy envelopes, real bindings and screenless copy filtering', async () => {
+  const legacy = { ok: true, mappings: [], activities: {}, devices: {}, remote: 'Touch', layers: { a: {} } };
+  assert.equal(emptyMap(legacy), true);
+  assert.equal(emptyMap({ ...legacy, layers: { a: { Home: {} } } }), false);
+  assert.equal(emptyMap({ ...legacy, devices: { a: { Tap: {} } } }, true), false);
+  for (const key of ['screen_buttons', 'favorites', 'favoritesEnabled', 'favoritesIconOnly',
+    'SwipeUp', 'SwipeDown', 'SwipeLeft', 'SwipeRight', 'Tap', 'icon']) {
+    const map = { ...legacy, activities: { a: { [key]: [1] } } };
+    assert.equal(emptyMap(map), false, key);
+    assert.equal(emptyMap(map, true), true, key);
+    assert.equal(emptyMap({ activities: { a: { [key]: [1], Home: {} } } }, true), false);
+  }
+  assert.equal(emptyMap({ activities: { a: { unknown: [] } } }), false);
+});
+
+function copyEditor() {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.selectedRemoteSlot = 2;
+  app.client = { getRFMapping: populatedMap, async copyRFMapping() { app.writes++; } };
+  app.writes = app.reloads = 0;
+  app.loadRemoteView = async () => { app.reloads++; };
+  app.copySlotMappings();
+  return app;
+}
+
+await t.check('source reads stop on changes, failed responses and cancellation', async () => {
+  for (const change of [
+    app => { app.client = {}; },
+    app => { app.selectedRemoteSlot = 3; },
+    () => { document.getElementById('rfCopyMappingsChk').checked = false; },
+    () => { document.getElementById('rfCopySettingsChk').checked = true; },
+    app => { document.getElementById('rfCopySourceSelect').value = '3'; app.updateCopySlotNote(); }
+  ]) {
+    const app = copyEditor();
+    const pending = app.confirmCopySlotModal();
+    change(app);
+    await pending;
+    assert.equal(app.writes, 0);
+  }
+  const app = copyEditor();
+  app.client.getRFMapping = async () => { throw new Error('cancelled read'); };
+  const pending = app.confirmCopySlotModal();
+  app.closeCopySlotModal();
+  await pending;
+  assert.ok(!document.getElementById('toastContainer')?.children.some(c => c.innerHTML.includes('cancelled read')));
+  assert.equal(app.writes, 0);
+});
+
+await t.check('only one submit, and a posted copy survives a dialog change but stays on its Hub and slot', async () => {
+  for (const change of ['close', 'source', 'slot', 'client', 'failure']) {
+    const app = copyEditor();
+    let finish;
+    app.client.copyRFMapping = () => {
+      app.writes++;
+      return new Promise((resolve, reject) => { finish = () => change === 'failure' ? reject(new Error('write failed')) : resolve({}); });
+    };
+    const first = app.confirmCopySlotModal();
+    const second = app.confirmCopySlotModal();
+    await Promise.resolve();
+    assert.equal(app.writes, 1);
+    if (change === 'source') app.updateCopySlotNote();
+    else app.closeCopySlotModal();
+    if (change === 'slot') app.selectedRemoteSlot = 3;
+    if (change === 'client') app.client = {};
+    finish();
+    await Promise.all([first, second]);
+    assert.equal(app.reloads, ['close', 'source'].includes(change) ? 1 : 0, change);
+    if (change === 'failure') assert.ok(document.getElementById('toastContainer').children.some(c => c.innerHTML.includes('write failed')));
+  }
+});
+
+await t.check('screenless copy rejects a screen-only source', async () => {
+  const app = copyEditor();
+  app.remoteIsScreenless = true;
+  app.client.getRFMapping = async () => ({ activities: { a: { Tap: {}, screen_buttons: [1] } } });
+  await app.confirmCopySlotModal();
+  assert.equal(app.writes, 0);
+});
+
+await t.check('empty-map notice follows pairing, read failure and saved edits', async () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  const notice = el('div', 'rfEmptyMapNotice');
+  app.selectedRemoteSlot = 2;
+  app.remoteMapData = { activities: {} };
+  for (const [slots, error, visible] of [[[1], null, false], [[2], null, false], [[1, 2], 'offline', false], [[1, 2], null, true]]) {
+    app.rfActiveSlots = slots;
+    app.remoteMapLoadError = error;
+    app.updateEmptyMapNotice();
+    assert.equal(notice.style.display, visible ? 'block' : 'none');
+  }
+  app.client = { async saveRFMapping() {} };
+  app.remoteMapData = await populatedMap();
+  await app.saveAllRemoteMappings();
+  assert.equal(notice.style.display, 'none');
+});
+
+await t.check('an outdated slot load cannot replace the current notice or controls', async () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  const notice = el('div', 'rfEmptyMapNotice');
+  app.selectedRemoteSlot = 2;
+  app.activitiesData = { activities: [] };
+  app.inventory = { devices: [] };
+  app.client = {
+    async getServices() { return {}; },
+    async getRfStatus() {
+      return { slots: [1, 2].map(slot => ({ slot, address: String(slot), active: true, has_screen: false })) };
+    },
+    async request() { return {}; }
+  };
+  app.loadRemoteMap = async () => {
+    app.remoteMapData = { activities: {} };
+    app.selectedRemoteSlot = 1;
+  };
+  let refreshed = false;
+  app.refreshRemoteLayerControls = () => { refreshed = true; };
+  app.selectRemoteButton = app.updateRemoteButtonStates = () => {};
+  await app.loadRemoteView();
+  assert.equal(refreshed, false);
+  assert.equal(notice.style.display, 'none');
+  app.loadRemoteMap = async () => {};
+  await app.loadRemoteView();
+  assert.equal(refreshed, true);
+  assert.equal(notice.style.display, 'block');
+});
+
 await t.check('an empty or unreadable source never replaces the target map', async () => {
   const app = Object.create(HarmonyAppRemotesScreen.prototype);
   app.selectedRemoteSlot = 2;
@@ -100,17 +227,17 @@ await t.check('an empty or unreadable source never replaces the target map', asy
   };
   app.loadRemoteView = async () => {};
   app.copySlotMappings();
-  for (source of [{ ok: true, mappings: [] }, { activities: {}, devices: {} },
+  for (source of [{ ok: false }, { ok: true, mappings: [], activities: {}, devices: {} }, { ok: true, mappings: [] }, { activities: {}, devices: {} },
     { activities: { '7': { screen_buttons: [], favorites: [] } } }, null, new Error('offline')]) {
     await app.confirmCopySlotModal();
     assert.equal(writes.length, 0);
     assert.equal(document.getElementById('rfCopySlotModal').style.display, 'flex');
   }
-  assert.equal(reads, 5);
+  assert.equal(reads, 7);
   document.getElementById('rfCopyMappingsChk').checked = false;
   document.getElementById('rfCopySettingsChk').checked = true;
   await app.confirmCopySlotModal();
-  assert.equal(reads, 5);
+  assert.equal(reads, 7);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].options.copySettings, true);
   assert.equal(writes[0].options.copyMappings, false);
