@@ -16,6 +16,7 @@ vi.mock('./lib/services/hub.svelte', () => ({
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
+    requireSignIn: vi.fn(),
   }),
 }));
 
