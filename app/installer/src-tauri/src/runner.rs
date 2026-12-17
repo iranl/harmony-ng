@@ -293,7 +293,22 @@ impl ProcessRun {
         }
         lock(&self.session).record_text("stopped by the user");
         self.interrupt();
+        self.end_input();
         true
+    }
+
+    /// A SIGINT that lands just before install_hub.py reads an answer is only handled once a line
+    /// comes. So a stop also cancels the open prompts, with the contract's cancel line, then ends
+    /// the script's input, which cancels a prompt not read yet: either way the script ends with
+    /// its own `cancelled` result.
+    fn end_input(&self) {
+        let cancels = lock(&self.session).cancel_pending();
+        if let Some(mut pipe) = lock(&self.stdin).take() {
+            for line in &cancels {
+                let _ = writeln!(pipe, "{}", line.as_str());
+            }
+            let _ = pipe.flush();
+        }
     }
 
     /// SIGINT, which install_hub.py turns into a clean stop. Windows has no such signal for a

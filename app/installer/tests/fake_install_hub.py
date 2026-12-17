@@ -39,6 +39,7 @@ SCENARIOS = (
     "deaf_bad_line",
     "kernel6_slow_stop",
     "deploy_slow_stop",
+    "prompt_misses_sigint",
 )
 # How long a stopped tool takes to end its step: install_kernel6.py past the tests' grace period,
 # deploy_hub.py within it.
@@ -107,9 +108,10 @@ def step(step_id, status, message, **extra):
     send("step", id=step_id, status=status, message=message, **extra)
 
 
-def ask(prompt_id, kind, label, **extra):
+def ask(prompt_id, kind, label, blocking=False, **extra):
     send("prompt", id=prompt_id, kind=kind, label=label, **extra)
-    wait_for_input()
+    if not blocking:
+        wait_for_input()
     line = sys.stdin.readline()
     if not line:
         raise Cancelled("the input ended")
@@ -303,6 +305,17 @@ def play(scenario, hub_ip):
         skip_done(["wifi", "root", "backup", "kernel6"])
         step("deploy", "start", "Copying Harmony-NG to the Hub")
         slow_stop(stop, "deploy_hub.py: starting the Hub's services again", DEPLOY_STOP_SECONDS, "failed")
+    elif scenario == "prompt_misses_sigint":
+        # As install_hub.py when a SIGINT lands just before it reads an answer: the read goes on
+        # until a line comes or the input ends.
+        catch_sigint()
+        step("detect", "start", "Looking for the Hub")
+        method = ask("method", "choice", "How is the Hub connected?", blocking=True,
+                     choices=[{"value": "usb", "label": "USB"}, {"value": "lan", "label": "Network"}])
+        if method == "lan":
+            # Busy a moment before the next prompt: a stop meanwhile finds no prompt open.
+            time.sleep(1)
+            ask("hub_ip", "text", "The Hub's IP address on your network", blocking=True)
     elif scenario == "deaf":
         # A script that ignores SIGINT: only the kill after the grace period ends it.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -370,7 +383,8 @@ def main():
         send("result", status="failed", **named(),
              error={"step": current, "code": error.code, "message": error.message, "hint": error.hint})
         return 1
-    except Cancelled:
+    except Cancelled as reason:
+        print(f"fake install_hub: cancelled ({reason})", file=sys.stderr)
         send("result", status="cancelled", **named(),
              error={"step": current, "code": "cancelled", "message": "Cancelled: nothing more was done.", "hint": rerun_hint()})
         return 2

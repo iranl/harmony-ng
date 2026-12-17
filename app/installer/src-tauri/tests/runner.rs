@@ -527,6 +527,44 @@ fn never_kills_the_run_while_the_kernel_is_written() {
     )));
 }
 
+/// A SIGINT that lands just before install_hub.py reads an answer waits for a line: Cancel also
+/// cancels the open prompt with the contract's cancel line, so the stop is clean and quick.
+#[test]
+fn cancel_reaches_a_script_waiting_for_an_answer() {
+    let fake = start("prompt_misses_sigint");
+    fake.until_prompt();
+    let asked = Instant::now();
+    fake.run.cancel();
+    let outputs = fake.rest();
+    assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
+    assert!(asked.elapsed() < TEST_GRACE, "{:?}", asked.elapsed());
+    assert!(
+        fake.logged(r#"> {"id":"method","cancel":true}"#),
+        "{:#?}",
+        fake.run.log()
+    );
+    assert!(fake.logged("cancelled (method)"), "{:#?}", fake.run.log());
+}
+
+/// A stop right after an answer finds no prompt open: Cancel also ends the script's input, so the
+/// prompt it asks next is cancelled too.
+#[test]
+fn cancel_reaches_a_script_that_asks_after_the_stop() {
+    let fake = start("prompt_misses_sigint");
+    fake.until_prompt();
+    fake.reply("method", text("lan"));
+    let asked = Instant::now();
+    fake.run.cancel();
+    let outputs = fake.rest();
+    assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
+    assert!(asked.elapsed() < TEST_GRACE, "{:?}", asked.elapsed());
+    assert!(
+        fake.logged("cancelled (the input ended)"),
+        "{:#?}",
+        fake.run.log()
+    );
+}
+
 #[test]
 fn shutdown_kills_a_script_that_ignores_sigint() {
     let fake = start("deaf");

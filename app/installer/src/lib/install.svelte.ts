@@ -213,6 +213,9 @@ export class Install {
         );
         break;
       case 'prompt':
+        // Once stopped, a prompt asked before the stop reached the installer is cancelled by the
+        // backend: it is not shown.
+        if (this.stopping) break;
         this.prompt = event;
         this.promptError = null;
         break;

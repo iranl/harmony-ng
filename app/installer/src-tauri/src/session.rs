@@ -64,6 +64,18 @@ impl Session {
         Ok(wire)
     }
 
+    /// Cancels every prompt waiting for an answer and returns the lines to write on stdin.
+    pub fn cancel_pending(&mut self) -> Vec<Zeroizing<String>> {
+        let ids: Vec<String> = self
+            .pending
+            .iter()
+            .map(|prompt| prompt.id.clone())
+            .collect();
+        ids.into_iter()
+            .filter_map(|id| self.take_reply(&Reply::Cancel { id, cancel: true }).ok())
+            .collect()
+    }
+
     /// The kept log lines, oldest first, each with the seconds since the run started.
     pub fn log(&self) -> Vec<String> {
         self.log.iter().cloned().collect()
@@ -120,6 +132,16 @@ mod tests {
         assert_eq!(wire.as_str(), r#"{"id":"wifi_password","value":"hunter2"}"#);
         assert!(session.log().iter().all(|line| !line.contains("hunter2")));
         assert!(session.log().last().unwrap().contains("wifi_password"));
+    }
+
+    #[test]
+    fn cancels_every_open_prompt_once() {
+        let mut session = Session::default();
+        session.record_event(&secret_prompt());
+        let wires = session.cancel_pending();
+        let wires: Vec<&str> = wires.iter().map(|wire| wire.as_str()).collect();
+        assert_eq!(wires, [r#"{"id":"wifi_password","cancel":true}"#]);
+        assert!(session.cancel_pending().is_empty());
     }
 
     #[test]

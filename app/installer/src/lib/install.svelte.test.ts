@@ -357,6 +357,17 @@ describe('Install', () => {
     expect(install.stopping).toBeNull();
   });
 
+  it('shows no prompt that comes after a stop', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    install.requestStop();
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'hub_ip', kind: 'text', label: 'Address' },
+    });
+    expect(install.prompt).toBeNull();
+  });
+
   it('starts again from waiting steps, and keeps the first outputs of the new run', async () => {
     const backend = fakeBackend();
     const install = await started(backend);

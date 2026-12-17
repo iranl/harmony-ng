@@ -56,7 +56,8 @@ Scenarios: `ok`, `fail_root`, `cancel_wifi`, `resume`, `invalid_line`, `unknown_
 `no_result`, `hang`, `kernel6_required`, `tool_confirm`, `fallback_wifi`, `no_ssh_client`,
 `interrupted` (ends with its own `cancelled` result on SIGINT), `deaf` (ignores SIGINT),
 `bad_line_in_deploy`, `deaf_bad_line` (a refused line from a script that ignores SIGINT), `kernel6_slow_stop` and
-`deploy_slow_stop` (a stopped tool that takes a while to end its step).
+`deploy_slow_stop` (a stopped tool that takes a while to end its step), `prompt_misses_sigint` (a SIGINT
+that lands while the script waits for an answer).
 `tests/recorded/` holds lines the real `install_hub.py --json` wrote, with no network and no Hub on
 USB (for `lan-cancelled-in-root.jsonl`, a SIGINT while a sleeping stand-in replaced the root tool);
 the contract tests read them.
