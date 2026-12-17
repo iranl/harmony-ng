@@ -75,7 +75,7 @@ function setup({
     harness.http.post.mock.calls
       .filter(([path]) => path === '/api/ir-send')
       .map(([, body]) => body as { command: string; action?: string });
-  return { ...harness, router, sends, user: userEvent.setup() };
+  return { ...harness, inventory, router, sends, user: userEvent.setup() };
 }
 
 describe('RunningRemote', () => {
@@ -562,8 +562,9 @@ describe('RunningRemote', () => {
   });
 
   describe('More keys', () => {
-    async function openMore() {
+    async function openMore(devices = remoteDevicesFixture) {
       const harness = setup({
+        devices,
         layouts: {
           ok: true,
           layouts: {
@@ -635,6 +636,23 @@ describe('RunningRemote', () => {
       expect(first).toHaveAttribute('aria-pressed', 'true');
       expect(second).toHaveAttribute('aria-pressed', 'false');
       await user.click(first!);
+    });
+
+    it('keeps a pin across a command rename when the ID stays the same', async () => {
+      const command = { id: 0, name: 'Before rename' };
+      const devices = remoteDevicesFixture.map((d) =>
+        d.id === receiver.id ? { ...d, commands: [...d.commands, command] } : d,
+      );
+      const { sheet, user, inventory } = await openMore(devices);
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      await user.click(button('All device commands'));
+      await user.click(button('Pin Before rename'));
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      command.name = 'After rename';
+      await inventory.load();
+      await user.click(button('All device commands'));
+      expect(button('Pin After rename')).toHaveAttribute('aria-pressed', 'true');
+      await user.click(button('Pin After rename'));
     });
 
     it('keeps pins separate across Hub origins', async () => {

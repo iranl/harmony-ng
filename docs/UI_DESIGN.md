@@ -198,7 +198,7 @@ as "Next: <activity>". A failed step offers Retry, Fix, Stop.
 
 ### 7.3 Remote, running
 
-In All device commands, a pin takes effect immediately and the list reorders on its next opening. Each client stores a flag keyed by Hub origin, device ID, command ID and command name. Changing the Hub address starts a separate set of pins. Pinning sends nothing to the Hub.
+In All device commands, a pin takes effect immediately and the list reorders on its next opening. Each client stores a flag keyed by Hub origin, device ID, and command ID. Commands without an ID use their name instead. Removing a command, device or Hub leaves its old pin key in local storage. Changing the Hub address starts a separate set of pins. Pinning sends nothing to the Hub.
 
 Top to bottom:
 

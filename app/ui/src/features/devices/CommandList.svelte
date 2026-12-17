@@ -27,6 +27,7 @@
   // Commands a tap sends at once, from the device page or from a search of the Devices tab.
   interface Props {
     matches: readonly CommandMatch[];
+    /** Local pin state and toggle for each command. When both are set, onedit takes precedence. */
     pins?: { has: (match: CommandMatch) => boolean; toggle: (match: CommandMatch) => void };
     /** The id of the section label that names the list. */
     labelledby: string;

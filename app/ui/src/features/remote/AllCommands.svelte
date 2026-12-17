@@ -30,7 +30,15 @@
   const storage = appStorage();
   const scope = new URL(appHubHttp.baseUrl || '/', window.location.href).origin;
   function pinKey({ device, command }: CommandMatch) {
-    return 'command-pin.' + JSON.stringify([scope, device.id, command.id ?? null, command.name]);
+    return (
+      'command-pin.' +
+      JSON.stringify([
+        scope,
+        device.id,
+        command.id ?? null,
+        command.id == null ? command.name : null,
+      ])
+    );
   }
   // Keep rows in place under the pointer and keyboard focus until the next opening.
   const initial: Record<string, boolean> = {};
