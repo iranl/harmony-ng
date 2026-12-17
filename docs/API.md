@@ -2987,6 +2987,10 @@ bound to `{}`, `null` or `{"action": "none"}` in a layer sends nothing.
   remote, or `POST /api/rf/layer` (7.6), turns it over for both, and each remote has its own keys in
   it. A named layer must also be in the slot's mapping, as `hub_rf` turns on no other. When `hub_rf`
   does not answer, the keys are the activity's and a toggle sends nothing.
+- The app's Bluetooth remote page shares by itself: on a save it sets `layerSlot` to a paired RF
+  remote's slot (the one chosen when there are more, else the first) and adds to that slot's mapping,
+  with no keys, the named layers this map has and it lacks. With no RF remote paired it leaves
+  `layerSlot` out.
 ```json
 {
   "remote": {"name": "Homatics B25", "bdaddr": "11:22:33:44:55:66"},
