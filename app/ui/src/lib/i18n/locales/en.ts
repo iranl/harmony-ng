@@ -1876,7 +1876,7 @@ const en = {
     hide_on_remote_detail:
       'Left out of the remote’s device pages and activity cards. Its commands still work from keys.',
     hide_in_devices: 'Hide in Devices',
-    hide_in_devices_detail: 'Left out of the Devices tab of the apps.',
+    hide_in_devices_detail: 'Left out of the Devices tab and of the device list on the Remote tab.',
     port: 'IR blasters',
     port_hint: 'The emitters its infrared commands go out of, unless a command has its own.',
     port_0: 'None',

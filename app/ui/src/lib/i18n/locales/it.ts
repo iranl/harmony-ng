@@ -1901,7 +1901,8 @@ const it: Catalog = {
     hide_on_remote_detail:
       'Escluso dalle pagine dispositivo e dalle schede attività del telecomando. I suoi comandi funzionano ancora dai tasti.',
     hide_in_devices: 'Nascondi in Dispositivi',
-    hide_in_devices_detail: 'Escluso dalla scheda Dispositivi delle app.',
+    hide_in_devices_detail:
+      'Escluso dalla scheda Dispositivi e dall’elenco dei dispositivi nella scheda Telecomando.',
     port: 'Emettitori IR',
     port_hint:
       'Gli emettitori da cui partono i suoi comandi infrarossi, salvo che un comando abbia il proprio.',

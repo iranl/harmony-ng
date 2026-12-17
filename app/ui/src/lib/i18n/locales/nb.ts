@@ -1895,7 +1895,7 @@ const nb: Catalog = {
     hide_on_remote_detail:
       'Utelatt fra enhetssidene og aktivitetskortene på fjernkontrollen. Kommandoene virker fortsatt fra taster.',
     hide_in_devices: 'Skjul i Enheter',
-    hide_in_devices_detail: 'Utelatt fra fanen Enheter i appene.',
+    hide_in_devices_detail: 'Utelatt fra fanen Enheter og fra enhetslisten i fanen Fjernkontroll.',
     port: 'IR-sendere',
     port_hint:
       'Senderne de infrarøde kommandoene går ut fra, med mindre en kommando har sine egne.',

@@ -1914,7 +1914,8 @@ const nl: Catalog = {
     hide_on_remote_detail:
       'Niet op de apparaatpagina’s en activiteitkaarten van de afstandsbediening. De commando’s werken nog via toetsen.',
     hide_in_devices: 'Verbergen in Apparaten',
-    hide_in_devices_detail: 'Niet op het tabblad Apparaten van de apps.',
+    hide_in_devices_detail:
+      'Niet op het tabblad Apparaten en niet in de apparatenlijst op het tabblad Afstandsbediening.',
     port: 'IR-zenders',
     port_hint:
       'De zenders waar de infraroodcommando’s uit gaan, tenzij een commando een eigen zender heeft.',

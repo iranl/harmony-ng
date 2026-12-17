@@ -1899,7 +1899,7 @@ const nn: Catalog = {
     hide_on_remote_detail:
       'Utelaten frå einingssidene og aktivitetskorta på fjernkontrollen. Kommandoane verkar framleis frå tastar.',
     hide_in_devices: 'Skjul i Einingar',
-    hide_in_devices_detail: 'Utelaten frå fana Einingar i appane.',
+    hide_in_devices_detail: 'Utelaten frå fana Einingar og frå einingslista i fana Fjernkontroll.',
     port: 'IR-sendarar',
     port_hint:
       'Sendarane dei infraraude kommandoane går ut frå, med mindre ein kommando har sine eigne.',

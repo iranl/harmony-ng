@@ -1919,7 +1919,8 @@ const fr: Catalog = {
     hide_on_remote_detail:
       'Absent des pages appareils et des cartes d’activité de la télécommande. Ses commandes marchent toujours depuis les touches.',
     hide_in_devices: 'Masquer dans Appareils',
-    hide_in_devices_detail: 'Absent de l’onglet Appareils des applications.',
+    hide_in_devices_detail:
+      'Absent de l’onglet Appareils et de la liste des appareils de l’onglet Télécommande.',
     port: 'Émetteurs IR',
     port_hint:
       'Les émetteurs par lesquels partent ses commandes infrarouges, sauf si une commande a le sien.',

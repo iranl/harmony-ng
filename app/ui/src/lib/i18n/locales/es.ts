@@ -1896,7 +1896,8 @@ const es: Catalog = {
     hide_on_remote_detail:
       'No aparece en las páginas de dispositivos ni en las tarjetas de actividad del mando. Sus comandos siguen funcionando desde las teclas.',
     hide_in_devices: 'Ocultar en Dispositivos',
-    hide_in_devices_detail: 'No aparece en la pestaña Dispositivos de las apps.',
+    hide_in_devices_detail:
+      'No aparece en la pestaña Dispositivos ni en la lista de dispositivos de la pestaña Mando.',
     port: 'Emisores IR',
     port_hint:
       'Los emisores por los que salen sus comandos infrarrojos, salvo que un comando tenga el suyo.',

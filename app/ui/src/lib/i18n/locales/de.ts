@@ -1929,7 +1929,8 @@ const de: Catalog = {
     hide_on_remote_detail:
       'Nicht auf den Geräteseiten und Aktivitätskarten der Fernbedienung. Seine Befehle funktionieren weiter über Tasten.',
     hide_in_devices: 'In Geräte ausblenden',
-    hide_in_devices_detail: 'Nicht im Tab Geräte der Apps.',
+    hide_in_devices_detail:
+      'Nicht im Tab Geräte und nicht in der Geräteliste im Tab Fernbedienung.',
     port: 'IR-Sender',
     port_hint:
       'Die Sender, über die seine Infrarotbefehle gehen, außer ein Befehl hat einen eigenen.',
