@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Device } from '../../../lib/services/types';
+import type { Device, DeviceCommand } from '../../../lib/services/types';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { addChoices, choiceKey, type TransportChoice } from '../devices';
 import {
   catalogueFields,
+  catalogueMacro,
   choicePlugin,
   creatableChoices,
+  hasCatalogued,
   hasCommand,
   nameInSlot,
   newCommandFields,
@@ -117,5 +119,42 @@ describe('new commands', () => {
       name: 'Home',
       raw: 'PLUGIN:tv:home',
     });
+  });
+
+  it('knows a sequence by its name, and ties its steps to the plugin on a combined device', () => {
+    const wake: DeviceCommand = {
+      name: 'Wake',
+      transport: 'macro',
+      macroSteps: [
+        { type: 'command', command: 'Check', stopOnError: true },
+        { type: 'delay', delay: 500 },
+      ],
+    };
+    const kodi: TransportChoice = { transport: 'plugin', plugin: 'kodi', label: 'kodi' };
+    const other: DeviceCommand = { name: 'Other', transport: 'macro', macroSteps: [] };
+    const having = (...commands: DeviceCommand[]): Device => ({ ...combined, commands });
+    // Neither has a code: that alone does not make them the same.
+    expect(hasCatalogued(having(other), kodi, wake)).toBe(false);
+    expect(hasCatalogued(having({ ...wake, name: 'wake' }), kodi, wake)).toBe(true);
+
+    expect(catalogueMacro(combined, 'kodi', wake)).toEqual({
+      name: 'Wake',
+      oldName: '',
+      commandId: '',
+      commandClass: 'auto',
+      steps: [
+        {
+          type: 'command',
+          command: 'Check',
+          stopOnError: true,
+          transport: 'plugin',
+          plugin: 'kodi',
+        },
+        { type: 'delay', delay: 500 },
+      ],
+    });
+    expect(catalogueMacro({ ...combined, type: 'plugin:kodi' }, 'kodi', wake).steps).toEqual(
+      wake.macroSteps,
+    );
   });
 });

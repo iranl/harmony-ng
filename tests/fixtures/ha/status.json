@@ -25,7 +25,9 @@
     "plugin_state",
     "bt_ack",
     "device_inputs",
-    "device_power"
+    "device_power",
+    "activity_keys",
+    "favorites"
   ],
   "legacy_enabled": false,
   "mdns_enabled": true,
@@ -40,13 +42,13 @@
   "configMaxBytes": 1000000,
   "ip": "127.0.0.1",
   "total_kb": 62914560,
-  "free_kb": 19259008,
+  "free_kb": 18813440,
   "cache_total_kb": 0,
   "cache_free_kb": 0,
   "auth_enabled": false,
   "role": "admin",
   "user": "admin",
-  "uptime_sec": 32326,
+  "uptime_sec": 99156,
   "mqtt": {
     "connected": false,
     "broker": "",

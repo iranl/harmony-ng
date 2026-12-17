@@ -25,6 +25,11 @@ export function pairBtRemote(http: BtRemoteHttp, addr: string): Promise<unknown>
   return http.post('/api/remote-pair', { bdaddr: addr });
 }
 
+/** Forgets the pinned remote: its address, its bond and its link. The key map stays. */
+export function unpairBtRemote(http: BtRemoteHttp): Promise<unknown> {
+  return http.post('/api/remote-unpair');
+}
+
 export function getBtRemoteMap(http: BtRemoteHttp): Promise<BtRemoteMap> {
   return http.get<BtRemoteMap>('/api/remote-mapping');
 }

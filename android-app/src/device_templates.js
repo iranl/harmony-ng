@@ -217,8 +217,17 @@ export function buildDeviceFromTemplate(t, picked, values, pluginDef = null, nam
     if (k === 'plugin' && plug.default_commands && pluginDef) {
       for (const c of pluginDef.device_definition?.default_commands || []) {
         if (!c || typeof c.name !== 'string' || !c.name) continue;
-        add({ name: c.name, keyCode: c.keyCode || `PLUGIN:${plug.id}:${c.name}`,
-          ...(Array.isArray(c.range) ? { range: c.range } : {}) }, 'plugin');
+        if (c.transport === 'macro') {
+          add({
+            name: c.name,
+            ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
+            ...(Array.isArray(c.macroSteps) ? { macroSteps: c.macroSteps } : {}),
+          }, 'macro');
+        } else {
+          add({ name: c.name, keyCode: c.keyCode || `PLUGIN:${plug.id}:${c.name}`,
+            ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
+            ...(Array.isArray(c.range) ? { range: c.range } : {}) }, 'plugin');
+        }
       }
     }
   }

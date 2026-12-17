@@ -807,6 +807,10 @@ const de: Catalog = {
     slot: 'Fernbedienungsplatz',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Platzes lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',
+    no_buttons: 'Keine Tasten zugewiesen.',
+    setup_here: 'Keine Tasten zugewiesen. Weisen Sie unten Tasten zu.',
+    setup_empty:
+      'Keine Tasten zugewiesen. Übernehmen Sie die Belegung eines anderen Platzes oder richten Sie die Tasten hier ein.',
     slot_empty:
       'Noch keine Fernbedienung in Platz {slot}: Diese Tasten gelten für die dort gekoppelte Fernbedienung.',
     load_failed: 'Die Tastenbelegung des Platzes konnte nicht gelesen werden: {error}',
@@ -900,6 +904,13 @@ const de: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Favorit hinzufügen',
+    help_favorites:
+      'Das Favoritenraster der Aktivität auf dem Bildschirm der Fernbedienung: drei pro Reihe, vier Reihen pro Bildschirm, ab 12 wird gescrollt.',
+    none_favorites: 'Noch keine Favoriten.',
+    favorites_on: 'Favoritenraster anzeigen',
+    favorites_icon_only: 'Nur Symbole',
+    favorites_icon_only_hint: 'Keine Beschriftung unter Favoriten mit Symbol.',
     help_activity:
       'Die Tasten auf dem Bildschirm der Fernbedienung während dieser Aktivität, in dieser Reihenfolge.',
     help_device: 'Die Tasten der Seite dieses Geräts auf dem Bildschirm der Fernbedienung.',
@@ -2794,6 +2805,11 @@ const de: Catalog = {
     unnamed: 'Bluetooth-Fernbedienung',
     pair: 'Koppeln',
     pairing_with: 'Kopplung mit {addr}: Die Fernbedienung hat 2 Minuten, um sich zu verbinden.',
+    unpair: 'Entkoppeln',
+    unpair_title: '{name} entkoppeln?',
+    unpair_message:
+      'Der Hub vergisst diese Fernbedienung, bis sie erneut gekoppelt wird. Ihre Tastenbelegung bleibt erhalten.',
+    unpaired: 'Fernbedienung entkoppelt: Der Hub hat sie vergessen.',
     failed: 'Bluetooth-Fernbedienung: {error}',
     mapping: 'Tastenbelegung',
     load_failed: 'Die Tastenbelegung konnte nicht gelesen werden: {error}',

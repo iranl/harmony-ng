@@ -12,7 +12,6 @@
     RfSlot,
   } from '../../../lib/services/types';
   import BindingEditor from './BindingEditor.svelte';
-  import BindingList from './BindingList.svelte';
   import {
     holdsOnly,
     inheritedBinding,
@@ -315,17 +314,20 @@
           : null}
       />
     {/if}
-    {#each [['favorites', 'remotes.favorites_section']] as const as [kind, label] (kind)}
-      {@const rows = screenRows(kind)}
-      {#if rows.length > 0}
-        <BindingList
-          label={t(label)}
-          {rows}
-          {names}
-          onedit={(index) => (editing = { key: rows[index]!.title, item: { kind, index } })}
-        />
-      {/if}
-    {/each}
+    {#if screenAt?.scope === 'activity'}
+      <ScreenButtonList
+        bind:map
+        at={{ scope: 'favorites', activityId: screenAt.activityId }}
+        {devices}
+        {names}
+        deviceId={newButtonDevice(activityId, activities, devices)}
+        onmultipress={(index) =>
+          (editing = {
+            key: screenRows('favorites')[index]!.title,
+            item: { kind: 'favorites', index },
+          })}
+      />
+    {/if}
   </div>
 </div>
 

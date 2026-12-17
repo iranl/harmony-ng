@@ -349,7 +349,7 @@ export function buildDeviceFromTemplate(
     }
     if (transport === 'plugin' && plugin.default_commands === true) {
       for (const command of pluginDefaultCommands(pluginId, pluginDefinition)) {
-        add(command, 'plugin');
+        add(command, command.transport ?? 'plugin');
       }
     }
   }

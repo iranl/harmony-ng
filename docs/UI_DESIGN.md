@@ -69,6 +69,7 @@ Signature is an optional dark palette with cyan actions and mint status indicato
 | `--power-container` | `#4c1420` | `#ffe4e6` | same as Dark | power and destructive buttons |
 | `--on-power-container` | `#fda4af` | `#9f1239` | same as Dark | text and icon on them |
 | `--inverse` / `--on-inverse` | `#e2e8f0` / `#0f172a` | `#1e293b` / `#f1f5f9` | same as Dark | snackbars |
+| `--scrim` | canvas at 72 % | `#0f172a` at 32 % | same as Dark | behind sheets and dialogs: dims the page |
 | `--key-red` `--key-green` `--key-yellow` `--key-blue` | `#ef4444` `#22c55e` `#eab308` `#3b82f6` | same | same as Dark | colour keys |
 
 Contrast, computed (WCAG): body text on every surface is above 11:1 in Dark and Light; variant

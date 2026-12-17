@@ -1166,6 +1166,37 @@ def inject_write_text(xmpp: XmppTransport, host: str, hbus_port: int, domain: st
             raise RuntimeError(f"packageremove injection failed writing {remote_path} (piece {i})")
 
 
+def check_persistence(host: str, ssh_opts: list[str]) -> bool | None:
+    """Whether the files that start SSH at boot are on the Hub; None: the check did not run."""
+    res = subprocess.run(
+        ["ssh"] + ssh_opts + [
+            f"root@{host}",
+            "for f in /usr/sbin/dropbear /etc/dropbear/authorized_keys /etc/tdeenable; do [ -e \"$f\" ] || echo \"MISSING:$f\"; done; echo CHECKED",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0 or "CHECKED" not in res.stdout:
+        return None
+    return "MISSING:" not in res.stdout
+
+
+def persistence_lines(session_only: bool, ssh_persists: bool | None) -> list[str]:
+    """The summary's Persistence lines; none when SSH survives a restart."""
+    if session_only or ssh_persists is False:
+        return ["  Persistence:  SESSION-ONLY (/ is read-only; SSH will NOT survive reboot",
+                "                until you run deploy_hub.py or install_kernel6.py)"]
+    if ssh_persists is None:
+        return ["  Persistence:  NOT VERIFIED (the check over SSH failed; do not restart the Hub",
+                "                before you run deploy_hub.py or install_kernel6.py)"]
+    return []
+
+
+def persistence_summary(host: str, ssh_opts: list[str], session_only: bool) -> list[str]:
+    """Run the SSH persistence check and return the summary's Persistence lines."""
+    return persistence_lines(session_only, check_persistence(host, ssh_opts))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Logitech Harmony Hub LAN Root & Persistence Tool")
     parser.add_argument("host", nargs="?", help="Harmony Hub LAN IP address")
@@ -1501,18 +1532,6 @@ def main() -> None:
     )
     subprocess.run(["ssh"] + clean_opts + [f"root@{host}", clean_cmd], capture_output=True)
 
-    # Verify persistence files over SSH for an accurate session-only warning (L2)
-    persist_res = subprocess.run(
-        ["ssh"] + clean_opts + [
-            f"root@{host}",
-            "for f in /usr/sbin/dropbear /etc/dropbear/authorized_keys /etc/tdeenable; do [ -e \"$f\" ] || echo \"MISSING:$f\"; done",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if persist_res.returncode == 0 and "MISSING:" in persist_res.stdout:
-        session_only = True
-
     # 10. Stock Partition Backup
     stock_backup, backup_warning = stock_backup_step(host, priv_key, args.no_backup, args.pubkey)
 
@@ -1526,9 +1545,8 @@ def main() -> None:
     priv_q = ssh_hostkeys.format_ssh_path(priv_key) if ssh_hostkeys else (f'"{priv_key}"' if any(c.isspace() for c in str(priv_key)) else str(priv_key))
     print(f"  Connect:      ssh -i {priv_q} root@{host}")
     print(f"  Stock backup: {stock_backup}")
-    if session_only:
-        print("  Persistence:  SESSION-ONLY (/ is read-only; SSH will NOT survive reboot")
-        print("                until you run deploy_hub.py or install_kernel6.py)")
+    for line in persistence_summary(host, clean_opts, session_only):
+        print(line)
     print("=" * 70)
     if backup_warning:
         print(backup_warning)

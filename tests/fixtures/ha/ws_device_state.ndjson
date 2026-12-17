@@ -1,1 +1,1 @@
-{"type": "device_state", "seq": 32, "ts": 1797378156, "devices": [{"device": "1", "source": "ha", "available": true, "power": "on", "input": "HDMI 1", "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix", "level": null, "since": 1797378157, "age": 0}]}
+{"type": "device_state", "seq": 36, "ts": 1797444989, "devices": [{"device": "1", "source": "ha", "available": true, "power": "on", "input": "HDMI 1", "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix", "level": null, "since": 1797444990, "age": 0}]}

@@ -24,4 +24,28 @@ describe('tokens.css', () => {
     expect(theme.length).toBeGreaterThan(20);
     expect(declarations(':root:not([data-theme])')).toEqual(theme);
   });
+
+  it('dims the page behind sheets and dialogs in both themes', () => {
+    /** The value of `--name` in the block, as numbers: the channels of `#rrggbb` or `rgb(r g b / a%)`. */
+    const channels = (selector: string, name: string): number[] => {
+      const value = declarations(selector)
+        .find((line) => line.startsWith(`${name}:`))!
+        .slice(name.length + 1)
+        .trim();
+      if (value.startsWith('#'))
+        return [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16));
+      return value.match(/[\d.]+/g)!.map(Number);
+    };
+    const brightness = (values: number[]) => values[0]! + values[1]! + values[2]!;
+    for (const selector of [':root', "[data-theme='light']"]) {
+      const scrim = channels(selector, '--scrim');
+      // The theme's darkest colour (the canvas in dark, the text in light): it dims the page.
+      const darkest = Math.min(
+        brightness(channels(selector, '--canvas')),
+        brightness(channels(selector, '--text')),
+      );
+      expect(brightness(scrim)).toBeLessThanOrEqual(darkest);
+      expect(scrim[3]).toBeGreaterThanOrEqual(30);
+    }
+  });
 });
