@@ -66,6 +66,10 @@ def check_event(obj: dict) -> None:
             assert obj["choices"] and all(set(c) == {"value", "label"} for c in obj["choices"]), obj
         else:
             assert "choices" not in obj, obj
+        if "default" in obj:   # typed by kind; never for a secret
+            d = obj["default"]
+            assert {"confirm": isinstance(d, bool), "text": isinstance(d, str), "secret": False,
+                    "choice": d in [c["value"] for c in obj.get("choices", [])]}[obj["kind"]], obj
     elif t == "log":
         keys({"level", "message"}, {"source"})
         assert obj["level"] in LOG_LEVELS and obj.get("source", "tool") in SOURCES, obj
@@ -73,9 +77,13 @@ def check_event(obj: dict) -> None:
     elif t == "result":
         keys({"status"}, {"hub", "backup", "error"})
         assert obj["status"] in RESULT_STATUS, obj
-        if "hub" in obj:
+        if "hub" in obj:   # with any status once the address is known; web_ui only when installed
             assert set(obj["hub"]) <= {"address", "web_ui"} and "address" in obj["hub"], obj
-            assert obj["hub"]["web_ui"].startswith("http://") and obj["hub"]["web_ui"].endswith("/app/")
+            assert ("web_ui" in obj["hub"]) == (obj["status"] == "ok"), obj
+            if "web_ui" in obj["hub"]:
+                assert obj["hub"]["web_ui"].startswith("http://") and obj["hub"]["web_ui"].endswith("/app/")
+        if obj["status"] == "ok":
+            assert "hub" in obj, obj
         if "error" in obj:
             assert set(obj["error"]) == {"step", "code", "message", "hint"}, obj
             assert all(isinstance(v, str) for v in obj["error"].values()) and obj["error"]["step"] in ih.STEPS
@@ -226,7 +234,18 @@ class Base(unittest.TestCase):
         self.assertEqual(self.events[-1]["type"], "result", "the result is the last line")
         self.assertEqual(sum(e["type"] == "result" for e in self.events), 1)
         self.assertEqual(rc == 0, self.events[-1]["status"] == "ok", "exit code 0 only for ok")
+        hint = self.events[-1].get("error", {}).get("hint", "")
+        self.assertNotRegex(hint, r"(^|\s|\()--[a-z]|install_hub\.py", "the window takes no options")
         return rc
+
+    def run_text(self, *argv, inputs=()):
+        args = ih.parse_args(list(argv))
+        out, err = io.StringIO(), io.StringIO()
+        ui = ih.Ui(False, args.verbose, out=out, err=err, assume_yes=args.yes)
+        self.inst = FakeInstaller(ui, args, self.hub, self.timeline)
+        with mock.patch("builtins.input", side_effect=list(inputs)):
+            rc = ih.install(ui, self.inst)
+        return rc, out.getvalue(), err.getvalue()
 
     @property
     def result(self):
@@ -446,15 +465,14 @@ class Resume(Base):
 
     def test_hint_names_the_address_learned_from_the_root(self):
         self.hub.kernel6_rc = 1
-        self.run_json(answers=USB_ANSWERS)
-        hint = self.result["error"]["hint"]
-        self.assertIn(f"install_hub.py --hub-ip {IP} again", hint)
-        self.assertIn("do not restart the Hub", hint)
+        rc, out, _ = self.run_text("--method", "usb", inputs=["n", "y"])
+        self.assertIn(f"do not restart the Hub and run install_hub.py --hub-ip {IP} again at once", out)
         self.hub = FakeHub(self.hub.backups)
         self.hub.root_rc = 1
+        rc, out, _ = self.run_text("--method", "usb", inputs=["n"])
+        self.assertIn("Hint: Fix the cause it names, then run install_hub.py again.", out, "no address known: none named")
         self.run_json(answers=USB_ANSWERS)
-        self.assertEqual(self.result["error"]["hint"], "Fix the cause it names, then run install_hub.py again.",
-                         "no address known: none named")
+        self.assertEqual(self.result["error"]["hint"], "Fix the cause it names, then run the install again.")
 
     def test_battery_cancel_is_not_a_kernel_write(self):
         self.run_json(answers=USB_ANSWERS[:2] + [{"id": "battery", "value": False}])
@@ -543,6 +561,74 @@ class Failures(Base):
     def test_lan_without_an_address(self):
         self.run_json("--method", "lan", answers=[{"id": "hub_ip", "value": "  "}])
         self.assert_failed("detect", "no_address")
+
+
+class ResultHub(Base):
+    """result.hub with every status once the address is known: the window retries with --hub-ip"""
+
+    def test_failure_after_the_root(self):
+        self.hub.kernel6_rc = 1
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual((self.result["status"], self.result["hub"]), ("failed", {"address": IP}))
+
+    def test_cancel_after_the_root(self):
+        self.run_json(answers=USB_ANSWERS[:2] + [{"id": "battery", "cancel": True}])
+        self.assertEqual((self.result["status"], self.result["hub"]), ("cancelled", {"address": IP}))
+
+    def test_none_before_the_address_is_known(self):
+        self.run_json(answers=[{"id": "method", "cancel": True}])
+        self.assertNotIn("hub", self.result)
+        self.hub.root_rc = 1
+        self.run_json(answers=USB_ANSWERS)
+        self.assertNotIn("hub", self.result, "the root tool named no address")
+
+
+class Hints(Base):
+    """Plain text names the options; --json does not (run_json checks every hint)"""
+
+    def test_both_modes(self):
+        self.hub.rooted, self.hub.rel = True, "5.4.0-generic"
+        self.run_json("--hub-ip", IP)
+        self.assertEqual(self.result["error"]["hint"], "Check the Hub's address.")
+        self.hub.rel, self.hub.kernel6_rc = STOCK_REL, 1
+        self.run_json("--hub-ip", IP, answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.result["error"]["hint"], "Read the last lines of the log: when it says the kernel write "
+                                                       "failed, do not restart the Hub and run the install again at once.")
+        rc, out, _ = self.run_text("--hub-ip", IP, inputs=["y"])
+        self.assertIn(f"Hint: Read the last lines of install_kernel6.py: when it says the kernel write failed, do not "
+                      f"restart the Hub and run install_hub.py --hub-ip {IP} again at once.", out)
+        self.hub.rel = "5.4.0-generic"
+        rc, out, _ = self.run_text("--hub-ip", IP)
+        self.assertIn("Hint: Check the address (--hub-ip).", out)
+
+
+class PromptDefaults(unittest.TestCase):
+    """prompt.default is typed by kind, and never sent for a secret"""
+
+    def test_each_kind(self):
+        out = EventSink([])
+        ui = ih.Ui(True, out=out, err=io.StringIO(), inp=io.StringIO("".join(
+            json.dumps(a) + "\n" for a in ({"id": "c", "value": True}, {"id": "h", "value": "lan"},
+                                           {"id": "t", "value": "x"}, {"id": "s", "value": "pw"}))))
+        ui.prompt("c", "confirm", "C?", default=False)
+        ui.prompt("h", "choice", "H?", default="usb", choices=[{"value": "usb", "label": "U"}, {"value": "lan", "label": "L"}])
+        ui.prompt("t", "text", "T?", default="10.0.0.5")
+        ui.prompt("s", "secret", "S?", default="leak")
+        self.assertEqual([e.get("default") for e in out.events], [False, "usb", "10.0.0.5", None])
+        for bad in ({"kind": "confirm", "default": "false"}, {"kind": "text", "default": 1},
+                    {"kind": "secret", "default": "x"},
+                    {"kind": "choice", "default": "bt", "choices": [{"value": "usb", "label": "U"}]}):
+            with self.subTest(bad), self.assertRaises(AssertionError):
+                check_event({"v": 1, "type": "prompt", "id": "x", "label": "X", **bad})
+
+    def test_relayed_tool_questions_send_booleans(self):
+        inst = ih.Installer(ih.Ui(True, out=(out := EventSink([])), err=io.StringIO(),
+                                  inp=io.StringIO('{"id":"icons","value":true}\n{"id":"tool_confirm","value":false}\n')),
+                            ih.parse_args([]))
+        self.assertEqual(inst.answer("Download official remote firmware, extract 1,350 icons, and build icons.tar.gz "
+                                     "now? [Y/n] "), "y")
+        self.assertEqual(inst.answer("Go on? [y/N] "), "n")
+        self.assertEqual([e["default"] for e in out.events if e["type"] == "prompt"], [True, False])
 
 
 class OrderRule(Base):
@@ -651,8 +737,8 @@ class Interrupt(Base):
                 self.assertEqual(rc, 2)
                 self.assertEqual((self.result["status"], self.result["error"]["code"], self.result["error"]["step"]),
                                  ("cancelled", "interrupted", step))
-                self.assertIn("install_hub.py again" if step == "root" else f"--hub-ip {IP} again",
-                              self.result["error"]["hint"], "the address once the root tool named it")
+                self.assertIn("run the install again", self.result["error"]["hint"].lower())
+                self.assertEqual("hub" in self.result, step != "root", "the address once the root tool named it")
                 self.assertEqual("do not restart" in self.result["error"]["hint"], step == "kernel6")
 
 
@@ -734,14 +820,6 @@ class Redaction(Base):
 
 
 class TextMode(Base):
-    def run_text(self, *argv, inputs=()):
-        args = ih.parse_args(list(argv))
-        out, err = io.StringIO(), io.StringIO()
-        ui = ih.Ui(False, args.verbose, out=out, err=err, assume_yes=args.yes)
-        self.inst = FakeInstaller(ui, args, self.hub, self.timeline)
-        with mock.patch("builtins.input", side_effect=list(inputs)):
-            rc = ih.install(ui, self.inst)
-        return rc, out.getvalue(), err.getvalue()
 
     def test_plain_text_and_verbose(self):
         self.hub.rooted, self.hub.rel = True, K6_REL

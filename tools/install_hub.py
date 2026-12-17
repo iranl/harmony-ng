@@ -121,6 +121,11 @@ class Ui:
         self.out.write(json.dumps({"v": 1, **obj}, ensure_ascii=False) + "\n")
         self.out.flush()
 
+    def pick(self, text: str, window: str) -> str:
+        """text in plain-text mode; with --json the window's wording, which names no option (the
+        window cannot take one)"""
+        return window if self.json else text
+
     def human(self, text: str) -> None:
         print(text, file=self.err if self.json else self.out, flush=True)
 
@@ -162,6 +167,8 @@ class Ui:
         if kind == "confirm" and self.assume_yes and when_yes is not None:
             return when_yes
         label = redact(label, self.secrets)
+        if kind == "secret":
+            default = None   # never a default for a secret
         if self.json:
             return self._json_prompt(pid, kind, label, choices, default)
         return self._text_prompt(kind, label, choices, default)
@@ -365,15 +372,15 @@ class Installer:
                                   f"The SSH host key of {self.ip} changed (Hub rooted again, reset or replaced?). "
                                   "Forget the old key and trust the new one?", default=False, when_yes=None):
                 raise StepFailed("host_key_changed", f"The SSH host key of {self.ip} changed.",
-                                 f"Check that {self.ip} is your Hub, then run {self.again()} again and accept "
-                                 "the new key (or forget it with tools/backup_hub.py --reset-host-key).")
+                                 f"Check that {self.ip} is your Hub, then {self.run_again()} and accept the new key"
+                                 + self.ui.pick(" (or forget it with tools/backup_hub.py --reset-host-key).", "."))
             ssh_hostkeys.reset_host(self.ip)
         rel = (res.stdout.split() or ["(none)"])[0]
         try:
             self.mode = install_kernel6.detect_mode(rel, res.stdout)
         except SystemExit:
             raise StepFailed("unknown_kernel", f"{self.ip} runs kernel {rel}: not a Harmony Hub.",
-                             "Check the address (--hub-ip).") from None
+                             self.ui.pick("Check the address (--hub-ip).", "Check the Hub's address.")) from None
         self.not_stock = root_hub_usb.hub_not_stock_reason(res.stdout) if self.stock else None
         return True
 
@@ -381,17 +388,18 @@ class Installer:
     def stock(self) -> bool:
         return self.mode == install_kernel6.STOCK
 
-    def again(self) -> str:
-        """The command that resumes, with the address once it is known"""
-        return f"install_hub.py --hub-ip {self.ip}" if self.ip else "install_hub.py"
+    def run_again(self) -> str:
+        """"run … again": the command, with the address once it is known; with --json the window
+        adds the address itself (result.hub)"""
+        return self.ui.pick(f"run install_hub.py{f' --hub-ip {self.ip}' if self.ip else ''} again",
+                            "run the install again")
 
     def rerun_hint(self) -> str:
         if self.kernel_write and self.current == "kernel6":
-            return (f"Read the last lines of install_kernel6.py: when it says the kernel write failed, do not "
-                    f"restart the Hub and run {self.again()} again at once.")
-        if not self.ip:
-            return "Run install_hub.py again."
-        return f"Run {self.again()} again: it checks the Hub and skips the steps already done."
+            return (f"Read the last lines of {self.ui.pick('install_kernel6.py', 'the log')}: when it says the kernel "
+                    f"write failed, do not restart the Hub and {self.run_again()} at once.")
+        hint = self.run_again().capitalize()
+        return f"{hint}: it checks the Hub and skips the steps already done." if self.ip else f"{hint}."
 
     def password_stdin(self) -> list[str]:
         """--json has no console: a tool asks its passwords on stdin, where the answers go"""
@@ -411,7 +419,8 @@ class Installer:
         if not self.ip:
             self.ip = self.ui.prompt("hub_ip", "text", "The Hub's IP address on your network").strip()
             if not self.ip:
-                raise StepFailed("no_address", "No Hub address was given.", "Give it with --hub-ip.")
+                raise StepFailed("no_address", "No Hub address was given.",
+                                 self.ui.pick("Give it with --hub-ip.", "Enter the Hub's address."))
         return self.ip
 
     def choose_method(self) -> str:
@@ -469,14 +478,14 @@ class Installer:
             rc, out = self.run_tool(HERE / "root_hub_lan.py", [self.ip, "--no-shell", *self.pubkey()])
         if rc != 0:
             raise StepFailed("root_failed", f"The root tool stopped (exit status {rc}); see its output.",
-                             f"Fix the cause it names, then run {self.again()} again.")
+                             f"Fix the cause it names, then {self.run_again()}.")
         found = re.findall(r"root@(\d{1,3}(?:\.\d{1,3}){3})", out)
         self.ip = found[-1] if found else self.ip
         self.need_ip()
         self.key = self.key or install_kernel6.find_key(None)   # the key the root tool just made
         if not self.probe():
             raise StepFailed("no_ssh", f"The Hub was rooted, but root does not log in over SSH at {self.ip}.",
-                             f"Check that {self.ip} is the Hub's address, then run {self.again()} again.")
+                             f"Check that {self.ip} is the Hub's address, then {self.run_again()}.")
         self.ui.step("root", "done", f"Root SSH works at {self.ip}")
 
     def step_backup(self) -> None:
@@ -502,14 +511,15 @@ class Installer:
             self.backup = new_stock_backup(self.folder, self.backups_before)
         if not self.backup:
             raise StepFailed("backup_failed", "No verified stock backup: nothing more is written to the Hub.",
-                             f"Fix the cause the backup names, then run {self.again()} again.")
+                             f"Fix the cause the backup names, then {self.run_again()}.")
         self.ui.step("backup", "done", f"Saved and checked: {self.backup}")
 
     def step_kernel6(self) -> None:
         if self.args.no_kernel6:
             if self.stock:
                 raise StepFailed("kernel6_required", "This Harmony-NG needs the Linux 6.18 system; the Hub runs the "
-                                 "stock kernel.", "Run again without --no-kernel6.")
+                                 "stock kernel.", self.ui.pick("Run again without --no-kernel6.",
+                                                               "Run the install again with the Linux 6.18 system."))
             self.ui.step("kernel6", "skipped", "--no-kernel6: the Hub keeps its 6.18 system")
             return
         label = " ".join(filter(None, ("Is the Hub powered from a battery-backed source (power bank, laptop)? A power "
@@ -535,7 +545,8 @@ class Installer:
         tool = install_kernel6.find_deploy_tool()
         if not tool:
             raise StepFailed("deploy_missing", "deploy_hub.py was not found next to the tools.",
-                             "Run install_hub.py from the release bundle or the repository.")
+                             self.ui.pick("Run install_hub.py from the release bundle or the repository.",
+                                          "Use the installer of a complete release bundle."))
         rc, _ = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else []),
                                      *self.password_stdin()])
         if rc != 0:
@@ -560,30 +571,34 @@ def install(ui: Ui, installer: Installer) -> int:
     """Run every step and end with one result; the exit code (0 only when installed)"""
     try:
         installer.run()
-    except StepFailed as e:
-        ui.step(installer.current, "failed", e.message)
-        ui.result("failed", error={"step": installer.current, "code": e.code, "message": e.message,
-                                   "hint": e.hint or installer.rerun_hint()})
-        return 1
-    except Cancelled:
-        ui.result("cancelled", error={"step": installer.current, "code": "cancelled",
-                                      "message": "Cancelled: nothing more was done.", "hint": installer.rerun_hint()})
-        return 2
-    except KeyboardInterrupt:
-        ui.step(installer.current, "failed", "Interrupted")
-        ui.result("cancelled", error={"step": installer.current, "code": "interrupted",
-                                      "message": "Interrupted.", "hint": installer.rerun_hint()})
-        return 2
-    except Exception as e:   # a bug or an unforeseen error: the result is still the last line
-        traceback.print_exc(file=ui.err)
-        ui.step(installer.current, "failed", f"Unexpected error: {e}")
-        ui.result("failed", error={"step": installer.current, "code": "internal_error",
-                                   "message": f"Unexpected error: {e}", "hint": installer.rerun_hint()})
-        return 1
+    except BaseException as e:
+        status, code, message = stop_result(ui, installer, e)
+        # the address once known: the window retries with --hub-ip, which a USB-rooted Hub needs
+        ui.result(status, hub={"address": installer.ip} if installer.ip else None,
+                  error={"step": installer.current, "code": code, "message": message,
+                         "hint": getattr(e, "hint", None) or installer.rerun_hint()})
+        return 1 if status == "failed" else 2
     ip = installer.ip
     ui.result("ok", hub={"address": ip, "web_ui": f"http://{ip}:{WEB_UI_PORT}/app/"},
               backup=str(installer.backup) if installer.backup else None)
     return 0
+
+
+def stop_result(ui: Ui, installer: Installer, e: BaseException) -> tuple[str, str, str]:
+    """(status, code, message) of a run that stopped on e; anything else than a stop is raised again"""
+    if isinstance(e, StepFailed):
+        ui.step(installer.current, "failed", e.message)
+        return "failed", e.code, e.message
+    if isinstance(e, Cancelled):
+        return "cancelled", "cancelled", "Cancelled: nothing more was done."
+    if isinstance(e, KeyboardInterrupt):
+        ui.step(installer.current, "failed", "Interrupted")
+        return "cancelled", "interrupted", "Interrupted."
+    if not isinstance(e, Exception):   # SystemExit and the like
+        raise e
+    traceback.print_exc(file=ui.err)   # a bug or an unforeseen error: the result is still the last line
+    ui.step(installer.current, "failed", f"Unexpected error: {e}")
+    return "failed", "internal_error", f"Unexpected error: {e}"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -617,12 +632,14 @@ def main(argv: list[str] | None = None) -> int:
         ui.result("failed", error={"step": "detect", "code": "no_ssh_client",
                                    "message": f"OpenSSH client not found: {', '.join(missing)}.",
                                    "hint": "Install the OpenSSH client (Windows: Settings > Optional features "
-                                           "> OpenSSH Client), then run install_hub.py again."})
+                                           "> OpenSSH Client), then " + ui.pick("run install_hub.py again.",
+                                                                                "run the install again.")})
         return 1
     problem = ssh_hostkeys.known_hosts_problem()
     if problem:
         ui.result("failed", error={"step": "detect", "code": "known_hosts", "message": problem,
-                                   "hint": "Fix the file's owner, or set HARMONY_KNOWN_HOSTS."})
+                                   "hint": ui.pick("Fix the file's owner, or set HARMONY_KNOWN_HOSTS.",
+                                                   "Fix the owner of the file it names.")})
         return 1
     return install(ui, Installer(ui, args))
 
