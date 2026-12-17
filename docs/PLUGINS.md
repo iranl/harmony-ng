@@ -2,7 +2,7 @@
 
 Harmony-NG features a lightweight, decentralized **Plugin System & Community Marketplace**. This allows adding community-maintained device integrations (such as **Roku ECP**, **PlayStation 5 Bluetooth Wake**, and **Android TV / Google TV**).
 
-Official plugin repository: [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins)
+Official plugin repository: [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins)
 
 ---
 
@@ -141,7 +141,7 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
   "version": "1.0.0",
   "author": "Harmony-NG Community",
   "description": "Control Roku streaming boxes and Roku TVs over local Wi-Fi via External Control Protocol (ECP)",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins",
   "entrypoint": "bin/roku_ecp",
   "device_definition": {
     "device_type": "roku",
@@ -536,7 +536,7 @@ There are two ways to publish your plugin:
 
 #### Option A: Submit a PR to Official `harmony-ng-plugins` (Recommended)
 To make your plugin visible to all Harmony-NG users out-of-the-box:
-1. Fork [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins).
+1. Fork [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins).
 2. Add your plugin folder `<plugin_id>/` at the repository root and its build to `build_plugins.sh`.
 3. Open a Pull Request: CI builds it for the Hub and runs the host tests. Once merged, the release workflow publishes `<plugin_id>-v<version>` and adds the plugin, with its SHA-256, to `repository.json`. Bump `version` in `manifest.json` to release a change.
 
@@ -637,13 +637,13 @@ an older one than the installed plugin.
 - A plugin runs as root. Installing one runs its code as root, so the install, pull and repository routes need authentication to be on and the admin role.
 - **IPv6 (`"needs": ["ipv6"]`)**: the Hub gets a global IPv6 address, with no NAT in front of it, and its kernel has no firewall (no netfilter). Whatever the plugin listens on with `[::]` can then be reached from the internet wherever the router does not filter IPv6, and so can any other installed plugin's `[::]` listener (or one opened with `getaddrinfo(NULL, ...)`, `AF_UNSPEC` and `AI_PASSIVE`), also a plugin that does not need IPv6. Listen on IPv6 only for what needs it, protect it (Matter's PASE and CASE sessions are encrypted and authenticated), and say in the plugin's documentation what it opens.
 - **What the authentication gate does not stop**: while authentication is off, any client on the LAN can turn it on with an account of its own (`POST /api/system-action`, action `auth`), sign in and install a plugin. The gate makes that visible (the owner is locked out of the Hub afterwards), it does not prevent it. Turn authentication on yourself before the Hub is on a network you do not control. Real protection against an untrusted LAN needs signed catalogs and archives (roadmap task 1.3).
-- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. For the official `iranl/harmony-ng-plugins` repository, the Hub also fetches `repository.json.sig` and verifies its Ed25519 signature against the firmware's release keys (`ota_verify_signature()`). A catalog whose signature is missing or wrong is refused, and the last verified one since the Hub started stays. Community repositories without a signature are still accepted (`"verified": false`); add only community repositories you trust.
+- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. For the official `Harmony-NG/harmony-ng-plugins` repository, the Hub also fetches `repository.json.sig` and verifies its Ed25519 signature against the firmware's release keys (`ota_verify_signature()`). A catalog whose signature is missing or wrong is refused, and the last verified one since the Hub started stays. Community repositories without a signature are still accepted (`"verified": false`); add only community repositories you trust.
 
 ---
 
 ## Reference Plugins
 
 The plugins the marketplace offers are in the **harmony-ng-plugins** repository, with a `template/` to start from:
-👉 [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins)
+👉 [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins)
 
 Two to read first: **`roku-ecp`**, the smallest one (plain HTTP to a Roku), and **`android-tv`**, which pairs (`pin_display`) and talks TLS with the shared BearSSL. The repository's README lists the others (TVs, consoles, Wake-on-LAN, ...).

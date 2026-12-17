@@ -39,7 +39,7 @@ In `main` since v2.4.2 (about 50 pull requests), among others:
 - one copy of the SSH server on the Hub instead of two (#239).
 
 Merged after 0.2 of this document (up to v3.0.0): the plugin system, marketplace and reference
-plugins (#243, #253, plugins in `iranl/harmony-ng-plugins`); HTTP(S) and TCP devices with
+plugins (#243, #253, plugins in `Harmony-NG/harmony-ng-plugins`); HTTP(S) and TCP devices with
 verified HTTPS downloads (#252); stock remote behaviour, hidden devices and six remote slots
 (#251, #263); the Hub-driven switch screen and Help key (#248); flash and RAM reclaimed: stock
 resources that can be emptied, a 304 KB SSH server, packed stock icons, smaller binaries (#246,
@@ -108,15 +108,15 @@ the marketplace and run in an activity with power on, input and navigation.
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged; updates staged with little free space #561 merged, not yet tested on hardware; versioned corrections of plugin device settings #563 open; optional `kind` in the manifest and `unpacked_bytes` in the repository index #570 merged; a storage fit hint in the new app's marketplace #601 merged; device sequences declared in the manifest (`macroSteps`) and `stopOnError` on macro steps #609 merged; a marketplace update bound to one release, with ambiguous sources refused, #562 merged; an update whose program cannot start fails and the previous version is started again #564 merged |
-| 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
-| 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | done (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; the signed `repository.json` of the official repository checked on the Hub #489, signed by `release.yml` of `iranl/harmony-ng-plugins`) |
+| 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `Harmony-NG/harmony-ng-plugins`) |
+| 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | done (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; the signed `repository.json` of the official repository checked on the Hub #489, signed by `release.yml` of `Harmony-NG/harmony-ng-plugins`) |
 | 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | done (#489: reply datagrams on `HARMONY_HUB_SOCKET`, `"wait"` on `/api/ir-send`, the capability `plugin_reply`) |
 | 1.5 | Optional state datagram: a plugin reports power, input and availability of its device | P1 | S | done (#489: state datagrams reported as device state with the `plugin` source, the capability `plugin_state`) |
-| 1.6 | Android TV plugin on the Android TV Remote protocol: pairing code, discrete power, every key, app launch, power state | P1 | L | done (`android-tv` in `iranl/harmony-ng-plugins`) |
-| 1.7 | Wake-on-LAN as a command any plugin device can use for power on | P1 | S | done (`wol` in `iranl/harmony-ng-plugins`) |
+| 1.6 | Android TV plugin on the Android TV Remote protocol: pairing code, discrete power, every key, app launch, power state | P1 | L | done (`android-tv` in `Harmony-NG/harmony-ng-plugins`) |
+| 1.7 | Wake-on-LAN as a command any plugin device can use for power on | P1 | S | done (`wol` in `Harmony-NG/harmony-ng-plugins`) |
 | 1.8 | Plugin for devices with a simple HTTP or TCP API described in the manifest (no code needed) | P2 | M | done (HTTP(S) and TCP devices #252; Combined devices and templates in 1.11) |
 | 1.9 | BLE broadcast commands | P1 | M | done (BLE `adv` commands for plugins, #243, #253; #43 closed) |
-| 1.10 | Plugin author kit: template, cross-build recipe, test harness that plays the Hub side | P2 | M | open (`template` in `iranl/harmony-ng-plugins`; cross-build recipe and test harness open) |
+| 1.10 | Plugin author kit: template, cross-build recipe, test harness that plays the Hub side | P2 | M | open (`template` in `Harmony-NG/harmony-ng-plugins`; cross-build recipe and test harness open) |
 | 1.11 | Device model: Combined devices with a transport per command, device templates, unique command ids and several plugins on one device | P1 | M | done (#298, #299, #395); #395 not yet tested on hardware |
 
 ## Phase 2. Keys, holds and touch
