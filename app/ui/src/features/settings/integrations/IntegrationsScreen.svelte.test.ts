@@ -159,9 +159,11 @@ describe('IntegrationsScreen', () => {
   });
 
   it('lists the topics and the script under the stored base topic', async () => {
-    const { http } = fakeHub();
+    const { http, stored } = fakeHub();
+    // Another base topic than the default, which a reference fixed to it would not show.
+    stored.baseTopic = stored.config!.baseTopic = 'home/harmony';
     renderScreen(http);
-    expect(await screen.findByText('harmony/hub/send_command')).toBeInTheDocument();
+    expect(await screen.findByText('home/harmony/send_command')).toBeInTheDocument();
     // The topics of docs/API.md 8.1 an automation uses, the legacy page's retained ones included.
     expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(
       [
@@ -180,14 +182,14 @@ describe('IntegrationsScreen', () => {
         'inventory/index',
         'remote/<slot>/button',
         'sleep_timer/set',
-      ].map((topic) => `harmony/hub/${topic}`),
+      ].map((topic) => `home/harmony/${topic}`),
     );
-    const retained = screen
-      .getAllByRole('definition')
-      .filter((definition) => definition.textContent?.includes('retained'));
-    expect(retained).toHaveLength(7);
+    const definitions = screen.getAllByRole('definition');
+    expect(definitions[3]).toHaveTextContent(/^The Bluetooth state/);
+    expect(definitions[4]).toHaveTextContent(/^The state of the RF remotes/);
+    expect(definitions.filter((item) => item.textContent?.includes('retained'))).toHaveLength(7);
     expect(screen.getByLabelText('Send command script (scripts.yaml)')).toHaveTextContent(
-      'topic: "harmony/hub/send_command"',
+      'topic: "home/harmony/send_command"',
     );
   });
 
