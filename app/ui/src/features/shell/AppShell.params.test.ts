@@ -106,6 +106,7 @@ function createHub(connection: HubConnectionState) {
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
+    requireSignIn: vi.fn(),
   };
 }
 

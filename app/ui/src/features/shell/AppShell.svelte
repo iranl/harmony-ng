@@ -54,6 +54,7 @@
       | 'start'
       | 'dispose'
       | 'retry'
+      | 'requireSignIn'
     >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
@@ -167,6 +168,12 @@
       router.stop();
       windowSize.destroy();
     };
+  });
+
+  // The account read already says this Hub wants a sign-in: the store stops saying it is
+  // connecting (the banner, the screen status) while its socket is refused.
+  $effect(() => {
+    if (session.status === 'signed-out') untrack(() => hub.requireSignIn());
   });
 
   $effect(() => {
