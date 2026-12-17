@@ -3,8 +3,8 @@
  * the templates come from GitHub through jsDelivr, else raw.githubusercontent. Template text is
  * untrusted: callers show it escaped, and the Hub checks the device it becomes.
  */
-export const TEMPLATES_CDN = 'https://cdn.jsdelivr.net/gh/iranl/harmony-ng-plugins@main/';
-export const TEMPLATES_RAW = 'https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/';
+export const TEMPLATES_CDN = 'https://cdn.jsdelivr.net/gh/Harmony-NG/harmony-ng-plugins@main/';
+export const TEMPLATES_RAW = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/';
 export const TEMPLATE_TRANSPORTS = ['ir', 'bt', 'http', 'tcp', 'mqtt', 'plugin'];
 
 const cache = {};

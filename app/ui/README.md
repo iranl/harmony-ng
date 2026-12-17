@@ -20,7 +20,7 @@ Run every command from `app/ui`.
 | `npm run build`        | Production build into `dist/`.                                       |
 | `npm run preview`      | Serves `dist/` locally (build first).                                |
 | `npm run check`        | Type checks Svelte and TypeScript sources (`svelte-check` + `tsc`).  |
-| `npm run i18n:check`   | Checks the six catalogues against English (keys, placeholders).      |
+| `npm run i18n:check`   | Checks keys and placeholders against English; lists machine texts.   |
 | `npm run lint`         | ESLint, flat config with typescript-eslint and eslint-plugin-svelte. |
 | `npm run format`       | Formats the tree with Prettier.                                      |
 | `npm run format:check` | Fails when a file is not formatted.                                  |
@@ -28,7 +28,6 @@ Run every command from `app/ui`.
 | `npm run test:watch`   | Component tests in watch mode.                                       |
 | `npm run test:e2e`     | Playwright smoke test against `vite preview` (build first).          |
 | `npm run size`         | Size budgets (first load, whole app) on `dist/` (build first).       |
-| `npm run i18n:check`   | Checks the six catalogues against English; lists machine texts.      |
 | `npm run contract:hub` | Read-only contract check against a real Hub (below).                 |
 
 Playwright needs its Chromium once on a development machine:

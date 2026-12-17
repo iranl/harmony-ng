@@ -37,6 +37,8 @@
   --key-green: #22c55e;
   --key-yellow: #eab308;
   --key-blue: #3b82f6;
+  /* The dot of the Harmony-NG mark (BrandMark), as in its light and dark brand images. */
+  --mark-dot: #f2b036;
 
   /* Fonts, section 4. No web font is loaded. */
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -117,6 +119,7 @@
   --inverse: #1e293b;
   --on-inverse: #f1f5f9;
   --scrim: rgb(15 23 42 / 32%);
+  --mark-dot: #ed9e20;
 
   --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 
@@ -152,6 +155,7 @@
     --inverse: #1e293b;
     --on-inverse: #f1f5f9;
     --scrim: rgb(15 23 42 / 32%);
+    --mark-dot: #ed9e20;
 
     --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 

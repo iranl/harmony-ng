@@ -92,6 +92,7 @@ function createHub(
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
+    requireSignIn: vi.fn(),
   };
 }
 
@@ -408,6 +409,18 @@ describe('AppShell', () => {
     expect(container.querySelectorAll('.banner')).toHaveLength(0);
     expect(screen.getByText('Sign-in required on this Hub')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Remote' })).toBeNull();
+  });
+
+  it.each([
+    ['signed-out', 1],
+    ['open', 0],
+    ['unknown', 0],
+  ] as const)('tells the Hub store a %s account needs a sign-in', async (status, calls) => {
+    const hub = createHub('connecting');
+    renderShell(hub, { status, role: null, signIn: vi.fn(), refresh: vi.fn() });
+    await tick();
+
+    expect(hub.requireSignIn).toHaveBeenCalledTimes(calls);
   });
 
   it('brings back the same screen once signed in', async () => {

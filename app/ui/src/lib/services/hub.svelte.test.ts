@@ -623,6 +623,41 @@ describe('second review regressions', () => {
     expect(next).not.toBe(store);
   });
 
+  it('says unauthorized at once when sign-in is required, until the Hub confirms it', async () => {
+    vi.useFakeTimers();
+    const http = authenticatedHttp();
+    http.setToken(null);
+    const { store } = createStore({ http });
+    store.start();
+    store.requireSignIn();
+    expect(store.connection).toBe('unauthorized');
+
+    // The refused socket and the 2 s grace bring neither "connecting" nor its banner.
+    FakeWebSocket.instances[0].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(store.connection).toBe('unauthorized');
+    expect(store.connectingVisible).toBe(false);
+
+    // The probe confirmed the refusal: no more attempts.
+    const attempts = FakeWebSocket.instances.length;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(FakeWebSocket.instances).toHaveLength(attempts);
+  });
+
+  it('still turns unreachable while sign-in is required', async () => {
+    vi.useFakeTimers();
+    const { store } = createStore({}, false);
+    store.start();
+    store.requireSignIn();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      FakeWebSocket.instances.at(-1)!.fail();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(store.connection).toBe('unreachable');
+  });
+
   it('closes the old session on logout and reaches unauthorized', async () => {
     vi.useFakeTimers();
     const http = authenticatedHttp();

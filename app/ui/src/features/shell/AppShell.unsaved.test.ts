@@ -37,6 +37,7 @@ async function openForm(): Promise<HTMLInputElement> {
       start: vi.fn(),
       dispose: vi.fn(),
       retry: vi.fn(),
+      requireSignIn: vi.fn(),
     },
     session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
   });

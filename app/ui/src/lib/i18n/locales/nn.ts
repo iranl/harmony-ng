@@ -1139,6 +1139,9 @@ const nn: Catalog = {
   },
   plugins: {
     tabs: 'Utvidingsvisingar',
+    search: 'Søk i utvidingar',
+    no_match: 'Ingen utvidingar passar',
+    one_column: 'Éi kolonne',
     installed: 'Installert',
     marketplace: 'Marknadsplass',
     repositories: 'Kodelager',
@@ -1685,7 +1688,7 @@ const nn: Catalog = {
       '{host} er ein PlayStation 3: huben ville berre ha skrive siffera i teksten i makroen.',
     save_title: 'Lagre som kommando',
     save_hint:
-      'Huben lagrar han saman med kommandoane til eininga; han blir køyrd frå denne sida, ikkje frå ein knapp på fjernkontrollen.',
+      'Huben lagrar han saman med kommandoane til eininga: knappar på fjernkontrollen og aktivitetar kan òg køyre han.',
     save_device: 'Eining',
     save_name: 'Kommandonamn',
     save: 'Lagre',
