@@ -118,6 +118,25 @@ await t.check('the token dialog offers the operator role', async () => {
   view.remove();
 });
 
+await t.check('a user stored under an older name can get a new password', async () => {
+  login();
+  closeDialogs();
+  stubFetch({ '/api/users': { body: [{ username: 'old user', role: 'user' }] }, '/api/auth/tokens': { body: [] } });
+  const view = createUsersView();
+  body.appendChild(view);
+  await tick(10);
+  await buttonByText(view, '+ Add User').fire('click');
+  const dlg = dialogs().find(d => texts(d, 'modal-title').includes('Create User Account'));
+  const [user, pass] = dlg.querySelectorAll('input');
+  user.value = 'old user';
+  pass.value = 'secret';
+  await buttonByText(dlg, 'Create').fire('click');
+  const post = calls.find(c => c.method === 'POST' && c.path.startsWith('/api/users'));
+  assert.equal(JSON.parse(post.body).username, 'old user');
+  closeDialogs();
+  view.remove();
+});
+
 await t.check('a user name the Hub cannot keep is refused before saving', async () => {
   login();
   closeDialogs();
@@ -128,13 +147,24 @@ await t.check('a user name the Hub cannot keep is refused before saving', async 
   await buttonByText(view, '+ Add User').fire('click');
   const dlg = dialogs().find(d => texts(d, 'modal-title').includes('Create User Account'));
   const [user, pass] = dlg.querySelectorAll('input');
-  assert.equal(user.getAttribute('maxlength'), '31');
-  user.value = 'living-room-harmony-hub-owner-2026';
+  assert.equal(user.getAttribute('maxlength'), '63');
+  for (const bad of [
+    'living-room-harmony-hub-owner-account-exceeds-63-bytes-limit-2026',
+    'bad space',
+    'bad:name',
+  ]) {
+    user.value = bad;
+    pass.value = 'secret';
+    await buttonByText(dlg, 'Create').fire('click');
+    assert.ok(!calls.some(c => c.method === 'POST' && c.path.startsWith('/api/users')), `unexpected POST for ${bad}`);
+    assert.ok(dlg.parentNode && dlg.classList.contains('modal-visible'), 'the dialog closed');
+  }
+  assert.ok(texts(body, 'toast-message').some(m => /too long|letters, digits/.test(m)), 'no reason shown');
+  user.value = 'user+home@example.com';
   pass.value = 'secret';
   await buttonByText(dlg, 'Create').fire('click');
-  assert.ok(!calls.some(c => c.method === 'POST' && c.path.startsWith('/api/users')), 'the long name was sent');
-  assert.ok(dlg.parentNode && dlg.classList.contains('modal-visible'), 'the dialog closed');
-  assert.ok(texts(body, 'toast-message').some(m => /too long/.test(m)), 'no reason shown');
+  const post = calls.find(c => c.method === 'POST' && c.path.startsWith('/api/users'));
+  assert.equal(JSON.parse(post.body).username, 'user+home@example.com');
   closeDialogs();
   view.remove();
 });

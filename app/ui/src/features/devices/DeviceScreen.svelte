@@ -1,18 +1,20 @@
 <script lang="ts">
+  import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
+  import SelectField from '../../lib/components/SelectField.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import TextField from '../../lib/components/TextField.svelte';
   import type { TopBarAction } from '../../lib/components/TopBar.svelte';
-  import { t, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { formatNumber, t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { fillPattern } from '../../lib/router/match';
   import { getRouter } from '../../lib/router/router.svelte';
@@ -28,13 +30,30 @@
   import Button from '../../lib/components/Button.svelte';
   import { isMacro, macroTargets } from '../../lib/services/commands';
   import type { HubHttpClient } from '../../lib/services/http';
-  import CommandBehaviourSheet from './CommandBehaviourSheet.svelte';
+  import CommandEditor from './CommandEditor.svelte';
   import CommandList from './CommandList.svelte';
   import MacroEditor from './MacroEditor.svelte';
   import DeviceRemote from './DeviceRemote.svelte';
-  import { deviceCommands, matcher, powerState, shownState, stateDetails } from './devices';
+  import {
+    choiceKey,
+    commandMatches,
+    commandsEditable,
+    deviceCommands,
+    deviceProperties,
+    keptChoice,
+    onTransport,
+    matcher,
+    powerState,
+    shownState,
+    stateDetails,
+    switchableDevices,
+    transportChoices,
+    type TransportChoice,
+  } from './devices';
+  import { creatableChoices } from './add/add-command';
   import InventoryGate from './InventoryGate.svelte';
   import SendStatus from './SendStatus.svelte';
+  import SendAllSheet from './tools/SendAllSheet.svelte';
 
   /**
    * A device's page (docs/UI_DESIGN.md 7.5), at `/devices/<id>` on its Remote tab and
@@ -46,9 +65,9 @@
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
     session?: Pick<SessionStore, 'role'>;
-    sender?: Pick<CommandSender, 'send' | 'status'>;
-    /** The client the command editors save with. */
-    http?: Pick<HubHttpClient, 'post'>;
+    sender?: CommandSender;
+    /** The client the command editors save with, and the remote reads its layout with. */
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
   }
 
   let {
@@ -70,6 +89,7 @@
     remote: '/devices/:id',
     commands: '/devices/:id/commands',
   };
+  const ADD_PATH = '/devices/:id/commands/add/:transport';
   const POWER_LABELS: Record<PowerAction, MessageKey> = {
     on: 'devices.turn_on',
     off: 'terms.turn_off',
@@ -90,15 +110,19 @@
   );
 
   let query = $state('');
+  // A combined device's commands of one transport, picked with the chips; all without a pick. The
+  // pick is also what the editors that add a command (lots 15 and 16) save the command over.
+  let picked = $state<TransportChoice | null>(null);
   const admin = $derived(session.role === 'admin');
-  // The command editors: a command's hold behaviour, or a sequence (new while `macro` is null).
-  let behaviourOf = $state<DeviceCommand | null>(null);
+  // The command editors: a command, or a sequence (new while `macro` is null).
+  let editing = $state<DeviceCommand | null>(null);
   let macroOpen = $state(false);
   let macro = $state<DeviceCommand | null>(null);
+  let sendAllOpen = $state(false);
 
   function editCommand(command: DeviceCommand): void {
     if (isMacro(command)) editMacro(command);
-    else behaviourOf = command;
+    else editing = command;
   }
 
   function editMacro(command: DeviceCommand | null): void {
@@ -112,17 +136,47 @@
     void id;
     untrack(() => {
       query = '';
-      sender.status = '';
-      behaviourOf = null;
+      picked = null;
+      sender.clearStatus();
+      editing = null;
       macroOpen = false;
+      sendAllOpen = false;
     });
   });
   const commands = $derived(device ? deviceCommands(device) : []);
+  const choices = $derived(device ? transportChoices(device) : []);
+  // A pick the device no longer offers after a reload lets go, or the list would stay filtered
+  // with no chip left to clear it; for good, so a later reload that brings it back does not.
+  const pick = $derived(keptChoice(choices, picked));
+  // Where Add command opens: the transport picked, else the device's first one it can add to.
+  const addTo = $derived.by(() => {
+    const creatable = admin && device ? creatableChoices(device) : [];
+    const target =
+      (pick && creatable.find((each) => choiceKey(each) === choiceKey(pick))) ?? creatable[0];
+    return target && fillPattern(ADD_PATH, { id, transport: choiceKey(target) });
+  });
+  $effect(() => {
+    if (pick === null) picked = null;
+  });
   const found = $derived.by(() => {
     const matches = matcher(query);
-    return commands.filter(({ command }) => matches(command.name));
+    return commands.filter(
+      ({ device, command }) =>
+        commandMatches(matches, device, command, inventory.devices ?? []) &&
+        (pick === null || onTransport(device, command, pick)),
+    );
   });
+  // How many commands the search keeps: the list itself may run to several hundred.
+  const countHint = $derived(
+    query.trim() === '' && pick === null
+      ? t('counts.commands', { count: commands.length })
+      : t('devices.commands_matching', {
+          shown: formatNumber(found.length),
+          count: commands.length,
+        }),
+  );
 
+  const gearPaths = phosphorPaths(gearIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const searchPaths = phosphorPaths(searchIcon);
 
@@ -132,22 +186,33 @@
   }
 
   /**
-   * Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays where it
-   * is. From a button inside the panel that goes away (`focusTab`), it moves to the tab shown.
+   * Opens another device on the same tab, as a new page: Back comes back to this one. The field
+   * keeps the focus, as the screen stays: the arrows of a closed select step through the devices.
    */
-  async function show(next: View, focusTab = false): Promise<void> {
+  function switchTo(next: string): void {
+    if (next !== id) {
+      void router.navigate(fillPattern(VIEW_PATHS[view], { id: next }), { keepFocus: true });
+    }
+  }
+
+  /** Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays. */
+  async function show(next: View): Promise<void> {
     await router.navigate(fillPattern(VIEW_PATHS[next], params), {
       replace: true,
       keepFocus: true,
     });
-    if (!focusTab) return;
-    await tick();
-    document.getElementById(segmentTabId('device-view', next))?.focus();
   }
 
   useTopBar(() => {
-    // Device settings (the device editor) join these actions with it.
     const actions: TopBarAction[] = [];
+    if (admin && device) {
+      actions.push({
+        id: 'settings',
+        label: t('devices.settings'),
+        icon: gearGlyph,
+        onclick: () => void router.navigate(fillPattern('/devices/:id/settings', params)),
+      });
+    }
     // One power command is a button; more open a menu.
     if (powerItems.length === 1) {
       actions.push({
@@ -170,9 +235,25 @@
   {/if}
 </InventoryGate>
 
+{#snippet addButton()}
+  <Button variant="tonal" href={`#${addTo}`}>{t('command_add.action')}</Button>
+{/snippet}
+
 {#snippet page(device: Device)}
   {@const state = shownState(hub, device.id)}
   {@const power = powerState(state)}
+  <div class="identity">
+    <SelectField
+      label={t('terms.device')}
+      options={switchableDevices(inventory.devices ?? [device], device).map((each) => ({
+        value: each.id,
+        label: each.name,
+      }))}
+      value={device.id}
+      onchange={switchTo}
+    />
+    <p class="properties">{deviceProperties(device)}</p>
+  </div>
   {#if power}
     <ul class="state-strip" aria-label={t('devices.state')}>
       <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
@@ -201,13 +282,25 @@
     aria-labelledby={segmentTabId('device-view', view)}
   >
     {#if view === 'remote'}
-      <DeviceRemote {device} onshowcommands={() => void show('commands', true)} />
+      <!-- The remote of another device starts afresh: its modes, its layout. -->
+      {#key device.id}
+        <DeviceRemote {device} {http} {sender} />
+      {/key}
     {:else if commands.length === 0}
-      <EmptyState message={t('devices.no_commands')} />
+      <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
     {:else}
       <div class="tools">
-        <TextField type="search" label={t('devices.search_commands')} bind:value={query} />
-        {#if admin}
+        <TextField
+          type="search"
+          label={t('devices.search_commands')}
+          hint={countHint}
+          bind:value={query}
+        />
+        <Button variant="tonal" disabled={unreachable} onclick={() => (sendAllOpen = true)}>
+          {t('ir_tools.send_all')}
+        </Button>
+        {#if addTo}{@render addButton()}{/if}
+        {#if admin && commandsEditable(device)}
           <Button
             variant="tonal"
             disabled={macroTargets(commands.map(({ command }) => command)).length === 0}
@@ -217,6 +310,18 @@
           </Button>
         {/if}
       </div>
+      {#if choices.length > 1}
+        <div class="transports" role="group" aria-label={t('commands.transport_filter')}>
+          {#each choices as choice (choiceKey(choice))}
+            <Chip
+              variant="filter"
+              label={choice.label}
+              selected={pick !== null && choiceKey(pick) === choiceKey(choice)}
+              onchange={(on) => (picked = on ? choice : null)}
+            />
+          {/each}
+        </div>
+      {/if}
       {#if found.length > 0}
         <section>
           <SectionLabel label={t('devices.commands')} id="device-commands-label" />
@@ -225,27 +330,40 @@
             labelledby="device-commands-label"
             {sender}
             disabled={unreachable}
-            onedit={admin ? editCommand : undefined}
+            onedit={admin && commandsEditable(device) ? editCommand : undefined}
+            devices={inventory.devices ?? []}
           />
         </section>
       {:else}
-        <EmptyState message={t('devices.no_command_match', { query: query.trim() })}>
+        <EmptyState
+          message={query.trim() === ''
+            ? t('commands.none_on_transport')
+            : t('devices.no_command_match', { query: query.trim() })}
+        >
           {#snippet icon()}<Icon paths={searchPaths} />{/snippet}
         </EmptyState>
       {/if}
     {/if}
   </div>
-  <!-- Outside the panel: a power press from the top bar is announced on either tab. -->
-  <SendStatus {sender} />
+  <!-- The Remote tab has its own line, under the keypad. -->
+  {#if view === 'commands'}
+    <SendStatus {sender} />
+  {/if}
+
+  <!-- A run, and what it said, belong to one device. -->
+  {#key device.id}
+    <SendAllSheet
+      open={sendAllOpen}
+      {device}
+      disabled={unreachable}
+      onclose={() => (sendAllOpen = false)}
+      {http}
+      devices={inventory.devices ?? []}
+    />
+  {/key}
 
   {#if admin}
-    <CommandBehaviourSheet
-      {device}
-      command={behaviourOf}
-      onclose={() => (behaviourOf = null)}
-      {http}
-      {inventory}
-    />
+    <CommandEditor {device} command={editing} onclose={() => (editing = null)} {http} {inventory} />
     <MacroEditor
       {device}
       open={macroOpen}
@@ -258,6 +376,8 @@
   {/if}
 {/snippet}
 
+{#snippet gearGlyph()}<Icon paths={gearPaths} />{/snippet}
+
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 
 {#snippet powerMenu()}
@@ -267,6 +387,19 @@
 {/snippet}
 
 <style>
+  .identity {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    max-width: 20rem;
+  }
+
+  .properties {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+
   .state-strip {
     display: flex;
     flex-wrap: wrap;
@@ -288,11 +421,17 @@
     margin-top: var(--space-4);
   }
 
-  /* The search takes the row; "New sequence" sits beside it, or under it on a narrow screen. */
+  /* The search takes the row; the buttons sit beside it, or under it on a narrow screen. */
   .tools {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  .transports {
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
 

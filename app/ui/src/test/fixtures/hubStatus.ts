@@ -31,7 +31,6 @@ export const hubStatusFixture = {
   activity: '-1',
   state: 0,
   busy: false,
-  sending: false,
   devicesBytes: 48211,
   configMaxBytes: 1000000,
   ip: '192.0.2.10',
@@ -43,5 +42,12 @@ export const hubStatusFixture = {
   role: 'admin',
   user: 'admin',
   uptime_sec: 34821,
+  mqtt: {
+    connected: true,
+    broker: '192.0.2.50',
+    port: 1883,
+    baseTopic: 'harmony/hub',
+    v2: true,
+  },
   has_icons: true,
 } satisfies HubStatus & Record<string, unknown>;

@@ -14,6 +14,12 @@ on:
       - 'tests/run_host_tools.sh'
       - 'tests/suite.d/*host-tools*'
       - '.github/workflows/host-tools.yml'
+      # tests/test_release_bundle_docs.py packs the bundles with these, and their documents link
+      # to files all over docs/
+      - '.github/workflows/release.yml'
+      - 'LICENSE'
+      - 'README.md'
+      - 'docs/**'
   pull_request:
     branches: [ main ]
     paths:
@@ -25,6 +31,12 @@ on:
       - 'tests/run_host_tools.sh'
       - 'tests/suite.d/*host-tools*'
       - '.github/workflows/host-tools.yml'
+      # tests/test_release_bundle_docs.py packs the bundles with these, and their documents link
+      # to files all over docs/
+      - '.github/workflows/release.yml'
+      - 'LICENSE'
+      - 'README.md'
+      - 'docs/**'
 
 jobs:
   test-host-tools:

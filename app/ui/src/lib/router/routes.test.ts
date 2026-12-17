@@ -32,7 +32,13 @@ describe('route table', () => {
       'activity-editor',
       'activity-new',
       'bt-remote',
+      'capture-monitor',
+      'device-command-add',
+      'device-new',
+      'device-new-plugin',
+      'device-settings',
       'remote-buttons',
+      'remote-buttons-activity',
       'remote-settings',
       'settings-backup',
       'settings-bluetooth',
@@ -46,6 +52,10 @@ describe('route table', () => {
     ]);
   });
 
+  it('widens the Remote tab alone, for More keys beside the keypad', () => {
+    expect(routes.filter((route) => route.wide).map((route) => route.name)).toEqual(['remote']);
+  });
+
   it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
     for (const route of routes.filter((candidate) => candidate.adminOnly)) {
       expect(route.subPage, route.name).toBe(true);
@@ -57,8 +67,19 @@ describe('route table', () => {
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
       ['/activities/new', 'activity-new', {}],
       ['/activities/new/sunset', 'activity-copy', { from: 'sunset' }],
+      ['/devices/new', 'device-new', {}],
+      ['/devices/new/plugin/demo-tv', 'device-new-plugin', { plugin: 'demo-tv' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
+      ['/devices/tv-1/commands/add/bt', 'device-command-add', { id: 'tv-1', transport: 'bt' }],
+      [
+        '/devices/tv-1/commands/add/plugin:lgtv',
+        'device-command-add',
+        { id: 'tv-1', transport: 'plugin:lgtv' },
+      ],
+      ['/devices/tools/ir-lab', 'ir-lab', {}],
+      ['/devices/tools/bt-keyboard', 'bt-keyboard', {}],
+      ['/devices/tools/capture', 'capture-monitor', {}],
       ['/settings/later', 'settings-section', { section: 'later' }],
       ['/settings/network', 'settings-network', {}],
       ['/settings/integrations', 'settings-integrations', {}],
@@ -73,6 +94,7 @@ describe('route table', () => {
       ['/settings/bluetooth', 'settings-bluetooth', {}],
       ['/settings/remotes/b25', 'bt-remote', {}],
       ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
+      ['/settings/remotes/2/buttons/7', 'remote-buttons-activity', { slot: '2', activity: '7' }],
     ] as const;
 
     for (const [path, name, params] of cases) {
@@ -117,11 +139,11 @@ describe('legacy android-app views', () => {
     ['activity-remote', '/remote'],
     ['backup', '/settings/backup'],
     ['bluetooth', '/settings/bluetooth'],
-    ['bt-keyboard', '/remote'],
+    ['bt-keyboard', '/devices/tools/bt-keyboard'],
     ['control', '/devices'],
     ['hubs', '/settings/hubs'],
     ['ir', '/devices'],
-    ['lab', '/devices'],
+    ['lab', '/devices/tools/ir-lab'],
     ['mqtt', '/settings/integrations'],
     ['network', '/settings/network'],
     ['overview', '/settings/system'],
@@ -167,7 +189,7 @@ describe('legacy redirects', () => {
   it.each([
     ['/setup/menu', '/settings'],
     ['/setup/harmony-search', '/devices'],
-    ['/setup/ir-lab', '/devices'],
+    ['/setup/ir-lab', '/devices/tools/ir-lab'],
     ['/setup/rf-remote', '/settings/remotes'],
     ['/setup/b25-remote', '/settings/remotes/b25'],
     ['/setup/bt-hosts', '/settings/bluetooth'],
@@ -224,6 +246,28 @@ describe('lazy loading', () => {
 
     expect(commands).toBe(device);
     expect(routeNamed('device-commands').parent).toBe('/devices');
+  });
+
+  it("opens a device's settings, Back going to the device", () => {
+    const route = routeNamed('device-settings');
+
+    expect(resolvePath('/devices/7/settings')).toMatchObject({
+      kind: 'route',
+      route,
+      params: { id: '7' },
+    });
+    expect(route.parent).toBe('/devices/:id');
+  });
+
+  it('opens the device wizard with one screen, from Devices or from a plugin', async () => {
+    const [wizard, forPlugin] = await Promise.all(
+      ['device-new', 'device-new-plugin'].map(
+        async (name) => (await routeNamed(name).load()).default,
+      ),
+    );
+
+    expect(forPlugin).toBe(wizard);
+    expect(routeNamed('device-new-plugin').adminOnly).toBe(true);
   });
 
   it('gives each tab its own component', async () => {

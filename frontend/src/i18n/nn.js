@@ -1153,7 +1153,7 @@ export default {
     "remote_button_mappings": "Knappetilordningar for {remote}",
     "username_required": "Brukarnamn må fyllast ut",
     "username_too_long": "Brukarnamnet er for langt (høgst {max} byte)",
-    "username_bad_chars": "Brukarnamnet kan ikkje innehalde «:» eller linjeskift",
+    "username_bad_chars": "Brukarnamn består av bokstavar, siffer, '.', '_', '@', '+' eller '-'",
     "password_too_long": "Passordet er for langt (høgst {max} byte)",
     "login_to_hub": "Logg inn på Harmony Hub",
     "logged_in": "Du er logga inn!",

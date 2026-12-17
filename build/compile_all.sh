@@ -239,6 +239,7 @@ build_daemon() {
         payload/source/plugin_ipc.c \
         payload/source/config_store.c \
         payload/source/bt_migrate.c \
+        payload/source/remote_map_compact.c \
         payload/source/config_sanitize.c \
         payload/source/orchestrator.c \
         payload/source/orchestrator_queue.c \
@@ -278,6 +279,8 @@ build_daemon() {
         payload/source/ha_catalog.c \
         payload/source/ha_bridge.c \
         payload/source/ha_bridge_daemon.c \
+        payload/source/ha_command.c \
+        payload/source/ha_command_daemon.c \
         $COMPAT_SRC -lpthread -lm
 }
 

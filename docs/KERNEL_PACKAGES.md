@@ -151,10 +151,16 @@ new build's packages **before** it writes the kernel:
   adapter switch is on (also in the first update from an image that has every driver). They count in
   the room check with the root file system and are stored in `/cache/kernel6/pkg/<new build>/`
   right after it, before anything is installed (`kernel6_fetch`). One that cannot be fetched or
-  stored stops the update with nothing changed;
-- **the others** (installed, or in `kpkg-wanted`, and nothing uses them now): after the install, when
-  there is room and RAM (`kpkg_bring_optional`). One that cannot come is named in the log, and
-  never stops an update. A refusal for lack of room names them with the command to remove them;
+  stored stops the update with nothing changed — except `usb-wifi`, which can be deferred past the
+  restart (`kpkg_pre_reboot_required`) when the Hub starts a 2.4 GHz scan (`wpa_cli -i ath0 scan
+  TYPE=ONLY freq=2412-2484`, decided once per update) and sees an active stored SSID on 2.4 GHz
+  (from that scan or the last 3 minutes, so built-in `ath9k` can connect after reboot while `rc.sh`
+  installs `usb-wifi` for the following restart);
+- **the others** (installed, except `usb-storage` when not on a stick, or in `kpkg-wanted`, and
+  nothing uses them now — plus a deferred `usb-wifi`): after the install, when there is room and
+  RAM (`kpkg_bring_optional`). One that cannot come is named in the log, and never stops an update
+  (`usb_storage.sh disable` removes `usb-storage` from `kpkg-wanted`). A refusal for lack of room
+  names them with the command to remove them;
 - a package the new release does not publish is skipped: its root file system has those drivers;
 - every package must have the release's platform and kernel build, whatever its file says;
 - `rootfs.sqfs.kpkg` records the staged root file system whose packages are there. After a failed
@@ -166,10 +172,10 @@ of the older release, which does not know packages. The new `safe_reboot.sh` (ta
 bundle, as the transition hook) runs the new `update.sh kpkg-sync` before the restart. It finds the
 release by the staged root file system, on the same sources as an install (5.): the crossing from
 v4 to v4-time64, or a beta Hub that took a full release, staged one that the Hub's own branch does
-not have. When that fails and the Hub's data are on a stick, or a USB adapter is its Wi-Fi, the Hub
-does **not** restart: the old system runs on, the services start again, and the web UI shows the
-reason as the update's error. The next restart tries again (`safe_reboot.sh --force` restarts
-anyway).
+not have. When that fails and the Hub's data are on a stick, or a USB adapter is its Wi-Fi without
+a reachable 2.4 GHz fallback SSID, the Hub does **not** restart: the old system runs on, the
+services start again, and the web UI shows the reason as the update's error. The next restart tries
+again (`safe_reboot.sh --force` restarts anyway).
 
 `tools/install_kernel6.py` does the same for an update over SSH: it pushes the packages the Hub uses
 from `kernel6/kpkg/` before it writes the kernel. `kpkg/index` tells which packages the build has: one
@@ -181,8 +187,9 @@ changed. `--force` goes on without them.
 
 The data partition is about 10 MB (JFFS2, zlib): `usb-storage` takes about 950 KB of it, `usb-wifi`
 about 790 KB (estimate as above; the tarballs are 741 and 608 KB). During an update the packages of
-both builds exist until the first boot of the new system removes the old ones. `install_room_check`
-refuses an install or update that would leave fewer than 4 free erase blocks.
+both builds exist until the first boot of the new system removes the old ones (except a deferred
+`usb-wifi`, which is installed after that boot). `install_room_check` refuses an install or update
+that would leave fewer than 4 free erase blocks.
 
 ## 10. RAM
 

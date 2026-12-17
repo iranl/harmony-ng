@@ -19,21 +19,25 @@
    * what the Hub pairs as and, for a keyboard, the pages the host gets.
    */
   interface Props {
-    devices: readonly Device[];
+    /** The devices to choose from, without `device`. */
+    devices?: readonly Device[];
     /** Pairing mode is on. */
     pairing: boolean;
     disabled: boolean;
     /** The id of the section label that names the form. */
     labelledby: string;
+    /** The device the new host is for, when the form is one device's: no device to choose then. */
+    device?: Device;
     onstart: (request: BtPairingRequest) => void;
     onstop: () => void;
   }
 
-  let { devices, pairing, disabled, labelledby, onstart, onstop }: Props = $props();
+  let { devices = [], pairing, disabled, labelledby, device, onstart, onstop }: Props = $props();
 
   // The name the stock firmware and the legacy UI give the Hub (docs/API.md 6.2).
   let name = $state('Harmony Keyboard');
-  let deviceId = $state('');
+  let chosen = $state('');
+  const deviceId = $derived(device?.id ?? chosen);
   let profile = $state<BtProfile>('keyboard');
   let pages = $state<BtPage[]>([...BT_PAGES]);
   let tried = $state(false);
@@ -48,7 +52,7 @@
       .filter((group) => group.devices.length)
       .map((group) => ({
         label: group.label,
-        options: group.devices.map((device) => ({ value: device.id, label: device.name })),
+        options: group.devices.map((each) => ({ value: each.id, label: each.name })),
       })),
   ]);
   const deviceError = $derived(tried && !deviceId ? t('bt.pair_device_required') : undefined);
@@ -76,13 +80,15 @@
   </div>
 {:else}
   <form class="form" aria-labelledby={labelledby} onsubmit={start}>
-    <SelectField
-      label={t('bt.pair_device')}
-      options={deviceOptions}
-      bind:value={deviceId}
-      error={deviceError}
-      {disabled}
-    />
+    {#if !device}
+      <SelectField
+        label={t('bt.pair_device')}
+        options={deviceOptions}
+        bind:value={chosen}
+        error={deviceError}
+        {disabled}
+      />
+    {/if}
     <RadioGroup
       label={t('bt.profile')}
       options={[

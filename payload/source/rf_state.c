@@ -594,6 +594,15 @@ bool is_smart_keyboard_slot(uint8_t slot) {
     return r->model == REMOTE_MODEL_SMART_KEYBOARD || r->equad_id == RF_EQUAD_SMART_KEYBOARD;
 }
 
+/* A slot whose map hub_rf keeps from the last push (rf_keymap.c get_remote_map_unlocked()): a
+ * paired remote with a screen sends its on-screen buttons and favorites as indexes into the list
+ * of that push. A Companion or Smart Control, and a slot with no remote (keys from the API only,
+ * docs/API.md 4.12), read the saved file again when it changes. */
+bool rf_slot_keeps_pushed_map(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
+    return g_paired_remotes[slot - 1].active && !is_companion_slot(slot);
+}
+
 bool is_companion_slot(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
     int idx = slot - 1;

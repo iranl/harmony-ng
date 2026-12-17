@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Button from './Button.svelte';
+  import { keepSnackbarAbove } from './snackbar.svelte.js';
 
   /**
    * The Save bar of a settings page (docs/UI_DESIGN.md 10.2): it stays at the bottom of the
@@ -35,7 +36,8 @@
   const blocked = $derived(!dirty || Boolean(problem) || locked);
 </script>
 
-<div class="save-bar">
+<!-- It sticks to the bottom of the window: a snackbar there would hide its buttons. -->
+<div class="save-bar" {@attach keepSnackbarAbove()}>
   {#if problem && dirty}
     <p class="problem">{problem}</p>
   {/if}

@@ -9,6 +9,8 @@
 int main(void) {
     g_language = REMOTE_LANG_HE;
     assert(remote_lang_is_rtl()); /* embedded-assets build */
+    assert(strcmp(tr(STR_HOME_KEY), tr_lang(STR_HOME_KEY, REMOTE_LANG_EN)) != 0);
+    assert(strcmp(tr(STR_KEY_HINT_HOME_ACTIVITIES), tr_lang(STR_KEY_HINT_HOME_ACTIVITIES, REMOTE_LANG_EN)) != 0);
     g_language = REMOTE_LANG_EN;
     assert(!remote_lang_is_rtl());
 

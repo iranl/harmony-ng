@@ -8,6 +8,7 @@ import { getNetworkStatus } from '../../lib/services/network';
 import { getPlugins } from '../../lib/services/plugins';
 import { getHubStatus } from '../../lib/services/system';
 import { isRemote } from '../../lib/services/rf-status';
+import { hasAddress } from './bluetooth/bt-model';
 import type { HubStatus, NetworkStatus, PluginList, RfSlot } from '../../lib/services/types';
 import type { HubUpdate } from '../update/hub-update.svelte';
 import { remoteName, slotSummary } from './remotes/slot-summary';
@@ -99,23 +100,36 @@ export class SettingsStatus {
     );
   }
 
+  /** The Harmony remotes, then the Bluetooth remote (a Homatics B25), as the legacy badges did. */
   private remotesLine(): string | undefined {
+    const ble = this.bleRemote();
     const rf = this.hub.rfStatus;
-    if (!rf) return undefined;
-    if (!rf.running) return t('status.rf_off');
+    if (!rf) return ble;
+    if (!rf.running) return line(t('status.rf_off'), ble);
     const remotes = rf.slots.filter(isRemote);
-    if (remotes.length === 0) return t('status.no_remote');
-    if (remotes.length > 1) return t('status.remotes', { count: remotes.length });
+    // With a Bluetooth remote, no Harmony remote is no news.
+    if (remotes.length === 0) return ble ?? t('status.no_remote');
+    if (remotes.length > 1) return line(t('status.remotes', { count: remotes.length }), ble);
     const [remote] = remotes as [RfSlot];
-    return slotSummary(remote, remoteName(remote));
+    return line(slotSummary(remote, remoteName(remote)), ble);
   }
 
+  /** The Bluetooth remote the Hub is paired with, from the event stream. */
+  private bleRemote(): string | undefined {
+    const remote = this.hub.btStatus?.running ? this.hub.btStatus.remote : null;
+    if (remote?.connected) return t('status.ble_connected');
+    return hasAddress(remote?.addr) ? t('status.ble_paired') : undefined;
+  }
+
+  /** The hosts, and the keyboard the Hub types with once one is connected. */
   private bluetoothLine(): string | undefined {
     const bt = this.hub.btStatus;
     if (!bt) return undefined;
     if (!bt.running) return t('status.bt_off');
     const connected = bt.hosts.filter((host) => host.connected).length;
-    return connected ? t('status.hosts', { count: connected }) : t('status.no_host');
+    return connected
+      ? line(t('status.hosts', { count: connected }), t('status.keyboard_ready'))
+      : t('status.no_host');
   }
 
   private integrationsLine(): string | undefined {

@@ -1,4 +1,4 @@
-import type { HubHttpClient } from './http';
+import { HubError, type HubHttpClient } from './http';
 import type { MqttSaveRequest, MqttStatusResponse } from './types';
 
 type MqttHttp = Pick<HubHttpClient, 'get' | 'post'>;
@@ -25,4 +25,32 @@ export function requestRediscovery(http: MqttHttp, baseTopic: string): Promise<u
     topic: `${baseTopic}/sync`,
     payload: 'PRESS',
   });
+}
+
+/** One pulse of a device's command, saved or not (docs/API.md 3.8). */
+export interface MqttPulse {
+  readonly deviceId: string;
+  /** What `{device}` stands for: the device's name, as its commands publish it (8.1). */
+  readonly device: string;
+  readonly command: string;
+  /** The route's own default is 1000 ms, not the device's `mqttPulseMs`. */
+  readonly pulseMs?: number;
+}
+
+/**
+ * Publishes `"1"` on the pulse's topic, then `"0"`, as a command of an MQTT device does, and
+ * resolves to the topic it went to. Rejects with `503` while the broker is not connected.
+ */
+export async function testMqttPulse(
+  http: Pick<HubHttpClient, 'post'>,
+  pulse: MqttPulse,
+): Promise<string> {
+  const reply = await http.post<{ ok?: boolean; topic?: string } | null>(
+    '/api/device-mqtt-test',
+    pulse,
+  );
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not publish the pulse', { status: 200, data: reply });
+  }
+  return reply?.topic ?? '';
 }

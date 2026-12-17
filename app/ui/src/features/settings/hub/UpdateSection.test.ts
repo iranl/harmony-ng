@@ -169,6 +169,43 @@ describe('UpdateSection', () => {
     );
   });
 
+  it('reads the build list again on its Refresh', async () => {
+    const hub = setup({}, [build(317)]);
+    const read = hub.http.get.getMockImplementation()!;
+    let failed = false;
+    hub.http.get.mockImplementation(async (path: string) => {
+      if (path !== '/api/update-dev-builds' || failed) return read(path);
+      failed = true;
+      throw new HubError('network', 'Cannot reach the Hub');
+    });
+    await renderSection(hub);
+    await userEvent.click(channel('Development build'));
+    expect(
+      await screen.findByText('The build list could not be read: Cannot reach the Hub'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('radio', { name: /^pull request #317/ })).toBeChecked();
+  });
+
+  it('names the development build installed, with its commit', async () => {
+    const hub = setup({
+      current_version: '4.0.1.317',
+      build: {
+        kind: 'pr',
+        dev: true,
+        pr: 317,
+        branch: null,
+        commit: 'abcdef1',
+        version: '4.0.1.317',
+      },
+    });
+    await renderSection(hub);
+    expect(
+      screen.getByText('Development build: pull request #317, commit abcdef1'),
+    ).toBeInTheDocument();
+  });
+
   it('keeps Follow this build off while an update runs', async () => {
     await renderSection(
       setup({ channel: 'pr', updating: true, update_state: 'running' }, [build(317)]),

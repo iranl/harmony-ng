@@ -23,10 +23,11 @@
   import { getActivityNames } from './overview';
   import RevertSection from './RevertSection.svelte';
   import ServicesSection from './ServicesSection.svelte';
+  import UsbStorageSection from './UsbStorageSection.svelte';
 
   /**
-   * Settings, System (docs/UI_DESIGN.md 7.6): status, storage and drivers, the system's state,
-   * the RF and Bluetooth services, the logs, and the revert to the stock firmware.
+   * Settings, System (docs/UI_DESIGN.md 7.6): status, storage (a USB stick too) and drivers, the
+   * system's state, the RF and Bluetooth services, the logs, and the revert to the stock firmware.
    */
   interface Props {
     http?: HubHttpClient;
@@ -141,12 +142,14 @@
   <Button variant="text" onclick={() => void loadDisk()}>{t('system.refresh')}</Button>
 </div>
 
+<UsbStorageSection {http} />
+
 <KernelPackagesPanel names={['usb-storage', 'usb-wifi']} {http} />
 
 <SectionLabel label={t('system.system')} id="system-label" />
 {#if infoFailed}<p class="error">{t('system.load_failed')}</p>{/if}
-<ListGroup labelledby="system-label">
-  {#if info}
+{#if info}
+  <ListGroup labelledby="system-label">
     <ListRow title={t('system.kernel')} value={kernelRelease(info.kernel)} />
     <ListRow title={t('system.firmware')} value={info.firmware} />
     <ListRow title={t('system.load')} value={loadAverages(info.loadavg)} />
@@ -159,8 +162,8 @@
       value={t('system.available', { size: formatMegabytes(info.mem_available_kb) })}
     />
     <ListRow title={t('system.zram')} value={zram} />
-  {/if}
-</ListGroup>
+  </ListGroup>
+{/if}
 <div class="actions">
   <Button variant="text" onclick={() => void loadInfo()}>{t('system.refresh')}</Button>
 </div>

@@ -43,6 +43,7 @@ import hashlib
 import socket
 import sys
 import threading
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness  # noqa: E402
@@ -129,6 +130,28 @@ def make_token(headers, name="Android app", role="admin"):
     st, r = call("POST", "/api/auth/tokens", {"name": name, "role": role}, headers)
     r = r if isinstance(r, dict) else {}
     return st, r
+
+
+# http_tokens_rate_check counts token changes per CLOCK_MONOTONIC minute (now.tv_sec / 60), a
+# clock the test reads too. Check 16 starts its writes with at least this much of a minute left
+# (they take well under a second), so they all fall into one window.
+RATE_WINDOW_MARGIN_S = 5
+
+
+def mono_minute():
+    return int(time.clock_gettime(time.CLOCK_MONOTONIC) // 60)
+
+
+def fresh_rate_window(always=False):
+    """Waits for the next monotonic minute when fewer than RATE_WINDOW_MARGIN_S seconds of this
+    one are left, or always."""
+    left = 60 - time.clock_gettime(time.CLOCK_MONOTONIC) % 60
+    if not always and left >= RATE_WINDOW_MARGIN_S:
+        return
+    print("    waiting %.1f s for a fresh rate window" % left)
+    start = mono_minute()
+    while mono_minute() == start:
+        time.sleep(max(0.01, 60 - time.clock_gettime(time.CLOCK_MONOTONIC) % 60))
 
 
 def main():
@@ -318,15 +341,27 @@ def main():
 
         print("[-] 16  rate limit")
         R = basic("rate", "ratepass")
-        codes = []
-        for i in range(15):
-            st, r = make_token(R, name="r%d" % i)
-            codes.append(st)
-            st2, _ = call("DELETE", "/api/auth/tokens?id=%s" % r.get("id"), headers=R)
-            codes.append(st2)
-        st, r = make_token(R, name="one too many")
-        check(codes == [201, 200] * 15 and st == 429 and "try again" in str(r.get("error", "")),
-              "16 the 31st token change in a minute is refused (429)", "%s %s" % (codes[-4:], st))
+        for attempt in (1, 2):
+            # writes that cross into the next minute start a new count: then once more, from the
+            # start of a fresh minute
+            fresh_rate_window(always=attempt > 1)
+            w0 = mono_minute()
+            codes = []
+            for i in range(15):
+                st, r = make_token(R, name="r%d" % i)
+                codes.append(st)
+                st2, _ = call("DELETE", "/api/auth/tokens?id=%s" % r.get("id"), headers=R)
+                codes.append(st2)
+            st, r = make_token(R, name="one too many")
+            w1 = mono_minute()
+            if w0 == w1:
+                break
+            print("    the writes crossed a minute (%d to %d), again in a fresh one" % (w0, w1))
+            if st == 201:
+                call("DELETE", "/api/auth/tokens?id=%s" % r.get("id"), headers=R)
+        check(w0 == w1 and codes == [201, 200] * 15 and st == 429 and "try again" in str(r.get("error", "")),
+              "16 the 31st token change in a minute is refused (429)",
+              "%s %s, minutes %d %d" % (codes[-4:], st, w0, w1))
 
         print("[-] 17  operator's own tokens")
         O7 = basic("op5", "op5pass")

@@ -1,12 +1,16 @@
-<script lang="ts">
-  interface Props {
+<script lang="ts" module>
+  export interface BadgeProps {
     label: string;
+    /** Lit, for a state that is on (an infrared alternative in use); dimmed otherwise. */
+    active?: boolean;
   }
-
-  let { label }: Props = $props();
 </script>
 
-<span class="badge">{label}</span>
+<script lang="ts">
+  let { label, active = false }: BadgeProps = $props();
+</script>
+
+<span class="badge" class:active>{label}</span>
 
 <style>
   .badge {
@@ -19,7 +23,12 @@
     background: var(--key);
     color: var(--text-variant);
     font-size: var(--size-caption);
-    line-height: 1;
-    white-space: nowrap;
+    line-height: 1.2;
+  }
+
+  .active {
+    border-color: transparent;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
   }
 </style>

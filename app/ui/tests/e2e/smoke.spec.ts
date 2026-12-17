@@ -23,6 +23,10 @@ async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
   await page.route('**/api/inventory', (route) =>
     route.fulfill({ json: { devices: [{ id: 'tv-1', name: 'TV', type: 'IR', commands: [] }] } }),
   );
+  // The device page's remote reads the saved layouts: none.
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.fulfill({ json: { ok: true, layouts: {} } }),
+  );
   // The Activities tab reads its list: a Hub without activities.
   await page.route('**/api/activities', (route) =>
     route.fulfill({ json: { activities: [], currentId: '-1', state: 0 } }),
@@ -89,7 +93,8 @@ for (const layout of layouts) {
       await page.goto('/#/devices/tv-1');
       // The device page titles itself with the device's name once the inventory is read.
       await expect(page.getByRole('heading', { name: 'TV', exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+      // The top bar's Back: the remote's keypad has a Back key too.
+      await expect(page.getByRole('banner').getByRole('button', { name: 'Back' })).toBeVisible();
       if (layout.name === 'compact') {
         await expect(page.locator('.bottom-bar')).toHaveCount(0);
       }
@@ -97,7 +102,7 @@ for (const layout of layouts) {
       await page.reload();
       await expect(page.getByRole('heading', { name: 'TV', exact: true })).toBeVisible();
 
-      await page.getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/#\/devices$/);
       await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
 
@@ -105,6 +110,31 @@ for (const layout of layouts) {
     });
   });
 }
+
+test('names a tab icon for each scheme and a home-screen icon, which the app serves', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const icons = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((links) =>
+      links.map((link) => [
+        link.getAttribute('rel'),
+        link.getAttribute('media'),
+        link.getAttribute('href'),
+      ]),
+    );
+  expect(icons).toEqual([
+    ['icon', null, './icon.png'],
+    ['icon', '(prefers-color-scheme: dark)', './icon-dark.png'],
+    ['apple-touch-icon', null, './apple-touch-icon.png'],
+  ]);
+  for (const [, , href] of icons) {
+    const icon = await page.request.get(new URL(href ?? '', page.url()).href);
+    expect(icon.ok()).toBe(true);
+    expect(icon.headers()['content-type']).toBe('image/png');
+  }
+});
 
 for (const protocol of ['http', 'https']) {
   test(`allows a configured ${protocol} Hub origin through CSP`, async ({ page }) => {
@@ -129,7 +159,7 @@ for (const protocol of ['http', 'https']) {
 
 // Long tab labels (section 4: no fixed-width labels, text must survive 200%; section 13: 30%
 // longer strings) wrap instead of being cut, and the navigation item grows with them.
-for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES']) {
+for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES', 'nb-NO', 'nn-NO']) {
   for (const layout of layouts) {
     for (const textSize of ['100%', '200%']) {
       test.describe(`${locale} ${layout.name} navigation at ${textSize} text`, () => {
@@ -178,7 +208,7 @@ for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES']) {
 test('redirects the old Setup sections of the previous web UI', async ({ page }) => {
   for (const [from, to] of [
     ['/setup/menu', '/settings'],
-    ['/setup/ir-lab', '/devices'],
+    ['/setup/ir-lab', '/devices/tools/ir-lab'],
     ['/setup/users', '/settings/users'],
   ]) {
     await page.goto(`/#${from}`);

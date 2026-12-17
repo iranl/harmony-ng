@@ -5,16 +5,18 @@ import { toast } from './toast.js';
 import { createModal } from './modal.js';
 import { t } from '../i18n/index.js';
 
-export const MAX_USERNAME_BYTES = 31; // the Hub keeps user names shorter than 32 bytes
+export const MAX_USERNAME_BYTES = 63; // the Hub keeps user names shorter than 64 bytes
 export const MAX_PASSWORD_BYTES = 128;
+const USERNAME_RE = /^[A-Za-z0-9_.@+-]+$/;
 
 const byteLength = s => new TextEncoder().encode(String(s || '')).length;
 
 // Why the Hub would refuse this user name or password, or null when it is fine
 export function credentialsError(username, password) {
-  if (!username) return t('username_required', 'User name required');
-  if (byteLength(username) > MAX_USERNAME_BYTES) return t('username_too_long', 'User name too long (at most {max} bytes)', { max: MAX_USERNAME_BYTES });
-  if (/[:\r\n]/.test(username)) return t('username_bad_chars', 'User name must not contain ":" or a line break');
+  const clean = String(username || '').trim();
+  if (!clean) return t('username_required', 'User name required');
+  if (byteLength(clean) > MAX_USERNAME_BYTES) return t('username_too_long', 'User name too long (at most {max} bytes)', { max: MAX_USERNAME_BYTES });
+  if (!USERNAME_RE.test(clean)) return t('username_bad_chars', "User names use letters, digits, '.', '_', '@', '+' or '-'");
   if (password !== undefined && byteLength(password) > MAX_PASSWORD_BYTES) return t('password_too_long', 'Password too long (at most {max} bytes)', { max: MAX_PASSWORD_BYTES });
   return null;
 }

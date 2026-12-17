@@ -92,6 +92,19 @@ describe('the active Hub of the app', () => {
     expect(stored('hubs.saved')).toBe('[]');
   });
 
+  it('reconnects when leaving a Hub with a token for one without', async () => {
+    const { appHubs, appHubHttp, selectAppHub, retry } = await loadApp();
+    const hub = appHubs().add('B', 'b.local');
+    store(`session.token.${hub.id}`, 'hht_b');
+    await selectAppHub(hub.id);
+    retry.mockClear();
+
+    await selectAppHub(null);
+
+    expect(appHubHttp.token).toBeNull();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ['deleted', 200, true],
     ['refused', 503, false],

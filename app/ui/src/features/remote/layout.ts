@@ -1,0 +1,139 @@
+import { commandOf } from '../../lib/services/devices';
+import type { LayoutButton, RemoteLayout } from '../../lib/services/remote-layouts';
+import type { Device } from '../../lib/services/types';
+import {
+  commandKeyName,
+  holdRepeats,
+  roleKey,
+  type KeyBinding,
+  type KeyBindings,
+  type KeyRole,
+  type RemoteKey,
+} from './keys';
+import { isOldActivityDefault } from './legacy-layout';
+
+/**
+ * The keys of the legacy default layout that the keypad and More keys do not have a place of
+ * their own for: the activity's on-screen buttons when it has no saved layout, in the order of
+ * their slots there.
+ */
+export const DEFAULT_ON_SCREEN: readonly KeyRole[] = [
+  'input',
+  'replay',
+  'skip',
+  'audio',
+  'options',
+  'subtitles',
+  'previousChannel',
+];
+
+/**
+ * A saved button as a key, or null when its device or its command is no longer on the Hub. Names
+ * match as the legacy engine matched them; among one name on several transports of a combined
+ * device, the command the button names by id.
+ */
+export function savedKey(button: LayoutButton, devices: readonly Device[]): RemoteKey | null {
+  const device = devices.find(({ id }) => id === String(button.deviceId));
+  if (!device || typeof button.command !== 'string') return null;
+  const name = commandKeyName(button.command);
+  const named = device.commands
+    .map(commandOf)
+    .filter((command) => commandKeyName(command.name) === name);
+  const command =
+    named.find(({ id }) => button.commandId !== undefined && String(id) === button.commandId) ??
+    named[0];
+  if (!command) return null;
+  const label = button.label || command.name;
+  // The fixed value of a Home Assistant slider or select (docs/API.md 12.4) goes with a Home
+  // Assistant command only, as the legacy remote sends it (engine_views.js
+  // `isHomeAssistantCommand`): another command would refuse a text or pass a number to a plugin.
+  const homeAssistant =
+    String(device.type).toLowerCase() === 'homeassistant' || command.transport === 'ha';
+  const { value } = button;
+  const fixed = typeof value === 'number' || typeof value === 'string' ? value : undefined;
+  return {
+    label,
+    binding: { device, command, ...(homeAssistant && fixed !== undefined && { value: fixed }) },
+    repeats: button.holdRepeat ?? holdRepeats(command, label),
+  };
+}
+
+/**
+ * Whether two keys send one command. A combined device can name two commands alike, one per
+ * transport: their ids tell them apart.
+ */
+function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
+  const { id: one } = a.command;
+  const { id: other } = b.command;
+  return (
+    a.device.id === b.device.id &&
+    a.command.name === b.command.name &&
+    (one === undefined || other === undefined || String(one) === String(other))
+  );
+}
+
+/** How a remote shows its on-screen buttons. */
+export interface OnScreenOptions {
+  /** The split layout: Playback has Replay and Skip, so More keys leaves them out. */
+  split?: boolean;
+  /** A key of the keypad left where a default layout put it (legacyKeypadCell()). */
+  keypadCell?: (button: LayoutButton, slot: number) => boolean;
+}
+
+/** The default on-screen buttons a remote shows: Playback has Replay and Skip when split. */
+const shownDefaults = (split: boolean): KeyRole[] =>
+  DEFAULT_ON_SCREEN.filter((role) => !split || (role !== 'replay' && role !== 'skip'));
+
+/**
+ * The slots of a saved grid that are on-screen buttons: those whose device and command are still
+ * on the Hub (UI_INVENTORY 3.13), in their order.
+ *
+ * A layout saved by the legacy remote is the whole remote, keypad included
+ * (engine_base.js `generateDefaultLayout`): a button that sends what a key of the keypad, of
+ * More keys or a colour key sends already is left out, so the buttons the user added remain.
+ */
+export function onScreenSlots(
+  grid: readonly (LayoutButton | null | undefined)[],
+  devices: readonly Device[],
+  bindings: KeyBindings,
+  { split = false, keypadCell = () => false }: OnScreenOptions = {},
+): number[] {
+  // Every role has a key of its own but the defaults shown, and Power: the header's Power ends
+  // the activity.
+  const defaults = shownDefaults(split);
+  const placed = (Object.keys(bindings) as KeyRole[])
+    .filter((role) => role !== 'power' && !defaults.includes(role))
+    .flatMap((role) => bindings[role] ?? []);
+  return grid.flatMap((button, slot) => {
+    const binding =
+      button && !keypadCell(button, slot) ? savedKey(button, devices)?.binding : undefined;
+    return binding && !placed.some((other) => sameCommand(binding, other)) ? [slot] : [];
+  });
+}
+
+/**
+ * The activity's on-screen buttons (docs/UI_DESIGN.md 7.3, More keys): its saved layout's
+ * buttons in their order (onScreenSlots()). A layout with none left, or none saved, gives the
+ * buttons of the default layout instead.
+ */
+export function onScreenKeys(
+  layout: RemoteLayout | undefined,
+  devices: readonly Device[],
+  bindings: KeyBindings,
+  options: OnScreenOptions = {},
+): RemoteKey[] {
+  const grid = layout?.grid ?? [];
+  const saved = isOldActivityDefault(grid, devices)
+    ? []
+    : onScreenSlots(grid, devices, bindings, options).flatMap(
+        (slot) => savedKey(grid[slot]!, devices) ?? [],
+      );
+  return saved.length > 0 ? saved : defaultOnScreenKeys(bindings, options.split);
+}
+
+/** The on-screen buttons of a remote without a saved layout, or with none left in it. */
+export function defaultOnScreenKeys(bindings: KeyBindings, split = false): RemoteKey[] {
+  return shownDefaults(split)
+    .filter((role) => bindings[role])
+    .map((role) => roleKey(role, bindings));
+}
