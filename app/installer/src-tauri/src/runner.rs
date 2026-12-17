@@ -1,0 +1,561 @@
+//! Runs the installer and turns what it says into [`Output`]s.
+//!
+//! [`Installer`] is the boundary the app depends on: today [`ProcessInstaller`] starts
+//! `install_hub.py --json`; hng-core can take its place behind the same trait and the same
+//! events, with nothing to change in the UI.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::contract::{parse_line, Event, LineError, Reply, ReplyError, StepId, StepStatus};
+use crate::locate::{hide_console, Python};
+use crate::session::Session;
+
+/// What a run tells the UI. A run ends with exactly one of: a `result` event, a [`Output::Failure`]
+/// or [`Output::Stopped`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Output {
+    Event {
+        event: Event,
+    },
+    /// The run ended without a result the app can trust.
+    Failure {
+        code: FailureCode,
+        detail: String,
+    },
+    /// The user stopped the run.
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureCode {
+    /// A line of stdout was not a valid event: the run is stopped.
+    InvalidLine,
+    /// The installer speaks another contract version: the run is stopped.
+    UnsupportedVersion,
+    /// The installer exited without a `result`.
+    NoResult,
+}
+
+/// Receives the outputs of a run, in order, on a background thread.
+pub type Sink = Box<dyn FnMut(Output) + Send>;
+
+/// Something that installs Harmony-NG and reports with the events of the contract.
+pub trait Installer: Send + Sync {
+    fn start(&self, sink: Sink) -> std::io::Result<Box<dyn Run>>;
+}
+
+/// A started run.
+pub trait Run: Send + Sync {
+    /// Answers or cancels a prompt the run is waiting on.
+    fn answer(&self, reply: &Reply) -> Result<(), ReplyError>;
+    /// Stops the run; it ends with [`Output::Stopped`] unless it sends its own result first.
+    fn cancel(&self);
+    /// Stops the run as [`Run::cancel`] does and waits for it to end, for when the app closes.
+    fn shutdown(&self);
+    fn is_running(&self) -> bool;
+    /// The last log lines, without the values of secrets.
+    fn log(&self) -> Vec<String>;
+}
+
+/// How much of a refused line the log keeps.
+const REFUSED_LINE_CHARS: usize = 300;
+
+/// How long a stopped installer has to end before it is killed: install_hub.py gives the tool
+/// running at that moment 60 s for its own cleanup, then writes its result.
+pub const GRACE: Duration = Duration::from_secs(70);
+
+/// A program and its arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub dir: Option<PathBuf>,
+}
+
+impl Launch {
+    /// `python -u script --json [--hub-ip address] [--start-fresh]`, run from the script's folder,
+    /// unbuffered and in UTF-8.
+    pub fn python(python: &Python, script: &Path, options: &StartOptions) -> Self {
+        let mut args = python.args.clone();
+        args.push("-u".into());
+        args.push(script.to_string_lossy().into_owned());
+        args.push("--json".into());
+        if let Some(address) = &options.hub_ip {
+            args.push("--hub-ip".into());
+            args.push(address.clone());
+        }
+        if options.start_fresh {
+            args.push("--start-fresh".into());
+        }
+        Launch {
+            program: python.program.clone(),
+            args,
+            dir: script.parent().map(Path::to_path_buf),
+        }
+    }
+}
+
+/// What the window starts a run with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartOptions {
+    /// The address an earlier result named, so the new run inspects that Hub and resumes.
+    pub hub_ip: Option<String>,
+    /// A second-hand Hub: the deploy leaves the previous owner's devices and activities out.
+    pub start_fresh: bool,
+}
+
+/// Runs the installer as a child process.
+pub struct ProcessInstaller {
+    pub launch: Launch,
+    /// How long a stopped run has before it is killed: [`GRACE`], shorter in tests.
+    pub grace: Duration,
+}
+
+impl ProcessInstaller {
+    pub fn new(launch: Launch) -> Self {
+        Self {
+            launch,
+            grace: GRACE,
+        }
+    }
+}
+
+impl Installer for ProcessInstaller {
+    fn start(&self, mut sink: Sink) -> std::io::Result<Box<dyn Run>> {
+        let mut command = Command::new(&self.launch.program);
+        command
+            .args(&self.launch.args)
+            .env("PYTHONUNBUFFERED", "1")
+            .env("PYTHONIOENCODING", "utf-8")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(dir) = &self.launch.dir {
+            command.current_dir(dir);
+        }
+        // Its own process group, so SIGINT reaches its ssh commands too; with --json it starts the
+        // tools in a session of their own and forwards one SIGINT to the running one. SIGINT back
+        // to its default: a parent that ignores it (CI runners, some launchers) would pass that on,
+        // and Python then never turns SIGINT into the KeyboardInterrupt that lets it clean up.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+            // SAFETY: runs in the child between fork and exec; signal(2) is async-signal-safe and
+            // touches no memory of the parent.
+            unsafe {
+                command.pre_exec(|| {
+                    libc::signal(libc::SIGINT, libc::SIG_DFL);
+                    Ok(())
+                });
+            }
+        }
+        hide_console(&mut command);
+
+        let mut child = command.spawn()?;
+        let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+            unreachable!("stdout and stderr are piped")
+        };
+        let run = Arc::new(ProcessRun {
+            pid: child.id(),
+            stdin: Mutex::new(child.stdin.take()),
+            session: Arc::new(Mutex::new(Session::default())),
+            stopped: Arc::new(AtomicBool::new(false)),
+            ended: Arc::new(AtomicBool::new(false)),
+            writing_kernel: AtomicBool::new(false),
+            prompt_cancelled: AtomicBool::new(false),
+            grace: self.grace,
+        });
+
+        let session = Arc::clone(&run.session);
+        let stderr_reader = thread::spawn(move || {
+            for line in lines(stderr) {
+                let text = String::from_utf8_lossy(&line);
+                lock(&session).record_text(&text);
+            }
+        });
+
+        let reader = Arc::clone(&run);
+        thread::spawn(move || {
+            let mut stdout = lines(stdout);
+            let ending = reader.read_events(&mut stdout, &mut sink);
+            if matches!(ending, Ending::Refused(_)) {
+                // Stopped as Cancel stops it. stdout stays open, so the script can still say how
+                // it stopped: those lines go to the log only, as the run has already failed.
+                reader.interrupt();
+                let run = Arc::clone(&reader);
+                thread::spawn(move || run.kill_after(run.grace()));
+                for line in stdout {
+                    lock(&reader.session).record_text(&String::from_utf8_lossy(&line));
+                }
+            }
+            let status = child.wait();
+            reader.ended.store(true, Ordering::SeqCst);
+            // The stderr lines that come last explain a crash: keep them before the ending.
+            let _ = stderr_reader.join();
+            let output = match ending {
+                Ending::Result => return,
+                Ending::Refused(output) => output,
+                Ending::Closed if reader.stopped.load(Ordering::SeqCst) => Output::Stopped,
+                Ending::Closed => Output::Failure {
+                    code: FailureCode::NoResult,
+                    detail: match status {
+                        Ok(status) => format!("the installer exited ({status}) without a result"),
+                        Err(error) => format!("the installer could not be waited for: {error}"),
+                    },
+                },
+            };
+            if let Output::Failure { detail, .. } = &output {
+                lock(&reader.session).record_text(detail);
+            }
+            sink(output);
+        });
+        Ok(Box::new(RunHandle(run)))
+    }
+}
+
+enum Ending {
+    /// The installer sent its result.
+    Result,
+    /// A line was refused and the installer stopped.
+    Refused(Output),
+    /// stdout closed before a result.
+    Closed,
+}
+
+struct ProcessRun {
+    pid: u32,
+    stdin: Mutex<Option<ChildStdin>>,
+    session: Arc<Mutex<Session>>,
+    stopped: Arc<AtomicBool>,
+    ended: Arc<AtomicBool>,
+    /// install_kernel6.py is writing the Linux 6.18 system: nothing kills the run meanwhile.
+    writing_kernel: AtomicBool,
+    /// The stop cancelled an open prompt: the script then ends by itself, Windows included.
+    prompt_cancelled: AtomicBool,
+    grace: Duration,
+}
+
+impl ProcessRun {
+    fn read_events(&self, stdout: &mut impl Iterator<Item = Vec<u8>>, sink: &mut Sink) -> Ending {
+        for line in stdout {
+            let parsed = std::str::from_utf8(&line)
+                .map_err(|_| LineError::Invalid("not UTF-8".into()))
+                .and_then(parse_line);
+            match parsed {
+                Ok(event) => {
+                    lock(&self.session).record_event(&event);
+                    if let Event::Step(step) = &event {
+                        if step.id == StepId::Kernel6 {
+                            let writing =
+                                matches!(step.status, StepStatus::Start | StepStatus::Progress);
+                            self.writing_kernel.store(writing, Ordering::SeqCst);
+                        }
+                    }
+                    let is_result = matches!(event, Event::Result(_));
+                    sink(Output::Event { event });
+                    if is_result {
+                        return Ending::Result;
+                    }
+                }
+                Err(error) => {
+                    // Past a line it cannot read, the app could miss a prompt or a failure, so
+                    // the run stops. The log keeps what was sent, cut.
+                    let text = String::from_utf8_lossy(&line);
+                    let shown: String = text.chars().take(REFUSED_LINE_CHARS).collect();
+                    let cut = if shown.len() < text.len() { " …" } else { "" };
+                    lock(&self.session).record_text(&format!("refused line: {shown}{cut}"));
+                    let code = match error {
+                        LineError::UnsupportedVersion(_) => FailureCode::UnsupportedVersion,
+                        LineError::Invalid(_) => FailureCode::InvalidLine,
+                    };
+                    return Ending::Refused(Output::Failure {
+                        code,
+                        detail: error.to_string(),
+                    });
+                }
+            }
+        }
+        Ending::Closed
+    }
+
+    fn stop(&self) -> bool {
+        if self.ended.load(Ordering::SeqCst) || self.stopped.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        lock(&self.session).record_text("stopped by the user");
+        self.interrupt();
+        self.end_input();
+        true
+    }
+
+    /// A SIGINT that lands just before install_hub.py reads an answer is only handled once a line
+    /// comes. So a stop also cancels the open prompts, with the contract's cancel line, then ends
+    /// the script's input, which cancels a prompt not read yet: either way the script ends with
+    /// its own `cancelled` result.
+    fn end_input(&self) {
+        let cancels = lock(&self.session).cancel_pending();
+        self.prompt_cancelled
+            .store(!cancels.is_empty(), Ordering::SeqCst);
+        if let Some(mut pipe) = lock(&self.stdin).take() {
+            for line in &cancels {
+                let _ = writeln!(pipe, "{}", line.as_str());
+            }
+            let _ = pipe.flush();
+        }
+    }
+
+    /// SIGINT, which install_hub.py turns into a clean stop. Windows has no such signal for a
+    /// process without a console: there a running tool is stopped by the kill.
+    fn interrupt(&self) {
+        #[cfg(unix)]
+        signal(self.pid, false);
+    }
+
+    /// How long a stopped run has before it is killed (see [`grace_for`]).
+    fn grace(&self) -> Duration {
+        grace_for(
+            StopMode::CURRENT,
+            self.prompt_cancelled.load(Ordering::SeqCst),
+            self.grace,
+        )
+    }
+
+    /// Kills the installer if it has not ended within `grace`, but never while the Linux 6.18
+    /// system is written: install_hub.py waits for install_kernel6.py to end its step, then ends.
+    fn kill_after(&self, grace: Duration) {
+        let deadline = Instant::now() + grace;
+        while !self.ended.load(Ordering::SeqCst) {
+            if Instant::now() >= deadline && !self.writing_kernel.load(Ordering::SeqCst) {
+                signal(self.pid, true);
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+struct RunHandle(Arc<ProcessRun>);
+
+impl Run for RunHandle {
+    fn answer(&self, reply: &Reply) -> Result<(), ReplyError> {
+        if !self.is_running() {
+            return Err(ReplyError::NotRunning);
+        }
+        let wire = lock(&self.0.session).take_reply(reply)?;
+        let mut stdin = lock(&self.0.stdin);
+        let pipe = stdin.as_mut().ok_or(ReplyError::NotRunning)?;
+        writeln!(pipe, "{}", wire.as_str())
+            .and_then(|()| pipe.flush())
+            .map_err(|_| ReplyError::NotRunning)
+    }
+
+    fn cancel(&self) {
+        if self.0.stop() {
+            let run = Arc::clone(&self.0);
+            thread::spawn(move || run.kill_after(run.grace()));
+        }
+    }
+
+    fn shutdown(&self) {
+        self.0.stop();
+        self.0.kill_after(self.0.grace());
+    }
+
+    fn is_running(&self) -> bool {
+        !self.0.ended.load(Ordering::SeqCst)
+    }
+
+    fn log(&self) -> Vec<String> {
+        lock(&self.0.session).log()
+    }
+}
+
+impl Drop for RunHandle {
+    fn drop(&mut self) {
+        if self.is_running() {
+            self.0.stopped.store(true, Ordering::SeqCst);
+            signal(self.0.pid, true);
+        }
+    }
+}
+
+/// How a stop ends the step that is running; the window says so before a stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopMode {
+    /// A SIGINT: install_hub.py stops its tool, gives it [`GRACE`] to clean up, and writes its
+    /// result (Unix).
+    Graceful,
+    /// Only a kill stops a running tool, so the run is killed at once, unless the stop cancels an
+    /// open prompt (Windows).
+    Kill,
+}
+
+impl StopMode {
+    /// This system's.
+    pub const CURRENT: Self = if cfg!(unix) {
+        Self::Graceful
+    } else {
+        Self::Kill
+    };
+}
+
+/// How long a stopped run has before it is killed: `grace` when the stop is graceful or cancelled
+/// an open prompt, as the cancel line lets install_hub.py end with its own result. On a question
+/// it relays from a tool, that tool is waiting for the answer and install_hub.py stops it once
+/// cancelled, within the same grace.
+fn grace_for(mode: StopMode, prompt_cancelled: bool, grace: Duration) -> Duration {
+    if mode == StopMode::Graceful || prompt_cancelled {
+        grace
+    } else {
+        Duration::ZERO
+    }
+}
+
+/// The lines of `input`, without their end of line, as bytes.
+fn lines(input: impl Read) -> impl Iterator<Item = Vec<u8>> {
+    let mut reader = BufReader::new(input);
+    std::iter::from_fn(move || {
+        let mut line = Vec::new();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => {
+                while matches!(line.last(), Some(b'\n' | b'\r')) {
+                    line.pop();
+                }
+                Some(line)
+            }
+        }
+    })
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // A thread that panicked while holding the lock left whole lines behind: keep going.
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Stops the installer's process group: SIGINT first, so Python unwinds and cleans up, SIGKILL
+/// when `hard`. Windows has no such signal for a windowless child: its tree is ended at once.
+fn signal(pid: u32, hard: bool) {
+    #[cfg(unix)]
+    {
+        let Ok(group) = i32::try_from(pid) else {
+            return;
+        };
+        let signal = if hard { libc::SIGKILL } else { libc::SIGINT };
+        // SAFETY: kill(2) takes no pointers; a negative pid names the child's own process group.
+        unsafe {
+            libc::kill(-group, signal);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = hard;
+        let mut command = Command::new("taskkill");
+        command.args(["/PID", &pid.to_string(), "/T", "/F"]);
+        hide_console(&mut command);
+        let _ = command.output();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kills_on_stop_only_where_no_signal_reaches_the_tool() {
+        assert_eq!(StopMode::CURRENT == StopMode::Graceful, cfg!(unix));
+        assert_eq!(serde_json::to_value(StopMode::Kill).unwrap(), "kill");
+        assert_eq!(
+            serde_json::to_value(StopMode::Graceful).unwrap(),
+            "graceful"
+        );
+    }
+
+    #[test]
+    fn waits_on_windows_only_for_a_script_stopped_at_a_prompt() {
+        let grace = Duration::from_secs(7);
+        assert_eq!(grace_for(StopMode::Graceful, false, grace), grace);
+        assert_eq!(grace_for(StopMode::Graceful, true, grace), grace);
+        assert_eq!(grace_for(StopMode::Kill, true, grace), grace);
+        assert_eq!(grace_for(StopMode::Kill, false, grace), Duration::ZERO);
+    }
+
+    #[test]
+    fn gives_install_hub_py_time_to_stop_its_tool() {
+        // install_hub.py waits 60 s for the tool it stopped, then writes its result.
+        assert!(GRACE > Duration::from_secs(60));
+        assert_eq!(
+            ProcessInstaller::new(Launch::python(
+                &python(),
+                Path::new("/i.py"),
+                &StartOptions::default()
+            ))
+            .grace,
+            GRACE
+        );
+    }
+
+    fn python() -> Python {
+        Python {
+            program: "py".into(),
+            args: vec!["-3".into()],
+            version: (3, 13),
+        }
+    }
+
+    #[test]
+    fn starts_the_script_in_json_mode_from_its_folder() {
+        let launch = Launch::python(
+            &python(),
+            Path::new("/b/tools/install_hub.py"),
+            &StartOptions::default(),
+        );
+        assert_eq!(launch.program, PathBuf::from("py"));
+        assert_eq!(
+            launch.args,
+            ["-3", "-u", "/b/tools/install_hub.py", "--json"]
+        );
+        assert_eq!(launch.dir, Some(PathBuf::from("/b/tools")));
+    }
+
+    #[test]
+    fn names_the_hub_it_found_before_and_a_fresh_start() {
+        let options = StartOptions {
+            hub_ip: Some("192.0.2.10".into()),
+            start_fresh: true,
+        };
+        let launch = Launch::python(&python(), Path::new("install_hub.py"), &options);
+        assert_eq!(
+            &launch.args[launch.args.len() - 3..],
+            ["--hub-ip", "192.0.2.10", "--start-fresh"]
+        );
+    }
+
+    #[test]
+    fn reads_the_options_the_window_sends() {
+        let options: StartOptions =
+            serde_json::from_str(r#"{"hubIp":null,"startFresh":true}"#).unwrap();
+        assert_eq!(
+            options,
+            StartOptions {
+                hub_ip: None,
+                start_fresh: true
+            }
+        );
+    }
+}
