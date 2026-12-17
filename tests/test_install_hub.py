@@ -4,7 +4,8 @@
 - every step: happy path, failure path, skip on resume (a Hub already rooted, or on 6.18);
 - the order rule: no tool that writes to the Hub after the root runs before a verified backup;
 - every line of --json against docs/INSTALL_HUB_EVENTS.md (schema check), result last;
-- prompts: answers, wrong answers ignored, cancel, end of input, --yes, the host key;
+- prompts: answers, wrong answers ignored, cancel, end of input, --yes, the host key, the tools' own
+  questions (a real child process: its stdin carries only their answers);
 - redaction: no Wi-Fi password, key, unit id or serial in any output; replies cut at 2 KiB;
 - Ctrl+C ends with a result; stdout carries only JSON, also for what the tools print.
 """
@@ -29,6 +30,7 @@ import install_hub as ih  # noqa: E402
 IP = "10.0.0.5"
 PASSWORD = "S3cr3t!pw-wifi"
 STOCK_REL, K6_REL = "2.6.31-g89d565c", "6.18.2-harmony"
+PUBKEY = ["--pubkey", "/k/id.pub"]   # SSH_KEY of the tests: the root tools authorize its .pub
 HOST_KEY_ERR = "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.\n"
 
 STEP_STATUS = {"start", "progress", "done", "skipped", "failed"}
@@ -105,6 +107,11 @@ class FakeHub:
         self.ssh_after_root = True
         self.interrupt_in: str | None = None
         self.extra_output = ""
+        self.ng_data = False             # Harmony-NG 3.x on the stock kernel (/data/harmony)
+        self.mtd = ""                    # /proc/mtd
+        self.key_dir: pathlib.Path | None = None   # the root tool makes its owner key there
+        self.ssh_down_after_deploy = False
+        self.ssh_keys: list = []         # the key of each ssh call
 
     def write_backup(self) -> None:
         self.backups.mkdir(parents=True, exist_ok=True)
@@ -139,6 +146,8 @@ class FakeInstaller(ih.Installer):
             if h.root_rc:
                 return h.root_rc, "[-] Error\n"
             h.rooted = h.ssh_after_root
+            if h.key_dir:
+                (h.key_dir / "harmony_owner_ed25519").write_text("key")
             if h.root_backup:
                 h.write_backup()
             return 0, f"[+] SUCCESS\n    Connect: ssh -i ~/.ssh/k root@{IP}\n{h.extra_output}"
@@ -151,6 +160,7 @@ class FakeInstaller(ih.Installer):
             if h.deploy_rc:
                 return h.deploy_rc, ""
             h.daemon = h.deploy_starts_daemon
+            h.rooted = not h.ssh_down_after_deploy
             return 0, ""
         raise AssertionError(name)
 
@@ -159,10 +169,11 @@ class FakeInstaller(ih.Installer):
         self.ui.debug("ssh", f"$ {command}")
         if h.host_key_changed:
             return subprocess.CompletedProcess([], 255, "", HOST_KEY_ERR)
-        if not h.rooted:
+        h.ssh_keys.append(self.key)
+        if not h.rooted or self.ip != IP:
             return subprocess.CompletedProcess([], 255, "", "Connection refused")
-        if command == "uname -r":
-            return subprocess.CompletedProcess([], 0, h.rel + "\n", "")
+        if command == ih.PROBE:
+            return subprocess.CompletedProcess([], 0, h.rel + "\n" + ("harmony-ng\n" if h.ng_data else "") + h.mtd, "")
         if command == "pidof hub_daemon":
             return subprocess.CompletedProcess([], 0, "123\n" if h.daemon else "", "")
         raise AssertionError(command)
@@ -253,12 +264,14 @@ class HappyPaths(Base):
         self.assertTrue(self.result["backup"].endswith(".tar"))
         k6 = self.inst.calls[1][1]
         self.assertEqual(k6[:3], [IP, "--no-deploy", "--yes"])
-        self.assertIn("--skip-fw-check", self.inst.calls[0][1], "--json: no firmware question inside the tool")
+        self.assertNotIn("--skip-fw-check", self.inst.calls[0][1], "the firmware check runs (its question is a prompt)")
+        self.assertEqual(self.inst.calls[2][1], [IP, "--skip-kernel-check", "--key", "/k/id"],
+                         "kernel6 compared the system already; the deploy logs in with the same key")
 
     def test_lan_hub(self):
         self.run_json("--method", "lan", answers=[{"id": "hub_ip", "value": IP}, {"id": "battery", "value": True}])
         self.assertEqual(self.result["status"], "ok")
-        self.assertEqual(self.inst.calls[0][:2], ("root_hub_lan.py", [IP, "--no-shell"]))
+        self.assertEqual(self.inst.calls[0][:2], ("root_hub_lan.py", [IP, "--no-shell", *PUBKEY]))
         self.assertEqual(self.final_status()["wifi"], "skipped")
 
     def test_wifi_password_goes_through_the_environment_only(self):
@@ -284,13 +297,61 @@ class HappyPaths(Base):
         self.hub.root_backup = False
         self.run_json(answers=USB_ANSWERS)
         self.assertEqual(self.result["status"], "ok")
-        self.assertEqual(self.inst.calls[1][:2], ("root_hub_usb.py", ["--backup-only", "--hub-ip", IP]))
+        self.assertEqual(self.inst.calls[1][:2], ("root_hub_usb.py", ["--backup-only", "--hub-ip", IP, *PUBKEY]))
 
     def test_lan_backup_only_uses_the_lan_tool(self):
         self.hub.root_backup = False
         self.run_json("--method", "lan", "--hub-ip", IP, answers=[{"id": "battery", "value": True}])
         self.assertEqual(self.result["status"], "ok")
-        self.assertEqual(self.inst.calls[1][:2], ("root_hub_lan.py", [IP, "--backup-only"]))
+        self.assertEqual(self.inst.calls[1][:2], ("root_hub_lan.py", [IP, "--backup-only", *PUBKEY]))
+
+    def test_root_address_wins_over_hub_ip(self):
+        self.run_json("--hub-ip", "10.0.0.9", answers=USB_ANSWERS)
+        self.assertEqual(self.result["hub"]["address"], IP)
+        self.assertEqual(self.inst.calls[0][1][:2], ["--hub-ip", "10.0.0.9"])
+
+    def test_first_install_logs_in_with_the_key_the_root_made(self):
+        home = self.tmp / "home"
+        (home / ".ssh").mkdir(parents=True)
+        self.hub.key_dir = home / ".ssh"
+        key = str(home / ".ssh" / "harmony_owner_ed25519")
+        with mock.patch.dict(os.environ, {"HOME": home.as_posix()}):
+            del os.environ["SSH_KEY"]
+            self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.hub.ssh_keys[0], key)
+        self.assertEqual(self.inst.calls[1][1][-2:], ["--key", key])
+        self.assertEqual(self.inst.calls[2][1][-2:], ["--key", key])
+        self.assertNotIn("--pubkey", self.inst.calls[0][1], "no key chosen: the root tool picks its own")
+
+    def test_key_reaches_the_root_tools(self):
+        for argv, tool in ((["--method", "usb"], "root_hub_usb.py"), (["--method", "lan", "--hub-ip", IP], "root_hub_lan.py")):
+            with self.subTest(tool):
+                self.hub = FakeHub(self.hub.backups)
+                self.hub.root_backup = False
+                self.run_json(*argv, "--key", "/u/my_key", answers=[{"id": "wifi_setup", "value": False},
+                                                                     {"id": "battery", "value": True}])
+                (root, root_argv, _), (backup, backup_argv, _) = self.inst.calls[:2]
+                self.assertEqual((root, backup), (tool, tool))
+                self.assertIn("--backup-only", backup_argv)
+                for a in (root_argv, backup_argv):
+                    self.assertEqual(a[a.index("--pubkey") + 1], "/u/my_key.pub")
+                self.assertEqual(self.inst.calls[3][1][-2:], ["--key", "/u/my_key"])
+
+    def test_battery_question_names_what_goes_from_cache(self):
+        for rel, mtd, note in ((STOCK_REL, "", "Everything in /cache goes"),
+                               (K6_REL, 'mtd5: 01000000 00020000 "cache"\n', "except the boot flags"),
+                               (K6_REL, "", None)):
+            with self.subTest(note):
+                self.hub = FakeHub(self.hub.backups)
+                self.hub.rooted, self.hub.rel, self.hub.mtd = True, rel, mtd
+                self.run_json("--hub-ip", IP, answers=[{"id": "battery", "cancel": True}])
+                label = next(e["label"] for e in self.events if e.get("id") == "battery")
+                self.assertTrue(label.startswith("Is the Hub powered"))
+                if note:
+                    self.assertIn(note, label)
+                else:
+                    self.assertNotIn("/cache", label)
 
     def test_yes_answers_the_battery_question(self):
         self.run_json("--yes", answers=USB_ANSWERS[:1])
@@ -338,14 +399,65 @@ class Resume(Base):
                             for e in self.events))
         self.assertEqual(self.result["status"], "ok")
 
-    def test_old_backups_do_not_count(self):
+    def test_rooted_stock_hub_with_a_backup_keeps_it(self):
         self.hub.rooted = True
         self.hub.write_backup()
-        old = next(self.hub.backups.glob("*.tar"))
-        os.utime(old, (1, 1))
-        self.hub.backup_only_works = False
+        earlier = next(self.hub.backups.glob("*.tar"))
         self.run_json("--hub-ip", IP, answers=[{"id": "battery", "value": True}])
-        self.assertEqual(self.result["error"]["code"], "backup_failed")
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.final_status()["backup"], "skipped")
+        self.assertEqual(self.tools(), ["install_kernel6.py", "deploy_hub.py"], "no new backup of a changed Hub")
+        self.assertEqual(self.result["backup"], str(earlier))
+        self.assertTrue(any(e["type"] == "log" and e["level"] == "warn" and str(earlier) in e["message"]
+                            for e in self.events), "the warning names the archive kept")
+
+    def test_harmony_ng_3_on_the_stock_kernel_upgrades(self):
+        self.hub.rooted, self.hub.ng_data = True, True
+        self.run_json("--hub-ip", IP, answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.final_status()["backup"], "skipped")
+        self.assertEqual(self.tools(), ["install_kernel6.py", "deploy_hub.py"], "no --backup-only: it refuses")
+        self.assertTrue(any(e["type"] == "log" and "No stock backup" in e["message"] for e in self.events))
+        self.assertIn("Harmony-NG 3.x", [e for e in self.events if e["type"] == "step"][1]["message"])
+
+    def test_backups_from_before_the_run_do_not_count(self):
+        self.hub.write_backup()
+        self.hub.root_backup = self.hub.backup_only_works = False
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["error"]["code"], "backup_failed", "the run rooted the Hub: its own backup")
+
+    def test_a_new_backup_counts_whatever_its_time(self):
+        self.hub.write_backup()
+        os.utime(next(self.hub.backups.glob("*.tar")), (2_000_000_000, 2_000_000_000))
+        self.hub.root_backup = False
+        real = self.hub.write_backup
+        self.hub.write_backup = lambda: (real(), [os.utime(p, (1, 1)) for p in self.hub.backups.glob("*0001.tar")])
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertTrue(self.result["backup"].endswith("0001.tar"), "a coarse or FAT clock dates it earlier")
+
+    def test_typed_lan_address_of_a_rooted_hub_skips_the_root(self):
+        self.hub.rooted = True
+        self.run_json("--method", "lan", answers=[{"id": "hub_ip", "value": IP}, {"id": "battery", "value": True}])
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.final_status()["root"], "skipped")
+        self.assertNotIn("root_hub_lan.py", self.tools())
+
+    def test_hint_names_the_address_learned_from_the_root(self):
+        self.hub.kernel6_rc = 1
+        self.run_json(answers=USB_ANSWERS)
+        hint = self.result["error"]["hint"]
+        self.assertIn(f"install_hub.py --hub-ip {IP} again", hint)
+        self.assertIn("do not restart the Hub", hint)
+        self.hub = FakeHub(self.hub.backups)
+        self.hub.root_rc = 1
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["error"]["hint"], "Fix the cause it names, then run install_hub.py again.",
+                         "no address known: none named")
+
+    def test_battery_cancel_is_not_a_kernel_write(self):
+        self.run_json(answers=USB_ANSWERS[:2] + [{"id": "battery", "value": False}])
+        self.assertNotIn("restart", self.result["error"]["hint"])
 
 
 class Failures(Base):
@@ -408,10 +520,24 @@ class Failures(Base):
         self.assert_failed("verify", "verify_failed")
 
     def test_unknown_kernel(self):
-        self.hub.rooted, self.hub.rel = True, "5.4.0-generic"
-        self.run_json("--hub-ip", IP)
-        self.assert_failed("detect", "unknown_kernel")
-        self.assertEqual(self.tools(), [])
+        for rel in ("5.4.0-generic", "2.6.37-remote"):
+            with self.subTest(rel):
+                self.hub.rooted, self.hub.rel = True, rel
+                self.run_json("--hub-ip", IP)
+                self.assert_failed("detect", "unknown_kernel")
+                self.assertEqual((self.tools(), self.prompts()), ([], []))
+
+    def test_ssh_lost_at_verify(self):
+        self.hub.ssh_down_after_deploy = True
+        self.run_json(answers=USB_ANSWERS)
+        self.assert_failed("verify", "verify_failed")
+        self.assertIn("SSH", self.result["error"]["message"])
+
+    def test_unexpected_error_still_ends_with_a_result(self):
+        with mock.patch.object(FakeInstaller, "step_deploy", side_effect=ValueError("boom")):
+            self.run_json(answers=USB_ANSWERS)
+        self.assert_failed("deploy", "internal_error")
+        self.assertIn("ValueError: boom", self.err.getvalue(), "the traceback goes to stderr")
 
     def test_lan_without_an_address(self):
         self.run_json("--method", "lan", answers=[{"id": "hub_ip", "value": "  "}])
@@ -524,7 +650,9 @@ class Interrupt(Base):
                 self.assertEqual(rc, 2)
                 self.assertEqual((self.result["status"], self.result["error"]["code"], self.result["error"]["step"]),
                                  ("cancelled", "interrupted", step))
-                self.assertIn("again", self.result["error"]["hint"])
+                self.assertIn("install_hub.py again" if step == "root" else f"--hub-ip {IP} again",
+                              self.result["error"]["hint"], "the address once the root tool named it")
+                self.assertEqual("do not restart" in self.result["error"]["hint"], step == "kernel6")
 
 
 class Redaction(Base):
@@ -558,7 +686,9 @@ class Redaction(Base):
                 if json_mode:
                     lines = [e["message"] for e in out.events if e.get("source") == "tool"]
                     self.assertEqual(lines[0], "$ tool.py --x")
+                    self.assertIn("token: ***", lines, "each full line is a debug line")
                     self.assertIn("Connect: ssh root@10.0.0.5", lines)
+                    self.assertEqual(len(lines), 1 + self.hub_output().count("\n") + 1)
 
     def hub_output(self) -> str:
         return (f"password={PASSWORD}\nkey ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabcdefghijklmnop me\n"
@@ -636,6 +766,71 @@ class TextMode(Base):
         self.assertIn("Hint:", out)
 
 
+class ToolQuestions(Base):
+    """--json: the tools' questions become prompts; their stdin carries only the answers"""
+
+    def run_child(self, code: str, answers: list[dict], *argv) -> tuple[int, str, io.StringIO]:
+        script = self.tmp / "tool.py"
+        script.write_text(code)
+        self.out = EventSink([])
+        inp = io.StringIO("".join(json.dumps(a) + "\n" for a in answers) + "left for install_hub\n")
+        args = ih.parse_args(list(argv))
+        ui = ih.Ui(True, out=self.out, err=io.StringIO(), inp=inp, assume_yes=args.yes)
+        rc, text = ih.Installer(ui, args).run_tool(script, [])
+        self.ui = ui
+        return rc, text, inp
+
+    def prompt(self, pid):
+        return next(e for e in self.out.events if e["type"] == "prompt" and e["id"] == pid)
+
+    def test_confirm_goes_to_the_tool_and_nothing_else(self):
+        code = ("a = input('[?] Download and install latest official firmware (4.15.600) first? (y/N): ')\n"
+                "print('got', repr(a))\n")
+        rc, text, inp = self.run_child(code, [{"id": "firmware_update", "value": True}])
+        self.assertEqual(rc, 0)
+        self.assertIn("got 'y'", text)
+        self.assertEqual(inp.read(), "left for install_hub\n", "the tool never reads the GUI's answers")
+        p = self.prompt("firmware_update")
+        self.assertEqual((p["kind"], p["default"]), ("confirm", False))
+        self.assertTrue(p["label"].startswith("[?] Download and install latest official firmware (4.15.600)"))
+
+    def test_yes_still_asks_the_firmware_question_and_builds_the_icons(self):
+        code = ("a = input('[?] Download and install latest official firmware (4) first? (y/N): ')\n"
+                "b = input('Download official remote firmware, extract 1,350 icons, and build icons.tar.gz now? [Y/n] ')\n"
+                "print('got', a, b)\n")
+        rc, text, _ = self.run_child(code, [{"id": "firmware_update", "value": False}], "--yes")
+        self.assertIn("got n y", text)
+        self.assertEqual([e["id"] for e in self.out.events if e["type"] == "prompt"], ["firmware_update"])
+
+    def test_text_and_secret_questions(self):
+        code = ("import getpass\ns = input('\\nEnter Wi-Fi SSID (2.4 GHz): ')\n"
+                "p = getpass.getpass(f\"Enter Wi-Fi password for '{s}': \")\nprint('got', s, len(p))\n")
+        rc, text, _ = self.run_child(code, [{"id": "wifi_ssid", "value": "Home"},
+                                            {"id": "wifi_password", "value": PASSWORD}])
+        self.assertIn(f"got Home {len(PASSWORD)}", text)
+        self.assertEqual(self.prompt("wifi_password")["kind"], "secret")
+        self.assertIn(PASSWORD, self.ui.secrets)
+        self.assertNotIn(PASSWORD, self.out.getvalue())
+
+    def test_unknown_yes_no_question_and_cancel(self):
+        code = "import time\na = input('Go on? [y/N] ')\ntime.sleep(30)\n"
+        with self.assertRaises(ih.Cancelled):
+            self.run_child(code, [{"id": "tool_confirm", "cancel": True}])
+        self.assertEqual(self.prompt("tool_confirm")["label"], "Go on? [y/N]")
+
+    @unittest.skipIf(os.name == "nt", "sessions are POSIX")
+    def test_tool_runs_in_its_own_session_with_utf8_output(self):
+        code = "import os\nprint('session', os.getsid(0) == os.getpid(), os.environ.get('PYTHONIOENCODING'))\n"
+        rc, text, _ = self.run_child(code, [])
+        self.assertIn("session True utf-8", text, "no terminal: getpass reads the answer from stdin; "
+                                                  "a Windows code page cannot stop the tool on an SSID")
+
+    def test_plain_lines_are_not_questions(self):
+        rc, text, inp = self.run_child("print('Step 1: done')\nprint('ok? [y/N] seen')\n", [])
+        self.assertEqual(rc, 0)
+        self.assertFalse(any(e["type"] == "prompt" for e in self.out.events))
+
+
 class Process(unittest.TestCase):
     """The real program: with --json, stdout has only JSON lines, also what ssh prints"""
 
@@ -664,11 +859,21 @@ class Process(unittest.TestCase):
                             for e in events), "the Hub's answer is a debug line")
         self.assertTrue(any(e["type"] == "prompt" and e["id"] == "host_key" for e in events))
         self.assertEqual(sum(e["type"] == "prompt" for e in events), 2, "asked again after the reset")
-        self.assertIn({"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ uname -r"}, events)
+        self.assertIn({"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": f"$ {ih.PROBE}"}, events)
         self.assertIn("SSH host key", res.stderr, "reset_host's own text goes to stderr")
         self.assertIn("-o BatchMode=yes", log[0])
         self.assertIn("HostKeyAlias=", log[0], "the shared host key options")
-        self.assertTrue(log[0].endswith(f"root@{IP} uname -r"), log[0])
+        self.assertTrue(log[0].endswith(f"root@{IP} {ih.PROBE}"), log[0])
+
+    def test_no_ssh_client(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = subprocess.run([sys.executable, str(REPO_DIR / "tools" / "install_hub.py"), "--json", "--hub-ip", IP],
+                                 env={**os.environ, "PATH": tmp}, capture_output=True, text=True, timeout=60)
+        events = [json.loads(ln) for ln in res.stdout.splitlines()]
+        check_event(events[-1])
+        self.assertEqual((res.returncode, events[-1]["error"]["code"]), (1, "no_ssh_client"))
+        self.assertIn("OpenSSH", events[-1]["error"]["hint"])
+        self.assertEqual(res.stderr, "", "no traceback")
 
 
 class WebUi(unittest.TestCase):
@@ -694,7 +899,7 @@ class WebUi(unittest.TestCase):
         inst = ih.Installer(ih.Ui(True, out=out, err=io.StringIO()), ih.parse_args(["--hub-ip", "127.0.0.1"]))
         with mock.patch.object(ih, "WEB_UI_PORT", srv.server_port):
             self.assertTrue(inst.web_ui_answers())
-            self.assertIn(f"GET http://127.0.0.1:{srv.server_port}/", [e["message"] for e in out.events])
+            self.assertIn(f"GET http://127.0.0.1:{srv.server_port}/app/", [e["message"] for e in out.events])
             Handler.code = 503
             self.assertFalse(inst.web_ui_answers())
         srv.shutdown()

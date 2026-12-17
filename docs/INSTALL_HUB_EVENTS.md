@@ -5,7 +5,7 @@ it exactly. A change goes through both sides, never by one side alone.
 
 - With `--json`, stdout carries only JSON objects, one per line (UTF-8, `\n`). Human text goes to stderr. Without `--json`, the script prints plain text as the other tools do.
 - Every object has `"v": 1` and a `"type"`.
-- Step ids, in order: `detect` (USB or LAN, Hub model), `wifi`, `root`, `backup` (stock backup made and verified), `kernel6`, `deploy`, `verify` (services and web UI answer).
+- Step ids, in order: `detect` (USB or LAN; with a known address, whether root already logs in and what the Hub runs), `wifi`, `root`, `backup` (stock backup made and verified), `kernel6`, `deploy`, `verify` (services and web UI answer).
   - `kernel6` is required on a Hub that runs the stock kernel: `deploy_hub.py` refuses it. On a Hub already on the Linux 6.18 system it is the update, and it is `skipped` when the partitions already hold the images (or with `--no-kernel6`). `--no-kernel6` on a stock Hub ends with a `result` of status `failed`, code `kernel6_required`, and a hint.
   - `kernel6` runs `install_kernel6.py --no-deploy`; `deploy` is a step of its own, so each step has its own events and resume point.
 - Types:
@@ -18,8 +18,8 @@ it exactly. A change goes through both sides, never by one side alone.
   - Each reply is cut to about 2 KiB, with ` … (+N bytes)` appended when cut.
   - Redacted at the source: no passwords, keys, tokens or Wi-Fi PSK, and no unit ids or serials.
   - In plain-text mode, `--verbose` prints the same debug lines to stderr.
-- Resuming: on a new run the script inspects the real Hub state (already rooted, backup present, already deployed) and sends `skipped` for the steps that are already done. It never replays a write blindly.
-- No step that writes to the Hub runs before `backup` is `done` (the backup is verified).
+- Resuming: once the Hub's address is known (`--hub-ip`, or typed at `hub_ip` for a Hub on the network), the script logs in over SSH and reads what the Hub runs. A Hub where root logs in skips `wifi` and `root`; a stock backup taken before, or a Hub no longer stock (Harmony-NG 3.x, the 6.18 system), skips `backup`; an unchanged 6.18 system skips `kernel6`. `deploy` always runs again (it uploads only what changed, but it restarts the services). Every hint names `--hub-ip <address>` once the address is known: without it a new run cannot inspect a Hub on USB.
+- Apart from the Wi-Fi settings and the root (`wifi`, `root`), nothing is written to the Hub before `backup` is `done` (the backup is verified) or `skipped` (a backup taken before, or a Hub no longer stock).
 - The names follow the event vocabulary of `docs/APP_TOOLS_CONTRACTS.md` (the `hng-core` step engine) where it fits, so `hng-core` can replace the Python later.
 
 ## What `install_hub.py` sends
@@ -34,11 +34,23 @@ The prompts, in the order they can come, with the answer used by `--yes` (none: 
 | `wifi_setup` | confirm | USB, no `--wifi-ssid` | `false` (the Hub keeps its Wi-Fi) |
 | `wifi_ssid` | text | `wifi_setup` answered `true` | asked |
 | `wifi_password` | secret | a Wi-Fi network is set | asked |
-| `battery` | confirm | before `kernel6` | `true` |
+| `battery` | confirm | before `kernel6`; the label also says what goes from `/cache` | `true` |
 
-The `error.code` values: `known_hosts`, `host_key_changed`, `unknown_kernel`, `no_address`,
+The tools' own questions become prompts too: the script sends the answer to the tool, whose stdin carries nothing else. The label is the tool's question.
+
+| id | kind | asked by | `--yes` |
+| :--- | :--- | :--- | :--- |
+| `firmware_update` | confirm | the USB root tool: the Hub's firmware is not the latest official one (download and flash it first?) | asked |
+| `wifi_ssid`, `wifi_password` | text, secret | the USB root tool: the Hub is not on Wi-Fi and `wifi_setup` was `false` | asked |
+| `icons` | confirm | the deploy: no icon archive next to it (download Logitech's remote firmware and build it?) | `true` |
+| `fallback_wifi_ssid`, `fallback_wifi_password` | text, secret | the deploy: a Harmony Pro 2400 without a fallback Wi-Fi network (an empty SSID skips it) | asked |
+| `tool_confirm` | confirm | any other yes/no question of a tool | asked |
+
+On Windows a tool's password question reads the console, not stdin: give the Wi-Fi with `wifi_setup` instead.
+
+The `error.code` values: `no_ssh_client` (no `ssh`, `scp` or `ssh-keygen` in the PATH), `known_hosts`, `host_key_changed`, `unknown_kernel`, `no_address`,
 `root_failed`, `no_ssh`, `backup_failed`, `kernel6_required`, `kernel6_failed`, `deploy_missing`,
-`deploy_failed`, `verify_failed`; with status `cancelled`: `cancelled` (a prompt) and `interrupted`
+`deploy_failed`, `verify_failed`, `internal_error` (an unforeseen error; its traceback goes to stderr); with status `cancelled`: `cancelled` (a prompt) and `interrupted`
 (Ctrl+C).
 
 The steps run the existing tools, whose own output is shown on stderr and sent as `debug` lines of

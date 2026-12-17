@@ -789,17 +789,24 @@ class Installer:
         return True
 
 
+def cache_note(mode: str) -> str:
+    """What the install takes from /cache, for the question before it ("" when nothing)"""
+    if mode == OLD_LAYOUT:
+        return "Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back)."
+    if mode == STOCK:
+        return ("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
+                "Harmony-NG's files back).")
+    return ""
+
+
 def confirm_install(mode: str) -> None:
     print("WARNING: Powering off or disconnecting the Hub during kernel installation or its first")
     print("reboot can soft-brick the device and require serial UART recovery")
     print("(docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
     print("Strongly advised: only proceed when the Hub is powered from a battery-backed device")
     print("(such as a power bank or a laptop) until the installation and reboot finish.")
-    if mode == OLD_LAYOUT:
-        print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
-    elif mode == STOCK:
-        print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
-              "Harmony-NG's files back).")
+    if cache_note(mode):
+        print(cache_note(mode))
     try:
         ans = input("Is the Hub connected to a battery-backed power source and ready to continue? [y/N] ")
     except (EOFError, RuntimeError, OSError):

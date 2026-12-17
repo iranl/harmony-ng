@@ -2,18 +2,19 @@
 """Install Harmony-NG on a Harmony Hub with one command.
 
 Runs the existing tools one after the other, each as it runs on its own:
-  detect   USB (standard Hub) or LAN (Pro 2400, or a Hub USB does not see); a Hub that already
-           answers over SSH is inspected and the steps it has done are skipped
+  detect   USB (standard Hub) or LAN (Pro 2400, or a Hub USB does not see); a Hub whose address
+           is known and that already answers over SSH is inspected, and the root is skipped
   wifi     the Wi-Fi settings the USB root tool sends (asked here, never on the command line)
   root     tools/root_hub_usb.py, or tools/root_hub_lan.py <ip> --no-shell
   backup   the stock backup of /cache and /data, checked (the root tools take it; --backup-only
-           when it is missing). Nothing writes to the Hub before this step is done.
+           when it is missing). Nothing more is written to the Hub before this step is done.
   kernel6  tools/install_kernel6.py <ip> --no-deploy --yes (required on the stock kernel)
-  deploy   deploy_hub.py <ip>
+  deploy   deploy_hub.py <ip> --skip-kernel-check (the kernel6 step compared the system already)
   verify   hub_daemon runs and the web UI answers
 
 With --json, stdout carries the events of docs/INSTALL_HUB_EVENTS.md (one JSON object per line),
-prompts are answered on stdin, and everything else goes to stderr.
+prompts are answered on stdin, and everything else goes to stderr. The tools' own questions become
+prompts too (QUESTIONS).
 
 Usage:
     python tools/install_hub.py
@@ -29,10 +30,11 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
-import time
+import traceback
 import urllib.error
 import urllib.request
 from typing import IO, Any
@@ -45,10 +47,23 @@ import root_hub_usb  # noqa: E402
 import ssh_hostkeys  # noqa: E402
 
 STEPS = ("detect", "wifi", "root", "backup", "kernel6", "deploy", "verify")
-RERUN_HINT = "Run install_hub.py again: it checks the Hub and skips the steps already done."
 REPLY_LIMIT = 2048   # bytes of one reply in a debug line
 WEB_UI_PORT = 8089
-STOCK, KERNEL6 = "stock", "kernel6"
+SSH_CLIENT = ("ssh", "scp", "ssh-keygen")
+# the kernel, Harmony-NG on the stock kernel (root_hub_usb's check) and the partitions, in one call
+PROBE = root_hub_usb.HUB_STOCK_CHECK + "; cat /proc/mtd"
+
+# The tools' questions, as they wait for an answer on stdin: (the line, prompt id, kind, --yes answer;
+# None: asked all the same). With --json each becomes a prompt and its answer goes to the tool.
+QUESTIONS = (
+    (r"Download and install latest official firmware \(.*\) first\? \(y/N\): $", "firmware_update", "confirm", None),
+    (r"Download official remote firmware, extract .* now\? \[Y/n\] $", "icons", "confirm", True),
+    (r"Enter Wi-Fi SSID(?: \(2\.4 GHz\))?: $", "wifi_ssid", "text", None),
+    (r"Enter Wi-Fi password for '.*': $", "wifi_password", "secret", None),
+    (r"Enter fallback Wi-Fi SSID .*: $", "fallback_wifi_ssid", "text", None),
+    (r"Enter fallback Wi-Fi password .*: $", "fallback_wifi_password", "secret", None),
+    (r"(?:\[[yY]/[nN]\]|\([yY]/[nN]\):) ?$", "tool_confirm", "confirm", None),   # any other yes/no question
+)
 
 
 class Cancelled(Exception):
@@ -56,7 +71,7 @@ class Cancelled(Exception):
 
 
 class StepFailed(Exception):
-    def __init__(self, code: str, message: str, hint: str = RERUN_HINT):
+    def __init__(self, code: str, message: str, hint: str | None = None):   # None: run again
         super().__init__(message)
         self.code, self.message, self.hint = code, message, hint
 
@@ -146,6 +161,7 @@ class Ui:
         not asked: its answer is when_yes (None: asked all the same)."""
         if kind == "confirm" and self.assume_yes and when_yes is not None:
             return when_yes
+        label = redact(label, self.secrets)
         if self.json:
             return self._json_prompt(pid, kind, label, choices, default)
         return self._text_prompt(kind, label, choices, default)
@@ -204,11 +220,24 @@ class Ui:
             raise Cancelled("the input ended") from None
 
 
-def newest_stock_backup(folder: pathlib.Path, since: float) -> pathlib.Path | None:
-    """The newest stock_hub_backup_<date>.tar written after since that opens as a tar with
-    entries, or None"""
-    found = sorted((p for p in folder.glob("stock_hub_backup_*.tar")
-                    if p.name != "stock_hub_backup_latest.tar" and p.stat().st_mtime >= since),
+def stock_backups(folder: pathlib.Path) -> set[str]:
+    """The names of the dated stock backups in folder"""
+    return {p.name for p in folder.glob("stock_hub_backup_*.tar") if p.name != "stock_hub_backup_latest.tar"}
+
+
+def earlier_backup(folder: pathlib.Path) -> pathlib.Path | None:
+    """A stock backup taken before (the one restore_stock.py takes first), or None"""
+    for pattern in ("stock_hub_backup_latest.tar", "stock_hub_backup_*.tar", "golden_hub_backup*.tar"):
+        found = sorted(folder.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
+        if found:
+            return found[0]
+    return None
+
+
+def new_stock_backup(folder: pathlib.Path, before: set[str]) -> pathlib.Path | None:
+    """The newest stock_hub_backup_<date>.tar not in before (the names at the start) that opens as
+    a tar with entries, or None. Names, not times: a coarse or FAT clock dates a new file earlier."""
+    found = sorted((folder / n for n in stock_backups(folder) - before),
                    key=lambda p: p.stat().st_mtime, reverse=True)
     for p in found:
         try:
@@ -228,22 +257,29 @@ class Installer:
         self.ui = ui
         self.args = args
         self.ip: str | None = args.hub_ip
+        self.own_key = args.key or os.environ.get("SSH_KEY")   # the root tools authorize its .pub
         self.key = install_kernel6.find_key(args.key)
         self.method = ""                 # usb, lan, or ssh (the Hub already answers over SSH)
-        self.kernel = ""                 # STOCK or KERNEL6 once SSH answers
+        self.mode = ""                   # install_kernel6's STOCK, OLD_LAYOUT or CURRENT once SSH answers
+        self.not_stock = None            # why a stock-kernel Hub is no longer stock (Harmony-NG 3.x)
         self.wifi_ssid = args.wifi_ssid
         self.wifi_pass: str | None = None
+        self.folder = root_hub_usb.backup_folder()
+        self.backups_before = stock_backups(self.folder)
         self.backup: pathlib.Path | None = None
-        self.started = time.time()
         self.current = STEPS[0]
+        self.kernel_write = False        # install_kernel6.py has started: a stop there must not restart
 
     # ---- ways out -------------------------------------------------------------------------
     def run_tool(self, script: pathlib.Path, argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
-        """Run a tool; its output is shown as it comes (prompts included) and returned"""
+        """Run a tool; its output is shown as it comes and returned. Its questions go to the terminal,
+        or with --json become prompts (its stdin then carries only their answers; its own session
+        has no terminal, so getpass reads them too)."""
         self.ui.debug("tool", "$ " + " ".join([script.name, *argv]))
-        full_env = {**os.environ, "PYTHONUNBUFFERED": "1", **(env or {})}
+        full_env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", **(env or {})}
+        bridge = self.ui.json
         proc = subprocess.Popen([sys.executable, str(script), *argv], env=full_env,
-                                stdin=subprocess.DEVNULL if self.ui.json else None,
+                                stdin=subprocess.PIPE if bridge else None, start_new_session=bridge,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         chunks: list[bytes] = []
         pending = b""
@@ -251,19 +287,42 @@ class Installer:
         try:
             while data := os.read(proc.stdout.fileno(), 4096):
                 chunks.append(data)
-                text = data.decode("utf-8", "replace")
-                sink.write(redact(text, self.ui.secrets))
+                sink.write(redact(data.decode("utf-8", "replace"), self.ui.secrets))
                 sink.flush()
-                pending += data
-                *lines, pending = pending.split(b"\n")
+                *lines, pending = (pending + data).split(b"\n")
                 for ln in lines:
                     self.ui.debug("tool", ln.decode("utf-8", "replace").rstrip("\r"))
+                answer = self.answer(pending.decode("utf-8", "replace")) if bridge and pending else None
+                if answer is not None:
+                    self.ui.debug("tool", pending.decode("utf-8", "replace"))
+                    pending = b""
+                    try:
+                        proc.stdin.write(answer.encode("utf-8") + b"\n")
+                        proc.stdin.flush()
+                    except OSError:   # the tool ended meanwhile
+                        pass
+        except BaseException:
+            proc.kill()
+            raise
         finally:
             rc = proc.wait()
-            proc.stdout.close()
+            for f in (proc.stdout, proc.stdin):
+                if f:
+                    f.close()
         if pending:
             self.ui.debug("tool", pending.decode("utf-8", "replace"))
         return rc, b"".join(chunks).decode("utf-8", "replace")
+
+    def answer(self, line: str) -> str | None:
+        """What to send to a tool whose last line is one of QUESTIONS (asked as a prompt), else None"""
+        for pattern, pid, kind, when_yes in QUESTIONS:
+            if re.search(pattern, line):
+                value = self.ui.prompt(pid, kind, line.strip(), default="Y/n" in line if kind == "confirm" else None,
+                                       when_yes=when_yes)
+                if kind == "secret":
+                    self.ui.secrets.append(value)
+                return ("y" if value else "n") if kind == "confirm" else value
+        return None
 
     def ssh(self, command: str) -> subprocess.CompletedProcess[str]:
         """command run as root on the Hub, with install_kernel6's ssh options (the shared host key
@@ -278,7 +337,7 @@ class Installer:
         return res
 
     def web_ui_answers(self) -> bool:
-        url = f"http://{self.ip}:{WEB_UI_PORT}/"
+        url = f"http://{self.ip}:{WEB_UI_PORT}/app/"
         self.ui.debug("http", f"GET {url}")
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
@@ -295,10 +354,10 @@ class Installer:
 
     # ---- Hub state ------------------------------------------------------------------------
     def probe(self) -> bool:
-        """Whether root logs in over SSH; sets self.kernel. A changed host key stops until the user
-        decides."""
+        """Whether root logs in over SSH; sets self.mode and self.not_stock. A changed host key stops
+        until the user decides."""
         while True:
-            res = self.ssh("uname -r")
+            res = self.ssh(PROBE)
             if res.returncode == 0:
                 break
             if not ssh_hostkeys.is_host_key_failure(res.stderr):
@@ -307,18 +366,37 @@ class Installer:
                                   f"The SSH host key of {self.ip} changed (Hub rooted again, reset or replaced?). "
                                   "Forget the old key and trust the new one?", default=False, when_yes=None):
                 raise StepFailed("host_key_changed", f"The SSH host key of {self.ip} changed.",
-                                 f"Check that {self.ip} is your Hub, then run again and accept the new key "
-                                 "(or forget it with tools/backup_hub.py --reset-host-key).")
+                                 f"Check that {self.ip} is your Hub, then run {self.again()} again and accept "
+                                 "the new key (or forget it with tools/backup_hub.py --reset-host-key).")
             ssh_hostkeys.reset_host(self.ip)
-        rel = res.stdout.strip()
-        if rel.startswith("2."):
-            self.kernel = STOCK
-        elif "harmony" in rel:
-            self.kernel = KERNEL6
-        else:
-            raise StepFailed("unknown_kernel", f"{self.ip} runs kernel {rel or '(none)'}: not a Harmony Hub.",
-                             "Check the address (--hub-ip).")
+        rel = (res.stdout.split() or ["(none)"])[0]
+        try:
+            self.mode = install_kernel6.detect_mode(rel, res.stdout)
+        except SystemExit:
+            raise StepFailed("unknown_kernel", f"{self.ip} runs kernel {rel}: not a Harmony Hub.",
+                             "Check the address (--hub-ip).") from None
+        self.not_stock = root_hub_usb.hub_not_stock_reason(res.stdout) if self.stock else None
         return True
+
+    @property
+    def stock(self) -> bool:
+        return self.mode == install_kernel6.STOCK
+
+    def again(self) -> str:
+        """The command that resumes, with the address once it is known"""
+        return f"install_hub.py --hub-ip {self.ip}" if self.ip else "install_hub.py"
+
+    def rerun_hint(self) -> str:
+        if self.kernel_write and self.current == "kernel6":
+            return (f"Read the last lines of install_kernel6.py: when it says the kernel write failed, do not "
+                    f"restart the Hub and run {self.again()} again at once.")
+        if not self.ip:
+            return "Run install_hub.py again."
+        return f"Run {self.again()} again: it checks the Hub and skips the steps already done."
+
+    def pubkey(self) -> list[str]:
+        """--pubkey for the root tools when a key was chosen (--key, SSH_KEY): they authorize it"""
+        return ["--pubkey", f"{self.own_key}.pub"] if self.own_key else []
 
     # ---- steps ----------------------------------------------------------------------------
     def run(self) -> None:
@@ -333,19 +411,26 @@ class Installer:
                 raise StepFailed("no_address", "No Hub address was given.", "Give it with --hub-ip.")
         return self.ip
 
-    def step_detect(self) -> None:
-        self.ui.step("detect", "start", "Looking for the Hub")
-        if self.ip and self.probe():
-            self.method = "ssh"
-            what = "stock system, rooted" if self.kernel == STOCK else "Linux 6.18 system"
-            self.ui.step("detect", "done", f"Hub at {self.ip} answers over SSH ({what})")
-            return
+    def choose_method(self) -> str:
         self.method = self.args.method or self.ui.prompt(
             "method", "choice", "How is the Hub connected?", default="usb",
             choices=[{"value": "usb", "label": "USB cable (Harmony Hub)"},
                      {"value": "lan", "label": "Network only (Harmony Pro 2400, or a Hub USB does not see)"}])
-        if self.method == "lan":
+        return self.method
+
+    def step_detect(self) -> None:
+        self.ui.step("detect", "start", "Looking for the Hub")
+        if not self.ip and self.choose_method() == "lan":
             self.need_ip()
+        if self.ip and self.probe():
+            self.method = "ssh"
+            what = ("Linux 6.18 system" if not self.stock else
+                    "stock kernel, Harmony-NG 3.x" if self.not_stock else "stock system, rooted")
+            self.ui.step("detect", "done", f"Hub at {self.ip} answers over SSH ({what})")
+            return
+        if not self.method:
+            self.choose_method()
+        if self.method == "lan":
             self.ui.step("detect", "done", f"Hub on the network at {self.ip} (not rooted yet)")
         else:
             self.ui.step("detect", "done", "Hub on USB (the root tool finds it)")
@@ -373,64 +458,70 @@ class Installer:
             return
         self.ui.step("root", "start", "Rooting the Hub (SSH access, stock backup)")
         if self.method == "usb":
-            argv = [*(["--hub-ip", self.ip] if self.ip else []), *(["--wifi-ssid", self.wifi_ssid] if self.wifi_ssid else [])]
-            if self.ui.json or self.args.skip_fw_check:
-                argv.append("--skip-fw-check")
+            argv = [*(["--hub-ip", self.ip] if self.ip else []), *(["--wifi-ssid", self.wifi_ssid] if self.wifi_ssid else []),
+                    *self.pubkey(), *(["--skip-fw-check"] if self.args.skip_fw_check else [])]
             env = {root_hub_usb.WIFI_PASS_ENV: self.wifi_pass} if self.wifi_pass is not None else None
             rc, out = self.run_tool(HERE / "root_hub_usb.py", argv, env)
         else:
-            rc, out = self.run_tool(HERE / "root_hub_lan.py", [self.ip, "--no-shell"])
+            rc, out = self.run_tool(HERE / "root_hub_lan.py", [self.ip, "--no-shell", *self.pubkey()])
         if rc != 0:
             raise StepFailed("root_failed", f"The root tool stopped (exit status {rc}); see its output.",
-                             "Fix the cause it names, then run install_hub.py again.")
+                             f"Fix the cause it names, then run {self.again()} again.")
         found = re.findall(r"root@(\d{1,3}(?:\.\d{1,3}){3})", out)
         self.ip = found[-1] if found else self.ip
         self.need_ip()
+        self.key = self.key or install_kernel6.find_key(None)   # the key the root tool just made
         if not self.probe():
             raise StepFailed("no_ssh", f"The Hub was rooted, but root does not log in over SSH at {self.ip}.",
-                             f"Check that {self.ip} is the Hub's address, then run again with --hub-ip.")
+                             f"Check that {self.ip} is the Hub's address, then run {self.again()} again.")
         self.ui.step("root", "done", f"Root SSH works at {self.ip}")
 
     def step_backup(self) -> None:
-        folder = root_hub_usb.backup_folder()
-        if self.kernel != STOCK:
-            latest = folder / "stock_hub_backup_latest.tar"
-            if not latest.is_file():
-                self.ui.log("warn", f"No stock backup in {folder}: a return to stock needs the one taken at the "
-                                    "first install.")
-            self.ui.step("backup", "skipped", "The Hub no longer runs the stock system")
+        earlier = earlier_backup(self.folder)
+        if not self.stock or self.not_stock:
+            if not earlier:
+                self.ui.log("warn", f"No stock backup in {self.folder}: a return to stock needs the one taken at "
+                                    "the first install.")
+            self.ui.step("backup", "skipped", f"The Hub is no longer stock: "
+                         f"{self.not_stock or 'it runs the Linux 6.18 system'}")
+            return
+        if self.method == "ssh" and earlier:   # rooted earlier: a backup now may not be stock any more
+            self.backup = earlier
+            self.ui.log("warn", f"Rooted earlier: no new stock backup; the one kept is {earlier}")
+            self.ui.step("backup", "skipped", f"Taken before: {earlier}")
             return
         self.ui.step("backup", "start", "Stock backup of /cache and /data")
-        self.backup = newest_stock_backup(folder, self.started)
+        self.backup = new_stock_backup(self.folder, self.backups_before)
         if not self.backup:
             tool = ("root_hub_lan.py", [self.ip, "--backup-only"]) if self.method == "lan" else \
                    ("root_hub_usb.py", ["--backup-only", "--hub-ip", self.ip])
-            self.run_tool(HERE / tool[0], tool[1])
-            self.backup = newest_stock_backup(folder, self.started)
+            self.run_tool(HERE / tool[0], [*tool[1], *self.pubkey()])
+            self.backup = new_stock_backup(self.folder, self.backups_before)
         if not self.backup:
             raise StepFailed("backup_failed", "No verified stock backup: nothing more is written to the Hub.",
-                             "Fix the cause the backup names, then run install_hub.py again.")
+                             f"Fix the cause the backup names, then run {self.again()} again.")
         self.ui.step("backup", "done", f"Saved and checked: {self.backup}")
 
     def step_kernel6(self) -> None:
         if self.args.no_kernel6:
-            if self.kernel == STOCK:
+            if self.stock:
                 raise StepFailed("kernel6_required", "This Harmony-NG needs the Linux 6.18 system; the Hub runs the "
                                  "stock kernel.", "Run again without --no-kernel6.")
             self.ui.step("kernel6", "skipped", "--no-kernel6: the Hub keeps its 6.18 system")
             return
-        if not self.ui.prompt("battery", "confirm", "Is the Hub powered from a battery-backed source (power bank, "
-                              "laptop)? A power cut while the kernel is written can brick it.", default=False):
+        label = " ".join(filter(None, ("Is the Hub powered from a battery-backed source (power bank, laptop)? A power "
+                                       "cut while the kernel is written can brick it.",
+                                       install_kernel6.cache_note(self.mode))))
+        if not self.ui.prompt("battery", "confirm", label, default=False):
             raise Cancelled("battery")
-        what = "Switching to the Linux 6.18 system" if self.kernel == STOCK else "Updating the Linux 6.18 system"
+        what = "Switching to the Linux 6.18 system" if self.stock else "Updating the Linux 6.18 system"
         self.ui.step("kernel6", "start", what)
+        self.kernel_write = True
         rc, out = self.run_tool(HERE / "install_kernel6.py",
                                 [self.ip, "--no-deploy", "--yes", *(["--key", self.key] if self.key else [])])
         if rc != 0:
-            raise StepFailed("kernel6_failed", f"install_kernel6.py stopped (exit status {rc}); see its output.",
-                             "Read its last lines: when it says the kernel write failed, do not restart the Hub "
-                             "and run install_hub.py again at once.")
-        self.kernel = KERNEL6
+            raise StepFailed("kernel6_failed", f"install_kernel6.py stopped (exit status {rc}); see its output.")
+        self.mode = install_kernel6.CURRENT
         if "nothing to write" in out:
             self.ui.step("kernel6", "skipped", "The Hub already holds this kernel and root file system")
         else:
@@ -442,14 +533,18 @@ class Installer:
         if not tool:
             raise StepFailed("deploy_missing", "deploy_hub.py was not found next to the tools.",
                              "Run install_hub.py from the release bundle or the repository.")
-        rc, _ = self.run_tool(tool, [self.ip, *(["--key", self.key] if self.key else [])])
+        rc, _ = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else [])])
         if rc != 0:
             raise StepFailed("deploy_failed", f"deploy_hub.py stopped (exit status {rc}); see its output.")
         self.ui.step("deploy", "done", "Harmony-NG deployed")
 
     def step_verify(self) -> None:
         self.ui.step("verify", "start", "Checking the services and the web UI")
-        if not self.ssh("pidof hub_daemon").stdout.strip():
+        res = self.ssh("pidof hub_daemon")
+        if res.returncode == 255:
+            raise StepFailed("verify_failed", f"SSH to {self.ip} failed: the services could not be checked.",
+                             "Wait for the Hub to come back, then open the web UI in a browser.")
+        if not res.stdout.strip():
             raise StepFailed("verify_failed", "hub_daemon is not running.", "Check /tmp/harmony-init.log on the Hub.")
         if not self.web_ui_answers():
             raise StepFailed("verify_failed", f"The web UI does not answer on {self.ip}:{WEB_UI_PORT}.",
@@ -463,17 +558,24 @@ def install(ui: Ui, installer: Installer) -> int:
         installer.run()
     except StepFailed as e:
         ui.step(installer.current, "failed", e.message)
-        ui.result("failed", error={"step": installer.current, "code": e.code, "message": e.message, "hint": e.hint})
+        ui.result("failed", error={"step": installer.current, "code": e.code, "message": e.message,
+                                   "hint": e.hint or installer.rerun_hint()})
         return 1
     except Cancelled:
         ui.result("cancelled", error={"step": installer.current, "code": "cancelled",
-                                      "message": "Cancelled: nothing more was done.", "hint": RERUN_HINT})
+                                      "message": "Cancelled: nothing more was done.", "hint": installer.rerun_hint()})
         return 2
     except KeyboardInterrupt:
         ui.step(installer.current, "failed", "Interrupted")
         ui.result("cancelled", error={"step": installer.current, "code": "interrupted",
-                                      "message": "Interrupted.", "hint": RERUN_HINT})
+                                      "message": "Interrupted.", "hint": installer.rerun_hint()})
         return 2
+    except Exception as e:   # a bug or an unforeseen error: the result is still the last line
+        traceback.print_exc(file=ui.err)
+        ui.step(installer.current, "failed", f"Unexpected error: {e}")
+        ui.result("failed", error={"step": installer.current, "code": "internal_error",
+                                   "message": f"Unexpected error: {e}", "hint": installer.rerun_hint()})
+        return 1
     ip = installer.ip
     ui.result("ok", hub={"address": ip, "web_ui": f"http://{ip}:{WEB_UI_PORT}/app/"},
               backup=str(installer.backup) if installer.backup else None)
@@ -488,7 +590,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--key", "-k", help="SSH private key (default: SSH_KEY, else the newest ~/.ssh/harmony_owner_*)")
     p.add_argument("--no-kernel6", action="store_true", help="do not update the 6.18 system of a Hub that runs it")
     p.add_argument("--skip-fw-check", action="store_true", help="no Logitech firmware check in the USB root step")
-    p.add_argument("--yes", "-y", action="store_true", help="answer yes to the confirmations (battery power)")
+    p.add_argument("--yes", "-y", action="store_true",
+                   help="answer the confirmations (battery power yes, Wi-Fi kept, icons built); the host key and "
+                        "firmware questions are still asked")
     p.add_argument("--json", action="store_true", help="JSON events on stdout (docs/INSTALL_HUB_EVENTS.md)")
     p.add_argument("--verbose", "-v", action="store_true", help="print the commands and the Hub's answers to stderr")
     return p.parse_args(argv)
@@ -504,6 +608,13 @@ def json_stdout() -> IO[str]:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     ui = Ui(args.json, args.verbose, out=json_stdout() if args.json else None, assume_yes=args.yes)
+    missing = [t for t in SSH_CLIENT if not shutil.which(t)]
+    if missing:
+        ui.result("failed", error={"step": "detect", "code": "no_ssh_client",
+                                   "message": f"OpenSSH client not found: {', '.join(missing)}.",
+                                   "hint": "Install the OpenSSH client (Windows: Settings > Optional features "
+                                           "> OpenSSH Client), then run install_hub.py again."})
+        return 1
     problem = ssh_hostkeys.known_hosts_problem()
     if problem:
         ui.result("failed", error={"step": "detect", "code": "known_hosts", "message": problem,
