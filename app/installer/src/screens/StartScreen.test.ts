@@ -57,10 +57,30 @@ describe('StartScreen', () => {
     expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
   });
 
-  it('says that a stopped install resumes where it stopped', async () => {
+  it('promises skipped steps after a stop only when it knows the Hub', async () => {
     const { install } = await show();
     install.stopped = true;
-    expect(await screen.findByText(/already has are skipped/)).toBeInTheDocument();
+    expect(await screen.findByText('The install was stopped.')).toBeInTheDocument();
+    expect(screen.queryByText(/skips the steps/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use another Hub' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Hub the next run is given, and forgets it on request', async () => {
+    const { backend, install } = await show();
+    await install.start();
+    const error = { step: 'root' as const, code: 'interrupted', message: 'Interrupted.' };
+    backend.emit({
+      kind: 'event',
+      event: { type: 'result', status: 'cancelled', hub: { address: '10.0.0.99' }, error },
+    });
+    expect(await screen.findByText('Hub at 10.0.0.99')).toBeInTheDocument();
+    expect(
+      screen.getByText(/checks this Hub and skips the steps it already has/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Use another Hub' }));
+    expect(screen.queryByText('Hub at 10.0.0.99')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(backend.start).toHaveBeenLastCalledWith(READY.script, null, expect.any(Function));
   });
 
   it('shows what the installer said when it stopped, its hint included', async () => {
@@ -70,7 +90,7 @@ describe('StartScreen', () => {
       step: 'kernel6',
       code: 'interrupted',
       message: 'Interrupted.',
-      hint: 'Do not restart the Hub and run install_hub.py again at once.',
+      hint: 'Do not restart the Hub and run the install again at once.',
     };
     expect(await screen.findByText('Interrupted.')).toBeInTheDocument();
     expect(screen.getByText(/Do not restart the Hub/)).toBeInTheDocument();

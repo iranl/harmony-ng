@@ -24,7 +24,7 @@ const en = {
     python_too_old:
       'Python {version} is too old. Install Python 3.13 or newer from python.org, then open this app again.',
     begin: 'Start',
-    stopped: 'The install was stopped. Start again: the steps the Hub already has are skipped.',
+    stopped: 'The install was stopped.',
   },
   steps: {
     label: 'Install steps',
@@ -71,11 +71,16 @@ const en = {
   failed: {
     title: 'The install stopped',
     step: 'At the step {step}',
-    retry_hint: 'Retry runs the install again: the steps the Hub already has are skipped.',
+    retry_hint: 'Retry runs the install again.',
     invalid_line: 'The installer sent a line this app cannot read.',
     unsupported_version:
       'This installer is newer than this app. Use the app from the same Harmony-NG release.',
     no_result: 'The installer stopped without saying how the install ended.',
+  },
+  hub: {
+    address: 'Hub at {address}',
+    resume: 'The next run checks this Hub and skips the steps it already has.',
+    forget: 'Use another Hub',
   },
   log: {
     title: 'Debug log',

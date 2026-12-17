@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use hng_installer::contract::{
     AnswerValue, Event, LogLevel, LogSource, PromptEvent, PromptKind, Reply, ReplyError,
-    ResultEvent, ResultStatus, StepId, StepStatus,
+    ResultEvent, ResultStatus, StepEvent, StepId, StepStatus,
 };
 use hng_installer::locate::{ask_version, Python};
 use hng_installer::runner::{FailureCode, Installer, Launch, Output, ProcessInstaller, Run};
@@ -324,14 +324,23 @@ fn stops_at_an_invalid_line_and_logs_it() {
     assert!(detail.starts_with("invalid line"));
     // The fake sleeps after its bad line: SIGINT ends it, not the kill after the grace period.
     assert!(asked.elapsed() < Duration::from_secs(4));
-    assert!(fake.logged("refused line: Rooting the Hub..."));
+    // The log keeps the first 300 characters of the line.
+    let refused = fake
+        .run
+        .log()
+        .into_iter()
+        .find_map(|line| Some(line.split_once("refused line: ")?.1.to_owned()))
+        .expect("the refused line is logged");
+    assert_eq!(refused, format!("Rooting the Hub{} …", ".".repeat(285)));
     assert!(!fake.run.is_running());
 }
 
 #[test]
-fn lets_a_script_writing_the_hub_clean_up_after_a_refused_line() {
+fn lets_a_script_say_how_it_stopped_after_a_refused_line() {
     let fake = start("bad_line_in_deploy");
+    let asked = Instant::now();
     let outputs = fake.rest();
+    // The run fails on the refused line; what the script writes after it is no event.
     assert!(matches!(
         outputs.last(),
         Some(Output::Failure {
@@ -339,10 +348,21 @@ fn lets_a_script_writing_the_hub_clean_up_after_a_refused_line() {
             ..
         })
     ));
+    assert!(!outputs.iter().any(|output| matches!(
+        output,
+        Output::Event {
+            event: Event::Result(_)
+        }
+    )));
     assert!(fake.logged(r#"refused line: {"v": 1, "type": "prompt", "id": "icons""#));
-    // Its SIGINT handler ran: it was stopped as Cancel stops it, not killed.
+    // Its SIGINT handler ran to the end: stdout stayed open for its failed step and its result,
+    // and it ended by itself, not by the kill after the grace period.
     #[cfg(unix)]
-    assert!(fake.logged("interrupted (SIGINT)"));
+    {
+        assert!(fake.logged("interrupted (SIGINT)"));
+        assert!(fake.logged(r#""type": "result", "status": "cancelled""#));
+        assert!(asked.elapsed() < Duration::from_secs(4));
+    }
 }
 
 #[test]
@@ -453,6 +473,26 @@ fn shutdown_kills_a_script_that_ignores_sigint() {
     fake.run.shutdown();
     assert_eq!(fake.rest(), vec![Output::Stopped]);
     assert!(!fake.run.is_running());
+}
+
+/// Closing the app gives the script its grace period: its SIGINT handler runs.
+#[cfg(unix)]
+#[test]
+fn shutdown_lets_the_script_end_with_its_own_result() {
+    let fake = start("interrupted");
+    while !matches!(
+        fake.next(),
+        Output::Event {
+            event: Event::Step(StepEvent {
+                id: StepId::Kernel6,
+                ..
+            })
+        }
+    ) {}
+    fake.run.shutdown();
+    let outputs = fake.rest();
+    assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
+    assert!(fake.logged("interrupted (SIGINT)"));
 }
 
 #[test]

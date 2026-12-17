@@ -17,10 +17,21 @@ pub const MIN_PYTHON: (u32, u32) = (3, 13);
 pub const SCRIPT_ENV: &str = "HNG_INSTALL_HUB_SCRIPT";
 
 /// The script next to the app: `tools/install_hub.py` or `install_hub.py` in the app's folder,
-/// its parent, or the folder that holds the macOS `.app`. `appimage` is the AppImage file
-/// (`$APPIMAGE`), whose folder counts instead of the mount the binary runs from.
-pub fn find_script(app: &Path, appimage: Option<&Path>) -> Option<PathBuf> {
-    let start = appimage.unwrap_or(app);
+/// its parent, or the folder that holds the macOS `.app`. When the app runs from an AppImage, the
+/// AppImage file's folder counts instead of the mount the binary runs from.
+/// An AppImage, from its runtime's `$APPIMAGE` and `$APPDIR`.
+#[derive(Debug, Clone, Copy)]
+pub struct AppImage<'a> {
+    /// The AppImage file.
+    pub file: &'a Path,
+    /// Where it is mounted.
+    pub mount: &'a Path,
+}
+
+pub fn find_script(app: &Path, appimage: Option<AppImage>) -> Option<PathBuf> {
+    // $APPIMAGE is inherited by whatever an AppImage starts: it only counts for this app's own.
+    let own = appimage.filter(|appimage| app.starts_with(appimage.mount));
+    let start = own.map_or(app, |appimage| appimage.file);
     let folder = start.parent()?;
     let bundle_holder = start
         .ancestors()
@@ -230,10 +241,20 @@ mod tests {
         fs::write(shared.path().join(SCRIPT_NAME), "").unwrap();
         let app = shared.path().join(".mount_hng12345/usr/bin/hng-installer");
         let bundle = bundle();
-        let appimage = bundle.path().join("Harmony-NG_Installer.AppImage");
+        let file = bundle.path().join("Harmony-NG_Installer.AppImage");
+        let appimage = AppImage {
+            file: &file,
+            mount: &shared.path().join(".mount_hng12345"),
+        };
         assert_eq!(
-            find_script(&app, Some(&appimage)),
+            find_script(&app, Some(appimage)),
             Some(bundle.path().join("tools").join(SCRIPT_NAME))
+        );
+        // Started by another AppImage, which left its own $APPIMAGE: the app's folder counts.
+        let installed = shared.path().join("hng-installer");
+        assert_eq!(
+            find_script(&installed, Some(appimage)),
+            Some(shared.path().join(SCRIPT_NAME))
         );
     }
 

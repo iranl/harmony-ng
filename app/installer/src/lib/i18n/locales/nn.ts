@@ -21,8 +21,7 @@ const nn: InstallerCatalog = {
     python_too_old:
       'Python {version} er for gammal. Installer Python 3.13 eller nyare frå python.org, og opne denne appen på nytt.',
     begin: 'Start',
-    stopped:
-      'Installasjonen vart stoppa. Start på nytt: stega Huben allereie har, blir hoppa over.',
+    stopped: 'Installasjonen vart stoppa.',
   },
   steps: {
     label: 'Installasjonssteg',
@@ -69,12 +68,16 @@ const nn: InstallerCatalog = {
   failed: {
     title: 'Installasjonen stoppa',
     step: 'Ved steget {step}',
-    retry_hint:
-      'Prøv igjen køyrer installasjonen på nytt: stega Huben allereie har, blir hoppa over.',
+    retry_hint: 'Prøv igjen køyrer installasjonen på nytt.',
     invalid_line: 'Installasjonsprogrammet sende ei linje denne appen ikkje kan lese.',
     unsupported_version:
       'Dette installasjonsprogrammet er nyare enn denne appen. Bruk appen frå same Harmony-NG-utgåve.',
     no_result: 'Installasjonsprogrammet stoppa utan å seie korleis installasjonen enda.',
+  },
+  hub: {
+    address: 'Hub på {address}',
+    resume: 'Neste køyring sjekkar denne Huben og hoppar over stega han allereie har.',
+    forget: 'Bruk ein annan Hub',
   },
   log: {
     title: 'Feilsøkingslogg',

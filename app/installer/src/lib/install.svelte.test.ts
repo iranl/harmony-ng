@@ -162,25 +162,42 @@ describe('Install', () => {
     expect(backend.answer).toHaveBeenCalledWith({ id: 'method', cancel: true });
   });
 
-  it('names the Hub a run reached when it runs again', async () => {
+  it('names the Hub a failed or cancelled result named when it runs again', async () => {
     const backend = fakeBackend();
     const install = await started(backend);
     const error = { step: 'backup' as const, code: 'backup_failed', message: 'No space' };
-    backend.emit({
-      kind: 'event',
-      event: {
-        type: 'result',
-        status: 'failed',
-        hub: { address: '192.0.2.10', web_ui: 'http://192.0.2.10/app/' },
-        error,
-      },
-    });
+    // As install_hub.py names it once the address is known: without a web UI.
+    const hub = { address: '192.0.2.10' };
+    backend.emit({ kind: 'event', event: { type: 'result', status: 'failed', hub, error } });
+    expect(install.hubAddress).toBe('192.0.2.10');
     await install.start();
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
       '192.0.2.10',
       expect.any(Function),
     );
+    // A stop in kernel6 names the Hub as well.
+    install.forgetHub();
+    const stopped = { address: '192.0.2.20' };
+    backend.emit({ kind: 'event', event: { type: 'result', status: 'cancelled', hub: stopped } });
+    await install.start();
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      '192.0.2.20',
+      expect.any(Function),
+    );
+  });
+
+  it('forgets the Hub when asked, so the next run asks for it again', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    const error = { step: 'root' as const, code: 'no_ssh', message: 'No SSH at 10.0.0.99' };
+    const hub = { address: '10.0.0.99' };
+    backend.emit({ kind: 'event', event: { type: 'result', status: 'failed', hub, error } });
+    install.forgetHub();
+    expect(install.hubAddress).toBeNull();
+    await install.start();
+    expect(backend.start).toHaveBeenLastCalledWith(READY.script, null, expect.any(Function));
   });
 
   it('runs again without naming a Hub when no result named one', async () => {

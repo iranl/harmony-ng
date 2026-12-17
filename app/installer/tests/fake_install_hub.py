@@ -54,6 +54,8 @@ class Failed(Exception):
 
 
 current = "detect"
+# The Hub's address once the run knows it: install_hub.py names it in every result from then on.
+known = None
 
 
 def send(event_type, **fields):
@@ -93,6 +95,11 @@ def ask(prompt_id, kind, label, **extra):
     return answer["value"]
 
 
+def know(address):
+    global known
+    known = address
+
+
 def skip_done(steps):
     for step_id in steps:
         step(step_id, "skipped", "Already done on this Hub")
@@ -112,6 +119,8 @@ def detect():
             {"value": "lan", "label": "Network only (Harmony Pro 2400)"},
         ],
     )
+    if method == "lan":
+        know(HUB)
     step("detect", "done", "Hub on USB" if method == "usb" else f"Hub on the network at {HUB}")
 
 
@@ -131,6 +140,8 @@ def root_and_backup():
     debug("tool", "root_hub_usb.py: loading the root image")
     debug("ssh", "$ cat /etc/version")
     reply("4.15.250")
+    # A Hub rooted over USB joins the network: from here the script knows its address.
+    know(HUB)
     step("root", "done", "Root shell open")
     step("backup", "start", "Saving the stock firmware")
     debug("ssh", "$ cat /proc/mtd")
@@ -164,6 +175,7 @@ def kernel6_deploy_verify():
 
 
 def play(scenario, hub_ip):
+    know(hub_ip)
     if scenario == "ok":
         detect()
         wifi()
@@ -189,13 +201,14 @@ def play(scenario, hub_ip):
         skip_done(["wifi", "root", "backup"])
         kernel6_deploy_verify()
     elif scenario == "kernel6_required":
-        step("detect", "done", "Hub on USB")
+        know(HUB)
+        step("detect", "done", f"Hub at {HUB} answers over SSH")
         skip_done(["wifi", "root", "backup"])
         step("kernel6", "start", "Checking the kernel")
         raise Failed(
             "kernel6_required",
             "This Harmony-NG needs the Linux 6.18 system; the Hub runs the stock kernel.",
-            "Run the install again without --no-kernel6.",
+            "Run the install again with the Linux 6.18 system.",
         )
     elif scenario == "tool_confirm":
         # A yes/no question a tool asked, relayed by the script.
@@ -221,6 +234,7 @@ def play(scenario, hub_ip):
         send("log", level="error", source="tool", message="ssh: command not found")
         raise Failed("no_ssh_client", "This computer has no SSH client.", "Install OpenSSH, then run the install again.")
     elif scenario == "interrupted":
+        know(HUB)
         step("detect", "done", f"Hub at {HUB} answers over SSH")
         skip_done(["wifi", "root", "backup"])
         step("kernel6", "start", "Switching to the Linux 6.18 system")
@@ -231,6 +245,7 @@ def play(scenario, hub_ip):
         step("detect", "start", "Looking for the Hub")
         time.sleep(60)
     elif scenario == "bad_line_in_deploy":
+        know(HUB)
         step("detect", "done", f"Hub at {HUB} answers over SSH")
         skip_done(["wifi", "root", "backup", "kernel6"])
         step("deploy", "start", "Copying Harmony-NG to the Hub")
@@ -244,7 +259,8 @@ def play(scenario, hub_ip):
         time.sleep(60)
     elif scenario == "invalid_line":
         step("detect", "start", "Looking for the Hub")
-        print("Rooting the Hub...", flush=True)
+        # Longer than the part of a refused line the app logs.
+        print("Rooting the Hub" + "." * 400, flush=True)
         time.sleep(30)
     elif scenario == "unknown_version":
         print(json.dumps({"v": 2, "type": "step", "id": "detect", "status": "start"}), flush=True)
@@ -255,6 +271,19 @@ def play(scenario, hub_ip):
     elif scenario == "hang":
         step("detect", "start", "Looking for the Hub")
         time.sleep(60)
+
+
+def rerun_hint():
+    """How to go on, as install_hub.py --json words it: no command, the skip only with an address."""
+    if current == "kernel6":
+        return ("Read the last lines of the log: when it says the kernel write failed, do not restart the Hub "
+                "and run the install again at once.")
+    return "Run the install again: it checks the Hub and skips the steps already done." if known else "Run the install again."
+
+
+def named():
+    """The Hub of a failed or cancelled result: its address alone, once known."""
+    return {"hub": {"address": known}} if known else {}
 
 
 def main():
@@ -268,29 +297,23 @@ def main():
     parser.add_argument("--hub-ip")
     args = parser.parse_args()
     print(f"fake install_hub: scenario {args.scenario}, hub-ip {args.hub_ip}", file=sys.stderr)
-    # The rest of the run, as install_hub.py words it in its hints.
-    again = "Run install_hub.py again: it checks the Hub and skips the steps already done."
     try:
         play(args.scenario, args.hub_ip)
     except Failed as error:
         step(current, "failed", error.message)
-        send("result", status="failed", hub={"address": HUB, "web_ui": f"http://{HUB}/app/"},
+        send("result", status="failed", **named(),
              error={"step": current, "code": error.code, "message": error.message, "hint": error.hint})
         return 1
     except Cancelled:
-        send("result", status="cancelled",
-             error={"step": current, "code": "cancelled", "message": "Cancelled: nothing more was done.", "hint": again})
+        send("result", status="cancelled", **named(),
+             error={"step": current, "code": "cancelled", "message": "Cancelled: nothing more was done.", "hint": rerun_hint()})
         return 2
     except KeyboardInterrupt:
-        print("fake install_hub: interrupted (SIGINT)", file=sys.stderr)
-        hint = (
-            "Read the last lines of install_kernel6.py: when it says the kernel write failed, do not restart the Hub."
-            if current == "kernel6"
-            else again
-        )
         step(current, "failed", "Interrupted")
-        send("result", status="cancelled",
-             error={"step": current, "code": "interrupted", "message": "Interrupted.", "hint": hint})
+        # After a stdout write, so a test that finds this line knows the script could still write.
+        print("fake install_hub: interrupted (SIGINT)", file=sys.stderr)
+        send("result", status="cancelled", **named(),
+             error={"step": current, "code": "interrupted", "message": "Interrupted.", "hint": rerun_hint()})
         return 2
     send(
         "result",

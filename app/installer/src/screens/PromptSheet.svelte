@@ -20,13 +20,22 @@
 
   let value = $state<string | number | undefined>();
   let missingChoice = $state(false);
+  let noButton = $state<HTMLButtonElement>();
 
   // A new prompt starts from its default; a secret is never kept once sent.
   $effect.pre(() => {
-    // A confirm's default (a boolean) only says which answer is offered first.
+    // A confirm's default is a boolean: see the focus below.
     const offered = typeof prompt.default === 'string' ? prompt.default : undefined;
     value = offered ?? (prompt.kind === 'choice' ? undefined : '');
     missingChoice = false;
+  });
+
+  // A confirm offers its default first: Enter answers Yes only when the default is yes. This
+  // runs after the sheet has focused its first button (No), and again for each new prompt.
+  $effect(() => {
+    if (prompt.kind !== 'confirm' || !noButton) return;
+    const yes = noButton.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    (prompt.default === true ? yes : noButton)?.focus();
   });
 
   const options = $derived(
@@ -77,7 +86,11 @@
   {/if}
   {#snippet actions()}
     {#if prompt.kind === 'confirm'}
-      <Button variant="outlined" onclick={() => onreply({ id: prompt.id, value: false })}>
+      <Button
+        variant="outlined"
+        bind:element={noButton}
+        onclick={() => onreply({ id: prompt.id, value: false })}
+      >
         {ti('prompt.no')}
       </Button>
     {/if}

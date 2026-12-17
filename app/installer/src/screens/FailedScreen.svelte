@@ -6,6 +6,7 @@
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
   import { failureText, stepLabel } from '../lib/messages';
+  import KnownHub from './KnownHub.svelte';
 
   interface Props {
     install: Install;
@@ -34,6 +35,7 @@
   <p class="detail">{detail}</p>
 {/if}
 <p class="retry-hint">{ti('failed.retry_hint')}</p>
+<KnownHub {install} />
 
 <div class="actions">
   <Button

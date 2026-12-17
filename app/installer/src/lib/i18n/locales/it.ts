@@ -21,8 +21,7 @@ const it: InstallerCatalog = {
     python_too_old:
       'Python {version} è troppo vecchio. Installa Python 3.13 o più recente da python.org, poi riapri questa app.',
     begin: 'Inizia',
-    stopped:
-      'L’installazione è stata interrotta. Ricomincia: i passaggi che l’Hub ha già vengono saltati.',
+    stopped: 'L’installazione è stata interrotta.',
   },
   steps: {
     label: 'Passaggi dell’installazione',
@@ -69,14 +68,18 @@ const it: InstallerCatalog = {
   failed: {
     title: 'L’installazione si è interrotta',
     step: 'Al passaggio {step}',
-    retry_hint:
-      'Riprova esegue di nuovo l’installazione: i passaggi che l’Hub ha già vengono saltati.',
+    retry_hint: 'Riprova esegue di nuovo l’installazione.',
     invalid_line:
       'Il programma di installazione ha inviato una riga che questa app non sa leggere.',
     unsupported_version:
       'Questo programma di installazione è più recente di questa app. Usa l’app della stessa release di Harmony-NG.',
     no_result:
       'Il programma di installazione si è fermato senza dire come è finita l’installazione.',
+  },
+  hub: {
+    address: 'Hub all’indirizzo {address}',
+    resume: 'La prossima esecuzione controlla questo Hub e salta i passaggi che ha già.',
+    forget: 'Usa un altro Hub',
   },
   log: {
     title: 'Registro di debug',

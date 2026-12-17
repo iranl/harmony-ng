@@ -85,6 +85,39 @@ describe('PromptSheet', () => {
     expect(onreply).toHaveBeenLastCalledWith({ id: 'deploy', value: true });
   });
 
+  it("offers a confirm's default first, so Enter gives the installer's own answer", async () => {
+    const { onreply, view } = show({
+      id: 'icons',
+      kind: 'confirm',
+      label: 'Icons?',
+      default: true,
+    });
+    expect(screen.getByRole('button', { name: 'Yes' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(onreply).toHaveBeenLastCalledWith({ id: 'icons', value: true });
+    // The next confirm moves the focus to its own default; with none, No comes first.
+    await view.rerender({
+      prompt: { type: 'prompt', id: 'battery', kind: 'confirm', label: 'Battery?', default: false },
+    });
+    expect(screen.getByRole('button', { name: 'No' })).toHaveFocus();
+    await view.rerender({
+      prompt: {
+        type: 'prompt',
+        id: 'tool_confirm',
+        kind: 'confirm',
+        label: 'Keep?',
+        default: true,
+      },
+    });
+    expect(screen.getByRole('button', { name: 'Yes' })).toHaveFocus();
+    await view.rerender({
+      prompt: { type: 'prompt', id: 'wifi_setup', kind: 'confirm', label: 'Wi-Fi?' },
+    });
+    expect(screen.getByRole('button', { name: 'No' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(onreply).toHaveBeenLastCalledWith({ id: 'wifi_setup', value: false });
+  });
+
   it('cancels the prompt when the sheet is closed or Escape is pressed', async () => {
     const { onreply } = show({ id: 'wifi_ssid', kind: 'text', label: 'Network name' });
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));

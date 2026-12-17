@@ -21,8 +21,7 @@ const fr: InstallerCatalog = {
     python_too_old:
       'Python {version} est trop ancien. Installez Python 3.13 ou plus récent depuis python.org, puis rouvrez cette app.',
     begin: 'Commencer',
-    stopped:
-      'L’installation a été arrêtée. Recommencez : les étapes déjà faites sur le Hub sont ignorées.',
+    stopped: 'L’installation a été arrêtée.',
   },
   steps: {
     label: 'Étapes de l’installation',
@@ -69,12 +68,16 @@ const fr: InstallerCatalog = {
   failed: {
     title: 'L’installation s’est arrêtée',
     step: 'À l’étape {step}',
-    retry_hint:
-      'Réessayer relance l’installation : les étapes déjà faites sur le Hub sont ignorées.',
+    retry_hint: 'Réessayer relance l’installation.',
     invalid_line: 'L’installateur a envoyé une ligne que cette app ne sait pas lire.',
     unsupported_version:
       'Cet installateur est plus récent que cette app. Utilisez l’app de la même version de Harmony-NG.',
     no_result: 'L’installateur s’est arrêté sans dire comment l’installation s’est terminée.',
+  },
+  hub: {
+    address: 'Hub à l’adresse {address}',
+    resume: 'La prochaine exécution vérifie ce Hub et ignore les étapes déjà faites.',
+    forget: 'Utiliser un autre Hub',
   },
   log: {
     title: 'Journal de débogage',

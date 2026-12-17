@@ -21,7 +21,7 @@ const es: InstallerCatalog = {
     python_too_old:
       'Python {version} es demasiado antiguo. Instale Python 3.13 o posterior desde python.org y vuelva a abrir esta app.',
     begin: 'Empezar',
-    stopped: 'La instalación se detuvo. Empiece de nuevo: los pasos que el Hub ya tiene se omiten.',
+    stopped: 'La instalación se detuvo.',
   },
   steps: {
     label: 'Pasos de la instalación',
@@ -68,12 +68,16 @@ const es: InstallerCatalog = {
   failed: {
     title: 'La instalación se detuvo',
     step: 'En el paso {step}',
-    retry_hint:
-      'Reintentar vuelve a ejecutar la instalación: los pasos que el Hub ya tiene se omiten.',
+    retry_hint: 'Reintentar vuelve a ejecutar la instalación.',
     invalid_line: 'El instalador envió una línea que esta app no puede leer.',
     unsupported_version:
       'Este instalador es más reciente que esta app. Use la app de la misma versión de Harmony-NG.',
     no_result: 'El instalador se detuvo sin decir cómo terminó la instalación.',
+  },
+  hub: {
+    address: 'Hub en {address}',
+    resume: 'La próxima ejecución revisa este Hub y omite los pasos que ya tiene.',
+    forget: 'Usar otro Hub',
   },
   log: {
     title: 'Registro de depuración',

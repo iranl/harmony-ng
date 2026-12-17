@@ -21,8 +21,7 @@ const de: InstallerCatalog = {
     python_too_old:
       'Python {version} ist zu alt. Installieren Sie Python 3.13 oder neuer von python.org und öffnen Sie diese App erneut.',
     begin: 'Starten',
-    stopped:
-      'Die Installation wurde angehalten. Starten Sie erneut: Schritte, die der Hub schon hat, werden übersprungen.',
+    stopped: 'Die Installation wurde angehalten.',
   },
   steps: {
     label: 'Installationsschritte',
@@ -69,12 +68,16 @@ const de: InstallerCatalog = {
   failed: {
     title: 'Die Installation wurde angehalten',
     step: 'Beim Schritt {step}',
-    retry_hint:
-      'Erneut versuchen startet die Installation neu: Schritte, die der Hub schon hat, werden übersprungen.',
+    retry_hint: 'Erneut versuchen startet die Installation neu.',
     invalid_line: 'Der Installer hat eine Zeile gesendet, die diese App nicht lesen kann.',
     unsupported_version:
       'Dieser Installer ist neuer als diese App. Verwenden Sie die App aus demselben Harmony-NG-Release.',
     no_result: 'Der Installer wurde beendet, ohne zu melden, wie die Installation ausging.',
+  },
+  hub: {
+    address: 'Hub unter {address}',
+    resume: 'Der nächste Lauf prüft diesen Hub und überspringt die Schritte, die er schon hat.',
+    forget: 'Anderen Hub verwenden',
   },
   log: {
     title: 'Debug-Protokoll',

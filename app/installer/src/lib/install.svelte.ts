@@ -101,8 +101,8 @@ export class Install {
   log = $state.raw<LogEntry[]>([]);
   /** What the open "Stop the install?" dialog does when confirmed. */
   #stopAction: StopAction | null = null;
-  /** The Hub an earlier run reached, so a new run can inspect it and resume. */
-  #hubAddress: string | null = null;
+  /** The Hub an earlier run named, so a new run can inspect it and resume. */
+  #hubAddress = $state<string | null>(null);
   #nextLogId = 0;
 
   readonly running = $derived(this.screen === 'run');
@@ -117,6 +117,11 @@ export class Install {
   readonly finishedSteps = $derived(
     this.steps.filter((step) => step.state === 'done' || step.state === 'skipped').length,
   );
+
+  /** The Hub the next run is given: the address the last result named, until the user forgets it. */
+  get hubAddress(): string | null {
+    return this.#hubAddress;
+  }
 
   readonly #backend: Backend;
   readonly #now: () => number;
@@ -140,7 +145,7 @@ export class Install {
   }
 
   /**
-   * Starts a run, or runs again after a failure. The Hub an earlier run reached is named to the
+   * Starts a run, or runs again after a failure. The Hub an earlier run named is given to the
    * installer, which then skips the steps already done on it.
    */
   async start(): Promise<void> {
@@ -163,6 +168,11 @@ export class Install {
     } finally {
       this.starting = false;
     }
+  }
+
+  /** "Use another Hub": the next run asks for the Hub again (the address may have been mistyped). */
+  forgetHub(): void {
+    this.#hubAddress = null;
   }
 
   receive(output: Output): void {

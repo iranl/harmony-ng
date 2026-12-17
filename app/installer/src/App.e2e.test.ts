@@ -104,8 +104,8 @@ const FAIL_ROOT: Scenario = [
         message: 'The Hub did not answer on USB.',
         hint: 'Unplug the Hub, wait 10 seconds, plug it in again and retry.',
       },
-      // The address the run reached, so a retry can name the Hub.
-      hub: { address: '192.0.2.10', web_ui: 'http://192.0.2.10/app/' },
+      // The address the run reached, so a retry can name the Hub; the web UI only comes with ok.
+      hub: { address: '192.0.2.10' },
     }),
   ],
 ];
@@ -140,7 +140,7 @@ const KERNEL6_REQUIRED: Scenario = [
         step: 'kernel6',
         code: 'kernel6_required',
         message: 'Harmony-NG needs the Linux 6.18 system on this Hub.',
-        hint: 'Run the install again without --no-kernel6.',
+        hint: 'Run the install again with the Linux 6.18 system.',
       },
     }),
   ],
@@ -247,7 +247,7 @@ function mockBackend(...runs: Scenario[]): Ipc {
               step: 'wifi' as const,
               code: 'cancelled',
               message: 'Cancelled: nothing more was done.',
-              hint: 'Run install_hub.py again: it checks the Hub and skips the steps already done.',
+              hint: 'Run the install again.',
             };
             queueMicrotask(() =>
               channel?.onmessage(ev({ type: 'result', status: 'cancelled', error })),
@@ -358,12 +358,28 @@ describe('the installer window', () => {
     expect(within(steps).getByText('60%')).toBeInTheDocument();
   });
 
+  it('retries without the Hub once the user says to use another one', async () => {
+    const ipc = mockBackend(FAIL_ROOT, RESUME);
+    await startInstall();
+    expect(await screen.findByText('Hub at 192.0.2.10')).toBeInTheDocument();
+    expect(screen.getByText('Retry runs the install again.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Use another Hub' }));
+    expect(screen.queryByText('Hub at 192.0.2.10')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Installing Harmony-NG' }),
+    ).toBeInTheDocument();
+    expect(commands(ipc, 'start')).toMatchObject([{ hubIp: null }, { hubIp: null }]);
+  });
+
   it('lists Linux 6.18 before the deploy, and says when a Hub needs it', async () => {
     mockBackend(KERNEL6_REQUIRED);
     await startInstall();
     expect(await screen.findByRole('heading', { name: 'The install stopped' })).toBeInTheDocument();
     expect(screen.getByText('At the step Linux 6.18 system')).toBeInTheDocument();
-    expect(screen.getByText('Run the install again without --no-kernel6.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Run the install again with the Linux 6.18 system.'),
+    ).toBeInTheDocument();
   });
 
   it('lists the steps in the order the installer runs them', async () => {
@@ -450,10 +466,12 @@ describe('the installer window', () => {
     await userEvent.keyboard('{Escape}');
 
     expect(ipc.replies.at(-1)).toEqual({ id: 'wifi_setup', cancel: true });
-    expect(await screen.findByText(/already has are skipped/)).toBeInTheDocument();
+    expect(await screen.findByText('The install was stopped.')).toBeInTheDocument();
+    // Stopped before the Hub's address was known: no promise of skipped steps.
+    expect(screen.queryByText(/skips the steps/)).not.toBeInTheDocument();
     // What the installer said when it stopped is shown too.
     expect(await screen.findByText('Cancelled: nothing more was done.')).toBeInTheDocument();
-    expect(screen.getByText(/skips the steps already done/)).toBeInTheDocument();
+    expect(screen.getByText('Run the install again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
   });
 
@@ -483,7 +501,9 @@ describe('the installer window', () => {
     // the run cleanly.
     await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
     expect(ipc.replies.at(-1)).toEqual({ id: 'method', cancel: true });
-    expect(await screen.findByText(/already has are skipped/)).toBeInTheDocument();
+    expect(await screen.findByText('The install was stopped.')).toBeInTheDocument();
+    // Stopped before the Hub's address was known: no promise of skipped steps.
+    expect(screen.queryByText(/skips the steps/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });

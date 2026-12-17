@@ -21,8 +21,7 @@ const nl: InstallerCatalog = {
     python_too_old:
       'Python {version} is te oud. Installeer Python 3.13 of nieuwer via python.org en open deze app opnieuw.',
     begin: 'Starten',
-    stopped:
-      'De installatie is gestopt. Start opnieuw: de stappen die de Hub al heeft, worden overgeslagen.',
+    stopped: 'De installatie is gestopt.',
   },
   steps: {
     label: 'Installatiestappen',
@@ -69,12 +68,16 @@ const nl: InstallerCatalog = {
   failed: {
     title: 'De installatie is gestopt',
     step: 'Bij de stap {step}',
-    retry_hint:
-      'Opnieuw proberen voert de installatie opnieuw uit: de stappen die de Hub al heeft, worden overgeslagen.',
+    retry_hint: 'Opnieuw proberen voert de installatie opnieuw uit.',
     invalid_line: 'Het installatieprogramma stuurde een regel die deze app niet kan lezen.',
     unsupported_version:
       'Dit installatieprogramma is nieuwer dan deze app. Gebruik de app uit dezelfde Harmony-NG-release.',
     no_result: 'Het installatieprogramma stopte zonder te melden hoe de installatie afliep.',
+  },
+  hub: {
+    address: 'Hub op {address}',
+    resume: 'De volgende run controleert deze Hub en slaat de stappen over die hij al heeft.',
+    forget: 'Een andere Hub gebruiken',
   },
   log: {
     title: 'Foutopsporingslogboek',

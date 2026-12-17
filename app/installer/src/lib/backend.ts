@@ -67,7 +67,7 @@ export interface ResultError {
 export interface ResultEvent {
   type: 'result';
   status: 'ok' | 'failed' | 'cancelled';
-  hub?: { address: string; web_ui: string };
+  hub?: { address: string; web_ui?: string };
   backup?: string;
   error?: ResultError;
 }

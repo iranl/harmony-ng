@@ -161,12 +161,17 @@ impl Installer for ProcessInstaller {
 
         let reader = Arc::clone(&run);
         thread::spawn(move || {
-            let ending = reader.read_events(stdout, &mut sink);
+            let mut stdout = lines(stdout);
+            let ending = reader.read_events(&mut stdout, &mut sink);
             if matches!(ending, Ending::Refused(_)) {
-                // Stopped as Cancel stops it, so a script writing to the Hub can clean up.
+                // Stopped as Cancel stops it. stdout stays open, so the script can still say how
+                // it stopped: those lines go to the log only, as the run has already failed.
                 signal(reader.pid, false);
                 let run = Arc::clone(&reader);
                 thread::spawn(move || run.kill_after(GRACE));
+                for line in stdout {
+                    lock(&reader.session).record_text(&String::from_utf8_lossy(&line));
+                }
             }
             let status = child.wait();
             reader.ended.store(true, Ordering::SeqCst);
@@ -211,8 +216,8 @@ struct ProcessRun {
 }
 
 impl ProcessRun {
-    fn read_events(&self, stdout: impl Read, sink: &mut Sink) -> Ending {
-        for line in lines(stdout) {
+    fn read_events(&self, stdout: &mut impl Iterator<Item = Vec<u8>>, sink: &mut Sink) -> Ending {
+        for line in stdout {
             let parsed = std::str::from_utf8(&line)
                 .map_err(|_| LineError::Invalid("not UTF-8".into()))
                 .and_then(parse_line);

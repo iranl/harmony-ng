@@ -13,4 +13,4 @@
 {"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[-] Error: Harmony Hub not detected on USB."}
 {"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "    Ensure the Hub is connected via micro-USB and powered ON."}
 {"v": 1, "type": "step", "id": "root", "status": "failed", "message": "The root tool stopped (exit status 1); see its output."}
-{"v": 1, "type": "result", "status": "failed", "error": {"step": "root", "code": "root_failed", "message": "The root tool stopped (exit status 1); see its output.", "hint": "Fix the cause it names, then run install_hub.py again."}}
+{"v": 1, "type": "result", "status": "failed", "error": {"step": "root", "code": "root_failed", "message": "The root tool stopped (exit status 1); see its output.", "hint": "Fix the cause it names, then run the install again."}}

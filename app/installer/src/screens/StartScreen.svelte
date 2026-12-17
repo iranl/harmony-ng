@@ -8,6 +8,7 @@
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
   import { actionErrorText } from '../lib/messages';
+  import KnownHub from './KnownHub.svelte';
 
   interface Props {
     install: Install;
@@ -32,6 +33,7 @@
   {/if}
   <Banner message={ti('start.stopped')} />
 {/if}
+<KnownHub {install} />
 {#if install.startError}
   <Banner tone="error" message={actionErrorText(install.startError)} />
 {/if}

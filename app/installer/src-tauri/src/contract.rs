@@ -115,7 +115,9 @@ pub enum ResultStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HubAddress {
     pub address: String,
-    pub web_ui: String,
+    /// Only with `ok`: failed and cancelled results name the Hub by its address alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_ui: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,6 +208,17 @@ fn check(event: &Event) -> Result<(), &'static str> {
             if result.status == ResultStatus::Failed && result.error.is_none() =>
         {
             Err("a failed result has no \"error\"")
+        }
+        // The done screen opens the web UI.
+        Event::Result(result)
+            if result.status == ResultStatus::Ok
+                && result
+                    .hub
+                    .as_ref()
+                    .and_then(|hub| hub.web_ui.as_ref())
+                    .is_none() =>
+        {
+            Err("an \"ok\" result has no \"hub.web_ui\"")
         }
         _ => Ok(()),
     }
@@ -352,7 +365,7 @@ mod tests {
         let Event::Result(result) = result else {
             panic!("not a result")
         };
-        assert_eq!(result.hub.unwrap().web_ui, "http://h/app/");
+        assert_eq!(result.hub.unwrap().web_ui.as_deref(), Some("http://h/app/"));
         assert_eq!(result.backup.as_deref(), Some("/b"));
     }
 
@@ -389,6 +402,8 @@ mod tests {
             r#"{"v":1,"type":"prompt","id":"p","kind":"secret","label":"l","default":"hunter2"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l","choices":[{"value":"usb","label":"U"}],"default":"lan"}"#,
             r#"{"v":1,"type":"result","status":"failed"}"#,
+            r#"{"v":1,"type":"result","status":"ok","hub":{"address":"h"}}"#,
+            r#"{"v":1,"type":"result","status":"ok"}"#,
             r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,
             r#"{"v":1,"type":"log","level":"debug","source":"serial","message":"m"}"#,
         ] {
@@ -407,6 +422,11 @@ mod tests {
         assert!(parse_line(no_percent).is_ok());
         let cancelled = r#"{"v":1,"type":"result","status":"cancelled"}"#;
         assert!(parse_line(cancelled).is_ok());
+        // Once the address is known, failed and cancelled results name the Hub without a web UI.
+        let failed = r#"{"v":1,"type":"result","status":"failed","hub":{"address":"h"},"error":{"step":"kernel6","code":"kernel6_failed","message":"m"}}"#;
+        assert!(parse_line(failed).is_ok());
+        let stopped = r#"{"v":1,"type":"result","status":"cancelled","hub":{"address":"h"}}"#;
+        assert!(parse_line(stopped).is_ok());
         // As install_hub.py sends them: a boolean default for a confirm, a value for a choice.
         let confirm = r#"{"v":1,"type":"prompt","id":"battery","kind":"confirm","label":"l","default":false}"#;
         assert!(parse_line(confirm).is_ok());
@@ -414,11 +434,13 @@ mod tests {
         assert!(parse_line(text).is_ok());
     }
 
-    /// Lines `tools/install_hub.py --json` wrote (#712 at 3da1f89d), recorded with no network
-    /// and no Hub on USB: the USB path to the failed root step, and the LAN path to the root tool.
-    const RECORDED: [&str; 2] = [
+    /// Lines `tools/install_hub.py --json` wrote (#712 at 13744e00), recorded with no network
+    /// and no Hub on USB: the USB path to the failed root step, the LAN path to the failed root
+    /// step, and a SIGINT while the root tool runs (a stand-in that sleeps).
+    const RECORDED: [&str; 3] = [
         include_str!("../../tests/recorded/usb-no-hub.jsonl"),
         include_str!("../../tests/recorded/lan-unreachable.jsonl"),
+        include_str!("../../tests/recorded/lan-cancelled-in-root.jsonl"),
     ];
 
     #[test]
@@ -433,11 +455,34 @@ mod tests {
             _ => None,
         });
         assert_eq!(wifi_setup.unwrap().default, Some(AnswerValue::Bool(false)));
-        assert!(events.iter().any(|event| matches!(
-            event,
-            Event::Result(ResultEvent { status: ResultStatus::Failed, error: Some(error), .. })
-                if error.code == "root_failed"
-        )));
+        let results: Vec<&ResultEvent> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Result(result) => Some(result),
+                _ => None,
+            })
+            .collect();
+        // Before the address is known, then after: the Hub by its address alone.
+        let named = |result: &ResultEvent| result.hub.as_ref().map(|hub| hub.address.clone());
+        let summary: Vec<_> = results
+            .iter()
+            .map(|result| {
+                (
+                    result.status,
+                    result.error.as_ref().map(|e| e.code.as_str()),
+                    named(result),
+                )
+            })
+            .collect();
+        let address = Some("192.0.2.1".to_owned());
+        assert_eq!(
+            summary,
+            [
+                (ResultStatus::Failed, Some("root_failed"), None),
+                (ResultStatus::Failed, Some("root_failed"), address.clone()),
+                (ResultStatus::Cancelled, Some("interrupted"), address),
+            ]
+        );
     }
 
     #[test]
