@@ -1019,7 +1019,21 @@ int main(void) {
     repos = plugin_mgr_get_repositories();
     assert(cJSON_GetArraySize(repos) == 0);
     cJSON_Delete(repos);
-    printf("[+] Repository add/remove/deduplication.\n");
+    /* the official repository's old URL is its current one, listed once */
+    write_file(ROOT "/config/repositories.json",
+               "[\"" HARMONY_OLD_REPO_URL "\", \"https://example.com/r.json\", \"" HARMONY_DEFAULT_REPO_URL "\"]\n", 0);
+    repos = plugin_mgr_get_repositories();
+    assert(cJSON_GetArraySize(repos) == 2);
+    assert(strcmp(cJSON_GetArrayItem(repos, 0)->valuestring, HARMONY_DEFAULT_REPO_URL) == 0);
+    assert(strcmp(cJSON_GetArrayItem(repos, 1)->valuestring, "https://example.com/r.json") == 0);
+    cJSON_Delete(repos);
+    assert(plugin_mgr_add_repository(HARMONY_OLD_REPO_URL) == 0);
+    assert(plugin_mgr_remove_repository(HARMONY_OLD_REPO_URL) == 0);
+    repos = plugin_mgr_get_repositories();
+    assert(cJSON_GetArraySize(repos) == 1);
+    cJSON_Delete(repos);
+    assert(plugin_mgr_remove_repository("https://example.com/r.json") == 0);
+    printf("[+] Repository add/remove/deduplication, old official URL.\n");
 
     /* 18. Uninstall: an unknown id is an error; the plugin's data and log go with it */
     assert(plugin_mgr_uninstall("not-installed") == PLUGIN_ERR_NOT_FOUND);
@@ -1378,6 +1392,50 @@ int main(void) {
     write_file(ROOT "/config/repositories.json", "[]\n", 0);
     unlink(RUN "/marketplace_cache.json");
     printf("[+] Marketplace: verified official entries stay when the signature is wrong or missing.\n");
+
+    /* 24. A Hub from before the official repository moved: its saved list, its cached catalog and
+     * its installed plugin name the old URL (which serves nothing here). A community repository
+     * answers too: with none, the whole old cache is served whatever URL its entries name */
+    {
+        char sha[65], repo[512];
+        sh("mkdir -p /tmp/test_offi_srv");
+        write_file(ROOT "/config/repositories.json",
+                   "[\"" HARMONY_OLD_REPO_URL "\", \"http://127.0.0.1:9988/comm.json\"]\n", 0);
+        sh("python3 -m http.server 9988 --directory /tmp/test_offi_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
+        int moved_ok = wait_port(9988);
+        put_official("5", 0); /* still refused without a signature */
+        cJSON *cat = plugin_mgr_get_marketplace_catalog(1);
+        moved_ok = moved_ok && cJSON_GetArraySize(cat) == 0;
+        cJSON_Delete(cat);
+        write_file("/tmp/test_offi_srv/comm.json", "{\"plugins\": [{\"id\": \"comm\", \"version\": \"1\"}]}", 0);
+        write_file(RUN "/marketplace_cache.json", "[{\"id\": \"offi\", \"version\": \"4\", \"verified\": true,"
+                   " \"repository\": \"" HARMONY_OLD_REPO_URL "\"}]", 0);
+        moved_ok = moved_ok && market_has("offi", "4", 1) && market_has("comm", "1", 0);
+        put_official("5", 1);
+        moved_ok = moved_ok && market_has("offi", "5", 1);
+
+        make_src("moved", "1.0.0", "exec sleep 309");
+        pack("/tmp/test_offi_srv/moved.tar.gz");
+        file_sha("/tmp/test_offi_srv/moved.tar.gz", sha);
+        int rc_first = plugin_mgr_install_archive("/tmp/test_offi_srv/moved.tar.gz", sha, err, sizeof(err));
+        write_file(ROOT "/plugins/moved/.source.json", "{\"url\": \"http://127.0.0.1:9988/moved.tar.gz\","
+                   " \"repository\": \"" HARMONY_OLD_REPO_URL "\"}", 0);
+        make_src("moved", "2.0.0", "exec sleep 309");
+        pack("/tmp/test_offi_srv/moved.tar.gz");
+        file_sha("/tmp/test_offi_srv/moved.tar.gz", sha);
+        snprintf(repo, sizeof(repo), "[{\"id\": \"moved\", \"version\": \"2.0.0\", \"verified\": true,"
+                 " \"repository\": \"" HARMONY_DEFAULT_REPO_URL "\","
+                 " \"download_url\": \"http://127.0.0.1:9988/moved.tar.gz\", \"sha256\": \"%s\"}]", sha);
+        write_file(RUN "/marketplace_cache.json", repo, 0);
+        int rc_moved = plugin_mgr_pull("moved", err, sizeof(err));
+        sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_offi_srv");
+        if (rc_first || rc_moved) fprintf(stderr, "moved: %d %d %s\n", rc_first, rc_moved, err);
+        assert(moved_ok && rc_first == 0 && rc_moved == 0 && manifest_has("moved", "2.0.0"));
+        assert(plugin_mgr_uninstall("moved") == 0);
+        write_file(ROOT "/config/repositories.json", "[]\n", 0);
+        unlink(RUN "/marketplace_cache.json");
+    }
+    printf("[+] The official repository's old URL: signature still required, plugins still updated.\n");
 
     sh("rm -rf " SRC " /tmp/test_mock_plug.tar.gz /tmp/test_dev_src /tmp/test_plug_env /tmp/test_plug_child");
 

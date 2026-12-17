@@ -5574,7 +5574,7 @@ paths:
                     version: 1.1.0
                     author: harmony-ng
                     description: Roku External Control Protocol driver
-                    download_url: https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.1.0/roku-ecp-plugin.tar.gz
+                    download_url: https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.1.0/roku-ecp-plugin.tar.gz
                     sha256: 0000000000000000000000000000000000000000000000000000000000000000
 
   /api/plugins/repositories:
@@ -5582,6 +5582,7 @@ paths:
       tags:
         - Plugins
       summary: List plugin repository URLs
+      description: "The official repository's former URL (iranl/harmony-ng-plugins) is returned as the current one, listed once."
       responses:
         '200':
           description: Repository URLs
@@ -5590,12 +5591,12 @@ paths:
               example:
                 ok: true
                 repositories:
-                  - https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/repository.json
+                  - https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/repository.json
     post:
       tags:
         - Plugins
       summary: Add or remove a plugin repository URL
-      description: "Admin role only. Refused with 403 while authentication is off: a plugin runs as root."
+      description: "Admin role only. Refused with 403 while authentication is off: a plugin runs as root. The official repository's former URL (iranl/harmony-ng-plugins) is handled as the current one."
       requestBody:
         required: true
         content:
@@ -5624,7 +5625,7 @@ paths:
               example:
                 ok: true
                 repositories:
-                  - https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/repository.json
+                  - https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/repository.json
                   - https://raw.githubusercontent.com/user/repo/main/repository.json
         '400':
           description: Invalid JSON body, or an unknown action or a URL that could not be added or removed (Failed to update repositories)
@@ -5661,7 +5662,7 @@ paths:
                 archive_base64:
                   type: string
             example:
-              url: https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.1.0/roku-ecp-plugin.tar.gz
+              url: https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.1.0/roku-ecp-plugin.tar.gz
       responses:
         '200':
           description: Plugin installed

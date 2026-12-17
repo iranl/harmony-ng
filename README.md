@@ -219,7 +219,7 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
      - **PlayStation 5 Wake**: wake over Bluetooth, also from power-off.
      - **Switch 2 Wake**: wake from sleep over Bluetooth LE.
      - **Wake-on-LAN**.
-   - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/iranl/harmony-ng-plugins).
+   - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/Harmony-NG/harmony-ng-plugins).
 
 2. **Bidirectional Home Assistant & MQTT Bridge**:
    - Built-in MQTT bridge with **Home Assistant MQTT Auto-Discovery**.
