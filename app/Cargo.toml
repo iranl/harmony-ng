@@ -5,6 +5,9 @@ members = ["core", "cli", "installer/src-tauri"]
 # built by its own CI job (installer-app.yml). A plain `cargo build`, `test` or `clippy` here still
 # covers only the library and the command-line tool.
 default-members = ["core", "cli"]
+# The optional MCP server (app/mcp) is a workspace of its own: its MCP SDK and HTTP server
+# stay out of the device tools' builds and lock file.
+exclude = ["mcp"]
 
 [workspace.package]
 version = "0.1.0"
