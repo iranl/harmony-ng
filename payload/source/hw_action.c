@@ -1466,8 +1466,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         /* refused at the send (503): the gates do not count the REST waiters, and the bridge can
          * leave, or its connection refuse the frame, after them. Nothing went out, so not a press
          * for the duplicate filter either: a retry within 90 ms was answered 200 as if it had been
-         * sent. Only a tap or press without a value set that record (above). */
-        if ((ret == HW_ERR_HA_NO_BRIDGE || ret == HW_ERR_HA_TOO_MANY) && !ha_valued &&
+         * sent. Only a tap or press without a value, and not a sequence step, set that record
+         * (above): clearing it for another would let another sender's duplicate through. */
+        if ((ret == HW_ERR_HA_NO_BRIDGE || ret == HW_ERR_HA_TOO_MANY) && !ha_valued && !g_macro_step &&
             (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
             s_last_press_ms = 0;
     } else if (is_macro_cmd) {

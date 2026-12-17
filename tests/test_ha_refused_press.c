@@ -198,6 +198,37 @@ static void p6_refused_hold_keeps_record(void) {
           "P6 a refused hold beat leaves the record of the tap before it");
 }
 
+/* a step of a command sequence (hw_macro.c sets g_macro_step around it) */
+static int send_step(const char *cmd, int answer) {
+    g_macro_step = 1;
+    int rc = send_as(cmd, HW_BTN_ACTION_TAP, answer);
+    g_macro_step = 0;
+    return rc;
+}
+
+/* P7: a sequence step never set the record (it skips the filter), so a refused one does not
+ * clear the record of another sender's tap */
+static void p7_refused_step_keeps_record(void) {
+    next_case();
+    s_sends = 0;
+    int a = send_as("Night", HW_BTN_ACTION_TAP, 0);
+    int st = send_step("Toggle", HA_CMD_NO_BRIDGE);
+    int b = send_as("Night", HW_BTN_ACTION_TAP, 0);
+    CHECK(a == 0 && st == HW_ERR_HA_NO_BRIDGE && b == 0 && s_sends == 2 && strcmp(s_last_cmd, "Toggle") == 0,
+          "P7 a refused sequence step leaves the record of another sender's tap");
+}
+
+/* P8: a sequence step that went out leaves the record too */
+static void p8_sent_step_keeps_record(void) {
+    next_case();
+    s_sends = 0;
+    int a = send_as("Night", HW_BTN_ACTION_TAP, 0);
+    int st = send_step("Toggle", 0);
+    int b = send_as("Night", HW_BTN_ACTION_TAP, 0);
+    CHECK(a == 0 && st == 0 && b == 0 && s_sends == 2 && strcmp(s_last_cmd, "Toggle") == 0,
+          "P8 a sequence step that went out leaves the record of another sender's tap");
+}
+
 int main(void) {
     hw_ha_hooks_t hooks = {.send = mock_send, .connected = mock_connected, .auth_enabled = NULL};
     hw_set_ha_hooks(&hooks);
@@ -207,6 +238,8 @@ int main(void) {
     p4_sent_tap_filters();
     p5_refused_value_keeps_record();
     p6_refused_hold_keeps_record();
+    p7_refused_step_keeps_record();
+    p8_sent_step_keeps_record();
     CHECK(s_list_held == 0, "every device list acquired was released");
     if (s_devs) cJSON_Delete(s_devs);
     if (s_fail) {
