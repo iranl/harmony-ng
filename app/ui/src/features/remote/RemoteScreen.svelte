@@ -6,9 +6,11 @@
   import IconTile from '../../lib/components/IconTile.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import { activityIconPaths } from '../../lib/icons/item-icons';
+  import { fillPattern } from '../../lib/router/match';
+  import { activityIconPaths, deviceIconPaths } from '../../lib/icons/item-icons';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import {
     getActivityControl,
@@ -20,6 +22,7 @@
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Activity } from '../../lib/services/types';
+  import { shownDevices } from '../devices/devices';
   import InventoryGate from '../devices/InventoryGate.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
@@ -49,6 +52,7 @@
   }: Props = $props();
 
   const isAdmin = $derived(session.role === 'admin');
+  const uid = $props.id();
   const noHubPaths = phosphorPaths(hubIcon);
 
   // The devices line of each card; read again when the devices change on the Hub. The screen
@@ -115,6 +119,7 @@
     </div>
   {/if}
 {:else}
+  {@const visible = shownDevices(inventory.devices ?? [])}
   {@const unknown = control.phase === 'unknown'}
   <div class="state">
     <ScreenTitle
@@ -134,22 +139,44 @@
         action={isAdmin ? createActivity : undefined}
       />
     {:else}
-      <ListGroup label={t('nav.activities')}>
+      <!-- role: Safari drops the list, and its name, from a list without markers. -->
+      <ul class="tiles" role="list" aria-label={t('nav.activities')}>
         {#each control.activities as activity (activity.id)}
-          <ListRow
-            title={activity.name}
-            subtitle={devicesLine(activity)}
-            disabled={unknown}
-            onclick={() => void control.startActivity(activity.id)}
-          >
-            {#snippet leading()}
+          {@const devices = devicesLine(activity)}
+          <li>
+            <button
+              type="button"
+              disabled={unknown}
+              onclick={() => void control.startActivity(activity.id)}
+            >
               <IconTile>
                 {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
               </IconTile>
-            {/snippet}
-          </ListRow>
+              <strong>{activity.name}</strong>
+              {#if devices}<small>{devices}</small>{/if}
+            </button>
+          </li>
         {/each}
-      </ListGroup>
+      </ul>
+    {/if}
+
+    {#if visible.length}
+      <section>
+        <SectionLabel label={t('nav.devices')} id={`${uid}-devices`} />
+        <ListGroup labelledby={`${uid}-devices`}>
+          {#each visible as device (device.id)}
+            <ListRow
+              title={device.name}
+              href={'#' + fillPattern('/devices/:id', { id: device.id })}
+              chevron
+            >
+              {#snippet leading()}<IconTile>
+                  {#snippet icon()}<Icon paths={deviceIconPaths(device)} />{/snippet}
+                </IconTile>{/snippet}
+            </ListRow>
+          {/each}
+        </ListGroup>
+      </section>
     {/if}
   </div>
 {/if}
@@ -174,6 +201,49 @@
 {/snippet}
 
 <style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: var(--space-3);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .tiles button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    width: 100%;
+    height: 100%;
+    padding: var(--space-4);
+    /* Forced colours drop the fill: the border then draws the tile. */
+    border: 1px solid transparent;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .tiles button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .tiles button:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+  @media (hover: hover) {
+    .tiles button:enabled:hover {
+      background: var(--key);
+    }
+  }
+  .tiles small {
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+
   /* The Remote route is wide for the running remote; its lists keep to 720 px. */
   .state {
     display: flex;

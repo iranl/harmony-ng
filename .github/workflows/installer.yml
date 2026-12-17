@@ -1,0 +1,60 @@
+name: Installer
+
+# The window of the graphical Hub installer (app/installer), built on app/ui's design system,
+# components and translations: checks, tests and build on Linux. Runs when the installer or the
+# app/ui code it imports changes. The app around it is built by installer-app.yml, which does not
+# run for app/ui: most pull requests of the new app change app/ui/src/lib.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/installer/**'
+      - 'app/ui/src/lib/**'
+      - 'app/ui/public/theme-boot.js'
+      - 'app/ui/scripts/i18n-check.mjs'
+      - 'app/ui/package-lock.json'
+      - '.github/workflows/installer.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'app/installer/**'
+      - 'app/ui/src/lib/**'
+      - 'app/ui/public/theme-boot.js'
+      - 'app/ui/scripts/i18n-check.mjs'
+      - 'app/ui/package-lock.json'
+      - '.github/workflows/installer.yml'
+
+jobs:
+  window:
+    name: Installer window (Node 22)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app/installer
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            app/ui/package-lock.json
+            app/installer/package-lock.json
+      # The window imports app/ui's sources, and its translation check is app/ui's script.
+      - name: Install dependencies
+        run: |
+          npm ci --prefix ../ui
+          npm ci
+      - name: Check formatting
+        run: npm run format:check
+      - name: Lint
+        run: npm run lint
+      - name: Check translations
+        run: npm run i18n:check
+      - name: Type check
+        run: npm run check
+      - name: Component and end-to-end tests
+        run: npm test
+      - name: Build
+        run: npm run build

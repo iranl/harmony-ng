@@ -1,0 +1,60 @@
+# `install_hub.py --json` events (version 1)
+
+The contract between `tools/install_hub.py` and a graphical installer. The script and the GUI follow
+it exactly. A change goes through both sides, never by one side alone.
+
+- With `--json`, stdout carries only JSON objects, one per line (UTF-8, `\n`). The answers on stdin are read as UTF-8 too, whatever the locale. Human text goes to stderr. Without `--json`, the script prints plain text as the other tools do.
+- Every object has `"v": 1` and a `"type"`.
+- Step ids, in order: `detect` (USB or LAN; with a known address, whether root already logs in and what the Hub runs), `wifi`, `root`, `backup` (stock backup made and verified), `kernel6`, `deploy`, `verify` (services and web UI answer).
+  - `kernel6` is required on a Hub that runs the stock kernel: `deploy_hub.py` refuses it. On a Hub already on the Linux 6.18 system it is the update, and it is `skipped` when the partitions already hold the images (or with `--no-kernel6`). `--no-kernel6` on a stock Hub ends with a `result` of status `failed`, code `kernel6_required`, and a hint.
+  - `kernel6` runs `install_kernel6.py --no-deploy`; `deploy` is a step of its own, so each step has its own events and resume point.
+- Types:
+  1. `{"v":1,"type":"step","id":"root","status":"start|progress|done|skipped|failed","message":"…","percent":0-100?}`. `percent` is optional and only sent with `progress`.
+  2. `{"v":1,"type":"prompt","id":"wifi_password","kind":"text|secret|choice|confirm","label":"…","choices":[{"value":"usb","label":"…"}]?,"default":…?}`. `default` is typed by `kind`: a JSON boolean for `confirm`, one of the `choices[].value` for `choice`, a string for `text`; never sent for `secret`. Answered on stdin with one line `{"id":"wifi_password","value":"…"}`. For `confirm` the value is `true` or `false`. A cancelled prompt gets `{"id":…,"cancel":true}`, and the script stops cleanly with a `result` of status `cancelled` (see Stopping). The script waits for the answer. It never reads a secret from argv, and never prints or logs a secret.
+  3. `{"v":1,"type":"log","level":"info|warn|error|debug","source":"tool|usb|ssh|hub|http"?,"message":"…"}`. Text is redacted at the source: no passwords, no keys, no tokens.
+  4. `{"v":1,"type":"result","status":"ok|failed|cancelled","hub":{"address":"…","web_ui":"http://…/app/"}?,"backup":"<path>"?,"error":{"step":"…","code":"…","message":"…","hint":"…"}?}`. Always the last line. Exit code 0 only for `ok`. `hub.address` comes with every status once the script has an address: the one given with `--hub-ip`, typed at `hub_ip`, or named by the root tool. It is not checked until root logs in over SSH, so a failed or cancelled run can carry an address that never answered. The GUI retries with `--hub-ip <address>`, which a new run needs to inspect a Hub rooted over USB. `web_ui` only comes with `ok`. With `--json`, `error.hint` is written for the user and names no command-line option (the window cannot take one); plain-text mode names them.
+- Debug lines (for the GUI's debug log window, so users can check issues):
+  - In `--json` mode the script always emits `debug` lines: every command or request sent (USB HID frame summaries, SSH commands, HTTP requests) and the Hub's reply. Example: `{"v":1,"type":"log","level":"debug","source":"ssh","message":"$ cat /etc/version"}` followed by `{"v":1,"type":"log","level":"debug","source":"hub","message":"4.1.2 …"}`.
+  - Each reply is cut to about 2 KiB, with ` … (+N bytes)` appended when cut.
+  - Redacted at the source: no passwords, keys, tokens or Wi-Fi PSK, and no unit ids or serials.
+  - In plain-text mode, `--verbose` prints the same debug lines to stderr.
+- Resuming: once the Hub's address is known (`--hub-ip`, or typed at `hub_ip` for a Hub on the network), the script logs in over SSH and reads what the Hub runs. A Hub where root logs in skips `wifi` and `root`; a stock backup taken before, or a Hub no longer stock (Harmony-NG 3.x, the 6.18 system), skips `backup`; an unchanged 6.18 system skips `kernel6`. `deploy` always runs again (it uploads only what changed, but it restarts the services). A new run needs the address to inspect a Hub on USB: with `--json` the GUI passes `--hub-ip` with `result.hub.address`; in plain-text mode every hint that says to run the script again names `--hub-ip <address>` once the address is known.
+- Stopping (a cancelled prompt, Ctrl+C, or SIGINT from the GUI): a tool running at that moment is not killed first. It gets one Ctrl+C (SIGINT) and the script waits for it, so that its own cleanup runs (the deploy starts the Hub's services again). It is killed only if it has not ended after 60 s. Windows has no SIGINT to send, and the tools read the end of their input as an answer, not a stop: there the tool is killed at once, and after a killed deploy the script starts the Hub's services again over SSH, with the deploy's own command. `install_kernel6.py` gets no Ctrl+C and is waited for until it ends its step: writing the kernel is the worst moment to stop. `error.message` then says how the tool ended. With `--json` the tools run in a process session of their own, so a SIGINT reaches the script alone and the tool gets exactly one.
+- Apart from the Wi-Fi settings and the root (`wifi`, `root`), nothing is written to the Hub before `backup` is `done` (the backup is verified) or `skipped` (a backup taken before, or a Hub no longer stock).
+- The names follow the event vocabulary of `docs/APP_TOOLS_CONTRACTS.md` (the `hng-core` step engine) where it fits, so `hng-core` can replace the Python later.
+
+## What `install_hub.py` sends
+
+The prompts, in the order they can come, with the answer used by `--yes` (none: asked all the same):
+
+| id | kind | when | `--yes` |
+| :--- | :--- | :--- | :--- |
+| `host_key` | confirm | the Hub's SSH host key changed: the run stops until the user decides | asked |
+| `method` | choice `usb` / `lan` | no Hub answers over SSH and `--method` was not given | asked |
+| `hub_ip` | text | a Hub on the network only, or the root tool named no address | asked |
+| `wifi_setup` | confirm | USB, no `--wifi-ssid` | `false` (the Hub keeps its Wi-Fi) |
+| `wifi_ssid` | text | `wifi_setup` answered `true` | asked |
+| `wifi_password` | secret | a Wi-Fi network is set | asked |
+| `battery` | confirm | before `kernel6`; the label also says what goes from `/cache` | `true` |
+
+The tools' own questions become prompts too: the script sends the answer to the tool, whose stdin carries nothing else. The label is the tool's question. `tests/test_install_hub.py` reads every question from the tools' source and checks the id it gets, so a reworded question fails a test.
+
+| id | kind | asked by | `--yes` |
+| :--- | :--- | :--- | :--- |
+| `firmware_update` | confirm | the USB root tool: the Hub's firmware is not the latest official one (download and flash it first?) | asked |
+| `wifi_ssid`, `wifi_password` | text, secret | the USB root tool: the Hub is not on Wi-Fi and `wifi_setup` was `false` | asked |
+| `icons` | confirm | the deploy: no icon archive next to it (build it from a remote backup on this computer, else from Logitech's remote firmware?) | `true` |
+| `fallback_wifi_ssid`, `fallback_wifi_password` | text, secret | the deploy: a Harmony Pro 2400 without a fallback Wi-Fi network (an empty SSID skips it) | asked |
+| `tool_confirm` | confirm | any other yes/no question of a tool | asked |
+
+With `--json` the USB root tool and the deploy run with `--password-stdin`: they read an asked password as one line of stdin instead of the console, so a GUI started with no console (Windows) still answers it.
+
+The `error.code` values: `no_ssh_client` (no `ssh`, `scp` or `ssh-keygen` in the PATH), `known_hosts`, `host_key_changed`, `unknown_kernel`, `no_address`,
+`root_failed`, `no_ssh`, `backup_failed`, `kernel6_required`, `kernel6_failed`, `deploy_missing`,
+`deploy_failed`, `verify_failed`, `internal_error` (an unforeseen error; its traceback goes to stderr); with status `cancelled`: `cancelled` (a prompt) and `interrupted`
+(Ctrl+C).
+
+The steps run the existing tools, whose own output is shown on stderr and sent as `debug` lines of
+source `tool`; the script's own lines (its warnings) have no `source`; the script's SSH commands and HTTP requests are sent with sources `ssh`, `http` and
+`hub`. The tools' own USB and SSH traffic is not split into `usb` and `ssh` lines yet: it is in their
+output.

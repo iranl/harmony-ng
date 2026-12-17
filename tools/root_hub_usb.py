@@ -123,7 +123,8 @@ def ssh_failure_text(e: Exception) -> str:
 
 def wifi_password(args, ssid: str) -> str | None:
     """The Wi-Fi password: --wifi-pass, else $HARMONY_WIFI_PASS, else a prompt (open networks:
-    none). On the command line it lands in the shell history and the process list, so say so."""
+    none; --password-stdin: one line of stdin, for a caller with no console). On the command line
+    it lands in the shell history and the process list, so say so."""
     if args.wifi_pass is not None:
         print(f"[!] --wifi-pass puts the password in your shell history and the process list; "
               f"leave it out to be asked, or set {WIFI_PASS_ENV}.")
@@ -132,9 +133,13 @@ def wifi_password(args, ssid: str) -> str | None:
         return os.environ[WIFI_PASS_ENV]
     if args.wifi_enc.upper() in ("NONE", "OPEN"):
         return None
+    prompt = f"Enter Wi-Fi password for '{ssid}': "
+    if getattr(args, "password_stdin", False):   # restore_stock.py passes its own arguments, without it
+        print(prompt, end="", flush=True)
+        return sys.stdin.readline().rstrip("\r\n")
     import getpass
     print("Note: If password contains special characters (like $), interactive prompt preserves them literally.")
-    return getpass.getpass(f"Enter Wi-Fi password for '{ssid}': ")
+    return getpass.getpass(prompt)
 
 
 def parse_skin_id(value: object) -> int | None:
@@ -828,6 +833,9 @@ def main() -> None:
     parser.add_argument("--wifi-ssid", help="Wi-Fi SSID to provision over USB")
     parser.add_argument("--wifi-pass", default=None,
                         help=f"Wi-Fi password (better: leave it out to be asked, or set ${WIFI_PASS_ENV})")
+    parser.add_argument("--password-stdin", action="store_true",
+                        help="read an asked Wi-Fi password as one line of stdin, not from the console "
+                             "(tools/install_hub.py --json: no console)")
     parser.add_argument("--wifi-enc", default="WPA2-PSK", help="Wi-Fi encryption (default: WPA2-PSK)")
     parser.add_argument("--wifi-only", action="store_true", help="Only configure Wi-Fi and reboot without restaging Dropbear")
     parser.add_argument("--hub-ip", help="Known Hub LAN IP address to verify SSH after reboot")

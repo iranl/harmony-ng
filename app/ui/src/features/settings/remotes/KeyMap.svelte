@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { loadRemoteRenderer } from '../../../lib/services/remote-renderer';
   import type {
     Activity,
+    ButtonEvent,
     Device,
     RemoteKeyBinding,
     RemoteSlotConfig,
@@ -43,12 +45,14 @@
     type ScreenListKind,
   } from './button-map';
   import KeyPanel, { SOURCE_LABELS } from './KeyPanel.svelte';
+  import { LivePress } from './live-press.svelte';
   import PadSection from './PadSection.svelte';
   import PresetSheet from './PresetSheet.svelte';
   import { numbersDevice, presetBinding, type PresetChange, type PresetKind } from './presets';
   import type { KeyState } from './RemotePicture.svelte';
   import RemoteKeysView from './RemoteKeysView.svelte';
   import ScreenButtonList from './ScreenButtonList.svelte';
+  import { shownPictures } from './shown-pictures';
   import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
   import {
     isHeadless,
@@ -62,7 +66,8 @@
   /**
    * The keys of one slot's map in a context (an activity, Off, a device or a key layer): the
    * remote's picture, the selected key, its editor and the presets. Edits change `map` only; the
-   * page saves it.
+   * page saves it. A key pressed on the physical remote lights in the picture and, when no editor
+   * is open, becomes the selected key.
    */
   interface Props {
     map: RemoteSlotMap;
@@ -74,6 +79,8 @@
     loadRenderer?: typeof loadRemoteRenderer;
     /** The activity the map opens on; the Off context by default. */
     activityId?: string;
+    /** The Hub's last button event (docs/API.md 10.13). */
+    button?: ButtonEvent | null;
   }
 
   let {
@@ -85,6 +92,7 @@
     http,
     loadRenderer,
     activityId = $bindable(OFF_ID),
+    button = null,
   }: Props = $props();
 
   let scope = $state<MappingScope>('activity');
@@ -114,6 +122,32 @@
     if (screenless) return null;
     if (scope === 'device') return deviceId ? { scope, deviceId } : null;
     return scope === 'activity' && activityId !== OFF_ID ? { scope, activityId } : null;
+  });
+
+  const live = new LivePress(untrack(() => button));
+  onDestroy(() => live.dispose());
+  /** The slot's remote reported it has no gesture screen (an older software). */
+  const gesturesMissing = $derived(remote?.active === true && remote.gestures !== true);
+  /** The keys the page shows now, to match the Hub's key names to. */
+  const shownKeys = $derived(
+    shownPictures(model, headless, at, gesturesMissing).drawings.flatMap((pad) =>
+      pad.keys.map((key) => key.id),
+    ),
+  );
+  /**
+   * The last key pressed on the remote and its binding in the context shown then: a later edit or
+   * context change announces nothing.
+   */
+  let lastPressed = $state('');
+  const slotNumber = $derived(remote?.slot);
+  $effect(() => {
+    const event = button;
+    untrack(() => {
+      const key = live.take(event, slotNumber, shownKeys);
+      if (key === null) return;
+      lastPressed = keyState(key).label;
+      if (editing === null && preset === null) selected = key;
+    });
   });
 
   // A remote without a screen browses no device: its keys use the activity maps only.
@@ -254,6 +288,14 @@
   {/if}
 </div>
 
+<p class="live" aria-live="polite">
+  {#if lastPressed}
+    {t('remote_map.live_last', { key: lastPressed })}
+  {:else if remote?.active}
+    {t('remote_map.live_hint')}
+  {/if}
+</p>
+
 <div class="columns">
   <RemoteKeysView
     {model}
@@ -262,7 +304,8 @@
     keys={keyState}
     {selected}
     onselect={select}
-    gesturesMissing={remote?.active === true && remote.gestures !== true}
+    pressed={live.pressed}
+    {gesturesMissing}
     numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
     numpadDisabled={Boolean(activityOption('numpadDisabled'))}
     numpadDevice={String(activityOption('numpadDevice') ?? '')}
@@ -284,6 +327,7 @@
         keys={keyState}
         {selected}
         onselect={select}
+        pressed={live.pressed}
       />
     </div>
   {/if}
@@ -409,6 +453,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .live {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-caption);
   }
 
   .error {

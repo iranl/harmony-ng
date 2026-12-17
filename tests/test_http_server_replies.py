@@ -16,10 +16,15 @@ own mock root (port 9100, clients bound to 127.0.0.2).
     without a restart: the old hashed bundles are never asked for again and would keep their
     cache slots); app/index.html, the new app's page, too
  8  the new app is served at /app/: /app and an address with a folder below /app/ are sent there
-    (its files are relative), an address under /app/ with no file name opens its page, / keeps the
-    legacy web UI, and a Hub without the app does not answer /app/ with the legacy page
+    (its files are relative), an address under /app/ with no file name opens its page, and a Hub
+    without the app does not answer /app/ with the legacy page
+ 9  the new app is the default: / is sent to /app/ when the Hub has the app's page (plain or
+    compressed), also for HEAD and with a query string, not for good (an update to a version
+    without the app brings the legacy web UI back at /), and / keeps the legacy web UI on a Hub
+    without it; the legacy web UI stays at /index.html with its files
 """
 
+import gzip
 import json
 import os
 import socket
@@ -228,7 +233,7 @@ def test_index_change_drops_the_cache(page):
 
 
 def test_app_route():
-    print("[-] 8  the new app is served at /app/, the legacy web UI at /")
+    print("[-] 8  the new app is served at /app/")
     with HubHarness(port=PORT, host=HOST, extra_data_files={}) as hub:
         www = os.path.join(hub.data_dir, "www")
         os.makedirs(os.path.join(www, "app", "assets"), exist_ok=True)
@@ -255,9 +260,43 @@ def test_app_route():
         _, hdrs, body = request("GET", "/app/assets/index-app.js")
         check(b"app bundle" in body and "immutable" in hdrs.get("cache-control", ""),
               "the app's bundle is served, kept by the browser", repr((hdrs.get("cache-control"), body[:40])))
-        for path in ("/", "/settings"):
-            _, _, body = request("GET", path)
-            check(b"legacy" in body, "%s keeps the legacy page" % path, repr(body[:40]))
+        _, _, body = request("GET", "/settings")
+        check(b"legacy" in body, "/settings keeps the legacy page", repr(body[:40]))
+
+
+def test_default_app():
+    print("[-] 9  / opens the new app when the Hub has it, the legacy web UI stays at /index.html")
+    with HubHarness(port=PORT, host=HOST, extra_data_files={}) as hub:
+        www = os.path.join(hub.data_dir, "www")
+        os.makedirs(os.path.join(www, "assets"), exist_ok=True)
+        if os.path.exists(os.path.join(www, "index.html.gz")):
+            os.unlink(os.path.join(www, "index.html.gz"))
+        with open(os.path.join(www, "index.html"), "w") as f:
+            f.write("<html>legacy</html>")
+        with open(os.path.join(www, "assets", "index-legacy.js"), "w") as f:
+            f.write("console.log('legacy bundle');")
+        status, _, body = request("GET", "/")
+        check(status.startswith("HTTP/1.1 200") and b"legacy" in body,
+              "a Hub without the app answers / with the legacy page", repr((status, body[:40])))
+        # compressed only, in /cache/www, as an update installs it (/data/harmony/www links there)
+        cache_app = os.path.join(hub.mock_dir, "cache", "www", "app")
+        os.makedirs(cache_app, exist_ok=True)
+        with open(os.path.join(cache_app, "index.html.gz"), "wb") as f:
+            f.write(gzip.compress(b"<html>new app</html>"))
+        for method, path in (("GET", "/"), ("HEAD", "/"), ("GET", "/?x=1")):
+            status, hdrs, body = request(method, path)
+            check(status == "HTTP/1.1 302 Found" and hdrs.get("location") == "/app/" and not body,
+                  "%s %s is sent to /app/" % (method, path), repr((status, hdrs.get("location"), body[:40])))
+            check(hdrs.get("cache-control") == "no-store", "the browser does not keep the redirect of /",
+                  repr(hdrs.get("cache-control")))
+        _, hdrs, body = request("GET", "/app/", headers={"Accept-Encoding": "gzip"})
+        check(hdrs.get("content-encoding") == "gzip" and gzip.decompress(body) == b"<html>new app</html>",
+              "the compressed app page is served", repr((hdrs.get("content-encoding"), body[:20])))
+        status, _, body = request("GET", "/index.html")
+        check(status.startswith("HTTP/1.1 200") and b"legacy" in body, "/index.html opens the legacy page",
+              repr((status, body[:40])))
+        _, _, body = request("GET", "/assets/index-legacy.js")
+        check(b"legacy bundle" in body, "the legacy page's files are still served", repr(body[:40]))
 
 
 def main():
@@ -269,6 +308,7 @@ def main():
     test_index_change_drops_the_cache("index.html")
     test_index_change_drops_the_cache("app/index.html")
     test_app_route()
+    test_default_app()
     if failed:
         print("[-] %d check(s) failed" % failed)
         sys.exit(1)
