@@ -1132,6 +1132,24 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
       ).toBeInTheDocument();
     });
 
+    it('keeps the name typed and says so when the change read meanwhile fails', async () => {
+      const hub = fakeHub([music]);
+      const { store } = open({ id: '2' }, hub);
+      const name = await screen.findByRole('textbox', { name: 'Name' });
+      const release = holdNextCall(hub.http.get, new Error('Hub unreachable'));
+
+      store.push('activities');
+      await userEvent.type(name, ' room');
+      release();
+      await hub.http.get.mock.results.at(-1)!.value.catch(() => undefined);
+      await tick();
+
+      expect(name).toHaveValue('Music room');
+      expect(
+        await screen.findByText('The activities changed on the Hub while you were editing.'),
+      ).toBeInTheDocument();
+    });
+
     it('reads nothing more once the editor is left with a change waiting', async () => {
       const hub = fakeHub([music]);
       const { store, unmount } = open({ id: '2' }, hub);

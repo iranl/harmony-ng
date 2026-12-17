@@ -26,7 +26,7 @@ function follow(initial: ConfigChangedEvent | null = null, stale: ConfigFileName
   const form = $state({ dirty: false });
   // Each read answers with its number; show() records what the form shows.
   const read: Mock<() => Promise<number>> = vi.fn(async () => read.mock.calls.length);
-  const show = vi.fn<(read: number) => void>();
+  const show = vi.fn<(read: number) => void | false>();
   let changes!: ConfigChanges;
   destroy = $effect.root(() => {
     changes = followConfigChanges({
@@ -49,19 +49,25 @@ function follow(initial: ConfigChangedEvent | null = null, stale: ConfigFileName
   return { hub, form, read, show, changes, push, markStale };
 }
 
-/** Holds the next read until `release()`, which resolves once its answer was handled. */
+/**
+ * Holds the next read until `release()`, which resolves once its answer was handled; with a
+ * `failure`, the read rejects with it.
+ */
 function holdRead(read: Mock<() => Promise<number>>) {
-  let open = () => {};
-  const held = new Promise<void>((done) => (open = done));
+  let open!: (failure?: Error) => void;
+  const held = new Promise<Error | undefined>((done) => (open = done));
   let answered: Promise<number> = Promise.resolve(0);
   read.mockImplementationOnce(() => {
-    answered = held.then(() => read.mock.calls.length);
+    answered = held.then((failure) => {
+      if (failure) throw failure;
+      return read.mock.calls.length;
+    });
     return answered;
   });
   return {
-    async release(): Promise<void> {
-      open();
-      await answered;
+    async release(failure?: Error): Promise<void> {
+      open(failure);
+      await answered.catch(() => undefined);
       await Promise.resolve();
     },
   };
@@ -138,6 +144,48 @@ describe('followConfigChanges', () => {
     expect(read).toHaveBeenCalledTimes(2);
     await vi.waitFor(() => expect(show).toHaveBeenCalledWith(2));
     expect(changes.changedElsewhere).toBe(false);
+  });
+
+  it('keeps saying so when the read fails after an edit, and reloads once the form is clean', async () => {
+    const { read, show, form, changes, push } = follow();
+    const answer = holdRead(read);
+
+    push(configChangedFixture);
+    form.dirty = true;
+    flushSync();
+    await answer.release(new Error('unreachable'));
+
+    expect(show).not.toHaveBeenCalled();
+    expect(changes.changedElsewhere).toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    form.dirty = false;
+    flushSync();
+    expect(read).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(show).toHaveBeenCalledWith(2));
+  });
+
+  it('keeps saying so when a reload asked over unsaved changes fails', async () => {
+    const { read, form, changes, push } = follow();
+    form.dirty = true;
+    push(configChangedFixture);
+    read.mockRejectedValueOnce(new Error('unreachable'));
+
+    await expect(changes.reload()).rejects.toThrow('unreachable');
+
+    expect(changes.changedElsewhere).toBe(true);
+  });
+
+  it('keeps a stale file stale when the screen does not show what was read', async () => {
+    const { hub, read, show, markStale } = follow();
+    show.mockReturnValueOnce(false);
+
+    markStale(['devices']);
+
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(show).toHaveBeenCalledWith(1));
+    expect(hub.markFresh).not.toHaveBeenCalled();
+    expect(hub.staleFiles).toEqual(['devices']);
   });
 
   it('shows only the last of two changes read one after the other', async () => {

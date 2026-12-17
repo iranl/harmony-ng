@@ -128,16 +128,19 @@
         config: settings as RemoteSlotConfig,
       };
     } catch (error) {
-      if (run !== reads) throw error;
-      // Saving would replace the Hub's map with an empty one: the page keeps no map to save.
-      loadError = errorMessage(error);
-      draft = stored = null;
-      throw new Error(loadError, { cause: error });
+      const reason = errorMessage(error);
+      // Unsaved changes stay (the change waits). Otherwise saving would replace the Hub's map
+      // with an empty one: the page keeps no map to save.
+      if (run === reads && !dirty) {
+        loadError = reason;
+        draft = stored = null;
+      }
+      throw new Error(reason, { cause: error });
     }
   }
 
-  function show(answer: Read): void {
-    if (answer.run !== reads) return;
+  function show(answer: Read): void | false {
+    if (answer.run !== reads) return false;
     activities = answer.activities;
     // An old link may name a deleted activity: the map opens on Off rather than store keys
     // under that id.
@@ -148,7 +151,7 @@
     loadError = null;
   }
 
-  const load = async (): Promise<void> => show(await read());
+  const load = async (): Promise<void> => void show(await read());
 
   // The shell keeps this page when only the address's activity changes: the map follows it. Before
   // the first read, load() checks it against the activities.
@@ -316,7 +319,10 @@
       <Banner
         tone="warning"
         message={t('remote_map.changed_elsewhere')}
-        action={{ label: t('remote_map.reload'), onclick: () => void changes.reload() }}
+        action={{
+          label: t('remote_map.reload'),
+          onclick: () => void changes.reload().catch(() => undefined),
+        }}
       />
     {/if}
 

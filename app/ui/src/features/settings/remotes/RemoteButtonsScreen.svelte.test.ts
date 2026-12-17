@@ -322,6 +322,25 @@ describe('RemoteButtonsScreen', () => {
     await waitFor(() => expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)'));
   });
 
+  it('keeps a key changed while a change on the Hub is read, when that read fails', async () => {
+    const { hub, http } = setup();
+    await ready();
+    const release = holdNextCall(http.get, new Error('Hub unreachable'));
+    hub.configChanged = { type: 'config_changed', files: ['remote_map'], seq: 2, ts: 2 };
+    flushSync();
+
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    release();
+
+    expect(await screen.findByText(/The key map changed on the Hub/)).toBeTruthy();
+    expect(screen.queryByText(/Hub unreachable/)).toBeNull();
+    expect(key('Mute')).toHaveAccessibleName('Mute: Unmapped (Unbound)');
+    expect(save()).toBeEnabled();
+  });
+
   it('keeps setup guidance off an unpaired slot', async () => {
     setup({ slot: '3', map: {} });
     await ready();

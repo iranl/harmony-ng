@@ -12,8 +12,11 @@ export interface ConfigChangesOptions<T> {
    * files then stay stale.
    */
   readonly read: () => Promise<T>;
-  /** Puts what `read` returned in the form. */
-  readonly show: (read: T) => void;
+  /**
+   * Puts what `read` returned in the form; returns false when it no longer fits the screen
+   * (another item opened meanwhile), and the files then stay stale.
+   */
+  readonly show: (read: T) => void | false;
   readonly hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
 }
 
@@ -34,7 +37,8 @@ export interface ConfigChanges {
  * reload waits, so the input is never overwritten: `changedElsewhere` turns true for the screen
  * to say so and offer `reload()` (docs/UI_DESIGN.md 10.2, Saves), and the reload runs by itself
  * once the form is clean again (saved or discarded). The same holds for an edit made while the
- * files are read: what was read is not shown, and the reload waits again. Only the last reload
+ * files are read: what was read is not shown, and the reload waits again, as it does when that
+ * read fails. Only the last reload
  * started shows what it read. A reload that showed the files marks them fresh; a file already
  * stale when the screen opens is read again at once. Call it while the screen initialises.
  */
@@ -56,14 +60,21 @@ export function followConfigChanges<T>({
     waiting = false;
     const mine = ++reads;
     const stale = hub.staleFiles.filter(shown);
-    const answer = await read();
+    let answer: T;
+    try {
+      answer = await read();
+    } catch (error) {
+      // The change is still not shown: the notice stays with the unsaved changes. No loop, the
+      // reload runs again only once the form is clean.
+      if (mine === reads && dirty()) waiting = true;
+      throw error;
+    }
     if (mine !== reads) return;
     if (keepEdits && dirty()) {
       waiting = true;
       return;
     }
-    show(answer);
-    if (stale.length > 0) hub.markFresh(stale);
+    if (show(answer) !== false && stale.length > 0) hub.markFresh(stale);
   }
 
   $effect(() => {

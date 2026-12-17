@@ -130,8 +130,8 @@
     }
   }
 
-  function show({ address, activities }: Read): void {
-    if (address !== opening) return;
+  function show({ address, activities }: Read): void | false {
+    if (address !== opening) return false;
     const opened = openDraft(activities, params);
     missing = opened === null;
     failed = false;
@@ -142,7 +142,7 @@
     }
   }
 
-  const load = async (): Promise<void> => show(await read());
+  const load = async (): Promise<void> => void show(await read());
 
   // The shell keeps this screen when only the address's activity changes (another edit, a
   // duplicate): each address opens afresh. Leaving unsaved changes was already confirmed.
@@ -338,7 +338,7 @@
           message={t('activity_editor.changed_elsewhere')}
           action={{
             label: t('activity_editor.reload'),
-            onclick: () => void configChanges.reload(),
+            onclick: () => void configChanges.reload().catch(() => undefined),
           }}
         />
       {/if}
