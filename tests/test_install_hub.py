@@ -17,6 +17,7 @@ import json
 import os
 import re
 import pathlib
+import signal
 import subprocess
 import sys
 import tarfile
@@ -1024,6 +1025,27 @@ class ToolQuestions(Base):
         chunks: list[bytes] = []
         inst.stop_tool(proc, name, chunks, interrupted)
         return inst, b"".join(chunks).decode()
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_stop_reaches_a_silent_tool_at_once(self):
+        """A SIGINT handled while install_hub.py waits for a silent tool's output (sent here to another
+        thread, as one that lands just before the read) stops the tool now, not at its next line"""
+        import threading
+        import time
+        code = ("import time\ntry:\n    print('ready', flush=True)\n    time.sleep(4)\n    print('step ended')\n"
+                "except KeyboardInterrupt:\n    print('stopped', flush=True)\n")
+
+        def stop_later():
+            time.sleep(0.5)
+            signal.pthread_kill(threading.get_ident(), signal.SIGINT)
+
+        threading.Thread(target=stop_later).start()
+        start = time.monotonic()
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_child(code, [])
+        self.assertLess(time.monotonic() - start, 2.5, "the stop waited for the tool's next line")
+        self.assertIn("stopped", self.ui.err.getvalue())
+        self.assertNotIn("step ended", self.ui.err.getvalue())
 
     def test_killed_only_after_the_time_limit(self):
         """Ctrl+C in a terminal reached the tool already: it is not sent a second one, which would cut

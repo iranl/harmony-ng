@@ -25,11 +25,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import json
 import os
 import pathlib
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -231,6 +233,36 @@ class Ui:
             raise Cancelled("the input ended") from None
 
 
+@contextlib.contextmanager
+def signal_wakeup():
+    """A pipe that the C signal handler writes to (signal.set_wakeup_fd), for select(); None on
+    Windows (select takes no pipes there) and outside the main thread"""
+    if os.name == "nt" or threading.current_thread() is not threading.main_thread():
+        yield None
+        return
+    r, w = os.pipe()
+    for fd in (r, w):
+        os.set_blocking(fd, False)
+    old = signal.set_wakeup_fd(w, warn_on_full_buffer=False)
+    try:
+        yield r
+    finally:
+        signal.set_wakeup_fd(old)
+        os.close(r)
+        os.close(w)
+
+
+def next_output(fd: int, wake: int | None) -> bytes:
+    """The next piece of a tool's output (b"" at its end). Python runs a signal handler only between
+    bytecodes: a SIGINT that lands just before a blocking read, or reaches another thread, would wait
+    for the tool's next line, so a silent tool would not be stopped. The wake pipe ends the wait."""
+    if wake is not None:
+        while fd not in select.select([fd, wake], [], [])[0]:
+            with contextlib.suppress(BlockingIOError):
+                os.read(wake, 512)   # woken by a signal: its handler (Ctrl+C: KeyboardInterrupt) runs here
+    return os.read(fd, 4096)
+
+
 def stock_backups(folder: pathlib.Path) -> set[str]:
     """The names of the dated stock backups in folder"""
     return {p.name for p in folder.glob("stock_hub_backup_*.tar") if p.name != "stock_hub_backup_latest.tar"}
@@ -297,20 +329,21 @@ class Installer:
         chunks: list[bytes] = []
         pending = b""
         try:
-            while data := os.read(proc.stdout.fileno(), 4096):
-                self.show(data, chunks)
-                *lines, pending = (pending + data).split(b"\n")
-                for ln in lines:
-                    self.ui.debug("tool", ln.decode("utf-8", "replace").rstrip("\r"))
-                answer = self.answer(pending.decode("utf-8", "replace")) if bridge and pending else None
-                if answer is not None:
-                    self.ui.debug("tool", pending.decode("utf-8", "replace"))
-                    pending = b""
-                    try:
-                        proc.stdin.write(answer.encode("utf-8") + b"\n")
-                        proc.stdin.flush()
-                    except OSError:   # the tool ended meanwhile
-                        pass
+            with signal_wakeup() as wake:
+                while data := next_output(proc.stdout.fileno(), wake):
+                    self.show(data, chunks)
+                    *lines, pending = (pending + data).split(b"\n")
+                    for ln in lines:
+                        self.ui.debug("tool", ln.decode("utf-8", "replace").rstrip("\r"))
+                    answer = self.answer(pending.decode("utf-8", "replace")) if bridge and pending else None
+                    if answer is not None:
+                        self.ui.debug("tool", pending.decode("utf-8", "replace"))
+                        pending = b""
+                        try:
+                            proc.stdin.write(answer.encode("utf-8") + b"\n")
+                            proc.stdin.flush()
+                        except OSError:   # the tool ended meanwhile
+                            pass
         except BaseException as e:
             # without --json the terminal's Ctrl+C reached the tool too: it is not sent a second one
             self.stop_tool(proc, script.name, chunks, interrupted=not bridge and isinstance(e, KeyboardInterrupt))
