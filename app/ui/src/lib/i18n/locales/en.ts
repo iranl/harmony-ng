@@ -878,6 +878,7 @@ const en = {
     copied: 'Slot {from} copied to slot {to}.',
     copied_without_settings:
       'Key mappings of slot {from} copied to slot {to}; slot {from} has no stored settings.',
+    copy_empty: 'Nothing copied. The source has no button mappings this remote can use.',
     copy_failed: 'The Hub did not copy the slot: {error}',
     picture_label: 'Remote keys',
     live_hint: 'Press a key on the remote to find it here.',

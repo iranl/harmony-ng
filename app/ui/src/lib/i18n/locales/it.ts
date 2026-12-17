@@ -882,6 +882,8 @@ const it: Catalog = {
     copied: 'Slot {from} copiato nello slot {to}.',
     copied_without_settings:
       'Assegnazioni dello slot {from} copiate nello slot {to}; lo slot {from} non ha impostazioni salvate.',
+    copy_empty:
+      'Nessuna copia. La sorgente non contiene assegnazioni di tasti utilizzabili da questo telecomando.',
     copy_failed: "L'Hub non ha copiato lo slot: {error}",
     picture_label: 'Tasti del telecomando',
     live_hint: 'Premi un tasto del telecomando per trovarlo qui.',

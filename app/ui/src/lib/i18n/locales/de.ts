@@ -894,6 +894,8 @@ const de: Catalog = {
     copied: 'Platz {from} in Platz {to} kopiert.',
     copied_without_settings:
       'Tastenbelegung von Platz {from} in Platz {to} kopiert; Platz {from} hat keine gespeicherten Einstellungen.',
+    copy_empty:
+      'Nichts kopiert. Die Quelle enthält keine für diese Fernbedienung nutzbaren Tastenbelegungen.',
     copy_failed: 'Der Hub hat den Platz nicht kopiert: {error}',
     picture_label: 'Tasten der Fernbedienung',
     live_hint: 'Drücke eine Taste auf der Fernbedienung, um sie hier zu finden.',

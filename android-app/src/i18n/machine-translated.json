@@ -1,6 +1,8 @@
 {
   "about": "Texts in these lists were translated by machine and not yet checked by a person. When you have checked or corrected a text in a language, remove its key from that language's list. scripts/i18n-check.js reports what is left.",
   "de": [
+    "setup_empty_map",
+    "empty_map_source",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -1101,6 +1103,8 @@
     "new_app_title"
   ],
   "fr": [
+    "setup_empty_map",
+    "empty_map_source",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -2198,6 +2202,8 @@
     "new_app_title"
   ],
   "nl": [
+    "setup_empty_map",
+    "empty_map_source",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -3298,6 +3304,8 @@
     "new_app_title"
   ],
   "es": [
+    "setup_empty_map",
+    "empty_map_source",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -4398,6 +4406,8 @@
     "new_app_title"
   ],
   "it": [
+    "setup_empty_map",
+    "empty_map_source",
     "map_action_help",
     "update_channel_nightly",
     "update_channel_dev",
@@ -5498,6 +5508,8 @@
     "new_app_title"
   ],
   "nb": [
+    "setup_empty_map",
+    "empty_map_source",
     "plg_upload_too_large",
     "plugins_desc",
     "plugins_lead",
@@ -7841,6 +7853,8 @@
     "wifi_country_saved"
   ],
   "nn": [
+    "setup_empty_map",
+    "empty_map_source",
     "plg_upload_too_large",
     "plugins_desc",
     "plugins_lead",

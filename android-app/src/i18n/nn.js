@@ -301,6 +301,8 @@ export default {
     "control": "Styring",
     "copy_button_mappings": "Kopier knappetilordningar",
     "copy_mappings": "Kopier tilordningar",
+    "setup_empty_map": "Ingen knappar tildelte. Du kan kopiere dei frå ein annan plass.",
+    "empty_map_source": "Ingen knappar å kopiere frå denne plassen. Ingenting vart kopiert.",
     "copy_mappings_btn": "📋 Kopier tilordningar",
     "copy_mappings_confirm": "Vil du kopiere alle knappetilordningane for aktivitetar og einingar frå plass {other} til plass {cur}? Eksisterande tilordningar på plass {cur} blir overskrivne.",
     "copy_token_once_warn": "Kopier dette tokenet no. Du får ikkje sjå det att!",

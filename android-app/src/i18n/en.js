@@ -301,6 +301,8 @@ export default {
     "control": "Control",
     "copy_button_mappings": "Copy Button Mappings",
     "copy_mappings": "Copy Mappings",
+    "setup_empty_map": "No buttons assigned. You can copy them from another slot.",
+    "empty_map_source": "This slot has no buttons to copy. Nothing was copied.",
     "copy_mappings_btn": "📋 Copy Mappings",
     "copy_mappings_confirm": "Copy all activity and device button mappings from Slot {other} to Slot {cur}? Any existing mappings on Slot {cur} will be overwritten.",
     "copy_token_once_warn": "Copy this token now. You will not be able to see it again!",
