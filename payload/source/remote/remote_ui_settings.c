@@ -16,7 +16,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_CATEGORIES: return 6;
         case SETTINGS_VIEW_ACTIVITIES: return 5;
         case SETTINGS_VIEW_DISPLAY:    return 9;
-        case SETTINGS_VIEW_THEME_SCHEDULE: return 6;
+        case SETTINGS_VIEW_THEME_SCHEDULE: return 7;
         case SETTINGS_VIEW_TOUCH:      return 6;
         case SETTINGS_VIEW_POWER:      return 6;
         case SETTINGS_VIEW_SYSTEM:     return 3;
@@ -457,15 +457,18 @@ void render_settings_screen(void) {
         }
         case SETTINGS_VIEW_THEME_SCHEDULE: {
             const char *labels[] = { tr(STR_THEME_MANUAL), tr(STR_THEME_AUTO),
-                tr(STR_THEME_DAY), tr(STR_THEME_NIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END) };
-            char values[6][32] = {{0}};
+                tr(STR_THEME_DAY), tr(STR_THEME_NIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END),
+                tr(STR_ICON_PRIORITY) };
+            char values[7][32] = {{0}};
             fb_fit_text_aa(values[0], sizeof(values[0]), g_theme_manual, &g_font_main, 85);
             snprintf(values[1], sizeof(values[1]), "%s", tr(g_theme_auto ? STR_THEME_ON : STR_THEME_OFF));
             fb_fit_text_aa(values[2], sizeof(values[2]), g_theme_day, &g_font_main, 85);
             fb_fit_text_aa(values[3], sizeof(values[3]), g_theme_night, &g_font_main, 85);
             snprintf(values[4], sizeof(values[4]), "%02d:00", g_night_start_hour);
             snprintf(values[5], sizeof(values[5]), "%02d:00", g_night_end_hour);
-            render_settings_items(tr(STR_DISPLAY_THEME), 6, labels, values, NULL, NULL, g_selected_sub_item);
+            const char *priority = tr(g_prefer_theme_icons ? STR_ICON_THEME : STR_ICON_SYNCED);
+            fb_fit_text_aa(values[6], sizeof(values[6]), priority, &g_font_main, 104);
+            render_settings_items(tr(STR_DISPLAY_THEME), 7, labels, values, NULL, NULL, g_selected_sub_item);
             break;
         }
         case SETTINGS_VIEW_DISPLAY: {

@@ -120,6 +120,7 @@ int g_btn_backlight_mode = 2;  /* 0 = OFF, 1 = ON, 2 = NIGHT_SCHEDULE */
 int g_battery_display = BATTERY_DISPLAY_ICON;
 bool g_clean_wake = false;     /* keeps the panel powered while the screen is off (see fb_set_blank) */
 bool g_theme_auto = false;
+bool g_prefer_theme_icons = false;
 char g_theme_day[32] = "light", g_theme_night[32] = "dark", g_theme_manual[32] = "colourful";
 int g_night_start_hour = 22;   /* 10 PM */
 int g_night_end_hour = 7;      /* 7 AM */

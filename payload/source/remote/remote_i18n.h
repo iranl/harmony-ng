@@ -289,6 +289,10 @@ typedef enum {
 
     STR_KEY_HINT_HOME_ACTIVITIES,
 
+    STR_ICON_PRIORITY,
+    STR_ICON_SYNCED,
+    STR_ICON_THEME,
+
     STR_COUNT
 } remote_str_id_t;
 

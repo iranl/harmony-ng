@@ -131,6 +131,51 @@ int main(void) {
     render_frame();
     assert(pixel(x + 16, y + 1) == RGB_YELLOW); /* confirmation wins */
 
+    /* Per-item artwork and filename overrides both compete with synced uploads. */
+    snprintf(path, sizeof(path), "%s/data/assets", root);
+    assert(mkdir(path, 0700) == 0);
+    snprintf(path, sizeof(path), "%s/data/assets/custom", root);
+    assert(mkdir(path, 0700) == 0);
+    const char *uploads[] = {"activity_1.png", "device_2.png", "32768.png"};
+    for (size_t i = 0; i < sizeof(uploads) / sizeof(*uploads); i++) {
+        snprintf(path, sizeof(path), "%s/data/assets/custom/%s", root, uploads[i]);
+        assert(stbi_write_png(path, 1, 1, 3, (const unsigned char[]){255, 0, 0}, 3));
+    }
+    build_activity_list();
+    assert(strcmp(g_activities[0].icon_path, "/data/assets/custom/activity_1.png") == 0);
+    assert(resolve_device_icon(0, "", "Device", "2", resolved, sizeof(resolved)));
+    assert(strcmp(resolved, "/data/assets/custom/device_2.png") == 0);
+    assert(strcmp(theme_stock_path("/data/assets/custom/32768.png", resolved, sizeof(resolved)),
+                  "/data/assets/custom/32768.png") == 0);
+    snprintf(path, sizeof(path), "%s/data/assets/custom/activity_1.png", root);
+    assert(unlink(path) == 0);
+    g_rf_activities[0].icon_id = 32768;
+    build_activity_list();
+    assert(strcmp(g_activities[0].icon_path, "/data/assets/custom/32768.png") == 0);
+    assert(resolve_device_icon(32768, "", "Device", "2", resolved, sizeof(resolved)));
+    assert(strcmp(resolved, "/data/assets/custom/32768.png") == 0);
+
+    g_prefer_theme_icons = true;
+    build_activity_list();
+    assert(strcmp(g_activities[0].icon_path, "/data/themes/test-grid/activities/1.png") == 0);
+    assert(resolve_device_icon(32768, "", "Device", "2", resolved, sizeof(resolved)));
+    assert(strcmp(resolved, "/data/themes/test-grid/devices/2.png") == 0);
+    resolve_activity_icon_for_id("3", 32768, "", "Activity", resolved, sizeof(resolved));
+    assert(strcmp(resolved, "/data/assets/custom/32768.png") == 0);
+    assert(resolve_device_icon(32768, "", "Device", "3", resolved, sizeof(resolved)));
+    assert(strcmp(resolved, "/data/assets/custom/32768.png") == 0);
+    assert(strcmp(theme_stock_path(resolved, path, sizeof(path)),
+                  "/data/themes/test-grid/custom/32768.png") == 0);
+
+    for (size_t i = 1; i < sizeof(uploads) / sizeof(*uploads); i++) {
+        snprintf(path, sizeof(path), "%s/data/assets/custom/%s", root, uploads[i]);
+        assert(unlink(path) == 0);
+    }
+    snprintf(path, sizeof(path), "%s/data/assets/custom", root);
+    assert(rmdir(path) == 0);
+    snprintf(path, sizeof(path), "%s/data/assets", root);
+    assert(rmdir(path) == 0);
+
     theme_load("classic");
     assert(!g_theme.textured_grid && !g_theme.grid_active_overlay && g_theme.grid_icon_offset_y == 0);
     for (size_t i = 0; i < sizeof(files) / sizeof(*files); i++) {
@@ -146,6 +191,6 @@ int main(void) {
     snprintf(path, sizeof(path), "%s/data", root);
     assert(rmdir(path) == 0);
     assert(rmdir(root) == 0);
-    puts("PASS: textured tile fallback, per-ID art, icon placement, alpha overlay and confirmation");
+    puts("PASS: textured tile fallback, per-ID art, synced icon priority, icon placement, alpha overlay and confirmation");
     return 0;
 }

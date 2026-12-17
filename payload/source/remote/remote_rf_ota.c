@@ -1,4 +1,5 @@
 #include "remote_rf_ota.h"
+#include "remote_config.h"
 #include "remote_fb.h"
 #include "remote_rf.h"
 #include "remote_power.h"
@@ -1176,17 +1177,11 @@ bool handle_icon_frame(const rf_frame_t *f) {
             if (ack_status == 0x00) {
                 fb_invalidate_png_cache(g_icon_rx_id);
 
-                /* An icon also belongs to the activities whose custom icon number it is, but only
-                 * when the id is a number: atoi() of a name is 0, the icon number of activities
-                 * without a custom icon. */
-                uint16_t icon_num = 0;
-                if (strspn(g_icon_rx_id, "0123456789") == strlen(g_icon_rx_id)) icon_num = (uint16_t)atoi(g_icon_rx_id);
-                for (int i = 0; i < g_activity_count; i++) {
-                    if (strcmp(g_activities[i].id, g_icon_rx_id) == 0 ||
-                        (icon_num != 0 && i < g_rf_activity_count && g_rf_activities[i].icon_id == icon_num)) {
-                        copy_str(g_activities[i].icon_path, sizeof(g_activities[i].icon_path), plain_path);
-                    }
-                }
+                /* Re-resolve the sorted list using the same priority as a config or theme change. */
+                pthread_mutex_lock(&g_render_mutex);
+                if (g_has_hub_config) build_activity_list();
+                else load_activities();
+                pthread_mutex_unlock(&g_render_mutex);
                 g_screen_dirty = true;
                 printf("[+] Custom Icon saved to %s and active screen dirtied!\n", dst_path);
             }

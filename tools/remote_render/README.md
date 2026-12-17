@@ -82,9 +82,10 @@ alpha. The native tile is 112 × 86 pixels. A missing base image falls back to t
 | `grid_art_outline` | Draws a dark outline around grid artwork and labels. |
 | `large_text` and `fonts_large` | Selects views (`activities`, `activity`, `devices`, `device`, or `settings`) for a theme's alternate `main` and `title` fonts. Themes with this option use their base fonts on the other views. |
 
-Put per-ID artwork at `activities/<id>.png` or `devices/<id>.png` inside the theme. Missing
-files use the existing Hub or theme icons. Theme packages can also replace a synced custom
-image by putting a PNG with its handset filename in `custom/`.
+Put per-ID artwork at `activities/<id>.png` or `devices/<id>.png` inside the theme. The
+[Icon priority](../../docs/REMOTE_THEMES.md#icon-priority) setting decides which artwork wins
+when a synced custom icon also exists. Theme packages can provide a filename-based override
+in `custom/` for users who select **Theme**.
 
 The icon sets and fonts the themes use:
 

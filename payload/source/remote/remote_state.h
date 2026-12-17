@@ -328,6 +328,7 @@ enum { BATTERY_DISPLAY_ICON, BATTERY_DISPLAY_PERCENT, BATTERY_DISPLAY_COUNT };
 extern int g_battery_display;
 extern bool g_clean_wake;
 extern bool g_theme_auto;
+extern bool g_prefer_theme_icons;
 extern char g_theme_day[32], g_theme_night[32], g_theme_manual[32];
 extern int g_night_start_hour;
 extern int g_night_end_hour;

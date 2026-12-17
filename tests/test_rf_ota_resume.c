@@ -65,11 +65,11 @@ uint32_t g_icon_rx_tot_bytes = 0;
 uint16_t g_icon_rx_chunks = 0;
 uint8_t g_icon_rx_type = 0;
 char g_icon_rx_id[32] = {0};
-activity_item_t g_activities[MAX_ACTIVITIES];
-rf_activity_t g_rf_activities[MAX_ACTIVITIES];
-int g_activity_count = 0;
-int g_rf_activity_count = 0;
-void fb_invalidate_png_cache(void) {}
+bool g_has_hub_config;
+pthread_mutex_t g_render_mutex = PTHREAD_MUTEX_INITIALIZER;
+void build_activity_list(void) {}
+void load_activities(void) {}
+void fb_invalidate_png_cache(const char *substr) { (void)substr; }
 
 /* The test moves this clock forward: the remote saves its resume checkpoint at most every 500 ms
  * (remote_rf_ota.c), and the test sends its chunks within a millisecond */

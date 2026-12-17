@@ -17,6 +17,8 @@
 
 The screenshots come from the remote's framebuffer: with the remote on USB, run `python tools/capture_remote_fb.py -o shot.png` (`--scale 1` for 240x320, `--page` to pick a buffer page).
 
+See [Remote themes](REMOTE_THEMES.md) for the built-in themes, Neon downloads, and icon priority.
+
 ## Serial Console & U-Boot (UART)
 Baud rate: `115200 8N1` on serial pad.
 
@@ -151,7 +153,7 @@ and from then on 300 s before the next one.
   `physical_nav`, `cap_buttons`, `haptic` (vibration length in ms, `0` off), `touch_sens`, `gyro`, `deep_standby` (`-1` at once,
   `0` never, or 15, 30, 60, 120, 240 minutes), `btn_backlight`, `clean_wake`, `night_start`, `night_end`,
   `timeout`, `brightness`, `no_screen`, `log_level`, `debug_logging`, `confirm_act`, `slot`,
-  `language`, `theme`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
+  `language`, `theme`, `prefer_theme_icons`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
   `tz`), `remote_rf_config.json` (the config the Hub pushed), `remote_activity_usage.conf` (for
   the Most Used order), `debug_logging.conf` (exists while Debug Logging is on), `themes/<name>/`
   and `assets/custom/` (icons the Hub sent).
@@ -435,7 +437,7 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
 #### Day and night themes
 
 Display > Theme opens a subpage with Manual theme, Auto switch, Day theme, Night theme,
-Night Starts and Night Ends. Auto switch is off by default. Each theme row cycles through
+Night Starts, Night Ends and Icon priority. Auto switch is off by default. Each theme row cycles through
 installed theme packages. Selecting a manual theme turns automatic switching off; turning
 Auto switch off restores the manual choice. Back or a back swipe returns to Display.
 
@@ -444,6 +446,10 @@ end is exclusive, including windows across midnight. Equal hours mean no night p
 The remote uses its local clock and time zone. An awake screen switches in the existing main
 loop; a sleeping remote is not woken to switch and chooses the current theme when it wakes.
 An automatic switch does not write flash, change font size, or replace the manual preference.
+**Icon priority** defaults to **Synced** for activities and devices. Set it to **Theme** to
+prefer matching per-item theme artwork. The choice applies to every theme and is stored on
+the handset as `prefer_theme_icons`. See [Remote themes](REMOTE_THEMES.md#icon-priority).
+
 A missing/invalid theme leaves the current theme displayed (restart after reinstalling it).
 
 `theme_auto`, `theme_day` and `theme_night` are local keys in `/data/remote_settings.conf`.

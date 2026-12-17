@@ -478,6 +478,13 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_KEY_HINT_HOME_ACTIVITIES */
     { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
 
+    /* STR_ICON_PRIORITY */
+    { "Icon priority", "Symbolvorrang", "Priorite icones", "Pictogramkeuze", "Prioridad iconos", "Priorita icone", "עדיפות סמלים" },
+    /* STR_ICON_SYNCED */
+    { "Synced", "Synchron", "Synchronisees", "Gesynct", "Sincronizados", "Sincronizzate", "מסונכרנים" },
+    /* STR_ICON_THEME */
+    { "Theme", "Design", "Theme", "Thema", "Tema", "Tema", "ערכה" },
+
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

@@ -46,7 +46,7 @@ int main(void) {
     fputs("theme=classic\nlanguage=de\nfont_size=2\n", f);
     fclose(f);
     load_settings_conf();
-    assert(!g_theme_auto);
+    assert(!g_theme_auto && !g_prefer_theme_icons);
     assert(!strcmp(g_theme_manual, "classic"));
     assert(theme_available("light") && theme_available("dark"));
     g_screen_on = true;
@@ -89,6 +89,17 @@ int main(void) {
     assert(!strcmp(g_theme.name, "classic"));
     execute_settings_action(1);
     assert(g_theme_auto);
+    g_home_layout = HOME_LAYOUT_GRID;
+    execute_settings_action(6);
+    assert(g_prefer_theme_icons && g_theme_auto && g_home_layout == HOME_LAYOUT_GRID);
+    assert(strstr(settings(), "prefer_theme_icons=1\n"));
+    g_prefer_theme_icons = false;
+    load_settings_conf();
+    assert(g_prefer_theme_icons && g_theme_auto && g_home_layout == HOME_LAYOUT_GRID);
+    theme_schedule_tick(at(2, 0));
+    assert(!strcmp(g_theme.name, "dark") && g_prefer_theme_icons && g_home_layout == HOME_LAYOUT_GRID);
+    execute_settings_action(6);
+    assert(!g_prefer_theme_icons && strstr(settings(), "prefer_theme_icons=0\n"));
     execute_settings_action(0);
     assert(!g_theme_auto); // Manual choice takes control.
     char manual[32];
@@ -115,7 +126,7 @@ int main(void) {
         g_language = lang;
         g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
         render_settings_screen();
-        assert(get_settings_sub_count() == 6);
+        assert(get_settings_sub_count() == 7);
     }
     assert(boxes > 60);
     ui_go_back();

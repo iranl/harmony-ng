@@ -419,6 +419,7 @@ const char *theme_stock_path(const char *path, char *buf, size_t len) {
     if (strncmp(path, STOCK_ASSET_PREFIX, sizeof(STOCK_ASSET_PREFIX) - 1) == 0) {
         n = snprintf(buf, len, "%s/stock/%s", g_theme.dir, path + sizeof(STOCK_ASSET_PREFIX) - 1);
     } else if (strncmp(path, CUSTOM_ASSET_PREFIX, sizeof(CUSTOM_ASSET_PREFIX) - 1) == 0) {
+        if (!g_prefer_theme_icons && readable(path)) return path;
         const char *name = path + sizeof(CUSTOM_ASSET_PREFIX) - 1;
         if (!name[0] || strchr(name, '/') || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return path;
         n = snprintf(buf, len, "%s/custom/%s", g_theme.dir, name);
