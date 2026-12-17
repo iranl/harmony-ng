@@ -1565,6 +1565,7 @@ const it: Catalog = {
     key_caps_lock: 'Bloc Maiusc',
     key_enter: 'Invio',
     key_space: 'Spazio',
+    key_home: 'Home',
     key_end: 'Fine',
     key_page_up: 'Pag su',
     key_page_down: 'Pag giù',

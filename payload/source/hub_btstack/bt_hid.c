@@ -640,6 +640,7 @@ bool send_host_named_key(const char *name) {
     if (strcasecmp(name, "space") == 0) { send_host_keyboard_report(mod, 0x2c); return true; }
     if (strcasecmp(name, "insert") == 0) { send_host_keyboard_report(mod, 0x49); return true; }
     if (strcasecmp(name, "delete") == 0) { send_host_keyboard_report(mod, 0x4c); return true; }
+    if (strcasecmp(name, "keyboardhome") == 0) { send_host_keyboard_report(mod, 0x4a); return true; }
     if (strcasecmp(name, "pageup") == 0) { send_host_keyboard_report(mod, 0x4b); return true; }
     if (strcasecmp(name, "pagedown") == 0) { send_host_keyboard_report(mod, 0x4e); return true; }
     if (strcasecmp(name, "end") == 0) { send_host_keyboard_report(mod, 0x4d); return true; }

@@ -1583,6 +1583,7 @@ const fr: Catalog = {
     key_caps_lock: 'Verr. maj',
     key_enter: 'Entrée',
     key_space: 'Espace',
+    key_home: 'Début',
     key_end: 'Fin',
     key_page_up: 'Page préc.',
     key_page_down: 'Page suiv.',
