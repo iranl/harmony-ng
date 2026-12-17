@@ -17,6 +17,7 @@ import json
 import os
 import signal
 import sys
+import threading
 import time
 
 SCENARIOS = (
@@ -180,19 +181,25 @@ def kernel6_deploy_verify():
     step("verify", "done", "Services run and the web UI answers")
 
 
-def slow_stop(cleanup, seconds, status):
+def catch_sigint():
+    """A SIGINT from now on only sets the returned event: one sent before the step's events are
+    read must not end the run early."""
+    stop = threading.Event()
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    return stop
+
+
+def slow_stop(stop, cleanup, seconds, status):
     """Runs until SIGINT, then ends the step after the tool's cleanup and says the run stopped."""
     know(HUB)
-    try:
-        time.sleep(60)
-    except KeyboardInterrupt:
-        debug("tool", cleanup)
-        time.sleep(seconds)
-        step(current, status, "Ended its step" if status == "done" else "Stopped")
-        send("result", status="cancelled", **named(),
-             error={"step": current, "code": "interrupted",
-                    "message": "Stopped once the tool had ended its step.", "hint": rerun_hint()})
-        sys.exit(2)
+    stop.wait(60)
+    debug("tool", cleanup)
+    time.sleep(seconds)
+    step(current, status, "Ended its step" if status == "done" else "Stopped")
+    send("result", status="cancelled", **named(),
+         error={"step": current, "code": "interrupted",
+                "message": "Stopped once the tool had ended its step.", "hint": rerun_hint()})
+    sys.exit(2)
 
 
 def play(scenario, hub_ip):
@@ -263,15 +270,17 @@ def play(scenario, hub_ip):
     elif scenario == "kernel6_slow_stop":
         # As install_hub.py: install_kernel6.py gets no SIGINT and is waited for until it ends its
         # step, however long that takes.
+        stop = catch_sigint()
         skip_done(["wifi", "root", "backup"])
         step("kernel6", "start", "Switching to the Linux 6.18 system")
         step("kernel6", "progress", "Switching to the Linux 6.18 system", percent=40)
-        slow_stop("install_kernel6.py: finishing the kernel write", KERNEL_STOP_SECONDS, "done")
+        slow_stop(stop, "install_kernel6.py: finishing the kernel write", KERNEL_STOP_SECONDS, "done")
     elif scenario == "deploy_slow_stop":
         # As install_hub.py: the deploy gets one SIGINT and a moment to start the services again.
+        stop = catch_sigint()
         skip_done(["wifi", "root", "backup", "kernel6"])
         step("deploy", "start", "Copying Harmony-NG to the Hub")
-        slow_stop("deploy_hub.py: starting the Hub's services again", DEPLOY_STOP_SECONDS, "failed")
+        slow_stop(stop, "deploy_hub.py: starting the Hub's services again", DEPLOY_STOP_SECONDS, "failed")
     elif scenario == "deaf":
         # A script that ignores SIGINT: only the kill after the grace period ends it.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
