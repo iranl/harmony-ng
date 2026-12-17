@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { copyText } from './clipboard';
+import { trapFocus } from './focus-trap';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -34,5 +35,48 @@ describe('copyText', () => {
     });
     await expect(copyText('hello')).resolves.toBe(false);
     await expect(copyText('')).resolves.toBe(false);
+  });
+
+  it('keeps the selection when a sheet traps the focus', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    const sheet = document.createElement('div');
+    sheet.innerHTML = '<input value="token" /><button>Copy</button>';
+    document.body.appendChild(sheet);
+    const trap = trapFocus(sheet);
+    let focused: Element | null = null;
+    let selected = '';
+    Object.defineProperty(document, 'execCommand', {
+      value: () => {
+        focused = document.activeElement;
+        const area = focused as HTMLTextAreaElement;
+        selected = area.value?.slice(area.selectionStart ?? 0, area.selectionEnd ?? 0) ?? '';
+        return true;
+      },
+      configurable: true,
+    });
+    try {
+      await expect(copyText('pat_secret')).resolves.toBe(true);
+      expect(focused).toBeInstanceOf(HTMLTextAreaElement);
+      expect(selected).toBe('pat_secret');
+    } finally {
+      trap.release();
+      sheet.remove();
+    }
+  });
+
+  it('writes the text from the copy event, whatever is selected', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    const setData = vi.fn();
+    Object.defineProperty(document, 'execCommand', {
+      value: () => {
+        const event = new Event('copy', { cancelable: true }) as ClipboardEvent;
+        Object.defineProperty(event, 'clipboardData', { value: { setData } });
+        document.body.dispatchEvent(event);
+        return event.defaultPrevented;
+      },
+      configurable: true,
+    });
+    await expect(copyText('hello')).resolves.toBe(true);
+    expect(setData).toHaveBeenCalledWith('text/plain', 'hello');
   });
 });
