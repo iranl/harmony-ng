@@ -1,5 +1,5 @@
 // Keep in sync with screen_only_act_keys in http_api_remotes.c. The Hub
-// strips these from activities only when copying to a screenless target.
+// strips these activity keys and the entire devices section for screenless targets.
 const screenOnly = new Set([
   'screen_buttons', 'favorites', 'favoritesEnabled', 'favoritesIconOnly',
   'SwipeUp', 'SwipeDown', 'SwipeLeft', 'SwipeRight', 'Tap', 'icon'
@@ -11,7 +11,7 @@ export function emptyMap(map, screenless = false) {
   const envelope = Array.isArray(map.mappings) && map.mappings.length === 0;
   return Object.entries(map).every(([key, section]) => {
     if (envelope && (key === 'mappings' || (key === 'ok' && section === true))) return true;
-    if (key === 'remote') return true;
+    if (key === 'remote' || (screenless && key === 'devices')) return true;
     if (!['activities', 'devices', 'layers'].includes(key) || !section || typeof section !== 'object') return false;
     return Object.values(section).every(bindings => bindings && typeof bindings === 'object' &&
       Object.entries(bindings).every(([name, value]) =>

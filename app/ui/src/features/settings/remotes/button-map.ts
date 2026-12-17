@@ -37,11 +37,25 @@ export interface MapContext {
   layer: string;
 }
 
+// http_api_remotes.c drops these activity fields and all device maps on screenless copies.
+const screenOnly = new Set([
+  'screen_buttons',
+  'favorites',
+  'favoritesEnabled',
+  'favoritesIconOnly',
+  'SwipeUp',
+  'SwipeDown',
+  'SwipeLeft',
+  'SwipeRight',
+  'Tap',
+  'icon',
+]);
+
 /** Sync only confirms delivery. A slot can have no keys even after a successful sync.
  * Keep unfamiliar fields out of the empty-map prompt. */
-export function emptyButtonMap(map: RemoteSlotMap): boolean {
+export function emptyButtonMap(map: RemoteSlotMap, screenless = false): boolean {
   return Object.entries(map).every(([key, section]) => {
-    if (key === 'remote') return true;
+    if (key === 'remote' || (screenless && key === 'devices')) return true;
     if (
       !['activities', 'devices', 'layers'].includes(key) ||
       !section ||
@@ -54,9 +68,10 @@ export function emptyButtonMap(map: RemoteSlotMap): boolean {
         typeof bindings === 'object' &&
         Object.entries(bindings).every(
           ([name, value]) =>
-            (name === 'screen_buttons' || name === 'favorites') &&
-            Array.isArray(value) &&
-            !value.length,
+            (screenless && key === 'activities' && screenOnly.has(name)) ||
+            ((name === 'screen_buttons' || name === 'favorites') &&
+              Array.isArray(value) &&
+              !value.length),
         ),
     );
   });

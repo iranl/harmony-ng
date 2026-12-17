@@ -883,6 +883,8 @@ const nl: Catalog = {
     copied: 'Plek {from} gekopieerd naar plek {to}.',
     copied_without_settings:
       'Toetstoewijzingen van plek {from} gekopieerd naar plek {to}; plek {from} heeft geen opgeslagen instellingen.',
+    copy_empty:
+      'Niets gekopieerd. De bron heeft geen knoptoewijzingen die deze afstandsbediening kan gebruiken.',
     copy_failed: 'De Hub heeft de plek niet gekopieerd: {error}',
     picture_label: 'Toetsen van de afstandsbediening',
     live_hint: 'Druk op een toets van de afstandsbediening om hem hier te vinden.',

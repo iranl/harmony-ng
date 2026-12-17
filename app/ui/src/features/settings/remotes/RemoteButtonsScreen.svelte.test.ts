@@ -574,6 +574,67 @@ describe('RemoteButtonsScreen', () => {
     );
   });
 
+  async function copySheet(slot = '1') {
+    await ready();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from a slot' }));
+    return within(await screen.findByRole('dialog', { name: 'Copy to slot ' + slot }));
+  }
+
+  it.each([
+    ['empty', '1', { activities: {} }],
+    ['device only', '2', { devices: { '1': { VolumeMute: tvMute } } }],
+    ['screen only', '2', { activities: { '7': { Tap: tvMute } } }],
+    ['failed', '1', new Error('offline')],
+  ] as const)('blocks a %s source before replacing buttons', async (_, slot, source) => {
+    const { hubMap, posts } = setup({ slot });
+    const sheet = await copySheet(slot);
+    hubMap.current = source;
+    await userEvent.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(
+      await sheet.findByText(source instanceof Error ? /offline/ : /Nothing copied/),
+    ).toBeVisible();
+    expect(posts).toEqual([]);
+  });
+
+  it.each(['slot', 'hub', 'close'])('cancels the source read on %s change', async (change) => {
+    const { http, posts, rerender } = setup();
+    const sheet = await copySheet();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    http.get.mockImplementationOnce(async () => {
+      await pending;
+      return { activities: { '-1': { VolumeMute: tvMute } } };
+    });
+    await userEvent.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(http.get).toHaveBeenCalledWith('/api/rf-mapping?slot=2');
+    if (change === 'slot') await rerender({ params: { slot: '2' } });
+    if (change === 'hub') http.baseUrl = 'http://other.test';
+    if (change === 'close') await userEvent.click(sheet.getByRole('button', { name: 'Close' }));
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(posts).toEqual([]);
+  });
+
+  it('copies settings alone without reading source buttons', async () => {
+    const slots = rfStatusFixture.slots.map((entry) => ({
+      ...rfStatusFixture.slots[0],
+      slot: entry.slot,
+    }));
+    const { http, posts } = setup({ rfStatus: { ...rfStatusFixture, slots } });
+    const sheet = await copySheet();
+    await userEvent.click(sheet.getByRole('switch', { name: /Remote settings/ }));
+    await userEvent.click(sheet.getByRole('switch', { name: /Key mappings/ }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(http.get).not.toHaveBeenCalledWith('/api/rf-mapping?slot=2');
+    expect(posts[0]?.body).toEqual({
+      copyMappings: false,
+      copySettings: true,
+      targetHasScreen: true,
+    });
+  });
+
   it("copies another slot's mappings to this one and shows the copy", async () => {
     const { posts, hubMap, snackbar } = setup();
     await ready();

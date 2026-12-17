@@ -878,6 +878,8 @@ const es: Catalog = {
     copied: 'Ranura {from} copiada a la ranura {to}.',
     copied_without_settings:
       'Asignaciones de la ranura {from} copiadas a la ranura {to}; la ranura {from} no tiene ajustes guardados.',
+    copy_empty:
+      'No se ha copiado nada. El origen no tiene asignaciones de botones compatibles con este mando.',
     copy_failed: 'El Hub no copió la ranura: {error}',
     picture_label: 'Teclas del mando',
     live_hint: 'Pulsa una tecla del mando para encontrarla aquí.',

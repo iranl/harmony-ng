@@ -892,6 +892,8 @@ const fr: Catalog = {
     copied: "Emplacement {from} copié vers l'emplacement {to}.",
     copied_without_settings:
       "Affectations de l'emplacement {from} copiées vers l'emplacement {to} ; l'emplacement {from} n'a pas de réglages enregistrés.",
+    copy_empty:
+      'Aucune copie. La source ne contient aucune affectation de touche utilisable par cette télécommande.',
     copy_failed: "Le Hub n'a pas copié l'emplacement : {error}",
     picture_label: 'Touches de la télécommande',
     live_hint: 'Appuyez sur une touche de la télécommande pour la trouver ici.',

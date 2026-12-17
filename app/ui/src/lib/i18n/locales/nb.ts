@@ -882,6 +882,8 @@ const nb: Catalog = {
     copied: 'Plass {from} er kopiert til plass {to}.',
     copied_without_settings:
       'Tastetilordningene for plass {from} er kopiert til plass {to}; plass {from} har ingen lagrede innstillinger.',
+    copy_empty:
+      'Ingenting ble kopiert. Kilden har ingen knappetilordninger som denne fjernkontrollen kan bruke.',
     copy_failed: 'Huben kopierte ikke plassen: {error}',
     picture_label: 'Taster på fjernkontrollen',
     live_hint: 'Trykk på en tast på fjernkontrollen for å finne den her.',

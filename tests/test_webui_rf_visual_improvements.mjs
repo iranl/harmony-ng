@@ -88,7 +88,10 @@ await t.check('legacy envelopes, real bindings and screenless copy filtering', a
   const legacy = { ok: true, mappings: [], activities: {}, devices: {}, remote: 'Touch', layers: { a: {} } };
   assert.equal(emptyMap(legacy), true);
   assert.equal(emptyMap({ ...legacy, layers: { a: { Home: {} } } }), false);
-  assert.equal(emptyMap({ ...legacy, devices: { a: { Tap: {} } } }, true), false);
+  assert.equal(emptyMap({ ...legacy, devices: { a: { Tap: {} } } }, true), true);
+  const deviceOnly = { devices: { '1': { VolumeMute: { action: 'device_cmd', command: 'Mute' } } } };
+  assert.equal(emptyMap(deviceOnly, true), true);
+  assert.equal(emptyMap(deviceOnly), false);
   for (const key of ['screen_buttons', 'favorites', 'favoritesEnabled', 'favoritesIconOnly',
     'SwipeUp', 'SwipeDown', 'SwipeLeft', 'SwipeRight', 'Tap', 'icon']) {
     const map = { ...legacy, activities: { a: { [key]: [1] } } };
