@@ -423,7 +423,11 @@ static cJSON *cmd_holdaction(const char *cmd, const cJSON *id, const cJSON *para
      * key's heartbeat (it was another press, so a device at Press Repeats 0 got a frame per
      * message instead of repeats from the first hold) */
     int btn = HW_BTN_ACTION_PRESS;
-    if (status && strcasecmp(status, "release") == 0) btn = HW_BTN_ACTION_RELEASE;
+    /* "pressrelease" (the Hubitat Harmony driver sends every key as this one message) is a tap:
+     * as a press it left the key down with no release coming, so a Bluetooth key stayed held on
+     * its host for up to 10 s (a long press there) */
+    if (status && strcasecmp(status, "pressrelease") == 0) btn = HW_BTN_ACTION_TAP;
+    else if (status && strcasecmp(status, "release") == 0) btn = HW_BTN_ACTION_RELEASE;
     else if (status && strcasecmp(status, "hold") == 0) btn = HW_BTN_ACTION_REPEAT;
     /* port 8088 is never authenticated: a Home Assistant device (or a Combined device's "ha"
      * command) is refused with code 403 (12.1) */

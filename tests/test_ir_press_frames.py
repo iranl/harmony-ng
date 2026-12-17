@@ -42,7 +42,8 @@ Checks:
     the finish
 13. the Logitech shim (holdAction): press, "hold" every 200 ms, release, to a device at
     pressMinRepeats 0 is one held key, the frame and then repeats from the first hold back to
-    back, not one press per message; press and release alone, the frame
+    back, not one press per message; press and release alone, the frame; "pressrelease" (the
+    Hubitat driver's one-message key) the frame
 14. MQTT harmony/ir/pronto: one press at N 3, a Pronto once sequence alone once
 """
 
@@ -386,6 +387,12 @@ def test_shim_hold(tx):
         hbus_hold(ws, "release", "22")
         fr = tx.wait_quiet()
         check(kinds(fr) == "S", "press and release: the frame once (%s)" % kinds(fr))
+        # Hubitat's Harmony driver sends a key as one "pressrelease" message: a tap
+        time.sleep(0.3)
+        tx.mark()
+        hbus_hold(ws, "pressrelease", "22")
+        fr = tx.wait_quiet()
+        check(kinds(fr) == "S", "pressrelease (Hubitat): the frame once (%s)" % kinds(fr))
     finally:
         ws.close()
 
