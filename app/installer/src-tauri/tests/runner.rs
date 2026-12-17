@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use hng_installer::contract::{
@@ -39,12 +38,14 @@ fn python() -> Python {
 /// As CI runners and some launchers do: the app ignores SIGINT, and its children must not inherit
 /// that, or Cancel would not reach Python.
 fn ignore_sigint_like_ci() {
-    static ONCE: Once = Once::new();
-    // SAFETY: signal(2) with SIG_IGN takes no pointers; the test binary never relies on SIGINT.
     #[cfg(unix)]
-    ONCE.call_once(|| unsafe {
-        libc::signal(libc::SIGINT, libc::SIG_IGN);
-    });
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        // SAFETY: signal(2) with SIG_IGN takes no pointers; the test binary never relies on SIGINT.
+        ONCE.call_once(|| unsafe {
+            libc::signal(libc::SIGINT, libc::SIG_IGN);
+        });
+    }
 }
 
 struct Started {
