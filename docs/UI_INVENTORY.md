@@ -493,6 +493,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.24 | Revert to stock: two steps, type `RESET`, progress; hidden on a Hub running Linux 5 or later, an error answer shown (#396) | `#factoryResetModal`, `setupFactoryResetModal` | ❌ | ? 7.6 System | ☑ #507 |
 | 16.25 | NTP server | `#hubNtpServerInput` | ❌ | ? 7.6 Hub | ☑ #507 |
 | 16.26 | Kernel driver packages of USB Wi-Fi (Network) and USB storage (System): state, install, remove, update the Hub when they come with a newer system (#444) | `app/app_settings_system.js` `kpkgButton` | ❌ | 7.6 Network, 7.6 System | ☑ #444 |
+| 16.27 | Single sign-on (OpenID Connect): offer it, issuer, client ID and secret (never shown again), redirect URI with the Hub's own address as hint, role and username claims, values for admin and operator, scopes, button text; a note while authentication is off | `#cardOidc`, `loadOidcSettings`, `saveOidcSettings` | ❌ | ? 7.6 Users and access | ☐ |
 
 ## 17. Hub management
 
@@ -521,6 +522,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.09 | Form limits: user name, password, Wi-Fi passphrase, device delay | `app/form_limits.js` | 🟡 user and Wi-Fi only | 10.3 | ☑ #514 (user name and password), #515 (Wi-Fi passphrase), #539 (device delays) |
 | 18.10 | Account name rule (1–63 bytes of `A-Z a-z 0-9 _ . @ + -`, trimmed), with stored legacy names exempted when updating | `app/form_limits.js`, `app/app_auth_users.js` | ✅ `login-modal.js`, `views/setup/users.js` | 7.6 Users and access | ☑ #599 |
+| 18.11 | Sign-in dialog: single sign-on button when the Hub offers it (web UI only), the return from the provider (`#oidc_handoff=` traded for a session, `#oidc_error=` shown as the dialog's error) | `showOidcButton`, `finishOidcLogin` | ❌ | 7.7 | ☐ |
 
 ## 19. Background behaviour
 
@@ -550,6 +552,7 @@ Endpoints the legacy UI calls and `frontend/` never does. Each one is a function
 | `/api/remote-scan-stop` | stop the B25 scan (10.02) |
 | `/api/plugins/pull` | pull a plugin's files (15.02) |
 | `/api/update-channel`, `/api/update-dev-builds` | update channel and development builds (16.15, 16.16) |
+| `/api/auth/oidc`, `/api/auth/oidc/config`, `/api/auth/oidc/handoff` | single sign-on button, settings and the return from the provider (16.27, 18.11) |
 
 The `frontend/` API client also defines these methods, which the legacy UI calls and no
 `frontend/` view calls: `applyUpdate`, `blastPronto`, `deleteBtCommand`, `deleteCustomIcon`,

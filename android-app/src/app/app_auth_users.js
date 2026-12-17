@@ -350,6 +350,7 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
         e.preventDefault();
         const u = document.getElementById('loginUsername')?.value.trim();
         const p = document.getElementById('loginPassword')?.value;
+        this._oidcErrorText = null;
         if (errBox) errBox.style.display = 'none';
         try {
           const res = await this.client.login(u, p);
@@ -413,13 +414,150 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
       });
     }
 
-    this.checkAuthStatus();
+    document.getElementById('btnOidcLogin')?.addEventListener('click', () => {
+      this._oidcErrorText = null;
+      window.location.assign('/api/auth/oidc/login');
+    });
+    document.getElementById('btnOidcSave')?.addEventListener('click', () => this.saveOidcSettings());
+    document.getElementById('btnOidcUseHint')?.addEventListener('click', () => {
+      const inp = document.getElementById('oidcRedirectUri');
+      if (inp && this._oidcRedirectHint) inp.value = this._oidcRedirectHint;
+    });
+
+    this.finishOidcLogin().finally(() => this.checkAuthStatus());
+  }
+
+  // The provider's login came back: "#oidc_handoff=<code>" is traded for a session token,
+  // "#oidc_error=<reason>" is shown in the login dialog. The fragment is removed either way.
+  async finishOidcLogin() {
+    if (typeof window === 'undefined' || !window.location || this.client?.isNativeApp) return;
+    const hash = window.location.hash || '';
+    const m = hash.match(/^#oidc_(handoff|error)=([A-Za-z0-9_]{1,64})$/);
+    if (!m) return;
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    if (m[1] === 'error') {
+      this.showOidcError(m[2]);
+      return;
+    }
+    try {
+      await this.client.loginOidcHandoff(m[2]);
+      this.recordSuccess();
+      this.setHubStatus(true);
+      await this.refreshData();
+    } catch (err) {
+      this.showOidcError('handoff');
+    }
+  }
+
+  showOidcError(reason) {
+    const texts = {
+      state: t('oidc_error_state'),
+      denied: t('oidc_error_denied'),
+      provider: t('oidc_error_provider'),
+      id_token: t('oidc_error_id_token'),
+      clock: t('oidc_error_clock'),
+      no_role: t('oidc_error_no_role'),
+      disabled: t('oidc_error_disabled'),
+      auth_off: t('oidc_error_auth_off'),
+      locked: t('oidc_error_locked'),
+      handoff: t('oidc_error_handoff')
+    };
+    // kept until the next login attempt: the auth check that follows opens the dialog again
+    this._oidcErrorText = texts[reason] || t('oidc_error_internal');
+    this.showLoginModal();
+  }
+
+  // The single sign-on button of the login dialog, when the Hub offers it (web UI only: the
+  // provider sends the browser back to the Hub's own address)
+  async showOidcButton() {
+    const box = document.getElementById('oidcLoginBox');
+    const btn = document.getElementById('btnOidcLogin');
+    if (!box || !btn || !this.client || this.client.isNativeApp) return;
+    try {
+      const info = await this.client.getOidcInfo();
+      if (info && info.ok && info.enabled) {
+        btn.textContent = info.label || t('oidc_default_label');
+        box.style.display = 'block';
+        return;
+      }
+    } catch (e) {
+      /* an older Hub without the route: no button */
+    }
+    box.style.display = 'none';
+  }
+
+  async loadOidcSettings() {
+    const card = document.getElementById('cardOidc');
+    if (!card || !this.client || typeof this.client.getOidcConfig !== 'function') return;
+    let c;
+    try {
+      c = await this.client.getOidcConfig();
+    } catch (e) {
+      card.style.display = 'none'; /* an operator, or an older Hub */
+      return;
+    }
+    if (!c || !c.ok) return;
+    card.style.display = '';
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+    const chk = document.getElementById('oidcEnabled');
+    if (chk) chk.checked = Boolean(c.enabled);
+    set('oidcIssuer', c.issuer);
+    set('oidcClientId', c.client_id);
+    set('oidcClientSecret', '');
+    const sec = document.getElementById('oidcClientSecret');
+    if (sec) sec.placeholder = c.has_client_secret ? t('oidc_secret_kept') : '';
+    set('oidcRedirectUri', c.redirect_uri || c.redirect_uri_hint);
+    set('oidcRoleClaim', c.role_claim);
+    set('oidcUsernameClaim', c.username_claim);
+    set('oidcAdminValues', (c.admin_values || []).join(', '));
+    set('oidcUserValues', (c.user_values || []).join(', '));
+    set('oidcScopes', c.scopes);
+    set('oidcButtonText', c.label);
+    this._oidcRedirectHint = c.redirect_uri_hint || '';
+    const hintBtn = document.getElementById('btnOidcUseHint');
+    if (hintBtn) hintBtn.style.display = c.redirect_uri_hint && c.redirect_uri_hint !== c.redirect_uri ? '' : 'none';
+    const note = document.getElementById('oidcAuthOffNote');
+    if (note) note.style.display = c.auth_enabled ? 'none' : 'block';
+  }
+
+  async saveOidcSettings() {
+    const val = id => (document.getElementById(id)?.value || '').trim();
+    const list = id => val(id).split(',').map(x => x.trim()).filter(Boolean);
+    const buttonText = val('oidcButtonText');
+    const settings = {
+      enabled: Boolean(document.getElementById('oidcEnabled')?.checked),
+      issuer: val('oidcIssuer'),
+      client_id: val('oidcClientId'),
+      redirect_uri: val('oidcRedirectUri'),
+      role_claim: val('oidcRoleClaim'),
+      username_claim: val('oidcUsernameClaim'),
+      admin_values: list('oidcAdminValues'),
+      user_values: list('oidcUserValues'),
+      scopes: val('oidcScopes'),
+      label: buttonText
+    };
+    // an empty field keeps the stored secret
+    const secret = document.getElementById('oidcClientSecret')?.value || '';
+    if (secret) settings.client_secret = secret;
+    try {
+      await this.client.saveOidcConfig(settings);
+      showToast(t('oidc_saved'), 'success');
+      await this.loadOidcSettings();
+    } catch (err) {
+      showToast(tf('oidc_save_failed', { error: err.message }), 'error', 6000);
+    }
   }
 
   showLoginModal() {
+    this.showOidcButton();
     const modal = document.getElementById('loginModalOverlay');
     const errBox = document.getElementById('loginErrorMsg');
-    if (errBox) errBox.style.display = 'none';
+    if (errBox) {
+      errBox.textContent = this._oidcErrorText || '';
+      errBox.style.display = this._oidcErrorText ? 'block' : 'none';
+    }
     if (modal) {
       modal.style.display = 'flex';
       const u = document.getElementById('loginUsername');
