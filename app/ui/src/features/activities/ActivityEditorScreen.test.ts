@@ -393,6 +393,36 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
+  it('saves the display order, a later power-on and the Switched point added back', async () => {
+    const { saves } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    expect(screen.getByRole('button', { name: 'Power on TV later' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Power on Receiver later' }));
+    expect(screen.getByText('1. TV')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete step 3' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add the Switched point' }));
+    // One Switched point a sequence: it is offered no more.
+    expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to review' }));
+    await next('Save activity');
+
+    expect(saves[0]).toMatchObject({ order: 4, deviceIds: ['3', '1'] });
+    expect(saves[0].startSequence).toEqual([
+      { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
+      { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+      { type: 'Switched', deviceId: '0', command: 'Switched', delay: 0 },
+    ]);
+  });
+
   it('edits a step: tap or hold, hold time, wait, move and delete', async () => {
     const { saves } = open({ id: '2' });
     await screen.findByDisplayValue('Music');

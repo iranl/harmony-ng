@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { marketplaceFixture, pluginsFixture, runningPlugin } from '../../../test/fixtures/plugins';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import { HubError } from '../../../lib/services/http';
+import type { MarketplacePlugin, PluginList } from '../../../lib/services/types';
 import type { SessionStatus } from '../../../lib/services/session.svelte';
 import PluginsScreen from './PluginsScreen.svelte';
 
@@ -12,12 +13,18 @@ type Post = (path: string, body: Record<string, unknown>) => Promise<unknown>;
 function renderScreen({
   status = 'signed-in',
   post,
-}: { status?: SessionStatus; post?: Post } = {}) {
+  plugins = pluginsFixture,
+  marketplace = marketplaceFixture,
+}: {
+  status?: SessionStatus;
+  post?: Post;
+  plugins?: PluginList;
+  marketplace?: readonly MarketplacePlugin[];
+} = {}) {
   const http = mockHubHttp(
     async (path: string) => {
-      if (path === '/api/plugins') return pluginsFixture;
-      if (path.startsWith('/api/plugins/marketplace'))
-        return { ok: true, marketplace: marketplaceFixture };
+      if (path === '/api/plugins') return plugins;
+      if (path.startsWith('/api/plugins/marketplace')) return { ok: true, marketplace };
       if (path === '/api/plugins/repositories') {
         return { ok: true, repositories: ['https://example.com/plugins/repository.json'] };
       }
@@ -209,6 +216,45 @@ describe('PluginsScreen, marketplace', () => {
         name: 'Install',
       }),
     ).toBeDisabled();
+  });
+
+  it('warns only when a plugin needs more space and never blocks installs', async () => {
+    await openMarketplace({
+      plugins: {
+        ...pluginsFixture,
+        storage: { ...pluginsFixture.storage!, reserve_bytes: 256 * 1024 },
+      },
+      marketplace: [
+        { ...marketplaceFixture[0], unpacked_bytes: 500_000 },
+        { ...marketplaceFixture[1], unpacked_bytes: 3_800_000 },
+        { ...marketplaceFixture[2], unpacked_bytes: 100_000 },
+        { ...marketplaceFixture[3], unpacked_bytes: 100_000 },
+      ],
+    });
+
+    const tv = screen.getByRole('article', { name: 'Demo TV' });
+    expect(tv).not.toHaveTextContent('Needs more space');
+
+    const receiver = screen.getByRole('article', { name: 'Demo Receiver' });
+    expect(receiver).toHaveTextContent('Needs more space');
+    expect(within(receiver).getByRole('button', { name: 'Install' })).toBeEnabled();
+
+    const future = screen.getByRole('article', { name: 'Demo Future' });
+    expect(future).not.toHaveTextContent('Needs more space');
+
+    const wake = screen.getByRole('article', { name: 'Demo Wake' });
+    expect(wake).not.toHaveTextContent('Needs more space');
+  });
+
+  it('omits storage fit hints when unpacked_bytes, Hub storage, or reserve_bytes is absent', async () => {
+    await openMarketplace({
+      plugins: { ok: true, plugins: pluginsFixture.plugins },
+      marketplace: [{ ...marketplaceFixture[1], unpacked_bytes: 500_000 }],
+    });
+
+    const receiver = screen.getByRole('article', { name: 'Demo Receiver' });
+    expect(receiver).not.toHaveTextContent('Needs more space');
+    expect(within(receiver).getByRole('button', { name: 'Install' })).toBeEnabled();
   });
 });
 

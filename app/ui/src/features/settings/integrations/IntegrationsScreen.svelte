@@ -71,7 +71,7 @@
     }
   }
 
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { saving: () => saving });
   onMount(() => void load());
 
   async function save(): Promise<void> {

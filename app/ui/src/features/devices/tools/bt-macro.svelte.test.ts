@@ -6,8 +6,12 @@ import { btAckFixture, btRefusedFixture, btSocket } from '../../../test/fixtures
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import {
   BtMacroRun,
+  btScriptErrorMessage,
   btScriptOf,
+  btScriptOfCode,
   macroBlocked,
+  macroBlockedMessage,
+  macroOutcomeMessage,
   parseBtScript,
   savedMacros,
 } from './bt-macro.svelte';
@@ -45,6 +49,16 @@ describe('parseBtScript', () => {
   it('takes the limits themselves', () => {
     expect(parseBtScript(`WAIT 10000\nWAIT 0\nTEXT ${'a'.repeat(240)}`)).toHaveLength(3);
   });
+
+  it('says what is wrong, on which line', () => {
+    expect(btScriptErrorMessage({ reason: 'empty' })).toBe('The script has no step.');
+    expect(btScriptErrorMessage({ reason: 'wait', line: 3 })).toBe(
+      'Line 3: WAIT takes 0 to 10000 milliseconds.',
+    );
+    expect(btScriptErrorMessage({ reason: 'chars', line: 2, chars: ['é', '('] })).toBe(
+      'Line 2: the Hub cannot type these characters: é (',
+    );
+  });
 });
 
 describe('saved macros', () => {
@@ -59,6 +73,13 @@ describe('saved macros', () => {
       { name: 'Login', keyCode: 'BT:SCRIPT:TEXT me' },
     ],
   };
+
+  it('reads the script of a code, only after the whole prefix', () => {
+    expect(btScriptOfCode('BT:SCRIPT:TEXT me')).toBe('TEXT me');
+    expect(btScriptOfCode('BT:SCRIPT:')).toBe('');
+    expect(btScriptOfCode('bt:script:TEXT me')).toBeUndefined();
+    expect(btScriptOfCode('HID:0C:0221')).toBeUndefined();
+  });
 
   it('reads the script of a saved macro, from its code', () => {
     expect(btScriptOf({ name: 'Search', raw: 'BT:SCRIPT:KEY enter' })).toBe('KEY enter');
@@ -106,8 +127,39 @@ describe('macroBlocked', () => {
     expect(macroBlocked([{ op: 'key', key: 'up' }], status, player)).toBeNull();
   });
 
+  it('says no host is paired rather than not connected when the Hub has none', () => {
+    const none = { ...btStatusFixture, host: null, hosts: [] };
+    expect(macroBlocked([{ op: 'key', key: 'home' }], none, tv)).toBe('no_host');
+    expect(macroBlocked([{ op: 'key', key: 'home' }], none, undefined)).toBe('no_host');
+    expect(macroBlocked([{ op: 'wait', ms: 10 }], none, tv)).toBeNull();
+  });
+
   it('lets a macro run before the Hub sent its status', () => {
     expect(macroBlocked([{ op: 'text', text: 'hi' }], null, tv)).toBeNull();
+  });
+
+  it('says why, with the host’s name', () => {
+    expect(macroBlockedMessage('no_keyboard', 'Shield')).toBe(
+      "Shield has no keyboard page: the Hub would type none of the macro's text.",
+    );
+    expect(macroBlockedMessage('no_host', 'Shield')).toBe(
+      'No paired host: pair one in Settings, Bluetooth, to type on it.',
+    );
+  });
+});
+
+describe('macroOutcomeMessage', () => {
+  it.each([
+    [{ kind: 'done' }, 'Macro finished'],
+    [{ kind: 'stopped' }, 'Macro stopped'],
+    [{ kind: 'failed', step: 2, error: 'Timeout' }, 'Step 2 not sent: Timeout'],
+    [{ kind: 'unsure', step: 1, error: 'Closed' }, 'Step 1 may have been sent: Closed'],
+    [
+      { kind: 'blocked', step: 3, reason: 'ps3' },
+      "Step 3 not sent: Shield is a PlayStation 3: the Hub would type only the digits of the macro's text.",
+    ],
+  ] as const)('says how a run ended: %o', (outcome, said) => {
+    expect(macroOutcomeMessage(outcome, 'Shield')).toBe(said);
   });
 });
 

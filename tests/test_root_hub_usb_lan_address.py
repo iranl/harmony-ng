@@ -96,8 +96,12 @@ class FakeHid:
         self.reads += 1
         return dict(self.answers.pop(0) if len(self.answers) > 1 else self.answers[0])
 
+    refusal: Exception | None = None
+
     def provision_wifi(self, ssid, password, encryption="WPA2-PSK") -> bool:
         self.provisioned.append((ssid, encryption))
+        if self.refusal:
+            raise self.refusal
         return True
 
 
@@ -532,6 +536,38 @@ class MainTest(unittest.TestCase):
                 self.assertIn("trying --hub-ip 192.168.5.123", out)
 
 
+def refuse_wifi(test, code: int) -> None:
+    """Every FakeHid answers the write of the Wi-Fi settings (command 0x03) with this code."""
+    test.addCleanup(setattr, FakeHid, "refusal", None)
+    FakeHid.refusal = root_hub_usb.HidErrorResponse(f"Write refused, code 0x{code:02X}", 0x03, code)
+
+
+class WifiRefusedTest(unittest.TestCase):
+    """main() ends with a message and exit code 1, not a traceback, when the Hub refuses the
+    Wi-Fi settings; only code 0x00 is blamed on the network."""
+
+    run_main = MainTest.run_main
+
+    def refused(self, code):
+        refuse_wifi(self, code)
+        end, out, _ = self.run_main([NO_ADDRESS], ["--wifi-ssid", "net", "--wifi-pass", "secret"],
+                                    open_ports=set(), http_hubs=set())
+        self.assertEqual(end, "exit 1", out)
+        return out
+
+    def test_could_not_join(self):
+        out = self.refused(0x00)
+        self.assertIn("could not join 'net'", out)
+        self.assertIn("--wifi-enc", out)
+
+    def test_other_codes_do_not_blame_the_password(self):
+        for code in (0x04, 0x0C):
+            with self.subTest(code=code):
+                out = self.refused(code)
+                self.assertIn("refused the Wi-Fi setup", out)
+                self.assertNotIn("usual cause is the password", out)
+
+
 class RestoreStockTest(unittest.TestCase):
     """tools/restore_stock.py gain_root_over_usb(): the same address rules, stopped at the payload."""
 
@@ -570,6 +606,12 @@ class RestoreStockTest(unittest.TestCase):
         self.assertEqual(end, "payload", out)
         self.assertIn("trying --hub-ip 192.168.5.123", out)
         self.assertIn("Verified Hub reachability on LAN at 192.168.5.123", out)
+
+    def test_refused_wifi_settings(self):
+        refuse_wifi(self, 0x00)
+        end, out, _ = self.run_restore([NO_ADDRESS], None, set(), set(), wifi_ssid="net")
+        self.assertEqual(end, "error: the Hub did not take the Wi-Fi settings.")
+        self.assertIn("could not join 'net'", out)
 
     def test_stale_hub_ip_on_an_omada_controller(self):
         end, out, _ = self.run_restore([NO_ADDRESS], "192.168.5.2", {("192.168.5.2", 8088)}, set(),

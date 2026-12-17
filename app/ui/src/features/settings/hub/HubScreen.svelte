@@ -87,7 +87,7 @@
     }
   }
 
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { saving: () => saving });
   const configChanges = followConfigChanges({
     files: ['settings'],
     dirty: () => dirty,
