@@ -2,6 +2,7 @@
   import lockIcon from '@phosphor-icons/core/assets/regular/lock.svg?raw';
   import { untrack } from 'svelte';
   import BottomBar, { type NavigationItem } from '../../lib/components/BottomBar.svelte';
+  import BrandMark from '../../lib/components/BrandMark.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
@@ -344,13 +345,7 @@
   {/if}
 {/snippet}
 
-{#snippet markIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <circle cx="12" cy="12" r="8" />
-    <circle cx="12" cy="12" r="3" />
-    <path d="M12 4v5M12 15v5M4 12h5M15 12h5" stroke-linecap="round" />
-  </svg>
-{/snippet}
+{#snippet markIcon()}<BrandMark />{/snippet}
 
 <style>
   :global(html),
