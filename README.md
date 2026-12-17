@@ -535,7 +535,7 @@ This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for
 ### Attribution & Acknowledgments
 This project was originally inspired by and based on the foundational research and repository created by [Ripthulhu](https://github.com/Ripthulhu) (`harmony-hub-control` and `harmony-hub-root`). We express our sincere gratitude and credit to **Ripthulhu** for the original idea, pioneering hardware investigations, and proof-of-concept groundwork before this complete architectural reimplementation and expanded feature suite was undertaken.
 
-- The Harmony-NG icon is by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/alexdelprete/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
+- The Harmony-NG icon is by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
 
 ### Third-Party Components
 - **BlueKitchen BTstack**: Dual-licensed; free for non-commercial open-source use.

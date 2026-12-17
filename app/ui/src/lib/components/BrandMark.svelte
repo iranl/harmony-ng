@@ -1,5 +1,5 @@
 <!--
-  The Harmony-NG mark, "h·ng", by alexdelprete/ha-harmony-ng (MIT, public/icons-license.txt), traced
+  The Harmony-NG mark, "h·ng", by Harmony-NG/ha-harmony-ng (MIT, public/icons-license.txt), traced
   from its brand/icon@2x.png: the letters take the text colour, the dot its own token. Decorative.
 -->
 <svg class="brand-mark" viewBox="0 0 512 285" aria-hidden="true" focusable="false">
