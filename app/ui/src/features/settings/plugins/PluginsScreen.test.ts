@@ -8,6 +8,14 @@ import type { MarketplacePlugin, PluginList } from '../../../lib/services/types'
 import type { SessionStatus } from '../../../lib/services/session.svelte';
 import PluginsScreen from './PluginsScreen.svelte';
 
+/** What the Hub answers, or how it fails to. */
+type Answer<T> = T | (() => Promise<T>);
+const read = <T>(answer: Answer<T>) =>
+  typeof answer === 'function' ? (answer as () => Promise<T>)() : answer;
+const fails = () => Promise.reject(new HubError('http', 'no route', { status: 502 }));
+const searchField = () => screen.queryByRole('searchbox', { name: 'Search plugins' });
+const oneColumnToggle = () => screen.queryByRole('button', { name: 'One column' });
+
 type Post = (path: string, body: Record<string, unknown>) => Promise<unknown>;
 
 function renderScreen({
@@ -18,13 +26,15 @@ function renderScreen({
 }: {
   status?: SessionStatus;
   post?: Post;
-  plugins?: PluginList;
-  marketplace?: readonly MarketplacePlugin[];
+  plugins?: Answer<PluginList>;
+  marketplace?: Answer<readonly MarketplacePlugin[]>;
 } = {}) {
   const http = mockHubHttp(
     async (path: string) => {
-      if (path === '/api/plugins') return plugins;
-      if (path.startsWith('/api/plugins/marketplace')) return { ok: true, marketplace };
+      if (path === '/api/plugins') return read(plugins);
+      if (path.startsWith('/api/plugins/marketplace')) {
+        return { ok: true, marketplace: await read(marketplace) };
+      }
       if (path === '/api/plugins/repositories') {
         return { ok: true, repositories: ['https://example.com/plugins/repository.json'] };
       }
@@ -83,6 +93,28 @@ describe('PluginsScreen, installed', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Marketplace' }));
     const entry = await screen.findByRole('article', { name: 'Demo Receiver' });
     expect(entry.parentElement).toHaveClass('one-column');
+  });
+
+  it('offers no search or one-column view without a list to use them on', async () => {
+    let answer: (list: PluginList) => void = () => {};
+    renderScreen({ plugins: () => new Promise((resolve) => (answer = resolve)) });
+    expect(searchField()).toBeNull();
+    expect(oneColumnToggle()).toBeNull();
+    answer({ ...pluginsFixture, plugins: [] });
+    expect(await screen.findByText('No plugin installed')).toBeVisible();
+    expect(searchField()).toBeNull();
+    expect(oneColumnToggle()).toBeNull();
+  });
+
+  it('offers no search while the list could not be read', async () => {
+    const answers = [async () => pluginsFixture, fails];
+    renderScreen({ plugins: () => answers.shift()!() });
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    expect(searchField()).toBeVisible();
+    await userEvent.click(within(tv).getByRole('button', { name: 'Stop' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be read');
+    expect(searchField()).toBeNull();
+    expect(oneColumnToggle()).toBeNull();
   });
 
   it('runs the lifecycle actions and reads the list again', async () => {
@@ -221,6 +253,18 @@ describe('PluginsScreen, marketplace', () => {
     await userEvent.type(search, ' x9');
     expect(screen.queryByRole('article')).toBeNull();
     expect(screen.getByText('No matching plugins')).toBeVisible();
+  });
+
+  it.each([
+    ['loads', () => new Promise<never>(() => {}), 'Downloading the catalog…'],
+    ['could not be read', fails, 'The catalog could not be downloaded: no route'],
+    ['is empty', [], 'No plugin in the repositories. Check the Repositories tab.'],
+  ])('offers no search while the catalog %s', async (_state, marketplace, text) => {
+    renderScreen({ marketplace });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Marketplace' }));
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(searchField()).toBeNull();
+    expect(oneColumnToggle()).toBeNull();
   });
 
   it('installs, falls back to the browser download, and goes back to the installed list', async () => {

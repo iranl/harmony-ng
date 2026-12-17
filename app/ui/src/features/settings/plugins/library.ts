@@ -10,12 +10,12 @@ export function pluginMatcher(
 ): (plugin: InstalledPlugin | MarketplacePlugin) => boolean {
   const words = query.trim().split(/\s+/).map(matcher);
   return (plugin) => {
-    const author = 'manifest' in plugin ? plugin.manifest?.author : undefined;
+    const { author, manifest }: Partial<InstalledPlugin & MarketplacePlugin> = plugin;
     const text = [
       plugin.name,
       plugin.id,
       plugin.description,
-      'author' in plugin ? plugin.author : author,
+      author ?? manifest?.author,
       plugin.device_definition?.display_name,
       plugin.version,
     ].join(' ');

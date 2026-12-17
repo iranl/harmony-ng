@@ -111,7 +111,7 @@
       </p>
     {/if}
 
-    {@render filters()}
+    {#if plugins?.length && !loadFailed}{@render filters()}{/if}
     <SectionLabel label={t('plugins.installed')} />
     {#if loadFailed}
       <p class="note" role="alert">{t('plugins.load_failed')}</p>
@@ -138,7 +138,6 @@
 
     <ManualInstall {http} {canInstall} oninstalled={load} />
   {:else if tab === 'marketplace'}
-    {@render filters()}
     <MarketplacePanel
       {http}
       installed={plugins ?? []}
@@ -146,6 +145,7 @@
       {canInstall}
       {query}
       {oneColumn}
+      {filters}
       oninstalled={installed}
     />
   {:else}
@@ -201,5 +201,10 @@
     margin: 0;
     color: var(--text-variant);
     font-size: var(--size-caption);
+  }
+
+  /* Out of the layout while it has no text, so it adds no gap above the cards. */
+  .note:empty {
+    position: absolute;
   }
 </style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import Badge from '../../../lib/components/Badge.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
@@ -29,9 +29,11 @@
     installed: readonly InstalledPlugin[];
     storage?: PluginStorage | null;
     canInstall: boolean;
-    /** The text of the search field above the panel. */
+    /** The text of the search field in `filters`. */
     query?: string;
     oneColumn?: boolean;
+    /** The search and the one-column toggle, shown once there is a catalog to search. */
+    filters?: Snippet;
     oninstalled: () => Promise<void>;
   }
 
@@ -42,6 +44,7 @@
     canInstall,
     query = '',
     oneColumn = false,
+    filters,
     oninstalled,
   }: Props = $props();
 
@@ -96,6 +99,7 @@
 {:else if entries.length === 0}
   <p class="note">{t('plugins.market_empty')}</p>
 {:else}
+  {@render filters?.()}
   <p class="note" role="status">{matches.length === 0 ? t('plugins.no_match') : ''}</p>
   <div class="cards" class:one-column={oneColumn}>
     {#each matches as entry (`${entry.repository}/${entry.id}`)}
@@ -183,5 +187,10 @@
     margin: 0;
     color: var(--text-variant);
     font-size: var(--size-caption);
+  }
+
+  /* Out of the layout while it has no text, so it adds no gap above the cards. */
+  .note:empty {
+    position: absolute;
   }
 </style>
