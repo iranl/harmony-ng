@@ -114,15 +114,24 @@ async function trace(model, pages) {
   s = await advance(300)
   assert.equal(s.device, 0)
   await snap('denon')
-  // The flat browser shows PowerOn where the grouped layout has a heading.
-  assert.equal((await input(tap(120, grouped ? 82 : 54))).emitted.length, 0)
+  // On a flat list the device heading doubles as Back. A grouped
+  // browser instead has a non-interactive group label below the heading.
+  const flatBack = !grouped && start.build.flags.includes('-DSIM_PAGE_DRAG')
+  s = await input(tap(120, grouped ? 82 : 54))
+  assert.equal(s.emitted.length, 0)
+  if (flatBack) {
+    assert.equal(s.device, -1)
+    await advance(300)
+    await input(tap(120, 61))
+    assert.equal((await advance(300)).device, 0)
+  }
   s = await input({ type: 'swipe', x: 120, y: 240, to_x: 120, to_y: 68, duration_ms: 600 })
   assert.equal(s.emitted.length, 0)
   s = await advance(1500)
   assert(s.scroll_px > 0)
   await snap('scrolled')
   // Use the scrolled row's native fixture coordinate.
-  s = await input(tap(120, (grouped ? 462 : 429) - s.scroll_px))
+  s = await input(tap(120, (grouped ? 462 : flatBack ? 489 : 429) - s.scroll_px))
   assert.deepEqual(
     s.emitted.map((e) => [e.kind, e.id, e.index, e.label]),
     [['device', '101', 8, 'Input Media Player']],
