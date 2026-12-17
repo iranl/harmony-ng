@@ -50,7 +50,7 @@ describe('AccountsSection', () => {
     await userEvent.clear(name);
     await userEvent.type(name, 'a:b');
     expect(
-      within(sheet).getByText('A name cannot hold a colon or a line break.'),
+      within(sheet).getByText('A name can hold only letters, digits and . _ @ + -'),
     ).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
   });

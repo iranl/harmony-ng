@@ -82,6 +82,30 @@ const stored = id => JSON.parse(rawHubs()).find(h => h.id === id);
 const living = () => JSON.parse(rawHubs()).find(h => h.host === '192.168.1.20');
 const HUB = { id: 'hub_1', name: 'Living', host: '192.168.1.20', port: 8089 };
 
+await t.check('old profiles with pasted addresses are usable before the next save', async () => {
+  const hubs = [
+    { id: 'url', host: 'http://hub.local:8181/', port: 8089, wsPort: 8089 },
+    { id: 'port', host: 'hub.local:8182' },
+    { id: 'numeric', host: 'http://other.local/', port: 8183 },
+    { id: 'split', host: 'http://hub.local/', port: 8183, wsPort: 8089 },
+    { id: 'ordinary', host: 'other.local', port: 8185, wsPort: 8186 },
+    { id: 'ipv6', host: '[2001:db8::1]', port: 8187, wsPort: 8188 },
+    { id: 'secure', host: 'https://secure.local' },
+    { id: 'path', host: 'http://hub.local/other' }
+  ];
+  localStorage.setItem('harmony_saved_hubs', JSON.stringify(hubs));
+  const profiles = await storage.getSavedHubs();
+  assert.deepEqual(profiles, [
+    { id: 'url', host: 'hub.local', port: 8181, wsPort: 8181 },
+    { id: 'port', host: 'hub.local', port: 8182, wsPort: 8182 },
+    { id: 'numeric', host: 'other.local', port: 8183, wsPort: 8183 },
+    { id: 'split', host: 'hub.local', port: 8183, wsPort: 8183 },
+    ...hubs.slice(4)
+  ]);
+  assert.deepEqual(JSON.parse(rawHubs()), hubs);
+  localStorage.removeItem('harmony_saved_hubs');
+});
+
 await t.check('start: a saved password becomes a token, no password is left', async () => {
   native(true);
   resetHub();
@@ -327,6 +351,39 @@ await t.check('profile dialog: saving without a password keeps the current token
   await modal.querySelector('#btnHubSave').onclick();
   assert.equal(stored('hub_1').token, before.token);
   assert.equal(stored('hub_1').name, 'Renamed');
+});
+
+await t.check('same address: migration and edits keep both profile identities and logins', async () => {
+  native(true);
+  const saved = rawHubs();
+  try {
+    for (const oldFirst of [true, false]) {
+      resetHub();
+      const old = { ...HUB, id: 'old', host: 'http://192.168.1.20:8089/', username: 'alice', password: 'secret' };
+      const working = { ...HUB, username: 'alice', token: 'pat_keep', tokenId: 'tok_keep' };
+      const pair = oldFirst ? [old, working] : [working, old];
+      localStorage.setItem('harmony_saved_hubs', JSON.stringify(pair));
+      await migrateStoredPasswords({ timeout: 500 });
+      const migrated = stored('old');
+      assert.match(migrated.token, /^pat_/);
+      assert.equal(stored('hub_1').token, 'pat_keep');
+      const modal = hubDialog();
+      hubApp().openEditHubModal({ ...working });
+      modal.querySelector('#hubFormName').value = 'Renamed';
+      modal.querySelector('#hubFormHost').value = working.host;
+      modal.querySelector('#hubFormPort').value = '8089';
+      modal.querySelector('#hubFormUser').value = 'alice';
+      modal.querySelector('#hubFormPass').value = '';
+      await modal.querySelector('#btnHubSave').onclick();
+      assert.deepEqual(JSON.parse(rawHubs()).map(h => h.id), pair.map(h => h.id));
+      assert.equal(stored('hub_1').name, 'Renamed');
+      assert.equal(stored('hub_1').token, 'pat_keep');
+      assert.equal(stored('hub_1').tokenId, 'tok_keep');
+      assert.deepEqual(stored('old'), migrated);
+    }
+  } finally {
+    localStorage.setItem('harmony_saved_hubs', saved);
+  }
 });
 
 await t.check('profile dialog: a login made since the dialog opened is kept (stale copy)', async () => {

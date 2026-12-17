@@ -79,6 +79,10 @@ The Plugins view has three tabs:
 - **Authentication**: a plugin runs as root on the Hub. Install, pull and repository changes are refused (HTTP 403) while authentication is off. All plugin routes, `GET /api/plugins` included, need the admin role.
 - **Space**. The complete download and unpacked files still have to fit in temporary storage. The Hub stages the replacement beside the installed version and keeps a 256 KiB reserve on the plugin partition. Only one install can run at a time (HTTP 409 for a second one).
 
+#### Which release gets installed
+
+The Hub matches a marketplace download to its repository, plugin ID, version and SHA-256. A pull uses the installed plugin's repository. Several catalog entries may list the same archive under different plugin IDs or versions: the ID and version in its manifest pick the entry. When the same release appears under two mirrored repositories, an already-installed plugin uses its recorded repository as a tie-breaker; a fresh install stops before choosing a repository by catalog order. When one address is listed with two different checksums and the caller sends no `sha256`, the Hub stops (an explicit `sha256` selects the matching entry). While an installed plugin's repository is still configured, installs from another repository are refused; removing the old repository allows switching to a new configured repository. Uncataloged checksum-only installs or uploads are always refused for a plugin installed from a repository. A browser upload with only a checksum recovers its source from the matching entry in the cached catalog (using the installed repository as a tie-breaker on mirrors). Development pulls keep the original plugin ID.
+
 #### Updating a plugin with little free space
 
 Use **Update** to keep the plugin's data, including its pairings. Uninstalling first deletes that data. An update keeps a disabled plugin disabled and a manually stopped plugin stopped. If space runs out during staging, the installed plugin stays in place. Free space elsewhere and try again.

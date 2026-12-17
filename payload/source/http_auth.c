@@ -263,9 +263,26 @@ int http_auth_password_matches(const struct user_account *u, const char *passwor
 }
 
 void compute_ha1(const char *username, const char *realm, const char *password, char ha1_out[65]) {
+    /* Max input length: 63 (username) + 1 + 11 (HARMONY_AUTH_REALM) + 1 + 128 (password) + 1 = 205 <= 256 */
     char buf[256];
     snprintf(buf, sizeof(buf), "%s:%s:%s", username, realm ? realm : HARMONY_AUTH_REALM, password ? password : "");
     sha256_hex((const uint8_t *)buf, strlen(buf), ha1_out);
+}
+
+int http_auth_valid_username(const char *s) {
+    if (!s || !s[0]) return 0;
+    size_t len = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        unsigned char c = *p;
+        int ok = (c >= 'A' && c <= 'Z') ||
+                 (c >= 'a' && c <= 'z') ||
+                 (c >= '0' && c <= '9') ||
+                 c == '_' || c == '.' || c == '@' || c == '+' || c == '-';
+        if (!ok) return 0;
+        len++;
+        if (len >= MAX_USERNAME_LEN) return 0;
+    }
+    return 1;
 }
 
 /* Lifetime of a session; the test build takes a short one from HARMONY_TEST_SESSION_TTL_S */
@@ -689,7 +706,7 @@ int save_user_accounts(const struct user_account *users, int count, int auth_ena
     if (!auth_enabled || count == 0) {
         rc = write_file_atomic_sized(HARMONY_AUTH_CONF, "# auth disabled\n", 16);
     } else {
-        char conf_buf[2048] = {0};
+        char conf_buf[4096] = {0};
         int offset = 0;
         for (int i = 0; i < count; i++) {
             const char *cred = users[i].ha1[0] ? users[i].ha1 : "";
@@ -739,7 +756,7 @@ static int credential_while_off(const char *req, const struct user_account *user
     if (strncasecmp(hdr, "Basic ", 6) == 0) {
         hdr += 6;
         while (*hdr == ' ' || *hdr == '\t') hdr++;
-        char b64[256] = {0};
+        char b64[4 * ((MAX_USERNAME_LEN - 1 + 1 + MAX_PASSWORD_BYTES + 2) / 3) + 1] = {0};
         int bi = 0;
         while (*hdr && *hdr != '\r' && *hdr != '\n' && *hdr != ' ' && bi < (int)sizeof(b64) - 1) b64[bi++] = *hdr++;
         b64[bi] = '\0';
@@ -832,7 +849,7 @@ static enum http_role check_request(const char *req, const char *client_ip, char
         hdr += 6;
         while (*hdr == ' ' || *hdr == '\t') hdr++;
 
-        char b64[256] = {0};
+        char b64[4 * ((MAX_USERNAME_LEN - 1 + 1 + MAX_PASSWORD_BYTES + 2) / 3) + 1] = {0};
         int bi = 0;
         while (*hdr && *hdr != '\r' && *hdr != '\n' && *hdr != ' ' && bi < (int)sizeof(b64) - 1) {
             b64[bi++] = *hdr++;

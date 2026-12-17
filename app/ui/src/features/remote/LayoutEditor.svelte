@@ -106,7 +106,7 @@
     draft !== null && (dropped > 0 || JSON.stringify(draft) !== JSON.stringify(base)),
   );
 
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { saving: () => saving });
 
   async function load(): Promise<void> {
     loadError = null;
@@ -184,7 +184,8 @@
 <section class="editor" aria-labelledby="layout-editor-title">
   <header class="head">
     <h2 id="layout-editor-title">{t('remote_edit.title')}</h2>
-    <Button variant="text" onclick={close}>{t('remote_edit.done')}</Button>
+    <!-- Until the Hub answers a save, the changes it carries would read as unsaved. -->
+    <Button variant="text" disabled={saving} onclick={close}>{t('remote_edit.done')}</Button>
   </header>
   <p class="note">{t('remote_edit.help')}</p>
 

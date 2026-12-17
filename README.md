@@ -313,6 +313,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── DEV_BUILDS.md       # Development builds over OTA (nightly, pull requests, branches)
 │   ├── UI_DESIGN.md        # Design draft of the new app (web, Android, iOS, desktop; not implemented)
 │   ├── UI_INVENTORY.md     # Legacy web UI inventory: the parity checklist for roadmap phase 5
+│   ├── PARITY_REPORT.md    # New app parity audit: proof per inventory row, gaps, what needs hardware
 │   └── TRANSLATIONS.md     # Web UI languages: keys, checks, machine translations to check
 ├── drivers/windows/rndis/  # Windows RNDIS driver package for the remote's USB network
 ├── remote/                 # Remote userspace binaries and deployment tools

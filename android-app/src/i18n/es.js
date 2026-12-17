@@ -1285,7 +1285,7 @@ export default {
     "hold_repeat": "Repetir al mantener",
     "user_name_required": "Nombre de usuario obligatorio",
     "user_name_too_long": "Nombre de usuario demasiado largo (máximo {max} bytes)",
-    "user_name_bad_chars": "El nombre de usuario no puede contener \":\" ni saltos de línea",
+    "user_name_bad_chars": "Los nombres de usuario usan letras, dígitos, '.', '_', '@', '+' o '-'",
     "password_too_long": "Contraseña demasiado larga (máximo {max} bytes)",
     "wifi_password_length": "La contraseña Wi-Fi debe tener entre 8 y 63 caracteres (o 64 dígitos hexadecimales)",
     "device_delay_range": "{label} debe estar entre 0 y {max} ms",

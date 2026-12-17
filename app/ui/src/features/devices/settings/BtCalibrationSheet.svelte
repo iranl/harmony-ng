@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import SelectField, { type SelectGroup } from '../../../lib/components/SelectField.svelte';
   import Sheet from '../../../lib/components/Sheet.svelte';
@@ -52,11 +52,15 @@
   const seconds = (ms: number) =>
     formatNumber(ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-  // Each opening starts afresh from the form's trigger.
+  // Each opening, and only an opening, starts afresh from the form's trigger. Both are untracked:
+  // the reset reads the phase, so a measure that starts would reset itself, and a list read during
+  // a measure gives the form a new trigger, which would end it.
   $effect.pre(() => {
     if (!open) return;
-    chosen = trigger;
-    calibration.reset();
+    untrack(() => {
+      chosen = trigger;
+      calibration.reset();
+    });
   });
 
   onDestroy(() => calibration.stop());

@@ -1153,7 +1153,7 @@ export default {
     "remote_button_mappings": "Knoptoewijzingen {remote}",
     "username_required": "Gebruikersnaam vereist",
     "username_too_long": "Gebruikersnaam te lang (maximaal {max} bytes)",
-    "username_bad_chars": "De gebruikersnaam mag geen \":\" of regeleinde bevatten",
+    "username_bad_chars": "Gebruikersnamen bestaan uit letters, cijfers, '.', '_', '@', '+' of '-'",
     "password_too_long": "Wachtwoord te lang (maximaal {max} bytes)",
     "login_to_hub": "Aanmelden bij Harmony Hub",
     "logged_in": "Succesvol aangemeld!",

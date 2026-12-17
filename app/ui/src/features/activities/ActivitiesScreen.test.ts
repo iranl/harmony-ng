@@ -18,6 +18,7 @@ import type {
 } from '../../lib/services/types';
 import { FakeWebSocket } from '../../test/fixtures/fakeWebSocket';
 import { rfStatusFixture } from '../../test/fixtures/rfStatus';
+import { activityIconPaths } from '../../lib/icons/item-icons';
 import ActivitiesScreen from './ActivitiesScreen.svelte';
 
 const inventory: Inventory = {
@@ -159,6 +160,16 @@ describe('ActivitiesScreen', () => {
     expect(rows().getAllByRole('listitem')).toHaveLength(2);
     expect(rows().getByText('TV, Receiver · Steps: 1 on, 0 off')).toBeInTheDocument();
     expect(rows().getByText('Receiver · Steps: 2 on, 1 off')).toBeInTheDocument();
+    // Each row draws its activity's own icon.
+    const drawn = rows()
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('path')?.getAttribute('d'));
+    expect(drawn).toEqual(
+      [
+        { name: 'Watch TV', icon: 'watchtv.png' },
+        { name: 'Music', icon: 'music.png' },
+      ].map((activity) => activityIconPaths(activity)[0]),
+    );
     expect(screen.getByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
     // Power Off is its own entry, with the steps it runs, not one of the activities.
     expect(screen.getByText('1 step when everything turns off')).toBeInTheDocument();
@@ -177,6 +188,24 @@ describe('ActivitiesScreen', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Turn off' }));
     expect(control.powerOff).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ['Starting…', 1, true],
+    ['Turning off…', 3, false],
+  ] as const)(
+    'heads the card %s during a switch, with Turn off only while it is not stopping',
+    async (overline, state, canTurnOff) => {
+      renderScreen({ running: { ...running, state } });
+
+      const card = await screen.findByRole('region', { name: 'Watch TV' });
+      expect(within(card).getByText(overline)).toBeInTheDocument();
+      expect(within(card).queryByText('Running now')).toBeNull();
+      expect(within(card).getByRole('button', { name: 'Turn off' })).toHaveProperty(
+        'disabled',
+        !canTurnOff,
+      );
+    },
+  );
 
   it('opens the remote from the running activity', async () => {
     const { navigate } = renderScreen({ running });

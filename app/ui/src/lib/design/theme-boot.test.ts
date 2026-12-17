@@ -20,13 +20,13 @@ afterEach(() => {
 });
 
 describe('theme-boot.js', () => {
-  it.each(['dark', 'light'])('sets a saved %s theme before the app runs', (theme) => {
+  it.each(['dark', 'light', 'signature'])('sets a saved %s theme before the app runs', (theme) => {
     localStorage.setItem(`${APP_STORAGE_PREFIX}${THEME_STORAGE_KEY}`, theme);
 
     boot();
 
     expect(root.dataset.theme).toBe(theme);
-    expect(root.style.colorScheme).toBe(theme);
+    expect(root.style.colorScheme).toBe(theme === 'signature' ? 'dark' : theme);
   });
 
   it.each([['system'], ['sepia'], [null]])('leaves %s to the media query', (saved) => {
