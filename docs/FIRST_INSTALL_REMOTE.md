@@ -181,7 +181,7 @@ Other options: `--key <file>` (the SSH private key; default: the file named by `
 
 1. On the remote, open **Settings** (the gear in the status bar) -> **SYSTEM** -> **RF Pairing & Link**.
 2. Select **Start Pairing to Hub**.
-3. In the Hub Web console (`http://<YOUR_HUB_IP>:8089`), open the RF remote page and click **Pair Slot 1** (or **Pair Slot 2**); in the new web UI the button is **Pair Remote (Hub Listen)**. The Hub keeps pairing open for 30 seconds.
+3. In the Hub's web app (`http://<YOUR_HUB_IP>:8089`), open **Settings**, **Remotes** and click **Pair** on the card of slot 1 (or slot 2); in the legacy web UI (`/index.html`) open the RF remote page and click **Pair Slot 1** (or **Pair Slot 2**). The Hub keeps pairing open for 30 seconds.
 4. Within 5 seconds, the Hub and remote exchange RF security tokens, the status badge turns green, and activities and button maps synchronize automatically over 2.4 GHz RF.
 
 ---
