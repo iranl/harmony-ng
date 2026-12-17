@@ -105,6 +105,17 @@ for (const theme of ['light', 'dark', 'signature'] as const) {
         });
       }
 
+      test('the transition preview with its result has no serious accessibility violation', async ({
+        page,
+      }) => {
+        await a11yHub(page);
+        await page.goto('/#/activities');
+        await page.getByText('Transition preview').click();
+        await page.getByRole('button', { name: 'Simulate' }).click();
+        await expect(page.getByText('The remote and the app switch to Watch TV')).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      });
+
       test('the dry run and Hub out of reach banners have no serious violation', async ({
         page,
       }) => {

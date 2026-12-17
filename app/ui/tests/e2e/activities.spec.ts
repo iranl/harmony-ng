@@ -269,6 +269,41 @@ test('asks before leaving the editor with unsaved changes', async ({ page }) => 
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Records');
 });
 
+test('simulates a transition from Power off and back, for every role', async ({ page }) => {
+  await fakeHub(page, 'user');
+  await page.addInitScript(() => localStorage.setItem('harmony-ng.session.token', 'hht_e2e'));
+  await page.goto('/#/activities');
+
+  await page.getByText('Transition preview').click();
+  await expect(page.getByRole('combobox', { name: 'From' })).toHaveValue('-1');
+  await expect(page.getByRole('combobox', { name: 'To' })).toHaveValue('2');
+  await page.getByRole('button', { name: 'Simulate' }).click();
+  const result = page.getByRole('list').filter({ hasText: 'Switched' });
+  // Music's older text steps: the receiver turns on, then its input and the wait (docs/API.md 4.6).
+  await expect(result.getByRole('listitem')).toHaveText([
+    /1\. Power on Receiver\s*Send PowerOn to Receiver \(250 ms, at 0\.0 s\)\s*Command/,
+    /2\. Enter Music\s*Send InputCd to Receiver \(300 ms, at 0\.3 s\)\s*Command/,
+    /3\. Enter Music\s*Wait 1,500 ms \(0\.6 s to 2\.1 s\)\s*Delay/,
+    /The remote and the app switch to Music at 2\.1 s \(2,050 ms\)\s*Switched/,
+  ]);
+  await expect(page.getByText('3 steps')).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'From' }).selectOption('Music');
+  await page.getByRole('combobox', { name: 'To' }).selectOption('Power Off');
+  await page.getByRole('button', { name: 'Simulate' }).click();
+  // The receiver has no PowerOff, PowerToggle or Power command: nothing turns it off.
+  await expect(result.getByRole('listitem')).toHaveText([
+    /The remote and the app switch to Power Off at 0\.0 s \(0 ms\)/,
+  ]);
+  await expect(page.getByText('0 steps')).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'To' }).selectOption('Music');
+  await page.getByRole('button', { name: 'Simulate' }).click();
+  await expect(page.getByText('Already on this activity: nothing to do.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByText('Simulated transition')).toHaveCount(0);
+});
+
 test('lets the user role run activities, and not edit them even by address', async ({ page }) => {
   await fakeHub(page, 'user');
   await page.addInitScript(() => localStorage.setItem('harmony-ng.session.token', 'hht_e2e'));
