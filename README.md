@@ -270,9 +270,6 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
    - All REST, WebSocket, MQTT, and IR/RF/Bluetooth commands execute entirely on your local network.
    - No account, no cloud service and no telemetry. The Hub contacts an NTP server and, for updates, plugins and code databases, GitHub (the browser also loads code databases and device templates from jsDelivr when you use them).
 
-### Not There Yet
-Compared to the stock firmware, these are still open (see [`docs/ROADMAP.md`](docs/ROADMAP.md)): Home Assistant devices on the remote and the Elite's home keys, the state and repair screens ("Fix it") in the web app, and an iOS app. The new app as an Android and desktop app is open too.
-
 ---
 
 ## Supported Remote Hardware
