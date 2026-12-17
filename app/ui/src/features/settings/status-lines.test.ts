@@ -77,6 +77,7 @@ describe('SettingsStatus', () => {
 
   it.each([
     [pluginsFixture, '3 installed'],
+    [{ ...pluginsFixture, plugins: pluginsFixture.plugins.slice(0, 1) }, '1 installed'],
     [{ ...pluginsFixture, plugins: [] }, 'None installed'],
   ])('counts the plugins the Hub lists', async (plugins, line) => {
     const { status } = setup({}, null, plugins);
