@@ -10,6 +10,7 @@
 #include "remote/remote_fb.h"
 #include "remote/remote_transition.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_rf_ota.h"
 #include "remote/remote_ui_scroll.h"
 
 enum { PIXELS = FB_WIDTH * FB_HEIGHT, TOP = 35 * FB_WIDTH };
@@ -524,6 +525,57 @@ static void presses(void) {
     assert(ui_key_focus());
 }
 
+static void firmware_update(void) {
+    g_is_ota_updating = true;
+    now = 6600;
+    g_ota_total_bytes = g_ota_received_bytes = 0;
+    g_ota_last_packet_ms = now;
+    ota_publish_progress(OTA_RECEIVING);
+    render_frame();
+    memcpy(a, g_backbuffer, FB_SIZE);
+    now += OTA_FRAME_MS;
+    render_frame();
+    assert(memcmp(a, g_backbuffer, FB_SIZE)); /* indeterminate */
+    g_ota_total_bytes = 4096;
+    g_ota_received_bytes = 1024;
+    ota_publish_progress(OTA_RECEIVING);
+    now = 7800;
+    render_frame();
+    memcpy(a, g_backbuffer, FB_SIZE);
+    now += OTA_FRAME_MS;
+    render_frame();
+    int changed = 0;
+    for (int i = 0; i < PIXELS; ++i) {
+        if (a[i] == g_backbuffer[i]) continue;
+        int x = i % FB_WIDTH - FB_WIDTH/2, y = i / FB_WIDTH - 118;
+        /* At 25% only the upper-right arc can move. */
+        assert(x >= 0 && y <= 0 && x*x+y*y > 59*59 && x*x+y*y < 64*64);
+        changed++;
+    }
+    assert(changed);
+    now = g_ota_last_packet_ms + 4001;
+    render_frame();
+    memcpy(b, g_backbuffer, FB_SIZE);
+    assert(memcmp(a, b, FB_SIZE));
+    now += 4 * OTA_FRAME_MS;
+    render_frame();
+    assert(!memcmp(b, g_backbuffer, FB_SIZE)); /* frozen while the Hub is quiet */
+    g_ota_last_packet_ms = now;
+    ota_publish_progress(OTA_RECEIVING);
+    render_frame();
+    assert(memcmp(b, g_backbuffer, FB_SIZE)); /* same percentage, reception resumed */
+    for (int i = OTA_CHECKING; i <= OTA_RESTARTING; ++i) {
+        ota_publish_progress((ota_stage_t)i);
+        render_frame();
+        memcpy(a, g_backbuffer, FB_SIZE);
+        now += 2 * OTA_FRAME_MS;
+        render_frame();
+        assert((memcmp(a, g_backbuffer, FB_SIZE) == 0) == (i == OTA_RESTARTING));
+    }
+    g_is_ota_updating = false;
+    puts("[+] Firmware update: arrival, measured arc, stall, resume, verification, install and restart");
+}
+
 int main(void) {
     compositor();
     playback();
@@ -532,6 +584,7 @@ int main(void) {
     launch();
     pull_pad();
     presses();
+    firmware_update();
     puts("[+] Remote motion: drag, reverse, commit, cancel, scroll preservation, pad drag, interrupt, repaint, wake, pan failure, switch, Hub result, icon lifetime, key release, presses");
     return 0;
 }

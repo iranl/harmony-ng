@@ -484,6 +484,18 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_SYNC_CONTENTS */
     { "%d activities   %d devices   %d keys", "%d Aktionen   %d Geraete   %d Tasten", "%d activites   %d appareils   %d touches", "%d activiteiten   %d apparaten   %d toetsen", "%d actividades   %d equipos   %d teclas", "%d attivita   %d dispositivi   %d tasti", "%d פעילויות   %d מכשירים   %d מקשים" },
 
+    /* STR_OTA_CHECKING */
+    { "Checking update", "Update pruefen", "Verification", "Update controleren", "Verificando", "Verifica in corso", "בדיקת העדכון" },
+    /* STR_OTA_INSTALLING */
+    { "Installing update", "Installieren", "Installation", "Installeren", "Instalando", "Installazione", "התקנת העדכון" },
+    /* STR_OTA_INSTALLED */
+    { "Update installed", "Update installiert", "Mise a jour installee", "Update voltooid", "Actualizado", "Aggiornato", "העדכון הותקן" },
+    /* STR_OTA_INTERRUPTED */
+    { "Update paused", "Update pausiert", "Mise a jour en pause", "Update gepauzeerd", "En pausa", "In pausa", "העדכון הושהה" },
+    /* STR_OTA_CHECK_FAILED */
+    { "Check failed", "Pruefung fehlgeschlagen", "Echec du controle", "Controle mislukt", "Error al verificar", "Verifica fallita", "הבדיקה נכשלה" },
+    /* STR_OTA_INSTALL_FAILED */
+    { "Install failed", "Installation gescheitert", "Echec installation", "Installatie mislukt", "Error al instalar", "Errore installazione", "ההתקנה נכשלה" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

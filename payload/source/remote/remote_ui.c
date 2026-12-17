@@ -774,6 +774,117 @@ void ui_status_title(const char *title) {
     if (g_has_wallpaper) fb_fill_rect(0, 34, FB_WIDTH, 1, fb_mix(RGB_HEADER, RGB_TEAL, 13));
 }
 
+/* Clockwise from noon in 4096 units. Fold the annulus into one octant
+ * and approximate atan(t) with t*pi/4 + 0.273*t*(1-t). The error is under
+ * half a pixel at this radius, without floating point on the ARM926. */
+static int dial_angle(int x, int y) {
+    int ax = abs(x), ay = abs(y);
+    int t = ax < ay ? (ax << 8) / ay : (ay << 8) / ax;
+    int a = 2*t + ((178 * t * (256 - t)) >> 16);
+    if (ax > ay) a = 1024 - a;
+    if (y > 0) a = 2048 - a;
+    return x < 0 ? 4096 - a : a;
+}
+
+/* A fine annulus with a passing highlight confined to the received arc.
+ * Unknown length and local processing use a moving segment. A quiet link
+ * holds the exact received angle. No bitmap, heap allocation or file I/O. */
+static void update_dial(int fill, bool waiting, bool done, uint64_t now) {
+    const int cx = FB_WIDTH / 2, cy = 118;
+    uint16_t ink = done ? RGB_GREEN : waiting ? RGB_YELLOW : RGB_TEAL;
+    uint16_t track = fb_mix(RGB_BG, RGB_TEXT_MUTED, 7);
+    int sweep = (int)((now % 2200) * 4096 / 2200);
+    int head = fill > 0 ? (int)((now % 2400) * (fill + 600) / 2400) : 0;
+    for (int y = -63; y <= 63; y++) {
+        int yy = y * y;
+        for (int x = -63; x <= 63; x++) {
+            int d = x*x + yy;
+            if (d <= 59*59 || d >= 64*64) continue;
+            int a = dial_angle(x, y);
+            int trail = (sweep - a) & 4095;
+            uint16_t color = track;
+            if (fill < 0 && !waiting) {
+                if (trail < 1280) color = fb_mix(track, ink, 32 - trail/40);
+            } else if (a < fill) {
+                int distance = abs(head - a - 300);
+                int light = !waiting && !done && distance < 300 ? (300 - distance) / 19 : 0;
+                color = fb_mix(ink, RGB_BLUE, light);
+                if (fill < 4096 && fill - a < 10)
+                    color = fb_mix(track, color, (fill - a)*3);
+            }
+            int edge = d - 59*59;
+            if (64*64 - d < edge) edge = 64*64 - d;
+            g_backbuffer[(cy + y)*FB_WIDTH + cx + x] = fb_mix(RGB_BG, color, edge / 4);
+        }
+    }
+    if (done) {
+        for (int i = 0; i <= 32; ++i) {
+            if (i <= 15) fb_round(cx - 25 + i, cy - 1 + i, 5, 5, 2, ink, ink);
+            fb_round(cx - 10 + i, cy + 14 - i, 5, 5, 2, ink, ink);
+        }
+    }
+}
+
+/* Eased motion within the dial. The bar scans a file while it is
+ * checked, then a downward stroke settles into the installation tray. */
+static void update_symbol(bool checking, uint64_t now) {
+    int t = abs((int)(now % 2000) - 1000);
+    int ease = t*t/1000 * (3000 - 2*t) / 1000;
+    int cx = FB_WIDTH / 2;
+    if (checking) {
+        fb_round(cx - 18, 95, 36, 46, 4, RGB_TEAL, RGB_TEAL);
+        fb_round(cx - 15, 98, 30, 40, 2, RGB_BG, RGB_BG);
+        int scan = 101 + ease * 33 / 1000;
+        for (int i = 0; i < 4; i++) {
+            int row = 105 + 8*i;
+            fb_fill_rect(cx - 10, row, i == 3 ? 12 : 20, 2, row < scan ? RGB_TEAL : RGB_DIVIDER);
+        }
+        fb_round(cx - 25, scan, 50, 3, 1, RGB_BLUE, RGB_BLUE);
+    } else {
+        int tip = 118 + ease * 9 / 1000;
+        fb_round(cx - 2, tip - 30, 4, 31, 2, RGB_TEAL, RGB_TEAL);
+        for (int i = 0; i <= 12; i++) {
+            fb_round(cx - i - 2, tip - i - 2, 4, 4, 2, RGB_TEAL, RGB_TEAL);
+            fb_round(cx + i - 2, tip - i - 2, 4, 4, 2, RGB_TEAL, RGB_TEAL);
+        }
+        fb_round(cx - 21, 126, 42, 14, 4, RGB_TEAL, RGB_TEAL);
+        fb_fill_rect(cx - 17, 126, 34, 10, RGB_BG);
+    }
+}
+
+static void render_ota_overlay(void) {
+    ota_progress_t p = ota_progress();
+    uint64_t now = get_monotonic_ms();
+    bool transfer = p.stage == OTA_RECEIVING;
+    bool waiting = transfer && p.last_packet_ms && ms_since(now, p.last_packet_ms) > 4000;
+    bool done = p.stage == OTA_RESTARTING;
+    int fill = transfer && p.total ? (int)((uint64_t)p.received * 4096 / p.total) : -1;
+    if (done) fill = 4096;
+    fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, RGB_BG);
+    ui_status_title(tr(STR_OTA_TITLE));
+    update_dial(fill, waiting, done, now);
+    if (!transfer && !done) {
+        update_symbol(p.stage == OTA_CHECKING, now);
+    } else if (transfer && p.total) {
+        char value[48];
+        snprintf(value, sizeof(value), "%u%%", (unsigned)((uint64_t)p.received * 100 / p.total));
+        const font_aa_t *digits = g_theme.font_progress ? g_theme.font_progress :
+                                  g_theme.font_display ? g_theme.font_display : &g_font_title;
+        ui_label(68, 84, 104, 46, value, digits, RGB_WHITE, true);
+        snprintf(value, sizeof(value), "%u / %u KB", p.received / 1024, p.total / 1024);
+        ui_label(70, 129, 100, 20, value, g_theme.font_main_base, RGB_TEXT_MUTED, true);
+    }
+    remote_str_id_t caption = done ? STR_OTA_INSTALLED : p.stage == OTA_CHECKING ? STR_OTA_CHECKING :
+                              p.stage == OTA_INSTALLING ? STR_OTA_INSTALLING :
+                              waiting ? STR_WAIT_FOR_HUB : STR_RECEIVING_OVER_RF;
+    ui_label(10, 187, 220, 44, tr(caption), &g_font_title,
+             done ? RGB_GREEN : waiting ? RGB_YELLOW : RGB_WHITE, true);
+    fb_fill_rect(28, 237, FB_WIDTH - 56, 1, RGB_DIVIDER);
+    ui_label(10, 243, 220, 36, tr(STR_DO_NOT_POWER_OFF), &g_font_main, RGB_WHITE, true);
+    ui_label(10, 279, 220, 32, tr(done ? STR_NOTICE_RESTARTING : STR_KEEP_CLOSE_TO_HUB),
+             g_theme.font_main_base, RGB_TEXT_MUTED, true);
+}
+
 /* A negative percentage marks an unknown length. */
 void ui_progress(int y, int percent, uint16_t color) {
     const int w = FB_WIDTH - 36;
@@ -864,7 +975,7 @@ void render_frame(void) {
         else if (g_link_panel_open) render_link_panel();
     }
 
-    if (g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
+    if (!g_is_ota_updating && g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
         bool is_confirm = (g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_confirm_pending_idx >= 0);
         char fitted_notice[256];
         const char *notice = fb_fit_text_aa(fitted_notice,sizeof(fitted_notice),g_notice_msg,&g_font_main,FB_WIDTH-26);

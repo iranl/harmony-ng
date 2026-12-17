@@ -183,8 +183,9 @@ def build(name, cfg, out_root, builder, themes=THEMES, packages=()):
     for role, f in sources.get("fonts", {}).items():
         ttf, _ = builder.download(f["source"], role)
         os.makedirs(os.path.join(out, "fonts"), exist_ok=True)
+        subset = ["--chars", f["chars"]] if f.get("chars") else []
         subprocess.run([builder.renderer, "font", "--ttf", ttf, "--px", str(f["px"]), "--height", str(f["height"]),
-                        "--baseline", str(f["baseline"]), "-o", os.path.join(out, "fonts", f"{role}.faa")], check=True)
+                        "--baseline", str(f["baseline"]), *subset, "-o", os.path.join(out, "fonts", f"{role}.faa")], check=True)
 
     kw = sources.get("keywords")
     if kw:

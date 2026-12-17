@@ -106,23 +106,38 @@ static bool ota_load_meta(uint32_t tot_b, uint32_t crc, uint16_t *out_contig) {
     return true;
 }
 
-void render_ota_overlay(void) {
-    ui_status_title(tr(STR_OTA_TITLE));
-    ui_label(10, 40, 220, 44, tr(STR_UPDATING_FIRMWARE), &g_font_title, RGB_WHITE, true);
-    ui_label(10, 84, 220, 38, tr(STR_RECEIVING_OVER_RF), &g_font_main, RGB_TEXT_MUTED, true);
-    int pct = g_ota_total_bytes ? (int)(g_ota_received_bytes * 100ULL / g_ota_total_bytes) : 0;
-    if (pct > 100) pct = 100;
-    char value[64];
-    snprintf(value, sizeof(value), "%d%%   %u / %u KB", pct, g_ota_received_bytes / 1024, g_ota_total_bytes / 1024);
-    ui_label(12, 122, 216, 28, value, &g_font_main, RGB_TEAL, true);
-    ui_progress(159, g_ota_total_bytes ? pct : -1, RGB_TEAL);
-    snprintf(value, sizeof(value), "%u / %u", g_ota_received_chunks, g_ota_total_chunks);
-    ui_label(12, 166, 216, 24, value, g_theme.font_main_base, RGB_TEXT_MUTED, true);
-    ui_label(10, 194, 220, 44, tr(STR_DO_NOT_POWER_OFF), &g_font_main, RGB_YELLOW, true);
-    ui_label(10, 239, 220, 36, tr(STR_KEEP_CLOSE_TO_HUB), g_theme.font_main_base, RGB_WHITE, true);
-    uint64_t quiet_ms = g_ota_last_packet_ms ? ms_since(get_monotonic_ms(), g_ota_last_packet_ms) : 0;
-    ui_label(10, 277, 220, 40, tr(quiet_ms > 4000 ? STR_WAIT_FOR_HUB : STR_UPDATE_IN_PROGRESS),
-             g_theme.font_main_base, quiet_ms > 4000 ? RGB_YELLOW : RGB_TEXT_MUTED, true);
+/* Never take g_ota_lock from a draw. The RF thread also presents the last
+ * frame before exec, and an install can spend several seconds holding it.
+ * This lock protects a small copy only, with no drawing, file or RF work. */
+static pthread_mutex_t s_progress_lock = PTHREAD_MUTEX_INITIALIZER;
+static ota_progress_t s_progress;
+
+void ota_publish_progress(ota_stage_t stage) {
+    uint32_t total = g_ota_total_bytes;
+    uint32_t received = g_ota_received_bytes;
+    /* A resumed final chunk may contain fewer than chunk_bytes. Once the
+     * complete bitmap is checked, the transfer really is complete. */
+    if (received > total || stage != OTA_RECEIVING) received = total;
+    pthread_mutex_lock(&s_progress_lock);
+    s_progress = (ota_progress_t){stage, received, total, g_ota_last_packet_ms};
+    pthread_mutex_unlock(&s_progress_lock);
+}
+
+ota_progress_t ota_progress(void) {
+    pthread_mutex_lock(&s_progress_lock);
+    ota_progress_t copy = s_progress;
+    pthread_mutex_unlock(&s_progress_lock);
+    return copy;
+}
+
+static void ota_stage(ota_stage_t stage) {
+    ota_publish_progress(stage);
+    g_screen_dirty = true;
+}
+
+static void ota_failed(remote_str_id_t reason) {
+    ota_set_updating(false);
+    show_notice(tr(reason), 5000);
 }
 
 void remote_rf_set_power_mode(uint8_t mode) {
@@ -183,12 +198,14 @@ static void ota_send_chunk_ack(uint8_t seq) {
     }
 }
 
-static void ota_mark_progress_render(void) {
-    static uint64_t last_ota_render_ms = 0;
-    uint64_t now_ms = get_monotonic_ms();
-    if (now_ms - last_ota_render_ms >= 500) {
-        last_ota_render_ms = now_ms;
-        g_screen_dirty = true;
+/* The radio can deliver hundreds of frames a second. Sample at most once
+ * per display tick. The main loop also ticks when the Hub falls silent. */
+static void ota_sample_progress(void) {
+    static uint64_t last_ms;
+    uint64_t now = g_ota_last_packet_ms;
+    if (ms_since(now, last_ms) >= OTA_FRAME_MS || g_ota_received_bytes >= g_ota_total_bytes) {
+        last_ms = now;
+        ota_publish_progress(OTA_RECEIVING);
     }
 }
 
@@ -230,7 +247,7 @@ void handle_ota_data_frame(const uint8_t *pkt) {
         g_ota_received_chunks++;
     }
     if (pkt[4] & RF_OTA_HDR_ACK) ota_send_chunk_ack(pkt[4] & 0x0F);
-    ota_mark_progress_render();
+    ota_sample_progress();
 }
 
 /* Free space kept on /data besides the new binary when it is staged */
@@ -614,8 +631,7 @@ static void ota_install_failed(uint8_t seq) {
     rf_frame_t ack;
     rf_build_ack(&ack, g_remote_slot, seq, RF_OTA_INSTALL_FAILED);
     rf_send_frame(&ack);
-    ota_set_updating(false);
-    g_screen_dirty = true;
+    ota_failed(STR_OTA_INSTALL_FAILED);
 }
 
 bool handle_ota_frame(const rf_frame_t *f) {
@@ -710,17 +726,16 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 }
             }
 
-            ota_set_updating(true);
-            g_last_activity_time = time(NULL);
-            if (!g_screen_on) {
-                fb_set_blank(false);
-            }
             g_ota_start_ms = get_monotonic_ms();
             g_ota_last_packet_ms = g_ota_start_ms;
             g_ota_total_bytes = tot_b;
             g_ota_total_chunks = tot_c;
             g_ota_received_chunks = resume_chunk;
             g_ota_received_bytes = (uint32_t)resume_chunk * (can_resume ? s_chunk_bytes : 0);
+            ota_publish_progress(OTA_RECEIVING);
+            ota_set_updating(true);
+            g_last_activity_time = time(NULL);
+            if (!g_screen_on) fb_set_blank(false);
             g_screen_dirty = true;
 
             /* The resume chunk goes in the field of its kind: payload[2..3] for a stop-and-wait
@@ -779,7 +794,7 @@ bool handle_ota_frame(const rf_frame_t *f) {
             } else if (f->flags & RF_FLAG_ACK_REQ) {
                 ota_send_chunk_ack(f->seq);
             }
-            ota_mark_progress_render();
+            ota_sample_progress();
             return true;
         }
 
@@ -796,8 +811,7 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 rf_frame_t ack;
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x03);
                 rf_send_frame(&ack);
-                ota_set_updating(false);
-                g_screen_dirty = true;
+                ota_failed(STR_OTA_INSTALL_FAILED);
                 return true;
             }
 
@@ -810,14 +824,14 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 rf_send_frame(&ack);
                 /* The file is closed: leave OTA mode (and the transfer power mode) now instead of
                  * after the 60 s timeout; the checkpoint stays, so the Hub can resume */
-                ota_set_updating(false);
-                g_screen_dirty = true;
+                ota_failed(STR_OTA_INTERRUPTED);
                 return true;
             }
 
             printf("[+] RF OTA END received! Received %u bytes (%u chunks). Verifying file from disk...\n",
                    g_ota_received_bytes, g_ota_received_chunks);
 
+            ota_stage(OTA_CHECKING);
             /* Compute SHA-256 of the complete file on disk (tmpfs in RAM) */
             uint8_t actual_digest[32] = {0};
             FILE *vfile = fopen("/tmp/remote_ui.ota.gz", "rb");
@@ -844,14 +858,14 @@ bool handle_ota_frame(const rf_frame_t *f) {
                     rf_frame_t ack;
                     rf_build_ack(&ack, g_remote_slot, f->seq, 0x06);
                     rf_send_frame(&ack);
-                    ota_set_updating(false);
-                    g_screen_dirty = true;
+                    ota_failed(STR_OTA_CHECK_FAILED);
                     return true;
                 }
                 printf("[+] OTA SHA-256 digest verified successfully!\n");
             }
 
             unlink("/tmp/remote_ui.ota.meta");
+            ota_stage(OTA_INSTALLING);
 
             system("rm -rf /tmp/remote_ota_pkg && mkdir -p /tmp/remote_ota_pkg");
             int tar_rc = system("tar -xzf /tmp/remote_ui.ota.gz -C /tmp/remote_ota_pkg 2>/dev/null || "
@@ -914,7 +928,10 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
                 rf_send_frame(&ack);
 
-                ota_set_updating(false);
+                /* The last frame must survive the restart. Keep input locked
+                 * until exec/exit and return the radio to its normal mode. */
+                remote_rf_set_power_mode(RF_PM_ACTIVE);
+                ota_stage(OTA_RESTARTING);
                 render_screen();
                 if (g_rf_fd >= 0) {
                     close(g_rf_fd);
@@ -949,8 +966,7 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 system("rm -rf /tmp/remote_ota_pkg /data/remote_ui.new /tmp/remote_ui.ota.gz 2>/dev/null || true");
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x05);
                 rf_send_frame(&ack);
-                ota_set_updating(false);
-                g_screen_dirty = true;
+                ota_failed(STR_OTA_CHECK_FAILED);
             }
             return true;
         }
@@ -1181,7 +1197,7 @@ void ota_check_timeout(void) {
      * read its clock is a new transfer, and its file must not be closed under it */
     if (g_is_ota_updating && ms_since(get_monotonic_ms(), g_ota_last_packet_ms) >= 60000) {
         printf("[!] OTA update timed out (60s without packets). UI unlocked (progress saved for resume).\n");
-        ota_set_updating(false);
+        ota_failed(STR_OTA_INTERRUPTED);
         if (g_ota_file) {
             fflush(g_ota_file);
             fclose(g_ota_file);

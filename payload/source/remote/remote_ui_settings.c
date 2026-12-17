@@ -342,7 +342,8 @@ static void render_settings_update(void) {
     char sw[96], image[96], battery[96];
     bool ota = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
     snprintf(sw, sizeof(sw), tr(STR_DETAIL_REMOTE_SW_V_S), HARMONY_REMOTE_VERSION);
-    if (ota) snprintf(image, sizeof(image), tr(STR_DETAIL_HUB_IMAGE_S_READY), g_hub_ota_version);
+    if (!g_rf_link_connected) snprintf(image, sizeof(image), "%s", tr(STR_NOTICE_HUB_NOT_CONNECTED));
+    else if (ota) snprintf(image, sizeof(image), tr(STR_DETAIL_HUB_IMAGE_S_READY), g_hub_ota_version);
     else snprintf(image, sizeof(image), "%s", tr(STR_DETAIL_HUB_IMAGE_UP_TO_DATE));
 
     read_remote_battery();
@@ -350,7 +351,9 @@ static void render_settings_update(void) {
     snprintf(battery, sizeof(battery), tr(STR_DETAIL_BATTERY_D_S), g_battery_info.percent,
              g_battery_info.charging ? tr(STR_DETAIL_CHARGING) : tr(ready ? STR_DETAIL_READY : STR_DETAIL_REQ_40));
     const char *info[] = {sw, image, battery};
-    uint16_t tones[] = {RGB_WHITE, ota ? RGB_YELLOW : RGB_TEAL, ready ? RGB_TEXT_MUTED : RGB_RED};
+    uint16_t tones[] = {RGB_WHITE, !g_rf_link_connected ? RGB_YELLOW : RGB_TEAL,
+                        ready ? RGB_TEXT_MUTED : RGB_RED};
+    uint16_t install = !ready || !g_rf_link_connected ? RGB_TEXT_MUTED : ota ? RGB_TEAL : RGB_WHITE;
     for (int i = 0; i < 3; i++)
         ui_label(14, SETTINGS_UPDATE_INFO_Y + SETTINGS_UPDATE_INFO_H * i, FB_WIDTH - 28,
                  SETTINGS_UPDATE_INFO_H, info[i], &g_font_main, tones[i], false);
@@ -358,7 +361,7 @@ static void render_settings_update(void) {
         int y = settings_action_y(i);
         setting_action(y, SETTINGS_ACTION_H, i);
         ui_label(14, y, FB_WIDTH - 28, SETTINGS_ACTION_H, tr(i ? STR_CHECK_UPDATES : STR_PULL_FIRMWARE_OTA),
-                 &g_font_title, !i && ota ? RGB_TEAL : RGB_WHITE, true);
+                 &g_font_title, i ? RGB_WHITE : install, true);
     }
 }
 

@@ -101,9 +101,11 @@ class BuildThemeCache(unittest.TestCase):
                 by_path = {pathlib.Path(cmd[cmd.index("-o") + 1]): cmd for cmd in commands}
                 package = out / name
                 manifest = json.loads((package / "theme.json").read_text(encoding="utf-8"))
-                for role in ("title_large", "title_xlarge", "display"):
+                for role in ("title_large", "title_xlarge", "display", "progress"):
                     cmd = by_path[package / manifest["fonts"][role]]
                     self.assertEqual(cmd[1], "font")
+                    if role == "progress":
+                        self.assertEqual(cmd[cmd.index("--chars") + 1], "0123456789%")
                 sources = json.loads((themes / name / "sources.json").read_text(encoding="utf-8"))
                 tint = sources["glyphs"]["color"]
                 categories = {p.stem for p in by_path if p.parent == package / "categories"}

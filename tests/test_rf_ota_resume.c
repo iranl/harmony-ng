@@ -84,65 +84,33 @@ uint64_t get_monotonic_ms(void) {
 
 /* Stubs for UI & power functions called by remote_rf_ota */
 void fb_set_blank(bool blank) { (void)blank; }
-/* Exercise the standalone overlay without linking a display or the other screens. */
-static int s_progress;
-static bool s_waiting, s_transfer, s_caption, s_warning;
+const char *tr(remote_str_id_t id) { (void)id; return "OTA"; }
+void show_notice(const char *text, int ms) { assert(text && ms > 0); g_screen_dirty = true; }
 
-const char *tr(remote_str_id_t id) {
-    switch (id) {
-        case STR_OTA_TITLE: return "Update";
-        case STR_WAIT_FOR_HUB: return "Waiting";
-        case STR_UPDATE_IN_PROGRESS: return "Transferring";
-        case STR_DO_NOT_POWER_OFF: return "Keep power on";
-        default: return "text";
-    }
-}
-
-void ui_status_title(const char *title) {
-    assert(!strcmp(title, "Update"));
-    s_progress = -2;
-    s_waiting = s_transfer = s_caption = s_warning = false;
-}
-
-void ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font,
-              uint16_t color, bool center) {
-    (void)color;
-    assert(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= FB_WIDTH && y + h <= FB_HEIGHT);
-    assert(center && font && text && text[0]);
-    if (!strcmp(text, "Waiting")) s_waiting = true;
-    if (!strcmp(text, "Transferring")) s_transfer = true;
-    if (!strcmp(text, "Keep power on")) s_warning = true;
-    if (strstr(text, "25%") && strstr(text, "1 / 4 KB")) s_caption = true;
-}
-
-void ui_progress(int y, int percent, uint16_t color) {
-    (void)color;
-    assert(y > 0 && y < FB_HEIGHT);
-    s_progress = percent;
-}
-
-static void test_transfer_overlay(void) {
-    static const font_aa_t face = {0};
-    g_theme.font_main = g_theme.font_main_base = g_theme.font_title = &face;
-    render_ota_overlay();
-    assert(s_progress == -1 && s_transfer && !s_waiting && s_warning);
-
+/* The installer and final restart frame run with the receive lock held.
+ * Reading a snapshot may not wait on that lock. Pixels and copy are
+ * exercised with the real renderer in the Settings and motion suites. */
+static void test_progress_snapshot(void) {
+    pthread_mutex_lock(&g_ota_lock);
+    ota_publish_progress(OTA_RECEIVING);
+    assert(ota_progress().total == 0);
     g_ota_total_bytes = 4096;
     g_ota_received_bytes = 1024;
     g_ota_last_packet_ms = get_monotonic_ms();
-    render_ota_overlay();
-    assert(s_progress == 25 && s_caption && s_transfer && !s_waiting && s_warning);
-
-    s_clock_skew_ms += 5000;
-    render_ota_overlay();
-    assert(s_progress == 25 && s_caption && !s_transfer && s_waiting && s_warning);
-    g_ota_last_packet_ms = get_monotonic_ms();
-    render_ota_overlay();
-    assert(s_progress == 25 && s_transfer && !s_waiting && s_warning);
-
-    s_clock_skew_ms = g_ota_last_packet_ms = 0;
-    g_ota_total_bytes = g_ota_received_bytes = 0;
-    puts("[+] Update overlay: unknown size, progress, interrupted transfer and resumed packets");
+    ota_publish_progress(OTA_RECEIVING);
+    ota_progress_t p = ota_progress();
+    assert(p.received == 1024 && p.total == 4096 && p.last_packet_ms == g_ota_last_packet_ms);
+    g_ota_received_bytes = 4104; /* last checkpoint includes a short final chunk */
+    assert(ota_progress().received == 1024);
+    ota_publish_progress(OTA_RECEIVING);
+    assert(ota_progress().received == 4096);
+    for (int stage = OTA_CHECKING; stage <= OTA_RESTARTING; ++stage) {
+        ota_publish_progress((ota_stage_t)stage);
+        assert(ota_progress().stage == (ota_stage_t)stage);
+    }
+    pthread_mutex_unlock(&g_ota_lock);
+    g_ota_last_packet_ms = g_ota_total_bytes = g_ota_received_bytes = 0;
+    puts("[+] OTA snapshots stay bounded and independent of the receive lock");
 }
 
 void read_remote_battery(void) {}
@@ -158,7 +126,7 @@ int rf_send_frame(rf_frame_t *f) {
 int main(void) {
     printf("[*] Starting test_rf_ota_resume unit test...\n");
 
-    test_transfer_overlay();
+    test_progress_snapshot();
 
     /* Clean old test artifacts */
     unlink("/tmp/remote_ui.ota.gz");
@@ -273,6 +241,7 @@ int main(void) {
         assert(handle_ota_frame(&chunk_f) == true);
     }
     assert(g_ota_received_chunks == 100);
+    assert(ota_progress().stage == OTA_RECEIVING && ota_progress().received == test_size);
     printf("[+] Step 5 passed: Streamed chunks 50..99 to completion (total=100)\n");
 
     /* 7. Step 6: Verify file on disk matches byte-for-byte */

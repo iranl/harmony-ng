@@ -367,7 +367,7 @@ void execute_settings_action(int idx) {
         switch (idx) {
             case 0:
                 if (!g_rf_link_connected) {
-                    show_notice("Hub not connected", 2500);
+                    show_notice(tr(STR_NOTICE_HUB_NOT_CONNECTED), 2500);
                 } else {
                     read_remote_battery();
                     if (g_battery_info.percent < 40 && !g_battery_info.charging) {
@@ -383,7 +383,7 @@ void execute_settings_action(int idx) {
                 break;
             case 1:
                 if (!g_rf_link_connected) {
-                    show_notice("Hub not connected", 2500);
+                    show_notice(tr(STR_NOTICE_HUB_NOT_CONNECTED), 2500);
                 } else {
                     send_version_report_rf();
                     rf_send_sync_query();

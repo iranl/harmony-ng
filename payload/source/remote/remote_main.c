@@ -872,7 +872,13 @@ int main(int argc, char **argv) {
             /* The receiver thread stamps each chunk; a chunk that arrived after now_ms was read
              * is newer than now_ms, and an unsigned now_ms - stamp wrapped to a "timeout" that
              * dropped the remote out of OTA mode mid-transfer */
-            uint64_t ota_quiet_ms = ms_since(now_ms, g_ota_last_packet_ms);
+            static uint64_t last_ota_draw_ms;
+            if (g_screen_on && ms_since(now_ms, last_ota_draw_ms) >= OTA_FRAME_MS) {
+                last_ota_draw_ms = now_ms;
+                g_screen_dirty = true;
+            }
+            ota_progress_t progress = ota_progress();
+            uint64_t ota_quiet_ms = progress.stage == OTA_RECEIVING ? ms_since(now_ms, progress.last_packet_ms) : 0;
             if (ota_quiet_ms >= 5000 && now_ms - last_ota_stall_sync_ms >= 10000) {
                 last_ota_stall_sync_ms = now_ms;
                 rf_wake_and_reconnect();

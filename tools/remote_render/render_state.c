@@ -4,6 +4,7 @@
 #include "remote_config.h"
 #include "remote_link.h"
 #include "remote_ui.h"
+#include "remote_rf_ota.h"
 #include "remote_ui_scroll.h"
 
 #define KEYWORD_COUNT 17
@@ -133,6 +134,7 @@ static void set_view(const render_options_t *o) {
         g_ota_received_bytes = 400 * 1024;
         g_ota_total_chunks = 8192;
         g_ota_received_chunks = 3200;
+        ota_publish_progress(OTA_RECEIVING);
     } else if (strcmp(v, "sync") == 0) {
         g_is_syncing_config = true;
         g_sync_chunk_count = o->sync_done;

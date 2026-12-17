@@ -17,6 +17,7 @@
 
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_rf_ota.h"
 #include "remote/remote_fb.h"
 #include "remote/remote_input.h"
 #include "remote/remote_i18n.h"
@@ -73,6 +74,7 @@ void __wrap_execute_settings_action(int idx) {
 }
 
 static const char *page_name(int v) {
+    if (v == -1) return "OTA";
     static const char *names[] = { "categories", "config", "display", "touch", "power", "system", "update",
                                    "factory reset", "reboot", "suspend", "schedule" };
     return v >= 0 && v < (int)(sizeof(names) / sizeof(names[0])) ? names[v] : "?";
@@ -91,7 +93,7 @@ static void draw_page(int page) {
 
 static void check_text(int page, remote_lang_t lang) {
     for (int a = 0; a < s_boxes; a++) {
-        if (s_box[a].y < UI_CONTENT_Y || s_box[a].y + s_box[a].h > FB_HEIGHT) {
+        if (s_box[a].y < (page == -1 ? 0 : UI_CONTENT_Y) || s_box[a].y + s_box[a].h > FB_HEIGHT) {
             printf("[-] %s, %s: \"%s\" y %d..%d is off the page\n", remote_lang_code(lang), page_name(page),
                    s_box[a].text, s_box[a].y, s_box[a].y + s_box[a].h);
             s_fail = 1;
@@ -125,6 +127,31 @@ static void expect_text(const char *expected) {
     s_fail = 1;
 }
 
+static void check_update_overlay(void) {
+    const remote_str_id_t captions[] = {
+        STR_RECEIVING_OVER_RF, STR_OTA_CHECKING, STR_OTA_INSTALLING, STR_OTA_INSTALLED
+    };
+    g_is_ota_updating = true;
+    g_ota_total_bytes = 4096;
+    g_ota_received_bytes = 1024;
+    for (int i = OTA_RECEIVING; i <= OTA_RESTARTING; ++i) {
+        g_ota_last_packet_ms = get_monotonic_ms();
+        ota_publish_progress((ota_stage_t)i);
+        s_boxes = 0;
+        render_frame();
+        check_text(-1, g_language);
+        if (g_language == REMOTE_LANG_EN) {
+            expect_text(tr(captions[i]));
+            expect_text(tr(STR_DO_NOT_POWER_OFF));
+            if (i == OTA_RECEIVING) {
+                expect_text("25%");
+                expect_text("1 / 4 KB");
+            }
+        }
+    }
+    g_is_ota_updating = false;
+}
+
 static void check_settings_layout(void) {
     /* 1. Text fits, with every badge shown */
     g_update_config_available = true;
@@ -139,6 +166,7 @@ static void check_settings_layout(void) {
                 draw_page(page);
                 check_text(page, g_language);
             }
+            check_update_overlay();
             g_factory_reset_stage = 1;
             draw_page(SETTINGS_VIEW_FACTORY_RESET);
             check_text(SETTINGS_VIEW_FACTORY_RESET, g_language);
