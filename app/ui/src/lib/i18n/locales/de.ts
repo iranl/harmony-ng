@@ -578,7 +578,8 @@ const de: Catalog = {
     suggestions: 'Vorschläge',
     bt_code: 'HID-Code oder Skript',
     bt_code_hint: 'HID:<Seite>:<Usage>, PS3:<Code>, ein Tastenname oder BT:SCRIPT: und ein Skript.',
-    bt_script_hint: 'Ein Skript wird so gespeichert: Testen sendet nur einzelne Tasten.',
+    bt_script_hint:
+      'Testen führt das Skript von hier aus Schritt für Schritt aus, wie das Makro-Studio.',
     bt_reference: 'Referenz der Bluetooth-HID-Codes',
     mqtt_actions: 'Übliche Befehle',
     mqtt_topic: 'Topic',
