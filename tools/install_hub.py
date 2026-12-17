@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib.util
 import getpass
 import json
 import os
@@ -53,7 +54,9 @@ import ssh_hostkeys  # noqa: E402
 STEPS = ("detect", "wifi", "root", "backup", "kernel6", "deploy", "verify")
 REPLY_LIMIT = 2048   # bytes of one reply in a debug line
 WEB_UI_PORT = 8089
+PARTIAL_WAIT = 0.2    # seconds before an unfinished line of a tool is shown (a question waits there)
 STOP_WAIT = 60       # seconds a tool stopped in the middle of its step has for its own cleanup
+WINDOWS = os.name == "nt"   # no SIGINT to send to a tool, and select() takes no pipes
 SSH_CLIENT = ("ssh", "scp", "ssh-keygen")
 # the kernel, Harmony-NG on the stock kernel (root_hub_usb's check) and the partitions, in one call
 PROBE = root_hub_usb.HUB_STOCK_CHECK + "; cat /proc/mtd"
@@ -237,7 +240,7 @@ class Ui:
 def signal_wakeup():
     """A pipe that the C signal handler writes to (signal.set_wakeup_fd), for select(); None on
     Windows (select takes no pipes there) and outside the main thread"""
-    if os.name == "nt" or threading.current_thread() is not threading.main_thread():
+    if WINDOWS or threading.current_thread() is not threading.main_thread():
         yield None
         return
     r, w = os.pipe()
@@ -252,12 +255,14 @@ def signal_wakeup():
         os.close(w)
 
 
-def next_output(fd: int, wake: int | None) -> bytes:
-    """The next piece of a tool's output (b"" at its end). Python runs a signal handler only between
+def next_output(fd: int, wake: int | None, timeout: float | None = None) -> bytes | None:
+    """The next piece of a tool's output (b"" at its end; None: none within timeout). Python runs a signal handler only between
     bytecodes: a SIGINT that lands just before a blocking read, or reaches another thread, would wait
     for the tool's next line, so a silent tool would not be stopped. The wake pipe ends the wait."""
     if wake is not None:
-        while fd not in select.select([fd, wake], [], [])[0]:
+        while fd not in (ready := select.select([fd, wake], [], [], timeout)[0]):
+            if not ready:
+                return None
             with contextlib.suppress(BlockingIOError):
                 os.read(wake, 512)   # woken by a signal: its handler (Ctrl+C: KeyboardInterrupt) runs here
     return os.read(fd, 4096)
@@ -330,15 +335,27 @@ class Installer:
         pending = b""
         try:
             with signal_wakeup() as wake:
-                while data := next_output(proc.stdout.fileno(), wake):
-                    self.show(data, chunks)
-                    *lines, pending = (pending + data).split(b"\n")
-                    for ln in lines:
-                        self.ui.debug("tool", ln.decode("utf-8", "replace").rstrip("\r"))
+                shown = 0   # bytes of the unfinished last line shown already
+                while (data := next_output(proc.stdout.fileno(), wake,
+                                           PARTIAL_WAIT if len(pending) > shown else None)) != b"":
+                    if data is not None:
+                        chunks.append(data)
+                        *lines, rest = (pending + data).split(b"\n")
+                        if lines:   # redacted line by line: a secret split over two reads is still found
+                            self.show(b"".join(ln + b"\n" for ln in lines)[shown:])
+                            pending, shown = rest, 0
+                        else:
+                            pending = rest
+                        for ln in lines:
+                            self.ui.debug("tool", ln.decode("utf-8", "replace").rstrip("\r"))
+                    if data is None or wake is None:   # the tool waits (Windows: no wait to tell)
+                        self.show(pending[shown:])
+                        shown = len(pending)
                     answer = self.answer(pending.decode("utf-8", "replace")) if bridge and pending else None
                     if answer is not None:
                         self.ui.debug("tool", pending.decode("utf-8", "replace"))
-                        pending = b""
+                        self.show(pending[shown:])
+                        pending, shown = b"", 0
                         try:
                             proc.stdin.write(answer.encode("utf-8") + b"\n")
                             proc.stdin.flush()
@@ -346,7 +363,8 @@ class Installer:
                             pass
         except BaseException as e:
             # without --json the terminal's Ctrl+C reached the tool too: it is not sent a second one
-            self.stop_tool(proc, script.name, chunks, interrupted=not bridge and isinstance(e, KeyboardInterrupt))
+            self.show(pending[shown:])
+            self.stop_tool(proc, script, chunks, interrupted=not bridge and isinstance(e, KeyboardInterrupt))
             raise
         finally:
             rc = proc.wait()
@@ -354,35 +372,47 @@ class Installer:
                 if f:
                     f.close()
         if pending:
+            self.show(pending[shown:])
             self.ui.debug("tool", pending.decode("utf-8", "replace"))
         return rc, b"".join(chunks).decode("utf-8", "replace")
 
-    def show(self, data: bytes, chunks: list[bytes]) -> None:
-        """a piece of a tool's output: shown (stderr with --json) and kept"""
-        chunks.append(data)
+    def show(self, data: bytes) -> None:
+        """tool output, redacted, on stdout (stderr with --json)"""
+        if not data:
+            return
         sink = self.ui.err if self.ui.json else self.ui.out
         sink.write(redact(data.decode("utf-8", "replace"), self.ui.secrets))
         sink.flush()
 
-    def stop_tool(self, proc: subprocess.Popen, name: str, chunks: list[bytes], interrupted: bool) -> None:
+    def stop_tool(self, proc: subprocess.Popen, script: pathlib.Path, chunks: list[bytes], interrupted: bool) -> None:
         """Stop a tool in the middle of its step so that its own cleanup runs (deploy_hub.py starts the
-        Hub's services again): its questions get no more answers, it gets one Ctrl+C (SIGINT; not on
-        Windows) unless it had it already, and is killed only after STOP_WAIT. install_kernel6.py is left
-        to end its step: a stop while it writes the kernel is the worst moment."""
+        Hub's services again): its questions get no more answers, it gets one Ctrl+C (SIGINT) unless it
+        had it already, and is killed only after STOP_WAIT. install_kernel6.py is left to end its step: a
+        stop while it writes the kernel is the worst moment. Windows has no SIGINT to send, and the tools
+        read the end of their input as an answer, not a stop: there the tool is killed at once."""
+        name = script.name
         if proc.poll() is not None:
             return
         kernel = name == "install_kernel6.py"
-        if not interrupted and not kernel and os.name != "nt":
+        stop = not interrupted and not kernel
+        if stop and WINDOWS:
+            proc.kill()
+        elif stop:
             proc.send_signal(signal.SIGINT)   # before the end of its input: a Ctrl+C right after an EOF can be lost
         if proc.stdin:
-            try:
+            with contextlib.suppress(OSError):
                 proc.stdin.close()
-            except OSError:
-                pass
+        if stop and WINDOWS:
+            proc.wait()
+            self.tool_stop = f"{name} was killed in the middle of its step"
+            if name == "deploy_hub.py":
+                self.tool_stop += "; " + self.restart_services(script)
+            return
         def drain() -> None:   # its last output (the cleanup's) is still shown, and the pipe never fills
             try:
                 while data := os.read(proc.stdout.fileno(), 4096):
-                    self.show(data, chunks)
+                    chunks.append(data)
+                    self.show(data)
             except (OSError, ValueError):   # closed once the tool is gone
                 pass
 
@@ -401,6 +431,17 @@ class Installer:
             raise
         finally:
             reader.join(5)
+
+    def restart_services(self, deploy: pathlib.Path) -> str:
+        """The Hub's services started again with the deploy's own command (the deploy was killed before
+        its cleanup could do it): what happened, for the result"""
+        spec = importlib.util.spec_from_file_location("deploy_hub", deploy)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        res = self.ssh(module.HubDeployer.RESTART_CMD)
+        if res.returncode == 0:
+            return "the Hub's services were started again"
+        return f"the Hub's services could not be started again: run /data/harmony/init.sh start on {self.ip}"
 
     def answer(self, line: str) -> str | None:
         """What to send to a tool whose last line is one of QUESTIONS (asked as a prompt), else None"""
@@ -715,6 +756,8 @@ def json_stdout() -> IO[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.json:   # the window's answers are UTF-8 whatever the locale (a Windows code page would garble an SSID)
+        sys.stdin.reconfigure(encoding="utf-8")
     ui = Ui(args.json, args.verbose, out=json_stdout() if args.json else None, assume_yes=args.yes)
     hub = {"address": args.hub_ip} if args.hub_ip else None   # as in every result: the address given
     missing = [t for t in SSH_CLIENT if not shutil.which(t)]

@@ -775,6 +775,21 @@ class Redaction(Base):
         for leak in self.LEAKS:
             self.assertNotIn(leak, dump)
 
+    def test_a_secret_split_over_two_reads_is_redacted(self):
+        script = self.tmp / "tool.py"
+        half = len(PASSWORD) // 2
+        script.write_text(f"import sys, time\nsys.stdout.write('psk is {PASSWORD[:half]}'); sys.stdout.flush()\n"
+                          f"time.sleep(0.05)\nsys.stdout.write('{PASSWORD[half:]} set\\n')\n")
+        for json_mode in (True, False):
+            with self.subTest(json=json_mode):
+                out, err = (EventSink([]) if json_mode else io.StringIO()), io.StringIO()
+                ui = ih.Ui(json_mode, out=out, err=err)
+                ui.secrets.append(PASSWORD)
+                ih.Installer(ui, ih.parse_args([])).run_tool(script, [])
+                shown = (err if json_mode else out).getvalue()
+                self.assertIn("psk is *** set", shown)
+                self.assertNotIn(PASSWORD[:half], shown)
+
     def test_tool_output_is_redacted(self):
         script = self.tmp / "tool.py"
         script.write_text("import sys\nsys.stdout.write(" + repr(self.hub_output()) + ")\n")
@@ -1023,8 +1038,39 @@ class ToolQuestions(Base):
         ui = ih.Ui(True, out=EventSink([]), err=io.StringIO())
         inst = ih.Installer(ui, ih.parse_args([]))
         chunks: list[bytes] = []
-        inst.stop_tool(proc, name, chunks, interrupted)
+        inst.stop_tool(proc, pathlib.Path(name), chunks, interrupted)
         return inst, b"".join(chunks).decode()
+
+    def test_windows_kills_at_once_and_starts_the_services_again(self):
+        """No SIGINT on Windows, and the end of input is an answer for the tools (CLEANUP goes on): a
+        cancel kills the tool at once; a killed deploy has the Hub's services started again over SSH"""
+        import importlib.util
+        import time
+        deploy = REPO_DIR / "build" / "deploy_hub.py"
+        spec = importlib.util.spec_from_file_location("deploy_hub_restart", deploy)
+        deploy_hub = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(deploy_hub)
+        for script, ssh_rc in ((deploy, 0), (deploy, 255), (self.tmp / "root_hub_usb.py", 0)):
+            with self.subTest(script.name, ssh_rc=ssh_rc):
+                proc = self.started(self.CLEANUP)
+                ui = ih.Ui(True, out=EventSink([]), err=io.StringIO())
+                inst = ih.Installer(ui, ih.parse_args(["--hub-ip", IP]))
+                sent = []
+                inst.ssh = lambda cmd: sent.append(cmd) or subprocess.CompletedProcess([], ssh_rc, "", "")
+                start = time.monotonic()
+                with mock.patch.object(ih, "WINDOWS", True):
+                    inst.stop_tool(proc, script, [], interrupted=False)
+                self.assertLess(time.monotonic() - start, 3, "killed, not waited for")
+                self.assertTrue(inst.tool_stop.startswith(f"{script.name} was killed in the middle of its step"))
+                if script == deploy:
+                    self.assertEqual(sent, [deploy_hub.HubDeployer.RESTART_CMD])
+                    self.assertIn("started again" if ssh_rc == 0 else f"init.sh start on {IP}", inst.tool_stop)
+                else:
+                    self.assertEqual(sent, [])
+        proc = self.started("import time\ntime.sleep(1)\nprint('kernel written')\n")
+        with mock.patch.object(ih, "WINDOWS", True):
+            inst, out = self.stop(proc, name="install_kernel6.py")
+        self.assertIn("kernel written", out, "never the kernel step")
 
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_a_stop_reaches_a_silent_tool_at_once(self):
@@ -1121,6 +1167,16 @@ class Process(unittest.TestCase):
         self.assertEqual(events[-1]["hub"], {"address": IP}, "the address given, as in every result")
         self.assertIn("OpenSSH", events[-1]["error"]["hint"])
         self.assertEqual(res.stderr, "", "no traceback")
+
+
+class Stdin(unittest.TestCase):
+    def test_answers_are_read_as_utf8_whatever_the_locale(self):
+        stdin = io.TextIOWrapper(io.BytesIO('{"id":"wifi_ssid","value":"Café"}\n'.encode()), encoding="cp1252")
+        with mock.patch("sys.stdin", stdin), mock.patch.object(ih, "json_stdout", return_value=io.StringIO()), \
+                mock.patch.object(ih.shutil, "which", return_value="/bin/ssh"), \
+                mock.patch.object(ih.ssh_hostkeys, "known_hosts_problem", return_value=None), \
+                mock.patch.object(ih, "install", lambda ui, inst: ui.inp.readline()):
+            self.assertIn('"Café"', ih.main(["--json"]))
 
 
 class WebUi(unittest.TestCase):
