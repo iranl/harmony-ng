@@ -1,7 +1,7 @@
 /**
  * Translation helper for the new web UI.
  *
- * English is bundled so there is always a fallback. The five other catalogues are separate
+ * English is bundled so there is always a fallback. The seven other catalogues are separate
  * dynamic imports: only the selected language is fetched, and Vite emits one chunk per language.
  *
  * This is a rune module (`.svelte.ts`): `locale` is `$state` and `catalog` is `$state.raw`, so
@@ -9,6 +9,7 @@
  */
 import { appStorage } from '../services/storage';
 import { isRecord } from '../util/guards';
+import { isPluralMessage } from './catalog-pack';
 import en, { type Catalog, type Message, type MessageKey, type PluralMessage } from './locales/en';
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
@@ -105,10 +106,6 @@ export function isFollowingBrowser(): boolean {
 
 export function isLocale(value: unknown): value is Locale {
   return LOCALES.some((entry) => entry.code === value);
-}
-
-function isPluralMessage(value: unknown): value is PluralMessage {
-  return isRecord(value) && typeof value.other === 'string';
 }
 
 function resolve(source: Catalog, key: string): Message | undefined {
