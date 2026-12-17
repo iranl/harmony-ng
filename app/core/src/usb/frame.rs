@@ -13,9 +13,11 @@
 //! - **Answer** (`FF <cmd> <seq | 0x80> <count> <params...>`), or a refusal
 //!   (`FF <cmd> FF 01 01 <code>`, see [`is_refusal`]).
 //! - **Data** (`00 <len> <bytes...>`), up to 62 bytes each, both ways: after
-//!   a write command (`FF 03 <seq> 02 01 <handle> 01 <reports>`, the count
-//!   including the command itself), and as the answer to a read; `FE` in the
-//!   first byte ends a read early.
+//!   a write command (`FF 03 <seq> 02 01 <handle> 02 <hi> <lo>`, the number of
+//!   reports including the command itself, or `01 <reports>` for the Wi-Fi and
+//!   key files), and as the answer to a read. In an answer the first byte may
+//!   also count the reports (Harmony-NG does, `00` to `7F`); `FE` there ends a
+//!   read early.
 
 /// The size of one report on the wire.
 pub const REPORT_LEN: usize = 64;
@@ -83,33 +85,38 @@ impl Param {
     }
 }
 
+/// A string parameter that the protocol cannot carry: not ASCII, or with a NUL
+/// in it. Firmware image paths and checksums come from a bundle's
+/// `Description.xml`, so this can be a bad file rather than a bug.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("a command string must be ASCII without NUL: {0:?}")]
+pub struct InvalidString(pub String);
+
 /// Builds the reports of one command. Most commands fit one report; a long
 /// path continues in the next ones.
 ///
-/// # Panics
+/// # Errors
 ///
-/// When a string parameter is not ASCII or holds a NUL: paths are written by
-/// this library, never taken from a device, so that is a bug here.
-pub fn command(cmd: u8, seq: u8, params: &[Param]) -> Vec<Report> {
+/// [`InvalidString`] when a string parameter is not ASCII or holds a NUL.
+pub fn command(cmd: u8, seq: u8, params: &[Param]) -> Result<Vec<Report>, InvalidString> {
     let mut stream = vec![MARKER, cmd, seq & 0x7F, (params.len() as u8) & 0x3F];
     for param in params {
         if let Param::Str(text) = param {
-            assert!(
-                text.is_ascii() && !text.contains('\0'),
-                "a command string must be ASCII without NUL: {text:?}"
-            );
+            if !text.is_ascii() || text.contains('\0') {
+                return Err(InvalidString(text.clone()));
+            }
         }
         param.encode(&mut stream);
     }
 
-    stream
+    Ok(stream
         .chunks(REPORT_LEN)
         .map(|chunk| {
             let mut report = [0u8; REPORT_LEN];
             report[..chunk.len()].copy_from_slice(chunk);
             report
         })
-        .collect()
+        .collect())
 }
 
 /// The data reports of a write: up to [`DATA_PER_REPORT`] bytes each. Empty
@@ -129,9 +136,15 @@ pub fn data_reports(data: &[u8]) -> Vec<Report> {
 }
 
 /// The handle in the answer to an open for writing:
-/// `FF 01 <seq> <count> 01 <handle> ...`.
+/// `FF 01 <seq> <count> 01 <handle> ...`. `None` for a refusal, whose code is
+/// in the same place ([`refusal_code`] gives it), and for any other answer.
 pub fn parse_open_write(answer: &[u8]) -> Option<u8> {
-    (answer.len() >= 6 && answer[4] == 0x01).then(|| answer[5])
+    let opened = answer.len() >= 6
+        && answer[0] == MARKER
+        && answer[1] == cmd::OPEN
+        && answer[4] == 0x01
+        && !is_refusal(answer);
+    opened.then(|| answer[5])
 }
 
 /// True only for the exact refusal shapes of the stock hal:
@@ -173,10 +186,17 @@ pub fn refusal_reason(code: u8) -> &'static str {
 /// Python client does, an answer may start anywhere in the report (a stale
 /// tail can come before it), and it needs a whole refusal (6 bytes) after its
 /// start to count, so a cut `FF <cmd>` at the very end is no answer.
+///
+/// `FF FF` answers any command, as in the Python client, so that such an answer
+/// is reported at once and not as a timeout. Here it counts only in a report
+/// without `FF <cmd>`, so an `FF` before the real answer cannot hide it.
 pub fn find_answer(report: &[u8], cmd: u8) -> Option<&[u8]> {
-    (0..report.len().saturating_sub(5))
-        .find(|&at| report[at] == MARKER && report[at + 1] == cmd)
-        .map(|at| &report[at..])
+    let find = |id: u8| {
+        (0..report.len().saturating_sub(5))
+            .find(|&at| report[at] == MARKER && report[at + 1] == id)
+            .map(|at| &report[at..])
+    };
+    find(cmd).or_else(|| find(MARKER))
 }
 
 /// The reply to an open for reading: `FF 01 <seq> 02 01 <handle> 04 <size, 4
@@ -189,19 +209,18 @@ pub struct OpenedForRead {
     pub size: u32,
 }
 
-/// Parses the answer to an open for reading. `None` when it has no handle.
+/// Parses the answer to an open for reading. `None` for a refusal
+/// ([`refusal_code`] gives its code) and for an answer without a handle or a
+/// size: with a size of 0 the file would look empty.
 pub fn parse_open_read(answer: &[u8]) -> Option<OpenedForRead> {
-    if answer.len() < 6 || answer[4] != 0x01 {
-        return None;
+    let handle = parse_open_write(answer)?;
+    match answer.get(6..11) {
+        Some([0x04, a, b, c, d]) => Some(OpenedForRead {
+            handle,
+            size: u32::from_be_bytes([*a, *b, *c, *d]),
+        }),
+        _ => None,
     }
-    let size = match answer.get(6..11) {
-        Some([0x04, a, b, c, d]) => u32::from_be_bytes([*a, *b, *c, *d]),
-        _ => 0,
-    };
-    Some(OpenedForRead {
-        handle: answer[5],
-        size,
-    })
 }
 
 /// What a report means while a file is being read.
@@ -211,7 +230,9 @@ pub enum ReadReport<'a> {
     Data(&'a [u8]),
     /// The device ends this read early.
     End,
-    /// An answer frame (`FF ...`), not data: skipped.
+    /// The device refuses the read, with this code: no data follows.
+    Refused(u8),
+    /// Any other answer frame (`FF ...`), not data: skipped.
     Answer,
 }
 
@@ -219,6 +240,9 @@ pub enum ReadReport<'a> {
 /// whose length byte is 0, which the Python client reads as a full report.
 pub fn read_report(report: &Report, wanted: usize) -> ReadReport<'_> {
     match report[0] {
+        MARKER if report[1] == cmd::READ => {
+            refusal_code(report).map_or(ReadReport::Answer, ReadReport::Refused)
+        }
         MARKER => ReadReport::Answer,
         END_OF_DATA => ReadReport::End,
         _ => {
@@ -258,7 +282,7 @@ mod tests {
 
     #[test]
     fn a_short_command_is_one_padded_report() {
-        let reports = command(cmd::CLOSE, 5, &[Param::Byte(9)]);
+        let reports = command(cmd::CLOSE, 5, &[Param::Byte(9)]).unwrap();
         assert_eq!(reports.len(), 1);
         assert_eq!(&reports[0][..6], &[0xFF, 0x07, 5, 1, 0x01, 9]);
         assert!(reports[0][6..].iter().all(|&byte| byte == 0));
@@ -270,7 +294,8 @@ mod tests {
             cmd::OPEN,
             1,
             &[Param::Str("/sys/sysinfo".into()), Param::Str("R".into())],
-        );
+        )
+        .unwrap();
         let mut expected = vec![0xFF, 0x01, 1, 2, 0x80];
         expected.extend_from_slice(b"/sys/sysinfo");
         expected.extend_from_slice(&[0x00, 0x80, b'R', 0x00]);
@@ -280,9 +305,20 @@ mod tests {
     #[test]
     fn a_long_command_continues_in_the_next_report() {
         let path = format!("/{}", "a".repeat(80));
-        let reports = command(cmd::OPEN, 1, &[Param::Str(path)]);
+        let reports = command(cmd::OPEN, 1, &[Param::Str(path)]).unwrap();
         assert_eq!(reports.len(), 2);
         assert_eq!(reports[1][0], b'a');
+    }
+
+    #[test]
+    fn a_string_the_protocol_cannot_carry_is_an_error() {
+        for bad in ["/sys/f\u{fc}r", "/sys/a\0b"] {
+            let params = [Param::Byte(1), Param::Str(bad.into())];
+            assert_eq!(
+                command(cmd::OPEN, 1, &params),
+                Err(InvalidString(bad.into()))
+            );
+        }
     }
 
     #[test]
@@ -295,7 +331,8 @@ mod tests {
                 Param::Str("W".into()),
                 Param::Dword(0x0102_0304),
             ],
-        );
+        )
+        .unwrap();
         let mut expected = vec![0xFF, 0x01, 2, 3, 0x80];
         expected.extend_from_slice(b"/sys/wifi/connect");
         expected.extend_from_slice(&[0x00, 0x80, b'W', 0x00, 0x04, 1, 2, 3, 4]);
@@ -377,6 +414,31 @@ mod tests {
     }
 
     #[test]
+    fn ff_ff_answers_any_command_after_the_real_answer() {
+        let mut report = [0u8; REPORT_LEN];
+        report[..6].copy_from_slice(&[0xFF, 0xFF, 0x85, 0x01, 0x01, 0x05]);
+        assert_eq!(find_answer(&report, cmd::CLOSE), Some(&report[..]));
+        assert_eq!(parse_open_write(&report), None);
+        report[1..7].copy_from_slice(&[0xFF, 0x07, 0x85, 0x01, 0x01, 0x05]);
+        assert_eq!(find_answer(&report, cmd::CLOSE), Some(&report[1..]));
+    }
+
+    #[test]
+    fn a_refused_open_gives_no_handle() {
+        for refusal in [
+            &[0xFF, 0x01, 0xFF, 0x01, 0x01, 0x0B][..],
+            &[0xFF, 0x01, 0xFF, 0x81, 0x01, 0x0B],
+            &[0xFF, 0x01, 0xFF, 0x02, 0x01, 0x04, 0x01, 0x05],
+            // a size behind the code must not turn it into an open file
+            &[0xFF, 0x01, 0xFF, 0x01, 0x01, 0x0B, 0x04, 0, 0, 0, 9],
+        ] {
+            assert_eq!(parse_open_write(refusal), None, "{refusal:02X?}");
+            assert_eq!(parse_open_read(refusal), None, "{refusal:02X?}");
+            assert!(refusal_code(refusal).is_some());
+        }
+    }
+
+    #[test]
     fn a_cut_answer_at_the_report_end_is_none() {
         let mut report = [0u8; REPORT_LEN];
         report[60..62].copy_from_slice(&[0xFF, 0x07]);
@@ -394,6 +456,10 @@ mod tests {
             })
         );
         assert_eq!(parse_open_read(&[0xFF, 0x01, 0x81, 0x00, 0x00, 0x00]), None);
+        // no size, and a size that is not four bytes
+        assert_eq!(parse_open_read(&answer[..6]), None);
+        let word = [0xFF, 0x01, 0x81, 0x02, 0x01, 0x05, 0x02, 0x01, 0x2C, 0, 0];
+        assert_eq!(parse_open_read(&word), None);
     }
 
     #[test]
@@ -416,6 +482,16 @@ mod tests {
         assert_eq!(read_report(&end, 100), ReadReport::End);
         let mut answer = [0u8; REPORT_LEN];
         answer[0] = 0xFF;
+        assert_eq!(read_report(&answer, 100), ReadReport::Answer);
+        // the counter of a later data report
+        data[0] = 0x7F;
+        assert_eq!(read_report(&data, 100), ReadReport::Data(b"abc"));
+        // a refused read, an accepted one, and a refusal of another command
+        answer[..6].copy_from_slice(&[0xFF, 0x04, 0xFF, 0x01, 0x01, 0x04]);
+        assert_eq!(read_report(&answer, 100), ReadReport::Refused(0x04));
+        answer[2] = 0x85;
+        assert_eq!(read_report(&answer, 100), ReadReport::Answer);
+        answer[..6].copy_from_slice(&[0xFF, 0x07, 0xFF, 0x01, 0x01, 0x04]);
         assert_eq!(read_report(&answer, 100), ReadReport::Answer);
     }
 }
