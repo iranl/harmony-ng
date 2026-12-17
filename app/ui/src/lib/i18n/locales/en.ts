@@ -1664,7 +1664,7 @@ const en = {
     run_ps3: "{host} is a PlayStation 3: the Hub would type only the digits of the macro's text.",
     save_title: 'Save as a command',
     save_hint:
-      "The Hub keeps it with the device's commands; it runs from this page, not from a remote button.",
+      "The Hub keeps it with the device's commands: remote buttons and activities can run it too.",
     save_device: 'Device',
     save_name: 'Command name',
     save: 'Save',

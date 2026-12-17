@@ -1703,7 +1703,7 @@ const fr: Catalog = {
       '{host} est une PlayStation 3 : le Hub ne taperait que les chiffres du texte de la macro.',
     save_title: 'Enregistrer comme commande',
     save_hint:
-      'Le Hub la garde avec les commandes de l’appareil ; elle se lance depuis cette page, pas depuis un bouton de télécommande.',
+      'Le Hub la garde avec les commandes de l’appareil : les boutons de télécommande et les activités peuvent aussi la lancer.',
     save_device: 'Appareil',
     save_name: 'Nom de la commande',
     save: 'Enregistrer',

@@ -309,6 +309,14 @@ static bt_ack_link_t *find_link(const char *addr) {
     return NULL;
 }
 
+int bt_ack_host_linked(const char *addr) {
+    pthread_mutex_lock(&s_lock);
+    const bt_ack_link_t *l = s_pid && addr ? find_link(addr) : NULL;
+    int up = l && l->connected;
+    pthread_mutex_unlock(&s_lock);
+    return up;
+}
+
 /* One host's link from an event or a HELLO. Called with s_lock held. */
 static void set_link(const char *addr, int connected, int end, long long ms) {
     if (!valid_addr(addr)) return;

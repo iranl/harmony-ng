@@ -9,6 +9,7 @@
 #include "resource_cache.h"
 #include "hw_action.h"
 #include "hw_macro.h"
+#include "bt_script.h"
 #include "ha_command.h"
 #include "ir_i2s.h"
 #include "ir_encoder.h"
@@ -126,6 +127,32 @@ static int device_int_field(const cJSON *j, int *out) {
 static int fld_is_boolean(const cJSON *fld) {
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(fld, "type");
     return cJSON_IsString(t) && strcasecmp(t->valuestring, "boolean") == 0;
+}
+
+/* The code a command of a save is stored and run with: keyCode, else raw (config_sanitize.c) */
+static const char *cmd_list_code(const cJSON *cmd) {
+    const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "keyCode"));
+    if (!code || !code[0]) code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "raw"));
+    return code ? code : "";
+}
+
+/* 0 when every Bluetooth script of the list can run, else -1 with the reason in err. A script the
+ * device already has is taken as it is: a save that sends the list back still works. */
+static int cmd_scripts_check(const cJSON *cmds, const cJSON *stored, char *err, size_t err_len) {
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, cmds) {
+        const char *code = cmd_list_code(c);
+        if (strncmp(code, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) != 0) continue;
+        const cJSON *s = NULL;
+        int known = 0;
+        cJSON_ArrayForEach(s, stored) known |= strcmp(cmd_list_code(s), code) == 0;
+        char why[128], name[81];
+        if (known || bt_script_check_save(code + BT_SCRIPT_PREFIX_LEN, why, sizeof(why)) == 0) continue;
+        utf8_copy(name, sizeof(name), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name")));
+        snprintf(err, err_len, "Command \"%s\": %s", name, why);
+        return -1;
+    }
+    return 0;
 }
 
 static void cmd_ids_keep_stored(const cJSON *dev, cJSON *cmds, const cJSON *stored) {
@@ -2286,6 +2313,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         }
                     }
                     if (arr) {
+                        /* refused below, before the device is stored */
+                        if (!bad_msg[0]) cmd_scripts_check(arr, stored_cmds, bad_msg, sizeof(bad_msg));
                         cmd_ids_keep_stored(found_dev, arr, stored_cmds);
                         cmd_ranges_keep_stored(arr, stored_cmds);
                         cmd_ir_alt_keep_stored(arr, stored_cmds);
@@ -2646,6 +2675,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 /* its own page in the remote maps: a new device given the same id would inherit it */
                 if (success) {
                     hw_macro_cancel_device(dev_id);
+                    bt_script_cancel(dev_id);
                     remote_maps_drop_section("devices", dev_id);
                 }
                 /* a Home Assistant device or command only this device (or its map page) named goes

@@ -1715,7 +1715,7 @@ const de: Catalog = {
       '{host} ist eine PlayStation 3: Der Hub würde vom Text des Makros nur die Ziffern tippen.',
     save_title: 'Als Befehl speichern',
     save_hint:
-      'Der Hub bewahrt es bei den Befehlen des Geräts auf; es läuft von dieser Seite, nicht von einer Fernbedienungstaste.',
+      'Der Hub bewahrt es bei den Befehlen des Geräts auf: Fernbedienungstasten und Aktivitäten können es auch ausführen.',
     save_device: 'Gerät',
     save_name: 'Befehlsname',
     save: 'Speichern',

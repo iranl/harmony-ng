@@ -1685,7 +1685,7 @@ const it: Catalog = {
     run_ps3: '{host} è una PlayStation 3: l’Hub digiterebbe solo le cifre del testo della macro.',
     save_title: 'Salva come comando',
     save_hint:
-      'L’Hub la conserva con i comandi del dispositivo; si esegue da questa pagina, non da un tasto del telecomando.',
+      'L’Hub la conserva con i comandi del dispositivo: anche i tasti del telecomando e le attività possono eseguirla.',
     save_device: 'Dispositivo',
     save_name: 'Nome del comando',
     save: 'Salva',
