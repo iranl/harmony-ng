@@ -472,6 +472,57 @@ fn a_silent_hub_times_out() {
 }
 
 #[test]
+fn an_unreported_battery_is_null() {
+    let cfg = config(false);
+    let hub = cfg.hub("lab").unwrap();
+    struct Rf(Value);
+    impl Api for Rf {
+        fn get(&self, path: &'static str) -> Reply {
+            Ok(match path {
+                "/api/rf/status" => {
+                    json!({"running":true,"slots":[{"slot":1,"model_name":"Harmony Elite",
+                    "active":true,"battery":self.0}]})
+                }
+                "/api/status" => Fake::new().get(path)?,
+                _ => json!({}),
+            })
+        }
+        fn post(&self, _: &'static str, _: Value) -> Reply {
+            unreachable!()
+        }
+    }
+    let remote = |battery: Value| {
+        api::execute(hub, &Rf(battery), Operation::Remotes).unwrap()["remotes"][0].clone()
+    };
+    let none = remote(
+        json!({"percent":0,"charging":false,"voltage_mv":0,"reported_at":null,"restored":false}),
+    );
+    assert!(
+        none["battery_percent"].is_null() && none["charging"].is_null(),
+        "{none}"
+    );
+    // A real report while the Hub's clock is not set, and a battery that is really empty.
+    let no_clock =
+        remote(json!({"percent":87,"charging":true,"voltage_mv":3980,"reported_at":null}));
+    assert_eq!(no_clock["battery_percent"], 87);
+    assert_eq!(no_clock["charging"], true);
+    let empty =
+        remote(json!({"percent":0,"charging":false,"voltage_mv":3300,"reported_at":1762387200}));
+    assert_eq!(empty["battery_percent"], 0);
+}
+
+#[test]
+fn a_hub_error_is_final_for_a_command_only() {
+    let hub = FakeHub::start(Box::new(|_, _| http(500, &json!({}))));
+    let command = hub.lan(None).post("/api/activity", json!({})).unwrap_err();
+    assert_eq!(command.code, Code::HubError);
+    assert_eq!(command.to_json()["error"]["retryable"], false);
+    assert_eq!(hub.requests().len(), 1);
+    let read = hub.lan(None).get("/api/status").unwrap_err();
+    assert_eq!(read.to_json()["error"]["retryable"], true);
+}
+
+#[test]
 fn commands_are_never_retried() {
     let hub = FakeHub::start(Box::new(|_, _| None));
     let err = hub.lan(None).post("/api/poweroff", json!({})).unwrap_err();

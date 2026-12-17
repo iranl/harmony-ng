@@ -83,6 +83,8 @@ pub struct ToolError {
     pub message: String,
     /// Extra structured fields (no secrets), such as `status` for a Hub error.
     pub detail: Option<Value>,
+    /// The same call can succeed later (`Code::retryable`, unless `final_answer`).
+    pub retryable: bool,
 }
 
 impl ToolError {
@@ -91,7 +93,13 @@ impl ToolError {
             code,
             message: message.into(),
             detail: None,
+            retryable: code.retryable(),
         }
+    }
+    /// For a command the Hub refused: sending the same one again will not help.
+    pub fn final_answer(mut self) -> Self {
+        self.retryable = false;
+        self
     }
     pub fn with_detail(mut self, detail: Value) -> Self {
         self.detail = Some(detail);
@@ -101,7 +109,7 @@ impl ToolError {
         let mut v = json!({"error": {
             "code": self.code.as_str(),
             "message": self.message,
-            "retryable": self.code.retryable(),
+            "retryable": self.retryable,
         }});
         if let Some(d) = &self.detail {
             v["error"]["detail"] = d.clone();

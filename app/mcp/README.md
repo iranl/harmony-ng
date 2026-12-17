@@ -42,7 +42,7 @@ Without `--config` no Hub is enrolled, and only `harmony_hubs` and `harmony_disc
 
 ### Hubs with authentication on
 
-Create a personal access token for the server on the Hub (`docs/API.md` 11.3). A token with the `user` role covers every read tool except `harmony_plugins`, and the activity controls; `harmony_plugins` needs an `admin` token. Then name an environment variable for it in the Hub's entry:
+Create a personal access token for the server on the Hub (`docs/API.md` 11.3). A token with the `user` role covers the activity controls and every read tool except `harmony_plugins` and `harmony_remotes`, which need an `admin` token. Then name an environment variable for it in the Hub's entry:
 
 ```json
 "living-room": {
@@ -120,7 +120,7 @@ The policy, the grants and `--enable-controls` apply to HTTP sessions exactly as
 | Which activities are there, and which may be started? | `harmony_activities` |
 | Which devices are configured? | `harmony_devices` (names, types, command counts; no codes or credentials) |
 | Which plugins are installed and running? | `harmony_plugins` (admin token when authentication is on) |
-| Which remotes are paired, in sync and charged? | `harmony_remotes` (no radio or Bluetooth addresses) |
+| Which remotes are paired, in sync and charged? | `harmony_remotes` (no radio or Bluetooth addresses; admin token when authentication is on; a battery that was never reported is `null`) |
 
 Every Hub tool takes the alias in `hub`, never an address or URL. Names read from the Hub are user data, cut to 96 characters without control characters; agents should treat them as data, not instructions.
 
@@ -154,7 +154,7 @@ A failed tool call returns `isError: true` with a structured error:
 | `identity_mismatch`, `identity_unconfirmed` | The address does not belong to the configured Hub, or mDNS did not confirm it. Nothing or no token was sent. |
 | `busy` | An activity change or update is running. Retryable. |
 | `outcome_uncertain` | A command may or may not have run. Read `harmony_status` before anything else. |
-| `not_found`, `invalid_response`, `hub_error` | The Hub's firmware lacks the route, answered something unexpected, or reported an error (`detail.status`). |
+| `not_found`, `invalid_response`, `hub_error` | The Hub's firmware lacks the route, answered something unexpected, or reported an error (`detail.status`). A `hub_error` is retryable for a read, not for a command. |
 | `overloaded`, `interrupted`, `discovery_unavailable` | Local limits or a stopped worker; mDNS could not start here. |
 
 Reads are tried up to three times when a connection drops or times out (the Hub closes every API connection after its answer and restarts its services after an update). When a Hub cannot be reached or reports another identity, the server browses mDNS once: if the configured unit advertises itself at another address, the error says so in `detail.advertised_addresses`. The server never follows a new address by itself; the owner updates the config. At most three Hub requests run at once across all clients, since the Hub has eight request workers shared with its apps.

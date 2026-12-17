@@ -167,14 +167,12 @@ impl Api for Lan {
             Sent::NotSent(e) => {
                 ToolError::new(e.code, format!("{} No command was sent.", e.message))
             }
+            // An unknown activity, or a transition the Hub could not build.
+            Sent::Maybe(e) if e.code == Code::HubError => e.final_answer(),
             Sent::Maybe(e)
                 if matches!(
                     e.code,
-                    Code::HubError
-                        | Code::Busy
-                        | Code::AuthRequired
-                        | Code::Forbidden
-                        | Code::NotFound
+                    Code::Busy | Code::AuthRequired | Code::Forbidden | Code::NotFound
                 ) =>
             {
                 e
@@ -241,7 +239,7 @@ pub(crate) fn status_reply(status: u16, body: &[u8], token_sent: bool) -> Reply 
         )),
         403 => Err(ToolError::new(
             Code::Forbidden,
-            "The token's role cannot use this route. Plugin data needs an admin token.",
+            "The token's role cannot use this route. Plugin and remote data need an admin token.",
         )),
         404 => Err(ToolError::new(
             Code::NotFound,
@@ -256,6 +254,17 @@ pub(crate) fn status_reply(status: u16, body: &[u8], token_sent: bool) -> Reply 
             "The Hub reported an error. Check it in the Harmony-NG app.",
         )
         .with_detail(json!({"status": status}))),
+    }
+}
+
+/// The battery block of a remote, or null while it is the placeholder the Hub sends before the
+/// remote's first report (docs/API.md 7.1). `reported_at` alone does not tell: it is also null
+/// for a real report while the Hub's clock is not set.
+fn reported_battery(battery: &Value) -> &Value {
+    if battery["reported_at"].is_null() && battery["voltage_mv"] == 0 {
+        &Value::Null
+    } else {
+        battery
     }
 }
 
@@ -456,14 +465,15 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation<'_>) -> Reply {
                                 || !matches!(r["model"].as_str(), None | Some("" | "unknown"))
                         })
                         .map(|r| {
+                            let battery = reported_battery(&r["battery"]);
                             json!({
                                 "slot": r["slot"].as_u64(),
                                 "model": text(&r["model_name"]).or_else(|| text(&r["model"])),
                                 "active": r["active"].as_bool(),
                                 "in_sync": r["in_sync"].as_bool(),
                                 "software": text(&r["sw_version"]),
-                                "battery_percent": r.pointer("/battery/percent").and_then(Value::as_u64),
-                                "charging": r.pointer("/battery/charging").and_then(Value::as_bool),
+                                "battery_percent": battery["percent"].as_u64(),
+                                "charging": battery["charging"].as_bool(),
                                 "update_available": r["ota_available"].as_bool(),
                             })
                         })

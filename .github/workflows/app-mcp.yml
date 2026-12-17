@@ -1,17 +1,20 @@
 name: App MCP
 
 # The optional MCP server (app/mcp), a Cargo workspace of its own. Runs when it,
-# the hng-core crate it builds on, or this workflow changes.
+# the hng-core crate it builds on (its dependency versions are in app/Cargo.toml),
+# or this workflow changes.
 on:
   push:
     branches: [ main ]
     paths:
+      - 'app/Cargo.toml'
       - 'app/mcp/**'
       - 'app/core/**'
       - '.github/workflows/app-mcp.yml'
   pull_request:
     branches: [ main ]
     paths:
+      - 'app/Cargo.toml'
       - 'app/mcp/**'
       - 'app/core/**'
       - '.github/workflows/app-mcp.yml'

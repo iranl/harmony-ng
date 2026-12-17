@@ -267,7 +267,7 @@ impl Harmony {
         self.hub_op(s.hub, || Operation::Plugins).await
     }
 
-    /// Read paired remote models, sync state and battery levels without radio addresses.
+    /// Read paired remote models, sync state and battery levels without radio addresses. Needs an admin token when authentication is on.
     #[tool(annotations(read_only_hint = true))]
     async fn harmony_remotes(&self, Parameters(s): Parameters<Select>) -> CallToolResult {
         self.hub_op(s.hub, || Operation::Remotes).await
