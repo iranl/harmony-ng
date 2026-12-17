@@ -1285,7 +1285,7 @@ export default {
     "hold_repeat": "Herhalen bij vasthouden",
     "user_name_required": "Gebruikersnaam vereist",
     "user_name_too_long": "Gebruikersnaam te lang (maximaal {max} bytes)",
-    "user_name_bad_chars": "De gebruikersnaam mag geen \":\" of regeleinde bevatten",
+    "user_name_bad_chars": "Gebruikersnamen bestaan uit letters, cijfers, '.', '_', '@', '+' of '-'",
     "password_too_long": "Wachtwoord te lang (maximaal {max} bytes)",
     "wifi_password_length": "Het Wi-Fi-wachtwoord moet 8 tot 63 tekens zijn (of 64 hexadecimale cijfers)",
     "device_delay_range": "{label} moet tussen 0 en {max} ms liggen",

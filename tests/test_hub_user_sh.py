@@ -212,8 +212,14 @@ class HubUserScript(unittest.TestCase):
         self.assertEqual(sorted(users), ["a1", "a2", "bob"])
         self.assertNotEqual(users["a2"]["ha1"], HA1_GUEST, "the password of a2 changed")
 
+    def test_email_user_names_accepted(self):
+        for name in ("user@example.com", "user+home@example.com", "x" * 63):
+            r = self.run_cmd("add-user", name, "pw")
+            self.assertEqual(r.returncode, 0, f"{name}: {r.stdout} {r.stderr}")
+            self.assertIn(name, self.names())
+
     def test_bad_user_names_refused(self):
-        for name in ('bad"name', "a:b", "x" * 32):
+        for name in ('bad"name', "a:b", "has space", "x" * 64):
             r = self.run_cmd("add-user", name, "pw")
             self.assertNotEqual(r.returncode, 0, name)
         self.assertFalse(self.users_json.exists())

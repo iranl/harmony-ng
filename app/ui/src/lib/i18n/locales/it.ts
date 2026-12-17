@@ -361,8 +361,8 @@ const it: Catalog = {
     delete_message:
       'I suoi token di accesso vengono eliminati con esso e le sue sessioni terminano.',
     name_required: 'Inserisci un nome.',
-    name_too_long: 'Il nome è troppo lungo: al massimo 31 byte.',
-    name_invalid: 'Un nome non può contenere due punti né a capo.',
+    name_too_long: 'Il nome è troppo lungo: al massimo 63 byte.',
+    name_invalid: 'Un nome può contenere solo lettere, cifre e . _ @ + -',
     name_taken: 'Esiste già un account con questo nome.',
     password_required: 'Inserisci una password.',
     password_too_long: 'La password è troppo lunga: al massimo 128 byte.',

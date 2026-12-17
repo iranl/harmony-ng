@@ -1285,7 +1285,7 @@ export default {
     "hold_repeat": "Gjenta ved hold",
     "user_name_required": "Brukernavn må fylles ut",
     "user_name_too_long": "Brukernavnet er for langt (høyst {max} byte)",
-    "user_name_bad_chars": "Brukernavnet kan ikke inneholde «:» eller linjeskift",
+    "user_name_bad_chars": "Brukernavn består av bokstaver, sifre, '.', '_', '@', '+' eller '-'",
     "password_too_long": "Passordet er for langt (høyst {max} byte)",
     "wifi_password_length": "Wi-Fi-passordet må ha 8 til 63 tegn (eller 64 heksadesimale sifre)",
     "device_delay_range": "{label} må være 0 til {max} ms",
