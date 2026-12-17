@@ -15,7 +15,7 @@ const fidelity = {
   equipment: 'modeled subset',
   power: 'modeled',
   shell: 'approximate, capacitive mapping provisional',
-  unavailable: ['hardware', 'real RF', 'setup changes', 'OTA', 'handset PNG', 'physical timing'],
+  unavailable: ['hardware', 'real RF', 'persistent setup changes', 'OTA', 'handset PNG', 'physical timing'],
 }
 const check = (v, code = 'invalid_arguments') => {
   if (!v) throw Error(code)

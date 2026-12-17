@@ -66,8 +66,9 @@ const input = oneOf(
 const identifier = { type: 'string', maxLength: 40, minLength: 1 }
 const session = { session_id: identifier }
 const write = { ...session, expected_revision: integer() }
+export const themes = ['dark', 'light', 'colourful', 'aurora', 'dusk', 'tide', 'classic']
 const options = object({
-  theme: choice('dark', 'colourful', 'light'),
+  theme: choice(...themes),
   font: choice('normal', 'large', 'xlarge'),
   layout: choice('list', 'grid', 'carousel'),
   language: choice('en', 'de', 'fr', 'nl', 'es', 'it', 'he'),

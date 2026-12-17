@@ -27,6 +27,8 @@ Writing validation evidence needs `pngjs` to decode the independent CLI PNG. The
 
 ## Operate a handset
 
+Theme choices come from the selected build. Firmware with the new picker offers Dark, Light, Colourful, Aurora, Dusk, Tide and Classic. In Settings → Display → Theme, open Colour to preview swatches. Changing the theme only affects the current session. The simulated remote never writes its preferences to a physical device or a Hub.
+
 The first Elite opens with a real-time clock. Choose **New session** for Ultimate, a second build or another theme. Select a session by its short ID. Double-tap Apple TV, wait for the switch, then swipe left. Use Pause and + Frame to inspect each transition, or Settle to finish motion. Back and Escape call the screen navigation shortcut. The handset's curved arrow sends the physical Back RF code. A and D are aliases for the two capacitive regions, shown below the Elite LCD and above the Ultimate LCD. Drag up through Devices → Denon AVR-X1800H to reach inputs. **Compare builds** runs the fixed scenario in two fresh instances and shows both LCDs and differing pixels. Save LCD captures the raw displayed frame even while the panel is dark.
 
 The shell and all attached MCP clients use one ordered queue. Start a private manual session with the following arguments to `hng_sim_start`.
@@ -74,5 +76,5 @@ Firmware with a blocking transition loop renders into a bounded queue using a pr
 - `host.c` repeats the key rules of the main loop in `remote_main.c`, which opens devices and is not compiled here. A change to those rules needs the same change in both. Charging page, key hint, Help and Sleep Timer follow them but have no test. The pairing key combination is left out. The panel fades out over the 500 ms of current firmware on every build, and lights at once.
 - Key positions and Ultimate Star/Home behavior are provisional. Back is a simulator shortcut outside the physical key map. Shell fit is approximate. Capture supports LCD and visible surfaces only.
 - Equipment and switch timing are simplified. Input noise, panel behavior, ARM pacing, haptics and RF reliability require separate hardware validation. No physical results are inferred.
-- Setup mutations are unavailable. Some settings panels are browse-only. Help, pairing, charging, sync, sleep timer and OTA do not implement full workflows. No RF retry or out-of-order reply model, arbitrary trace import, persistent scenario store or full remote receive loop is present.
+- On builds with the picker, display preferences and the day/night schedule are session-local. Hardware setup, reset, reboot and installation actions are unavailable. Some settings panels are browse-only. Help, pairing, charging, sync, sleep timer and OTA do not implement full workflows. No RF retry or out-of-order reply model, arbitrary trace import, persistent scenario store or full remote receive loop is present.
 - Additional hardware profiles, broader fault and language assertions, and multi-command daemon integration remain open. The sealed test covers one activity and one slot. Its router assumes complete reports on its stream sockets.

@@ -18,13 +18,13 @@ const save = (name, data) => {
 const json = (data) => JSON.stringify(data, null, 2)
 assert.equal(
   sha(JSON.stringify(tools)),
-  'ae308f6ac79ccee6d877cbc4aaa7bcc6b5f7b82c29a120c65eb9242f577dd8be',
+  'dcf2f910209f9d47c79d59ac4646288ac1ff6435917dc21855d2c90e3a30944e',
   'Review schema changes before updating v1',
 )
 save('tools.json', json(tools))
 const tap = (x, y) => ({ type: 'tap', x, y }),
   key = (key) => ({ type: 'key', key })
-const swipe = { type: 'swipe', x: 208, y: 150, to_x: 31, to_y: 150, duration_ms: 128 }
+const swipe = { type: 'swipe', x: 190, y: 150, to_x: 80, to_y: 150, duration_ms: 128 }
 const config = {
   build_id,
   model: 'Elite',
@@ -81,7 +81,9 @@ async function trace(model, pages) {
   s = await input(tap(120, 64))
   assert.equal(s.emitted.filter((e) => e.kind === 'start').length, 1)
   await snap('switch')
-  s = await advance(900)
+  // A 4.1.1 activity can still be arriving 900 ms after the second tap.
+  s = await op('advance', { until: 'idle', budget_ms: 2000 })
+  assert.equal(s.transition, 0)
   assert.equal(s.activity, '1')
   assert.equal(s.view, 'commands')
   assert.equal(s.equipment['101'].input, 'Media Player')
@@ -272,7 +274,7 @@ try {
     assert.equal(s.view, 'menu')
   }
   await op('input', { events: [tap(120, 64), tap(120, 64)] }) // Help and Settings need an activity
-  await op('advance', { ms: 900 })
+  await op('advance', { until: 'idle', budget_ms: 2000 })
   await menu()
   const opened = (await op('capture')).raw_sha256
   k = await press('Down')
@@ -298,6 +300,27 @@ try {
   k = await press('RockerDown')
   assert.equal(reports(k).length, 0)
   assert.notEqual((await op('capture')).raw_sha256, settings)
+  if (a.build.flags.includes('-DSIM_THEME_PICKER')) {
+    // Browse and select via the same coordinates as the remote. No device commands.
+    const choose = async (x, y, page) => {
+      const result = await op('input', { events: tap(x, y) })
+      assert.equal(result.settings_page, page)
+      assert.equal(reports(result).length, 0)
+      return op('advance', { ms: 300 })
+    }
+    await choose(120, 100, 2)
+    await choose(120, 294, 10)
+    const picker = await choose(120, 89, 11)
+    assert.equal(picker.theme, 'dark')
+    save('picker.png', Buffer.from((await op('capture')).png, 'base64'))
+    assert.equal((await choose(120, 99, 11)).theme, 'dark') // gap between swatches
+    assert.equal((await press('BackRF')).settings_page, 10)
+    await choose(120, 89, 11)
+    assert.equal((await choose(179, 99, 10)).theme, 'light')
+    assert.equal((await call('state', { session_id: b.session_id })).theme, 'dark')
+    for (const page of [2, 0]) assert.equal((await press('BackRF')).settings_page, page)
+    console.log('PASS settings and picker through MCP, no RF reports, second session unchanged')
+  }
   k = await press('BackRF')
   assert.equal(k.view, 'devices')
   assert.equal(presses(k), 0)
@@ -359,8 +382,22 @@ if (out) {
   console.log('PASS native parity 76800 pixels', sha(native))
 }
 h.input([tap(120, 64), tap(120, 64)], 'test')
-h.advance({ ms: 900 })
+h.advance({ until: 'idle', budget_ms: 2000 })
 const commands = h.f.raw()
+if (s.build.flags.includes('-DSIM_PAGE_DRAG')) {
+  const finger = (type, x) => h.input({ type, x, y: 150 }, 'test')
+  const heldView = h.f.read().view
+  finger('down', 190)
+  finger('move', 86)
+  h.advance({ frames: 1 })
+  assert.notDeepEqual(h.f.raw(), commands)
+  finger('move', 190)
+  finger('up', 190)
+  h.advance({ until: 'idle', budget_ms: 1000 })
+  assert.equal(h.f.read().view, heldView)
+  assert.deepEqual(sha(h.f.raw()), sha(commands))
+  console.log('PASS drag previews its neighbour and returns to the same command page')
+}
 h.input(swipe, 'test')
 h.advance({ frames: 3 })
 const mid = h.f.raw()
@@ -369,18 +406,19 @@ assert(h.f.matchesPop(mid, commands))
 assert(!h.f.matchesPop(commands, commands))
 console.log('PASS interruption starts from presented pixels')
 
-// A 21-case covering array. Each pair of language, theme, font and layout occurs.
+// Cover every pair of language, installed theme, font and layout.
 const matrix = []
 for (const [l, language] of ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'].entries()) {
-  for (let t = 0; t < 3; t++) {
+  for (const [t, theme] of s.build.themes.entries()) {
     const options = {
       language,
-      theme: ['dark', 'light', 'colourful'][t],
+      theme,
       font: ['normal', 'large', 'xlarge'][(l + t) % 3],
       layout: ['list', 'grid', 'carousel'][(l + 2 * t) % 3],
     }
     const a = await runtime.run('matrix', 'start', { ...config, options })
     const session_id = a.session_id
+    if (a.theme !== undefined) assert.equal(a.theme, theme)
     const frame = await runtime.run('matrix', 'capture', { session_id })
     assert.equal(a.frame, 1)
     assert.equal(frame.raw_sha256, (await runtime.run('matrix', 'capture', { session_id })).raw_sha256)
