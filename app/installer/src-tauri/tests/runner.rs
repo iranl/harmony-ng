@@ -529,6 +529,7 @@ fn never_kills_the_run_while_the_kernel_is_written() {
 
 /// A SIGINT that lands just before install_hub.py reads an answer waits for a line: Cancel also
 /// cancels the open prompt with the contract's cancel line, so the stop is clean and quick.
+#[cfg(unix)] // On Windows the stop is the kill, at once.
 #[test]
 fn cancel_reaches_a_script_waiting_for_an_answer() {
     let fake = start("prompt_misses_sigint");
@@ -548,6 +549,7 @@ fn cancel_reaches_a_script_waiting_for_an_answer() {
 
 /// A stop right after an answer finds no prompt open: Cancel also ends the script's input, so the
 /// prompt it asks next is cancelled too.
+#[cfg(unix)] // On Windows the stop is the kill, at once.
 #[test]
 fn cancel_reaches_a_script_that_asks_after_the_stop() {
     let fake = start("prompt_misses_sigint");
