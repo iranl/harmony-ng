@@ -273,13 +273,12 @@ class Installer:
     # ---- ways out -------------------------------------------------------------------------
     def run_tool(self, script: pathlib.Path, argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
         """Run a tool; its output is shown as it comes and returned. Its questions go to the terminal,
-        or with --json become prompts (its stdin then carries only their answers; its own session
-        has no terminal, so getpass reads them too)."""
+        or with --json become prompts (its stdin then carries only their answers)."""
         self.ui.debug("tool", "$ " + " ".join([script.name, *argv]))
         full_env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", **(env or {})}
         bridge = self.ui.json
         proc = subprocess.Popen([sys.executable, str(script), *argv], env=full_env,
-                                stdin=subprocess.PIPE if bridge else None, start_new_session=bridge,
+                                stdin=subprocess.PIPE if bridge else None,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         chunks: list[bytes] = []
         pending = b""
@@ -394,6 +393,10 @@ class Installer:
             return "Run install_hub.py again."
         return f"Run {self.again()} again: it checks the Hub and skips the steps already done."
 
+    def password_stdin(self) -> list[str]:
+        """--json has no console: a tool asks its passwords on stdin, where the answers go"""
+        return ["--password-stdin"] if self.ui.json else []
+
     def pubkey(self) -> list[str]:
         """--pubkey for the root tools when a key was chosen (--key, SSH_KEY): they authorize it"""
         return ["--pubkey", f"{self.own_key}.pub"] if self.own_key else []
@@ -459,7 +462,7 @@ class Installer:
         self.ui.step("root", "start", "Rooting the Hub (SSH access, stock backup)")
         if self.method == "usb":
             argv = [*(["--hub-ip", self.ip] if self.ip else []), *(["--wifi-ssid", self.wifi_ssid] if self.wifi_ssid else []),
-                    *self.pubkey(), *(["--skip-fw-check"] if self.args.skip_fw_check else [])]
+                    *self.pubkey(), *(["--skip-fw-check"] if self.args.skip_fw_check else []), *self.password_stdin()]
             env = {root_hub_usb.WIFI_PASS_ENV: self.wifi_pass} if self.wifi_pass is not None else None
             rc, out = self.run_tool(HERE / "root_hub_usb.py", argv, env)
         else:
@@ -533,7 +536,8 @@ class Installer:
         if not tool:
             raise StepFailed("deploy_missing", "deploy_hub.py was not found next to the tools.",
                              "Run install_hub.py from the release bundle or the repository.")
-        rc, _ = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else [])])
+        rc, _ = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else []),
+                                     *self.password_stdin()])
         if rc != 0:
             raise StepFailed("deploy_failed", f"deploy_hub.py stopped (exit status {rc}); see its output.")
         self.ui.step("deploy", "done", "Harmony-NG deployed")

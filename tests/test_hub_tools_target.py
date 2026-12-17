@@ -309,6 +309,27 @@ class HubToolKeysAndPasswords(unittest.TestCase):
             self.assertEqual(root_hub_usb.wifi_password(args, "net"), "placeholder")
         self.assertIn("shell history", out.getvalue())
 
+    def test_password_stdin_reads_one_line_not_the_console(self):
+        import root_hub_usb
+        no_console = mock.patch("getpass.getpass", side_effect=AssertionError("console read"))
+        for stdin_args in (mock.Mock(wifi_pass=None, wifi_enc="WPA2-PSK", password_stdin=True),
+                           deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", password_stdin=True)):
+            with self.subTest(type(stdin_args).__name__), mock.patch.dict(os.environ), no_console, \
+                    mock.patch("sys.stdin", io.StringIO("pa ss$\nnext\n")), contextlib.redirect_stdout(io.StringIO()) as out:
+                os.environ.pop(root_hub_usb.WIFI_PASS_ENV, None)
+                got = (stdin_args.ask_secret("Pw: ") if isinstance(stdin_args, deploy_hub.HubDeployer)
+                       else root_hub_usb.wifi_password(stdin_args, "net"))
+                self.assertEqual(got, "pa ss$")
+                self.assertTrue(out.getvalue().endswith(": "), "the question is printed for the caller")
+        args = mock.Mock(wifi_pass=None, wifi_enc="WPA2-PSK", password_stdin=False)
+        deployer = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent")
+        with mock.patch.dict(os.environ), mock.patch("getpass.getpass", return_value="typed") as gp, \
+                contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop(root_hub_usb.WIFI_PASS_ENV, None)
+            self.assertEqual(root_hub_usb.wifi_password(args, "net"), "typed")
+            self.assertEqual(deployer.ask_secret("Pw: "), "typed")
+        self.assertEqual(gp.call_count, 2, "without the flag: the console, as before")
+
     def test_wait_for_ssh_waits_for_reboot_drop(self):
         import root_hub_usb
         # Stock Hub: port 22 starts closed (1st check breaks down-wait), then opens on 3rd up-probe.

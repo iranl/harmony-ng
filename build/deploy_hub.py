@@ -181,6 +181,7 @@ class HubDeployer:
         skip_kernel_check: bool = False,
         wifi_ssid: str | None = None,
         wifi_pass: str | None = None,
+        password_stdin: bool = False,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -195,6 +196,7 @@ class HubDeployer:
         self.skip_kernel_check = skip_kernel_check
         self.wifi_ssid = wifi_ssid
         self.wifi_pass = wifi_pass
+        self.password_stdin = password_stdin   # an asked password is one line of stdin (no console)
 
         self.deploy_failures: list[str] = []
         # the last wait_for_services() ended with polls that found no SSH connection
@@ -297,6 +299,13 @@ class HubDeployer:
             cmd.extend(["-i", self.ssh_key])
         cmd.extend([f"{self.hub_user}@{self.hub_host}", cmd_str])
         return cmd
+
+    def ask_secret(self, prompt: str) -> str:
+        """An asked password: from the console, or with --password-stdin one line of stdin"""
+        if not self.password_stdin:
+            return getpass.getpass(prompt).rstrip("\r\n")
+        print(prompt, end="", flush=True)
+        return sys.stdin.readline().rstrip("\r\n")
 
     def run_ssh(self, cmd_str: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(self.get_ssh_cmd(cmd_str), capture_output=True, text=True)
@@ -1232,7 +1241,7 @@ class HubDeployer:
                             try:
                                 ssid = input("    Enter fallback Wi-Fi SSID (leave blank to skip for Ethernet-only): ").rstrip("\r\n")
                                 if ssid and not psk:
-                                    psk = getpass.getpass("    Enter fallback Wi-Fi password (blank for open network): ").rstrip("\r\n")
+                                    psk = self.ask_secret("    Enter fallback Wi-Fi password (blank for open network): ")
                             except EOFError:
                                 print("    [!] No interactive terminal; skipping Wi-Fi fallback prompt (pass --wifi-ssid/--wifi-pass).")
                                 ssid = ""
@@ -1417,6 +1426,9 @@ def main() -> None:
                              "(a stock-kernel Hub is still refused)")
     parser.add_argument("--wifi-ssid", help="Fallback Wi-Fi SSID to configure if missing (Pro 2400)")
     parser.add_argument("--wifi-pass", help="Fallback Wi-Fi password to configure if missing (Pro 2400)")
+    parser.add_argument("--password-stdin", action="store_true",
+                        help="read an asked password as one line of stdin, not from the console "
+                             "(tools/install_hub.py --json: no console)")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
     import backup_location  # tools/, found with ssh_hostkeys: where backup_hub.py saves the backup
     backup_location.add_option(parser)
@@ -1455,6 +1467,7 @@ def main() -> None:
         skip_kernel_check=args.skip_kernel_check,
         wifi_ssid=args.wifi_ssid,
         wifi_pass=args.wifi_pass,
+        password_stdin=args.password_stdin,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)

@@ -265,8 +265,9 @@ class HappyPaths(Base):
         k6 = self.inst.calls[1][1]
         self.assertEqual(k6[:3], [IP, "--no-deploy", "--yes"])
         self.assertNotIn("--skip-fw-check", self.inst.calls[0][1], "the firmware check runs (its question is a prompt)")
-        self.assertEqual(self.inst.calls[2][1], [IP, "--skip-kernel-check", "--key", "/k/id"],
-                         "kernel6 compared the system already; the deploy logs in with the same key")
+        self.assertEqual(self.inst.calls[2][1], [IP, "--skip-kernel-check", "--key", "/k/id", "--password-stdin"],
+                         "kernel6 compared the system already; same key; no console for a password")
+        self.assertIn("--password-stdin", self.inst.calls[0][1])
 
     def test_lan_hub(self):
         self.run_json("--method", "lan", answers=[{"id": "hub_ip", "value": IP}, {"id": "battery", "value": True}])
@@ -321,7 +322,7 @@ class HappyPaths(Base):
         self.assertEqual(self.result["status"], "ok")
         self.assertEqual(self.hub.ssh_keys[0], key)
         self.assertEqual(self.inst.calls[1][1][-2:], ["--key", key])
-        self.assertEqual(self.inst.calls[2][1][-2:], ["--key", key])
+        self.assertEqual(self.inst.calls[2][1][2:4], ["--key", key])
         self.assertNotIn("--pubkey", self.inst.calls[0][1], "no key chosen: the root tool picks its own")
 
     def test_key_reaches_the_root_tools(self):
@@ -336,7 +337,7 @@ class HappyPaths(Base):
                 self.assertIn("--backup-only", backup_argv)
                 for a in (root_argv, backup_argv):
                     self.assertEqual(a[a.index("--pubkey") + 1], "/u/my_key.pub")
-                self.assertEqual(self.inst.calls[3][1][-2:], ["--key", "/u/my_key"])
+                self.assertEqual(self.inst.calls[3][1][2:4], ["--key", "/u/my_key"])
 
     def test_battery_question_names_what_goes_from_cache(self):
         for rel, mtd, note in ((STOCK_REL, "", "Everything in /cache goes"),
@@ -752,6 +753,7 @@ class TextMode(Base):
         self.assertNotIn("[debug", err)
         rc, out, err = self.run_text("--hub-ip", IP, "--no-kernel6", "--verbose")
         self.assertIn("[debug:ssh] $ uname -r", err)
+        self.assertNotIn("--password-stdin", self.inst.calls[-1][1], "plain text: the tools ask on the terminal")
 
     def test_text_prompts(self):
         rc, out, _ = self.run_text(inputs=["2", IP, "y"])
@@ -769,14 +771,14 @@ class TextMode(Base):
 class ToolQuestions(Base):
     """--json: the tools' questions become prompts; their stdin carries only the answers"""
 
-    def run_child(self, code: str, answers: list[dict], *argv) -> tuple[int, str, io.StringIO]:
+    def run_child(self, code: str, answers: list[dict], *argv, tool_argv=()) -> tuple[int, str, io.StringIO]:
         script = self.tmp / "tool.py"
         script.write_text(code)
         self.out = EventSink([])
         inp = io.StringIO("".join(json.dumps(a) + "\n" for a in answers) + "left for install_hub\n")
         args = ih.parse_args(list(argv))
         ui = ih.Ui(True, out=self.out, err=io.StringIO(), inp=inp, assume_yes=args.yes)
-        rc, text = ih.Installer(ui, args).run_tool(script, [])
+        rc, text = ih.Installer(ui, args).run_tool(script, list(tool_argv))
         self.ui = ui
         return rc, text, inp
 
@@ -802,12 +804,28 @@ class ToolQuestions(Base):
         self.assertIn("got n y", text)
         self.assertEqual([e["id"] for e in self.out.events if e["type"] == "prompt"], ["firmware_update"])
 
-    def test_text_and_secret_questions(self):
-        code = ("import getpass\ns = input('\\nEnter Wi-Fi SSID (2.4 GHz): ')\n"
-                "p = getpass.getpass(f\"Enter Wi-Fi password for '{s}': \")\nprint('got', s, len(p))\n")
-        rc, text, _ = self.run_child(code, [{"id": "wifi_ssid", "value": "Home"},
-                                            {"id": "wifi_password", "value": PASSWORD}])
-        self.assertIn(f"got Home {len(PASSWORD)}", text)
+    def test_text_and_secret_questions_of_the_real_tools(self):
+        """The USB root tool's Wi-Fi questions and the deploy's fallback password, as the tools ask them
+        with --password-stdin; stdin is no terminal (the GUI has no console)"""
+        code = (f"import sys\nsys.path[:0] = [{str(REPO_DIR / 'tools')!r}, {str(REPO_DIR / 'build')!r}]\n"
+                "import argparse, root_hub_usb, deploy_hub\n"
+                "assert not sys.stdin.isatty() and '--password-stdin' in sys.argv\n"
+                "s = input('\\nEnter Wi-Fi SSID (2.4 GHz): ')\n"
+                "a = argparse.Namespace(wifi_pass=None, wifi_enc='WPA2-PSK', password_stdin=True)\n"
+                "p = root_hub_usb.wifi_password(a, s)\n"
+                "f = deploy_hub.HubDeployer(hub_host='hub.invalid', ssh_key='/k', password_stdin=True).ask_secret("
+                "'    Enter fallback Wi-Fi password (blank for open network): ')\n"
+                "print('got', s, p == f, len(p))\n")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("HARMONY_WIFI_PASS", None)
+            rc, text, _ = self.run_child(code, [{"id": "wifi_ssid", "value": "Home"},
+                                                {"id": "wifi_password", "value": PASSWORD},
+                                                {"id": "fallback_wifi_password", "value": PASSWORD}],
+                                         tool_argv=["--password-stdin"])
+        self.assertEqual(rc, 0, text)
+        self.assertIn(f"got Home True {len(PASSWORD)}", text)
+        self.assertEqual([e["id"] for e in self.out.events if e["type"] == "prompt"],
+                         ["wifi_ssid", "wifi_password", "fallback_wifi_password"])
         self.assertEqual(self.prompt("wifi_password")["kind"], "secret")
         self.assertIn(PASSWORD, self.ui.secrets)
         self.assertNotIn(PASSWORD, self.out.getvalue())
@@ -818,12 +836,9 @@ class ToolQuestions(Base):
             self.run_child(code, [{"id": "tool_confirm", "cancel": True}])
         self.assertEqual(self.prompt("tool_confirm")["label"], "Go on? [y/N]")
 
-    @unittest.skipIf(os.name == "nt", "sessions are POSIX")
-    def test_tool_runs_in_its_own_session_with_utf8_output(self):
-        code = "import os\nprint('session', os.getsid(0) == os.getpid(), os.environ.get('PYTHONIOENCODING'))\n"
-        rc, text, _ = self.run_child(code, [])
-        self.assertIn("session True utf-8", text, "no terminal: getpass reads the answer from stdin; "
-                                                  "a Windows code page cannot stop the tool on an SSID")
+    def test_tool_output_is_utf8(self):
+        rc, text, _ = self.run_child("import os\nprint('encoding', os.environ.get('PYTHONIOENCODING'))\n", [])
+        self.assertIn("encoding utf-8", text, "a Windows code page cannot stop the tool on an SSID")
 
     def test_plain_lines_are_not_questions(self):
         rc, text, inp = self.run_child("print('Step 1: done')\nprint('ok? [y/N] seen')\n", [])

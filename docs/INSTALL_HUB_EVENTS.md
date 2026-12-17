@@ -46,7 +46,7 @@ The tools' own questions become prompts too: the script sends the answer to the 
 | `fallback_wifi_ssid`, `fallback_wifi_password` | text, secret | the deploy: a Harmony Pro 2400 without a fallback Wi-Fi network (an empty SSID skips it) | asked |
 | `tool_confirm` | confirm | any other yes/no question of a tool | asked |
 
-On Windows a tool's password question reads the console, not stdin: give the Wi-Fi with `wifi_setup` instead.
+With `--json` the USB root tool and the deploy run with `--password-stdin`: they read an asked password as one line of stdin instead of the console, so a GUI started with no console (Windows) still answers it.
 
 The `error.code` values: `no_ssh_client` (no `ssh`, `scp` or `ssh-keygen` in the PATH), `known_hosts`, `host_key_changed`, `unknown_kernel`, `no_address`,
 `root_failed`, `no_ssh`, `backup_failed`, `kernel6_required`, `kernel6_failed`, `deploy_missing`,
