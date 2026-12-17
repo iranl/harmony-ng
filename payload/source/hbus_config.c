@@ -11,6 +11,9 @@
 #include <strings.h>
 #include <ctype.h>
 
+/* Remote slot 1 key map (7.6): which device an activity's volume and channel keys go to */
+#define HBUS_SLOT1_MAP_FILE HARMONY_DIR "/remote_slot1_map.json"
+
 /* ------------------------------------------------------------------------------------------ */
 
 static uint32_t crc32_of(const char *s) {
@@ -134,10 +137,19 @@ const char *hbus_control_group(const char *c) {
     return "Miscellaneous";
 }
 
-/* {"name","label","action":"{\"command\":...,\"type\":\"IRCommand\",\"deviceId\":...}"} */
+/* {"name","label","action":"{\"command\":...,\"type\":\"IRCommand\",\"deviceId\":...}"}; a digit
+ * command is named Number<digit> (label and command stay the digit), as on a stock Hub: the
+ * Hubitat Harmony driver finds an activity's channel number device by its Number9 function, and
+ * aioharmony reads the command from the action, so Home Assistant still sends the digit */
 static cJSON *make_function(const char *cmd, const char *dev_numeric) {
     cJSON *f = cJSON_CreateObject();
-    cJSON_AddStringToObject(f, "name", cmd);
+    char fname[16];
+    if (strlen(cmd) == 1 && isdigit((unsigned char)cmd[0])) {
+        snprintf(fname, sizeof(fname), "Number%s", cmd);
+        cJSON_AddStringToObject(f, "name", fname);
+    } else {
+        cJSON_AddStringToObject(f, "name", cmd);
+    }
     cJSON_AddStringToObject(f, "label", cmd);
     cJSON *act = cJSON_CreateObject();
     cJSON_AddStringToObject(act, "command", cmd);
@@ -168,7 +180,7 @@ static void add_to_groups(cJSON *groups, const char *cmd, const char *dev_numeri
     /* one entry per command name */
     cJSON *f = NULL;
     cJSON_ArrayForEach(f, fn) {
-        if (strcmp(obj_str(f, "name"), cmd) == 0) return;
+        if (strcmp(obj_str(f, "label"), cmd) == 0) return;
     }
     cJSON_AddItemToArray(fn, make_function(cmd, dev_numeric));
 }
@@ -228,7 +240,66 @@ int hbus_activity_devices(const cJSON *act, char ids[16][32]) {
     return n;
 }
 
-static cJSON *make_activity(const cJSON *act, const cJSON *devs, int is_power_off) {
+static int device_has_command(const cJSON *dev, const char *name) {
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+        const char *nm = cJSON_IsString(c) ? c->valuestring : obj_str(c, "name");
+        if (nm && strcmp(nm, name) == 0) return 1;
+    }
+    return 0;
+}
+
+/* The device remote slot 1 sends key `button` to in activity act_id: a device command binding of
+ * that activity in remote_slot1_map.json (7.6). 1 with its id in out, else 0. */
+static int slot1_key_device(const cJSON *map, const char *act_id, const char *button, char *out, size_t cap) {
+    if (!map) return 0;
+    const cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
+    if (!acts || !cJSON_IsObject(acts)) acts = map;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(acts, act_id);
+    const cJSON *b = (a && cJSON_IsObject(a)) ? cJSON_GetObjectItemCaseSensitive(a, button) : NULL;
+    if (!b || !cJSON_IsObject(b)) return 0;
+    const char *type = obj_str(b, "action");
+    if (!type[0]) type = obj_str(b, "type");
+    if (type[0] && strcmp(type, "device_cmd") != 0 && strcmp(type, "command") != 0) return 0;
+    const char *dev = obj_str(b, "deviceId");
+    if (!dev[0]) dev = obj_str(b, "targetDevice");
+    if (!dev[0]) return 0;
+    snprintf(out, cap, "%s", dev);
+    return 1;
+}
+
+/* Stock activity roles that Hubitat's Harmony driver reads to send VolumeUp, VolumeDown and Mute
+ * (VolumeActivityRole) and ChannelUp, ChannelDown and PrevChannel (ChannelChangingActivityRole)
+ * to one device: the device remote slot 1 sends the key to in this activity when it has a command
+ * of that name, else the first of the activity's devices with one; Home Assistant devices never
+ * (12.1). A role with no device is left out. */
+static void add_roles(cJSON *a, const char *act_id, const cJSON *devs, char ids[16][32], int n,
+                      const cJSON *map) {
+    static const struct { const char *role, *key; } k_roles[] = {
+        { "VolumeActivityRole", "VolumeUp" },
+        { "ChannelChangingActivityRole", "ChannelUp" },
+    };
+    cJSON *roles = cJSON_AddObjectToObject(a, "roles");
+    for (size_t r = 0; r < sizeof(k_roles) / sizeof(k_roles[0]); r++) {
+        const cJSON *pick = NULL;
+        char bound[32];
+        if (slot1_key_device(map, act_id, k_roles[r].key, bound, sizeof(bound))) {
+            const cJSON *dev = find_device(devs, bound);
+            if (dev && !is_home_assistant(dev) && device_has_command(dev, k_roles[r].key)) pick = dev;
+        }
+        for (int i = 0; i < n && !pick; i++) {
+            const cJSON *dev = find_device(devs, ids[i]);
+            if (dev && !is_home_assistant(dev) && device_has_command(dev, k_roles[r].key)) pick = dev;
+        }
+        if (!pick) continue;
+        char pid[32], pnum[32];
+        id_of(pick, pid, sizeof(pid));
+        hbus_numeric_id(pid, pnum, sizeof(pnum));
+        cJSON_AddStringToObject(roles, k_roles[r].role, pnum);
+    }
+}
+
+static cJSON *make_activity(const cJSON *act, const cJSON *devs, int is_power_off, const cJSON *map) {
     cJSON *a = cJSON_CreateObject();
     char id[32], num[32];
     if (is_power_off) {
@@ -271,6 +342,7 @@ static cJSON *make_activity(const cJSON *act, const cJSON *devs, int is_power_of
             cJSON_AddStringToObject(fx, "isManualPower", "false");
             cJSON_AddItemToObject(fixit, dnum, fx);
         }
+        add_roles(a, id, devs, ids, n, map);
     }
     cJSON_AddArrayToObject(a, "sequences");
     cJSON_AddArrayToObject(a, "rules");
@@ -285,14 +357,18 @@ cJSON *hbus_build_config(const char *remote_id, const char *inventory_version) {
     const cJSON *acts = list_of(aroot, "activities");
     cJSON *root = cJSON_CreateObject();
     cJSON *activity = cJSON_AddArrayToObject(root, "activity");
+    char *map_txt = read_text(HBUS_SLOT1_MAP_FILE, NULL);
+    cJSON *map = map_txt ? cJSON_Parse(map_txt) : NULL;
+    free(map_txt);
     cJSON *a = NULL;
     cJSON_ArrayForEach(a, acts) {
         char id[32];
         id_of(a, id, sizeof(id));
         if (!id[0]) continue;
-        cJSON_AddItemToArray(activity, make_activity(a, devs, 0));
+        cJSON_AddItemToArray(activity, make_activity(a, devs, 0, map));
     }
-    cJSON_AddItemToArray(activity, make_activity(NULL, devs, 1));
+    cJSON_AddItemToArray(activity, make_activity(NULL, devs, 1, NULL));
+    cJSON_Delete(map);
 
     cJSON *device = cJSON_AddArrayToObject(root, "device");
     cJSON *d = NULL;

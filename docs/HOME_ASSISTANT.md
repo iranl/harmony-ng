@@ -212,7 +212,8 @@ command the Hub sends to it, so an automation needs no MQTT trigger on the devic
 Harmony Hub and serves the stock protocol on port 8088: the provisioning handshake, the WebSocket
 envelope, the configuration in the stock layout, activity changes with the stock progress sequence,
 `holdAction` commands and `changeChannel`. Home Assistant's core `harmony` integration and any other
-stock client (the `aioharmony` library, Homebridge plugins) talk to it unchanged.
+stock client (the `aioharmony` library, Homebridge plugins, Hubitat's Harmony driver: see
+[HUBITAT.md](HUBITAT.md)) talk to it unchanged.
 
 **You get.** What a stock Hub gave: the Hub as a `remote` entity (activities, `send_command` to a
 device) and the `Activities` select. Entities are keyed on the stock `remoteId` stored on the Hub,
