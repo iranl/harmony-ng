@@ -836,6 +836,8 @@ const es: Catalog = {
       'Asignaciones de la ranura {from} copiadas a la ranura {to}; la ranura {from} no tiene ajustes guardados.',
     copy_failed: 'El Hub no copió la ranura: {error}',
     picture_label: 'Teclas del mando',
+    live_hint: 'Pulsa una tecla del mando para encontrarla aquí.',
+    live_last: 'Última tecla pulsada en el mando: {key}',
     headless: 'Sin pantalla',
     preview_show: 'Mostrar la pantalla',
     preview_label: 'La pantalla del mando, tal como la dibuja con este mapa de teclas',

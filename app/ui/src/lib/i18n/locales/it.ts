@@ -839,6 +839,8 @@ const it: Catalog = {
       'Assegnazioni dello slot {from} copiate nello slot {to}; lo slot {from} non ha impostazioni salvate.',
     copy_failed: "L'Hub non ha copiato lo slot: {error}",
     picture_label: 'Tasti del telecomando',
+    live_hint: 'Premi un tasto del telecomando per trovarlo qui.',
+    live_last: 'Ultimo tasto premuto sul telecomando: {key}',
     headless: 'Senza schermo',
     preview_show: 'Mostra lo schermo',
     preview_label: 'Lo schermo del telecomando, come lo disegna con questa mappa dei tasti',

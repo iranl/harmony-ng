@@ -19,11 +19,22 @@
     keys: (id: string) => KeyState;
     selected: string | null;
     onselect: (id: string) => void;
+    /** The key held down on the physical remote. */
+    pressed?: string | null;
     /** Options shown above the picture. */
     children?: Snippet;
   }
 
-  let { label, hint, drawing, keys, selected, onselect, children }: Props = $props();
+  let {
+    label,
+    hint,
+    drawing,
+    keys,
+    selected,
+    onselect,
+    pressed = null,
+    children,
+  }: Props = $props();
 
   const TOUCH_TARGET = 48;
 
@@ -68,7 +79,7 @@
         onscroll={() => (scrolled = frame!.scrollLeft)}
       >
         <div class="picture" bind:clientWidth={pictureWidth}>
-          <RemotePicture {drawing} {label} {keys} {selected} {onselect} />
+          <RemotePicture {drawing} {label} {keys} {selected} {onselect} {pressed} />
         </div>
       </div>
     </div>

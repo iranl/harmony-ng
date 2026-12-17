@@ -4550,7 +4550,11 @@ The `GET /api/rf/status` object (section 7.1), sent when it changes (the `link` 
 One event for the first press and one for the release of a physical key on an RF remote (held
 keys repeat on the Hub but give no further events). `button` is the key name as the remote's
 keymap knows it; `deviceId` and `command` are the device command the key was mapped to in the
-current activity, absent when the key was not mapped to a device command. Calls of
+current activity, absent when the key was not mapped to a device command. A key with a long or
+double press gives no event on its press: once the Hub has told the presses apart, a short press
+gives one event with `action` `"tap"` and `pressType` `"short"`, and a long or double press gives
+`"press"` and `"release"` with `pressType` `"long"` or `"double"` (a long press the Hub recognises
+only on its release gives one `"tap"` with `"long"`). Calls of
 `POST /api/button-press` from other sources give the same event with `source` `"api"` (the
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
 (8.1). A key a client presses for a remote slot (4.12) gives it with `source` `"activity_key"` and
