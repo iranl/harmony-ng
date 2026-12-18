@@ -23,6 +23,7 @@ use locate::{
 };
 use runner::{
     Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode, DISCOVER_TIMEOUT,
+    USB_STATE_TIMEOUT,
 };
 
 /// What the start screen needs to know.
@@ -146,13 +147,7 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
     let bundle = bundle_root(&script).map(Path::to_path_buf);
     let script = match options {
         StartOptions::Hub { .. } => script,
-        StartOptions::Remote => bundle
-            .as_deref()
-            .ok_or_else(|| script.clone())
-            .and_then(remote_script)
-            .map_err(|path| CommandError::ScriptMissing {
-                path: path.display().to_string(),
-            })?,
+        StartOptions::Remote => remote_beside(&script, bundle.as_deref())?,
     };
     Ok(Box::new(ProcessInstaller::new(Launch::python(
         &python,
@@ -160,6 +155,16 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
         bundle.as_deref(),
         options,
     ))))
+}
+
+/// The install_remote.py of `bundle`, the bundle of the install_hub.py `script`.
+fn remote_beside(script: &Path, bundle: Option<&Path>) -> Result<PathBuf, CommandError> {
+    bundle
+        .ok_or_else(|| script.to_path_buf())
+        .and_then(remote_script)
+        .map_err(|path| CommandError::ScriptMissing {
+            path: path.display().to_string(),
+        })
 }
 
 // The Python lookup starts processes: off the main thread, as `start` and `quit`.
@@ -207,6 +212,20 @@ fn discover(script: PathBuf) -> Result<Vec<HubEvent>, CommandError> {
     runner::discover(&launch, DISCOVER_TIMEOUT).map_err(|error| CommandError::Spawn {
         detail: error.to_string(),
     })
+}
+
+/// Whether a Harmony Hub is on USB (`install_remote.py --usb-state` of the bundle of `script`): the
+/// cable screen then says to unplug it. Read-only, apart from the run.
+#[tauri::command(async)]
+fn usb_state(script: PathBuf) -> Result<bool, CommandError> {
+    let python = python_for(&script)?;
+    let bundle = bundle_root(&script);
+    let launch = Launch::usb_state(&python, &remote_beside(&script, bundle)?, bundle);
+    runner::usb_state(&launch, USB_STATE_TIMEOUT)
+        .map(|usb| usb.is_some_and(|usb| usb.hub))
+        .map_err(|error| CommandError::Spawn {
+            detail: error.to_string(),
+        })
 }
 
 #[tauri::command]
@@ -292,7 +311,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            setup, start, discover, answer, cancel, export_log, quit
+            setup, start, discover, usb_state, answer, cancel, export_log, quit
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

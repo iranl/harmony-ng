@@ -1,5 +1,6 @@
 {"v": 1, "type": "step", "id": "detect", "status": "start", "message": "Looking for the remote on USB", "key": "detect.remote_looking"}
 {"v": 1, "type": "step", "id": "detect", "status": "done", "message": "Harmony Elite / Touch / Ultimate Remote on USB, original firmware 4.15.330", "key": "detect.remote_hid", "params": {"model": "Harmony Elite / Touch / Ultimate Remote", "version": "4.15.330"}}
+{"v": 1, "type": "step", "id": "network", "status": "skipped", "message": "The remote's USB network comes up once it is opened", "key": "network.remote_after_root"}
 {"v": 1, "type": "step", "id": "root", "status": "start", "message": "Opening the remote (SSH access, backup of its original files)", "key": "root.remote_rooting"}
 {"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ uname -r"}
 {"v": 1, "type": "step", "id": "root", "status": "done", "message": "Root SSH works at 192.168.2.1", "key": "root.done", "params": {"ip": "192.168.2.1"}}
@@ -12,6 +13,6 @@
 {"v": 1, "type": "step", "id": "deploy", "status": "start", "message": "Deploying Harmony-NG", "key": "deploy.deploying"}
 {"v": 1, "type": "step", "id": "deploy", "status": "done", "message": "Harmony-NG deployed", "key": "deploy.done"}
 {"v": 1, "type": "step", "id": "verify", "status": "start", "message": "Checking that remote_ui runs", "key": "verify.remote_checking"}
-{"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ echo pid=$(pidof remote_ui); md5sum /data/remote_ui"}
-{"v": 1, "type": "step", "id": "verify", "status": "done", "message": "remote_ui runs", "key": "verify.remote_done"}
-{"v": 1, "type": "result", "status": "ok", "remote": {"address": "192.168.2.1"}, "backup": "/home/user/harmony-ng/backups/remote/remote_backup_0000.tar"}
+{"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ echo pid=$(pidof remote_ui); md5sum /data/remote_ui; [ -f /data/remote_rf_config.json ] && echo paired"}
+{"v": 1, "type": "step", "id": "verify", "status": "done", "message": "remote_ui 4.0.0 runs; the remote is paired with a Hub", "key": "verify.remote_paired", "params": {"version": "4.0.0"}}
+{"v": 1, "type": "result", "status": "ok", "remote": {"address": "192.168.2.1", "version": "4.0.0", "paired": true}, "backup": "/home/user/harmony-ng/backups/remote/remote_backup_0000.tar"}

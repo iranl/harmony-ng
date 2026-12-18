@@ -548,6 +548,8 @@ jobs:
                    staging_remote/bin/shared 2>/dev/null || true
             cp -f remote/rcS.local remote/init.sh remote/remote_watchdog.sh remote/safe_reboot.sh remote/factory_reset.sh staging_remote/
             cp -f remote/deploy_remote.py staging_remote/
+            # the release's version, which tools/install_remote.py reports for remote_ui
+            printf '%s\n' "$VERSION" > staging_remote/VERSION
             cp -f tools/harmony_hid.py tools/harmony_firmware.py tools/usb_state.py tools/setup_remote_driver.ps1 tools/factory_reset.py tools/ssh_hostkeys.py tools/backup_location.py remote/setup_remote.py staging_remote/tools/
             cp -rf drivers/windows/rndis/* staging_remote/drivers/windows/rndis/
             # the Linux 6.18 system (experimental) for tools/install_remote_kernel6.py (bundle layout: kernel6/, bin/),

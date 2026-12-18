@@ -11,7 +11,8 @@ use hng_installer::contract::{
 };
 use hng_installer::locate::{ask_version, Python};
 use hng_installer::runner::{
-    discover, FailureCode, Installer, Launch, Output, ProcessInstaller, Run, StartOptions,
+    discover, usb_state, FailureCode, Installer, Launch, Output, ProcessInstaller, Run,
+    StartOptions,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -208,7 +209,12 @@ fn runs_a_whole_remote_install_with_its_prompts() {
     let outputs = fake.rest();
     let result = result(&outputs);
     assert_eq!(result.status, ResultStatus::Ok);
-    assert_eq!(result.remote.as_ref().unwrap().address, "192.168.2.1");
+    let remote = result.remote.as_ref().unwrap();
+    assert_eq!(remote.address, "192.168.2.1");
+    assert_eq!(
+        (remote.version.as_deref(), remote.paired),
+        (Some("4.1.0"), true)
+    );
     assert!(result.hub.is_none());
     // The remote's replies are debug lines of their own source.
     assert!(outputs.iter().any(|output| matches!(output,
@@ -227,13 +233,24 @@ fn runs_a_whole_remote_install_with_its_prompts() {
 }
 
 #[test]
+fn asks_the_remote_installer_whether_a_hub_is_on_usb() {
+    for (hub, want) in [("1", true), ("0", false)] {
+        std::env::set_var("FAKE_INSTALL_REMOTE_HUB", hub);
+        let launch = Launch::usb_state(&python(), &fake_remote_script(), None);
+        let usb = usb_state(&launch, TIMEOUT).expect("the fake runs");
+        assert_eq!(usb.map(|usb| usb.hub), Some(want));
+    }
+    std::env::remove_var("FAKE_INSTALL_REMOTE_HUB");
+}
+
+#[test]
 fn reports_a_failed_remote_step_with_its_hint() {
     let fake = start_with("no_answer", &StartOptions::Remote);
     let outputs = fake.rest();
     let error = result(&outputs).error.as_ref().unwrap();
     assert_eq!(
         (error.step, error.code.as_str(), error.hint_key.as_deref()),
-        (StepId::Detect, "no_answer", Some("hint.remote_no_answer"))
+        (StepId::Network, "no_answer", Some("hint.remote_no_answer"))
     );
 }
 

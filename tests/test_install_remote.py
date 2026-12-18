@@ -36,7 +36,7 @@ IP = ir.REMOTE_IP
 STOCK_REL, K6_REL = "2.6.37-ge384483", "6.18.2-harmony"
 REMOTE_UI = b"remote_ui of this release"
 REMOTE_UI_MD5 = hashlib.md5(REMOTE_UI).hexdigest()
-SCRIPT_KEY = re.compile(r"(?:detect|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+")
+SCRIPT_KEY = re.compile(r"(?:detect|network|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+")
 MADE: set[str] = set()   # the message keys the tests made the script produce
 REAL_TEXT = ir.text
 
@@ -94,7 +94,8 @@ def check_event(obj: dict) -> None:
         assert {"status"} <= have <= {"status", "remote", "backup", "error"}, obj
         assert ("remote" in obj) == (obj["status"] == "ok") == ("error" not in obj), obj
         if "remote" in obj:
-            assert obj["remote"] == {"address": IP}, obj
+            assert obj["remote"]["address"] == IP and isinstance(obj["remote"]["paired"], bool), obj
+            assert set(obj["remote"]) <= {"address", "version", "paired"}, obj
         if "error" in obj:
             error = obj["error"]
             assert {"step", "code", "message", "hint", "key", "hint_key"} <= set(error), obj
@@ -124,6 +125,8 @@ class FakeRemote:
         self.driver_fixes = True         # the driver brings the USB network up
         self.interrupt_in: str | None = None
         self.checks = 0
+        self.hub = False                 # a Harmony Hub is on USB
+        self.paired = True               # the remote keeps a pairing with a Hub
 
     def usb(self, mode: str, ssh: bool = False, http: bool = False, **fields) -> ir.usb_state.UsbState:
         return ir.usb_state.UsbState(mode=mode, ssh_reachable=ssh, http_reachable=http, **fields)
@@ -158,6 +161,9 @@ class FakeInstaller(ir.Installer):
         r = self.remote
         self.timeline.append(("usb",))
         return r.states.pop(0) if len(r.states) > 1 else r.states[0]
+
+    def hub_on_usb(self):
+        return self.remote.hub
 
     def install_driver(self):
         self.driver_runs += 1
@@ -209,7 +215,7 @@ class FakeInstaller(ir.Installer):
         if command == ir.REMOTE_UI:
             r.checks += 1
             running = r.ui_running and r.checks > r.ui_starts_after
-            out = f"pid={'412' if running else ''}\n{r.ui_md5}  /data/remote_ui\n"
+            out = f"pid={'412' if running else ''}\n{r.ui_md5}  /data/remote_ui\n" + ("paired\n" if r.paired else "")
             return subprocess.CompletedProcess([], 0, out, "")
         raise AssertionError(command)
 
@@ -294,7 +300,8 @@ class Kinds(Base):
     def test_stock_remote_in_usb_hid_mode_runs_every_step(self):
         self.assertEqual(self.run_json(answers=SWITCH), 0)
         self.assertEqual(self.tools(), STOCK_TOOLS)
-        self.assertEqual(self.final_status(), dict.fromkeys(ir.STEPS, "done"))
+        self.assertEqual(self.final_status(), {**dict.fromkeys(ir.STEPS, "done"), "network": "skipped"},
+                         "its USB network comes up once it is opened")
         detect = next(e for e in self.events if e["type"] == "step" and e["status"] == "done")
         self.assertEqual((detect["key"], detect["params"]),
                          ("detect.remote_hid", {"model": ir.harmony_firmware.SKIN_NAMES[111], "version": "4.15.330"}))
@@ -308,6 +315,8 @@ class Kinds(Base):
         self.assertEqual(self.run_json(answers=SWITCH), 0)
         self.assertEqual(self.tools(), STOCK_TOOLS)
         self.assertEqual(self.events[1]["key"], "detect.remote_http")
+        network = [e for e in self.events if e["type"] == "step" and e["id"] == "network"]
+        self.assertEqual([(e["status"], e["key"]) for e in network], [("skipped", "network.remote_up")])
         self.assertEqual(self.clock[0], 0, "it answers: no waiting")
 
     def test_options_reach_the_tools(self):
@@ -470,6 +479,21 @@ class Failures(Base):
         self.run_json("--no-kernel6")
         self.assertEqual(self.result["error"]["key"], "error.remote_verify_ssh")
 
+    def test_says_whether_the_remote_is_paired_and_its_version(self):
+        for paired, key in ((True, "verify.remote_paired"), (False, "verify.remote_unpaired")):
+            with self.subTest(paired=paired):
+                self.remote = FakeRemote(self.backups / "remote")
+                self.remote.opened(K6_REL)
+                self.remote.paired = paired
+                self.run_json("--no-kernel6")
+                verify = [e for e in self.events if e["type"] == "step" and e["id"] == "verify"][-1]
+                version = (REPO_DIR / "VERSION").read_text().strip()
+                self.assertEqual((verify["key"], verify["params"]), (key, {"version": version}))
+                self.assertEqual(self.result["remote"], {"address": IP, "version": version, "paired": paired})
+        with mock.patch.object(ir, "VERSION", self.tmp / "none"):
+            self.run_json("--no-kernel6")
+        self.assertEqual(self.result["remote"], {"address": IP, "paired": False}, "no version without the file")
+
     def test_another_remote_ui(self):
         self.remote.ui_md5 = "f" * 32
         self.run_json(answers=SWITCH)
@@ -527,7 +551,7 @@ class Detect(Base):
         for windows, hint in ((False, "hint.remote_no_answer"), (True, "hint.remote_no_answer_windows")):
             with self.subTest(windows=windows), mock.patch.object(install_core, "WINDOWS", windows):
                 self.run_json()
-                self.assertEqual((self.error(), self.result["error"]["hint_key"]), (("no_answer", "detect"), hint))
+                self.assertEqual((self.error(), self.result["error"]["hint_key"]), (("no_answer", "network"), hint))
                 self.assertIn("Restart the remote with the USB cable plugged in", self.result["error"]["hint"])
                 rc, out = self.run_text()
                 self.assertEqual("setup_remote_driver.ps1" in out, windows)
@@ -542,7 +566,9 @@ class Detect(Base):
         self.remote.states = [self.remote.usb(UsbMode.DRIVER_ERROR)]
         self.assertEqual(self.run_json(answers=[{"id": "driver", "value": True}, *SWITCH]), 0)
         self.assertEqual(self.inst.driver_runs, 1)
-        self.assertEqual(self.events[1]["key"], "detect.remote_driver")
+        network = [(e["status"], e["key"]) for e in self.events if e["type"] == "step" and e["id"] == "network"]
+        self.assertEqual(network, [("start", "network.remote_waiting"), ("progress", "network.remote_driver"),
+                                   ("done", "network.remote_up")])
         self.assertEqual(self.clock[0], 0, "asked at once: waiting brings no driver")
 
     def test_windows_driver_refused_or_failed(self):
@@ -551,15 +577,34 @@ class Detect(Base):
                 self.remote.states = [self.remote.usb(UsbMode.DRIVER_ERROR)]
                 self.remote.driver_works = works
                 self.run_json("--yes", answers=[{"id": "driver", "value": answer}])
-                self.assertEqual(self.error(), ("usb_driver", "detect"))
+                self.assertEqual(self.error(), ("usb_driver", "network"))
                 self.assertEqual(self.inst.driver_runs, int(answer), "installed only when the user agrees")
 
     def test_windows_driver_that_brings_no_network(self):
         self.remote.states = [self.remote.usb(UsbMode.DRIVER_ERROR)]
         self.remote.driver_fixes = False
         self.run_json(answers=[{"id": "driver", "value": True}])
-        self.assertEqual(self.error(), ("usb_driver", "detect"))
+        self.assertEqual(self.error(), ("usb_driver", "network"))
         self.assertGreaterEqual(self.clock[0], ir.DRIVER_WAIT)
+
+    def test_a_hub_on_usb_instead_of_a_remote(self):
+        self.remote.states = [self.remote.usb(UsbMode.DISCONNECTED)]
+        self.remote.hub = True
+        self.run_json()
+        self.assertEqual((self.error(), self.result["error"]["hint_key"]),
+                         (("hub_on_usb", "detect"), "hint.remote_hub_on_usb"))
+
+    def test_a_hub_on_usb_beside_the_remote_changes_nothing(self):
+        self.remote.hub = True
+        self.assertEqual(self.run_json(answers=SWITCH), 0)
+
+    def test_a_usb_network_that_comes_up(self):
+        """The network there, answering nothing within detect's wait, then answering: the network step"""
+        silent, web = self.remote.usb(UsbMode.USB_ETHERNET), self.remote.usb(UsbMode.USB_ETHERNET, http=True)
+        self.remote.states = [silent] * 11 + [web]
+        self.assertEqual(self.run_json(answers=SWITCH), 0)
+        self.assertEqual(self.events[1]["key"], "detect.remote_network")
+        self.assertEqual(self.final_status()["network"], "done")
 
 
 class Stops(Base):
@@ -689,10 +734,6 @@ class Keys(unittest.TestCase):
                     self.assertEqual(first[1], ast.unparse(template), f"one English per key (first in {first[0]})")
         Keys.ran_all = True
 
-    def test_the_remote_texts_name_no_hub(self):
-        for key in source_keys("tools/install_remote.py"):
-            self.assertNotIn("hub", key)
-
 
 class Core(unittest.TestCase):
     """install_core's pieces, as install_remote.py uses them"""
@@ -738,6 +779,41 @@ class Packaging(unittest.TestCase):
         for module in {"install_remote", *imported}:
             self.assertIn(f"tools/{module}.py", shipped["staging_remote/tools/"], module)
         self.assertIn("tools/install_core.py", shipped["staging_hub/tools/"])
+
+
+class UsbState(unittest.TestCase):
+    """--usb-state, for the window's cable screen: whether a Harmony Hub is on USB"""
+
+    def test_hub_over_usb_hid_or_its_usb_network(self):
+        hid = mock.Mock()
+        with mock.patch.object(ir.harmony_hid, "HarmonyHid", return_value=hid) as made, \
+                mock.patch.object(ir.usb_state, "probe_tcp", return_value=False) as probe:
+            hid.open.return_value = True
+            self.assertTrue(ir.hub_on_usb())
+            made.assert_called_with(pid=ir.harmony_hid.HUB_PID)
+            hid.close.assert_called_once()
+            probe.assert_not_called()
+            hid.open.return_value = False
+            self.assertFalse(ir.hub_on_usb())
+            probe.assert_called_with(ir.HUB_USB_NETWORK, 22)
+            probe.return_value = True
+            self.assertTrue(ir.hub_on_usb())
+
+    def test_the_hub_usb_network_is_install_hub_s(self):
+        import root_hub_usb
+        self.assertEqual(ir.HUB_USB_NETWORK, root_hub_usb.USB_NETWORK_HUB)
+
+    def test_json_and_plain_text(self):
+        for found in (True, False):
+            out = io.StringIO()
+            with self.subTest(found=found), mock.patch.object(ir, "hub_on_usb", return_value=found), \
+                    mock.patch.object(ir, "json_stdout", return_value=out), \
+                    mock.patch.object(install_core.shutil, "which", return_value=None):
+                self.assertEqual(ir.main(["--usb-state", "--json"]), 0, "no SSH client needed")
+                self.assertEqual(json.loads(out.getvalue()), {"v": 1, "type": "usb", "hub": found})
+        with mock.patch.object(ir, "hub_on_usb", return_value=True), mock.patch("sys.stdout", io.StringIO()) as plain:
+            ir.main(["--usb-state"])
+        self.assertEqual(plain.getvalue(), "A Harmony Hub is on USB.\n")
 
 
 class Process(unittest.TestCase):

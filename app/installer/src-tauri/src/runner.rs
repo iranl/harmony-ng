@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::contract::{
-    parse_line, Event, HubEvent, LineError, Reply, ReplyError, StepId, StepStatus,
+    parse_line, Event, HubEvent, LineError, Reply, ReplyError, StepId, StepStatus, UsbEvent,
 };
 use crate::locate::{bundle_root, bundled_ssh, hide_console, path_with, Python};
 use crate::session::Session;
@@ -80,7 +80,11 @@ pub const GRACE: Duration = Duration::from_secs(70);
 /// answers, then up to 3 s for the stock Hubs' local API.
 pub const DISCOVER_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// How long the Hubs a killed search wrote before it ended are still read.
+/// How long `install_remote.py --usb-state` may take before it is killed: it opens the Hub's USB HID
+/// device and asks the Hub's USB network for 0.5 s.
+pub const USB_STATE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long the events a killed read-only run wrote before it ended are still read.
 const DISCOVER_DRAIN: Duration = Duration::from_secs(1);
 
 /// A program and its arguments.
@@ -130,6 +134,11 @@ impl Launch {
         )
     }
 
+    /// `python -u install_remote.py --usb-state --json`: whether a Hub is on USB, nothing changed.
+    pub fn usb_state(python: &Python, script: &Path, bundle: Option<&Path>) -> Self {
+        Self::script(python, script, bundle, &["--usb-state", "--json"])
+    }
+
     fn script(python: &Python, script: &Path, bundle: Option<&Path>, args: &[&str]) -> Self {
         let mut all = python.args.clone();
         all.push("-u".into());
@@ -168,6 +177,29 @@ impl Launch {
 /// `hub` event is passed over: nothing waits on it. A search still going after `timeout` is killed
 /// and the Hubs named until then are returned.
 pub fn discover(launch: &Launch, timeout: Duration) -> std::io::Result<Vec<HubEvent>> {
+    read_only(launch, timeout, |event| match event {
+        Event::Hub(hub) => Some(hub),
+        _ => None,
+    })
+}
+
+/// What `launch` (`install_remote.py --usb-state --json`) says of USB, or None when it said
+/// nothing within `timeout`.
+pub fn usb_state(launch: &Launch, timeout: Duration) -> std::io::Result<Option<UsbEvent>> {
+    let found = read_only(launch, timeout, |event| match event {
+        Event::Usb(usb) => Some(usb),
+        _ => None,
+    })?;
+    Ok(found.into_iter().next())
+}
+
+/// The events of a run that changes nothing that `pick` keeps, in order; other lines are passed
+/// over. A run still going after `timeout` is killed, and what it wrote until then is returned.
+fn read_only<T: Send + 'static>(
+    launch: &Launch,
+    timeout: Duration,
+    pick: fn(Event) -> Option<T>,
+) -> std::io::Result<Vec<T>> {
     let mut child = launch
         .command()
         .stdin(Stdio::null())
@@ -181,35 +213,35 @@ pub fn discover(launch: &Launch, timeout: Duration) -> std::io::Result<Vec<HubEv
     thread::spawn(move || {
         for line in lines(stdout) {
             let event = std::str::from_utf8(&line).ok().map(parse_line);
-            if let Some(Ok(Event::Hub(hub))) = event {
-                if send.send(hub).is_err() {
+            if let Some(kept) = event.and_then(Result::ok).and_then(pick) {
+                if send.send(kept).is_err() {
                     break;
                 }
             }
         }
     });
     let deadline = Instant::now() + timeout;
-    let mut hubs = Vec::new();
+    let mut kept = Vec::new();
     loop {
         match found.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(hub) => hubs.push(hub),
+            Ok(event) => kept.push(event),
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let _ = child.kill();
                 // What it wrote before the kill is still in the pipe: read it to the end (the pipe
                 // closes with the process), for at most DISCOVER_DRAIN should something else hold it.
                 let drained = Instant::now() + DISCOVER_DRAIN;
-                while let Ok(hub) =
+                while let Ok(event) =
                     found.recv_timeout(drained.saturating_duration_since(Instant::now()))
                 {
-                    hubs.push(hub);
+                    kept.push(event);
                 }
                 break;
             }
         }
     }
     let _ = child.wait();
-    Ok(hubs)
+    Ok(kept)
 }
 
 /// What the window starts a run with: the device it installs, and the Hub's options.

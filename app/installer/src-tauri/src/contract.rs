@@ -13,11 +13,14 @@ use serde_json::{Map, Value};
 /// The only contract version this app reads.
 pub const CONTRACT_VERSION: u64 = 1;
 
-/// The install steps, in the order the installer runs them (the remote's: all but `wifi`).
+/// The install steps, in the order the installers run them: the Hub's without `network`, the
+/// remote's without `wifi`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepId {
     Detect,
+    /// The remote's USB network: its Windows driver, or a restart for a remote set up before #745.
+    Network,
     Wifi,
     Root,
     Backup,
@@ -148,6 +151,11 @@ pub struct HubAddress {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteAddress {
     pub address: String,
+    /// The release's version, which its remote_ui is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Whether the remote keeps a pairing with a Hub.
+    pub paired: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,6 +214,12 @@ pub struct HubEvent {
     pub version: Option<String>,
 }
 
+/// Whether a Harmony Hub is on USB (`install_remote.py --usb-state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsbEvent {
+    pub hub: bool,
+}
+
 /// One line of the installer's stdout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -215,6 +229,7 @@ pub enum Event {
     Log(LogEvent),
     Result(ResultEvent),
     Hub(HubEvent),
+    Usb(UsbEvent),
 }
 
 /// Why a line of stdout was refused.
@@ -628,8 +643,25 @@ mod tests {
             panic!("no result last")
         };
         assert_eq!(result.status, ResultStatus::Ok);
-        assert_eq!(result.remote.as_ref().unwrap().address, "192.168.2.1");
+        let remote = result.remote.as_ref().unwrap();
+        assert_eq!(remote.address, "192.168.2.1");
+        assert!(remote.paired && remote.version.is_some());
         assert!(result.hub.is_none() && result.backup.is_some());
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"usb","hub":true}"#).unwrap(),
+            Event::Usb(UsbEvent { hub: true })
+        );
+        let network = parse_line(
+            r#"{"v":1,"type":"step","id":"network","status":"skipped","message":"m","key":"network.remote_up"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            network,
+            Event::Step(StepEvent {
+                id: StepId::Network,
+                ..
+            })
+        ));
         assert_eq!(
             parse_line(r#"{"v":1,"type":"log","level":"debug","source":"remote","message":"6.18.2-harmony"}"#)
                 .unwrap(),

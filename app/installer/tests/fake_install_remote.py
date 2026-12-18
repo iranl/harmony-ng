@@ -6,9 +6,11 @@ script's own prompt ids and message keys, and touches nothing: the installer app
 screenshots run against it, never against a remote. It shares the helpers of fake_install_hub.py.
 
     fake_install_remote.py --json [--scenario NAME]
+    fake_install_remote.py --usb-state --json
 
-The scenario can also come from FAKE_INSTALL_REMOTE_SCENARIO; FAKE_INSTALL_HUB_DELAY waits that many
-seconds between events, for screenshots. A SIGINT ends the run with a `cancelled` result of code
+The scenario can also come from FAKE_INSTALL_REMOTE_SCENARIO; --usb-state says a Hub is on USB when
+FAKE_INSTALL_REMOTE_HUB is 1; FAKE_INSTALL_HUB_DELAY waits that many seconds between events, for
+screenshots. A SIGINT ends the run with a `cancelled` result of code
 `interrupted`.
 """
 
@@ -22,7 +24,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from fake_install_hub import Cancelled, Failed, debug, error, idle, send, step  # noqa: E402
 import fake_install_hub as hub  # noqa: E402
 
-SCENARIOS = ("ok", "update", "no_answer", "driver", "kernel6_fail", "interrupted")
+SCENARIOS = ("ok", "update", "no_answer", "driver", "kernel6_fail", "interrupted", "unpaired")
+VERSION = "4.1.0"
 IP = "192.168.2.1"
 BACKUP = "/home/user/harmony-ng-backups/remote/remote_backup_20261218_101500.tar"
 
@@ -41,6 +44,7 @@ def detect_stock():
     reply("USB_HID: Harmony Remote (046D:C12B), firmware 4.15.330, skin 111, SSH False, web False")
     step("detect", "done", "Harmony Elite on USB, original firmware 4.15.330", "detect.remote_hid",
          {"model": "Harmony Elite", "version": "4.15.330"})
+    step("network", "skipped", "The remote's USB network comes up once it is opened", "network.remote_after_root")
 
 
 def root_and_backup():
@@ -67,55 +71,67 @@ def switch():
     step("kernel6", "done", "The remote runs the Linux 6.18 system", "kernel6.remote_done")
 
 
-def deploy_verify():
+def network_up():
+    step("network", "skipped", f"The remote answers at {IP}", "network.remote_up", {"ip": IP})
+
+
+def deploy_verify(paired=True):
     step("deploy", "start", "Deploying Harmony-NG", "deploy.deploying")
     debug("tool", "$ deploy_remote.py --ip 192.168.2.1")
     step("deploy", "done", "Harmony-NG deployed", "deploy.done")
     step("verify", "start", "Checking that remote_ui runs", "verify.remote_checking")
     debug("ssh", "$ echo pid=$(pidof remote_ui); md5sum /data/remote_ui")
-    reply("pid=412\n3f2a…  /data/remote_ui")
-    step("verify", "done", "remote_ui runs", "verify.remote_done")
+    reply("pid=412\n3f2a…  /data/remote_ui" + ("\npaired" if paired else ""))
+    if paired:
+        step("verify", "done", f"remote_ui {VERSION} runs; the remote is paired with a Hub", "verify.remote_paired",
+             {"version": VERSION})
+    else:
+        step("verify", "done", f"remote_ui {VERSION} runs; the remote is not paired with a Hub yet",
+             "verify.remote_unpaired", {"version": VERSION})
+    return paired
 
 
 def play(scenario):
-    if scenario == "ok":
+    """(backup, paired) of a run that ends well"""
+    if scenario in ("ok", "unpaired"):
         detect_stock()
         root_and_backup()
         switch()
-        deploy_verify()
-        return BACKUP
+        return BACKUP, deploy_verify(paired=scenario == "ok")
     if scenario == "update":
         step("detect", "start", "Looking for the remote on USB", "detect.remote_looking")
         debug("ssh", "$ uname -r")
         reply("6.18.2-harmony")
         step("detect", "done", "The remote answers over SSH (Linux 6.18 system)", "detect.remote_ssh_system")
+        network_up()
         step("root", "skipped", "Root SSH already works", "root.ssh_works")
         step("backup", "skipped", "The remote already runs the Linux 6.18 system", "backup.remote_system")
         step("kernel6", "start", "Updating the Linux 6.18 system", "kernel6.updating")
         step("kernel6", "done", "The remote runs the Linux 6.18 system", "kernel6.remote_done")
-        deploy_verify()
-        return None
+        return None, deploy_verify()
     if scenario == "no_answer":
         step("detect", "start", "Looking for the remote on USB", "detect.remote_looking")
         reply("USB_ETHERNET: RNDIS/Ethernet Gadget, SSH False, web False")
+        step("detect", "done", "Remote on USB; its USB network does not answer yet", "detect.remote_network")
+        step("network", "start", "Waiting for the remote's USB network", "network.remote_waiting")
         restart = ("Restart the remote with the USB cable plugged in (a remote set up with an older release may give "
                    "this computer no address until then), then run the install again.")
         raise Failed(error("no_answer", f"The remote's USB network is there, but the remote does not answer at {IP}.",
                            "error.remote_no_answer", restart, "hint.remote_no_answer", {"ip": IP}))
     if scenario == "driver":
         step("detect", "start", "Looking for the remote on USB", "detect.remote_looking")
-        step("detect", "progress", "Windows needs the remote's USB network driver", "detect.remote_driver")
+        step("detect", "done", "Remote on USB; its USB network does not answer yet", "detect.remote_network")
+        step("network", "start", "Waiting for the remote's USB network", "network.remote_waiting")
+        step("network", "progress", "Windows needs the remote's USB network driver", "network.remote_driver")
         if not ask("driver", "Install the USB network driver for the remote now? Windows asks for administrator "
                    "rights.", "prompt.remote_driver", True):
             raise Failed(error("usb_driver", "The remote's USB network has no driver on this computer.",
                                "error.remote_driver", "Install the driver (Windows asks for administrator rights), "
                                "then run the install again.", "hint.remote_driver"))
-        step("detect", "done", "Remote on its USB network with the original firmware (not open yet)",
-             "detect.remote_http")
+        step("network", "done", f"The remote answers at {IP}", "network.remote_up", {"ip": IP})
         root_and_backup()
         switch()
-        deploy_verify()
-        return BACKUP
+        return BACKUP, deploy_verify()
     if scenario == "kernel6_fail":
         detect_stock()
         root_and_backup()
@@ -129,7 +145,7 @@ def play(scenario):
     detect_stock()   # interrupted: waits in the root step for the stop
     step("root", "start", "Opening the remote (SSH access, backup of its original files)", "root.remote_rooting")
     idle(30)
-    return None
+    return None, False
 
 
 def resume_hint():
@@ -139,11 +155,15 @@ def resume_hint():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", action="store_true", required=True)
+    parser.add_argument("--usb-state", action="store_true")
     parser.add_argument("--scenario", choices=SCENARIOS, default=os.environ.get("FAKE_INSTALL_REMOTE_SCENARIO", "ok"))
     args = parser.parse_args()
+    if args.usb_state:
+        send("usb", hub=os.environ.get("FAKE_INSTALL_REMOTE_HUB") == "1")
+        return 0
     print(f"fake install_remote: scenario {args.scenario}", file=sys.stderr)
     try:
-        backup = play(args.scenario)
+        backup, paired = play(args.scenario)
     except Failed as failed:
         step(hub.current, "failed", failed.error["message"], failed.error.get("key"), failed.error.get("params"))
         send("result", status="failed", error=failed.error)
@@ -157,7 +177,8 @@ def main():
         send("result", status="cancelled",
              error=error("interrupted", "Interrupted.", "error.interrupted", *resume_hint()))
         return 2
-    send("result", status="ok", remote={"address": IP}, **({"backup": backup} if backup else {}))
+    send("result", status="ok", remote={"address": IP, "version": VERSION, "paired": paired},
+         **({"backup": backup} if backup else {}))
     return 0
 
 

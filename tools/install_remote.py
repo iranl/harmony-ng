@@ -3,10 +3,12 @@
 one command, over its USB cable.
 
 Runs the existing remote tools one after the other, each as it runs on its own:
-  detect   what is on USB: a stock remote in USB HID mode, or on its USB network (192.168.2.1) with
-           its stock web service, or a remote root already logs in to over SSH (its kernel: stock
-           2.6.37 or the Linux 6.18 system). Windows without the remote's USB network driver: the
-           driver is installed (setup_remote_driver.ps1, as administrator) when the user agrees
+  detect   what is on USB: a stock remote in USB HID mode (its model and firmware), or on its USB
+           network (192.168.2.1) with its stock web service, or a remote root already logs in to over
+           SSH (its kernel: stock 2.6.37 or the Linux 6.18 system); a Harmony Hub there instead stops
+  network  the remote's USB network, when it is there but does not answer yet: on Windows without its
+           driver, the driver is installed (setup_remote_driver.ps1, as administrator) when the user
+           agrees; a remote set up before #745 is restarted with the cable plugged in
   root     remote/setup_remote.py (stock remote only): root SSH, and the backup of its original files
   backup   that backup, checked (setup_remote.py --backup when it is missing). Nothing more is written
            to the remote before this step is done
@@ -14,7 +16,8 @@ Runs the existing remote tools one after the other, each as it runs on its own:
            (deploy_remote.py first installs the BusyBox and scripts the switch needs there), the
            update on 6.18
   deploy   remote/deploy_remote.py: remote_ui, its programs and themes
-  verify   remote_ui runs, and /data/remote_ui is the one of this release
+  verify   remote_ui runs, /data/remote_ui is the one of this release, and whether the remote is
+           paired with a Hub
 
 With --json, stdout carries the events of docs/INSTALL_HUB_EVENTS.md (one JSON object per line; the
 remote's own section there), prompts are answered on stdin, and everything else goes to stderr. The
@@ -25,6 +28,7 @@ Every remote answers at 192.168.2.1: for another remote, plug it in and run this
 Usage:
     python tools/install_remote.py
     python tools/install_remote.py --skip-fw-check
+    python tools/install_remote.py --usb-state      # whether a Harmony Hub is on USB, change nothing
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import harmony_firmware  # noqa: E402
+import harmony_hid  # noqa: E402
 import install_core  # noqa: E402
 import install_kernel6  # noqa: E402
 import install_remote_kernel6  # noqa: E402
@@ -49,11 +54,14 @@ from install_core import (  # noqa: E402
     FIRMWARE_QUESTION, TOOL_CONFIRM, Cancelled, StepFailed, Text, ToolSteps, dated_backups, earlier_backup,
     json_stdout, new_backup, setup_error, stop_result, text)
 
-STEPS = ("detect", "root", "backup", "kernel6", "deploy", "verify")
+STEPS = ("detect", "network", "root", "backup", "kernel6", "deploy", "verify")
 REMOTE_IP = usb_state.REMOTE_IP
 QUESTIONS = (FIRMWARE_QUESTION, TOOL_CONFIRM)   # the tools' questions, see install_hub.QUESTIONS
 PROBE = "uname -r"
-REMOTE_UI = "echo pid=$(pidof remote_ui); md5sum /data/remote_ui"   # whether remote_ui runs, and which
+# whether remote_ui runs, which one, and whether the remote keeps a pairing with a Hub (remote_ui's
+# is_remote_paired(): the RF configuration a pairing saves)
+REMOTE_UI = "echo pid=$(pidof remote_ui); md5sum /data/remote_ui; [ -f /data/remote_rf_config.json ] && echo paired"
+HUB_USB_NETWORK = "192.168.7.1"   # root_hub_usb.USB_NETWORK_HUB: a Hub on Harmony-NG over USB (not in this bundle)
 NETWORK_WAIT = 20   # seconds a remote just plugged in has to come up on USB
 DRIVER_WAIT = 25    # seconds Windows has to set up the network adapter once the driver is installed
 VERIFY_WAIT = 90    # seconds remote_ui has to run after the deploy (which may restart the remote)
@@ -65,6 +73,7 @@ SETUP = (HERE / "setup_remote.py", HERE.parent / "remote" / "setup_remote.py")
 KERNEL6 = (HERE / "install_remote_kernel6.py",)
 DEPLOY = (HERE.parent / "deploy_remote.py", HERE.parent / "remote" / "deploy_remote.py")
 DRIVER = HERE / "setup_remote_driver.ps1"
+VERSION = HERE.parent / "VERSION"   # this release's, at the top of the repository and of the remote bundle
 
 
 def find_tool(candidates: tuple[pathlib.Path, ...]) -> pathlib.Path | None:
@@ -89,13 +98,37 @@ def deploy_failed(rc: int) -> StepFailed:
                                             "{status}); see its output.", status=rc))
 
 
+def hub_on_usb() -> bool:
+    """Whether a Harmony Hub is on USB: over USB HID (046D:C129; 046D:C132 is also a remote's, so it does not
+    count), or the USB network of a Hub on Harmony-NG"""
+    hid = harmony_hid.HarmonyHid(pid=harmony_hid.HUB_PID)
+    if hid.open():
+        hid.close()
+        return True
+    return usb_state.probe_tcp(HUB_USB_NETWORK, 22)
+
+
+def release_version() -> str | None:
+    try:
+        return VERSION.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def remote_name(state: usb_state.UsbState) -> str:
     """The remote's model, by the skin it reports over USB HID"""
     return harmony_firmware.SKIN_NAMES.get(state.fw_skin, "Harmony remote")
 
 
 class Ui(install_core.Ui):
-    def result(self, status: str, remote: dict[str, str] | None = None, backup: str | None = None,
+    def usb(self, hub: bool) -> None:
+        """What --usb-state found: a usb event with --json"""
+        if self.json:
+            self.emit({"type": "usb", "hub": hub})
+        else:
+            self.human("A Harmony Hub is on USB." if hub else "No Harmony Hub on USB.")
+
+    def result(self, status: str, remote: dict[str, Any] | None = None, backup: str | None = None,
                error: dict[str, Any] | None = None) -> None:
         """error: step, code, message and hint (Text or str)"""
         self.finish(status, {"remote": remote, "backup": backup}, error,
@@ -104,8 +137,8 @@ class Ui(install_core.Ui):
 
 
 class Installer(ToolSteps):
-    """The steps, in order. run_tool, ssh, usb_state, install_driver and remote_ui_file are the only ways
-    out (tests replace them)."""
+    """The steps, in order. run_tool, ssh, usb_state, hub_on_usb, install_driver and remote_ui_file are the
+    only ways out (tests replace them)."""
 
     STEPS = STEPS
     QUESTIONS = QUESTIONS
@@ -116,12 +149,14 @@ class Installer(ToolSteps):
         super().__init__(ui)
         self.args = args
         self.key = install_kernel6.find_key(args.key)
-        self.method = ""   # hid or http (a stock remote, rooted by setup_remote.py), or ssh (root logs in)
+        self.method = ""   # hid or http (a stock remote, rooted by setup_remote.py), ssh (root logs in), or
+        #                    network (its USB network is there but answers nothing yet)
         self.mode = ""     # install_remote_kernel6's STOCK or CURRENT once root logs in
         self.folder = pathlib.Path()   # setup_remote.py's backup folder, and its backups at the start (detect)
         self.backups_before: set[str] = set()
         self.backup: pathlib.Path | None = None
         self.kernel_write = False   # install_remote_kernel6.py has started
+        self.paired: bool | None = None   # the remote keeps a pairing with a Hub (verify)
 
     # ---- ways out -------------------------------------------------------------------------
     def usb_state(self) -> usb_state.UsbState:
@@ -133,6 +168,12 @@ class Installer(ToolSteps):
                                 f"skin {state.fw_skin or '-'}, SSH {state.ssh_reachable}, web {state.http_reachable}"
                                 + (f", {state.error_details}" if state.error_details else ""))
         return state
+
+    def hub_on_usb(self) -> bool:
+        self.ui.debug("usb", f"USB HID {usb_state.HARMONY_VID:04x}:{harmony_hid.HUB_PID:04x}, {HUB_USB_NETWORK}:22")
+        found = hub_on_usb()
+        self.ui.debug("usb", "a Harmony Hub is on USB" if found else "no Harmony Hub on USB")
+        return found
 
     def install_driver(self) -> bool:
         """Whether setup_remote_driver.ps1 ran, elevated (Windows asks the user for administrator rights)"""
@@ -226,8 +267,8 @@ class Installer(ToolSteps):
     def driver(self) -> usb_state.UsbState:
         """Windows binds the remote with no network driver: install it when the user agrees, then the USB
         state once Windows has set the adapter up"""
-        self.ui.step("detect", "progress", text("detect.remote_driver", "Windows needs the remote's USB network "
-                                                "driver"))
+        self.ui.step("network", "progress", text("network.remote_driver", "Windows needs the remote's USB network "
+                                                 "driver"))
         hint = self.ui.pick("Run powershell -ExecutionPolicy Bypass -File tools/setup_remote_driver.ps1 as "
                             f"administrator, then {self.run_again()}.",
                             text("hint.remote_driver", "Install the driver (Windows asks for administrator rights), "
@@ -248,35 +289,68 @@ class Installer(ToolSteps):
         return state
 
     # ---- steps ----------------------------------------------------------------------------
+    def answered(self, state: usb_state.UsbState) -> Text | None:
+        """What answers on the remote's USB network (sets self.method): root over SSH (a key that does not
+        log in stops), or the stock web service; None when nothing does"""
+        if state.ssh_reachable:
+            if not self.probe():
+                raise StepFailed("no_ssh", text("error.remote_no_ssh", "The remote answers on SSH, but root does not "
+                                                "log in with this computer's key."),
+                                 self.ui.pick("Run install_remote.py on the computer that opened this remote, or give "
+                                              "its key with --key.",
+                                              text("hint.remote_no_ssh", "Run the install on the computer that opened "
+                                                   "this remote: it has the remote's SSH key.")))
+            self.method = "ssh"
+            return (text("detect.remote_ssh_stock", "The remote answers over SSH (original kernel, already open)")
+                    if self.stock else
+                    text("detect.remote_ssh_system", "The remote answers over SSH (Linux 6.18 system)"))
+        if state.http_reachable:
+            self.method = "http"
+            return text("detect.remote_http", "Remote on its USB network with the original firmware (not open yet)")
+        return None
+
     def step_detect(self) -> None:
         self.ui.step("detect", "start", text("detect.remote_looking", "Looking for the remote on USB"))
         self.folder = load(self.tool(SETUP)).backup_folder()
         self.backups_before = dated_backups(self.folder, REMOTE_BACKUP)
         state = self.wait_for_remote()
-        if state.mode == usb_state.UsbMode.DRIVER_ERROR:
-            state = self.driver()
-        if state.ssh_reachable and self.probe():
-            self.method = "ssh"
-            self.ui.step("detect", "done",
-                         text("detect.remote_ssh_stock", "The remote answers over SSH (original kernel, already open)")
-                         if self.stock else
-                         text("detect.remote_ssh_system", "The remote answers over SSH (Linux 6.18 system)"))
-        elif state.ssh_reachable:
-            raise StepFailed("no_ssh", text("error.remote_no_ssh", "The remote answers on SSH, but root does not log "
-                                            "in with this computer's key."),
-                             self.ui.pick("Run install_remote.py on the computer that opened this remote, or give "
-                                          "its key with --key.",
-                                          text("hint.remote_no_ssh", "Run the install on the computer that opened this "
-                                               "remote: it has the remote's SSH key.")))
-        elif state.mode == usb_state.UsbMode.USB_HID:
+        if state.mode == usb_state.UsbMode.USB_HID:
             self.method = "hid"
             self.ui.step("detect", "done", text("detect.remote_hid", "{model} on USB, original firmware {version}",
                                                 model=remote_name(state), version=state.fw_version or "?"))
-        elif state.http_reachable:
-            self.method = "http"
-            self.ui.step("detect", "done", text("detect.remote_http", "Remote on its USB network with the original "
-                                                "firmware (not open yet)"))
-        elif state.mode == usb_state.UsbMode.USB_ETHERNET:
+        elif found := self.answered(state):
+            self.ui.step("detect", "done", found)
+        elif state.mode in (usb_state.UsbMode.USB_ETHERNET, usb_state.UsbMode.DRIVER_ERROR):
+            self.method = "network"
+            self.ui.step("detect", "done", text("detect.remote_network", "Remote on USB; its USB network does not "
+                                                "answer yet"))
+        elif self.hub_on_usb():
+            raise StepFailed("hub_on_usb", text("error.remote_hub_on_usb", "A Harmony Hub is on USB, not a remote."),
+                             text("hint.remote_hub_on_usb", "Unplug the Hub's USB cable, plug in the remote with a USB "
+                                  "data cable on its bottom port, then run the install again."))
+        elif state.error_details:   # on USB, but this computer may not open it (Linux: the udev rule)
+            raise StepFailed("usb_access", text("error.remote_usb_access", "{details}", details=state.error_details),
+                             text("hint.remote_usb_access", "Give this computer access to the remote (on Linux, the "
+                                  "udev rule of the remote guide), then run the install again."))
+        else:
+            raise StepFailed("no_remote", text("error.remote_none", "No remote was found on USB."),
+                             text("hint.remote_plug", "Plug the remote in with a USB data cable on its bottom port "
+                                  "(not the charging cradle), switch it on, then run the install again."))
+
+    def step_network(self) -> None:
+        if self.method == "hid":
+            self.ui.step("network", "skipped", text("network.remote_after_root", "The remote's USB network comes up "
+                                                    "once it is opened"))
+            return
+        up = text("network.remote_up", "The remote answers at {ip}", ip=REMOTE_IP)
+        if self.method != "network":
+            self.ui.step("network", "skipped", up)
+            return
+        self.ui.step("network", "start", text("network.remote_waiting", "Waiting for the remote's USB network"))
+        state = self.usb_state()
+        if state.mode == usb_state.UsbMode.DRIVER_ERROR:
+            state = self.driver()
+        if not self.answered(state):
             restart = "Restart the remote with the USB cable plugged in (a remote set up with an older release may " \
                       "give this computer no address until then), "
             raise StepFailed("no_answer", text("error.remote_no_answer", "The remote's USB network is there, but the "
@@ -289,14 +363,7 @@ class Installer(ToolSteps):
                                                "again (tools/setup_remote_driver.ps1, as administrator): it gives the "
                                                "adapter an address.") if install_core.WINDOWS else
                                           text("hint.remote_no_answer", restart + "then run the install again.")))
-        elif state.error_details:   # on USB, but this computer may not open it (Linux: the udev rule)
-            raise StepFailed("usb_access", text("error.remote_usb_access", "{details}", details=state.error_details),
-                             text("hint.remote_usb_access", "Give this computer access to the remote (on Linux, the "
-                                  "udev rule of the remote guide), then run the install again."))
-        else:
-            raise StepFailed("no_remote", text("error.remote_none", "No remote was found on USB."),
-                             text("hint.remote_plug", "Plug the remote in with a USB data cable on its bottom port "
-                                  "(not the charging cradle), switch it on, then run the install again."))
+        self.ui.step("network", "done", up)
 
     def step_root(self) -> None:
         if self.method == "ssh":
@@ -408,7 +475,13 @@ class Installer(ToolSteps):
         if local and local.is_file() and install_kernel6.md5_file(local) not in res.stdout.split():
             raise StepFailed("verify_failed", text("error.remote_verify_version", "/data/remote_ui on the remote is "
                                                    "not the one of this release."))
-        self.ui.step("verify", "done", text("verify.remote_done", "remote_ui runs"))
+        self.paired = "paired" in res.stdout.split()
+        version = release_version() or "?"
+        self.ui.step("verify", "done",
+                     text("verify.remote_paired", "remote_ui {version} runs; the remote is paired with a Hub",
+                          version=version) if self.paired else
+                     text("verify.remote_unpaired", "remote_ui {version} runs; the remote is not paired with a Hub yet",
+                          version=version))
 
 
 def install(ui: Ui, installer: Installer) -> int:
@@ -420,7 +493,9 @@ def install(ui: Ui, installer: Installer) -> int:
         ui.result(status, error={"step": installer.current, "code": code, "message": message,
                                  "hint": getattr(e, "hint", None) or installer.rerun_hint()})
         return 1 if status == "failed" else 2
-    ui.result("ok", remote={"address": REMOTE_IP}, backup=str(installer.backup) if installer.backup else None)
+    version = release_version()
+    remote = {"address": REMOTE_IP, **({"version": version} if version else {}), "paired": installer.paired}
+    ui.result("ok", remote=remote, backup=str(installer.backup) if installer.backup else None)
     return 0
 
 
@@ -434,6 +509,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--yes", "-y", action="store_true",
                    help="answer the confirmations (the switch to 6.18 yes); the firmware and driver questions are "
                         "still asked")
+    p.add_argument("--usb-state", action="store_true",
+                   help="say whether a Harmony Hub is on USB (USB HID, or its USB network) and change nothing")
     p.add_argument("--json", action="store_true", help="JSON events on stdout (docs/INSTALL_HUB_EVENTS.md)")
     p.add_argument("--verbose", "-v", action="store_true", help="print the commands and the remote's answers to stderr")
     return p.parse_args(argv)
@@ -444,6 +521,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:   # the window's answers are UTF-8 whatever the locale
         sys.stdin.reconfigure(encoding="utf-8")
     ui = Ui(args.json, args.verbose, out=json_stdout() if args.json else None, assume_yes=args.yes)
+    if args.usb_state:   # read-only, no SSH: nothing else to check
+        ui.usb(hub_on_usb())
+        return 0
     error = setup_error(ui, "install_remote.py")
     if error:
         ui.result("failed", error=error)
