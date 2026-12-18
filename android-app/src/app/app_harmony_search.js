@@ -246,7 +246,7 @@ export class HarmonyAppHarmonySearch extends HarmonyAppBluetooth {
             <label class="cmd-chip harmony-cmd-item" data-idx="${i}" style="display:inline-flex; align-items:center; gap:6px; background:var(--bg-secondary); border:1px solid var(--border); border-radius:6px; padding:4px 8px; margin:3px; font-size:12px; cursor:pointer; user-select:none;">
               <input type="checkbox" class="harmony-cmd-cb" data-idx="${i}" checked style="cursor:pointer; margin:0;">
               <span class="cmd-chip-name">${escapeHtml(c.name)}</span>
-              ${c.pronto ? `<button type="button" class="btn btn-xs btn-ghost btn-test-archive-cmd" data-idx="${i}" title="${escapeHtml(t('hs_test_blast_title'))}" style="padding:1px 5px; font-size:10px; margin-left:2px;">▶ ${escapeHtml(t('test'))}</button>` : ''}
+              ${c.pronto ? `<button type="button" class="btn btn-xs btn-ghost btn-test-archive-cmd" data-idx="${i}" title="${escapeHtml(t('hs_test_blast_title'))}" style="padding:1px 5px; font-size:10px; margin-inline-start:2px;">▶ ${escapeHtml(t('test'))}</button>` : ''}
             </label>
           `).join('');
 

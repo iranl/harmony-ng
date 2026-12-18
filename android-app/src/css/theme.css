@@ -691,7 +691,7 @@ body.is-webui .hub-status-pill:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 65%;
-  text-align: right;
+  text-align: end;
 }
 
 .banner-progress-bar-wrap {

@@ -1116,7 +1116,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-card); border-radius: var(--radius-sm); border: 1px solid var(--border);">
           <div>
             <strong style="font-size: 12px; color: var(--text-main);">${escapeHtml(c.name)}</strong>
-            <span class="subtle mini" style="margin-left: 6px; font-family: monospace; font-size: 10px;">${escapeHtml(c.keyCode || '')}</span>
+            <span class="subtle mini" style="margin-inline-start: 6px; font-family: monospace; font-size: 10px;">${escapeHtml(c.keyCode || '')}</span>
             ${irAltBadgeHtml(c, dev.config)}
           </div>
           <div>
@@ -1863,9 +1863,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       return;
     }
     list.innerHTML = hits.map(e => `
-      <button type="button" class="card btn-tpl-pick" data-id="${escapeHtml(e.id)}" style="text-align: left; padding: 8px 10px; cursor: pointer; color: var(--text-main);">
+      <button type="button" class="card btn-tpl-pick" data-id="${escapeHtml(e.id)}" style="text-align: start; padding: 8px 10px; cursor: pointer; color: var(--text-main);">
         <strong style="font-size: 13px;">${escapeHtml(e.name)}</strong>
-        <span class="mini muted" style="margin-left: 6px;" translate="no">${escapeHtml((Array.isArray(e.transports) ? e.transports : []).join(' · ').toUpperCase())}</span>
+        <span class="mini muted" style="margin-inline-start: 6px;" translate="no">${escapeHtml((Array.isArray(e.transports) ? e.transports : []).join(' · ').toUpperCase())}</span>
         <div class="mini muted">${escapeHtml(e.description || '')}</div>
         ${e.plugin ? `<div class="mini" style="color: var(--accent);">${escapeHtml(tf('tpl_needs_plugin', { id: e.plugin }))}</div>` : ''}
       </button>`).join('');
@@ -2086,7 +2086,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
             <strong class="mini" style="min-width: 72px;">${t('dev_macro_wait_lbl')}</strong>
             <input type="number" class="form-control form-control-sm macro-step-delay" data-idx="${idx}" value="${dval}" min="1" max="120000" step="50" style="width: 100px;">
             <span class="mini muted">${t('ms_unit')}</span>
-            <div style="margin-left: auto; display: flex; gap: 4px;">${navBtns}</div>
+            <div style="margin-inline-start: auto; display: flex; gap: 4px;">${navBtns}</div>
           </div>
         `;
       }
@@ -2108,7 +2108,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
             <input type="number" class="form-control form-control-sm macro-step-hold" data-idx="${idx}" value="${hval}" min="0" max="10000" step="50" style="width: 85px;">
             <span class="mini muted">${t('ms_unit')}</span>
           </div>
-          <div style="margin-left: auto; display: flex; gap: 4px;">${navBtns}</div>
+          <div style="margin-inline-start: auto; display: flex; gap: 4px;">${navBtns}</div>
         </div>
       `;
     }).join('');

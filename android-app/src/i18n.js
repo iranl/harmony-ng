@@ -1,6 +1,6 @@
 // Multi-language (i18n) support for Harmony Hub WebUI & Android App
 // Languages: English (en), German (de), French (fr), Dutch (nl), Spanish (es), Italian (it),
-// Norwegian Bokmål (nb), Norwegian Nynorsk (nn)
+// Norwegian Bokmål (nb), Norwegian Nynorsk (nn), Hebrew (he)
 
 import en from './i18n/en.js';
 import de from './i18n/de.js';
@@ -8,6 +8,7 @@ import fr from './i18n/fr.js';
 import nl from './i18n/nl.js';
 import es from './i18n/es.js';
 import it from './i18n/it.js';
+import he from './i18n/he.js';
 import nb from './i18n/nb.js';
 import nn from './i18n/nn.js';
 import { escapeHtml } from './html_escape.js';
@@ -19,6 +20,7 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'nl', name: 'Nederlands', label: 'NL' },
   { code: 'es', name: 'Español', label: 'ES' },
   { code: 'it', name: 'Italiano', label: 'IT' },
+  { code: 'he', name: 'עברית', label: 'HE' },
   { code: 'nb', name: 'Norsk bokmål', label: 'NB' },
   { code: 'nn', name: 'Norsk nynorsk', label: 'NN' },
 ];
@@ -32,6 +34,7 @@ export const TRANSLATIONS = {
   it,
   nb,
   nn,
+  he,
 };
 
 let currentLang = 'en';
@@ -99,6 +102,7 @@ export function setLanguage(lang) {
 
   if (typeof document !== 'undefined') {
     document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'he' ? 'rtl' : 'ltr';
 
     // Update text content for data-i18n elements
     document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -137,7 +141,7 @@ export function setLanguage(lang) {
     });
 
     // Sync dropdowns
-    document.querySelectorAll('#langSelect, .lang-select').forEach(sel => {
+    document.querySelectorAll('#langSelect, #drawerLangSelect, .lang-select').forEach(sel => {
       if (sel && sel.value !== lang) {
         sel.value = lang;
       }

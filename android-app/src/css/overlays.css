@@ -239,7 +239,7 @@
   display: inline-block;
   vertical-align: middle;
   object-fit: contain;
-  margin-right: 4px;
+  margin-inline-end: 4px;
 }
 
 .stock-icon-img.invert-white {

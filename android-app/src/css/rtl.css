@@ -1,0 +1,54 @@
+/* Hebrew WebUI: layout direction is local to this browser, never an RF setting. */
+html[dir="rtl"] .app-drawer {
+  left: auto;
+  right: 0;
+  border-right: 0;
+  border-left: 1px solid var(--border);
+  transform: translateX(100%);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.6);
+}
+html[dir="rtl"] .app-drawer.active { transform: translateX(0); }
+html[dir="rtl"] .callout { border-left-width: 1px; border-right: 4px solid var(--accent); }
+html[dir="rtl"] details:not([open]) > summary::after { transform: rotate(135deg); }
+@media (min-width: 601px) {
+  html[dir="rtl"] .toast-container { right: auto; left: 24px; }
+}
+/* Physical controls must keep their spatial meaning in every language. */
+.vremote-body, .rf-remote-shell, .companion-remote-shell, .b25-remote-shell,
+.remote-grid-5x8, .keypad-grid, .kb-panel, .kb-row, .bt-touchpad {
+  direction: ltr;
+}
+/* Let user labels read naturally inside the physical LTR controls. */
+.btn-label, .remote-screen-tile { unicode-bidi: plaintext; }
+/* Protocols, code, logs and numeric fields are not mirrored. */
+pre, code, [dir="ltr"], input[type="number"], input[type="url"],
+input[type="email"], input[type="password"], input[type="time"],
+input[spellcheck="false"], textarea[spellcheck="false"],
+input[translate="no"], textarea[translate="no"] {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
+html[dir="rtl"] .form-control:not([dir="ltr"]):not([type="number"]):not([type="password"]) {
+  unicode-bidi: plaintext;
+}
+/* Avoid clipping the wider translated header on phones. */
+@media (max-width: 600px) {
+  .top-bar { flex-wrap: wrap; }
+  .brand-group { min-width: 0; }
+}
+
+/* Empty fields align their Hebrew hint independently of the entered value.
+   :placeholder-shown also covers technical fields with explicit dir=ltr. */
+html[dir="rtl"] input:placeholder-shown,
+html[dir="rtl"] textarea:placeholder-shown {
+  direction: rtl;
+  text-align: right;
+  unicode-bidi: plaintext;
+}
+html[dir="rtl"] input::placeholder,
+html[dir="rtl"] textarea::placeholder {
+  direction: rtl;
+  text-align: right;
+  unicode-bidi: plaintext;
+}

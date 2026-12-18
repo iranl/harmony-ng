@@ -40,7 +40,7 @@
           <option value="it">IT</option>
           <option value="nb">NB</option>
           <option value="nn">NN</option>
-        </select>
+        <option value="he">עברית</option></select>
         <div class="hub-status-pill" id="hubStatusPill" title="Hub Status" data-i18n-title="hub_status_title">
           <span id="activeHubStatusDot" class="hub-status-dot online"></span>
           <span id="activeHubLabel" data-i18n="brand_title">Harmony Hub</span>
@@ -49,7 +49,7 @@
           style="display: none; padding: 4px 8px; border: 1px solid var(--border); border-radius: 12px; font-size: 11px;" data-i18n-title="account_auth">
           <span id="authUserDisplay">admin</span>
           <span id="btnAuthAction"
-            style="margin-left: 4px; color: var(--danger, #ef4444); font-weight: 600;" data-i18n="logout">Logout</span>
+            style="margin-inline-start: 4px; color: var(--danger, #ef4444); font-weight: 600;" data-i18n="logout">Logout</span>
         </button>
       </div>
     </div>
@@ -274,7 +274,7 @@
         <option value="it">Italiano (IT)</option>
         <option value="nb">Norsk bokmål (NB)</option>
         <option value="nn">Norsk nynorsk (NN)</option>
-      </select>
+      <option value="he">עברית</option></select>
     </div>
 
     <div class="drawer-menu-list">
@@ -708,7 +708,7 @@
         </div>
 
         <form id="actForm" onsubmit="return false;">
-          <input type="hidden" id="actEditId" name="id" value="">
+          <input type="hidden" id="actEditId" name="id" value="" dir="auto">
 
           <!-- Segmented Tab Navigation for Activity Editor -->
           <div class="segmented-nav act-editor-tabs" id="actEditTabsNav">
@@ -729,15 +729,15 @@
                 <div>
                   <label for="actEditName" data-i18n="activity_name">Activity Name</label>
                   <input type="text" id="actEditName" class="form-control" required
-                    placeholder="e.g. Watch TV, Play PS5" data-i18n-placeholder="placeholder_act_name">
-                  <input type="hidden" id="actEditType" value="Custom">
+                    placeholder="e.g. Watch TV, Play PS5" data-i18n-placeholder="placeholder_act_name" dir="auto">
+                  <input type="hidden" id="actEditType" value="Custom" dir="auto">
                 </div>
               </div>
 
               <div class="row" style="margin-top: 10px;">
                 <div>
                   <label for="actEditOrder" data-i18n="display_order">Display Order</label>
-                  <input type="number" id="actEditOrder" class="form-control" min="0" max="99" value="1">
+                  <input type="number" id="actEditOrder" class="form-control" min="0" max="99" value="1" dir="auto">
                 </div>
                 <div style="grid-column: 1 / -1; margin-top: 6px;">
                   <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
@@ -948,7 +948,7 @@
             <div>
               <label for="newDeviceName" data-i18n="device_name">Device Name</label>
               <input id="newDeviceName" class="form-control" required placeholder="e.g. Living Room TV"
-                data-i18n-placeholder="placeholder_dev_name">
+                data-i18n-placeholder="placeholder_dev_name" dir="auto">
             </div>
             <div>
               <label for="newDeviceType" data-i18n="device_type">Device Type</label>
@@ -982,12 +982,12 @@
             <div>
               <label for="newDeviceManufacturer" data-i18n="manufacturer">Manufacturer</label>
               <input id="newDeviceManufacturer" class="form-control" placeholder="e.g. LG, Sony, Pioneer"
-                data-i18n-placeholder="placeholder_mfg">
+                data-i18n-placeholder="placeholder_mfg" dir="auto">
             </div>
             <div>
               <label for="newDeviceModel" data-i18n="model">Model</label>
               <input id="newDeviceModel" class="form-control" placeholder="e.g. OLED65C2, VSX-933"
-                data-i18n-placeholder="placeholder_model">
+                data-i18n-placeholder="placeholder_model" dir="auto">
             </div>
           </div>
           <div class="row" style="margin-top: 10px;">
@@ -1100,7 +1100,7 @@
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
                 <div>
                   <label class="mini muted" for="editDevName" data-i18n="device_name">Device Name</label>
-                  <input type="text" id="editDevName" class="form-control form-control-sm" placeholder="Living Room TV" data-i18n-placeholder="ph_living_room_tv">
+                  <input type="text" id="editDevName" class="form-control form-control-sm" placeholder="Living Room TV" data-i18n-placeholder="ph_living_room_tv" dir="auto">
                 </div>
                 <div>
                   <label class="mini muted" for="editDevType" data-i18n="device_type">Device Type</label>
@@ -1116,11 +1116,11 @@
                 <div>
                   <label class="mini muted" for="editDevMfg" data-i18n="manufacturer">Manufacturer</label>
                   <input type="text" id="editDevMfg" class="form-control form-control-sm"
-                    placeholder="LG / Sony / Samsung" data-i18n-placeholder="ph_dev_mfg">
+                    placeholder="LG / Sony / Samsung" data-i18n-placeholder="ph_dev_mfg" dir="auto">
                 </div>
                 <div>
                   <label class="mini muted" for="editDevModel" data-i18n="model">Model</label>
-                  <input type="text" id="editDevModel" class="form-control form-control-sm" placeholder="OLED65C2" data-i18n-placeholder="ph_dev_model">
+                  <input type="text" id="editDevModel" class="form-control form-control-sm" placeholder="OLED65C2" data-i18n-placeholder="ph_dev_model" dir="auto">
                 </div>
               </div>
               <div id="devTransportsBox" style="margin-top: 6px; display: none;">
@@ -1192,28 +1192,28 @@
                       title="Delay before sending command to this device after another device"
                       data-i18n="inter_device_delay" data-i18n-title="inter_device_delay_title">Inter-Device Delay (ms)</label>
                     <input type="number" id="devInterDeviceDelay" class="form-control form-control-sm" placeholder="100"
-                      min="0" max="10000" step="25">
+                      min="0" max="10000" step="25" dir="auto">
                   </div>
                   <div>
                     <label class="mini muted" for="devInterKeyDelay"
                       title="Delay between successive key presses to this device" data-i18n-title="tooltip_interkey"
                       data-i18n="inter_key_delay">Inter-Key Delay (ms)</label>
                     <input type="number" id="devInterKeyDelay" class="form-control form-control-sm" placeholder="100"
-                      min="0" max="10000" step="25">
+                      min="0" max="10000" step="25" dir="auto">
                   </div>
                   <div>
                     <label class="mini muted" for="devHoldInterKeyDelay"
                       title="Delay between repeated commands when holding a button" data-i18n-title="tooltip_repeats"
                       data-i18n="hold_inter_key_delay">Hold Inter-Key Delay (ms)</label>
                     <input type="number" id="devHoldInterKeyDelay" class="form-control form-control-sm"
-                      placeholder="200" min="0" max="10000" step="25">
+                      placeholder="200" min="0" max="10000" step="25" dir="auto">
                   </div>
                   <div>
                     <label class="mini muted" for="devPressMinRepeats"
                       title="Frames a press sends after the first, as the Logitech account's PressMinRepeats. Empty = 3."
                       data-i18n-title="press_min_repeats_title" data-i18n="press_min_repeats">Press Repeats</label>
                     <input type="number" id="devPressMinRepeats" class="form-control form-control-sm"
-                      placeholder="3" min="0" max="20" step="1">
+                      placeholder="3" min="0" max="20" step="1" dir="auto">
                   </div>
                 </div>
               </div>
@@ -1228,12 +1228,12 @@
                     title="Delay needed after power-on before device accepts further commands"
                     data-i18n-title="tooltip_poweron" data-i18n="power_on_delay">Power-On Delay (ms)</label>
                   <input type="number" id="devPowerOnDelay" class="form-control form-control-sm" placeholder="1500"
-                    min="0" max="30000" step="100">
+                    min="0" max="30000" step="100" dir="auto">
                 </div>
                 <div style="margin-top: 6px;">
                   <label for="devIsPowerAlwaysOn"
                     style="cursor: pointer; display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11px;">
-                    <input type="checkbox" id="devIsPowerAlwaysOn" style="width: 14px; height: 14px;">
+                    <input type="checkbox" id="devIsPowerAlwaysOn" style="width: 14px; height: 14px;" dir="auto">
                     <span data-i18n="keep_powered_on">Keep Device Powered On (Leave on when switching activities)</span>
                   </label>
                 </div>
@@ -1260,14 +1260,14 @@
                 <div>
                   <label for="devHideOnRemote"
                     style="cursor: pointer; display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11px;">
-                    <input type="checkbox" id="devHideOnRemote" style="width: 14px; height: 14px;">
+                    <input type="checkbox" id="devHideOnRemote" style="width: 14px; height: 14px;" dir="auto">
                     <span data-i18n="hide_on_remote">Hide on remote (device lists only; activity buttons and keys still work)</span>
                   </label>
                 </div>
                 <div style="margin-top: 6px;">
                   <label for="devHideInDevicesTab"
                     style="cursor: pointer; display: flex; align-items: center; gap: 6px; margin: 0; font-size: 11px;">
-                    <input type="checkbox" id="devHideInDevicesTab" style="width: 14px; height: 14px;">
+                    <input type="checkbox" id="devHideInDevicesTab" style="width: 14px; height: 14px;" dir="auto">
                     <span data-i18n="hide_in_devices_tab">Hide in Devices tab (web UI only; the remote is not changed)</span>
                   </label>
                 </div>
@@ -1292,12 +1292,12 @@
                     <div>
                       <label class="mini muted" for="curDevBtDuration" data-i18n="duration_sec">Duration (s)</label>
                       <input type="number" id="curDevBtDuration" class="form-control form-control-sm" placeholder="30"
-                        min="1" max="120">
+                        min="1" max="120" dir="auto">
                     </div>
                     <div>
                       <label class="mini muted" for="curDevBtDelay" data-i18n="delay_sec">Delay (s)</label>
                       <input type="number" id="curDevBtDelay" class="form-control form-control-sm" placeholder="2" min="0"
-                        max="60">
+                        max="60" dir="auto">
                     </div>
                   </div>
                   <div style="margin-top: 6px;">
@@ -1426,7 +1426,7 @@
               <input type="text" id="curDevCmdFilter" class="form-control form-control-sm"
                 placeholder="Search commands..." data-i18n-placeholder="placeholder_search_commands"
                 data-i18n-placeholder="placeholder_search_commands"
-                style="width: 140px; padding: 3px 8px; font-size: 11px;">
+                style="width: 140px; padding: 3px 8px; font-size: 11px;" dir="auto">
             </div>
 
             <div id="curDevCmdsList" class="queue-list"
@@ -1501,7 +1501,7 @@
                 <div>
                   <label for="wizardCommandName" data-i18n="command_name">Command Name</label>
                   <input id="wizardCommandName" class="form-control" required
-                    placeholder="e.g. Volume Up, HDMI 1, Power Toggle" data-i18n-placeholder="placeholder_cmd_example">
+                    placeholder="e.g. Volume Up, HDMI 1, Power Toggle" data-i18n-placeholder="placeholder_cmd_example" dir="auto">
                 </div>
                 <div>
                   <label for="wizardMode" data-i18n="encoding_format">Encoding Format</label>
@@ -1517,18 +1517,18 @@
               <div class="row" style="margin-top: 10px;">
                 <div>
                   <label for="wizardNec" data-i18n="nec_hex_code">NEC Hex Code</label>
-                  <input id="wizardNec" class="form-control" placeholder="Captured hex will appear here" data-i18n-placeholder="ph_captured_hex">
+                  <input id="wizardNec" class="form-control" placeholder="Captured hex will appear here" data-i18n-placeholder="ph_captured_hex" dir="ltr">
                 </div>
                 <div>
                   <label for="wizardKeycode" data-i18n="harmony_compact_code">Harmony Compact Code</label>
-                  <input id="wizardKeycode" class="form-control" placeholder="Captured code will appear here" data-i18n-placeholder="ph_captured_code">
+                  <input id="wizardKeycode" class="form-control" placeholder="Captured code will appear here" data-i18n-placeholder="ph_captured_code" dir="ltr">
                 </div>
               </div>
 
               <div style="margin-top: 10px;">
                 <label for="wizardRaw" data-i18n="raw_timings">Raw Pulse / Space Timings</label>
                 <textarea id="wizardRaw" class="form-control" rows="2"
-                  placeholder="Captured signal timing data..." data-i18n-placeholder="ph_captured_timing"></textarea>
+                  placeholder="Captured signal timing data..." data-i18n-placeholder="ph_captured_timing" dir="ltr"></textarea>
               </div>
 
               <div id="wizardLearnStatus" class="subtle" style="margin-top: 8px;"></div>
@@ -1572,7 +1572,7 @@
                     <label for="harmonyMfgInput" data-i18n="manufacturer">1. Manufacturer</label>
                     <input id="harmonyMfgInput" class="form-control" list="harmonyMfgDatalist"
                       placeholder="Type manufacturer (e.g. Sony, LG, Samsung, Denon)..."
-                      data-i18n-placeholder="placeholder_mfg_search">
+                      data-i18n-placeholder="placeholder_mfg_search" dir="auto">
                     <datalist id="harmonyMfgDatalist"></datalist>
                   </div>
                   <div style="flex: 1;">
@@ -1580,7 +1580,7 @@
                     <div style="display: flex; gap: 6px;">
                       <input id="harmonyModelInput" class="form-control" list="harmonyModelDatalist"
                         placeholder="Search models (e.g. OLED65, XBR, AVR)..."
-                        data-i18n-placeholder="placeholder_model_search">
+                        data-i18n-placeholder="placeholder_model_search" dir="auto">
                       <datalist id="harmonyModelDatalist"></datalist>
                       <button id="harmonySearchBtn" type="button" class="btn btn-sm btn-primary"
                         style="white-space: nowrap;" data-i18n="search">Search</button>
@@ -1639,12 +1639,12 @@
                       <div style="display: flex; align-items: center; gap: 6px;">
                         <input type="text" id="harmonyCmdFilter" class="form-control form-control-sm"
                           placeholder="Filter commands..." data-i18n-placeholder="placeholder_filter_cmds"
-                          style="width: 130px; padding: 2px 8px; font-size: 11px;">
+                          style="width: 130px; padding: 2px 8px; font-size: 11px;" dir="auto">
                         <span class="muted mini" style="white-space: nowrap;" data-i18n="test_to_blast">▶ Test to blast</span>
                       </div>
                     </div>
                     <div id="harmonyCommandsGrid"
-                      style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow-y: auto; padding-right: 4px;">
+                      style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow-y: auto; padding-inline-end: 4px;">
                     </div>
                   </div>
 
@@ -1662,7 +1662,7 @@
                 <div class="row">
                   <div>
                     <label for="irdbSearch" data-i18n="search_terms">Search Terms</label>
-                    <input id="irdbSearch" class="form-control" placeholder="e.g. LG TV, Pioneer VSX, Samsung" data-i18n-placeholder="ph_irdb_search">
+                    <input id="irdbSearch" class="form-control" placeholder="e.g. LG TV, Pioneer VSX, Samsung" data-i18n-placeholder="ph_irdb_search" dir="auto">
                   </div>
                 </div>
                 <div class="actions" style="margin-top: 8px; display: flex; gap: 8px;">
@@ -1672,7 +1672,7 @@
                   style="display: none; margin-top: 10px; max-height: 180px; overflow-y: auto;"></div>
                 <div style="margin-top: 10px;">
                   <label for="irdbPath" data-i18n="selected_file_path">Selected File / Path</label>
-                  <input id="irdbPath" class="form-control" placeholder="e.g. Samsung/TV/7,7.csv" data-i18n-placeholder="ph_irdb_path_example">
+                  <input id="irdbPath" class="form-control" placeholder="e.g. Samsung/TV/7,7.csv" data-i18n-placeholder="ph_irdb_path_example" dir="ltr">
                 </div>
                 <div id="irdbStatus" class="subtle" style="margin-top: 8px;"></div>
                 <div id="irdbPreview" class="preview"
@@ -1696,13 +1696,13 @@
             <div>
               <label for="irdbPaste" data-i18n="pronto_hex_or_timing">Pronto Hex or Timing String</label>
               <textarea id="irdbPaste" class="form-control" rows="4"
-                translate="no" placeholder="0000 006D 0022 0002 0157 00AC 0015 0016 ..."></textarea>
+                translate="no" placeholder="0000 006D 0022 0002 0157 00AC 0015 0016 ..." dir="ltr"></textarea>
             </div>
 
             <div class="row" style="margin-top: 10px;">
               <div>
                 <label for="pasteCmdName" data-i18n="cmd_name_lbl">Command Name</label>
-                <input id="pasteCmdName" class="form-control" placeholder="e.g. Discrete Power On" data-i18n-placeholder="ph_paste_cmd_name">
+                <input id="pasteCmdName" class="form-control" placeholder="e.g. Discrete Power On" data-i18n-placeholder="ph_paste_cmd_name" dir="auto">
               </div>
               <div style="display: flex; align-items: flex-end; gap: 8px;">
                 <button id="btnTestPastedPronto" type="button" class="btn btn-sm btn-secondary" data-i18n="blast_code">▶
@@ -1724,12 +1724,12 @@
             <div
               style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
               <input type="text" id="btPresetsFilter" class="form-control form-control-sm"
-                placeholder="Filter keys (e.g. Home, Play, Enter)..." style="flex: 1; font-size: 11px;" data-i18n-placeholder="ph_bt_presets_filter">
+                placeholder="Filter keys (e.g. Home, Play, Enter)..." style="flex: 1; font-size: 11px;" data-i18n-placeholder="ph_bt_presets_filter" dir="auto">
               <div id="btPresetsStatus" class="subtle mini" style="white-space: nowrap;"></div>
             </div>
 
             <div id="btPresetsContainer"
-              style="max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px;">
+              style="max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-inline-end: 4px;">
               <!-- Populated dynamically by HarmonyAppDevicesStudio -->
             </div>
           </div>
@@ -1746,12 +1746,12 @@
                 <div style="flex: 1;">
                   <label for="btCustomCmdName" data-i18n="cmd_name_lbl">Command Name</label>
                   <input id="btCustomCmdName" class="form-control" required
-                    placeholder="e.g. VoiceSearch, Subtitle, AppMacro" data-i18n-placeholder="ph_bt_custom_cmd_name">
+                    placeholder="e.g. VoiceSearch, Subtitle, AppMacro" data-i18n-placeholder="ph_bt_custom_cmd_name" dir="auto">
                 </div>
                 <div style="flex: 1;">
                   <label for="btCustomCmdCode" data-i18n="hid_code_or_script_lbl">HID Code or Script</label>
                   <input id="btCustomCmdCode" class="form-control" required
-                    placeholder="e.g. HID:0C:0221 or BT:SCRIPT:..." data-i18n-placeholder="ph_hid_code_or_script">
+                    placeholder="e.g. HID:0C:0221 or BT:SCRIPT:..." data-i18n-placeholder="ph_hid_code_or_script" dir="ltr">
                 </div>
               </div>
 
@@ -1801,7 +1801,7 @@
               <div>
                 <label for="mqttNewCmdName" data-i18n="cmd_name_lbl">Command Name</label>
                 <input id="mqttNewCmdName" class="form-control" required
-                  placeholder="e.g. PowerToggle, NightMode, Preset1" data-i18n-placeholder="ph_mqtt_cmd_name">
+                  placeholder="e.g. PowerToggle, NightMode, Preset1" data-i18n-placeholder="ph_mqtt_cmd_name" dir="auto">
               </div>
 
               <div style="margin-top: 8px;">
@@ -1855,21 +1855,21 @@
               <div class="row">
                 <div>
                   <label for="netHost" data-i18n="net_host_lbl">Host or IP address</label>
-                  <input id="netHost" class="form-control" autocomplete="off" data-i18n-placeholder="ph_net_host">
+                  <input id="netHost" class="form-control" autocomplete="off" data-i18n-placeholder="ph_net_host" dir="ltr">
                 </div>
                 <div>
                   <label for="netPort" data-i18n="net_port_lbl">Port</label>
-                  <input id="netPort" type="number" min="1" max="65535" class="form-control">
+                  <input id="netPort" type="number" min="1" max="65535" class="form-control" dir="auto">
                 </div>
                 <div>
                   <label for="netTimeoutMs" data-i18n="net_timeout_lbl">Timeout (ms)</label>
-                  <input id="netTimeoutMs" type="number" min="500" max="15000" step="100" class="form-control">
+                  <input id="netTimeoutMs" type="number" min="500" max="15000" step="100" class="form-control" dir="auto">
                 </div>
               </div>
               <div class="row" style="margin-top: 8px;">
                 <div>
                   <label style="display: flex; align-items: center; gap: 6px; margin-top: 22px;">
-                    <input type="checkbox" id="netTls"><span data-i18n="net_tls_lbl">Use TLS (HTTPS)</span>
+                    <input type="checkbox" id="netTls" dir="auto"><span data-i18n="net_tls_lbl">Use TLS (HTTPS)</span>
                   </label>
                 </div>
                 <div id="netTlsVerifyWrap">
@@ -1884,7 +1884,7 @@
               <div id="netHttpOnly">
                 <div style="margin-top: 8px;">
                   <label for="netHeaders" data-i18n="net_headers_lbl">Headers (one "Name: value" per line)</label>
-                  <textarea id="netHeaders" class="form-control" rows="3" spellcheck="false"></textarea>
+                  <textarea id="netHeaders" class="form-control" rows="3" spellcheck="false" dir="ltr"></textarea>
                 </div>
                 <div class="row" style="margin-top: 8px;">
                   <div>
@@ -1897,15 +1897,15 @@
                   </div>
                   <div id="netAuthUserWrap">
                     <label for="netAuthUser" data-i18n="username">Username</label>
-                    <input id="netAuthUser" class="form-control" autocomplete="off">
+                    <input id="netAuthUser" class="form-control" autocomplete="off" dir="ltr">
                   </div>
                   <div id="netAuthPassWrap">
                     <label for="netAuthPass" data-i18n="password">Password</label>
-                    <input id="netAuthPass" type="password" class="form-control" autocomplete="new-password">
+                    <input id="netAuthPass" type="password" class="form-control" autocomplete="new-password" dir="auto">
                   </div>
                   <div id="netAuthTokenWrap">
                     <label for="netAuthToken" data-i18n="net_token_lbl">Token</label>
-                    <input id="netAuthToken" type="password" class="form-control" autocomplete="new-password">
+                    <input id="netAuthToken" type="password" class="form-control" autocomplete="new-password" dir="auto">
                   </div>
                 </div>
               </div>
@@ -1921,7 +1921,7 @@
               <h3 style="font-size: 15px; margin-bottom: 8px;" data-i18n="net_add_command_btn">Add HTTP / TCP Command</h3>
               <div>
                 <label for="netCmdName" data-i18n="cmd_name_lbl">Command Name</label>
-                <input id="netCmdName" class="form-control" data-i18n-placeholder="ph_mqtt_cmd_name">
+                <input id="netCmdName" class="form-control" data-i18n-placeholder="ph_mqtt_cmd_name" dir="auto">
               </div>
               <div id="netCmdHttp">
                 <div class="row" style="margin-top: 8px;">
@@ -1937,27 +1937,27 @@
                   </div>
                   <div style="flex: 3;">
                     <label for="netCmdPath" data-i18n="net_path_lbl">Path</label>
-                    <input id="netCmdPath" class="form-control" spellcheck="false" data-i18n-placeholder="ph_net_path">
+                    <input id="netCmdPath" class="form-control" spellcheck="false" data-i18n-placeholder="ph_net_path" dir="ltr">
                   </div>
                 </div>
                 <div style="margin-top: 8px;">
                   <label for="netCmdBody" data-i18n="net_body_lbl">Body (optional)</label>
-                  <textarea id="netCmdBody" class="form-control" rows="3" spellcheck="false"></textarea>
+                  <textarea id="netCmdBody" class="form-control" rows="3" spellcheck="false" dir="ltr"></textarea>
                 </div>
                 <div style="margin-top: 8px;">
                   <label for="netCmdContentType" data-i18n="net_content_type_lbl">Content type (optional)</label>
-                  <input id="netCmdContentType" class="form-control" spellcheck="false" data-i18n-placeholder="ph_net_content_type">
+                  <input id="netCmdContentType" class="form-control" spellcheck="false" data-i18n-placeholder="ph_net_content_type" dir="ltr">
                 </div>
                 <div style="margin-top: 8px;">
                   <label for="netCmdHeaders" data-i18n="net_cmd_headers_lbl">Headers of this command (optional, one Name: value per line)</label>
-                  <textarea id="netCmdHeaders" class="form-control" rows="2" spellcheck="false" translate="no"></textarea>
+                  <textarea id="netCmdHeaders" class="form-control" rows="2" spellcheck="false" translate="no" dir="ltr"></textarea>
                 </div>
               </div>
               <div id="netCmdTcp">
                 <div class="row" style="margin-top: 8px;">
                   <div style="flex: 3;">
                     <label for="netCmdPayload" data-i18n="net_payload_lbl">Data to send</label>
-                    <input id="netCmdPayload" class="form-control" spellcheck="false">
+                    <input id="netCmdPayload" class="form-control" spellcheck="false" dir="ltr">
                   </div>
                   <div>
                     <label for="netCmdFormat" data-i18n="net_format_lbl">Format</label>
@@ -1995,12 +1995,12 @@
 
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
               <input type="text" id="plugPresetsFilter" class="form-control form-control-sm"
-                placeholder="Filter commands..." data-i18n-placeholder="plg_filter_cmds" style="flex: 1; font-size: 11px;">
+                placeholder="Filter commands..." data-i18n-placeholder="plg_filter_cmds" style="flex: 1; font-size: 11px;" dir="auto">
               <button type="button" id="btnPlugAddAllPresets" class="btn btn-xs btn-secondary" style="font-size: 11px; white-space: nowrap;" data-i18n="plg_add_all">+ Add defaults</button>
             </div>
 
             <div id="plugPresetsContainer"
-              style="max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px;">
+              style="max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-inline-end: 4px;">
               <!-- Populated dynamically by HarmonyAppDevicesStudio -->
             </div>
           </div>
@@ -2017,12 +2017,12 @@
                 <div style="flex: 1;">
                   <label for="plugCustomCmdName" data-i18n="cmd_name_lbl">Command Name</label>
                   <input id="plugCustomCmdName" class="form-control" required
-                    placeholder="e.g. Home, Netflix, Hdmi1" data-i18n-placeholder="plg_custom_name_ph">
+                    placeholder="e.g. Home, Netflix, Hdmi1" data-i18n-placeholder="plg_custom_name_ph" dir="auto">
                 </div>
                 <div style="flex: 1;">
                   <label for="plugCustomCmdCode" data-i18n="plg_custom_code_lbl">Plugin KeyCode / Action</label>
                   <input id="plugCustomCmdCode" class="form-control" required
-                    placeholder="e.g. PLUGIN:roku-ecp:Home or Home" data-i18n-placeholder="plg_custom_code_ph">
+                    placeholder="e.g. PLUGIN:roku-ecp:Home or Home" data-i18n-placeholder="plg_custom_code_ph" dir="ltr">
                 </div>
               </div>
 
@@ -2047,7 +2047,7 @@
             </div>
             <div class="modal-sheet-body">
               <div id="tplPickPane">
-                <input type="search" id="tplSearch" class="form-control" data-i18n-placeholder="tpl_search_ph" placeholder="Search brand or device">
+                <input type="search" id="tplSearch" class="form-control" data-i18n-placeholder="tpl_search_ph" placeholder="Search brand or device" dir="auto">
                 <div id="tplStatus" class="mini muted" style="margin-top: 6px;"></div>
                 <div id="tplList" style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 50vh; overflow-y: auto;"></div>
               </div>
@@ -2056,7 +2056,7 @@
                 <div id="tplSetupMessage" class="card mini" style="margin-top: 8px; padding: 10px;"></div>
                 <div style="margin-top: 10px;">
                   <label for="tplDevName" class="mini" data-i18n="device_name">Device Name</label>
-                  <input id="tplDevName" class="form-control form-control-sm" type="text" maxlength="64">
+                  <input id="tplDevName" class="form-control form-control-sm" type="text" maxlength="64" dir="auto">
                 </div>
                 <div class="mini muted" style="margin-top: 10px;" data-i18n="tpl_transports_lbl">Control the device over</div>
                 <div id="tplTransports" style="display: flex; flex-direction: column; gap: 4px; margin-top: 4px;"></div>
@@ -2080,11 +2080,11 @@
               <button type="button" id="btnCmdEditClose" class="btn btn-xs btn-ghost">✕</button>
             </div>
             <div class="modal-sheet-body">
-              <input type="hidden" id="editCmdDevId">
-              <input type="hidden" id="editCmdOldName">
+              <input type="hidden" id="editCmdDevId" dir="auto">
+              <input type="hidden" id="editCmdOldName" dir="auto">
               <div>
                 <label for="editCmdName" data-i18n="cmd_name_lbl">Command Name</label>
-                <input type="text" id="editCmdName" class="form-control" placeholder="e.g. PowerToggle, VolumeUp">
+                <input type="text" id="editCmdName" class="form-control" placeholder="e.g. PowerToggle, VolumeUp" dir="auto">
               </div>
               <div id="editCmdTypeWrap">
                 <label for="editCmdType" data-i18n="command_protocol">Command Protocol</label>
@@ -2097,7 +2097,7 @@
                 <label for="editCmdPayload" data-i18n="command_data_signal">Command Data / Signal</label>
                 <textarea id="editCmdPayload" class="form-control" rows="4"
                   style="font-family: monospace; font-size: 11px;"
-                  placeholder="0000 006d ... or HID:07:0028 or KEY_ENTER" data-i18n-placeholder="ph_cmd_payload_formats"></textarea>
+                  placeholder="0000 006d ... or HID:07:0028 or KEY_ENTER" data-i18n-placeholder="ph_cmd_payload_formats" dir="ltr"></textarea>
                 <div id="editCmdBtHint" style="display: none; margin-top: 4px;">
                   <a href="https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md" target="_blank"
                     rel="noopener noreferrer" style="font-size: 11px; color: var(--accent); text-decoration: none;" data-i18n="view_bt_hid_code_ref_full">
@@ -2108,7 +2108,7 @@
               <div id="editCmdIrOptions" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
                 <div>
                   <label for="editCmdRepeats" data-i18n="repeats">Repeats (1-10)</label>
-                  <input type="number" id="editCmdRepeats" class="form-control" value="3" min="1" max="10">
+                  <input type="number" id="editCmdRepeats" class="form-control" value="3" min="1" max="10" dir="auto">
                 </div>
                 <div>
                   <label for="editCmdPort" data-i18n="emitter_port">Emitter Port</label>
@@ -2150,13 +2150,13 @@
               <button type="button" id="btnMacroEditClose" class="btn btn-xs btn-ghost">✕</button>
             </div>
             <div class="modal-sheet-body" style="gap: 10px;">
-              <input type="hidden" id="macroCmdDevId">
-              <input type="hidden" id="macroCmdId">
-              <input type="hidden" id="macroCmdOldName">
+              <input type="hidden" id="macroCmdDevId" dir="auto">
+              <input type="hidden" id="macroCmdId" dir="auto">
+              <input type="hidden" id="macroCmdOldName" dir="auto">
               <div class="row" style="gap: 8px;">
                 <div style="flex: 2;">
                   <label for="macroCmdName" data-i18n="cmd_name_lbl">Command Name</label>
-                  <input type="text" id="macroCmdName" class="form-control" data-i18n-placeholder="ph_macro_cmd_name">
+                  <input type="text" id="macroCmdName" class="form-control" data-i18n-placeholder="ph_macro_cmd_name" dir="auto">
                 </div>
                 <div style="flex: 1;">
                   <label for="macroCmdClass" data-i18n="cmd_class_lbl">Hold Behavior</label>
@@ -2244,9 +2244,9 @@
           <select id="verifyDevice"></select>
           <select id="verifyCommand"></select>
           <button id="wizardTest"></button>
-          <textarea id="irdbPayload"></textarea>
-          <input id="irdbPrefix">
-          <input id="irdbFile" type="file">
+          <textarea id="irdbPayload" dir="ltr"></textarea>
+          <input id="irdbPrefix" dir="auto">
+          <input id="irdbFile" type="file" dir="auto">
           <button id="irdbParsePaste"></button>
           <select id="wizardProtocol"></select>
           <div id="storedDeviceEditor"></div>
@@ -2325,7 +2325,7 @@
 
         <div style="margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
           <input id="btPairName" class="form-control" style="flex: 1; min-width: 130px;" value="Harmony Keyboard"
-            maxlength="48" placeholder="Hub Name" data-i18n-placeholder="hub_name">
+            maxlength="48" placeholder="Hub Name" data-i18n-placeholder="hub_name" dir="auto">
           <select id="btPairTargetDev" class="form-control" style="flex: 1; min-width: 130px;"></select>
           <select id="btPairProfile" class="form-control" style="flex: 1; min-width: 130px;" title="Pair as" data-i18n-title="bt_profile_label">
             <option value="keyboard" data-i18n="bt_profile_keyboard">Keyboard (Android TV, Fire TV, Apple TV, PC)</option>
@@ -2348,7 +2348,7 @@
           <div id="btPinMsg" style="font-weight: 700; margin-bottom: 8px;"></div>
           <div id="btPinRow" style="display: flex; gap: 8px; flex-wrap: wrap;">
             <input id="btPinInput" class="form-control" style="flex: 1; min-width: 120px; letter-spacing: 2px;" type="text"
-              inputmode="numeric" maxlength="16" autocomplete="off" placeholder="Code" data-i18n-placeholder="bt_pin_placeholder">
+              inputmode="numeric" maxlength="16" autocomplete="off" placeholder="Code" data-i18n-placeholder="bt_pin_placeholder" dir="ltr">
             <button id="btPinSendBtn" type="button" class="btn btn-sm btn-primary" data-i18n="bt_pin_send">Send code</button>
             <button id="btPinCancelBtn" type="button" class="btn btn-sm btn-secondary" data-i18n="cancel">Cancel</button>
           </div>
@@ -2624,11 +2624,11 @@
             <h4 style="font-size: 13px; margin-bottom: 4px;" data-i18n="type_text">Type Text</h4>
             <div class="help" data-i18n="send_text_direct_host">Send text directly to host.</div>
             <textarea id="btDirectText" class="form-control" rows="2" style="margin-top: 6px;"
-              placeholder="Type text to send..." data-i18n-placeholder="placeholder_type_text"></textarea>
+              placeholder="Type text to send..." data-i18n-placeholder="placeholder_type_text" dir="auto"></textarea>
             <div class="actions" style="margin-top: 8px;">
               <button id="btSendTextBtn" type="button" class="btn btn-sm btn-primary" data-i18n="send_text">Send Text</button>
               <button id="btClearTextBtn" type="button" class="btn btn-sm btn-ghost" data-i18n="clear">Clear</button>
-              <span id="btTextStatus" class="subtle" style="margin-left: 8px;"></span>
+              <span id="btTextStatus" class="subtle" style="margin-inline-start: 8px;"></span>
             </div>
           </div>
 
@@ -2637,10 +2637,10 @@
             <h4 style="font-size: 13px; margin-bottom: 4px;" data-i18n="macro_script_studio_lbl">Macro Script Studio</h4>
             <div class="help"><span data-i18n="format_lbl">Format:</span> <code>TEXT words</code>, <code>KEY name</code>, <code>WAIT ms</code>.</div>
             <textarea id="btMacroScript" class="form-control" rows="2" style="margin-top: 6px; font-family: monospace;"
-              translate="no" placeholder="TEXT hello&#10;WAIT 300&#10;KEY enter"></textarea>
+              translate="no" placeholder="TEXT hello&#10;WAIT 300&#10;KEY enter" dir="ltr"></textarea>
             <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
               <label style="margin: 0; white-space: nowrap;" data-i18n="delay_ms">Delay (ms):</label>
-              <input id="btScriptDelay" type="number" class="form-control" style="width: 70px;" value="35">
+              <input id="btScriptDelay" type="number" class="form-control" style="width: 70px;" value="35" dir="auto">
               <button id="btRunScriptBtn" type="button" class="btn btn-sm btn-primary" data-i18n="run_script">Run Script</button>
               <button id="btStopScriptBtn" type="button" class="btn btn-sm btn-danger" disabled data-i18n="stop">Stop</button>
             </div>
@@ -2650,11 +2650,11 @@
               <h5 style="font-size: 12px; margin-bottom: 6px;" data-i18n="save_as_dev_cmd_lbl">Save as Device Command</h5>
               <div class="row">
                 <select id="btSaveDeviceSelect" class="form-control"></select>
-                <input id="btSaveCommandName" class="form-control" placeholder="Command name" data-i18n-placeholder="ph_bt_save_cmd_name">
+                <input id="btSaveCommandName" class="form-control" placeholder="Command name" data-i18n-placeholder="ph_bt_save_cmd_name" dir="auto">
               </div>
               <div class="actions" style="margin-top: 8px;">
                 <button id="btSaveCommandBtn" type="button" class="btn btn-sm btn-secondary" data-i18n="save_command">Save Command</button>
-                <span id="btSaveCommandStatus" class="subtle" style="margin-left: 8px;"></span>
+                <span id="btSaveCommandStatus" class="subtle" style="margin-inline-start: 8px;"></span>
               </div>
             </div>
           </div>
@@ -2926,18 +2926,18 @@
               <div id="b25BtnTimingRow" class="row" style="margin-top: 8px; display: none;">
                 <div>
                   <label for="b25BtnLongMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
-                  <input type="number" id="b25BtnLongMs" class="form-control" min="200" max="2000" step="50" data-i18n-placeholder="ph_500_default">
+                  <input type="number" id="b25BtnLongMs" class="form-control" min="200" max="2000" step="50" data-i18n-placeholder="ph_500_default" dir="auto">
                 </div>
                 <div>
                   <label for="b25BtnDoubleMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
-                  <input type="number" id="b25BtnDoubleMs" class="form-control" min="150" max="800" step="20" data-i18n-placeholder="ph_280_default">
+                  <input type="number" id="b25BtnDoubleMs" class="form-control" min="150" max="800" step="20" data-i18n-placeholder="ph_280_default" dir="auto">
                 </div>
               </div>
             </div>
 
             <div class="modal-sheet-footer">
               <button id="b25ClearBtn" type="button" class="btn btn-sm btn-ghost"
-                style="margin-right: auto; color: var(--danger);" data-i18n="clear_button">Clear Button</button>
+                style="margin-inline-end: auto; color: var(--danger);" data-i18n="clear_button">Clear Button</button>
               <button id="b25CancelBtn" type="button" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
               <button id="b25ApplyBtn" type="button" class="btn btn-sm btn-primary"
                 data-i18n="apply_selected_button">Apply to Selected Button</button>
@@ -3069,7 +3069,7 @@
             <h3 id="rfConfigModalTitle" style="font-size: 16px; margin: 0;"></h3>
             <button type="button" id="rfConfigModalClose" class="btn btn-xs btn-ghost">✕</button>
           </div>
-          <input type="hidden" id="rfConfigSlot">
+          <input type="hidden" id="rfConfigSlot" dir="auto">
           <div class="modal-sheet-body">
             <!-- Activities Category -->
             <div class="card"
@@ -3120,11 +3120,11 @@
               </div>
               <div>
                 <label for="rfCfgLongPressMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
-                <input type="number" id="rfCfgLongPressMs" class="form-control" min="200" max="2000" step="50" value="500">
+                <input type="number" id="rfCfgLongPressMs" class="form-control" min="200" max="2000" step="50" value="500" dir="auto">
               </div>
               <div>
                 <label for="rfCfgDoublePressMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
-                <input type="number" id="rfCfgDoublePressMs" class="form-control" min="150" max="800" step="20" value="280">
+                <input type="number" id="rfCfgDoublePressMs" class="form-control" min="150" max="800" step="20" value="280" dir="auto">
               </div>
             </div>
 
@@ -3496,7 +3496,7 @@
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                 <div class="remote-numpad-title" style="margin:0;" data-i18n="numpad_title">Number pad</div>
                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;cursor:pointer;margin:0;">
-                  <input type="checkbox" id="remoteActNumpadEnabled" checked>
+                  <input type="checkbox" id="remoteActNumpadEnabled" checked dir="auto">
                   <span data-i18n="enabled_lbl">Enabled</span>
                 </label>
               </div>
@@ -3913,11 +3913,11 @@
                 </div>
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                   <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;margin:0;">
-                    <input type="checkbox" id="remoteFavEnabledChk">
+                    <input type="checkbox" id="remoteFavEnabledChk" dir="auto">
                     <span data-i18n="enabled_lbl">Enabled</span>
                   </label>
                   <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;margin:0;">
-                    <input type="checkbox" id="remoteFavIconOnlyChk">
+                    <input type="checkbox" id="remoteFavIconOnlyChk" dir="auto">
                     <span data-i18n="icon_only_all_lbl">Icon only</span>
                   </label>
                   <button id="btnRemoteAddFavorite" type="button" class="btn btn-xs btn-primary" data-i18n="add_favorite_btn">+ Add Favorite</button>
@@ -4021,7 +4021,7 @@
             <div id="remoteScriptFields" style="display: none;">
               <label for="remoteTargetScript" data-i18n="script_lbl">Script:</label>
               <textarea id="remoteTargetScript" class="form-control" rows="2"
-                placeholder="e.g. KEY PowerToggle" data-i18n-placeholder="ph_script_key_example"></textarea>
+                placeholder="e.g. KEY PowerToggle" data-i18n-placeholder="ph_script_key_example" dir="ltr"></textarea>
             </div>
 
             <!-- Layer Toggle Fields -->
@@ -4055,17 +4055,17 @@
             <div id="remoteBtnTimingRow" class="row" style="margin-top: 8px; display: none; gap: 8px;">
               <div>
                 <label for="remoteBtnLongMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
-                <input type="number" id="remoteBtnLongMs" class="form-control" min="200" max="2000" step="50" data-i18n-placeholder="ph_500_default">
+                <input type="number" id="remoteBtnLongMs" class="form-control" min="200" max="2000" step="50" data-i18n-placeholder="ph_500_default" dir="auto">
               </div>
               <div>
                 <label for="remoteBtnDoubleMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
-                <input type="number" id="remoteBtnDoubleMs" class="form-control" min="150" max="800" step="20" data-i18n-placeholder="ph_280_default">
+                <input type="number" id="remoteBtnDoubleMs" class="form-control" min="150" max="800" step="20" data-i18n-placeholder="ph_280_default" dir="auto">
               </div>
             </div>
 
             <div id="remoteBtnConfirmWrap" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);">
               <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; margin: 0;">
-                <input type="checkbox" id="remoteBtnConfirmChk">
+                <input type="checkbox" id="remoteBtnConfirmChk" dir="auto">
                 <span data-i18n="require_confirm_press_lbl">Require second press to confirm</span>
               </label>
             </div>
@@ -4073,7 +4073,7 @@
 
           <div class="modal-sheet-footer">
             <button id="remoteClearBtn" type="button" class="btn btn-sm btn-ghost"
-              style="margin-right: auto; color: var(--danger);" data-i18n="clear">Clear</button>
+              style="margin-inline-end: auto; color: var(--danger);" data-i18n="clear">Clear</button>
             <button id="remoteCancelBtn" type="button" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
             <button id="remoteApplyBtn" type="button" class="btn btn-sm btn-primary" data-i18n="apply_mapping">Apply to Button</button>
           </div>
@@ -4094,11 +4094,11 @@
               <select id="rfCopySourceSelect" class="form-control"></select>
             </div>
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
-              <input type="checkbox" id="rfCopyMappingsChk" checked>
+              <input type="checkbox" id="rfCopyMappingsChk" checked dir="auto">
               <span data-i18n="copy_option_mappings">Button mappings &amp; layout</span>
             </label>
             <label id="rfCopySettingsWrap" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
-              <input type="checkbox" id="rfCopySettingsChk">
+              <input type="checkbox" id="rfCopySettingsChk" dir="auto">
               <span data-i18n="copy_option_settings">Remote display &amp; system settings</span>
             </label>
             <div id="rfCopyNonComparableNote" class="callout" style="display:none;font-size:12px;margin:0;" data-i18n="copy_non_comparable_note">
@@ -4138,37 +4138,37 @@
 
         <form id="mqttForm" onsubmit="return false;" style="margin-top: 10px;">
           <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-bottom: 10px;">
-            <input type="checkbox" id="mqttEnabled" name="enabled" value="1">
+            <input type="checkbox" id="mqttEnabled" name="enabled" value="1" dir="auto">
             <strong data-i18n="enabled_lbl">Enabled</strong>
           </label>
 
           <div class="row">
             <div>
               <label for="mqttHost" data-i18n="mqtt_broker_addr">MQTT Broker Address</label>
-              <input id="mqttHost" name="host" class="form-control" placeholder="192.168.1.5">
+              <input id="mqttHost" name="host" class="form-control" placeholder="192.168.1.5" dir="ltr">
             </div>
             <div>
               <label for="mqttPort" data-i18n="broker_port">Broker Port</label>
-              <input id="mqttPort" name="port" type="number" class="form-control" value="1883">
+              <input id="mqttPort" name="port" type="number" class="form-control" value="1883" dir="auto">
             </div>
           </div>
 
           <div class="row" style="margin-top: 8px;">
             <div>
               <label for="mqttUsername" data-i18n="username">Username</label>
-              <input id="mqttUsername" name="username" class="form-control">
+              <input id="mqttUsername" name="username" class="form-control" dir="ltr">
             </div>
             <div>
               <label for="mqttPassword" data-i18n="password">Password</label>
               <input id="mqttPassword" name="password" type="password" class="form-control"
-                placeholder="Leave blank to keep current" data-i18n-placeholder="placeholder_leave_blank">
+                placeholder="Leave blank to keep current" data-i18n-placeholder="placeholder_leave_blank" dir="auto">
             </div>
           </div>
 
           <div class="row" style="margin-top: 8px;">
             <div>
               <label for="mqttBaseTopic" data-i18n="base_topic">Base Topic</label>
-              <input id="mqttBaseTopic" name="baseTopic" class="form-control" value="harmony/hub">
+              <input id="mqttBaseTopic" name="baseTopic" class="form-control" value="harmony/hub" dir="ltr">
             </div>
             <div></div>
           </div>
@@ -4176,16 +4176,16 @@
           <div class="row" style="margin-top: 8px;">
             <div>
               <label for="mqttClientId" data-i18n="client_id">Client ID</label>
-              <input id="mqttClientId" name="clientId" class="form-control" value="">
+              <input id="mqttClientId" name="clientId" class="form-control" value="" dir="ltr">
             </div>
             <div>
               <label for="mqttDiscoveryPrefix" data-i18n="discovery_prefix">Discovery Prefix</label>
-              <input id="mqttDiscoveryPrefix" name="discoveryPrefix" class="form-control" value="homeassistant">
+              <input id="mqttDiscoveryPrefix" name="discoveryPrefix" class="form-control" value="homeassistant" dir="ltr">
             </div>
           </div>
           <div class="row" style="margin-top: 8px;">
             <label style="display: flex; align-items: center; gap: 6px;">
-              <input type="checkbox" id="mqttHaDiscovery" name="haDiscovery" value="1" checked>
+              <input type="checkbox" id="mqttHaDiscovery" name="haDiscovery" value="1" checked dir="auto">
               <span data-i18n="create_ha_entities_auto">Create Home Assistant entities automatically</span>
             </label>
           </div>
@@ -4196,7 +4196,7 @@
           <div class="actions" style="margin-top: 14px;">
             <button id="mqttSaveBtn" type="button" class="btn btn-sm btn-primary" data-i18n="save_mqtt_settings">Save
               MQTT Settings</button>
-            <span id="mqttSaveStatus" class="subtle" style="margin-left: 8px;"></span>
+            <span id="mqttSaveStatus" class="subtle" style="margin-inline-start: 8px;"></span>
           </div>
         </form>
       </div>
@@ -4333,30 +4333,30 @@ harmony_send_command:
             <label for="haHelperDelay" style="font-size: 11px; font-weight: 600;"
               title="Delay between commands in seconds" data-i18n-title="tooltip_delay_between_cmds_s" data-i18n="delay_seconds">Delay (seconds)</label>
             <input type="number" id="haHelperDelay" class="form-control form-control-sm" value="0.4" min="0" max="60"
-              step="0.1">
+              step="0.1" dir="auto">
           </div>
           <div>
             <label for="haHelperHold" style="font-size: 11px; font-weight: 600;"
               title="Hold / pulse duration in seconds" data-i18n-title="tooltip_hold_pulse_s" data-i18n="hold_seconds">Hold (seconds)</label>
             <input type="number" id="haHelperHold" class="form-control form-control-sm" value="0" min="0" max="10"
-              step="0.1">
+              step="0.1" dir="auto">
           </div>
           <div>
             <label for="haHelperRepeats" style="font-size: 11px; font-weight: 600;"
               title="Times to repeat command or sequence" data-i18n-title="tooltip_repeat_times" data-i18n="repeats_lbl">Repeats</label>
             <input type="number" id="haHelperRepeats" class="form-control form-control-sm" value="1" min="1" max="50"
-              step="1">
+              step="1" dir="auto">
           </div>
         </div>
 
         <!-- Format Options -->
         <div style="display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; padding: 6px 0; font-size: 11px;">
           <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin: 0;">
-            <input type="checkbox" id="haHelperIndentCheck" checked style="width: 14px; height: 14px;">
+            <input type="checkbox" id="haHelperIndentCheck" checked style="width: 14px; height: 14px;" dir="auto">
             <span data-i18n="indent_automation_seq_hint">Indent for automation sequence (6 spaces)</span>
           </label>
           <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin: 0;">
-            <input type="checkbox" id="haHelperUseIdCheck" checked style="width: 14px; height: 14px;">
+            <input type="checkbox" id="haHelperUseIdCheck" checked style="width: 14px; height: 14px;" dir="auto">
             <span data-i18n="use_device_id_recommended">Use Device ID (recommended)</span>
           </label>
         </div>
@@ -4460,23 +4460,23 @@ harmony_send_command:
 
           <div id="ethStaticFields" style="display: none; margin-top: 10px;">
             <label for="ethIp" data-i18n="static_ip_addr">Static IP Address</label>
-            <input id="ethIp" name="eth_ip" class="form-control" placeholder="192.168.1.50">
+            <input id="ethIp" name="eth_ip" class="form-control" placeholder="192.168.1.50" dir="ltr">
             <label for="ethNetmask" data-i18n="subnet_mask">Subnet Mask</label>
-            <input id="ethNetmask" name="eth_netmask" class="form-control" placeholder="255.255.255.0">
+            <input id="ethNetmask" name="eth_netmask" class="form-control" placeholder="255.255.255.0" dir="ltr">
             <label for="ethGateway" data-i18n="default_gateway">Default Gateway</label>
-            <input id="ethGateway" name="eth_gateway" class="form-control" placeholder="192.168.1.1">
+            <input id="ethGateway" name="eth_gateway" class="form-control" placeholder="192.168.1.1" dir="ltr">
             <label for="ethDns" data-i18n="dns_server">DNS Server</label>
-            <input id="ethDns" name="eth_dns" class="form-control" placeholder="1.1.1.1">
+            <input id="ethDns" name="eth_dns" class="form-control" placeholder="1.1.1.1" dir="ltr">
           </div>
 
           <label style="display: flex; align-items: center; gap: 6px; margin-top: 12px;">
-            <input type="checkbox" id="usbWifiSetupToggle" name="usb_wifi_setup" value="1" checked>
+            <input type="checkbox" id="usbWifiSetupToggle" name="usb_wifi_setup" value="1" checked dir="auto">
             <span data-i18n="usb_wifi_setup_lbl">Wi-Fi setup over USB</span>
           </label>
           <div class="help" style="margin-top: 4px;" data-i18n="usb_wifi_setup_desc">A computer connected to the Hub's USB port can read the network name and set the Wi-Fi network (tools/set_wifi_usb.py). Turn this off if others can plug a cable into the Hub. Saved with the IP settings buttons below; it applies at once.</div>
           <div id="usbWifiAdapterBlock" style="display: none; margin-top: 12px;">
             <label style="display: flex; align-items: center; gap: 6px;">
-              <input type="checkbox" id="usbWifiAdapterToggle" name="usb_wifi_adapter" value="1">
+              <input type="checkbox" id="usbWifiAdapterToggle" name="usb_wifi_adapter" value="1" dir="auto">
               <span data-i18n="usb_wifi_adapter_lbl">USB Wi-Fi adapter</span>
             </label>
             <div class="help" style="margin-top: 4px;" data-i18n="usb_wifi_adapter_desc">A USB Wi-Fi 5 adapter plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks.</div>
@@ -4494,7 +4494,7 @@ harmony_send_command:
               data-i18n="save_apply">Save & Apply</button>
             <button type="button" class="btn btn-sm btn-secondary btn-save-eth" data-apply="reboot"
               data-i18n="save_reboot">Save & Reboot</button>
-            <span id="ethSaveStatus" class="subtle" style="margin-left: 8px;"></span>
+            <span id="ethSaveStatus" class="subtle" style="margin-inline-start: 8px;"></span>
           </div>
         </form>
       </div>
@@ -4520,25 +4520,25 @@ harmony_send_command:
           <label for="wifiSsidInput" data-i18n="wifi_ssid">Wi-Fi Network Name (SSID)</label>
           <div style="position: relative;">
             <input id="wifiSsidInput" name="ssid" class="form-control" required placeholder="Network Name" data-i18n-placeholder="ph_network_name"
-              autocomplete="off">
+              autocomplete="off" dir="auto">
             <div id="wifiScanDropdown" class="wifi-scan-dropdown" style="display: none;"></div>
           </div>
 
           <label for="wifiPskInput" data-i18n="password">Password</label>
           <input id="wifiPskInput" name="password" type="password" class="form-control"
-            placeholder="Leave blank to keep current" data-i18n-placeholder="placeholder_leave_blank">
+            placeholder="Leave blank to keep current" data-i18n-placeholder="placeholder_leave_blank" dir="auto">
 
           <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-              <input type="checkbox" id="wifiKeepPass" name="keep_password" value="1" checked>
+              <input type="checkbox" id="wifiKeepPass" name="keep_password" value="1" checked dir="auto">
               <span data-i18n="keep_pwd_blank_hint">Keep current password when blank</span>
             </label>
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-              <input type="checkbox" id="wifiHidden" name="hidden" value="1">
+              <input type="checkbox" id="wifiHidden" name="hidden" value="1" dir="auto">
               <span data-i18n="hidden_network">Hidden network</span>
             </label>
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-              <input type="checkbox" id="wifiOpen" name="open" value="1">
+              <input type="checkbox" id="wifiOpen" name="open" value="1" dir="auto">
               <span data-i18n="open_network">No password / open network</span>
             </label>
           </div>
@@ -4587,7 +4587,7 @@ harmony_send_command:
               data-i18n="save_apply">Save & Apply</button>
             <button type="button" class="btn btn-sm btn-secondary btn-save-wifi" data-apply="reboot"
               data-i18n="save_reboot">Save & Reboot</button>
-            <span id="wifiSaveStatus" class="subtle" style="margin-left: 8px;"></span>
+            <span id="wifiSaveStatus" class="subtle" style="margin-inline-start: 8px;"></span>
           </div>
           <div id="wifiPreviousKept" class="help" style="display: none; margin-top: 10px;" data-i18n="wifi_previous_kept_desc">A new network does not delete the previous one: it stays stored as a fallback, which the Hub joins when its network is not there. Forget removes it.</div>
           <div id="wifiFallbacksBlock" style="display: none; margin-top: 8px;">
@@ -4663,7 +4663,7 @@ harmony_send_command:
 
           <div style="margin-top: 10px;">
             <label for="importFile" data-i18n="choose_backup_file">Choose Backup File</label>
-            <input id="importFile" type="file" class="form-control">
+            <input id="importFile" type="file" class="form-control" dir="auto">
           </div>
 
           <details style="margin-top: 10px;">
@@ -4672,13 +4672,13 @@ harmony_send_command:
             <div style="margin-top: 8px;">
               <textarea id="backupPayload" class="form-control" rows="4"
                 style="font-family: monospace; font-size: 11px;" placeholder="Paste JSON or config payload here..."
-                data-i18n-placeholder="placeholder_backup_json"></textarea>
+                data-i18n-placeholder="placeholder_backup_json" dir="ltr"></textarea>
             </div>
           </details>
 
           <div style="margin-top: 10px;">
             <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer;">
-              <input id="restoreNetworkCheckbox" type="checkbox" style="margin: 0;">
+              <input id="restoreNetworkCheckbox" type="checkbox" style="margin: 0;" dir="auto">
               <span data-i18n="restore_net_wifi_hint">Restore network &amp; Wi-Fi configuration (Leave unchecked to keep current connection)</span>
             </label>
           </div>
@@ -4686,7 +4686,7 @@ harmony_send_command:
           <div class="actions" style="margin-top: 12px;">
             <button id="btnRestoreBackup" type="button" class="btn btn-sm btn-primary"
               data-i18n="restore_backup">Restore Backup</button>
-            <span id="backupImportStatus" class="subtle" style="margin-left: 8px;"></span>
+            <span id="backupImportStatus" class="subtle" style="margin-inline-start: 8px;"></span>
           </div>
         </form>
       </div>
@@ -4707,7 +4707,7 @@ harmony_send_command:
           <div class="section-lead" data-i18n="plugins_lead">Community drivers and device integrations.</div>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <input type="file" id="pluginArchiveFileInput" accept=".tar.gz,.tgz" style="display: none;">
+          <input type="file" id="pluginArchiveFileInput" accept=".tar.gz,.tgz" style="display: none;" dir="auto">
           <button type="button" class="btn btn-sm btn-outline" id="btnDevDownloadPlugin" data-i18n="plg_dev_download_short">📥 Dev Download</button>
           <button type="button" class="btn btn-sm btn-outline" id="btnUploadPluginArchive" data-i18n="plg_upload_archive">Upload Archive (.tar.gz)</button>
           <button type="button" class="btn btn-sm btn-secondary" id="btnRefreshPlugins" data-i18n="plg_refresh">↻ Refresh</button>
@@ -4759,7 +4759,7 @@ harmony_send_command:
           <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="plg_add_community_repo">Add Community Repository</h3>
           <div class="muted mini" style="margin-bottom: 10px;" data-i18n="plg_add_repo_hint">Enter a URL pointing to a community repository.json manifest catalog.</div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <input type="url" id="newRepoUrlInput" class="form-control" style="flex: 1; min-width: 240px;" placeholder="https://raw.githubusercontent.com/.../repository.json"> <!-- i18n-ok: example URL -->
+            <input type="url" id="newRepoUrlInput" class="form-control" style="flex: 1; min-width: 240px;" placeholder="https://raw.githubusercontent.com/.../repository.json" dir="auto"> <!-- i18n-ok: example URL -->
             <button type="button" class="btn btn-sm btn-primary" id="btnAddRepoBtn" data-i18n="plg_add_repo_short">+ Add Repo</button>
           </div>
         </div>
@@ -4794,7 +4794,7 @@ harmony_send_command:
         <div class="row">
           <div>
             <label for="hubCustomNameInput" data-i18n="hub_name">Hub Name</label>
-            <input type="text" id="hubCustomNameInput" class="form-control" placeholder="Harmony Hub" data-i18n-placeholder="brand_title">
+            <input type="text" id="hubCustomNameInput" class="form-control" placeholder="Harmony Hub" data-i18n-placeholder="brand_title" dir="auto">
           </div>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
@@ -4813,7 +4813,7 @@ harmony_send_command:
         <div class="row">
           <div>
             <label for="hubNtpServerInput" data-i18n="ntp_time_server">NTP Time Server</label>
-            <input type="text" id="hubNtpServerInput" class="form-control" translate="no" placeholder="pool.ntp.org">
+            <input type="text" id="hubNtpServerInput" class="form-control" translate="no" placeholder="pool.ntp.org" dir="ltr">
           </div>
           <div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
@@ -4918,11 +4918,11 @@ harmony_send_command:
         </div>
         <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
           <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-            <input type="checkbox" id="hubMdnsEnabled" checked>
+            <input type="checkbox" id="hubMdnsEnabled" checked dir="auto">
             <span><span data-i18n="mdns_discovery_lbl">mDNS discovery (Home Assistant finds the Hub without an address):</span> <code>_harmony-ng._tcp</code></span>
           </label>
           <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-            <input type="checkbox" id="hubLegacyEnabled">
+            <input type="checkbox" id="hubLegacyEnabled" dir="auto">
             <span data-i18n="legacy_protocol_compat_lbl">Logitech protocol compatibility (port 8088, no authentication: the stock protocol has none; for Home Assistant's core Harmony integration and other stock clients)</span>
           </label>
         </div>
@@ -4996,7 +4996,7 @@ harmony_send_command:
               data-i18n="refresh">Refresh</button>
             <label
               style="display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; color: var(--text-dim);">
-              <input type="checkbox" id="sysLogAutoRefresh">
+              <input type="checkbox" id="sysLogAutoRefresh" dir="auto">
               <span data-i18n="auto_refresh_3s">Auto (3s)</span>
             </label>
           </div>
@@ -5029,7 +5029,7 @@ harmony_send_command:
           <div class="actions" style="margin-top: 10px;">
             <button id="btnSaveDebug" type="button" class="btn btn-sm btn-primary" disabled data-i18n="save_logging">Save Logging
               Setting</button>
-            <span id="sysDebugStatus" class="subtle" style="margin-left: 8px;"></span>
+            <span id="sysDebugStatus" class="subtle" style="margin-inline-start: 8px;"></span>
           </div>
         </form>
       </div>
@@ -5043,7 +5043,7 @@ harmony_send_command:
           settings or modify hub configuration.</div>
         <form id="systemAuthForm" onsubmit="return false;" style="margin-top: 10px;">
           <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-bottom: 12px;">
-            <input type="checkbox" id="authEnabledCheck" name="authEnabled" value="1">
+            <input type="checkbox" id="authEnabledCheck" name="authEnabled" value="1" dir="auto">
             <span style="font-weight: 600;" data-i18n="require_auth">Require authentication (Digest / Bearer Tokens /
               Basic)</span>
           </label>
@@ -5058,18 +5058,18 @@ harmony_send_command:
             <div class="row">
               <div>
                 <label for="authUsername" class="mini muted" data-i18n="admin_username">Admin Username</label>
-                <input id="authUsername" maxlength="63" class="form-control form-control-sm" value="admin">
+                <input id="authUsername" maxlength="63" class="form-control form-control-sm" value="admin" dir="ltr">
               </div>
               <div>
                 <label for="authPassword" class="mini muted" data-i18n="admin_password">Admin Password</label>
                 <input id="authPassword" type="password" class="form-control form-control-sm"
-                  placeholder="Leave blank to keep current" data-i18n-placeholder="placeholder_leave_blank">
+                  placeholder="Leave blank to keep current" data-i18n-placeholder="placeholder_leave_blank" dir="auto">
               </div>
             </div>
             <div class="actions" style="margin-top: 8px;">
               <button id="btnSaveAuth" type="button" class="btn btn-xs btn-primary" data-i18n="save_admin_account">Save
                 Admin Account</button>
-              <span id="authSaveStatus" class="subtle mini" style="margin-left: 8px;"></span>
+              <span id="authSaveStatus" class="subtle mini" style="margin-inline-start: 8px;"></span>
             </div>
           </div>
 
@@ -5092,18 +5092,18 @@ harmony_send_command:
                 <div>
                   <label for="newUserName" class="mini muted" data-i18n="username">Username</label>
                   <input id="newUserName" maxlength="63" class="form-control form-control-sm" placeholder="e.g. family or guest"
-                    data-i18n-placeholder="placeholder_user_example">
+                    data-i18n-placeholder="placeholder_user_example" dir="ltr">
                 </div>
                 <div>
                   <label for="newUserPassword" class="mini muted" data-i18n="password">Password</label>
                   <input id="newUserPassword" type="password" class="form-control form-control-sm"
-                    placeholder="User password" data-i18n-placeholder="placeholder_user_password">
+                    placeholder="User password" data-i18n-placeholder="placeholder_user_password" dir="auto">
                 </div>
               </div>
               <div class="actions" style="margin-top: 8px;">
                 <button id="btnAddNonAdminUser" type="button" class="btn btn-xs btn-secondary"
                   data-i18n="add_non_admin_user">Add Non-Admin User</button>
-                <span id="newUserStatus" class="subtle mini" style="margin-left: 8px;"></span>
+                <span id="newUserStatus" class="subtle mini" style="margin-inline-start: 8px;"></span>
               </div>
             </div>
           </div>
@@ -5128,7 +5128,7 @@ harmony_send_command:
                 <div style="flex: 2;">
                   <label for="newTokenName" class="mini muted" data-i18n="token_name_client">Token Name / Client</label>
                   <input id="newTokenName" class="form-control form-control-sm"
-                    placeholder="e.g. Home Assistant or Curl Script" data-i18n-placeholder="ph_token_name_example">
+                    placeholder="e.g. Home Assistant or Curl Script" data-i18n-placeholder="ph_token_name_example" dir="auto">
                 </div>
                 <div style="flex: 1;">
                   <label for="newTokenRole" class="mini muted" data-i18n="role_lbl">Role</label>
@@ -5151,7 +5151,7 @@ harmony_send_command:
                 again!</div>
               <div style="display: flex; gap: 6px; align-items: center;">
                 <input id="newlyCreatedTokenInput" readonly
-                  style="flex: 1; font-family: monospace; font-size: 11px; padding: 4px 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: #fff; border-radius: 4px;">
+                  style="flex: 1; font-family: monospace; font-size: 11px; padding: 4px 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: #fff; border-radius: 4px;" dir="ltr">
                 <button type="button" id="btnCopyNewToken" class="btn btn-xs btn-secondary"><span data-i18n="copy_btn">Copy</span></button>
               </div>
             </div>
@@ -5169,12 +5169,12 @@ harmony_send_command:
             <div>
               <label for="updateRepo" data-i18n="update_mirror_url">Update Mirror URL</label>
               <input id="updateRepo" class="form-control"
-                value="https://raw.githubusercontent.com/iranl/harmony-ng/ota4">
+                value="https://raw.githubusercontent.com/iranl/harmony-ng/ota4" dir="ltr">
             </div>
             <div>
               <label for="updateToken" data-i18n="github_token">GitHub Token (Private repos only)</label>
               <input id="updateToken" type="password" class="form-control" placeholder="Optional token"
-                data-i18n-placeholder="placeholder_optional_token">
+                data-i18n-placeholder="placeholder_optional_token" dir="auto">
             </div>
           </div>
           <!-- shown from v4 on (checkBanners): v3 has no beta -->
@@ -5228,7 +5228,7 @@ harmony_send_command:
           style="margin-top: 10px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
           <div>
             <span id="iconCacheStatusBadge" class="badge" data-i18n="checking_cache">Checking cache...</span>
-            <span id="iconCacheDetail" class="subtle mini" style="margin-left: 8px;"></span>
+            <span id="iconCacheDetail" class="subtle mini" style="margin-inline-start: 8px;"></span>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button id="btnSyncIconsHub" type="button" class="btn btn-sm btn-primary" data-i18n="sync_from_hub">Sync
@@ -5319,7 +5319,7 @@ harmony_send_command:
             <p style="font-size: 13px; line-height: 1.5; color: var(--text); margin-top: 0;" data-i18n="reset_confirm_hint">Please type RESET in capital letters below to confirm reverting to stock firmware:</p>
             <input type="text" id="resetConfirmInput" class="form-control" placeholder="Type RESET to confirm"
               data-i18n-placeholder="placeholder_reset_confirm"
-              style="margin: 12px 0; font-family: monospace; font-size: 14px; text-transform: uppercase;">
+              style="margin: 12px 0; font-family: monospace; font-size: 14px; text-transform: uppercase;" dir="ltr">
             <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
               <button type="button" id="btnResetCancel2" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
               <button type="button" id="btnResetExecute" class="btn btn-sm btn-danger" style="background:#b91c1c;"
@@ -5431,7 +5431,7 @@ harmony_send_command:
         <div class="icon-search-bar">
           <input type="text" id="iconPickerSearch" class="form-control form-control-sm"
             placeholder="Search 600+ icons (e.g. tv, shield, game, movie, bulb)..."
-            data-i18n-placeholder="placeholder_search_icons" style="flex-grow: 1;">
+            data-i18n-placeholder="placeholder_search_icons" style="flex-grow: 1;" dir="auto">
           <button type="button" id="btnIconPickerClearSearch" class="btn btn-xs btn-ghost"
             style="padding: 2px 6px;" data-i18n="clear">Clear</button>
         </div>
@@ -5462,12 +5462,12 @@ harmony_send_command:
           <div style="display: flex; gap: 6px; align-items: center;">
             <input type="text" id="customIconUrlInput" class="form-control form-control-sm"
               placeholder="Paste image web address (https://...)" data-i18n-placeholder="placeholder_image_url"
-              style="flex: 1; font-size: 11px;">
+              style="flex: 1; font-size: 11px;" dir="ltr">
             <button type="button" id="btnFetchCustomIconUrl" class="btn btn-xs btn-secondary"
               data-i18n="btn_fetch">Fetch</button>
             <label class="btn btn-xs btn-primary" style="margin: 0; cursor: pointer; white-space: nowrap;">
               <span data-i18n="browse">Browse</span>
-              <input type="file" id="customIconFileInput" accept="image/*" style="display: none;">
+              <input type="file" id="customIconFileInput" accept="image/*" style="display: none;" dir="auto">
             </label>
           </div>
           <div style="display: flex; gap: 6px; align-items: center; margin-top: 6px;">
@@ -5475,7 +5475,7 @@ harmony_send_command:
               data-i18n="icon_name_label">Icon Name:</label>
             <input type="text" id="customIconNameInput" class="form-control form-control-sm"
               placeholder="e.g. kodi, cinema, netflix" data-i18n-placeholder="placeholder_icon_name"
-              style="flex: 1; font-size: 11px;">
+              style="flex: 1; font-size: 11px;" dir="auto">
             <span id="customIconNameStatus" class="mini" style="font-size: 10px; white-space: nowrap;"></span>
           </div>
           <div id="customIconPreviewRow"
@@ -5495,9 +5495,9 @@ harmony_send_command:
                 data-i18n="upload_push_remote">Upload &amp; Push to Remote</button>
             </div>
             <label
-              style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; margin: 0; padding-left: 2px;">
+              style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; margin: 0; padding-inline-start: 2px;">
               <input type="checkbox" id="customIconInvertCheck"
-                style="width: 13px; height: 13px; accent-color: var(--accent);">
+                style="width: 13px; height: 13px; accent-color: var(--accent);" dir="auto">
               <span data-i18n="invert_silhouette_label">Invert to white silhouette (for dark background &amp; remote
                 screen)</span>
             </label>
@@ -5534,7 +5534,7 @@ harmony_send_command:
         <button type="button" id="btnBtCalibrateClose" class="btn btn-xs btn-ghost">✕</button>
       </div>
       <div class="modal-sheet-body">
-        <input type="hidden" id="btCalibrateDevId">
+        <input type="hidden" id="btCalibrateDevId" dir="auto">
         <div
           style="background: var(--bg-card); padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-bottom: 12px;">
           <div style="font-size: 13px; font-weight: 600;" id="btCalibrateDevName" data-i18n="device_name">Device Name</div>
@@ -5602,13 +5602,13 @@ harmony_send_command:
           <label for="loginUsername"
             style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px;" data-i18n="username">Username</label>
           <input type="text" id="loginUsername" maxlength="63" class="form-control" placeholder="admin" required
-            autocomplete="username" style="width: 100%;">
+            autocomplete="username" style="width: 100%;" dir="ltr">
         </div>
         <div style="margin-bottom: 16px;">
           <label for="loginPassword"
             style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px;" data-i18n="password">Password</label>
           <input type="password" id="loginPassword" class="form-control" placeholder="••••••••" required
-            autocomplete="current-password" style="width: 100%;">
+            autocomplete="current-password" style="width: 100%;" dir="auto">
         </div>
         <div id="loginErrorMsg"
           style="display: none; color: var(--danger, #ef4444); font-size: 12px; margin-bottom: 12px; padding: 6px 10px; background: rgba(239, 68, 68, 0.1); border-radius: 6px;">
