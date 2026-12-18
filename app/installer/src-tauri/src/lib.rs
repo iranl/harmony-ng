@@ -16,7 +16,7 @@ use tauri::ipc::Channel;
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{Reply, ReplyError};
-use locate::{find_python, find_script, AppImage, PythonError, SCRIPT_ENV};
+use locate::{bundle_root, find_python, script_beside_app, PythonError};
 use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode};
 
 /// What the start screen needs to know.
@@ -107,7 +107,7 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
             path: script.display().to_string(),
         });
     }
-    let python = find_python()?;
+    let python = find_python(bundle_root(&script))?;
     Ok(Box::new(ProcessInstaller::new(Launch::python(
         &python, &script, options,
     ))))
@@ -116,18 +116,8 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
 // The Python lookup starts processes: off the main thread, as `start` and `quit`.
 #[tauri::command(async)]
 fn setup() -> Setup {
-    let script = std::env::var_os(SCRIPT_ENV).map(PathBuf::from).or_else(|| {
-        let file = std::env::var_os("APPIMAGE").map(PathBuf::from);
-        let mount = std::env::var_os("APPDIR").map(PathBuf::from);
-        let appimage = file
-            .as_deref()
-            .zip(mount.as_deref())
-            .map(|(file, mount)| AppImage { file, mount });
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| find_script(&exe, appimage))
-    });
-    let python = match find_python() {
+    let script = script_beside_app();
+    let python = match find_python(script.as_deref().and_then(bundle_root)) {
         Ok(python) => PythonStatus::Found {
             version: version_text(python.version),
         },
