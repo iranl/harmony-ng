@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.115 (2026-12-18). Status: proposal for review. It collects the
+Version 0.116 (2026-12-18). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -65,6 +65,19 @@ Released since: v3.1.0, v3.1.1 and v3.1.2 (2026-11-28), and v4.0.0 as a pre-rele
 - Bluetooth: PIN entry and the PS3 remote profile (#297), HID pages per host (#349);
 - infrared: all 631 archive protocols (#371), one stock press from every route (#288, #353);
 - logging levels (#343), ZRAM in the web UI (#340), clearing a remote map (#342).
+
+Released: v4.0.0 (2026-12-18), the first stable release on Linux 6.18, with about 320 pull
+requests merged since v3.1.2, among others:
+
+- the new app served at `/` by default, the legacy web UI kept at `/index.html` (#700);
+- the `key` action and hold queue, command classes, long and double press (#497);
+- device state and its reports (#424, #436, #489), device inputs (#549), power one device
+  (#556), the activity keys and favorites API (#588);
+- Home Assistant devices on the Hub and the `ha` transport (#423, #553);
+- the one-command Hub install and the graphical installer (#712, #718, #755, #773, #784);
+- the remote simulator (#730) and the local MCP server (#577).
+
+The announcement of `ha_bridge` (#633) was merged after v4.0.0.
 
 ## Phases at a glance
 
@@ -244,7 +257,7 @@ maintainers):
 | 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | in progress (first-load and whole-app size budgets of the new app in CI #524, the whole-app budget raised from 500 to 700 KiB #627 merged; on today's interface the translation keys shipped once, with a smaller static file cache on 32 MB Hubs, #560 merged; in the new app one stylesheet for the whole app #678 merged, the translations shipped without their keys #675 merged; the measure at each release, the chosen language only and the remote preview's wasm open) |
 | 5.15 | Every interface text behind translation keys, six languages (machine translated, human review later) | P1 | M | done (#235); human review open |
 | 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured | P1 | S | moved to `Harmony-NG/harmony-ng-tauri` (#314) |
-| 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0; contracts of the step engine, journal, events and redaction #547 merged; the ssh module #550 merged; the step engine #551 merged; the ssh follow-up (host key recorded after the login, records file lock, exit code 14) #603 merged, brought to `main` by #614; Hub discovery over mDNS #604 merged; signed release verification and `hng release verify` #605 merged; the frames of the Hub's USB HID protocol #732 merged; a Hub's state read over USB or the network with `hng hub status` #794 open; the device steps (USB, firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import) open) |
+| 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0; contracts of the step engine, journal, events and redaction #547 merged; the ssh module #550 merged; the step engine #551 merged; the ssh follow-up (host key recorded after the login, records file lock, exit code 14) #603 merged, brought to `main` by #614; Hub discovery over mDNS #604 merged; signed release verification and `hng release verify` #605 merged; the frames of the Hub's USB HID protocol #732 merged; a Hub's state read over USB or the network with `hng hub status` #794 open; a Hub's Wi-Fi set and an SSH key installed over USB with `hng hub wifi` and `hng hub ssh-key` #796 open; the device steps (USB, firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import) open) |
 | 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | dropped (#314: the Apple apps are in `Harmony-NG/harmony-ng-apps`) |
 | 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | moved to `Harmony-NG/harmony-ng-tauri` (#314) |
 | 5.20 | Releases of `app/ui` and `hng-core` for `Harmony-NG/harmony-ng-tauri`: their own tags, built and published by CI apart from the firmware's `v*` tags, so the Tauri shell pins to them; the `hng` binaries of this repository's releases signed (Windows and macOS) | P1 | M | open |
@@ -435,3 +448,4 @@ state.
 | 0.113 | 2026-12-18 | #784 merged: 6.2 records a screen remote installed in one command, in the graphical installer too, in place of the terminal of #756, and stays in progress (a dry run open) |
 | 0.114 | 2026-12-18 | #633 merged: 4.4 records the capability `ha_bridge` announced (its legacy web UI dropped for the new app), and stays in progress (the new app's screens for Home Assistant devices open). #785 merged: 6.9 records `rollback_kernel6.py` on 32 MB Hubs, through the overlayfs remount and with a wait on the Hub's other addresses, and stays in progress (no end-to-end test). #793 merged: 6.15 records the screen remotes' watchdog fed on Linux 6.18 when no `remote_ui` starts, and stays in progress |
 | 0.115 | 2026-12-18 | Open pull request recorded: 5.17 a Hub's state read over USB or the network with `hng hub status` (#794, milestone M1 of `docs/APP_TOOLS_DESIGN.md`); 5.17 stays in progress |
+| 0.116 | 2026-12-18 | Open pull request recorded: 5.17 a Hub's Wi-Fi set and an SSH key installed over USB with `hng hub wifi` and `hng hub ssh-key` (#796, on #794); 5.17 stays in progress. "Where the project stands" records the release of v4.0.0 (2026-12-18) |
