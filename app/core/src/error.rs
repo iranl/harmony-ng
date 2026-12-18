@@ -14,8 +14,8 @@
 //! | 6 | No Hub found | [`Error::NoHub`] |
 //! | 7 | No permission on the USB device | [`Error::UsbPermission`] |
 //! | 8 | Device busy | [`Error::DeviceBusy`] |
-//! | 9 | Precondition failed | [`Error::PreconditionFailed`] |
-//! | 10 | Verification failed | [`Error::VerificationFailed`] |
+//! | 9 | Precondition failed | [`Error::PreconditionFailed`], [`Error::NotReady`] |
+//! | 10 | Verification failed | [`Error::VerificationFailed`], [`Error::CheckFailed`] |
 //! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
 //! | 14 | The device refused | [`Error::SshAuthentication`] |
 //! | 16 | SSH host key changed or unknown | [`Error::HostKeyChanged`], [`Error::HostKeyUnknown`] |
@@ -27,7 +27,9 @@
 //!
 //! Codes 6 and 7 come from the USB transport and the Hub lookup. Codes 8 to 11
 //! and 17 come from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4),
-//! 8 also from the USB transport; the SSH calls also return 11 when the
+//! 8 also from the USB transport, and 9 and 10 also from the device modules,
+//! whose errors are sentences rather than message keys ([`Error::NotReady`]
+//! and [`Error::CheckFailed`]); the SSH calls also return 11 when the
 //! user cancels them. Codes 12 to 15 are agreed for the device steps
 //! (section 7.4) and added with them; 14 already covers a login the device
 //! refuses (7.7.13).
@@ -89,6 +91,22 @@ pub enum Error {
     #[error("{message}")]
     UsbPermission {
         /// What to do about it, such as the udev rule on Linux.
+        message: String,
+    },
+
+    /// The device cannot do what was asked as it is, such as a Hub that offers
+    /// no Wi-Fi setup over USB.
+    #[error("{message}")]
+    NotReady {
+        /// What is missing.
+        message: String,
+    },
+
+    /// The device did what was asked, but the check after it failed, such as
+    /// a Hub that did not join the network.
+    #[error("{message}")]
+    CheckFailed {
+        /// What the check found.
         message: String,
     },
 
@@ -289,8 +307,8 @@ impl Error {
             Self::NoHub { .. } => 6,
             Self::UsbPermission { .. } => 7,
             Self::DeviceBusy { .. } => 8,
-            Self::PreconditionFailed { .. } => 9,
-            Self::VerificationFailed { .. } => 10,
+            Self::PreconditionFailed { .. } | Self::NotReady { .. } => 9,
+            Self::VerificationFailed { .. } | Self::CheckFailed { .. } => 10,
             Self::Interrupted { .. } => 11,
             Self::SshAuthentication { .. } => 14,
             Self::HostKeyChanged { .. } | Self::HostKeyUnknown { .. } => 16,
@@ -309,6 +327,8 @@ impl Error {
             Self::NoHub { .. } => "no_hub",
             Self::UsbPermission { .. } => "usb_permission",
             Self::Device { .. } => "device",
+            Self::NotReady { .. } => "precondition_failed",
+            Self::CheckFailed { .. } => "verification_failed",
             Self::InvalidKey { .. } => "invalid_key",
             Self::SshConnection { .. } => "ssh_connection",
             Self::SshAuthentication { .. } => "ssh_authentication",
@@ -351,7 +371,9 @@ impl Error {
             Self::Json(error) => error.to_string(),
             Self::NoHub { message }
             | Self::UsbPermission { message }
-            | Self::Device { message } => message.clone(),
+            | Self::Device { message }
+            | Self::NotReady { message }
+            | Self::CheckFailed { message } => message.clone(),
             Self::InvalidKey { .. }
             | Self::SshConnection { .. }
             | Self::SshAuthentication { .. }
@@ -384,6 +406,36 @@ impl From<crate::net::NetError> for Error {
             },
             NetError::NotAHub { .. } => Self::NoHub { message },
             NetError::Io { .. } | NetError::BadResponse { .. } => Self::Device { message },
+        }
+    }
+}
+
+impl From<crate::hub::ssh_key::KeyError> for Error {
+    fn from(error: crate::hub::ssh_key::KeyError) -> Self {
+        use crate::hub::ssh_key::KeyError;
+        match error {
+            KeyError::Stock | KeyError::Refused(_) => Self::NotReady {
+                message: error.to_string(),
+            },
+            KeyError::NotInstalled => Self::CheckFailed {
+                message: error.to_string(),
+            },
+            KeyError::Usb(usb) => usb.into(),
+        }
+    }
+}
+
+impl From<crate::hub::wifi::WifiError> for Error {
+    fn from(error: crate::hub::wifi::WifiError) -> Self {
+        use crate::hub::wifi::WifiError;
+        match error {
+            WifiError::NotOffered(_) | WifiError::Rejected(_) => Self::NotReady {
+                message: error.to_string(),
+            },
+            WifiError::NotJoined { .. } => Self::CheckFailed {
+                message: error.to_string(),
+            },
+            WifiError::Usb(usb) => usb.into(),
         }
     }
 }
