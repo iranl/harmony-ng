@@ -122,25 +122,52 @@ describe('grid edits', () => {
     );
   });
 
-  it('opens a key on its saved cell, else on what it sends in the legacy caption', () => {
+  it('opens a key on its saved cell, else on what it sends in the legacy style, without the caption', () => {
     const slot = EDITABLE_KEYS.get('volumeUp')!;
     const saved = asKey(toggle, 'volumeUp');
     const command = { id: 'v1', name: 'VolumeUp', transport: 'ir' };
 
     expect(keyCell(slot, saved, undefined, tv.id)).toBe(saved);
+    // The slot's legacy caption is no label of the admin's: the field starts empty.
+    const captioned = { ...mute, label: 'VOL +', variant: 'warning', [KEYPAD_KEY]: 'volumeUp' };
+    expect(keyCell(slot, captioned, undefined, tv.id)).toEqual({
+      ...mute,
+      variant: 'warning',
+      [KEYPAD_KEY]: 'volumeUp',
+    });
+    expect(captioned.label).toBe('VOL +');
     expect(keyCell(slot, null, { device: receiver, command }, tv.id)).toEqual({
       deviceId: receiver.id,
       command: 'VolumeUp',
       commandId: 'v1',
       transport: 'ir',
-      label: 'VOL +',
       variant: '',
     });
     expect(keyCell(EDITABLE_KEYS.get('mute')!, null, undefined, tv.id)).toEqual({
       deviceId: tv.id,
       command: '',
-      label: 'MUTE',
       variant: 'warning',
+    });
+  });
+
+  it('saves a key with its label, else the legacy caption for one of its own commands only', () => {
+    const volumeUp = { deviceId: receiver.id, command: 'VolumeUp' };
+
+    expect(asKey({ ...toggle, label: 'Lights' }, 'volumeUp')).toEqual({
+      ...toggle,
+      label: 'Lights',
+      [KEYPAD_KEY]: 'volumeUp',
+    });
+    expect(asKey(volumeUp, 'volumeUp')).toEqual({
+      ...volumeUp,
+      label: 'VOL +',
+      [KEYPAD_KEY]: 'volumeUp',
+    });
+    // Another command: no caption, so the legacy remote shows the command's name.
+    expect(asKey({ deviceId: lamp.id, command: 'Toggle' }, 'volumeUp')).toEqual({
+      deviceId: lamp.id,
+      command: 'Toggle',
+      [KEYPAD_KEY]: 'volumeUp',
     });
   });
 

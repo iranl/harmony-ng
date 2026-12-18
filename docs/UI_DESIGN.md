@@ -239,6 +239,16 @@ back. A changed key is stored in its legacy slot of the layout, with a `keypadKe
 key (the legacy remotes ignore it), so the legacy remotes show it in the same place. A button the
 legacy remote put in a key's slot that the default left empty stays a More keys button.
 
+A key says what it sends. It may get a label of its own, as in the legacy slot editor. Without
+one, it keeps its name and icon while it sends one of its own commands (any device's `Menu` on
+Menu); given another command (a set-top box's `TVGuide` on Menu), it shows that command's name.
+The key's caption, its accessible name and the "what it sends" line say the same; the editor's
+row says "shows “…”". Reset to default gives the key its name and icon back. The label is the
+cell's `label`, which the legacy remotes show too: a key saved without one of its own keeps the
+legacy caption of its slot (`MENU`) for one of its own commands, and none for another command, so
+the legacy remote shows the command's name. The legacy caption of the slot is never taken as the
+admin's label.
+
 **Control layout** (Settings → App) defaults to Standard, the keypad above. The optional
 Navigation + playback layout has two tabs. Navigation shows the D-pad and Page up/down
 when available. Playback has transport, Replay, Skip and channel controls. Volume, Mute,

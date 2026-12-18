@@ -1123,6 +1123,9 @@ const en = {
     key_none: 'No command',
     key_reset: 'Reset to default',
     key_title: 'Key: {key}',
+    key_shows: 'shows “{label}”',
+    key_label_hint:
+      'Left empty, the key shows its name and icon while it sends one of its own commands, else the command’s name.',
   },
   unsaved: {
     title: 'Discard changes?',

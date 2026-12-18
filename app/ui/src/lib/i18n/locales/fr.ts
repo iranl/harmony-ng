@@ -1144,6 +1144,9 @@ const fr: Catalog = {
     key_none: 'Aucune commande',
     key_reset: 'Rétablir par défaut',
     key_title: 'Touche : {key}',
+    key_shows: 'affiche « {label} »',
+    key_label_hint:
+      'Vide, la touche garde son nom et son icône tant qu’elle envoie une de ses commandes, sinon elle affiche le nom de la commande.',
   },
   unsaved: {
     title: 'Abandonner les modifications ?',

@@ -2485,7 +2485,9 @@
     "remote_edit.key_found",
     "remote_edit.key_none",
     "remote_edit.key_reset",
-    "remote_edit.key_title"
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "es": [
     "terms.activity",
@@ -4974,7 +4976,9 @@
     "remote_edit.key_found",
     "remote_edit.key_none",
     "remote_edit.key_reset",
-    "remote_edit.key_title"
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "fr": [
     "terms.activity",
@@ -7464,7 +7468,9 @@
     "remote_edit.key_found",
     "remote_edit.key_none",
     "remote_edit.key_reset",
-    "remote_edit.key_title"
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "it": [
     "terms.activity",
@@ -9953,7 +9959,9 @@
     "remote_edit.key_found",
     "remote_edit.key_none",
     "remote_edit.key_reset",
-    "remote_edit.key_title"
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "nl": [
     "terms.activity",
@@ -12443,7 +12451,9 @@
     "remote_edit.key_found",
     "remote_edit.key_none",
     "remote_edit.key_reset",
-    "remote_edit.key_title"
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "nb": [
     "terms.activity",
@@ -15030,7 +15040,9 @@
     "remote_edit.key_found",
     "remote_edit.key_none",
     "remote_edit.key_reset",
-    "remote_edit.key_title"
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ],
   "nn": [
     "terms.activity",
@@ -17617,6 +17629,8 @@
     "remote_edit.key_found",
     "remote_edit.key_none",
     "remote_edit.key_reset",
-    "remote_edit.key_title"
+    "remote_edit.key_title",
+    "remote_edit.key_shows",
+    "remote_edit.key_label_hint"
   ]
 }

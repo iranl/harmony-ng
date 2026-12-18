@@ -1131,6 +1131,9 @@ const it: Catalog = {
     key_none: 'Nessun comando',
     key_reset: 'Ripristina predefinito',
     key_title: 'Tasto: {key}',
+    key_shows: 'mostra «{label}»',
+    key_label_hint:
+      'Se vuoto, il tasto mostra il suo nome e la sua icona finché invia uno dei suoi comandi, altrimenti il nome del comando.',
   },
   unsaved: {
     title: 'Scartare le modifiche?',

@@ -28,7 +28,7 @@
   } from '../../lib/services/remote-layouts';
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
-  import { roleKey, type KeyBindings, type KeyRole } from './keys';
+  import { roleLabel, type KeyBindings, type KeyRole } from './keys';
   import {
     defaultOnScreenKeys,
     EDITABLE_KEYS,
@@ -111,11 +111,11 @@
   let loadError = $state<string | null>(null);
   let saving = $state(false);
   /** The button being edited, in its slot (null for a new one), or a key (`role`) in its slot. */
-  let editing = $state<{
-    slot: number | null;
-    opened: LayoutButton | null;
-    role?: KeyRole;
-  } | null>(null);
+  let editing = $state<
+    | { slot: number | null; opened: LayoutButton | null; role?: undefined }
+    | { slot: number; opened: LayoutButton; role: KeyRole }
+    | null
+  >(null);
   let confirmingClose = $state(false);
 
   const keypadCell = $derived(fallback.keypadCell);
@@ -211,6 +211,19 @@
     return t(mapped[role] ? 'remote_edit.key_buttons_step' : 'remote_edit.key_found');
   }
 
+  /**
+   * What a key's row says it sends: device, command, and the caption it shows in place of its
+   * name when that is not the command's name, said already.
+   */
+  function keySends(role: KeyRole): string {
+    const binding = keys[role];
+    if (!binding) return t('remote_edit.key_none');
+    const { device, command, label } = binding;
+    const own = label !== undefined && label !== command.name;
+    const shows = own ? [t('remote_edit.key_shows', { label })] : [];
+    return [`${device.name} › ${command.name}`, ...shows, keySource(role)].join(' · ');
+  }
+
   function keyItems(role: KeyRole): MenuItem[] {
     return [
       { id: 'edit', label: t('remote_edit.edit') },
@@ -229,16 +242,20 @@
   }
 
   /**
-   * A key saved from its editor; a button in its slot moves to a free one, when there is one. A
-   * key that still sends what it sent is left as it was: one that was not saved stays unsaved, so
-   * it keeps following the Buttons step.
+   * A key saved from its editor (`opened`, the cell its sheet started from); a button in its slot
+   * moves to a free one, when there is one. A key that still sends what it sent, its label field
+   * as it opened, is left as it was: one that was not saved stays unsaved, so it keeps following
+   * the Buttons step, even with a command that is none of its own. keyCell() opens a key without
+   * the slot's legacy caption, so the field holds the admin's own label only.
    */
-  function putKey(role: KeyRole, slot: number, button: LayoutButton): void {
+  function putKey(role: KeyRole, slot: number, opened: LayoutButton, button: LayoutButton): void {
     editing = null;
     if (!draft) return;
     const now = keys[role];
     const built = savedKey(button, inventory)?.binding;
-    if (now && built && sameCommand(built, now)) return;
+    // The form trims its label: a stored one with spaces around it is the same label.
+    const relabelled = (button.label ?? '') !== (opened.label?.trim() ?? '');
+    if (now && built && sameCommand(built, now) && !relabelled) return;
     const next = withKey(draft, slot, asKey(button, role), slots.includes(slot));
     if (next) draft = next;
     else showFailure(snackbar, t('remote_edit.full'));
@@ -313,17 +330,11 @@
       <p class="note">{t('remote_edit.keypad_help')}</p>
       <ListGroup labelledby={`${uid}-keys`}>
         {#each EDITABLE_KEYS as [role, slot] (role)}
-          {@const key = roleKey(role, keys)}
-          <ListRow
-            title={key.label}
-            subtitle={key.binding
-              ? `${key.binding.device.name} › ${key.binding.command.name} · ${keySource(role)}`
-              : t('remote_edit.key_none')}
-            onclick={() => onkey(role, slot, 'edit')}
-          >
+          {@const name = roleLabel(role)}
+          <ListRow title={name} subtitle={keySends(role)} onclick={() => onkey(role, slot, 'edit')}>
             {#snippet trailing()}
               <Menu
-                label={t('remote_edit.more', { name: key.label })}
+                label={t('remote_edit.more', { name })}
                 items={keyItems(role)}
                 onselect={(action) => onkey(role, slot, action)}
               >
@@ -344,14 +355,14 @@
   {/if}
 </section>
 
-{#if editing?.role !== undefined && editing.slot !== null}
-  {@const { role, slot } = editing}
+{#if editing?.role !== undefined}
+  {@const { role, slot, opened } = editing}
   <SlotEditorSheet
-    button={editing.opened}
-    keyLabel={roleKey(role, keys).label}
+    button={opened}
+    {role}
     {devices}
     {inventory}
-    onsave={(button) => putKey(role, slot, button)}
+    onsave={(button) => putKey(role, slot, opened, button)}
     onclose={() => (editing = null)}
   />
 {:else if editing}

@@ -1128,6 +1128,9 @@ const es: Catalog = {
     key_none: 'Sin comando',
     key_reset: 'Restablecer valor predeterminado',
     key_title: 'Tecla: {key}',
+    key_shows: 'muestra «{label}»',
+    key_label_hint:
+      'Si se deja vacío, la tecla muestra su nombre y su icono mientras envía uno de sus propios comandos; si no, el nombre del comando.',
   },
   unsaved: {
     title: '¿Descartar los cambios?',

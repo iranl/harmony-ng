@@ -1132,6 +1132,9 @@ const nb: Catalog = {
     key_none: 'Ingen kommando',
     key_reset: 'Tilbakestill til standard',
     key_title: 'Tast: {key}',
+    key_shows: 'viser «{label}»',
+    key_label_hint:
+      'Står feltet tomt, viser tasten navnet og ikonet sitt så lenge den sender en av sine egne kommandoer, ellers navnet på kommandoen.',
   },
   unsaved: {
     title: 'Forkaste endringene?',

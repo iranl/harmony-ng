@@ -2,13 +2,21 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
-import { lamp, receiver, remoteDevicesFixture, streamer, tv } from '../../test/fixtures/remote';
-import { bindKeys } from './keys';
+import {
+  lamp,
+  receiver,
+  remoteDevicesFixture,
+  setTopBox,
+  streamer,
+  tv,
+} from '../../test/fixtures/remote';
+import { bindKeys, roleKey } from './keys';
 import {
   DEFAULT_ON_SCREEN,
   EDITABLE_KEYS,
   KEYPAD_KEY,
   onScreenKeys,
+  savedKeyLabel,
   savedKeypadKeys,
   withSavedKeys,
 } from './layout';
@@ -186,7 +194,7 @@ describe('the keys a saved grid changes', () => {
 
     expect(
       savedKeypadKeys(withCell(volumeUp, asKey(lampToggle, 'volumeUp')), devices, keypadCell),
-    ).toEqual({ volumeUp: { device: lamp, command: { name: 'Toggle' } } });
+    ).toEqual({ volumeUp: { device: lamp, command: { name: 'Toggle' }, label: 'Toggle' } });
     // Saved as the key, a cell like the legacy default's is the key all the same.
     const legacyVolume = asKey(legacy[volumeUp]!, 'volumeUp');
     expect(keypadCell(legacyVolume, volumeUp)).toBe(true);
@@ -218,6 +226,40 @@ describe('the keys a saved grid changes', () => {
     ]) {
       expect(savedKeypadKeys(withCell(volumeUp, gone), devices, keypadCell)).toEqual({});
     }
+  });
+
+  it('names a saved key by its own caption, else its command’s when that is none of the key’s', () => {
+    const home = EDITABLE_KEYS.get('home')!;
+    const scoped = [...devices, setTopBox];
+    const keyOf = (command: string, label?: string) =>
+      savedKeypadKeys(
+        withCell(home, { deviceId: setTopBox.id, command, label, [KEYPAD_KEY]: 'home' }),
+        scoped,
+        keypadCell,
+      ).home;
+
+    // The admin's caption, on any command; blank is none.
+    expect(keyOf('TVGuide', 'TV guide')?.label).toBe('TV guide');
+    expect(keyOf('Home', 'Start')?.label).toBe('Start');
+    expect(keyOf('TVGuide', '  ')?.label).toBe('TVGuide');
+    // None: another command's name. The slot's legacy caption is none either, another slot's is
+    // the admin's.
+    expect(keyOf('TVGuide')?.label).toBe('TVGuide');
+    expect(keyOf('TVGuide', 'HOME')?.label).toBe('TVGuide');
+    expect(keyOf('TVGuide', 'MENU')?.label).toBe('MENU');
+    // One of the key's commands keeps the key's own name and icon.
+    expect(keyOf('Home', 'HOME')).toEqual({ device: setTopBox, command: { name: 'Home' } });
+    expect(savedKeyLabel('home', home, { deviceId: '1', command: 'Home' }, { name: 'Home' })).toBe(
+      undefined,
+    );
+  });
+
+  it('gives the key the caption, and its role’s name back with none', async () => {
+    await setLocale('en');
+    const binding = { device: setTopBox, command: { name: 'TVGuide' } };
+
+    expect(roleKey('menu', { menu: { ...binding, label: 'TV guide' } }).label).toBe('TV guide');
+    expect(roleKey('menu', { menu: binding }).label).toBe('Menu');
   });
 
   it('puts a saved key over the others, for a layout that is the whole remote only', () => {
