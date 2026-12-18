@@ -201,6 +201,11 @@ export function keyTarget({ label, binding }: RemoteKey): string {
     : t('remote.key_unbound', { key: label });
 }
 
+/** Whether `name` is one of the commands the key of `role` looks for, matched as the legacy remote does. */
+export function isRoleCommand(role: KeyRole, name: string): boolean {
+  return (ROLES[role].names as readonly string[]).includes(commandKeyName(name));
+}
+
 /**
  * The legacy remote's command name match: case and punctuation ignored, `+` read as up and `-` as
  * down, so `Volume+`, `volume_up` and `VolumeUp` are one key.

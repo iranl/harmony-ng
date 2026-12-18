@@ -1127,6 +1127,15 @@ const nn: Catalog = {
     hold_auto_single: 'Som kommandoen seier (eitt trykk)',
     hold_on: 'Gjenta alltid',
     hold_off: 'Gjenta aldri',
+    keypad_keys: 'Tastane på tastaturet',
+    keypad_help:
+      'Kvar tast sender kommandoen som er endra her, elles det Knappar-steget i aktiviteten valde for fjernkontrollane, elles ein kommando funnen etter namnet.',
+    key_saved: 'endra her',
+    key_buttons_step: 'Knappar-steget',
+    key_found: 'funnen etter namn',
+    key_none: 'Ingen kommando',
+    key_reset: 'Tilbakestill til standard',
+    key_title: 'Tast: {key}',
   },
   unsaved: {
     title: 'Forkaste endringane?',

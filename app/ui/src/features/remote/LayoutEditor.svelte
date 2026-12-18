@@ -27,12 +27,15 @@
   } from '../../lib/services/remote-layouts';
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
-  import type { KeyBindings } from './keys';
-  import { defaultOnScreenKeys, onScreenSlots } from './layout';
+  import { roleKey, type KeyBindings, type KeyRole } from './keys';
+  import { defaultOnScreenKeys, EDITABLE_KEYS, onScreenSlots, savedKeypadKeys } from './layout';
   import {
+    asKey,
     editableGrid,
+    keyCell,
     moved,
     withButton,
+    withKey,
     withoutButton,
     type DefaultLayout,
     type Grid,
@@ -43,7 +46,9 @@
    * The on-screen buttons editor of a remote (docs/UI_INVENTORY.md 3.07 to 3.13, UI_DESIGN 7.3):
    * add, change, move and clear the buttons of an activity's or a device's layout, then save it to
    * the Hub, take the Hub's back, or start again from the default. The layout stays the legacy
-   * grid: the keys the keypad already has keep their place in it, unlisted, for the legacy remote.
+   * grid: the keys the keypad already has keep their place in it for the legacy remote. Where the
+   * layout is the whole remote (`fallback.keypadCell`), each of those keys can be given another
+   * command in its slot, or its default back (UI_INVENTORY 3.07, 3.08).
    */
   interface Props {
     scope: 'activity' | 'device';
@@ -52,8 +57,13 @@
     devices: readonly Device[];
     /** Every device of the Hub. */
     inventory: readonly Device[];
-    /** The keys of the keypad and More keys: a button that sends one of them is not listed. */
+    /**
+     * The keys of the keypad and More keys before the layout's own: a button that sends one of
+     * them is not listed.
+     */
     bindings: KeyBindings;
+    /** Those of `bindings` that the remotes' maps give (the Buttons step), to say where each is from. */
+    mapped?: KeyBindings;
     /** The split layout: Playback has Replay and Skip, so they are not listed (kept in the grid). */
     split?: boolean;
     fallback: DefaultLayout;
@@ -70,6 +80,7 @@
     devices,
     inventory,
     bindings,
+    mapped = {},
     split = false,
     fallback,
     http = appHubHttp,
@@ -90,16 +101,21 @@
   let dropped = $state(0);
   let loadError = $state<string | null>(null);
   let saving = $state(false);
-  let editing = $state<{ slot: number | null; opened: LayoutButton | null } | null>(null);
+  /** The button being edited, in its slot (null for a new one), or a key (`role`) in its slot. */
+  let editing = $state<{
+    slot: number | null;
+    opened: LayoutButton | null;
+    role?: KeyRole;
+  } | null>(null);
   let confirmingClose = $state(false);
 
-  const slots = $derived(
-    draft
-      ? onScreenSlots(draft, inventory, bindings, { split, keypadCell: fallback.keypadCell })
-      : [],
-  );
+  const keypadCell = $derived(fallback.keypadCell);
+  /** The keys the draft changes, which come before the others (docs/UI_DESIGN.md 7.3). */
+  const saved = $derived(draft && keypadCell ? savedKeypadKeys(draft, inventory, keypadCell) : {});
+  const keys = $derived<KeyBindings>({ ...bindings, ...saved });
+  const slots = $derived(draft ? onScreenSlots(draft, inventory, keys, { split, keypadCell }) : []);
   /** What More keys shows when no button is listed. */
-  const defaults = $derived(defaultOnScreenKeys(bindings, split).map((key) => key.label));
+  const defaults = $derived(defaultOnScreenKeys(keys, split).map((key) => key.label));
   const full = $derived(draft !== null && !draft.includes(null));
   // A grid cleaned on reading is saved clean, even when nothing else changed.
   const dirty = $derived(
@@ -179,6 +195,38 @@
     if (draft && editing) draft = withButton(draft, editing.slot, button) ?? draft;
     editing = null;
   }
+
+  /** Where a key's command comes from, in the order the remote looks (section 7.3). */
+  function keySource(role: KeyRole): string {
+    if (saved[role]) return t('remote_edit.key_saved');
+    return t(mapped[role] ? 'remote_edit.key_buttons_step' : 'remote_edit.key_found');
+  }
+
+  function keyItems(role: KeyRole): MenuItem[] {
+    return [
+      { id: 'edit', label: t('remote_edit.edit') },
+      { id: 'reset', label: t('remote_edit.key_reset'), disabled: !saved[role] },
+    ];
+  }
+
+  function onkey(role: KeyRole, slot: number, action: string): void {
+    if (!draft) return;
+    if (action === 'reset') {
+      draft = withKey(draft, slot, fallback.grid()[slot] ?? null, false) ?? draft;
+      return;
+    }
+    const own = saved[role] ? draft[slot]! : null;
+    editing = { slot, role, opened: keyCell(slot, own, keys[role], String(devices[0]?.id ?? '')) };
+  }
+
+  /** A key saved from its editor; a button in its slot moves to a free one, when there is one. */
+  function putKey(role: KeyRole, slot: number, button: LayoutButton): void {
+    editing = null;
+    if (!draft) return;
+    const next = withKey(draft, slot, asKey(button, role), slots.includes(slot));
+    if (next) draft = next;
+    else showFailure(snackbar, t('remote_edit.full'));
+  }
 </script>
 
 <section class="editor" aria-labelledby="layout-editor-title">
@@ -243,6 +291,31 @@
     {#if full}
       <p class="note">{t('remote_edit.full')}</p>
     {/if}
+    {#if keypadCell}
+      <ListGroup label={t('remote_edit.keypad_keys')}>
+        {#each EDITABLE_KEYS as [role, slot] (role)}
+          {@const key = roleKey(role, keys)}
+          <ListRow
+            title={key.label}
+            subtitle={key.binding
+              ? `${key.binding.device.name} › ${key.binding.command.name} · ${keySource(role)}`
+              : t('remote_edit.key_none')}
+            onclick={() => onkey(role, slot, 'edit')}
+          >
+            {#snippet trailing()}
+              <Menu
+                label={t('remote_edit.more', { name: key.label })}
+                items={keyItems(role)}
+                onselect={(action) => onkey(role, slot, action)}
+              >
+                {#snippet trigger()}<Icon paths={morePaths} size={20} />{/snippet}
+              </Menu>
+            {/snippet}
+          </ListRow>
+        {/each}
+      </ListGroup>
+      <p class="note">{t('remote_edit.keypad_help')}</p>
+    {/if}
     <SaveBar label={t('remote_edit.save')} {dirty} {saving} onsave={() => void save()}>
       {#snippet secondary(off)}
         <Button variant="text" disabled={off || !dirty} onclick={() => void load()}>
@@ -253,12 +326,22 @@
   {/if}
 </section>
 
-{#if editing}
+{#if editing?.role !== undefined && editing.slot !== null}
+  {@const { role, slot } = editing}
+  <SlotEditorSheet
+    button={editing.opened}
+    keyLabel={roleKey(role, keys).label}
+    {devices}
+    {inventory}
+    onsave={(button) => putKey(role, slot, button)}
+    onclose={() => (editing = null)}
+  />
+{:else if editing}
   <SlotEditorSheet
     button={editing.opened}
     {devices}
     {inventory}
-    shown={(button) => onScreenSlots([button], inventory, bindings, { split }).length > 0}
+    shown={(button) => onScreenSlots([button], inventory, keys, { split }).length > 0}
     onsave={put}
     onclose={() => (editing = null)}
   />

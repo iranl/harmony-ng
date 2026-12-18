@@ -99,6 +99,12 @@ export const LEGACY_SLOT_ROLES: ReadonlyMap<number, KeyRole> = new Map(
   CELLS.map(([slot, role]) => [slot, role]),
 );
 
+/** The caption and style the legacy default gives the key of a slot, for a cell made anew. */
+export function legacyCaption(slot: number): { label: string; variant: string } | undefined {
+  const cell = CELLS.find(([at]) => at === slot);
+  return cell && { label: cell[2], variant: cell[3] ?? '' };
+}
+
 const POWER_OFF = ['poweroff', 'systempoweroff', 'off'];
 
 /**

@@ -1114,6 +1114,15 @@ const en = {
     hold_auto_single: 'As the command says (one press)',
     hold_on: 'Always repeat',
     hold_off: 'Never repeat',
+    keypad_keys: 'Keypad keys',
+    keypad_help:
+      'Each key sends the command changed here, else what the activity’s Buttons step chose for the remotes, else a command found by its name.',
+    key_saved: 'changed here',
+    key_buttons_step: 'Buttons step',
+    key_found: 'found by name',
+    key_none: 'No command',
+    key_reset: 'Reset to default',
+    key_title: 'Key: {key}',
   },
   unsaved: {
     title: 'Discard changes?',

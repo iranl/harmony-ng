@@ -4,13 +4,14 @@ import type { Device } from '../../lib/services/types';
 import {
   commandKeyName,
   holdRepeats,
+  isRoleCommand,
   roleKey,
   type KeyBinding,
   type KeyBindings,
   type KeyRole,
   type RemoteKey,
 } from './keys';
-import { isOldActivityDefault } from './legacy-layout';
+import { isOldActivityDefault, LEGACY_SLOT_ROLES } from './legacy-layout';
 
 /**
  * The keys of the legacy default layout that the keypad and More keys do not have a place of
@@ -56,6 +57,59 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
     binding: { device, command, ...(homeAssistant && fixed !== undefined && { value: fixed }) },
     repeats: button.holdRepeat ?? holdRepeats(command, label),
   };
+}
+
+/**
+ * The keys a saved grid can change, with their slot in it (docs/UI_DESIGN.md 7.3): every key the
+ * legacy default gives a slot, in slot order, but Power (the header's ends the activity) and the
+ * default on-screen buttons, which are buttons like the others.
+ */
+export const EDITABLE_KEYS: ReadonlyMap<KeyRole, number> = new Map(
+  [...LEGACY_SLOT_ROLES]
+    .filter(([, role]) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
+    .map(([slot, role]) => [role, slot]),
+);
+
+/** The field of a cell the editor saved as a key, naming the key (a legacy remote ignores it). */
+export const KEYPAD_KEY = 'keypadKey';
+
+/**
+ * The keys a saved grid changes: a cell in a key's slot that the editor saved as that key, even
+ * one like the legacy default's (which picks devices its own way), or one that is not the
+ * default's (`keypadCell`) and sends one of the key's commands, as when the legacy remote's VOL +
+ * was given another device. Any other button there (one the legacy remote put in a key's empty
+ * slot) stays an on-screen button. A cell whose device or command is gone changes nothing.
+ */
+export function savedKeypadKeys(
+  grid: readonly (LayoutButton | null | undefined)[],
+  devices: readonly Device[],
+  keypadCell: (button: LayoutButton, slot: number) => boolean,
+): KeyBindings {
+  const keys: KeyBindings = {};
+  for (const [role, slot] of EDITABLE_KEYS) {
+    const button = grid[slot];
+    if (!button) continue;
+    const changed = !keypadCell(button, slot) && isRoleCommand(role, button.command);
+    if (button[KEYPAD_KEY] !== role && !changed) continue;
+    const binding = savedKey(button, devices)?.binding;
+    if (binding) keys[role] = binding;
+  }
+  return keys;
+}
+
+/**
+ * The keys with those the saved grid changes over them, for a layout that is the whole remote
+ * (given `keypadCell`); the keys as they are otherwise.
+ */
+export function withSavedKeys(
+  bindings: KeyBindings,
+  grid: readonly (LayoutButton | null | undefined)[] | undefined,
+  devices: readonly Device[],
+  keypadCell?: (button: LayoutButton, slot: number) => boolean,
+): KeyBindings {
+  return keypadCell && grid
+    ? { ...bindings, ...savedKeypadKeys(grid, devices, keypadCell) }
+    : bindings;
 }
 
 /**
