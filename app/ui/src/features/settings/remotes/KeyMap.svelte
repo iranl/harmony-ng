@@ -253,6 +253,67 @@
 </script>
 
 <div class="columns">
+  <!-- What the page edits: above the remote, or beside it on a wide window. -->
+  <div class="context">
+    <ButtonMapContext
+      bind:scope
+      bind:activityId
+      bind:deviceId
+      bind:layer
+      activities={startableActivities(activities)}
+      devices={[...devices]}
+      {layerNames}
+      {screenless}
+      oncreatelayer={createLayer}
+      onrenamelayer={(name) => {
+        map = withRenamedLayer(map, layer, name);
+        layer = name;
+      }}
+      ondeletelayer={() => (map = withoutLayer(map, layer))}
+    />
+    {#if layerError}
+      <p class="error" role="alert">{layerError}</p>
+    {/if}
+
+    <div class="presets">
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={noLayer}
+        onclick={() => (preset = 'navigation')}
+      >
+        {t('remote_map.preset_navigation')}
+      </Button>
+      {#if numbersEditable}
+        <Button size="small" variant="outlined" onclick={() => (preset = 'numbers')}>
+          {t('remote_map.preset_numbers')}
+        </Button>
+      {/if}
+    </div>
+
+    <p class="live" aria-live="polite">
+      {#if lastPressed}
+        {t('remote_map.live_last', { key: lastPressed })}
+      {:else if remote?.active}
+        {t('remote_map.live_hint')}
+      {/if}
+    </p>
+  </div>
+  <div class="picture">
+    <RemoteKeysView
+      {model}
+      {headless}
+      {at}
+      keys={keyState}
+      {selected}
+      onselect={select}
+      pressed={live.pressed}
+      {gesturesMissing}
+      numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
+      numpadDisabled={Boolean(activityOption('numpadDisabled'))}
+      numpadDevice={String(activityOption('numpadDevice') ?? '')}
+      onnumpad={(name, value) => (map = withActivityKey(map, activityId, name, value || null))}
+      {http}
       {activities}
       {devices}
       remoteMap={map}

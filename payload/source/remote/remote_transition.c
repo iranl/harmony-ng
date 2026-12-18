@@ -171,6 +171,11 @@ static bool same_page(screen_place_t a, screen_place_t b) {
 }
 
 transition_t transition_between(screen_place_t from, screen_place_t to) {
+    if (from.overlay || to.overlay || same_page(from, to)) return TRANSITION_NONE;
+    if (from.switching != to.switching) return to.switching ? TRANSITION_REVEAL : TRANSITION_ARRIVE;
+    if (from.menu != to.menu) return TRANSITION_FADE;
+    if (from.section == SECTION_HOME && to.section == SECTION_DEVICES && to.depth > 0)
+        return TRANSITION_PUSH; /* commands opened from the activity */
     if (from.section == SECTION_HOME && to.section == SECTION_HOME) {
         if (to.id == VIEW_GESTURES) return TRANSITION_RISE;
         if (from.id == VIEW_GESTURES) return TRANSITION_LOWER;
