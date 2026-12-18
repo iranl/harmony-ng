@@ -54,6 +54,12 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 tar = { version = "0.4.45", default-features = false }
 ureq = { version = "3.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 
+# USB: the HID API of Windows and macOS through hidapi (its pure-Rust Windows
+# backend); on Linux, usbfs through nusb, since the kernel ignores the Harmony
+# HID range and gives these devices no hidraw node.
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+nusb = "0.2"
+
 # The graphical installer (installer/src-tauri): Tauri 2 and its file dialog and opener plugins.
 tauri = "2.13"
 tauri-build = "2.8"
