@@ -669,7 +669,12 @@ TIME64_POINTER = {"ota4-time64": "ota4", "ota-beta-time64": "ota-beta"}
 
 
 def publish_time64_pointer(version: str, remote_url: str, branch: str):
-    """After a v4-time64 release reached `branch`: VERSION_TIME64 onto its v4 branch."""
+    """After a v4-time64 release reached `branch`: VERSION_TIME64 onto its v4 branch. Not
+    newer-only, unlike VERSION_V4: it must name the release its time64 branch holds, as it is
+    written only right after that branch was pushed (or on a re-run of the same version).
+    update.sh check offers the pointer's version, and on the beta channel follows the branch
+    whose pointer is newer: a pointer left above a lowered branch would offer a release that is
+    not there, or lead a Hub past a newer one on the other branch."""
     if branch in TIME64_POINTER:
         publish_pointer(version, remote_url, TIME64_POINTER[branch], ("VERSION_TIME64",))
 
@@ -730,15 +735,15 @@ def check_ota_branch(version: str, branch: str, platform: str = "v4") -> None:
         raise SystemExit(f"[-] v{version} is no v4 release: not on ota4.")
 
 
-def publish_pointers(args, ver: str, crossing: bool):
+def publish_pointers(args, ver: str, crossing: bool, removed: bool = False):
     """After the release reached args.branch (or is there already, a re-run): VERSION_TIME64 onto
-    the v4 branch for a v4-time64 release, or off it when crossing is off (main() removes it before
-    the release push already: this repeats it for a re-run), then VERSION_V4 onto the v3 branch
-    for a stable v4 release (--v4-pointer-branch). A failed VERSION_V4 push leaves the crossing
-    as chosen."""
+    the v4 branch for a v4-time64 release, or off it when crossing is off (removed: main() did
+    that before the release push already; a re-run does it here), then VERSION_V4 onto the v3
+    branch for a stable v4 release (--v4-pointer-branch). A failed VERSION_V4 push leaves the
+    crossing as chosen."""
     if crossing:
         publish_time64_pointer(ver, args.remote, args.branch)
-    else:
+    elif not removed:
         remove_time64_pointer(ver, args.remote, args.branch)
     if args.v4_pointer_branch and major_of(ver) >= 4 and args.branch in V4_POINTER_SOURCES:
         publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
@@ -825,7 +830,7 @@ def main():
             remove_time64_pointer(ver, args.remote, args.branch)
         push_to_ota_branch(STAGING_DIR, ver, remote_url=args.remote or None, branch=args.branch)
         if args.remote:
-            publish_pointers(args, ver, crossing)
+            publish_pointers(args, ver, crossing, removed=not crossing)
 
 if __name__ == "__main__":
     main()

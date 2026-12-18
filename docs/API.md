@@ -1009,7 +1009,9 @@ system. So programs, root file system and remote image change together, once, by
   4.0.0 beta-2 or older never reads it (its `hub_util` would refuse such a release anyway).
   Without `crossing` (the default) the release removes `VERSION_TIME64` there: Hubs on
   `v4-time64` install it online; Hubs on `v4` find it on none of their branches, and
-  `update.sh apply` refuses it, so they move with the release bundle. (A Hub that cannot read its
+  `update.sh apply` refuses it, so they move with the release bundle. The choice is per release:
+  a later release made without `crossing` withdraws it again, so v4 Hubs that have not crossed
+  yet lose the online path; tick it on every release that should keep it. (A Hub that cannot read its
   branch but reaches the GitHub API reports the latest release from there as available; `apply`
   still installs nothing.) Removed, not left at an older release: the pointer is compared with
   what the v4 branch holds (`ota4`: 3.1.0), so on the stable channel a pointer to 4.0.0 still

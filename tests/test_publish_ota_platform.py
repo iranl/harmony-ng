@@ -322,7 +322,10 @@ class Time64Branches(unittest.TestCase):
         self.seed("ota", "3.1.2")
         self.seed("ota4", "3.1.0", VERSION_TIME64="4.0.0")
         self.seed("ota-beta", "4.0.0", VERSION_TIME64="4.0.0")
-        tb = self.release("4.0.1", "--channel", "beta")
+        removal = mock.patch.object(publish_ota, "remove_time64_pointer", wraps=publish_ota.remove_time64_pointer)
+        with removal as removed:
+            tb = self.release("4.0.1", "--channel", "beta")
+        self.assertEqual(removed.call_count, 1, "removed once, before the release push")
         self.assertEqual(publish_ota.branch_version(str(self.bare), "ota-beta-time64"), "4.0.1")
         self.assertEqual(self.show("ota-beta:VERSION_TIME64"), "", "no crossing on beta: pointer removed")
         self.assertEqual(publish_ota.branch_version(str(self.bare), "ota-beta"), "4.0.0", "the rest stays")
@@ -330,7 +333,9 @@ class Time64Branches(unittest.TestCase):
         rel = json.loads(self.show("ota-beta-time64:release.json"))
         self.assertIs(rel["crossing"], False)
         self.assertEqual(rel["channel"], "beta")
-        self.promote(tb)
+        with removal as removed:
+            self.promote(tb)
+        self.assertEqual(removed.call_count, 1)
         self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.0.1")
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "", "the promotion keeps the choice")
         self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4"), "3.1.0", "the rest stays")
@@ -444,6 +449,12 @@ class Time64Branches(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.release("4.0.2", "--crossing", "--v4-pointer-branch", "ota")
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.2")
+        # it names what its time64 branch holds, also when that is lower (not newer-only):
+        # update.sh check offers the pointer's version
+        publish_ota.publish_pointer("4.2.0", str(self.bare), "ota4", ("VERSION_TIME64",))
+        self.release("4.0.3", "--crossing")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.3")
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.0.3")
 
     def test_beta_of_a_time64_build(self):
         self.seed("ota-beta", "4.0.1")

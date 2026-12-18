@@ -35,7 +35,7 @@ on:
         default: false
         type: boolean
       crossing:
-        description: 'Hubs on the v4 platform (the 4.0.0 betas) also get this release online (VERSION_TIME64 on ota4 or ota-beta). Off: VERSION_TIME64 is removed and they move with the release bundle. Hubs on v4-time64 install it online either way'
+        description: 'Hubs on the v4 platform (the 4.0.0 betas) also get this release online (VERSION_TIME64 on ota4 or ota-beta). Off: VERSION_TIME64 is removed and they move with the release bundle. Chosen per release: a later release without it withdraws the crossing again. Hubs on v4-time64 install it online either way'
         required: false
         default: false
         type: boolean
@@ -710,11 +710,11 @@ jobs:
           cp -f artifacts/kernel6-images/kbuild-id build/output/kernel6/
           # v4 (Linux 6.18) releases go to ota4 and point v3 Hubs at them (VERSION_V4 on ota); v4
           # pre-releases and drafts go to ota-beta, without the pointer. A v4-time64 build goes to
-          # ota4-time64 or ota-beta-time64 and writes VERSION_TIME64 onto ota4 or ota-beta (v4 Hubs
-          # cross from there) only with the crossing input: without it the pointer is removed, and
-          # the staging keeps that choice for release-promote.yml,
-          # and a full one VERSION_V4 onto ota: publish_ota.py picks the branch by the build's
-          # platform. Never ota itself from this tree (prepare-version refuses a 3.x version already)
+          # ota4-time64 or ota-beta-time64, and a full one also writes VERSION_V4 onto ota. With the
+          # crossing input it writes VERSION_TIME64 onto ota4 or ota-beta (v4 Hubs cross from
+          # there); without it that pointer is removed, and the staging keeps the choice for
+          # release-promote.yml. publish_ota.py picks the branch by the build's platform. Never ota
+          # itself from this tree (prepare-version refuses a 3.x version already)
           case "${VERSION#v}" in
             [4-9].*|[1-9][0-9]*.*) ;;
             *) echo "::error::v${VERSION#v} is not a v4 release: not published"; exit 1 ;;
