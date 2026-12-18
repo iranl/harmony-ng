@@ -391,20 +391,33 @@ static int restore_part(const char *name, struct flash_part *part, int dry, int 
     return -1;
 }
 
-/* every JFFS2 mount read-only; 0 when all of them are */
+/* every overlay mount read-only first, then every jffs2 mount read-only. On 6.18, / is an
+ * overlayfs with upperdir=/overlay/upper and returns EBUSY on remount,ro (holding mnt_want_write
+ * on /overlay and /cache); when overlay is present, EBUSY on jffs2 is warned instead of fatal. */
 static int restore_remount_ro(void) {
+    static const char *const types[] = { "overlay", "jffs2" };
     char line[256], src[96], dir[128], type[32];
-    int rc = 0;
-    FILE *f = fopen("/proc/mounts", "r");
-    if (!f) return -1;
-    while (fgets(line, sizeof(line), f)) {
-        if (sscanf(line, "%95s %127s %31s", src, dir, type) != 3 || strcmp(type, "jffs2") != 0) continue;
-        if (mount(NULL, dir, NULL, MS_REMOUNT | MS_RDONLY, NULL) != 0) {
-            fprintf(stderr, "restore: cannot make %s read-only: %s\n", dir, strerror(errno));
-            rc = -1;
+    int rc = 0, has_overlay = 0;
+    for (int i = 0; i < 2; i++) {
+        FILE *f = fopen("/proc/mounts", "r");
+        if (!f) return -1;
+        while (fgets(line, sizeof(line), f)) {
+            if (sscanf(line, "%95s %127s %31s", src, dir, type) != 3 ||
+                strcmp(type, types[i]) != 0)
+                continue;
+            if (i == 0) has_overlay = 1;
+            if (mount(NULL, dir, NULL, MS_REMOUNT | MS_RDONLY, NULL) != 0) {
+                if (i == 0 && errno == EBUSY) continue;
+                if (i == 1 && has_overlay && errno == EBUSY) {
+                    fprintf(stderr, "restore: %s stayed rw (overlayfs); continuing\n", dir);
+                    continue;
+                }
+                fprintf(stderr, "restore: cannot make %s read-only: %s\n", dir, strerror(errno));
+                rc = -1;
+            }
         }
+        fclose(f);
     }
-    fclose(f);
     return rc;
 }
 

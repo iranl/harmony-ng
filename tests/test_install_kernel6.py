@@ -1088,6 +1088,49 @@ class RollbackWait(unittest.TestCase):
         self.assertLess(t[0], 60 + 600 + 20)
         self.assertIn("did not restart", str(ctx.exception))
 
+    def test_alt_hub_answers_stock_after_usb_reboot(self):
+        import contextlib
+        import io
+        n = [0]
+
+        class UsbHub:
+            host = "192.168.7.1"
+
+            def reachable(self):
+                return n[0] == 0
+
+            def run(self, remote, check=True, timeout=600):
+                n[0] += 1
+                return "state=run\nrel=6.18.65-harmony\nwrote=1\nlast=restore: writing root\n"
+
+        class WifiHub:
+            host = "10.234.234.96"
+
+            def reachable(self):
+                return n[0] > 0
+
+            def run(self, remote, check=True, timeout=600):
+                return "state=gone\nrel=2.6.31-g89d565c\nnolog=1\n"
+
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rk.wait_restore(UsbHub(), "123", "b", sleep=sleep, now=lambda: t[0], alt_hubs=[WifiHub()])
+        self.assertIn("2.6.31-g89d565c (at 10.234.234.96)", out.getvalue())
+
+    def test_hub_ips_filters_self_and_loopback(self):
+        class Hub:
+            host = "192.168.7.1"
+
+            def run(self, remote, check=False, timeout=600):
+                return "127.0.0.1\n192.168.7.1\n10.234.234.96\n10.234.234.96\n"
+
+        self.assertEqual(rk.hub_ips(Hub()), ["10.234.234.96"])
+
 
 class DatacacheImage(unittest.TestCase):
     def test_backup_and_factory_fresh(self):
@@ -1103,6 +1146,84 @@ class DatacacheImage(unittest.TestCase):
             (bk / "cache.bin").write_bytes(b"C")
             with self.assertRaises(SystemExit):
                 rk.datacache_image(bk, False)
+
+
+class StageImages(unittest.TestCase):
+    def _run_stage(self, tmp_free_kb, data_free_kb):
+        class Hub:
+            def __init__(self):
+                self.pushed = []
+                self.cmds = []
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if "df -k '/tmp'" in remote:
+                    return f"{tmp_free_kb}\n"
+                if "df -k '/data'" in remote:
+                    return f"{data_free_kb}\n"
+                return ""
+
+            def push(self, local, remote):
+                self.pushed.append(remote)
+
+        hub = Hub()
+        with tempfile.TemporaryDirectory() as d:
+            hu = pathlib.Path(d) / "hub_util"
+            hu.write_bytes(b"U" * 200_000)
+            imgs = rk.stage_images(hub, hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760)
+        return imgs, hub.pushed, hub.cmds
+
+    def test_large_tmp_stages_all_in_tmp(self):
+        imgs, pushed, _ = self._run_stage(30000, 8000)
+        self.assertEqual(imgs, "/tmp/rb/kernels.bin /tmp/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/tmp/rb/kernels.bin", "/tmp/rb/root.bin"
+        ])
+
+    def test_small_tmp_32mb_hub_stages_kernels_and_root_on_data(self):
+        imgs, pushed, cmds = self._run_stage(13964, 8000)
+        self.assertEqual(imgs, "/data/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertTrue(any("mkdir -p /data/rb" in c for c in cmds))
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/data/rb/kernels.bin", "/data/rb/root.bin"
+        ])
+
+    def test_small_tmp_and_full_data_raises(self):
+        with self.assertRaises(SystemExit):
+            self._run_stage(13964, 1000)
+
+    def test_small_tmp_frees_redeployable_on_data(self):
+        class Hub:
+            def __init__(self):
+                self.pushed = []
+                self.data_free = 4080
+
+            def run(self, remote, check=True, timeout=600):
+                if "df -k '/tmp'" in remote:
+                    return "13948\n"
+                if "df -k '/data'" in remote:
+                    return f"{self.data_free}\n"
+                if "rm -rf '/data/harmony/www'" in remote:
+                    self.data_free += 3000
+                return ""
+
+            def push(self, local, remote):
+                self.pushed.append(remote)
+
+        hub = Hub()
+        with tempfile.TemporaryDirectory() as d:
+            hu = pathlib.Path(d) / "hub_util"
+            hu.write_bytes(b"U" * 200_000)
+            imgs = rk.stage_images(hub, hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760)
+        self.assertEqual(imgs, "/data/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertGreaterEqual(hub.data_free, 6528)
+
+    def test_small_tmp_splits_kernels_to_tmp_when_data_still_tight(self):
+        imgs, pushed, _ = self._run_stage(13944, 4920)
+        self.assertEqual(imgs, "/tmp/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/tmp/rb/kernels.bin", "/data/rb/root.bin"
+        ])
 
 
 class ConfirmPrompt(unittest.TestCase):
