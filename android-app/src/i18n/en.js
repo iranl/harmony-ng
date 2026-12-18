@@ -2336,6 +2336,8 @@ export default {
     "dev_inputs_add": "+ Add Input",
     "dev_inputs_name_ph": "Name (e.g. HDMI 1)",
     "dev_inputs_cmd_choose": "Command...",
+    "dev_inputs_cmd_macro": "{name} (sequence)",
+    "dev_inputs_hint_macro": "An input reached by several commands (InputTuner, then InputFM) names a sequence of the device: create it with {button}.",
     "dev_inputs_remove": "Remove input",
     "dev_inputs_none": "No inputs",
     "dev_inputs_err_name": "Input {n}: a name is 1 to 63 bytes, without control characters",

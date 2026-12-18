@@ -2336,6 +2336,8 @@ export default {
     "dev_inputs_add": "+ Legg til inngang",
     "dev_inputs_name_ph": "Namn (t.d. HDMI 1)",
     "dev_inputs_cmd_choose": "Kommando...",
+    "dev_inputs_cmd_macro": "{name} (sekvens)",
+    "dev_inputs_hint_macro": "Ein inngang som treng fleire kommandoar (InputTuner, så InputFM) peikar på ein sekvens for eininga: lag han med {button}.",
     "dev_inputs_remove": "Fjern inngang",
     "dev_inputs_none": "Ingen inngangar",
     "dev_inputs_err_name": "Inngang {n}: eit namn er 1 til 63 byte, utan kontrollteikn",

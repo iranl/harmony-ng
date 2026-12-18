@@ -1100,7 +1100,9 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ],
   "fr": [
     "setup_empty_map",
@@ -2199,7 +2201,9 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ],
   "nl": [
     "setup_empty_map",
@@ -3301,7 +3305,9 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ],
   "es": [
     "setup_empty_map",
@@ -4403,7 +4409,9 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ],
   "it": [
     "setup_empty_map",
@@ -5505,7 +5513,9 @@
     "wifi_country_saving",
     "wifi_country_saved",
     "new_app",
-    "new_app_title"
+    "new_app_title",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ],
   "nb": [
     "setup_empty_map",
@@ -7850,7 +7860,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ],
   "nn": [
     "setup_empty_map",
@@ -10195,6 +10207,8 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "dev_inputs_cmd_macro",
+    "dev_inputs_hint_macro"
   ]
 }
