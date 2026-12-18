@@ -67,8 +67,9 @@ in API.md, section 1.11.
 
 **The MQTT transport is gone.** Up to its release 0.1.12 the integration could also reach the Hub
 through the broker. Release 0.1.13 removed that transport, as decided in discussion #351: one path
-to build and test, and the coming bridge (roadmap 4.3, [API.md
-12](API.md#12-home-assistant-bridge-proposed-roadmap-43)) needs the WebSocket. Entries set up on
+to build and test, and the bridge (roadmap 4.3, [API.md
+12](API.md#12-home-assistant-bridge-proposed-roadmap-43)), which the Hub announces with the
+`ha_bridge` capability, needs the WebSocket. Entries set up on
 MQTT moved to the API automatically, with the same entities. The Hub's own MQTT (section 2) is not
 affected.
 
