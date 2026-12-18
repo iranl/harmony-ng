@@ -624,6 +624,9 @@ static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, cons
  * Logitech 24 Bit tokens are about 300 characters) */
 #define IR_GROUP_MAX_CHARS 1024
 
+/* Protocols the hand-written NEC encoder below is meant for: a name with "NEC" in it that the
+ * table does not hold (is_hand_protocol). Toshiba 32 Bit, which irdb.js writes for NEC, Samsung32
+ * and Pioneer codes, goes to the table. */
 static int is_nec_family(const char *proto) {
     for (const char *p = proto; p[0] && p[1] && p[2]; p++) {
         if (toupper((unsigned char)p[0]) == 'N' && toupper((unsigned char)p[1]) == 'E' &&
