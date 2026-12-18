@@ -628,7 +628,8 @@ def main() -> None:
     # the stop, a restarted remote_ui cannot open it and the board would reset a few seconds
     # later, so reboot cleanly instead.
     stop_cmd = (
-        "if [ -x /data/init.sh ]; then /data/init.sh stop 2>/dev/null || true; "
+        # killall watchdog: the BusyBox feeder rcS starts on 6.18 while no remote_ui runs
+        "if [ -x /data/init.sh ]; then /data/init.sh stop 2>/dev/null || true; killall -9 watchdog 2>/dev/null || true; "
         "else killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui elite_ui codex_elite hal luaworks luadraws lua luajit luajit-2.0.0-beta10 watchdog usbhid 2>/dev/null || true; fi; "
         "sleep 1; "
     )
