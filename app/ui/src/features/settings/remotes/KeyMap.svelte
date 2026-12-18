@@ -451,15 +451,15 @@
 
   /*
    * Wide: the remote, narrower, on the left from the top; the controls and the selected key on the
-   * right, both in view without scrolling.
+   * right, both in view without scrolling. From 900 px rather than the shell's 840 px expanded
+   * class: the navigation rail takes some of the width the two columns need.
    */
   @media (min-width: 900px) {
     .columns {
       grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
       grid-template-areas:
         'picture context'
-        'picture side'
-        'typing typing';
+        'picture side';
       grid-template-rows: auto 1fr;
     }
 
@@ -477,9 +477,9 @@
       grid-area: side;
     }
 
-    /* A Smart Keyboard's typing keys: too many for the remote's column. */
+    /* A Smart Keyboard's typing keys, too many for the remote's column: a row of their own. */
     .typing {
-      grid-area: typing;
+      grid-column: 1 / -1;
     }
   }
 

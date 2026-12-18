@@ -82,6 +82,11 @@ test('puts the remote picture beside the key map’s controls and key on a deskt
     const { y, height } = await box(control);
     expect(y + height).toBeLessThan(saveBar.y);
   }
+  // No empty row, and so no row gap, under the two columns of a remote without typing keys.
+  const rows = await page
+    .locator('.columns')
+    .evaluate((grid) => getComputedStyle(grid).gridTemplateRows.split(' ').length);
+  expect(rows).toBe(2);
 });
 
 test('keeps the key map’s controls above the remote picture on a phone, 16 px apart', async ({

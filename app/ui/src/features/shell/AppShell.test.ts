@@ -204,18 +204,21 @@ describe('AppShell', () => {
   it('wraps the activity bar on expanded screens only', async () => {
     setWidth(1024);
     const { control, stop } = activityHarness();
-    render(AppShell, {
-      hub: createHub('connected'),
-      session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
-      dryRun: new DryRunState(fakeSettingsHttp(false) as unknown as DryRunHttp),
-      activities: control,
-    });
-    const banner = await screen.findByRole('region', { name: 'Activities' });
+    try {
+      render(AppShell, {
+        hub: createHub('connected'),
+        session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
+        dryRun: new DryRunState(fakeSettingsHttp(false) as unknown as DryRunHttp),
+        activities: control,
+      });
+      const banner = await screen.findByRole('region', { name: 'Activities' });
 
-    expect(within(banner).getByRole('list')).toHaveClass('wrap');
-    setWidth(700);
-    await waitFor(() => expect(within(banner).getByRole('list')).not.toHaveClass('wrap'));
-    stop();
+      expect(within(banner).getByRole('list')).toHaveClass('wrap');
+      setWidth(700);
+      await waitFor(() => expect(within(banner).getByRole('list')).not.toHaveClass('wrap'));
+    } finally {
+      stop();
+    }
   });
 
   it('keeps the bottom bar on medium screens', async () => {
