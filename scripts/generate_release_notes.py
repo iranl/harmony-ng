@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from package_installer import TARGETS  # noqa: E402
 
 
 def run_git(args, cwd=REPO_ROOT):
@@ -124,9 +126,36 @@ def categorize_commits(commits):
     return categories
 
 
+def install_block(tag, repo_slug):
+    """Where to start: the installer app of each system (.github/workflows/installer-app.yml), then
+    the command line."""
+    download = f"https://github.com/{repo_slug}/releases/download/{tag}"
+    guide = f"https://github.com/{repo_slug}/blob/{tag}/docs/FIRST_INSTALL_HUB.md"
+    lines = [
+        "#### Install",
+        "The installer app installs Harmony-NG on a Hub: download the archive of your system, unpack it and "
+        "open the app. Nothing else to install: it brings its own Python.",
+        "",
+        "| System | Download |",
+        "| :--- | :--- |",
+    ]
+    for target in TARGETS.values():
+        name = target.folder(tag) + target.archive_suffix
+        lines.append(f"| {target.title} | [{name}]({download}/{name}) |")
+    lines += [
+        "",
+        f"The app is not signed: see [the installer app]({guide}#the-installer-app) for how to open it the first "
+        "time. From the command line, `harmony-hub-*` and `harmony-remote-*` hold the same tools "
+        f"([one command]({guide}#one-command)).",
+        "",
+    ]
+    return lines
+
+
 def generate_markdown(version, prev_tag, categories, repo_slug):
     norm_version = version.lstrip("v")
     lines = [f"### Harmony-NG Release v{norm_version}\n"]
+    lines += install_block("v" + norm_version, repo_slug)
 
     has_any = False
     for cat_name, items in categories.items():

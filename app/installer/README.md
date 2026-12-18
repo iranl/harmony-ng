@@ -5,8 +5,9 @@ A small desktop app that installs Harmony-NG on a Harmony Hub, one step per scre
 (as sheets), how the install ended, and a debug log of what it sends and what the Hub answers. Tauri 2 for the shell, Svelte 5 for the window, in the web
 app's theme.
 
-Not part of the release yet: the next step packages it with the release bundle and a Python of its
-own. Until then it uses the computer's Python (3.13 or newer, as the other host tools).
+Each release ships it as one portable archive per system, with a Python of its own (see "Portable
+archives" below). Run from a checkout, it uses the computer's Python (3.13 or newer, as the other
+host tools).
 
 ## Layout
 
@@ -18,7 +19,7 @@ own. Until then it uses the computer's Python (3.13 or newer, as the other host 
 | `src-tauri/src/contract.rs` | The events of `install_hub.py --json` (contract version 1) and the answers to its prompts.                                                                                              |
 | `src-tauri/src/runner.rs`   | Starts the script, reads its lines, writes answers, stops it. The `Installer` trait is the boundary: hng-core can take the script's place behind it.                                    |
 | `src-tauri/src/session.rs`  | The prompts waiting for an answer and the last 5,000 log lines, for Export log; never the value of a secret.                                                                            |
-| `src-tauri/src/locate.rs`   | Finds `install_hub.py` where a bundle puts it (beside the app, one folder up, beside a macOS `.app` or an AppImage) and a Python 3.13 or newer.                                         |
+| `src-tauri/src/locate.rs`   | Finds `install_hub.py` where a bundle puts it (in the macOS app, beside the app, one folder up, beside a `.app` or an AppImage) and Python 3.13+, the bundle's `python/` first.         |
 | `tests/fake_install_hub.py` | A stand-in for the script that plays scenarios; it touches nothing.                                                                                                                     |
 
 The window imports `app/ui`'s design tokens, components, icons and i18n through the `@ui` alias
@@ -29,7 +30,7 @@ The window imports `app/ui`'s design tokens, components, icons and i18n through 
 ```sh
 npm ci --prefix ../ui && npm ci
 npm run check && npm run lint && npm run i18n:check && npm test
-npx tauri build --bundles app      # deb,appimage on Linux, nsis on Windows
+npx tauri build --bundles app      # appimage on Linux, --no-bundle on Windows
 ```
 
 Rust, from `app/`:
@@ -41,6 +42,33 @@ cargo clippy -p hng-installer --all-targets -- -D warnings
 
 On Linux, Tauri needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` and
 `libayatana-appindicator3-dev`.
+
+## Portable archives
+
+`.github/workflows/installer-app.yml` builds the app on each system and packs it with
+`scripts/package_installer.py`; `release.yml` calls it with the release bundles and publishes the
+archives. Each holds one folder, `harmony-ng-installer-v<version>-<system>/`:
+
+| System        | Archive   | The app                         | Where the files are                          |
+| ------------- | --------- | ------------------------------- | -------------------------------------------- |
+| `windows-x64` | `.zip`    | `Harmony-NG-Installer.exe`      | beside it                                    |
+| `macos-arm64` | `.zip`    | `Harmony-NG Installer.app`      | in the app, `Contents/Resources/harmony-ng/` |
+| `macos-x64`   | `.zip`    | `Harmony-NG Installer.app`      | in the app, `Contents/Resources/harmony-ng/` |
+| `linux-x64`   | `.tar.gz` | `Harmony-NG-Installer.AppImage` | beside it                                    |
+
+The files are the Hub release bundle as it is (`tools/`, `bin/`, `www/`, `kernel6/`, `deploy_hub.py`…),
+the remote release bundle as it is in `remote/` (`deploy_remote.py`, `bin/`, `tools/`…), so that
+`tools/install_hub.py` and `remote/deploy_remote.py` run from it unchanged, and `python/`: CPython
+from [python-build-standalone](https://github.com/astral-sh/python-build-standalone), pinned by
+version and SHA-256 in the packaging script, without IDLE, Tk, pip, the headers and the test suite
+(`python/SOURCE.txt` names the archive and the licences). On macOS the files are inside the app
+because Gatekeeper starts an app from a download in a random read-only copy of it (App
+Translocation), without what lies beside it; the app is signed again ad hoc after they are added.
+
+Nothing is signed with a certificate: the Hub guide (`docs/FIRST_INSTALL_HUB.md`, "The installer
+app") says how to open it the first time. Pull requests build the archives with the repository's
+`tools/` and `remote/` in place of the release bundles (artifacts `installer-<system>`), and each
+job unpacks its archive and starts both scripts with the bundled Python.
 
 ## Trying it without a Hub
 
