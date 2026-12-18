@@ -388,6 +388,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
     ├── factory_reset.py    # Revert to stock: runs the device's factory_reset.sh
     ├── harmony_firmware.py # SUS firmware check, download, flasher & icon extractor
     ├── harmony_hid.py      # USB HID client for Hub and touchscreen remotes
+    ├── hub_discovery.py    # Finds the Hubs on the network: Harmony-NG (mDNS), stock (SSDP)
     ├── install_hub.py      # One-command install: root, stock backup, Linux 6.18, deploy, check
     ├── install_kernel6.py  # Automated transition to Linux 6.18 LTS system
     ├── rollback_kernel6.py # Rollback tool from Linux 6.18 LTS back to stock firmware

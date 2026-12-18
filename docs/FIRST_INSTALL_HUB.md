@@ -40,7 +40,8 @@ The command line below stays the reference: the same script, with all its option
 With the prerequisites of section 1 in place, `tools/install_hub.py` runs the whole install from the release bundle or the repository:
 
 ```bash
-python tools/install_hub.py                          # asks how the Hub is connected
+python tools/install_hub.py                          # offers the Hubs on the network, else asks how it is connected
+python tools/install_hub.py --discover               # lists the Hubs on the network and changes nothing
 python tools/install_hub.py --wifi-ssid "YourNetwork"  # sets the Hub's Wi-Fi over USB; asks for the password
 python tools/install_hub.py --method lan --hub-ip <YOUR_HUB_IP>   # Pro 2400, or a Hub USB does not see
 ```
@@ -48,6 +49,7 @@ python tools/install_hub.py --method lan --hub-ip <YOUR_HUB_IP>   # Pro 2400, or
 It runs the tools of the manual steps below, one after the other: `root_hub_usb.py` (or `root_hub_lan.py <ip> --no-shell`), which roots the Hub and takes the stock backup; `--backup-only` when that backup is missing; `install_kernel6.py <ip> --no-deploy --yes` after it asks whether the Hub is on battery-backed power; `deploy_hub.py <ip> --skip-kernel-check`; then it checks that `hub_daemon` runs and that the web UI answers on port 8089, and prints its address.
 
 - Nothing more is written to the Hub until a stock backup taken in this run opens as a tar with entries. When there is none, it stops. A Hub rooted earlier keeps the stock backup taken then, and a Hub that already runs Harmony-NG 3.x is no longer stock: no new backup is taken (a warning says when the folder has none).
+- Without `--hub-ip` or `--method` it first looks for the Hubs on the network for about 2 seconds (`tools/hub_discovery.py`): a Hub on Harmony-NG answers mDNS (`_harmony-ng._tcp`, unless `mdns_enabled` is off), a stock Hub answers SSDP and its local API on port 8088. Each one found is offered before USB and the network: a Harmony-NG Hub is updated over the network (offered first when it is the only one), a stock Hub is installed at its address (USB or the network is asked next). A Harmony-NG Hub where root does not log in over SSH (another computer installed it, with its own key) stops with a hint, as the root tools would refuse it. Both answer only on the computer's own network: a Hub behind a router, or on another VLAN, is not found; give its `--hub-ip`. The app shows the same list on its start screen.
 - Run it again after any stop, with the `--hub-ip` the hint names: a Hub that answers over SSH is inspected, and the steps it has done (Wi-Fi, root, stock backup, an unchanged 6.18 system) are skipped. The deploy runs again: it only uploads what changed, but it restarts the services.
 - A changed SSH host key stops it until you answer; `--yes` does not answer that question.
 - The Wi-Fi password is only asked (or read from the GUI's answer), never taken from the command line.
