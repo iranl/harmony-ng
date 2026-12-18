@@ -744,6 +744,11 @@ class HubDeployer:
             return True
         # a stage left by a cut connection goes first: its room counts
         reply = self.run_ssh(f"rm -rf '{WWW_STAGE}'; a=$( {df_cmd(WWW_ROOT)} ); echo \"${{a:-unknown unknown}} 0\"")
+        if reply.returncode == self.SSH_FAILED:
+            print("    [-] Web UI: the Hub did not answer, nothing was sent: the Hub keeps its old web UI. "
+                  "Deploy again.", file=sys.stderr)
+            self.deploy_failures.append(f"{WWW_ROOT}/ (no answer)")
+            return False
         avail_kb, _ = parse_space_reply(reply.stdout)
         need_kb = size_kb + FLASH_HEADROOM_KB
         if avail_kb is not None and avail_kb < need_kb:
@@ -770,7 +775,8 @@ class HubDeployer:
     def stream_webui_archive(self, changes: list[tuple[pathlib.Path, str, str]], moves: str) -> str:
         """Run webui_install_cmd on the Hub with a tar of the changes (webui_changes) and of moves
         written straight into its stdin: nothing held in memory here, and the Hub unpacks it as it
-        comes. Returns the Hub's status word, "" when there is none (the connection was lost)."""
+        comes. Returns the Hub's status word, the last line it printed (a shell start file may
+        print before it), "" when there is none (the connection was lost)."""
         # the time of the upload, as an scp copy has: the Hub's web server sees a new page by it
         mtime = int(time.time())
 
@@ -792,7 +798,8 @@ class HubDeployer:
         except OSError:
             pass   # the Hub stopped reading (or the connection was lost): its answer says which
         out = proc.communicate()[0]
-        return out.decode(errors="replace").strip()
+        lines = out.decode(errors="replace").strip().splitlines()
+        return lines[-1].strip() if lines else ""
 
     def deploy_webui_per_file(self, files: list[pathlib.Path]) -> bool:
         """Upload the web UI file by file: the assets, then the pages, then the purge of the old

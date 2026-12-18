@@ -275,6 +275,21 @@ class WebuiArchive(unittest.TestCase):
         self.assertEqual(self.deployer.deploy_failures, [f"{self.hub}/ (transfer cut)"])
         self.assertEqual(self.per_file, [], "a Hub that dropped the connection is not sent 3 connections a file")
 
+    def test_hub_not_answering_sends_nothing_and_does_not_fall_back(self):
+        real = self.hub_shell
+        self.deployer.get_ssh_cmd = lambda cmd: real("exit 255")
+        self.assertFalse(self.deploy())
+        self.assertEqual(len(self.commands), 1, "the room check only")
+        self.assertEqual(self.deployer.deploy_failures, [f"{self.hub}/ (no answer)"])
+        self.assertEqual(self.per_file, [])
+
+    def test_status_is_the_last_line_printed(self):
+        real = self.hub_shell
+        self.deployer.get_ssh_cmd = lambda cmd: real(
+            "echo a banner; " + cmd if cmd == deploy_hub.webui_install_cmd() else cmd)
+        self.assertTrue(self.deploy(), self.deployer.deploy_failures)
+        self.assertEqual(self.hub_files(), LOCAL_FILES)
+
     def local_files(self) -> list[pathlib.Path]:
         return sorted((p for p in self.www.rglob("*") if p.is_file()),
                       key=lambda p: p.relative_to(self.www).as_posix())
