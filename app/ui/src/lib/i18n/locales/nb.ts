@@ -1404,6 +1404,8 @@ const nb: Catalog = {
     locked: 'Låst mens fjernkontrollen på plass {slot} oppdateres.',
     update: 'Oppdater',
     update_available: 'En oppdatering er tilgjengelig.',
+    update_kernel6:
+      'Denne fjernkontrollen trenger først det nye Linux 6.18-systemet: koble den til en datamaskin med USB og bytt med install_remote_kernel6.py. Hvis den allerede kjører Linux 6.18, installer én gang med deploy_remote.py. Deretter kommer oppdateringene over RF.',
     update_usb: 'Eldre enn 2.4.0: installer én oppdatering over USB, så kommer de neste over RF.',
     update_same_build:
       'Fjernkontrollen rapporterer {version}. RF har tre versjonsfelt, så et utviklingsbygg installert over USB vises også som {version}: denne oppdateringen kan installere det samme bygget på nytt.',

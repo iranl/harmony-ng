@@ -1391,6 +1391,8 @@ const en = {
     locked: 'Locked while the remote in slot {slot} updates.',
     update: 'Update',
     update_available: 'An update is available.',
+    update_kernel6:
+      'This remote needs its new Linux 6.18 system first: connect it by USB to a computer and switch it with install_remote_kernel6.py. If it already runs Linux 6.18, install once with deploy_remote.py. After that, updates come over RF.',
     update_usb: 'Older than 2.4.0: install one update over USB, then the next ones come over RF.',
     update_same_build:
       'The remote reports {version}. RF carries three version fields, so a development build installed over USB also shows as {version}: this update may install the same build again.',
