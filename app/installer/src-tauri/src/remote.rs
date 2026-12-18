@@ -701,6 +701,7 @@ mod tests {
         assert!(open(&launch("/nonexistent/terminal", &[], false), &[]).is_err());
     }
 
+    #[cfg(unix)]
     fn vars(list: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
         list.iter()
             .map(|(name, value)| (name.into(), value.into()))
