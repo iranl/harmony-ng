@@ -1012,3 +1012,25 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
     *count_out = count;
     return 0;
 }
+
+int orch_device_power_on_kind(const char *device_id) {
+    orch_step_t *steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    struct ir_inventory *inv = (struct ir_inventory *)calloc(1, sizeof(*inv));
+    orch_device_power_info_t info;
+    size_t n = 0;
+    int kind = -1;
+    if (steps && inv && load_ir_inventory(inv) == 0) {
+        if (inv_device(inv, device_id) &&
+            orch_build_device_power(device_id, 1, steps, ORCH_MAX_STEPS, &n, &info, 0) == 0) {
+            kind = ORCH_POWER_NONE;
+            for (size_t i = 0; i < n && kind != ORCH_POWER_TOGGLE; i++) {
+                int k = orch_step_power_on_kind(inv, &steps[i]);
+                if (k > kind) kind = k;
+            }
+        }
+        free_ir_inventory(inv);
+    }
+    free(inv);
+    free(steps);
+    return kind;
+}

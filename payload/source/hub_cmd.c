@@ -811,6 +811,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "device_state") == 0) rest_path = "/api/device-state"; /* admin only */
         else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
         else if (strcmp(action, "sleep_timer") == 0) rest_path = "/api/sleep-timer";
+        else if (strcmp(action, "activity_help_fix") == 0) rest_path = "/api/activity/help/fix";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -818,6 +819,9 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
         if (strcmp(action, "update_status") == 0 && !http_auth_is_user_role_permitted("GET", "/api/update-status")) {
+            return ack(req, action, 0, 403, "Forbidden: Admin access required");
+        }
+        if (strcmp(action, "activity_help_list") == 0 && !http_auth_is_user_role_permitted("GET", "/api/activity/help")) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
     }
@@ -1283,6 +1287,34 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
         ha_ctx_pop(hprev);
         cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_help_list") == 0) {
+        /* GET /api/activity/help (4.11): the reply's fields on success */
+        cJSON *rest = NULL;
+        int code = activity_help_list(req, &rest);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_help_fix") == 0) {
+        /* POST /api/activity/help/fix (4.11): Home Assistant steps with this route's origin and
+         * refusals, as device_power's */
+        cJSON *rest = NULL;
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int code = activity_help_fix(req, &rest);
+        ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        if (r && code == 409 && rest) {
+            const cJSON *b = cJSON_GetObjectItemCaseSensitive(rest, "busy");
+            const cJSON *bi = cJSON_GetObjectItemCaseSensitive(rest, "busyId");
+            if (cJSON_IsString(b)) cJSON_AddStringToObject(r, "busy", b->valuestring);
+            if (cJSON_IsString(bi)) cJSON_AddStringToObject(r, "busyId", bi->valuestring);
+        }
         cJSON_Delete(rest);
         return r;
     }

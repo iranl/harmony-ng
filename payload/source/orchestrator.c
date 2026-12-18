@@ -1574,6 +1574,11 @@ static size_t job_hand_over(const char *activity_id, orch_warm_t *hint) {
 
 int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
                       cJSON **steps_out) {
+    return orch_power_device_ex(device_id, on, dry_run, info, steps_out, 1);
+}
+
+int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                         cJSON **steps_out, int use_state) {
     if (steps_out) *steps_out = NULL;
     if (!info) return -1;
     memset(info, 0, sizeof(*info));
@@ -1586,7 +1591,7 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
      * can still show what was before the job's commands (a probe lags 10 to 20 s), so it leaves
      * nothing out here; the rules below decide (running, 409, takeover). */
     int in_job = g_device_job[0] && (strcmp(g_device_job, device_id) == 0 || warm_find(device_id) >= 0);
-    int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, !in_job);
+    int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, use_state && !in_job);
     if (rc == 0) info->step_count = n;
     /* the job's Home Assistant steps go out with the request's origin and route (12.4), and the
      * request is refused where a direct command from there would be (12.1); a dry run sends
