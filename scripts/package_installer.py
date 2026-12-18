@@ -30,6 +30,9 @@ import urllib.request
 import zipfile
 from dataclasses import dataclass
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+from backup_location import PORTABLE_MARKER  # noqa: E402
+
 PYTHON_RELEASE = "20261215"
 PYTHON_VERSION = "3.13.18"
 PYTHON_URL = ("https://github.com/astral-sh/python-build-standalone/releases/download/"
@@ -143,6 +146,17 @@ def unpack_python(archive: pathlib.Path, target: Target, bundle: pathlib.Path) -
     return python
 
 
+def mark_portable(bundle: pathlib.Path) -> None:
+    """The marker of both bundles that sends the tools' backups out of the archive (PORTABLE_MARKER
+    in tools/backup_location.py)."""
+    for root in (bundle, bundle / "remote"):
+        if root.is_dir():
+            (root / PORTABLE_MARKER).write_text(
+                "Unpacked from the Harmony-NG installer app's archive: the tools keep their backups in\n"
+                "~/.local/state/harmony-ng/backups ($XDG_STATE_HOME/harmony-ng/backups), not in this folder.\n",
+                encoding="utf-8", newline="\n")
+
+
 def bundle_dir(top: pathlib.Path, target: Target, app: pathlib.Path) -> pathlib.Path:
     """Where the payload and python/ go: the archive's folder, or the macOS app's Resources."""
     return top / app.name / "Contents" / "Resources" / MACOS_BUNDLE if target.macos else top
@@ -167,6 +181,7 @@ def stage(target: Target, label: str, app: pathlib.Path, payload: pathlib.Path,
     if not (payload / "tools" / "install_hub.py").is_file():
         raise SystemExit(f"Error: {payload} has no tools/install_hub.py")
     shutil.copytree(payload, bundle, dirs_exist_ok=True)
+    mark_portable(bundle)
     unpack_python(python_archive, target, bundle)
     return top
 

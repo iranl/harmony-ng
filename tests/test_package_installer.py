@@ -158,13 +158,17 @@ class Layout(Case):
                 self.assertLessEqual({target.app_name, "tools/install_hub.py", "remote/deploy_remote.py",
                                       "bin/hub_daemon", "python/SOURCE.txt"}, names)
                 self.assertTrue(pi.bundled_python(top, target).is_file())
+                for root in (top, top / "remote"):
+                    self.assertIn("~/.local/state/harmony-ng/backups",
+                                  (root / pi.PORTABLE_MARKER).read_text(encoding="utf-8"))
 
     def test_macos_bundle_inside_the_app(self):
         top = self.stage(MACOS)
         self.assertEqual({p.name for p in top.iterdir()}, {"Harmony-NG Installer.app"})
         bundle = top / "Harmony-NG Installer.app" / "Contents" / "Resources" / "harmony-ng"
         self.assertEqual(pi.bundle_dir(top, MACOS, top / "Harmony-NG Installer.app"), bundle)
-        self.assertLessEqual({"tools/install_hub.py", "remote/deploy_remote.py", "python/bin/python3"}, files_under(bundle))
+        self.assertLessEqual({"tools/install_hub.py", "remote/deploy_remote.py", "python/bin/python3",
+                              "PORTABLE", "remote/PORTABLE"}, files_under(bundle))
         self.assertTrue((top / "Harmony-NG Installer.app" / "Contents" / "MacOS" / "hng-installer").is_file())
 
     def test_refuses_what_is_not_a_bundle(self):
