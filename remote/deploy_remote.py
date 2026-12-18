@@ -622,7 +622,7 @@ def main() -> None:
         sys.exit(1)
 
     # The new files are in place and flushed while remote_ui still feeds the hardware watchdog
-    # (DaVinci, 10 s, cannot be stopped once armed). Stop the runtime and start the new one in one
+    # (DaVinci: 10 s on the stock kernel, 60 s on 6.18; cannot be stopped once armed). Stop the runtime and start the new one in one
     # short command, so the watchdog goes unfed for a few seconds only. An remote_ui that opened
     # /dev/watchdog without O_CLOEXEC let dropbear inherit it: if anything still holds it after
     # the stop, a restarted remote_ui cannot open it and the board would reset a few seconds

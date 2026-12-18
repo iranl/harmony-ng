@@ -101,6 +101,8 @@ fi
 # 6.18 switch): USB re-enumerated in a loop and the installer could never confirm the boot. BusyBox
 # watchdog feeds it until a remote_ui takes over: init.sh and deploy_remote.py kill it by name
 # ("watchdog") before they start remote_ui.
+# ui=1 only means init.sh was started: if no remote_ui (nor .bak, .static) can run, nothing feeds
+# the watchdog. Starting the feeder then would race init.sh's killall, so it is left at that.
 if [ $ui = 0 ]; then
     watchdog -T 60 -t 5 /dev/watchdog && up "no remote_ui: BusyBox watchdog feeds /dev/watchdog"
 fi
