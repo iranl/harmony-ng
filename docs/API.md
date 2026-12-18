@@ -1224,15 +1224,18 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
 - `inputs` (every kind of device; design section 5 of `docs/ACTIVITY_FSM_DESIGN.md`): the
-  device's inputs, a name and the command that selects it, as
-  `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
+  device's inputs in menu order, each a `name` and an optional `command` that selects it directly,
+  as `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV"}]`, or that
   list as JSON text (a form post, as the legacy web UI sends it). At most 32 entries. A `name` is 1
   to 63 bytes of UTF-8 text without control characters (U+0000 to U+001F, U+007F to U+009F; `<`
   and `>` are allowed, unlike in device and command names: they are text, and every client that
   shows a name escapes them), does not start or end with a space, and is unique
-  without case (ASCII letters, as command names). A `command` names a command of the device as the Hub matches command names (without
-  case) and is stored as that command's saved name. The list is checked against the device as it
-  is after the save, so it may name a command the same save adds. The `Connect` and
+  without case (ASCII letters, as command names). When `command` is given, it names a command of
+  the device as the Hub matches command names (without case) and is stored as that command's saved
+  name. An entry without `command` is reached through `inputSwitching` (4.6a); a save that leaves
+  an entry without `command` on a device with no `inputSwitching` profile is refused with `400`,
+  naming the entry. The list is checked against the device as it
+  is after the save, so it may name a command or `inputSwitching` profile the same save adds. The `Connect` and
   `Disconnect` commands the Hub adds to a Bluetooth device after the save do not count: an entry
   naming them is refused on the save that first makes the device a Bluetooth device, and taken on
   a later save. A list that breaks a rule is
@@ -1244,8 +1247,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   keeps its entries: they follow it to its new name. They follow the command's `id`, not its old
   name: a save that swaps two names, or gives the old name to another command, leaves each entry
   on its own command; an entry whose command had no `id`, or whose `id` is gone, keeps its name. A command deleted later (`command-delete`, or
-  a `commands` list without it) takes its entries with it: the Hub leaves them out at that save
-  and logs one line each. The loader does the same with a stored list (a file edited by hand or
+  a `commands` list without it) leaves the entry without a `command` on a device with `inputSwitching`,
+  and removes it on a device without one, logging one line each. The loader does the same with a stored list (a file edited by hand or
   written by older firmware): an entry it cannot store is left out with one log line, the rest of
   the file loads. Firmware older than this field (no capability `device_inputs`) keeps only the
   device fields it knows: after a downgrade the lists are lost the next time it writes the
@@ -2148,25 +2151,27 @@ Saves activity configuration with start and stop sequence steps.
 
 ### 4.6a Activity inputs
 
-For a device whose input is picked from an on-screen menu, or by pressing one key several
-times, so no single command selects it. Check for `input_switching` in the Hub capabilities.
-`POST /api/device-save` stores the device's `inputSwitching` profile, and
-`POST /api/activity-save` the input each device gets in the activity. No web UI edits them
-yet. The profile's `inputs` are plain names in menu order, not the `inputs` of 3.2, which
-name a command for each input. Remove any start steps that also switch that input. The Hub
-runs the selection after the foreground start steps and before the Switched marker. Allow time for the TV
+For a device whose input is picked from its `inputs` list (3.2), either by an entry's own
+`command` or by walking an on-screen menu / cycling with `inputSwitching`. Check for
+`input_switching` in the Hub capabilities.
+`POST /api/device-save` stores the device's `inputs` (3.2) and optional `inputSwitching` menu
+profile, and `POST /api/activity-save` stores `inputTargets`, mapping participating device IDs to
+entry names in `inputs`. No web UI edits them yet.
+Remove any start steps that also switch that input. The Hub runs the selection after the
+foreground start steps and before the Switched marker. Allow time for the TV
 to wake in the power settings or, for an explicit PowerOn step, in the start sequence.
 
-Each device has its own ordered list. Include every selectable entry, even sources no
-activity uses. Skip hidden entries. Use the names of commands already on that device.
-Example body for `POST /api/device-save` on a TV that wraps in both directions
+The order of `inputs` (3.2) is the menu order. Include every selectable entry, even sources no
+activity uses, and skip hidden entries. An entry with a `command` is selected by sending that
+command once (and keeps its place in the menu order). An entry without a `command` is reached
+through `inputSwitching`:
 
 ```json
 {
   "id": "tv",
+  "inputs": [{"name": "TV"}, {"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "HDMI 2"}, {"name": "HDMI 3"}],
   "inputSwitching": {
     "mode": "current",
-    "inputs": ["TV", "HDMI 1", "HDMI 2", "HDMI 3"],
     "open": "Source", "next": "DirectionDown", "previous": "DirectionUp",
     "confirm": "Select", "menuDelayMs": 600, "stepDelayMs": 250
   }
@@ -2175,20 +2180,20 @@ Example body for `POST /api/device-save` on a TV that wraps in both directions
 
 | Mode | Selection |
 | --- | --- |
-| `direct` | List the exact input command names in `inputs`. Send the requested command once. |
 | `fixed` | Open the menu at the first item, press `next` as needed and optionally `confirm`. |
 | `current` | Open on the current input. Wrap with `next`, or use the optional `previous` when shorter. Optionally `confirm`. |
 | `cycle` | Each press of `next` advances one input, including the first press. No menu or confirmation command. |
 
-The list has 2 to 32 unique names (1 to 32 for direct), each at most 63 UTF-8 bytes.
-The example shows the default delays. Each accepts 100 to 5000 ms. Omit the profile on
-other edits to preserve it. Send `null` to disable it and remove the corresponding targets
-from activities. On a normal `POST /api/activity-save`, include e.g.
+The example shows the default delays. Each accepts 100 to 5000 ms. Omit `inputSwitching` on
+other edits to preserve it. Send `null` to disable it (entries without a `command` must then be
+removed or given a `command`). On a normal `POST /api/activity-save`, include e.g.
 `"inputTargets": {"tv":"HDMI 2","receiver":"Game"}`. Up to eight targets are supported.
 Omitting the map preserves targets for retained devices. An empty object clears them.
 
-For current and cycle, tell the Hub which input the TV shows before the first use. The admin
-call `POST /api/input-position` takes
+For `current` and `cycle`, if the device has a state source (section 13) that reports its current
+`input`, the Hub starts the walk from that reported input. Otherwise it uses its RAM estimate,
+so tell the Hub which input the TV shows before the first use when no state source reports it.
+The admin call `POST /api/input-position` takes
 `{"deviceId":"tv","input":"HDMI 1"}` and returns `{"ok":true,"input":"HDMI 1"}`.
 Omit `input` to read the estimate or send an empty string to forget it. A correction
 during a transition returns 409. Unknown devices or unlisted inputs return 400.

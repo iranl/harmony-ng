@@ -136,7 +136,7 @@ int load_activity_inventory(struct activity_inventory *inv);
 
 /* Volatile source positions, zero-based. Caller holds the config lock for a plan
  * or correction. A changed profile invalidates even a previously queued plan. */
-const cJSON *config_input_profile(const char *id, unsigned *revision, int *position);
+const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out);
 int config_input_position(const char *id, unsigned revision, int position);
 int config_sync_input(const char *id, const char *set, char current[64]);
 

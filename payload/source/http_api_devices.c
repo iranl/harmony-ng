@@ -2488,11 +2488,20 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
 
+                /* inputSwitching must be updated before inputs so entries without a command can validate against it */
+                const cJSON *profile = cJSON_GetObjectItemCaseSensitive(p, "inputSwitching");
+                if (profile && !cJSON_IsNull(profile) && !input_profile_valid(profile)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "Invalid inputSwitching mode, commands or delays");
+                } else if (profile && !bad_msg[0]) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "inputSwitching");
+                    if (!cJSON_IsNull(profile))
+                        cJSON_AddItemToObject(found_dev, "inputSwitching", cJSON_Duplicate(profile, 1));
+                }
                 /* Inputs (3.2, design 5): a list in this save replaces the stored one, checked against
                  * the commands the device has after this save (400 naming the entry); null, "" or []
                  * removes it; left out, the stored list is kept and an entry follows its command
-                 * when this save renamed it (by command id). An entry whose command this save
-                 * removed is left out by the sanitizer, with a log line. */
+                 * when this save renamed it (by command id). An entry without a command requires
+                 * inputSwitching on the device. */
                 cJSON *in_list = NULL;
                 int in_given = save_inputs_param(p, &in_list);
                 if (!in_given && j_cmds) device_inputs_follow_renames(found_dev, stored_cmds);
@@ -2506,18 +2515,17 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         if (canon && cJSON_GetArraySize(canon) > 0) cJSON_AddItemToObject(found_dev, "inputs", canon);
                         else cJSON_Delete(canon);
                     }
+                } else if (!in_given && profile && cJSON_IsNull(profile) && !bad_msg[0]) {
+                    const cJSON *cur_in = cJSON_GetObjectItemCaseSensitive(found_dev, "inputs");
+                    if (cur_in) {
+                        cJSON *canon = NULL;
+                        device_inputs_check(cur_in, found_dev, &canon, bad_msg, sizeof(bad_msg));
+                        cJSON_Delete(canon);
+                    }
                 }
                 cJSON_Delete(in_list);
                 /* Device state (13.1, 13.3): left out keeps the stored value; null, "" or
                  * "assumed" removes the source (assumed is the default), null removes the probe */
-                const cJSON *profile = cJSON_GetObjectItemCaseSensitive(p, "inputSwitching");
-                if (profile && !cJSON_IsNull(profile) && !input_profile_valid(profile)) {
-                    snprintf(bad_msg, sizeof(bad_msg), "Invalid inputSwitching mode, input list, commands or delays");
-                } else if (profile) {
-                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "inputSwitching");
-                    if (!cJSON_IsNull(profile))
-                        cJSON_AddItemToObject(found_dev, "inputSwitching", cJSON_Duplicate(profile, 1));
-                }
                 const cJSON *j_ss = cJSON_GetObjectItemCaseSensitive(p, "stateSource");
                 if (j_ss && !bad_msg[0]) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateSource");

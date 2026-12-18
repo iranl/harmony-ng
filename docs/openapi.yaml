@@ -1316,12 +1316,11 @@ paths:
                 model: {type: string}
                 controlPort: {type: integer}
                 inputSwitching:
-                  description: "Ordered input profile. Omit to keep it or send null to remove it. See API.md 4.6a."
+                  description: "Menu-walking profile for inputs entries without a command. Omit to keep it or send null to remove it. See API.md 4.6a."
                   type: [object, "null"]
-                  required: [mode, inputs]
+                  required: [mode, next]
                   properties:
-                    mode: {type: string, enum: [direct, fixed, current, cycle]}
-                    inputs: {type: array, items: {type: string}, minItems: 1, maxItems: 32, uniqueItems: true}
+                    mode: {type: string, enum: [fixed, current, cycle]}
                     open: {type: string}
                     next: {type: string}
                     previous: {type: string}

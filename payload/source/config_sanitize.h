@@ -21,7 +21,7 @@ extern "C" {
 
 /* Ordered source menu, or a list of discrete input command names. */
 int input_profile_valid(const cJSON *profile);
-int input_index(const cJSON *profile, const char *name);
+int input_index(const cJSON *inputs, const char *name);
 int input_targets_valid(const cJSON *targets);
 
 /* A device's "pressMinRepeats" (the frames an infrared press sends after the first, as the

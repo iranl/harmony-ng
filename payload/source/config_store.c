@@ -49,11 +49,11 @@ static struct input_position {
 } positions[MAX_IR_DEVICES];
 static unsigned input_revision;
 
-static const cJSON *find_profile(const cJSON *tree, const char *id) {
+static const cJSON *find_device_node(const cJSON *tree, const char *id) {
     const cJSON *dev;
     cJSON_ArrayForEach(dev, cJSON_GetObjectItemCaseSensitive(tree, "devices")) {
         const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, "id"));
-        if (key && !strcmp(key, id)) return cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching");
+        if (key && !strcmp(key, id)) return dev;
     }
     return NULL;
 }
@@ -62,16 +62,25 @@ static void forget_changed_inputs(const cJSON *tree) {
     for (int i = 0; i < MAX_IR_DEVICES; i++) {
         struct input_position *p = &positions[i];
         if (!p->id[0]) continue;
-        const cJSON *old = g_devices_snap.current ? find_profile(g_devices_snap.current->tree, p->id) : NULL;
-        if (!old || !cJSON_Compare(old, find_profile(tree, p->id), 1)) p->id[0] = 0;
+        const cJSON *old_dev = g_devices_snap.current ? find_device_node(g_devices_snap.current->tree, p->id) : NULL;
+        const cJSON *new_dev = find_device_node(tree, p->id);
+        const cJSON *old_p = old_dev ? cJSON_GetObjectItemCaseSensitive(old_dev, "inputSwitching") : NULL;
+        const cJSON *new_p = new_dev ? cJSON_GetObjectItemCaseSensitive(new_dev, "inputSwitching") : NULL;
+        const cJSON *old_i = old_dev ? cJSON_GetObjectItemCaseSensitive(old_dev, "inputs") : NULL;
+        const cJSON *new_i = new_dev ? cJSON_GetObjectItemCaseSensitive(new_dev, "inputs") : NULL;
+        if (!old_dev || !new_dev || !cJSON_Compare(old_p, new_p, 1) || !cJSON_Compare(old_i, new_i, 1))
+            p->id[0] = 0;
     }
 }
 
-const cJSON *config_input_profile(const char *id, unsigned *revision, int *position) {
+const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out) {
+    if (inputs_out) *inputs_out = NULL;
     if (!id || !*id || strlen(id) >= sizeof(positions[0].id)) return NULL;
     if (!g_devices_snap.current) config_store_init();
-    const cJSON *profile = g_devices_snap.current ? find_profile(g_devices_snap.current->tree, id) : NULL;
-    if (!profile) return NULL;
+    const cJSON *dev = g_devices_snap.current ? find_device_node(g_devices_snap.current->tree, id) : NULL;
+    const cJSON *profile = dev ? cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching") : NULL;
+    const cJSON *inputs = dev ? cJSON_GetObjectItemCaseSensitive(dev, "inputs") : NULL;
+    if (!profile && !inputs) return NULL;
     struct input_position *slot = NULL;
     for (int i = 0; i < MAX_IR_DEVICES; i++) {
         if (!strcmp(positions[i].id, id)) { slot = &positions[i]; break; }
@@ -85,6 +94,7 @@ const cJSON *config_input_profile(const char *id, unsigned *revision, int *posit
     }
     *revision = slot->revision;
     *position = slot->index;
+    if (inputs_out) *inputs_out = inputs;
     return profile;
 }
 
@@ -105,17 +115,19 @@ int config_input_position(const char *id, unsigned revision, int position) {
 int config_sync_input(const char *id, const char *set, char current[64]) {
     unsigned revision;
     int index;
+    const cJSON *inputs = NULL;
     config_store_lock();
-    const cJSON *profile = config_input_profile(id, &revision, &index);
-    int ok = profile != NULL;
+    const cJSON *profile = config_input_profile(id, &revision, &index, &inputs);
+    int ok = profile != NULL && cJSON_IsArray(inputs);
     if (ok && set) {
-        index = input_index(profile, set);
+        index = input_index(inputs, set);
         ok = (!*set || index >= 0) && config_input_position(id, revision, index);
     }
     current[0] = 0;
     if (ok && index >= 0) {
-        const cJSON *inputs = cJSON_GetObjectItemCaseSensitive(profile, "inputs");
-        snprintf(current, 64, "%s", cJSON_GetArrayItem(inputs, index)->valuestring);
+        const cJSON *item = cJSON_GetArrayItem(inputs, index);
+        const char *name = item ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "name")) : NULL;
+        if (name) snprintf(current, 64, "%s", name);
     }
     config_store_unlock();
     return ok;

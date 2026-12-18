@@ -2,6 +2,7 @@
 #include "orchestrator_queue.h"
 #include "config_store.h"
 #include "config_sanitize.h"
+#include "device_state.h"
 #include "step_value.h"
 /* a step's fixed value is copied whole from the stored step (12.4) */
 _Static_assert(sizeof(((struct activity_step *)0)->value) == STEP_VALUE_MAX, "activity_step value size");
@@ -217,18 +218,33 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
                         orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
     unsigned revision = 0;
     int from = -1;
-    const cJSON *p = dev ? config_input_profile(id, &revision, &from) : NULL;
-    if (dev && !p) return 0; /* Switching turned off, possibly from a different editor */
-    const char *mode = input_key(p, "mode");
-    int to = input_index(p, name);
+    const cJSON *inputs = NULL;
+    const cJSON *p = dev ? config_input_profile(id, &revision, &from, &inputs) : NULL;
+    if (dev && !inputs) return 0; /* No inputs list on this device */
+    int to = input_index(inputs, name);
     const char *reason = "check device input settings";
     const char *keys[34];
     int n = 0;
-    if (!mode || to < 0) goto unavailable;
-    const char *open = input_key(p, "open");
-    if (!strcmp(mode, "direct")) {
-        keys[n++] = name;
+    if (to < 0) goto unavailable;
+    const cJSON *entry = cJSON_GetArrayItem(inputs, to);
+    const char *direct_cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "command"));
+    const char *open = p ? input_key(p, "open") : NULL;
+    if (direct_cmd && direct_cmd[0]) {
+        keys[n++] = direct_cmd;
     } else {
+        const char *mode = p ? input_key(p, "mode") : NULL;
+        if (!mode) goto unavailable;
+        /* A reported input from a state source (plugin, Home Assistant) comes before the estimate. */
+        cJSON *ds = device_state_entries(id);
+        if (ds) {
+            const cJSON *item;
+            cJSON_ArrayForEach(item, ds) {
+                const char *rep = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "input"));
+                int ri = rep && *rep ? input_index(inputs, rep) : -1;
+                if (ri >= 0) { from = ri; break; }
+            }
+            cJSON_Delete(ds);
+        }
         int fixed = !strcmp(mode, "fixed");
         if (fixed) from = 0;
         if (from < 0) {
@@ -237,7 +253,7 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
         }
         if (!fixed && from == to) return 0;
         if (open) keys[n++] = open;
-        int size = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(p, "inputs"));
+        int size = cJSON_GetArraySize(inputs);
         int moves = (to - from + size) % size;
         const char *direction = input_key(p, "next");
         const char *back = input_key(p, "previous");
@@ -250,8 +266,8 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
         if (confirm) keys[n++] = confirm;
     }
     if (*count + n > max) return -1;
-    const cJSON *menu = cJSON_GetObjectItemCaseSensitive(p, "menuDelayMs");
-    const cJSON *step = cJSON_GetObjectItemCaseSensitive(p, "stepDelayMs");
+    const cJSON *menu = p ? cJSON_GetObjectItemCaseSensitive(p, "menuDelayMs") : NULL;
+    const cJSON *step = p ? cJSON_GetObjectItemCaseSensitive(p, "stepDelayMs") : NULL;
     for (int i = 0; i < n; i++) {
         int matches = 0;
         for (int j = 0; j < dev->command_count; j++)
@@ -269,7 +285,7 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
         snprintf(s->device_id, sizeof(s->device_id), "%s", id);
         snprintf(s->command_name, sizeof(s->command_name), "%s", keys[i]);
         snprintf(s->description, sizeof(s->description), "Input %.32s on %.32s: %.48s", name, dev->name, keys[i]);
-        s->delay_ms = (!i && open) ? (menu ? menu->valueint : 600) : (step ? step->valueint : 250);
+        s->delay_ms = (!direct_cmd && !i && open) ? (menu ? menu->valueint : 600) : (step ? step->valueint : 250);
         s->input_revision = revision;
         if (i == n-1) s->input_end = to+1;
         *elapsed += s->delay_ms;

@@ -7,7 +7,8 @@ from hub_harness import HubHarness, SAMPLE_CONFIG
 from test_activity_switch_timing import wait_state, tx_size
 
 NAMES = ["TV", "HDMI 1", "HDMI 2", "HDMI 3"]
-MENU = dict(mode="current", inputs=NAMES, open="Source", next="Down",
+INPUTS = [{"name": n} for n in NAMES]
+MENU = dict(mode="current", open="Source", next="Down",
             confirm="Select", menuDelayMs=300, stepDelayMs=150)
 
 
@@ -26,8 +27,11 @@ def main():
         def position(device="tv", **opts):
             return post("input-position", deviceId=device, **opts)["input"]
 
-        def profile(p, device="tv", expected=200):
-            post("device-save", expected, id=device, inputSwitching=p)
+        def profile(p, device="tv", expected=200, inputs=INPUTS):
+            data = {"id": device, "inputSwitching": p}
+            if inputs is not None:
+                data["inputs"] = inputs
+            post("device-save", expected, **data)
 
         def activity(i, target, device="tv"):
             post("activity-save", id=i, name=i, deviceIds=[device], inputTargets={device: target})
@@ -41,9 +45,12 @@ def main():
         assert "input_switching" in hub.http_get("/api/status")[1]["capabilities"]
         profile(MENU)
         profile(MENU, "tv2")
-        profile(dict(MENU, inputs=["TV", "TV"]), expected=400)
-        profile(dict(MENU, stepDelayMs=20), expected=400)
-        profile(dict(MENU, inputs=["a"] * 33), expected=400)
+        profile(dict(MENU, mode="direct"), expected=400, inputs=None)
+        profile(dict(MENU, inputs=NAMES), expected=400, inputs=None)
+        profile(dict(MENU, stepDelayMs=20), expected=400, inputs=None)
+        profile(None, expected=400, inputs=[{"name": "TV"}])
+        post("device-save", 400, id="tv", inputs=[{"name": "TV"}, {"name": "TV"}])
+        post("device-save", 400, id="tv", inputs=[{"name": str(i)} for i in range(33)])
         post("activity-save", 400, id="bad", inputTargets=["TV"])
         post("input-position", 400, deviceId="tv", input="not present")
         for i, target in enumerate(NAMES):
@@ -108,26 +115,38 @@ def main():
         profile(dict(MENU, previous="Up"))
         position(input="TV")
         assert commands("act3") == ["Source", "Up", "Select"]
-        profile(dict(MENU, mode="fixed"))
+        profile(dict(MENU, mode="fixed"), inputs=None)
         assert position() == ""
         assert commands("act0") == ["Source", "Select"]
         assert commands("act2") == ["Source", "Down", "Down", "Select"]
-        profile(dict(mode="cycle", inputs=NAMES, next="Source"))
+        profile(dict(mode="cycle", next="Source"))
         position(input="HDMI 2")
         assert commands("act0") == ["Source", "Source"]
-        profile(dict(mode="direct", inputs=["HDMI1", "HDMI2"]))
-        activity("direct", "HDMI2")
-        assert commands("direct") == ["HDMI2"]
-        profile(dict(MENU, next="Missing"))
+        # Reported input from a state source takes precedence over the Hub's estimate.
+        post("device-save", id="tv", stateSource="plugin")
+        post("device-state", device="tv", source="plugin", available=True, power="on", input="HDMI 3")
+        assert commands("act0") == ["Source"]
+        post("device-save", id="tv", stateSource="assumed")
+        # Mixed list: entry with command sends it directly; without command walks the menu.
+        mixed = [{"name": "TV"}, {"name": "HDMI 1", "command": "HDMI1"}, {"name": "HDMI 2", "command": "HDMI2"}, {"name": "HDMI 3"}]
+        profile(MENU, inputs=mixed)
+        assert commands("act1") == ["HDMI1"]
+        assert commands("act2") == ["HDMI2"]
+        # Deleting a command on a device with a profile keeps the entry without command.
+        post("device-save", id="tv", commands=[dict(name=k, raw=raw) for k in keys if k != "HDMI1"])
+        position(input="TV")
+        assert commands("act1") == ["Source", "Down", "Select"]
+        profile(dict(MENU, next="Missing"), inputs=None)
         position(input="TV")
         assert "command" in plan("act2")[0]["notSent"] and commands("act2") == []
-        profile(None)
-        assert commands("act2") == [] and "notSent" not in plan("act2")[0]
+        profile(None, inputs=None, expected=400)
+        profile(None, inputs=[{"name": "HDMI 2", "command": "HDMI2"}])
+        assert commands("act2") == ["HDMI2"]
         post("activity-save", id="act2", name="Removed", deviceIds=[])
         profile(MENU)
         post("activity-save", id="act2", name="Added again", deviceIds=["tv"])
         assert all("notSent" not in s for s in plan("act2"))
-        print("PASS reverse, fixed, cycle, direct, missing command and removal")
+        print("PASS reverse, fixed, cycle, reported input, mixed direct/menu, missing command and removal")
 
 
 if __name__ == "__main__":
