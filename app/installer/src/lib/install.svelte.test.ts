@@ -638,6 +638,36 @@ describe('Install', () => {
       expect(install.hubOnUsb).toBe(false);
     });
 
+    it('once a remote run has started, only the probe says a Hub is on USB', async () => {
+      const install = await hubRun('detect.usb');
+      expect(install.hubOnUsb).toBe(true);
+      await install.startRemote();
+      await install.showRemote();
+      expect(install.hubOnUsb).toBe(false);
+    });
+
+    it('a remote run that could not start keeps the line', async () => {
+      const backend = fakeBackend();
+      const install = await started(backend);
+      backend.emit({
+        kind: 'event',
+        event: { type: 'step', id: 'detect', status: 'done', message: 'm', key: 'detect.usb' },
+      });
+      backend.emit({
+        kind: 'event',
+        event: {
+          type: 'result',
+          status: 'ok',
+          hub: { address: '192.0.2.1', web_ui: 'http://x/app/' },
+        },
+      });
+      backend.start.mockRejectedValueOnce({ code: 'busy' });
+      await install.showRemote();
+      await install.startRemote();
+      await install.showRemote();
+      expect(install.hubOnUsb).toBe(true);
+    });
+
     it('a remote run does not count as a Hub on USB', async () => {
       const backend = fakeBackend();
       const install = new Install(backend);

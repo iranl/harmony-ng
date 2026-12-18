@@ -147,7 +147,7 @@ export class Install {
    */
   #hubAddress = $state<string | null>(null);
   #nextLogId = 0;
-  /** The last Hub run found the Hub on USB. */
+  /** The last Hub run found the Hub on USB, until a remote's run starts. */
   #hubInstalledOverUsb = false;
   /** The latest search: an earlier one that ends after it is not shown. */
   #search = 0;
@@ -275,6 +275,8 @@ export class Install {
     this.screen = 'run';
     try {
       await this.#backend.start(this.script, options, (output) => this.receive(output));
+      // The Hub was unplugged for this remote: from now on the probe alone says whether one is on USB.
+      if (options.device === 'remote') this.#hubInstalledOverUsb = false;
     } catch (error) {
       this.startError = actionError(error);
       this.screen = this.#startScreen;
