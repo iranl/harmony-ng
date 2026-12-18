@@ -1,5 +1,5 @@
-//! The process runner against tests/fake_install_hub.py, which plays the contract's scenarios with
-//! install_hub.py's own prompt ids and value types.
+//! The process runner against tests/fake_install_hub.py and tests/fake_install_remote.py, which play
+//! the contract's scenarios with the scripts' own prompt ids and value types.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -11,7 +11,8 @@ use hng_installer::contract::{
 };
 use hng_installer::locate::{ask_version, Python};
 use hng_installer::runner::{
-    discover, FailureCode, Installer, Launch, Output, ProcessInstaller, Run, StartOptions,
+    discover, usb_state, FailureCode, Installer, Launch, Output, ProcessInstaller, Run,
+    StartOptions,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -20,6 +21,10 @@ const TEST_GRACE: Duration = Duration::from_secs(3);
 
 fn fake_script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fake_install_hub.py")
+}
+
+fn fake_remote_script() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fake_install_remote.py")
 }
 
 /// Any Python 3 runs the fake; the runner does not care which one.
@@ -59,7 +64,11 @@ struct Started {
 
 fn start_with(scenario: &str, options: &StartOptions) -> Started {
     ignore_sigint_like_ci();
-    let mut launch = Launch::python(&python(), &fake_script(), options);
+    let script = match options {
+        StartOptions::Hub { .. } => fake_script(),
+        StartOptions::Remote => fake_remote_script(),
+    };
+    let mut launch = Launch::python(&python(), &script, None, options);
     launch.args.extend(["--scenario".into(), scenario.into()]);
     let (sender, outputs) = channel();
     let installer = ProcessInstaller {
@@ -186,6 +195,87 @@ fn runs_a_whole_install_with_its_prompts() {
 }
 
 #[test]
+fn runs_a_whole_remote_install_with_its_prompts() {
+    let fake = start_with("ok", &StartOptions::Remote);
+    let firmware = fake.until_prompt();
+    assert_eq!(
+        (firmware.id.as_str(), firmware.key.as_deref()),
+        ("firmware_update", Some("prompt.firmware_update"))
+    );
+    fake.reply("firmware_update", AnswerValue::Bool(false));
+    let switch = fake.until_prompt();
+    assert_eq!(switch.default, Some(AnswerValue::Bool(false)));
+    fake.reply("switch", yes());
+    let outputs = fake.rest();
+    let result = result(&outputs);
+    assert_eq!(result.status, ResultStatus::Ok);
+    let remote = result.remote.as_ref().unwrap();
+    assert_eq!(remote.address, "192.168.2.1");
+    assert_eq!(
+        (remote.version.as_deref(), remote.paired),
+        (Some("4.1.0"), true)
+    );
+    assert!(result.hub.is_none());
+    // The remote's replies are debug lines of their own source.
+    assert!(outputs.iter().any(|output| matches!(output,
+        Output::Event { event: Event::Log(log) } if log.source == Some(LogSource::Remote))));
+    // After the switch was answered: the rest of the remote's steps.
+    let steps: Vec<StepId> = outputs
+        .iter()
+        .filter_map(|output| match output {
+            Output::Event {
+                event: Event::Step(step),
+            } if step.status == StepStatus::Done => Some(step.id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps, [StepId::Kernel6, StepId::Deploy, StepId::Verify]);
+}
+
+#[test]
+fn asks_the_remote_installer_whether_a_hub_is_on_usb() {
+    for (hub, want) in [("1", true), ("0", false)] {
+        std::env::set_var("FAKE_INSTALL_REMOTE_HUB", hub);
+        let launch = Launch::usb_state(&python(), &fake_remote_script(), None);
+        let usb = usb_state(&launch, TIMEOUT).expect("the fake runs");
+        assert_eq!(usb.map(|usb| usb.hub), Some(want));
+    }
+    std::env::remove_var("FAKE_INSTALL_REMOTE_HUB");
+}
+
+#[test]
+fn reports_a_failed_remote_step_with_its_hint() {
+    let fake = start_with("no_answer", &StartOptions::Remote);
+    let outputs = fake.rest();
+    let error = result(&outputs).error.as_ref().unwrap();
+    assert_eq!(
+        (error.step, error.code.as_str(), error.hint_key.as_deref()),
+        (StepId::Network, "no_answer", Some("hint.remote_no_answer"))
+    );
+}
+
+/// As for the Hub: on Windows, Cancel ends the process tree at once, so no result is written.
+#[cfg(unix)]
+#[test]
+fn cancel_stops_a_remote_install_with_its_own_result() {
+    let fake = start_with("interrupted", &StartOptions::Remote);
+    loop {
+        if let Output::Event {
+            event: Event::Step(step),
+        } = fake.next()
+        {
+            if step.id == StepId::Root {
+                break;
+            }
+        }
+    }
+    fake.run.cancel();
+    let outputs = fake.rest();
+    assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
+    assert_eq!(result(&outputs).error.as_ref().unwrap().code, "interrupted");
+}
+
+#[test]
 fn refuses_an_answer_that_does_not_fit_the_prompt() {
     let fake = start("ok");
     fake.until_prompt();
@@ -251,7 +341,7 @@ fn cancels_at_the_wifi_prompt() {
 
 #[test]
 fn resumes_with_skipped_steps_on_the_hub_it_names() {
-    let options = StartOptions {
+    let options = StartOptions::Hub {
         hub_ip: Some("192.0.2.10".into()),
         start_fresh: true,
     };

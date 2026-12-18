@@ -82,7 +82,7 @@ class Case(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
         self.payload = self.tmp / "payload"
-        for name in ("tools/install_hub.py", "remote/deploy_remote.py"):
+        for name in ("tools/install_hub.py", "remote/tools/install_remote.py", "remote/deploy_remote.py"):
             (self.payload / name).parent.mkdir(parents=True, exist_ok=True)
             (self.payload / name).write_text(f"import sys\nprint('usage: {name}')\n", encoding="utf-8")
         # backup_folder() as the tools have it: in the archive unless FAKE_BACKUPS names another folder
@@ -267,6 +267,18 @@ class PackAndCheck(Case):
              contextlib.redirect_stdout(io.StringIO()) as out:
             pi.check(archive, LINUX)
         self.assertIn("remote/deploy_remote.py starts with python/bin/python3", out.getvalue())
+        self.assertIn("remote/tools/install_remote.py starts with python/bin/python3", out.getvalue())
+
+    def test_check_starts_the_remote_installer_of_the_repository_layout(self):
+        """A pull request packs the repository: install_remote.py is in tools/, beside install_hub.py"""
+        (self.payload / "remote" / "tools" / "install_remote.py").rename(self.payload / "tools" / "install_remote.py")
+        archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
+        home = self.tmp / "home" / ".local" / "state" / "harmony-ng" / "backups"
+        with mock.patch.dict(os.environ, {"FAKE_BACKUPS": str(home)}), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            pi.check(archive, LINUX)
+        self.assertIn("tools/install_remote.py starts with python/bin/python3", out.getvalue())
+        self.assertNotIn("remote/tools/install_remote.py", out.getvalue())
         self.assertIn(f"remote/tools/setup_remote.py keeps its backups in {home}", out.getvalue())
 
     def test_check_fails_when_backups_stay_in_the_archive(self):

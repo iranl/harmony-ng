@@ -1,7 +1,7 @@
 /**
  * The whole window over the real IPC layer (lib/backend.ts), with Tauri's IPC mocked: the mock
- * plays the backend's side of the contract as the fake installer (tests/fake_install_hub.py)
- * would, so each test walks a scenario through the screens the way a user does.
+ * plays the backend's side of the contract as the fake installers (tests/fake_install_hub.py,
+ * tests/fake_install_remote.py) would, so each test walks a scenario through the screens the way a user does.
  */
 import type { Channel } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
@@ -10,7 +10,7 @@ import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import App from './App.svelte';
-import type { FoundHub, InstallEvent, Output, Reply, Setup, ToolOpened } from './lib/backend';
+import type { FoundHub, InstallEvent, Output, Reply, Setup } from './lib/backend';
 import { LIVING_ROOM, READY, STOCK_HUB } from './test/fake-backend';
 
 /** What the installer sends, up to and including each prompt; the next part waits for its answer. */
@@ -209,20 +209,48 @@ const NO_SSH_CLIENT: Scenario = [
   ],
 ];
 
+/** install_remote.py on a stock remote: its own steps, the switch asked, a remote in the result. */
+const REMOTE_OK: Scenario = [
+  [
+    stepOut('detect', 'done', 'Harmony Elite on USB, original firmware 4.15.330'),
+    ev({ type: 'log', level: 'debug', source: 'remote', message: 'USB_HID: Harmony Remote' }),
+    stepOut('root', 'done', 'Root SSH works at 192.168.2.1'),
+    stepOut('backup', 'done', 'Saved and checked: /b/remote_backup_1.tar'),
+    stepOut('kernel6', 'start', 'Installing what the switch needs on the original kernel'),
+    ev({
+      type: 'prompt',
+      id: 'switch',
+      kind: 'confirm',
+      label: 'The remote restarts on the Linux 6.18 system. Continue?',
+      key: 'prompt.remote_switch',
+      default: false,
+    }),
+  ],
+  [
+    stepOut('kernel6', 'done', 'The remote runs the Linux 6.18 system'),
+    stepOut('deploy', 'done', 'Harmony-NG deployed'),
+    stepOut('verify', 'done', 'remote_ui runs'),
+    ev({
+      type: 'result',
+      status: 'ok',
+      remote: { address: '192.168.2.1', version: '4.1.0', paired: true },
+      backup: '/b/remote_backup_1.tar',
+    }),
+  ],
+];
+
 interface Ipc {
   calls: { cmd: string; args: unknown }[];
   replies: Reply[];
   /** What `setup` answers; a test can change it before the window loads. */
   setup: Setup;
-  /** What `open_remote_tool` answers. */
-  opened: ToolOpened;
   /** What `discover` answers: the Hubs on the network. */
   hubs: FoundHub[];
 }
 
 /** Mocks the IPC: each `start` plays the next scenario of `runs`. */
 function mockBackend(...runs: Scenario[]): Ipc {
-  const ipc: Ipc = { calls: [], replies: [], setup: READY, opened: { kind: 'terminal' }, hubs: [] };
+  const ipc: Ipc = { calls: [], replies: [], setup: READY, hubs: [] };
   let channel: Channel<Output> | null = null;
   let parts: Output[][] = [];
 
@@ -270,8 +298,6 @@ function mockBackend(...runs: Scenario[]): Ipc {
           return null;
         case 'plugin:dialog|save':
           return '/home/user/harmony-ng-install.log';
-        case 'open_remote_tool':
-          return ipc.opened;
         default:
           return null;
       }
@@ -304,7 +330,7 @@ describe('the installer window', () => {
     const ipc = mockBackend(OK);
     render(App);
     const start = await screen.findByRole('button', { name: 'Start' });
-    expect(screen.getByRole('heading', { name: 'Install Harmony-NG on a Hub' })).not.toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'What do you want to install?' })).not.toHaveFocus();
     await userEvent.click(start);
     expect(commands(ipc, 'start')[0]).toMatchObject({ script: READY.script });
 
@@ -554,41 +580,50 @@ describe('the installer window', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('goes on to the remotes once the Hub is done, and back', async () => {
-    const ipc = mockBackend([[ev({ type: 'result', status: 'ok' })]]);
+  it('installs a remote once the Hub is done, then another', async () => {
+    const ipc = mockBackend([[ev({ type: 'result', status: 'ok' })]], REMOTE_OK, REMOTE_OK);
     await startInstall();
     await userEvent.click(await screen.findByRole('button', { name: 'Install a remote' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Install Harmony-NG on a remote' }),
-    ).toHaveFocus();
-    await userEvent.click(screen.getByRole('button', { name: 'Run: Open the remote' }));
-    expect(commands(ipc, 'open_remote_tool')).toEqual([
-      {
-        tool: 'root',
-        hubScript: READY.script,
-        closeText: 'The step has ended. Press Enter to close this window.',
-      },
-    ]);
-    expect(await screen.findByText(/runs in a terminal window/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(await screen.findByRole('heading', { name: 'Harmony-NG is installed' })).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: 'Plug in the remote' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Install on this remote' }));
+    expect(commands(ipc, 'start').at(-1)).toEqual(
+      expect.objectContaining({ script: READY.script, options: { device: 'remote' } }),
+    );
+    // The remote's steps, by the remote's names: no Wi-Fi.
+    const steps = within(await screen.findByRole('list', { name: 'Install steps' }));
+    expect(steps.getAllByRole('listitem')).toHaveLength(7);
+    expect(steps.getByText('USB network')).toBeInTheDocument();
+    expect(steps.getByText('Find the remote')).toBeInTheDocument();
+    expect(steps.queryByText('Wi-Fi')).not.toBeInTheDocument();
+    const sheet = await screen.findByRole('dialog', { name: 'Linux 6.18 system' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Yes' }));
+    expect(ipc.replies.at(-1)).toEqual({ id: 'switch', value: true });
+    expect(await screen.findByRole('heading', { name: 'Remote ready' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Open the web UI' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Another remote' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Install on this remote' }));
+    expect(commands(ipc, 'start')).toHaveLength(3);
   });
 
-  it('opens the remotes from the start screen and shows the commands when no terminal opens', async () => {
-    const ipc = mockBackend();
-    ipc.opened = { kind: 'manual', command: 'cd /bundle\npython3 deploy_remote.py', detail: null };
+  it('opens the remotes from the start screen; a stopped remote goes back there', async () => {
+    mockBackend(REMOTE_OK);
     render(App);
     await userEvent.click(await screen.findByRole('button', { name: 'Install a remote' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Run: Install Harmony-NG' }));
-    expect(commands(ipc, 'open_remote_tool')).toEqual([
-      expect.objectContaining({ tool: 'deploy', hubScript: READY.script }),
-    ]);
-    expect(await screen.findByLabelText('Commands to run')).toHaveTextContent(
-      'python3 deploy_remote.py',
-    );
+    // No run yet: no empty debug log beside what to plug in.
+    expect(screen.queryByRole('log', { name: 'Debug log' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Install on this remote' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Linux 6.18 system' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    // The remote is being written (kernel6 runs): asked first, in the remote's words.
+    const stop = await screen.findByRole('alertdialog', { name: 'Stop the install?' });
+    expect(stop).toHaveTextContent('The remote is being written.');
+    await userEvent.click(within(stop).getByRole('button', { name: 'Stop' }));
+    expect(await screen.findByText('The install of the remote was stopped.')).toBeInTheDocument();
+    expect(screen.getByRole('log', { name: 'Debug log' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Plug in the remote' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(
-      await screen.findByRole('heading', { name: 'Install Harmony-NG on a Hub' }),
+      await screen.findByRole('heading', { name: 'What do you want to install?' }),
     ).toHaveFocus();
   });
 });

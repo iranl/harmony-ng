@@ -339,6 +339,11 @@ def bundled_python(bundle: pathlib.Path, target: Target) -> pathlib.Path:
 LATE_IMPORTS = "import ssl, ctypes, hashlib, tarfile, zipfile, urllib.request, xml.etree.ElementTree, concurrent.futures"
 
 
+# The scripts the check starts, each the first of its places that exists: the remote installer is in
+# remote/tools/ of a release, in tools/ when a pull request packs the repository (installer-app.yml)
+STARTED = (("tools/install_hub.py",), ("remote/tools/install_remote.py", "tools/install_remote.py"),
+           ("remote/deploy_remote.py",))
+
 # The backups folder of a Hub tool and of a remote tool, as each computes it from where it is
 BACKUP_PROBE = "import sys; sys.path.insert(0, sys.argv[1]); print(__import__(sys.argv[2]).backup_folder())"
 BACKUP_TOOLS = ("tools/root_hub_usb.py", "remote/tools/setup_remote.py", "remote/setup_remote.py")
@@ -397,8 +402,8 @@ def check_system_files(target: Target, bundle: pathlib.Path) -> None:
 
 
 def check(archive: pathlib.Path, target: Target) -> None:
-    """Unpack archive and start both scripts with its Python: they find their files there, and keep
-    their backups elsewhere."""
+    """Unpack archive and start the installers and the remote deploy with its Python: they find their
+    files there, and keep their backups elsewhere."""
     with tempfile.TemporaryDirectory() as tmp:
         top = unpack(archive, target, pathlib.Path(tmp))
         apps = list(top.glob("*.app")) if target.macos else [top / target.app_name]
@@ -407,7 +412,8 @@ def check(archive: pathlib.Path, target: Target) -> None:
         bundle = bundle_dir(top, target, apps[0])
         python = bundled_python(bundle, target)
         run(python, ["-c", LATE_IMPORTS], bundle, "importing the modules the tools use")
-        for script in ("tools/install_hub.py", "remote/deploy_remote.py"):
+        for candidates in STARTED:
+            script = next((name for name in candidates if (bundle / name).is_file()), candidates[0])
             if "usage:" not in run(python, [str(bundle / script), "--help"], bundle, f"{script} --help"):
                 raise SystemExit(f"Error: {script} --help printed no usage")
             print(f"[+] {script} starts with {python.relative_to(top)}")

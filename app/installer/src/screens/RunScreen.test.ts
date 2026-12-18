@@ -7,11 +7,11 @@ import { Install } from '../lib/install.svelte';
 import { fakeBackend, READY, step } from '../test/fake-backend';
 import RunScreen from './RunScreen.svelte';
 
-async function running(setup = READY) {
+async function running(setup = READY, remote = false) {
   const backend = fakeBackend(setup);
   const install = new Install(backend);
   await install.load();
-  await install.start();
+  await (remote ? install.startRemote() : install.start());
   render(RunScreen, { install });
   return { backend, install };
 }
@@ -100,6 +100,19 @@ describe('RunScreen', () => {
     await tick();
     expect(
       await screen.findByText('The Hub is being written: keep it plugged in.'),
+    ).toBeInTheDocument();
+  });
+
+  it('names the remote’s steps and warns while the remote is being written', async () => {
+    const { backend } = await running(READY, true);
+    expect(
+      within(screen.getByRole('list', { name: ti('steps.label') })).getAllByRole('listitem'),
+    ).toHaveLength(7);
+    expect(row('Check the remote')).toBeInTheDocument();
+    expect(row('USB network')).toBeInTheDocument();
+    backend.emit(step('deploy', 'start'));
+    expect(
+      await screen.findByText('The remote is being written: keep it on its USB cable.'),
     ).toBeInTheDocument();
   });
 

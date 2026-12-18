@@ -71,6 +71,12 @@ describe('DebugLog', () => {
     expect(reply).toHaveClass('reply');
     expect(reply).not.toHaveClass('sent');
     expect(within(lines).getByText('Root shell open').closest('p')).not.toHaveClass('sent');
+    // The remote's replies are replies too.
+    backend.emit(log('debug', '6.18.2-harmony', 'remote'));
+    await tick();
+    const remote = within(lines).getByText('6.18.2-harmony').closest('p');
+    expect(remote).toHaveClass('reply');
+    expect(remote).not.toHaveClass('sent');
   });
 
   it('filters by level', async () => {

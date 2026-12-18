@@ -14,7 +14,7 @@ describe('ti', () => {
 
   it('follows the language the web app shows', async () => {
     await setLocale('fr');
-    expect(ti('start.title')).toBe('Installer Harmony-NG sur un Hub');
+    expect(ti('start.title')).toBe('Que voulez-vous installer ?');
     await setLocale('nn');
     expect(ti('done.title')).toBe('Harmony-NG er installert');
   });

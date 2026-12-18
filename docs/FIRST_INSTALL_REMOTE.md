@@ -51,32 +51,48 @@ for n in dropbear dropbearkey scp; do cp remote/bin/dropbearmulti_musl remote/bi
 
 Without these copies `deploy_remote.py` installs no `/data/dropbear` and says nothing. `remote_ui` starts SSH from that file when the USB cable is plugged in, so SSH then works only until the cable is unplugged once, and comes back only at a boot with USB connected.
 
-### With the installer app
+### In one command: `install_remote.py`
 
-The Harmony-NG Installer app (`app/installer`) installs the Hub and then offers **Install a remote**;
-its start screen has the same button for a Hub installed before. The remote screen says what to
-plug in (the Hub's USB cable out, the remote in with a USB data cable on its bottom port) and lists
-the three tools of this guide in order, each with a **Run** button:
+`tools/install_remote.py` runs the tools of this guide one after the other, as the Hub's
+`install_hub.py` does for the Hub, and skips what the remote already has:
+
+```bash
+python tools/install_remote.py
+```
 
 | Step | Tool | Section |
 | :--- | :--- | :--- |
-| Open the remote | `setup_remote.py` | [2](#2-automated-usb-hid-rooting--firmware-update) and [3](#3-stock-remote-backup-automatic) |
-| Linux 6.18 system | `install_remote_kernel6.py` | [8](#8-linux-618-kernel-screen-remotes-experimental) |
+| Find the remote | USB HID, or its USB network (`192.168.2.1`) | [2](#2-automated-usb-hid-rooting--firmware-update) |
+| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator); a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
+| Open the remote | `setup_remote.py` (a stock remote only) | [2](#2-automated-usb-hid-rooting--firmware-update) |
+| Back up the original files | `setup_remote.py`'s backup, checked (`setup_remote.py --backup` when missing) | [3](#3-stock-remote-backup-automatic) |
+| Linux 6.18 system | `deploy_remote.py` for what the switch needs on the stock kernel, then `install_remote_kernel6.py`; the update on 6.18 | [8](#8-linux-618-kernel-screen-remotes-experimental) |
 | Install Harmony-NG | `deploy_remote.py` | [4](#4-deploy-harmony-ng-firmware) |
+| Check the remote | `remote_ui` runs and is the one of this release; whether the remote is paired with a Hub ([5](#5-rf-pairing-with-harmony-hub)) | |
 
-The app does not drive these tools: each opens in a terminal window (a console window on Windows,
-Terminal on macOS, the first of GNOME Terminal, Konsole, Xfce Terminal, MATE Terminal, kitty,
-Alacritty, WezTerm, foot or xterm on Linux) with the Python the app found, in the folder of the
-release the app runs from, and asks its questions there. Windows and Linux keep the window open
-until you press Enter. The first time on macOS, the system asks whether the app may control
-Terminal. When no terminal opens (none found, or that question refused), the app shows the
-commands to run in a terminal of your own. For another remote, plug it in instead and run the
-steps again. With each new Harmony-NG release, run **Linux 6.18 system** and then **Install
-Harmony-NG** again on every remote: they update its kernel and root file system, then
-`remote_ui`; **Open the remote** stays once per remote. A remote set up with an older release
-(before the DHCP fix of #745) may give the computer no address once plugged in again, and then
-does not answer: restart it with the USB cable plugged in, then run the step again. The
-prerequisites above (the network adapter, the Linux udev rule, the SSH client) apply as they are.
+It asks before the switch to the Linux 6.18 system (`--yes` answers it) and relays the tools' own
+questions (the firmware update). Nothing more is written to a stock remote before its backup is
+checked. With each new Harmony-NG release, run it again on every remote: it updates the system and the
+interface. For another remote, plug it in instead and run it again. Options: `--key <file>`,
+`--skip-fw-check`, `--no-screen`, `--no-kernel6` (a remote already on 6.18 keeps its system),
+`--verbose`. On Windows, when the remote's USB network has no driver, it offers to install it
+(`tools/setup_remote_driver.ps1`, which Windows runs as administrator). A remote set up with an older
+release (before the DHCP fix of #745) may give the computer no address once plugged in again, and
+then does not answer: restart it with the USB cable plugged in, then run it again. The sections below
+say what each tool does, and how to run it alone.
+
+### With the installer app
+
+The Harmony-NG Installer app (`app/installer`) asks first what to install: a Hub found on the
+network, a Hub over USB, or a remote (also for a Hub installed before); the Hub's done screen offers
+**Install a remote** too. The cable screen says to plug in the remote with a USB data cable on its
+bottom port, not the charging cradle, and to unplug the Hub when one is on USB (a Hub the app just
+installed over USB, or one it sees there). **Install on this remote** runs `install_remote.py` in the
+window, as for the Hub: the same steps with their progress, its questions, the debug log, and what to
+do when a step fails. **Remote ready** gives the version of the remote's interface and whether the
+remote is paired with the Hub (with how to pair it when not); **Another remote** goes back to the
+cable screen for the next one. The prerequisites above (the network
+adapter, the Linux udev rule, the SSH client) apply as they are.
 
 ---
 

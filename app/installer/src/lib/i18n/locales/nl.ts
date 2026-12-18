@@ -2,10 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const nl: InstallerCatalog = {
   start: {
-    title: 'Harmony-NG op een Hub installeren',
+    title: 'Wat wilt u installeren?',
     intro:
-      'Harmony-NG vervangt de software van een Logitech Harmony Hub. De originele firmware wordt bewaard en gecontroleerd voordat Harmony-NG wordt geïnstalleerd.',
-    needs: 'Wat u nodig hebt',
+      'Harmony-NG vervangt de software van de Logitech Harmony Hub en van zijn afstandsbedieningen met scherm. De originele bestanden worden bewaard en gecontroleerd voordat Harmony-NG wordt geïnstalleerd.',
     need_link: 'Een USB-datakabel, of de Hub op hetzelfde netwerk als deze computer',
     need_wifi: 'De naam en het wachtwoord van het wifi-netwerk waarmee de Hub verbinding maakt',
     need_power: 'De Hub aangesloten tijdens de hele installatie',
@@ -37,6 +36,10 @@ const nl: InstallerCatalog = {
     update_hub: '{name} bijwerken via het netwerk',
     install: 'Installeren',
     install_hub: 'Harmony-NG installeren op {name}',
+    usb: 'Een Hub via USB',
+    remote: 'Een afstandsbediening',
+    remote_hint:
+      'Een Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home of Touch, ook voor een eerder geïnstalleerde Hub',
   },
   steps: {
     label: 'Installatiestappen',
@@ -47,6 +50,15 @@ const nl: InstallerCatalog = {
     deploy: 'Harmony-NG installeren',
     kernel6: 'Linux 6.18-systeem',
     verify: 'De Hub controleren',
+  },
+  steps_remote: {
+    detect: 'De afstandsbediening zoeken',
+    root: 'Afstandsbediening openen',
+    backup: 'Originele bestanden back-uppen',
+    kernel6: 'Linux 6.18-systeem',
+    deploy: 'De interface van de afstandsbediening installeren',
+    verify: 'De afstandsbediening controleren',
+    network: 'USB-netwerk',
   },
   status: {
     waiting: 'Wacht',
@@ -67,6 +79,7 @@ const nl: InstallerCatalog = {
       'Bezig met stoppen. Op Windows wordt de lopende stap meteen beëindigd, zonder op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
     stopping_quit_kill:
       'Bezig met stoppen, daarna sluit de app. Op Windows wordt de lopende stap meteen beëindigd, zonder op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
+    writing_remote: 'Er wordt naar de afstandsbediening geschreven: laat hem aan de USB-kabel.',
   },
   prompt: {
     submit: 'Doorgaan',
@@ -82,6 +95,10 @@ const nl: InstallerCatalog = {
       'Er wordt naar de Hub geschreven. Op Windows beëindigt stoppen de lopende stap meteen, zonder op te ruimen: de Hub kan half geïnstalleerd blijven, zonder dat Harmony-NG draait, tot u opnieuw begint. Het schrijven van het Linux 6.18-systeem wordt nooit afgebroken. De back-up van de originele firmware blijft bewaard.',
     confirm: 'Stoppen',
     keep: 'Verder installeren',
+    message_remote:
+      'Er wordt naar de afstandsbediening geschreven. Nu stoppen kan hem half geïnstalleerd achterlaten: begin opnieuw om af te ronden. De back-up van de originele bestanden blijft bewaard.',
+    message_kill_remote:
+      'Er wordt naar de afstandsbediening geschreven. Op Windows beëindigt stoppen de lopende stap meteen, zonder opruimen: de afstandsbediening kan half geïnstalleerd blijven tot u opnieuw begint. Het schrijven van het Linux 6.18-systeem wordt nooit afgebroken. De back-up van de originele bestanden blijft bewaard.',
   },
   done: {
     title: 'Harmony-NG is geïnstalleerd',
@@ -91,38 +108,42 @@ const nl: InstallerCatalog = {
     backup_hint: 'Bewaar hem: daarmee zet u de originele firmware terug op de Hub.',
     remote_hint:
       'Harmony-NG werkt ook op de Harmony-afstandsbedieningen met scherm: installeer er nu een, of later vanaf het startscherm.',
+    remote_title: 'Afstandsbediening klaar',
+    remote_backup: 'Back-up van de originele bestanden van de afstandsbediening',
+    remote_backup_hint:
+      'Bewaar hem: daarmee zet u de originele bestanden terug op de afstandsbediening.',
+    another: 'Nog een afstandsbediening',
+    another_hint:
+      'Nog een afstandsbediening: koppel deze los, sluit de volgende aan en installeer hem.',
+    remote_ui: 'Interface van de afstandsbediening (remote_ui)',
+    paired: 'Gekoppeld aan de Hub',
+    unpaired: 'Nog niet gekoppeld aan een Hub',
+    unpaired_hint:
+      'Open op de afstandsbediening Settings > System > RF Pairing & Link > Start Pairing to Hub en klik daarna binnen 30 seconden op Koppelen in de web-app van de Hub (Instellingen > Afstandsbedieningen).',
+    finish: 'Voltooien',
   },
   remote: {
     open: 'Afstandsbediening installeren',
-    title: 'Harmony-NG op een afstandsbediening installeren',
+    title: 'Sluit de afstandsbediening aan',
     intro:
-      'Voor de Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home en Touch. Elke stap opent in een terminalvenster, waar hij zijn vragen stelt en zijn voortgang toont.',
+      'Voor de Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home en Touch. Zodra hij is aangesloten, voert de installatie haar stappen na elkaar uit in dit venster.',
     before: 'Voordat je begint',
     unplug_hub: 'Koppel de USB-kabel van de Hub los van deze computer',
     plug_remote:
       'Sluit de afstandsbediening aan met een USB-datakabel, op de onderste poort (niet het laadstation)',
     steps: 'Stappen',
-    root: 'Afstandsbediening openen',
     root_hint:
-      'Eén keer per afstandsbediening: geeft deze computer toegang en bewaart de originele bestanden.',
-    kernel6: 'Linux 6.18-systeem',
+      'Een afstandsbediening met de originele firmware, eenmalig: geeft deze computer toegang en bewaart de originele bestanden.',
     kernel6_hint:
-      'Na het openen van de afstandsbediening, en opnieuw bij elke nieuwe Harmony-NG-versie: ongeveer 20 minuten met de back-up. De Harmony-NG-interface draait erop.',
-    deploy: 'Harmony-NG installeren',
-    deploy_hint:
-      'Installeert de interface van de afstandsbediening. Voer opnieuw uit bij elke nieuwe versie, na het Linux 6.18-systeem.',
-    run: 'Uitvoeren',
-    run_step: 'Uitvoeren: {step}',
+      'Het systeem waarop de Harmony-NG-interface draait: de eerste keer ongeveer 20 minuten, met de back-up; bijgewerkt bij elke nieuwe versie.',
+    deploy_hint: 'De interface van de afstandsbediening, bijgewerkt bij elke nieuwe versie.',
     next_remote:
-      'Nog een afstandsbediening: koppel deze los, sluit de volgende aan en voer de stappen opnieuw uit.',
+      'Nog een afstandsbediening: koppel deze los, sluit de volgende aan en begin opnieuw. Installeer bij elke nieuwe Harmony-NG-versie elke afstandsbediening opnieuw: stappen die al gedaan zijn, worden overgeslagen.',
     no_answer:
-      'Een afstandsbediening die met een oudere versie is ingesteld, reageert misschien niet als je hem opnieuw aansluit: start hem opnieuw op met de USB-kabel aangesloten en voer de stap daarna opnieuw uit.',
-    opened: '{step} draait in een terminalvenster: beantwoord daar de vragen.',
-    manual: 'Er kon geen terminalvenster worden geopend. Voer deze opdrachten uit in een terminal:',
-    manual_detail: 'De terminal meldde: {detail}',
-    command: 'Uit te voeren opdrachten',
-    close_terminal: 'De stap is klaar. Druk op Enter om dit venster te sluiten.',
+      'Een afstandsbediening die met een oudere versie is ingesteld, reageert na opnieuw aansluiten misschien niet: start hem opnieuw op met de USB-kabel aangesloten en begin dan opnieuw.',
     guide: 'Handleiding afstandsbedieningen',
+    start: 'Op deze afstandsbediening installeren',
+    stopped: 'De installatie van de afstandsbediening is gestopt.',
   },
   failed: {
     title: 'De installatie is gestopt',
@@ -178,6 +199,19 @@ const nl: InstallerCatalog = {
       usb: 'Hub via USB',
       usb_ng: 'Hub via USB met Harmony-NG; root logt nog niet in via SSH op {ip}',
       searching: 'Hubs op het netwerk zoeken',
+      remote_looking: 'Afstandsbediening op USB zoeken',
+      remote_ssh_stock: 'De afstandsbediening antwoordt via SSH (originele kernel, al geopend)',
+      remote_ssh_system: 'De afstandsbediening antwoordt via SSH (Linux 6.18-systeem)',
+      remote_hid: '{model} op USB, originele firmware {version}',
+      remote_http:
+        'Afstandsbediening op haar USB-netwerk met de originele firmware (nog niet geopend)',
+      remote_network: 'Afstandsbediening op USB; haar USB-netwerk antwoordt nog niet',
+    },
+    network: {
+      remote_after_root: 'Het USB-netwerk van de afstandsbediening komt zodra hij geopend is',
+      remote_up: 'De afstandsbediening antwoordt op {ip}',
+      remote_waiting: 'Wachten op het USB-netwerk van de afstandsbediening',
+      remote_driver: 'Windows heeft het USB-netwerkstuurprogramma van de afstandsbediening nodig',
     },
     wifi: {
       rooted: 'De Hub is al geopend',
@@ -192,6 +226,7 @@ const nl: InstallerCatalog = {
       rooting: 'De Hub wordt geopend (SSH-toegang, back-up van de originele firmware)',
       usb_key: 'Uw SSH-sleutel wordt via USB geïnstalleerd',
       done: 'Root-toegang via SSH werkt op {ip}',
+      remote_rooting: 'Afstandsbediening openen (SSH-toegang, back-up van de originele bestanden)',
     },
     backup: {
       ng3: 'De Hub draait niet meer de originele firmware: Harmony-NG is geïnstalleerd',
@@ -199,6 +234,8 @@ const nl: InstallerCatalog = {
       earlier: 'Eerder gemaakt: {path}',
       saving: 'Back-up van /cache en /data',
       saved: 'Opgeslagen en gecontroleerd: {path}',
+      remote_system: 'De afstandsbediening draait al het Linux 6.18-systeem',
+      remote_saving: 'Back-up van /data, /opt/luadraws en /etc van de afstandsbediening',
     },
     kernel6: {
       kept: 'De Hub houdt zijn Linux 6.18-systeem',
@@ -206,6 +243,9 @@ const nl: InstallerCatalog = {
       updating: 'Het Linux 6.18-systeem wordt bijgewerkt',
       unchanged: 'De Hub heeft deze kernel en dit root-bestandssysteem al',
       done: 'De Hub draait het Linux 6.18-systeem',
+      remote_kept: 'De afstandsbediening houdt haar Linux 6.18-systeem',
+      remote_preparing: 'Installeren wat de overstap nodig heeft op de originele kernel',
+      remote_done: 'De afstandsbediening draait het Linux 6.18-systeem',
     },
     deploy: {
       deploying: 'Harmony-NG wordt geïnstalleerd',
@@ -214,6 +254,11 @@ const nl: InstallerCatalog = {
     verify: {
       checking: 'De diensten en de webinterface worden gecontroleerd',
       done: 'De diensten draaien en de webinterface antwoordt',
+      remote_checking: 'Controleren of de interface van de afstandsbediening draait',
+      remote_paired:
+        'De interface van de afstandsbediening {version} draait; de afstandsbediening is gekoppeld aan een Hub',
+      remote_unpaired:
+        'De interface van de afstandsbediening {version} draait; de afstandsbediening is nog niet gekoppeld aan een Hub',
     },
     prompt: {
       host_key:
@@ -235,7 +280,7 @@ const nl: InstallerCatalog = {
       battery_old_layout:
         'Krijgt de Hub stroom van een bron met accu (powerbank, laptop)? Een stroomonderbreking terwijl de kernel wordt geschreven kan hem onbruikbaar maken. Alles in /cache behalve de opstartvlaggen wordt gewist (de installatie zet daarna de bestanden van Harmony-NG terug).',
       firmware_update:
-        'De firmware van de Hub is niet de nieuwste. Eerst de nieuwste officiële firmware ({version}) downloaden en installeren?',
+        'De firmware is niet de nieuwste. Eerst de nieuwste officiële firmware ({version}) downloaden en installeren?',
       icons:
         '{file} is niet gevonden. Nu maken (ongeveer 1.350 apparaat- en activiteitpictogrammen, uit een back-up van een afstandsbediening op deze computer als die er is, anders uit de afstandsbedieningsfirmware van Logitech)?',
       fallback_wifi_ssid:
@@ -243,6 +288,10 @@ const nl: InstallerCatalog = {
       fallback_wifi_password: 'Wachtwoord van het reserve-wifinetwerk (leeg voor een open netwerk)',
       method_update: '{name} op {address} bijwerken via het netwerk (Harmony-NG)',
       method_install: 'Installeren op {name} op {address} (originele firmware)',
+      remote_driver:
+        'Het USB-netwerkstuurprogramma voor de afstandsbediening nu installeren? Windows vraagt om beheerdersrechten.',
+      remote_switch:
+        'De afstandsbediening start opnieuw op met het Linux 6.18-systeem. Houd hem opgeladen en aan de USB-kabel tot hij terug is (ongeveer 20 minuten met de back-up). Doorgaan?',
     },
     error: {
       host_key_changed: 'De SSH-hostsleutel van {ip} is veranderd.',
@@ -280,6 +329,34 @@ const nl: InstallerCatalog = {
       interrupted_step: 'Onderbroken',
       ng_no_ssh:
         '{name} op {ip} draait Harmony-NG, maar root logt niet in via SSH vanaf deze computer.',
+      remote_unknown_kernel:
+        'Het apparaat op {ip} draait kernel {release}: geen Harmony-afstandsbediening.',
+      remote_tool_missing: '{tool} is niet gevonden naast het installatieprogramma.',
+      remote_driver:
+        'Het USB-netwerk van de afstandsbediening heeft geen stuurprogramma op deze computer.',
+      remote_no_ssh:
+        'De afstandsbediening antwoordt via SSH, maar root logt niet in met de sleutel van deze computer.',
+      remote_no_answer:
+        'Het USB-netwerk van de afstandsbediening is er, maar de afstandsbediening antwoordt niet op {ip}.',
+      remote_usb_access: '{details}',
+      remote_none: 'Geen afstandsbediening gevonden op USB.',
+      remote_root_failed:
+        'Het openen van de afstandsbediening is gestopt (afsluitstatus {status}); zie het foutopsporingslogboek.',
+      remote_no_ssh_after_root:
+        'De afstandsbediening is geopend, maar root logt niet in via SSH op {ip}.',
+      remote_backup_failed:
+        'Geen gecontroleerde back-up van de afstandsbediening: er wordt niets meer naar geschreven.',
+      remote_kernel6_required:
+        'Deze Harmony-NG heeft het Linux 6.18-systeem nodig; de afstandsbediening draait de originele kernel.',
+      remote_deploy_failed:
+        'Het installeren van Harmony-NG op de afstandsbediening is gestopt (afsluitstatus {status}); zie het foutopsporingslogboek.',
+      remote_kernel6_failed:
+        'Het schrijven van het Linux 6.18-systeem naar de afstandsbediening is gestopt (afsluitstatus {status}); zie het foutopsporingslogboek.',
+      remote_verify_ssh:
+        'SSH naar de afstandsbediening mislukt: de interface kon niet worden gecontroleerd.',
+      remote_verify_ui: 'De interface van de afstandsbediening (remote_ui) draait niet.',
+      remote_verify_version: 'De interface van de afstandsbediening is niet die van deze versie.',
+      remote_hub_on_usb: 'Er zit een Harmony Hub op USB, geen afstandsbediening.',
     },
     hint: {
       host_key_changed:
@@ -312,6 +389,26 @@ const nl: InstallerCatalog = {
       known_hosts: 'Corrigeer de eigenaar van het genoemde bestand.',
       ng_no_ssh:
         'Start de installatie op de computer die Harmony-NG op deze Hub heeft geïnstalleerd: die heeft de SSH-sleutel van de Hub. Is de Hub net opnieuw gestart, wacht dan een minuut en probeer het opnieuw.',
+      remote_kernel_write:
+        'Lees de laatste regels van het foutopsporingslogboek: als daar staat dat het schrijven van de kernel mislukt is, start de afstandsbediening dan niet opnieuw op en voer de installatie meteen opnieuw uit.',
+      remote_resume:
+        'Voer de installatie opnieuw uit: die controleert de afstandsbediening en slaat de stappen over die al gedaan zijn.',
+      remote_driver:
+        'Installeer het stuurprogramma (Windows vraagt om beheerdersrechten) en voer de installatie daarna opnieuw uit.',
+      remote_no_ssh:
+        'Voer de installatie uit op de computer die deze afstandsbediening heeft geopend: die heeft de SSH-sleutel.',
+      remote_no_answer:
+        'Start de afstandsbediening opnieuw op met de USB-kabel aangesloten (een afstandsbediening die met een oudere versie is ingesteld, geeft deze computer tot dan misschien geen adres) en voer de installatie daarna opnieuw uit.',
+      remote_no_answer_windows:
+        'Start de afstandsbediening opnieuw op met de USB-kabel aangesloten (een afstandsbediening die met een oudere versie is ingesteld, geeft deze computer tot dan misschien geen adres) en voer de installatie daarna opnieuw uit. Antwoordt hij nog steeds niet, installeer dan het USB-netwerkstuurprogramma van de afstandsbediening opnieuw (tools/setup_remote_driver.ps1, als beheerder): dat geeft de adapter een adres.',
+      remote_usb_access:
+        'Geef deze computer toegang tot de afstandsbediening (op Linux de udev-regel uit de handleiding voor de afstandsbediening) en voer de installatie daarna opnieuw uit.',
+      remote_plug:
+        'Sluit de afstandsbediening aan met een USB-datakabel op de onderste poort (niet het laadstation), zet hem aan en voer de installatie daarna opnieuw uit.',
+      remote_restart:
+        'Start de afstandsbediening opnieuw op met de USB-kabel aangesloten en voer de installatie daarna opnieuw uit.',
+      remote_hub_on_usb:
+        'Koppel de USB-kabel van de Hub los, sluit de afstandsbediening aan met een USB-datakabel op de onderste poort en voer de installatie daarna opnieuw uit.',
     },
     stop: {
       killed: '{tool} is midden in zijn stap beëindigd',
@@ -323,6 +420,10 @@ const nl: InstallerCatalog = {
       timeout:
         '{tool} heeft zijn stap niet binnen {seconds} s afgemaakt en is beëindigd: de Hub kan half geïnstalleerd zijn',
       killed_half: '{tool} is midden in zijn stap beëindigd: de Hub kan half geïnstalleerd zijn',
+      remote_timeout:
+        '{tool} heeft zijn stap niet binnen {seconds} s afgerond en is beëindigd: de afstandsbediening kan half geïnstalleerd zijn',
+      remote_killed_half:
+        '{tool} is midden in zijn stap beëindigd: de afstandsbediening kan half geïnstalleerd zijn',
     },
   },
 };

@@ -15,7 +15,7 @@ describe('Install', () => {
     const install = await started(backend);
     expect(backend.start).toHaveBeenCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
     expect(install.screen).toBe('run');
@@ -94,7 +94,7 @@ describe('Install', () => {
     await install.start(LIVING_ROOM.address);
     expect(backend.start).toHaveBeenCalledWith(
       READY.script,
-      { hubIp: LIVING_ROOM.address, startFresh: false },
+      { device: 'hub', hubIp: LIVING_ROOM.address, startFresh: false },
       expect.any(Function),
     );
   });
@@ -243,7 +243,7 @@ describe('Install', () => {
     await install.start();
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: '192.0.2.10', startFresh: false },
+      { device: 'hub', hubIp: '192.0.2.10', startFresh: false },
       expect.any(Function),
     );
     // A stop in kernel6 names the Hub as well.
@@ -253,7 +253,7 @@ describe('Install', () => {
     await install.start();
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: '192.0.2.20', startFresh: false },
+      { device: 'hub', hubIp: '192.0.2.20', startFresh: false },
       expect.any(Function),
     );
   });
@@ -269,7 +269,7 @@ describe('Install', () => {
     await install.start();
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
   });
@@ -282,7 +282,7 @@ describe('Install', () => {
     await install.start();
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
   });
@@ -510,5 +510,146 @@ describe('Install', () => {
     backend.pickLogPath.mockResolvedValueOnce(null);
     expect(await install.exportLog('install.log')).toBeNull();
     expect(backend.exportLog).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a remote', () => {
+    async function remote(backend = fakeBackend()): Promise<Install> {
+      const install = new Install(backend);
+      await install.load();
+      install.showRemote();
+      await install.startRemote();
+      return install;
+    }
+
+    const failed = {
+      kind: 'event',
+      event: {
+        type: 'result',
+        status: 'failed',
+        error: { step: 'detect', code: 'no_remote', message: 'No remote', hint: 'Plug it in' },
+      },
+    } as const;
+
+    it('runs install_remote.py through the window’s script, with the remote’s steps', async () => {
+      const backend = fakeBackend();
+      const install = await remote(backend);
+      expect(backend.start).toHaveBeenCalledWith(
+        READY.script,
+        { device: 'remote' },
+        expect.any(Function),
+      );
+      expect(install.device).toBe('remote');
+      expect(install.steps.map((s) => s.id)).not.toContain('wifi');
+      backend.emit(step('kernel6', 'start'));
+      expect(install.writingHub).toBe(true);
+    });
+
+    it('retries the remote after a failure, and a Hub run is the Hub’s again', async () => {
+      const backend = fakeBackend();
+      const install = await remote(backend);
+      backend.emit(failed);
+      expect(install.screen).toBe('failed');
+      await install.retry();
+      expect(backend.start).toHaveBeenLastCalledWith(
+        READY.script,
+        { device: 'remote' },
+        expect.any(Function),
+      );
+      await install.start();
+      expect(install.device).toBe('hub');
+      expect(install.steps.map((s) => s.id)).toContain('wifi');
+    });
+
+    it('goes back to the remote screen when stopped or when it cannot start', async () => {
+      const backend = fakeBackend();
+      const install = await remote(backend);
+      backend.emit({ kind: 'stopped' });
+      expect([install.screen, install.stopped]).toEqual(['remote', true]);
+      backend.start.mockRejectedValueOnce({ code: 'busy' });
+      await install.startRemote();
+      expect([install.screen, install.startError]).toEqual(['remote', { code: 'busy' }]);
+      install.showStart();
+      expect([install.screen, install.device, install.stopped, install.startError]).toEqual([
+        'start',
+        'hub',
+        false,
+        null,
+      ]);
+    });
+
+    it('keeps the Hub’s address for the Hub', async () => {
+      const backend = fakeBackend();
+      const install = await started(backend);
+      backend.emit({
+        kind: 'event',
+        event: { type: 'result', status: 'cancelled', hub: { address: '192.0.2.10' } },
+      });
+      install.showRemote();
+      await install.startRemote();
+      backend.emit({
+        kind: 'event',
+        event: {
+          type: 'result',
+          status: 'ok',
+          remote: { address: '192.168.2.1', version: '4.1.0', paired: true },
+        },
+      });
+      expect(install.hubAddress).toBe('192.0.2.10');
+    });
+  });
+
+  describe('a Hub on USB, for the cable screen', () => {
+    async function hubRun(key: string, params?: Record<string, string>) {
+      const backend = fakeBackend();
+      const install = await started(backend);
+      backend.emit({
+        kind: 'event',
+        event: { type: 'step', id: 'detect', status: 'done', message: 'm', key, params },
+      });
+      backend.emit({
+        kind: 'event',
+        event: {
+          type: 'result',
+          status: 'ok',
+          hub: { address: '192.0.2.1', web_ui: 'http://x/app/' },
+        },
+      });
+      await install.showRemote();
+      return install;
+    }
+
+    it('after a Hub installed over USB', async () => {
+      expect((await hubRun('detect.usb')).hubOnUsb).toBe(true);
+      expect((await hubRun('detect.usb_ng', { ip: '192.168.7.1' })).hubOnUsb).toBe(true);
+      expect((await hubRun('detect.ssh_system', { ip: '192.168.7.1' })).hubOnUsb).toBe(true);
+    });
+
+    it('not after a Hub installed over the network, unless one is seen on USB', async () => {
+      expect((await hubRun('detect.ssh_system', { ip: '192.0.2.1' })).hubOnUsb).toBe(false);
+      expect((await hubRun('detect.lan', { ip: '192.0.2.1' })).hubOnUsb).toBe(false);
+      const backend = fakeBackend();
+      backend.usbState.mockResolvedValueOnce(true);
+      const install = new Install(backend);
+      await install.load();
+      await install.showRemote();
+      expect([install.hubOnUsb, backend.usbState.mock.calls]).toEqual([true, [[READY.script]]]);
+      backend.usbState.mockRejectedValueOnce(new Error('no python'));
+      await install.showRemote();
+      expect(install.hubOnUsb).toBe(false);
+    });
+
+    it('a remote run does not count as a Hub on USB', async () => {
+      const backend = fakeBackend();
+      const install = new Install(backend);
+      await install.load();
+      await install.showRemote();
+      await install.startRemote();
+      backend.emit({
+        kind: 'event',
+        event: { type: 'step', id: 'detect', status: 'done', message: 'm', key: 'detect.usb' },
+      });
+      await install.showRemote();
+      expect(install.hubOnUsb).toBe(false);
+    });
   });
 });
