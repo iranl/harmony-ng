@@ -3348,8 +3348,9 @@ every setting each time.
     139, `navToggleMode` 1, `confirmActivity` false, `touchSensitivity` 2 (1 to 3), `usbEth` false.
   - More settings: `noScreen`, `debugLogging` (older name `powerDebug`), `language` (`en`, `de`,
     `fr`, `nl`, `es`, `it`, `he`, or the number 0 to 6), `theme` (`classic`, `dark`, `light`,
-    `colourful`), `layout` (`theme`, `list`, `grid`, `carousel`) and `physicalNavEnabled` (true
-    forces `layout` `list`). All false, `en` and not set when left out.
+    `colourful`, `aurora`, `dusk`, `tide`), `layout` (`theme`, `list`, `grid`, `carousel`) and
+    `physicalNavEnabled` (true forces `layout` `list`). All false, `en` and not set when left out.
+    Older remotes keep the current theme if they do not recognise its ID.
   - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
     `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key
     frame ACK + 1 retry for remotes reporting `RF_CAP_KEY_ACK`), `longPressMs` (`long_press_ms`,

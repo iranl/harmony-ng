@@ -315,6 +315,14 @@ $('build').replaceChildren(
 )
 await watch()
 $('build').value = state?.build_id ?? catalog.builds.at(-1).id
+function listThemes() {
+  const current = $('theme').value
+  const { themes } = catalog.builds.find((b) => b.id === $('build').value)
+  $('theme').replaceChildren(...themes.map((name) => new Option(name[0].toUpperCase() + name.slice(1), name)))
+  if (themes.includes(current)) $('theme').value = current
+}
+$('build').addEventListener('change', listThemes)
+listThemes()
 $('other').replaceChildren(
   ...catalog.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
 )

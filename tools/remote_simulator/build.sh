@@ -21,6 +21,12 @@ if ! printf '#include "remote_transition.h"\nvoid probe(void){ transition_tick()
     flags+=(-DSIM_BLOCKING_TRANSITIONS)
     motion=(-Dtransition_play=sim_run_motion -Dfb_present=sim_collect -Dget_monotonic_ms=sim_motion_ms)
 fi
+if grep -q 'bool transition_drag(' "$R/remote_transition.h"; then
+    flags+=(-DSIM_PAGE_DRAG)
+fi
+if grep -q 'bool transition_track_swipe(' "$R/remote_transition.h"; then
+    flags+=(-DSIM_TRACK_SWIPE)
+fi
 emcc "${flags[@]}" "${motion[@]}" -c "$R/remote_transition.c" -o motion.o
 emcc "${flags[@]}" -Dclock_gettime=sim_clock_gettime -c "$R/remote_state.c" -o state.o
 emcc "${flags[@]}" -Dopen=sim_no_device -c "$R/remote_input.c" -o input.o
@@ -35,7 +41,16 @@ sources=(motion.o "$R"/remote_{fb,config,ui,ui_activities,ui_devices,ui_numpad,u
 for src in "$R"/remote_{ui_netpair,layouts,ui_btpair}.c; do
     if [[ -f "$src" ]]; then sources+=("$src"); fi
 done
+# 4.1.1 moved Back into the Settings actions unit. Keep its navigation and
+# visual preferences, but route all requests through the host allowlist.
+settings=()
+if grep -q 'settings_open_theme_picker(' "$R/remote_ui.h"; then
+    flags+=(-DSIM_THEME_PICKER)
+    settings=(-Dexecute_settings_action=sim_apply_setting -Dsave_settings_conf=sim_no_save)
+    emcc "${flags[@]}" "${settings[@]}" -Dtime=sim_time -c "$R/remote_ui_settings_actions.c" -o settings.o
+    sources+=(settings.o)
+fi
 options=(-sMODULARIZE=1 -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=524288 -sEXPORTED_RUNTIME_METHODS=ccall,FS,HEAPU8 -sEXPORTED_FUNCTIONS=_main,_malloc,_free -sSINGLE_FILE=1)
 emcc --version > /out/compiler.txt
-printf '%s\n' "${flags[@]}" 'remote_transition.c:' "${motion[@]}" 'remote_state.c: -Dclock_gettime=sim_clock_gettime' 'remote_input.c: -Dopen=sim_no_device' 'remote_rf.c:' "${rf[@]}" '-Dtime=sim_time' "${sources[@]}" "${options[@]}" > /out/flags.txt
+printf '%s\n' "${flags[@]}" 'remote_transition.c:' "${motion[@]}" 'remote_state.c: -Dclock_gettime=sim_clock_gettime' 'remote_input.c: -Dopen=sim_no_device' 'remote_rf.c:' "${rf[@]}" 'settings:' "${settings[@]}" '-Dtime=sim_time' "${sources[@]}" "${options[@]}" > /out/flags.txt
 emcc "${flags[@]}" -Dtime=sim_time "${sources[@]}" "${options[@]}" -o /out/firmware.js

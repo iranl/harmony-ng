@@ -1,0 +1,20 @@
+{
+  "name": "Dusk",
+  "palette": {
+    "bg": "#100911",
+    "card": "#25152A",
+    "card_sel": "#4D263E",
+    "card_border": "#A478A2",
+    "divider": "#4A3041",
+    "outline": "#50374F",
+    "text_muted": "#DBC4DA",
+    "on_accent": "#341321",
+    "accent": "#FFBDA6",
+    "info": "#FF8994",
+    "header": "#3A264D",
+    "status_bg": "#512960",
+    "icon_well_sel": "#492D45",
+    "success": "#86F4D2",
+    "danger": "#FF757B"
+  }
+}

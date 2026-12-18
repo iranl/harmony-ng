@@ -22,9 +22,10 @@ export function scenario(home, checkpoints) {
   home.input(tap, 'trace')
   snap('confirm')
   home.input(tap, 'trace')
-  home.advance({ ms: 900 })
+  // Compare after the full 800 ms switch and the arrival animation on the same timeline.
+  home.advance({ ms: 1200 })
   snap('commands')
-  home.input({ type: 'swipe', x: 208, y: 150, to_x: 31, to_y: 150, duration_ms: 128 }, 'trace')
+  home.input({ type: 'swipe', x: 190, y: 150, to_x: 80, to_y: 150, duration_ms: 128 }, 'trace')
   home.advance({ frames: 3 })
   snap('motion')
   home.advance({ ms: 240 })

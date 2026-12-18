@@ -4156,7 +4156,7 @@ paths:
                 noScreen: {type: boolean, default: false}
                 debugLogging: {type: boolean, default: false, description: "Also accepted as powerDebug"}
                 language: {type: string, default: en, description: "en, de, fr, nl, es, it or he (or 0..6)"}
-                theme: {type: string, description: "classic, dark, light or colourful; left out keeps the remote's own choice"}
+                theme: {type: string, description: "classic, dark, light, colourful, aurora, dusk or tide. Omit to keep the remote's choice."}
                 layout: {type: string, description: "theme, list, grid or carousel; left out keeps the remote's own choice"}
                 fontSize: {type: string, enum: [normal, large, xlarge], default: normal, description: "Also font_size, or 0..2; used by remotes that report RF_CAP_ACT_UI_OPTS"}
                 numpadEnabled: {type: boolean, default: true, description: "The number pad of every activity; remotes that report RF_CAP_ACT_UI_OPTS"}
