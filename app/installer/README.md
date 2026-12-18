@@ -72,7 +72,10 @@ because Gatekeeper starts an app from a download in a random read-only copy of i
 Translocation), without what lies beside it; the app is signed again ad hoc after they are added.
 As the tools write into their bundle (icon archive, firmware downloads), the macOS app runs it from
 a copy in `~/Library/Application Support/org.harmony-ng.installer/bundle/` (`src-tauri/src/bundle_copy.rs`,
-one per bundle content). Both bundles carry a `PORTABLE` file: with it the tools keep their backups
+one per bundle content). Archive Utility marks each file it unpacks from a browser download with
+`com.apple.quarantine` and a copy keeps the mark, so Gatekeeper could refuse to run the copy's
+ad-hoc-signed `python3` and `7zz`: the app removes the mark from the files of its copy, and from
+nothing else, as they come from the archive the user allowed when opening the app. Both bundles carry a `PORTABLE` file: with it the tools keep their backups
 in the per-user folder of `tools/backup_location.py`, not in the archive, which is often deleted with
 the download.
 

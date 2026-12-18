@@ -5,6 +5,11 @@
 //! Translocation), and a write inside the app would break its signature anyway. So the app runs
 //! the bundle from a copy in its data folder, one per bundle content. The backups do not go there:
 //! the bundle's `PORTABLE` marker sends them to the per-user folder (`tools/backup_location.py`).
+//!
+//! Archive Utility marks every file it unpacks from a browser download with `com.apple.quarantine`
+//! and a copy keeps the mark, so Gatekeeper may refuse to run the copy's ad-hoc-signed `python3`
+//! and `7zz`. The files come from the same archive as the app, which the user has just allowed
+//! ("Open Anyway"): the app removes the mark from the files of its copy, and from nothing else.
 
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
@@ -19,13 +24,19 @@ pub const MACOS_DATA: &str = "Library/Application Support/org.harmony-ng.install
 /// Where the copies are, in the data folder.
 const COPIES: &str = "bundle";
 
-/// A name that changes with the bundle's content: every file's path, size and time.
-/// `DefaultHasher` may hash differently after a Rust update: the app then makes one copy more.
-pub fn fingerprint(bundle: &Path) -> io::Result<String> {
+/// How copies are made, in their name: raised when that changes, so that copies made the old way
+/// are made again. 2: the files lose their quarantine mark (copies of 1 kept it).
+const LAYOUT: u32 = 2;
+
+/// A name that changes with the bundle's content (every file's path, size and time) and the
+/// [`LAYOUT`]. `DefaultHasher` may hash differently after a Rust update: the app then makes one
+/// copy more.
+fn fingerprint(bundle: &Path, layout: u32) -> io::Result<String> {
     let mut entries = Vec::new();
     walk(bundle, Path::new(""), &mut entries)?;
     entries.sort();
     let mut hasher = DefaultHasher::new();
+    layout.hash(&mut hasher);
     entries.hash(&mut hasher);
     Ok(format!("{:016x}", hasher.finish()))
 }
@@ -53,13 +64,13 @@ fn walk(root: &Path, relative: &Path, out: &mut Vec<(PathBuf, u64, u64)>) -> io:
 /// remove each other's, which is rare and only costs a copy).
 pub fn writable_copy(bundle: &Path, data: &Path) -> io::Result<PathBuf> {
     let copies = data.join(COPIES);
-    let copy = copies.join(fingerprint(bundle)?);
+    let copy = copies.join(fingerprint(bundle, LAYOUT)?);
     if !copy.is_dir() {
         fs::create_dir_all(&copies)?;
         // Renamed into place once complete: a copy cut short is never taken for one.
         let partial = copies.join(format!(".partial-{}", std::process::id()));
         let _ = fs::remove_dir_all(&partial);
-        copy_tree(bundle, &partial)?;
+        copy_tree(bundle, &partial, &unquarantine)?;
         fs::rename(&partial, &copy)?;
     }
     for entry in fs::read_dir(&copies)?.flatten() {
@@ -70,22 +81,55 @@ pub fn writable_copy(bundle: &Path, data: &Path) -> io::Result<PathBuf> {
     Ok(copy)
 }
 
-/// Copies a folder with its modes; links stay links (the Python's `bin/python3`).
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+/// Copies a folder with its modes; links stay links (the Python's `bin/python3`). `after`, such as
+/// [`unquarantine`], sees each copied file (not the folders and links, which a copy does not
+/// mark); its failure is logged and the copy goes on, as the tool may still run.
+fn copy_tree(from: &Path, to: &Path, after: &dyn Fn(&Path) -> io::Result<()>) -> io::Result<()> {
     fs::create_dir(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let (source, target) = (entry.path(), to.join(entry.file_name()));
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            copy_tree(&source, &target)?;
+            copy_tree(&source, &target, after)?;
         } else if kind.is_symlink() {
             copy_link(&source, &target)?;
         } else {
             fs::copy(&source, &target)?;
+            if let Err(error) = after(&target) {
+                eprintln!("{}: {error}", target.display());
+            }
         }
     }
     Ok(())
+}
+
+/// Removes the quarantine mark from a copied file (see the module's comment).
+#[cfg(target_os = "macos")]
+fn unquarantine(file: &Path) -> io::Result<()> {
+    remove_attribute(file, c"com.apple.quarantine")
+        .map_err(|error| io::Error::new(error.kind(), format!("quarantine kept: {error}")))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unquarantine(_file: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+/// Removes an extended attribute from a file, never through a link; a file without it is fine.
+#[cfg(target_os = "macos")]
+fn remove_attribute(file: &Path, name: &std::ffi::CStr) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(file.as_os_str().as_bytes())?;
+    // SAFETY: both pointers are NUL-terminated strings that outlive the call.
+    if unsafe { libc::removexattr(path.as_ptr(), name.as_ptr(), libc::XATTR_NOFOLLOW) } == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::ENOATTR) => Ok(()),
+        _ => Err(error),
+    }
 }
 
 #[cfg(unix)]
@@ -175,6 +219,120 @@ mod tests {
         assert!(copy.join("python/bin/python3.13").is_file());
         assert!(!stale.exists());
         assert_eq!(fs::read_dir(&copies).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn each_copied_file_and_only_those_is_seen_after_its_copy() {
+        let bundle = bundle();
+        std::os::unix::fs::symlink("python3.13", bundle.path().join("python/bin/python3")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("copy");
+        let seen = std::cell::RefCell::new(Vec::new());
+        copy_tree(bundle.path(), &to, &|file: &Path| {
+            assert!(file.is_file(), "seen before its copy: {}", file.display());
+            seen.borrow_mut().push(file.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let mut seen = seen.into_inner();
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                to.join("python/bin/python3.13"),
+                to.join("tools/install_hub.py")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failure_after_a_copy_does_not_stop_the_copy() {
+        let bundle = bundle();
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("copy");
+        copy_tree(bundle.path(), &to, &|_: &Path| {
+            Err(io::Error::other("refused"))
+        })
+        .unwrap();
+        assert!(to.join("tools/install_hub.py").is_file());
+        assert!(to.join("python/bin/python3.13").is_file());
+    }
+
+    #[test]
+    fn a_copy_made_the_old_way_is_made_again() {
+        let bundle = bundle();
+        let data = tempfile::tempdir().unwrap();
+        // A copy of the same bundle by an app whose copies kept the quarantine mark.
+        let old = data
+            .path()
+            .join(COPIES)
+            .join(fingerprint(bundle.path(), LAYOUT - 1).unwrap());
+        fs::create_dir_all(&old).unwrap();
+        let copy = writable_copy(bundle.path(), data.path()).unwrap();
+        assert_ne!(copy, old);
+        assert!(!old.exists());
+        assert!(copy.join("tools/install_hub.py").is_file());
+    }
+
+    #[cfg(target_os = "macos")]
+    mod attributes {
+        use super::super::remove_attribute;
+        use std::ffi::{CStr, CString};
+        use std::os::unix::ffi::OsStrExt;
+        use std::path::Path;
+        use std::{fs, ptr};
+
+        /// Not the quarantine mark: the tests do not mark files as downloaded.
+        const NAME: &CStr = c"org.harmony-ng.test";
+
+        fn c_path(file: &Path) -> CString {
+            CString::new(file.as_os_str().as_bytes()).unwrap()
+        }
+
+        fn set(file: &Path) {
+            let path = c_path(file);
+            // SAFETY: NUL-terminated strings and a 1-byte value, all alive for the call.
+            let status = unsafe {
+                libc::setxattr(path.as_ptr(), NAME.as_ptr(), b"1".as_ptr().cast(), 1, 0, 0)
+            };
+            assert_eq!(status, 0, "{}", std::io::Error::last_os_error());
+        }
+
+        fn has(file: &Path) -> bool {
+            let path = c_path(file);
+            // SAFETY: NUL-terminated strings; a null buffer only asks for the size.
+            unsafe { libc::getxattr(path.as_ptr(), NAME.as_ptr(), ptr::null_mut(), 0, 0, 0) >= 0 }
+        }
+
+        #[test]
+        fn removes_the_attribute_and_a_file_without_it_is_fine() {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("python3");
+            fs::write(&file, "").unwrap();
+            set(&file);
+            remove_attribute(&file, NAME).unwrap();
+            assert!(!has(&file));
+            remove_attribute(&file, NAME).unwrap();
+        }
+
+        #[test]
+        fn a_missing_file_is_an_error() {
+            let dir = tempfile::tempdir().unwrap();
+            assert!(remove_attribute(&dir.path().join("none"), NAME).is_err());
+        }
+
+        #[test]
+        fn a_link_is_not_followed() {
+            let dir = tempfile::tempdir().unwrap();
+            let outside = dir.path().join("outside");
+            fs::write(&outside, "").unwrap();
+            set(&outside);
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            remove_attribute(&link, NAME).unwrap();
+            assert!(has(&outside));
+        }
     }
 
     #[test]
