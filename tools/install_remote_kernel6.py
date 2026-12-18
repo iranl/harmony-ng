@@ -484,7 +484,7 @@ def main() -> None:
     ap.add_argument("--no-backup", action="store_true",
                     help="switch without a new backup (a complete one of this remote exists, e.g. from a run "
                          "that stopped at the kernel write)")
-    ssh_hostkeys.add_reset_option(ap, "the remote")
+    ssh_hostkeys.add_reset_option(ap, "the remote", DEFAULT_HOST)
     backup_location.add_option(ap)
     a = ap.parse_args()
     backup_location.use_option(a.backup_dir)

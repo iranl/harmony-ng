@@ -775,12 +775,13 @@ def _repair_unquoted_ssh_paths(config_text: str) -> str:
 def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
     """Offer a Host entry for ~/.ssh/config; write it only when asked (--ssh-config).
 
-    The entry uses the host key policy of the project's tools: the key is recorded in the
-    project's known_hosts file and checked. Every remote answers at the same address and
-    gets a new host key when it is rooted; setup_remote.py forgets the old key when it
-    installs SSH, and the tools' --reset-host-key does it by hand."""
+    The entry uses the host key file of the project's tools for the remote's address (the
+    remotes' file, tools/ssh_hostkeys.py): the key is recorded and checked. Every remote
+    answers at the same address with its own key; any run of a remote tool replaces a
+    changed key of that address, and a plain ssh with this entry refuses one until then
+    (or until --reset-host-key)."""
     config_path = pathlib.Path.home() / ".ssh" / "config"
-    kh_val = ssh_hostkeys.known_hosts_value()
+    kh_val = ssh_hostkeys.known_hosts_value(REMOTE_IP)
     id_val = ssh_hostkeys.format_ssh_path(key_path)
     config_entry = (
         f"\nHost {REMOTE_IP} harmony-remote\n"
@@ -1196,7 +1197,7 @@ def main():
     parser.add_argument("--no-backup", action="store_true", help="Do not back up the remote after SSH comes up.")
     parser.add_argument("--ssh-config", action="store_true",
                         help="Add a 'harmony-remote' entry to ~/.ssh/config (otherwise it is only printed).")
-    ssh_hostkeys.add_reset_option(parser, f"the remote ({REMOTE_IP})")
+    ssh_hostkeys.add_reset_option(parser, f"the remote ({REMOTE_IP})", REMOTE_IP)
     backup_location.add_option(parser)
     args = parser.parse_args()
     backup_location.use_option(args.backup_dir)
