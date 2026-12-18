@@ -2,9 +2,11 @@
 //!
 //! The app is a thin shell: [`locate`] finds the script and Python, [`runner`] runs it and reads
 //! its events ([`contract`]), and the commands below hand them to the UI through a channel.
+//! [`remote`] opens the remote tools in a terminal window once the Hub is done.
 
 pub mod contract;
 pub mod locate;
+pub mod remote;
 pub mod runner;
 pub mod session;
 
@@ -17,6 +19,7 @@ use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{Reply, ReplyError};
 use locate::{find_python, find_script, AppImage, PythonError, SCRIPT_ENV};
+use remote::{find_in_path, find_tool, release_folder, Opened, Os, RemoteTool, ToolCommand};
 use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode};
 
 /// What the start screen needs to know.
@@ -190,6 +193,30 @@ fn export_log(state: State<'_, AppState>, path: PathBuf) -> Result<(), CommandEr
     })
 }
 
+/// Opens a remote tool in a terminal window, from the release folder of `hub_script` (the
+/// install_hub.py the window runs). `close_text` asks to press Enter once the tool has ended.
+#[tauri::command(async)]
+fn open_remote_tool(
+    tool: RemoteTool,
+    hub_script: PathBuf,
+    close_text: String,
+) -> Result<Opened, CommandError> {
+    let script_missing = |path: PathBuf| CommandError::ScriptMissing {
+        path: path.display().to_string(),
+    };
+    let release = release_folder(&hub_script).ok_or_else(|| script_missing(hub_script.clone()))?;
+    let script = find_tool(release, tool).map_err(script_missing)?;
+    let command = ToolCommand::new(&find_python()?, &script, release);
+    let path = std::env::var_os("PATH");
+    Ok(remote::open_tool(
+        Os::CURRENT,
+        &command,
+        &close_text,
+        |name| find_in_path(name, path.as_deref()),
+        remote::open,
+    ))
+}
+
 /// Closes the app once the UI has confirmed it. A run is stopped first and waited for (up to
 /// [`runner::GRACE`], longer while the Linux 6.18 system is written): killed at once,
 /// install_hub.py could not stop the running tool cleanly nor write its result.
@@ -250,7 +277,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            setup, start, answer, cancel, export_log, quit
+            setup,
+            start,
+            answer,
+            cancel,
+            export_log,
+            open_remote_tool,
+            quit
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

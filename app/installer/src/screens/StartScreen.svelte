@@ -8,14 +8,16 @@
   import SwitchRow from '@ui/lib/components/SwitchRow.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
+  import type { Remotes } from '../lib/remotes.svelte';
   import { actionErrorText } from '../lib/messages';
   import KnownHub from './KnownHub.svelte';
 
   interface Props {
     install: Install;
+    remotes: Remotes;
   }
 
-  let { install }: Props = $props();
+  let { install, remotes }: Props = $props();
 
   const python = $derived(install.setup?.python);
   const needsId = $props.id();
@@ -76,6 +78,8 @@
 {/if}
 
 <div class="actions">
+  <!-- For a Hub already done: its remotes. -->
+  <Button variant="text" onclick={() => remotes.show()}>{ti('remote.open')}</Button>
   {#if install.script}
     <Button variant="text" onclick={() => void install.chooseScript()}>
       {ti('start.choose_script')}

@@ -77,6 +77,38 @@ const it: InstallerCatalog = {
     open_web_ui: 'Apri l’interfaccia web',
     backup: 'Backup del firmware originale',
     backup_hint: 'Conservalo: serve a rimettere il firmware originale sull’Hub.',
+    remote_hint:
+      'Harmony-NG funziona anche sui telecomandi Harmony con schermo: installane uno ora, o più tardi dalla schermata iniziale.',
+  },
+  remote: {
+    open: 'Installa un telecomando',
+    title: 'Installa Harmony-NG su un telecomando',
+    intro:
+      'Per Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home e Touch. Ogni passaggio si apre in una finestra del terminale, dove pone le sue domande e mostra l’avanzamento.',
+    before: 'Prima di iniziare',
+    unplug_hub: 'Scollega il cavo USB dell’Hub da questo computer',
+    plug_remote:
+      'Collega il telecomando con un cavo USB dati, alla porta inferiore (non alla base di ricarica)',
+    steps: 'Passaggi',
+    root: 'Apri il telecomando',
+    root_hint:
+      'Una volta per telecomando: dà accesso a questo computer e salva i suoi file originali.',
+    kernel6: 'Sistema Linux 6.18',
+    kernel6_hint:
+      'Una volta per telecomando, dopo averlo aperto: circa 20 minuti con il backup. L’interfaccia di Harmony-NG funziona su di esso.',
+    deploy: 'Installa Harmony-NG',
+    deploy_hint: 'Installa l’interfaccia del telecomando. Eseguilo di nuovo per aggiornarla.',
+    run: 'Esegui',
+    run_step: 'Esegui: {step}',
+    next_remote:
+      'Un altro telecomando: scollega questo, collega il successivo ed esegui di nuovo i passaggi.',
+    opened: '{step} è in esecuzione in una finestra del terminale: rispondi lì alle sue domande.',
+    manual:
+      'Non è stato possibile aprire una finestra del terminale. Esegui questi comandi in un terminale:',
+    manual_detail: 'Il terminale ha risposto: {detail}',
+    command: 'Comandi da eseguire',
+    close_terminal: 'Il passaggio è terminato. Premi Invio per chiudere questa finestra.',
+    guide: 'Guida dei telecomandi',
   },
   failed: {
     title: 'L’installazione si è interrotta',

@@ -77,6 +77,37 @@ const nb: InstallerCatalog = {
     open_web_ui: 'Åpne nettgrensesnittet',
     backup: 'Sikkerhetskopi av den opprinnelige fastvaren',
     backup_hint: 'Ta vare på den: med den settes den opprinnelige fastvaren tilbake på Huben.',
+    remote_hint:
+      'Harmony-NG kjører også på Harmony-fjernkontrollene med skjerm: installer en nå, eller senere fra startskjermen.',
+  },
+  remote: {
+    open: 'Installer en fjernkontroll',
+    title: 'Installer Harmony-NG på en fjernkontroll',
+    intro:
+      'For Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home og Touch. Hvert trinn åpnes i et terminalvindu, der det stiller spørsmålene sine og viser fremdriften.',
+    before: 'Før du begynner',
+    unplug_hub: 'Koble Hubens USB-kabel fra denne datamaskinen',
+    plug_remote:
+      'Koble til fjernkontrollen med en USB-datakabel, i porten nederst (ikke ladestasjonen)',
+    steps: 'Trinn',
+    root: 'Åpne fjernkontrollen',
+    root_hint:
+      'Én gang per fjernkontroll: gir denne datamaskinen tilgang og tar vare på originalfilene.',
+    kernel6: 'Linux 6.18-system',
+    kernel6_hint:
+      'Én gang per fjernkontroll, etter at den er åpnet: omtrent 20 minutter med sikkerhetskopien. Harmony-NG-grensesnittet kjører på det.',
+    deploy: 'Installer Harmony-NG',
+    deploy_hint: 'Installerer grensesnittet på fjernkontrollen. Kjør igjen for å oppdatere.',
+    run: 'Kjør',
+    run_step: 'Kjør: {step}',
+    next_remote:
+      'En fjernkontroll til: koble fra denne, koble til den neste og kjør trinnene igjen.',
+    opened: '{step} kjører i et terminalvindu: svar på spørsmålene der.',
+    manual: 'Ingen terminalvindu kunne åpnes. Kjør disse kommandoene i en terminal:',
+    manual_detail: 'Terminalen svarte: {detail}',
+    command: 'Kommandoer som skal kjøres',
+    close_terminal: 'Trinnet er ferdig. Trykk Enter for å lukke dette vinduet.',
+    guide: 'Veiledning for fjernkontroller',
   },
   failed: {
     title: 'Installasjonen stoppet',
