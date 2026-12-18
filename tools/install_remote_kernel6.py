@@ -16,7 +16,13 @@ What it does depends on what the remote runs:
                           made in /dev for the run and removed again. The stock system stays as it is
                           in the data volume: the 6.18 root file system has its own overlay
                           layer (/kernel6/upper), and "kernel2" keeps a stock kernel.
-  6.18                    an update: the same files and kernel, no backup.
+  6.18                    an update: the same files and kernel, no backup. Files of the overlay's
+                          upper layer that the new image would not see through (a hand-copied
+                          module, an older script) are found by comparing that layer with the
+                          new image before the restart: those under lib/modules/<release>/ of
+                          the new kernel are removed (built for another kernel build, they do not
+                          load), the others are listed with how to remove them (--keep-upper: no
+                          removal, all listed).
 
 Before the first write to "kernel", the running stock kernel is checked (its image name must be
 the running release, whose modules the stock root file system has) and kept on the remote as
@@ -45,6 +51,7 @@ import argparse
 import datetime
 import hashlib
 import pathlib
+import shlex
 import struct
 import subprocess
 import sys
@@ -136,6 +143,54 @@ MKNODS_CMD = ("for v in /sys/class/ubi/ubi0_*; do n=/dev/${v##*/}; [ -c $n ] || 
               f"{{ /data/busybox mknod $n c $(sed 's/:/ /' $v/dev) && echo $n >> {MADE_NODES}; }}; done")
 UNMKNODS_CMD = f"[ -f {MADE_NODES} ] && rm -f $(cat {MADE_NODES}) {MADE_NODES}; true"
 
+# kernel6/upper, the overlay's writable layer on the 6.18 system, survives image updates: a file put
+# in / for one image (a module copied by hand, a script edited in place) keeps hiding the same path
+# of every later image. UPPER_LIST_CMD lists its non-directory entries, one line each:
+# "<1 if the new image has that path, else 0> <c|l|f> <major:minor of a c, else -> ./<path>".
+UPPER_LIST_CMD = ("cd {upper} && find . ! -type d | while IFS= read -r p; do "
+                  "if [ -e {image}/\"$p\" ] || [ -L {image}/\"$p\" ]; then i=1; else i=0; fi; "
+                  "if [ -c \"$p\" ]; then t=\"c $(stat -c %t:%T \"$p\")\"; elif [ -L \"$p\" ]; then t=\"l -\"; "
+                  "else t=\"f -\"; fi; echo \"$i $t $p\"; done")
+UPPER_LISTED = "upper-listed"
+# What the remote's own programs write to / on the 6.18 system (so to this layer): remote_ui's
+# time zone (remote_rf_sync.c), init.sh's watchdog mark, the RF update's rcS.local. Not stale copies.
+EXPECTED_UPPER = frozenset({"etc/TZ", "etc/nowatchdog", "etc/init.d/rcS.local"})
+
+
+def upper_check_cmd(k6: str) -> str:
+    """Mount the image the next boot takes (rootfs.sqfs.new, else rootfs.sqfs) read-only on a
+    temporary folder and list the upper layer against it (UPPER_LIST_CMD), then UPPER_LISTED. No
+    upper layer: just UPPER_LISTED. The image is unmounted again whatever the listing does."""
+    upper = f"{k6}/upper"
+    listing = UPPER_LIST_CMD.format(upper=upper, image='"$d"')
+    return (f"[ -d {upper} ] || {{ echo {UPPER_LISTED}; exit 0; }}; "
+            f"img={k6}/rootfs.sqfs.new; [ -f $img ] || img={k6}/rootfs.sqfs; "
+            "d=$(mktemp -d /tmp/k6new.XXXXXX) || exit 1; "
+            f"if mount -t squashfs -o loop,ro $img \"$d\"; then ({listing}) && echo {UPPER_LISTED}; "
+            "umount \"$d\"; fi; rmdir \"$d\"")
+
+
+def stale_upper(listing: str, release: str) -> tuple[list[str], list[str]]:
+    """From UPPER_LIST_CMD lines: (the files under lib/modules/<release>/, whether the image has
+    them or not: a busybox depmod output or a module in updates/ is loaded without hiding one;
+    the other files that hide a path of the new image). Whiteouts (character devices 0:0: a path
+    of the image deleted on purpose) and EXPECTED_UPPER are neither."""
+    modules = f"lib/modules/{release}/"
+    remove: list[str] = []
+    warn: list[str] = []
+    for ln in listing.splitlines():
+        parts = ln.split(" ", 3)
+        if len(parts) != 4 or parts[0] not in ("0", "1") or not parts[3].startswith("./"):
+            continue
+        in_image, kind, dev, path = parts[0] == "1", parts[1], parts[2], parts[3][2:]
+        if kind == "c" and dev == "0:0":
+            continue
+        if path.startswith(modules):
+            remove.append(path)
+        elif in_image and path not in EXPECTED_UPPER:
+            warn.append(path)
+    return remove, warn
+
 
 class Installer:
     def __init__(self, remote: Remote, files: pathlib.Path, src: pathlib.Path, bins: pathlib.Path,
@@ -203,6 +258,10 @@ class Installer:
                              "no SSH here. Check the build (to try it again anyway, remove that file on the remote). "
                              "Nothing was changed.")
 
+    @property
+    def host(self) -> str:
+        return getattr(self.r, "host", DEFAULT_HOST)
+
     def check_user_key(self) -> None:
         """Root's authorized_keys holds an Ed25519 key, the only kind the new image's dropbear
         takes. Without one the install would end with "did not come back" and a revert."""
@@ -212,7 +271,7 @@ class Installer:
                          "system's SSH server takes Ed25519 keys only (no RSA or ECDSA), so the remote would not be "
                          "reachable over SSH after the restart. Add one first, for example:\n"
                          "  ssh-keygen -t ed25519 -f ~/.ssh/harmony_owner_ed25519\n"
-                         f"  ssh root@{getattr(self.r, 'host', '192.168.2.1')} 'cat >> {AUTHORIZED_KEYS}' < ~/.ssh/harmony_owner_ed25519.pub\n"
+                         f"  ssh root@{self.host} 'cat >> {AUTHORIZED_KEYS}' < ~/.ssh/harmony_owner_ed25519.pub\n"
                          "then run this tool again with --key ~/.ssh/harmony_owner_ed25519. Nothing was changed.")
 
     def keep_static_fallback(self) -> None:
@@ -437,6 +496,40 @@ class Installer:
                               "there.)" if self.fallback else
                               " Do not restart the remote: \"kernel2\" holds no stock kernel this tool checked."))
 
+    def clear_stale_upper(self, keep: bool = False) -> None:
+        """On a 6.18 update, before the restart: remove the upper-layer files under
+        lib/modules/<release>/ of the new kernel and list the other upper files that hide a file
+        of the new image (stale_upper), with how to remove them. With keep, nothing is removed and
+        all are listed. A check that cannot run only warns: the update goes on as before."""
+        if self.mode != CURRENT:
+            return
+        out = self.r.run(upper_check_cmd(self.k6), check=False)
+        if UPPER_LISTED not in out.splitlines():
+            print(f"  [!] could not compare {self.k6}/upper with the new image: files there that hide the image's are "
+                  "not checked")
+            return
+        remove, warn = stale_upper(out, uimage_name(self.kernel.read_bytes()).removeprefix("Linux-"))
+        if remove and not keep:
+            print(f"=== Removing {len(remove)} file(s) of an earlier kernel build from {self.k6}/upper ===")
+            # the kernel is written already: a failure here is reported, it does not stop the restart
+            err = self.r.run(f"cd {self.k6}/upper && rm -f -- {' '.join(shlex.quote(p) for p in remove)} 2>&1; sync",
+                             check=False).strip()
+            if not err:
+                for p in remove:
+                    print(f"  removed {self.k6}/upper/{p}")
+                remove = []
+            else:
+                print(f"  [!] {err}")
+        for p in remove:
+            self.warn_upper(p, "is from an earlier kernel build: the new kernel may not load it, nor its own module")
+        for p in warn:
+            self.warn_upper(p, f"hides the new image's /{p}")
+
+    def warn_upper(self, path: str, why: str) -> None:
+        full = f"{self.k6}/upper/{path}"
+        print(f"  [!] {full} {why}. To remove it once the remote is back: "
+              f"ssh root@{self.host} \"rm {shlex.quote(full)} && reboot\"")
+
     def restart(self) -> None:
         bb = self.bb
         self.r.run(f"{bb}sync; /bin/sh -c true && ({bb}setsid {bb}sh -c 'sleep 2; {bb}reboot' "
@@ -484,6 +577,9 @@ def main() -> None:
     ap.add_argument("--no-backup", action="store_true",
                     help="switch without a new backup (a complete one of this remote exists, e.g. from a run "
                          "that stopped at the kernel write)")
+    ap.add_argument("--keep-upper", action="store_true",
+                    help="6.18 update: do not remove the overlay upper-layer files under lib/modules/<release>/ "
+                         "of the new kernel (only list them, as the other upper files that hide the new image's)")
     ssh_hostkeys.add_reset_option(ap, "the remote", DEFAULT_HOST)
     backup_location.add_option(ap)
     a = ap.parse_args()
@@ -541,6 +637,7 @@ def main() -> None:
         inst.keep_static_fallback()
         inst.stage()
         inst.write_kernel()
+        inst.clear_stale_upper(a.keep_upper)
     finally:
         if inst.mode == STOCK:
             inst.r.run(UNMKNODS_CMD, check=False)

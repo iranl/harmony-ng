@@ -3,13 +3,18 @@ a fake remote that keeps files in memory and understands the commands the tools 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
+import os
 import pathlib
 import re
+import shlex
 import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -496,8 +501,6 @@ class RollbackOnStock(unittest.TestCase):
 
 def remote_bundle(platform: str | None = None, skip: str = "") -> bytes:
     """A remote release bundle (.tar.gz bytes) with bin/ as release.yml packs it."""
-    import io
-    import tarfile
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         files = {f"./bin/{n}": b"\x7fELF" + n.encode() for n in rrk.RUNTIME_FILES + ("dropbear",) if n != skip}
@@ -590,7 +593,7 @@ class ToolMain(Base):
 
     ED25519 = b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + b"A" * 43 + b" me\n"
 
-    def run_main(self, keys: bytes) -> FakeRemote:
+    def run_main(self, keys: bytes, *args: str) -> FakeRemote:
         d = pathlib.Path(self.tmp.name)
         (d / "tools").mkdir()
         (d / "build").mkdir()
@@ -610,7 +613,7 @@ class ToolMain(Base):
                 mock.patch.object(irk.ssh_hostkeys, "require_known_hosts", lambda: None), \
                 mock.patch.object(irk.Installer, "restart", lambda s: None), \
                 mock.patch.object(irk.Installer, "wait_back", lambda s: None), \
-                mock.patch.object(sys, "argv", ["install_remote_kernel6.py", "--yes", "--files", str(d / "out")]):
+                mock.patch.object(sys, "argv", ["install_remote_kernel6.py", "--yes", "--files", str(d / "out"), *args]):
             try:
                 irk.main()
             finally:
@@ -629,6 +632,21 @@ class ToolMain(Base):
         fallback = next(i for i, p in enumerate(r.pushed) if "remote_ui.static" in p)
         image = next(i for i, p in enumerate(r.pushed) if "rootfs.sqfs" in p)
         self.assertLess(fallback, image)
+
+    def upper_check(self, *args: str) -> list[tuple[bool, bool]]:
+        """(keep, kernel written before) of each clear_stale_upper call of a run"""
+        calls = []
+        with mock.patch.object(irk.Installer, "clear_stale_upper", autospec=True,
+                               side_effect=lambda inst, keep: calls.append(
+                                   (keep, any("ubiupdatevol" in c for c in inst.r.log)))):
+            self.run_main(self.ED25519, *args)
+        return calls
+
+    def test_upper_layer_checked_after_the_kernel_write(self):
+        self.assertEqual(self.upper_check(), [(False, True)])
+
+    def test_keep_upper_reaches_the_check(self):
+        self.assertEqual(self.upper_check("--keep-upper"), [(True, True)])
 
 
 class RollbackRuntime(unittest.TestCase):
@@ -916,6 +934,210 @@ class NodeCleanup(unittest.TestCase):
         self.assertIn("[ -c $n ] ||", irk.MKNODS_CMD)     # an existing node is not listed
         self.assertEqual(irk.UNMKNODS_CMD, f"[ -f {irk.MADE_NODES} ] && rm -f $(cat {irk.MADE_NODES}) "
                                            f"{irk.MADE_NODES}; true")
+
+
+MODULES = "lib/modules/6.18.65-harmony"   # the release of Base's kernel
+
+
+class StaleUpperRules(unittest.TestCase):
+    """stale_upper: which upper-layer entries are removed, which are listed, which are left alone."""
+
+    def check(self, *lines: str) -> tuple[list[str], list[str]]:
+        return irk.stale_upper("".join(f"{ln}\n" for ln in lines) + irk.UPPER_LISTED + "\n", "6.18.65-harmony")
+
+    def test_module_of_the_release_removed_whether_the_image_has_it_or_not(self):
+        self.assertEqual(self.check(f"1 f - ./{MODULES}/extra/harmony_ili9340.ko",
+                                    f"0 f - ./{MODULES}/updates/harmony_ili9340.ko"),
+                         ([f"{MODULES}/extra/harmony_ili9340.ko", f"{MODULES}/updates/harmony_ili9340.ko"], []))
+
+    def test_depmod_output_removed(self):
+        self.assertEqual(self.check(f"0 f - ./{MODULES}/modules.dep.bb", f"1 l - ./{MODULES}/modules.dep"),
+                         ([f"{MODULES}/modules.dep.bb", f"{MODULES}/modules.dep"], []))
+
+    def test_other_release_and_lookalike_folders_not_removed(self):
+        self.assertEqual(self.check("0 f - ./lib/modules/6.18.60-harmony/x.ko",
+                                    "0 f - ./lib/modules/6.18.65-harmony-old/x.ko",
+                                    "0 f - ./usr/lib/modules/6.18.65-harmony/x.ko"), ([], []))
+
+    def test_other_file_that_hides_the_image_listed(self):
+        self.assertEqual(self.check("1 f - ./etc/usb_gadget.sh", "1 l - ./etc/dropbear"),
+                         ([], ["etc/usb_gadget.sh", "etc/dropbear"]))
+
+    def test_file_the_image_lacks_not_listed(self):
+        self.assertEqual(self.check("0 f - ./etc/my_notes", "0 l - ./usr/bin/mine"), ([], []))
+
+    def test_expected_files_not_listed(self):
+        self.assertEqual(self.check(*(f"1 f - ./{p}" for p in sorted(irk.EXPECTED_UPPER))), ([], []))
+
+    def test_whiteouts_ignored(self):
+        self.assertEqual(self.check("1 c 0:0 ./etc/usb_gadget.sh", f"1 c 0:0 ./{MODULES}/kernel/x.ko"), ([], []))
+
+    def test_a_real_device_node_is_no_whiteout(self):
+        self.assertEqual(self.check("1 c 1:3 ./dev/null"), ([], ["dev/null"]))
+
+    def test_nothing_to_do(self):
+        self.assertEqual(self.check(), ([], []))
+
+    def test_other_lines_skipped(self):
+        self.assertEqual(self.check("find: ./x: Permission denied", "1 f - etc/no_dot", "2 f - ./etc/a"), ([], []))
+
+    def test_path_with_spaces_kept_whole(self):
+        self.assertEqual(self.check("1 f - ./etc/a b"), ([], ["etc/a b"]))
+
+
+class UpperRemote(FakeRemote):
+    """Answers the upper-layer check with a listing and records the removal."""
+
+    def __init__(self, listing: str | None, rm_out: str = ""):
+        super().__init__(release="6.18.65-harmony")
+        self.listing, self.rm_out, self.removed = listing, rm_out, None
+
+    def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
+        if cmd == irk.upper_check_cmd("/mnt/data/kernel6"):
+            self.log.append(cmd)
+            return "" if self.listing is None else self.listing + irk.UPPER_LISTED + "\n"
+        if m := re.fullmatch(r"cd /mnt/data/kernel6/upper && rm -f -- (.+) 2>&1; sync", cmd):
+            self.log.append(cmd)
+            self.removed = shlex.split(m.group(1))
+            return self.rm_out
+        return super().run(cmd, check, timeout)
+
+
+class ClearStaleUpper(Base):
+    LISTING = (f"0 f - ./{MODULES}/updates/harmony_ili9340.ko\n0 f - ./{MODULES}/updates/modules.dep.bb\n"
+               "1 f - ./etc/usb_gadget.sh\n1 f - ./etc/TZ\n1 c 0:0 ./etc/inittab\n0 f - ./etc/nowatchdog\n")
+
+    def clear(self, listing: str | None, keep: bool = False, rm_out: str = "") -> tuple[UpperRemote, str]:
+        r = self.inst.r = UpperRemote(listing, rm_out)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.inst.clear_stale_upper(keep)
+        return r, out.getvalue()
+
+    def test_modules_removed_and_others_listed(self):
+        r, out = self.clear(self.LISTING)
+        self.assertEqual(r.removed, [f"{MODULES}/updates/harmony_ili9340.ko", f"{MODULES}/updates/modules.dep.bb"])
+        self.assertIn(f"removed /mnt/data/kernel6/upper/{MODULES}/updates/harmony_ili9340.ko", out)
+        self.assertIn(f"removed /mnt/data/kernel6/upper/{MODULES}/updates/modules.dep.bb", out)
+        self.assertIn("[!] /mnt/data/kernel6/upper/etc/usb_gadget.sh hides the new image's /etc/usb_gadget.sh", out)
+        self.assertIn('ssh root@192.168.2.1 "rm /mnt/data/kernel6/upper/etc/usb_gadget.sh && reboot"', out)
+        self.assertEqual(out.count("[!]"), 1, "TZ, the whiteout and nowatchdog are not listed")
+
+    def test_keep_upper_removes_nothing_and_lists_the_modules(self):
+        r, out = self.clear(self.LISTING, keep=True)
+        self.assertIsNone(r.removed)
+        self.assertNotIn("removed", out)
+        self.assertIn(f"[!] /mnt/data/kernel6/upper/{MODULES}/updates/harmony_ili9340.ko is from an earlier kernel "
+                      "build", out)
+        self.assertEqual(out.count("[!]"), 3)
+
+    def test_failed_removal_lists_instead_and_goes_on(self):
+        r, out = self.clear(self.LISTING, rm_out="rm: can't remove 'x': Read-only file system\n")
+        self.assertNotIn("removed /mnt", out)
+        self.assertIn("[!] rm: can't remove", out)
+        self.assertIn(f"upper/{MODULES}/updates/modules.dep.bb is from an earlier kernel build", out)
+
+    def test_nothing_to_do(self):
+        r, out = self.clear("1 c 0:0 ./etc/inittab\n0 f - ./etc/nowatchdog\n")
+        self.assertIsNone(r.removed)
+        self.assertEqual(out, "")
+
+    def test_check_that_did_not_run_only_warns(self):
+        r, out = self.clear(None)
+        self.assertIsNone(r.removed)
+        self.assertIn("[!] could not compare /mnt/data/kernel6/upper with the new image", out)
+
+    def test_not_on_the_stock_system(self):
+        self.inst.mode = irk.STOCK
+        r, out = self.clear(self.LISTING)
+        self.assertEqual((r.log, out), ([], ""))
+
+
+@unittest.skipUnless(SH, "no sh")
+class UpperCheckShell(unittest.TestCase):
+    """upper_check_cmd run by sh on a folder tree, with a mount that unpacks a tar "image"."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = pathlib.Path(self.tmp.name)
+        self.k6, self.bin = self.d / "kernel6", self.d / "bin"
+        self.bin.mkdir()
+        (self.bin / "mount").write_text('#!/bin/sh\necho "mount $5 $6" >> "$LOG"\n'
+                                        '[ -n "$MOUNT_FAILS" ] && exit 1\ntar -xf "$5" -C "$6"\n')
+        (self.bin / "umount").write_text('#!/bin/sh\necho "umount $1" >> "$LOG"\nrm -rf "$1"/* "$1"/.[!.]*\n')
+        for f in ("mount", "umount"):
+            (self.bin / f).chmod(0o755)
+        self.log = self.d / "log"
+        self.upper = self.k6 / "upper"
+        (self.upper / "etc").mkdir(parents=True)
+        (self.upper / MODULES / "updates").mkdir(parents=True)
+
+    def image(self, name: str, files: dict[str, str | None]) -> None:
+        """A tar standing for a squashfs image: path -> content, or -> link target for "@target"."""
+        with tarfile.open(self.k6 / name, "w") as tar:
+            for path, data in files.items():
+                info = tarfile.TarInfo(path)
+                if data.startswith("@"):
+                    info.type, info.linkname = tarfile.SYMTYPE, data[1:]
+                    tar.addfile(info)
+                else:
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data.encode()))
+
+    def run_check(self, mount_fails: bool = False) -> str:
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "LOG": str(self.log)} | ({"MOUNT_FAILS": "1"} if mount_fails else {})
+        return subprocess.run([SH, "-c", irk.upper_check_cmd(str(self.k6))], text=True, capture_output=True,
+                              env=env, check=False).stdout
+
+    def test_listing_against_the_new_image(self):
+        self.image("rootfs.sqfs.new", {"etc/usb_gadget.sh": "new", "etc/dropbear": "@/mnt/data/etc/dropbear",
+                                       "etc/a b": "x", f"{MODULES}/kernel/x.ko": "m"})
+        self.image("rootfs.sqfs", {"etc/my_notes": "the running image's"})
+        (self.upper / "etc" / "usb_gadget.sh").write_text("old")
+        (self.upper / "etc" / "dropbear").symlink_to("/nowhere")
+        (self.upper / "etc" / "a b").write_text("old")
+        (self.upper / "etc" / "my_notes").write_text("mine")
+        (self.upper / MODULES / "updates" / "harmony_ili9340.ko").write_text("old build")
+        out = self.run_check()
+        self.assertEqual(sorted(out.splitlines()), sorted([
+            "1 f - ./etc/usb_gadget.sh", "1 l - ./etc/dropbear", "1 f - ./etc/a b", "0 f - ./etc/my_notes",
+            f"0 f - ./{MODULES}/updates/harmony_ili9340.ko", irk.UPPER_LISTED]))
+        remove, warn = irk.stale_upper(out, "6.18.65-harmony")
+        self.assertEqual((remove, sorted(warn)), ([f"{MODULES}/updates/harmony_ili9340.ko"],
+                                                  ["etc/a b", "etc/dropbear", "etc/usb_gadget.sh"]))
+        mounted = self.log.read_text().split()
+        self.assertEqual(mounted[:2], ["mount", str(self.k6 / "rootfs.sqfs.new")])
+        self.assertEqual(mounted[3:], ["umount", mounted[2]])
+        self.assertFalse(pathlib.Path(mounted[2]).exists(), "the temporary folder is removed")
+
+    def test_current_image_when_nothing_is_staged(self):
+        self.image("rootfs.sqfs", {"etc/usb_gadget.sh": "x"})
+        (self.upper / "etc" / "usb_gadget.sh").write_text("old")
+        self.assertIn("1 f - ./etc/usb_gadget.sh", self.run_check())
+        self.assertIn(f"mount {self.k6 / 'rootfs.sqfs'} ", self.log.read_text())
+
+    def test_no_upper_layer(self):
+        shutil.rmtree(self.upper)
+        self.assertEqual(self.run_check(), irk.UPPER_LISTED + "\n")
+        self.assertFalse(self.log.exists(), "nothing mounted")
+
+    def test_failed_listing_gives_no_listing_mark(self):
+        self.image("rootfs.sqfs", {})
+        self.upper.chmod(0)   # cd fails (as root it would not: skipped then)
+        self.addCleanup(self.upper.chmod, 0o755)
+        if os.access(self.upper, os.X_OK):
+            self.skipTest("runs as root")
+        self.assertNotIn(irk.UPPER_LISTED, self.run_check())
+        self.assertIn("umount", self.log.read_text())
+
+    def test_mount_failure_gives_no_listing(self):
+        self.image("rootfs.sqfs", {})
+        out = self.run_check(mount_fails=True)
+        self.assertNotIn(irk.UPPER_LISTED, out)
+        tmp = self.log.read_text().split()[2]
+        self.assertNotIn("umount", self.log.read_text())
+        self.assertFalse(pathlib.Path(tmp).exists(), "the temporary folder is removed")
 
 
 if __name__ == "__main__":

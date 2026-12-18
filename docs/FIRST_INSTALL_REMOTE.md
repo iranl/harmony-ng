@@ -317,6 +317,18 @@ complete; a rerun's backup takes the stock kernel kept on the remote, as the cut
 cannot be read). If the remote restarted first, it runs stock from `kernel2`: run the tool again from
 there, or `rollback_remote_kernel6.py` to write the stock kernel back to `kernel` and stay on stock.
 
+On 6.18, everything written to `/` goes to the overlay's writable layer,
+`/mnt/data/kernel6/upper`, which an update keeps. A file put there for one image hides the same
+path of every later image: a module copied by hand, or a script edited in place such as
+`/etc/usb_gadget.sh`. Before the restart, the update compares that layer with the new image.
+It removes the files under `lib/modules/<release>/` of the new kernel and prints each one.
+They are modules and `depmod` output from another kernel build: the new kernel refuses such a
+module, and then the screen or another driver does not come up. Every other file there that
+hides a file of the new image is listed, with the command that removes it (`ssh root@192.168.2.1
+"rm <path> && reboot"`) once the remote is back. Files the remote's own programs write there
+(`/etc/TZ`, `/etc/nowatchdog`, `/etc/init.d/rcS.local`) and deletions (overlay whiteouts) are
+left alone. `--keep-upper` removes nothing and lists the modules too.
+
 Back to the stock kernel:
 
 ```bash
