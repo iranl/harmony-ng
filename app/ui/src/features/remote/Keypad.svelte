@@ -22,7 +22,7 @@
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import type { CommandSender } from '../devices/command-sender.svelte';
   import { KeyPress } from './key-press';
-  import { roleKey, roleLabel, type KeyBindings, type KeyRole, type RemoteKey } from './keys';
+  import { roleKey, type KeyBindings, type KeyRole, type RemoteKey } from './keys';
   import RemoteKeyButton from './RemoteKey.svelte';
 
   /**
@@ -309,11 +309,11 @@
   </div>
 {/snippet}
 
-<!-- A key shows its role's icon while it has its role's name: one a saved layout gave a caption
-     of its own (it sends another command, or the admin named it) shows that caption instead. -->
+<!-- A key shows its role's icon unless a saved layout gave it a caption of its own (it sends
+     another command, or the admin named it): then that caption, whatever the UI language. -->
 {#snippet iconKey(role: KeyRole, paths: readonly string[], shape: 'key' | 'segment' = 'key')}
   {@const shown = key(role)}
-  {#if shown.label === roleLabel(role)}
+  {#if shown.binding?.label === undefined}
     <RemoteKeyButton key={shown} {sender} {shape} {onpreview}>
       <Icon {paths} />
     </RemoteKeyButton>
@@ -428,11 +428,12 @@
   /* The ring: four segments around OK, on one round key surface. */
   .dpad {
     display: grid;
+    /* minmax(0, …): a caption in a segment wraps in it and leaves the ring round. */
     grid-template:
-      '. up .' 1fr
-      'left ok right' 1.3fr
-      '. down .' 1fr
-      / 1fr 1.3fr 1fr;
+      '. up .' minmax(0, 1fr)
+      'left ok right' minmax(0, 1.3fr)
+      '. down .' minmax(0, 1fr)
+      / minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
     align-self: center;
     /* The ring takes what the height leaves: a phone shows the whole keypad without scrolling. */
     width: min(100%, 18rem, 34svh);

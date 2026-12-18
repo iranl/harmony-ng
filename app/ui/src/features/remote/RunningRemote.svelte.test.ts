@@ -1104,6 +1104,8 @@ describe('the on-screen buttons editor', () => {
       // Back given the box's Home under a caption; Exit the TV's Exit, one of its own commands.
       grid[6] = { deviceId: setTopBox.id, command: 'Home', label: 'Box home', keypadKey: 'back' };
       grid[8] = { deviceId: tv.id, command: 'Exit', label: 'EXIT', keypadKey: 'exit' };
+      // Mute under a label the admin typed, though it is the key's own name in English.
+      grid[20] = { deviceId: receiver.id, command: 'Mute', label: 'Mute', keypadKey: 'mute' };
       const { user } = setup({
         layouts: { ok: true, layouts: { activity_1101: { grid } } },
         devices: [...devices, setTopBox],
@@ -1117,6 +1119,9 @@ describe('the on-screen buttons editor', () => {
       expect(keypad.getByRole('button', { name: 'Box home' })).toHaveTextContent('Box home');
       expect(keypad.queryByRole('button', { name: 'Back' })).toBeNull();
       expect(keypad.getByRole('button', { name: 'Exit' }).querySelector('svg')).not.toBeNull();
+      const mute = keypad.getByRole('button', { name: 'Mute' });
+      expect(mute).toHaveTextContent('Mute');
+      expect(mute.querySelector('svg')).toBeNull();
 
       await user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
       // The command's name is said once.
@@ -1148,6 +1153,34 @@ describe('the on-screen buttons editor', () => {
       );
 
       expect(keyRow('Volume up')).toBe('Volume up Living Room TV › VolumeUp · Buttons step');
+      expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+    });
+
+    it('leaves a key the step gives another command unsaved when its sheet is saved unchanged', async () => {
+      // The remote's Menu sends the TV's Guide: none of Menu's commands.
+      const menuToGuide = {
+        1: {
+          activities: {
+            [movieActivity.id]: {
+              Menu: { action: 'device_cmd', deviceId: tv.id, command: 'Guide' },
+            },
+          },
+        },
+      };
+      const { user } = await openEditor({ ok: true, layouts: {} }, true, {
+        devices,
+        maps: menuToGuide,
+      });
+      await vi.waitFor(() =>
+        expect(keyRow('Menu')).toBe('Menu Living Room TV › Guide · Buttons step'),
+      );
+
+      await user.click(within(keys()).getByRole('button', { name: /^Menu/ }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Key: Menu' }));
+      expect(sheet.getByLabelText('Label')).toHaveValue('');
+      await user.click(sheet.getByRole('button', { name: 'Save' }));
+
+      expect(keyRow('Menu')).toBe('Menu Living Room TV › Guide · Buttons step');
       expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
     });
 

@@ -35,7 +35,6 @@
     onScreenSlots,
     sameCommand,
     savedKey,
-    savedKeyLabel,
     savedKeypadKeys,
   } from './layout';
   import {
@@ -112,11 +111,11 @@
   let loadError = $state<string | null>(null);
   let saving = $state(false);
   /** The button being edited, in its slot (null for a new one), or a key (`role`) in its slot. */
-  let editing = $state<{
-    slot: number | null;
-    opened: LayoutButton | null;
-    role?: KeyRole;
-  } | null>(null);
+  let editing = $state<
+    | { slot: number | null; opened: LayoutButton | null; role?: undefined }
+    | { slot: number; opened: LayoutButton; role: KeyRole }
+    | null
+  >(null);
   let confirmingClose = $state(false);
 
   const keypadCell = $derived(fallback.keypadCell);
@@ -243,24 +242,20 @@
   }
 
   /**
-   * A key saved from its editor; a button in its slot moves to a free one, when there is one. A
-   * key that still sends what it sent, under the caption it showed, is left as it was: one that
-   * was not saved stays unsaved, so it keeps following the Buttons step.
+   * A key saved from its editor (`opened`, the cell its sheet started from); a button in its slot
+   * moves to a free one, when there is one. A key that still sends what it sent, its label field
+   * as it opened, is left as it was: one that was not saved stays unsaved, so it keeps following
+   * the Buttons step, even with a command that is none of its own. keyCell() opens a key without
+   * the slot's legacy caption, so the field holds the admin's own label only.
    */
-  function putKey(role: KeyRole, slot: number, button: LayoutButton): void {
+  function putKey(role: KeyRole, slot: number, opened: LayoutButton, button: LayoutButton): void {
     editing = null;
     if (!draft) return;
     const now = keys[role];
-    const cell = asKey(button, role);
-    const built = savedKey(cell, inventory)?.binding;
-    if (
-      now &&
-      built &&
-      sameCommand(built, now) &&
-      savedKeyLabel(role, slot, cell, built.command) === now.label
-    )
-      return;
-    const next = withKey(draft, slot, cell, slots.includes(slot));
+    const built = savedKey(button, inventory)?.binding;
+    const relabelled = (button.label ?? '') !== (opened.label ?? '');
+    if (now && built && sameCommand(built, now) && !relabelled) return;
+    const next = withKey(draft, slot, asKey(button, role), slots.includes(slot));
     if (next) draft = next;
     else showFailure(snackbar, t('remote_edit.full'));
   }
@@ -359,14 +354,14 @@
   {/if}
 </section>
 
-{#if editing?.role !== undefined && editing.slot !== null}
-  {@const { role, slot } = editing}
+{#if editing?.role !== undefined}
+  {@const { role, slot, opened } = editing}
   <SlotEditorSheet
-    button={editing.opened}
+    button={opened}
     {role}
     {devices}
     {inventory}
-    onsave={(button) => putKey(role, slot, button)}
+    onsave={(button) => putKey(role, slot, opened, button)}
     onclose={() => (editing = null)}
   />
 {:else if editing}
