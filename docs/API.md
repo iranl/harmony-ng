@@ -4678,6 +4678,8 @@ update the MQTT page's badge from it.
 The first frame a client receives after the upgrade, and the reply to `get_snapshot` (10.8a).
 `activity_state`, `bt_status`, `rf_status` and `mqtt_status` are the last payloads pushed for those types
 (`null` before the first one; `activity_state` is built from the orchestrator if needed).
+`sleep_timer` is the sleep timer's state as it is now (the answer of `GET /api/sleep-timer`, 4.4a:
+`active` false when none runs; no `type`, `seq`, `ts` or `reason`).
 `ha_bridge` is the Home Assistant bridge's status as it is now (12.6: `connected`, `instance`,
 `name`, `since`, `devices`, `notExported`, without `type`, `seq` and `ts`).
 `device_state` holds every device state entry (13.5), read from the Hub's list (`[]` when no
@@ -4698,6 +4700,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
   "bt_status": {"type": "bt_status", "seq": 20, "ts": 1762387200, "...": "..."},
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},
+  "sleep_timer": {"active": false, "activity": null, "minutes": null, "endsAt": null, "remainingS": null},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
   "ha_bridge": {"connected": false, "instance": null, "name": null, "since": null, "devices": 0, "notExported": 0},
   "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
@@ -5817,8 +5820,9 @@ role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key
 
 A Hub that accepts reports announces `device_state_reports`. Until a device's reporter sends a
 report, a device with `ha` or `plugin` is listed as `unknown`, not `available`, with its display
-fields null; a `plugin` device stays so until the plugin protocol has a state datagram (roadmap
-1.5).
+fields null. A `plugin` device's reporter is its plugin, which sends the report as a state
+datagram to `HARMONY_HUB_SOCKET` (capability `plugin_state`, `docs/PLUGINS.md`); a plugin that
+sends none leaves its devices `unknown`.
 
 A reporter sends the state of every device it reports in one object:
 
@@ -6019,7 +6023,8 @@ source), 8.1 (`<base>/device_state`), 9.2 (the loader's checks after an import),
 `device_state_reports`), 8.1 (`<base>/device_state/report`, and `device_state` on `<base>/cmd`),
 10.7e (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket
 bullet: the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id
-`ha`). The plugin state datagram will change `docs/PLUGINS.md` again once it exists.
+`ha`). The plugin state datagram (capability `plugin_state`) changed 1.2 and 10.14 (the
+capability) and `docs/PLUGINS.md` (the state datagram to `HARMONY_HUB_SOCKET` and its rules).
 
 ## 14. Device commands (proposed, roadmap 3.7)
 
