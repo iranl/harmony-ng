@@ -1394,7 +1394,7 @@ const it: Catalog = {
     update: 'Aggiorna',
     update_available: 'È disponibile un aggiornamento.',
     update_kernel6:
-      'Questo telecomando ha prima bisogno del nuovo sistema Linux 6.18: collegalo via USB a un computer e passa a 6.18 con install_remote_kernel6.py, poi gli aggiornamenti arrivano via RF.',
+      'Questo telecomando ha prima bisogno del nuovo sistema Linux 6.18: collegalo via USB a un computer e passa a 6.18 con install_remote_kernel6.py. Se esegue già Linux 6.18, installa una volta con deploy_remote.py. Dopo, gli aggiornamenti arrivano via RF.',
     update_usb:
       'Precedente alla 2.4.0: installa un aggiornamento via USB, poi i successivi arrivano via RF.',
     update_same_build:

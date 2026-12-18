@@ -3412,9 +3412,11 @@ paths:
         Per slot, ota_sent is the full version the last RF update sent while the remote's
         three-field report matches its first three fields (a development build has a fourth),
         else null; ota_available is true when the Hub's remote image is offered to the remote
-        (newer, or another version when either side is a development build). needs_usb is true for
-        a remote older than 2.4.0, which is updated once over USB (remote/deploy_remote.py) before
-        RF updates work. docs/API.md 2.4, 7.1.
+        (newer, or another version when either side is a development build).         needs_usb is true for a remote older than 2.4.0, which is updated once over USB
+        (remote/deploy_remote.py) before RF updates work. needs_kernel6 is true for a touchscreen
+        remote when the Hub's remote image is v4-time64 and the remote does not report
+        RF_CAP_TIME64_KERNEL (switch over USB with tools/install_remote_kernel6.py, or if already on
+        6.18 update once with remote/deploy_remote.py). docs/API.md 2.4, 7.1.
         An address that is not known is the string "None". sync_pending_diff is a text for the
         user; it has a value also while sync_pending is false.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
@@ -3468,6 +3470,7 @@ paths:
                     ota_sent: null
                     ota_available: false
                     needs_usb: false
+                    needs_kernel6: false
                     config_version: 0
                     battery:
                       percent: 95
@@ -3504,6 +3507,7 @@ paths:
                     ota_sent: null
                     ota_available: true
                     needs_usb: false
+                    needs_kernel6: false
                     remote_id: "20141001120000-000002"
                     config_version: 3
                     battery:

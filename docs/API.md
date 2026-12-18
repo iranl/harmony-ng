@@ -3153,6 +3153,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "ota_sent": null,
         "ota_available": false,
         "needs_usb": false,
+        "needs_kernel6": false,
         "config_version": 34,
         "battery": { "percent": 87, "charging": false, "voltage_mv": 3980, "reported_at": 1762387200, "restored": false },
         "link": { "frames_rx": 1520, "acked_sent": 412, "acked_ok": 398, "retries": 14, "naks": 9,
@@ -3177,6 +3178,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "ota_sent": null,
         "ota_available": false,
         "needs_usb": false,
+        "needs_kernel6": false,
         "config_version": 0,
         "battery": { "percent": 0, "charging": false, "voltage_mv": 0, "reported_at": null, "restored": false },
         "link": { "frames_rx": 310, "acked_sent": 0, "acked_ok": 0, "retries": 0, "naks": 0,
@@ -3206,6 +3208,10 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   `needs_usb`: the remote reports a version older than 2.4.0, which cannot install an RF update
   (its installer looks for `elite_ui`): it is not offered one and is updated once over USB
   (`remote/deploy_remote.py`); `false` while its version is unknown.
+  `needs_kernel6`: the Hub's remote image is `v4-time64` and the remote does not report
+  `RF_CAP_TIME64_KERNEL`: it is not offered an RF update until it is switched to Linux 6.18 over
+  USB (`tools/install_remote_kernel6.py`), or—if already on 6.18 with an older `remote_ui`—updated
+  once over USB (`remote/deploy_remote.py`); always `false` for a remote without a screen.
   `gestures`: the remote has the gesture screen (it reported `RF_CAP_GESTURES`,
   `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
   and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older

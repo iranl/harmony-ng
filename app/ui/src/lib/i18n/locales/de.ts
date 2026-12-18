@@ -1417,7 +1417,7 @@ const de: Catalog = {
     update: 'Aktualisieren',
     update_available: 'Eine Aktualisierung ist verfügbar.',
     update_kernel6:
-      'Diese Fernbedienung braucht zuerst ihr neues Linux-6.18-System: per USB an einen Computer anschlie?en und mit install_remote_kernel6.py umstellen, danach kommen die Aktualisierungen per RF.',
+      'Diese Fernbedienung braucht zuerst ihr neues Linux-6.18-System: per USB an einen Computer anschließen und mit install_remote_kernel6.py umstellen. Läuft sie bereits mit Linux 6.18, einmal mit deploy_remote.py installieren. Danach kommen Aktualisierungen per RF.',
     update_usb:
       'Älter als 2.4.0: Einmal per USB aktualisieren, danach kommen die Aktualisierungen per RF.',
     update_same_build:
