@@ -388,23 +388,23 @@ static void test_sleep_menu_fallback(void) {
 
 static void test_sleep_menu_fallback_room(void) {
     printf("Sleep Timer key in the fallback layout listed first: the activity start keys all stay\n");
-    /* "-1" with the Sleep key first, then 10 keys that each start one of 12 activities (a start
-       key is sent from the fallback entry only) */
-    char json[4096];
+    /* "-1" with the Sleep key first, then 15 keys that each start one of RF_MAX_ACTIVITIES
+       activities (a start key is sent from the fallback entry only) */
+    char json[8192];
     int len = snprintf(json, sizeof(json), "{\"-1\":{\"Red\":{\"action\":\"sleep_timer\"}");
-    const char *ids[12];
-    char idbuf[12][8];
-    for (int i = 0; i < 12; i++) {
+    const char *ids[RF_MAX_ACTIVITIES];
+    char idbuf[RF_MAX_ACTIVITIES][8];
+    for (int i = 0; i < RF_MAX_ACTIVITIES; i++) {
         snprintf(idbuf[i], sizeof(idbuf[i]), "%d", 100 + i);
         ids[i] = idbuf[i];
-        if (i < 10) {
+        if (i < RF_BUTTON_TRIGGERS_MAX) {
             len += snprintf(json + len, sizeof(json) - len,
                             ",\"Num%d\":{\"action\":\"activity_start\",\"activityId\":\"%d\"}", i, 101 + i);
         }
     }
     snprintf(json + len, sizeof(json) - len, "}}");
     cJSON *a = acts(json);
-    int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, 12);
+    int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, RF_MAX_ACTIVITIES);
     int starts = 0, sleeps = 0, stops = 0;
     for (int i = 0; i < n; i++) {
         if (g_out[i].ctype != 0x00) continue;
@@ -412,9 +412,12 @@ static void test_sleep_menu_fallback_room(void) {
         if (g_out[i].atype == RF_ATYPE_SLEEP_MENU) sleeps++;
         if (g_out[i].atype == 0x03) stops++;
     }
-    CHECK(starts == 10, "every one of the 10 start keys is sent (%d)", starts);
+    CHECK(starts == RF_BUTTON_TRIGGERS_MAX, "every one of the %d start keys is sent (%d)", RF_BUTTON_TRIGGERS_MAX, starts);
     CHECK(stops == 1, "and the PwrOff stop key (%d)", stops);
-    CHECK(sleeps == RF_BUTTON_TRIGGERS_MAX - 10, "the Sleep key fills only the room left: %d of 12 activities", sleeps);
+    CHECK(sleeps == RF_MAX_ACTIVITIES, "the Sleep key reaches all %d activities (%d)", RF_MAX_ACTIVITIES, sleeps);
+    CHECK(n >= RF_BUTTON_TRIGGERS_MAX + RF_MAX_ACTIVITIES && g_out[RF_BUTTON_TRIGGERS_MAX + RF_MAX_ACTIVITIES - 1].atype == RF_ATYPE_SLEEP_MENU &&
+          strcmp(g_out[RF_BUTTON_TRIGGERS_MAX + RF_MAX_ACTIVITIES - 1].ctx, ids[RF_MAX_ACTIVITIES - 1]) == 0,
+          "the last Sleep entry is for the %dth activity", RF_MAX_ACTIVITIES);
     CHECK(n >= 1 && g_out[0].atype == 0x02, "start keys come first, the Sleep entries after them");
     cJSON_Delete(a);
 }
