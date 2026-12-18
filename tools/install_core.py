@@ -313,8 +313,8 @@ class ToolSteps:
     A subclass sets STEPS, QUESTIONS (the tools' questions it answers, see install_hub.QUESTIONS),
     UNCUT (the tool that is never stopped: it writes the system), REPLY_SOURCE (the source of the
     device's replies in the debug log), and gives ssh_command, the texts of a stop that ends a tool
-    badly (timed_out, killed_half; killed for more than the default) and rerun_hint. run_tool and ssh are its ways out to tools
-    and to the device (tests replace them)."""
+    badly (timed_out, killed_half; killed for more than the default) and rerun_hint. run_tool and ssh
+    are its ways out to tools and to the device (tests replace them)."""
 
     STEPS: tuple[str, ...] = ()
     QUESTIONS: tuple[tuple[str, str, str, bool | None, str | None], ...] = ()

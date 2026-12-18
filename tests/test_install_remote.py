@@ -209,7 +209,8 @@ class FakeInstaller(ir.Installer):
         if command == ir.REMOTE_UI:
             r.checks += 1
             running = r.ui_running and r.checks > r.ui_starts_after
-            return subprocess.CompletedProcess([], 0, f"pid={'412' if running else ''}\n{r.ui_md5}  /data/remote_ui\n", "")
+            out = f"pid={'412' if running else ''}\n{r.ui_md5}  /data/remote_ui\n"
+            return subprocess.CompletedProcess([], 0, out, "")
         raise AssertionError(command)
 
 
@@ -459,7 +460,8 @@ class Failures(Base):
     def test_remote_ui_does_not_run(self):
         self.remote.ui_starts_after = 1000
         self.run_json(answers=SWITCH)
-        self.assertEqual((self.error(), self.result["error"]["key"]), (("verify_failed", "verify"), "error.remote_verify_ui"))
+        self.assertEqual((self.error(), self.result["error"]["key"]),
+                         (("verify_failed", "verify"), "error.remote_verify_ui"))
         self.assertGreaterEqual(self.clock[0], ir.VERIFY_WAIT, "waited for it")
 
     def test_ssh_lost_at_verify(self):
@@ -681,7 +683,8 @@ class Keys(unittest.TestCase):
                     self.assertRegex(key.value, SCRIPT_KEY)
                     fields = {f for n in ast.walk(template) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                               for f in re.findall(r"\{(\w+)\}", n.value)}
-                    self.assertEqual(fields, {k.arg for k in call.keywords}, "each field is a param, each param a field")
+                    self.assertEqual(fields, {k.arg for k in call.keywords},
+                                     "each field is a param, each param a field")
                     first = english.setdefault(key.value, (rel, ast.unparse(template)))
                     self.assertEqual(first[1], ast.unparse(template), f"one English per key (first in {first[0]})")
         Keys.ran_all = True
