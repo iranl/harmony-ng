@@ -77,6 +77,35 @@ const es: InstallerCatalog = {
     open_web_ui: 'Abrir la interfaz web',
     backup: 'Copia del firmware original',
     backup_hint: 'Consérvela: sirve para volver a poner el firmware original en el Hub.',
+    remote_hint:
+      'Harmony-NG también funciona en los mandos Harmony con pantalla: instala uno ahora, o más tarde desde la pantalla de inicio.',
+  },
+  remote: {
+    open: 'Instalar un mando',
+    title: 'Instalar Harmony-NG en un mando',
+    intro:
+      'Para Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home y Touch. Cada paso se abre en una ventana de terminal, donde hace sus preguntas y muestra su progreso.',
+    before: 'Antes de empezar',
+    unplug_hub: 'Desconecta el cable USB del Hub de este ordenador',
+    plug_remote:
+      'Conecta el mando con un cable USB de datos, en su puerto inferior (no en la base de carga)',
+    steps: 'Pasos',
+    root: 'Abrir el mando',
+    root_hint: 'Una vez por mando: da acceso a este ordenador y guarda sus archivos originales.',
+    kernel6: 'Sistema Linux 6.18',
+    kernel6_hint:
+      'Una vez por mando, después de abrirlo: unos 20 minutos con su copia de seguridad. La interfaz de Harmony-NG funciona sobre él.',
+    deploy: 'Instalar Harmony-NG',
+    deploy_hint: 'Instala la interfaz del mando. Vuelve a ejecutarlo para actualizarla.',
+    run: 'Ejecutar',
+    run_step: 'Ejecutar: {step}',
+    next_remote: 'Otro mando: desconecta este, conecta el siguiente y vuelve a ejecutar los pasos.',
+    opened: '{step} se ejecuta en una ventana de terminal: responde allí a sus preguntas.',
+    manual: 'No se pudo abrir ninguna ventana de terminal. Ejecuta estos comandos en un terminal:',
+    manual_detail: 'El terminal respondió: {detail}',
+    command: 'Comandos que ejecutar',
+    close_terminal: 'El paso ha terminado. Pulsa Intro para cerrar esta ventana.',
+    guide: 'Guía de los mandos',
   },
   failed: {
     title: 'La instalación se detuvo',

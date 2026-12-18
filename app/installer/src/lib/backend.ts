@@ -139,6 +139,14 @@ export interface StartOptions {
   startFresh: boolean;
 }
 
+/** The remote tools, in the order a stock remote needs them (src-tauri/src/remote.rs). */
+export const REMOTE_TOOLS = ['root', 'kernel6', 'deploy'] as const;
+export type RemoteTool = (typeof REMOTE_TOOLS)[number];
+
+/** How a remote tool was started: in a terminal window, or as a command for the user to run. */
+export type ToolOpened =
+  { kind: 'terminal' } | { kind: 'manual'; command: string; detail: string | null };
+
 /** Everything the UI asks of the backend; tests give their own. */
 export interface Backend {
   setup(): Promise<Setup>;
@@ -153,6 +161,11 @@ export interface Backend {
   /** Asks the user where to save the log; null when they close the dialog. */
   pickLogPath(name: string): Promise<string | null>;
   openUrl(url: string): Promise<void>;
+  /**
+   * Opens a remote tool in a terminal window, from the release folder of `hubScript`;
+   * `closeText` asks to press Enter once the tool has ended.
+   */
+  openRemoteTool(tool: RemoteTool, hubScript: string, closeText: string): Promise<ToolOpened>;
   /** Calls `handler` when the window is closed during a run, which stays open. */
   onCloseRequested(handler: () => void): Promise<() => void>;
 }
@@ -185,5 +198,7 @@ export const tauriBackend: Backend = {
   pickLogPath: (name) =>
     save({ defaultPath: name, filters: [{ name: 'Log', extensions: ['log'] }] }),
   openUrl: (url) => openUrl(url),
+  openRemoteTool: (tool, hubScript, closeText) =>
+    invoke<ToolOpened>('open_remote_tool', { tool, hubScript, closeText }),
   onCloseRequested: (handler) => listen('close-requested', handler),
 };

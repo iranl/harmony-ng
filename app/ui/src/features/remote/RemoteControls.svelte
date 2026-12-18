@@ -18,8 +18,8 @@
   import { bluetoothDevice } from './bt-keys';
   import BtInput from './BtInput.svelte';
   import Keypad from './Keypad.svelte';
-  import { bindKeys } from './keys';
-  import { onScreenKeys } from './layout';
+  import { bindKeys, type KeyBindings } from './keys';
+  import { onScreenKeys, withSavedKeys } from './layout';
   import MoreKeys from './MoreKeys.svelte';
 
   /**
@@ -38,14 +38,30 @@
     sender: CommandSender;
     /** More keys beside the keypad, from 1100 px (section 6.1). */
     wide: { readonly current: boolean };
-    /** A key of the keypad that a default layout left in its slot: not an on-screen button. */
+    /**
+     * A key of the keypad that a default layout left in its slot: not an on-screen button. Given
+     * for a layout that is the whole remote, whose keys a saved grid can change (savedKeypadKeys()).
+     */
     keypadCell?: (button: LayoutButton, slot: number) => boolean;
+    /** The keys before the saved layout's: the devices' guess when left out. */
+    bindings?: KeyBindings;
+    /** The number pad's device until another is picked, by id. */
+    numberDevice?: string | null;
   }
 
-  let { devices, buttonDevices, layoutKey, http, sender, wide, keypadCell }: Props = $props();
+  let {
+    devices,
+    buttonDevices,
+    layoutKey,
+    http,
+    sender,
+    wide,
+    keypadCell,
+    bindings: given,
+    numberDevice,
+  }: Props = $props();
 
   const uid = $props.id();
-  const bindings = $derived(bindKeys(devices));
   type Mode = 'buttons' | 'keyboard' | 'touchpad';
   // Keyboard and touchpad go to the Bluetooth device (UI_INVENTORY 3.05).
   const btDevice = $derived(bluetoothDevice(devices));
@@ -62,6 +78,10 @@
   let layoutError = $state<string | null>(null);
   const controlLayout = initRemoteLayout();
   const split = $derived(controlLayout.preference === 'split');
+  // A key saved in the layout comes before the given ones (docs/UI_DESIGN.md 7.3).
+  const bindings = $derived(
+    withSavedKeys(given ?? bindKeys(devices), layout?.grid, buttonDevices, keypadCell),
+  );
   const onScreen = $derived(onScreenKeys(layout, buttonDevices, bindings, { split, keypadCell }));
 
   /**
@@ -141,7 +161,14 @@
       action={{ label: t('actions.retry'), onclick: () => void loadLayout() }}
     />
   {/if}
-  <MoreKeys {bindings} {onScreen} {devices} {sender} onpreview={(text) => (preview = text)} />
+  <MoreKeys
+    {bindings}
+    {onScreen}
+    {devices}
+    {numberDevice}
+    {sender}
+    onpreview={(text) => (preview = text)}
+  />
 {/snippet}
 
 <style>

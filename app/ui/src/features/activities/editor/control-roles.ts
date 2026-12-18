@@ -111,7 +111,8 @@ export function roleCount(
 /** What a key keeps of its binding when a role rebinds its press: its multi-press and confirm. */
 const KEPT = ['longPress', 'doublePress', 'longPressMs', 'doublePressMs', 'confirm'] as const;
 
-const activityAt = (activityId: string): MapContext => ({
+/** The map's context of an activity's own keys. */
+export const activityAt = (activityId: string): MapContext => ({
   scope: 'activity',
   activityId,
   deviceId: '',
@@ -122,7 +123,7 @@ const isEntry = (value: unknown): value is RemoteKeyBinding =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Whether a binding's press sends a device command (docs/API.md 7.6). */
-function sendsCommand(binding: RemoteKeyBinding): boolean {
+export function sendsCommand(binding: RemoteKeyBinding): boolean {
   const action = binding.action ?? binding.type;
   return action === undefined
     ? typeof binding.command === 'string'

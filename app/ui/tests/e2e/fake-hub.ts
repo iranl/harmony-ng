@@ -37,6 +37,7 @@ const devices = [
       'Yellow',
       'Blue',
       'Source',
+      'VolumeUp',
       ...Array.from({ length: 10 }, (_, digit) => `Number${digit}`),
     ),
   },

@@ -9,13 +9,15 @@
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
   import { actionErrorText, errorText } from '../lib/messages';
+  import type { Remotes } from '../lib/remotes.svelte';
   import KnownHub from './KnownHub.svelte';
 
   interface Props {
     install: Install;
+    remotes: Remotes;
   }
 
-  let { install }: Props = $props();
+  let { install, remotes }: Props = $props();
 
   const python = $derived(install.setup?.python);
   const stopReason = $derived(install.stopReason ? errorText(install.stopReason) : null);
@@ -77,6 +79,8 @@
 {/if}
 
 <div class="actions">
+  <!-- For a Hub already done: its remotes. -->
+  <Button variant="text" onclick={() => remotes.show()}>{ti('remote.open')}</Button>
   {#if install.script}
     <Button variant="text" onclick={() => void install.chooseScript()}>
       {ti('start.choose_script')}

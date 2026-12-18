@@ -5,6 +5,7 @@ import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
 import { HubError, type HubHttpClient } from '../../lib/services/http';
 import type { Device, DeviceCommand } from '../../lib/services/types';
+import { btStatusFixture } from '../../test/fixtures/btStatus';
 import CommandEditor from './CommandEditor.svelte';
 
 const PRONTO = '0000 006D 0000 0002 0010 0020';
@@ -43,6 +44,10 @@ function renderEditor(command: DeviceCommand | null = powerOn, device = livingTv
     http: { post } as unknown as Pick<HubHttpClient, 'post'>,
     inventory: { load: vi.fn(async () => {}) },
     snackbar: { show: vi.fn(() => 1) },
+    hub: {
+      sendAction: vi.fn(async () => ({ ok: true }) as never),
+      btStatus: btStatusFixture as never,
+    },
   };
   const router = createRouter();
   const view = render(CommandEditor, { context: routerContext(router), props });
@@ -113,6 +118,29 @@ describe('CommandEditor', () => {
 
     expect(post).toHaveBeenCalledWith('/api/ir-send', { pronto: PRONTO, port: 2, repeats: 1 });
     expect(await sheet.findByRole('status')).toHaveTextContent('Code sent.');
+  });
+
+  it('tests a changed Bluetooth code as typed, before it is saved (issue #725)', async () => {
+    const { post, hub } = renderEditor(home);
+    const sheet = within(dialog('Home'));
+    const code = sheet.getByLabelText('Bluetooth HID code');
+    await userEvent.clear(code);
+    await userEvent.type(code, 'win+1');
+    expect(sheet.queryByText('Test sends the command as it is saved.')).toBeNull();
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Test' }));
+    expect(hub.sendAction).toHaveBeenCalledWith('bt_key', { key: 'win+1', keyAction: 'tap' });
+    expect(post).not.toHaveBeenCalled();
+    expect(await sheet.findByRole('status')).toHaveTextContent('Key sent to the host.');
+
+    // Back to the saved code: the saved command goes out again, over its transport.
+    await userEvent.clear(code);
+    await userEvent.type(code, 'HID:0C:0223');
+    await userEvent.click(sheet.getByRole('button', { name: 'Test' }));
+    expect(post).toHaveBeenLastCalledWith(
+      '/api/ir-send',
+      expect.objectContaining({ commandId: 'c_2' }),
+    );
   });
 
   it('edits a Bluetooth code and tests the saved command over its transport', async () => {

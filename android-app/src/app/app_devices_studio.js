@@ -807,6 +807,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
     modal.dataset.deviceType = isPlugin ? 'PLUGIN' : (isBt ? 'BT' : (isMqtt ? 'MQTT' : 'IR'));
     modal.dataset.commandId = c.id || '';
+    // Test sends a changed Bluetooth code as typed (issue #725): the saved code, and the host
+    modal.dataset.savedCode = rawVal;
+    modal.dataset.btHost = isBt ? (dev.bdaddr || dev.btHost || '') : '';
     // a command of a combined device is saved over its own transport (and plugin)
     modal.dataset.transport = dev.combined ? (c.transport || dev.transport) : '';
     modal.dataset.plugin = dev.combined && (c.transport === 'plugin' || dev.transport === 'plugin')

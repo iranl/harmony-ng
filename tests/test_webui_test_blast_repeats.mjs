@@ -115,5 +115,45 @@ await t.check('legacy UI: the command editor\'s Test sends the device\'s pressMi
   assert.equal(sent().port, 4, 'the command\'s own Emitter Port comes first');
 });
 
+await t.check('legacy UI: the command editor\'s Test sends a changed Bluetooth code as typed (#725)', async () => {
+  const { HarmonyAppEventsNav } = await import('../android-app/src/app/app_events_nav.js');
+  const app = Object.create(HarmonyAppEventsNav.prototype);
+  app.client = new HarmonyClient();
+  app.inventory = { devices: [{ id: '8', name: 'PC', type: 'BT', commands: [] }] };
+  // the editor of the check above: its ids would come first
+  for (const id of ['btnCmdEditTest', 'editCmdDevId', 'editCmdPayload', 'editCmdPort']) {
+    document.getElementById(id)?.remove();
+  }
+  const btn = document.createElement('button');
+  btn.setAttribute('id', 'btnCmdEditTest');
+  body.appendChild(btn);
+  const modal = document.createElement('div');
+  modal.setAttribute('id', 'cmdEditModal');
+  modal.dataset.deviceType = 'BT';
+  modal.dataset.commandId = '3';
+  modal.dataset.savedCode = 'HID:07:0022';
+  modal.dataset.btHost = 'AA:BB:CC:DD:EE:01';
+  body.appendChild(modal);
+  input('editCmdDevId', '8');
+  input('editCmdName', 'Five');
+  const payload = input('editCmdPayload', 'HID:07:001E');
+  try {
+    app.bindNavigationAndDeviceEvents();
+  } catch (err) {
+    if (!(btn.listeners.click || []).length) throw err;
+  }
+  calls.length = 0;
+  await btn.click();
+  const key = calls.find(c => c.path.startsWith('/api/bt-key'));
+  assert.ok(key, JSON.stringify(calls.map(c => c.path)));
+  assert.equal(JSON.parse(key.body).key, 'HID:07:001E', 'the typed code, not the saved one');
+  assert.equal(JSON.parse(key.body).target, 'AA:BB:CC:DD:EE:01');
+  assert.ok(!calls.some(c => c.path.startsWith('/api/ir-send')));
+  payload.value = 'HID:07:0022';
+  calls.length = 0;
+  await btn.click();
+  assert.equal(sent().commandId, '3', 'unchanged: the saved command goes out');
+});
+
 console.warn = quietWarn;
 t.finish();

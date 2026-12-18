@@ -73,5 +73,9 @@ describe('ThemeChoice', () => {
     expect(mark?.getAttribute('src')).toMatch(/mark-dark/);
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Theme' }), 'light');
     expect(mark?.getAttribute('src')).not.toMatch(/mark-dark/);
+    // and on the remote screen too
+    await userEvent.click(await screen.findByRole('button', { name: 'Install a remote' }));
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/remote/i);
+    expect(screen.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');
   });
 });

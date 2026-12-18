@@ -77,6 +77,37 @@ const fr: InstallerCatalog = {
     open_web_ui: 'Ouvrir l’interface web',
     backup: 'Sauvegarde du firmware d’origine',
     backup_hint: 'Gardez-la : elle remet le firmware d’origine sur le Hub.',
+    remote_hint:
+      'Harmony-NG fonctionne aussi sur les télécommandes Harmony à écran : installez-en une maintenant, ou plus tard depuis l’écran d’accueil.',
+  },
+  remote: {
+    open: 'Installer une télécommande',
+    title: 'Installer Harmony-NG sur une télécommande',
+    intro:
+      'Pour les Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home et Touch. Chaque étape s’ouvre dans une fenêtre de terminal, où elle pose ses questions et montre sa progression.',
+    before: 'Avant de commencer',
+    unplug_hub: 'Débranchez le câble USB du Hub de cet ordinateur',
+    plug_remote:
+      'Branchez la télécommande avec un câble USB de données, sur son port du bas (pas la base de charge)',
+    steps: 'Étapes',
+    root: 'Ouvrir la télécommande',
+    root_hint:
+      'Une fois par télécommande : donne l’accès à cet ordinateur et sauvegarde ses fichiers d’origine.',
+    kernel6: 'Système Linux 6.18',
+    kernel6_hint:
+      'Une fois par télécommande, après l’avoir ouverte : environ 20 minutes avec sa sauvegarde. L’interface Harmony-NG fonctionne dessus.',
+    deploy: 'Installer Harmony-NG',
+    deploy_hint: 'Installe l’interface de la télécommande. Relancez-la pour la mettre à jour.',
+    run: 'Lancer',
+    run_step: 'Lancer : {step}',
+    next_remote:
+      'Une autre télécommande : débranchez celle-ci, branchez la suivante et relancez les étapes.',
+    opened: '{step} tourne dans une fenêtre de terminal : répondez à ses questions là-bas.',
+    manual: 'Aucune fenêtre de terminal n’a pu s’ouvrir. Lancez ces commandes dans un terminal :',
+    manual_detail: 'Le terminal a répondu : {detail}',
+    command: 'Commandes à lancer',
+    close_terminal: 'L’étape est terminée. Appuyez sur Entrée pour fermer cette fenêtre.',
+    guide: 'Guide des télécommandes',
   },
   failed: {
     title: 'L’installation s’est arrêtée',

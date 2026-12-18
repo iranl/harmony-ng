@@ -77,6 +77,37 @@ const nn: InstallerCatalog = {
     open_web_ui: 'Opne nettgrensesnittet',
     backup: 'Tryggingskopi av den opphavlege fastvara',
     backup_hint: 'Ta vare på han: med han blir den opphavlege fastvara sett tilbake på Huben.',
+    remote_hint:
+      'Harmony-NG køyrer òg på Harmony-fjernkontrollane med skjerm: installer ein no, eller seinare frå startskjermen.',
+  },
+  remote: {
+    open: 'Installer ein fjernkontroll',
+    title: 'Installer Harmony-NG på ein fjernkontroll',
+    intro:
+      'For Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home og Touch. Kvart steg opnar seg i eit terminalvindauge, der det stiller spørsmåla sine og viser framdrifta.',
+    before: 'Før du byrjar',
+    unplug_hub: 'Kopla USB-kabelen til Huben frå denne datamaskina',
+    plug_remote:
+      'Kopla til fjernkontrollen med ein USB-datakabel, i porten nedst (ikkje ladestasjonen)',
+    steps: 'Steg',
+    root: 'Opne fjernkontrollen',
+    root_hint:
+      'Éin gong per fjernkontroll: gjev denne datamaskina tilgang og tek vare på originalfilene.',
+    kernel6: 'Linux 6.18-system',
+    kernel6_hint:
+      'Éin gong per fjernkontroll, etter at han er opna: om lag 20 minutt med tryggleikskopien. Harmony-NG-grensesnittet køyrer på det.',
+    deploy: 'Installer Harmony-NG',
+    deploy_hint: 'Installerer grensesnittet på fjernkontrollen. Køyr på nytt for å oppdatera.',
+    run: 'Køyr',
+    run_step: 'Køyr: {step}',
+    next_remote:
+      'Ein fjernkontroll til: kopla frå denne, kopla til den neste og køyr stega på nytt.',
+    opened: '{step} køyrer i eit terminalvindauge: svar på spørsmåla der.',
+    manual: 'Ingen terminalvindauge kunne opnast. Køyr desse kommandoane i ein terminal:',
+    manual_detail: 'Terminalen svarte: {detail}',
+    command: 'Kommandoar som skal køyrast',
+    close_terminal: 'Steget er ferdig. Trykk Enter for å lukka dette vindauget.',
+    guide: 'Rettleiing for fjernkontrollar',
   },
   failed: {
     title: 'Installasjonen stoppa',
