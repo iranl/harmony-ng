@@ -71,8 +71,12 @@ release the app runs from, and asks its questions there. Windows and Linux keep 
 until you press Enter. The first time on macOS, the system asks whether the app may control
 Terminal. When no terminal opens (none found, or that question refused), the app shows the
 commands to run in a terminal of your own. For another remote, plug it in instead and run the
-steps again. The prerequisites above (the network adapter, the Linux udev rule, the SSH client)
-apply as they are.
+steps again. With each new Harmony-NG release, run **Linux 6.18 system** and then **Install
+Harmony-NG** again on every remote: they update its kernel and root file system, then
+`remote_ui`; **Open the remote** stays once per remote. A remote set up with an older release
+(before the DHCP fix of #745) may give the computer no address once plugged in again, and then
+does not answer: restart it with the USB cable plugged in, then run the step again. The
+prerequisites above (the network adapter, the Linux udev rule, the SSH client) apply as they are.
 
 ---
 
@@ -153,7 +157,7 @@ Pass `--no-backup` to skip the automatic backup during setup.
 > [!NOTE]
 > Backups and restores use uncompressed tar archives (`.tar`, not `.tar.gz`). Embedded BusyBox on the device does not use gzip to avoid memory and CPU bottlenecks on flash.
 
-Every rooted remote answers at `192.168.2.1` and gets a new SSH host key when it is rooted. `setup_remote.py` forgets the recorded key of that address when it installs SSH and records the new one; the other tools refuse a remote whose key changed and name `--reset-host-key` (see "SSH host keys" in `docs/FIRST_INSTALL_HUB.md`). The keys are recorded per account: if you root the remote from Windows and deploy from WSL (or root with `sudo` and deploy without), the first deploy stops on the old key; run it once with `--reset-host-key`.
+Every rooted remote answers at `192.168.2.1`, each with its own SSH host key, and gets a new key when it is rooted again. The tools keep the keys of that address in a file of their own, `~/.ssh/harmony_ng_known_hosts_remotes` (next to the file of "SSH host keys" in `docs/FIRST_INSTALL_HUB.md`), and accept a changed key there: before their first connection they check the recorded key and, when the remote on the cable shows another one, replace it and say so (`The SSH host key of the device at 192.168.2.1 changed (usually a different remote, or the same one reinstalled).`). So several remotes, or a remote rooted again, need no `--reset-host-key` (it still works). The cable runs straight from this computer to the remote, so no other device can sit in between; every other address, the Hub's included, keeps the strict check. This assumes `192.168.2.1` is reachable only over the remote's cable: a remote tool run with no remote plugged in, on a network whose router has that address, may record the router's key the same way (the login then fails, and the next run with a remote replaces the key again). A `Host` entry that `setup_remote.py --ssh-config` writes for `ssh` by hand checks against the same file: after another remote, run any remote tool once before `ssh`.
 
 ---
 

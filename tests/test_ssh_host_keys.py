@@ -4,8 +4,9 @@
 Every host tool that runs ssh or scp records a device's key on first contact
 (StrictHostKeyChecking=accept-new) in one project known_hosts file and refuses a changed
 key. --reset-host-key forgets the recorded key of the target. A changed key gives a message
-that names the option. setup_remote.py forgets the remote's key when it installs SSH (every
-rooted remote answers at 192.168.2.1 with a new key).
+that names the option. The remotes' USB address (192.168.2.1) is the exception: its keys are
+in a second file, and a changed key there is replaced, with a log line (every remote answers
+there with its own key). setup_remote.py also forgets the remote's key when it installs SSH.
 
 The tools run with a fake ssh first in PATH (no network); the known_hosts file is a private
 temporary file ($HARMONY_KNOWN_HOSTS), never the user's.
@@ -23,6 +24,7 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -41,7 +43,8 @@ TOOLS = ["build/deploy_hub.py", "remote/deploy_remote.py", "remote/setup_remote.
          "tools/restore_stock.py", "tools/root_hub_lan.py", "tools/root_hub_usb.py"]
 # tools/sync_remote_to_hub.py is removed by another change (#220, legacy leftovers): not covered here
 # tools/rollback_kernel6.py runs ssh only through install_kernel6.Hub (the options are there)
-NOT_COVERED = {"tools/sync_remote_to_hub.py", "tools/rollback_kernel6.py"}
+# tools/ssh_hostkeys.py is the helper: its probe of the remote address is built from the same options
+NOT_COVERED = {"tools/sync_remote_to_hub.py", "tools/rollback_kernel6.py", "tools/ssh_hostkeys.py"}
 
 # What OpenSSH prints when the recorded key differs (BatchMode, StrictHostKeyChecking=accept-new)
 CHANGED_BANNER = """@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
@@ -55,6 +58,9 @@ FAKE_SSH = """#!/bin/sh
 printf '%s\\n' "$*" >> "$FAKE_DIR/log"
 case "$FAKE_MODE" in
   changed) cat "$FAKE_DIR/banner" >&2; exit 255 ;;
+  # Another device: the key differs while one of $FAKE_HOST is recorded in $FAKE_KH
+  recorded) if grep -q "^$FAKE_HOST " "$FAKE_KH" 2>/dev/null; then cat "$FAKE_DIR/banner" >&2; exit 255; fi
+            echo "ssh: connect to host device port 22: Connection refused" >&2; exit 255 ;;
   *) echo "ssh: connect to host device port 22: Connection refused" >&2; exit 255 ;;
 esac
 """
@@ -69,6 +75,15 @@ NO_FOLDER_MODES = "Windows ignores the mode bits of a folder (NTFS), so a folder
 NO_WRITE_ONLY = "Windows has no write-only file: chmod only sets or clears the read-only attribute"
 NO_FAKE_SSH = ("the tools start ssh and scp by name, and Windows then starts only an .exe (CreateProcess adds "
                ".exe, never .cmd), so a fake ssh script cannot take the place of ssh.exe")
+
+
+def remotes_file(kh: pathlib.Path) -> pathlib.Path:
+    return kh.with_name(kh.name + "_remotes")
+
+
+def used_known_hosts(call: str) -> str:
+    """The UserKnownHostsFile of a logged fake ssh call (no spaces in the test paths)."""
+    return re.search(r"UserKnownHostsFile=(\S+)", call).group(1)
 
 
 def kh_option(path: pathlib.Path) -> str:
@@ -114,6 +129,9 @@ class HelperTests(unittest.TestCase):
         env = mock.patch.dict(os.environ, {ssh_hostkeys.KNOWN_HOSTS_ENV: str(self.kh)})
         env.start()
         self.addCleanup(env.stop)
+        probed = mock.patch.object(ssh_hostkeys, "_probed_remotes", set())
+        probed.start()
+        self.addCleanup(probed.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -185,6 +203,7 @@ class HelperTests(unittest.TestCase):
         ro_dir = pathlib.Path(self.tmp.name) / "ro_dir"
         ro_dir.mkdir()
         (ro_dir / "known_hosts").write_text("")
+        (ro_dir / "known_hosts_remotes").write_text("")
         ro_dir.chmod(0o555)
         self.addCleanup(lambda: ro_dir.exists() and ro_dir.chmod(0o755))
         with mock.patch.dict(os.environ, {ssh_hostkeys.KNOWN_HOSTS_ENV: str(ro_dir / "known_hosts")}):
@@ -256,37 +275,37 @@ class HelperTests(unittest.TestCase):
 
     def test_forget_keeps_bytes_and_line_ends(self):
         self.kh.parent.mkdir(parents=True)
-        other = b"# caf\xe9 not utf-8\r\n192.168.2.10 ssh-ed25519 " + KEY.encode() + b"\r\n"
-        self.kh.write_bytes(b"192.168.2.1 ssh-ed25519 " + KEY.encode() + b"\r\n" + other)
-        self.assertEqual(ssh_hostkeys.forget_host("192.168.2.1"), 1)
+        other = b"# caf\xe9 not utf-8\r\n10.0.0.10 ssh-ed25519 " + KEY.encode() + b"\r\n"
+        self.kh.write_bytes(b"10.0.0.1 ssh-ed25519 " + KEY.encode() + b"\r\n" + other)
+        self.assertEqual(ssh_hostkeys.forget_host("10.0.0.1"), 1)
         self.assertEqual(self.kh.read_bytes(), other)
 
     def test_forget_host(self):
         self.kh.parent.mkdir(parents=True)
         self.kh.write_text("\n".join([
-            "# comment 192.168.2.1",
-            f"192.168.2.1 ssh-ed25519 {KEY}",
-            f"192.168.2.1 ssh-rsa {KEY}",
-            f"192.168.1.20,192.168.2.1 ssh-ed25519 {KEY}",
-            f"[192.168.2.1]:2222 ssh-ed25519 {KEY}",
-            f"{hashed_name('192.168.2.1')} ssh-ed25519 {KEY}",
+            "# comment 10.0.0.1",
+            f"10.0.0.1 ssh-ed25519 {KEY}",
+            f"10.0.0.1 ssh-rsa {KEY}",
+            f"192.168.1.20,10.0.0.1 ssh-ed25519 {KEY}",
+            f"[10.0.0.1]:2222 ssh-ed25519 {KEY}",
+            f"{hashed_name('10.0.0.1')} ssh-ed25519 {KEY}",
             f"{hashed_name('192.168.1.20')} ssh-ed25519 {KEY}",
-            f"@revoked 192.168.2.1 ssh-ed25519 {KEY}",
-            f"192.168.2.10 ssh-ed25519 {KEY}",
+            f"@revoked 10.0.0.1 ssh-ed25519 {KEY}",
+            f"10.0.0.10 ssh-ed25519 {KEY}",
         ]) + "\n")
-        self.assertEqual(ssh_hostkeys.forget_host("192.168.2.1"), 4)
+        self.assertEqual(ssh_hostkeys.forget_host("10.0.0.1"), 4)
         left = self.kh.read_text().splitlines()
         self.assertEqual(left, [
-            "# comment 192.168.2.1",
-            f"[192.168.2.1]:2222 ssh-ed25519 {KEY}",
+            "# comment 10.0.0.1",
+            f"[10.0.0.1]:2222 ssh-ed25519 {KEY}",
             f"{hashed_name('192.168.1.20')} ssh-ed25519 {KEY}",
-            f"@revoked 192.168.2.1 ssh-ed25519 {KEY}",
-            f"192.168.2.10 ssh-ed25519 {KEY}",
+            f"@revoked 10.0.0.1 ssh-ed25519 {KEY}",
+            f"10.0.0.10 ssh-ed25519 {KEY}",
         ])
-        self.assertEqual(ssh_hostkeys.forget_host("192.168.2.1"), 0)
+        self.assertEqual(ssh_hostkeys.forget_host("10.0.0.1"), 0)
 
     def test_forget_without_file(self):
-        self.assertEqual(ssh_hostkeys.forget_host("192.168.2.1"), 0)
+        self.assertEqual(ssh_hostkeys.forget_host("10.0.0.1"), 0)
         self.assertFalse(self.kh.exists())
 
     def test_failure_text(self):
@@ -294,6 +313,174 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(ssh_hostkeys.is_host_key_failure(CHANGED_BANNER.encode()))
         self.assertFalse(ssh_hostkeys.is_host_key_failure("ssh: connect to host x port 22: Connection refused"))
         self.assertFalse(ssh_hostkeys.is_host_key_failure(None))
+
+
+class RemoteAddressKeys(unittest.TestCase):
+    """The remotes' USB address: its own file, and a changed key replaced with a log line; every
+    other address (the Hub's) stays strict. ssh is replaced by a fake subprocess.run here."""
+
+    REMOTE = "192.168.2.1"
+    HUB = "192.168.1.20"
+    DENIED = "root@192.168.2.1: Permission denied (publickey).\n"
+    REFUSED = "ssh: connect to host 192.168.2.1 port 22: Connection refused\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.kh = pathlib.Path(self.tmp.name) / "kh" / "known_hosts"
+        self.remotes = remotes_file(self.kh)
+        self.kh.parent.mkdir()
+        for patch in (mock.patch.dict(os.environ, {ssh_hostkeys.KNOWN_HOSTS_ENV: str(self.kh)}),
+                      mock.patch.object(ssh_hostkeys, "_probed_remotes", set())):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.probes: list[list[str]] = []
+
+    def answer(self, returncode: int, stderr: str):
+        def run(cmd, *a, **k):
+            self.probes.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, returncode, "", stderr)
+        return mock.patch.object(ssh_hostkeys.subprocess, "run", run)
+
+    def options(self, host: str) -> tuple[list[str], str]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            opts = ssh_hostkeys.ssh_options(host)
+        return opts, err.getvalue()
+
+    def test_file_by_address(self):
+        for host in ("192.168.2.1", "root@192.168.2.1", " 192.168.2.1 "):
+            self.assertEqual(ssh_hostkeys.known_hosts_file(host), self.remotes, host)
+        # Not a remote USB address: the Hub on USB (192.168.7.1), a neighbour, a name
+        for host in ("192.168.7.1", "192.168.2.10", "192.168.2.11", "192.168.1.20", "harmonyhub.local", None):
+            self.assertEqual(ssh_hostkeys.known_hosts_file(host), self.kh, host)
+        with self.answer(255, self.REFUSED):
+            self.assertIn(kh_option(self.remotes), self.options(self.REMOTE)[0])
+            self.assertIn(kh_option(self.kh), self.options(self.HUB)[0])
+        self.assertEqual(self.probes, [], "probed with no key recorded")
+
+    def test_second_remote_replaces_the_key_with_a_log_line(self):
+        self.remotes.write_text(f"{self.REMOTE} ssh-ed25519 {KEY}\n# kept\n")
+        self.kh.write_text(f"{self.REMOTE} ssh-ed25519 {KEY}\n{self.HUB} ssh-ed25519 {KEY}\n")
+        with self.answer(255, CHANGED_BANNER):
+            opts, log = self.options("root@192.168.2.1")
+            # Once per run: the next connections are not probed again
+            self.options(self.REMOTE)
+        self.assertEqual(len(self.probes), 1)
+        self.assertEqual(self.remotes.read_text(), "# kept\n")
+        self.assertIn("The SSH host key of the device at 192.168.2.1 changed (usually a different remote, "
+                      "or the same one reinstalled)", log)
+        self.assertIn(str(self.remotes), log)
+        self.assertIn("StrictHostKeyChecking=accept-new", opts)
+        # The main file is never touched for the remote address
+        self.assertEqual(self.kh.read_text(), f"{self.REMOTE} ssh-ed25519 {KEY}\n{self.HUB} ssh-ed25519 {KEY}\n")
+
+    def test_same_remote_keeps_the_key(self):
+        self.remotes.write_text(f"{self.REMOTE} ssh-ed25519 {KEY}\n")
+        for code, err in ((255, self.DENIED), (0, "")):
+            with self.subTest(code=code), mock.patch.object(ssh_hostkeys, "_probed_remotes", set()), \
+                    self.answer(code, err):
+                self.probes.clear()
+                _, log = self.options(self.REMOTE)
+                self.options(self.REMOTE)
+                self.assertEqual(len(self.probes), 1, "the probe of a current key is repeated")
+                self.assertEqual(log, "")
+                self.assertEqual(self.remotes.read_text(), f"{self.REMOTE} ssh-ed25519 {KEY}\n")
+
+    def test_remote_not_answering_is_probed_again(self):
+        self.remotes.write_text(f"{self.REMOTE} ssh-ed25519 {KEY}\n")
+        with self.answer(255, self.REFUSED):
+            self.options(self.REMOTE)
+            self.options(self.REMOTE)
+        self.assertEqual(len(self.probes), 2)
+        self.assertEqual(self.remotes.read_text(), f"{self.REMOTE} ssh-ed25519 {KEY}\n")
+        for error in (FileNotFoundError(2, "No such file", "ssh"), subprocess.TimeoutExpired(["ssh"], 20)):
+            def fail(*a, _e=error, **k):
+                raise _e
+            with self.subTest(error=type(error).__name__), mock.patch.object(ssh_hostkeys.subprocess, "run", fail):
+                self.assertFalse(ssh_hostkeys.refresh_remote_key(self.REMOTE))
+        self.assertEqual(self.remotes.read_text(), f"{self.REMOTE} ssh-ed25519 {KEY}\n")
+
+    def test_hub_address_stays_strict(self):
+        self.kh.write_text(f"{self.HUB} ssh-ed25519 {KEY}\n192.168.7.1 ssh-ed25519 {KEY}\n")
+        with self.answer(255, CHANGED_BANNER):
+            for host in (self.HUB, "192.168.7.1"):
+                opts, log = self.options(host)
+                self.assertEqual(log, "")
+                self.assertIn("StrictHostKeyChecking=accept-new", opts)
+            self.assertFalse(ssh_hostkeys.refresh_remote_key(self.REMOTE), "nothing recorded: no probe")
+        self.assertEqual(self.probes, [])
+        self.assertEqual(self.kh.read_text(), f"{self.HUB} ssh-ed25519 {KEY}\n192.168.7.1 ssh-ed25519 {KEY}\n")
+
+    def test_probe_command(self):
+        cmd = ssh_hostkeys.probe_command("Root@192.168.2.1", 2222)
+        # The first -o of an option wins: the probe never records a key
+        self.assertLess(cmd.index("StrictHostKeyChecking=yes"), cmd.index("StrictHostKeyChecking=accept-new"))
+        for opt in ("PreferredAuthentications=none", "BatchMode=yes", kh_option(self.remotes),
+                    "HostKeyAlias=192.168.2.1"):
+            self.assertIn(opt, cmd)
+        self.assertEqual(cmd[cmd.index("-p") + 1], "2222")
+        self.assertEqual(cmd[-2:], ["root@192.168.2.1", "true"])
+
+    def test_forget_error_leaves_the_strict_stop(self):
+        self.remotes.write_text(f"{self.REMOTE} ssh-ed25519 {KEY}\n")
+        err = io.StringIO()
+        with self.answer(255, CHANGED_BANNER), contextlib.redirect_stderr(err), \
+                mock.patch.object(ssh_hostkeys, "forget_host", side_effect=PermissionError(13, "Permission denied")):
+            self.assertFalse(ssh_hostkeys.refresh_remote_key(self.REMOTE))
+            self.assertFalse(ssh_hostkeys.refresh_remote_key(self.REMOTE))
+        self.assertEqual(len(self.probes), 2, "a failed replacement must not count as checked")
+        self.assertIn("cannot be removed", err.getvalue())
+
+    def test_corrupt_file(self):
+        # Bytes that are not text, a line with no key, the remote's entry among them
+        self.remotes.write_bytes(b"\xff\xfe garbage\n\n192.168.2.1\n@cert-authority * x\n"
+                                 b"192.168.2.1 ssh-ed25519 " + KEY.encode() + b"\n")
+        self.assertTrue(ssh_hostkeys.is_recorded(self.REMOTE))
+        with self.answer(255, CHANGED_BANNER), contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(ssh_hostkeys.refresh_remote_key(self.REMOTE))
+        # The bare name line counts as the host's too (as OpenSSH would skip it): both go
+        self.assertEqual(self.remotes.read_bytes(), b"\xff\xfe garbage\n\n@cert-authority * x\n")
+        self.remotes.write_bytes(b"\xff\xfe garbage\n")
+        self.assertFalse(ssh_hostkeys.is_recorded(self.REMOTE))
+
+    def test_missing_file(self):
+        self.assertFalse(ssh_hostkeys.is_recorded(self.REMOTE))
+        with self.answer(255, CHANGED_BANNER):
+            self.assertFalse(ssh_hostkeys.refresh_remote_key(self.REMOTE))
+        self.assertEqual(self.probes, [])
+        self.assertFalse(self.remotes.exists(), "the check left a file behind")
+
+    @unittest.skipIf(IS_ROOT, ROOT_WRITES)
+    @unittest.skipIf(WINDOWS, NO_WRITE_ONLY)
+    def test_unwritable_remotes_file_stops(self):
+        # The main file is fine, the remotes' file is read-only: stop before any connection
+        self.remotes.write_text("")
+        self.remotes.chmod(0o444)
+        with mock.patch.object(ssh_hostkeys, "_checked_files", set()), self.answer(255, CHANGED_BANNER):
+            for host in (self.HUB, self.REMOTE):
+                with self.subTest(host=host), self.assertRaises(SystemExit) as cm:
+                    ssh_hostkeys.ssh_options(host)
+                self.assertIn(str(self.remotes), str(cm.exception.code))
+        self.assertEqual(self.probes, [])
+
+    @unittest.skipIf(WINDOWS, NO_FOLDER_MODES)
+    def test_folder_is_private(self):
+        fresh = pathlib.Path(self.tmp.name) / "fresh" / "known_hosts"
+        with mock.patch.dict(os.environ, {ssh_hostkeys.KNOWN_HOSTS_ENV: str(fresh)}), self.answer(0, ""):
+            self.options(self.REMOTE)
+        self.assertEqual(stat.S_IMODE(fresh.parent.stat().st_mode) & 0o077, 0)
+
+    def test_reset_uses_the_remotes_file(self):
+        self.remotes.write_text(f"{self.REMOTE} ssh-ed25519 {KEY}\n{self.HUB} ssh-ed25519 {KEY}\n")
+        self.kh.write_text(f"{self.HUB} ssh-ed25519 {KEY}\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ssh_hostkeys.reset_host("root@192.168.2.1")
+        self.assertEqual(self.remotes.read_text(), f"{self.HUB} ssh-ed25519 {KEY}\n")
+        self.assertEqual(self.kh.read_text(), f"{self.HUB} ssh-ed25519 {KEY}\n")
+        self.assertIn(str(self.remotes), out.getvalue())
+        self.assertIn(str(self.remotes), ssh_hostkeys.host_key_help(self.REMOTE))
 
 
 class ToolSources(unittest.TestCase):
@@ -398,17 +585,48 @@ class ToolRuns(unittest.TestCase):
                 for c in calls:
                     self.assertIn("StrictHostKeyChecking=accept-new", c)
                     self.assertIn(f"HostKeyAlias={host}", c)
-                    self.assertIn(kh_option(self.kh), c)
+                    self.assertEqual(used_known_hosts(c), str(self.file_of(host)))
+
+    def file_of(self, host: str) -> pathlib.Path:
+        return remotes_file(self.kh) if host == "192.168.2.1" else self.kh
 
     def test_reset_option_forgets_the_target_only(self):
         for name, (args, host) in self.CASES.items():
             with self.subTest(tool=name):
-                self.kh.parent.mkdir(parents=True, exist_ok=True)
-                self.kh.write_text(f"{host} ssh-ed25519 {KEY}\n192.168.9.9 ssh-ed25519 {KEY}\n")
+                kh = self.file_of(host)
+                kh.parent.mkdir(parents=True, exist_ok=True)
+                kh.write_text(f"{host} ssh-ed25519 {KEY}\n192.168.9.9 ssh-ed25519 {KEY}\n")
                 res = self.run_tool(self.prepare(args) + [ssh_hostkeys.RESET_OPTION], mode="down")
-                left = self.kh.read_text()
+                left = kh.read_text()
                 self.assertNotIn(f"{host} ssh", left, f"{name}: {res.stdout}{res.stderr}")
                 self.assertIn("192.168.9.9 ssh", left)
+
+    def test_other_remote_is_accepted_hub_is_not(self):
+        """A key of the address recorded, another device there: the remote tools replace it (one
+        probe, a log line, no stop on the key); the Hub tools stop on it and keep it."""
+        for name, (args, host) in self.CASES.items():
+            with self.subTest(tool=name):
+                (self.base / "log").unlink(missing_ok=True)
+                kh = self.file_of(host)
+                kh.parent.mkdir(parents=True, exist_ok=True)
+                kh.write_text(f"{host} ssh-ed25519 {KEY}\n192.168.9.9 ssh-ed25519 {KEY}\n")
+                env = dict(self.env, FAKE_MODE="recorded", FAKE_HOST=host, FAKE_KH=str(kh))
+                res = subprocess.run([sys.executable, *self.prepare(args)], capture_output=True, text=True,
+                                     env=env, timeout=60, cwd=str(self.base), stdin=subprocess.DEVNULL)
+                text = res.stdout + res.stderr
+                calls = self.calls()
+                if host == "192.168.2.1":
+                    self.assertIn("The SSH host key of the device at 192.168.2.1 changed", text)
+                    self.assertNotIn(ssh_hostkeys.RESET_OPTION, text)
+                    self.assertEqual(kh.read_text(), f"192.168.9.9 ssh-ed25519 {KEY}\n")
+                    self.assertIn("PreferredAuthentications=none", calls[0])
+                    self.assertEqual(sum("PreferredAuthentications=none" in c for c in calls), 1, calls)
+                else:
+                    self.assertIn(ssh_hostkeys.RESET_OPTION, text)
+                    self.assertNotIn("of the device at", text)
+                    self.assertIn(f"{host} ssh-ed25519", kh.read_text())
+                    self.assertFalse(any("PreferredAuthentications=none" in c for c in calls), calls)
+                kh.unlink()
 
     def test_reset_with_other_case(self):
         self.kh.parent.mkdir(parents=True, exist_ok=True)
@@ -534,6 +752,28 @@ class RealOpenSsh(unittest.TestCase):
         self.assertEqual(ssh_hostkeys.forget_host("LOCALHOST"), 1)
         self.assertEqual(self.ssh("localhost").returncode, 0)
 
+    def test_remote_probe_replaces_a_changed_key(self):
+        with mock.patch.object(ssh_hostkeys, "REMOTE_USB_ADDRESSES", frozenset({"localhost"})), \
+             mock.patch.object(ssh_hostkeys, "_probed_remotes", set()):
+            remotes = remotes_file(self.kh)
+            self.start("hostkey")
+            self.assertEqual(self.ssh("localhost").returncode, 0)
+            recorded = remotes.read_text()
+            self.assertTrue(recorded.startswith("localhost ssh-ed25519 "), recorded)
+            # The same device: the probe is refused at the login, the key stays
+            self.assertFalse(ssh_hostkeys.refresh_remote_key("localhost", self.port))
+            self.assertEqual(remotes.read_text(), recorded)
+            # Another device at the address: replaced, and the next connection records its key
+            ssh_hostkeys._probed_remotes.clear()
+            self.start("hostkey2")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertTrue(ssh_hostkeys.refresh_remote_key("localhost", self.port))
+            self.assertIn("The SSH host key of the device at localhost changed", err.getvalue())
+            self.assertEqual(self.ssh("localhost").returncode, 0)
+            new = (self.d / "hostkey2.pub").read_text().split()[1]
+            self.assertIn(new, remotes.read_text())
+            self.assertFalse(self.kh.exists(), "the main file was written for the remote address")
+
     def test_ssh_config_alias(self):
         conf = self.d / "ssh_config"
         conf.write_text(f"Host myhub\n  HostName 127.0.0.1\n  Port {self.port}\n")
@@ -553,7 +793,8 @@ class SetupRemoteForgetsOnInstall(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = pathlib.Path(tmp)
             kh = base / "known_hosts"
-            kh.write_text(f"192.168.2.1 ssh-ed25519 {KEY}\n192.168.1.20 ssh-ed25519 {KEY}\n")
+            remotes = remotes_file(kh)
+            remotes.write_text(f"192.168.2.1 ssh-ed25519 {KEY}\n192.168.1.20 ssh-ed25519 {KEY}\n")
             pub = base / "key.pub"
             pub.write_text("ssh-ed25519 AAAAtest user@test\n")
             spec = importlib.util.spec_from_file_location("setup_remote_hostkeys", REPO_DIR / "remote" / "setup_remote.py")
@@ -567,10 +808,11 @@ class SetupRemoteForgetsOnInstall(unittest.TestCase):
                 if cmd and cmd[0] == "ssh" and not seen:
                     seen.append(list(cmd))
                     # The first connection must not meet the old key
-                    self.assertNotIn("192.168.2.1 ssh", kh.read_text())
+                    self.assertNotIn("192.168.2.1 ssh", remotes.read_text())
                 return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n" if k.get("text") else b"", "")
 
             with mock.patch.dict(os.environ, {ssh_hostkeys.KNOWN_HOSTS_ENV: str(kh)}), \
+                 mock.patch.object(mod.ssh_hostkeys, "_probed_remotes", set()), \
                  mock.patch.object(mod, "rce", lambda *a, **k: None), \
                  mock.patch.object(mod, "read_json_val", lambda f, key, timeout=5: sizes[f]), \
                  mock.patch.object(mod.time, "sleep", lambda s: None), \
@@ -579,7 +821,7 @@ class SetupRemoteForgetsOnInstall(unittest.TestCase):
                 mod.step2_install_permanent_ssh(pub, no_backup=True)
             self.assertTrue(seen, "no ssh call")
             self.assertIn("StrictHostKeyChecking=accept-new", seen[0])
-            self.assertEqual(kh.read_text(), f"192.168.1.20 ssh-ed25519 {KEY}\n")
+            self.assertEqual(remotes.read_text(), f"192.168.1.20 ssh-ed25519 {KEY}\n")
 
 
 class RootHubBackupHint(unittest.TestCase):

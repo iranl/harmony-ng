@@ -345,7 +345,7 @@ def main() -> None:
                         help="Run only the ready-to-go check, which changes nothing on the remote")
     parser.add_argument("--no-screen", action="store_true",
                         help="Run remote_ui in no-screen mode (for remotes with a broken screen)")
-    ssh_hostkeys.add_reset_option(parser, "the remote")
+    ssh_hostkeys.add_reset_option(parser, "the remote", "192.168.2.1")
     args = parser.parse_args()
     # Before any USB or device work: a stop here leaves the device untouched
     ssh_hostkeys.require_known_hosts()

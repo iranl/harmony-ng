@@ -439,7 +439,7 @@ class HubDeployer:
             return
         try:
             if ssh_hostkeys.record_host_key(self.hub_host, line):
-                print(f"[*] Recorded the Hub's Ed25519 host key in {ssh_hostkeys.known_hosts_file()}.")
+                print(f"[*] Recorded the Hub's Ed25519 host key in {ssh_hostkeys.known_hosts_file(self.hub_host)}.")
         except OSError as e:
             print(f"[!] Could not record the Hub's Ed25519 host key: {e}")
 

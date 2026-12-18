@@ -107,14 +107,16 @@ const nl: InstallerCatalog = {
       'Eén keer per afstandsbediening: geeft deze computer toegang en bewaart de originele bestanden.',
     kernel6: 'Linux 6.18-systeem',
     kernel6_hint:
-      'Eén keer per afstandsbediening, na het openen: ongeveer 20 minuten met de back-up. De Harmony-NG-interface draait erop.',
+      'Na het openen van de afstandsbediening, en opnieuw bij elke nieuwe Harmony-NG-versie: ongeveer 20 minuten met de back-up. De Harmony-NG-interface draait erop.',
     deploy: 'Harmony-NG installeren',
     deploy_hint:
-      'Installeert de interface van de afstandsbediening. Voer opnieuw uit om bij te werken.',
+      'Installeert de interface van de afstandsbediening. Voer opnieuw uit bij elke nieuwe versie, na het Linux 6.18-systeem.',
     run: 'Uitvoeren',
     run_step: 'Uitvoeren: {step}',
     next_remote:
       'Nog een afstandsbediening: koppel deze los, sluit de volgende aan en voer de stappen opnieuw uit.',
+    no_answer:
+      'Een afstandsbediening die met een oudere versie is ingesteld, reageert misschien niet als je hem opnieuw aansluit: start hem opnieuw op met de USB-kabel aangesloten en voer de stap daarna opnieuw uit.',
     opened: '{step} draait in een terminalvenster: beantwoord daar de vragen.',
     manual: 'Er kon geen terminalvenster worden geopend. Voer deze opdrachten uit in een terminal:',
     manual_detail: 'De terminal meldde: {detail}',

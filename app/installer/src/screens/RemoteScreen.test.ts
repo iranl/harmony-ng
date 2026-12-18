@@ -35,6 +35,25 @@ describe('RemoteScreen', () => {
     ]);
   });
 
+  it('says the system and the interface are run again with each release', () => {
+    show();
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps[1]).toHaveTextContent('again with each new Harmony-NG release');
+    expect(steps[2]).toHaveTextContent(
+      'Run it again with each new release, after the Linux 6.18 system.',
+    );
+    expect(steps[0]).not.toHaveTextContent('each new');
+  });
+
+  it('says what to do when an older remote does not answer', () => {
+    show();
+    expect(
+      screen.getByText(
+        'A remote set up with an older release may not answer once plugged back in: restart it with the USB cable plugged in, then run the step again.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('opens each step in a terminal with the window’s install_hub.py', async () => {
     const { backend } = show();
     await userEvent.click(run('Open the remote'));
