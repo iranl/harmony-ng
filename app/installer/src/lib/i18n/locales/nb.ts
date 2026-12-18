@@ -272,7 +272,7 @@ const nb: InstallerCatalog = {
         'Koble fra USB-kabelen, koble den til igjen og vent et minutt: denne datamaskinen må sette opp et nettverkskort for Huben (adresse 192.168.7.2). Kjør deretter installasjonen på nytt.',
       ssh_key: 'Rett nøkkelen som nevnes, og kjør installasjonen på nytt.',
       usb_key_failed:
-        'Når feilsøkingsloggen sier at Huben allerede har en nøkkel, kopier den nøkkelen (harmony_owner_-filene i .ssh-mappen på datamaskinen som installerte den) til .ssh-mappen på denne datamaskinen, og kjør installasjonen på nytt.',
+        'Når feilsøkingsloggen sier at Huben allerede har en nøkkel, eller Huben kjører Harmony-NG 3.x (som ikke tar imot nøkler over USB), kopier nøkkelen Huben ble åpnet med (harmony_owner_-filene i .ssh-mappen på datamaskinen som åpnet den) til .ssh-mappen på denne datamaskinen, og kjør installasjonen på nytt.',
       backup_failed: 'Rett årsaken som feilsøkingsloggen nevner, og kjør installasjonen på nytt.',
       kernel6_required: 'Kjør installasjonen på nytt med Linux 6.18-systemet.',
       deploy_missing: 'Bruk installasjonsprogrammet fra en fullstendig utgivelsespakke.',

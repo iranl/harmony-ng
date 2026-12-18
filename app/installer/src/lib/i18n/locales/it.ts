@@ -276,7 +276,7 @@ const it: InstallerCatalog = {
         'Scollega il cavo USB, ricollegalo e attendi un minuto: questo computer deve configurare una scheda di rete per l’Hub (indirizzo 192.168.7.2). Poi avvia di nuovo l’installazione.',
       ssh_key: 'Correggi la chiave indicata, poi avvia di nuovo l’installazione.',
       usb_key_failed:
-        'Se il registro di debug dice che l’Hub ha già una chiave, copia quella chiave (i file harmony_owner_ nella cartella .ssh del computer che l’ha installata) nella cartella .ssh di questo computer, poi avvia di nuovo l’installazione.',
+        'Se il registro di debug dice che l’Hub ha già una chiave, o l’Hub esegue Harmony-NG 3.x (che non accetta chiavi via USB), copia la chiave con cui l’Hub è stato aperto (i file harmony_owner_ nella cartella .ssh del computer che l’ha aperto) nella cartella .ssh di questo computer, poi avvia di nuovo l’installazione.',
       backup_failed:
         'Correggi la causa indicata nel registro di debug, poi avvia di nuovo l’installazione.',
       kernel6_required: 'Avvia di nuovo l’installazione con il sistema Linux 6.18.',

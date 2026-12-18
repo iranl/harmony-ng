@@ -274,7 +274,7 @@ const nl: InstallerCatalog = {
         'Trek de USB-kabel los, sluit hem opnieuw aan en wacht een minuut: deze computer moet een netwerkadapter voor de Hub instellen (adres 192.168.7.2). Start daarna de installatie opnieuw.',
       ssh_key: 'Los het probleem met de genoemde sleutel op en start de installatie opnieuw.',
       usb_key_failed:
-        'Als het foutopsporingslogboek zegt dat de Hub al een sleutel heeft, kopieer die sleutel (de harmony_owner_-bestanden in de map .ssh van de computer die hem installeerde) naar de map .ssh van deze computer en start de installatie opnieuw.',
+        'Als het foutopsporingslogboek zegt dat de Hub al een sleutel heeft, of de Hub Harmony-NG 3.x draait (dat via USB geen sleutel aanneemt), kopieer dan de sleutel waarmee de Hub is geopend (de harmony_owner_-bestanden in de map .ssh van de computer die hem opende) naar de map .ssh van deze computer en start de installatie opnieuw.',
       backup_failed:
         'Los de oorzaak op die het foutopsporingslogboek noemt en start de installatie opnieuw.',
       kernel6_required: 'Start de installatie opnieuw met het Linux 6.18-systeem.',

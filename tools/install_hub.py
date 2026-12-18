@@ -797,12 +797,14 @@ class Installer:
         if rc != 0:
             raise StepFailed("usb_key_failed", text("error.usb_key_failed", "The Hub took no SSH key over USB (exit "
                                                     "status {status}); see its output.", status=rc),
-                             self.ui.pick(f"When it says the Hub has a key already, {self.run_again()} with that key "
-                                          "(--key <private key>).",
+                             self.ui.pick(f"When it says the Hub has a key already, or the Hub runs Harmony-NG 3.x "
+                                          f"(which takes no key over USB), {self.run_again()} with the key the Hub was "
+                                          "rooted with (--key <private key>).",
                                           text("hint.usb_key_failed", "When the log says the Hub has a key already, "
-                                               "copy that key (the harmony_owner_ files in the .ssh folder of the "
-                                               "computer that installed it) to this computer's .ssh folder, then "
-                                               "run the install again.")))
+                                               "or the Hub runs Harmony-NG 3.x (which takes no key over USB), copy "
+                                               "the key the Hub was rooted with (the harmony_owner_ files in the .ssh "
+                                               "folder of the computer that rooted it) to this computer's .ssh "
+                                               "folder, then run the install again.")))
         self.key = str(root_hub_usb.private_key_path(pub))
 
     def step_backup(self) -> None:

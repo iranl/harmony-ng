@@ -271,7 +271,7 @@ const es: InstallerCatalog = {
         'Desconecte el cable USB, vuelva a conectarlo y espere un minuto: este ordenador debe configurar un adaptador de red para el Hub (dirección 192.168.7.2). Después vuelva a ejecutar la instalación.',
       ssh_key: 'Corrija la clave indicada y vuelva a ejecutar la instalación.',
       usb_key_failed:
-        'Si el registro de depuración dice que el Hub ya tiene una clave, copie esa clave (los archivos harmony_owner_ de la carpeta .ssh del ordenador que la instaló) en la carpeta .ssh de este ordenador y vuelva a ejecutar la instalación.',
+        'Si el registro de depuración dice que el Hub ya tiene una clave, o el Hub ejecuta Harmony-NG 3.x (que no acepta claves por USB), copie la clave con la que se abrió el Hub (los archivos harmony_owner_ de la carpeta .ssh del ordenador que lo abrió) en la carpeta .ssh de este ordenador y vuelva a ejecutar la instalación.',
       backup_failed:
         'Corrija la causa que indica el registro de depuración y vuelva a ejecutar la instalación.',
       kernel6_required: 'Vuelva a ejecutar la instalación con el sistema Linux 6.18.',

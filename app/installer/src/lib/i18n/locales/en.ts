@@ -269,7 +269,7 @@ const en = {
         'Unplug the USB cable, plug it in again and wait a minute: this computer must set up a network adapter for the Hub (address 192.168.7.2). Then run the install again.',
       ssh_key: 'Fix the key it names, then run the install again.',
       usb_key_failed:
-        'When the debug log says the Hub has a key already, copy that key (the harmony_owner_ files in the .ssh folder of the computer that installed it) to this computer’s .ssh folder, then run the install again.',
+        'When the debug log says the Hub has a key already, or the Hub runs Harmony-NG 3.x (which takes no key over USB), copy the key the Hub was opened with (the harmony_owner_ files in the .ssh folder of the computer that opened it) to this computer’s .ssh folder, then run the install again.',
       backup_failed: 'Fix the cause the debug log names, then run the install again.',
       kernel6_required: 'Run the install again with the Linux 6.18 system.',
       deploy_missing: 'Use the installer of a complete release bundle.',

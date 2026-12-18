@@ -279,7 +279,7 @@ const de: InstallerCatalog = {
       ssh_key:
         'Beheben Sie das Problem mit dem genannten Schlüssel und starten Sie die Installation erneut.',
       usb_key_failed:
-        'Wenn das Debug-Protokoll meldet, dass der Hub bereits einen Schlüssel hat, kopieren Sie diesen Schlüssel (die harmony_owner_-Dateien im .ssh-Ordner des Computers, der ihn installiert hat) in den .ssh-Ordner dieses Computers und starten Sie die Installation erneut.',
+        'Wenn das Debug-Protokoll meldet, dass der Hub bereits einen Schlüssel hat, oder auf dem Hub Harmony-NG 3.x läuft (das über USB keinen Schlüssel annimmt), kopieren Sie den Schlüssel, mit dem der Hub geöffnet wurde (die harmony_owner_-Dateien im .ssh-Ordner des Computers, der ihn geöffnet hat), in den .ssh-Ordner dieses Computers und starten Sie die Installation erneut.',
       backup_failed:
         'Beheben Sie die im Debug-Protokoll genannte Ursache und starten Sie die Installation erneut.',
       kernel6_required: 'Starten Sie die Installation erneut mit dem Linux-6.18-System.',

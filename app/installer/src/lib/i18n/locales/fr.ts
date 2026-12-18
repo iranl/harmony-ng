@@ -274,7 +274,7 @@ const fr: InstallerCatalog = {
         'Débranchez le câble USB, rebranchez-le et attendez une minute : cet ordinateur doit créer une carte réseau pour le Hub (adresse 192.168.7.2). Relancez ensuite l’installation.',
       ssh_key: 'Corrigez la clé indiquée, puis relancez l’installation.',
       usb_key_failed:
-        'Si le journal de débogage indique que le Hub a déjà une clé, copiez cette clé (les fichiers harmony_owner_ du dossier .ssh de l’ordinateur qui l’a installée) dans le dossier .ssh de cet ordinateur, puis relancez l’installation.',
+        'Si le journal de débogage indique que le Hub a déjà une clé, ou si le Hub est sous Harmony-NG 3.x (qui n’accepte aucune clé par USB), copiez la clé avec laquelle le Hub a été ouvert (les fichiers harmony_owner_ du dossier .ssh de l’ordinateur qui l’a ouvert) dans le dossier .ssh de cet ordinateur, puis relancez l’installation.',
       backup_failed:
         'Corrigez la cause indiquée dans le journal de débogage, puis relancez l’installation.',
       kernel6_required: 'Relancez l’installation avec le système Linux 6.18.',
