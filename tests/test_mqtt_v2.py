@@ -245,6 +245,11 @@ def main():
             m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "c5")
             r = jload(m[1]) if m else {}
             check(m is not None and r.get("code") == 400, "unknown action: 400", str(r))
+            cmd.publish(BASE + "/cmd", json.dumps({"id": "s1", "action": "get_sleep_timer"}), qos=1)
+            m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "s1")
+            r = jload(m[1]) if m else {}
+            check(m is not None and r.get("ok") is True and r.get("active") is False and "remainingS" in r,
+                  "get_sleep_timer reply carries the timer's state", str(r))
             cmd.publish(BASE + "/cmd", json.dumps({"id": "c7", "action": "start_activity"}), qos=1)
             m = cmd.wait_for(BASE + "/cmd/response", 5, lambda p: (jload(p) or {}).get("id") == "c7")
             r = jload(m[1]) if m else {}

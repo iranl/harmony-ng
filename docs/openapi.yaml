@@ -185,6 +185,8 @@ paths:
           update_channel: {reply: ack, fields: [channel, pr, branch], description: "As POST /api/update-channel (admin; development channels refused while authentication is off)"}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
+          get_sleep_timer: {reply: ack, description: "As GET /api/sleep-timer: the ack carries the timer's state (docs/API.md 10.6e)"}
+          sleep_timer: {reply: ack, fields: [minutes, activity], description: "As POST /api/sleep-timer (minutes 1 to 240 start or replace the timer, 0 cancels it; same codes and role). The ack carries the timer's state"}
           activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
           favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
         pushed:

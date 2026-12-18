@@ -330,6 +330,55 @@ int main(void) {
     CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(st, "activity")), "activity null while none runs");
     cJSON_Delete(st);
 
+    /* sleep_timer_request(): the request of POST /api/sleep-timer and of the sleep_timer action */
+    reset();
+    struct { const char *body; int code; } reqs[] = {
+        { "{}", 400 },                         /* no minutes */
+        { "{\"minutes\": null}", 400 },
+        { "{\"minutes\": -1}", 400 },
+        { "{\"minutes\": 1.5}", 400 },
+        { "{\"minutes\": \"abc\"}", 400 },
+        { "{\"minutes\": \"\"}", 400 },
+        { "{\"minutes\": 241}", 400 },          /* a whole number, out of range */
+        { "{\"minutes\": \"30\"}", 200 },       /* text holding a whole number */
+        { "{\"minutes\": 45, \"activity\": \"1\"}", 200 },
+        { "{\"minutes\": 45, \"activity\": \"2\"}", 409 },
+    };
+    for (size_t i = 0; i < sizeof(reqs) / sizeof(reqs[0]); i++) {
+        cJSON *rq = cJSON_Parse(reqs[i].body);
+        resp = NULL;
+        int code = sleep_timer_request(rq, &resp);
+        CHECK(code == reqs[i].code, "request %s: %d, expected %d", reqs[i].body, code, reqs[i].code);
+        if (code == 200) {
+            CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "active")), "request %s: the state, active", reqs[i].body);
+        } else {
+            CHECK(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(resp, "error")), "request %s: an error text", reqs[i].body);
+        }
+        cJSON_Delete(resp);
+        cJSON_Delete(rq);
+    }
+    resp = NULL;
+    CHECK(sleep_timer_request(NULL, &resp) == 400, "no request object: 400");
+    cJSON_Delete(resp);
+    CHECK(active() && remaining() == 45 * 60, "the last start that was taken runs: 45 minutes");
+    {
+        cJSON *rq = cJSON_Parse("{\"minutes\": 0, \"activity\": \"2\"}");
+        resp = NULL;
+        CHECK(sleep_timer_request(rq, &resp) == 200, "minutes 0 cancels, whatever the activity");
+        CHECK(resp && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(resp, "active")), "the answer is the state, inactive");
+        cJSON_Delete(resp);
+        cJSON_Delete(rq);
+    }
+    CHECK(!active(), "the timer is off");
+    orch_set("-1", "");
+    {
+        cJSON *rq = cJSON_Parse("{\"minutes\": 30}");
+        resp = NULL;
+        CHECK(sleep_timer_request(rq, &resp) == 409, "a start with no activity running: 409");
+        cJSON_Delete(resp);
+        cJSON_Delete(rq);
+    }
+
     if (g_failures) {
         printf("[-] %d sleep timer check(s) failed\n", g_failures);
         return 1;
