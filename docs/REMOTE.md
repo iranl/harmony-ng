@@ -646,3 +646,33 @@ The Elite firmware SquashFS filesystem contains about 1,350 official UI icons (a
 python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 ```
 The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is automatically staged to `/cache/icons.tar.gz` during `deploy_hub.py`.
+
+### Optional dim clock
+
+Settings > Power > Screensaver enables a dim clock (off by default). It offers seven
+styles (Classic, Stacked, Analog, Amber, Digital, Calendar and Tiles), a charging
+idle delay of 30/60/120/300 seconds, dim level 1/2 and an immediate Test action.
+The dim level never exceeds the configured display brightness. The weekday, month,
+style names and settings use the selected remote language; Hebrew follows the
+existing USB text-support fallback. Dates are Gregorian, including in Hebrew.
+
+On external power the clock starts after the charging delay. On battery, lift to
+wake opens it when both tilt wake and Screensaver are enabled. A full first touch
+is consumed to dismiss the clock without sending a command; a new physical key
+press dismisses it and acts normally. Orphan releases and coordinate-only reports
+are ignored while the clock is shown. A battery lift clock blanks at the ordinary
+display timeout, then permits deep sleep. Test works immediately on either power
+source and remains visible until dismissed. Disabling Screensaver restores the
+ordinary wake behavior. These local settings are `saver_enabled`, `saver_style`
+(1..7), `saver_delay` (seconds), and `saver_dim` (1/2).
+
+The kernel-resume path uses a nonblocking pipe to wake the UI's select loop; it
+adds no periodic battery polling or new RF traffic. Explicit key/touch/alarm/lowbatt
+wake reasons keep their existing handling. The stock kernel's unclassified `none`
+reason is a clock candidate only with both tilt wake and Screensaver enabled on
+battery. It is not a definitive motion classification, so other unclassified wakes
+can also show the clock. A real input that has already opened the UI takes priority.
+
+The clock redraws once per minute. Its numeric fonts can be regenerated with
+`python3 tools/generate_clock_font.py --font /path/to/DejaVuSans.ttf` (DejaVu Sans
+2.37, Pillow 13); font licensing remains in `tools/hebrew/fonts/`.

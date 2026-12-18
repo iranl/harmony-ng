@@ -1,4 +1,5 @@
 #include "remote_config.h"
+#include "remote_screensaver.h"
 #include "remote_rf.h"
 #include "remote_power.h"
 #include "remote_stock_icons.h"
@@ -1143,6 +1144,10 @@ void load_settings_conf(void) {
             else if (strcmp(key, "clean_wake") == 0) g_clean_wake = (val != 0);
             else if (strcmp(key, "night_start") == 0) g_night_start_hour = (val >= 0 && val <= 23) ? val : 22;
             else if (strcmp(key, "night_end") == 0) g_night_end_hour = (val >= 0 && val <= 23) ? val : 7;
+            else if (strcmp(key, "saver_enabled") == 0) g_saver_enabled = (val == 1);
+            else if (strcmp(key, "saver_style") == 0) g_saver_style = (val >= 1 && val <= 7) ? val : 1;
+            else if (strcmp(key, "saver_delay") == 0) g_saver_delay = (val == 30 || val == 60 || val == 120 || val == 300) ? val : 30;
+            else if (strcmp(key, "saver_dim") == 0) g_saver_dim = (val == 2) ? 2 : 1;
             else if (strcmp(key, "timeout") == 0) g_timeout_seconds = val;
             else if (strcmp(key, "brightness") == 0) g_brightness_val = (val >= 1 && val <= 5) ? val : 2;
             else if (strcmp(key, "screen") == 0) g_screen_on = (val != 0);
@@ -1229,6 +1234,7 @@ void save_settings_conf(void) {
         "night_start=%d\n"
         "night_end=%d\n"
         "timeout=%d\n"
+        "saver_enabled=%d\nsaver_style=%d\nsaver_delay=%d\nsaver_dim=%d\n"
         "brightness=%d\n"
         "screen=1\n"
         "no_screen=%d\n"
@@ -1264,6 +1270,7 @@ void save_settings_conf(void) {
         g_night_start_hour,
         g_night_end_hour,
         g_timeout_seconds,
+        g_saver_enabled, g_saver_style, g_saver_delay, g_saver_dim,
         g_brightness_val,
         g_no_screen_mode ? 1 : 0,
         g_log_level,

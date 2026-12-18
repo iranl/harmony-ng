@@ -1,4 +1,5 @@
 #include "remote_power.h"
+#include "remote_screensaver.h"
 #include "remote_input.h"
 #include "remote_transition.h"
 #include "remote_fb.h"
@@ -355,9 +356,9 @@ void fb_set_blank(bool blank) {
         uint64_t sleep_sec = s_last_blank_time_ms > 0 ? (now_ms - s_last_blank_time_ms) / 1000 : 0;
         if (!was_on || panel_powered_up) {
             /* dark until the first frame is up, then a fade: no white flash at the wake */
-            backlight_wake_fade_in(g_brightness_val, panel_powered_up);
+            backlight_wake_fade_in(remote_saver_active() ? remote_saver_dim_level() : g_brightness_val, panel_powered_up);
         } else {
-            set_backlight_level(g_brightness_val); /* already lit: a new level, or the same again */
+            set_backlight_level(remote_saver_active() ? remote_saver_dim_level() : g_brightness_val); /* already lit: a new level, or the same again */
         }
         read_remote_battery();
         rf_wake_and_reconnect();
@@ -383,9 +384,13 @@ void fb_set_blank(bool blank) {
                         g_battery_info.voltage_mv, g_battery_info.percent,
                         g_battery_info.powersource, g_battery_info.charging);
     }
+    remote_refresh_button_backlight();
+}
+
+void remote_refresh_button_backlight(void) {
     int lfd = open(BTN_LED_SYSFS, O_WRONLY);
     if (lfd >= 0) {
-        bool turn_on = !blank;
+        bool turn_on = g_screen_on && !remote_saver_active();
         if (turn_on) {
             if (g_btn_backlight_mode == 0) turn_on = false;
             else if (g_btn_backlight_mode == 1) turn_on = true;
@@ -682,7 +687,8 @@ void enter_kernel_suspend(void) {
         if (fscanf(fev, "%31s", wev) == 1) {
             log_power_debug("[*] Kernel resume wakeup_event: %s\n", wev);
             if (strcmp(wev, "alarm") != 0) {
-                g_wake_requested = 1;
+                g_suspend_hold_until_ms = get_monotonic_ms() + REMOTE_ALARM_WAKE_HOLD_MS;
+                if (!remote_saver_request_resume(wev)) g_wake_requested = 1;
             } else {
                 /* the hourly alarm: stay up to link and report the battery, then suspend again */
                 g_suspend_hold_until_ms = get_monotonic_ms() + REMOTE_ALARM_WAKE_HOLD_MS;
@@ -880,6 +886,8 @@ void *power_manager(void *arg) {
                  * the pairing requests, hide the switch overlay or cut a held key's repeats */
                 if (remote_suspend_blocked()) {
                     reset_idle_timer();
+                } else if (remote_saver_holds_display() || remote_saver_due(now)) {
+                    /* The UI owns clock activation and battery-clock expiry. */
                 } else {
                     printf("[*] Idle timeout reached (%ds), blanking display\n", g_timeout_seconds);
                     if (fb_fade_out_and_blank()) flush_activity_usage();
@@ -891,12 +899,19 @@ void *power_manager(void *arg) {
 }
 
 void reset_idle_timer(void) {
+    /* Background wake/RF sync must not consume the lift clock or extend it. */
+    if (remote_saver_active()) return;
     g_last_activity_time = time(NULL);
     if (!g_screen_on) {
         fb_set_blank(false);
         rf_wake_and_reconnect();
         render_screen();
     }
+}
+
+void reset_input_idle_timer(void) {
+    remote_saver_dismiss();
+    reset_idle_timer();
 }
 
 /* A hard key pressed while the screen is off goes to the Hub before the screen is lit: the unblank

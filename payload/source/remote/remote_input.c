@@ -359,7 +359,7 @@ static bool stock_power_hit(int idx, int x, int y) {
 }
 
 void handle_screen_touch_tap(int x, int y) {
-    reset_idle_timer();
+    reset_input_idle_timer();
     if (!g_screen_on) {
         fb_set_blank(false);
         render_screen();
@@ -648,7 +648,7 @@ void handle_navigation_key(int code, int value) {
         return;
     }
     if (value != 1 && value != 2) return;
-    reset_idle_timer();
+    reset_input_idle_timer();
 
     if (g_confirm_pending_idx >= 0 || g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_unpair_confirm_active) {
         if (code == 158 || code == 202 || code == 149 || code == 203 || (g_cap_buttons_enabled && (code == 364 || code == 102))) {
@@ -794,7 +794,10 @@ void handle_navigation_key(int code, int value) {
                         g_factory_reset_stage = 0;
                         g_suspend_countdown_start_ms = 0;
                         g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                    } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
+                    } else if (g_settings_subview == SETTINGS_VIEW_SCREENSAVER) {
+                    g_settings_subview = SETTINGS_VIEW_POWER;
+                    g_selected_sub_item = 6;
+                } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
                         g_settings_subview = SETTINGS_VIEW_DISPLAY;
                         g_selected_sub_item = 5;
                     } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
@@ -837,6 +840,9 @@ void handle_navigation_key(int code, int value) {
                     g_factory_reset_stage = 0;
                     g_suspend_countdown_start_ms = 0;
                     g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
+                } else if (g_settings_subview == SETTINGS_VIEW_SCREENSAVER) {
+                    g_settings_subview = SETTINGS_VIEW_POWER;
+                    g_selected_sub_item = 6;
                 } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
                     g_settings_subview = SETTINGS_VIEW_DISPLAY;
                     g_selected_sub_item = 5;

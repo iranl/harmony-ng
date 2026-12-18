@@ -1,4 +1,7 @@
 #include "remote_state.h"
+#include "remote_screensaver.h"
+#include "remote_clock_touch.h"
+static remote_clock_touch_t s_clock_contact;
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_config.h"
@@ -261,20 +264,20 @@ static void touch_released(void) {
     uint64_t ms = get_monotonic_ms();
     if (s_touch_swallowed) {
         s_touch_swallowed = false;
-        reset_idle_timer();
+        reset_input_idle_timer();
         return;
     }
     if (screen_btn_touch_up()) {
-        reset_idle_timer();
+        reset_input_idle_timer();
         return;
     }
     if (gestures_touch_up(g_touch_cur_x, g_touch_cur_y)) {
-        reset_idle_timer();
+        reset_input_idle_timer();
         return;
     }
     if (home_scroll_touch_up(g_touch_cur_x, g_touch_cur_y, ms) ||
         list_scroll_touch_up(g_touch_cur_x, g_touch_cur_y, ms)) {
-        reset_idle_timer();
+        reset_input_idle_timer();
         g_screen_dirty = true;
         return;
     }
@@ -390,6 +393,7 @@ int main(int argc, char **argv) {
      * loader found every library and, built with -z now, resolved every symbol. Nothing else
      * runs: no lock, no file, no device. */
     if (argc == 2 && strcmp(argv[1], "--check") == 0) return 0;
+    if (!remote_saver_init_resume()) fprintf(stderr, "Screensaver resume pipe unavailable\n");
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
@@ -521,7 +525,7 @@ int main(int argc, char **argv) {
 
         fb_present_init();
         fb_set_blank(!g_screen_on);
-        reset_idle_timer();
+        reset_input_idle_timer();
         load_wallpaper_asset();
 
         g_touch_fd = find_touchscreen_fd();
@@ -642,6 +646,11 @@ int main(int argc, char **argv) {
         fd_set rfds;
         FD_ZERO(&rfds);
         int max_fd = -1;
+        int saver_resume_fd = remote_saver_resume_fd();
+        if (saver_resume_fd >= 0) {
+            FD_SET(saver_resume_fd, &rfds);
+            max_fd = saver_resume_fd;
+        }
 
         if (g_btn_fd >= 0) {
             FD_SET(g_btn_fd, &rfds);
@@ -663,6 +672,8 @@ int main(int argc, char **argv) {
         if (g_screen_on && (ui_scroll_settling() || g_screen_dirty)) {
             tv.tv_sec = 0;
             tv.tv_usec = 0; /* draw now; settle frames are paced by fb_present() */
+        } else if (g_screen_on && remote_saver_active()) {
+            tv.tv_sec = 1; tv.tv_usec = 0;
         } else if (g_screen_on) {
             tv.tv_sec = 0;
             tv.tv_usec = 100000;
@@ -682,6 +693,7 @@ int main(int argc, char **argv) {
             break;
         }
 
+        remote_saver_tick(time(NULL));
         uint64_t now_ms = get_monotonic_ms();
         remote_wdt_ping();
         /* the saved pairing too: after a boot the Hub's address is only learned over the link,
@@ -905,6 +917,7 @@ int main(int argc, char **argv) {
         if (home_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         theme_schedule_tick(time(NULL));
+        remote_saver_tick(time(NULL));
         if (g_screen_dirty && g_screen_on) {
             render_screen();
         }
@@ -924,7 +937,7 @@ int main(int argc, char **argv) {
         if (access("/tmp/trigger_wake", F_OK) == 0) {
             unlink("/tmp/trigger_wake");
             printf("[*] External trigger: waking the screen\n");
-            reset_idle_timer();
+            reset_input_idle_timer();
         }
         if (access("/tmp/trigger_rf_unpair", F_OK) == 0) {
             unlink("/tmp/trigger_rf_unpair");
@@ -948,6 +961,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (ev.type == EV_KEY) {
+                    if (ev.value == 1) remote_saver_dismiss();
                     if (!g_screen_on && (ev.value == 1 || key_woke)) {
                         /* A press with the screen off: the key first. Only the idle timer and the
                          * radio now, then the key is handled below as with the screen on, and the
@@ -955,8 +969,8 @@ int main(int argc, char **argv) {
                          * first cost the key the whole unblank and a full frame. */
                         if (!key_woke) remote_key_wake_radio();
                         key_woke = true;
-                    } else {
-                        reset_idle_timer();
+                    } else if (!remote_saver_active() || ev.value == 1) {
+                        reset_input_idle_timer();
                     }
                     /* The release of the key held over RF always goes out: an overlay, a view
                      * change or a blank screen would drop it below, and the hold repeats would
@@ -964,6 +978,7 @@ int main(int argc, char **argv) {
                     if (ev.value == 0) remote_key_held_reset();
                     pair_combo_key_event(ev.code, ev.value);
                     if (ev.value == 0 && remote_release_held_rf_key(ev.code)) continue;
+                    if (remote_saver_active() && ev.value != 1) continue;
                     if (ev.value == 0 && ev.code == s_nav_hold_code) s_nav_hold_code = 0;
 
                     /* A new press means the release was missed; it acts as usual */
@@ -1030,6 +1045,15 @@ int main(int argc, char **argv) {
             struct input_event ev;
             while (read(g_touch_fd, &ev, sizeof(ev)) == sizeof(ev)) {
                 if (ev.type == EV_KEY && ev.value == 0 && (ev.code == 102 || ev.code == 364)) remote_key_held_reset();
+                if (remote_saver_active() && !s_clock_contact.swallowing && remote_saver_idle_input(&ev)) continue;
+                bool clock_touch = false;
+                if (remote_clock_touch_filter(&s_clock_contact, &ev, !remote_saver_active(),
+                        remote_saver_active(), g_touch_enabled, &clock_touch)) {
+                    g_touch_is_down = false;
+                    g_touch_need_down_latch = false;
+                    if (clock_touch) reset_input_idle_timer();
+                    continue;
+                }
                 if (!g_screen_on) {
                     bool should_wake = false;
                     if (ev.type == EV_KEY && ev.value == 1) {
@@ -1049,7 +1073,7 @@ int main(int argc, char **argv) {
                         log_power_debug("[*] Touch / Cap button wake event: type=%d, code=%d, val=%d\n",
                                         ev.type, ev.code, ev.value);
                         if (!(ev.type == EV_KEY && (ev.code == 102 || ev.code == 364))) gestures_touch_woke();
-                        reset_idle_timer();
+                        reset_input_idle_timer();
                     }
                     /* A lift with the screen off still ends the touch: a swipe's key it held goes
                      * up (the gesture screen), whatever blanked the screen under the finger */
@@ -1066,7 +1090,7 @@ int main(int argc, char **argv) {
                     if (ev.code == 102 || ev.code == 364) {
                         if (!g_cap_buttons_enabled) continue;
                         printf("[*] Capacitive key pressed (event2): code=%d val=%d\n", ev.code, ev.value);
-                        reset_idle_timer();
+                        reset_input_idle_timer();
                         if (ev.value == 1) ui_link_panel_dismiss();
                         handle_navigation_key(ev.code, ev.value);
                         continue;
@@ -1086,7 +1110,7 @@ int main(int argc, char **argv) {
                                 g_touch_is_down = true;
                                 g_touch_need_down_latch = true;
                             }
-                            reset_idle_timer();
+                            reset_input_idle_timer();
                         }
                     }
                 } else if (ev.type == EV_ABS) {
@@ -1098,7 +1122,7 @@ int main(int argc, char **argv) {
                     } else if (ev.code == ABS_PRESSURE) {
                         if (ev.value > 0) {
                             if (!g_touch_is_down) s_touch_swallowed = g_screen_fading_out;
-                            reset_idle_timer();
+                            reset_input_idle_timer();
                             if (!g_touch_is_down) {
                                 g_touch_is_down = true;
                                 g_touch_need_down_latch = true;
@@ -1147,7 +1171,7 @@ int main(int argc, char **argv) {
             bool allow_gyro_wake = remote_gyro_wake_allowed();
             if (n > 0 && !g_screen_on && g_gyro_enabled && allow_gyro_wake) {
                 log_power_debug("[*] Accelerometer INT1 motion interrupt, waking display\n");
-                reset_idle_timer(); /* wakes and redraws; no second fb_set_blank(false) */
+                if (!remote_saver_motion_wake(time(NULL))) reset_idle_timer();
             }
         }
     }

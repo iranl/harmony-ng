@@ -1,6 +1,6 @@
 # Remote power, watchdog and shell scripts; remote UI screens and state
 
-REMOTE_TEST_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c
+REMOTE_TEST_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav,remote_screensaver}.c
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c)
 
 # Suspend gates, the reboot decision after leaving the cradle, the last look before a suspend,
@@ -143,3 +143,12 @@ mkdir -p "$BATTERY_HEADER_DIR/data/themes"
 cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
 HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
 rm -rf "$BATTERY_HEADER_DIR"
+
+# Dim charging/lift clock: power gates, resume pipe, first contact, all locales and styles.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    "$SCRIPT_DIR/test_remote_screensaver.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=remote_on_external_power,--wrap=remote_suspend_blocked,--wrap=set_backlight_level,--wrap=fb_set_blank,--wrap=fb_draw_text_aa \
+    -lpthread -lm -o "$BUILD_DIR/test_remote_screensaver"
+CLOCK_DIR="$(mktemp -d /tmp/hng_clock.XXXXXX)"
+HARMONY_MOCK_DIR="$CLOCK_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_screensaver"
+rm -rf "$CLOCK_DIR"
