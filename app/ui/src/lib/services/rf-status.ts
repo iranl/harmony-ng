@@ -129,11 +129,13 @@ export function updateLocked(status: RfStatus | null): boolean {
   return phase === 'preparing' || phase === 'sending';
 }
 
-/** `usb`: a remote older than 2.4.0, which installs one update over USB before RF works. */
-export type UpdateOffer = 'none' | 'available' | 'usb';
+/** `usb`: a remote older than 2.4.0, which installs one update over USB before RF works.
+ *  `kernel6`: a remote on its original kernel, which needs to be switched to Linux 6.18 over USB first. */
+export type UpdateOffer = 'none' | 'available' | 'usb' | 'kernel6';
 
 export function updateOffer(slot: RfSlot): UpdateOffer {
   if (slotKind(slot) !== 'screen') return 'none';
+  if (slot.needs_kernel6 === true) return 'kernel6';
   if (slot.needs_usb === true) return 'usb';
   return slot.ota_available === true ? 'available' : 'none';
 }

@@ -1410,6 +1410,8 @@ const fr: Catalog = {
     locked: 'Verrouillé pendant la mise à jour de la télécommande du slot {slot}.',
     update: 'Mettre à jour',
     update_available: 'Une mise à jour est disponible.',
+    update_kernel6:
+      'Cette t?l?commande a d?abord besoin de son nouveau syst?me Linux 6.18 : branchez-la en USB ? un ordinateur et passez-la avec install_remote_kernel6.py, puis les mises ? jour arrivent par RF.',
     update_usb:
       'Antérieure à 2.4.0 : installez une mise à jour par USB, les suivantes passent ensuite par RF.',
     update_same_build:

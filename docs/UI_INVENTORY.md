@@ -348,7 +348,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.1.03 | One card per slot (six slots): product, firmware, config version, RF address, battery (percent, millivolts, charging), in sync or not | `renderRfSlotCard`, `syncRfSlotCards` | 🟡 no versions, battery, sync state | 7.6 Remotes | ☑ #506 |
 | 11.1.04 | Per slot: pair, unpair, remote settings, pull config, refresh | `#rfSlotCardTpl` | 🟡 pair and unpair only | 7.6 Remotes | ☑ #506 |
 | 11.1.05 | Cancel pairing, unpair all, refresh all | `#rfStopPairBtn`, `#rfUnpairBtn`, `#rfRefreshBtn` | 🟡 no unpair all | 7.6 Remotes | ☑ #506 |
-| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress | 7.6 Remotes | ☑ #506 |
+| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress; a slot that needs one USB update (`needs_usb`) or the move to Linux 6.18 (`needs_kernel6`) says so instead | 7.6 Remotes | ☑ #506 |
 | 11.1.07 | Pull config from a remote | `pullConfigFromRemote` (`/api/rf/pull-config`) | ❌ | 7.6 Remotes | ☑ #506 |
 | 11.1.08 | Push config to the remote | `pushConfigToRemote` | ✅ | 7.6 Remotes | ☑ #506 |
 
