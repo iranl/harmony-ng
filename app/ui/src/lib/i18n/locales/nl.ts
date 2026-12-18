@@ -1136,6 +1136,9 @@ const nl: Catalog = {
     key_none: 'Geen opdracht',
     key_reset: 'Standaard herstellen',
     key_title: 'Toets: {key}',
+    key_shows: 'toont ‘{label}’',
+    key_label_hint:
+      'Leeg laat de toets zijn naam en pictogram zien zolang hij een van zijn eigen commando’s stuurt, anders de naam van het commando.',
   },
   unsaved: {
     title: 'Wijzigingen negeren?',

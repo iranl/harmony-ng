@@ -22,7 +22,7 @@
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import type { CommandSender } from '../devices/command-sender.svelte';
   import { KeyPress } from './key-press';
-  import { roleKey, type KeyBindings, type KeyRole, type RemoteKey } from './keys';
+  import { roleKey, roleLabel, type KeyBindings, type KeyRole, type RemoteKey } from './keys';
   import RemoteKeyButton from './RemoteKey.svelte';
 
   /**
@@ -309,10 +309,17 @@
   </div>
 {/snippet}
 
+<!-- A key shows its role's icon while it has its role's name: one a saved layout gave a caption
+     of its own (it sends another command, or the admin named it) shows that caption instead. -->
 {#snippet iconKey(role: KeyRole, paths: readonly string[], shape: 'key' | 'segment' = 'key')}
-  <RemoteKeyButton key={key(role)} {sender} {shape} {onpreview}>
-    <Icon {paths} />
-  </RemoteKeyButton>
+  {@const shown = key(role)}
+  {#if shown.label === roleLabel(role)}
+    <RemoteKeyButton key={shown} {sender} {shape} {onpreview}>
+      <Icon {paths} />
+    </RemoteKeyButton>
+  {:else}
+    <RemoteKeyButton key={shown} {sender} {shape} {onpreview} />
+  {/if}
 {/snippet}
 
 <!-- A rocker: two keys in one pill, with its name between them. -->

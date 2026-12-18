@@ -1,7 +1,7 @@
 import { commandIndex, commandOf, commandSlot } from '../../lib/services/devices';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device, DeviceCommand } from '../../lib/services/types';
-import { roleKey, type KeyBinding, type KeyBindings, type KeyRole } from './keys';
+import { isRoleCommand, roleLabel, type KeyBinding, type KeyBindings, type KeyRole } from './keys';
 import { DEFAULT_ON_SCREEN, EDITABLE_KEYS, KEYPAD_KEY, savedKey } from './layout';
 import { LEGACY_SLOT_ROLES, legacyCaption, legacyDefaultGrid, sameCell } from './legacy-layout';
 
@@ -68,7 +68,7 @@ export function defaultGrid(scopeDevices: readonly Device[], bindings: KeyBindin
           deviceId: binding.device.id,
           command: binding.command.name,
           ...commandSlot(binding.command),
-          label: roleKey(role, bindings).label,
+          label: roleLabel(role),
         }
       : null;
   }
@@ -152,8 +152,9 @@ export function withKey(
 
 /**
  * The cell a key's editor starts from: the one saved for it, else what the key sends now in the
- * legacy default's caption and style, kept for the legacy remotes. A key that sends nothing starts
- * on `deviceId`, with no command.
+ * legacy default's style. A key that sends nothing starts on `deviceId`, with no command. The
+ * slot's legacy caption is left out, so the label field holds the admin's own only; asKey() puts
+ * it back.
  */
 export function keyCell(
   slot: number,
@@ -161,23 +162,40 @@ export function keyCell(
   binding: KeyBinding | undefined,
   deviceId: string,
 ): LayoutButton {
-  if (saved) return saved;
   const caption = legacyCaption(slot);
+  if (saved) {
+    if (saved.label === undefined || saved.label !== caption?.label) return saved;
+    const own = { ...saved };
+    delete own.label;
+    return own;
+  }
+  const variant = { variant: caption?.variant ?? '' };
   return binding
     ? {
         deviceId: binding.device.id,
         command: binding.command.name,
         ...commandSlot(binding.command),
-        ...caption,
+        ...variant,
       }
-    : { deviceId, command: '', ...caption };
+    : { deviceId, command: '', ...variant };
 }
 
-/** The cell the editor saves for a key: the button the form made, named as that key. */
-export const asKey = (button: LayoutButton, role: KeyRole): LayoutButton => ({
-  ...button,
-  [KEYPAD_KEY]: role,
-});
+/**
+ * The cell the editor saves for a key: the button the form made, named as that key. Without a
+ * label of the admin's, a key that sends one of its role's commands gets the slot's legacy
+ * caption back (`MENU`), as the legacy default gave it; one that sends another command gets none,
+ * so the legacy remote shows the command's name, as the keypad does (savedKeyLabel()).
+ */
+export function asKey(button: LayoutButton, role: KeyRole): LayoutButton {
+  const { label: own, ...cell } = button;
+  const slot = EDITABLE_KEYS.get(role);
+  const label =
+    own ||
+    (slot !== undefined && isRoleCommand(role, button.command)
+      ? legacyCaption(slot)?.label
+      : undefined);
+  return { ...cell, ...(label && { label }), [KEYPAD_KEY]: role };
+}
 
 /** The grid with `slot` cleared (3.11). */
 export const withoutButton = (grid: Grid, slot: number): Grid =>

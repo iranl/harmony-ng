@@ -1146,6 +1146,9 @@ const de: Catalog = {
     key_none: 'Kein Befehl',
     key_reset: 'Auf Standard zurücksetzen',
     key_title: 'Taste: {key}',
+    key_shows: 'zeigt „{label}“',
+    key_label_hint:
+      'Leer zeigt die Taste ihren Namen und ihr Symbol, solange sie einen ihrer eigenen Befehle sendet, sonst den Namen des Befehls.',
   },
   unsaved: {
     title: 'Änderungen verwerfen?',

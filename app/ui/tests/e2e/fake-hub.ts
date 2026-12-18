@@ -47,6 +47,16 @@ const devices = [
     type: 'IR',
     commands: named('PowerToggle', 'VolumeUp', 'VolumeDown', 'Mute', 'InputHdmi1'),
   },
+  // In no activity: each command publishes a pulse on its topic (docs/API.md 8.1).
+  {
+    id: '2004',
+    name: 'Set-top Box',
+    type: 'MQTT',
+    mqttEnabled: true,
+    mqttTopic: '{base_topic}/button/{device}/{command}',
+    mqttPulseMs: 1000,
+    commands: named('TVGuide'),
+  },
 ];
 
 /** A streaming box linked to a Bluetooth host: Watch TV gets the keyboard and the touchpad. */
