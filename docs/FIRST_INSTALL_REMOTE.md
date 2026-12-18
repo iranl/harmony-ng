@@ -63,11 +63,12 @@ python tools/install_remote.py
 | Step | Tool | Section |
 | :--- | :--- | :--- |
 | Find the remote | USB HID, or its USB network (`192.168.2.1`) | [2](#2-automated-usb-hid-rooting--firmware-update) |
+| USB network | Windows: the RNDIS driver (`tools/setup_remote_driver.ps1`, as administrator); a remote set up before #745: restart it with the cable plugged in | [RNDIS](RNDIS_AND_NETWORK_SETUP.md) |
 | Open the remote | `setup_remote.py` (a stock remote only) | [2](#2-automated-usb-hid-rooting--firmware-update) |
 | Back up the original files | `setup_remote.py`'s backup, checked (`setup_remote.py --backup` when missing) | [3](#3-stock-remote-backup-automatic) |
 | Linux 6.18 system | `deploy_remote.py` for what the switch needs on the stock kernel, then `install_remote_kernel6.py`; the update on 6.18 | [8](#8-linux-618-kernel-screen-remotes-experimental) |
 | Install Harmony-NG | `deploy_remote.py` | [4](#4-deploy-harmony-ng-firmware) |
-| Check the remote | `remote_ui` runs, and is the one of this release | |
+| Check the remote | `remote_ui` runs and is the one of this release; whether the remote is paired with a Hub ([5](#5-rf-pairing-with-harmony-hub)) | |
 
 It asks before the switch to the Linux 6.18 system (`--yes` answers it) and relays the tools' own
 questions (the firmware update). Nothing more is written to a stock remote before its backup is
@@ -82,12 +83,15 @@ say what each tool does, and how to run it alone.
 
 ### With the installer app
 
-The Harmony-NG Installer app (`app/installer`) installs the Hub and then offers **Install a remote**;
-its start screen has the same button for a Hub installed before. The remote screen says what to
-plug in (the Hub's USB cable out, the remote in with a USB data cable on its bottom port) and
-**Install on this remote** runs `install_remote.py` in the window, as for the Hub: the same steps
-with their progress, its questions, the debug log, and what to do when a step fails. When it is done,
-**Install another remote** starts over for the next one. The prerequisites above (the network
+The Harmony-NG Installer app (`app/installer`) asks first what to install: a Hub found on the
+network, a Hub over USB, or a remote (also for a Hub installed before); the Hub's done screen offers
+**Install a remote** too. The cable screen says to plug in the remote with a USB data cable on its
+bottom port, not the charging cradle, and to unplug the Hub when one is on USB (a Hub the app just
+installed over USB, or one it sees there). **Install on this remote** runs `install_remote.py` in the
+window, as for the Hub: the same steps with their progress, its questions, the debug log, and what to
+do when a step fails. **Remote ready** gives the version of the remote's interface and whether the
+remote is paired with the Hub (with how to pair it when not); **Another remote** goes back to the
+cable screen for the next one. The prerequisites above (the network
 adapter, the Linux udev rule, the SSH client) apply as they are.
 
 ---

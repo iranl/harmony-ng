@@ -779,6 +779,7 @@ class Packaging(unittest.TestCase):
         for module in {"install_remote", *imported}:
             self.assertIn(f"tools/{module}.py", shipped["staging_remote/tools/"], module)
         self.assertIn("tools/install_core.py", shipped["staging_hub/tools/"])
+        self.assertIn("> staging_remote/VERSION", text, "the version install_remote.py reports")
 
 
 class UsbState(unittest.TestCase):

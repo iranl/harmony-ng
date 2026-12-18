@@ -117,9 +117,10 @@ HNG_INSTALL_HUB_SCRIPT=/tmp/fake-bundle/tools/install_hub.py FAKE_INSTALL_REMOTE
   FAKE_INSTALL_HUB_DELAY=0.5 npx tauri dev
 ```
 
-Remote scenarios: `ok` (a stock remote: the firmware question, then the switch to Linux 6.18),
+Remote scenarios: `ok` (a stock remote: the firmware question, then the switch to Linux 6.18), `unpaired` (the same, not paired with a Hub),
 `update` (a remote on 6.18), `no_answer` (its USB network does not answer: the restart hint),
-`driver` (Windows without the USB network driver), `kernel6_fail`, `interrupted`.
+`driver` (Windows without the USB network driver), `kernel6_fail`, `interrupted`. `FAKE_INSTALL_REMOTE_HUB=1`
+makes `--usb-state` say a Hub is on USB, for the cable screen's "Unplug the Hub".
 
 ## Icon
 
