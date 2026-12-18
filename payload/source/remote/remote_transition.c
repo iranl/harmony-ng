@@ -17,7 +17,7 @@
 #define PAD_MS           208
 #define SHADOW           10
 
-enum { SECTION_HOME = 0, SECTION_DEVICES, SECTION_SETTINGS, SECTION_OTHER };
+enum { SECTION_HOME = 0, SECTION_DEVICES, SECTION_SETTINGS, SECTION_OTHER, SECTION_MENU };
 
 static uint16_t s_from[FB_WIDTH * FB_HEIGHT];
 static uint16_t s_to[FB_WIDTH * FB_HEIGHT];
@@ -156,6 +156,11 @@ screen_place_t screen_place(void) {
         case VIEW_PAIRING:    p.section = SECTION_SETTINGS; p.depth = 2; p.id = 100; break;
         default: break;
     }
+    if (g_theme.footer_navigation && g_menu_open) {
+        p.section = SECTION_MENU;
+        p.depth = 0;
+        p.id = 0;
+    }
     return p;
 }
 
@@ -166,14 +171,13 @@ static bool same_page(screen_place_t a, screen_place_t b) {
 }
 
 transition_t transition_between(screen_place_t from, screen_place_t to) {
-    if (from.overlay || to.overlay || same_page(from, to)) return TRANSITION_NONE;
-    if (from.switching != to.switching) return to.switching ? TRANSITION_REVEAL : TRANSITION_ARRIVE;
-    if (from.menu != to.menu) return TRANSITION_FADE;
-    if (from.section == SECTION_HOME && to.section == SECTION_DEVICES && to.depth > 0)
-        return TRANSITION_PUSH; /* commands opened from the activity */
     if (from.section == SECTION_HOME && to.section == SECTION_HOME) {
         if (to.id == VIEW_GESTURES) return TRANSITION_RISE;
         if (from.id == VIEW_GESTURES) return TRANSITION_LOWER;
+    }
+    if (g_theme.footer_navigation && from.section != to.section) {
+        if (to.section == SECTION_MENU) return TRANSITION_MENU_UP;
+        if (from.section == SECTION_MENU) return TRANSITION_MENU_DOWN;
     }
     if (from.section != to.section || from.depth == to.depth) return TRANSITION_FADE;
     return to.depth > from.depth ? TRANSITION_PUSH : TRANSITION_POP;

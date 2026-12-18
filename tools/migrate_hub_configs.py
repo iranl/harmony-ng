@@ -165,24 +165,104 @@ def _int(value: Any, default: int, keep_zero: bool = False) -> int:
             return default
 
 
-def convert_hid_code(code: str) -> str:
-    """Convert legacy raw hex or Logitech HID code to canonical HID:07:xxxx."""
+# The key names hub_btstack sends with modifiers in front (docs/BLUETOOTH_HID_CODES.md, "Built-in
+# Key Names"), by keyboard usage (page 07).
+_KEY_NAMES: Dict[int, str] = {
+    **{0x04 + i: chr(ord("a") + i) for i in range(26)},
+    **{0x1E + i: str(i + 1) for i in range(9)},
+    0x27: "0", 0x28: "enter", 0x29: "escape", 0x2A: "backspace", 0x2B: "tab", 0x2C: "space",
+    0x2D: "minus", 0x2E: "equal", 0x2F: "leftbracket", 0x30: "rightbracket", 0x31: "backslash",
+    0x33: "semicolon", 0x34: "apostrophe", 0x35: "grave", 0x36: "comma", 0x37: "period",
+    0x38: "slash", 0x39: "capslock",
+    **{0x3A + i: f"f{i + 1}" for i in range(12)},
+    0x49: "insert", 0x4A: "keyboardhome", 0x4B: "pageup", 0x4C: "delete", 0x4D: "end",
+    0x4E: "pagedown", 0x4F: "right", 0x50: "left", 0x51: "down", 0x52: "up",
+}
+# A HID modifier byte's bits (left and right) as the key-name prefix hub_btstack reads, in the
+# order it is written
+_MODIFIER_PREFIXES = (("ctrl", 0x11), ("shift", 0x22), ("alt", 0x44), ("win", 0x88))
+
+
+def _hid_code_parts(code: str) -> Tuple[Optional[Tuple[int, int]], int, bool, int]:
+    """The key, the modifier byte, whether something was left unread, and the modifier bits read
+    from a short bracket (an unverified form, issue #724) in a stock
+    `G:HID 16 Bit:(..)(..)(..):N` code. Each bracket holds usages of eight (PP00UUUU) or six
+    (PPUUUU) hex digits; a keyboard usage E0 to E7 is a modifier, the first other usage the key. A
+    bracket of one or two hex digits is a modifier byte."""
+    key: Optional[Tuple[int, int]] = None
+    mods = 0
+    unread = False
+    guessed = 0
+    for body in re.findall(r"\(([^()]*)\)", code):
+        digits = re.sub(r"[\s,]", "", body)
+        if not digits:
+            continue
+        if not re.fullmatch(r"[0-9a-fA-F]+", digits):
+            unread = True
+            continue
+        if len(digits) <= 2:
+            mods |= int(digits, 16)
+            guessed |= int(digits, 16)
+            continue
+        size = 8 if len(digits) % 8 == 0 else 6 if len(digits) % 6 == 0 else 0
+        if not size:
+            unread = True
+            continue
+        for i in range(0, len(digits), size):
+            chunk = digits[i:i + size]
+            page, usage = int(chunk[:2], 16), int(chunk[-4:], 16)
+            if page == 0x07 and 0xE0 <= usage <= 0xE7:
+                mods |= 1 << (usage - 0xE0)
+            elif key is None:
+                key = (page, usage)
+            else:
+                unread = True
+    return key, mods, unread, guessed
+
+
+def convert_hid_code_checked(code: str) -> Tuple[str, str]:
+    """A stock HID code as harmony-ng stores it, and what to check in it ("" when nothing): a
+    part that was lost, or a modifier read from a short bracket, an unverified form.
+
+    A key without modifiers becomes `HID:<page>:<usage>`. A keyboard key with Ctrl, Shift, Alt or
+    Win becomes the key name with them in front (`win+1`), which the Hub sends as typed: the
+    `HID:` form has no field for a modifier (issue #724)."""
     if not code:
-        return ""
+        return "", ""
     code = code.strip()
     if code.startswith("HID:"):
-        return code
+        return code, ""
     # e.g. G:HID(0x07, 0x0028) or similar
     m = re.search(r"0x([0-9a-fA-F]{2})\s*,\s*0x([0-9a-fA-F]{4})", code)
     if m:
         page, usage = m.group(1).upper(), m.group(2).upper()
-        return f"HID:{page}:{usage}"
+        return f"HID:{page}:{usage}", ""
+    if not code.upper().startswith("G:HID"):
+        return code, ""
     # e.g. G:HID 16 Bit:()(07000027)():1 or (070027)
-    m = re.search(r"\(([0-9a-fA-F]{2})(?:[0-9a-fA-F]{2})?([0-9a-fA-F]{4})\)", code)
-    if m:
-        page, usage = m.group(1).upper(), m.group(2).upper()
-        return f"HID:{page}:{usage}"
-    return code
+    key, mods, unread, guessed = _hid_code_parts(code)
+    if key is None:
+        return code, ("its modifier (no key found)" if mods else "")
+    page, usage = key
+    hid = f"HID:{page:02X}:{usage:04X}"
+    lost = "part of the code it could not read" if unread else ""
+    if not mods:
+        return hid, lost
+    name = _KEY_NAMES.get(usage) if page == 0x07 else None
+    prefixes = "".join(f"{p}+" for p, bits in _MODIFIER_PREFIXES if mods & bits)
+    if name is None:
+        return hid, f"its modifier {prefixes.rstrip('+')} (the key has no name to carry it)"
+    if guessed and not lost:
+        # The stock form of a modifier byte is not confirmed: say so, so a wrong guess shows up
+        # in the migration report rather than only in use
+        lost = f"modifier {prefixes.rstrip('+')} read from a short bracket of the stock code, check it"
+    return prefixes + name, lost
+
+
+def convert_hid_code(code: str) -> str:
+    """Convert legacy raw hex or Logitech HID code to canonical HID:07:xxxx (a key with modifiers:
+    its key name, `win+1`)."""
+    return convert_hid_code_checked(code)[0]
 
 
 def _write_secret(path: str, data: bytes) -> None:
@@ -443,6 +523,7 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         clean_cmds = []
         has_connect, has_disconnect = False, False
         skipped_cmds: List[str] = []
+        lost_parts: List[str] = []
 
         for idx, c in enumerate(raw_cmds):
             cname = c.get("Name") or ""
@@ -459,8 +540,10 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
             if cname.lower() == "disconnect":
                 has_disconnect = True
 
-            key_code = convert_hid_code(c.get("KeyCode") or "")
-            raw_str = convert_hid_code(c.get("Raw") or "")
+            key_code, key_lost = convert_hid_code_checked(c.get("KeyCode") or "")
+            raw_str, raw_lost = convert_hid_code_checked(c.get("Raw") or "")
+            if key_lost or raw_lost:
+                lost_parts.append(f"{cname} ({key_lost or raw_lost})")
 
             cmd_obj: Dict[str, Any] = {
                 "name": cname,
@@ -485,6 +568,9 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         if skipped_cmds:
             warnings.append(f"device '{name}': {len(skipped_cmds)} {'IR' if is_bt else 'Bluetooth'} commands not migrated "
                             f"(device migrated as {clean_type}): {', '.join(skipped_cmds)}")
+        if lost_parts:
+            warnings.append(f"device '{name}': {len(lost_parts)} commands to check, their stock code was not "
+                            f"fully kept or partly guessed: {', '.join(lost_parts)}")
 
         # Power: stock keeps it in the PowerFeature. Discrete on/off actions become the device's
         # power sequences; a toggle-only device keeps empty sequences so harmony-ng falls back to

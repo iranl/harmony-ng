@@ -174,15 +174,21 @@ static void check_settings_layout(void) {
         }
         g_font_size = RF_FONT_NORMAL;
         theme_apply_font_size(g_font_size);
-        for (int activities = 0; activities <= 1; activities++) {
-            g_home_key_activities = activities;
-            draw_page(SETTINGS_VIEW_TOUCH);
-            check_text(SETTINGS_VIEW_TOUCH, g_language);
-            expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
-            s_boxes = 0;
-            render_key_hint();
-            expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
+        for (int original = 0; original <= 1; original++) {
+            g_theme.footer_navigation = original;
+            for (int activities = 0; activities <= 1; activities++) {
+                g_home_key_activities = original ? !activities : activities;
+                g_original_home_activities = original ? activities : !activities;
+                draw_page(SETTINGS_VIEW_TOUCH);
+                check_text(SETTINGS_VIEW_TOUCH, g_language);
+                expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
+                s_boxes = 0;
+                render_key_hint();
+                expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
+            }
         }
+        g_theme.footer_navigation = false;
+        g_original_home_activities = true;
         g_home_key_activities = false;
     }
     if (!s_fail) printf("[+] Settings pages: every text fits beside its value or badge, in every language\n");

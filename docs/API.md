@@ -51,7 +51,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -135,7 +135,10 @@ use it to decide whether an install or update fits.
     `device_power` (`POST /api/device-power` 4.4b and the `device_power` action 10.6d),
     `activity_keys` (a client presses a remote slot's keys, 4.12: `POST /api/activity-key`,
     `GET /api/activity-keys`, the `activity_key` action 10.7f), `favorites` (4.13:
-    `GET /api/favorites`, `POST /api/favorite`, the `favorite` action 10.7g).
+    `GET /api/favorites`, `POST /api/favorite`, the `favorite` action 10.7g),
+    `ha_bridge` (the Home Assistant bridge of section 12, 12.1 to 12.6: the bridge, the catalog,
+    the exported devices, the commands with the fixed values of bindings, their state, the bridge
+    status and forget).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -4693,7 +4696,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -5037,11 +5040,11 @@ exported devices (12.5, through the reports of section 13), the bridge status an
 `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none announces the
 capability yet), and a change of them alone starts no remote sync. The fixed `value` of 4.6 and
 the key maps (12.4 "Fixed values in bindings") is implemented too. Not yet: the remote capability
-filter (12.3 "Remotes"). The capability is not announced yet. A Hub that implements all of it announces
-the capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
-(Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and
-`docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes 6, device state 5.1
-and 5.2, command events 9).
+filter (12.3 "Remotes"), which follows in step 2 of #351. The capability `ha_bridge`
+(`GET /api/status`, the snapshot's `hub.capabilities`) is announced since 12.1 to 12.6 work
+(discussion #461); only firmware 4.x (Linux 6.18) has it. The rules are stated here in full; #351
+holds the reasons, and `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes
+6, device state 5.1 and 5.2, command events 9).
 
 What it does: the Home Assistant integration (`ha-harmony-ng`) exports entities chosen in its own
 options flow. Each exported entity becomes a Hub device whose commands go back to Home Assistant,
@@ -5600,8 +5603,8 @@ on the main loop blocks at all:
 - A failed command (`502`, `504`, `503` while it waited) is logged in one line: command, device,
   `requestId`, origin, code and the integration's error. Ignored results are logged at most once
   a second, with the number ignored since.
-- `ha_bridge` is not announced in the capabilities yet (12.3 "Remotes" is missing; discussion
-  #461).
+- `ha_bridge` is announced in the capabilities (1.2, 10.14) since 12.1 to 12.6 work; the remote
+  capability filter (12.3 "Remotes") follows in step 2 (discussion #461).
 
 ### 12.5 State: `device_state`
 
@@ -5675,7 +5678,7 @@ Done with 12.5: section 13 (the reports of the `ha` source).
 Done with the fixed values of 12.4: 4.6 and 4.8 (the steps), 6.7 and 7.6 (the bindings), 8.1
 (the alias topic's payload), 1.12 (`changeChannel` `403`).
 
-Still to change: 10.14 (the capability, once announced).
+Done with the capability: 1.2 and 10.14 (`ha_bridge` in `capabilities`).
 
 ## 13. Device state (roadmap 3.4 and 3.5)
 

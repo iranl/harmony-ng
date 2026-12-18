@@ -148,6 +148,9 @@ def build(name, cfg, out_root, builder, themes=THEMES, packages=()):
     out = os.path.join(out_root, name)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
+    wallpaper = os.path.join(src_dir, "wallpaper.png")
+    if os.path.isfile(wallpaper):
+        shutil.copy(wallpaper, out)
     builder.used = set()
     parent = sources.get("palette_of")
     if parent is None:

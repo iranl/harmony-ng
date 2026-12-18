@@ -878,6 +878,7 @@ const en = {
     copied: 'Slot {from} copied to slot {to}.',
     copied_without_settings:
       'Key mappings of slot {from} copied to slot {to}; slot {from} has no stored settings.',
+    copy_empty: 'Nothing copied. The source has no button mappings this remote can use.',
     copy_failed: 'The Hub did not copy the slot: {error}',
     picture_label: 'Remote keys',
     live_hint: 'Press a key on the remote to find it here.',
@@ -1113,6 +1114,18 @@ const en = {
     hold_auto_single: 'As the command says (one press)',
     hold_on: 'Always repeat',
     hold_off: 'Never repeat',
+    keypad_keys: 'Keypad keys',
+    keypad_help:
+      'Each key sends the command changed here, else what the activity’s Buttons step chose for the remotes, else a command found by its name.',
+    key_saved: 'changed here',
+    key_buttons_step: 'Buttons step',
+    key_found: 'found by name',
+    key_none: 'No command',
+    key_reset: 'Reset to default',
+    key_title: 'Key: {key}',
+    key_shows: 'shows “{label}”',
+    key_label_hint:
+      'Left empty, the key shows its name and icon while it sends one of its own commands, else the command’s name.',
   },
   unsaved: {
     title: 'Discard changes?',
@@ -1440,6 +1453,7 @@ const en = {
     night_start: 'Night starts',
     night_end: 'Night ends',
     theme: 'Theme',
+    theme_on_remote: 'Set on remote',
     theme_classic: 'Classic',
     theme_dark: 'Dark',
     theme_light: 'Light',
@@ -1749,10 +1763,7 @@ const en = {
     running: 'Running',
     no_devices: 'No devices',
     steps: 'Steps: {start} on, {stop} off',
-    steps_power_off: {
-      one: '{count} step when everything turns off',
-      other: '{count} steps when everything turns off',
-    },
+    steps_power_off: 'Steps: {off} when everything turns off, {leave} when leaving Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Turns everything off',
     turn_off_all: 'Turn everything off',
@@ -2023,7 +2034,8 @@ const en = {
     sequences_help: 'Steps sent after the devices are on, and before they turn off.',
     review_question: 'Ready to save?',
     review_help: 'This is what the Hub will store. Choose a line to change it.',
-    power_off_help: 'These steps run each time everything turns off.',
+    power_off_help:
+      'Steps the Hub runs when everything turns off, and when an activity starts from Power Off.',
     next: 'Next: {step}',
     save: 'Save activity',
     name: 'Name',
@@ -2059,6 +2071,12 @@ const en = {
     turn_on_steps: 'Turn on',
     turn_off_steps: 'Turn off',
     power_off_steps: 'Power-off steps',
+    power_off_enter_steps: 'When everything turns off',
+    power_off_enter_help:
+      'These steps run each time everything turns off, after the Hub turned off the devices of the activity that ran.',
+    power_off_leave_steps: 'When leaving Power Off',
+    power_off_leave_help:
+      'These steps run once when you start any activity from Power Off, before the Hub turns that activity’s devices on and sends its own steps. Use them to power what every activity needs, such as a smart plug, the TV or the receiver.',
     turn_on_help: 'Sent after the Hub turned the devices on.',
     turn_off_help: 'Sent before the Hub turns the devices off.',
     test_live: 'Test live',

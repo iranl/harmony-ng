@@ -1,21 +1,23 @@
 import { render, screen, within } from '@testing-library/svelte';
+import { setLocale } from '@ui/lib/i18n/index.svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
+import { ti } from '../lib/i18n/index.svelte';
 import { Install } from '../lib/install.svelte';
 import { fakeBackend, READY, step } from '../test/fake-backend';
 import RunScreen from './RunScreen.svelte';
 
-async function running(setup = READY) {
+async function running(setup = READY, remote = false) {
   const backend = fakeBackend(setup);
   const install = new Install(backend);
   await install.load();
-  await install.start();
+  await (remote ? install.startRemote() : install.start());
   render(RunScreen, { install });
   return { backend, install };
 }
 
 function row(name: string): HTMLElement {
-  const steps = screen.getByRole('list', { name: 'Install steps' });
+  const steps = screen.getByRole('list', { name: ti('steps.label') });
   const item = within(steps)
     .getAllByRole('listitem')
     .find((li) => li.textContent?.includes(name));
@@ -24,6 +26,11 @@ function row(name: string): HTMLElement {
 }
 
 describe('RunScreen', () => {
+  afterEach(async () => {
+    await setLocale('en');
+    localStorage.clear();
+  });
+
   it('says why a stop takes time, and offers no second Cancel meanwhile', async () => {
     const { backend, install } = await running();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -96,6 +103,19 @@ describe('RunScreen', () => {
     ).toBeInTheDocument();
   });
 
+  it('names the remote’s steps and warns while the remote is being written', async () => {
+    const { backend } = await running(READY, true);
+    expect(
+      within(screen.getByRole('list', { name: ti('steps.label') })).getAllByRole('listitem'),
+    ).toHaveLength(7);
+    expect(row('Check the remote')).toBeInTheDocument();
+    expect(row('USB network')).toBeInTheDocument();
+    backend.emit(step('deploy', 'start'));
+    expect(
+      await screen.findByText('The remote is being written: keep it on its USB cable.'),
+    ).toBeInTheDocument();
+  });
+
   it('cancels from its Cancel button', async () => {
     const { backend } = await running();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -115,6 +135,37 @@ describe('RunScreen', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
     expect(backend.answer).toHaveBeenCalledWith({ id: 'wifi_ssid', value: 'Home' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows each step’s message in the window’s language, and the English of a newer key', async () => {
+    await setLocale('de');
+    const { backend } = await running();
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'step',
+        id: 'detect',
+        status: 'done',
+        message: 'Hub on the network at 192.0.2.10 (not rooted yet)',
+        key: 'detect.lan',
+        params: { ip: '192.0.2.10' },
+      },
+    });
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'step',
+        id: 'wifi',
+        status: 'start',
+        message: 'Newer text',
+        key: 'wifi.newer',
+      },
+    });
+    await tick();
+    expect(row('Hub finden')).toHaveTextContent(
+      'Hub im Netzwerk unter 192.0.2.10 (noch nicht geöffnet)',
+    );
+    expect(row('WLAN')).toHaveTextContent('Newer text');
   });
 
   it('keeps the sheet open with the reason when an answer is refused', async () => {

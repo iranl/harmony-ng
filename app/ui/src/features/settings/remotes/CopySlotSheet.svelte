@@ -64,6 +64,7 @@
   {onclose}
 >
   <SelectField
+    disabled={busy}
     label={t('remote_map.copy_from')}
     value={from}
     options={sources.map((candidate) => ({
@@ -74,11 +75,16 @@
   />
   <ul class="switches">
     <li>
-      <SwitchRow label={t('remote_map.copy_mappings')} bind:checked={copyMappings} />
+      <SwitchRow
+        disabled={busy}
+        label={t('remote_map.copy_mappings')}
+        bind:checked={copyMappings}
+      />
     </li>
     {#if settingsOffered}
       <li>
         <SwitchRow
+          disabled={busy}
           label={t('remote_map.copy_settings')}
           description={t('remote_map.copy_settings_detail')}
           bind:checked={copySettings}

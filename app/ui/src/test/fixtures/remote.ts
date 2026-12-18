@@ -71,6 +71,20 @@ export const tv: Device = {
 /** A device the activity does not use. */
 export const lamp: Device = { id: '3004', name: 'Lamp', type: 'MQTT', commands: named('Toggle') };
 
+/**
+ * A set-top box driven over MQTT (docs/API.md 3.1, 8.1 "MQTT-type devices"), outside the
+ * activity: each command publishes a pulse on the device's topic.
+ */
+export const setTopBox: Device = {
+  id: '3005',
+  name: 'Ziggo Box',
+  type: 'MQTT',
+  mqttEnabled: true,
+  mqttTopic: '{base_topic}/button/{device}/{command}',
+  mqttPulseMs: 1000,
+  commands: named('TVGuide', 'Home', 'PowerToggle'),
+};
+
 export const remoteDevicesFixture: Device[] = [receiver, streamer, tv, lamp];
 
 /** An activity of the three devices, docs/API.md 4.1. */

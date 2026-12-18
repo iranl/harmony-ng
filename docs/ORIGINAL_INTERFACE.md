@@ -1,0 +1,64 @@
+# Original theme
+
+Install the Original theme package and choose **Settings → Display → Theme → Manual → original**.
+The **original-aurora**, **original-dusk** and **original-tide** variants in the same menu use the same navigation, rows and keypad with different wallpapers and palettes.
+Choose **classic** to return to standard navigation. Existing themes keep their defaults.
+
+## Power button on the Activities screen
+
+With footer navigation, tap the running activity’s **name** to open its controls.
+Its icon now works as a power button. **If Power confirmation is off, one tap
+on the icon ends the activity immediately.** Previously that tap opened the controls.
+
+With confirmation on, the row highlights for four seconds. Tap the icon again
+or press OK to confirm. Press Back to cancel.
+
+## Theme options
+
+These independent, optional strings in `theme.json` select built-in behaviour.
+Missing, unknown and non-string values use the standard behaviour for that
+option. No theme name is special.
+
+| Field | Value | Effect |
+| --- | --- | --- |
+| `rows` | `flat` | Use separators for list rows, trailing icons on full-width commands and a light device browser. Grid tiles and confirmation prompts keep their frames. |
+| `navigation` | `footer` | Reserve a fixed footer, use continuous activity scrolling, a compact header and a sliding menu, and end the swipe sequence at the last activity page. This navigation uses a list even when the saved layout is a grid or carousel. |
+| `keypad` | `telephone` | Display digits with letter groups and a centred zero. The two empty cells are skipped for both touch and key navigation. |
+
+For example, add only `"rows": "flat"` to change row styling while keeping
+the usual swipe sequence and all twelve keys. The manual theme determines
+navigation and keypad geometry. Day/night scheduling can change colours,
+row styling and artwork without changing either control scheme. The Home
+key preference is stored separately for footer and standard navigation.
+
+The [Original manifest](../remote/themes/original/theme.json) uses all three
+options. Its gradient is a 240 × 320 PNG included by the theme builder.
+To supply your own background, put `wallpaper.png` next to `sources.json`
+and set `"wallpaper": "wallpaper.png"`. Existing theme icon overrides and
+configured activity artwork continue to use the normal lookup rules.
+
+Build the package with `python3 tools/remote_render/build_theme.py original`.
+To preview it, copy the built folder into `ROOT/data/themes/original`
+and run the host renderer with `render --root ROOT --theme original --view activities -o activities.png`.
+
+## Original navigation
+
+- Activities scroll continuously, with flat rows, left-hand icons and wrapped names.
+- A fixed footer toggles Devices/Activities, opens existing gestures, and opens Menu.
+- Activities → active activity commands → numeric keypad form the horizontal sequence.
+- Home returns to Activities. Reopening an active activity shows its commands from
+  the beginning without restarting it. Cold activity starts retain existing safety
+  confirmations and progress reporting.
+- Commands put labels left and icons right. Mixed-width and icon-only buttons retain
+  their mappings and layout semantics.
+- The keypad shows 1–9 and centered 0, with telephone letters. Physical navigation
+  skips the two empty cells; underlying Plus/Enter key mappings are untouched.
+- Menu slides vertically, scrolls, and preserves the underlying list position.
+  Help and Sleep Timer use the existing implementations. Devices opens manual
+  device controls. Edit in WebUI directs you to the Hub editor.
+- The footer opens Devices, gestures and the menu. Configured Favorites are
+  available from the menu. RF mappings and long-press handling are unchanged.
+
+The headless UI suite exercises option defaults and combinations, day/night
+switching, scrolling, footer hit targets, menu restoration, Home, keypad codes
+and settings persistence. The synthetic walkthrough uses fictional activities.

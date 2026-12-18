@@ -281,6 +281,13 @@ void render_devices_screen(void) {
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
+        if(g_theme.flat_rows && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
+            char fit[64];
+            if(!confirming && has_btn_icon)blit_png_file(x+w-28,y+(h-22)/2,22,22,btn_icon_path);
+            fb_draw_text_aa(x+5,y+(h-g_font_title.height)/2,
+                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+            continue;
+        }
         if (!confirming && icon_only && has_btn_icon) {
             int isz = h - 12;
             if (isz > 28) isz = 28;
@@ -412,6 +419,7 @@ ui_view_t device_browser_parent(void) {
 }
 
 void open_device_browser(void) {
+    ui_clear_activity_confirm();
     g_current_view = VIEW_DEVICE_BROWSER;
     g_browse_dev = -1;
     g_browse_sel = 0;

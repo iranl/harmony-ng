@@ -397,8 +397,8 @@ static void table_proto_checks(void) {
     assert(ir_keycode_has_toggle("G:Microsoft 29 Bit:()(0x15555555)():3") == 0);
     assert(ir_keycode_has_toggle("G:Daewoo 16 Bit:()(Start_0xBF_1x6F):3") == 0);
 
-    /* Toshiba 32 Bit 2 is a table protocol of its own (4630 us lead, a fixed repeat code),
-     * not the "Toshiba 32 Bit" encoder its name contains */
+    /* Toshiba 32 Bit 2 has its own timings (4630 us lead, a fixed repeat code),
+     * distinct from the base Toshiba 32 Bit protocol. */
     static const int ts_hdr[] = { 4630, -4500 }, ts0[] = { 550, -600 }, ts1[] = { 550, -1700 };
     static const int ts_trl[] = { 550, -40000 };
     static const int ts_rep[] = { 4600, -4500, 630, -1650, 630, -97800 };
@@ -602,12 +602,37 @@ int main(void) {
     wave_add_segment(&sb2, &SAMSUNG16, 16, 0x0CF0);
     wave_add_segment(&sb2, &SAMSUNG20, 20, 0x0AE51);
     check("G:Samsung 16 and 20 Bit:()(0x0CF0_1x0AE51)():3", 38000, &sb2, NULL);
+    /* Several tokens in one group: every pair is played, in keycode order (the hand-written
+     * encoder sent the first pair alone) */
+    wave_t sb3 = { { 0 }, 0 };
+    wave_add_segment(&sb3, &SAMSUNG16, 16, 0x0CF0);
+    wave_add_segment(&sb3, &SAMSUNG20, 20, 0x00EF1);
+    wave_add_segment(&sb3, &SAMSUNG16, 16, 0x0CF0);
+    wave_add_segment(&sb3, &SAMSUNG20, 20, 0x0AE51);
+    check("G:Samsung 16 and 20 Bit:()(0x0CF0_1x00EF1_0x0CF0_1x0AE51)():3", 38000, &sb3, NULL);
 
     /* Xbox Series X PowerOff: one NEC-style frame, then the repeat code */
     wave_t xs = { { 0 }, 0 }, xr = { { 0 }, 0 };
     wave_add_segment(&xs, &TOSHIBA, 32, 0x011B946B);
     wave_add_segment(&xr, &TOSHIBA_REPEAT, 0, 0);
     check("G:Toshiba 32 Bit:(0x011B946B)(Repeat)():3", 38000, &xs, &xr);
+
+    /* Apple TV Home: a single press embeds twelve repeat frames in the start group. */
+    const char *home = "G:Toshiba 32 Bit:(0x77E1C080"
+        "_Repeat_Repeat_Repeat_Repeat_Repeat_Repeat"
+        "_Repeat_Repeat_Repeat_Repeat_Repeat_Repeat)()():3";
+    wave_t hs = { { 0 }, 0 };
+    wave_add_segment(&hs, &TOSHIBA, 32, 0x77E1C080);
+    for (int i = 0; i < 12; i++) wave_add_segment(&hs, &TOSHIBA_REPEAT, 0, 0);
+    buf = NULL;
+    assert(ir_encode_harmony_keycode(home, 0, &buf, &len) == 0);
+    assert((((uint32_t)buf[1] << 24) | ((uint32_t)buf[2] << 16) |
+            ((uint32_t)buf[3] << 8) | buf[4]) == 1000000000u / 38000);
+    wave_t got_home = decode_sequence(buf, 10);
+    expect_wave(home, &got_home, &hs);
+    assert(!ir_blob_has_repeat_part(buf, len));
+    ir_free_encoded(buf);
+    expect_parts(home, 1, 0);
 
     /* Size limits: a sequence over 9.5 s is refused (four 0x1FFF8064 us timings also wrapped
      * the 16-bit word count to 0, which played every word), and so is a bit stream over the

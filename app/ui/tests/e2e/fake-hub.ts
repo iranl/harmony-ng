@@ -37,6 +37,7 @@ const devices = [
       'Yellow',
       'Blue',
       'Source',
+      'VolumeUp',
       ...Array.from({ length: 10 }, (_, digit) => `Number${digit}`),
     ),
   },
@@ -45,6 +46,16 @@ const devices = [
     name: 'Amplifier',
     type: 'IR',
     commands: named('PowerToggle', 'VolumeUp', 'VolumeDown', 'Mute', 'InputHdmi1'),
+  },
+  // In no activity: each command publishes a pulse on its topic (docs/API.md 8.1).
+  {
+    id: '2004',
+    name: 'Set-top Box',
+    type: 'MQTT',
+    mqttEnabled: true,
+    mqttTopic: '{base_topic}/button/{device}/{command}',
+    mqttPulseMs: 1000,
+    commands: named('TVGuide'),
   },
 ];
 
@@ -90,13 +101,22 @@ export function completed(activity: string, failedSteps = 0) {
  * A Hub with sign-in off: its REST routes, and a socket that opens with a snapshot of `state`.
  * `cut()` takes it out of reach (socket closed, health failing) until `restore()`. With
  * `bluetooth`, Watch TV has a Bluetooth device too, and the socket acks the Bluetooth actions
- * (keeping them in `frames`) as `btAnswer` says.
+ * (keeping them in `frames`) as `btAnswer` says. `more` names further activities, after the two.
  */
 export async function fakeHub(
   page: Page,
   state = activityState('-1', 0),
-  { bluetooth = false }: { bluetooth?: boolean } = {},
+  { bluetooth = false, more = [] }: { bluetooth?: boolean; more?: readonly string[] } = {},
 ) {
+  const all = [
+    ...activities,
+    ...more.map((name, index) => ({
+      ...activities[0]!,
+      id: String(1003 + index),
+      name,
+      order: 3 + index,
+    })),
+  ];
   const frames: Record<string, unknown>[] = [];
   let btAnswer: { ok: boolean; code?: number; error?: string } = { ok: true };
   const posts: { path: string; body: unknown }[] = [];
@@ -156,12 +176,12 @@ export async function fakeHub(
   await page.route('**/api/activities', (route) => {
     activityReads += 1;
     const listed = bluetooth
-      ? activities.map((activity) =>
+      ? all.map((activity) =>
           activity.id === '1001'
             ? { ...activity, deviceIds: [...activity.deviceIds, streamer.id] }
             : activity,
         )
-      : activities;
+      : all;
     return route.fulfill({
       json: { activities: listed, currentId: state.activity, state: state.state },
     });

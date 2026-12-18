@@ -9,12 +9,12 @@
 #include <string.h>
 
 /* To the main page before the one shown (ui_top_nav_pages()); false on the first. A page that is
- * not in the list (its index is 0 too) goes to the first one, so it is never a dead end. */
+ * not in the list (index -1) goes to the first one, so it is never a dead end. */
 static bool previous_page(void) {
     ui_view_t pages[8];
     int cur = 0;
-    ui_top_nav_pages(pages, 8, &cur);
-    if (cur == 0) {
+    if (ui_top_nav_pages(pages, 8, &cur) == 0) return false;
+    if (cur <= 0) {
         if (pages[0] == g_current_view) return false;
         cur = 1;
     }

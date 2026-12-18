@@ -164,6 +164,7 @@
     });
   });
 
+  let copySession = 0;
   // The shell keeps this page when only the slot changes: the next slot starts afresh.
   $effect(() => {
     if (!validSlot) return;
@@ -178,6 +179,11 @@
           () => undefined,
         );
     });
+    return () => {
+      copySession++;
+      copying = false;
+      if (busy === 'copy') busy = null;
+    };
   });
 
   // svelte-ignore state_referenced_locally
@@ -229,29 +235,46 @@
   );
 
   function openCopy(): void {
+    if (busy) return;
     copyError = null;
     copying = true;
   }
 
   async function copy(from: number, what: SlotCopy): Promise<void> {
+    if (busy || !copying) return;
+    const target = slot;
+    const client = http;
+    const origin = client.baseUrl;
+    const session = ++copySession;
+    const current = () =>
+      session === copySession && slot === target && client === http && client.baseUrl === origin;
     busy = 'copy';
     copyError = null;
     try {
-      const reply = await copySlot(http, from, slot, what);
+      if (what.copyMappings) {
+        const source = await getButtonMap(client, from);
+        if (!current() || !copying || what.targetHasScreen !== pushable) return;
+        if (emptyButtonMap(source, !what.targetHasScreen)) {
+          copyError = t('remote_map.copy_empty');
+          return;
+        }
+      }
+      const reply = await copySlot(client, from, target, what);
+      if (!current()) return;
       copying = false;
       const settingsMissing = what.copySettings && reply.copiedSettings === false;
       snackbar.show(
         t(settingsMissing ? 'remote_map.copied_without_settings' : 'remote_map.copied', {
           from,
-          to: slot,
+          to: target,
         }),
       );
       // The Hub wrote this slot's map: the page shows it, dropping the edits the sheet named.
       await load().catch(() => undefined);
     } catch (error) {
-      copyError = t('remote_map.copy_failed', { error: errorMessage(error) });
+      if (current()) copyError = t('remote_map.copy_failed', { error: errorMessage(error) });
     } finally {
-      busy = null;
+      if (session === copySession) busy = null;
     }
   }
 </script>
@@ -275,7 +298,12 @@
       />
       <div class="actions">
         {#if !suggestCopy}
-          <Button size="small" variant="outlined" disabled={!draft || saving} onclick={openCopy}>
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={!draft || saving || busy !== null}
+            onclick={openCopy}
+          >
             {t('remote_map.copy')}
           </Button>
         {/if}

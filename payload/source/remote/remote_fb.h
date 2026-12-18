@@ -49,6 +49,8 @@ uint8_t *fb_copy_icon(int size, const char *path);
 void fb_draw_icon_copy(int cx, int cy, int size, const uint8_t *rgba, int source_size);
 bool fb_activity_icon(int x, int y, int size, const char *path, bool hero);
 bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath);
+/* Tint monochrome category art while preserving alpha; coloured artwork is unchanged. */
+bool blit_png_file_tinted(int x, int y, int w, int h, const char *path, uint16_t colour);
 void load_wallpaper_asset(void);
 void fb_invalidate_png_cache(const char *substr);
 /* PNG decodes and scalings since the last call, for the frame timing log */

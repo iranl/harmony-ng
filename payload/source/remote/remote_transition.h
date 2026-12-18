@@ -8,11 +8,10 @@
 extern "C" {
 #endif
 
-/* The status bar stays anchored. A destination travels above its parent,
- * the gesture pad comes up from its handle, and shortcuts crossfade. */
 typedef enum {
     TRANSITION_NONE = 0, TRANSITION_PUSH, TRANSITION_POP, TRANSITION_FADE,
-    TRANSITION_RISE, TRANSITION_LOWER, TRANSITION_RELEASE, TRANSITION_REVEAL, TRANSITION_ARRIVE, TRANSITION_FOLLOW
+    TRANSITION_RISE, TRANSITION_LOWER, TRANSITION_RELEASE, TRANSITION_REVEAL, TRANSITION_ARRIVE, TRANSITION_FOLLOW,
+    TRANSITION_MENU_UP, TRANSITION_MENU_DOWN
 } transition_t;
 
 /* Where a screen sits: its section (home, devices, Settings) and its depth in it */

@@ -345,7 +345,7 @@ def main() -> None:
                         help="Run only the ready-to-go check, which changes nothing on the remote")
     parser.add_argument("--no-screen", action="store_true",
                         help="Run remote_ui in no-screen mode (for remotes with a broken screen)")
-    ssh_hostkeys.add_reset_option(parser, "the remote")
+    ssh_hostkeys.add_reset_option(parser, "the remote", "192.168.2.1")
     args = parser.parse_args()
     # Before any USB or device work: a stop here leaves the device untouched
     ssh_hostkeys.require_known_hosts()
@@ -622,13 +622,14 @@ def main() -> None:
         sys.exit(1)
 
     # The new files are in place and flushed while remote_ui still feeds the hardware watchdog
-    # (DaVinci, 10 s, cannot be stopped once armed). Stop the runtime and start the new one in one
+    # (DaVinci: 10 s on the stock kernel, 60 s on 6.18; cannot be stopped once armed). Stop the runtime and start the new one in one
     # short command, so the watchdog goes unfed for a few seconds only. An remote_ui that opened
     # /dev/watchdog without O_CLOEXEC let dropbear inherit it: if anything still holds it after
     # the stop, a restarted remote_ui cannot open it and the board would reset a few seconds
     # later, so reboot cleanly instead.
     stop_cmd = (
-        "if [ -x /data/init.sh ]; then /data/init.sh stop 2>/dev/null || true; "
+        # killall watchdog: the BusyBox feeder rcS starts on 6.18 while no remote_ui runs
+        "if [ -x /data/init.sh ]; then /data/init.sh stop 2>/dev/null || true; killall -9 watchdog 2>/dev/null || true; "
         "else killall -9 remote_watchdog.sh elite_watchdog.sh codex_watchdog.sh remote_ui elite_ui codex_elite hal luaworks luadraws lua luajit luajit-2.0.0-beta10 watchdog usbhid 2>/dev/null || true; fi; "
         "sleep 1; "
     )

@@ -80,6 +80,25 @@ void render_adjacent_page(ui_view_t page);
 void render_frame(void);
 void render_screen(void);
 void render_header(void);
+bool ui_footer_visible(void);
+void render_stock_footer(void);
+void stock_go_home(void);
+void stock_label(int x,int y,int w,int h,const char *label,uint16_t color);
+bool stock_footer_tap(int x, int y);
+#define STOCK_FOOTER_Y 292
+#define STOCK_ICON_X 13
+#define STOCK_ICON_SIZE 44
+#define STOCK_ICON_TOP ((STOCK_ROW_PITCH - STOCK_ICON_SIZE) / 2)
+#define STOCK_ROW_PITCH 72
+
+static inline bool footer_gesture_area(int x, int y) {
+    return x >= FB_WIDTH / 3 && x < 2 * FB_WIDTH / 3 &&
+           y >= STOCK_FOOTER_Y && y < FB_HEIGHT;
+}
+
+static inline int ui_content_bottom(void) {
+    return g_theme.footer_navigation ? STOCK_FOOTER_Y : FB_HEIGHT;
+}
 void header_layout(header_layout_t *l);
 /* The active page gets a longer stroke within a fixed, centred track. */
 #define PAGE_DOT_SIZE  4
@@ -295,6 +314,7 @@ enum {
 };
 
 /* Status bar menu (remote_ui_menu.c): opened from the gear or a long press of the Activities key */
+int ui_menu_item_count(void);
 void ui_menu_open(void);
 void ui_menu_close(void);
 void render_menu(void);

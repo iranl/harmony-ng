@@ -969,6 +969,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       const devId = document.getElementById('editCmdDevId')?.value;
       const raw = document.getElementById('editCmdPayload')?.value.trim();
       const stat = document.getElementById('cmdEditStatus');
+      const modal = document.getElementById('cmdEditModal');
       if (!raw) return alert(t("no_signal_test"));
       if (stat) stat.textContent = t('testing_signal');
       try {
@@ -978,8 +979,13 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
           const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
           const port = Number(document.getElementById('editCmdPort')?.value) || dev?.controlPort || 7;
           await this.client.blastPronto(raw, devId, port, dev?.pressMinRepeats);
+        } else if (modal?.dataset?.deviceType === 'BT' && raw !== (modal.dataset.savedCode || '').trim()) {
+          // a changed Bluetooth code goes out as typed, as the Custom Bluetooth panel's Test Key
+          // sends it; the saved one (also Connect and Disconnect) as the saved command
+          const host = modal.dataset.btHost || '';
+          if (raw.startsWith('BT:SCRIPT:')) await this.client.runBtScript(raw.substring(10), 35, host);
+          else await this.client.sendBtKey(raw, 'tap', host);
         } else {
-          const modal = document.getElementById('cmdEditModal');
           const opts = {};
           if (modal?.dataset?.commandId) opts.commandId = modal.dataset.commandId;
           if (modal?.dataset?.transport) opts.transport = modal.dataset.transport;

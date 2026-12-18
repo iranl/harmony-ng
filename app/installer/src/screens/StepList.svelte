@@ -9,14 +9,16 @@
   import ListRow from '@ui/lib/components/ListRow.svelte';
   import { phosphorPaths } from '@ui/lib/icons/phosphor';
   import { ti } from '../lib/i18n/index.svelte';
+  import type { Device } from '../lib/backend';
   import type { StepState, StepView } from '../lib/install.svelte';
-  import { stepLabel } from '../lib/messages';
+  import { messageText, stepLabel } from '../lib/messages';
 
   interface Props {
     steps: readonly StepView[];
+    device: Device;
   }
 
-  let { steps }: Props = $props();
+  let { steps, device }: Props = $props();
 
   const ICONS: Record<StepState, readonly string[]> = {
     waiting: phosphorPaths(circle),
@@ -37,8 +39,8 @@
 <ListGroup label={ti('steps.label')}>
   {#each steps as step (step.id)}
     <ListRow
-      title={stepLabel(step.id)}
-      subtitle={step.message || undefined}
+      title={stepLabel(step.id, device)}
+      subtitle={(step.text && messageText(step.text)) || undefined}
       value={statusText(step)}
     >
       {#snippet leading()}

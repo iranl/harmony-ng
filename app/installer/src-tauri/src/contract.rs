@@ -1,5 +1,6 @@
-//! The events of `install_hub.py --json`, contract version 1 (docs/INSTALL_HUB_EVENTS.md, with
-//! its additions: debug lines with a source, and Linux 6.18 before the deploy).
+//! The events of `install_hub.py --json` and `install_remote.py --json`, contract version 1
+//! (docs/INSTALL_HUB_EVENTS.md, with its additions: debug lines with a source, Linux 6.18 before
+//! the deploy, the Hubs on the network of `--discover`, and the remote's events).
 //!
 //! With `--json` the installer writes one JSON object per line on stdout; every object has
 //! `"v": 1` and a `"type"`. The app answers a prompt with one JSON line on stdin. These types are
@@ -7,16 +8,19 @@
 //! is built here, so another implementation (hng-core) only has to produce the same events.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The only contract version this app reads.
 pub const CONTRACT_VERSION: u64 = 1;
 
-/// The install steps, in the order the installer runs them.
+/// The install steps, in the order the installers run them: the Hub's without `network`, the
+/// remote's without `wifi`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepId {
     Detect,
+    /// The remote's USB network: its Windows driver, or a restart for a remote set up before #745.
+    Network,
     Wifi,
     Root,
     Backup,
@@ -36,11 +40,21 @@ pub enum StepStatus {
     Failed,
 }
 
+/// The params of a message key: text, numbers, or messages themselves (`{"key", "params"}`).
+/// Passed to the window as they come: a param it cannot use makes it show the English, never
+/// stops the install.
+pub type Params = Map<String, Value>;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepEvent {
     pub id: StepId,
     pub status: StepStatus,
+    /// In English; the window shows the text of `key` when it has one.
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
     /// 0 to 100, only with `progress`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
@@ -59,6 +73,11 @@ pub enum PromptKind {
 pub struct Choice {
     pub value: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The params of `key`: a Hub found on the network names its name and address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +85,11 @@ pub struct PromptEvent {
     pub id: String,
     pub kind: PromptKind,
     pub label: String,
+    /// None for a tool's question the installer does not know: the window shows its own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
     /// The options of a `choice` prompt, empty for the other kinds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
@@ -85,7 +109,8 @@ pub enum LogLevel {
     Error,
 }
 
-/// Where a log line comes from: a tool's own output, a USB, SSH or HTTP request, a Hub reply.
+/// Where a log line comes from: a tool's own output, a USB, SSH or HTTP request, the mDNS and SSDP
+/// questions to the network (`lan`), a Hub or remote reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogSource {
@@ -94,6 +119,8 @@ pub enum LogSource {
     Ssh,
     Hub,
     Http,
+    Lan,
+    Remote,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +147,17 @@ pub struct HubAddress {
     pub web_ui: Option<String>,
 }
 
+/// The remote `install_remote.py` installed: every remote answers at the same address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteAddress {
+    pub address: String,
+    /// The release's version, which its remote_ui is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Whether the remote keeps a pairing with a Hub.
+    pub paired: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResultError {
     pub step: StepId,
@@ -127,6 +165,14 @@ pub struct ResultError {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_params: Option<Params>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,11 +180,44 @@ pub struct ResultEvent {
     pub status: ResultStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<HubAddress>,
+    /// Only with `ok`, from install_remote.py.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteAddress>,
     /// Where the verified stock backup was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
+    /// Boxed: with its texts and keys, it would make every event as large as a result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<ResultError>,
+    pub error: Option<Box<ResultError>>,
+}
+
+/// What a Hub found on the network runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HubKind {
+    /// Harmony-NG, found over mDNS: it is updated over the network.
+    Ng,
+    /// The stock firmware, found over SSDP: it is installed at its address.
+    Stock,
+}
+
+/// A Hub that answered on the network (`install_hub.py --discover`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubEvent {
+    pub kind: HubKind,
+    /// Its IPv4 address, which the run that installs it is given.
+    pub address: String,
+    /// The name it gives, as it gives it (shown as text, never as markup).
+    pub name: String,
+    /// Its firmware version, when it gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// Whether a Harmony Hub is on USB (`install_remote.py --usb-state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsbEvent {
+    pub hub: bool,
 }
 
 /// One line of the installer's stdout.
@@ -149,6 +228,8 @@ pub enum Event {
     Prompt(PromptEvent),
     Log(LogEvent),
     Result(ResultEvent),
+    Hub(HubEvent),
+    Usb(UsbEvent),
 }
 
 /// Why a line of stdout was refused.
@@ -209,16 +290,17 @@ fn check(event: &Event) -> Result<(), &'static str> {
         {
             Err("a failed result has no \"error\"")
         }
-        // The done screen opens the web UI.
+        // The done screen opens the Hub's web UI, or names the remote.
         Event::Result(result)
             if result.status == ResultStatus::Ok
                 && result
                     .hub
                     .as_ref()
                     .and_then(|hub| hub.web_ui.as_ref())
-                    .is_none() =>
+                    .is_none()
+                && result.remote.is_none() =>
         {
-            Err("an \"ok\" result has no \"hub.web_ui\"")
+            Err("an \"ok\" result has no \"hub.web_ui\" and no \"remote\"")
         }
         _ => Ok(()),
     }
@@ -302,9 +384,13 @@ mod tests {
             id: "p".into(),
             kind,
             label: "Label".into(),
+            key: None,
+            params: None,
             choices: vec![Choice {
                 value: "usb".into(),
                 label: "USB".into(),
+                key: None,
+                params: None,
             }],
             default: None,
         }
@@ -329,6 +415,8 @@ mod tests {
                 id: StepId::Backup,
                 status: StepStatus::Progress,
                 message: "m".into(),
+                key: None,
+                params: None,
                 percent: Some(40),
             })
         );
@@ -367,6 +455,44 @@ mod tests {
         };
         assert_eq!(result.hub.unwrap().web_ui.as_deref(), Some("http://h/app/"));
         assert_eq!(result.backup.as_deref(), Some("/b"));
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"hub","kind":"ng","address":"192.0.2.10","name":"Den","version":"4.1.0"}"#)
+                .unwrap(),
+            Event::Hub(HubEvent {
+                kind: HubKind::Ng,
+                address: "192.0.2.10".into(),
+                name: "Den".into(),
+                version: Some("4.1.0".into()),
+            })
+        );
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"debug","source":"lan","message":"mDNS"}"#)
+                .unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Debug,
+                source: Some(LogSource::Lan),
+                message: "mDNS".into()
+            })
+        );
+    }
+
+    /// The keys and params the window translates by reach it as they came, nested params included;
+    /// lines without them (an older installer) still parse.
+    #[test]
+    fn passes_message_keys_and_params_on() {
+        for line in [
+            r#"{"v":1,"type":"step","id":"root","status":"done","message":"Root SSH works at h","key":"root.done","params":{"ip":"h"}}"#,
+            r#"{"v":1,"type":"prompt","id":"method","kind":"choice","label":"How?","key":"prompt.method","choices":[{"value":"usb","label":"USB","key":"prompt.method_usb"}]}"#,
+            r#"{"v":1,"type":"prompt","id":"method","kind":"choice","label":"How?","key":"prompt.method","choices":[{"value":"hub:h","label":"Update D at h","key":"prompt.method_update","params":{"name":"D","address":"h"}}],"default":"hub:h"}"#,
+            r#"{"v":1,"type":"hub","kind":"stock","address":"h","name":"Harmony Hub"}"#,
+            r#"{"v":1,"type":"result","status":"cancelled","error":{"step":"deploy","code":"cancelled","message":"m","hint":"h","key":"error.cancelled_stop","params":{"stop":{"key":"stop.timeout","params":{"tool":"deploy_hub.py","seconds":60}}},"hint_key":"hint.resume"}}"#,
+        ] {
+            let event = parse_line(line).unwrap();
+            let sent: Value = serde_json::to_value(&event).unwrap();
+            let mut read: Value = serde_json::from_str(line).unwrap();
+            read.as_object_mut().unwrap().remove("v");
+            assert_eq!(sent, read, "{line}");
+        }
     }
 
     #[test]
@@ -406,6 +532,9 @@ mod tests {
             r#"{"v":1,"type":"result","status":"ok"}"#,
             r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,
             r#"{"v":1,"type":"log","level":"debug","source":"serial","message":"m"}"#,
+            r#"{"v":1,"type":"hub","kind":"pro","address":"h","name":"n"}"#,
+            r#"{"v":1,"type":"hub","kind":"ng","name":"n"}"#,
+            r#"{"v":1,"type":"hub","kind":"ng","address":"h"}"#,
         ] {
             assert!(
                 matches!(parse_line(line), Err(LineError::Invalid(_))),
@@ -482,6 +611,65 @@ mod tests {
                 (ResultStatus::Failed, Some("root_failed"), address.clone()),
                 (ResultStatus::Cancelled, Some("interrupted"), address),
             ]
+        );
+    }
+
+    /// install_remote.py --json, its tools and SSH faked as in tests/test_install_remote.py.
+    #[test]
+    fn reads_every_line_install_remote_py_wrote() {
+        let events: Vec<Event> = include_str!("../../tests/recorded/remote-stock-ok.jsonl")
+            .lines()
+            .map(|line| parse_line(line).unwrap_or_else(|error| panic!("{error}: {line}")))
+            .collect();
+        let steps: Vec<StepId> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Step(step) if step.status == StepStatus::Done => Some(step.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                StepId::Detect,
+                StepId::Root,
+                StepId::Backup,
+                StepId::Kernel6,
+                StepId::Deploy,
+                StepId::Verify
+            ]
+        );
+        let Some(Event::Result(result)) = events.last() else {
+            panic!("no result last")
+        };
+        assert_eq!(result.status, ResultStatus::Ok);
+        let remote = result.remote.as_ref().unwrap();
+        assert_eq!(remote.address, "192.168.2.1");
+        assert!(remote.paired && remote.version.is_some());
+        assert!(result.hub.is_none() && result.backup.is_some());
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"usb","hub":true}"#).unwrap(),
+            Event::Usb(UsbEvent { hub: true })
+        );
+        let network = parse_line(
+            r#"{"v":1,"type":"step","id":"network","status":"skipped","message":"m","key":"network.remote_up"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            network,
+            Event::Step(StepEvent {
+                id: StepId::Network,
+                ..
+            })
+        ));
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"debug","source":"remote","message":"6.18.2-harmony"}"#)
+                .unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Debug,
+                source: Some(LogSource::Remote),
+                message: "6.18.2-harmony".into()
+            })
         );
     }
 

@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from package_installer import TARGETS  # noqa: E402
 
 
 def run_git(args, cwd=REPO_ROOT):
@@ -124,9 +126,40 @@ def categorize_commits(commits):
     return categories
 
 
-def generate_markdown(version, prev_tag, categories, repo_slug):
+def install_block(tag, repo_slug, assets=None):
+    """Where to start: the installer app of each system (.github/workflows/installer-app.yml), then
+    the command line. With assets (the release's files), only the archives there are listed, and
+    none at all when the installer was not built."""
+    names = [t.folder(tag) + t.archive_suffix for t in TARGETS.values()]
+    rows = [(t, n) for t, n in zip(TARGETS.values(), names) if assets is None or (Path(assets) / n).is_file()]
+    if not rows:
+        return []
+    download = f"https://github.com/{repo_slug}/releases/download/{tag}"
+    guide = f"https://github.com/{repo_slug}/blob/{tag}/docs/FIRST_INSTALL_HUB.md"
+    lines = [
+        "#### Install",
+        "The installer app installs Harmony-NG on a Hub: download the archive of your system, unpack it and "
+        "open the app. Nothing else to install: it brings its own Python.",
+        "",
+        "| System | Download |",
+        "| :--- | :--- |",
+    ]
+    for target, name in rows:
+        lines.append(f"| {target.title} | [{name}]({download}/{name}) |")
+    lines += [
+        "",
+        f"The app is not signed: see [the installer app]({guide}#the-installer-app) for how to open it the first "
+        "time. From the command line, `harmony-hub-*` and `harmony-remote-*` hold the same tools "
+        f"([one command]({guide}#one-command)).",
+        "",
+    ]
+    return lines
+
+
+def generate_markdown(version, prev_tag, categories, repo_slug, assets=None):
     norm_version = version.lstrip("v")
     lines = [f"### Harmony-NG Release v{norm_version}\n"]
+    lines += install_block("v" + norm_version, repo_slug, assets)
 
     has_any = False
     for cat_name, items in categories.items():
@@ -171,6 +204,11 @@ def main():
         help="Path to output markdown file (prints to stdout if omitted).",
     )
     parser.add_argument(
+        "--assets",
+        default=None,
+        help="Folder of the release's files: the Install block lists the installer archives found there.",
+    )
+    parser.add_argument(
         "--repo",
         default="",
         help="GitHub repo slug (owner/repo). Detected automatically if omitted.",
@@ -198,7 +236,7 @@ def main():
 
     commits = get_commits_between(prev_tag, target_ref)
     categories = categorize_commits(commits)
-    markdown = generate_markdown(version, prev_tag, categories, repo_slug)
+    markdown = generate_markdown(version, prev_tag, categories, repo_slug, args.assets)
 
     if args.output:
         out_path = Path(args.output)

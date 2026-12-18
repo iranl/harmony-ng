@@ -313,6 +313,89 @@ static void status_symbol(int x, int y, const char *mask, uint16_t ink) {
 
 /* A 5x9 typeface drawn on the pixel grid. Only the leading 1 of 100%
  * needs a two-column form to fit the same slot as the battery icon. */
+void stock_label(int x,int y,int w,int h,const char *label,uint16_t color) {
+    const font_aa_t *f=&g_font_title;
+    char first[128],second[128];
+    if(fb_text_width_aa(label,f)<=w) {
+        fb_draw_text_aa(x,y+(h-f->height)/2,label,color,f);return;
+    }
+    snprintf(first,sizeof(first),"%s",label);
+    char *split=NULL;
+    for(char *p=first;*p;p++)if(*p==' ') {
+        *p=0;bool fits=fb_text_width_aa(first,f)<=w;*p=' ';
+        if(fits)split=p;else break;
+    }
+    if (!split || 2 * f->height + 2 >= h) {
+        fb_draw_text_aa(x,y+(h-f->height)/2,fb_fit_text_aa(first,sizeof(first),label,f,w),color,f);return;
+    }
+    *split=0;
+    fb_fit_text_aa(second,sizeof(second),label+(split-first)+1,f,w);
+    int top=y+(h-2*f->height-2)/2;
+    fb_draw_text_aa(x,top,first,color,f);fb_draw_text_aa(x,top+f->height+2,second,color,f);
+}
+
+static void render_footer_title(const header_layout_t *l) {
+    const font_aa_t *font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    char title[64], fit[64];
+    snprintf(title,sizeof(title),"%s",tr(STR_ACTIVITIES));
+    if (g_current_view == VIEW_DEVICES) {
+        for (int i=0; i<g_activity_count; i++)
+            if (!strcmp(g_activities[i].id, g_active_activity_id)) snprintf(title,sizeof(title),"%s",g_activities[i].name);
+    } else if (g_current_view == VIEW_NUMPAD) snprintf(title,sizeof(title),"123");
+    else if (g_current_view == VIEW_DEVICE_BROWSER) snprintf(title,sizeof(title),"%s",tr(STR_DEVICES));
+    else if (g_current_view == VIEW_GESTURES) snprintf(title,sizeof(title),"%s",tr(STR_ORIGINAL_GESTURE_PAGE));
+    else if (g_current_view == VIEW_FAVORITES) snprintf(title,sizeof(title),"%s",tr(STR_FAVORITES));
+    else if (g_current_view == VIEW_SETTINGS) snprintf(title,sizeof(title),"%s",tr(STR_SETTINGS));
+    int right = l->update_x >= 0 ? l->update_x : l->sleep_x >= 0 ? l->sleep_x : l->link_x;
+    if (right > 10 + fb_text_width_aa("...", font))
+        fb_draw_text_aa(5, HDR_Y, fb_fit_text_aa(fit, sizeof(fit), title, font, right - 10), RGB_WHITE, font);
+    int current = -1;
+    int count = ui_top_nav_pages(NULL, 0, &current);
+    if (count > 1 && current >= 0)
+        for (int i = 0; i < count; ++i)
+            fb_fill_rect((FB_WIDTH - 4) / 2 + (2*i - count + 1)*6, 29, 4, 4,
+                         i == current ? RGB_WHITE : RGB_DIVIDER);
+}
+
+void stock_go_home(void) {
+    ui_menu_close();
+    g_current_view=VIEW_ACTIVITIES;
+    home_scroll_cancel(); list_scroll_cancel(); list_scroll_to(0);
+}
+
+bool ui_footer_visible(void) {
+    return g_theme.footer_navigation &&
+        (g_current_view == VIEW_ACTIVITIES || g_current_view == VIEW_DEVICES ||
+         g_current_view == VIEW_NUMPAD || g_current_view == VIEW_DEVICE_BROWSER);
+}
+
+void render_stock_footer(void) {
+    if (!ui_footer_visible()) return;
+    fb_fill_rect(0,STOCK_FOOTER_Y,240,28,g_theme.pal.header);
+    if(!blit_png_file(14,294,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
+        fb_draw_rect(19,297,12,18,RGB_WHITE);
+    if (!blit_png_file(110,300,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
+        fb_draw_text_aa(113,296,"^",RGB_WHITE,&g_font_title);
+    if (!blit_png_file(204,294,24,24,"/opt/luadraws/appscommon/asset/footer/menu.png"))
+        for(int i=0;i<3;i++)fb_fill_rect(207,298+i*6,20,2,RGB_WHITE);
+}
+
+bool stock_footer_tap(int x,int y) {
+    if (!ui_footer_visible() || y < ui_content_bottom() || y >= FB_HEIGHT ||
+        x < 0 || x >= FB_WIDTH) return false;
+    if (footer_gesture_area(x, y)) {
+        if (!gestures_open()) show_notice(tr(STR_NO_GESTURES), 1500);
+    } else if (x < FB_WIDTH / 3) {
+        if (g_current_view == VIEW_DEVICE_BROWSER) stock_go_home();
+        else open_device_browser();
+    } else {
+        ui_menu_open();
+    }
+    return true;
+}
+
+/* Four-pixel digits plus a one-pixel gap: even 100% fits the 21px icon slot.
+ * Keep this independent of theme/list font scaling so link warnings retain their width. */
 static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
     static const uint8_t glyphs[][9] = {
         {14,17,17,17,17,17,17,17,14}, {4,12,4,4,4,4,4,4,14},
@@ -340,15 +423,20 @@ static ui_heading_t s_heading;
 static void draw_page_title(const header_layout_t *l, ui_view_t page);
 
 static void draw_header(ui_view_t page, bool sample) {
-    /* A single illuminated strip, with a stable baseline for all indicators. */
-    if (g_has_wallpaper) {
-        fb_wash(0, 36, g_theme.pal.status_bg, RGB_HEADER);
-        fb_light(25, -19, 185, 57, RGB_TEAL, 10);
+    bool footer = ui_footer_visible();
+    if (footer) {
+        fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
+    } else {
+        /* A single illuminated strip, with a stable baseline for all indicators. */
+        if (g_has_wallpaper) {
+            fb_wash(0, 36, g_theme.pal.status_bg, RGB_HEADER);
+            fb_light(25, -19, 185, 57, RGB_TEAL, 10);
+        }
+        uint16_t gear_col = g_menu_open ? RGB_TEAL : RGB_WHITE;
+        if (g_menu_open) fb_round(3, 3, HDR_GEAR_W - 6, 28, 3, RGB_CARD_SEL, RGB_CARD_SEL);
+        if (!blit_png_file(6, 6, 22, 22, "/opt/luadraws/appscommon/asset/footer/settings.png"))
+            fb_draw_cog(17, 17, gear_col);
     }
-    uint16_t gear_col = g_menu_open ? RGB_TEAL : RGB_WHITE;
-    if (g_menu_open) fb_round(3, 3, HDR_GEAR_W - 6, 28, 3, RGB_CARD_SEL, RGB_CARD_SEL);
-    if (!blit_png_file(6, 6, 22, 22, "/opt/luadraws/appscommon/asset/footer/settings.png"))
-        fb_draw_cog(17, 17, gear_col);
 
     if (sample) read_remote_battery();
     header_layout_t l;
@@ -397,7 +485,8 @@ static void draw_header(ui_view_t page, bool sample) {
     if (tm_info) strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
     fb_draw_text_aa(FB_WIDTH - 5 - fb_text_width_aa(time_str, hdr_font), l.clock_y, time_str, RGB_WHITE, hdr_font);
 
-    draw_page_title(&l, page);
+    if (ui_footer_visible()) render_footer_title(&l);
+    else draw_page_title(&l, page);
 }
 
 void render_header(void) {
@@ -405,11 +494,13 @@ void render_header(void) {
 }
 
 int ui_screen_btn_row_h(void) {
+    if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;
     return h < 40 ? 40 : h;
 }
 
 int ui_list_row_h(void) {
+    if (g_theme.footer_navigation) return STOCK_ROW_PITCH - LIST_ROW_GAP;
     /* At Large and XL leave room for a second line and keep a whole
      * number of device rows on screen. Normal retains seven rows. */
     int h = g_font_main.height * 2 + 3;
@@ -441,10 +532,9 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
         if (running) {
             list[n++] = VIEW_DEVICES;
             if (activity_numpad_enabled()) list[n++] = VIEW_NUMPAD;
-            if (activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
+            if (!g_theme.footer_navigation && activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
         }
-        list[n++] = VIEW_DEVICE_BROWSER;
-        list[n++] = VIEW_SETTINGS;
+        if(!g_theme.footer_navigation) { list[n++] = VIEW_DEVICE_BROWSER; list[n++] = VIEW_SETTINGS; }
     }
     if (out) {
         for (int i = 0; i < n && i < max; i++) out[i] = list[i];
@@ -453,7 +543,7 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
         ui_view_t target = g_current_view;
         if (target == VIEW_PAIRING) target = VIEW_SETTINGS;
         else if (target == VIEW_GESTURES) target = VIEW_DEVICES;
-        *cur_idx = 0;
+        *cur_idx = -1;
         for (int i = 0; i < n; i++) {
             if (list[i] == target) { *cur_idx = i; break; }
         }
@@ -693,8 +783,9 @@ void render_key_hint(void) {
     ui_clear_panel();
     ui_label(12, 42, 216, 40, tr(STR_KEY_HINT_TITLE), &g_font_title, RGB_TEAL, false);
     const remote_str_id_t hints[] = {STR_KEY_HINT_ACTIVITIES,
-        g_home_key_activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES,
-        STR_KEY_HINT_OFF, STR_KEY_HINT_MENU};
+        home_opens_activities() ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES,
+        STR_KEY_HINT_OFF,
+        g_theme.footer_navigation ? STR_ORIGINAL_MENU_HINT : STR_KEY_HINT_MENU};
     for (int i = 0; i < 4; i++) {
         int y = 82 + i * 45;
         const char *msg = tr(hints[i]);
@@ -971,6 +1062,7 @@ void render_frame(void) {
             default: break;
         }
 
+        render_stock_footer();
         if (ui_help_active()) render_help();
         if (ui_sleep_active()) render_sleep();
         if (g_menu_open) render_menu();

@@ -883,6 +883,8 @@ const nl: Catalog = {
     copied: 'Plek {from} gekopieerd naar plek {to}.',
     copied_without_settings:
       'Toetstoewijzingen van plek {from} gekopieerd naar plek {to}; plek {from} heeft geen opgeslagen instellingen.',
+    copy_empty:
+      'Niets gekopieerd. De bron heeft geen knoptoewijzingen die deze afstandsbediening kan gebruiken.',
     copy_failed: 'De Hub heeft de plek niet gekopieerd: {error}',
     picture_label: 'Toetsen van de afstandsbediening',
     live_hint: 'Druk op een toets van de afstandsbediening om hem hier te vinden.',
@@ -1125,6 +1127,18 @@ const nl: Catalog = {
     hold_auto_single: 'Zoals het commando (één druk)',
     hold_on: 'Altijd herhalen',
     hold_off: 'Nooit herhalen',
+    keypad_keys: 'Toetsen van het toetsenblok',
+    keypad_help:
+      'Elke toets stuurt de hier gewijzigde opdracht, anders wat de stap Knoppen van de activiteit voor de afstandsbedieningen koos, anders een opdracht die op naam is gevonden.',
+    key_saved: 'hier gewijzigd',
+    key_buttons_step: 'stap Knoppen',
+    key_found: 'op naam gevonden',
+    key_none: 'Geen opdracht',
+    key_reset: 'Standaard herstellen',
+    key_title: 'Toets: {key}',
+    key_shows: 'toont ‘{label}’',
+    key_label_hint:
+      'Leeg laat de toets zijn naam en pictogram zien zolang hij een van zijn eigen commando’s stuurt, anders de naam van het commando.',
   },
   unsaved: {
     title: 'Wijzigingen negeren?',
@@ -1466,6 +1480,7 @@ const nl: Catalog = {
     night_start: 'Nacht begint',
     night_end: 'Nacht eindigt',
     theme: 'Thema',
+    theme_on_remote: 'Ingesteld op de afstandsbediening',
     theme_classic: 'Klassiek',
     theme_dark: 'Donker',
     theme_light: 'Licht',
@@ -1784,10 +1799,7 @@ const nl: Catalog = {
     running: 'Actief',
     no_devices: 'Geen apparaten',
     steps: 'Stappen: {start} bij aan, {stop} bij uit',
-    steps_power_off: {
-      one: '{count} stap als alles uitgaat',
-      other: '{count} stappen als alles uitgaat',
-    },
+    steps_power_off: 'Stappen: {off} als alles uitgaat, {leave} bij het verlaten van Power Off',
     power_off: 'Power Off',
     power_off_detail: 'Schakelt alles uit',
     turn_off_all: 'Alles uitschakelen',
@@ -2065,7 +2077,8 @@ const nl: Catalog = {
       'Stappen die worden verstuurd nadat de apparaten aan zijn, en voordat ze uitgaan.',
     review_question: 'Klaar om op te slaan?',
     review_help: 'Dit slaat de Hub op. Kies een regel om hem te wijzigen.',
-    power_off_help: 'Deze stappen lopen telkens als alles uitgaat.',
+    power_off_help:
+      'Stappen die de Hub uitvoert als alles uitgaat, en als een activiteit vanuit Power Off start.',
     next: 'Volgende: {step}',
     save: 'Activiteit opslaan',
     name: 'Naam',
@@ -2102,6 +2115,12 @@ const nl: Catalog = {
     turn_on_steps: 'Aanzetten',
     turn_off_steps: 'Uitschakelen',
     power_off_steps: 'Stappen bij alles uit',
+    power_off_enter_steps: 'Als alles uitgaat',
+    power_off_enter_help:
+      'Deze stappen lopen telkens als alles uitgaat, nadat de Hub de apparaten van de lopende activiteit heeft uitgezet.',
+    power_off_leave_steps: 'Bij het verlaten van Power Off',
+    power_off_leave_help:
+      'Deze stappen lopen één keer als je een activiteit vanuit Power Off start, voordat de Hub de apparaten ervan aanzet en de eigen stappen verstuurt. Gebruik ze om aan te zetten wat elke activiteit nodig heeft, zoals een slimme stekker, de tv of de receiver.',
     turn_on_help: 'Verstuurd nadat de Hub de apparaten heeft aangezet.',
     turn_off_help: 'Verstuurd voordat de Hub de apparaten uitschakelt.',
     test_live: 'Live testen',

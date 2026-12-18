@@ -8,16 +8,18 @@
   import { commandMissing } from '../sequence';
   import type { LiveTest } from './live-test.svelte';
   import SequenceList from './SequenceList.svelte';
+  import { sequenceTexts, type SequenceId } from './steps';
 
   /**
    * The turn-on and turn-off steps (docs/UI_INVENTORY.md 6.07, 6.10): what the Hub sends after
-   * it powered the devices on, and before it powers them off. Each can be tried on the devices
-   * as it is edited (6.13).
+   * it powered the devices on, and before it powers them off; for Power Off, when everything turns
+   * off and when an activity starts from it. Each can be tried on the devices as it is edited
+   * (6.13).
    */
   interface Props {
     draft: ActivityDraft;
     devices: Device[];
-    /** Power Off has one sequence, the steps run when everything turns off. */
+    /** Power Off's sequences run when everything turns off, and when an activity starts. */
     powerOff: boolean;
     liveTest: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
   }
@@ -26,7 +28,8 @@
 
   const tabsId = 'sequences';
   const panelId = `${tabsId}-panel`;
-  let selected = $state<'start' | 'stop'>('start');
+  let selected = $state<SequenceId>('start');
+  const texts = $derived(sequenceTexts(powerOff));
 
   // The activity's own devices first, in power-on order, then every other one.
   const choices = $derived([
@@ -35,46 +38,27 @@
   ]);
 </script>
 
-{#if powerOff}
-  <SequenceList
-    label={t('activity_editor.power_off_steps')}
-    bind:steps={draft.startSequence}
-    devices={choices}
-  />
-  {@render test(draft.startSequence)}
-{:else}
-  <SegmentedTabs
-    id={tabsId}
-    label={t('activity_editor.sequences')}
-    segments={[
-      { id: 'start', label: t('activity_editor.turn_on_steps') },
-      { id: 'stop', label: t('activity_editor.turn_off_steps') },
-    ]}
-    {selected}
-    onselect={(id) => (selected = id as 'start' | 'stop')}
-    panelId={() => panelId}
-  />
-  <div class="panel" role="tabpanel" id={panelId} aria-labelledby={segmentTabId(tabsId, selected)}>
-    <p class="help">
-      {t(selected === 'start' ? 'activity_editor.turn_on_help' : 'activity_editor.turn_off_help')}
-    </p>
-    {#if selected === 'start'}
-      <SequenceList
-        label={t('activity_editor.turn_on_steps')}
-        bind:steps={draft.startSequence}
-        devices={choices}
-      />
-      {@render test(draft.startSequence)}
-    {:else}
-      <SequenceList
-        label={t('activity_editor.turn_off_steps')}
-        bind:steps={draft.stopSequence}
-        devices={choices}
-      />
-      {@render test(draft.stopSequence)}
-    {/if}
-  </div>
-{/if}
+<SegmentedTabs
+  id={tabsId}
+  label={t(powerOff ? 'activity_editor.power_off_steps' : 'activity_editor.sequences')}
+  segments={[
+    { id: 'start', label: t(texts.start.label) },
+    { id: 'stop', label: t(texts.stop.label) },
+  ]}
+  {selected}
+  onselect={(id) => (selected = id as SequenceId)}
+  panelId={() => panelId}
+/>
+<div class="panel" role="tabpanel" id={panelId} aria-labelledby={segmentTabId(tabsId, selected)}>
+  <p class="help">{t(texts[selected].help)}</p>
+  {#if selected === 'start'}
+    <SequenceList label={t(texts.start.label)} bind:steps={draft.startSequence} devices={choices} />
+    {@render test(draft.startSequence)}
+  {:else}
+    <SequenceList label={t(texts.stop.label)} bind:steps={draft.stopSequence} devices={choices} />
+    {@render test(draft.stopSequence)}
+  {/if}
+</div>
 
 {#snippet test(steps: ActivityStep[])}
   {@const incomplete = steps.some(commandMissing)}

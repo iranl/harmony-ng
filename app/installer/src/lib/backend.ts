@@ -1,7 +1,7 @@
 /**
- * The app's backend (src-tauri) as the UI sees it: the events of `install_hub.py --json`
- * (contract version 1, docs/INSTALL_HUB_EVENTS.md and src-tauri/src/contract.rs) and the commands
- * that run it.
+ * The app's backend (src-tauri) as the UI sees it: the events of `install_hub.py --json` and
+ * `install_remote.py --json` (contract version 1, docs/INSTALL_HUB_EVENTS.md and
+ * src-tauri/src/contract.rs) and the commands that run them.
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -11,6 +11,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 /** The install steps, in the order the installer runs them. */
 export const STEP_IDS = [
   'detect',
+  'network',
   'wifi',
   'root',
   'backup',
@@ -19,19 +20,49 @@ export const STEP_IDS = [
   'verify',
 ] as const;
 export type StepId = (typeof STEP_IDS)[number];
+
+/** What the window installs: a Hub (install_hub.py) or a screen remote (install_remote.py). */
+export type Device = 'hub' | 'remote';
+
+/** The steps of each device's installer, in order: the remote's USB network, the Hub's Wi-Fi. */
+export const DEVICE_STEPS: Readonly<Record<Device, readonly StepId[]>> = {
+  hub: STEP_IDS.filter((id) => id !== 'network'),
+  remote: STEP_IDS.filter((id) => id !== 'wifi'),
+};
 export type StepStatus = 'start' | 'progress' | 'done' | 'skipped' | 'failed';
 
-export interface StepEvent {
+/** A message key and its params; a param can be a message itself. */
+export interface Message {
+  key: string;
+  params?: Params;
+}
+
+/**
+ * The params of a message key. As they come from the installer, unchecked: a param the window
+ * cannot use makes it show the installer's English.
+ */
+export type Params = Readonly<Record<string, unknown>>;
+
+/** A text the installer sends in English, with the message key the window translates it by. */
+export interface ScriptText {
+  message: string;
+  key?: string;
+  params?: Params;
+}
+
+export interface StepEvent extends ScriptText {
   type: 'step';
   id: StepId;
   status: StepStatus;
-  message: string;
   percent?: number;
 }
 
 export interface Choice {
   value: string;
   label: string;
+  key?: string;
+  /** The params of `key`: a Hub found on the network names its name and address. */
+  params?: Params;
 }
 
 export type PromptKind = 'text' | 'secret' | 'choice' | 'confirm';
@@ -41,14 +72,20 @@ export interface PromptEvent {
   id: string;
   kind: PromptKind;
   label: string;
+  /** None for a tool's question the installer does not know: its own words are shown. */
+  key?: string;
+  params?: Params;
   choices?: Choice[];
   /** The answer offered first: a boolean for `confirm`, text for `text` and `choice`; never for `secret`. */
   default?: string | boolean;
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-/** A tool's own output, a USB, SSH or HTTP request sent, or a Hub reply. */
-export type LogSource = 'tool' | 'usb' | 'ssh' | 'hub' | 'http';
+/**
+ * A tool's own output, a USB, SSH or HTTP request sent, the mDNS and SSDP questions, or a reply of
+ * the Hub or the remote.
+ */
+export type LogSource = 'tool' | 'usb' | 'ssh' | 'hub' | 'http' | 'lan' | 'remote';
 
 export interface LogEvent {
   type: 'log';
@@ -57,22 +94,37 @@ export interface LogEvent {
   message: string;
 }
 
-export interface ResultError {
+export interface ResultError extends ScriptText {
   step: StepId;
   code: string;
-  message: string;
   hint?: string;
+  hint_key?: string;
+  hint_params?: Params;
 }
 
 export interface ResultEvent {
   type: 'result';
   status: 'ok' | 'failed' | 'cancelled';
   hub?: { address: string; web_ui?: string };
+  /** Only with `ok`, from install_remote.py: its remote_ui's version, and whether it is paired. */
+  remote?: { address: string; version?: string; paired: boolean };
   backup?: string;
   error?: ResultError;
 }
 
 export type InstallEvent = StepEvent | PromptEvent | LogEvent | ResultEvent;
+
+/**
+ * A Hub that answered on the network (`install_hub.py --discover`): Harmony-NG (`ng`, updated over
+ * the network) or the stock firmware (`stock`, installed at its address). Its name and version come
+ * from the network: they are shown as text.
+ */
+export interface FoundHub {
+  kind: 'ng' | 'stock';
+  address: string;
+  name: string;
+  version?: string;
+}
 
 export type FailureCode = 'invalid_line' | 'unsupported_version' | 'no_result';
 
@@ -85,7 +137,8 @@ export type Output =
 export type Reply = { id: string; value: string | boolean } | { id: string; cancel: true };
 
 export type PythonStatus =
-  | { status: 'found'; version: string }
+  /** `bundled`: the archive's own Python, nothing the computer must have. */
+  | { status: 'found'; version: string; bundled: boolean }
   | { status: 'missing' }
   | { status: 'too_old'; version: string };
 
@@ -108,18 +161,27 @@ export type CommandError =
   | { code: 'no_log' }
   | { code: 'write'; detail: string };
 
-/** What a run is started with. */
-export interface StartOptions {
-  /** The address an earlier result named, so the new run inspects that Hub and resumes. */
-  hubIp: string | null;
-  /** A second-hand Hub: the deploy leaves the previous owner's devices and activities out. */
-  startFresh: boolean;
-}
+/** What a run is started with: the device, and the Hub's options. */
+export type StartOptions =
+  | {
+      device: 'hub';
+      /** The address an earlier result named, so the new run inspects that Hub and resumes. */
+      hubIp: string | null;
+      /** A second-hand Hub: the deploy leaves the previous owner's devices and activities out. */
+      startFresh: boolean;
+    }
+  /** install_remote.py, beside install_hub.py: every remote answers at the same address. */
+  | { device: 'remote' };
 
 /** Everything the UI asks of the backend; tests give their own. */
 export interface Backend {
   setup(): Promise<Setup>;
+  /** Runs `script` (install_hub.py), or for a remote the install_remote.py of its bundle. */
   start(script: string, options: StartOptions, onOutput: (output: Output) => void): Promise<void>;
+  /** The Hubs on the network, as `script` finds them in a few seconds; it changes nothing. */
+  discover(script: string): Promise<FoundHub[]>;
+  /** Whether a Harmony Hub is on USB, as the install_remote.py beside `script` sees it; read-only. */
+  usbState(script: string): Promise<boolean>;
   answer(reply: Reply): Promise<void>;
   cancel(): Promise<void>;
   exportLog(path: string): Promise<void>;
@@ -147,6 +209,8 @@ export const tauriBackend: Backend = {
     const onOutputChannel = new Channel<Output>(onOutput);
     return invoke('start', { script, options, onOutput: onOutputChannel });
   },
+  discover: (script) => invoke<FoundHub[]>('discover', { script }),
+  usbState: (script) => invoke<boolean>('usb_state', { script }),
   answer: (reply) => invoke('answer', { reply }),
   cancel: () => invoke('cancel'),
   exportLog: (path) => invoke('export_log', { path }),

@@ -301,6 +301,8 @@ export default {
     "control": "Télécommande",
     "copy_button_mappings": "Copier les mappages de boutons",
     "copy_mappings": "Copier les mappages",
+    "setup_empty_map": "Aucune touche attribuée. Vous pouvez les copier depuis un autre emplacement.",
+    "empty_map_source": "Cet emplacement ne contient aucune touche à copier. Rien n’a été copié.",
     "copy_mappings_btn": "📋 Copier les mappages",
     "copy_mappings_confirm": "Copier tous les mappages de touches d'activités et d'appareils de l'emplacement {other} vers l'emplacement {cur} ? Tous les mappages existants sur l'emplacement {cur} seront écrasés.",
     "copy_token_once_warn": "Copiez ce jeton maintenant. Vous ne pourrez plus le revoir !",
