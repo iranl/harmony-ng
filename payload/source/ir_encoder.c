@@ -377,15 +377,17 @@ static int proto_def_has_toggle(const ir_proto_def_t *p) {
 
 /* Protocols the hand-written encoders below were written and checked for. A protocol of the
  * table that is not one of them goes to the table even if its name contains one of theirs
- * ("Toshiba 32 Bit 2", "NEC 48 Bit", "Sony HF 40 Bit"); a name the table does not hold
+ * ("NEC 48 Bit", "Sony HF 40 Bit"); a name the table does not hold
  * ("NEC1", "Philips RC5 13 Bit") still reaches them by the patterns they match. */
 static int is_hand_protocol(const char *proto) {
     /* Sharp 15 Bit 2, Roku 32 Bit 1, Philips RC5Ex and SIRC other than 12/15/20 bits go to the
      * table: it matches the archive's rendering for them, the hand encoders did not (and RC5Ex
-     * gets its toggle bit there) */
+     * gets its toggle bit there). Toshiba 32 Bit and Samsung 16 and 20 Bit go there too: the
+     * table plays every token of a group, as stock does ("(0x77E1C080_Repeat_Repeat...)", two
+     * "0x.._1x.." pairs), where their hand encoders sent the first one alone */
     static const char *const names[] = {
-        "Sharp 48 Bit 2", "GoVideoO1 32 Bit", "Saitek 11 Bit", "Samsung 16 and 20 Bit",
-        "Toshiba 32 Bit", "Cambridge 32 Bit Dual", "Philips RC5 13 Bit Toggle",
+        "Sharp 48 Bit 2", "GoVideoO1 32 Bit", "Saitek 11 Bit", "Cambridge 32 Bit Dual",
+        "Philips RC5 13 Bit Toggle",
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         if (strcasecmp(proto, names[i]) == 0) return 1;
@@ -616,13 +618,15 @@ static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, cons
     return rc;
 }
 
-/* Protocols the NEC encoder below is meant for. "Toshiba 32 Bit" is what the IR
- * database import (irdb.js) writes for NEC, Samsung32 and Pioneer codes. */
+/* Maximum data length of the hand-written encoders below. */
 #define IR_HEX_MAX_CHARS 120
 /* A keycode group of the table path: one token per frame, and stock plays long lists (30
  * Logitech 24 Bit tokens are about 300 characters) */
 #define IR_GROUP_MAX_CHARS 1024
 
+/* Protocols the hand-written NEC encoder below is meant for: a name with "NEC" in it that the
+ * table does not hold (is_hand_protocol). Toshiba 32 Bit, which irdb.js writes for NEC, Samsung32
+ * and Pioneer codes, goes to the table. */
 static int is_nec_family(const char *proto) {
     for (const char *p = proto; p[0] && p[1] && p[2]; p++) {
         if (toupper((unsigned char)p[0]) == 'N' && toupper((unsigned char)p[1]) == 'E' &&
@@ -630,7 +634,7 @@ static int is_nec_family(const char *proto) {
             return 1;
         }
     }
-    return strcasecmp(proto, "Toshiba 32 Bit") == 0;
+    return 0;
 }
 
 /* The Harmony raw string F<carrier hex>P<mark us hex>S<space us hex>... in both directions:
@@ -956,43 +960,6 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
             timings_add(timings, &timing_count, 1, ((val >> b) & 1) ? 1200 : 600);
         }
         timings_pad_to(timings, &timing_count, 0, 45000);
-    } else if (strstr(proto, "Samsung 16 and 20 Bit")) {
-        /* Samsung soundbars ("0x<16 bits>_1x<20 bits>"): a 16-bit segment with a header,
-         * then a 20-bit segment, both MSB first with a long space for 1 */
-        carrier_hz = 38000;
-        char *sep = NULL;
-        unsigned long first = strtoul(hex, &sep, 16);
-        if (*sep != '_' || !(sep = strchr(sep, 'x'))) return -3;
-        unsigned long second = strtoul(sep + 1, NULL, 16);
-        timings_add(timings, &timing_count, 1, 4500);
-        timings_add(timings, &timing_count, 0, 4480);
-        for (int b = 15; b >= 0; b--) {
-            timings_add(timings, &timing_count, 1, 495);
-            timings_add(timings, &timing_count, 0, ((first >> b) & 1) ? 1495 : 500);
-        }
-        timings_add(timings, &timing_count, 1, 495);
-        timings_add(timings, &timing_count, 0, 4495);
-        for (int b = 19; b >= 0; b--) {
-            timings_add(timings, &timing_count, 1, 495);
-            timings_add(timings, &timing_count, 0, ((second >> b) & 1) ? 1495 : 500);
-        }
-        timings_add(timings, &timing_count, 1, 495);
-        timings_add(timings, &timing_count, 0, 57500);
-    } else if (strstr(proto, "Toshiba 32 Bit")) {
-        /* NEC framing, with the keycode's bits in send order (MSB first): one frame
-         * padded to 107.87 ms, then the short repeat code while the key is held */
-        carrier_hz = 38000;
-        unsigned long val = strtoul(hex, NULL, 16);
-        timings_add(timings, &timing_count, 1, 8990);
-        timings_add(timings, &timing_count, 0, 4490);
-        for (int b = 31; b >= 0; b--) {
-            timings_add(timings, &timing_count, 1, 568);
-            timings_add(timings, &timing_count, 0, ((val >> b) & 1) ? 1662 : 552);
-        }
-        timings_add(timings, &timing_count, 1, 568);
-        timings_pad_to(timings, &timing_count, 0, 107870);
-        const uint32_t repeat[] = { 8990, 2230, 568, 96077 };
-        return ir_encode_sequences(carrier_hz, timings, timing_count, repeat, 4, parsed_repeats, out_buf, out_len);
     } else if (strstr(proto, "Cambridge 32 Bit Dual")) {
         /* Two 32-bit frames ("0x<first>_0x<second>") sent once per press, MSB first
          * with a long space for 0, then a short repeat code while the key is held */
