@@ -29,6 +29,7 @@ static uint8_t hci_event_gattservice_meta_get_subevent_code(const uint8_t *p) { 
 static uint8_t gattservice_subevent_hid_service_connected_get_status(const uint8_t *p) { (void)p; return 0; }
 static const uint8_t *gattservice_subevent_hid_report_get_report(const uint8_t *p) { return p; }
 static uint16_t gattservice_subevent_hid_report_get_report_len(const uint8_t *p) { (void)p; return 0; }
+void bt_listen_remote_ready(void) {}
 #include "../payload/source/hub_btstack/bt_remote.c"
 
 static int s_fail;
