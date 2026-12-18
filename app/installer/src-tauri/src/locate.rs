@@ -144,7 +144,7 @@ pub fn path_with(path: Option<&OsStr>, folder: &Path) -> OsString {
         .flatten()
         .collect();
     folders.push(folder.to_path_buf());
-    // A folder with the separator in its name cannot be in PATH: PATH then stays as it is.
+    // A folder PATH cannot hold (the separator in its name, a '"' on Windows): PATH stays as it is.
     std::env::join_paths(folders)
         .unwrap_or_else(|_| path.map(OsStr::to_os_string).unwrap_or_default())
 }
@@ -394,8 +394,9 @@ mod tests {
 
     #[test]
     fn a_folder_that_cannot_be_in_path_leaves_it_as_it_is() {
-        let separator = if cfg!(windows) { ";" } else { ":" };
-        let odd = PathBuf::from(format!("/odd{separator}folder/openssh"));
+        // What join_paths refuses: the separator elsewhere; Windows quotes a ";" but not a '"'.
+        let refused = if cfg!(windows) { "\"" } else { ":" };
+        let odd = PathBuf::from(format!("/odd{refused}folder/openssh"));
         let system = OsString::from("/usr/bin");
         assert_eq!(path_with(Some(&system), &odd), system);
         assert_eq!(path_with(None, &odd), OsString::new());
