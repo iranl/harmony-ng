@@ -1,0 +1,14 @@
+{
+  "name": "Original Dusk",
+  "layout": "list",
+  "navigation": "footer",
+  "rows": "flat",
+  "keypad": "telephone",
+  "wallpaper": "wallpaper.png",
+  "palette": {
+    "status_bg": "#19162f",
+    "header": "#19162f",
+    "divider": "#593b52",
+    "icon_well_sel": "#502e70"
+  }
+}
