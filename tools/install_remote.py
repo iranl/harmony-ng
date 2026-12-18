@@ -10,8 +10,8 @@ Runs the existing remote tools one after the other, each as it runs on its own:
            driver, the driver is installed (setup_remote_driver.ps1, as administrator) when the user
            agrees; a remote set up before #745 is restarted with the cable plugged in
   root     remote/setup_remote.py (stock remote only): root SSH, and the backup of its original files
-  backup   that backup, checked (setup_remote.py --backup when it is missing). Nothing more is written
-           to the remote before this step is done
+  backup   that backup, checked (setup_remote.py --backup when it is missing, and always for a stock
+           remote opened before). Nothing more is written to the remote before this step is done
   kernel6  tools/install_remote_kernel6.py: the switch to the Linux 6.18 system on the stock kernel
            (deploy_remote.py first installs the BusyBox and scripts the switch needs there), the
            update on 6.18
@@ -108,6 +108,13 @@ def hub_on_usb() -> bool:
     return usb_state.probe_tcp(HUB_USB_NETWORK, 22)
 
 
+def driver_command(script: pathlib.PurePath) -> str:
+    """The PowerShell that runs script elevated and exits with its exit code. The argument list is a
+    single-quoted PowerShell string: a ' in the path (C:\\Users\\O'Neil) is doubled."""
+    args = f'-NoProfile -ExecutionPolicy Bypass -File "{script}" -NonInteractive'.replace("'", "''")
+    return f"$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList '{args}'; exit $p.ExitCode"
+
+
 def release_version() -> str | None:
     try:
         return VERSION.read_text(encoding="utf-8").strip() or None
@@ -176,9 +183,9 @@ class Installer(ToolSteps):
         return found
 
     def install_driver(self) -> bool:
-        """Whether setup_remote_driver.ps1 ran, elevated (Windows asks the user for administrator rights)"""
-        command = (f"Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "
-                   f"'-NoProfile -ExecutionPolicy Bypass -File \"{DRIVER}\" -NonInteractive'")
+        """Whether setup_remote_driver.ps1 ran elevated and succeeded (Windows asks the user for
+        administrator rights)"""
+        command = driver_command(DRIVER)
         self.ui.debug("tool", f"$ powershell.exe -Command {command}")
         try:
             res = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
@@ -387,18 +394,15 @@ class Installer(ToolSteps):
         self.ui.step("root", "done", text("root.done", "Root SSH works at {ip}", ip=REMOTE_IP))
 
     def step_backup(self) -> None:
-        earlier = earlier_backup(self.folder, EARLIER_BACKUPS)
         if not self.stock:
-            if not earlier:
+            if not earlier_backup(self.folder, EARLIER_BACKUPS):
                 self.ui.log("warn", f"No backup of a remote in {self.folder}: a return to the original firmware "
                                     "needs the one taken when the remote was opened.")
             self.ui.step("backup", "skipped", text("backup.remote_system", "The remote already runs the Linux 6.18 "
                                                    "system"))
             return
-        if self.method == "ssh" and earlier:   # opened before: its files may not be original any more
-            self.backup = earlier
-            self.ui.step("backup", "skipped", text("backup.earlier", "Taken before: {path}", path=earlier))
-            return
+        # Every remote's backups share one folder, so one taken before may be another remote's: a stock
+        # remote opened before gets a backup of its own now, before anything more is written to it
         self.ui.step("backup", "start", text("backup.remote_saving", "Backup of the remote's /data, /opt/luadraws "
                                              "and /etc"))
         self.backup = new_backup(self.folder, REMOTE_BACKUP, self.backups_before)

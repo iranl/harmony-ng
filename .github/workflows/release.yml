@@ -558,6 +558,11 @@ jobs:
               mkdir -p staging_remote/kernel6
               cp -rf artifacts/kernel6-remote-images/* staging_remote/kernel6/
               cp -f tools/install_kernel6.py tools/install_remote_kernel6.py tools/rollback_remote_kernel6.py tools/install_remote.py tools/install_core.py staging_remote/tools/
+            else
+              # without the 6.18 images the remote bundle installs nothing, and the installer app's
+              # remote screen (install_remote.py) would have no script: no release like that
+              echo "::error::artifacts/kernel6-remote-images is missing: the remote bundle needs the Linux 6.18 system"
+              exit 1
             fi
             # the udev rule for USB access on Linux (docs/FIRST_INSTALL_HUB.md)
             mkdir -p staging_remote/tools/udev

@@ -352,13 +352,26 @@ class Kinds(Base):
         self.assertEqual(self.error(), ("kernel6_required", "kernel6"))
         self.assertEqual(self.tools(), ["setup_remote.py"])
 
-    def test_opened_stock_remote_keeps_its_earlier_backup(self):
+    def test_opened_stock_remote_gets_a_backup_of_its_own(self):
+        """The backups of every remote share one folder: the one there (another remote's) is not this one's"""
         self.remote.opened(STOCK_REL)
-        self.remote.write_backup()
+        self.remote.write_backup()   # remote A's
         self.run_json(answers=SWITCH)
-        self.assertEqual(self.tools(), STOCK_TOOLS[1:])
-        self.assertEqual(self.final_status()["backup"], "skipped")
-        self.assertTrue(self.result["backup"].endswith("remote_backup_0000.tar"))
+        self.assertEqual(self.tools(), ["setup_remote.py --backup", *STOCK_TOOLS[1:]])
+        self.assertEqual(self.final_status()["backup"], "done")
+        self.assertTrue(self.result["backup"].endswith("remote_backup_0001.tar"), "B's, not A's")
+        backup_done = next(i for i, t in enumerate(self.timeline)
+                           if t[0] == "event" and t[1].get("id") == "backup" and t[1].get("status") == "done")
+        self.assertTrue(all(i > backup_done for i, t in enumerate(self.timeline)
+                            if t[0] == "tool" and t[1] != "setup_remote.py"), "nothing written before it")
+
+    def test_opened_stock_remote_whose_backup_fails_stops(self):
+        self.remote.opened(STOCK_REL)
+        self.remote.write_backup()   # another remote's
+        self.remote.backup_works = False
+        self.run_json(answers=SWITCH)
+        self.assertEqual(self.error(), ("backup_failed", "backup"))
+        self.assertEqual(self.tools(), ["setup_remote.py --backup"])
 
     def test_opened_stock_remote_without_a_backup_takes_one(self):
         self.remote.opened(STOCK_REL)
@@ -579,6 +592,7 @@ class Detect(Base):
                 self.run_json("--yes", answers=[{"id": "driver", "value": answer}])
                 self.assertEqual(self.error(), ("usb_driver", "network"))
                 self.assertEqual(self.inst.driver_runs, int(answer), "installed only when the user agrees")
+                self.assertEqual(self.clock[0], 0, "a refused or failed install stops at once")
 
     def test_windows_driver_that_brings_no_network(self):
         self.remote.states = [self.remote.usb(UsbMode.DRIVER_ERROR)]
@@ -780,6 +794,23 @@ class Packaging(unittest.TestCase):
             self.assertIn(f"tools/{module}.py", shipped["staging_remote/tools/"], module)
         self.assertIn("tools/install_core.py", shipped["staging_hub/tools/"])
         self.assertIn("> staging_remote/VERSION", text, "the version install_remote.py reports")
+
+
+class Driver(unittest.TestCase):
+    def test_runs_elevated_and_exits_with_the_script_s_code(self):
+        command = ir.driver_command(pathlib.PureWindowsPath(r"C:\Users\O'Neil\hng\tools\setup_remote_driver.ps1"))
+        self.assertEqual(command, "$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "
+                                  "'-NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\O''Neil\\hng\\tools\\"
+                                  "setup_remote_driver.ps1\" -NonInteractive'; exit $p.ExitCode")
+
+    def test_a_failed_install_is_reported(self):
+        inst = ir.Installer(ir.Ui(True, out=io.StringIO(), err=io.StringIO()), ir.parse_args([]))
+        for rc, want in ((0, True), (1, False)):
+            with mock.patch.object(ir.subprocess, "run", return_value=subprocess.CompletedProcess([], rc, "", "")) as run:
+                self.assertEqual(inst.install_driver(), want)
+            self.assertEqual(run.call_args.args[0][:3], ["powershell.exe", "-NoProfile", "-Command"])
+        with mock.patch.object(ir.subprocess, "run", side_effect=FileNotFoundError("powershell.exe")):
+            self.assertFalse(inst.install_driver())
 
 
 class UsbState(unittest.TestCase):

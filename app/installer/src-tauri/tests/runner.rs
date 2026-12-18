@@ -254,6 +254,8 @@ fn reports_a_failed_remote_step_with_its_hint() {
     );
 }
 
+/// As for the Hub: on Windows, Cancel ends the process tree at once, so no result is written.
+#[cfg(unix)]
 #[test]
 fn cancel_stops_a_remote_install_with_its_own_result() {
     let fake = start_with("interrupted", &StartOptions::Remote);
