@@ -141,12 +141,13 @@ jobs:
         env:
           FROM_RELEASE: ${{ inputs.payload-artifact }}
         run: |
-          mkdir payload
+          # not ./payload: the repository's Hub sources are there
+          mkdir "$RUNNER_TEMP/payload"
           if [ -n "$FROM_RELEASE" ]; then
-            tar -xf "$RUNNER_TEMP/payload-artifact/installer-payload.tar" -C payload
+            tar -xf "$RUNNER_TEMP/payload-artifact/installer-payload.tar" -C "$RUNNER_TEMP/payload"
           else
             # no release bundle outside a release: the repository's scripts stand in for it
-            git archive HEAD tools remote | tar -x -C payload
+            git archive HEAD tools remote | tar -x -C "$RUNNER_TEMP/payload"
           fi
       - name: Pack the portable archive
         shell: bash
@@ -158,7 +159,7 @@ jobs:
           apps=( ${{ matrix.app }} )
           [ "${#apps[@]}" -eq 1 ] && [ -e "${apps[0]}" ] || { echo "::error::no single app at ${{ matrix.app }}: ${apps[*]}"; exit 1; }
           python scripts/package_installer.py build --target ${{ matrix.target }} --label "$label" \
-            --app "${apps[0]}" --payload payload --out dist --cache "$RUNNER_TEMP/python"
+            --app "${apps[0]}" --payload "$RUNNER_TEMP/payload" --out dist --cache "$RUNNER_TEMP/python"
       - name: Start both scripts from the archive
         shell: bash
         run: python scripts/package_installer.py check dist/harmony-ng-installer-* --target ${{ matrix.target }}
