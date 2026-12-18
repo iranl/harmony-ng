@@ -253,7 +253,8 @@
     if (!draft) return;
     const now = keys[role];
     const built = savedKey(button, inventory)?.binding;
-    const relabelled = (button.label ?? '') !== (opened.label ?? '');
+    // The form trims its label: a stored one with spaces around it is the same label.
+    const relabelled = (button.label ?? '') !== (opened.label?.trim() ?? '');
     if (now && built && sameCommand(built, now) && !relabelled) return;
     const next = withKey(draft, slot, asKey(button, role), slots.includes(slot));
     if (next) draft = next;

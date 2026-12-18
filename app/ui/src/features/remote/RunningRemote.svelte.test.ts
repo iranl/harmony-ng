@@ -1184,6 +1184,33 @@ describe('the on-screen buttons editor', () => {
       expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
     });
 
+    it('leaves a saved key as it was when its label only had spaces around it', async () => {
+      const scope = activityDevices(movieActivity, devices);
+      const grid = defaultGrid(scope, bindKeys(scope));
+      // As the legacy slot editor could store it.
+      grid[15] = {
+        deviceId: tv.id,
+        command: 'VolumeDown',
+        label: ' Softer ',
+        keypadKey: 'volumeDown',
+      };
+      const { user } = await openEditor({ ok: true, layouts: { activity_1101: { grid } } }, true, {
+        devices,
+      });
+
+      await user.click(within(keys()).getByRole('button', { name: /^Volume down/ }));
+      await user.click(
+        within(screen.getByRole('dialog', { name: 'Key: Volume down' })).getByRole('button', {
+          name: 'Save',
+        }),
+      );
+
+      expect(keyRow('Volume down')).toBe(
+        'Volume down Living Room TV › VolumeDown · shows “Softer” · changed here',
+      );
+      expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+    });
+
     it('saves a key given a caption only, and takes the caption off again', async () => {
       const { user } = await openEditor({ ok: true, layouts: {} }, true, { devices, maps });
       await vi.waitFor(() =>
