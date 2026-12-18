@@ -67,7 +67,8 @@ static const char *keyboard_key_name(uint8_t k) {
         case 0x21: return "4"; case 0x22: return "5"; case 0x23: return "6";
         case 0x24: return "7"; case 0x25: return "8"; case 0x26: return "9";
         case 0x27: return "0";
-        /* the BuzzTV BT-350's keys, F1 to F14 by its labels, and its PG keys */
+        /* F1 to F14 and the PG keys, named by the BuzzTV BT-350's labels. Other keyboard remotes
+         * share these names: another remote's F7 is "info", its F11 "red". */
         case 0x3A: return "faves";    /* F1 */
         case 0x3B: return "category"; /* F2 */
         case 0x3C: return "server";   /* F3 */
