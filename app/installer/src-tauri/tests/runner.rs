@@ -6,12 +6,12 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use hng_installer::contract::{
-    AnswerValue, Event, LogLevel, LogSource, PromptEvent, PromptKind, Reply, ReplyError,
-    ResultEvent, ResultStatus, StepId, StepStatus,
+    AnswerValue, Event, HubEvent, HubKind, LogLevel, LogSource, PromptEvent, PromptKind, Reply,
+    ReplyError, ResultEvent, ResultStatus, StepId, StepStatus,
 };
 use hng_installer::locate::{ask_version, Python};
 use hng_installer::runner::{
-    FailureCode, Installer, Launch, Output, ProcessInstaller, Run, StartOptions,
+    discover, FailureCode, Installer, Launch, Output, ProcessInstaller, Run, StartOptions,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -675,4 +675,76 @@ fn reports_an_error_code_it_has_never_seen() {
         error.hint.as_deref(),
         Some("Install OpenSSH, then run the install again.")
     );
+}
+
+/// `--discover` of the fake with the Hubs of `discovery`, given `timeout`.
+fn discover_with(discovery: &str, timeout: Duration) -> Vec<HubEvent> {
+    let mut launch = Launch::discover(&python(), &fake_script());
+    launch.args.extend(["--discovery".into(), discovery.into()]);
+    discover(&launch, timeout).expect("the fake starts")
+}
+
+fn hub(kind: HubKind, address: &str, name: &str, version: Option<&str>) -> HubEvent {
+    HubEvent {
+        kind,
+        address: address.into(),
+        name: name.into(),
+        version: version.map(Into::into),
+    }
+}
+
+#[test]
+fn discover_names_the_hubs_in_the_scripts_order() {
+    assert_eq!(
+        discover_with("several", TIMEOUT),
+        [
+            hub(HubKind::Ng, "192.0.2.11", "Bedroom", Some("4.0.0")),
+            hub(HubKind::Ng, "192.0.2.10", "Living Room", Some("4.1.0")),
+            hub(
+                HubKind::Stock,
+                "192.0.2.20",
+                "Harmony Hub",
+                Some("4.15.600")
+            ),
+        ]
+    );
+    assert_eq!(
+        discover_with("no_version", TIMEOUT),
+        [
+            hub(HubKind::Ng, "192.0.2.10", "Living Room", None),
+            hub(HubKind::Stock, "192.0.2.20", "Harmony Hub", None),
+        ]
+    );
+    assert_eq!(discover_with("none", TIMEOUT), []);
+}
+
+#[test]
+fn discover_passes_over_lines_that_are_not_hub_events() {
+    assert_eq!(
+        discover_with("bad_lines", TIMEOUT),
+        [hub(HubKind::Ng, "192.0.2.10", "Living Room", Some("4.1.0"))],
+        "a log, a line that is not JSON, a Hub of an unknown kind"
+    );
+}
+
+#[test]
+fn discover_kills_a_search_that_hangs_and_keeps_what_it_found() {
+    let started = Instant::now();
+    let found = discover_with("hang", Duration::from_secs(2));
+    assert_eq!(
+        found,
+        [hub(HubKind::Ng, "192.0.2.10", "Living Room", Some("4.1.0"))]
+    );
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_secs(2) && took < Duration::from_secs(10),
+        "{took:?}"
+    );
+}
+
+#[test]
+fn discover_says_when_the_script_cannot_start() {
+    let mut launch = Launch::discover(&python(), &fake_script());
+    launch.program = "/nonexistent/python".into();
+    assert!(discover(&launch, TIMEOUT).is_err());
 }

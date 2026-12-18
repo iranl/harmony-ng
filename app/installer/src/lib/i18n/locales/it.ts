@@ -25,6 +25,18 @@ const it: InstallerCatalog = {
     fresh_hint:
       'Lascia fuori da Harmony-NG la configurazione Logitech del proprietario precedente. Sceglilo prima della prima installazione: da questa app non si può annullare.',
     stopped: 'L’installazione è stata interrotta.',
+    network: 'Hub sulla tua rete',
+    searching: 'Ricerca degli Hub sulla tua rete…',
+    none_found: 'Nessun Hub ha risposto sulla tua rete.',
+    search_again: 'Cerca di nuovo',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Firmware originale · {address}',
+    hub_stock_version: 'Firmware originale {version} · {address}',
+    update: 'Aggiorna via rete',
+    update_hub: 'Aggiorna {name} via rete',
+    install: 'Installa',
+    install_hub: 'Installa Harmony-NG su {name}',
   },
   steps: {
     label: 'Passaggi dell’installazione',
@@ -164,6 +176,7 @@ const it: InstallerCatalog = {
       lan: 'Hub in rete a {ip} (non ancora aperto)',
       usb: 'Hub via USB',
       usb_ng: 'Hub via USB con Harmony-NG; root non accede ancora via SSH a {ip}',
+      searching: 'Ricerca degli Hub sulla rete',
     },
     wifi: {
       rooted: 'L’Hub è già aperto',
@@ -227,6 +240,8 @@ const it: InstallerCatalog = {
       fallback_wifi_ssid:
         'Nome della rete Wi-Fi di riserva (lascialo vuoto per saltare, solo Ethernet)',
       fallback_wifi_password: 'Password della rete Wi-Fi di riserva (vuota per una rete aperta)',
+      method_update: 'Aggiorna {name} a {address} via rete (Harmony-NG)',
+      method_install: 'Installa su {name} a {address} (firmware originale)',
     },
     error: {
       host_key_changed: 'La chiave host SSH di {ip} è cambiata.',
@@ -263,6 +278,7 @@ const it: InstallerCatalog = {
       interrupted: 'Interrotto.',
       interrupted_stop: 'Interrotto: {stop}.',
       interrupted_step: 'Interrotto',
+      ng_no_ssh: '{name} a {ip} ha Harmony-NG, ma root non accede via SSH da questo computer.',
     },
     hint: {
       host_key_changed:
@@ -292,6 +308,8 @@ const it: InstallerCatalog = {
       no_ssh_client:
         'Installa il client OpenSSH (Windows: Impostazioni > Funzionalità facoltative > Client OpenSSH), poi avvia di nuovo l’installazione.',
       known_hosts: 'Correggi il proprietario del file indicato.',
+      ng_no_ssh:
+        'Avvia l’installazione sul computer che ha installato Harmony-NG su questo Hub: ha la chiave SSH dell’Hub. Se l’Hub si è appena riavviato, attendi un minuto e riprova.',
     },
     stop: {
       killed: '{tool} è stato terminato a metà del suo passaggio',

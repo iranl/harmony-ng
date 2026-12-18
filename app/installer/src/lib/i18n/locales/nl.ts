@@ -25,6 +25,18 @@ const nl: InstallerCatalog = {
     fresh_hint:
       'Laat de Logitech-instellingen van de vorige eigenaar buiten Harmony-NG. Kies dit vóór de eerste installatie: in deze app kan het niet ongedaan worden gemaakt.',
     stopped: 'De installatie is gestopt.',
+    network: 'Hubs op uw netwerk',
+    searching: 'Hubs op uw netwerk zoeken…',
+    none_found: 'Geen Hub heeft geantwoord op uw netwerk.',
+    search_again: 'Opnieuw zoeken',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Originele firmware · {address}',
+    hub_stock_version: 'Originele firmware {version} · {address}',
+    update: 'Bijwerken via het netwerk',
+    update_hub: '{name} bijwerken via het netwerk',
+    install: 'Installeren',
+    install_hub: 'Harmony-NG installeren op {name}',
   },
   steps: {
     label: 'Installatiestappen',
@@ -163,6 +175,7 @@ const nl: InstallerCatalog = {
       lan: 'Hub op het netwerk op {ip} (nog niet geopend)',
       usb: 'Hub via USB',
       usb_ng: 'Hub via USB met Harmony-NG; root logt nog niet in via SSH op {ip}',
+      searching: 'Hubs op het netwerk zoeken',
     },
     wifi: {
       rooted: 'De Hub is al geopend',
@@ -226,6 +239,8 @@ const nl: InstallerCatalog = {
       fallback_wifi_ssid:
         'Naam van het reserve-wifinetwerk (leeg laten om over te slaan, alleen Ethernet)',
       fallback_wifi_password: 'Wachtwoord van het reserve-wifinetwerk (leeg voor een open netwerk)',
+      method_update: '{name} op {address} bijwerken via het netwerk (Harmony-NG)',
+      method_install: 'Installeren op {name} op {address} (originele firmware)',
     },
     error: {
       host_key_changed: 'De SSH-hostsleutel van {ip} is veranderd.',
@@ -261,6 +276,8 @@ const nl: InstallerCatalog = {
       interrupted: 'Onderbroken.',
       interrupted_stop: 'Onderbroken: {stop}.',
       interrupted_step: 'Onderbroken',
+      ng_no_ssh:
+        '{name} op {ip} draait Harmony-NG, maar root logt niet in via SSH vanaf deze computer.',
     },
     hint: {
       host_key_changed:
@@ -291,6 +308,8 @@ const nl: InstallerCatalog = {
       no_ssh_client:
         'Installeer de OpenSSH-client (Windows: Instellingen > Optionele onderdelen > OpenSSH-client) en start de installatie opnieuw.',
       known_hosts: 'Corrigeer de eigenaar van het genoemde bestand.',
+      ng_no_ssh:
+        'Start de installatie op de computer die Harmony-NG op deze Hub heeft geïnstalleerd: die heeft de SSH-sleutel van de Hub. Is de Hub net opnieuw gestart, wacht dan een minuut en probeer het opnieuw.',
     },
     stop: {
       killed: '{tool} is midden in zijn stap beëindigd',

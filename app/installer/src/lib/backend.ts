@@ -51,6 +51,8 @@ export interface Choice {
   value: string;
   label: string;
   key?: string;
+  /** The params of `key`: a Hub found on the network names its name and address. */
+  params?: Params;
 }
 
 export type PromptKind = 'text' | 'secret' | 'choice' | 'confirm';
@@ -69,8 +71,8 @@ export interface PromptEvent {
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-/** A tool's own output, a USB, SSH or HTTP request sent, or a Hub reply. */
-export type LogSource = 'tool' | 'usb' | 'ssh' | 'hub' | 'http';
+/** A tool's own output, a USB, SSH or HTTP request sent, the mDNS and SSDP questions, or a Hub reply. */
+export type LogSource = 'tool' | 'usb' | 'ssh' | 'hub' | 'http' | 'lan';
 
 export interface LogEvent {
   type: 'log';
@@ -96,6 +98,18 @@ export interface ResultEvent {
 }
 
 export type InstallEvent = StepEvent | PromptEvent | LogEvent | ResultEvent;
+
+/**
+ * A Hub that answered on the network (`install_hub.py --discover`): Harmony-NG (`ng`, updated over
+ * the network) or the stock firmware (`stock`, installed at its address). Its name and version come
+ * from the network: they are shown as text.
+ */
+export interface FoundHub {
+  kind: 'ng' | 'stock';
+  address: string;
+  name: string;
+  version?: string;
+}
 
 export type FailureCode = 'invalid_line' | 'unsupported_version' | 'no_result';
 
@@ -152,6 +166,8 @@ export type ToolOpened =
 export interface Backend {
   setup(): Promise<Setup>;
   start(script: string, options: StartOptions, onOutput: (output: Output) => void): Promise<void>;
+  /** The Hubs on the network, as `script` finds them in a few seconds; it changes nothing. */
+  discover(script: string): Promise<FoundHub[]>;
   answer(reply: Reply): Promise<void>;
   cancel(): Promise<void>;
   exportLog(path: string): Promise<void>;
@@ -184,6 +200,7 @@ export const tauriBackend: Backend = {
     const onOutputChannel = new Channel<Output>(onOutput);
     return invoke('start', { script, options, onOutput: onOutputChannel });
   },
+  discover: (script) => invoke<FoundHub[]>('discover', { script }),
   answer: (reply) => invoke('answer', { reply }),
   cancel: () => invoke('cancel'),
   exportLog: (path) => invoke('export_log', { path }),

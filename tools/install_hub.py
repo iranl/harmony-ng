@@ -2,10 +2,12 @@
 """Install Harmony-NG on a Harmony Hub with one command.
 
 Runs the existing tools one after the other, each as it runs on its own:
-  detect   USB (standard Hub) or LAN (Pro 2400, or a Hub USB does not see); a Hub whose address
-           is known and that already answers over SSH is inspected, and the root is skipped. A Hub
-           on USB that runs Harmony-NG goes the same way at the address of its USB network
-           (192.168.7.1), else at the Wi-Fi address it reports over USB
+  detect   USB (standard Hub) or LAN (Pro 2400, or a Hub USB does not see); without an address the
+           Hubs on the network are offered first (hub_discovery: a Harmony-NG Hub is updated over
+           the network, a stock one installed at its address); a Hub whose address is known and
+           that already answers over SSH is inspected, and the root is skipped. A Hub on USB that
+           runs Harmony-NG goes the same way at the address of its USB network (192.168.7.1), else
+           at the Wi-Fi address it reports over USB
   wifi     the Wi-Fi settings the USB root tool sends (asked here, never on the command line)
   root     tools/root_hub_usb.py, or tools/root_hub_lan.py <ip> --no-shell; for a Harmony-NG Hub on
            USB whose root does not log in yet, tools/set_wifi_usb.py --ssh-key <pubkey>
@@ -22,6 +24,7 @@ params (Text), by which the window shows it in its own language.
 
 Usage:
     python tools/install_hub.py
+    python tools/install_hub.py --discover                # list the Hubs on the network, change nothing
     python tools/install_hub.py --hub-ip 192.168.1.50
     python tools/install_hub.py --wifi-ssid "MyNetwork"   # asks for the Wi-Fi password
 """
@@ -48,11 +51,13 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from typing import IO, Any
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
+import hub_discovery  # noqa: E402
 import install_kernel6  # noqa: E402
 import root_hub_usb  # noqa: E402
 import set_wifi_usb  # noqa: E402
@@ -189,7 +194,7 @@ class Ui:
             self.human(f"[{sid}] {status}: {english}")
 
     def log(self, level: str, message: str, source: str | None = None) -> None:
-        """source: where a debug line comes from (tool, ssh, hub, http); none for the script's own lines"""
+        """source: where a debug line comes from (tool, ssh, hub, http, lan); none for the script's own lines"""
         message = redact(message, self.secrets)
         if self.json:
             self.emit({"type": "log", "level": level, **({"source": source} if source else {}), "message": message})
@@ -200,6 +205,19 @@ class Ui:
 
     def debug(self, source: str, message: str) -> None:
         self.log("debug", clip(message), source)
+
+    def found(self, hubs: list[hub_discovery.FoundHub]) -> None:
+        """The Hubs on the network, as --discover lists them: a hub event each with --json"""
+        if not self.json:
+            self.human("\n".join(map(hub_discovery.describe, hubs)) or "No Hub answered on the network.")
+            return
+        for hub in hubs:
+            self.emit({"type": "hub", "kind": hub.kind, "address": hub.address, "name": hub.name,
+                       **({"version": hub.version} if hub.version else {})})
+
+    def choice(self, value: str, label: Text) -> dict[str, Any]:
+        """A choice of a prompt: its value, its English and the key and params a window translates it by"""
+        return {"value": value, "label": redact(str(label), self.secrets), **self.keyed(label)}
 
     def result(self, status: str, hub: dict[str, str] | None = None, backup: str | None = None,
                error: dict[str, Any] | None = None) -> None:
@@ -347,8 +365,8 @@ def new_stock_backup(folder: pathlib.Path, before: set[str]) -> pathlib.Path | N
 
 
 class Installer:
-    """The steps, in order. run_tool, ssh, web_ui_answers, usb_status and ssh_port_answers are the only
-    ways out (tests replace them)."""
+    """The steps, in order. run_tool, ssh, web_ui_answers, find_hubs, ng_hub, usb_status and
+    ssh_port_answers are the only ways out (tests replace them)."""
 
     def __init__(self, ui: Ui, args: argparse.Namespace):
         self.ui = ui
@@ -542,6 +560,19 @@ class Installer:
             self.ui.debug("hub", str(e))
             return False
 
+    def find_hubs(self) -> list[hub_discovery.FoundHub]:
+        self.ui.debug("lan", f"mDNS {hub_discovery.SERVICE}, SSDP {hub_discovery.SSDP_URN}")
+        hubs = hub_discovery.discover()
+        self.ui.debug("hub", "\n".join(map(hub_discovery.describe, hubs)) or "(no answer)")
+        return hubs
+
+    def ng_hub(self) -> hub_discovery.FoundHub | None:
+        """The Harmony-NG Hub at self.ip (asked over mDNS), or None"""
+        self.ui.debug("lan", f"mDNS {hub_discovery.SERVICE} at {self.ip}")
+        hub = hub_discovery.ng_hub_at(self.ip)
+        self.ui.debug("hub", hub_discovery.describe(hub) if hub else "(no answer)")
+        return hub
+
     def usb_status(self) -> dict[str, str]:
         """The Wi-Fi status of the Hub on USB, read over USB HID as set_wifi_usb.py reads it; {} when no
         Hub answers there"""
@@ -680,21 +711,47 @@ class Installer:
                                               text("hint.enter_address", "Enter the Hub's address.")))
         return self.ip
 
-    def choose_method(self) -> str:
+    def choose_method(self, found: Sequence[hub_discovery.FoundHub] = ()) -> str:
+        """usb or lan, or "" with self.ip set when the user picks one of the Hubs found. A Harmony-NG
+        Hub is the answer offered only when it is the one Hub that answered: with another Hub there
+        (a stock one to root over USB, say), Enter keeps meaning USB."""
+        hubs = {f"hub:{hub.address}": hub for hub in found}
+        only = next(iter(hubs), None) if len(hubs) == 1 else None
+        choices = [self.ui.choice(value, text("prompt.method_update", "Update {name} at {address} over the network "
+                                              "(Harmony-NG)", name=hub.name, address=hub.address)
+                                  if hub.kind == hub_discovery.NG else
+                                  text("prompt.method_install", "Install on {name} at {address} (stock firmware)",
+                                       name=hub.name, address=hub.address)) for value, hub in hubs.items()]
         self.method = self.args.method or self.ui.prompt(
-            "method", "choice", text("prompt.method", "How is the Hub connected?"), default="usb",
-            choices=[{"value": "usb", "label": "USB cable (Harmony Hub)", "key": "prompt.method_usb"},
-                     {"value": "lan", "label": "Network only (Harmony Pro 2400, or a Hub USB does not see)",
-                      "key": "prompt.method_lan"}])
+            "method", "choice", text("prompt.method", "How is the Hub connected?"),
+            default=only if only and hubs[only].kind == hub_discovery.NG else "usb",
+            choices=[*choices, self.ui.choice("usb", text("prompt.method_usb", "USB cable (Harmony Hub)")),
+                     self.ui.choice("lan", text("prompt.method_lan", "Network only (Harmony Pro 2400, or a Hub "
+                                                "USB does not see)"))])
+        if self.method in hubs:
+            self.ip, self.method = hubs[self.method].address, ""
         return self.method
 
     def step_detect(self) -> None:
         self.ui.step("detect", "start", text("detect.looking", "Looking for the Hub"))
-        if not self.ip and self.choose_method() == "lan":
+        found: list[hub_discovery.FoundHub] = []
+        if not self.ip and not self.args.method:
+            self.ui.step("detect", "progress", text("detect.searching", "Looking for Hubs on the network"))
+            found = self.find_hubs()
+        if not self.ip and self.choose_method(found) == "lan":
             self.need_ip()
         if self.ip and self.probe():
             self.detected_ssh()
             return
+        if self.ip and (hub := self.ng_hub()):   # the root tools refuse a Harmony-NG Hub: no other way in
+            raise StepFailed("ng_no_ssh", text("error.ng_no_ssh", "{name} at {ip} runs Harmony-NG, but root does not "
+                                               "log in over SSH from this computer.", name=hub.name, ip=self.ip),
+                             self.ui.pick(f"Run {self.command()} on the computer that installed Harmony-NG on this "
+                                          "Hub, or give its SSH key with --key. If the Hub has just restarted, wait a "
+                                          "minute and try again.",
+                                          text("hint.ng_no_ssh", "Run the install on the computer that installed "
+                                               "Harmony-NG on this Hub: it has the Hub's SSH key. If the Hub has just "
+                                               "restarted, wait a minute and try again.")))
         if not self.method:
             self.choose_method()
         if self.method == "lan":
@@ -959,6 +1016,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--yes", "-y", action="store_true",
                    help="answer the confirmations (battery power yes, Wi-Fi kept, icons built); the host key and "
                         "firmware questions are still asked")
+    p.add_argument("--discover", action="store_true",
+                   help="list the Hubs on the network (Harmony-NG over mDNS, stock over SSDP) and change nothing")
     p.add_argument("--json", action="store_true", help="JSON events on stdout (docs/INSTALL_HUB_EVENTS.md)")
     p.add_argument("--verbose", "-v", action="store_true", help="print the commands and the Hub's answers to stderr")
     return p.parse_args(argv)
@@ -976,6 +1035,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:   # the window's answers are UTF-8 whatever the locale (a Windows code page would garble an SSID)
         sys.stdin.reconfigure(encoding="utf-8")
     ui = Ui(args.json, args.verbose, out=json_stdout() if args.json else None, assume_yes=args.yes)
+    if args.discover:   # read-only, no SSH: nothing else to check
+        ui.found(hub_discovery.discover())
+        return 0
     hub = {"address": args.hub_ip} if args.hub_ip else None   # as in every result: the address given
     missing = [t for t in SSH_CLIENT if not shutil.which(t)]
     if missing:

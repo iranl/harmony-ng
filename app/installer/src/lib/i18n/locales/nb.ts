@@ -25,6 +25,18 @@ const nb: InstallerCatalog = {
     fresh_hint:
       'Holder den forrige eierens Logitech-oppsett utenfor Harmony-NG. Velg dette før den første installasjonen: det kan ikke angres fra denne appen.',
     stopped: 'Installasjonen ble stoppet.',
+    network: 'Huber på nettverket ditt',
+    searching: 'Ser etter huber på nettverket ditt…',
+    none_found: 'Ingen Hub svarte på nettverket ditt.',
+    search_again: 'Søk igjen',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Opprinnelig fastvare · {address}',
+    hub_stock_version: 'Opprinnelig fastvare {version} · {address}',
+    update: 'Oppdater over nettverket',
+    update_hub: 'Oppdater {name} over nettverket',
+    install: 'Installer',
+    install_hub: 'Installer Harmony-NG på {name}',
   },
   steps: {
     label: 'Installasjonstrinn',
@@ -162,6 +174,7 @@ const nb: InstallerCatalog = {
       lan: 'Hub på nettverket på {ip} (ikke åpnet ennå)',
       usb: 'Hub over USB',
       usb_ng: 'Hub over USB med Harmony-NG; root logger ikke inn over SSH på {ip} ennå',
+      searching: 'Ser etter huber på nettverket',
     },
     wifi: {
       rooted: 'Huben er allerede åpnet',
@@ -226,6 +239,8 @@ const nb: InstallerCatalog = {
       fallback_wifi_ssid:
         'Navnet på reserve-Wi-Fi-nettverket (la det stå tomt for å hoppe over, bare Ethernet)',
       fallback_wifi_password: 'Passordet til reserve-Wi-Fi-nettverket (tomt for et åpent nettverk)',
+      method_update: 'Oppdater {name} på {address} over nettverket (Harmony-NG)',
+      method_install: 'Installer på {name} på {address} (opprinnelig fastvare)',
     },
     error: {
       host_key_changed: 'SSH-vertsnøkkelen til {ip} er endret.',
@@ -260,6 +275,8 @@ const nb: InstallerCatalog = {
       interrupted: 'Avbrutt.',
       interrupted_stop: 'Avbrutt: {stop}.',
       interrupted_step: 'Avbrutt',
+      ng_no_ssh:
+        '{name} på {ip} kjører Harmony-NG, men root logger ikke inn over SSH fra denne datamaskinen.',
     },
     hint: {
       host_key_changed:
@@ -287,6 +304,8 @@ const nb: InstallerCatalog = {
       no_ssh_client:
         'Installer OpenSSH-klienten (Windows: Innstillinger > Valgfrie funksjoner > OpenSSH-klient), og kjør installasjonen på nytt.',
       known_hosts: 'Rett eieren av filen som nevnes.',
+      ng_no_ssh:
+        'Kjør installasjonen på datamaskinen som installerte Harmony-NG på denne Huben: den har SSH-nøkkelen til Huben. Hvis Huben nettopp har startet på nytt, vent et minutt og prøv igjen.',
     },
     stop: {
       killed: '{tool} ble avsluttet midt i trinnet sitt',

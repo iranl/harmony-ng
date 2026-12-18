@@ -18,12 +18,14 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
-use contract::{Reply, ReplyError};
+use contract::{HubEvent, Reply, ReplyError};
 use locate::{bundle_root, bundled_python, find_python, script_beside_app, PythonError};
 use remote::{
     appimage_env, find_in_path, find_tool, with_path_end, Opened, Os, RemoteTool, ToolCommand,
 };
-use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode};
+use runner::{
+    Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode, DISCOVER_TIMEOUT,
+};
 
 /// What the start screen needs to know.
 #[derive(Debug, Serialize)]
@@ -128,14 +130,19 @@ impl AppState {
     }
 }
 
-/// The one place that picks what installs: swap it for hng-core when it can.
-fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installer>, CommandError> {
+/// The Python that runs `script`, which must be a file.
+fn python_for(script: &Path) -> Result<locate::Python, CommandError> {
     if !script.is_file() {
         return Err(CommandError::ScriptMissing {
             path: script.display().to_string(),
         });
     }
-    let python = find_python(bundle_root(&script))?;
+    Ok(find_python(bundle_root(script))?)
+}
+
+/// The one place that picks what installs: swap it for hng-core when it can.
+fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installer>, CommandError> {
+    let python = python_for(&script)?;
     Ok(Box::new(ProcessInstaller::new(Launch::python(
         &python, &script, options,
     ))))
@@ -176,6 +183,16 @@ fn start(
         })?;
     *current = Some(Arc::from(run));
     Ok(())
+}
+
+/// The Hubs on the network (`install_hub.py --discover`): read-only, and apart from the run, so it
+/// never makes a start busy.
+#[tauri::command(async)]
+fn discover(script: PathBuf) -> Result<Vec<HubEvent>, CommandError> {
+    let launch = Launch::discover(&python_for(&script)?, &script);
+    runner::discover(&launch, DISCOVER_TIMEOUT).map_err(|error| CommandError::Spawn {
+        detail: error.to_string(),
+    })
 }
 
 #[tauri::command]
@@ -294,6 +311,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             setup,
             start,
+            discover,
             answer,
             cancel,
             export_log,

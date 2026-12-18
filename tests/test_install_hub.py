@@ -9,6 +9,8 @@
 - redaction: no Wi-Fi password, key, unit id or serial in any output; replies cut at 2 KiB;
 - Ctrl+C ends with a result; stdout carries only JSON, also for what the tools print;
 - a Hub on USB that runs Harmony-NG: SSH on its USB network or its Wi-Fi, its key sent over USB.
+- the Hubs on the network: offered without an address, a Harmony-NG one updated over SSH, a stock one
+  installed at its address, a Harmony-NG Hub SSH does not let in, --discover.
 """
 
 from __future__ import annotations
@@ -41,7 +43,7 @@ HOST_KEY_ERR = "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost k
 STEP_STATUS = {"start", "progress", "done", "skipped", "failed"}
 PROMPT_KINDS = {"text", "secret", "choice", "confirm"}
 LOG_LEVELS = {"info", "warn", "error", "debug"}
-SOURCES = {"tool", "usb", "ssh", "hub", "http"}
+SOURCES = {"tool", "usb", "ssh", "hub", "http", "lan"}
 RESULT_STATUS = {"ok", "failed", "cancelled"}
 KEY = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 # a message key of the script: a step id, or a kind of text
@@ -126,9 +128,10 @@ def check_event(obj: dict) -> None:
         text("id"), text("label"), check_keyed(obj)
         assert "key" in obj or obj["id"] == "tool_confirm", obj   # only a tool's unknown question has no key
         if obj["kind"] == "choice":
-            assert obj["choices"] and all(set(c) == {"value", "label", "key"} and KEY.fullmatch(c["key"])
+            assert obj["choices"] and all({"value", "label", "key"} <= set(c) <= {"value", "label", "key", "params"}
                                           for c in obj["choices"]), obj
-            MADE.update(c["key"] for c in obj["choices"])
+            for c in obj["choices"]:
+                check_keyed(c)
         else:
             assert "choices" not in obj, obj
         if "default" in obj:   # typed by kind; never for a secret
@@ -139,6 +142,9 @@ def check_event(obj: dict) -> None:
         keys({"level", "message"}, {"source"})
         assert obj["level"] in LOG_LEVELS and obj.get("source", "tool") in SOURCES, obj
         text("message")
+    elif t == "hub":   # --discover only
+        keys({"kind", "address", "name"}, {"version"})
+        assert obj["kind"] in ("ng", "stock") and all(isinstance(v, str) and v for v in list(obj.values())[2:]), obj
     elif t == "result":
         keys({"status"}, {"hub", "backup", "error"})
         assert obj["status"] in RESULT_STATUS, obj
@@ -194,6 +200,10 @@ class FakeHub:
         self.usb_key_rc = 0              # set_wifi_usb.py --ssh-key
         self.ssh_after_usb_key = True
         self.port_checks: list = []      # (address, wait) of each SSH port check
+        self.found: list = []            # the Hubs the network search finds
+        self.searches = 0
+        self.ng_at: ih.hub_discovery.FoundHub | None = None   # the Harmony-NG Hub that answers mDNS at IP
+        self.ng_asked: list = []         # the addresses asked whether they are a Harmony-NG Hub
 
     def harmony_ng_on_usb(self, key: bool, usb_network: bool = True, wifi_ip: str = "") -> None:
         """A Hub that runs Harmony-NG on the 6.18 system, on USB; root logs in when it has the key"""
@@ -285,6 +295,15 @@ class FakeInstaller(ih.Installer):
     def ssh_port_answers(self, ip, wait):
         self.hub.port_checks.append((ip, wait))
         return ip in self.hub.reachable
+
+    def find_hubs(self):
+        self.hub.searches += 1
+        self.timeline.append(("search",))
+        return self.hub.found
+
+    def ng_hub(self):
+        self.hub.ng_asked.append(self.ip)
+        return self.hub.ng_at if self.ip == IP else None
 
 
 class EventSink(io.StringIO):
@@ -1042,8 +1061,8 @@ class Prompts(Base):
 
     def test_choice_prompt_shape(self):
         self.run_json(answers=[{"id": "method", "cancel": True}])
-        p = self.events[1]
-        self.assertEqual((p["type"], p["kind"], p["default"]), ("prompt", "choice", "usb"))
+        p = next(e for e in self.events if e["type"] == "prompt")
+        self.assertEqual((p["kind"], p["default"]), ("choice", "usb"))
         self.assertEqual([c["value"] for c in p["choices"]], ["usb", "lan"])
 
     def test_secret_prompt_has_no_default(self):
@@ -1051,6 +1070,137 @@ class Prompts(Base):
                                                       {"id": "wifi_password", "cancel": True}])
         p = [e for e in self.events if e["type"] == "prompt"][-1]
         self.assertEqual((p["kind"], "default" in p), ("secret", False))
+
+
+NG_HUB = ih.hub_discovery.FoundHub("ng", IP, "Living Room", "4.1.0")
+STOCK_HUB = ih.hub_discovery.FoundHub("stock", "10.0.0.6", "Den", "4.15.600")
+OTHER_NG = ih.hub_discovery.FoundHub("ng", "10.0.0.7", "Attic", "4.0.0")
+
+
+class Discovery(Base):
+    """Without an address the Hubs on the network are offered first; a Harmony-NG Hub is updated over SSH"""
+
+    def method_prompt(self) -> dict:
+        return next(e for e in self.events if e["type"] == "prompt" and e["id"] == "method")
+
+    def test_the_only_hub_on_harmony_ng_is_offered_first(self):
+        self.hub.found = [NG_HUB]
+        self.run_json(answers=[{"id": "method", "cancel": True}])
+        self.assertEqual(self.method_prompt()["default"], f"hub:{IP}", "Enter updates it over the network")
+
+    def test_a_harmony_ng_hub_is_updated_over_the_network(self):
+        self.hub.found = [STOCK_HUB, NG_HUB]
+        self.hub.rooted, self.hub.rel, self.hub.kernel6_nothing = True, K6_REL, True
+        self.run_json(answers=[{"id": "method", "value": f"hub:{IP}"}, {"id": "battery", "value": True}])
+        prompt = self.method_prompt()
+        self.assertEqual([c["value"] for c in prompt["choices"]], ["hub:10.0.0.6", f"hub:{IP}", "usb", "lan"])
+        self.assertEqual(prompt["default"], "usb", "a stock Hub there too: Enter keeps meaning USB")
+        update = prompt["choices"][1]
+        self.assertEqual(update, {"value": f"hub:{IP}", "label": f"Update Living Room at {IP} over the network "
+                                  "(Harmony-NG)", "key": "prompt.method_update",
+                                  "params": {"name": "Living Room", "address": IP}})
+        self.assertEqual((prompt["choices"][0]["key"], prompt["choices"][0]["label"]),
+                         ("prompt.method_install", "Install on Den at 10.0.0.6 (stock firmware)"))
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.final_status(), {"detect": "done", "wifi": "skipped", "root": "skipped",
+                                               "backup": "skipped", "kernel6": "skipped", "deploy": "done",
+                                               "verify": "done"})
+        self.assertEqual(self.tools(), ["install_kernel6.py", "deploy_hub.py"])
+        self.assertEqual(self.hub.ng_asked, [], "SSH let it in: nothing more to ask")
+        searching = [e for e in self.events if e["type"] == "step" and e["status"] == "progress"]
+        self.assertEqual(searching[0]["key"], "detect.searching")
+        self.assertLess(self.timeline.index(("search",)), self.timeline.index(("event", prompt)))
+
+    def test_several_hubs_or_one_stock_hub_offer_usb_first(self):
+        for found in ([NG_HUB, OTHER_NG], [STOCK_HUB], [NG_HUB, STOCK_HUB]):
+            with self.subTest(found=[hub.name for hub in found]):
+                self.hub.found = found
+                self.run_json(answers=[{"id": "method", "cancel": True}])
+                self.assertEqual(self.method_prompt()["default"], "usb")
+
+    def test_a_stock_hub_is_installed_at_its_address(self):
+        """SSH does not let it in and it is no Harmony-NG Hub: USB or network is asked, the address kept"""
+        self.hub.found = [STOCK_HUB]
+        self.run_json(answers=[{"id": "method", "value": "hub:10.0.0.6"}, {"id": "method", "value": "usb"},
+                               {"id": "wifi_setup", "value": False}, {"id": "method", "cancel": True}])
+        methods = [e for e in self.events if e["type"] == "prompt" and e["id"] == "method"]
+        self.assertEqual([c["value"] for c in methods[1]["choices"]], ["usb", "lan"], "the Hubs are offered once")
+        self.assertEqual(self.hub.ng_asked, ["10.0.0.6"])
+        self.assertEqual(self.inst.calls[0][:2], ("root_hub_usb.py", ["--hub-ip", "10.0.0.6", *PUBKEY,
+                                                                       "--password-stdin"]))
+
+    def test_a_harmony_ng_hub_ssh_does_not_let_in_stops_before_any_tool(self):
+        self.hub.found, self.hub.ng_at = [NG_HUB], NG_HUB
+        self.run_json(answers=[{"id": "method", "value": f"hub:{IP}"}])
+        self.assertEqual((self.result["status"], self.result["error"]["code"]), ("failed", "ng_no_ssh"))
+        self.assertEqual(self.result["error"]["params"], {"name": "Living Room", "ip": IP})
+        self.assertEqual(self.result["error"]["hint_key"], "hint.ng_no_ssh")
+        self.assertEqual(self.result["hub"], {"address": IP})
+        self.assertEqual((self.tools(), self.prompts()), ([], ["method"]), "no root tool, no second question")
+        rc, out, _ = self.run_text("--hub-ip", IP)
+        self.assertIn(f"Hint: Run install_hub.py --hub-ip {IP} on the computer that installed Harmony-NG on this "
+                      "Hub, or give its SSH key with --key. If the Hub has just restarted, wait a minute and try "
+                      "again.", out)
+
+    def test_a_typed_address_of_a_harmony_ng_hub_is_asked_too(self):
+        self.hub.ng_at = NG_HUB
+        self.run_json("--method", "lan", answers=[{"id": "hub_ip", "value": IP}])
+        self.assertEqual(self.result["error"]["code"], "ng_no_ssh")
+        self.assertNotIn("root_hub_lan.py", self.tools(), "the LAN root tool is not run against Harmony-NG")
+
+    def test_an_address_or_a_method_given_skips_the_search(self):
+        self.hub.found = [NG_HUB]
+        self.hub.rooted = True
+        self.run_json("--hub-ip", IP, answers=[{"id": "battery", "cancel": True}])
+        self.run_json("--method", "usb", answers=[{"id": "wifi_setup", "cancel": True}])
+        self.assertEqual(self.hub.searches, 0)
+        self.assertNotIn("method", self.prompts())
+
+    def test_nothing_found_keeps_usb_and_network(self):
+        self.run_json(answers=[{"id": "method", "cancel": True}])
+        self.assertEqual(self.hub.searches, 1)
+        self.assertEqual([c["value"] for c in self.method_prompt()["choices"]], ["usb", "lan"])
+
+    def test_plain_text_lists_the_hubs_as_choices(self):
+        self.hub.found = [NG_HUB]
+        self.hub.rooted, self.hub.rel = True, K6_REL
+        self.hub.write_backup()
+        rc, out, _ = self.run_text("--no-kernel6", inputs=[""])   # Enter: the answer offered
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"  1. Update Living Room at {IP} over the network (Harmony-NG)\n  2. USB cable", out)
+        self.assertIn(f"[detect] done: Hub at {IP} answers over SSH", out, "Enter took the Harmony-NG Hub")
+
+
+class Discover(Case):
+    """--discover lists the Hubs and changes nothing: hub events with --json, no result, exit code 0"""
+
+    def discover(self, *argv, found=()):
+        out = io.StringIO()
+        with mock.patch.object(ih.hub_discovery, "discover", return_value=list(found)) as search, \
+                mock.patch.object(ih, "json_stdout", return_value=out), \
+                mock.patch.object(ih.shutil, "which", side_effect=AssertionError("no SSH check")), \
+                mock.patch("sys.stdout", out):
+            rc = ih.main(["--discover", *argv])
+        search.assert_called_once_with()
+        return rc, out.getvalue()
+
+    def test_json_sends_one_hub_event_each(self):
+        rc, out = self.discover("--json", found=[NG_HUB, ih.hub_discovery.FoundHub("stock", "10.0.0.6", "Den")])
+        events = [json.loads(line) for line in out.splitlines()]
+        for event in events:
+            check_event(event)
+        self.assertEqual(rc, 0)
+        self.assertEqual(events, [
+            {"v": 1, "type": "hub", "kind": "ng", "address": IP, "name": "Living Room", "version": "4.1.0"},
+            {"v": 1, "type": "hub", "kind": "stock", "address": "10.0.0.6", "name": "Den"}])
+
+    def test_json_with_nothing_found_sends_nothing(self):
+        self.assertEqual(self.discover("--json"), (0, ""))
+
+    def test_plain_text(self):
+        self.assertEqual(self.discover(found=[NG_HUB, STOCK_HUB]),
+                         (0, f"Living Room at {IP} (Harmony-NG 4.1.0)\nDen at 10.0.0.6 (stock firmware 4.15.600)\n"))
+        self.assertEqual(self.discover(), (0, "No Hub answered on the network.\n"))
 
 
 class HostKey(Base):

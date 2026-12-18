@@ -25,6 +25,18 @@ const de: InstallerCatalog = {
     fresh_hint:
       'Lässt die Logitech-Einrichtung des Vorbesitzers aus Harmony-NG heraus. Vor der ersten Installation wählen: in dieser App nicht rückgängig zu machen.',
     stopped: 'Die Installation wurde angehalten.',
+    network: 'Hubs in Ihrem Netzwerk',
+    searching: 'Hubs in Ihrem Netzwerk werden gesucht…',
+    none_found: 'Kein Hub hat in Ihrem Netzwerk geantwortet.',
+    search_again: 'Erneut suchen',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Original-Firmware · {address}',
+    hub_stock_version: 'Original-Firmware {version} · {address}',
+    update: 'Über das Netzwerk aktualisieren',
+    update_hub: '{name} über das Netzwerk aktualisieren',
+    install: 'Installieren',
+    install_hub: 'Harmony-NG auf {name} installieren',
   },
   steps: {
     label: 'Installationsschritte',
@@ -165,6 +177,7 @@ const de: InstallerCatalog = {
       lan: 'Hub im Netzwerk unter {ip} (noch nicht geöffnet)',
       usb: 'Hub über USB',
       usb_ng: 'Hub über USB mit Harmony-NG; root meldet sich unter {ip} noch nicht per SSH an',
+      searching: 'Hubs im Netzwerk werden gesucht',
     },
     wifi: {
       rooted: 'Der Hub ist bereits geöffnet',
@@ -229,6 +242,8 @@ const de: InstallerCatalog = {
         '{file} wurde nicht gefunden. Jetzt erstellen (etwa 1.350 Geräte- und Aktivitätssymbole, aus einer Fernbedienungssicherung auf diesem Computer, falls vorhanden, sonst aus der Fernbedienungs-Firmware von Logitech)?',
       fallback_wifi_ssid: 'Name des Ersatz-WLANs (leer lassen zum Überspringen, nur Ethernet)',
       fallback_wifi_password: 'Passwort des Ersatz-WLANs (leer für ein offenes Netzwerk)',
+      method_update: '{name} unter {address} über das Netzwerk aktualisieren (Harmony-NG)',
+      method_install: 'Auf {name} unter {address} installieren (Original-Firmware)',
     },
     error: {
       host_key_changed: 'Der SSH-Hostschlüssel von {ip} hat sich geändert.',
@@ -264,6 +279,8 @@ const de: InstallerCatalog = {
       interrupted: 'Unterbrochen.',
       interrupted_stop: 'Unterbrochen: {stop}.',
       interrupted_step: 'Unterbrochen',
+      ng_no_ssh:
+        'Auf {name} unter {ip} läuft Harmony-NG, aber root meldet sich von diesem Computer aus nicht per SSH an.',
     },
     hint: {
       host_key_changed:
@@ -297,6 +314,8 @@ const de: InstallerCatalog = {
       no_ssh_client:
         'Installieren Sie den OpenSSH-Client (Windows: Einstellungen > Optionale Features > OpenSSH-Client) und starten Sie die Installation erneut.',
       known_hosts: 'Korrigieren Sie den Eigentümer der genannten Datei.',
+      ng_no_ssh:
+        'Führen Sie die Installation auf dem Computer aus, der Harmony-NG auf diesem Hub installiert hat: Er hat den SSH-Schlüssel des Hubs. Wenn der Hub gerade neu gestartet ist, warten Sie eine Minute und versuchen Sie es erneut.',
     },
     stop: {
       killed: '{tool} wurde mitten in seinem Schritt beendet',
