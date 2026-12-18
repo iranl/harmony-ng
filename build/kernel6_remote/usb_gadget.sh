@@ -17,13 +17,14 @@ udhcpd_alive() {
         tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" | grep -q "udhcpd\.$2\.conf"
 }
 
-# udhcpd_end PID IFACE: stops it and waits until it is gone; one that is still there after 5 s
+# udhcpd_end PID IFACE: stops it and waits until it is gone; one that is still there after 1 s
 # gets SIGKILL. An exiting udhcpd deletes its pid file, and would then take a new one's pid with it.
+# After 2 s it goes on anyway (a process stuck in the kernel), so the caller never hangs here.
 udhcpd_end() {
     kill "$1" 2>/dev/null
     n=0
-    while udhcpd_alive "$1" "$2" && [ $n -lt 30 ]; do
-        [ $n = 25 ] && kill -9 "$1" 2>/dev/null
+    while udhcpd_alive "$1" "$2" && [ $n -lt 10 ]; do
+        [ $n = 5 ] && kill -9 "$1" 2>/dev/null
         sleep 0.2
         n=$((n + 1))
     done

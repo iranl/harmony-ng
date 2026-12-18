@@ -20,7 +20,9 @@ class FakeRemote:
 
     udhcpd starts a fake process: a /proc/<pid> entry with comm, status and cmdline. A shell
     function replaces the kill builtin, so no real process gets a signal: it logs the call and
-    ends the fake process, except that one with an "ignore_term" file stays on SIGTERM."""
+    ends the fake process, except that one with an "ignore_term" file stays on SIGTERM and one
+    with an "ignore_kill" file stays on SIGKILL too. A shell function replaces sleep as well
+    (an ash builtin on the remote's BusyBox, so a stub on PATH would not be used there)."""
 
     def __init__(self, root: pathlib.Path):
         self.root = root
@@ -40,7 +42,11 @@ class FakeRemote:
             '    sig=TERM; [ "$1" = -9 ] && { sig=KILL; shift; }\n'
             f'    [ -d "{proc}/$1" ] || return 1\n'
             f'    [ $sig = TERM ] && [ -e "{proc}/$1/ignore_term" ] && return 0\n'
+            f'    [ -e "{proc}/$1/ignore_kill" ] && return 0\n'
             f'    /bin/rm -rf "{proc}/$1"\n'
+            "}\n"
+            "sleep() {\n"
+            f'    echo "sleep $*" >> "{log}"\n'
             "}\n"
         )
         # Rewrite absolute system paths in a copy so we execute the real shell logic safely
@@ -50,7 +56,6 @@ class FakeRemote:
         self.script.write_text(f"{shebang}\n{kill_shim}{rest}")
 
         self.stub("ifconfig", f'echo "ifconfig $*" >> "{log}"')
-        self.stub("sleep", f'echo "sleep $*" >> "{log}"')
         self.stub(
             "udhcpd",
             f'echo "udhcpd $*" >> "{log}"\n'
@@ -241,7 +246,22 @@ class TestRemoteUsbGadgetSh(unittest.TestCase):
         calls = r.run("start", self)
         self.assertEqual(self.kills(calls), ["kill 500", "kill -9 500"])
         self.assertLess(calls.index("kill -9 500"), calls.index(f"udhcpd {r.conf('usb0')}"))
-        self.assertEqual(calls.count("sleep 0.2"), 26)
+        self.assertEqual(calls.count("sleep 0.2"), 6)
+
+    def test_start_goes_on_when_an_old_udhcpd_survives_sigkill(self):
+        r = self.r
+        r.run("start", self)
+        r.run("stop", self)
+        # stuck in the kernel: neither signal ends it; start must not wait for it forever
+        r.process("500", cmdline=f"udhcpd {r.conf('usb0')}")
+        (r.root / "proc/500/ignore_term").touch()
+        (r.root / "proc/500/ignore_kill").touch()
+        (r.root / "var/run/udhcpd.usb0.pid").write_text("500\n")
+        calls = r.run("start", self)
+        self.assertEqual(self.kills(calls), ["kill 500", "kill -9 500"])
+        self.assertEqual(calls.count("sleep 0.2"), 10)
+        self.assertLess(calls.index("sleep 0.2"), calls.index(f"udhcpd {r.conf('usb0')}"))
+        self.assertIn(f"udhcpd {r.conf('usb1')}", calls)
 
     def test_stop_signals_only_live_udhcpd_of_the_interface(self):
         r = self.r
