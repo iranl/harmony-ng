@@ -8,7 +8,7 @@
   import { t } from '@ui/lib/i18n/index.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
-  import { actionErrorText } from '../lib/messages';
+  import { actionErrorText, stepLabel } from '../lib/messages';
   import StoppedRun from './StoppedRun.svelte';
 
   interface Props {
@@ -43,7 +43,7 @@
 <SectionLabel id={stepsId} label={ti('remote.steps')} />
 <ListGroup labelledby={stepsId}>
   {#each STEPS as step (step)}
-    <ListRow title={ti(`remote.${step}`)} subtitle={ti(`remote.${step}_hint`)} />
+    <ListRow title={stepLabel(step, 'remote')} subtitle={ti(`remote.${step}_hint`)} />
   {/each}
 </ListGroup>
 <p class="intro">{ti('remote.next_remote')}</p>

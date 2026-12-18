@@ -131,13 +131,10 @@ const fr: InstallerCatalog = {
     plug_remote:
       'Branchez la télécommande avec un câble USB de données, sur son port du bas (pas la base de charge)',
     steps: 'Étapes',
-    root: 'Ouvrir la télécommande',
     root_hint:
       'Une télécommande au firmware d’origine, une fois : donne l’accès à cet ordinateur et sauvegarde ses fichiers d’origine.',
-    kernel6: 'Système Linux 6.18',
     kernel6_hint:
       'Le système sur lequel tourne l’interface Harmony-NG : environ 20 minutes la première fois, avec la sauvegarde ; mis à jour à chaque nouvelle version.',
-    deploy: 'Installer Harmony-NG',
     deploy_hint: 'L’interface de la télécommande, mise à jour à chaque nouvelle version.',
     next_remote:
       'Une autre télécommande : débranchez celle-ci, branchez la suivante et recommencez. À chaque nouvelle version de Harmony-NG, réinstallez chaque télécommande : les étapes déjà faites sont sautées.',

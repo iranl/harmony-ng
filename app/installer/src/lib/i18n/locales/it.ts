@@ -130,13 +130,10 @@ const it: InstallerCatalog = {
     plug_remote:
       'Collega il telecomando con un cavo USB dati, alla porta inferiore (non alla base di ricarica)',
     steps: 'Passaggi',
-    root: 'Apri il telecomando',
     root_hint:
       'Un telecomando con il firmware originale, una volta: dà accesso a questo computer e salva i suoi file originali.',
-    kernel6: 'Sistema Linux 6.18',
     kernel6_hint:
       'Il sistema su cui gira l’interfaccia di Harmony-NG: circa 20 minuti la prima volta, con il backup; aggiornato a ogni nuova versione.',
-    deploy: 'Installa Harmony-NG',
     deploy_hint: 'L’interfaccia del telecomando, aggiornata a ogni nuova versione.',
     next_remote:
       'Un altro telecomando: scollega questo, collega il successivo e ricomincia. A ogni nuova versione di Harmony-NG, reinstalla ogni telecomando: i passaggi già fatti vengono saltati.',

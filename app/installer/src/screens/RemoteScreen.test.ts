@@ -33,7 +33,7 @@ describe('RemoteScreen', () => {
     expect(steps.map((step) => step.querySelector('.title')?.textContent)).toEqual([
       'Open the remote',
       'Linux 6.18 system',
-      'Install Harmony-NG',
+      'Install the remote interface',
     ]);
     // Nothing to run step by step any more: one install drives them all.
     expect(screen.queryByRole('button', { name: /^Run/ })).not.toBeInTheDocument();

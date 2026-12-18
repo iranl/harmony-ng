@@ -131,13 +131,10 @@ const nb: InstallerCatalog = {
     plug_remote:
       'Koble til fjernkontrollen med en USB-datakabel, i porten nederst (ikke ladestasjonen)',
     steps: 'Trinn',
-    root: 'Åpne fjernkontrollen',
     root_hint:
       'En fjernkontroll med opprinnelig fastvare, én gang: gir denne datamaskinen tilgang og tar vare på de opprinnelige filene.',
-    kernel6: 'Linux 6.18-system',
     kernel6_hint:
       'Systemet Harmony-NG-grensesnittet kjører på: omtrent 20 minutter første gang, med sikkerhetskopien; oppdateres med hver nye versjon.',
-    deploy: 'Installer Harmony-NG',
     deploy_hint: 'Grensesnittet på fjernkontrollen, oppdatert med hver nye versjon.',
     next_remote:
       'En annen fjernkontroll: koble fra denne, koble til den neste og start på nytt. Installer hver fjernkontroll på nytt med hver nye Harmony-NG-versjon: trinn den allerede har, hoppes over.',

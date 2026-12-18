@@ -132,13 +132,10 @@ const nl: InstallerCatalog = {
     plug_remote:
       'Sluit de afstandsbediening aan met een USB-datakabel, op de onderste poort (niet het laadstation)',
     steps: 'Stappen',
-    root: 'Afstandsbediening openen',
     root_hint:
       'Een afstandsbediening met de originele firmware, eenmalig: geeft deze computer toegang en bewaart de originele bestanden.',
-    kernel6: 'Linux 6.18-systeem',
     kernel6_hint:
       'Het systeem waarop de Harmony-NG-interface draait: de eerste keer ongeveer 20 minuten, met de back-up; bijgewerkt bij elke nieuwe versie.',
-    deploy: 'Harmony-NG installeren',
     deploy_hint: 'De interface van de afstandsbediening, bijgewerkt bij elke nieuwe versie.',
     next_remote:
       'Nog een afstandsbediening: koppel deze los, sluit de volgende aan en begin opnieuw. Installeer bij elke nieuwe Harmony-NG-versie elke afstandsbediening opnieuw: stappen die al gedaan zijn, worden overgeslagen.',

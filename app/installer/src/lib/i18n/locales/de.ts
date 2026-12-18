@@ -132,13 +132,10 @@ const de: InstallerCatalog = {
     plug_remote:
       'Schließen Sie die Fernbedienung mit einem USB-Datenkabel an ihrem unteren Anschluss an (nicht an der Ladeschale)',
     steps: 'Schritte',
-    root: 'Fernbedienung öffnen',
     root_hint:
       'Eine Fernbedienung mit Original-Firmware, einmal: gibt diesem Computer Zugriff und sichert ihre Originaldateien.',
-    kernel6: 'Linux-6.18-System',
     kernel6_hint:
       'Das System, auf dem die Harmony-NG-Oberfläche läuft: beim ersten Mal etwa 20 Minuten mit der Sicherung; mit jeder neuen Version aktualisiert.',
-    deploy: 'Harmony-NG installieren',
     deploy_hint: 'Die Oberfläche der Fernbedienung, mit jeder neuen Version aktualisiert.',
     next_remote:
       'Eine weitere Fernbedienung: diese abstecken, die nächste anstecken und erneut starten. Installieren Sie mit jeder neuen Harmony-NG-Version jede Fernbedienung erneut: Schritte, die sie schon hat, werden übersprungen.',

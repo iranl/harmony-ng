@@ -133,13 +133,10 @@ const en = {
     plug_remote:
       'Plug in the remote with a USB data cable, on its bottom port (not the charging cradle)',
     steps: 'Steps',
-    root: 'Open the remote',
     root_hint:
       'A remote with its original firmware, once: gives this computer access to it and saves its original files.',
-    kernel6: 'Linux 6.18 system',
     kernel6_hint:
       'The system the Harmony-NG interface runs on: about 20 minutes the first time, with the backup; updated with each new release.',
-    deploy: 'Install Harmony-NG',
     deploy_hint: 'The interface of the remote, updated with each new release.',
     next_remote:
       'Another remote: unplug this one, plug in the next and start again. With each new Harmony-NG release, install every remote again: the steps it already has are skipped.',

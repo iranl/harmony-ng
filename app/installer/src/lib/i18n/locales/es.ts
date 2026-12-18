@@ -131,13 +131,10 @@ const es: InstallerCatalog = {
     plug_remote:
       'Conecta el mando con un cable USB de datos, en su puerto inferior (no en la base de carga)',
     steps: 'Pasos',
-    root: 'Abrir el mando',
     root_hint:
       'Un mando con su firmware original, una vez: da acceso a este ordenador y guarda sus archivos originales.',
-    kernel6: 'Sistema Linux 6.18',
     kernel6_hint:
       'El sistema en el que funciona la interfaz de Harmony-NG: unos 20 minutos la primera vez, con la copia de seguridad; se actualiza con cada nueva versión.',
-    deploy: 'Instalar Harmony-NG',
     deploy_hint: 'La interfaz del mando, actualizada con cada nueva versión.',
     next_remote:
       'Otro mando: desconecte este, conecte el siguiente y vuelva a empezar. Con cada nueva versión de Harmony-NG, vuelva a instalar cada mando: se omiten los pasos que ya tiene.',
