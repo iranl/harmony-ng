@@ -504,6 +504,45 @@ paths:
                 source: daemon
                 logs: "[INFO] Harmony hub daemon listening on port 8089\n..."
 
+  /api/latency:
+    get:
+      tags:
+        - System & Status
+      summary: Latency of the keys of RF remotes
+      description: |
+        API.md 1.13. Per key of an RF remote, from the read of its RF packet in hub_rf until its command starts (infrared: the first frame on the I2S bus; bt: written to hub_btstack's key pipe; ip: the HTTP or TCP request starts), CLOCK_MONOTONIC ms. Phases: `rf` (hub_rf: the packet read until the key is handed to the key channel; for a long or double press counted from the key-down it decided), `send` (the hand-over until the command starts), `total`. Six groups, path `fast` or `disambiguated` times transport `ir`, `bt`, `ip`. `count`, `min` and `max` since the start or the last reset; `p50` and `p95` (nearest rank) over the last `window` keys of the group; `null` without a key. `recent`: the last 8 keys, the newest first. `stale`: presses and taps skipped as more than 1000 ms old. A key counts once, at its press or tap; keys in dry run, over REST (no key channel), plugin, Home Assistant and activity keys are not counted. Admin role.
+      responses:
+        '200':
+          description: The counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyLatency'
+              example:
+                window: 64
+                stale: 0
+                groups:
+                  - path: fast
+                    transport: ir
+                    count: 37
+                    rf: {count: 37, min: 2, p50: 3, p95: 6, max: 11}
+                    send: {count: 37, min: 4, p50: 7, p95: 18, max: 95}
+                    total: {count: 37, min: 6, p50: 10, p95: 23, max: 99}
+                    recent:
+                      - {button: VolumeUp, rf: 3, channel: 1, send: 7, total: 10, ageMs: 5120}
+    delete:
+      tags:
+        - System & Status
+      summary: Reset the key latency counts
+      description: Starts every count again (also `stale`). Admin role.
+      responses:
+        '200':
+          description: The empty counts, as GET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyLatency'
+
   /api/icons:
     get:
       tags:
@@ -5940,6 +5979,45 @@ components:
         Supports in-memory session tokens (`hht_...` generated via `/api/auth/token`) and persistent Personal Access Tokens (`pat_...` generated via `/api/auth/tokens`).
         Supply header `Authorization: Bearer <token>`.
   schemas:
+    KeyLatencyPhase:
+      type: object
+      properties:
+        count: {type: integer, description: Keys with this phase known}
+        min: {type: [integer, "null"]}
+        p50: {type: [integer, "null"]}
+        p95: {type: [integer, "null"]}
+        max: {type: [integer, "null"]}
+    KeyLatency:
+      type: object
+      properties:
+        window:
+          type: integer
+          description: Keys per group behind p50 and p95
+        stale:
+          type: integer
+          description: Presses and taps skipped as stale (more than 1000 ms old)
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              path: {type: string, enum: [fast, disambiguated]}
+              transport: {type: string, enum: [ir, bt, ip]}
+              count: {type: integer}
+              rf: {$ref: '#/components/schemas/KeyLatencyPhase'}
+              send: {$ref: '#/components/schemas/KeyLatencyPhase'}
+              total: {$ref: '#/components/schemas/KeyLatencyPhase'}
+              recent:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    button: {type: string}
+                    rf: {type: [integer, "null"]}
+                    channel: {type: [integer, "null"]}
+                    send: {type: [integer, "null"]}
+                    total: {type: integer}
+                    ageMs: {type: integer}
     KeyResult:
       type: object
       description: What an activity key or favorite resolved to (docs/API.md 4.12)

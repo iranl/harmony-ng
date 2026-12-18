@@ -466,6 +466,9 @@ int ir_i2s_tx_drain(ir_i2s_tx_t *tx) {
     return rc;
 }
 
+/* When this thread's last ir_i2s_tx_queue() started its stream (ir_i2s_last_start_ms()) */
+static __thread uint64_t s_tx_start_ms;
+
 int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
     if (!tx || !p) return -1;
     if (s_rx_closing_stalled) return -EBUSY;
@@ -527,9 +530,16 @@ int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
         tx->queued = 0;
         return -6;
     }
+    struct timespec st;
+    clock_gettime(CLOCK_MONOTONIC, &st);
+    s_tx_start_ms = (uint64_t)st.tv_sec * 1000ULL + (uint64_t)st.tv_nsec / 1000000ULL;
 
     tx->queued = 1;
     return 0;
+}
+
+uint64_t ir_i2s_last_start_ms(void) {
+    return s_tx_start_ms;
 }
 
 void ir_i2s_tx_end(ir_i2s_tx_t *tx) {

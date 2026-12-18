@@ -36,6 +36,10 @@ void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const ch
                                    const char *tr, const char *plug);
 void enqueue_remote_activity(const char *act_id);
 void *dispatch_worker(void *arg);
+/* Set by rx_worker() (rf_spi.c) while it handles a packet: CLOCK_MONOTONIC ms right after the
+ * read from /dev/rfspi, the time a key queued from that packet came in ("ts" on the key channel,
+ * GET /api/latency); 0 on other threads, which take the time of the enqueue */
+extern __thread uint64_t g_rf_key_rx_ms;
 void handle_companion_packet(const uint8_t *pkt, size_t len);
 const char *map_button_code(uint8_t k0, uint8_t k1);
 const char *map_smart_keyboard_code(uint8_t sub_id, uint8_t mod, uint16_t key_code);

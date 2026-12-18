@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "cJSON.h"
+#include "key_trace.h"
 #include <unistd.h>
 
 #ifndef DEBUG_LOG_CONFIG
@@ -29,12 +30,17 @@ extern __thread int g_macro_step;
  * key goes down and stays down whatever the command's class, which is for a key kept pressed. */
 extern __thread int g_timed_hold;
 
-/* Key trace (debug logging only): when hub_rf received the key this thread is sending and when
- * hub_daemon took it from the key channel, both CLOCK_MONOTONIC in ms; 0 = not a key from a
- * remote. With debug logging on they go to hub_btstack in a "TS" line before the command;
- * hub_btstack adds its own times and writes one line per key to /tmp/key_trace.log. */
-extern __thread unsigned long long g_key_trace_rx_ms;
-extern __thread unsigned long long g_key_trace_daemon_ms;
+/* Key trace (key_trace.h) of the key from a remote this thread is sending: when hub_rf received
+ * it, handed it over and when hub_daemon took it from the key channel; rx_ms 0 = not a key from
+ * a remote. The send that starts first hands it to the hook of hw_set_key_start_hook() (GET
+ * /api/latency) and clears it, so a key is counted once. With debug logging on the times also go
+ * to hub_btstack in a "TS" line before a Bluetooth command; hub_btstack adds its own times and
+ * writes one line per key to /tmp/key_trace.log. */
+extern __thread key_trace_t g_key_trace;
+
+/* The hook that gets each traced key when its command starts (key_latency_record in
+ * hub_daemon); NULL: none */
+void hw_set_key_start_hook(key_trace_hook_t hook);
 
 static inline int is_debug_log_enabled(void) {
     return (access(DEBUG_LOG_CONFIG, F_OK) == 0 || access(BT_DEBUG_FLAG, F_OK) == 0);

@@ -60,6 +60,30 @@ void hw_get_hub_name(char *out, size_t len) {
     pthread_mutex_unlock(&s_hub_name_lock);
 }
 
+/* The key trace of the key this thread sends (hw_action.h) and the hook that gets it */
+__thread key_trace_t g_key_trace;
+static key_trace_hook_t s_key_start_hook;
+
+void hw_set_key_start_hook(key_trace_hook_t hook) {
+    s_key_start_hook = hook;
+}
+
+/* When the last I2S stream of this thread started (ir_i2s.c); weak: unit tests that stand in
+ * for ir_i2s.c leave it out, and the send's end is taken instead */
+extern uint64_t ir_i2s_last_start_ms(void) __attribute__((weak));
+
+/* The traced key's command started at start_ms (0: now) on transport: the hook gets it once */
+static void key_trace_started(key_trace_t *t, int transport, uint64_t start_ms) {
+    if (!t || !t->rx_ms) return;
+    if (!start_ms) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        start_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    }
+    if (s_key_start_hook) s_key_start_hook(t, transport, start_ms);
+    t->rx_ms = 0;
+}
+
 /*
  * Held IR key. A press hands the encoded code to one player thread and returns. The thread
  * sends the code's start sequence, then its repeat sequence again and again with the code's
@@ -133,8 +157,9 @@ static struct {
     unsigned holds;         /* holds of the key since it was handed over */
     uint64_t hold_ms;       /* when the last of them came */
     ir_step_t step;         /* repeatPerHold; step.parts -1: off */
+    key_trace_t trace;      /* the key's trace (hw_action.h), handed to the hook at its first frame */
 } s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                { -1, NULL, 0, 0, {0} } };
+                { -1, NULL, 0, 0, {0} }, {0} };
 
 static uint64_t ir_hold_now_ms(void) {
     struct timespec ts;
@@ -177,7 +202,7 @@ static void ir_hold_wait_idle(void) {
  * hold that comes after a step's length of silence. */
 static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t ports, int fixed_parts,
                                 int min_parts, int wait_hold, int per_hold, const ir_step_t *step,
-                                uint64_t extra_ms, int *frames_out, int *timed_out_out) {
+                                uint64_t extra_ms, int *frames_out, int *timed_out_out, key_trace_t *trace) {
     ir_i2s_tx_hold(1);
     ir_i2s_part_t *start_p = NULL, *repeat_p = NULL, *finish_p = NULL;
     ir_i2s_part_t *alt_start_p = NULL, *alt_repeat_p = NULL; /* a step with the other toggle bit */
@@ -190,7 +215,10 @@ static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t po
     if (rc == 0) rc = ir_i2s_tx_begin(&tx, ports);
     if (rc == 0) {
         rc = ir_i2s_tx_queue(tx, start_p);
-        if (rc == 0) frames = 1;
+        if (rc == 0) {
+            frames = 1;
+            key_trace_started(trace, KEY_TRANSPORT_IR, 0); /* the first frame is on air */
+        }
     }
     if (step_parts < 0) {
         ir_i2s_part_free(start_p); /* a step sends it again */
@@ -348,11 +376,13 @@ static void *ir_hold_thread(void *arg) {
         /* one frame or step per hold: one lost hold must not end the key, so it waits one hold longer */
         uint64_t extra_ms = (per_hold || step.parts >= 0) ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
         unsigned job = s_ir_hold.job;
+        key_trace_t trace = s_ir_hold.trace;
+        s_ir_hold.trace.rx_ms = 0;
         pthread_mutex_unlock(&s_ir_hold.lock);
 
         int frames = 0, timed_out = 0;
         int rc = ir_play_blob_session(blob, blob_len, ports, -1, min_parts, wait_hold, per_hold,
-                                      &step, extra_ms, &frames, &timed_out);
+                                      &step, extra_ms, &frames, &timed_out, &trace);
         ir_free_encoded(step.alt);
 
         pthread_mutex_lock(&s_ir_hold.lock);
@@ -430,6 +460,8 @@ static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_
         s_ir_hold.step.alt = NULL;
     }
     s_ir_hold.holds = 0;
+    s_ir_hold.trace = g_key_trace; /* the player hands it to the hook at the first frame */
+    g_key_trace.rx_ms = 0;
     s_ir_next_press_hold_ms = 0;
     s_ir_hold.stop = released ? 1 : 0;
     s_ir_hold.job++;
@@ -507,8 +539,6 @@ int g_dry_run = 0;
 __thread int g_live_remote_key = 0;
 __thread int g_macro_step = 0;
 __thread int g_timed_hold = 0;
-__thread unsigned long long g_key_trace_rx_ms = 0;
-__thread unsigned long long g_key_trace_daemon_ms = 0;
 
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
                          const char *held_key, int wait_hold, ir_step_t *step);
@@ -574,7 +604,7 @@ cJSON *hw_test_last_raw_json(void) {
 
 /* The parts of one press without the player thread: the start, parts repeat parts, the finish */
 static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
-    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, NULL, 0, NULL, NULL);
+    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, NULL, 0, NULL, NULL, &g_key_trace);
 }
 
 int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, uint8_t ports, uint8_t repeats) {
@@ -691,6 +721,7 @@ static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t
     }
     ir_hold_stop_wait(); /* a held key ends for this send */
     int ret = ir_i2s_blast_blob(bin, bin_len, ports);
+    if (ret == 0) key_trace_started(&g_key_trace, KEY_TRANSPORT_IR, ir_i2s_last_start_ms ? ir_i2s_last_start_ms() : 0);
 
     ir_free_encoded(bin);
     return ret;
@@ -1704,7 +1735,8 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
          * commandClass: "repeatable" (e.g. AVR Volume Up/Down). Queued for the net_action worker,
          * so a slow device never holds this lock. */
         ret = (action == HW_BTN_ACTION_RELEASE) ? 0 :
-              net_action_send(target_dev, target_cmd, actual_dev_id, dev_name, command, g_live_remote_key);
+              net_action_send(target_dev, target_cmd, actual_dev_id, dev_name, command, g_live_remote_key,
+                              &g_key_trace);
         if (ret == -3) ret = HW_ERR_QUEUE_FULL; /* -3 is also an infrared sender's code */
     } else if (is_ble_adv) {
         /* One broadcast per press: the receiver acts on the packet, not on how long it is held */
@@ -1843,12 +1875,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                 uint32_t req = bt_ack_begin(label, action != HW_BTN_ACTION_RELEASE);
                 char req_txt[24] = "";
                 if (req) snprintf(req_txt, sizeof(req_txt), " req=%u", (unsigned)req);
-                if (g_key_trace_rx_ms && is_debug_log_enabled()) {
+                if (g_key_trace.rx_ms && is_debug_log_enabled()) {
                     struct timespec tts;
                     clock_gettime(CLOCK_MONOTONIC, &tts);
                     unsigned long long write_ms = (unsigned long long)tts.tv_sec * 1000ULL + (unsigned long long)tts.tv_nsec / 1000000ULL;
                     mlen = snprintf(msg, sizeof(msg), "TARGET %s%s\nTS %llu %llu %llu\n%s", bdaddr, req_txt,
-                                    g_key_trace_rx_ms, g_key_trace_daemon_ms, write_ms, pipe_cmd);
+                                    (unsigned long long)g_key_trace.rx_ms, (unsigned long long)g_key_trace.daemon_ms,
+                                    write_ms, pipe_cmd);
                 } else {
                     mlen = snprintf(msg, sizeof(msg), "TARGET %s%s\n%s", bdaddr, req_txt, pipe_cmd);
                 }
@@ -1856,6 +1889,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                 int werr = errno;
                 close(bfd);
                 ret = (w == mlen) ? 0 : -1;
+                /* the key went to hub_btstack: its start, for a press or tap (GET /api/latency) */
+                if (ret == 0 && (action == HW_BTN_ACTION_PRESS || action == HW_BTN_ACTION_TAP))
+                    key_trace_started(&g_key_trace, KEY_TRANSPORT_BT, 0);
                 if (ret != 0) bt_ack_cancel(req);
                 if (ret != 0) {
                     printf("[!] Bluetooth key not handed to hub_btstack (%s): %.*s\n", w < 0 ? strerror(werr) : "short write",
