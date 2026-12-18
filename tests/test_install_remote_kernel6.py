@@ -986,66 +986,112 @@ class StaleUpperRules(unittest.TestCase):
 
 
 class UpperRemote(FakeRemote):
-    """Answers the upper-layer check with a listing and records the removal."""
+    """Gives check_out to the upper-layer check and rm_out to the removal of the modules folder;
+    None does not answer (the SSH timeout)."""
 
-    def __init__(self, listing: str | None, rm_out: str = ""):
+    def __init__(self, check_out: str | None, rm_out: str | None = ""):
         super().__init__(release="6.18.65-harmony")
-        self.listing, self.rm_out, self.removed = listing, rm_out, None
+        self.check_out, self.rm_out, self.removed = check_out, rm_out, False
 
     def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
-        if cmd == irk.upper_check_cmd("/mnt/data/kernel6"):
-            self.log.append(cmd)
-            return "" if self.listing is None else self.listing + irk.UPPER_LISTED + "\n"
-        if m := re.fullmatch(r"cd /mnt/data/kernel6/upper && rm -f -- (.+) 2>&1; sync", cmd):
-            self.log.append(cmd)
-            self.removed = shlex.split(m.group(1))
-            return self.rm_out
+        if cmd == irk.upper_check_cmd("/mnt/data/kernel6", "6.18.65-harmony"):
+            return self.answer(cmd, timeout, self.check_out)
+        if cmd == irk.remove_modules_cmd("/mnt/data/kernel6", "6.18.65-harmony"):
+            out = self.answer(cmd, timeout, self.rm_out)
+            self.removed = not out
+            return out
         return super().run(cmd, check, timeout)
 
+    def answer(self, cmd: str, timeout: int, out: str | None) -> str:
+        self.log.append(cmd)
+        assert timeout == irk.UPPER_TIMEOUT, timeout
+        if out is None:
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return out
 
+
+@unittest.skipUnless(SH, "no sh")
 class ClearStaleUpper(Base):
-    LISTING = (f"0 f - ./{MODULES}/updates/harmony_ili9340.ko\n0 f - ./{MODULES}/updates/modules.dep.bb\n"
-               "1 f - ./etc/usb_gadget.sh\n1 f - ./etc/TZ\n1 c 0:0 ./etc/inittab\n0 f - ./etc/nowatchdog\n")
+    MODULES_FOLDER = f"/mnt/data/kernel6/upper/{MODULES}"
+    LISTING = (f"{irk.UPPER_MODULES}\n0 f - ./{MODULES}/updates/harmony_ili9340.ko\n"
+               f"0 f - ./{MODULES}/updates/modules.dep.bb\n1 f - ./etc/usb_gadget.sh\n1 f - ./etc/TZ\n"
+               "1 c 0:0 ./etc/inittab\n0 f - ./etc/nowatchdog\n")
 
-    def clear(self, listing: str | None, keep: bool = False, rm_out: str = "") -> tuple[UpperRemote, str]:
-        r = self.inst.r = UpperRemote(listing, rm_out)
+    def clear(self, listing: str | None, keep: bool = False, rm_out: str | None = "",
+              listed: bool = True) -> tuple[UpperRemote, str]:
+        """clear_stale_upper on a listing (the listing mark added when listed; None: no answer)"""
+        mark = irk.UPPER_LISTED + "\n" if listed else ""
+        r = self.inst.r = UpperRemote(None if listing is None else listing + mark, rm_out)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.inst.clear_stale_upper(keep)
         return r, out.getvalue()
 
-    def test_modules_removed_and_others_listed(self):
+    def hint(self, out: str, path: str) -> list[str]:
+        """The removal hint printed for path, run by a local sh (with an ssh that prints the remote
+        command it gets), then split as the remote shell splits it."""
+        line = next(ln for ln in out.splitlines() if ln.startswith(f"  [!] {path} "))
+        cmd = line.split("To remove it once the remote is back: ", 1)[1]
+        self.assertTrue(cmd.startswith("ssh root@192.168.2.1 "), cmd)
+        run = subprocess.run([SH, "-c", 'ssh() { shift; printf %s "$*"; }; ' + cmd], text=True, capture_output=True,
+                             check=True)
+        return shlex.split(run.stdout)
+
+    def test_modules_folder_removed_and_others_listed(self):
         r, out = self.clear(self.LISTING)
-        self.assertEqual(r.removed, [f"{MODULES}/updates/harmony_ili9340.ko", f"{MODULES}/updates/modules.dep.bb"])
+        self.assertTrue(r.removed)
         self.assertIn(f"removed /mnt/data/kernel6/upper/{MODULES}/updates/harmony_ili9340.ko", out)
         self.assertIn(f"removed /mnt/data/kernel6/upper/{MODULES}/updates/modules.dep.bb", out)
+        self.assertIn(f"removed {self.MODULES_FOLDER}\n", out)
         self.assertIn("[!] /mnt/data/kernel6/upper/etc/usb_gadget.sh hides the new image's /etc/usb_gadget.sh", out)
-        self.assertIn('ssh root@192.168.2.1 "rm /mnt/data/kernel6/upper/etc/usb_gadget.sh && reboot"', out)
+        self.assertEqual(self.hint(out, "/mnt/data/kernel6/upper/etc/usb_gadget.sh"),
+                         ["rm", "/mnt/data/kernel6/upper/etc/usb_gadget.sh", "&&", "reboot"])
         self.assertEqual(out.count("[!]"), 1, "TZ, the whiteout and nowatchdog are not listed")
 
-    def test_keep_upper_removes_nothing_and_lists_the_modules(self):
+    def test_empty_or_whiteout_only_modules_folder_removed(self):
+        # an opaque updates/ emptied, or a whiteout over an image module, still hides the image's
+        for listing in (f"{irk.UPPER_MODULES}\n", f"{irk.UPPER_MODULES}\n1 c 0:0 ./{MODULES}/updates/x.ko\n"):
+            with self.subTest(listing=listing):
+                r, out = self.clear(listing)
+                self.assertTrue(r.removed)
+                self.assertIn(f"removed {self.MODULES_FOLDER}\n", out)
+
+    def test_keep_upper_removes_nothing_and_lists_the_modules_folder(self):
         r, out = self.clear(self.LISTING, keep=True)
-        self.assertIsNone(r.removed)
+        self.assertFalse(any("rm -rf" in c for c in r.log))
         self.assertNotIn("removed", out)
-        self.assertIn(f"[!] /mnt/data/kernel6/upper/{MODULES}/updates/harmony_ili9340.ko is from an earlier kernel "
-                      "build", out)
-        self.assertEqual(out.count("[!]"), 3)
+        self.assertIn(f"[!] {self.MODULES_FOLDER} is from an earlier kernel build", out)
+        self.assertEqual(self.hint(out, self.MODULES_FOLDER), ["rm", "-rf", self.MODULES_FOLDER, "&&", "reboot"])
+        self.assertEqual(out.count("[!]"), 2)
 
     def test_failed_removal_lists_instead_and_goes_on(self):
-        r, out = self.clear(self.LISTING, rm_out="rm: can't remove 'x': Read-only file system\n")
-        self.assertNotIn("removed /mnt", out)
-        self.assertIn("[!] rm: can't remove", out)
-        self.assertIn(f"upper/{MODULES}/updates/modules.dep.bb is from an earlier kernel build", out)
+        r, out = self.clear(self.LISTING, rm_out="sh: cd: can't cd to /mnt/data/kernel6/upper\n")
+        self.assertNotIn("removed", out)
+        self.assertIn("[!] sh: cd: can't cd", out)
+        self.assertIn(f"[!] {self.MODULES_FOLDER} is from an earlier kernel build", out)
+
+    def test_removal_that_does_not_answer_lists_instead_and_goes_on(self):
+        r, out = self.clear(self.LISTING, rm_out=None)
+        self.assertNotIn("removed", out)
+        self.assertIn(f"[!] no answer within {irk.UPPER_TIMEOUT} s", out)
+        self.assertIn(f"[!] {self.MODULES_FOLDER} is from an earlier kernel build", out)
 
     def test_nothing_to_do(self):
         r, out = self.clear("1 c 0:0 ./etc/inittab\n0 f - ./etc/nowatchdog\n")
-        self.assertIsNone(r.removed)
+        self.assertFalse(any("rm -rf" in c for c in r.log))
         self.assertEqual(out, "")
 
-    def test_check_that_did_not_run_only_warns(self):
-        r, out = self.clear(None)
-        self.assertIsNone(r.removed)
-        self.assertIn("[!] could not compare /mnt/data/kernel6/upper with the new image", out)
+    def test_check_that_did_not_run_or_answer_only_warns(self):
+        for listing, listed in ((self.LISTING, False), (None, True)):   # no listing mark; the SSH timeout
+            with self.subTest(listed=listed):
+                r, out = self.clear(listing, listed=listed)
+                self.assertFalse(any("rm -rf" in c for c in r.log))
+                self.assertIn("[!] could not compare /mnt/data/kernel6/upper with the new image", out)
+
+    def test_hint_survives_shell_characters_in_the_path(self):
+        r, out = self.clear("1 f - ./etc/a $(b) `c`\n")
+        self.assertEqual(self.hint(out, "/mnt/data/kernel6/upper/etc/a $(b) `c`"),
+                         ["rm", "/mnt/data/kernel6/upper/etc/a $(b) `c`", "&&", "reboot"])
 
     def test_not_on_the_stock_system(self):
         self.inst.mode = irk.STOCK
@@ -1087,8 +1133,8 @@ class UpperCheckShell(unittest.TestCase):
 
     def run_check(self, mount_fails: bool = False) -> str:
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "LOG": str(self.log)} | ({"MOUNT_FAILS": "1"} if mount_fails else {})
-        return subprocess.run([SH, "-c", irk.upper_check_cmd(str(self.k6))], text=True, capture_output=True,
-                              env=env, check=False).stdout
+        return subprocess.run([SH, "-c", irk.upper_check_cmd(str(self.k6), "6.18.65-harmony")], text=True,
+                              capture_output=True, env=env, check=False).stdout
 
     def test_listing_against_the_new_image(self):
         self.image("rootfs.sqfs.new", {"etc/usb_gadget.sh": "new", "etc/dropbear": "@/mnt/data/etc/dropbear",
@@ -1102,7 +1148,7 @@ class UpperCheckShell(unittest.TestCase):
         out = self.run_check()
         self.assertEqual(sorted(out.splitlines()), sorted([
             "1 f - ./etc/usb_gadget.sh", "1 l - ./etc/dropbear", "1 f - ./etc/a b", "0 f - ./etc/my_notes",
-            f"0 f - ./{MODULES}/updates/harmony_ili9340.ko", irk.UPPER_LISTED]))
+            f"0 f - ./{MODULES}/updates/harmony_ili9340.ko", irk.UPPER_MODULES, irk.UPPER_LISTED]))
         remove, warn = irk.stale_upper(out, "6.18.65-harmony")
         self.assertEqual((remove, sorted(warn)), ([f"{MODULES}/updates/harmony_ili9340.ko"],
                                                   ["etc/a b", "etc/dropbear", "etc/usb_gadget.sh"]))
@@ -1116,6 +1162,32 @@ class UpperCheckShell(unittest.TestCase):
         (self.upper / "etc" / "usb_gadget.sh").write_text("old")
         self.assertIn("1 f - ./etc/usb_gadget.sh", self.run_check())
         self.assertIn(f"mount {self.k6 / 'rootfs.sqfs'} ", self.log.read_text())
+
+    def test_modules_folder_reported_even_empty_and_only_that_release(self):
+        self.image("rootfs.sqfs", {})
+        self.assertIn(irk.UPPER_MODULES, self.run_check().splitlines(), "empty (an opaque folder lists nothing)")
+        shutil.rmtree(self.upper / "lib" / "modules")
+        (self.upper / "lib" / "modules" / "6.18.60-harmony").mkdir(parents=True)
+        out = self.run_check()
+        self.assertNotIn(irk.UPPER_MODULES, out.splitlines())
+        self.assertIn(irk.UPPER_LISTED, out.splitlines())
+
+    def test_modules_folder_removed_whole_and_nothing_else(self):
+        (self.upper / MODULES / "updates" / "harmony_ili9340.ko").write_text("old build")
+        (self.upper / "lib" / "modules" / "6.18.60-harmony").mkdir()
+        (self.upper / "etc" / "usb_gadget.sh").write_text("old")
+        run = subprocess.run([SH, "-c", irk.remove_modules_cmd(str(self.k6), "6.18.65-harmony")], text=True,
+                             capture_output=True, check=False)
+        self.assertEqual((run.stdout, run.stderr), ("", ""))
+        self.assertFalse((self.upper / MODULES).exists())
+        self.assertTrue((self.upper / "lib" / "modules" / "6.18.60-harmony").is_dir())
+        self.assertTrue((self.upper / "etc" / "usb_gadget.sh").is_file())
+
+    def test_failed_removal_says_so_on_stdout(self):
+        shutil.rmtree(self.upper)   # the cd fails: its error must reach stdout (Hub.run returns only that)
+        run = subprocess.run([SH, "-c", irk.remove_modules_cmd(str(self.k6), "6.18.65-harmony")], text=True,
+                             capture_output=True, check=False)
+        self.assertNotEqual(run.stdout.strip(), "")
 
     def test_no_upper_layer(self):
         shutil.rmtree(self.upper)

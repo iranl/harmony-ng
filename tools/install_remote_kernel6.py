@@ -19,10 +19,10 @@ What it does depends on what the remote runs:
   6.18                    an update: the same files and kernel, no backup. Files of the overlay's
                           upper layer that the new image would not see through (a hand-copied
                           module, an older script) are found by comparing that layer with the
-                          new image before the restart: those under lib/modules/<release>/ of
-                          the new kernel are removed (built for another kernel build, they do not
-                          load), the others are listed with how to remove them (--keep-upper: no
-                          removal, all listed).
+                          new image before the restart: its lib/modules/<release>/ of the new
+                          kernel is removed whole (built for another kernel build, nothing in it
+                          is right), the others are listed with how to remove them (--keep-upper:
+                          no removal, all listed).
 
 Before the first write to "kernel", the running stock kernel is checked (its image name must be
 the running release, whose modules the stock root file system has) and kept on the remote as
@@ -152,29 +152,41 @@ UPPER_LIST_CMD = ("cd {upper} && find . ! -type d | while IFS= read -r p; do "
                   "if [ -c \"$p\" ]; then t=\"c $(stat -c %t:%T \"$p\")\"; elif [ -L \"$p\" ]; then t=\"l -\"; "
                   "else t=\"f -\"; fi; echo \"$i $t $p\"; done")
 UPPER_LISTED = "upper-listed"
+UPPER_MODULES = "upper-modules"   # the upper layer has lib/modules/<release> of the new kernel
+# the seconds a listing or removal may take: after the kernel write nothing may stop the restart
+UPPER_TIMEOUT = 120
 # What the remote's own programs write to / on the 6.18 system (so to this layer): remote_ui's
 # time zone (remote_rf_sync.c), init.sh's watchdog mark, the RF update's rcS.local. Not stale copies.
 EXPECTED_UPPER = frozenset({"etc/TZ", "etc/nowatchdog", "etc/init.d/rcS.local"})
 
 
-def upper_check_cmd(k6: str) -> str:
-    """Mount the image the next boot takes (rootfs.sqfs.new, else rootfs.sqfs) read-only on a
-    temporary folder and list the upper layer against it (UPPER_LIST_CMD), then UPPER_LISTED. No
-    upper layer: just UPPER_LISTED. The image is unmounted again whatever the listing does."""
+def upper_check_cmd(k6: str, release: str) -> str:
+    """UPPER_MODULES when the upper layer has lib/modules/<release> (also an empty, opaque one,
+    which the listing does not show); then mount the image the next boot takes (rootfs.sqfs.new,
+    else rootfs.sqfs) read-only on a temporary folder and list the upper layer against it
+    (UPPER_LIST_CMD), then UPPER_LISTED. No upper layer: just UPPER_LISTED. The image is unmounted
+    again whatever the listing does."""
     upper = f"{k6}/upper"
     listing = UPPER_LIST_CMD.format(upper=upper, image='"$d"')
     return (f"[ -d {upper} ] || {{ echo {UPPER_LISTED}; exit 0; }}; "
+            f"[ -d {shlex.quote(f'{upper}/lib/modules/{release}')} ] && echo {UPPER_MODULES}; "
             f"img={k6}/rootfs.sqfs.new; [ -f $img ] || img={k6}/rootfs.sqfs; "
             "d=$(mktemp -d /tmp/k6new.XXXXXX) || exit 1; "
             f"if mount -t squashfs -o loop,ro $img \"$d\"; then ({listing}) && echo {UPPER_LISTED}; "
             "umount \"$d\"; fi; rmdir \"$d\"")
 
 
+def remove_modules_cmd(k6: str, release: str) -> str:
+    """Remove the upper layer's lib/modules/<release> whole: its files, whiteouts and opaque
+    folders all hide the new kernel's modules. Every error, the cd's included, on stdout."""
+    return f"{{ cd {k6}/upper && rm -rf -- {shlex.quote(f'lib/modules/{release}')}; }} 2>&1; sync"
+
+
 def stale_upper(listing: str, release: str) -> tuple[list[str], list[str]]:
     """From UPPER_LIST_CMD lines: (the files under lib/modules/<release>/, whether the image has
-    them or not: a busybox depmod output or a module in updates/ is loaded without hiding one;
-    the other files that hide a path of the new image). Whiteouts (character devices 0:0: a path
-    of the image deleted on purpose) and EXPECTED_UPPER are neither."""
+    them or not, which go with that folder (remove_modules_cmd); the other files that hide a path
+    of the new image). Whiteouts (character devices 0:0: a path of the image deleted on purpose)
+    and EXPECTED_UPPER are neither."""
     modules = f"lib/modules/{release}/"
     remove: list[str] = []
     warn: list[str] = []
@@ -497,38 +509,48 @@ class Installer:
                               " Do not restart the remote: \"kernel2\" holds no stock kernel this tool checked."))
 
     def clear_stale_upper(self, keep: bool = False) -> None:
-        """On a 6.18 update, before the restart: remove the upper-layer files under
-        lib/modules/<release>/ of the new kernel and list the other upper files that hide a file
-        of the new image (stale_upper), with how to remove them. With keep, nothing is removed and
-        all are listed. A check that cannot run only warns: the update goes on as before."""
+        """On a 6.18 update, before the restart: remove the upper layer's lib/modules/<release>/ of
+        the new kernel (remove_modules_cmd) and list the other upper files that hide a file of the
+        new image (stale_upper), with how to remove them. With keep, nothing is removed and all
+        are listed. A check that cannot run only warns: the update goes on as before."""
         if self.mode != CURRENT:
             return
-        out = self.r.run(upper_check_cmd(self.k6), check=False)
-        if UPPER_LISTED not in out.splitlines():
-            print(f"  [!] could not compare {self.k6}/upper with the new image: files there that hide the image's are "
+        release = uimage_name(self.kernel.read_bytes()).removeprefix("Linux-")
+        upper, modules = f"{self.k6}/upper", f"{self.k6}/upper/lib/modules/{release}"
+        out = self.run_soft(upper_check_cmd(self.k6, release))
+        if out is None or UPPER_LISTED not in out.splitlines():
+            print(f"  [!] could not compare {upper} with the new image: files there that hide the image's are "
                   "not checked")
             return
-        remove, warn = stale_upper(out, uimage_name(self.kernel.read_bytes()).removeprefix("Linux-"))
-        if remove and not keep:
-            print(f"=== Removing {len(remove)} file(s) of an earlier kernel build from {self.k6}/upper ===")
-            # the kernel is written already: a failure here is reported, it does not stop the restart
-            err = self.r.run(f"cd {self.k6}/upper && rm -f -- {' '.join(shlex.quote(p) for p in remove)} 2>&1; sync",
-                             check=False).strip()
-            if not err:
-                for p in remove:
-                    print(f"  removed {self.k6}/upper/{p}")
-                remove = []
+        files, warn = stale_upper(out, release)
+        folder = UPPER_MODULES in out.splitlines()
+        if folder and not keep:
+            print(f"=== Removing {modules}, from an earlier kernel build ===")
+            err = self.run_soft(remove_modules_cmd(self.k6, release))
+            if err is not None and not err.strip():
+                for p in files:
+                    print(f"  removed {upper}/{p}")
+                print(f"  removed {modules}")
+                folder = False
             else:
-                print(f"  [!] {err}")
-        for p in remove:
-            self.warn_upper(p, "is from an earlier kernel build: the new kernel may not load it, nor its own module")
+                print(f"  [!] {err.strip() if err else f'no answer within {UPPER_TIMEOUT} s'}")
+        if folder:
+            self.warn_upper(modules, "is from an earlier kernel build: the new kernel may not load what is there, "
+                                     "nor its own modules it hides", "rm -rf")
         for p in warn:
-            self.warn_upper(p, f"hides the new image's /{p}")
+            self.warn_upper(f"{upper}/{p}", f"hides the new image's /{p}")
 
-    def warn_upper(self, path: str, why: str) -> None:
-        full = f"{self.k6}/upper/{path}"
+    def run_soft(self, cmd: str) -> str | None:
+        """Its output, None when it took longer than UPPER_TIMEOUT."""
+        try:
+            return self.r.run(cmd, check=False, timeout=UPPER_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return None
+
+    def warn_upper(self, full: str, why: str, rm: str = "rm") -> None:
+        remote = f"{rm} {shlex.quote(full)} && reboot"
         print(f"  [!] {full} {why}. To remove it once the remote is back: "
-              f"ssh root@{self.host} \"rm {shlex.quote(full)} && reboot\"")
+              f"ssh root@{self.host} {shlex.quote(remote)}")
 
     def restart(self) -> None:
         bb = self.bb
@@ -578,8 +600,8 @@ def main() -> None:
                     help="switch without a new backup (a complete one of this remote exists, e.g. from a run "
                          "that stopped at the kernel write)")
     ap.add_argument("--keep-upper", action="store_true",
-                    help="6.18 update: do not remove the overlay upper-layer files under lib/modules/<release>/ "
-                         "of the new kernel (only list them, as the other upper files that hide the new image's)")
+                    help="6.18 update: do not remove the overlay upper layer's lib/modules/<release>/ of the new "
+                         "kernel (only list it, as the other upper files that hide the new image's)")
     ssh_hostkeys.add_reset_option(ap, "the remote", DEFAULT_HOST)
     backup_location.add_option(ap)
     a = ap.parse_args()
