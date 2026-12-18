@@ -794,6 +794,9 @@ class Packaging(unittest.TestCase):
             self.assertIn(f"tools/{module}.py", shipped["staging_remote/tools/"], module)
         self.assertIn("tools/install_core.py", shipped["staging_hub/tools/"])
         self.assertIn("> staging_remote/VERSION", text, "the version install_remote.py reports")
+        no_images = text[text.index("if [ -d artifacts/kernel6-remote-images ]"):]
+        no_images = no_images[no_images.index("else"):no_images.index("fi")]
+        self.assertIn("exit 1", no_images, "no release whose remote screen has no install_remote.py")
 
 
 class Driver(unittest.TestCase):
@@ -806,7 +809,8 @@ class Driver(unittest.TestCase):
     def test_a_failed_install_is_reported(self):
         inst = ir.Installer(ir.Ui(True, out=io.StringIO(), err=io.StringIO()), ir.parse_args([]))
         for rc, want in ((0, True), (1, False)):
-            with mock.patch.object(ir.subprocess, "run", return_value=subprocess.CompletedProcess([], rc, "", "")) as run:
+            ended = subprocess.CompletedProcess([], rc, "", "")
+            with mock.patch.object(ir.subprocess, "run", return_value=ended) as run:
                 self.assertEqual(inst.install_driver(), want)
             self.assertEqual(run.call_args.args[0][:3], ["powershell.exe", "-NoProfile", "-Command"])
         with mock.patch.object(ir.subprocess, "run", side_effect=FileNotFoundError("powershell.exe")):

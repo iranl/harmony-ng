@@ -62,7 +62,8 @@ class ReleaseBundles(unittest.TestCase):
         for name in ("LICENSE", "README.md", "build", "docs", "drivers", "payload", "remote", "scripts", "tools"):
             (work / name).symlink_to(REPO_DIR / name)
         for name in ("hub-binaries/hub_daemon", "hub-binaries/hub_daemon.gz", "remote-binaries/remote_ui",
-                     "remote-binaries/remote_ui.gz", "stock-tools/dropbearmulti_mips"):
+                     "remote-binaries/remote_ui.gz", "stock-tools/dropbearmulti_mips",
+                     "kernel6-remote-images/harmony-remote.uImage"):
             path = work / "artifacts" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"fake")
