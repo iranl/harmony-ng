@@ -132,6 +132,8 @@ export function withButton(grid: Grid, slot: number | null, button: LayoutButton
 /**
  * The grid with `cell` in the slot of a key: a key saved by the editor, or the default's cell
  * back. An on-screen button there (`displaced`) moves to a free slot first; null when none is.
+ * Any other cell there is replaced: the default's, a key's, or a button More keys does not show
+ * because it sends what another key sends already.
  */
 export function withKey(
   grid: Grid,

@@ -29,7 +29,14 @@
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
   import { roleKey, type KeyBindings, type KeyRole } from './keys';
-  import { defaultOnScreenKeys, EDITABLE_KEYS, onScreenSlots, savedKeypadKeys } from './layout';
+  import {
+    defaultOnScreenKeys,
+    EDITABLE_KEYS,
+    onScreenSlots,
+    sameCommand,
+    savedKey,
+    savedKeypadKeys,
+  } from './layout';
   import {
     asKey,
     editableGrid,
@@ -221,10 +228,17 @@
     editing = { slot, role, opened: keyCell(slot, own, keys[role], String(devices[0]?.id ?? '')) };
   }
 
-  /** A key saved from its editor; a button in its slot moves to a free one, when there is one. */
+  /**
+   * A key saved from its editor; a button in its slot moves to a free one, when there is one. A
+   * key that still sends what it sent is left as it was: one that was not saved stays unsaved, so
+   * it keeps following the Buttons step.
+   */
   function putKey(role: KeyRole, slot: number, button: LayoutButton): void {
     editing = null;
     if (!draft) return;
+    const now = keys[role];
+    const built = savedKey(button, inventory)?.binding;
+    if (now && built && sameCommand(built, now)) return;
     const next = withKey(draft, slot, asKey(button, role), slots.includes(slot));
     if (next) draft = next;
     else showFailure(snackbar, t('remote_edit.full'));

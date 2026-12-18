@@ -116,7 +116,7 @@ export function withSavedKeys(
  * Whether two keys send one command. A combined device can name two commands alike, one per
  * transport: their ids tell them apart.
  */
-function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
+export function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
   const { id: one } = a.command;
   const { id: other } = b.command;
   return (

@@ -1052,6 +1052,42 @@ describe('the on-screen buttons editor', () => {
       });
     });
 
+    it('leaves a key unsaved when its sheet is saved without a change, so it keeps following the step', async () => {
+      const { user } = await openEditor({ ok: true, layouts: {} }, true, { devices, maps });
+      await vi.waitFor(() =>
+        expect(keyRow('Volume up')).toBe('Volume up Living Room TV › VolumeUp · Buttons step'),
+      );
+
+      await user.click(within(keys()).getByRole('button', { name: /^Volume up/ }));
+      await user.click(
+        within(screen.getByRole('dialog', { name: 'Key: Volume up' })).getByRole('button', {
+          name: 'Save',
+        }),
+      );
+
+      expect(keyRow('Volume up')).toBe('Volume up Living Room TV › VolumeUp · Buttons step');
+      expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+    });
+
+    it('clears a saved key whose device is gone on reading, so it has nothing to reset', async () => {
+      const scope = activityDevices(movieActivity, devices);
+      const grid = defaultGrid(scope, bindKeys(scope));
+      grid[15] = {
+        deviceId: '9999',
+        command: 'VolumeDown',
+        label: 'VOL -',
+        keypadKey: 'volumeDown',
+      };
+      const { user } = await openEditor({ ok: true, layouts: { activity_1101: { grid } } }, true, {
+        devices,
+      });
+
+      expect(await within(editor()).findByText(/^1 button was taken out/)).toBeInTheDocument();
+      expect(keyRow('Volume down')).toBe('Volume down AV Receiver › VolumeDown · found by name');
+      await user.click(within(keys()).getByRole('button', { name: 'More for Volume down' }));
+      expect(screen.getByRole('menuitem', { name: 'Reset to default' })).toBeDisabled();
+    });
+
     it('gives a changed key its default back, and saves no layout when all is default', async () => {
       const scope = activityDevices(movieActivity, devices);
       const grid = defaultGrid(scope, bindKeys(scope));
