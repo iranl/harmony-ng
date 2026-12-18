@@ -2,10 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const nn: InstallerCatalog = {
   start: {
-    title: 'Installer Harmony-NG på ein Hub',
+    title: 'Kva vil du installere?',
     intro:
-      'Harmony-NG erstattar programvara på ein Logitech Harmony Hub. Den opphavlege fastvara blir lagra og kontrollert før Harmony-NG blir installert.',
-    needs: 'Dette treng du',
+      'Harmony-NG erstattar programvara i Logitech Harmony Hub og i fjernkontrollane med skjerm. Dei opphavlege filene blir tekne vare på og kontrollerte før Harmony-NG blir installert.',
     need_link: 'Ein USB-datakabel, eller Huben på same nettverk som denne datamaskina',
     need_wifi: 'Namnet og passordet til Wi-Fi-nettverket Huben skal kople seg til',
     need_power: 'Huben kopla til straum under heile installasjonen',
@@ -37,6 +36,10 @@ const nn: InstallerCatalog = {
     update_hub: 'Oppdater {name} over nettverket',
     install: 'Installer',
     install_hub: 'Installer Harmony-NG på {name}',
+    usb: 'Ein Hub over USB',
+    remote: 'Ein fjernkontroll',
+    remote_hint:
+      'Ein Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home eller Touch, også for ein Hub som er installert før',
   },
   steps: {
     label: 'Installasjonssteg',
@@ -53,8 +56,9 @@ const nn: InstallerCatalog = {
     root: 'Opne fjernkontrollen',
     backup: 'Tryggingskopi av dei opphavlege filene',
     kernel6: 'Linux 6.18-system',
-    deploy: 'Installer Harmony-NG',
+    deploy: 'Installer grensesnittet på fjernkontrollen',
     verify: 'Kontroller fjernkontrollen',
+    network: 'USB-nettverk',
   },
   status: {
     waiting: 'Ventar',
@@ -104,18 +108,24 @@ const nn: InstallerCatalog = {
     backup_hint: 'Ta vare på han: med han blir den opphavlege fastvara sett tilbake på Huben.',
     remote_hint:
       'Harmony-NG køyrer òg på Harmony-fjernkontrollane med skjerm: installer ein no, eller seinare frå startskjermen.',
-    remote_title: 'Harmony-NG er installert på fjernkontrollen',
+    remote_title: 'Fjernkontrollen er klar',
     remote_backup: 'Tryggingskopi av dei opphavlege filene til fjernkontrollen',
     remote_backup_hint:
       'Ta vare på han: med han blir dei opphavlege filene sette tilbake på fjernkontrollen.',
-    another: 'Installer ein annan fjernkontroll',
+    another: 'Ein annan fjernkontroll',
     another_hint: 'Ein annan fjernkontroll: kople frå denne, kople til den neste og installer han.',
+    remote_ui: 'Grensesnitt på fjernkontrollen (remote_ui)',
+    paired: 'Para med Huben',
+    unpaired: 'Ikkje para med ein Hub enno',
+    unpaired_hint:
+      'Opne Settings > System > RF Pairing & Link > Start Pairing to Hub på fjernkontrollen, og klikk så Par i nettappen til Huben (Innstillingar > Fjernkontrollar) innan 30 sekund.',
+    finish: 'Fullfør',
   },
   remote: {
     open: 'Installer ein fjernkontroll',
-    title: 'Installer Harmony-NG på ein fjernkontroll',
+    title: 'Kople til fjernkontrollen',
     intro:
-      'For Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home og Touch. Installasjonen køyrer stega for fjernkontrollen etter kvarandre i dette vindauget, som for Huben.',
+      'For Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home og Touch. Når han er kopla til, køyrer installasjonen stega etter kvarandre i dette vindauget.',
     before: 'Før du byrjar',
     unplug_hub: 'Kopla USB-kabelen til Huben frå denne datamaskina',
     plug_remote:
@@ -192,11 +202,17 @@ const nn: InstallerCatalog = {
       usb_ng: 'Hub over USB med Harmony-NG; root loggar ikkje inn over SSH på {ip} enno',
       searching: 'Ser etter huber på nettverket',
       remote_looking: 'Ser etter fjernkontrollen på USB',
-      remote_driver: 'Windows treng USB-nettverksdrivaren til fjernkontrollen',
       remote_ssh_stock: 'Fjernkontrollen svarar over SSH (opphavleg kjerne, alt opna)',
       remote_ssh_system: 'Fjernkontrollen svarar over SSH (Linux 6.18-system)',
       remote_hid: '{model} på USB, opphavleg fastvare {version}',
       remote_http: 'Fjernkontroll på USB-nettverket sitt med opphavleg fastvare (ikkje opna enno)',
+      remote_network: 'Fjernkontroll på USB; USB-nettverket svarar ikkje enno',
+    },
+    network: {
+      remote_after_root: 'USB-nettverket til fjernkontrollen kjem når han er opna',
+      remote_up: 'Fjernkontrollen svarar på {ip}',
+      remote_waiting: 'Ventar på USB-nettverket til fjernkontrollen',
+      remote_driver: 'Windows treng USB-nettverksdrivaren til fjernkontrollen',
     },
     wifi: {
       rooted: 'Huben er alt opna',
@@ -240,7 +256,10 @@ const nn: InstallerCatalog = {
       checking: 'Sjekkar tenestene og nettgrensesnittet',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
       remote_checking: 'Kontrollerer at grensesnittet på fjernkontrollen køyrer',
-      remote_done: 'Grensesnittet på fjernkontrollen køyrer',
+      remote_paired:
+        'Grensesnittet på fjernkontrollen {version} køyrer; fjernkontrollen er para med ein Hub',
+      remote_unpaired:
+        'Grensesnittet på fjernkontrollen {version} køyrer; fjernkontrollen er ikkje para med ein Hub enno',
     },
     prompt: {
       host_key:
@@ -336,6 +355,7 @@ const nn: InstallerCatalog = {
         'SSH til fjernkontrollen mislukkast: grensesnittet kunne ikkje kontrollerast.',
       remote_verify_ui: 'Grensesnittet på fjernkontrollen (remote_ui) køyrer ikkje.',
       remote_verify_version: 'Grensesnittet på fjernkontrollen er ikkje det frå denne versjonen.',
+      remote_hub_on_usb: 'Ein Harmony Hub er på USB, ikkje ein fjernkontroll.',
     },
     hint: {
       host_key_changed:
@@ -384,6 +404,8 @@ const nn: InstallerCatalog = {
         'Kople til fjernkontrollen med ein USB-datakabel i porten nedst (ikkje ladestasjonen), slå han på, og køyr så installasjonen på nytt.',
       remote_restart:
         'Start fjernkontrollen på nytt med USB-kabelen tilkopla, og køyr så installasjonen på nytt.',
+      remote_hub_on_usb:
+        'Kople frå USB-kabelen til Huben, kople til fjernkontrollen med ein USB-datakabel i porten nedst, og køyr så installasjonen på nytt.',
     },
     stop: {
       killed: '{tool} vart avslutta midt i steget sitt',

@@ -16,7 +16,7 @@ const sources = SCRIPTS.map((name) =>
 );
 
 const KEY =
-  /^(?:detect|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+$/;
+  /^(?:detect|network|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+$/;
 const OPEN = '([{';
 const CLOSE = ')]}';
 

@@ -2,10 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const de: InstallerCatalog = {
   start: {
-    title: 'Harmony-NG auf einem Hub installieren',
+    title: 'Was möchten Sie installieren?',
     intro:
-      'Harmony-NG ersetzt die Software eines Logitech Harmony Hub. Die Original-Firmware wird gesichert und geprüft, bevor Harmony-NG installiert wird.',
-    needs: 'Was Sie brauchen',
+      'Harmony-NG ersetzt die Software des Logitech Harmony Hub und seiner Fernbedienungen mit Bildschirm. Die Originaldateien werden gesichert und geprüft, bevor Harmony-NG installiert wird.',
     need_link: 'Ein USB-Datenkabel oder den Hub im selben Netzwerk wie dieser Computer',
     need_wifi: 'Name und Passwort des WLANs, mit dem sich der Hub verbinden soll',
     need_power: 'Den Hub während der ganzen Installation eingesteckt',
@@ -37,6 +36,10 @@ const de: InstallerCatalog = {
     update_hub: '{name} über das Netzwerk aktualisieren',
     install: 'Installieren',
     install_hub: 'Harmony-NG auf {name} installieren',
+    usb: 'Ein Hub über USB',
+    remote: 'Eine Fernbedienung',
+    remote_hint:
+      'Eine Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home oder Touch, auch für einen früher installierten Hub',
   },
   steps: {
     label: 'Installationsschritte',
@@ -53,8 +56,9 @@ const de: InstallerCatalog = {
     root: 'Fernbedienung öffnen',
     backup: 'Originaldateien sichern',
     kernel6: 'Linux-6.18-System',
-    deploy: 'Harmony-NG installieren',
+    deploy: 'Oberfläche der Fernbedienung installieren',
     verify: 'Fernbedienung prüfen',
+    network: 'USB-Netzwerk',
   },
   status: {
     waiting: 'Wartet',
@@ -104,19 +108,25 @@ const de: InstallerCatalog = {
     backup_hint: 'Bewahren Sie sie auf: Damit kommt die Original-Firmware wieder auf den Hub.',
     remote_hint:
       'Harmony-NG läuft auch auf den Harmony-Fernbedienungen mit Bildschirm: Installieren Sie jetzt eine oder später über den Startbildschirm.',
-    remote_title: 'Harmony-NG ist auf der Fernbedienung installiert',
+    remote_title: 'Fernbedienung bereit',
     remote_backup: 'Sicherung der Originaldateien der Fernbedienung',
     remote_backup_hint:
       'Bewahren Sie sie auf: Damit kommen die Originaldateien wieder auf die Fernbedienung.',
-    another: 'Weitere Fernbedienung installieren',
+    another: 'Weitere Fernbedienung',
     another_hint:
       'Eine weitere Fernbedienung: diese abstecken, die nächste anstecken und dann installieren.',
+    remote_ui: 'Oberfläche der Fernbedienung (remote_ui)',
+    paired: 'Mit dem Hub gekoppelt',
+    unpaired: 'Noch nicht mit einem Hub gekoppelt',
+    unpaired_hint:
+      'Öffnen Sie auf der Fernbedienung Settings > System > RF Pairing & Link > Start Pairing to Hub und klicken Sie dann innerhalb von 30 Sekunden in der Web-App des Hub auf Koppeln (Einstellungen > Fernbedienungen).',
+    finish: 'Fertig',
   },
   remote: {
     open: 'Fernbedienung installieren',
-    title: 'Harmony-NG auf einer Fernbedienung installieren',
+    title: 'Fernbedienung anstecken',
     intro:
-      'Für die Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home und Touch. Die Installation führt die Schritte der Fernbedienung nacheinander in diesem Fenster aus, wie beim Hub.',
+      'Für die Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home und Touch. Sobald sie angesteckt ist, führt die Installation ihre Schritte nacheinander in diesem Fenster aus.',
     before: 'Bevor Sie beginnen',
     unplug_hub: 'Ziehen Sie das USB-Kabel des Hubs von diesem Computer ab',
     plug_remote:
@@ -193,12 +203,18 @@ const de: InstallerCatalog = {
       usb_ng: 'Hub über USB mit Harmony-NG; root meldet sich unter {ip} noch nicht per SSH an',
       searching: 'Hubs im Netzwerk werden gesucht',
       remote_looking: 'Fernbedienung an USB wird gesucht',
-      remote_driver: 'Windows braucht den USB-Netzwerktreiber der Fernbedienung',
       remote_ssh_stock: 'Die Fernbedienung antwortet über SSH (Original-Kernel, schon geöffnet)',
       remote_ssh_system: 'Die Fernbedienung antwortet über SSH (Linux-6.18-System)',
       remote_hid: '{model} an USB, Original-Firmware {version}',
       remote_http:
         'Fernbedienung in ihrem USB-Netzwerk mit Original-Firmware (noch nicht geöffnet)',
+      remote_network: 'Fernbedienung an USB; ihr USB-Netzwerk antwortet noch nicht',
+    },
+    network: {
+      remote_after_root: 'Das USB-Netzwerk der Fernbedienung kommt, sobald sie geöffnet ist',
+      remote_up: 'Die Fernbedienung antwortet unter {ip}',
+      remote_waiting: 'Warten auf das USB-Netzwerk der Fernbedienung',
+      remote_driver: 'Windows braucht den USB-Netzwerktreiber der Fernbedienung',
     },
     wifi: {
       rooted: 'Der Hub ist bereits geöffnet',
@@ -243,7 +259,10 @@ const de: InstallerCatalog = {
       checking: 'Dienste und Weboberfläche werden geprüft',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
       remote_checking: 'Es wird geprüft, ob die Oberfläche der Fernbedienung läuft',
-      remote_done: 'Die Oberfläche der Fernbedienung läuft',
+      remote_paired:
+        'Die Oberfläche der Fernbedienung {version} läuft; die Fernbedienung ist mit einem Hub gekoppelt',
+      remote_unpaired:
+        'Die Oberfläche der Fernbedienung {version} läuft; die Fernbedienung ist noch nicht mit einem Hub gekoppelt',
     },
     prompt: {
       host_key:
@@ -340,6 +359,7 @@ const de: InstallerCatalog = {
         'SSH zur Fernbedienung fehlgeschlagen: Ihre Oberfläche konnte nicht geprüft werden.',
       remote_verify_ui: 'Die Oberfläche der Fernbedienung (remote_ui) läuft nicht.',
       remote_verify_version: 'Die Oberfläche der Fernbedienung ist nicht die dieser Version.',
+      remote_hub_on_usb: 'An USB ist ein Harmony Hub, keine Fernbedienung.',
     },
     hint: {
       host_key_changed:
@@ -393,6 +413,8 @@ const de: InstallerCatalog = {
         'Stecken Sie die Fernbedienung mit einem USB-Datenkabel an ihrem unteren Anschluss an (nicht an der Ladeschale), schalten Sie sie ein und führen Sie die Installation dann erneut aus.',
       remote_restart:
         'Starten Sie die Fernbedienung mit eingestecktem USB-Kabel neu und führen Sie die Installation dann erneut aus.',
+      remote_hub_on_usb:
+        'Stecken Sie das USB-Kabel des Hub ab, stecken Sie die Fernbedienung mit einem USB-Datenkabel an ihrem unteren Anschluss an und führen Sie die Installation dann erneut aus.',
     },
     stop: {
       killed: '{tool} wurde mitten in seinem Schritt beendet',

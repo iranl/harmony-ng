@@ -107,8 +107,9 @@ describe('RunScreen', () => {
     const { backend } = await running(READY, true);
     expect(
       within(screen.getByRole('list', { name: ti('steps.label') })).getAllByRole('listitem'),
-    ).toHaveLength(6);
+    ).toHaveLength(7);
     expect(row('Check the remote')).toBeInTheDocument();
+    expect(row('USB network')).toBeInTheDocument();
     backend.emit(step('deploy', 'start'));
     expect(
       await screen.findByText('The remote is being written: keep it on its USB cable.'),

@@ -5,10 +5,9 @@
 
 const en = {
   start: {
-    title: 'Install Harmony-NG on a Hub',
+    title: 'What do you want to install?',
     intro:
-      'Harmony-NG replaces the software of a Logitech Harmony Hub. The original firmware is saved and checked before Harmony-NG is installed.',
-    needs: 'What you need',
+      'Harmony-NG replaces the software of the Logitech Harmony Hub and of its screen remotes. The original files are saved and checked before Harmony-NG is installed.',
     need_link: 'A USB data cable, or the Hub on the same network as this computer',
     need_wifi: 'The name and password of the Wi-Fi network the Hub should join',
     need_power: 'The Hub plugged in for the whole install',
@@ -40,6 +39,10 @@ const en = {
     update_hub: 'Update {name} over the network',
     install: 'Install',
     install_hub: 'Install Harmony-NG on {name}',
+    usb: 'A Hub over USB',
+    remote: 'A remote',
+    remote_hint:
+      'A Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home or Touch, also for a Hub installed before',
   },
   steps: {
     label: 'Install steps',
@@ -56,8 +59,9 @@ const en = {
     root: 'Open the remote',
     backup: 'Back up the original files',
     kernel6: 'Linux 6.18 system',
-    deploy: 'Install Harmony-NG',
+    deploy: 'Install the remote interface',
     verify: 'Check the remote',
+    network: 'USB network',
   },
   status: {
     waiting: 'Waiting',
@@ -107,17 +111,23 @@ const en = {
     backup_hint: 'Keep it: it puts the original firmware back on the Hub.',
     remote_hint:
       'Harmony-NG also runs on the Harmony screen remotes: install one now, or later from the start screen.',
-    remote_title: 'Harmony-NG is installed on the remote',
+    remote_title: 'Remote ready',
     remote_backup: 'Backup of the remote’s original files',
     remote_backup_hint: 'Keep it: it puts the original files back on the remote.',
-    another: 'Install another remote',
+    another: 'Another remote',
     another_hint: 'Another remote: unplug this one, plug in the next, then install it.',
+    remote_ui: 'Remote interface (remote_ui)',
+    paired: 'Paired with the Hub',
+    unpaired: 'Not paired with a Hub yet',
+    unpaired_hint:
+      'On the remote, open Settings > System > RF Pairing & Link > Start Pairing to Hub, then click Pair in the Hub’s web app (Settings > Remotes) within 30 seconds.',
+    finish: 'Finish',
   },
   remote: {
     open: 'Install a remote',
-    title: 'Install Harmony-NG on a remote',
+    title: 'Plug in the remote',
     intro:
-      'For the Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home and Touch. The install runs the remote’s steps one after the other in this window, as for the Hub.',
+      'For the Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home and Touch. Once it is plugged in, the install runs its steps one after the other in this window.',
     before: 'Before you start',
     unplug_hub: 'Unplug the Hub’s USB cable from this computer',
     plug_remote:
@@ -195,11 +205,17 @@ const en = {
       usb_ng: 'Hub on USB with Harmony-NG; root does not log in over SSH at {ip} yet',
       searching: 'Looking for Hubs on the network',
       remote_looking: 'Looking for the remote on USB',
-      remote_driver: 'Windows needs the remote’s USB network driver',
       remote_ssh_stock: 'The remote answers over SSH (original kernel, already open)',
       remote_ssh_system: 'The remote answers over SSH (Linux 6.18 system)',
       remote_hid: '{model} on USB, original firmware {version}',
       remote_http: 'Remote on its USB network with the original firmware (not open yet)',
+      remote_network: 'Remote on USB; its USB network does not answer yet',
+    },
+    network: {
+      remote_after_root: 'The remote’s USB network comes up once it is opened',
+      remote_up: 'The remote answers at {ip}',
+      remote_waiting: 'Waiting for the remote’s USB network',
+      remote_driver: 'Windows needs the remote’s USB network driver',
     },
     wifi: {
       rooted: 'The Hub is already open',
@@ -243,7 +259,9 @@ const en = {
       checking: 'Checking the services and the web UI',
       done: 'The services run and the web UI answers',
       remote_checking: 'Checking that the remote’s interface runs',
-      remote_done: 'The remote’s interface runs',
+      remote_paired: 'The remote’s interface {version} runs; the remote is paired with a Hub',
+      remote_unpaired:
+        'The remote’s interface {version} runs; the remote is not paired with a Hub yet',
     },
     prompt: {
       host_key:
@@ -331,6 +349,7 @@ const en = {
       remote_verify_ssh: 'SSH to the remote failed: its interface could not be checked.',
       remote_verify_ui: 'The remote’s interface (remote_ui) is not running.',
       remote_verify_version: 'The remote’s interface is not the one of this release.',
+      remote_hub_on_usb: 'A Harmony Hub is on USB, not a remote.',
     },
     hint: {
       host_key_changed:
@@ -377,6 +396,8 @@ const en = {
         'Plug the remote in with a USB data cable on its bottom port (not the charging cradle), switch it on, then run the install again.',
       remote_restart:
         'Restart the remote with the USB cable plugged in, then run the install again.',
+      remote_hub_on_usb:
+        'Unplug the Hub’s USB cable, plug in the remote with a USB data cable on its bottom port, then run the install again.',
     },
     stop: {
       killed: '{tool} was ended in the middle of its step',

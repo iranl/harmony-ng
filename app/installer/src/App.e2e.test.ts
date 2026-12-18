@@ -233,7 +233,7 @@ const REMOTE_OK: Scenario = [
     ev({
       type: 'result',
       status: 'ok',
-      remote: { address: '192.168.2.1' },
+      remote: { address: '192.168.2.1', version: '4.1.0', paired: true },
       backup: '/b/remote_backup_1.tar',
     }),
   ],
@@ -330,7 +330,7 @@ describe('the installer window', () => {
     const ipc = mockBackend(OK);
     render(App);
     const start = await screen.findByRole('button', { name: 'Start' });
-    expect(screen.getByRole('heading', { name: 'Install Harmony-NG on a Hub' })).not.toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'What do you want to install?' })).not.toHaveFocus();
     await userEvent.click(start);
     expect(commands(ipc, 'start')[0]).toMatchObject({ script: READY.script });
 
@@ -584,26 +584,23 @@ describe('the installer window', () => {
     const ipc = mockBackend([[ev({ type: 'result', status: 'ok' })]], REMOTE_OK, REMOTE_OK);
     await startInstall();
     await userEvent.click(await screen.findByRole('button', { name: 'Install a remote' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Install Harmony-NG on a remote' }),
-    ).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: 'Plug in the remote' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Install on this remote' }));
     expect(commands(ipc, 'start').at(-1)).toEqual(
       expect.objectContaining({ script: READY.script, options: { device: 'remote' } }),
     );
     // The remote's steps, by the remote's names: no Wi-Fi.
     const steps = within(await screen.findByRole('list', { name: 'Install steps' }));
-    expect(steps.getAllByRole('listitem')).toHaveLength(6);
+    expect(steps.getAllByRole('listitem')).toHaveLength(7);
+    expect(steps.getByText('USB network')).toBeInTheDocument();
     expect(steps.getByText('Find the remote')).toBeInTheDocument();
     expect(steps.queryByText('Wi-Fi')).not.toBeInTheDocument();
     const sheet = await screen.findByRole('dialog', { name: 'Linux 6.18 system' });
     await userEvent.click(within(sheet).getByRole('button', { name: 'Yes' }));
     expect(ipc.replies.at(-1)).toEqual({ id: 'switch', value: true });
-    expect(
-      await screen.findByRole('heading', { name: 'Harmony-NG is installed on the remote' }),
-    ).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: 'Remote ready' })).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Open the web UI' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Install another remote' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Another remote' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Install on this remote' }));
     expect(commands(ipc, 'start')).toHaveLength(3);
   });
@@ -623,10 +620,10 @@ describe('the installer window', () => {
     await userEvent.click(within(stop).getByRole('button', { name: 'Stop' }));
     expect(await screen.findByText('The install of the remote was stopped.')).toBeInTheDocument();
     expect(screen.getByRole('log', { name: 'Debug log' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Install Harmony-NG on a remote' })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Plug in the remote' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(
-      await screen.findByRole('heading', { name: 'Install Harmony-NG on a Hub' }),
+      await screen.findByRole('heading', { name: 'What do you want to install?' }),
     ).toHaveFocus();
   });
 });

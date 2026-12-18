@@ -25,10 +25,10 @@ describe('StartScreen', () => {
   it('says what the install needs and starts it', async () => {
     const { backend } = await show();
     expect(
-      screen.getByRole('heading', { name: 'Install Harmony-NG on a Hub' }),
+      screen.getByRole('heading', { name: 'What do you want to install?' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'What you need' })).toBeInTheDocument();
-    const needs = screen.getByRole('list', { name: 'What you need' });
+    expect(screen.getByRole('heading', { name: 'A Hub over USB' })).toBeInTheDocument();
+    const needs = screen.getByRole('list', { name: 'A Hub over USB' });
     expect(needs).toHaveTextContent('A USB data cable');
     expect(needs).toHaveTextContent('Wi-Fi network');
     expect(needs).toHaveTextContent('Python 3.13 on this computer');
@@ -71,7 +71,7 @@ describe('StartScreen', () => {
 
   it("does not list the archive's own Python as something to have", async () => {
     await show({ ...READY, python: { status: 'found', version: '3.13', bundled: true } });
-    const needs = screen.getByRole('list', { name: 'What you need' });
+    const needs = screen.getByRole('list', { name: 'A Hub over USB' });
     expect(needs).toHaveTextContent('A USB data cable');
     expect(needs).not.toHaveTextContent('Python');
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();

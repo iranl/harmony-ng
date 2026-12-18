@@ -588,9 +588,68 @@ describe('Install', () => {
       await install.startRemote();
       backend.emit({
         kind: 'event',
-        event: { type: 'result', status: 'ok', remote: { address: '192.168.2.1' } },
+        event: {
+          type: 'result',
+          status: 'ok',
+          remote: { address: '192.168.2.1', version: '4.1.0', paired: true },
+        },
       });
       expect(install.hubAddress).toBe('192.0.2.10');
+    });
+  });
+
+  describe('a Hub on USB, for the cable screen', () => {
+    async function hubRun(key: string, params?: Record<string, string>) {
+      const backend = fakeBackend();
+      const install = await started(backend);
+      backend.emit({
+        kind: 'event',
+        event: { type: 'step', id: 'detect', status: 'done', message: 'm', key, params },
+      });
+      backend.emit({
+        kind: 'event',
+        event: {
+          type: 'result',
+          status: 'ok',
+          hub: { address: '192.0.2.1', web_ui: 'http://x/app/' },
+        },
+      });
+      await install.showRemote();
+      return install;
+    }
+
+    it('after a Hub installed over USB', async () => {
+      expect((await hubRun('detect.usb')).hubOnUsb).toBe(true);
+      expect((await hubRun('detect.usb_ng', { ip: '192.168.7.1' })).hubOnUsb).toBe(true);
+      expect((await hubRun('detect.ssh_system', { ip: '192.168.7.1' })).hubOnUsb).toBe(true);
+    });
+
+    it('not after a Hub installed over the network, unless one is seen on USB', async () => {
+      expect((await hubRun('detect.ssh_system', { ip: '192.0.2.1' })).hubOnUsb).toBe(false);
+      expect((await hubRun('detect.lan', { ip: '192.0.2.1' })).hubOnUsb).toBe(false);
+      const backend = fakeBackend();
+      backend.usbState.mockResolvedValueOnce(true);
+      const install = new Install(backend);
+      await install.load();
+      await install.showRemote();
+      expect([install.hubOnUsb, backend.usbState.mock.calls]).toEqual([true, [[READY.script]]]);
+      backend.usbState.mockRejectedValueOnce(new Error('no python'));
+      await install.showRemote();
+      expect(install.hubOnUsb).toBe(false);
+    });
+
+    it('a remote run does not count as a Hub on USB', async () => {
+      const backend = fakeBackend();
+      const install = new Install(backend);
+      await install.load();
+      await install.showRemote();
+      await install.startRemote();
+      backend.emit({
+        kind: 'event',
+        event: { type: 'step', id: 'detect', status: 'done', message: 'm', key: 'detect.usb' },
+      });
+      await install.showRemote();
+      expect(install.hubOnUsb).toBe(false);
     });
   });
 });

@@ -20,7 +20,8 @@
   let { install }: Props = $props();
 
   const python = $derived(install.setup?.python);
-  const needsId = $props.id();
+  const usbId = $props.id();
+  const remoteId = `${usbId}-remote`;
 </script>
 
 <ScreenTitle title={ti('start.title')} />
@@ -38,8 +39,9 @@
 {/if}
 <NetworkHubs {install} />
 
-<SectionLabel id={needsId} label={ti('start.needs')} />
-<ListGroup labelledby={needsId}>
+<!-- Home: what to install. The Hubs on the network first, each with its way in. -->
+<SectionLabel id={usbId} label={ti('start.usb')} />
+<ListGroup labelledby={usbId}>
   <ListRow title={ti('start.need_link')} />
   <ListRow title={ti('start.need_wifi')} />
   <ListRow title={ti('start.need_power')} />
@@ -54,6 +56,28 @@
   description={ti('start.fresh_hint')}
   bind:checked={install.startFresh}
 />
+<div class="actions">
+  <Button
+    size="large"
+    disabled={!install.canStart}
+    loading={install.starting}
+    onclick={() => void install.start()}
+  >
+    {ti('start.begin')}
+  </Button>
+</div>
+
+<!-- A remote, also for a Hub installed before. -->
+<SectionLabel id={remoteId} label={ti('start.remote')} />
+<ListGroup labelledby={remoteId}>
+  <ListRow title={ti('start.remote_hint')}>
+    {#snippet trailing()}
+      <Button variant="outlined" size="small" onclick={() => void install.showRemote()}>
+        {ti('remote.open')}
+      </Button>
+    {/snippet}
+  </ListRow>
+</ListGroup>
 
 {#if install.setup}
   {#if install.script}
@@ -70,23 +94,13 @@
   {/if}
 {/if}
 
-<div class="actions">
-  <!-- For a Hub already done: its remotes. -->
-  <Button variant="text" onclick={() => install.showRemote()}>{ti('remote.open')}</Button>
-  {#if install.script}
+{#if install.script}
+  <div class="actions">
     <Button variant="text" onclick={() => void install.chooseScript()}>
       {ti('start.choose_script')}
     </Button>
-  {/if}
-  <Button
-    size="large"
-    disabled={!install.canStart}
-    loading={install.starting}
-    onclick={() => void install.start()}
-  >
-    {ti('start.begin')}
-  </Button>
-</div>
+  </div>
+{/if}
 
 <style>
   .intro {

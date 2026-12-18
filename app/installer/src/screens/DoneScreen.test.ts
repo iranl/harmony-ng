@@ -46,23 +46,35 @@ describe('DoneScreen', () => {
     expect([install.screen, install.device]).toEqual(['remote', 'remote']);
   });
 
-  it('after a remote: its backup, and the next remote', async () => {
+  it('after a remote: Remote ready, its interface’s version, its backup, the next remote', async () => {
     const { install } = await done(
       {
-        remote: { address: '192.168.2.1' },
+        remote: { address: '192.168.2.1', version: '4.1.0', paired: true },
         backup: '/home/user/backups/remote/remote_backup_1.tar',
       },
       true,
     );
-    expect(
-      screen.getByRole('heading', { name: 'Harmony-NG is installed on the remote' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Remote ready' })).toBeInTheDocument();
+    expect(screen.getByText('Remote interface (remote_ui)').closest('li')).toHaveTextContent(
+      '4.1.0',
+    );
+    expect(screen.getByText('Paired with the Hub')).toBeInTheDocument();
+    expect(screen.queryByText(/Not paired/)).not.toBeInTheDocument();
     expect(screen.getByText('Backup of the remote’s original files')).toBeInTheDocument();
     expect(screen.getByText('/home/user/backups/remote/remote_backup_1.tar')).toBeInTheDocument();
     expect(screen.queryByText('Hub address')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open the web UI' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/also runs on the Harmony screen remotes/)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Install another remote' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Another remote' }));
     expect(install.screen).toBe('remote');
+  });
+
+  it('says how to pair a remote that is not paired yet, and finishes', async () => {
+    const { backend } = await done({ remote: { address: '192.168.2.1', paired: false } }, true);
+    expect(screen.getByText('Not paired with a Hub yet').closest('li')).toHaveTextContent(
+      'Start Pairing to Hub',
+    );
+    expect(screen.queryByText('Remote interface (remote_ui)')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    expect(backend.quit).toHaveBeenCalledOnce();
   });
 });

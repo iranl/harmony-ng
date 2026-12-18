@@ -6,11 +6,12 @@ import { Install, REMOTE_GUIDE } from '../lib/install.svelte';
 import { fakeBackend, READY } from '../test/fake-backend';
 import RemoteScreen from './RemoteScreen.svelte';
 
-async function show(setup: Setup = READY) {
+async function show(setup: Setup = READY, hubOnUsb = false) {
   const backend = fakeBackend(setup);
+  backend.usbState.mockResolvedValue(hubOnUsb);
   const install = new Install(backend);
   await install.load();
-  install.showRemote();
+  await install.showRemote();
   render(RemoteScreen, { install });
   await tick();
   return { backend, install };
@@ -21,12 +22,13 @@ const start = () => screen.getByRole('button', { name: 'Install on this remote' 
 describe('RemoteScreen', () => {
   it('says what to plug in and what the install does, in the order of its steps', async () => {
     await show();
-    expect(
-      screen.getByRole('heading', { name: 'Install Harmony-NG on a remote' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Plug in the remote' })).toBeInTheDocument();
     const before = screen.getByRole('list', { name: 'Before you start' });
-    expect(before).toHaveTextContent('Unplug the Hub’s USB cable');
-    expect(before).toHaveTextContent('USB data cable');
+    expect(before).toHaveTextContent(
+      'USB data cable, on its bottom port (not the charging cradle)',
+    );
+    // No Hub on USB: nothing to unplug.
+    expect(before).not.toHaveTextContent('Unplug the Hub');
     const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
     expect(steps.map((step) => step.querySelector('.title')?.textContent)).toEqual([
       'Open the remote',
@@ -35,6 +37,14 @@ describe('RemoteScreen', () => {
     ]);
     // Nothing to run step by step any more: one install drives them all.
     expect(screen.queryByRole('button', { name: /^Run/ })).not.toBeInTheDocument();
+  });
+
+  it('says to unplug the Hub when one is on USB', async () => {
+    const { backend } = await show(READY, true);
+    expect(backend.usbState).toHaveBeenCalledWith(READY.script);
+    expect(screen.getByRole('list', { name: 'Before you start' })).toHaveTextContent(
+      'Unplug the Hub’s USB cable from this computer',
+    );
   });
 
   it('says what to do when an older remote does not answer, and for the next remote', async () => {
@@ -56,6 +66,7 @@ describe('RemoteScreen', () => {
     expect(install.screen).toBe('run');
     expect(install.steps.map((step) => step.id)).toEqual([
       'detect',
+      'network',
       'root',
       'backup',
       'kernel6',

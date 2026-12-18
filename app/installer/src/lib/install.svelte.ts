@@ -52,6 +52,13 @@ export interface LogEntry extends Omit<LogEvent, 'type'> {
 /** How many lines the debug log keeps, as the backend's log does. */
 export const LOG_LINES = 5000;
 
+/**
+ * A Hub run's `detect` that found the Hub on USB: the stock root over USB, or Harmony-NG on USB (the
+ * Hub's USB network, 192.168.7.1, also where root already logs in).
+ */
+const HUB_ON_USB_KEYS = ['detect.usb', 'detect.usb_ng'];
+const HUB_USB_NETWORK = '192.168.7.1';
+
 /** The remote guide, for what the window does not say. */
 export const REMOTE_GUIDE =
   'https://github.com/iranl/harmony-ng/blob/main/docs/FIRST_INSTALL_REMOTE.md';
@@ -127,6 +134,11 @@ export class Install {
   hubs = $state.raw<FoundHub[] | null>(null);
   /** A search of the network is under way. */
   searching = $state(false);
+  /**
+   * A Hub is on USB, which the cable screen says to unplug: a Hub this window installed over USB, or
+   * one install_remote.py --usb-state sees there when the cable screen opens.
+   */
+  hubOnUsb = $state(false);
   /** What the open "Stop the install?" dialog does when confirmed. */
   #stopAction: StopAction | null = null;
   /**
@@ -135,6 +147,8 @@ export class Install {
    */
   #hubAddress = $state<string | null>(null);
   #nextLogId = 0;
+  /** The last Hub run found the Hub on USB. */
+  #hubInstalledOverUsb = false;
   /** The latest search: an earlier one that ends after it is not shown. */
   #search = 0;
 
@@ -221,12 +235,20 @@ export class Install {
     await (this.device === 'remote' ? this.startRemote() : this.start());
   }
 
-  /** The remote screen: what to plug in, then the remote's run. */
-  showRemote(): void {
+  /** The cable screen: what to plug in (and to unplug: a Hub on USB), then the remote's run. */
+  async showRemote(): Promise<void> {
     this.device = 'remote';
     this.stopped = false;
     this.startError = null;
     this.screen = 'remote';
+    this.hubOnUsb = this.#hubInstalledOverUsb;
+    if (this.script === null || this.setup?.python.status !== 'found') return;
+    try {
+      const seen = await this.#backend.usbState(this.script);
+      this.hubOnUsb = this.#hubInstalledOverUsb || seen;
+    } catch {
+      // Nothing seen: the line shows for a Hub installed over USB only.
+    }
   }
 
   /** Back to the start screen, for the Hub. */
@@ -279,6 +301,10 @@ export class Install {
     const event = output.event;
     switch (event.type) {
       case 'step':
+        if (this.device === 'hub' && event.id === 'detect' && event.status === 'done') {
+          this.#hubInstalledOverUsb =
+            HUB_ON_USB_KEYS.includes(event.key ?? '') || event.params?.ip === HUB_USB_NETWORK;
+        }
         this.steps = this.steps.map((step) =>
           step.id === event.id
             ? {

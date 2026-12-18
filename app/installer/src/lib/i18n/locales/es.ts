@@ -2,10 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const es: InstallerCatalog = {
   start: {
-    title: 'Instalar Harmony-NG en un Hub',
+    title: '¿Qué quiere instalar?',
     intro:
-      'Harmony-NG sustituye el software de un Logitech Harmony Hub. El firmware original se guarda y se comprueba antes de instalar Harmony-NG.',
-    needs: 'Qué necesita',
+      'Harmony-NG sustituye el software del Logitech Harmony Hub y de sus mandos con pantalla. Los archivos originales se guardan y se comprueban antes de instalar Harmony-NG.',
     need_link: 'Un cable USB de datos, o el Hub en la misma red que este ordenador',
     need_wifi: 'El nombre y la contraseña de la red Wi-Fi a la que se unirá el Hub',
     need_power: 'El Hub enchufado durante toda la instalación',
@@ -37,6 +36,10 @@ const es: InstallerCatalog = {
     update_hub: 'Actualizar {name} por la red',
     install: 'Instalar',
     install_hub: 'Instalar Harmony-NG en {name}',
+    usb: 'Un Hub por USB',
+    remote: 'Un mando',
+    remote_hint:
+      'Un Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home o Touch, también para un Hub instalado antes',
   },
   steps: {
     label: 'Pasos de la instalación',
@@ -53,8 +56,9 @@ const es: InstallerCatalog = {
     root: 'Abrir el mando',
     backup: 'Copia de los archivos originales',
     kernel6: 'Sistema Linux 6.18',
-    deploy: 'Instalar Harmony-NG',
+    deploy: 'Instalar la interfaz del mando',
     verify: 'Comprobar el mando',
+    network: 'Red USB',
   },
   status: {
     waiting: 'En espera',
@@ -104,18 +108,24 @@ const es: InstallerCatalog = {
     backup_hint: 'Consérvela: sirve para volver a poner el firmware original en el Hub.',
     remote_hint:
       'Harmony-NG también funciona en los mandos Harmony con pantalla: instala uno ahora, o más tarde desde la pantalla de inicio.',
-    remote_title: 'Harmony-NG está instalado en el mando',
+    remote_title: 'Mando listo',
     remote_backup: 'Copia de los archivos originales del mando',
     remote_backup_hint:
       'Consérvela: sirve para volver a poner los archivos originales en el mando.',
-    another: 'Instalar otro mando',
+    another: 'Otro mando',
     another_hint: 'Otro mando: desconecte este, conecte el siguiente y luego instálelo.',
+    remote_ui: 'Interfaz del mando (remote_ui)',
+    paired: 'Emparejado con el Hub',
+    unpaired: 'Aún sin emparejar con un Hub',
+    unpaired_hint:
+      'En el mando, abra Settings > System > RF Pairing & Link > Start Pairing to Hub y luego pulse Emparejar en la aplicación web del Hub (Ajustes > Mandos) en 30 segundos.',
+    finish: 'Terminar',
   },
   remote: {
     open: 'Instalar un mando',
-    title: 'Instalar Harmony-NG en un mando',
+    title: 'Conecte el mando',
     intro:
-      'Para los Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home y Touch. La instalación ejecuta los pasos del mando uno tras otro en esta ventana, como para el Hub.',
+      'Para los Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home y Touch. Una vez conectado, la instalación ejecuta sus pasos uno tras otro en esta ventana.',
     before: 'Antes de empezar',
     unplug_hub: 'Desconecta el cable USB del Hub de este ordenador',
     plug_remote:
@@ -192,11 +202,17 @@ const es: InstallerCatalog = {
       usb_ng: 'Hub por USB con Harmony-NG; root aún no inicia sesión por SSH en {ip}',
       searching: 'Buscando Hubs en la red',
       remote_looking: 'Buscando el mando por USB',
-      remote_driver: 'Windows necesita el controlador de red USB del mando',
       remote_ssh_stock: 'El mando responde por SSH (kernel original, ya abierto)',
       remote_ssh_system: 'El mando responde por SSH (sistema Linux 6.18)',
       remote_hid: '{model} por USB, firmware original {version}',
       remote_http: 'Mando en su red USB con el firmware original (aún sin abrir)',
+      remote_network: 'Mando por USB; su red USB aún no responde',
+    },
+    network: {
+      remote_after_root: 'La red USB del mando aparece una vez abierto',
+      remote_up: 'El mando responde en {ip}',
+      remote_waiting: 'Esperando la red USB del mando',
+      remote_driver: 'Windows necesita el controlador de red USB del mando',
     },
     wifi: {
       rooted: 'El Hub ya está abierto',
@@ -240,7 +256,10 @@ const es: InstallerCatalog = {
       checking: 'Comprobando los servicios y la interfaz web',
       done: 'Los servicios funcionan y la interfaz web responde',
       remote_checking: 'Comprobando que la interfaz del mando funciona',
-      remote_done: 'La interfaz del mando funciona',
+      remote_paired:
+        'La interfaz del mando {version} funciona; el mando está emparejado con un Hub',
+      remote_unpaired:
+        'La interfaz del mando {version} funciona; el mando aún no está emparejado con un Hub',
     },
     prompt: {
       host_key:
@@ -333,6 +352,7 @@ const es: InstallerCatalog = {
       remote_verify_ssh: 'Falló SSH al mando: no se pudo comprobar su interfaz.',
       remote_verify_ui: 'La interfaz del mando (remote_ui) no funciona.',
       remote_verify_version: 'La interfaz del mando no es la de esta versión.',
+      remote_hub_on_usb: 'Hay un Harmony Hub por USB, no un mando.',
     },
     hint: {
       host_key_changed:
@@ -382,6 +402,8 @@ const es: InstallerCatalog = {
         'Conecte el mando con un cable USB de datos en su puerto inferior (no en la base de carga), enciéndalo y vuelva a ejecutar la instalación.',
       remote_restart:
         'Reinicie el mando con el cable USB conectado y vuelva a ejecutar la instalación.',
+      remote_hub_on_usb:
+        'Desconecte el cable USB del Hub, conecte el mando con un cable USB de datos en su puerto inferior y vuelva a ejecutar la instalación.',
     },
     stop: {
       killed: '{tool} se cortó en mitad de su paso',

@@ -11,6 +11,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 /** The install steps, in the order the installer runs them. */
 export const STEP_IDS = [
   'detect',
+  'network',
   'wifi',
   'root',
   'backup',
@@ -23,9 +24,9 @@ export type StepId = (typeof STEP_IDS)[number];
 /** What the window installs: a Hub (install_hub.py) or a screen remote (install_remote.py). */
 export type Device = 'hub' | 'remote';
 
-/** The steps of each device's installer, in order: a remote has no Wi-Fi step. */
+/** The steps of each device's installer, in order: the remote's USB network, the Hub's Wi-Fi. */
 export const DEVICE_STEPS: Readonly<Record<Device, readonly StepId[]>> = {
-  hub: STEP_IDS,
+  hub: STEP_IDS.filter((id) => id !== 'network'),
   remote: STEP_IDS.filter((id) => id !== 'wifi'),
 };
 export type StepStatus = 'start' | 'progress' | 'done' | 'skipped' | 'failed';
@@ -105,8 +106,8 @@ export interface ResultEvent {
   type: 'result';
   status: 'ok' | 'failed' | 'cancelled';
   hub?: { address: string; web_ui?: string };
-  /** Only with `ok`, from install_remote.py. */
-  remote?: { address: string };
+  /** Only with `ok`, from install_remote.py: its remote_ui's version, and whether it is paired. */
+  remote?: { address: string; version?: string; paired: boolean };
   backup?: string;
   error?: ResultError;
 }
@@ -179,6 +180,8 @@ export interface Backend {
   start(script: string, options: StartOptions, onOutput: (output: Output) => void): Promise<void>;
   /** The Hubs on the network, as `script` finds them in a few seconds; it changes nothing. */
   discover(script: string): Promise<FoundHub[]>;
+  /** Whether a Harmony Hub is on USB, as the install_remote.py beside `script` sees it; read-only. */
+  usbState(script: string): Promise<boolean>;
   answer(reply: Reply): Promise<void>;
   cancel(): Promise<void>;
   exportLog(path: string): Promise<void>;
@@ -207,6 +210,7 @@ export const tauriBackend: Backend = {
     return invoke('start', { script, options, onOutput: onOutputChannel });
   },
   discover: (script) => invoke<FoundHub[]>('discover', { script }),
+  usbState: (script) => invoke<boolean>('usb_state', { script }),
   answer: (reply) => invoke('answer', { reply }),
   cancel: () => invoke('cancel'),
   exportLog: (path) => invoke('export_log', { path }),

@@ -33,7 +33,10 @@
 
 <SectionLabel id={beforeId} label={ti('remote.before')} />
 <ListGroup labelledby={beforeId}>
-  <ListRow title={ti('remote.unplug_hub')} />
+  <!-- Only when a Hub is on USB: some remotes and the Hub share USB ids (046D:C132). -->
+  {#if install.hubOnUsb}
+    <ListRow title={ti('remote.unplug_hub')} />
+  {/if}
   <ListRow title={ti('remote.plug_remote')} />
 </ListGroup>
 

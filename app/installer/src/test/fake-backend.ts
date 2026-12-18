@@ -34,6 +34,7 @@ export function fakeBackend(setup: Setup = READY, hubs: FoundHub[] = []): FakeBa
       },
     ),
     discover: vi.fn(async () => hubs),
+    usbState: vi.fn(async () => false),
     answer: vi.fn(async () => {}),
     cancel: vi.fn(async () => {}),
     exportLog: vi.fn(async () => {}),

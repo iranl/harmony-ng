@@ -2,10 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const fr: InstallerCatalog = {
   start: {
-    title: 'Installer Harmony-NG sur un Hub',
+    title: 'Que voulez-vous installer ?',
     intro:
-      'Harmony-NG remplace le logiciel d’un Logitech Harmony Hub. Le firmware d’origine est sauvegardé et vérifié avant l’installation de Harmony-NG.',
-    needs: 'Ce qu’il vous faut',
+      'Harmony-NG remplace le logiciel du Logitech Harmony Hub et de ses télécommandes à écran. Les fichiers d’origine sont sauvegardés et vérifiés avant l’installation de Harmony-NG.',
     need_link: 'Un câble USB de données, ou le Hub sur le même réseau que cet ordinateur',
     need_wifi: 'Le nom et le mot de passe du réseau Wi-Fi que le Hub doit rejoindre',
     need_power: 'Le Hub branché pendant toute l’installation',
@@ -37,6 +36,10 @@ const fr: InstallerCatalog = {
     update_hub: 'Mettre à jour {name} par le réseau',
     install: 'Installer',
     install_hub: 'Installer Harmony-NG sur {name}',
+    usb: 'Un Hub en USB',
+    remote: 'Une télécommande',
+    remote_hint:
+      'Une Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home ou Touch, aussi pour un Hub installé avant',
   },
   steps: {
     label: 'Étapes de l’installation',
@@ -53,8 +56,9 @@ const fr: InstallerCatalog = {
     root: 'Ouvrir la télécommande',
     backup: 'Sauvegarder les fichiers d’origine',
     kernel6: 'Système Linux 6.18',
-    deploy: 'Installer Harmony-NG',
+    deploy: 'Installer l’interface de la télécommande',
     verify: 'Vérifier la télécommande',
+    network: 'Réseau USB',
   },
   status: {
     waiting: 'En attente',
@@ -104,18 +108,24 @@ const fr: InstallerCatalog = {
     backup_hint: 'Gardez-la : elle remet le firmware d’origine sur le Hub.',
     remote_hint:
       'Harmony-NG fonctionne aussi sur les télécommandes Harmony à écran : installez-en une maintenant, ou plus tard depuis l’écran d’accueil.',
-    remote_title: 'Harmony-NG est installé sur la télécommande',
+    remote_title: 'Télécommande prête',
     remote_backup: 'Sauvegarde des fichiers d’origine de la télécommande',
     remote_backup_hint: 'Gardez-la : elle remet les fichiers d’origine sur la télécommande.',
-    another: 'Installer une autre télécommande',
+    another: 'Une autre télécommande',
     another_hint:
       'Une autre télécommande : débranchez celle-ci, branchez la suivante, puis installez-la.',
+    remote_ui: 'Interface de la télécommande (remote_ui)',
+    paired: 'Appairée avec le Hub',
+    unpaired: 'Pas encore appairée avec un Hub',
+    unpaired_hint:
+      'Sur la télécommande, ouvrez Settings > System > RF Pairing & Link > Start Pairing to Hub, puis cliquez sur Appairer dans l’application web du Hub (Réglages > Télécommandes) dans les 30 secondes.',
+    finish: 'Terminer',
   },
   remote: {
     open: 'Installer une télécommande',
-    title: 'Installer Harmony-NG sur une télécommande',
+    title: 'Branchez la télécommande',
     intro:
-      'Pour les Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home et Touch. L’installation enchaîne les étapes de la télécommande dans cette fenêtre, comme pour le Hub.',
+      'Pour les Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home et Touch. Une fois la télécommande branchée, l’installation enchaîne ses étapes dans cette fenêtre.',
     before: 'Avant de commencer',
     unplug_hub: 'Débranchez le câble USB du Hub de cet ordinateur',
     plug_remote:
@@ -192,11 +202,17 @@ const fr: InstallerCatalog = {
       usb_ng: 'Hub en USB avec Harmony-NG ; root ne se connecte pas encore en SSH à {ip}',
       searching: 'Recherche des Hubs sur le réseau',
       remote_looking: 'Recherche de la télécommande sur USB',
-      remote_driver: 'Windows a besoin du pilote réseau USB de la télécommande',
       remote_ssh_stock: 'La télécommande répond en SSH (noyau d’origine, déjà ouverte)',
       remote_ssh_system: 'La télécommande répond en SSH (système Linux 6.18)',
       remote_hid: '{model} sur USB, firmware d’origine {version}',
       remote_http: 'Télécommande sur son réseau USB, au firmware d’origine (pas encore ouverte)',
+      remote_network: 'Télécommande sur USB ; son réseau USB ne répond pas encore',
+    },
+    network: {
+      remote_after_root: 'Le réseau USB de la télécommande arrive une fois celle-ci ouverte',
+      remote_up: 'La télécommande répond à {ip}',
+      remote_waiting: 'Attente du réseau USB de la télécommande',
+      remote_driver: 'Windows a besoin du pilote réseau USB de la télécommande',
     },
     wifi: {
       rooted: 'Le Hub est déjà ouvert',
@@ -241,7 +257,10 @@ const fr: InstallerCatalog = {
       checking: 'Vérification des services et de l’interface web',
       done: 'Les services tournent et l’interface web répond',
       remote_checking: 'Vérification que l’interface de la télécommande tourne',
-      remote_done: 'L’interface de la télécommande tourne',
+      remote_paired:
+        'L’interface de la télécommande {version} tourne ; la télécommande est appairée avec un Hub',
+      remote_unpaired:
+        'L’interface de la télécommande {version} tourne ; la télécommande n’est pas encore appairée avec un Hub',
     },
     prompt: {
       host_key:
@@ -339,6 +358,7 @@ const fr: InstallerCatalog = {
         'La connexion SSH à la télécommande a échoué : son interface n’a pas pu être vérifiée.',
       remote_verify_ui: 'L’interface de la télécommande (remote_ui) ne tourne pas.',
       remote_verify_version: 'L’interface de la télécommande n’est pas celle de cette version.',
+      remote_hub_on_usb: 'Un Harmony Hub est sur USB, pas une télécommande.',
     },
     hint: {
       host_key_changed:
@@ -388,6 +408,8 @@ const fr: InstallerCatalog = {
         'Branchez la télécommande avec un câble USB de données sur son port du bas (pas la base de charge), allumez-la, puis relancez l’installation.',
       remote_restart:
         'Redémarrez la télécommande avec le câble USB branché, puis relancez l’installation.',
+      remote_hub_on_usb:
+        'Débranchez le câble USB du Hub, branchez la télécommande avec un câble USB de données sur son port du bas, puis relancez l’installation.',
     },
     stop: {
       killed: '{tool} a été arrêté net au milieu de son étape',

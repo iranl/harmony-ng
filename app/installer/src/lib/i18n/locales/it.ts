@@ -2,10 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const it: InstallerCatalog = {
   start: {
-    title: 'Installa Harmony-NG su un Hub',
+    title: 'Cosa vuoi installare?',
     intro:
-      'Harmony-NG sostituisce il software di un Logitech Harmony Hub. Il firmware originale viene salvato e verificato prima di installare Harmony-NG.',
-    needs: 'Cosa serve',
+      'Harmony-NG sostituisce il software del Logitech Harmony Hub e dei suoi telecomandi con schermo. I file originali vengono salvati e verificati prima di installare Harmony-NG.',
     need_link: 'Un cavo USB dati, oppure l’Hub sulla stessa rete di questo computer',
     need_wifi: 'Il nome e la password della rete Wi-Fi a cui l’Hub si collegherà',
     need_power: 'L’Hub collegato alla corrente per tutta l’installazione',
@@ -37,6 +36,10 @@ const it: InstallerCatalog = {
     update_hub: 'Aggiorna {name} via rete',
     install: 'Installa',
     install_hub: 'Installa Harmony-NG su {name}',
+    usb: 'Un Hub via USB',
+    remote: 'Un telecomando',
+    remote_hint:
+      'Un Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home o Touch, anche per un Hub installato prima',
   },
   steps: {
     label: 'Passaggi dell’installazione',
@@ -53,8 +56,9 @@ const it: InstallerCatalog = {
     root: 'Apri il telecomando',
     backup: 'Backup dei file originali',
     kernel6: 'Sistema Linux 6.18',
-    deploy: 'Installa Harmony-NG',
+    deploy: 'Installa l’interfaccia del telecomando',
     verify: 'Controlla il telecomando',
+    network: 'Rete USB',
   },
   status: {
     waiting: 'In attesa',
@@ -104,17 +108,23 @@ const it: InstallerCatalog = {
     backup_hint: 'Conservalo: serve a rimettere il firmware originale sull’Hub.',
     remote_hint:
       'Harmony-NG funziona anche sui telecomandi Harmony con schermo: installane uno ora, o più tardi dalla schermata iniziale.',
-    remote_title: 'Harmony-NG è installato sul telecomando',
+    remote_title: 'Telecomando pronto',
     remote_backup: 'Backup dei file originali del telecomando',
     remote_backup_hint: 'Conservalo: serve a rimettere i file originali sul telecomando.',
-    another: 'Installa un altro telecomando',
+    another: 'Un altro telecomando',
     another_hint: 'Un altro telecomando: scollega questo, collega il successivo, poi installalo.',
+    remote_ui: 'Interfaccia del telecomando (remote_ui)',
+    paired: 'Associato all’Hub',
+    unpaired: 'Non ancora associato a un Hub',
+    unpaired_hint:
+      'Sul telecomando apri Settings > System > RF Pairing & Link > Start Pairing to Hub, poi fai clic su Associa nell’app web dell’Hub (Impostazioni > Telecomandi) entro 30 secondi.',
+    finish: 'Fine',
   },
   remote: {
     open: 'Installa un telecomando',
-    title: 'Installa Harmony-NG su un telecomando',
+    title: 'Collega il telecomando',
     intro:
-      'Per Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home e Touch. L’installazione esegue i passaggi del telecomando uno dopo l’altro in questa finestra, come per l’Hub.',
+      'Per Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home e Touch. Una volta collegato, l’installazione esegue i suoi passaggi uno dopo l’altro in questa finestra.',
     before: 'Prima di iniziare',
     unplug_hub: 'Scollega il cavo USB dell’Hub da questo computer',
     plug_remote:
@@ -192,11 +202,17 @@ const it: InstallerCatalog = {
       usb_ng: 'Hub via USB con Harmony-NG; root non accede ancora via SSH a {ip}',
       searching: 'Ricerca degli Hub sulla rete',
       remote_looking: 'Ricerca del telecomando su USB',
-      remote_driver: 'Windows ha bisogno del driver di rete USB del telecomando',
       remote_ssh_stock: 'Il telecomando risponde via SSH (kernel originale, già aperto)',
       remote_ssh_system: 'Il telecomando risponde via SSH (sistema Linux 6.18)',
       remote_hid: '{model} su USB, firmware originale {version}',
       remote_http: 'Telecomando sulla sua rete USB con il firmware originale (non ancora aperto)',
+      remote_network: 'Telecomando su USB; la sua rete USB non risponde ancora',
+    },
+    network: {
+      remote_after_root: 'La rete USB del telecomando arriva una volta aperto',
+      remote_up: 'Il telecomando risponde a {ip}',
+      remote_waiting: 'In attesa della rete USB del telecomando',
+      remote_driver: 'Windows ha bisogno del driver di rete USB del telecomando',
     },
     wifi: {
       rooted: 'L’Hub è già aperto',
@@ -240,7 +256,10 @@ const it: InstallerCatalog = {
       checking: 'Verifica dei servizi e dell’interfaccia web',
       done: 'I servizi funzionano e l’interfaccia web risponde',
       remote_checking: 'Verifica che l’interfaccia del telecomando sia in funzione',
-      remote_done: 'L’interfaccia del telecomando è in funzione',
+      remote_paired:
+        'L’interfaccia del telecomando {version} è in funzione; il telecomando è associato a un Hub',
+      remote_unpaired:
+        'L’interfaccia del telecomando {version} è in funzione; il telecomando non è ancora associato a un Hub',
     },
     prompt: {
       host_key:
@@ -335,6 +354,7 @@ const it: InstallerCatalog = {
         'SSH al telecomando non riuscito: non è stato possibile controllare la sua interfaccia.',
       remote_verify_ui: 'L’interfaccia del telecomando (remote_ui) non è in funzione.',
       remote_verify_version: 'L’interfaccia del telecomando non è quella di questa versione.',
+      remote_hub_on_usb: 'Su USB c’è un Harmony Hub, non un telecomando.',
     },
     hint: {
       host_key_changed:
@@ -384,6 +404,8 @@ const it: InstallerCatalog = {
         'Collega il telecomando con un cavo USB dati alla porta in basso (non alla base di ricarica), accendilo, poi riesegui l’installazione.',
       remote_restart:
         'Riavvia il telecomando con il cavo USB collegato, poi riesegui l’installazione.',
+      remote_hub_on_usb:
+        'Scollega il cavo USB dell’Hub, collega il telecomando con un cavo USB dati alla porta in basso, poi riesegui l’installazione.',
     },
     stop: {
       killed: '{tool} è stato terminato a metà del suo passaggio',
