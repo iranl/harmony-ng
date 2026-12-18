@@ -141,13 +141,15 @@ jobs:
         env:
           FROM_RELEASE: ${{ inputs.payload-artifact }}
         run: |
-          # not ./payload: the repository's Hub sources are there
+          # not ./payload: the repository's Hub sources are there. Relative paths for tar: it
+          # takes "D:" of a Windows path for a remote host.
           mkdir "$RUNNER_TEMP/payload"
           if [ -n "$FROM_RELEASE" ]; then
-            tar -xf "$RUNNER_TEMP/payload-artifact/installer-payload.tar" -C "$RUNNER_TEMP/payload"
+            (cd "$RUNNER_TEMP" && tar -xf payload-artifact/installer-payload.tar -C payload)
           else
             # no release bundle outside a release: the repository's scripts stand in for it
-            git archive HEAD tools remote | tar -x -C "$RUNNER_TEMP/payload"
+            git archive --format=tar --output="$RUNNER_TEMP/repo-scripts.tar" HEAD tools remote
+            (cd "$RUNNER_TEMP" && tar -xf repo-scripts.tar -C payload)
           fi
       - name: Pack the portable archive
         shell: bash
