@@ -268,6 +268,17 @@ class PackAndCheck(Case):
             pi.check(archive, LINUX)
         self.assertIn("remote/deploy_remote.py starts with python/bin/python3", out.getvalue())
         self.assertIn("remote/tools/install_remote.py starts with python/bin/python3", out.getvalue())
+
+    def test_check_starts_the_remote_installer_of_the_repository_layout(self):
+        """A pull request packs the repository: install_remote.py is in tools/, beside install_hub.py"""
+        (self.payload / "remote" / "tools" / "install_remote.py").rename(self.payload / "tools" / "install_remote.py")
+        archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
+        home = self.tmp / "home" / ".local" / "state" / "harmony-ng" / "backups"
+        with mock.patch.dict(os.environ, {"FAKE_BACKUPS": str(home)}), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            pi.check(archive, LINUX)
+        self.assertIn("tools/install_remote.py starts with python/bin/python3", out.getvalue())
+        self.assertNotIn("remote/tools/install_remote.py", out.getvalue())
         self.assertIn(f"remote/tools/setup_remote.py keeps its backups in {home}", out.getvalue())
 
     def test_check_fails_when_backups_stay_in_the_archive(self):
