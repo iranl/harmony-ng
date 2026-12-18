@@ -216,6 +216,29 @@ Top to bottom:
 5. **Status line:** what the last key did, "OK → Shield · Select"; on desktop it previews the
    key under the pointer.
 
+**Which device a key sends to.** Each key of the keypad and More keys looks in this order, and
+the first answer wins, key by key:
+
+1. **Saved key:** the command saved for that key in the activity's layout, from the on-screen
+   buttons editor (the pencil). A key the legacy remote gave another command of its own kind
+   (its VOL + given to the TV) counts too.
+2. **Buttons step:** what the paired Harmony remotes send for the key of the same name in this
+   activity (section 7.4, editor step Buttons), read from their button maps as the Hub resolves
+   them. When the remotes disagree, the first remote in slot order that sends a device command
+   for that key wins. The number pad starts on the device of the number keys.
+3. **Guess:** a command named like the key, on the device whose type or name suggests it (a
+   receiver for the volume, a TV for the channels).
+
+The remotes' maps are read once per remote screen. Until they answer, or when no remote is
+paired or the maps cannot be read, the keys keep the guess, with no error on screen.
+
+The **on-screen buttons editor** (the pencil, admins) lists the activity's More keys buttons,
+then the keypad's keys, each with what it sends and where that comes from ("changed here",
+"Buttons step", "found by name"). A key can be given another device and command, or its default
+back. A changed key is stored in its legacy slot of the layout, with a `keypadKey` field naming the
+key (the legacy remotes ignore it), so the legacy remotes show it in the same place. A button the
+legacy remote put in a key's slot that the default left empty stays a More keys button.
+
 **Control layout** (Settings → App) defaults to Standard, the keypad above. The optional
 Navigation + playback layout has two tabs. Navigation shows the D-pad and Page up/down
 when available. Playback has transport, Replay, Skip and channel controls. Volume, Mute,
@@ -248,7 +271,9 @@ usable.
   buttons set up"), a round start button and a menu: Edit, Buttons, Try the buttons, Sequence,
   Move up, Move down, Duplicate, Delete.
 - **Editor** (five steps, section 10.1): Name and icon, Devices and roles, Inputs, Buttons,
-  Review. An "Advanced" entry opens the full sequence editor: steps with device, command,
+  Review. Buttons picks the device of each control role (volume, navigation, playback,
+  channels, numbers) for the paired Harmony remotes; the web remote's keypad follows the same
+  choice, under a key changed in the on-screen buttons editor (section 7.3). An "Advanced" entry opens the full sequence editor: steps with device, command,
   completion rule (sent, confirmed, verified, timed) and what to do on failure, plus the dry
   run preview.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by

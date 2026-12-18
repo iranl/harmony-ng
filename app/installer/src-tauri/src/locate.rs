@@ -107,9 +107,12 @@ pub fn from_copy(script: PathBuf, data: Option<&Path>) -> PathBuf {
 }
 
 /// The bundle a script belongs to: the folder that holds its `tools/` folder, or its own folder
-/// when it is not in one. The Hub files and `remote/` are there.
+/// when it is not in one. The Hub files and `remote/` are there. None for a bare file name, which
+/// names no folder.
 pub fn bundle_root(script: &Path) -> Option<&Path> {
-    let folder = script.parent()?;
+    let folder = script
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())?;
     if folder.file_name().is_some_and(|name| name == "tools") {
         folder.parent()
     } else {
@@ -413,10 +416,7 @@ mod tests {
             bundle_root(Path::new("/b/install_hub.py")),
             Some(Path::new("/b"))
         );
-        assert_eq!(
-            bundle_root(Path::new("install_hub.py")),
-            Some(Path::new(""))
-        );
+        assert_eq!(bundle_root(Path::new("install_hub.py")), None);
     }
 
     #[test]

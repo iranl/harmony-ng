@@ -331,6 +331,33 @@ void remote_haptic_tap(void) {
     close(fd);
 }
 
+static void tile_clear(void) {
+    g_confirm_pending_rf_code = 0;
+    g_confirm_pending_rf_deadline_ms = 0;
+    show_notice(NULL, 0);
+}
+
+static void tile_off(bool from_ok) {
+    uint64_t now = get_monotonic_ms();
+    bool pending = power_tile_pending(now);
+    tile_clear();
+    if (g_current_view != VIEW_ACTIVITIES || !g_theme.footer_navigation ||
+        !remote_activity_running() || (from_ok && !pending)) return;
+    if (!pending && rf_activity_key_requires_confirm(linux_to_harmony_rf_key(116))) {
+        power_tile_arm(now + 4000);
+        show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 4000);
+        render_screen();
+        return;
+    }
+    trigger_activity_switch("-1", "PowerOff");
+}
+
+static bool stock_power_hit(int idx, int x, int y) {
+    int top = UI_CONTENT_Y + idx * STOCK_ROW_PITCH - list_scroll_offset() + STOCK_ICON_TOP;
+    return x >= STOCK_ICON_X && x < STOCK_ICON_X + STOCK_ICON_SIZE &&
+           y >= UI_CONTENT_Y && y < STOCK_FOOTER_Y && y >= top && y < top + STOCK_ICON_SIZE;
+}
+
 void handle_screen_touch_tap(int x, int y) {
     reset_idle_timer();
     if (!g_screen_on) {
@@ -514,6 +541,14 @@ void handle_screen_touch_tap(int x, int y) {
             g_selected_activity = idx;
             printf("[*] Touch selected Activity: %s (id=%s)\n", g_activities[idx].name, g_activities[idx].id);
             remote_haptic_tap();
+            /* Both ends of the tap must be inside the running activity's icon. */
+            if (g_theme.footer_navigation && !strcmp(g_active_activity_id, g_activities[idx].id) &&
+                stock_power_hit(idx, x, y) && stock_power_hit(idx, g_touch_down_x, g_touch_down_y)) {
+                g_confirm_pending_idx = -1;
+                tile_off(false);
+                return;
+            }
+            if (g_confirm_pending_rf_code == CONFIRM_TILE_OFF) tile_clear();
             request_activity_switch_with_confirm(idx);
             return;
         }
@@ -879,6 +914,10 @@ void handle_navigation_key(int code, int value) {
             break;
 
         case 148: /* KEY_PROG1 (Select / OK) */
+            if (g_confirm_pending_rf_code == CONFIRM_TILE_OFF) {
+                tile_off(true);
+                return;
+            }
             if (g_confirm_pending_rf_code != 0 && get_monotonic_ms() < g_confirm_pending_rf_deadline_ms) {
                 int pending_rf = g_confirm_pending_rf_code;
                 g_confirm_pending_rf_code = 0;

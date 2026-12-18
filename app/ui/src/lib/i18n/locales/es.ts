@@ -1119,6 +1119,15 @@ const es: Catalog = {
     hold_auto_single: 'Según el comando (una pulsación)',
     hold_on: 'Repetir siempre',
     hold_off: 'No repetir nunca',
+    keypad_keys: 'Teclas del teclado',
+    keypad_help:
+      'Cada tecla envía el comando cambiado aquí; si no, lo que el paso Botones de la actividad eligió para los mandos; si no, un comando encontrado por su nombre.',
+    key_saved: 'cambiado aquí',
+    key_buttons_step: 'paso Botones',
+    key_found: 'encontrado por su nombre',
+    key_none: 'Sin comando',
+    key_reset: 'Restablecer valor predeterminado',
+    key_title: 'Tecla: {key}',
   },
   unsaved: {
     title: '¿Descartar los cambios?',

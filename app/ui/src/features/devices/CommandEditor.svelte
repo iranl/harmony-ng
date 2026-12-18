@@ -11,13 +11,16 @@
   import TextField from '../../lib/components/TextField.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { appHubHttp, appInventory } from '../../lib/services/app-hub';
+  import { btHostState, sendBtKey, type BtHub } from '../../lib/services/bluetooth';
   import { deleteCommand, saveCommand } from '../../lib/services/commands';
   import { sendDeviceCommand, sendIrCode } from '../../lib/services/devices';
   import type { HubHttpClient } from '../../lib/services/http';
+  import { getHub } from '../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { Device, DeviceCommand } from '../../lib/services/types';
   import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
   import { errorMessage } from '../../lib/util/errors';
+  import { deviceHost } from '../remote/bt-keys';
   import { cleanCode } from './command-codes';
   import {
     codeProblem,
@@ -43,6 +46,14 @@
     nameTaken,
     sendsByCode,
   } from './devices';
+  import {
+    btScriptErrorMessage,
+    btScriptOfCode,
+    BtMacroRun,
+    DEFAULT_GAP_MS,
+    macroOutcomeMessage,
+    parseBtScript,
+  } from './tools/bt-macro.svelte';
 
   /**
    * A command of the device (docs/API.md 3.5), for administrators: its name, its code and, for
@@ -56,6 +67,8 @@
     http?: Pick<HubHttpClient, 'post'>;
     inventory?: Pick<InventoryStore, 'load'>;
     snackbar?: Pick<SnackbarService, 'show'>;
+    /** The socket a typed Bluetooth code goes out on; the app's Hub when not given. */
+    hub?: BtHub;
   }
 
   let {
@@ -65,6 +78,7 @@
     http = appHubHttp,
     inventory = appInventory(),
     snackbar = appSnackbar(),
+    hub,
   }: Props = $props();
 
   const CODE_LABELS: Readonly<Record<CodeTransport, MessageKey>> = {
@@ -122,11 +136,15 @@
   let confirming = $state(false);
   // Each opening counts: an answer to an earlier one (a save of the previous command) is dropped.
   let opening = 0;
+  // A typed script being tried: a new opening, or leaving the sheet, stops it.
+  let scriptRun: BtMacroRun | null = null;
+  $effect(() => () => scriptRun?.stop());
 
   $effect.pre(() => {
     const next = command;
     untrack(() => {
       opening += 1;
+      scriptRun?.stop();
       if (next) {
         form = commandForm(next);
         opened = commandForm(next);
@@ -172,12 +190,45 @@
     });
   }
 
+  /** The code of a Bluetooth command as typed, when it is not the saved one (issue #725). */
+  function typedBluetoothCode(): string | undefined {
+    if (transport !== 'bluetooth') return undefined;
+    const code = cleanCode(form.code);
+    return code === cleanCode(opened.code) ? undefined : code;
+  }
+
   /**
-   * An infrared code goes out as typed, before it is saved; another kind of command has no route
-   * for a code alone, so its saved version goes out.
+   * Sends a typed Bluetooth code to the device's host, as the Custom Bluetooth panel's Test does: a
+   * key straight to the host, a script a step at a time.
+   */
+  async function testBluetoothCode(code: string): Promise<string> {
+    const bt = hub ?? getHub();
+    const host = deviceHost(device);
+    const script = btScriptOfCode(code);
+    if (script !== undefined) {
+      const steps = parseBtScript(script);
+      if (!Array.isArray(steps)) throw new Error(btScriptErrorMessage(steps));
+      scriptRun?.stop();
+      const runner = (scriptRun = new BtMacroRun(bt));
+      await runner.start(steps, DEFAULT_GAP_MS, host);
+      const said = runner.outcome ? macroOutcomeMessage(runner.outcome, device.name) : '';
+      if (runner.outcome?.kind === 'done' || runner.outcome?.kind === 'stopped') return said;
+      throw new Error(said);
+    }
+    // The ack only says the key reached hub_btstack: the pushed status says whether the host has it.
+    const state = btHostState(bt.btStatus, host);
+    await sendBtKey(bt, code, 'tap', host);
+    if (state === 'connected') return t('command_add.key_sent');
+    return t(state === 'disconnected' ? 'command_add.key_host_off' : 'command_add.key_handed');
+  }
+
+  /**
+   * An infrared code goes out as typed, before it is saved, and so does a changed Bluetooth code;
+   * another command has no route for a code alone, so its saved version goes out.
    */
   function test(saved: DeviceCommand): void {
-    if (transport !== 'ir') {
+    const typed = typedBluetoothCode();
+    if (transport !== 'ir' && typed === undefined) {
       void run(async () => {
         await sendDeviceCommand(http, device.id, saved);
         return t('devices.sent', { command: saved.name, device: device.name });
@@ -186,6 +237,10 @@
     }
     checking = 'test';
     if (codeIssue) return;
+    if (typed !== undefined) {
+      void run(() => testBluetoothCode(typed));
+      return;
+    }
     void run(async () => {
       await sendIrCode(http, cleanCode(form.code), testPress(device, form));
       return t('commands.code_sent');
@@ -281,7 +336,7 @@
   {/if}
   {#if locked}
     <p class="note">{t('commands.locked_hint')}</p>
-  {:else if transport !== 'ir'}
+  {:else if transport !== 'ir' && transport !== 'bluetooth'}
     <p class="note">{t('commands.test_saved_hint')}</p>
   {/if}
   {#if tested}<p class="note" role="status">{tested}</p>{/if}

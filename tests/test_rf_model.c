@@ -39,7 +39,7 @@ static void unit_id_payload(uint8_t p[25], const char *id, uint8_t skin) {
 }
 
 static cJSON *slot_json(int slot) {
-    static char body[4096];
+    static char body[8192]; /* 6 slots, as hub_rf */
     if (rf_build_status_json(body, sizeof(body), RF_STATUS_STABLE_ONLY) <= 0) return NULL;
     cJSON *root = cJSON_Parse(body);
     if (!root) return NULL;
@@ -142,7 +142,7 @@ int main(void) {
     rf_slot_apply_unit_id(1, p);
     CHECK_STR(g_remote_versions[0].remote_id, "AB", "unit id cut at the quote");
     {
-        static char body[4096];
+        static char body[8192]; /* 6 slots, as hub_rf */
         cJSON *root = rf_build_status_json(body, sizeof(body), RF_STATUS_STABLE_ONLY) > 0 ? cJSON_Parse(body) : NULL;
         CHECK(root != NULL, "the RF status object is valid JSON with that unit id");
         cJSON_Delete(root);

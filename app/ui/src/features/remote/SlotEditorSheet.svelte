@@ -18,7 +18,8 @@
 
   /**
    * One on-screen button of the remote (docs/UI_INVENTORY.md 3.08 to 3.10): the device and the
-   * command it sends, its label, its style and whether a held press repeats.
+   * command it sends, its label, its style and whether a held press repeats. A key of the keypad
+   * (`keyLabel`) has its device and command only.
    */
   interface Props {
     /** The button as stored; null for a new one. */
@@ -28,12 +29,25 @@
     /** Every device of the Hub: a button may send to one outside the scope. */
     inventory: readonly Device[];
     /** Whether More keys shows a button: not one that sends a key the keypad has. */
-    shown: (button: LayoutButton) => boolean;
+    shown?: (button: LayoutButton) => boolean;
+    /**
+     * The key of the keypad being changed, by its name: only its device and command are edited,
+     * its caption and style stay for the legacy remotes.
+     */
+    keyLabel?: string;
     onsave: (button: LayoutButton) => void;
     onclose: () => void;
   }
 
-  let { button, devices, inventory, shown, onsave, onclose }: Props = $props();
+  let {
+    button,
+    devices,
+    inventory,
+    shown = () => true,
+    keyLabel,
+    onsave,
+    onclose,
+  }: Props = $props();
 
   // The editor mounts the sheet for one button: it starts from that button.
   let form = $state(
@@ -71,7 +85,9 @@
 
 <FormSheet
   open
-  title={t(button ? 'remote_edit.edit_title' : 'remote_edit.new_title')}
+  title={keyLabel !== undefined
+    ? t('remote_edit.key_title', { key: keyLabel })
+    : t(button ? 'remote_edit.edit_title' : 'remote_edit.new_title')}
   closeLabel={t('actions.close')}
   submitLabel={t('actions.save')}
   error={missing ? t('remote_edit.no_command') : null}
@@ -90,31 +106,33 @@
     options={commandChoices(commands)}
     hint={built && !shown(built) ? t('remote_edit.on_keypad') : undefined}
   />
-  <TextField
-    label={t('screen_buttons.label')}
-    placeholder={command?.name ?? ''}
-    autocomplete="off"
-    bind:value={form.label}
-  />
-  <SelectField
-    label={t('remote_edit.variant')}
-    bind:value={form.variant}
-    options={BUTTON_VARIANTS.map((value) => ({ value, label: t(VARIANT_LABELS[value]) }))}
-  />
-  <SelectField
-    label={t('remote_edit.hold_repeat')}
-    bind:value={form.holdRepeat}
-    options={[
-      {
-        value: 'auto',
-        label: t(
-          command && holdRepeats(command, form.label)
-            ? 'remote_edit.hold_auto_repeat'
-            : 'remote_edit.hold_auto_single',
-        ),
-      },
-      { value: 'on', label: t('remote_edit.hold_on') },
-      { value: 'off', label: t('remote_edit.hold_off') },
-    ]}
-  />
+  {#if keyLabel === undefined}
+    <TextField
+      label={t('screen_buttons.label')}
+      placeholder={command?.name ?? ''}
+      autocomplete="off"
+      bind:value={form.label}
+    />
+    <SelectField
+      label={t('remote_edit.variant')}
+      bind:value={form.variant}
+      options={BUTTON_VARIANTS.map((value) => ({ value, label: t(VARIANT_LABELS[value]) }))}
+    />
+    <SelectField
+      label={t('remote_edit.hold_repeat')}
+      bind:value={form.holdRepeat}
+      options={[
+        {
+          value: 'auto',
+          label: t(
+            command && holdRepeats(command, form.label)
+              ? 'remote_edit.hold_auto_repeat'
+              : 'remote_edit.hold_auto_single',
+          ),
+        },
+        { value: 'on', label: t('remote_edit.hold_on') },
+        { value: 'off', label: t('remote_edit.hold_off') },
+      ]}
+    />
+  {/if}
 </FormSheet>

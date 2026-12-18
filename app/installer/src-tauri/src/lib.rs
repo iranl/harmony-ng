@@ -2,14 +2,16 @@
 //!
 //! The app is a thin shell: [`locate`] finds the script and Python, [`runner`] runs it and reads
 //! its events ([`contract`]), and the commands below hand them to the UI through a channel.
+//! [`remote`] opens the remote tools in a terminal window once the Hub is done.
 
 pub mod bundle_copy;
 pub mod contract;
 pub mod locate;
+pub mod remote;
 pub mod runner;
 pub mod session;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -17,7 +19,10 @@ use tauri::ipc::Channel;
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{Reply, ReplyError};
-use locate::{bundle_root, find_python, script_beside_app, PythonError};
+use locate::{bundle_root, bundled_python, find_python, script_beside_app, PythonError};
+use remote::{
+    appimage_env, find_in_path, find_tool, with_path_end, Opened, Os, RemoteTool, ToolCommand,
+};
 use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode};
 
 /// What the start screen needs to know.
@@ -32,9 +37,31 @@ pub struct Setup {
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum PythonStatus {
-    Found { version: String },
+    /// `bundled`: the archive's own, which the start screen does not list as something to have.
+    Found {
+        version: String,
+        bundled: bool,
+    },
     Missing,
-    TooOld { version: String },
+    TooOld {
+        version: String,
+    },
+}
+
+impl PythonStatus {
+    /// What [`find_python`] found for `bundle`.
+    fn of(found: Result<locate::Python, PythonError>, bundle: Option<&Path>) -> Self {
+        match found {
+            Ok(python) => PythonStatus::Found {
+                version: version_text(python.version),
+                bundled: bundle.is_some_and(|bundle| python.program == bundled_python(bundle)),
+            },
+            Err(PythonError::Missing) => PythonStatus::Missing,
+            Err(PythonError::TooOld(version)) => PythonStatus::TooOld {
+                version: version_text(version),
+            },
+        }
+    }
 }
 
 /// A command's failure, with a code the UI translates.
@@ -118,15 +145,8 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
 #[tauri::command(async)]
 fn setup() -> Setup {
     let script = script_beside_app();
-    let python = match find_python(script.as_deref().and_then(bundle_root)) {
-        Ok(python) => PythonStatus::Found {
-            version: version_text(python.version),
-        },
-        Err(PythonError::Missing) => PythonStatus::Missing,
-        Err(PythonError::TooOld(version)) => PythonStatus::TooOld {
-            version: version_text(version),
-        },
-    };
+    let bundle = script.as_deref().and_then(bundle_root);
+    let python = PythonStatus::of(find_python(bundle), bundle);
     Setup {
         script,
         python,
@@ -179,6 +199,37 @@ fn export_log(state: State<'_, AppState>, path: PathBuf) -> Result<(), CommandEr
     std::fs::write(&path, text).map_err(|error| CommandError::Write {
         detail: error.to_string(),
     })
+}
+
+/// Opens a remote tool in a terminal window, from the release folder of `hub_script` (the
+/// install_hub.py the window runs). `close_text` asks to press Enter once the tool has ended.
+#[tauri::command(async)]
+fn open_remote_tool(
+    tool: RemoteTool,
+    hub_script: PathBuf,
+    close_text: String,
+) -> Result<Opened, CommandError> {
+    let script_missing = |path: PathBuf| CommandError::ScriptMissing {
+        path: path.display().to_string(),
+    };
+    let release = bundle_root(&hub_script).ok_or_else(|| script_missing(hub_script.clone()))?;
+    let script = find_tool(release, tool).map_err(script_missing)?;
+    let command = ToolCommand::new(&find_python(Some(release))?, &script, release);
+    let path = std::env::var_os("PATH");
+    // Started from an AppImage: the terminal gets the system's libraries back.
+    let appdir = std::env::var_os("APPIMAGE").and(std::env::var_os("APPDIR"));
+    let env = appdir.map_or_else(Vec::new, |appdir| {
+        appimage_env(Path::new(&appdir), &std::env::vars_os().collect::<Vec<_>>())
+    });
+    // The Windows archive's OpenSSH, after the system's.
+    let env = with_path_end(env, path.as_deref(), command.path_end.as_deref());
+    Ok(remote::open_tool(
+        Os::CURRENT,
+        &command,
+        &close_text,
+        |name| find_in_path(name, path.as_deref()),
+        |launch| remote::open(launch, &env),
+    ))
 }
 
 /// Closes the app once the UI has confirmed it. A run is stopped first and waited for (up to
@@ -241,7 +292,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            setup, start, answer, cancel, export_log, quit
+            setup,
+            start,
+            answer,
+            cancel,
+            export_log,
+            open_remote_tool,
+            quit
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -290,6 +347,33 @@ mod tests {
         fn log(&self) -> Vec<String> {
             vec!["line".into()]
         }
+    }
+
+    #[test]
+    fn says_whether_the_python_is_the_bundles() {
+        let bundle = Path::new("/b");
+        let python = |program: PathBuf| {
+            Ok(locate::Python {
+                program,
+                args: Vec::new(),
+                version: (3, 13),
+            })
+        };
+        let status = |found| serde_json::to_value(PythonStatus::of(found, Some(bundle))).unwrap();
+        assert_eq!(
+            status(python(bundled_python(bundle))),
+            serde_json::json!({ "status": "found", "version": "3.13", "bundled": true })
+        );
+        assert_eq!(
+            status(python(PathBuf::from("/usr/bin/python3")))["bundled"],
+            false
+        );
+        let unbundled = PythonStatus::of(python(bundled_python(bundle)), None);
+        assert_eq!(serde_json::to_value(unbundled).unwrap()["bundled"], false);
+        assert_eq!(
+            status(Err(PythonError::TooOld((3, 12)))),
+            serde_json::json!({ "status": "too_old", "version": "3.12" })
+        );
     }
 
     #[test]

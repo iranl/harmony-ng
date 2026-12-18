@@ -1,7 +1,17 @@
 # Original theme
 
 Install the Original theme package and choose **Settings → Display → Theme → Manual → original**.
+The **original-aurora**, **original-dusk** and **original-tide** variants in the same menu use the same navigation, rows and keypad with different wallpapers and palettes.
 Choose **classic** to return to standard navigation. Existing themes keep their defaults.
+
+## Power button on the Activities screen
+
+With footer navigation, tap the running activity’s **name** to open its controls.
+Its icon now works as a power button. **If Power confirmation is off, one tap
+on the icon ends the activity immediately.** Previously that tap opened the controls.
+
+With confirmation on, the row highlights for four seconds. Tap the icon again
+or press OK to confirm. Press Back to cancel.
 
 ## Theme options
 

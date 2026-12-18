@@ -77,6 +77,38 @@ const nl: InstallerCatalog = {
     open_web_ui: 'De webinterface openen',
     backup: 'Back-up van de originele firmware',
     backup_hint: 'Bewaar hem: daarmee zet u de originele firmware terug op de Hub.',
+    remote_hint:
+      'Harmony-NG werkt ook op de Harmony-afstandsbedieningen met scherm: installeer er nu een, of later vanaf het startscherm.',
+  },
+  remote: {
+    open: 'Afstandsbediening installeren',
+    title: 'Harmony-NG op een afstandsbediening installeren',
+    intro:
+      'Voor de Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home en Touch. Elke stap opent in een terminalvenster, waar hij zijn vragen stelt en zijn voortgang toont.',
+    before: 'Voordat je begint',
+    unplug_hub: 'Koppel de USB-kabel van de Hub los van deze computer',
+    plug_remote:
+      'Sluit de afstandsbediening aan met een USB-datakabel, op de onderste poort (niet het laadstation)',
+    steps: 'Stappen',
+    root: 'Afstandsbediening openen',
+    root_hint:
+      'Eén keer per afstandsbediening: geeft deze computer toegang en bewaart de originele bestanden.',
+    kernel6: 'Linux 6.18-systeem',
+    kernel6_hint:
+      'Eén keer per afstandsbediening, na het openen: ongeveer 20 minuten met de back-up. De Harmony-NG-interface draait erop.',
+    deploy: 'Harmony-NG installeren',
+    deploy_hint:
+      'Installeert de interface van de afstandsbediening. Voer opnieuw uit om bij te werken.',
+    run: 'Uitvoeren',
+    run_step: 'Uitvoeren: {step}',
+    next_remote:
+      'Nog een afstandsbediening: koppel deze los, sluit de volgende aan en voer de stappen opnieuw uit.',
+    opened: '{step} draait in een terminalvenster: beantwoord daar de vragen.',
+    manual: 'Er kon geen terminalvenster worden geopend. Voer deze opdrachten uit in een terminal:',
+    manual_detail: 'De terminal meldde: {detail}',
+    command: 'Uit te voeren opdrachten',
+    close_terminal: 'De stap is klaar. Druk op Enter om dit venster te sluiten.',
+    guide: 'Handleiding afstandsbedieningen',
   },
   failed: {
     title: 'De installatie is gestopt',

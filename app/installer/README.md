@@ -20,6 +20,8 @@ host tools).
 | `src-tauri/src/runner.rs`   | Starts the script, reads its lines, writes answers, stops it. The `Installer` trait is the boundary: hng-core can take the script's place behind it.                                    |
 | `src-tauri/src/session.rs`  | The prompts waiting for an answer and the last 5,000 log lines, for Export log; never the value of a secret.                                                                            |
 | `src-tauri/src/locate.rs`   | Finds `install_hub.py` where a bundle puts it (in the macOS app, beside the app, one folder up, beside a `.app` or an AppImage) and Python 3.13+, the bundle's `python/` first.         |
+| `src-tauri/src/remote.rs`   | Opens the remote tools (`setup_remote.py`, `install_remote_kernel6.py`, `deploy_remote.py`) in a terminal window of the system, or gives the commands to run.                           |
+| `src-tauri/Info.plist`      | Merged into the macOS app: why it asks to control Terminal (for `remote.rs`).                                                                                                           |
 | `tests/fake_install_hub.py` | A stand-in for the script that plays scenarios; it touches nothing.                                                                                                                     |
 
 The window imports `app/ui`'s design tokens, components, icons and i18n through the `@ui` alias
