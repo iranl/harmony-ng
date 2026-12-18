@@ -12,14 +12,17 @@ fake app (no download, no build).
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import os
 import pathlib
+import shutil
 import stat
 import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
@@ -87,6 +90,8 @@ class Case(unittest.TestCase):
         for name in ("tools/root_hub_usb.py", "remote/tools/setup_remote.py"):
             (self.payload / name).parent.mkdir(parents=True, exist_ok=True)
             (self.payload / name).write_text(backups, encoding="utf-8")
+        (self.payload / "tools" / "udev").mkdir()
+        (self.payload / "tools" / "udev" / "60-harmony.rules").write_text("SUBSYSTEM==\"usb\"\n", encoding="utf-8")
         (self.payload / "bin").mkdir()
         (self.payload / "bin" / "hub_daemon").write_bytes(b"mips")
         self.out = self.tmp / "out"
@@ -115,9 +120,9 @@ class PinnedPython(Case):
             with self.subTest(target=name):
                 self.assertEqual(target.name, name)
                 self.assertRegex(target.python_sha256, r"^[0-9a-f]{64}$")
-                self.assertTrue(pi.python_url(target).startswith(
-                    "https://github.com/astral-sh/python-build-standalone/releases/download/"))
-                self.assertIn(f"-{target.triple}-install_only_stripped.tar.gz", pi.python_url(target))
+                url = pi.python_download(target).url
+                self.assertTrue(url.startswith("https://github.com/astral-sh/python-build-standalone/releases/download/"))
+                self.assertIn(f"-{target.triple}-install_only_stripped.tar.gz", url)
 
     def test_an_archive_with_another_digest_is_refused(self):
         path = self.tmp / "python.tar.gz"
@@ -130,9 +135,12 @@ class PinnedPython(Case):
     def test_a_cached_archive_is_checked_too(self):
         cache = self.tmp / "cache"
         cache.mkdir()
-        (cache / pi.python_url(LINUX).rsplit("/", 1)[1].replace("%2B", "+")).write_bytes(b"tampered")
+        download = pi.python_download(LINUX)
+        self.assertEqual(download.file_name, f"cpython-{pi.PYTHON_VERSION}+{pi.PYTHON_RELEASE}-{LINUX.triple}"
+                                             "-install_only_stripped.tar.gz")
+        (cache / download.file_name).write_bytes(b"tampered")
         with self.assertRaises(SystemExit):
-            pi.fetch_python(LINUX, cache)
+            pi.fetch(download, cache)
 
 
 class Layout(Case):
@@ -147,7 +155,7 @@ class Layout(Case):
         self.assertTrue((top / "python" / "bin" / "python3").is_symlink())
         self.assertTrue(os.access(top / "python" / "bin" / "python3.13", os.X_OK))
         note = (top / "python" / "SOURCE.txt").read_text(encoding="utf-8")
-        self.assertIn(pi.python_url(LINUX), note)
+        self.assertIn(pi.python_download(LINUX).url, note)
         self.assertIn(pi.PYTHON_VERSION, note)
 
     def test_windows_python_is_trimmed(self):
@@ -200,6 +208,12 @@ class Layout(Case):
 
 @unittest.skipIf(os.name == "nt", "a POSIX Python stands in for the bundled one")
 class PackAndCheck(Case):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(pi.COMPONENTS, {name: () for name in pi.TARGETS})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def bundle_with_real_python(self, target: pi.Target) -> pathlib.Path:
         """A staged folder whose python/bin/python3 starts the Python running the tests (a link
         outside the archive would not unpack)."""
@@ -276,6 +290,105 @@ class PackAndCheck(Case):
              contextlib.redirect_stdout(io.StringIO()) as out:
             pi.check(archive, MACOS)
         self.assertIn("Contents/Resources/harmony-ng/python/bin/python3", out.getvalue())
+
+
+class Components(Case):
+    def fake(self, kind: str, probe_output: str = "Formats: SquashFS") -> tuple[pi.Component, pathlib.Path]:
+        """A component whose download holds a program printing probe_output and a licence."""
+        program = f"#!/bin/sh\necho '{probe_output}'\n"
+        archive = self.tmp / f"tool.{kind}"
+        if kind == "zip":
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("Tool/tool", program)
+                z.writestr("Tool/LICENSE.txt", "licence")
+        else:
+            with tarfile.open(archive, "w:xz") as tar:
+                for name, text, mode in (("Tool/tool", program, 0o755), ("Tool/LICENSE.txt", "licence", 0o644)):
+                    info = tarfile.TarInfo(name)
+                    info.size, info.mode = len(text), mode
+                    tar.addfile(info, io.BytesIO(text.encode()))
+        component = pi.Component("tool", "Tool 1.0", "MIT (LICENSE.txt)",
+                                 pi.Download(f"https://example.invalid/{archive.name}", pi.sha256(archive)),
+                                 (("Tool/tool", "tool"), ("Tool/LICENSE.txt", "LICENSE.txt")),
+                                 ("tool", "-V"), "SquashFS", "for the test")
+        return component, archive
+
+    def test_every_component_is_pinned_with_its_licence(self):
+        for name in pi.TARGETS:
+            with self.subTest(target=name):
+                folders = [c.folder for c in pi.COMPONENTS[name]]
+                self.assertEqual(folders, ["7zip", "openssh"] if name == "windows-x64" else ["7zip"])
+                for component in (*pi.COMPONENTS[name], *(c.via for c in pi.COMPONENTS[name] if c.via)):
+                    download = component.download if isinstance(component, pi.Component) else component
+                    self.assertRegex(download.sha256, r"^[0-9a-f]{64}$")
+                    self.assertTrue(download.url.startswith("https://github.com/"))
+                for component in pi.COMPONENTS[name]:
+                    self.assertTrue(any("licen" in kept.lower() for _, kept in component.files), component.title)
+                    self.assertIn(component.probe[0], [kept for _, kept in component.files])
+
+    def test_the_bundled_7z_is_where_the_tools_look(self):
+        """tools/harmony_firmware.py's BUNDLED_7Z, for each system."""
+        for name, target in pi.TARGETS.items():
+            with self.subTest(target=name):
+                seven = next(c for c in pi.COMPONENTS[name] if c.folder == "7zip")
+                self.assertIn("7z.exe" if target.windows else "7zz", [kept for _, kept in seven.files])
+
+    def test_unpacks_the_files_with_modes_and_a_source_note(self):
+        for kind in ("tar.xz", "zip"):
+            with self.subTest(kind=kind):
+                component, archive = self.fake(kind)
+                bundle = self.tmp / f"bundle-{kind}"
+                bundle.mkdir()
+                folder = pi.unpack_component(component, archive, None, bundle)
+                self.assertEqual(files_under(folder), {"tool", "LICENSE.txt", "SOURCE.txt"})
+                note = (folder / "SOURCE.txt").read_text(encoding="utf-8")
+                for part in ("Tool 1.0", component.download.url, component.download.sha256, "MIT (LICENSE.txt)"):
+                    self.assertIn(part, note)
+                if kind == "tar.xz":
+                    self.assertTrue(os.access(folder / "tool", os.X_OK))
+
+    def test_a_missing_file_stops_the_build(self):
+        component, archive = self.fake("zip")
+        broken = dataclasses.replace(component, files=(("Tool/nothing", "nothing"),))
+        with self.assertRaises(FileNotFoundError):
+            pi.unpack_component(broken, archive, None, self.tmp)
+
+    def test_stage_adds_the_components(self):
+        component, archive = self.fake("tar.xz")
+        top = pi.stage(LINUX, "v1", self.app(LINUX), self.payload, fake_python_archive(self.tmp, UNIX_PYTHON, {}),
+                       self.out, ((component, archive, None),))
+        self.assertTrue((top / "tool" / "tool").is_file())
+
+    @unittest.skipIf(os.name == "nt", "the fake program is a shell script")
+    def test_check_runs_each_component(self):
+        component, archive = self.fake("tar.xz")
+        pi.unpack_component(component, archive, None, self.tmp)
+        with mock.patch.dict(pi.COMPONENTS, {"linux-x64": (component,)}), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            pi.check_components(LINUX, self.tmp)
+        self.assertIn("Tool 1.0 runs from tool/", out.getvalue())
+        (self.tmp / "tool" / "tool").write_text("#!/bin/sh\necho 'no such format'\n", encoding="utf-8")
+        with mock.patch.dict(pi.COMPONENTS, {"linux-x64": (component,)}), self.assertRaises(SystemExit) as cm:
+            pi.check_components(LINUX, self.tmp)
+        self.assertIn("printed no SquashFS", str(cm.exception))
+
+    def test_system_files_beside_their_script(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            pi.check_system_files(LINUX, self.payload)
+        self.assertIn("tools/install_hub.py finds udev/60-harmony.rules", out.getvalue())
+        windows = self.payload / "remote" / "tools" / "setup_remote_driver.ps1"
+        windows.write_text("", encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            pi.check_system_files(WINDOWS, self.payload)
+        driver = self.payload / "remote" / "drivers" / "windows" / "rndis" / "rndis.inf"
+        driver.parent.mkdir(parents=True)
+        driver.write_text("", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            pi.check_system_files(WINDOWS, self.payload)
+        shutil.rmtree(self.payload / "tools" / "udev")
+        with self.assertRaises(SystemExit):
+            pi.check_system_files(LINUX, self.payload)
+        pi.check_system_files(MACOS, self.payload)  # nothing of the kind on macOS
 
 
 if __name__ == "__main__":

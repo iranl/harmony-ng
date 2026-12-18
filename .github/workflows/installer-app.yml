@@ -148,7 +148,7 @@ jobs:
             (cd "$RUNNER_TEMP" && tar -xf payload-artifact/installer-payload.tar -C payload)
           else
             # no release bundle outside a release: the repository's scripts stand in for it
-            git archive --format=tar --output="$RUNNER_TEMP/repo-scripts.tar" HEAD tools remote
+            git archive --format=tar --output="$RUNNER_TEMP/repo-scripts.tar" HEAD tools remote drivers
             (cd "$RUNNER_TEMP" && tar -xf repo-scripts.tar -C payload)
           fi
       - name: Pack the portable archive

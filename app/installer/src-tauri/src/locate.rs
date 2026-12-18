@@ -8,6 +8,7 @@
 //! The folder that holds `tools/` is the bundle ([`bundle_root`]). The installer archives carry a
 //! Python in its `python/` folder, which comes before an installed one ([`find_python`]).
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -124,6 +125,28 @@ pub fn bundled_python(bundle: &Path) -> PathBuf {
     } else {
         python.join("bin").join("python3")
     }
+}
+
+/// The Windows archive's OpenSSH client, in the bundle: the tools run `ssh`, `scp` and
+/// `ssh-keygen` by name.
+pub const BUNDLED_SSH: &str = "openssh";
+
+/// The bundle's OpenSSH folder, when it has one (only the Windows archive does).
+pub fn bundled_ssh(bundle: &Path) -> Option<PathBuf> {
+    Some(bundle.join(BUNDLED_SSH)).filter(|folder| folder.is_dir())
+}
+
+/// `path` with `folder` at its end: a program the system has comes first.
+pub fn path_with(path: Option<&OsStr>, folder: &Path) -> OsString {
+    let mut folders: Vec<PathBuf> = path
+        .map(std::env::split_paths)
+        .into_iter()
+        .flatten()
+        .collect();
+    folders.push(folder.to_path_buf());
+    // A folder with the separator in its name cannot be in PATH: PATH then stays as it is.
+    std::env::join_paths(folders)
+        .unwrap_or_else(|_| path.map(OsStr::to_os_string).unwrap_or_default())
 }
 
 /// A Python interpreter: the program and the arguments that come before the script.
@@ -345,6 +368,37 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         assert_eq!(from_copy(script.clone(), Some(data.path())), script);
         assert_eq!(fs::read_dir(data.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_bundled_ssh_goes_last_in_path() {
+        let bundle = bundle();
+        assert_eq!(bundled_ssh(bundle.path()), None);
+        fs::create_dir(bundle.path().join(BUNDLED_SSH)).unwrap();
+        let ssh = bundled_ssh(bundle.path()).unwrap();
+        assert_eq!(ssh, bundle.path().join(BUNDLED_SSH));
+        let system = std::env::join_paths([Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+        let path = path_with(Some(&system), &ssh);
+        let folders: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(
+            folders,
+            [
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin"),
+                ssh.clone()
+            ]
+        );
+        // No PATH at all: the bundle's folder alone.
+        assert_eq!(path_with(None, &ssh), ssh.into_os_string());
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_in_path_leaves_it_as_it_is() {
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        let odd = PathBuf::from(format!("/odd{separator}folder/openssh"));
+        let system = OsString::from("/usr/bin");
+        assert_eq!(path_with(Some(&system), &odd), system);
+        assert_eq!(path_with(None, &odd), OsString::new());
     }
 
     #[test]

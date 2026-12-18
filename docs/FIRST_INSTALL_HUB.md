@@ -13,7 +13,15 @@ The simplest way. Each release has the installer app, one download per system on
 | macOS, Intel | `harmony-ng-installer-v<version>-macos-x64.zip` |
 | Linux (x64) | `harmony-ng-installer-v<version>-linux-x64.tar.gz` |
 
-Unpack it and open the app. It brings its own Python and the Hub and remote files of the release: nothing is installed on the computer. It runs `tools/install_hub.py` (see [One command](#one-command)) and shows its steps, its questions and a debug log. Of section 1's prerequisites it still needs the hardware, the OpenSSH client (built into Windows 10 and 11, macOS and most Linux distributions), 7-Zip for the icon archive, and on Linux the udev rule.
+Unpack it and open the app. It brings what the tools need: Python 3.13, 7-Zip (for the Logitech icons of the deploy) and, in the Windows archive, the OpenSSH client (used only when Windows has none), with the Hub and remote files of the release; each in its own folder with its licence and a `SOURCE.txt`. Nothing is installed on the computer. It runs `tools/install_hub.py` (see [One command](#one-command)) and shows its steps, its questions and a debug log.
+
+What it still needs from the computer:
+
+- the hardware of section 1 (USB data cable, the Hub on your network);
+- macOS and Linux: the OpenSSH client (`ssh`, `scp`, `ssh-keygen`), part of both systems;
+- Internet access, to download the Logitech firmware the icons and a firmware update come from;
+- Linux: FUSE 2 for the AppImage, and the udev rule for USB, which needs root once (below);
+- Windows, remotes only: the USB network driver (`remote/drivers/windows/rndis/` in the archive, installed by `remote/tools/setup_remote_driver.ps1`), which needs administrator rights once.
 
 The app is not signed, so the system asks once before it opens it:
 

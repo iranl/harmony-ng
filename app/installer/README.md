@@ -61,7 +61,11 @@ the remote release bundle as it is in `remote/` (`deploy_remote.py`, `bin/`, `to
 `tools/install_hub.py` and `remote/deploy_remote.py` run from it unchanged, and `python/`: CPython
 from [python-build-standalone](https://github.com/astral-sh/python-build-standalone), pinned by
 version and SHA-256 in the packaging script, without IDLE, Tk, pip, the headers and the test suite
-(`python/SOURCE.txt` names the archive and the licences). On macOS the files are inside the app
+(`python/SOURCE.txt` names the archive and the licences), and the programs a system may lack
+(`COMPONENTS` in the packaging script, each in its folder with its licence and `SOURCE.txt`):
+`7zip/` (7-Zip, which `tools/harmony_firmware.py` tries first for the icons) and, in the Windows
+archive, `openssh/` (Win32-OpenSSH's `ssh`, `scp`, `ssh-keygen`), which the app puts at the end of
+`PATH` for the script, so a system OpenSSH comes first. On macOS the files are inside the app
 because Gatekeeper starts an app from a download in a random read-only copy of it (App
 Translocation), without what lies beside it; the app is signed again ad hoc after they are added.
 As the tools write into their bundle (icon archive, firmware downloads), the macOS app runs it from
