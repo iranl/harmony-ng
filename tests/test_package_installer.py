@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""scripts/package_installer.py: the portable installer archives, with a fake Python archive and a
+fake app (no download, no build).
+
+- the pinned Python archive is refused when its SHA-256 differs;
+- python/ loses what TRIM names and keeps the interpreter, its links and its licence;
+- the payload and python/ sit beside the app, or in the macOS app's Contents/Resources/harmony-ng;
+- an archive unpacks to one folder with modes and links kept, and check starts both scripts with
+  the bundled Python.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import pathlib
+import stat
+import sys
+import tarfile
+import tempfile
+import unittest
+
+REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_DIR / "scripts"))
+import package_installer as pi  # noqa: E402
+
+LINUX = pi.TARGETS["linux-x64"]
+WINDOWS = pi.TARGETS["windows-x64"]
+MACOS = pi.TARGETS["macos-arm64"]
+
+# python-build-standalone's layouts, with one file of each kind TRIM removes or keeps
+UNIX_PYTHON = {
+    "python/bin/python3.13": "#!/bin/sh\n", "python/bin/pip3": "", "python/bin/idle3.13": "",
+    "python/bin/python3.13-config": "", "python/include/python3.13/Python.h": "", "python/share/man/python3.1": "",
+    "python/lib/libpython3.13.so": "", "python/lib/libtcl9.0.so": "", "python/lib/tcl9.0/init.tcl": "",
+    "python/lib/python3.13/os.py": "", "python/lib/python3.13/LICENSE.txt": "PSF",
+    "python/lib/python3.13/json/__init__.py": "", "python/lib/python3.13/idlelib/idle.py": "",
+    "python/lib/python3.13/tkinter/__init__.py": "", "python/lib/python3.13/test/test_os.py": "",
+    "python/lib/python3.13/ensurepip/__init__.py": "", "python/lib/python3.13/site-packages/pip/__init__.py": "",
+    "python/lib/python3.13/site-packages/README.txt": "",
+    "python/lib/python3.13/config-3.13-x86_64-linux-gnu/libpython3.13.a": "",
+    "python/lib/python3.13/lib-dynload/_ssl.so": "", "python/lib/python3.13/lib-dynload/_tkinter.so": "",
+}
+UNIX_LINKS = {"python/bin/python3": "python3.13", "python/bin/pip": "pip3"}
+WINDOWS_PYTHON = {
+    "python/python.exe": "", "python/python313.dll": "", "python/LICENSE.txt": "PSF", "python/Lib/os.py": "",
+    "python/Lib/tkinter/__init__.py": "", "python/Lib/site-packages/pip/__init__.py": "", "python/DLLs/_ssl.pyd": "",
+    "python/DLLs/tk86t.dll": "", "python/DLLs/_testcapi.pyd": "", "python/Scripts/pip.exe": "",
+    "python/tcl/tcl8.6/init.tcl": "", "python/libs/python313.lib": "", "python/include/Python.h": "",
+}
+
+
+def fake_python_archive(folder: pathlib.Path, files: dict[str, str], links: dict[str, str]) -> pathlib.Path:
+    path = folder / "python.tar.gz"
+    with tarfile.open(path, "w:gz") as tar:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name)
+            data = text.encode()
+            info.size, info.mode = len(data), 0o755 if "/bin/" in name else 0o644
+            tar.addfile(info, io.BytesIO(data))
+        for name, target in links.items():
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = tarfile.SYMTYPE, target
+            tar.addfile(info)
+    return path
+
+
+def files_under(folder: pathlib.Path) -> set[str]:
+    return {p.relative_to(folder).as_posix() for p in folder.rglob("*") if not p.is_dir()}
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name)
+        self.payload = self.tmp / "payload"
+        for name in ("tools/install_hub.py", "remote/deploy_remote.py"):
+            (self.payload / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.payload / name).write_text(f"import sys\nprint('usage: {name}')\n", encoding="utf-8")
+        (self.payload / "bin").mkdir()
+        (self.payload / "bin" / "hub_daemon").write_bytes(b"mips")
+        self.out = self.tmp / "out"
+        self.out.mkdir()
+
+    def app(self, target: pi.Target) -> pathlib.Path:
+        if target.macos:
+            app = self.tmp / "build" / "Harmony-NG Installer.app"
+            (app / "Contents" / "MacOS").mkdir(parents=True)
+            (app / "Contents" / "MacOS" / "hng-installer").write_bytes(b"app")
+            return app
+        app = self.tmp / "build" / ("hng-installer.exe" if target.windows else "Harmony-NG Installer_4.0.0_amd64.AppImage")
+        app.parent.mkdir(parents=True, exist_ok=True)
+        app.write_bytes(b"app")
+        app.chmod(0o755)
+        return app
+
+    def stage(self, target: pi.Target, files=UNIX_PYTHON, links=UNIX_LINKS) -> pathlib.Path:
+        archive = fake_python_archive(self.tmp, files, links)
+        return pi.stage(target, "v9.8.7", self.app(target), self.payload, archive, self.out)
+
+
+class PinnedPython(Case):
+    def test_every_target_is_pinned(self):
+        for name, target in pi.TARGETS.items():
+            with self.subTest(target=name):
+                self.assertEqual(target.name, name)
+                self.assertRegex(target.python_sha256, r"^[0-9a-f]{64}$")
+                self.assertTrue(pi.python_url(target).startswith(
+                    "https://github.com/astral-sh/python-build-standalone/releases/download/"))
+                self.assertIn(f"-{target.triple}-install_only_stripped.tar.gz", pi.python_url(target))
+
+    def test_an_archive_with_another_digest_is_refused(self):
+        path = self.tmp / "python.tar.gz"
+        path.write_bytes(b"not the pinned archive")
+        with self.assertRaises(SystemExit) as cm:
+            pi.verify(path, LINUX.python_sha256)
+        self.assertIn("SHA-256", str(cm.exception))
+        pi.verify(path, pi.sha256(path))
+
+    def test_a_cached_archive_is_checked_too(self):
+        cache = self.tmp / "cache"
+        cache.mkdir()
+        (cache / pi.python_url(LINUX).rsplit("/", 1)[1].replace("%2B", "+")).write_bytes(b"tampered")
+        with self.assertRaises(SystemExit):
+            pi.fetch_python(LINUX, cache)
+
+
+class Layout(Case):
+    def test_unix_python_is_trimmed(self):
+        top = self.stage(LINUX)
+        kept = files_under(top / "python")
+        self.assertEqual(kept, {
+            "bin/python3.13", "bin/python3", "lib/libpython3.13.so", "lib/python3.13/os.py",
+            "lib/python3.13/LICENSE.txt", "lib/python3.13/json/__init__.py", "lib/python3.13/site-packages/README.txt",
+            "lib/python3.13/lib-dynload/_ssl.so", "SOURCE.txt",
+        })
+        self.assertTrue((top / "python" / "bin" / "python3").is_symlink())
+        self.assertTrue(os.access(top / "python" / "bin" / "python3.13", os.X_OK))
+        note = (top / "python" / "SOURCE.txt").read_text(encoding="utf-8")
+        self.assertIn(pi.python_url(LINUX), note)
+        self.assertIn(pi.PYTHON_VERSION, note)
+
+    def test_windows_python_is_trimmed(self):
+        top = self.stage(WINDOWS, WINDOWS_PYTHON, {})
+        self.assertEqual(files_under(top / "python"), {
+            "python.exe", "python313.dll", "LICENSE.txt", "Lib/os.py", "DLLs/_ssl.pyd", "SOURCE.txt",
+        })
+
+    def test_payload_and_python_beside_the_app(self):
+        for target, files, links in ((LINUX, UNIX_PYTHON, UNIX_LINKS), (WINDOWS, WINDOWS_PYTHON, {})):
+            with self.subTest(target=target.name):
+                top = self.stage(target, files, links)
+                self.assertEqual(top.name, f"harmony-ng-installer-v9.8.7-{target.name}")
+                names = files_under(top)
+                self.assertLessEqual({target.app_name, "tools/install_hub.py", "remote/deploy_remote.py",
+                                      "bin/hub_daemon", "python/SOURCE.txt"}, names)
+                self.assertTrue(pi.bundled_python(top, target).is_file())
+
+    def test_macos_bundle_inside_the_app(self):
+        top = self.stage(MACOS)
+        self.assertEqual({p.name for p in top.iterdir()}, {"Harmony-NG Installer.app"})
+        bundle = top / "Harmony-NG Installer.app" / "Contents" / "Resources" / "harmony-ng"
+        self.assertEqual(pi.bundle_dir(top, MACOS, top / "Harmony-NG Installer.app"), bundle)
+        self.assertLessEqual({"tools/install_hub.py", "remote/deploy_remote.py", "python/bin/python3"}, files_under(bundle))
+        self.assertTrue((top / "Harmony-NG Installer.app" / "Contents" / "MacOS" / "hng-installer").is_file())
+
+    def test_refuses_what_is_not_a_bundle(self):
+        (self.payload / "tools" / "install_hub.py").unlink()
+        with self.assertRaises(SystemExit) as cm:
+            self.stage(LINUX)
+        self.assertIn("install_hub.py", str(cm.exception))
+
+    def test_refuses_a_wrong_app(self):
+        archive = fake_python_archive(self.tmp, UNIX_PYTHON, {})
+        with self.assertRaises(SystemExit):
+            pi.stage(MACOS, "v1", self.tmp / "missing.app", self.payload, archive, self.out)
+        with self.assertRaises(SystemExit):
+            pi.stage(LINUX, "v1", self.tmp / "missing.AppImage", self.payload, archive, self.out)
+
+    def test_refuses_to_stage_over_a_folder(self):
+        self.stage(LINUX)
+        with self.assertRaises(SystemExit):
+            pi.stage(LINUX, "v9.8.7", self.tmp / "build" / "Harmony-NG Installer_4.0.0_amd64.AppImage",
+                     self.payload, fake_python_archive(self.tmp, UNIX_PYTHON, {}), self.out)
+
+
+@unittest.skipIf(os.name == "nt", "a POSIX Python stands in for the bundled one")
+class PackAndCheck(Case):
+    def bundle_with_real_python(self, target: pi.Target) -> pathlib.Path:
+        """A staged folder whose python/bin/python3 starts the Python running the tests (a link
+        outside the archive would not unpack)."""
+        top = self.stage(target, {"python/lib/python3.13/LICENSE.txt": "PSF"}, {})
+        python = pi.bundled_python(pi.bundle_dir(top, target, next(top.iterdir())), target)
+        python.parent.mkdir(parents=True)
+        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+        python.chmod(0o755)
+        return top
+
+    def test_tar_keeps_modes_and_links(self):
+        top = self.stage(LINUX)
+        archive = pi.pack(top, LINUX)
+        self.assertEqual(archive.name, "harmony-ng-installer-v9.8.7-linux-x64.tar.gz")
+        unpacked = pi.unpack(archive, LINUX, self.tmp / "unpacked")
+        self.assertEqual(unpacked.name, top.name)
+        self.assertTrue(stat.S_IMODE((unpacked / LINUX.app_name).stat().st_mode) & 0o100)
+        self.assertEqual(os.readlink(unpacked / "python" / "bin" / "python3"), "python3.13")
+
+    def test_windows_zip_holds_one_folder(self):
+        top = self.stage(WINDOWS, WINDOWS_PYTHON, {})
+        archive = pi.pack(top, WINDOWS)
+        unpacked = pi.unpack(archive, WINDOWS, self.tmp / "unpacked")
+        self.assertEqual(files_under(unpacked), files_under(top))
+
+    def test_unpack_refuses_loose_files(self):
+        archive = self.tmp / "loose.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(self.payload / "bin" / "hub_daemon", "hub_daemon")
+        with self.assertRaises(SystemExit):
+            pi.unpack(archive, LINUX, self.tmp / "unpacked")
+
+    def test_check_starts_both_scripts(self):
+        archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            pi.check(archive, LINUX)
+        self.assertIn("remote/deploy_remote.py starts with python/bin/python3", out.getvalue())
+
+    def test_check_fails_when_a_script_does_not_start(self):
+        (self.payload / "remote" / "deploy_remote.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
+        archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            pi.check(archive, LINUX)
+        self.assertIn("remote/deploy_remote.py", str(cm.exception))
+
+    @unittest.skipUnless(sys.platform == "darwin", "ditto and codesign are macOS tools")
+    def test_macos_zip_and_check(self):
+        archive = pi.pack(self.bundle_with_real_python(MACOS), MACOS)
+        self.assertEqual(archive.name, "harmony-ng-installer-v9.8.7-macos-arm64.zip")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            pi.check(archive, MACOS)
+        self.assertIn("Contents/Resources/harmony-ng/python/bin/python3", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

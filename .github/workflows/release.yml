@@ -476,17 +476,14 @@ jobs:
           name: android-apks
           path: build/output/apk/
 
-  publish-release:
-    name: Package and Publish GitHub Release
+  package-release:
+    name: Package Release Bundles
     needs: [prepare-version, build-webui, build-remote, build-hub, build-kernel6, build-android]
     runs-on: ubuntu-latest
-    environment: release
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Fetch git tags
-        run: git fetch --tags --force
       - name: Download all build artifacts
         uses: actions/download-artifact@v8
         with:
@@ -587,9 +584,60 @@ jobs:
           if [ -d artifacts/android-apks ]; then
             cp -f artifacts/android-apks/*.apk "${RELEASE_DIR}/"
           fi
-          
-          # 5. Generate SHA256 checksums
-          cd "${RELEASE_DIR}"
+
+          # 5. The payload of the portable installer (installer-app.yml, scripts/package_installer.py):
+          # the Hub bundle as is, with the remote bundle in remote/, so that tools/install_hub.py
+          # and remote/deploy_remote.py find their files as in the two bundles
+          if [ -d staging_hub ] && [ -d staging_remote ]; then
+            mkdir -p staging_installer
+            cp -a staging_hub/. staging_installer/
+            cp -a staging_remote staging_installer/remote
+            tar -cf installer-payload.tar -C staging_installer .
+          fi
+          ls -lh "${RELEASE_DIR}"
+      - name: Archive the Release Bundles
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: release_assets/
+          if-no-files-found: error
+      - name: Archive the Installer Payload
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-payload
+          path: installer-payload.tar
+          if-no-files-found: error
+
+  # The portable installer, one archive per system: the app, a Python of its own and the payload
+  build-installer:
+    name: Build the Installer App
+    needs: [prepare-version, package-release]
+    uses: ./.github/workflows/installer-app.yml
+    with:
+      version: ${{ needs.prepare-version.outputs.version }}
+      payload-artifact: installer-payload
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare-version, package-release, build-installer]
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Fetch git tags
+        run: git fetch --tags --force
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts/
+      - name: Collect Release Assets
+        run: |
+          mkdir -p release_assets
+          cp -f artifacts/release-assets/* release_assets/
+          cp -f artifacts/installer-*/harmony-ng-installer-* release_assets/
+          cd release_assets
           sha256sum * > sha256sums.txt
           cat sha256sums.txt
           ls -lh
