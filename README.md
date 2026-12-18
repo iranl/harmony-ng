@@ -1,7 +1,7 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/icon_dark.png">
-    <img src="docs/images/icon.png" alt="Harmony-NG icon" width="160">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo_dark.png">
+    <img src="docs/images/logo.png" alt="Harmony-NG logo" width="400">
   </picture>
 </div>
 
