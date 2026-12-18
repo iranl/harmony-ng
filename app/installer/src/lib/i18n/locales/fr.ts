@@ -177,6 +177,8 @@ const fr: InstallerCatalog = {
       wifi_ssid: 'Nom du réseau Wi-Fi (2,4 GHz)',
       wifi_ssid_empty: 'Le nom du réseau ne peut pas être vide. Nom du réseau Wi-Fi (2,4 GHz)',
       wifi_password: 'Mot de passe Wi-Fi de « {ssid} »',
+      root_wifi_ssid: 'Nom du réseau Wi-Fi (2,4 GHz)',
+      root_wifi_password: 'Mot de passe Wi-Fi de « {ssid} »',
       battery:
         'Le Hub est-il alimenté par une source sur batterie (batterie externe, ordinateur portable) ? Une coupure de courant pendant l’écriture du noyau peut le rendre inutilisable.',
       battery_stock:

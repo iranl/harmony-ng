@@ -176,6 +176,8 @@ const nn: InstallerCatalog = {
       wifi_ssid: 'Namnet på Wi-Fi-nettverket (2,4 GHz)',
       wifi_ssid_empty: 'Nettverksnamnet kan ikkje vere tomt. Namnet på Wi-Fi-nettverket (2,4 GHz)',
       wifi_password: 'Wi-Fi-passord for «{ssid}»',
+      root_wifi_ssid: 'Namnet på Wi-Fi-nettverket (2,4 GHz)',
+      root_wifi_password: 'Wi-Fi-passord for «{ssid}»',
       battery:
         'Får Huben straum frå ei kjelde med batteri (powerbank, berbar PC)? Eit straumbrot medan kjernen blir skriven, kan gjere han ubrukeleg.',
       battery_stock:

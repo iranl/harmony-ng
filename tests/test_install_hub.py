@@ -1094,7 +1094,7 @@ class ToolQuestions(Base):
                          [("firmware_update", "prompt.firmware_update", {"version": "4.15.600"}),
                           ("icons", "prompt.icons", {"file": "icons.tar.gz"}),
                           ("wifi_ssid", "prompt.wifi_ssid_empty", None),
-                          ("wifi_password", "prompt.wifi_password", {"ssid": "Home"}),
+                          ("wifi_password", "prompt.root_wifi_password", {"ssid": "Home"}),
                           ("fallback_wifi_ssid", "prompt.fallback_wifi_ssid", None),
                           ("tool_confirm", None, None)])
 
@@ -1336,7 +1336,15 @@ class Texts(Case):
                 self.assertEqual(english.setdefault(key.value, ast.unparse(template)), ast.unparse(template),
                                  "one English per key")
 
-    def test_question_params_are_named_groups(self):
+    def test_question_keys(self):
+        """A tool question's key is its own: never one of a text() call, whose English differs"""
+        import ast
+        tree = ast.parse((REPO_DIR / "tools/install_hub.py").read_text())
+        text_keys = {c.args[0].value for c in ast.walk(tree)
+                     if isinstance(c, ast.Call) and getattr(c.func, "id", None) == "text"}
+        keys = [key for *_, key in ih.QUESTIONS if key]
+        self.assertEqual(len(keys), len(set(keys)), "one question per key")
+        self.assertFalse(set(keys) & text_keys, "a key shared with a text() call")
         for pattern, pid, _, _, key in ih.QUESTIONS:
             with self.subTest(pid):
                 self.assertTrue(key is None or SCRIPT_KEY.fullmatch(key))

@@ -65,14 +65,17 @@ PROBE = root_hub_usb.HUB_STOCK_CHECK + "; cat /proc/mtd"
 
 # The tools' questions, as they wait for an answer on stdin: (the line, prompt id, kind, --yes answer;
 # None: asked all the same, message key; its named groups are the key's parameters). With --json each
-# becomes a prompt and its answer goes to the tool.
+# becomes a prompt and its answer goes to the tool. A key here is never one of a text() call: the
+# tool's English is its own. A new tool question: add its pattern and key here (and to the window's
+# texts); test_each_tool_question_gets_its_prompt_id fails until it is listed.
 QUESTIONS = (
     (r"Download and install latest official firmware \((?P<version>.*)\) first\? \(y/N\): $", "firmware_update",
      "confirm", None, "prompt.firmware_update"),
     (r"Build (?P<file>\S*icons\S*) now .*\? \[Y/n\] $", "icons", "confirm", True, "prompt.icons"),
     (r"SSID cannot be empty\. Enter Wi-Fi SSID: $", "wifi_ssid", "text", None, "prompt.wifi_ssid_empty"),
-    (r"Enter Wi-Fi SSID(?: \(2\.4 GHz\))?: $", "wifi_ssid", "text", None, "prompt.wifi_ssid"),
-    (r"Enter Wi-Fi password for '(?P<ssid>.*)': $", "wifi_password", "secret", None, "prompt.wifi_password"),
+    (r"Enter Wi-Fi SSID(?: \(2\.4 GHz\))?: $", "wifi_ssid", "text", None, "prompt.root_wifi_ssid"),
+    (r"Enter Wi-Fi password for '(?P<ssid>.*)': $", "wifi_password", "secret", None,
+     "prompt.root_wifi_password"),
     (r"Enter fallback Wi-Fi SSID .*: $", "fallback_wifi_ssid", "text", None, "prompt.fallback_wifi_ssid"),
     (r"Enter fallback Wi-Fi password .*: $", "fallback_wifi_password", "secret", None, "prompt.fallback_wifi_password"),
     # any other yes/no question: no key, the window shows the tool's own words

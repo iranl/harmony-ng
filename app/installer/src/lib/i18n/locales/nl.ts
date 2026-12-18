@@ -176,6 +176,8 @@ const nl: InstallerCatalog = {
       wifi_ssid: 'Naam van het wifi-netwerk (2,4 GHz)',
       wifi_ssid_empty: 'De netwerknaam mag niet leeg zijn. Naam van het wifi-netwerk (2,4 GHz)',
       wifi_password: 'Wifi-wachtwoord voor ‘{ssid}’',
+      root_wifi_ssid: 'Naam van het wifi-netwerk (2,4 GHz)',
+      root_wifi_password: 'Wifi-wachtwoord voor ‘{ssid}’',
       battery:
         'Krijgt de Hub stroom van een bron met accu (powerbank, laptop)? Een stroomonderbreking terwijl de kernel wordt geschreven kan hem onbruikbaar maken.',
       battery_stock:

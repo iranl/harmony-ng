@@ -177,6 +177,8 @@ const it: InstallerCatalog = {
       wifi_ssid: 'Nome della rete Wi-Fi (2,4 GHz)',
       wifi_ssid_empty: 'Il nome della rete non può essere vuoto. Nome della rete Wi-Fi (2,4 GHz)',
       wifi_password: 'Password Wi-Fi di «{ssid}»',
+      root_wifi_ssid: 'Nome della rete Wi-Fi (2,4 GHz)',
+      root_wifi_password: 'Password Wi-Fi di «{ssid}»',
       battery:
         'L’Hub è alimentato da una fonte a batteria (power bank, portatile)? Un’interruzione di corrente mentre viene scritto il kernel può renderlo inutilizzabile.',
       battery_stock:

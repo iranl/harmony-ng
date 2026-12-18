@@ -178,6 +178,8 @@ const de: InstallerCatalog = {
       wifi_ssid: 'Name des WLAN-Netzwerks (2,4 GHz)',
       wifi_ssid_empty: 'Der Netzwerkname darf nicht leer sein. Name des WLAN-Netzwerks (2,4 GHz)',
       wifi_password: 'WLAN-Passwort für „{ssid}“',
+      root_wifi_ssid: 'Name des WLAN-Netzwerks (2,4 GHz)',
+      root_wifi_password: 'WLAN-Passwort für „{ssid}“',
       battery:
         'Wird der Hub über eine akkugestützte Quelle versorgt (Powerbank, Laptop)? Ein Stromausfall, während der Kernel geschrieben wird, kann ihn unbrauchbar machen.',
       battery_stock:

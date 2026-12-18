@@ -179,6 +179,8 @@ const en = {
       wifi_ssid: 'Wi-Fi network name (2.4 GHz)',
       wifi_ssid_empty: 'The network name cannot be empty. Wi-Fi network name (2.4 GHz)',
       wifi_password: 'Wi-Fi password for “{ssid}”',
+      root_wifi_ssid: 'Wi-Fi network name (2.4 GHz)',
+      root_wifi_password: 'Wi-Fi password for “{ssid}”',
       battery:
         'Is the Hub powered from a battery-backed source (power bank, laptop)? A power cut while the kernel is written can brick it.',
       battery_stock:

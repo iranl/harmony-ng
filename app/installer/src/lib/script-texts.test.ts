@@ -3,8 +3,13 @@
  * the script can send has a text, every text a key, and a text uses only the params the script
  * sends with it. Read from the script's source, so a new or renamed key fails here, not on screen.
  */
-import source from '../../../../tools/install_hub.py?raw';
+/// <reference types="node" />
+// Read with Node, not imported: the dev server serves files of app/ only.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import en from './i18n/locales/en';
+
+const source = readFileSync(join(__dirname, '../../../../tools/install_hub.py'), 'utf8');
 
 const KEY =
   /^(?:detect|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+$/;
