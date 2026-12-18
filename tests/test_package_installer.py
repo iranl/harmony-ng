@@ -82,7 +82,7 @@ class Case(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
         self.payload = self.tmp / "payload"
-        for name in ("tools/install_hub.py", "remote/deploy_remote.py"):
+        for name in ("tools/install_hub.py", "remote/tools/install_remote.py", "remote/deploy_remote.py"):
             (self.payload / name).parent.mkdir(parents=True, exist_ok=True)
             (self.payload / name).write_text(f"import sys\nprint('usage: {name}')\n", encoding="utf-8")
         # backup_folder() as the tools have it: in the archive unless FAKE_BACKUPS names another folder
@@ -267,6 +267,7 @@ class PackAndCheck(Case):
              contextlib.redirect_stdout(io.StringIO()) as out:
             pi.check(archive, LINUX)
         self.assertIn("remote/deploy_remote.py starts with python/bin/python3", out.getvalue())
+        self.assertIn("remote/tools/install_remote.py starts with python/bin/python3", out.getvalue())
         self.assertIn(f"remote/tools/setup_remote.py keeps its backups in {home}", out.getvalue())
 
     def test_check_fails_when_backups_stay_in_the_archive(self):

@@ -32,27 +32,18 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import contextlib
-import dataclasses
 import importlib.util
-import getpass
-import json
 import os
 import pathlib
 import re
-import select
-import shutil
-import signal
+import shutil  # noqa: F401  (install_core.setup_error looks the OpenSSH client up with it)
 import subprocess
 import sys
-import tarfile
-import threading
 import time
-import traceback
 import urllib.error
 import urllib.request
 from collections.abc import Sequence
-from typing import IO, Any
+from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -62,15 +53,14 @@ import install_kernel6  # noqa: E402
 import root_hub_usb  # noqa: E402
 import set_wifi_usb  # noqa: E402
 import ssh_hostkeys  # noqa: E402
+from install_core import (  # noqa: E402,F401  (clip, json_stdout, redact, REPLY_LIMIT: install_hub's as before)
+    FIRMWARE_QUESTION, REPLY_LIMIT, STOP_WAIT, TOOL_CONFIRM, WINDOWS, Cancelled, StepFailed, Text, ToolSteps, clip,
+    dated_backups, earlier_backup, json_stdout, new_backup, redact, setup_error, stop_result, text)
+import install_core  # noqa: E402
 
 STEPS = ("detect", "wifi", "root", "backup", "kernel6", "deploy", "verify")
-REPLY_LIMIT = 2048   # bytes of one reply in a debug line
 WEB_UI_PORT = 8089
-PARTIAL_WAIT = 0.2    # seconds before an unfinished line of a tool is shown (a question waits there)
-STOP_WAIT = 60       # seconds a tool stopped in the middle of its step has for its own cleanup
 USB_NETWORK_WAIT = 20   # seconds this computer has to set up the Hub's USB network (the Hub's DHCP answer)
-WINDOWS = os.name == "nt"   # no SIGINT to send to a tool, and select() takes no pipes
-SSH_CLIENT = ("ssh", "scp", "ssh-keygen")
 # the kernel, Harmony-NG on the stock kernel (root_hub_usb's check) and the partitions, in one call
 PROBE = root_hub_usb.HUB_STOCK_CHECK + "; cat /proc/mtd"
 
@@ -80,8 +70,7 @@ PROBE = root_hub_usb.HUB_STOCK_CHECK + "; cat /proc/mtd"
 # tool's English is its own. A new tool question: add its pattern and key here (and to the window's
 # texts); test_each_tool_question_gets_its_prompt_id fails until it is listed.
 QUESTIONS = (
-    (r"Download and install latest official firmware \((?P<version>.*)\) first\? \(y/N\): $", "firmware_update",
-     "confirm", None, "prompt.firmware_update"),
+    FIRMWARE_QUESTION,
     (r"Build (?P<file>\S*icons\S*) now .*\? \[Y/n\] $", "icons", "confirm", True, "prompt.icons"),
     (r"SSID cannot be empty\. Enter Wi-Fi SSID: $", "wifi_ssid", "text", None, "prompt.wifi_ssid_empty"),
     (r"Enter Wi-Fi SSID(?: \(2\.4 GHz\))?: $", "wifi_ssid", "text", None, "prompt.root_wifi_ssid"),
@@ -89,123 +78,11 @@ QUESTIONS = (
      "prompt.root_wifi_password"),
     (r"Enter fallback Wi-Fi SSID .*: $", "fallback_wifi_ssid", "text", None, "prompt.fallback_wifi_ssid"),
     (r"Enter fallback Wi-Fi password .*: $", "fallback_wifi_password", "secret", None, "prompt.fallback_wifi_password"),
-    # any other yes/no question: no key, the window shows the tool's own words
-    (r"(?:\[[yY]/[nN]\]|\([yY]/[nN]\):) ?$", "tool_confirm", "confirm", None, None),
+    TOOL_CONFIRM,
 )
 
 
-@dataclasses.dataclass(frozen=True)
-class Text:
-    """A text for the user: its English, and the message key and parameters a window translates it by
-    (key None: the window shows the English, as for a tool's own question). A parameter can be a Text."""
-    key: str | None
-    english: str
-    params: dict[str, Any] = dataclasses.field(default_factory=dict)
-
-    def __str__(self) -> str:
-        return self.english
-
-
-def text(key: str, template: str, **params: Text | int | object) -> Text:
-    """The Text of key, its English the template with its {name} fields filled. A parameter stays a
-    Text or a number; anything else (a path, an error) becomes its text."""
-    params = {k: v if isinstance(v, (Text, int)) else str(v) for k, v in params.items()}
-    return Text(key, template.format(**{k: str(v) for k, v in params.items()}), params)
-
-
-class Cancelled(Exception):
-    """A prompt was cancelled, or the input ended"""
-
-
-class StepFailed(Exception):
-    def __init__(self, code: str, message: Text, hint: Text | str | None = None):   # None: run again
-        super().__init__(str(message))
-        self.code, self.message, self.hint = code, message, hint
-
-
-# key = value, key: value and "key": "value" of a secret or an identifier: the value goes
-_SECRET_FIELD = re.compile(
-    r"""(?ix)(["']?\b(?:pass(?:word|wd|phrase)?|psk|wifi[_-]?pass|token|secret|api[_-]?key|
-        unit[_ -]?id|serial(?:[_ -]?(?:number|no))?|hub[_-]?id|account[_-]?id)\b["']?\s*[:=]\s*)
-        ("[^"]*"|'[^']*'|[^\s,;}&]+)""")
-_KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
-_PUBKEY = re.compile(r"\b(ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+) [A-Za-z0-9+/=]{16,}")
-# a line of base64 alone: the body of a key whose BEGIN line came in an earlier line or chunk
-_KEY_LINE = re.compile(r"(?m)^[A-Za-z0-9+/=]{20,}\r?$")
-
-
-def redact(text: str, secrets: list[str]) -> str:
-    """text without the given secrets, private keys, key material, passwords, tokens, unit ids
-    and serials"""
-    for s in sorted((s for s in secrets if s), key=len, reverse=True):
-        text = text.replace(s, "***")
-    text = _KEY_LINE.sub("***", _KEY_BLOCK.sub("[private key]", text))
-    text = _PUBKEY.sub(lambda m: f"{m[1]} ***", text)
-    return _SECRET_FIELD.sub(lambda m: m[1] + "***", text)
-
-
-def clip(text: str, limit: int = REPLY_LIMIT) -> str:
-    raw = text.encode("utf-8")
-    if len(raw) <= limit:
-        return text
-    return raw[:limit].decode("utf-8", "ignore") + f" … (+{len(raw) - limit} bytes)"
-
-
-class Ui:
-    """Plain text (stdout, prompts on the terminal) or the JSON events of --json"""
-
-    def __init__(self, json_mode: bool, verbose: bool = False, out: IO[str] | None = None,
-                 err: IO[str] | None = None, inp: IO[str] | None = None, assume_yes: bool = False):
-        self.json = json_mode
-        self.verbose = verbose
-        self.out = out or sys.stdout
-        self.err = err or sys.stderr
-        self.inp = inp or sys.stdin
-        self.assume_yes = assume_yes
-        self.secrets: list[str] = []
-
-    def emit(self, obj: dict[str, Any]) -> None:
-        self.out.write(json.dumps({"v": 1, **obj}, ensure_ascii=False) + "\n")
-        self.out.flush()
-
-    def pick(self, plain: str, window: Text) -> str | Text:
-        """plain in plain-text mode; with --json the window's wording, which names no option (the
-        window cannot take one)"""
-        return window if self.json else plain
-
-    def human(self, message: str) -> None:
-        print(message, file=self.err if self.json else self.out, flush=True)
-
-    def keyed(self, message: Text | str, prefix: str = "") -> dict[str, Any]:
-        """The fields a window translates message by, redacted: key and params (named prefix + key and
-        prefix + params); none for a text without a key"""
-        if not isinstance(message, Text) or message.key is None:
-            return {}
-        params = {name: self.keyed(v) if isinstance(v, Text) else redact(v, self.secrets) if isinstance(v, str) else v
-                  for name, v in message.params.items()}
-        return {f"{prefix}key": message.key, **({f"{prefix}params": params} if params else {})}
-
-    def step(self, sid: str, status: str, message: Text, percent: int | None = None) -> None:
-        english = redact(str(message), self.secrets)
-        if self.json:
-            self.emit({"type": "step", "id": sid, "status": status, "message": english, **self.keyed(message),
-                       **({"percent": percent} if percent is not None and status == "progress" else {})})
-        else:
-            self.human(f"[{sid}] {status}: {english}")
-
-    def log(self, level: str, message: str, source: str | None = None) -> None:
-        """source: where a debug line comes from (tool, ssh, hub, http, lan); none for the script's own lines"""
-        message = redact(message, self.secrets)
-        if self.json:
-            self.emit({"type": "log", "level": level, **({"source": source} if source else {}), "message": message})
-        elif level != "debug":
-            self.human(f"[{level}] {message}")
-        elif self.verbose:
-            print(f"[debug:{source}] {message}", file=self.err, flush=True)
-
-    def debug(self, source: str, message: str) -> None:
-        self.log("debug", clip(message), source)
-
+class Ui(install_core.Ui):
     def found(self, hubs: list[hub_discovery.FoundHub]) -> None:
         """The Hubs on the network, as --discover lists them: a hub event each with --json"""
         if not self.json:
@@ -215,161 +92,29 @@ class Ui:
             self.emit({"type": "hub", "kind": hub.kind, "address": hub.address, "name": hub.name,
                        **({"version": hub.version} if hub.version else {})})
 
-    def choice(self, value: str, label: Text) -> dict[str, Any]:
-        """A choice of a prompt: its value, its English and the key and params a window translates it by"""
-        return {"value": value, "label": redact(str(label), self.secrets), **self.keyed(label)}
-
     def result(self, status: str, hub: dict[str, str] | None = None, backup: str | None = None,
                error: dict[str, Any] | None = None) -> None:
         """error: step, code, message and hint (Text or str)"""
-        if self.json:
-            if error:   # the English, then the fields a window translates the message and the hint by
-                error = {**error, "message": str(error["message"]), "hint": str(error["hint"]),
-                         **self.keyed(error["message"]), **self.keyed(error["hint"], "hint_")}
-            fields = {"hub": hub, "backup": backup, "error": error}
-            self.emit({"type": "result", "status": status, **{k: v for k, v in fields.items() if v is not None}})
-        elif status == "ok":
-            self.human(f"\nHarmony-NG is installed. Web UI: {hub['web_ui']}")
-        else:
-            self.human(f"\nInstall {status} at step {error['step']}: {redact(str(error['message']), self.secrets)}")
-            self.human(f"Hint: {error['hint']}")
-
-    def prompt(self, pid: str, kind: str, label: Text, choices: list[dict[str, str]] | None = None,
-               default: Any = None, when_yes: Any = True) -> Any:
-        """The answer; Cancelled when the user cancels or the input ends. With --yes a confirm is
-        not asked: its answer is when_yes (None: asked all the same). A choice can carry a key."""
-        if kind == "confirm" and self.assume_yes and when_yes is not None:
-            return when_yes
-        if kind == "secret":
-            default = None   # never a default for a secret
-        english = redact(str(label), self.secrets)
-        if self.json:
-            return self._json_prompt(pid, kind, english, self.keyed(label), choices, default)
-        return self._text_prompt(kind, english, choices, default)
-
-    def _json_prompt(self, pid, kind, label, keys, choices, default) -> Any:
-        obj: dict[str, Any] = {"type": "prompt", "id": pid, "kind": kind, "label": label, **keys}
-        if choices:
-            obj["choices"] = choices
-        if default is not None:
-            obj["default"] = default
-        self.emit(obj)
-        while True:
-            line = self.inp.readline()
-            if not line:
-                raise Cancelled("the input ended")
-            try:
-                ans = json.loads(line)
-            except ValueError:
-                self.log("warn", "Prompt answer is not JSON: ignored")
-                continue
-            if not isinstance(ans, dict) or ans.get("id") != pid:
-                self.log("warn", f"Answer for another prompt than {pid}: ignored")
-                continue
-            if ans.get("cancel") is True:
-                raise Cancelled(pid)
-            value = ans.get("value")
-            if kind == "confirm" and not isinstance(value, bool):
-                self.log("warn", f"{pid}: the answer must be true or false")
-                continue
-            if kind == "choice" and value not in {c["value"] for c in choices}:
-                self.log("warn", f"{pid}: not one of the choices")
-                continue
-            if kind in ("text", "secret") and not isinstance(value, str):
-                self.log("warn", f"{pid}: the answer must be text")
-                continue
-            return value
-
-    def _text_prompt(self, kind, label, choices, default) -> Any:
-        try:
-            if kind == "secret":
-                return getpass.getpass(f"{label}: ")
-            if kind == "confirm":
-                ans = input(f"{label} [{'Y/n' if default else 'y/N'}] ").strip().lower()
-                return bool(default) if not ans else ans in ("y", "yes")
-            if kind == "choice":
-                for i, c in enumerate(choices, 1):
-                    self.human(f"  {i}. {c['label']}")
-                while True:
-                    ans = input(f"{label} [{default}] ").strip() or default
-                    by_number = {str(i): c["value"] for i, c in enumerate(choices, 1)}
-                    if ans in by_number.values() or ans in by_number:
-                        return by_number.get(ans, ans)
-            ans = input(f"{label}{f' [{default}]' if default else ''}: ").strip()
-            return ans or default or ""
-        except EOFError:
-            raise Cancelled("the input ended") from None
+        self.finish(status, {"hub": hub, "backup": backup}, error,
+                    lambda: f"Harmony-NG is installed. Web UI: {hub['web_ui']}")
 
 
-@contextlib.contextmanager
-def signal_wakeup():
-    """A pipe that the C signal handler writes to (signal.set_wakeup_fd), for select(); None on
-    Windows (select takes no pipes there) and outside the main thread"""
-    if WINDOWS or threading.current_thread() is not threading.main_thread():
-        yield None
-        return
-    r, w = os.pipe()
-    for fd in (r, w):
-        os.set_blocking(fd, False)
-    old = signal.set_wakeup_fd(w, warn_on_full_buffer=False)
-    try:
-        yield r
-    finally:
-        signal.set_wakeup_fd(old)
-        os.close(r)
-        os.close(w)
+STOCK_BACKUP = "stock_hub_backup"   # stock_hub_backup_<date>.tar, from the root tools
+# a stock backup taken before (the one restore_stock.py takes first)
+EARLIER_BACKUPS = ("stock_hub_backup_latest.tar", "stock_hub_backup_*.tar", "golden_hub_backup*.tar")
 
 
-def next_output(fd: int, wake: int | None, timeout: float | None = None) -> bytes | None:
-    """The next piece of a tool's output (b"" at its end; None: none within timeout).
-
-    Python runs a signal handler only between bytecodes: a SIGINT that lands just before a blocking
-    read, or reaches another thread, would wait for the tool's next line, so a silent tool would not
-    be stopped. The wake pipe ends the wait."""
-    if wake is not None:
-        while fd not in (ready := select.select([fd, wake], [], [], timeout)[0]):
-            if not ready:
-                return None
-            with contextlib.suppress(BlockingIOError):
-                os.read(wake, 512)   # woken by a signal: its handler (Ctrl+C: KeyboardInterrupt) runs here
-    return os.read(fd, 4096)
-
-
-def stock_backups(folder: pathlib.Path) -> set[str]:
-    """The names of the dated stock backups in folder"""
-    return {p.name for p in folder.glob("stock_hub_backup_*.tar") if p.name != "stock_hub_backup_latest.tar"}
-
-
-def earlier_backup(folder: pathlib.Path) -> pathlib.Path | None:
-    """A stock backup taken before (the one restore_stock.py takes first), or None"""
-    for pattern in ("stock_hub_backup_latest.tar", "stock_hub_backup_*.tar", "golden_hub_backup*.tar"):
-        found = sorted(folder.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
-        if found:
-            return found[0]
-    return None
-
-
-def new_stock_backup(folder: pathlib.Path, before: set[str]) -> pathlib.Path | None:
-    """The newest stock_hub_backup_<date>.tar not in before (the names at the start) that opens as
-    a tar with entries, or None. Names, not times: a coarse or FAT clock dates a new file earlier."""
-    found = sorted((folder / n for n in stock_backups(folder) - before),
-                   key=lambda p: p.stat().st_mtime, reverse=True)
-    for p in found:
-        try:
-            with tarfile.open(p, "r:") as tar:
-                if tar.next() is not None:
-                    return p
-        except (OSError, tarfile.TarError):
-            continue
-    return None
-
-
-class Installer:
+class Installer(ToolSteps):
     """The steps, in order. run_tool, ssh, web_ui_answers, find_hubs, ng_hub, usb_status and
     ssh_port_answers are the only ways out (tests replace them)."""
 
+    STEPS = STEPS
+    QUESTIONS = QUESTIONS
+    UNCUT = "install_kernel6.py"
+    REPLY_SOURCE = "hub"
+
     def __init__(self, ui: Ui, args: argparse.Namespace):
-        self.ui = ui
+        super().__init__(ui)
         self.args = args
         self.ip: str | None = args.hub_ip
         self.own_key = args.key or os.environ.get("SSH_KEY")   # the root tools authorize its .pub
@@ -381,137 +126,39 @@ class Installer:
         self.wifi_ssid = args.wifi_ssid
         self.wifi_pass: str | None = None
         self.folder = root_hub_usb.backup_folder()
-        self.backups_before = stock_backups(self.folder)
+        self.backups_before = dated_backups(self.folder, STOCK_BACKUP)
         self.backup: pathlib.Path | None = None
-        self.current = STEPS[0]
         self.kernel_write = False        # install_kernel6.py has started: a stop there must not restart
-        self.tool_stop: Text | None = None   # how a tool stopped in the middle of its step ended, for the result
 
-    # ---- ways out -------------------------------------------------------------------------
-    def run_tool(self, script: pathlib.Path, argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
-        """Run a tool; its output is shown as it comes and returned. Its questions go to the terminal,
-        or with --json become prompts (its stdin then carries only their answers). A stop (Ctrl+C, a
-        cancelled question) lets the tool end its step cleanly first (stop_tool)."""
-        self.ui.debug("tool", "$ " + " ".join([script.name, *argv]))
-        full_env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", **(env or {})}
-        bridge = self.ui.json
-        # --json: in a session of its own, so that a stop reaches install_hub.py alone, which passes it on
-        proc = subprocess.Popen([sys.executable, str(script), *argv], env=full_env,
-                                stdin=subprocess.PIPE if bridge else None, start_new_session=bridge,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        chunks: list[bytes] = []
-        pending = b""
-        try:
-            with signal_wakeup() as wake:
-                shown = 0   # bytes of the unfinished last line shown already (up to its last \r, or all
-                #             of it once the tool waits)
-                while (data := next_output(proc.stdout.fileno(), wake,
-                                           PARTIAL_WAIT if len(pending) > shown else None)) != b"":
-                    if data is not None:
-                        chunks.append(data)
-                        *lines, rest = (pending + data).split(b"\n")
-                        if lines:   # redacted line by line: a secret split over two reads is still found
-                            self.show(b"".join(ln + b"\n" for ln in lines)[shown:])
-                            pending, shown = rest, 0
-                        else:
-                            pending = rest
-                        cr = pending.rfind(b"\r") + 1   # a progress line ends at \r: shown as it moves
-                        if cr > shown:
-                            self.show(pending[shown:cr])
-                            shown = cr
-                        for ln in lines:
-                            self.ui.debug("tool", ln.decode("utf-8", "replace").rstrip("\r"))
-                    if data is None or wake is None:   # the tool waits (Windows: no wait to tell)
-                        self.show(pending[shown:])
-                        shown = len(pending)
-                    answer = self.answer(pending.decode("utf-8", "replace")) if bridge and pending else None
-                    if answer is not None:
-                        self.ui.debug("tool", pending.decode("utf-8", "replace"))
-                        self.show(pending[shown:])
-                        pending, shown = b"", 0
-                        try:
-                            proc.stdin.write(answer.encode("utf-8") + b"\n")
-                            proc.stdin.flush()
-                        except OSError:   # the tool ended meanwhile
-                            pass
-        except BaseException as e:
-            # without --json the terminal's Ctrl+C reached the tool too: it is not sent a second one
-            self.show(pending[shown:])
-            self.stop_tool(proc, script, chunks, interrupted=not bridge and isinstance(e, KeyboardInterrupt))
-            raise
-        finally:
-            rc = proc.wait()
-            for f in (proc.stdout, proc.stdin):
-                if f:
-                    f.close()
-        if pending:
-            self.show(pending[shown:])
-            self.ui.debug("tool", pending.decode("utf-8", "replace"))
-        return rc, b"".join(chunks).decode("utf-8", "replace")
+    # read at each stop: this module's limits
+    @property
+    def stop_wait(self) -> float:
+        return STOP_WAIT
 
-    def show(self, data: bytes) -> None:
-        """tool output, redacted, on stdout (stderr with --json)"""
-        if not data:
-            return
-        sink = self.ui.err if self.ui.json else self.ui.out
-        sink.write(redact(data.decode("utf-8", "replace"), self.ui.secrets))
-        sink.flush()
+    @property
+    def windows(self) -> bool:
+        return WINDOWS
 
-    def stop_tool(self, proc: subprocess.Popen, script: pathlib.Path, chunks: list[bytes], interrupted: bool) -> None:
-        """Stop a tool in the middle of its step so that its own cleanup runs (deploy_hub.py starts the
-        Hub's services again): its questions get no more answers, it gets one Ctrl+C (SIGINT) unless it
-        had it already, and is killed only after STOP_WAIT. install_kernel6.py is left to end its step: a
-        stop while it writes the kernel is the worst moment. Windows has no SIGINT to send, and the tools
-        read the end of their input as an answer, not a stop: there the tool is killed at once."""
+    # ---- a tool that ended badly ----------------------------------------------------------
+    def killed(self, script: pathlib.Path) -> Text:
+        """A killed deploy_hub.py had no time for its cleanup: the Hub's services are started again"""
         name = script.name
-        if proc.poll() is not None:
-            return
-        kernel = name == "install_kernel6.py"
-        stop = not interrupted and not kernel
-        if stop and WINDOWS:
-            proc.kill()
-        elif stop:
-            proc.send_signal(signal.SIGINT)   # before the end of its input: a Ctrl+C right after an EOF can be lost
-        if proc.stdin:
-            with contextlib.suppress(OSError):
-                proc.stdin.close()
-        if stop and WINDOWS:
-            proc.wait()
-            if name != "deploy_hub.py":
-                self.tool_stop = text("stop.killed", "{tool} was killed in the middle of its step", tool=name)
-            elif self.restart_services(script):
-                self.tool_stop = text("stop.killed_restarted", "{tool} was killed in the middle of its step; the "
-                                      "Hub's services were started again", tool=name)
-            else:
-                self.tool_stop = text("stop.killed_not_restarted", "{tool} was killed in the middle of its step; the "
-                                      "Hub's services could not be started again: run /data/harmony/init.sh start "
-                                      "on {ip}", tool=name, ip=self.ip)
-            return
-        def drain() -> None:   # its last output (the cleanup's) is still shown, and the pipe never fills
-            try:
-                while data := os.read(proc.stdout.fileno(), 4096):
-                    chunks.append(data)
-                    self.show(data)
-            except (OSError, ValueError):   # closed once the tool is gone
-                pass
+        if name != "deploy_hub.py":
+            return super().killed(script)
+        if self.restart_services(script):
+            return text("stop.killed_restarted", "{tool} was killed in the middle of its step; the "
+                        "Hub's services were started again", tool=name)
+        return text("stop.killed_not_restarted", "{tool} was killed in the middle of its step; the "
+                    "Hub's services could not be started again: run /data/harmony/init.sh start "
+                    "on {ip}", tool=name, ip=self.ip)
 
-        reader = threading.Thread(target=drain, daemon=True)
-        reader.start()
-        self.ui.human(f"Waiting for {name} to end its step" + ("" if kernel else f" (at most {STOP_WAIT} s)") + "...")
-        try:
-            proc.wait(None if kernel else STOP_WAIT)
-            self.tool_stop = text("stop.ended", "{tool} was stopped in the middle of its step and ended it", tool=name)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            self.tool_stop = text("stop.timeout", "{tool} did not end its step within {seconds} s and was killed: "
-                                  "the Hub may be half done", tool=name, seconds=STOP_WAIT)
-        except KeyboardInterrupt:   # a second Ctrl+C: no more waiting
-            proc.kill()
-            self.tool_stop = text("stop.killed_half", "{tool} was killed in the middle of its step: the Hub may be "
-                                  "half done", tool=name)
-            raise
-        finally:
-            reader.join(5)
+    def timed_out(self, name: str) -> Text:
+        return text("stop.timeout", "{tool} did not end its step within {seconds} s and was killed: "
+                    "the Hub may be half done", tool=name, seconds=STOP_WAIT)
+
+    def killed_half(self, name: str) -> Text:
+        return text("stop.killed_half", "{tool} was killed in the middle of its step: the Hub may be "
+                    "half done", tool=name)
 
     def restart_services(self, deploy: pathlib.Path) -> bool:
         """Whether the Hub's services started again with the deploy's own command (the deploy was killed
@@ -521,28 +168,9 @@ class Installer:
         spec.loader.exec_module(module)
         return self.ssh(module.HubDeployer.RESTART_CMD).returncode == 0
 
-    def answer(self, line: str) -> str | None:
-        """What to send to a tool whose last line is one of QUESTIONS (asked as a prompt), else None"""
-        for pattern, pid, kind, when_yes, key in QUESTIONS:
-            if m := re.search(pattern, line):
-                value = self.ui.prompt(pid, kind, Text(key, line.strip(), m.groupdict()),
-                                       default="Y/n" in line if kind == "confirm" else None, when_yes=when_yes)
-                if kind == "secret":
-                    self.ui.secrets.append(value)
-                return ("y" if value else "n") if kind == "confirm" else value
-        return None
-
-    def ssh(self, command: str) -> subprocess.CompletedProcess[str]:
-        """command run as root on the Hub, with install_kernel6's ssh options (the shared host key
-        policy included); the exit status and stderr are kept for the host key check"""
-        cmd = install_kernel6.Hub(self.ip, self.key)._cmd(command)
-        self.ui.debug("ssh", f"$ {command}")
-        try:
-            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
-        except subprocess.TimeoutExpired:
-            res = subprocess.CompletedProcess(cmd, 255, "", "timed out after 30 s")
-        self.ui.debug("hub", (res.stdout + res.stderr).strip() or f"(exit status {res.returncode})")
-        return res
+    def ssh_command(self, command: str) -> list[str]:
+        """install_kernel6's ssh options (the shared host key policy included)"""
+        return install_kernel6.Hub(self.ip, self.key)._cmd(command)
 
     def web_ui_answers(self) -> bool:
         url = f"http://{self.ip}:{WEB_UI_PORT}/app/"
@@ -865,7 +493,7 @@ class Installer:
         self.key = str(root_hub_usb.private_key_path(pub))
 
     def step_backup(self) -> None:
-        earlier = earlier_backup(self.folder)
+        earlier = earlier_backup(self.folder, EARLIER_BACKUPS)
         if not self.stock or self.not_stock:
             if not earlier:
                 self.ui.log("warn", f"No stock backup in {self.folder}: a return to stock needs the one taken at "
@@ -882,12 +510,12 @@ class Installer:
             self.ui.step("backup", "skipped", text("backup.earlier", "Taken before: {path}", path=earlier))
             return
         self.ui.step("backup", "start", text("backup.saving", "Stock backup of /cache and /data"))
-        self.backup = new_stock_backup(self.folder, self.backups_before)
+        self.backup = new_backup(self.folder, STOCK_BACKUP, self.backups_before)
         if not self.backup:
             tool = ("root_hub_lan.py", [self.ip, "--backup-only"]) if self.method == "lan" else \
                    ("root_hub_usb.py", ["--backup-only", "--hub-ip", self.ip])
             self.run_tool(HERE / tool[0], [*tool[1], *self.pubkey()])
-            self.backup = new_stock_backup(self.folder, self.backups_before)
+            self.backup = new_backup(self.folder, STOCK_BACKUP, self.backups_before)
         if not self.backup:
             raise StepFailed("backup_failed", text("error.backup_failed", "No verified stock backup: nothing more is "
                                                    "written to the Hub."),
@@ -981,27 +609,6 @@ def install(ui: Ui, installer: Installer) -> int:
     return 0
 
 
-def stop_result(ui: Ui, installer: Installer, e: BaseException) -> tuple[str, str, Text]:
-    """(status, code, message) of a run that stopped on e; anything else than a stop is raised again"""
-    if isinstance(e, StepFailed):
-        ui.step(installer.current, "failed", e.message)
-        return "failed", e.code, e.message
-    stop = installer.tool_stop
-    if isinstance(e, Cancelled):
-        return "cancelled", "cancelled", (text("error.cancelled_stop", "Cancelled: {stop}.", stop=stop) if stop else
-                                          text("error.cancelled", "Cancelled: nothing more was done."))
-    if isinstance(e, KeyboardInterrupt):
-        ui.step(installer.current, "failed", text("error.interrupted_step", "Interrupted"))
-        return "cancelled", "interrupted", (text("error.interrupted_stop", "Interrupted. {stop}.", stop=stop) if stop
-                                            else text("error.interrupted", "Interrupted."))
-    if not isinstance(e, Exception):   # SystemExit and the like
-        raise e
-    traceback.print_exc(file=ui.err)   # a bug or an unforeseen error: the result is still the last line
-    message = text("error.internal", "Unexpected error: {error}", error=e)
-    ui.step(installer.current, "failed", message)
-    return "failed", "internal_error", message
-
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Install Harmony-NG on a Harmony Hub (root, backup, 6.18 system, deploy)")
     p.add_argument("--hub-ip", help="the Hub's LAN address (needed for a Hub on the network only)")
@@ -1023,13 +630,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def json_stdout() -> IO[str]:
-    """The events' own copy of stdout; stdout itself (fd 1, the tools and ssh included) goes to stderr"""
-    out = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
-    os.dup2(2, 1)
-    return out
-
-
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.json:   # the window's answers are UTF-8 whatever the locale (a Windows code page would garble an SSID)
@@ -1039,21 +639,9 @@ def main(argv: list[str] | None = None) -> int:
         ui.found(hub_discovery.discover())
         return 0
     hub = {"address": args.hub_ip} if args.hub_ip else None   # as in every result: the address given
-    missing = [t for t in SSH_CLIENT if not shutil.which(t)]
-    if missing:
-        client = "Install the OpenSSH client (Windows: Settings > Optional features > OpenSSH Client), then "
-        ui.result("failed", hub=hub, error={
-            "step": "detect", "code": "no_ssh_client",
-            "message": text("error.no_ssh_client", "OpenSSH client not found: {missing}.", missing=", ".join(missing)),
-            "hint": ui.pick(client + "run install_hub.py again.",
-                            text("hint.no_ssh_client", client + "run the install again."))})
-        return 1
-    problem = ssh_hostkeys.known_hosts_problem()
-    if problem:
-        ui.result("failed", hub=hub, error={
-            "step": "detect", "code": "known_hosts", "message": text("error.known_hosts", "{problem}", problem=problem),
-            "hint": ui.pick("Fix the file's owner, or set HARMONY_KNOWN_HOSTS.",
-                            text("hint.known_hosts", "Fix the owner of the file it names."))})
+    error = setup_error(ui, "install_hub.py")
+    if error:
+        ui.result("failed", hub=hub, error=error)
         return 1
     return install(ui, Installer(ui, args))
 

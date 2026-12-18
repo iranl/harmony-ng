@@ -397,8 +397,8 @@ def check_system_files(target: Target, bundle: pathlib.Path) -> None:
 
 
 def check(archive: pathlib.Path, target: Target) -> None:
-    """Unpack archive and start both scripts with its Python: they find their files there, and keep
-    their backups elsewhere."""
+    """Unpack archive and start the installers and the remote deploy with its Python: they find their
+    files there, and keep their backups elsewhere."""
     with tempfile.TemporaryDirectory() as tmp:
         top = unpack(archive, target, pathlib.Path(tmp))
         apps = list(top.glob("*.app")) if target.macos else [top / target.app_name]
@@ -407,7 +407,7 @@ def check(archive: pathlib.Path, target: Target) -> None:
         bundle = bundle_dir(top, target, apps[0])
         python = bundled_python(bundle, target)
         run(python, ["-c", LATE_IMPORTS], bundle, "importing the modules the tools use")
-        for script in ("tools/install_hub.py", "remote/deploy_remote.py"):
+        for script in ("tools/install_hub.py", "remote/tools/install_remote.py", "remote/deploy_remote.py"):
             if "usage:" not in run(python, [str(bundle / script), "--help"], bundle, f"{script} --help"):
                 raise SystemExit(f"Error: {script} --help printed no usage")
             print(f"[+] {script} starts with {python.relative_to(top)}")
