@@ -216,6 +216,11 @@ def bundled_python(bundle: pathlib.Path, target: Target) -> pathlib.Path:
     return bundle / "python" / ("python.exe" if target.windows else "bin/python3")
 
 
+# Modules the host tools import only on some paths (certificates, USB, archives, the firmware
+# catalogue): the trimmed Python must still have them
+LATE_IMPORTS = "import ssl, ctypes, hashlib, tarfile, zipfile, urllib.request, xml.etree.ElementTree, concurrent.futures"
+
+
 def check(archive: pathlib.Path, target: Target) -> None:
     """Unpack archive and start both scripts with its Python: they find their files there."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -225,6 +230,9 @@ def check(archive: pathlib.Path, target: Target) -> None:
             raise SystemExit(f"Error: {archive} holds no app")
         bundle = bundle_dir(top, target, apps[0])
         python = bundled_python(bundle, target)
+        res = subprocess.run([str(python), "-I", "-c", LATE_IMPORTS], capture_output=True, text=True, timeout=120)
+        if res.returncode:
+            raise SystemExit(f"Error: the bundled Python lacks a module the tools use:\n{res.stderr}")
         for script in ("tools/install_hub.py", "remote/deploy_remote.py"):
             res = subprocess.run([str(python), "-I", str(bundle / script), "--help"], cwd=bundle,
                                  capture_output=True, text=True, timeout=120)

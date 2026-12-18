@@ -20,6 +20,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "scripts"))
@@ -232,6 +233,13 @@ class PackAndCheck(Case):
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
             pi.check(archive, LINUX)
         self.assertIn("remote/deploy_remote.py", str(cm.exception))
+
+    def test_check_fails_when_a_module_is_missing(self):
+        archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
+        with mock.patch.object(pi, "LATE_IMPORTS", "import ssl, no_such_module"), \
+             self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            pi.check(archive, LINUX)
+        self.assertIn("no_such_module", str(cm.exception))
 
     @unittest.skipUnless(sys.platform == "darwin", "ditto and codesign are macOS tools")
     def test_macos_zip_and_check(self):
