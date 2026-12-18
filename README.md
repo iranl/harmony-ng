@@ -264,6 +264,7 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
    - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/Harmony-NG/harmony-ng-plugins).
 
 2. **Bidirectional Home Assistant & MQTT Bridge**:
+   - **Harmony-NG integration** ([Harmony-NG/ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng), through HACS): finds the Hub by mDNS and gets every change pushed over the WebSocket, with the full entity set. The three ways to connect Home Assistant are compared in [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md).
    - Built-in MQTT bridge with **Home Assistant MQTT Auto-Discovery**.
    - Home Assistant acts on the Hub's key events and MQTT-type device pulses to control devices it knows (Philips Hue, Sonos, smart lights, AV receivers).
    - Hub publishes real-time activity state changes, remote battery status, and button press events, and accepts activity select and remote control commands from Home Assistant.
@@ -278,7 +279,7 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
 
 Harmony-NG supports all major Logitech Harmony physical remotes:
 
-1. **Harmony touchscreen remotes: Elite 950, Pro 2400, Ultimate family (Handheld Remotes with Screen)**:
+1. **Harmony touchscreen remotes: Elite, 950, Pro 2400, Ultimate family (Handheld Remotes with Screen)**:
    - Full native framebuffer UI (`remote_ui.c`) at 240x320 RGB565.
    - Dynamic touch digitizer & physical button mapping.
    - Instant bidirectional RF state sync (time, activities, settings, device browser) over CC2544 Report `0x12`/`0x20`.
@@ -322,7 +323,8 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 ├── app/                    # The Harmony-NG app
 │   ├── ui/                 # Web app (Svelte 5, TypeScript, Vite): the Hub's default page, at /app/
 │   ├── core/, cli/         # Device tools in Rust: the hng-core library and the hng command line
-│   └── installer/          # Graphical Hub installer (Tauri; not part of the release yet)
+│   ├── installer/          # Graphical Hub installer (Tauri): the installer app of the release
+│   └── mcp/                # hng-mcp: local MCP server for AI agents
 ├── android-app/            # Legacy web UI (at /index.html) & Android Capacitor project
 ├── frontend/               # Second web UI (frozen, see ROADMAP phase 5)
 ├── build/                  # Cross-compilation toolchains, build, and deploy scripts
