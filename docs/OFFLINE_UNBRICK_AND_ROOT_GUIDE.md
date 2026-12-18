@@ -300,12 +300,13 @@ echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/
 The Pro 2400's micro-USB port is for power only, so the USB network (192.168.7.1), `set_wifi_usb.py`
 and step 3 of section 6 do not work on it.
 
-- **Try SSH over Ethernet first.** An emergency boot (section 2) starts Wi-Fi only, so a Hub on Ethernet alone is
-  out of reach then; restart it, the two boots after it are normal ones.
-- **Avoid the hardware factory reset on 6.18.** The base system asks for an address on Wi-Fi only, and the
-  reset erased the Wi-Fi settings, so the Hub is then on no network.
-- **After such a reset**, connect the serial console (section 5), start the Hub with `harmony.serial=1`
-  (end of section 6), and bring the Ethernet port up in the serial shell:
+- **Try SSH over Ethernet first.** An emergency boot (section 2) and the 6.18 base system (before
+  `deploy_hub.py`, or after a hardware factory reset) ask for an address on Ethernet as well as Wi-Fi.
+  Kernels built before the fix for [#758](https://github.com/iranl/harmony-ng/issues/758) asked on Wi-Fi only,
+  so an Ethernet-only Pro was on no network then; update `install_kernel6.py`'s bundle first.
+- **If the Hub is still on no network** (an older kernel, or no SSH key left after a reset), connect the serial
+  console (section 5), start the Hub with `harmony.serial=1` (end of section 6), and bring the Ethernet port up
+  in the serial shell:
 
   ```sh
   ifconfig eth1 up
@@ -321,7 +322,7 @@ and step 3 of section 6 do not work on it.
   [Discord](https://discord.gg/jRBYkZa4sG) or in an issue before you try anything else.
 
 > [!NOTE]
-> This section follows from the boot scripts; the steps have not been tried on a Pro 2400.
+> The serial steps above were confirmed on a Pro 2400 (10.0.152, Ethernet only) in #758.
 
 ---
 
