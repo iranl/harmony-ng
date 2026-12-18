@@ -3,6 +3,7 @@
 //! The app is a thin shell: [`locate`] finds the script and Python, [`runner`] runs it and reads
 //! its events ([`contract`]), and the commands below hand them to the UI through a channel.
 
+pub mod bundle_copy;
 pub mod contract;
 pub mod locate;
 pub mod runner;

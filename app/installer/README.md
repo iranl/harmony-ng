@@ -64,6 +64,11 @@ version and SHA-256 in the packaging script, without IDLE, Tk, pip, the headers 
 (`python/SOURCE.txt` names the archive and the licences). On macOS the files are inside the app
 because Gatekeeper starts an app from a download in a random read-only copy of it (App
 Translocation), without what lies beside it; the app is signed again ad hoc after they are added.
+As the tools write into their bundle (icon archive, firmware downloads), the macOS app runs it from
+a copy in `~/Library/Application Support/org.harmony-ng.installer/bundle/` (`src-tauri/src/bundle_copy.rs`,
+one per bundle content). Both bundles carry a `PORTABLE` file: with it the tools keep their backups
+in the per-user folder of `tools/backup_location.py`, not in the archive, which is often deleted with
+the download.
 
 Nothing is signed with a certificate: the Hub guide (`docs/FIRST_INSTALL_HUB.md`, "The installer
 app") says how to open it the first time. Pull requests build the archives with the repository's

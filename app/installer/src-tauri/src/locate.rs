@@ -11,6 +11,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::bundle_copy::{writable_copy, MACOS_DATA};
+
 /// The name of the installer script.
 pub const SCRIPT_NAME: &str = "install_hub.py";
 
@@ -63,7 +65,8 @@ pub fn find_script(app: &Path, appimage: Option<AppImage>) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// The script of [`SCRIPT_ENV`], or the one next to this app ([`find_script`]).
+/// The script of [`SCRIPT_ENV`], or the one next to this app ([`find_script`]); inside the
+/// macOS app, the one of its writable copy ([`from_copy`]).
 pub fn script_beside_app() -> Option<PathBuf> {
     if let Some(script) = std::env::var_os(SCRIPT_ENV) {
         return Some(PathBuf::from(script));
@@ -74,7 +77,32 @@ pub fn script_beside_app() -> Option<PathBuf> {
         .as_deref()
         .zip(mount.as_deref())
         .map(|(file, mount)| AppImage { file, mount });
-    find_script(&std::env::current_exe().ok()?, appimage)
+    let script = find_script(&std::env::current_exe().ok()?, appimage)?;
+    let data = std::env::var_os("HOME").map(|home| Path::new(&home).join(MACOS_DATA));
+    Some(from_copy(script, data.as_deref()))
+}
+
+/// A script of the bundle inside the macOS app is run from the bundle's copy in `data`
+/// ([`writable_copy`]); when that copy cannot be made, from the app, where what the tools write
+/// fails but the install itself runs.
+pub fn from_copy(script: PathBuf, data: Option<&Path>) -> PathBuf {
+    let inside_app = Path::new("Contents").join("Resources").join(MACOS_BUNDLE);
+    let Some(bundle) = bundle_root(&script).filter(|bundle| bundle.ends_with(&inside_app)) else {
+        return script;
+    };
+    let Some(data) = data else {
+        return script;
+    };
+    match writable_copy(bundle, data) {
+        Ok(copy) => copy.join("tools").join(SCRIPT_NAME),
+        Err(error) => {
+            eprintln!(
+                "the bundle could not be copied to {}: {error}",
+                data.display()
+            );
+            script
+        }
+    }
 }
 
 /// The bundle a script belongs to: the folder that holds its `tools/` folder, or its own folder
@@ -286,6 +314,37 @@ mod tests {
             find_script(&exe, None),
             Some(inside.join("tools").join(SCRIPT_NAME))
         );
+    }
+
+    #[test]
+    fn runs_the_macos_bundle_from_its_copy() {
+        let holder = tempfile::tempdir().unwrap();
+        let inside = holder
+            .path()
+            .join("Harmony-NG Installer.app/Contents/Resources")
+            .join(MACOS_BUNDLE);
+        fs::create_dir_all(inside.join("tools")).unwrap();
+        let script = inside.join("tools").join(SCRIPT_NAME);
+        fs::write(&script, "").unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let copied = from_copy(script.clone(), Some(data.path()));
+        assert!(copied.starts_with(data.path()));
+        assert!(copied.ends_with(Path::new("tools").join(SCRIPT_NAME)));
+        assert!(copied.is_file());
+        // No home folder, or a copy that fails: the app's own.
+        assert_eq!(from_copy(script.clone(), None), script);
+        let file = data.path().join("a-file");
+        fs::write(&file, "").unwrap();
+        assert_eq!(from_copy(script.clone(), Some(&file)), script);
+    }
+
+    #[test]
+    fn other_bundles_run_where_they_are() {
+        let bundle = bundle();
+        let script = bundle.path().join("tools").join(SCRIPT_NAME);
+        let data = tempfile::tempdir().unwrap();
+        assert_eq!(from_copy(script.clone(), Some(data.path())), script);
+        assert_eq!(fs::read_dir(data.path()).unwrap().count(), 0);
     }
 
     #[test]

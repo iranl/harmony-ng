@@ -21,7 +21,11 @@ The app is not signed, so the system asks once before it opens it:
 - **macOS**: double-click the zip to unpack it. The first time, Control-click (or right-click) **Harmony-NG Installer**, choose **Open**, then **Open** again. When macOS only offers **Done** or **Move to Trash** (macOS 15 and newer): click **Done**, open **System Settings**, **Privacy & Security**, click **Open Anyway** under the message about Harmony-NG Installer and confirm. Everything is inside the app: it can be moved, to **Applications** for example.
 - **Linux**: `tar -xzf harmony-ng-installer-v<version>-linux-x64.tar.gz`, then start `Harmony-NG-Installer.AppImage` in the unpacked folder (from the file manager or a terminal). For USB, install the udev rule once (in `tools/udev/` of that folder, see section 1): `sudo cp tools/udev/60-harmony.rules /etc/udev/rules.d/`, `sudo udevadm control --reload`, then connect the Hub again. An AppImage needs FUSE 2 (package `libfuse2`, `libfuse2t64` on Ubuntu 24.04); without it, start it with `./Harmony-NG-Installer.AppImage --appimage-extract-and-run`.
 
-On Windows and Linux the app finds its files beside it: keep it in the unpacked folder. The command line below stays the reference: the same script, with all its options.
+On Windows and Linux the app finds its files beside it: keep it in the unpacked folder. On macOS it runs a copy of them in `~/Library/Application Support/org.harmony-ng.installer` (an app opened from a download may be read-only), where the icon archive and firmware downloads are written; a new version replaces that copy.
+
+**Backups.** The stock backup (the only way back to the Logitech firmware) and the other backups do not stay in the download: they go to `~/.local/state/harmony-ng/backups` in your home folder (`C:\Users\<you>\.local\state\harmony-ng\backups` on Windows; `$XDG_STATE_HOME/harmony-ng/backups` when that is set), the same folder for every download and version. Keep that folder; the command-line tools of the archive use it too (`--backup-dir` or `HNG_BACKUP_DIR` choose another). The release bundles for the command line keep `backups/` beside `tools/` as before.
+
+The command line below stays the reference: the same script, with all its options.
 
 ## One command
 
