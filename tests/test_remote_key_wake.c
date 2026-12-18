@@ -524,6 +524,8 @@ int main(void) {
           g_current_view == view_fade, "and the touch does nothing else, also at its lift (no Tap or other frame, same view)");
     g_timeout_seconds = timeout_was;
 
+    g_touch_wake_only = true; /* Exercise the complete wake-contact gate below. */
+
     /* 8. The gesture screen, through the touch device and the real main loop: a swipe up goes out
      *    while the finger is still on the screen, hold frames follow while it stays, and the
      *    release when it lifts */
