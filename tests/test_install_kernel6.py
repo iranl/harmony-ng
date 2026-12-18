@@ -1192,7 +1192,14 @@ class StageImages(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self._run_stage(13964, 1000)
 
+    def test_rescue_files_are_never_deleted(self):
+        # the fallback boot's BusyBox and the kernel module packages stay, also when nothing fits
+        for p in rk.REDEPLOYABLE:
+            self.assertFalse(p.startswith("/cache/kernel6"), p)
+
     def test_small_tmp_frees_redeployable_on_data(self):
+        # neither layout fits as it is (/tmp too small even for kernels.bin): files go one at a
+        # time, least needed first, until kernels + root fit on /data
         class Hub:
             def __init__(self):
                 self.pushed = []
@@ -1200,7 +1207,7 @@ class StageImages(unittest.TestCase):
 
             def run(self, remote, check=True, timeout=600):
                 if "df -k '/tmp'" in remote:
-                    return "13948\n"
+                    return "12000\n"
                 if "df -k '/data'" in remote:
                     return f"{self.data_free}\n"
                 if "rm -rf '/data/harmony/www'" in remote:
@@ -1214,16 +1221,26 @@ class StageImages(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             hu = pathlib.Path(d) / "hub_util"
             hu.write_bytes(b"U" * 200_000)
-            imgs = rk.stage_images(hub, hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760)
+            deleted = []
+            imgs = rk.stage_images(hub, hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760, deleted)
         self.assertEqual(imgs, "/data/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
-        self.assertGreaterEqual(hub.data_free, 6528)
+        self.assertEqual(deleted, ["/data/harmony/crashlogs", "/data/harmony/www"])
+        self.assertIn("/data/harmony/www", rk.abort_message(deleted))
 
-    def test_small_tmp_splits_kernels_to_tmp_when_data_still_tight(self):
-        imgs, pushed, _ = self._run_stage(13944, 4920)
+    def test_small_tmp_splits_kernels_to_tmp_before_deleting_anything(self):
+        imgs, pushed, cmds = self._run_stage(13944, 4920)
+        self.assertFalse([c for c in cmds if "rm -rf" in c], cmds)
         self.assertEqual(imgs, "/tmp/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
         self.assertEqual(pushed, [
             "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/tmp/rb/kernels.bin", "/data/rb/root.bin"
         ])
+
+
+class AbortMessage(unittest.TestCase):
+    def test_says_services_are_stopped(self):
+        msg = rk.abort_message([])
+        self.assertIn("services are stopped", msg)
+        self.assertNotIn("Removed", msg)
 
 
 class ConfirmPrompt(unittest.TestCase):
