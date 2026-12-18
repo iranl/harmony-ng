@@ -2,10 +2,12 @@
 
 Rust workspace for the device tools of the Harmony-NG app: the library
 `hng-core` and the command-line tool `hng`. Milestones M0 and M1 of
-[`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) are in place: the
-workspace, the error and output contract, the command-line skeleton and the
-SSH client (M0), and the USB HID client with `hng hub status --usb` (M1); the
-other device modules are empty stubs until their port from the Python tools.
+[`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) are in place, with
+the first part of M2: the workspace, the error and output contract, the
+command-line skeleton and the SSH client (M0), the USB HID client with
+`hng hub status --usb` (M1), and `hng hub wifi` and `hng hub ssh-key` (M2);
+the other device modules are empty stubs until their port from the Python
+tools.
 
 ## Crates
 
@@ -71,6 +73,8 @@ hng --json version
 hng hub status --usb
 hng hub status --ip 192.168.1.10
 hng hub discover
+hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
+hng hub ssh-key <file.pub>
 hng --json hub discover --wait 5
 hng release verify ota-staging-v4.0.0.tar.gz
 hng release verify --release 4.0.0
@@ -130,6 +134,39 @@ How the Hub is reached:
   [`docs/FIRST_INSTALL_HUB.md`](../docs/FIRST_INSTALL_HUB.md) (Prerequisites,
   Linux); without it the tool exits with code 7 and says so.
 
+`hng hub wifi --ssid <name>` sets the Wi-Fi network of the Hub on USB, as
+`tools/set_wifi_usb.py` does. The password is asked without echo; scripts put
+it in `HNG_WIFI_PASSWORD` or pass `--password-stdin`. There is no option that
+takes the password itself (it would stay in the shell history and the process
+list), and it appears in no output, message or log. The settings are checked
+first (a name of 1 to 32 bytes, a WPA password of 8 to 63 characters or 64 hex
+digits, no password on an open network: exit code 2 otherwise). The Hub tests
+the network before it switches and keeps its previous settings when the test
+fails; the tool then reads the status until the Hub has an address, reports a
+failure, or `--wait` seconds have passed:
+
+```text
+The Harmony Hub is on 'Home', address 192.168.1.20.
+Its web UI is at http://192.168.1.20:8089/
+```
+
+A Hub that could not join, or has no address in time, exits with code 10 and
+says why (its previous settings are kept); a Hub that offers no Wi-Fi setup
+over USB (an older Harmony-NG, the setup turned off in its settings, or its USB
+port in host mode) exits with code 9. A progress line goes to stderr while the
+Hub tests the network; stdout carries only the result.
+
+`hng hub ssh-key <file.pub>` installs an Ed25519 public key on a Harmony-NG
+Hub over USB, as `tools/set_wifi_usb.py --ssh-key` does: the way into a Hub
+that has no SSH key yet. The Hub takes a key only when it has none (or to
+replace one installed over USB since it started), so it cannot take over a Hub
+that already has an owner; then it exits with code 9, as it does for a stock
+Hub, which gets its key when it is rooted. The file is checked first as the
+Hub checks it (one `ssh-ed25519` line under 512 bytes, a valid key, not a
+private key: exit code 2 otherwise), and the tool reads back that the Hub
+reports a key afterwards (exit code 10 if not). `hng hub status --usb` shows
+whether a Harmony-NG Hub has a key (`"ssh_key": true`).
+
 `hng hub status --ip <addr>` asks the Hub at that address (an IP address or a
 host name, without a port) over the local network. It needs no token: it reads
 `GET /health` on port 8089, which every Harmony-NG Hub answers without
@@ -183,8 +220,8 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 6 | No Hub found (on USB or at the address given) |
 | 7 | No permission on the USB device |
 | 8 | Device busy (step engine: another run holds the device; USB: another program holds it) |
-| 9 | Precondition failed (step engine) |
-| 10 | Verification failed (step engine; a release that does not pass its check) |
+| 9 | Precondition failed (step engine; a Hub that cannot take a Wi-Fi setting or key) |
+| 10 | Verification failed (step engine; a release that does not pass its check; a Wi-Fi change or key that did not take) |
 | 11 | Interrupted, can resume (step engine) |
 | 14 | The device refused (SSH: the device refused the key) |
 | 16 | SSH host key changed or unknown |
@@ -194,12 +231,13 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 6 and 7 come from `hng hub status`, and 12 to 15 are agreed for the
-device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4), added with them;
-codes 8 to 11 and 17 come from the step engine of `hng-core`, 8 also from the
-USB transport, and 16 from the SSH host key check. These are documented in
-`core/src/error.rs`; `hng` returns the step engine's once its device flows
-land, except 10, which `hng release verify` returns. Code 101 is a panic: a bug
+Codes 6 and 7 come from the USB commands (`hng hub status`, `wifi`,
+`ssh-key`), and 12 to 15 are agreed for the device steps
+(`docs/APP_TOOLS_CONTRACTS.md`, section 7.4), added with them; codes 8 to 11
+and 17 come from the step engine of `hng-core`, 8 also from the USB transport,
+9 and 10 also from `hng hub wifi` and `ssh-key` (a Hub that cannot take the
+change, a change that did not take), and 16 from the SSH host key check. These
+are documented in `core/src/error.rs`. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
 
