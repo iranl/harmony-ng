@@ -130,7 +130,9 @@ pub struct TerminalLaunch {
 
 /// Runs the tool given after the text and keeps the window open once it ends, so its last lines
 /// stay readable: Windows consoles and most Linux terminals close when their program exits.
-/// `sys.argv[1]` is the text asking to press Enter, `sys.argv[2:]` the script.
+/// macOS does without it: `do script` types the command into Terminal's shell, which stays at
+/// its prompt afterwards. `sys.argv[1]` is the text asking to press Enter, `sys.argv[2:]` the
+/// script.
 const KEEP_OPEN: &str = "import subprocess, sys
 try:
     subprocess.call([sys.executable, *sys.argv[2:]])
@@ -260,7 +262,9 @@ fn posix_quote(text: &str) -> String {
     }
 }
 
-/// Quotes for the Windows command prompt, when the text needs it. Paths cannot hold `"`.
+/// Quotes for the Windows command prompt, when the text needs it. Paths cannot hold `"`. A `%`
+/// is left as it is: cmd would expand `%NAME%` in a pasted path, a folder name rare enough for
+/// commands the user reads before running.
 fn windows_quote(text: &str) -> String {
     let plain = !text.is_empty()
         && text
@@ -294,10 +298,55 @@ fn is_executable(path: &Path) -> bool {
     }
 }
 
-/// Opens the terminal window.
-pub fn open(launch: &TerminalLaunch) -> io::Result<()> {
+/// A change to the environment the terminal starts with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnvChange {
+    Set(OsString, OsString),
+    Remove(OsString),
+}
+
+/// Undoes what an AppImage's runtime set to point into its mount (`appdir`): the GTK, GIO,
+/// library and Python variables of its `AppRun`, with which a terminal and the Python in it would
+/// load the AppImage's libraries instead of the system's. A variable goes back to the value the
+/// runtime kept (`APPRUN_ORIGINAL_<name>` or `<name>_ORIG`); without one, a list loses its
+/// entries in the mount, and a variable left with none is removed.
+pub fn appimage_env(appdir: &Path, vars: &[(OsString, OsString)]) -> Vec<EnvChange> {
+    let kept = |name: &OsStr| {
+        let name = name.to_string_lossy();
+        let keys = [format!("APPRUN_ORIGINAL_{name}"), format!("{name}_ORIG")];
+        vars.iter()
+            .find(|(key, _)| keys.iter().any(|kept| key == kept.as_str()))
+            .map(|(_, value)| value.clone())
+    };
+    vars.iter()
+        .filter(|(_, value)| std::env::split_paths(value).any(|path| path.starts_with(appdir)))
+        .map(|(name, value)| {
+            let outside: Vec<PathBuf> = std::env::split_paths(value)
+                .filter(|path| !path.starts_with(appdir))
+                .collect();
+            let restored = kept(name).or_else(|| {
+                (!outside.is_empty())
+                    .then(|| std::env::join_paths(outside).ok())
+                    .flatten()
+            });
+            match restored.filter(|value| !value.is_empty()) {
+                Some(value) => EnvChange::Set(name.clone(), value),
+                None => EnvChange::Remove(name.clone()),
+            }
+        })
+        .collect()
+}
+
+/// Opens the terminal window, with `env` applied to what it inherits from the app.
+pub fn open(launch: &TerminalLaunch, env: &[EnvChange]) -> io::Result<()> {
     let mut command = Command::new(&launch.program);
     command.args(&launch.args).current_dir(&launch.folder);
+    for change in env {
+        match change {
+            EnvChange::Set(name, value) => command.env(name, value),
+            EnvChange::Remove(name) => command.env_remove(name),
+        };
+    }
     #[cfg(windows)]
     if launch.new_console {
         use std::os::windows::process::CommandExt;
@@ -640,17 +689,86 @@ mod tests {
             new_console: false,
             wait,
         };
-        assert!(open(&launch("/bin/sh", &["-c", "exit 0"], true)).is_ok());
-        let error = open(&launch(
-            "/bin/sh",
-            &["-c", "echo refused >&2; exit 1"],
-            true,
-        ))
+        assert!(open(&launch("/bin/sh", &["-c", "exit 0"], true), &[]).is_ok());
+        let error = open(
+            &launch("/bin/sh", &["-c", "echo refused >&2; exit 1"], true),
+            &[],
+        )
         .unwrap_err();
         assert_eq!(error.to_string(), "refused");
-        let silent = open(&launch("/bin/sh", &["-c", "exit 3"], true)).unwrap_err();
+        let silent = open(&launch("/bin/sh", &["-c", "exit 3"], true), &[]).unwrap_err();
         assert!(silent.to_string().contains('3'));
-        assert!(open(&launch("/nonexistent/terminal", &[], false)).is_err());
+        assert!(open(&launch("/nonexistent/terminal", &[], false), &[]).is_err());
+    }
+
+    fn vars(list: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        list.iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn undoes_what_the_appimage_runtime_set() {
+        let appdir = Path::new("/tmp/.mount_hngX");
+        let env = vars(&[
+            ("HOME", "/home/me"),
+            ("APPIMAGE", "/home/me/Harmony-NG.AppImage"),
+            ("APPDIR", "/tmp/.mount_hngX"),
+            (
+                "GDK_PIXBUF_MODULE_FILE",
+                "/tmp/.mount_hngX/usr/lib/loaders.cache",
+            ),
+            (
+                "XDG_DATA_DIRS",
+                "/tmp/.mount_hngX/usr/share:/usr/local/share:/usr/share",
+            ),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_hngX/usr/lib"),
+            ("APPRUN_ORIGINAL_LD_LIBRARY_PATH", "/opt/lib"),
+            ("PYTHONHOME", "/tmp/.mount_hngX/usr"),
+            ("PYTHONHOME_ORIG", ""),
+            ("GTK_PATH", "/tmp/.mount_hngX/usr/lib/gtk-3.0"),
+            ("GTK_PATH_ORIG", "/usr/lib/gtk-3.0"),
+            ("PATH", "/usr/bin:/bin"),
+        ]);
+        let set = |name: &str, value: &str| EnvChange::Set(name.into(), value.into());
+        let remove = |name: &str| EnvChange::Remove(name.into());
+        assert_eq!(
+            appimage_env(appdir, &env),
+            [
+                remove("APPDIR"),
+                remove("GDK_PIXBUF_MODULE_FILE"),
+                set("XDG_DATA_DIRS", "/usr/local/share:/usr/share"),
+                set("LD_LIBRARY_PATH", "/opt/lib"),
+                remove("PYTHONHOME"),
+                set("GTK_PATH", "/usr/lib/gtk-3.0"),
+            ]
+        );
+        // A path that only starts with the same letters is not in the mount.
+        let near = vars(&[("GIO_MODULE_DIR", "/tmp/.mount_hngXY/gio")]);
+        assert_eq!(appimage_env(appdir, &near), []);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opens_with_the_environment_changes() {
+        std::env::set_var("HNG_TEST_REMOVED", "mount");
+        let launch = TerminalLaunch {
+            program: PathBuf::from("/bin/sh"),
+            args: vec![
+                "-c".into(),
+                r#"test -z "${HNG_TEST_REMOVED+set}" && test "$HNG_TEST_SET" = system"#.into(),
+            ],
+            folder: std::env::temp_dir(),
+            new_console: false,
+            wait: true,
+        };
+        assert!(open(&launch, &[]).is_err());
+        let env = [
+            EnvChange::Remove("HNG_TEST_REMOVED".into()),
+            EnvChange::Set("HNG_TEST_SET".into(), "system".into()),
+        ];
+        assert!(open(&launch, &env).is_ok());
     }
 
     /// The app's children that have ended and were not waited for.
@@ -678,7 +796,7 @@ mod tests {
             new_console: false,
             wait: false,
         };
-        open(&launch).unwrap();
+        open(&launch, &[]).unwrap();
         let reaped = (0..50).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(40));
             zombie_children() == 0

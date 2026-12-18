@@ -10,7 +10,7 @@ pub mod remote;
 pub mod runner;
 pub mod session;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -19,7 +19,9 @@ use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{Reply, ReplyError};
 use locate::{find_python, find_script, AppImage, PythonError, SCRIPT_ENV};
-use remote::{find_in_path, find_tool, release_folder, Opened, Os, RemoteTool, ToolCommand};
+use remote::{
+    appimage_env, find_in_path, find_tool, release_folder, Opened, Os, RemoteTool, ToolCommand,
+};
 use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode};
 
 /// What the start screen needs to know.
@@ -208,12 +210,17 @@ fn open_remote_tool(
     let script = find_tool(release, tool).map_err(script_missing)?;
     let command = ToolCommand::new(&find_python()?, &script, release);
     let path = std::env::var_os("PATH");
+    // Started from an AppImage: the terminal gets the system's libraries back.
+    let appdir = std::env::var_os("APPIMAGE").and(std::env::var_os("APPDIR"));
+    let env = appdir.map_or_else(Vec::new, |appdir| {
+        appimage_env(Path::new(&appdir), &std::env::vars_os().collect::<Vec<_>>())
+    });
     Ok(remote::open_tool(
         Os::CURRENT,
         &command,
         &close_text,
         |name| find_in_path(name, path.as_deref()),
-        remote::open,
+        |launch| remote::open(launch, &env),
     ))
 }
 
