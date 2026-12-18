@@ -1,12 +1,13 @@
 /**
- * The state of the installer window: which screen shows, the steps, the prompt waiting for an
- * answer and how the last run ended. It turns the backend's outputs into that state and the
- * user's actions into backend calls.
+ * The state of the installer window: which screen shows, the device being installed (a Hub or a
+ * screen remote), the steps, the prompt waiting for an answer and how the last run ended. It turns
+ * the backend's outputs into that state and the user's actions into backend calls.
  */
 import {
-  STEP_IDS,
+  DEVICE_STEPS,
   type Backend,
   type CommandError,
+  type Device,
   type FailureCode,
   type FoundHub,
   type LogEvent,
@@ -17,12 +18,14 @@ import {
   type ResultEvent,
   type ScriptText,
   type Setup,
+  type StartOptions,
   type StepEvent,
   type StepId,
   isCommandError,
 } from './backend';
 
-export type Screen = 'start' | 'run' | 'done' | 'failed';
+/** `remote`: what to plug in before a remote is installed; the other screens serve both devices. */
+export type Screen = 'start' | 'remote' | 'run' | 'done' | 'failed';
 export type StepState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
 
 export interface StepView {
@@ -49,9 +52,13 @@ export interface LogEntry extends Omit<LogEvent, 'type'> {
 /** How many lines the debug log keeps, as the backend's log does. */
 export const LOG_LINES = 5000;
 
+/** The remote guide, for what the window does not say. */
+export const REMOTE_GUIDE =
+  'https://github.com/iranl/harmony-ng/blob/main/docs/FIRST_INSTALL_REMOTE.md';
+
 /**
- * The steps that write to the Hub: stopping during one asks first. `root` writes the Wi-Fi
- * settings and the root access, and may flash Logitech's latest firmware.
+ * The steps that write to the device: stopping during one asks first. `root` writes the root access
+ * (and on a Hub the Wi-Fi settings), and may flash Logitech's latest firmware.
  */
 const WRITE_STEPS: readonly StepId[] = ['root', 'kernel6', 'deploy'];
 
@@ -66,8 +73,8 @@ const STEP_STATES: Record<StepEvent['status'], StepState> = {
   failed: 'failed',
 };
 
-function waitingSteps(): StepView[] {
-  return STEP_IDS.map((id) => ({ id, state: 'waiting', text: null, percent: null }));
+function waitingSteps(device: Device): StepView[] {
+  return DEVICE_STEPS[device].map((id) => ({ id, state: 'waiting', text: null, percent: null }));
 }
 
 /** A backend call's failure as a {@link CommandError}; anything else becomes `unknown`. */
@@ -79,10 +86,15 @@ export function actionError(error: unknown): ActionError {
 
 export class Install {
   screen = $state<Screen>('start');
+  /** The device of the last run, or of the screen that starts the next one. */
+  device = $state<Device>('hub');
   setup = $state<Setup | null>(null);
-  /** The install_hub.py to run: the one next to the app, or the one the user picked. */
+  /**
+   * The install_hub.py to run: the one next to the app, or the one the user picked. A remote is
+   * installed by the install_remote.py of its bundle.
+   */
   script = $state<string | null>(null);
-  steps = $state<StepView[]>(waitingSteps());
+  steps = $state<StepView[]>(waitingSteps('hub'));
   prompt = $state<PromptEvent | null>(null);
   /** Why the prompt's last answer was not sent. */
   promptError = $state<ActionError | null>(null);
@@ -192,16 +204,46 @@ export class Install {
   }
 
   /**
-   * Starts a run, or runs again after a failure. The installer is given `hubIp`: a Hub found on the
-   * network, else the address an earlier result named. It inspects the Hub there and skips what is
-   * done if it answers.
+   * Starts a Hub's run. The installer is given `hubIp`: a Hub found on the network, else the
+   * address an earlier result named. It inspects the Hub there and skips what is done if it answers.
    */
   async start(hubIp: string | null = this.#hubAddress): Promise<void> {
+    await this.#run({ device: 'hub', hubIp, startFresh: this.startFresh });
+  }
+
+  /** Starts a remote's run: install_remote.py finds the remote on USB and skips what is done. */
+  async startRemote(): Promise<void> {
+    await this.#run({ device: 'remote' });
+  }
+
+  /** Runs the last device's installer again, after a failure. */
+  async retry(): Promise<void> {
+    await (this.device === 'remote' ? this.startRemote() : this.start());
+  }
+
+  /** The remote screen: what to plug in, then the remote's run. */
+  showRemote(): void {
+    this.device = 'remote';
+    this.stopped = false;
+    this.startError = null;
+    this.screen = 'remote';
+  }
+
+  /** Back to the start screen, for the Hub. */
+  showStart(): void {
+    this.device = 'hub';
+    this.stopped = false;
+    this.startError = null;
+    this.screen = 'start';
+  }
+
+  async #run(options: StartOptions): Promise<void> {
     if (!this.canStart || this.script === null) return;
     this.starting = true;
     this.startError = null;
+    this.device = options.device;
     // Reset before starting: the first outputs can come before the start call returns.
-    this.steps = waitingSteps();
+    this.steps = waitingSteps(options.device);
     this.log = [];
     this.result = null;
     this.failure = null;
@@ -210,11 +252,10 @@ export class Install {
     this.stopping = null;
     this.screen = 'run';
     try {
-      const options = { hubIp, startFresh: this.startFresh };
       await this.#backend.start(this.script, options, (output) => this.receive(output));
     } catch (error) {
       this.startError = actionError(error);
-      this.screen = 'start';
+      this.screen = this.#startScreen;
     } finally {
       this.starting = false;
     }
@@ -373,8 +414,17 @@ export class Install {
     if (url) await this.#backend.openUrl(url);
   }
 
+  async openRemoteGuide(): Promise<void> {
+    await this.#backend.openUrl(REMOTE_GUIDE);
+  }
+
+  /** The screen a run of the current device starts from, and goes back to when stopped. */
+  get #startScreen(): Screen {
+    return this.device === 'remote' ? 'remote' : 'start';
+  }
+
   #stopped(): void {
-    this.#end('start');
+    this.#end(this.#startScreen);
     this.stopped = true;
   }
 

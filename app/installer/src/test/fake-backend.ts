@@ -41,7 +41,6 @@ export function fakeBackend(setup: Setup = READY, hubs: FoundHub[] = []): FakeBa
     pickScript: vi.fn(async () => '/picked/install_hub.py'),
     pickLogPath: vi.fn(async (name: string) => `/home/user/${name}`),
     openUrl: vi.fn(async () => {}),
-    openRemoteTool: vi.fn(async () => ({ kind: 'terminal' as const })),
     onCloseRequested: vi.fn(async () => () => {}),
     emit(output) {
       if (!onOutput) throw new Error('emit before start');

@@ -3,20 +3,18 @@ import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import type { ResultEvent } from '../lib/backend';
 import { Install } from '../lib/install.svelte';
-import { Remotes } from '../lib/remotes.svelte';
 import { fakeBackend } from '../test/fake-backend';
 import DoneScreen from './DoneScreen.svelte';
 
-async function done(result: Omit<ResultEvent, 'type' | 'status'>) {
+async function done(result: Omit<ResultEvent, 'type' | 'status'>, remote = false) {
   const backend = fakeBackend();
   const install = new Install(backend);
   await install.load();
-  await install.start();
+  await (remote ? install.startRemote() : install.start());
   backend.emit({ kind: 'event', event: { type: 'result', status: 'ok', ...result } });
-  const remotes = new Remotes(backend, () => install.script);
-  render(DoneScreen, { install, remotes });
+  render(DoneScreen, { install });
   await tick();
-  return { backend, remotes };
+  return { backend, install };
 }
 
 describe('DoneScreen', () => {
@@ -42,9 +40,29 @@ describe('DoneScreen', () => {
   });
 
   it('offers to install a remote next', async () => {
-    const { remotes } = await done({});
+    const { install } = await done({});
     expect(screen.getByText(/also runs on the Harmony screen remotes/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Install a remote' }));
-    expect(remotes.shown).toBe(true);
+    expect([install.screen, install.device]).toEqual(['remote', 'remote']);
+  });
+
+  it('after a remote: its backup, and the next remote', async () => {
+    const { install } = await done(
+      {
+        remote: { address: '192.168.2.1' },
+        backup: '/home/user/backups/remote/remote_backup_1.tar',
+      },
+      true,
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Harmony-NG is installed on the remote' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Backup of the remote’s original files')).toBeInTheDocument();
+    expect(screen.getByText('/home/user/backups/remote/remote_backup_1.tar')).toBeInTheDocument();
+    expect(screen.queryByText('Hub address')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open the web UI' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/also runs on the Harmony screen remotes/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Install another remote' }));
+    expect(install.screen).toBe('remote');
   });
 });

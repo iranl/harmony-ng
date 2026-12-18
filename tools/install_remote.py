@@ -51,7 +51,7 @@ from install_core import (  # noqa: E402
 
 STEPS = ("detect", "root", "backup", "kernel6", "deploy", "verify")
 REMOTE_IP = usb_state.REMOTE_IP
-QUESTIONS = (FIRMWARE_QUESTION, TOOL_CONFIRM)
+QUESTIONS = (FIRMWARE_QUESTION, TOOL_CONFIRM)   # the tools' questions, see install_hub.QUESTIONS
 PROBE = "uname -r"
 REMOTE_UI = "echo pid=$(pidof remote_ui); md5sum /data/remote_ui"   # whether remote_ui runs, and which
 NETWORK_WAIT = 20   # seconds a remote just plugged in has to come up on USB

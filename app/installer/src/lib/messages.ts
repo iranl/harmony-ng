@@ -1,6 +1,6 @@
 /** The texts of the installer's errors and failures, in the current language. */
 import { lookup, ti, type InstallerKey } from './i18n/index.svelte';
-import type { Message, Params, ResultError, ScriptText, StepId } from './backend';
+import type { Device, Message, Params, ResultError, ScriptText, StepId } from './backend';
 import type { ActionError, Failure } from './install.svelte';
 
 function isMessage(value: unknown): value is Message {
@@ -90,7 +90,9 @@ export function failureText(failure: Failure): { message: string; hint?: string 
   return { message: ti(RUNNER_FAILURES[failure.code]) };
 }
 
-/** A step's name. */
-export function stepLabel(id: StepId): string {
-  return ti(`steps.${id}` as const);
+/** A step's name, for the device it installs. */
+export function stepLabel(id: StepId, device: Device): string {
+  return device === 'remote' && id !== 'wifi'
+    ? ti(`steps_remote.${id}` as const)
+    : ti(`steps.${id}` as const);
 }

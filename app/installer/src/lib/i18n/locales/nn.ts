@@ -48,6 +48,14 @@ const nn: InstallerCatalog = {
     kernel6: 'Linux 6.18-systemet',
     verify: 'Kontroller Huben',
   },
+  steps_remote: {
+    detect: 'Finn fjernkontrollen',
+    root: 'Opne fjernkontrollen',
+    backup: 'Tryggingskopi av dei opphavlege filene',
+    kernel6: 'Linux 6.18-system',
+    deploy: 'Installer Harmony-NG',
+    verify: 'Kontroller fjernkontrollen',
+  },
   status: {
     waiting: 'Ventar',
     running: 'Pågår',
@@ -67,6 +75,7 @@ const nn: InstallerCatalog = {
       'Stoppar. På Windows blir steget som køyrer, avslutta med ein gong, utan å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
     stopping_quit_kill:
       'Stoppar, så blir appen lukka. På Windows blir steget som køyrer, avslutta med ein gong, utan å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
+    writing_remote: 'Det blir skrive til fjernkontrollen: la han vere kopla til USB-kabelen.',
   },
   prompt: {
     submit: 'Hald fram',
@@ -82,6 +91,10 @@ const nn: InstallerCatalog = {
       'Huben blir skriven til. På Windows avsluttar stopp steget som køyrer, med ein gong, utan å rydde opp: Huben kan bli ståande halvvegs installert, utan at Harmony-NG køyrer, til du startar på nytt. Skrivinga av Linux 6.18-systemet blir aldri avbroten. Tryggleikskopien av den opphavlege fastvaren blir teken vare på.',
     confirm: 'Stopp',
     keep: 'Hald fram med å installere',
+    message_remote:
+      'Det blir skrive til fjernkontrollen. Å stoppe no kan la han vere halvvegs installert: start på nytt for å fullføre. Tryggingskopien av dei opphavlege filene blir halden på.',
+    message_kill_remote:
+      'Det blir skrive til fjernkontrollen. På Windows avsluttar stopp det pågåande steget med ein gong, utan å rydde opp: fjernkontrollen kan bli ståande halvvegs installert til du startar på nytt. Skrivinga av Linux 6.18-systemet blir aldri avbroten. Tryggingskopien av dei opphavlege filene blir halden på.',
   },
   done: {
     title: 'Harmony-NG er installert',
@@ -91,12 +104,18 @@ const nn: InstallerCatalog = {
     backup_hint: 'Ta vare på han: med han blir den opphavlege fastvara sett tilbake på Huben.',
     remote_hint:
       'Harmony-NG køyrer òg på Harmony-fjernkontrollane med skjerm: installer ein no, eller seinare frå startskjermen.',
+    remote_title: 'Harmony-NG er installert på fjernkontrollen',
+    remote_backup: 'Tryggingskopi av dei opphavlege filene til fjernkontrollen',
+    remote_backup_hint:
+      'Ta vare på han: med han blir dei opphavlege filene sette tilbake på fjernkontrollen.',
+    another: 'Installer ein annan fjernkontroll',
+    another_hint: 'Ein annan fjernkontroll: kople frå denne, kople til den neste og installer han.',
   },
   remote: {
     open: 'Installer ein fjernkontroll',
     title: 'Installer Harmony-NG på ein fjernkontroll',
     intro:
-      'For Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home og Touch. Kvart steg opnar seg i eit terminalvindauge, der det stiller spørsmåla sine og viser framdrifta.',
+      'For Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home og Touch. Installasjonen køyrer stega for fjernkontrollen etter kvarandre i dette vindauget, som for Huben.',
     before: 'Før du byrjar',
     unplug_hub: 'Kopla USB-kabelen til Huben frå denne datamaskina',
     plug_remote:
@@ -104,25 +123,19 @@ const nn: InstallerCatalog = {
     steps: 'Steg',
     root: 'Opne fjernkontrollen',
     root_hint:
-      'Éin gong per fjernkontroll: gjev denne datamaskina tilgang og tek vare på originalfilene.',
+      'Ein fjernkontroll med opphavleg fastvare, éin gong: gir denne datamaskina tilgang og tek vare på dei opphavlege filene.',
     kernel6: 'Linux 6.18-system',
     kernel6_hint:
-      'Etter at fjernkontrollen er opna, og på nytt med kvar ny Harmony-NG-versjon: om lag 20 minutt med tryggleikskopien. Harmony-NG-grensesnittet køyrer på det.',
+      'Systemet Harmony-NG-grensesnittet køyrer på: om lag 20 minutt første gongen, med tryggingskopien; blir oppdatert med kvar ny versjon.',
     deploy: 'Installer Harmony-NG',
-    deploy_hint:
-      'Installerer grensesnittet på fjernkontrollen. Køyr på nytt med kvar ny versjon, etter Linux 6.18-systemet.',
-    run: 'Køyr',
-    run_step: 'Køyr: {step}',
+    deploy_hint: 'Grensesnittet på fjernkontrollen, oppdatert med kvar ny versjon.',
     next_remote:
-      'Ein fjernkontroll til: kopla frå denne, kopla til den neste og køyr stega på nytt.',
+      'Ein annan fjernkontroll: kople frå denne, kople til den neste og start på nytt. Installer kvar fjernkontroll på nytt med kvar ny Harmony-NG-versjon: steg han alt har, blir hoppa over.',
     no_answer:
-      'Ein fjernkontroll som vart sett opp med ein eldre versjon, svarar kanskje ikkje når han vert kopla til att: start han på nytt med USB-kabelen tilkopla, og køyr steget på nytt.',
-    opened: '{step} køyrer i eit terminalvindauge: svar på spørsmåla der.',
-    manual: 'Ingen terminalvindauge kunne opnast. Køyr desse kommandoane i ein terminal:',
-    manual_detail: 'Terminalen svarte: {detail}',
-    command: 'Kommandoar som skal køyrast',
-    close_terminal: 'Steget er ferdig. Trykk Enter for å lukka dette vindauget.',
+      'Ein fjernkontroll sett opp med ein eldre versjon svarar kanskje ikkje når han blir kopla til att: start han på nytt med USB-kabelen tilkopla, og start så på nytt.',
     guide: 'Rettleiing for fjernkontrollar',
+    start: 'Installer på denne fjernkontrollen',
+    stopped: 'Installasjonen av fjernkontrollen vart stoppa.',
   },
   failed: {
     title: 'Installasjonen stoppa',
@@ -178,6 +191,12 @@ const nn: InstallerCatalog = {
       usb: 'Hub over USB',
       usb_ng: 'Hub over USB med Harmony-NG; root loggar ikkje inn over SSH på {ip} enno',
       searching: 'Ser etter huber på nettverket',
+      remote_looking: 'Ser etter fjernkontrollen på USB',
+      remote_driver: 'Windows treng USB-nettverksdrivaren til fjernkontrollen',
+      remote_ssh_stock: 'Fjernkontrollen svarar over SSH (opphavleg kjerne, alt opna)',
+      remote_ssh_system: 'Fjernkontrollen svarar over SSH (Linux 6.18-system)',
+      remote_hid: '{model} på USB, opphavleg fastvare {version}',
+      remote_http: 'Fjernkontroll på USB-nettverket sitt med opphavleg fastvare (ikkje opna enno)',
     },
     wifi: {
       rooted: 'Huben er alt opna',
@@ -192,6 +211,7 @@ const nn: InstallerCatalog = {
       rooting: 'Opnar Huben (SSH-tilgang, tryggingskopi av den opphavlege fastvara)',
       usb_key: 'Installerer SSH-nøkkelen din over USB',
       done: 'Root-tilgang over SSH verkar på {ip}',
+      remote_rooting: 'Opnar fjernkontrollen (SSH-tilgang, tryggingskopi av dei opphavlege filene)',
     },
     backup: {
       ng3: 'Huben køyrer ikkje lenger den opphavlege fastvara: Harmony-NG er installert',
@@ -199,6 +219,8 @@ const nn: InstallerCatalog = {
       earlier: 'Teken tidlegare: {path}',
       saving: 'Tek tryggingskopi av /cache og /data',
       saved: 'Lagra og kontrollert: {path}',
+      remote_system: 'Fjernkontrollen køyrer alt Linux 6.18-systemet',
+      remote_saving: 'Tek tryggingskopi av /data, /opt/luadraws og /etc på fjernkontrollen',
     },
     kernel6: {
       kept: 'Huben held på Linux 6.18-systemet sitt',
@@ -206,6 +228,9 @@ const nn: InstallerCatalog = {
       updating: 'Oppdaterer Linux 6.18-systemet',
       unchanged: 'Huben har alt denne kjernen og dette rotfilsystemet',
       done: 'Huben køyrer Linux 6.18-systemet',
+      remote_kept: 'Fjernkontrollen held på Linux 6.18-systemet sitt',
+      remote_preparing: 'Installerer det bytet treng på den opphavlege kjernen',
+      remote_done: 'Fjernkontrollen køyrer Linux 6.18-systemet',
     },
     deploy: {
       deploying: 'Installerer Harmony-NG',
@@ -214,6 +239,8 @@ const nn: InstallerCatalog = {
     verify: {
       checking: 'Sjekkar tenestene og nettgrensesnittet',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
+      remote_checking: 'Kontrollerer at grensesnittet på fjernkontrollen køyrer',
+      remote_done: 'Grensesnittet på fjernkontrollen køyrer',
     },
     prompt: {
       host_key:
@@ -235,7 +262,7 @@ const nn: InstallerCatalog = {
       battery_old_layout:
         'Får Huben straum frå ei kjelde med batteri (powerbank, berbar PC)? Eit straumbrot medan kjernen blir skriven, kan gjere han ubrukeleg. Alt i /cache unnateke oppstartsflagga blir sletta (installasjonen legg deretter tilbake filene til Harmony-NG).',
       firmware_update:
-        'Fastvara til Huben er ikkje den nyaste. Laste ned og installere den nyaste offisielle fastvara ({version}) først?',
+        'Fastvara er ikkje den nyaste. Laste ned og installere den nyaste offisielle fastvara ({version}) først?',
       icons:
         '{file} vart ikkje funnen. Lage han no (om lag 1350 ikon for einingar og aktivitetar, frå ein tryggingskopi av ein fjernkontroll på denne datamaskina viss det finst ein, elles frå fastvara til Logitech for fjernkontrollar)?',
       fallback_wifi_ssid:
@@ -243,6 +270,10 @@ const nn: InstallerCatalog = {
       fallback_wifi_password: 'Passordet til reserve-Wi-Fi-nettverket (tomt for eit ope nettverk)',
       method_update: 'Oppdater {name} på {address} over nettverket (Harmony-NG)',
       method_install: 'Installer på {name} på {address} (opphavleg fastvare)',
+      remote_driver:
+        'Installere USB-nettverksdrivaren for fjernkontrollen no? Windows ber om administratorrettar.',
+      remote_switch:
+        'Fjernkontrollen startar på nytt med Linux 6.18-systemet. Hald han lada og kopla til USB-kabelen til han er tilbake (om lag 20 minutt med tryggingskopien). Halde fram?',
     },
     error: {
       host_key_changed: 'SSH-vertsnøkkelen til {ip} er endra.',
@@ -279,6 +310,32 @@ const nn: InstallerCatalog = {
       interrupted_step: 'Avbrote',
       ng_no_ssh:
         '{name} på {ip} køyrer Harmony-NG, men root loggar ikkje inn over SSH frå denne datamaskina.',
+      remote_unknown_kernel:
+        'Eininga på {ip} køyrer kjerne {release}: ikkje ein Harmony-fjernkontroll.',
+      remote_tool_missing: '{tool} vart ikkje funnen ved sida av installasjonsprogrammet.',
+      remote_driver: 'USB-nettverket til fjernkontrollen har ingen drivar på denne datamaskina.',
+      remote_no_ssh:
+        'Fjernkontrollen svarar på SSH, men root loggar ikkje inn med nøkkelen til denne datamaskina.',
+      remote_no_answer:
+        'USB-nettverket til fjernkontrollen er der, men fjernkontrollen svarar ikkje på {ip}.',
+      remote_usb_access: '{details}',
+      remote_none: 'Ingen fjernkontroll vart funnen på USB.',
+      remote_root_failed:
+        'Opninga av fjernkontrollen stoppa (avslutningsstatus {status}); sjå feilsøkingsloggen.',
+      remote_no_ssh_after_root:
+        'Fjernkontrollen vart opna, men root loggar ikkje inn over SSH på {ip}.',
+      remote_backup_failed:
+        'Ingen kontrollert tryggingskopi av fjernkontrollen: ingenting meir blir skrive til han.',
+      remote_kernel6_required:
+        'Denne Harmony-NG treng Linux 6.18-systemet; fjernkontrollen køyrer den opphavlege kjernen.',
+      remote_deploy_failed:
+        'Installasjonen av Harmony-NG på fjernkontrollen stoppa (avslutningsstatus {status}); sjå feilsøkingsloggen.',
+      remote_kernel6_failed:
+        'Skrivinga av Linux 6.18-systemet til fjernkontrollen stoppa (avslutningsstatus {status}); sjå feilsøkingsloggen.',
+      remote_verify_ssh:
+        'SSH til fjernkontrollen mislukkast: grensesnittet kunne ikkje kontrollerast.',
+      remote_verify_ui: 'Grensesnittet på fjernkontrollen (remote_ui) køyrer ikkje.',
+      remote_verify_version: 'Grensesnittet på fjernkontrollen er ikkje det frå denne versjonen.',
     },
     hint: {
       host_key_changed:
@@ -309,6 +366,24 @@ const nn: InstallerCatalog = {
       known_hosts: 'Rett eigaren av fila som blir nemnd.',
       ng_no_ssh:
         'Køyr installasjonen på datamaskina som installerte Harmony-NG på denne Huben: ho har SSH-nøkkelen til Huben. Viss Huben nettopp har starta på nytt, vent eit minutt og prøv igjen.',
+      remote_kernel_write:
+        'Les dei siste linjene i feilsøkingsloggen: står det at skrivinga av kjernen mislukkast, ikkje start fjernkontrollen på nytt, og køyr installasjonen att med ein gong.',
+      remote_resume:
+        'Køyr installasjonen på nytt: han kontrollerer fjernkontrollen og hoppar over stega som alt er gjorde.',
+      remote_driver:
+        'Installer drivaren (Windows ber om administratorrettar), og køyr så installasjonen på nytt.',
+      remote_no_ssh:
+        'Køyr installasjonen på datamaskina som opna denne fjernkontrollen: ho har SSH-nøkkelen.',
+      remote_no_answer:
+        'Start fjernkontrollen på nytt med USB-kabelen tilkopla (ein fjernkontroll sett opp med ein eldre versjon gir kanskje ikkje denne datamaskina ei adresse før då), og køyr så installasjonen på nytt.',
+      remote_no_answer_windows:
+        'Start fjernkontrollen på nytt med USB-kabelen tilkopla (ein fjernkontroll sett opp med ein eldre versjon gir kanskje ikkje denne datamaskina ei adresse før då), og køyr så installasjonen på nytt. Svarar han framleis ikkje, installer USB-nettverksdrivaren til fjernkontrollen på nytt (tools/setup_remote_driver.ps1, som administrator): han gir adapteren ei adresse.',
+      remote_usb_access:
+        'Gi denne datamaskina tilgang til fjernkontrollen (på Linux udev-regelen i rettleiinga for fjernkontrollen), og køyr så installasjonen på nytt.',
+      remote_plug:
+        'Kople til fjernkontrollen med ein USB-datakabel i porten nedst (ikkje ladestasjonen), slå han på, og køyr så installasjonen på nytt.',
+      remote_restart:
+        'Start fjernkontrollen på nytt med USB-kabelen tilkopla, og køyr så installasjonen på nytt.',
     },
     stop: {
       killed: '{tool} vart avslutta midt i steget sitt',
@@ -320,6 +395,10 @@ const nn: InstallerCatalog = {
       timeout:
         '{tool} fullførte ikkje steget sitt innan {seconds} s og vart avslutta: Huben kan vere halvvegs installert',
       killed_half: '{tool} vart avslutta midt i steget sitt: Huben kan vere halvvegs installert',
+      remote_timeout:
+        '{tool} avslutta ikkje steget sitt innan {seconds} s og vart avslutta: fjernkontrollen kan vere halvvegs installert',
+      remote_killed_half:
+        '{tool} vart avslutta midt i steget sitt: fjernkontrollen kan vere halvvegs installert',
     },
   },
 };

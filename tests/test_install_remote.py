@@ -638,6 +638,20 @@ class ToolQuestions(unittest.TestCase):
                         found.append((f"{rel}:{call.lineno}", q))
         return found
 
+    def test_the_firmware_question_names_the_remote(self):
+        """A real child asks setup_remote.py's question: the window gets the remote's key, the tool the answer"""
+        with tempfile.TemporaryDirectory() as tmp:
+            script = pathlib.Path(tmp) / "setup_remote.py"
+            script.write_text("a = input('[?] Download and install latest official firmware (4.15.330) first? "
+                              "(y/N): ')\nprint('got', repr(a))\n")
+            out = EventSink([])
+            ui = ir.Ui(True, out=out, err=io.StringIO(), inp=io.StringIO('{"id":"firmware_update","value":true}\n'))
+            rc, text = ir.Installer(ui, ir.parse_args([])).run_tool(script, [])
+        self.assertEqual((rc, "got 'y'" in text), (0, True))
+        prompt = next(e for e in out.events if e["type"] == "prompt")
+        self.assertEqual((prompt["id"], prompt["key"], prompt["params"], prompt["default"]),
+                         ("firmware_update", "prompt.firmware_update", {"version": "4.15.330"}, False))
+
     def test_each_tool_question_gets_its_prompt_id(self):
         questions = self.source_questions()
         self.assertGreaterEqual(len(questions), 6)

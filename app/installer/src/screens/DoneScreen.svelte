@@ -6,40 +6,46 @@
   import { t } from '@ui/lib/i18n/index.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
-  import type { Remotes } from '../lib/remotes.svelte';
 
   interface Props {
     install: Install;
-    remotes: Remotes;
   }
 
-  let { install, remotes }: Props = $props();
+  let { install }: Props = $props();
 
   const hub = $derived(install.result?.hub);
   const backup = $derived(install.result?.backup);
+  const remote = $derived(install.device === 'remote');
 </script>
 
-<ScreenTitle title={ti('done.title')} />
+<ScreenTitle title={ti(remote ? 'done.remote_title' : 'done.title')} />
 
 <ListGroup>
   {#if hub}
     <ListRow title={ti('done.address')} value={hub.address} />
   {/if}
   {#if backup}
-    <ListRow title={ti('done.backup')} subtitle={ti('done.backup_hint')} />
+    <ListRow
+      title={ti(remote ? 'done.remote_backup' : 'done.backup')}
+      subtitle={ti(remote ? 'done.remote_backup_hint' : 'done.backup_hint')}
+    />
   {/if}
 </ListGroup>
 {#if backup}
   <p class="path">{backup}</p>
 {/if}
 
-<p class="next">{ti('done.remote_hint')}</p>
+<p class="next">{ti(remote ? 'done.another_hint' : 'done.remote_hint')}</p>
 
 <div class="actions">
   <Button variant="outlined" onclick={() => void install.close()}>{t('actions.close')}</Button>
-  <Button variant="outlined" onclick={() => remotes.show()}>{ti('remote.open')}</Button>
-  {#if hub}
-    <Button onclick={() => void install.openWebUi()}>{ti('done.open_web_ui')}</Button>
+  {#if remote}
+    <Button onclick={() => install.showRemote()}>{ti('done.another')}</Button>
+  {:else}
+    <Button variant="outlined" onclick={() => install.showRemote()}>{ti('remote.open')}</Button>
+    {#if hub}
+      <Button onclick={() => void install.openWebUi()}>{ti('done.open_web_ui')}</Button>
+    {/if}
   {/if}
 </div>
 

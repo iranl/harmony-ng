@@ -115,8 +115,10 @@
       {#each visible as entry (entry.id)}
         <p
           class="line {entry.level}"
-          class:reply={entry.source === 'hub'}
-          class:sent={entry.source !== undefined && entry.source !== 'hub'}
+          class:reply={entry.source === 'hub' || entry.source === 'remote'}
+          class:sent={entry.source !== undefined &&
+            entry.source !== 'hub' &&
+            entry.source !== 'remote'}
         >
           <span class="time">{time(entry)}</span>
           <span class="tag">{ti(`log.level_${entry.level}` as const)}</span>

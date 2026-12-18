@@ -48,6 +48,14 @@ const de: InstallerCatalog = {
     kernel6: 'Linux-6.18-System',
     verify: 'Hub prüfen',
   },
+  steps_remote: {
+    detect: 'Fernbedienung finden',
+    root: 'Fernbedienung öffnen',
+    backup: 'Originaldateien sichern',
+    kernel6: 'Linux-6.18-System',
+    deploy: 'Harmony-NG installieren',
+    verify: 'Fernbedienung prüfen',
+  },
   status: {
     waiting: 'Wartet',
     running: 'Läuft',
@@ -67,6 +75,7 @@ const de: InstallerCatalog = {
       'Wird angehalten. Unter Windows wird der laufende Schritt sofort beendet, ohne aufzuräumen; das Schreiben des Linux-6.18-Systems wird nie abgebrochen.',
     stopping_quit_kill:
       'Wird angehalten, dann schließt sich die App. Unter Windows wird der laufende Schritt sofort beendet, ohne aufzuräumen; das Schreiben des Linux-6.18-Systems wird nie abgebrochen.',
+    writing_remote: 'Die Fernbedienung wird beschrieben: Lassen Sie sie am USB-Kabel.',
   },
   prompt: {
     submit: 'Weiter',
@@ -82,6 +91,10 @@ const de: InstallerCatalog = {
       'Der Hub wird gerade beschrieben. Unter Windows beendet das Anhalten den laufenden Schritt sofort, ohne aufzuräumen: Der Hub kann halb installiert bleiben, ohne laufendes Harmony-NG, bis Sie erneut starten. Das Schreiben des Linux-6.18-Systems wird nie abgebrochen. Die Sicherung der Originalfirmware bleibt erhalten.',
     confirm: 'Anhalten',
     keep: 'Weiter installieren',
+    message_remote:
+      'Die Fernbedienung wird beschrieben. Ein Abbruch jetzt kann sie halb installiert lassen: Starten Sie erneut, um fertig zu werden. Die Sicherung ihrer Originaldateien bleibt erhalten.',
+    message_kill_remote:
+      'Die Fernbedienung wird beschrieben. Unter Windows beendet ein Abbruch den laufenden Schritt sofort, ohne aufzuräumen: Die Fernbedienung kann halb installiert bleiben, bis Sie erneut starten. Das Schreiben des Linux-6.18-Systems wird nie abgebrochen. Die Sicherung ihrer Originaldateien bleibt erhalten.',
   },
   done: {
     title: 'Harmony-NG ist installiert',
@@ -91,12 +104,19 @@ const de: InstallerCatalog = {
     backup_hint: 'Bewahren Sie sie auf: Damit kommt die Original-Firmware wieder auf den Hub.',
     remote_hint:
       'Harmony-NG läuft auch auf den Harmony-Fernbedienungen mit Bildschirm: Installieren Sie jetzt eine oder später über den Startbildschirm.',
+    remote_title: 'Harmony-NG ist auf der Fernbedienung installiert',
+    remote_backup: 'Sicherung der Originaldateien der Fernbedienung',
+    remote_backup_hint:
+      'Bewahren Sie sie auf: Damit kommen die Originaldateien wieder auf die Fernbedienung.',
+    another: 'Weitere Fernbedienung installieren',
+    another_hint:
+      'Eine weitere Fernbedienung: diese abstecken, die nächste anstecken und dann installieren.',
   },
   remote: {
     open: 'Fernbedienung installieren',
     title: 'Harmony-NG auf einer Fernbedienung installieren',
     intro:
-      'Für Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home und Touch. Jeder Schritt öffnet sich in einem Terminalfenster, in dem er seine Fragen stellt und seinen Fortschritt zeigt.',
+      'Für die Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home und Touch. Die Installation führt die Schritte der Fernbedienung nacheinander in diesem Fenster aus, wie beim Hub.',
     before: 'Bevor Sie beginnen',
     unplug_hub: 'Ziehen Sie das USB-Kabel des Hubs von diesem Computer ab',
     plug_remote:
@@ -104,27 +124,19 @@ const de: InstallerCatalog = {
     steps: 'Schritte',
     root: 'Fernbedienung öffnen',
     root_hint:
-      'Einmal pro Fernbedienung: gibt diesem Computer Zugriff und sichert ihre Originaldateien.',
+      'Eine Fernbedienung mit Original-Firmware, einmal: gibt diesem Computer Zugriff und sichert ihre Originaldateien.',
     kernel6: 'Linux-6.18-System',
     kernel6_hint:
-      'Nach dem Öffnen der Fernbedienung und erneut mit jeder neuen Harmony-NG-Version: etwa 20 Minuten mit der Sicherung. Die Harmony-NG-Oberfläche läuft darauf.',
+      'Das System, auf dem die Harmony-NG-Oberfläche läuft: beim ersten Mal etwa 20 Minuten mit der Sicherung; mit jeder neuen Version aktualisiert.',
     deploy: 'Harmony-NG installieren',
-    deploy_hint:
-      'Installiert die Oberfläche der Fernbedienung. Mit jeder neuen Version erneut ausführen, nach dem Linux-6.18-System.',
-    run: 'Ausführen',
-    run_step: 'Ausführen: {step}',
+    deploy_hint: 'Die Oberfläche der Fernbedienung, mit jeder neuen Version aktualisiert.',
     next_remote:
-      'Eine weitere Fernbedienung: Diese abziehen, die nächste anschließen und die Schritte erneut ausführen.',
+      'Eine weitere Fernbedienung: diese abstecken, die nächste anstecken und erneut starten. Installieren Sie mit jeder neuen Harmony-NG-Version jede Fernbedienung erneut: Schritte, die sie schon hat, werden übersprungen.',
     no_answer:
-      'Eine mit einer älteren Version eingerichtete Fernbedienung antwortet nach dem erneuten Anschließen eventuell nicht: Starten Sie sie bei eingestecktem USB-Kabel neu und führen Sie den Schritt dann erneut aus.',
-    opened: '{step} läuft in einem Terminalfenster: Beantworten Sie dort seine Fragen.',
-    manual:
-      'Es konnte kein Terminalfenster geöffnet werden. Führen Sie diese Befehle in einem Terminal aus:',
-    manual_detail: 'Das Terminal meldete: {detail}',
-    command: 'Auszuführende Befehle',
-    close_terminal:
-      'Der Schritt ist beendet. Drücken Sie die Eingabetaste, um dieses Fenster zu schließen.',
+      'Eine mit einer älteren Version eingerichtete Fernbedienung antwortet nach dem erneuten Anstecken eventuell nicht: Starten Sie sie mit eingestecktem USB-Kabel neu und starten Sie dann erneut.',
     guide: 'Anleitung für Fernbedienungen',
+    start: 'Auf dieser Fernbedienung installieren',
+    stopped: 'Die Installation der Fernbedienung wurde angehalten.',
   },
   failed: {
     title: 'Die Installation wurde angehalten',
@@ -180,6 +192,13 @@ const de: InstallerCatalog = {
       usb: 'Hub über USB',
       usb_ng: 'Hub über USB mit Harmony-NG; root meldet sich unter {ip} noch nicht per SSH an',
       searching: 'Hubs im Netzwerk werden gesucht',
+      remote_looking: 'Fernbedienung an USB wird gesucht',
+      remote_driver: 'Windows braucht den USB-Netzwerktreiber der Fernbedienung',
+      remote_ssh_stock: 'Die Fernbedienung antwortet über SSH (Original-Kernel, schon geöffnet)',
+      remote_ssh_system: 'Die Fernbedienung antwortet über SSH (Linux-6.18-System)',
+      remote_hid: '{model} an USB, Original-Firmware {version}',
+      remote_http:
+        'Fernbedienung in ihrem USB-Netzwerk mit Original-Firmware (noch nicht geöffnet)',
     },
     wifi: {
       rooted: 'Der Hub ist bereits geöffnet',
@@ -194,6 +213,7 @@ const de: InstallerCatalog = {
       rooting: 'Hub wird geöffnet (SSH-Zugang, Sicherung der Original-Firmware)',
       usb_key: 'Ihr SSH-Schlüssel wird über USB installiert',
       done: 'Der Root-Zugang per SSH funktioniert unter {ip}',
+      remote_rooting: 'Fernbedienung wird geöffnet (SSH-Zugang, Sicherung ihrer Originaldateien)',
     },
     backup: {
       ng3: 'Auf dem Hub läuft nicht mehr die Original-Firmware: Harmony-NG ist installiert',
@@ -202,6 +222,8 @@ const de: InstallerCatalog = {
       earlier: 'Früher erstellt: {path}',
       saving: '/cache und /data werden gesichert',
       saved: 'Gespeichert und geprüft: {path}',
+      remote_system: 'Auf der Fernbedienung läuft schon das Linux-6.18-System',
+      remote_saving: '/data, /opt/luadraws und /etc der Fernbedienung werden gesichert',
     },
     kernel6: {
       kept: 'Der Hub behält sein Linux-6.18-System',
@@ -209,6 +231,9 @@ const de: InstallerCatalog = {
       updating: 'Das Linux-6.18-System wird aktualisiert',
       unchanged: 'Der Hub hat diesen Kernel und dieses Root-Dateisystem bereits',
       done: 'Der Hub läuft mit dem Linux-6.18-System',
+      remote_kept: 'Die Fernbedienung behält ihr Linux-6.18-System',
+      remote_preparing: 'Was der Wechsel braucht, wird auf dem Original-Kernel installiert',
+      remote_done: 'Auf der Fernbedienung läuft das Linux-6.18-System',
     },
     deploy: {
       deploying: 'Harmony-NG wird installiert',
@@ -217,6 +242,8 @@ const de: InstallerCatalog = {
     verify: {
       checking: 'Dienste und Weboberfläche werden geprüft',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
+      remote_checking: 'Es wird geprüft, ob die Oberfläche der Fernbedienung läuft',
+      remote_done: 'Die Oberfläche der Fernbedienung läuft',
     },
     prompt: {
       host_key:
@@ -239,13 +266,17 @@ const de: InstallerCatalog = {
       battery_old_layout:
         'Wird der Hub über eine akkugestützte Quelle versorgt (Powerbank, Laptop)? Ein Stromausfall, während der Kernel geschrieben wird, kann ihn unbrauchbar machen. Alles in /cache außer den Boot-Flags wird gelöscht (die Installation stellt danach die Dateien von Harmony-NG wieder her).',
       firmware_update:
-        'Die Firmware des Hubs ist nicht die neueste. Zuerst die neueste offizielle Firmware ({version}) herunterladen und installieren?',
+        'Die Firmware ist nicht die neueste. Zuerst die neueste offizielle Firmware ({version}) herunterladen und installieren?',
       icons:
         '{file} wurde nicht gefunden. Jetzt erstellen (etwa 1.350 Geräte- und Aktivitätssymbole, aus einer Fernbedienungssicherung auf diesem Computer, falls vorhanden, sonst aus der Fernbedienungs-Firmware von Logitech)?',
       fallback_wifi_ssid: 'Name des Ersatz-WLANs (leer lassen zum Überspringen, nur Ethernet)',
       fallback_wifi_password: 'Passwort des Ersatz-WLANs (leer für ein offenes Netzwerk)',
       method_update: '{name} unter {address} über das Netzwerk aktualisieren (Harmony-NG)',
       method_install: 'Auf {name} unter {address} installieren (Original-Firmware)',
+      remote_driver:
+        'Den USB-Netzwerktreiber für die Fernbedienung jetzt installieren? Windows fragt nach Administratorrechten.',
+      remote_switch:
+        'Die Fernbedienung startet mit dem Linux-6.18-System neu. Lassen Sie sie geladen und am USB-Kabel, bis sie zurück ist (etwa 20 Minuten mit ihrer Sicherung). Fortfahren?',
     },
     error: {
       host_key_changed: 'Der SSH-Hostschlüssel von {ip} hat sich geändert.',
@@ -283,6 +314,32 @@ const de: InstallerCatalog = {
       interrupted_step: 'Unterbrochen',
       ng_no_ssh:
         'Auf {name} unter {ip} läuft Harmony-NG, aber root meldet sich von diesem Computer aus nicht per SSH an.',
+      remote_unknown_kernel:
+        'Das Gerät unter {ip} läuft mit Kernel {release}: keine Harmony-Fernbedienung.',
+      remote_tool_missing: '{tool} wurde neben dem Installationsprogramm nicht gefunden.',
+      remote_driver: 'Das USB-Netzwerk der Fernbedienung hat auf diesem Computer keinen Treiber.',
+      remote_no_ssh:
+        'Die Fernbedienung antwortet über SSH, aber root meldet sich mit dem Schlüssel dieses Computers nicht an.',
+      remote_no_answer:
+        'Das USB-Netzwerk der Fernbedienung ist da, aber die Fernbedienung antwortet unter {ip} nicht.',
+      remote_usb_access: '{details}',
+      remote_none: 'An USB wurde keine Fernbedienung gefunden.',
+      remote_root_failed:
+        'Das Öffnen der Fernbedienung wurde beendet (Exit-Status {status}); siehe Debug-Protokoll.',
+      remote_no_ssh_after_root:
+        'Die Fernbedienung wurde geöffnet, aber root meldet sich unter {ip} nicht über SSH an.',
+      remote_backup_failed:
+        'Keine geprüfte Sicherung der Fernbedienung: Es wird nichts mehr auf sie geschrieben.',
+      remote_kernel6_required:
+        'Dieses Harmony-NG braucht das Linux-6.18-System; auf der Fernbedienung läuft der Original-Kernel.',
+      remote_deploy_failed:
+        'Die Installation von Harmony-NG auf der Fernbedienung wurde beendet (Exit-Status {status}); siehe Debug-Protokoll.',
+      remote_kernel6_failed:
+        'Das Schreiben des Linux-6.18-Systems auf die Fernbedienung wurde beendet (Exit-Status {status}); siehe Debug-Protokoll.',
+      remote_verify_ssh:
+        'SSH zur Fernbedienung fehlgeschlagen: Ihre Oberfläche konnte nicht geprüft werden.',
+      remote_verify_ui: 'Die Oberfläche der Fernbedienung (remote_ui) läuft nicht.',
+      remote_verify_version: 'Die Oberfläche der Fernbedienung ist nicht die dieser Version.',
     },
     hint: {
       host_key_changed:
@@ -318,6 +375,24 @@ const de: InstallerCatalog = {
       known_hosts: 'Korrigieren Sie den Eigentümer der genannten Datei.',
       ng_no_ssh:
         'Führen Sie die Installation auf dem Computer aus, der Harmony-NG auf diesem Hub installiert hat: Er hat den SSH-Schlüssel des Hubs. Wenn der Hub gerade neu gestartet ist, warten Sie eine Minute und versuchen Sie es erneut.',
+      remote_kernel_write:
+        'Lesen Sie die letzten Zeilen des Debug-Protokolls: Wenn dort steht, dass das Schreiben des Kernels fehlgeschlagen ist, starten Sie die Fernbedienung nicht neu und führen Sie die Installation sofort erneut aus.',
+      remote_resume:
+        'Führen Sie die Installation erneut aus: Sie prüft die Fernbedienung und überspringt die schon erledigten Schritte.',
+      remote_driver:
+        'Installieren Sie den Treiber (Windows fragt nach Administratorrechten) und führen Sie die Installation dann erneut aus.',
+      remote_no_ssh:
+        'Führen Sie die Installation auf dem Computer aus, der diese Fernbedienung geöffnet hat: Er hat ihren SSH-Schlüssel.',
+      remote_no_answer:
+        'Starten Sie die Fernbedienung mit eingestecktem USB-Kabel neu (eine mit einer älteren Version eingerichtete Fernbedienung gibt diesem Computer bis dahin eventuell keine Adresse) und führen Sie die Installation dann erneut aus.',
+      remote_no_answer_windows:
+        'Starten Sie die Fernbedienung mit eingestecktem USB-Kabel neu (eine mit einer älteren Version eingerichtete Fernbedienung gibt diesem Computer bis dahin eventuell keine Adresse) und führen Sie die Installation dann erneut aus. Antwortet sie weiterhin nicht, installieren Sie den USB-Netzwerktreiber der Fernbedienung erneut (tools/setup_remote_driver.ps1, als Administrator): Er gibt dem Adapter eine Adresse.',
+      remote_usb_access:
+        'Geben Sie diesem Computer Zugriff auf die Fernbedienung (unter Linux die udev-Regel aus der Anleitung für Fernbedienungen) und führen Sie die Installation dann erneut aus.',
+      remote_plug:
+        'Stecken Sie die Fernbedienung mit einem USB-Datenkabel an ihrem unteren Anschluss an (nicht an der Ladeschale), schalten Sie sie ein und führen Sie die Installation dann erneut aus.',
+      remote_restart:
+        'Starten Sie die Fernbedienung mit eingestecktem USB-Kabel neu und führen Sie die Installation dann erneut aus.',
     },
     stop: {
       killed: '{tool} wurde mitten in seinem Schritt beendet',
@@ -330,6 +405,10 @@ const de: InstallerCatalog = {
         '{tool} hat seinen Schritt nicht innerhalb von {seconds} s abgeschlossen und wurde beendet: Der Hub ist womöglich nur halb installiert',
       killed_half:
         '{tool} wurde mitten in seinem Schritt beendet: Der Hub ist womöglich nur halb installiert',
+      remote_timeout:
+        '{tool} hat seinen Schritt nicht innerhalb von {seconds} s beendet und wurde beendet: Die Fernbedienung ist eventuell halb installiert',
+      remote_killed_half:
+        '{tool} wurde mitten in seinem Schritt beendet: Die Fernbedienung ist eventuell halb installiert',
     },
   },
 };

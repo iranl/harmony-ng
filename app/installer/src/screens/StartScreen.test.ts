@@ -3,7 +3,6 @@ import { setLocale } from '@ui/lib/i18n/index.svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { Install } from '../lib/install.svelte';
-import { Remotes } from '../lib/remotes.svelte';
 import { fakeBackend, READY } from '../test/fake-backend';
 import type { Setup } from '../lib/backend';
 import StartScreen from './StartScreen.svelte';
@@ -12,10 +11,9 @@ async function show(setup: Setup = READY) {
   const backend = fakeBackend(setup);
   const install = new Install(backend);
   await install.load();
-  const remotes = new Remotes(backend, () => install.script);
-  render(StartScreen, { install, remotes });
+  render(StartScreen, { install });
   await tick();
-  return { backend, install, remotes };
+  return { backend, install };
 }
 
 describe('StartScreen', () => {
@@ -48,14 +46,14 @@ describe('StartScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
     await userEvent.click(fresh);
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: true },
+      { device: 'hub', hubIp: null, startFresh: true },
       expect.any(Function),
     );
   });
@@ -117,7 +115,7 @@ describe('StartScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
   });
@@ -164,8 +162,8 @@ describe('StartScreen', () => {
   });
 
   it('opens the remote screen for a Hub already done', async () => {
-    const { remotes } = await show();
+    const { install } = await show();
     await userEvent.click(screen.getByRole('button', { name: 'Install a remote' }));
-    expect(remotes.shown).toBe(true);
+    expect([install.screen, install.device]).toEqual(['remote', 'remote']);
   });
 });

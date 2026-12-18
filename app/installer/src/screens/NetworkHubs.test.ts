@@ -37,7 +37,7 @@ describe('NetworkHubs', () => {
     );
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: '192.0.2.10', startFresh: false },
+      { device: 'hub', hubIp: '192.0.2.10', startFresh: false },
       expect.any(Function),
     );
     expect(within(ng).getByRole('button', { name: /Update/ })).toHaveTextContent(
@@ -55,7 +55,7 @@ describe('NetworkHubs', () => {
     );
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: '192.0.2.20', startFresh: false },
+      { device: 'hub', hubIp: '192.0.2.20', startFresh: false },
       expect.any(Function),
     );
   });

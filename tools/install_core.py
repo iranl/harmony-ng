@@ -36,7 +36,7 @@ WINDOWS = os.name == "nt"   # no SIGINT to send to a tool, and select() takes no
 SSH_CLIENT = ("ssh", "scp", "ssh-keygen")
 
 # A tool's question as it waits on stdin: (the line, prompt id, kind, --yes answer, message key), see
-# install_hub.QUESTIONS. These two are asked by tools of both installers.
+# install_hub.QUESTIONS. These two are asked by the tools of both installers.
 FIRMWARE_QUESTION = (r"Download and install latest official firmware \((?P<version>.*)\) first\? \(y/N\): $",
                      "firmware_update", "confirm", None, "prompt.firmware_update")
 # any other yes/no question: no key, the window shows the tool's own words
