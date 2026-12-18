@@ -729,15 +729,16 @@ fn discover_passes_over_lines_that_are_not_hub_events() {
 
 #[test]
 fn discover_kills_a_search_that_hangs_and_keeps_what_it_found() {
+    // 5 s: Python starting under load (a Windows runner with the other tests) took most of 2 s
     let started = Instant::now();
-    let found = discover_with("hang", Duration::from_secs(2));
+    let found = discover_with("hang", Duration::from_secs(5));
     assert_eq!(
         found,
         [hub(HubKind::Ng, "192.0.2.10", "Living Room", Some("4.1.0"))]
     );
     let took = started.elapsed();
     assert!(
-        took >= Duration::from_secs(2) && took < Duration::from_secs(10),
+        took >= Duration::from_secs(5) && took < Duration::from_secs(12),
         "{took:?}"
     );
 }

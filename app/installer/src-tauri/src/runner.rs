@@ -80,6 +80,9 @@ pub const GRACE: Duration = Duration::from_secs(70);
 /// answers, then up to 3 s for the stock Hubs' local API.
 pub const DISCOVER_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// How long the Hubs a killed search wrote before it ended are still read.
+const DISCOVER_DRAIN: Duration = Duration::from_secs(1);
+
 /// A program and its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
@@ -176,6 +179,14 @@ pub fn discover(launch: &Launch, timeout: Duration) -> std::io::Result<Vec<HubEv
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let _ = child.kill();
+                // What it wrote before the kill is still in the pipe: read it to the end (the pipe
+                // closes with the process), for at most DISCOVER_DRAIN should something else hold it.
+                let drained = Instant::now() + DISCOVER_DRAIN;
+                while let Ok(hub) =
+                    found.recv_timeout(drained.saturating_duration_since(Instant::now()))
+                {
+                    hubs.push(hub);
+                }
                 break;
             }
         }
