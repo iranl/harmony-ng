@@ -92,7 +92,7 @@ def devices():
         "controlPort": 7, "interDeviceDelay": 0, "interKeyDelay": 0, "holdInterKeyDelay": 0,
         "commands": [
             {"name": "Whole", "keyCode": "G:GoVideoO1 32 Bit:()(0x%08X)():1" % WHOLE_CODE, "repeats": 1},
-            {"name": "Nec", "keyCode": "G:Toshiba 32 Bit:()(0x20DF40BF)():1", "repeats": 1},
+            {"name": "Nec", "keyCode": "G:Toshiba 32 Bit:(0x20DF40BF)(Repeat)():1", "repeats": 1},
             {"name": "Nec32", "keyCode": "G:NEC 32 Bit:(0x7A851AE5)(Repeat)():1", "repeats": 1},
             {"name": "Sony", "keyCode": "G:Sony 12 Bit:()(0x481)():3", "repeats": 3},
             {"name": "Finish", "keyCode": "G:Microsoft 36 Bit:()(0x414003D04)(1x400000000):3", "repeats": 1},

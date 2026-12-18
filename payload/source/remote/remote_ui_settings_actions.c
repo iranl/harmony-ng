@@ -1,4 +1,5 @@
 #include "remote_ui.h"
+#include "remote_ui_scroll.h"
 #include "remote_input.h"
 #include "remote_fb.h"
 #include "remote_power.h"
@@ -263,7 +264,8 @@ void execute_settings_action(int idx) {
                 remote_haptic_tap();
                 break;
             case 5:
-                g_home_key_activities = !g_home_key_activities;
+                if (g_theme.footer_navigation) g_original_home_activities = !g_original_home_activities;
+                else g_home_key_activities = !g_home_key_activities;
                 save_settings_conf();
                 break;
             default: break;

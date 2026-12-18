@@ -6,6 +6,7 @@
   import { t } from '@ui/lib/i18n/index.svelte';
   import type { PromptEvent, Reply } from '../lib/backend';
   import { ti } from '../lib/i18n/index.svelte';
+  import { scriptText } from '../lib/messages';
 
   interface Props {
     prompt: PromptEvent;
@@ -38,8 +39,12 @@
     (prompt.default === true ? yes : noButton)?.focus();
   });
 
+  const label = $derived(scriptText(prompt.label, prompt.key, prompt.params));
   const options = $derived(
-    (prompt.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label })),
+    (prompt.choices ?? []).map((choice) => ({
+      value: choice.value,
+      label: scriptText(choice.label, choice.key, choice.params),
+    })),
   );
 
   function submit(): void {
@@ -64,17 +69,17 @@
   open
   {title}
   closeLabel={t('actions.cancel')}
-  message={prompt.kind === 'confirm' ? prompt.label : undefined}
+  message={prompt.kind === 'confirm' ? label : undefined}
   submitLabel={prompt.kind === 'confirm' ? ti('prompt.yes') : ti('prompt.submit')}
   error={missingChoice ? ti('prompt.choose') : error}
   onsubmit={submit}
   onclose={cancel}
 >
   {#if prompt.kind === 'text'}
-    <TextField label={prompt.label} bind:value autocomplete="off" />
+    <TextField {label} bind:value autocomplete="off" />
   {:else if prompt.kind === 'secret'}
     <TextField
-      label={prompt.label}
+      {label}
       type="password"
       bind:value
       autocomplete="off"
@@ -82,7 +87,7 @@
       hidePasswordLabel={t('actions.hide_password')}
     />
   {:else if prompt.kind === 'choice'}
-    <RadioGroup label={prompt.label} {options} bind:value />
+    <RadioGroup {label} {options} bind:value />
   {/if}
   {#snippet actions()}
     {#if prompt.kind === 'confirm'}

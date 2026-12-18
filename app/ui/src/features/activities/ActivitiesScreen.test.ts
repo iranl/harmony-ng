@@ -172,7 +172,9 @@ describe('ActivitiesScreen', () => {
     );
     expect(screen.getByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
     // Power Off is its own entry, with the steps it runs, not one of the activities.
-    expect(screen.getByText('1 step when everything turns off')).toBeInTheDocument();
+    expect(
+      screen.getByText('Steps: 1 when everything turns off, 0 when leaving Power Off'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Turn everything off' })).toBeDisabled();
   });
 

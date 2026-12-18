@@ -201,7 +201,7 @@ int main(void) {
     /* 4. The CC2544 slot name keeps the RF status object valid JSON */
     uint8_t name[20] = {0x11, 0xFF, 0x83, 0xB5, 0x40, 6, 'A', '"', 'B', '\\', 'C', 'D'};
     radio_report(name, sizeof(name));
-    static char status[4096];
+    static char status[8192]; /* as hub_rf's own buffers (rf_main.c, rf_api.c): 6 slots */
     int blen = rf_build_status_json(status, sizeof(status), 0);
     cJSON *st = blen > 0 ? cJSON_Parse(status) : NULL;
     CHECK(st != NULL, "the RF status object is not valid JSON with slot name '%s'", g_paired_remotes[0].name);

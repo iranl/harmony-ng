@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_stock_icons.h"
 #include "remote_fb.h"
+#include "remote_ui_scroll.h"
 
 /* Settings, the Hub config and the usage counts are rewritten as a whole: to <path>.tmp, flushed
  * to flash, then renamed over the old file and the directory flushed. Writing in place truncated
@@ -1044,10 +1045,24 @@ void record_activity_start(const char *id) {
     pthread_mutex_unlock(&g_render_mutex);
 }
 
-static void apply_theme_visual(const char *name) {
-    if (name && strcmp(name, g_theme.name) == 0) return;
+static void apply_theme_visual(const char *name, bool scheduled) {
+    /* A scheduled palette can have the requested name but still use manual navigation. */
+    if (name && !strcmp(name, g_theme.name) && (scheduled || !strcmp(name, g_theme_manual))) return;
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
+    theme_layout_t manual_layout = g_theme.layout;
+    bool footer = g_theme.footer_navigation;
+    bool telephone = g_theme.telephone_keypad;
     theme_load(name);
+    /* Day/night changes must never remap navigation during use. */
+    if (scheduled) {
+        g_theme.layout = manual_layout;
+        g_theme.footer_navigation = footer;
+        g_theme.telephone_keypad = telephone;
+    } else if (footer != g_theme.footer_navigation || telephone != g_theme.telephone_keypad) {
+        home_scroll_cancel();
+        list_scroll_cancel();
+        g_numpad_sel = 0;
+    }
     /* Re-resolve icons from memory: a settings push can arrive mid-sync, and the file still
        holds the old config */
     if (g_has_hub_config) build_activity_list();
@@ -1061,7 +1076,7 @@ void apply_theme(const char *name) {
     if (!name) return;
     char copy[32];
     snprintf(copy, sizeof(copy), "%s", name);
-    apply_theme_visual(copy);
+    apply_theme_visual(copy, false);
     snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
 }
 
@@ -1082,7 +1097,7 @@ void theme_schedule_tick(time_t now) {
     /* A removed package must not cause a reload/fallback on every frame. */
     if (theme_available(target)) {
         unavailable[0] = '\0';
-        apply_theme_visual(target);
+        apply_theme_visual(target, true);
     } else {
         snprintf(unavailable, sizeof(unavailable), "%s", target);
     }
@@ -1093,6 +1108,7 @@ void theme_schedule_tick(time_t now) {
 
 void load_settings_conf(void) {
     bool theme_set = false;
+    g_original_home_activities = true;
     g_home_key_activities = false;
     g_theme_auto = false;
     snprintf(g_theme_day, sizeof(g_theme_day), "light");
@@ -1109,7 +1125,8 @@ void load_settings_conf(void) {
         char sval[64] = {0};
         if (sscanf(line, "%63[^=]=%63[^\n\r]", key, sval) == 2) {
             int val = atoi(sval);
-            if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
+            if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
+            else if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
             else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
             else if (strcmp(key, "cap_buttons") == 0 || strcmp(key, "capacitive_buttons") == 0) g_cap_buttons_enabled = (val != 0);
@@ -1200,6 +1217,7 @@ void save_settings_conf(void) {
         "touch=%d\n"
         "physical_nav=%d\n"
         "cap_buttons=%d\n"
+        "original_home_activities=%d\n"
         "home_key_activities=%d\n"
         "haptic=%d\n"
         "touch_sens=%d\n"
@@ -1234,6 +1252,7 @@ void save_settings_conf(void) {
         g_touch_enabled ? 1 : 0,
         g_physical_nav_enabled ? 1 : 0,
         g_cap_buttons_enabled ? 1 : 0,
+        g_original_home_activities ? 1 : 0,
         g_home_key_activities ? 1 : 0,
         g_haptic_ms,
         g_touch_sensitivity,

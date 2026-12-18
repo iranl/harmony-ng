@@ -2,7 +2,7 @@
 """
 The Home Assistant bridge against hub_daemon_test (docs/API.md 12.1, 12.2, 12.3 and 12.6), with
 this test as the integration: a fake bridge on port 8089's WebSocket that sends ha_catalog as
-alexdelprete/ha-harmony-ng does (its tests/bridge_hub.py is the matching fake Hub).
+Harmony-NG/ha-harmony-ng does (its tests/bridge_hub.py is the matching fake Hub).
 
 Covers: who may be the bridge (403 without a token, from loopback, with a user token, with
 authentication off), the accepted catalog and its ack, the devices it stores after the real ones,
@@ -11,7 +11,7 @@ only for the admin-token connection, the 10 s ping, the rules for the other writ
 command-save, device-delete, a new device's id), leaving the export and the removal by the save
 that drops the last reference (an activity, a key map; a device's own map page and a key layer
 do not count), a retired id asked for by device-save, GET /api/ha-bridge, the ha_bridge event and
-snapshot field, and forget. Review of #423: the exact frame limits (4095/4096 for a user token,
+snapshot field, the ha_bridge capability (GET /api/status, the snapshot), and forget. Review of #423: the exact frame limits (4095/4096 for a user token,
 65535/65536 for an admin token, past 4095 only ha_catalog and device_state), no remote sync from a catalog, the
 send answers that name Home Assistant, the real write gate probed with command-save during
 catalogs, and on a second Hub the plain devices a downgrade leaves (counted nowhere, retyped,
@@ -707,6 +707,14 @@ def main():
         check(bridge.snapshot is not None and "ha_bridge" in bridge.snapshot
               and bridge.snapshot["ha_bridge"].get("instance") is None, "snapshot has ha_bridge (instance null)",
               str((bridge.snapshot or {}).get("ha_bridge")))
+        # 12.1 to 12.6 work: the capability is announced (discussion #461), in GET /api/status and
+        # in the snapshot's hub.capabilities (1.2, 10.14)
+        st, status = call("GET", "/api/status", tok=admin_tok)
+        check(st == 200 and "ha_bridge" in (status or {}).get("capabilities", []),
+              "GET /api/status announces ha_bridge", str((status or {}).get("capabilities")))
+        check("ha_bridge" in ((bridge.snapshot or {}).get("hub") or {}).get("capabilities", []),
+              "the snapshot's hub.capabilities announces ha_bridge",
+              str(((bridge.snapshot or {}).get("hub") or {}).get("capabilities")))
         cat_full = catalog([LIGHTS, SCENES])
         cat_full["pad"] = "y" * 8000  # a 65535-byte frame limit for this connection: 8 KB is taken
         if os.path.exists(sync_flag(hub)):

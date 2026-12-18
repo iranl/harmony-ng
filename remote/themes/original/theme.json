@@ -1,0 +1,14 @@
+{
+  "name": "Original",
+  "layout": "list",
+  "navigation": "footer",
+  "rows": "flat",
+  "keypad": "telephone",
+  "wallpaper": "wallpaper.png",
+  "palette": {
+    "status_bg": "#108C50",
+    "header": "#106078",
+    "divider": "#58B4A0",
+    "icon_well_sel": "#104C40"
+  }
+}

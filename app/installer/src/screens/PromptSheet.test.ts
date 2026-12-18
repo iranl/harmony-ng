@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/svelte';
+import { setLocale } from '@ui/lib/i18n/index.svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import type { PromptEvent } from '../lib/backend';
@@ -15,6 +16,71 @@ function show(prompt: Omit<PromptEvent, 'type'>) {
 }
 
 describe('PromptSheet', () => {
+  afterEach(async () => {
+    await setLocale('en');
+    localStorage.clear();
+  });
+
+  it('shows the question and its choices in the window’s language, by their keys', async () => {
+    await setLocale('fr');
+    show({
+      id: 'method',
+      kind: 'choice',
+      label: 'How is the Hub connected?',
+      key: 'prompt.method',
+      choices: [
+        { value: 'usb', label: 'USB cable (Harmony Hub)', key: 'prompt.method_usb' },
+        { value: 'lan', label: 'Network only', key: 'prompt.method_lan' },
+      ],
+    });
+    expect(
+      screen.getByRole('radiogroup', { name: 'Comment le Hub est-il connecté ?' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Câble USB (Harmony Hub)' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /^Réseau seulement/ })).toBeInTheDocument();
+  });
+
+  it('fills a choice with what it names: a Hub found on the network', async () => {
+    await setLocale('de');
+    show({
+      id: 'method',
+      kind: 'choice',
+      label: 'How is the Hub connected?',
+      key: 'prompt.method',
+      default: 'hub:192.0.2.10',
+      choices: [
+        {
+          value: 'hub:192.0.2.10',
+          label: 'Update Den at 192.0.2.10 over the network (Harmony-NG)',
+          key: 'prompt.method_update',
+          params: { name: 'Den', address: '192.0.2.10' },
+        },
+        { value: 'usb', label: 'USB cable (Harmony Hub)', key: 'prompt.method_usb' },
+      ],
+    });
+    expect(
+      screen.getByRole('radio', {
+        name: 'Den unter 192.0.2.10 über das Netzwerk aktualisieren (Harmony-NG)',
+      }),
+    ).toBeChecked();
+  });
+
+  it('fills a question with what it names, and keeps a tool’s unknown question as the tool asks it', async () => {
+    await setLocale('de');
+    const { view } = show({
+      id: 'wifi_password',
+      kind: 'secret',
+      label: "Wi-Fi password for 'Home'",
+      key: 'prompt.wifi_password',
+      params: { ssid: 'Home' },
+    });
+    expect(screen.getByLabelText('WLAN-Passwort für „Home“')).toHaveAttribute('type', 'password');
+    await view.rerender({
+      prompt: { type: 'prompt', id: 'tool_confirm', kind: 'confirm', label: 'Go on? [y/N]' },
+    });
+    expect(screen.getByText('Go on? [y/N]')).toBeInTheDocument();
+  });
+
   it('asks for text, starting from the default', async () => {
     const { onreply } = show({
       id: 'wifi_ssid',

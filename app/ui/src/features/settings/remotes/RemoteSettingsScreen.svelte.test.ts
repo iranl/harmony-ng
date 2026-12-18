@@ -76,6 +76,20 @@ describe('RemoteSettingsScreen', () => {
     expect(save()).toBeDisabled();
   });
 
+  it('shows when the remote controls the theme and allows an explicit choice', async () => {
+    const config = { ...remoteConfigFixture };
+    delete config.theme;
+    const { posts } = setup({ answers: [config] });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+    expect(row(/Theme/)).toHaveTextContent('Set on remote');
+    expect(save()).toBeDisabled();
+
+    await choose(/Theme/, 'Classic');
+    expect(row(/Theme/)).toHaveTextContent('Classic');
+    await userEvent.click(save());
+    expect(posts[0]?.body).toMatchObject({ theme: 'classic' });
+  });
+
   it('keeps the app snackbar above its Save bar', async () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(72);
     setup();

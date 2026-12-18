@@ -1,16 +1,17 @@
 import { commandOf } from '../../lib/services/devices';
 import type { LayoutButton, RemoteLayout } from '../../lib/services/remote-layouts';
-import type { Device } from '../../lib/services/types';
+import type { Device, DeviceCommand } from '../../lib/services/types';
 import {
   commandKeyName,
   holdRepeats,
+  isRoleCommand,
   roleKey,
   type KeyBinding,
   type KeyBindings,
   type KeyRole,
   type RemoteKey,
 } from './keys';
-import { isOldActivityDefault } from './legacy-layout';
+import { isOldActivityDefault, LEGACY_SLOT_ROLES, legacyCaption } from './legacy-layout';
 
 /**
  * The keys of the legacy default layout that the keypad and More keys do not have a place of
@@ -59,10 +60,83 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
 }
 
 /**
+ * The keys a saved grid can change, with their slot in it (docs/UI_DESIGN.md 7.3): every key the
+ * legacy default gives a slot, in slot order, but Power (the header's ends the activity) and the
+ * default on-screen buttons, which are buttons like the others.
+ */
+export const EDITABLE_KEYS: ReadonlyMap<KeyRole, number> = new Map(
+  [...LEGACY_SLOT_ROLES]
+    .filter(([, role]) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
+    .map(([slot, role]) => [role, slot]),
+);
+
+/** The field of a cell the editor saved as a key, naming the key (a legacy remote ignores it). */
+export const KEYPAD_KEY = 'keypadKey';
+
+/**
+ * The caption of a key saved in its slot (docs/UI_DESIGN.md 7.3): the cell's label, else the
+ * name of its command when that is none of the key's; undefined when the key keeps its role's
+ * name and icon. The slot's caption in the legacy default (`MENU`) is no label of the admin's:
+ * the editor keeps it there for the legacy remotes.
+ */
+export function savedKeyLabel(
+  role: KeyRole,
+  slot: number,
+  button: LayoutButton,
+  command: DeviceCommand,
+): string | undefined {
+  const label = button.label?.trim();
+  if (label && label !== legacyCaption(slot)?.label) return label;
+  return isRoleCommand(role, command.name) ? undefined : command.name;
+}
+
+/**
+ * The keys a saved grid changes: a cell in a key's slot that the editor saved as that key, even
+ * one like the legacy default's (which picks devices its own way), or one that is not the
+ * default's (`keypadCell`) and sends one of the key's commands, as when the legacy remote's VOL +
+ * was given another device. Any other button there (one the legacy remote put in a key's empty
+ * slot) stays an on-screen button. A cell whose device or command is gone changes nothing. Each
+ * key carries its caption when it is not its role's (savedKeyLabel()).
+ */
+export function savedKeypadKeys(
+  grid: readonly (LayoutButton | null | undefined)[],
+  devices: readonly Device[],
+  keypadCell: (button: LayoutButton, slot: number) => boolean,
+): KeyBindings {
+  const keys: KeyBindings = {};
+  for (const [role, slot] of EDITABLE_KEYS) {
+    const button = grid[slot];
+    if (!button) continue;
+    const changed = !keypadCell(button, slot) && isRoleCommand(role, button.command);
+    if (button[KEYPAD_KEY] !== role && !changed) continue;
+    const binding = savedKey(button, devices)?.binding;
+    if (!binding) continue;
+    const label = savedKeyLabel(role, slot, button, binding.command);
+    keys[role] = label === undefined ? binding : { ...binding, label };
+  }
+  return keys;
+}
+
+/**
+ * The keys with those the saved grid changes over them, for a layout that is the whole remote
+ * (given `keypadCell`); the keys as they are otherwise.
+ */
+export function withSavedKeys(
+  bindings: KeyBindings,
+  grid: readonly (LayoutButton | null | undefined)[] | undefined,
+  devices: readonly Device[],
+  keypadCell?: (button: LayoutButton, slot: number) => boolean,
+): KeyBindings {
+  return keypadCell && grid
+    ? { ...bindings, ...savedKeypadKeys(grid, devices, keypadCell) }
+    : bindings;
+}
+
+/**
  * Whether two keys send one command. A combined device can name two commands alike, one per
  * transport: their ids tell them apart.
  */
-function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
+export function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
   const { id: one } = a.command;
   const { id: other } = b.command;
   return (

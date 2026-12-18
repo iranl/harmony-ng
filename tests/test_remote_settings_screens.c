@@ -129,17 +129,23 @@ int main(void) {
             draw_page(page);
             check_text(page, (remote_lang_t)lang);
         }
-        for (int activities = 0; activities <= 1; activities++) {
-            g_home_key_activities = activities;
-            draw_page(SETTINGS_VIEW_TOUCH);
-            check_text(SETTINGS_VIEW_TOUCH, g_language);
-            char value[64];
-            snprintf(value, sizeof(value), "[ %s ]", tr(activities ? STR_ACTIVITIES : STR_DEVICES));
-            expect_text(value);
-            s_boxes = 0;
-            render_key_hint();
-            expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
+        for (int original = 0; original <= 1; original++) {
+            g_theme.footer_navigation = original;
+            for (int activities = 0; activities <= 1; activities++) {
+                g_home_key_activities = original ? !activities : activities;
+                g_original_home_activities = original ? activities : !activities;
+                draw_page(SETTINGS_VIEW_TOUCH);
+                check_text(SETTINGS_VIEW_TOUCH, g_language);
+                char value[64];
+                snprintf(value, sizeof(value), "[ %s ]", tr(activities ? STR_ACTIVITIES : STR_DEVICES));
+                expect_text(value);
+                s_boxes = 0;
+                render_key_hint();
+                expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
+            }
         }
+        g_theme.footer_navigation = false;
+        g_original_home_activities = true;
         g_home_key_activities = false;
         draw_page(SETTINGS_VIEW_THEME_SCHEDULE);
         check_text(SETTINGS_VIEW_THEME_SCHEDULE, (remote_lang_t)lang);

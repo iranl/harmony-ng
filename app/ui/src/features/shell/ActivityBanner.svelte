@@ -22,10 +22,18 @@
     canRepair: boolean;
     /** The transition and its failure; the Remote tab shows them itself, with every step. */
     details?: boolean;
+    /** Every activity in view, on as many lines as it takes: the expanded window has the room. */
+    wrap?: boolean;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
 
-  let { control, canRepair, details = true, snackbar = appSnackbar() }: Props = $props();
+  let {
+    control,
+    canRepair,
+    details = true,
+    wrap = false,
+    snackbar = appSnackbar(),
+  }: Props = $props();
 
   const powerPaths = phosphorPaths(powerIcon);
   const connected = $derived(control.phase !== 'unknown');
@@ -83,7 +91,7 @@
 {#if shown}
   <section class="activity-banner" aria-label={t('activity.banner')}>
     <div class="bar">
-      <ul class="switcher">
+      <ul class="switcher" class:wrap>
         {#each control.activities ?? [] as activity (activity.id)}
           {@const current = control.phase === 'running' && activity.id === control.currentId}
           <li>
@@ -145,7 +153,7 @@
     gap: var(--space-2) var(--space-3);
   }
 
-  /* One row that scrolls sideways, whatever the number of activities. */
+  /* One row that scrolls sideways, whatever the number of activities, unless it wraps. */
   .switcher {
     display: flex;
     flex: 1 1 14rem;
@@ -160,6 +168,16 @@
 
   .switcher li {
     flex: 0 0 auto;
+  }
+
+  /*
+   * Every activity in view: beside the actions when they all fit there, else on full-width lines
+   * above them. The small buttons' 48 px hit areas reach 4 px past them, within the 8 px row gap.
+   */
+  .switcher.wrap {
+    flex-basis: auto;
+    flex-wrap: wrap;
+    overflow-x: visible;
   }
 
   /* Sleep timer and Power Off: one under the other when a long language leaves no room. */

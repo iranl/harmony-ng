@@ -378,6 +378,14 @@ class VerifyHubAddressTest(unittest.TestCase):
 
 # --- main(): the Wi-Fi and LAN steps, stopped before the payload ----------------------------
 
+class HarmonyNgTest(unittest.TestCase):
+    def test_runs_harmony_ng(self):
+        for firmware, ng in (("harmony-ng", True), (" Harmony-NG ", True), ("", False), ("4.15.600", False)):
+            with self.subTest(firmware=firmware):
+                self.assertEqual(root_hub_usb.runs_harmony_ng({"firmware": firmware}), ng)
+        self.assertFalse(root_hub_usb.runs_harmony_ng({}), "stock gives no firmware line")
+
+
 class StopBeforePayload(Exception):
     pass
 
@@ -465,6 +473,15 @@ class MainTest(unittest.TestCase):
                                     scan=[("192.168.5.2", 8088), ("192.168.5.123", 8088)])
         self.assertEqual(end, "payload", out)
         self.assertIn("Discovered Hub on LAN at 192.168.5.123", out)
+
+    def test_harmony_ng_hub_is_not_rooted(self):
+        end, out, hid = self.run_main([{**WITH_ADDRESS, "firmware": "harmony-ng"}], [], open_ports=set(),
+                                      http_hubs=set())
+        self.assertEqual(end, "exit 1", out)
+        self.assertIn("already running Harmony-NG", out)
+        self.assertIn("tools/install_hub.py installs it over SSH", out)
+        self.assertIn("SSH on 192.168.7.1", out)
+        self.assertEqual(hid.provisioned, [])
 
     def test_address_from_usb_needs_no_hub_ip(self):
         end, out, _ = self.run_main([WITH_ADDRESS], [], open_ports={("192.168.5.123", 8088)},

@@ -718,6 +718,13 @@ int main(void) {
             assert(g_current_view == VIEW_NOT_PAIRED);
         }
 
+        g_theme.footer_navigation = true;
+        g_current_view = VIEW_NOT_PAIRED;
+        assert(!ui_footer_visible());
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES);
+        g_theme.footer_navigation = false;
         g_pairing_state = saved_pairing;
         g_rf_link_connected = saved_link;
         memcpy(g_paired_hub_addr, saved_addr, sizeof(saved_addr));
@@ -1153,6 +1160,26 @@ int main(void) {
         assert(!file_exists("/data/assets/custom/42.png.tmp"));
         printf("[+] Custom icon with a plain id saved (activity_42.png and 42.png)\n");
 
+        /* Contrasting category glyphs preserve alpha, coloured art and cache reuse. */
+        static const unsigned char tint_white[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,14,73,68,65,84,120,156,99,248,15,4,12,64,0,0,25,239,3,253,108,200,148,8,0,0,0,0,73,69,78,68,174,66,96,130};
+        static const unsigned char tint_red[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,15,73,68,65,84,120,156,99,248,207,192,0,68,12,12,0,12,252,1,255,92,253,20,149,0,0,0,0,73,69,78,68,174,66,96,130};
+        static const unsigned char tint_edge[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,18,73,68,65,84,120,156,99,248,244,229,199,255,39,159,126,218,0,0,33,164,6,233,6,56,176,217,0,0,0,0,73,69,78,68,174,66,96,130};
+        const unsigned char *tint_data[] = {tint_white, tint_red, tint_edge};
+        size_t tint_sizes[] = {sizeof(tint_white), sizeof(tint_red), sizeof(tint_edge)};
+        for (int n = 0; n < 3; n++) {
+            char path[80]; snprintf(path, sizeof(path), "/data/assets/custom/tint-%d.png", n);
+            FILE *f = fopen(path, "wb"); assert(f);
+            assert(fwrite(tint_data[n], 1, tint_sizes[n], f) == tint_sizes[n]); fclose(f);
+            fb_clip_reset(); fb_fill_rect(0, 0, 2, 1, 0x1234);
+            int decodes, scales; fb_png_work_take(&decodes, &scales);
+            assert(blit_png_file_tinted(0, 0, 2, 1, path, 0x18e3));
+            assert(g_backbuffer[0] == (n == 1 ? 0xf800 : 0x18e3));
+            assert(g_backbuffer[1] == (n == 2 ? 0x11cf : 0x1234));
+            fb_png_work_take(&decodes, &scales); assert(decodes == 1 && scales == 1);
+            assert(blit_png_file_tinted(0, 0, 2, 1, path, 0x18e3));
+            fb_png_work_take(&decodes, &scales); assert(decodes == 0 && scales == 0);
+        }
+        printf("[+] Category tint preserves alpha and colour and reuses its cache\n");
         /* Two activities can share a keyword while their distributed files stay distinct.
            The same resolver is used by the home list, hero and switching views. */
         send_icon("43", 3, png, sizeof(png), 11);
@@ -1231,6 +1258,289 @@ int main(void) {
         (void)rc;
     }
 
+    /* Original interface: the same geometry drives rendering, hit testing and scrolling.
+       No RF command is needed to navigate an already active activity. */
+    {
+        mkdir("/data/themes", 0755);
+        mkdir("/data/themes/example", 0755);
+        g_theme_auto = false;
+        const char *options[] = {
+            "{\"navigation\":true,\"rows\":[],\"keypad\":\"unknown\"}",
+            "{\"rows\":\"flat\"}",
+            "{\"keypad\":\"telephone\"}",
+            "{\"navigation\":\"footer\"}",
+            "{\"navigation\":\"footer\",\"rows\":\"flat\",\"keypad\":\"telephone\"}"
+        };
+        for (int i = 0; i < 5; ++i) {
+            apply_theme("classic");
+            FILE *manifest = fopen("/data/themes/example/theme.json", "w");
+            assert(manifest);
+            fputs(options[i], manifest);
+            fclose(manifest);
+            apply_theme("example");
+            assert(g_theme.flat_rows == (i == 1 || i == 4));
+            assert(g_theme.telephone_keypad == (i == 2 || i == 4));
+            assert(g_theme.footer_navigation == (i >= 3));
+            assert((numpad_key_at(40, 270) == -1) == g_theme.telephone_keypad);
+            if (i == 1) {
+                for (int size = 0; size <= RF_FONT_XLARGE; size++) {
+                    theme_apply_font_size(size);
+                    int h = ui_list_row_h();
+                    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+                    stock_label(10, 60, 100, h, "Very long device name", RGB_WHITE);
+                    for (int y = 40; y < 60 + h + 20; y++) {
+                        if (y >= 60 && y < 60 + h - 1) continue;
+                        for (int x = 0; x < FB_WIDTH; x++) assert(!g_backbuffer[y * FB_WIDTH + x]);
+                    }
+                }
+                theme_apply_font_size(g_font_size);
+            }
+            if (i >= 3) assert(numpad_key_at(120, STOCK_FOOTER_Y) == -1);
+        }
+        mkdir("/data/themes/scheduled", 0755);
+        FILE *scheduled = fopen("/data/themes/scheduled/theme.json", "w");
+        assert(scheduled);
+        fputs("{\"layout\":\"carousel\"}", scheduled);
+        fclose(scheduled);
+        snprintf(g_theme_day, sizeof(g_theme_day), "scheduled");
+        snprintf(g_theme_night, sizeof(g_theme_night), "scheduled");
+        g_screen_on = g_theme_auto = true;
+        theme_schedule_tick(time(NULL));
+        assert(!strcmp(g_theme.name, "scheduled") && !g_theme.flat_rows);
+        assert(g_theme.layout == THEME_LAYOUT_LIST);
+        assert(g_theme.footer_navigation && g_theme.telephone_keypad);
+        g_theme_auto = false;
+        apply_theme("scheduled");
+        assert(!g_theme.footer_navigation && !g_theme.telephone_keypad);
+        apply_theme("example");
+        g_screen_on=true;g_touch_enabled=true;g_cap_buttons_enabled=true;
+        g_pairing_state=2;g_initial_sync_received=true;g_rf_link_connected=true;
+        g_is_switching_activity=g_is_syncing_config=g_is_ota_updating=false;
+        g_menu_open=g_key_hint_pending=g_link_panel_open=false;
+        g_confirm_pending_idx=-1;g_notice_until_ms=0;
+        g_activity_count=7;g_selected_activity=0;
+        for(int i=0;i<7;i++) {
+            snprintf(g_activities[i].id,sizeof(g_activities[i].id),"%d",100+i);
+            snprintf(g_activities[i].name,sizeof(g_activities[i].name),"Activity %d",i);
+        }
+        snprintf(g_active_activity_id,sizeof(g_active_activity_id),"101");
+        g_current_view=VIEW_ACTIVITIES;list_scroll_to(0);
+        assert(home_layout()==HOME_LAYOUT_LIST);
+        g_rf_link_connected = false;
+        render_header();
+        header_layout_t header;
+        header_layout(&header);
+        assert(header.link.state == LINK_NO_HUB);
+        assert(g_backbuffer[10 * FB_WIDTH + header.link_x + 1] == RGB_RED);
+        g_rf_link_connected = true;
+        bool physical = g_physical_nav_enabled;
+        g_physical_nav_enabled = true;
+        render_activities_screen();
+        assert(g_backbuffer[42 * FB_WIDTH] == RGB_WHITE);
+        handle_navigation_key(74, 1);
+        render_activities_screen();
+        assert(g_selected_activity == 1 && g_backbuffer[114 * FB_WIDTH] == RGB_WHITE);
+        g_physical_nav_enabled = physical;
+        g_selected_activity = 0;
+        assert(home_activity_at(60,38)==0);
+        assert(home_activity_at(60,109)==0);
+        assert(home_activity_at(60,110)==1);
+        assert(home_activity_at(60,291)==3);
+        assert(home_activity_at(60,292)==-1);
+        g_confirm_key_count = 0;
+        g_confirm_pending_rf_code = 0;
+        tap(120,146);
+        assert(g_current_view == VIEW_DEVICES && !g_is_switching_activity);
+        stock_go_home();
+        g_touch_down_x = 61; g_touch_down_y = 146;
+        handle_screen_touch_tap(54,146); /* finger drift onto the power tile */
+        assert(g_current_view == VIEW_DEVICES && !g_is_switching_activity);
+        stock_go_home();
+        list_scroll_to(53);
+        tap(35,93);
+        assert(g_is_switching_activity && !strcmp(g_switching_target_id,"-1"));
+        g_is_switching_activity = false;
+        stock_go_home();
+        g_confirm_key_count = 1;
+        g_confirm_keys[0].code = 0x01EC;
+        g_confirm_keys[0].off = false;
+        strcpy(g_confirm_keys[0].ctx, "101");
+        tap(35,146);
+        assert(!g_is_switching_activity && g_confirm_pending_rf_code == CONFIRM_TILE_OFF);
+        const int row_pixel = (UI_CONTENT_Y + STOCK_ROW_PITCH + 5) * FB_WIDTH + 220;
+        uint16_t saved_accent = g_theme.pal.accent;
+        g_theme.pal.accent = 0xf81f;
+        render_frame();
+        assert(g_backbuffer[row_pixel] == g_theme.pal.warning_bg);
+        assert(g_backbuffer[137 * FB_WIDTH + 35] == g_theme.pal.accent);
+        g_theme.pal.accent = saved_accent;
+        handle_navigation_key(158, 1);
+        render_frame();
+        assert(!g_is_switching_activity && !g_confirm_pending_rf_code);
+        assert(g_backbuffer[row_pixel] != g_theme.pal.warning_bg);
+        tap(35,146);
+        g_confirm_pending_rf_deadline_ms = get_monotonic_ms();
+        render_frame();
+        assert(g_backbuffer[row_pixel] != g_theme.pal.warning_bg);
+        tap(35,146);
+        assert(!g_is_switching_activity && power_tile_pending(get_monotonic_ms()));
+        tap(35,146);
+        assert(g_is_switching_activity && !strcmp(g_switching_target_id,"-1"));
+        g_is_switching_activity = false;
+        stock_go_home();
+        g_physical_nav_enabled = true;
+        int saved_trigger_count = g_act_trigger_count;
+        activity_trigger_btn_t saved_trigger = g_act_triggers[0];
+        g_act_trigger_count = 1;
+        g_act_triggers[0].atype = 1;
+        g_act_triggers[0].rf_key_code = 0x01ec;
+        strcpy(g_act_triggers[0].target_act_id, "100");
+        tap(35,146);
+        assert(g_confirm_pending_rf_code < 0);
+        handle_navigation_key(148,1);
+        assert(g_is_switching_activity && !strcmp(g_switching_target_id,"-1"));
+        g_is_switching_activity = false;
+        stock_go_home();
+        tap(35,146);
+        assert(g_confirm_pending_rf_code < 0);
+        strcpy(g_active_activity_id,"100");
+        handle_navigation_key(148,1);
+        assert(!g_is_switching_activity && !g_confirm_pending_rf_code);
+        strcpy(g_active_activity_id,"101");
+        g_act_triggers[0] = saved_trigger;
+        g_act_trigger_count = saved_trigger_count;
+        g_physical_nav_enabled = physical;
+        g_confirm_key_count = 0;
+        stock_go_home();
+        tap(35,74);
+        assert(g_is_switching_activity && !strcmp(g_switching_target_id,"100"));
+        g_is_switching_activity = false;
+        stock_go_home();
+        printf("[+] Original active power, label, drift, scroll offset, confirmation and idle icon passed\n");
+        list_scroll_to(53);assert(home_activity_at(60,60)==1);
+        list_scroll_touch_down(80,210,1000);
+        assert(list_scroll_touch_move(80,150,1040));
+        assert(list_scroll_touch_up(80,130,1060));
+        assert(list_scroll_active());
+        list_scroll_tick(3000);
+        assert(list_scroll_offset()>53);
+        assert(!home_scroll_active());
+        list_scroll_to(53);ui_menu_open();list_scroll_to(40);ui_menu_close();
+        assert(list_scroll_offset()==53);
+        stock_go_home();assert(list_scroll_offset()==0);
+        static uint16_t old_frame[FB_WIDTH*FB_HEIGHT],new_frame[FB_WIDTH*FB_HEIGHT],mixed[FB_WIDTH*FB_HEIGHT];
+        for(int i=0;i<FB_WIDTH*FB_HEIGHT;i++){old_frame[i]=i%65535;new_frame[i]=65535-i%65535;}
+        transition_t slides[]={TRANSITION_MENU_UP,TRANSITION_MENU_DOWN};
+        for(int i=0;i<2;i++) {
+            transition_compose(slides[i],old_frame,new_frame,mixed,0);
+            assert(!memcmp(mixed,old_frame,sizeof(mixed)));
+            transition_compose(slides[i],old_frame,new_frame,mixed,256);
+            assert(!memcmp(mixed,new_frame,sizeof(mixed)));
+            transition_compose(slides[i],old_frame,new_frame,mixed,128);
+        }
+        request_activity_switch_with_confirm(1);
+        assert(g_current_view==VIEW_DEVICES && !g_is_switching_activity);
+        g_numpad_enabled=true;g_rf_activity_count=0;
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view==VIEW_NUMPAD);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_NUMPAD); /* Original stops here. */
+        g_touch_down_x=30;g_touch_down_y=150;handle_screen_touch_tap(200,150);
+        assert(g_current_view==VIEW_DEVICES);
+        g_touch_down_x=30;g_touch_down_y=150;handle_screen_touch_tap(200,150);
+        assert(g_current_view==VIEW_ACTIVITIES);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view==VIEW_DEVICES);
+
+        assert(ui_go_back() && g_current_view==VIEW_ACTIVITIES);
+        /* Favorites stays reachable without adding it to the stock-style swipe sequence. */
+        g_has_hub_config=true;g_rf_activity_count=1;g_rf_button_count=1;
+        snprintf(g_rf_activities[0].id,sizeof(g_rf_activities[0].id),"101");
+        g_rf_activities[0].ui_flags=RF_ACT_FLAG_FAVORITES_ENABLED | RF_ACT_FLAG_NUMPAD_DISABLED;
+        snprintf(g_rf_buttons[0].context_id,sizeof(g_rf_buttons[0].context_id),"101");
+        g_rf_buttons[0].context_type=RF_CTYPE_FAVORITE;
+        assert(ui_menu_item_count()==6);
+        list_scroll_to(53);
+        g_confirm_pending_idx = 2;
+        g_confirm_pending_deadline_ms = get_monotonic_ms() + 4000;
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_DEVICES && g_confirm_pending_idx == -1);
+        assert(g_confirm_pending_deadline_ms == 0 && list_scroll_offset() == 0);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_DEVICES); /* No pad: Favorites is in the menu. */
+        stock_go_home();
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_ACTIVITIES && !g_is_switching_activity);
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "101");
+        ui_menu_open();list_scroll_to(42);
+        ui_menu_handle_tap(80,300);
+        assert(g_current_view==VIEW_FAVORITES);
+        g_rf_activity_count=0;g_rf_button_count=0;
+        stock_go_home();
+        assert(stock_footer_tap(220,306) && g_menu_open);
+        render_menu();
+        assert(g_backbuffer[42 * FB_WIDTH] == RGB_WHITE);
+        assert(ui_menu_handle_key(108) && g_menu_sel == 1);
+        render_menu();
+        assert(g_backbuffer[42 * FB_WIDTH] != RGB_WHITE);
+        assert(g_backbuffer[96 * FB_WIDTH] == RGB_WHITE);
+        screen_place_t menu=screen_place();
+        ui_menu_handle_tap(220,12);assert(!g_menu_open && g_current_view==VIEW_ACTIVITIES);
+        assert(transition_between(screen_place(),menu)==TRANSITION_MENU_UP);
+        assert(transition_between(menu,screen_place())==TRANSITION_MENU_DOWN);
+        g_confirm_pending_idx = 2;
+        g_confirm_pending_deadline_ms = get_monotonic_ms() + 4000;
+        assert(stock_footer_tap(20,306) && g_current_view==VIEW_DEVICE_BROWSER);
+        assert(g_confirm_pending_idx == -1 && g_confirm_pending_deadline_ms == 0);
+        int page;
+        assert(ui_top_nav_pages(NULL, 0, &page) > 1 && page == -1);
+        assert(ui_go_back() && g_current_view == VIEW_ACTIVITIES);
+        assert(stock_footer_tap(20,306) && g_current_view == VIEW_DEVICE_BROWSER);
+        assert(stock_footer_tap(20,306) && g_current_view==VIEW_ACTIVITIES);
+        assert(ui_menu_item_count() == 5);
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+        assert(ui_menu_item_count() == 4);
+        ui_menu_open();
+        ui_menu_handle_tap(80,110);assert(g_current_view==VIEW_SETTINGS);
+        stock_go_home();
+        g_current_view=VIEW_NUMPAD;
+        assert(numpad_key_at(40,45)==0);
+        assert(numpad_key_at(120,250)==10);
+        assert(numpad_key_at(40,250)==-1 && numpad_key_at(200,250)==-1);
+        assert(numpad_key_at(120,300)==-1);
+        assert(numpad_key_code(10)==0x27);
+        handle_navigation_key(102,1);assert(g_current_view==VIEW_ACTIVITIES);
+        assert(ui_top_nav_pages(NULL,0,NULL)<=3);
+        list_scroll_to(53);
+        tap(180, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_ACTIVITIES && list_scroll_offset() == 0);
+        g_settings_subview = SETTINGS_VIEW_TOUCH;
+        g_home_key_activities = true;
+        execute_settings_action(5);
+        assert(!home_opens_activities() && g_home_key_activities);
+        g_theme.footer_navigation = false;
+        g_original_home_activities = true;
+        load_settings_conf();
+        assert(g_theme.footer_navigation && !home_opens_activities() && g_home_key_activities);
+        handle_navigation_key(102, 1);
+        assert(g_current_view == VIEW_DEVICE_BROWSER);
+        g_current_view = VIEW_ACTIVITIES;
+        tap(180, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_DEVICE_BROWSER);
+        execute_settings_action(5);
+        assert(home_opens_activities());
+        g_activity_count = 0;
+        g_current_view = VIEW_ACTIVITIES;
+        handle_navigation_key(102, 1);
+        assert(g_current_view == VIEW_DEVICE_BROWSER);
+        g_current_view = VIEW_ACTIVITIES;
+        tap(180, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_DEVICE_BROWSER);
+        apply_theme("classic");
+        assert(!g_theme.footer_navigation);
+        printf("[+] Original UI geometry, scrolling, footer, menu, Home, digits and persistence passed\n");
+    }
     /* A local opt-in affects both reports of the capacitive house key, not AV keys. */
     g_pairing_state = 2; g_initial_sync_received = true;
     g_screen_on = g_touch_enabled = g_cap_buttons_enabled = true;

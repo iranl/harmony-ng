@@ -307,6 +307,73 @@ test('edits the on-screen buttons of the running activity and saves them to the 
   await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
 });
 
+test('gives a keypad key another device in the editor, saves it, and the keypad sends to it', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  await expect(keypad(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
+
+  const keys = page.getByRole('list', { name: 'Keypad keys' });
+  await expect(keys.getByRole('button', { name: /^Volume up/ })).toContainText(
+    'Amplifier › VolumeUp · found by name',
+  );
+  await keys.getByRole('button', { name: /^Volume up/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Key: Volume up' });
+  await sheet.getByLabel('Target device').selectOption('Living Room TV');
+  await sheet.getByLabel('Command').selectOption('VolumeUp');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(keys.getByRole('button', { name: /^Volume up/ })).toContainText(
+    'Living Room TV › VolumeUp · changed here',
+  );
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect
+    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
+    .toBe(1);
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  await keypad(page).getByRole('button', { name: 'Volume up' }).click();
+  await expect
+    .poll(() => irSends(hub).at(-1))
+    .toEqual({ deviceId: '2001', command: 'VolumeUp', live: true });
+});
+
+test('gives Menu an MQTT command under a caption, saves it, and the key shows and sends it', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  await expect(keypad(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
+
+  const keys = page.getByRole('list', { name: 'Keypad keys' });
+  await keys.getByRole('button', { name: /^Menu/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Key: Menu' });
+  await sheet.getByLabel('Target device').selectOption('Set-top Box');
+  await sheet.getByLabel('Command').selectOption('TVGuide');
+  await sheet.getByLabel('Label').fill('TV guide');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(keys.getByRole('button', { name: /^Menu/ })).toContainText(
+    'Set-top Box › TVGuide · shows “TV guide” · changed here',
+  );
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect
+    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
+    .toBe(1);
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // The TV has Home: Menu is in More keys, beside the keypad on this window.
+  const more = page.getByRole('complementary', { name: 'More keys' });
+  await expect(more.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
+  await more.getByRole('button', { name: 'TV guide' }).hover();
+  await expect(page.getByText('TV guide → Set-top Box · TVGuide')).toBeVisible();
+  await more.getByRole('button', { name: 'TV guide' }).click();
+  await expect
+    .poll(() => irSends(hub).at(-1))
+    .toEqual({ deviceId: '2004', command: 'TVGuide', live: true });
+});
+
 test('the activity tiles keep an outline in forced colours, where fills are dropped', async ({
   page,
 }) => {

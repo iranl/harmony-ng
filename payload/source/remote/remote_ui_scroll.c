@@ -54,7 +54,7 @@ static int pitch(void) {
 }
 
 static bool can_scroll(void) {
-    return g_current_view == VIEW_ACTIVITIES && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_sleep_active() &&
+    return !g_theme.footer_navigation && g_current_view == VIEW_ACTIVITIES && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_sleep_active() &&
            !g_link_panel_open && !g_key_hint_pending && !ui_charging_page_active() && g_confirm_pending_idx < 0 &&
            !g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating && page_count() > 1;
 }
@@ -230,7 +230,13 @@ static struct {
 } l = { .key = -1 };
 
 bool list_geometry(list_geom_t *g) {
-    if (g_current_view == VIEW_DEVICES) {
+    if(g_theme.footer_navigation && g_menu_open) {
+        int count=ui_menu_item_count();
+        *g=(list_geom_t){200,38,count,count,g_menu_sel,282,54,count*54};
+    } else if(g_theme.footer_navigation && g_current_view==VIEW_ACTIVITIES) {
+        *g=(list_geom_t){201,UI_CONTENT_Y,4,activity_list_count(),g_selected_activity,
+            ui_content_bottom()-UI_CONTENT_Y,STOCK_ROW_PITCH,activity_list_count()*STOCK_ROW_PITCH};
+    } else if (g_current_view == VIEW_DEVICES) {
         int total_h = 0;
         screen_btns_item_y(g_selected_device_cmd, NULL, NULL, &total_h);
         int pitch = ui_screen_btn_row_h() + 6;
@@ -242,7 +248,7 @@ bool list_geometry(list_geom_t *g) {
         int pitch = ui_list_row_pitch();
         int cnt = browser_item_count();
         *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, g_browse_sel,
-                            rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
+                            g_theme.footer_navigation ? ui_content_bottom()-browser_list_y() : rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
     } else if (g_current_view == VIEW_FAVORITES) {
         int total_h = 0;
         favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
@@ -283,7 +289,7 @@ static bool list_sync(list_geom_t *g) {
 }
 
 static bool list_can_scroll(list_geom_t *g) {
-    return list_sync(g) && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_sleep_active() && !g_link_panel_open &&
+    return list_sync(g) && g_touch_enabled && (!g_menu_open || g_theme.footer_navigation) && !ui_help_active() && !ui_sleep_active() && !g_link_panel_open &&
            !g_key_hint_pending && !ui_charging_page_active() && !g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating &&
            list_max(g) > 0;
 }
@@ -343,7 +349,7 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
         if (!l.caught) return false;
         l.caught = false;
         int pitch = g.row_pitch > 0 ? g.row_pitch : LIST_ROW_PITCH;
-        int row = (l.scroll + pitch / 2) / pitch * pitch;
+        int row = g_theme.footer_navigation ? l.scroll : (l.scroll + pitch / 2) / pitch * pitch;
         list_settle_to(clamp_scroll(&g, row), LIST_SETTLE_MS, ms);
         return true;
     }
@@ -358,7 +364,7 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
     int pitch = g.row_pitch > 0 ? g.row_pitch : LIST_ROW_PITCH;
     float v = release_velocity(&l.finger);
     float rest = (float)l.scroll - v * LIST_FLING_TAU;
-    int target = clamp_scroll(&g, (int)(rest / pitch + (rest < 0 ? -0.5f : 0.5f)) * pitch);
+    int target = clamp_scroll(&g, g_theme.footer_navigation ? (int)rest : (int)(rest / pitch + (rest < 0 ? -0.5f : 0.5f)) * pitch);
     /* Ease-out cubic starts at 3 * distance / duration: the list leaves at the finger's speed */
     float speed = fabsf(v);
     float dur = speed > 0.05f ? 3.0f * (float)abs(target - l.scroll) / speed : LIST_SETTLE_MS;
@@ -431,9 +437,10 @@ void list_scroll_to(int px) {
 int list_item_at(int x, int y) {
     list_geom_t g;
     if (!list_sync(&g)) return -1;
+    if(g_theme.footer_navigation && (y<g.y || y>=g.y+g.view_h))return -1;
     if (g.key == 1) return screen_btns_hit(x, y, l.scroll);
     if (g.key == 100) return favorites_item_at(x, y, l.scroll);
-    if (y < g.y || y >= g.y + g.rows * g.row_pitch) return -1;
+    if (x<0 || x>=FB_WIDTH || y < g.y || y >= g.y + (g_theme.footer_navigation?g.view_h:g.rows*g.row_pitch)) return -1;
     int idx = (y - g.y + l.scroll) / g.row_pitch;
     return idx >= 0 && idx < g.count ? idx : -1;
 }

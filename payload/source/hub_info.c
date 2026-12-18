@@ -47,8 +47,11 @@ static const char *const k_capabilities[] = {
     "device_power",
     "activity_keys", /* POST /api/activity-key, GET /api/activity-keys, activity_key (API.md 4.12) */
     "favorites",     /* GET /api/favorites, POST /api/favorite, favorite (4.13) */
-    /* "ha_bridge" (API.md 12): not yet, although the commands of 12.4 are in (discussion #461):
-     * it goes here once the remote capability filter (12.3) and the bindings' values are in */
+    /* API.md 12.1 to 12.6: the bridge, the catalog, the exported devices, the commands with the
+     * bindings' fixed values, the state and the bridge status. Announced per discussion #461; the
+     * remote capability filter (12.3 "Remotes") follows in step 2, and until then the remotes get
+     * no HomeAssistant devices in their lists. */
+    "ha_bridge",
     NULL
 };
 

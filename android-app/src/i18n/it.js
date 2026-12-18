@@ -301,6 +301,8 @@ export default {
     "control": "Controllo",
     "copy_button_mappings": "Copia mappature pulsanti",
     "copy_mappings": "Copia mappature",
+    "setup_empty_map": "Nessun tasto assegnato. Puoi copiarli da un altro slot.",
+    "empty_map_source": "Questo slot non ha tasti da copiare. Non è stato copiato nulla.",
     "copy_mappings_btn": "📋 Copia mappature",
     "copy_mappings_confirm": "Copiare tutte le mappature dei pulsanti di attività e dispositivi dallo Slot {other} allo Slot {cur}? Eventuali mappature esistenti sullo Slot {cur} verranno sovrascritte.",
     "copy_token_once_warn": "Copia questo token adesso. Non potrai più visualizzarlo!",

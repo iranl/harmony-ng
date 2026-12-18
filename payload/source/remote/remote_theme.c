@@ -90,6 +90,14 @@ static font_aa_t *scale_font_aa(const font_aa_t *src, int num, int den) {
     return dst;
 }
 
+/* The original keypad uses large digits, independent of list font preferences.
+   Cached once; it owns its storage and never borrows a replaceable theme font. */
+const font_aa_t *theme_keypad_font(void) {
+    static font_aa_t *digits;
+    if(!digits)digits=scale_font_aa(&g_font_main_classic,2,1);
+    return digits ? digits : &g_font_title_classic;
+}
+
 void theme_apply_font_size(int font_size) {
     if (!g_theme.font_main_base) g_theme.font_main_base = &g_font_main_classic;
     if (!g_theme.font_title_base) g_theme.font_title_base = &g_font_title_classic;
@@ -257,6 +265,12 @@ void theme_load(const char *name) {
     set_font(&g_theme.font_title_xlarge, NULL, fonts, "title_xlarge");
     g_theme.font_main = g_theme.font_main_base;
     g_theme.font_title = g_theme.font_title_base;
+    const cJSON *rows = cJSON_GetObjectItemCaseSensitive(root, "rows");
+    g_theme.flat_rows = cJSON_IsString(rows) && !strcmp(rows->valuestring, "flat");
+    const cJSON *pad = cJSON_GetObjectItemCaseSensitive(root, "keypad");
+    g_theme.telephone_keypad = cJSON_IsString(pad) && !strcmp(pad->valuestring, "telephone");
+    const cJSON *nav = cJSON_GetObjectItemCaseSensitive(root, "navigation");
+    g_theme.footer_navigation = cJSON_IsString(nav) && !strcmp(nav->valuestring, "footer");
     const cJSON *layout = cJSON_GetObjectItem(root, "layout");
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "grid") == 0) g_theme.layout = THEME_LAYOUT_GRID;
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "carousel") == 0) g_theme.layout = THEME_LAYOUT_CAROUSEL;

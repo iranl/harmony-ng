@@ -457,6 +457,40 @@ bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char 
     return true;
 }
 
+/* A cached contrasting version of category line art for the light device page. */
+bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16_t colour) {
+    if (!path || !path[0] || tw <= 0 || th <= 0) return false;
+    char themed[160], key[192], fs_path[256];
+    path = theme_stock_path(path, themed, sizeof(themed));
+    snprintf(key, sizeof(key), "%s@%dx%d!%04x", path, tw, th, colour);
+    cached_png_t *cached = png_cache_find(key);
+    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false); return true; }
+    int w = 0, h = 0, comp = 0;
+    cached_png_t *original = png_cache_find(path);
+    unsigned char *raw = original ? original->rgba : stbi_load(remote_fs_path(path, fs_path, sizeof(fs_path)), &w, &h, &comp, 4);
+    if (!raw) return false;
+    if (original) { w = original->w; h = original->h; }
+    else g_png_decodes++;
+    unsigned char *scaled = scale_rgba(raw, w, h, tw, th, false);
+    g_png_scales++;
+    if (!original && !png_cache_add(path, w, h, raw)) stbi_image_free(raw);
+    if (!scaled) return false;
+    bool monochrome = true;
+    for (int n = 0; n < tw * th && monochrome; n++) {
+        unsigned char *pixel = scaled + n * 4;
+        /* Very faint resampled edges can have small channel rounding differences. */
+        if (pixel[3] > 32 && (abs((int)pixel[0] - pixel[1]) > 24 || abs((int)pixel[1] - pixel[2]) > 24)) monochrome = false;
+    }
+    if (monochrome) for (int n = 0; n < tw * th; n++) {
+        scaled[n * 4] = ((colour >> 11) & 31) * 255 / 31;
+        scaled[n * 4 + 1] = ((colour >> 5) & 63) * 255 / 63;
+        scaled[n * 4 + 2] = (colour & 31) * 255 / 31;
+    }
+    blit_rgba(x, y, scaled, tw, th, false);
+    if (!png_cache_add(key, tw, th, scaled)) free(scaled);
+    return true;
+}
+
 void load_wallpaper_asset(void) {
     g_has_wallpaper = false;
     if (strcmp(g_theme.wallpaper, "none") == 0) return; /* render_frame fills the theme's background */

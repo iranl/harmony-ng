@@ -555,6 +555,13 @@ else
     mkdir -p /var/run/wpa_supplicant /etc/dropbear
     /usr/sbin/wpa_supplicant -B -i ath0 -c /etc/wpa_supplicant.conf
     udhcpc -b -i ath0 -p /var/run/udhcpc.ath0.pid -x hostname:HarmonyHub
+    # Pro 2400: also its Ethernet (the bridge eth1 built above), or an Ethernet-only Pro is on no
+    # network after the first 6.18 boot or a factory reset, and the deploy can't reach it (#758).
+    # Same pid file as network_manager.sh, which stops this client when it takes over eth1.
+    if [ "$skin" = 115 ] && [ -e /sys/class/net/eth1 ]; then
+        ip link set eth1 up
+        udhcpc -b -i eth1 -p /var/run/udhcpc.eth1.pid -x hostname:HarmonyHub
+    fi
     _ssh_flags=$(_dropbear_auth_flags)
     for d in /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti; do
         [ -x $d ] && { $d dropbear -p 0.0.0.0:22 $_ssh_flags -K 300 -R; break; }

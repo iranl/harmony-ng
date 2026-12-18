@@ -2,10 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const fr: InstallerCatalog = {
   start: {
-    title: 'Installer Harmony-NG sur un Hub',
+    title: 'Que voulez-vous installer ?',
     intro:
-      'Harmony-NG remplace le logiciel d’un Logitech Harmony Hub. Le firmware d’origine est sauvegardé et vérifié avant l’installation de Harmony-NG.',
-    needs: 'Ce qu’il vous faut',
+      'Harmony-NG remplace le logiciel du Logitech Harmony Hub et de ses télécommandes à écran. Les fichiers d’origine sont sauvegardés et vérifiés avant l’installation de Harmony-NG.',
     need_link: 'Un câble USB de données, ou le Hub sur le même réseau que cet ordinateur',
     need_wifi: 'Le nom et le mot de passe du réseau Wi-Fi que le Hub doit rejoindre',
     need_power: 'Le Hub branché pendant toute l’installation',
@@ -25,6 +24,22 @@ const fr: InstallerCatalog = {
     fresh_hint:
       'Laisse hors de Harmony-NG la configuration Logitech de l’ancien propriétaire. À choisir avant la première installation : impossible de revenir en arrière depuis cette application.',
     stopped: 'L’installation a été arrêtée.',
+    network: 'Hubs sur votre réseau',
+    searching: 'Recherche des Hubs sur votre réseau…',
+    none_found: 'Aucun Hub n’a répondu sur votre réseau.',
+    search_again: 'Chercher à nouveau',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Firmware d’origine · {address}',
+    hub_stock_version: 'Firmware d’origine {version} · {address}',
+    update: 'Mettre à jour par le réseau',
+    update_hub: 'Mettre à jour {name} par le réseau',
+    install: 'Installer',
+    install_hub: 'Installer Harmony-NG sur {name}',
+    usb: 'Un Hub en USB',
+    remote: 'Une télécommande',
+    remote_hint:
+      'Une Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home ou Touch, aussi pour un Hub installé avant',
   },
   steps: {
     label: 'Étapes de l’installation',
@@ -35,6 +50,15 @@ const fr: InstallerCatalog = {
     deploy: 'Installer Harmony-NG',
     kernel6: 'Système Linux 6.18',
     verify: 'Vérifier le Hub',
+  },
+  steps_remote: {
+    detect: 'Trouver la télécommande',
+    root: 'Ouvrir la télécommande',
+    backup: 'Sauvegarder les fichiers d’origine',
+    kernel6: 'Système Linux 6.18',
+    deploy: 'Installer l’interface de la télécommande',
+    verify: 'Vérifier la télécommande',
+    network: 'Réseau USB',
   },
   status: {
     waiting: 'En attente',
@@ -55,6 +79,7 @@ const fr: InstallerCatalog = {
       'Arrêt en cours. Sous Windows, l’étape en cours est arrêtée tout de suite, sans faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
     stopping_quit_kill:
       'Arrêt en cours, puis l’application se ferme. Sous Windows, l’étape en cours est arrêtée tout de suite, sans faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
+    writing_remote: 'La télécommande est en cours d’écriture : laissez-la sur son câble USB.',
   },
   prompt: {
     submit: 'Continuer',
@@ -70,6 +95,10 @@ const fr: InstallerCatalog = {
       'Le Hub est en cours d’écriture. Sous Windows, arrêter met fin tout de suite à l’étape en cours, sans faire le ménage : le Hub peut rester à moitié installé, sans Harmony-NG en marche, jusqu’à ce que vous recommenciez. L’écriture du système Linux 6.18 n’est jamais interrompue. La sauvegarde du firmware d’origine est conservée.',
     confirm: 'Arrêter',
     keep: 'Continuer l’installation',
+    message_remote:
+      'La télécommande est en cours d’écriture. Arrêter maintenant peut la laisser à moitié installée : recommencez pour terminer. La sauvegarde de ses fichiers d’origine est conservée.',
+    message_kill_remote:
+      'La télécommande est en cours d’écriture. Sous Windows, arrêter termine l’étape en cours immédiatement, sans nettoyage : la télécommande peut rester à moitié installée jusqu’à ce que vous recommenciez. L’écriture du système Linux 6.18 n’est jamais interrompue. La sauvegarde de ses fichiers d’origine est conservée.',
   },
   done: {
     title: 'Harmony-NG est installé',
@@ -77,6 +106,43 @@ const fr: InstallerCatalog = {
     open_web_ui: 'Ouvrir l’interface web',
     backup: 'Sauvegarde du firmware d’origine',
     backup_hint: 'Gardez-la : elle remet le firmware d’origine sur le Hub.',
+    remote_hint:
+      'Harmony-NG fonctionne aussi sur les télécommandes Harmony à écran : installez-en une maintenant, ou plus tard depuis l’écran d’accueil.',
+    remote_title: 'Télécommande prête',
+    remote_backup: 'Sauvegarde des fichiers d’origine de la télécommande',
+    remote_backup_hint: 'Gardez-la : elle remet les fichiers d’origine sur la télécommande.',
+    another: 'Une autre télécommande',
+    another_hint:
+      'Une autre télécommande : débranchez celle-ci, branchez la suivante, puis installez-la.',
+    remote_ui: 'Interface de la télécommande (remote_ui)',
+    paired: 'Appairée avec le Hub',
+    unpaired: 'Pas encore appairée avec un Hub',
+    unpaired_hint:
+      'Sur la télécommande, ouvrez Settings > System > RF Pairing & Link > Start Pairing to Hub, puis cliquez sur Appairer dans l’application web du Hub (Réglages > Télécommandes) dans les 30 secondes.',
+    finish: 'Terminer',
+  },
+  remote: {
+    open: 'Installer une télécommande',
+    title: 'Branchez la télécommande',
+    intro:
+      'Pour les Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home et Touch. Une fois la télécommande branchée, l’installation enchaîne ses étapes dans cette fenêtre.',
+    before: 'Avant de commencer',
+    unplug_hub: 'Débranchez le câble USB du Hub de cet ordinateur',
+    plug_remote:
+      'Branchez la télécommande avec un câble USB de données, sur son port du bas (pas la base de charge)',
+    steps: 'Étapes',
+    root_hint:
+      'Une télécommande au firmware d’origine, une fois : donne l’accès à cet ordinateur et sauvegarde ses fichiers d’origine.',
+    kernel6_hint:
+      'Le système sur lequel tourne l’interface Harmony-NG : environ 20 minutes la première fois, avec la sauvegarde ; mis à jour à chaque nouvelle version.',
+    deploy_hint: 'L’interface de la télécommande, mise à jour à chaque nouvelle version.',
+    next_remote:
+      'Une autre télécommande : débranchez celle-ci, branchez la suivante et recommencez. À chaque nouvelle version de Harmony-NG, réinstallez chaque télécommande : les étapes déjà faites sont sautées.',
+    no_answer:
+      'Une télécommande installée avec une version plus ancienne peut ne pas répondre une fois rebranchée : redémarrez-la avec le câble USB branché, puis recommencez.',
+    guide: 'Guide des télécommandes',
+    start: 'Installer sur cette télécommande',
+    stopped: 'L’installation de la télécommande a été arrêtée.',
   },
   failed: {
     title: 'L’installation s’est arrêtée',
@@ -121,6 +187,243 @@ const fr: InstallerCatalog = {
     busy: 'Une installation est déjà en cours.',
     spawn: 'L’installateur n’a pas pu démarrer : {detail}',
     unknown: 'Un problème est survenu : {detail}',
+  },
+  script: {
+    detect: {
+      looking: 'Recherche du Hub',
+      ssh_system: 'Le Hub à {ip} répond en SSH (système Linux 6.18)',
+      ssh_ng3: 'Le Hub à {ip} répond en SSH (noyau d’origine, Harmony-NG 3.x)',
+      ssh_rooted: 'Le Hub à {ip} répond en SSH (firmware d’origine, déjà ouvert)',
+      lan: 'Hub sur le réseau à {ip} (pas encore ouvert)',
+      usb: 'Hub en USB',
+      usb_ng: 'Hub en USB avec Harmony-NG ; root ne se connecte pas encore en SSH à {ip}',
+      searching: 'Recherche des Hubs sur le réseau',
+      remote_looking: 'Recherche de la télécommande sur USB',
+      remote_ssh_stock: 'La télécommande répond en SSH (noyau d’origine, déjà ouverte)',
+      remote_ssh_system: 'La télécommande répond en SSH (système Linux 6.18)',
+      remote_hid: '{model} sur USB, firmware d’origine {version}',
+      remote_http: 'Télécommande sur son réseau USB, au firmware d’origine (pas encore ouverte)',
+      remote_network: 'Télécommande sur USB ; son réseau USB ne répond pas encore',
+    },
+    network: {
+      remote_after_root: 'Le réseau USB de la télécommande arrive une fois celle-ci ouverte',
+      remote_up: 'La télécommande répond à {ip}',
+      remote_waiting: 'Attente du réseau USB de la télécommande',
+      remote_driver: 'Windows a besoin du pilote réseau USB de la télécommande',
+    },
+    wifi: {
+      rooted: 'Le Hub est déjà ouvert',
+      on_network: 'Le Hub est déjà sur le réseau',
+      harmony_ng: 'Harmony-NG fonctionne déjà sur le Hub',
+      settings: 'Réglages Wi-Fi',
+      kept: 'Le Hub garde son Wi-Fi (l’étape suivante vérifie qu’il est connecté)',
+      set: 'L’étape suivante envoie les réglages de « {ssid} » par USB',
+    },
+    root: {
+      ssh_works: 'L’accès root en SSH fonctionne déjà',
+      rooting: 'Ouverture du Hub (accès SSH, sauvegarde du firmware d’origine)',
+      usb_key: 'Installation de votre clé SSH par USB',
+      done: 'L’accès root en SSH fonctionne à {ip}',
+      remote_rooting:
+        'Ouverture de la télécommande (accès SSH, sauvegarde de ses fichiers d’origine)',
+    },
+    backup: {
+      ng3: 'Le Hub n’a plus le firmware d’origine : Harmony-NG est installé',
+      system: 'Le Hub n’a plus le firmware d’origine : il tourne sous le système Linux 6.18',
+      earlier: 'Prise auparavant : {path}',
+      saving: 'Sauvegarde de /cache et /data',
+      saved: 'Enregistrée et vérifiée : {path}',
+      remote_system: 'La télécommande tourne déjà sous le système Linux 6.18',
+      remote_saving: 'Sauvegarde de /data, /opt/luadraws et /etc de la télécommande',
+    },
+    kernel6: {
+      kept: 'Le Hub garde son système Linux 6.18',
+      switching: 'Passage au système Linux 6.18',
+      updating: 'Mise à jour du système Linux 6.18',
+      unchanged: 'Le Hub a déjà ce noyau et ce système de fichiers racine',
+      done: 'Le Hub tourne sous le système Linux 6.18',
+      remote_kept: 'La télécommande garde son système Linux 6.18',
+      remote_preparing: 'Installation de ce dont le passage a besoin sur le noyau d’origine',
+      remote_done: 'La télécommande tourne sous le système Linux 6.18',
+    },
+    deploy: {
+      deploying: 'Installation de Harmony-NG',
+      done: 'Harmony-NG installé',
+    },
+    verify: {
+      checking: 'Vérification des services et de l’interface web',
+      done: 'Les services tournent et l’interface web répond',
+      remote_checking: 'Vérification que l’interface de la télécommande tourne',
+      remote_paired:
+        'L’interface de la télécommande {version} tourne ; la télécommande est appairée avec un Hub',
+      remote_unpaired:
+        'L’interface de la télécommande {version} tourne ; la télécommande n’est pas encore appairée avec un Hub',
+    },
+    prompt: {
+      host_key:
+        'La clé d’hôte SSH de {ip} a changé (Hub rouvert, réinitialisé ou remplacé ?). Oublier l’ancienne clé et faire confiance à la nouvelle ?',
+      hub_ip: 'L’adresse IP du Hub sur votre réseau',
+      method: 'Comment le Hub est-il connecté ?',
+      method_usb: 'Câble USB (Harmony Hub)',
+      method_lan: 'Réseau seulement (Harmony Pro 2400, ou un Hub que l’USB ne voit pas)',
+      wifi_setup:
+        'Régler le Wi-Fi du Hub maintenant ? (Non : il est déjà sur votre réseau 2,4 GHz)',
+      wifi_ssid: 'Nom du réseau Wi-Fi (2,4 GHz)',
+      wifi_ssid_empty: 'Le nom du réseau ne peut pas être vide. Nom du réseau Wi-Fi (2,4 GHz)',
+      wifi_password: 'Mot de passe Wi-Fi de « {ssid} »',
+      root_wifi_ssid: 'Nom du réseau Wi-Fi (2,4 GHz)',
+      root_wifi_password: 'Mot de passe Wi-Fi de « {ssid} »',
+      battery:
+        'Le Hub est-il alimenté par une source sur batterie (batterie externe, ordinateur portable) ? Une coupure de courant pendant l’écriture du noyau peut le rendre inutilisable.',
+      battery_stock:
+        'Le Hub est-il alimenté par une source sur batterie (batterie externe, ordinateur portable) ? Une coupure de courant pendant l’écriture du noyau peut le rendre inutilisable. Tout le contenu de /cache est effacé (le système Linux 6.18 en crée un nouveau ; l’installation remet ensuite les fichiers de Harmony-NG).',
+      battery_old_layout:
+        'Le Hub est-il alimenté par une source sur batterie (batterie externe, ordinateur portable) ? Une coupure de courant pendant l’écriture du noyau peut le rendre inutilisable. Tout le contenu de /cache sauf les indicateurs de démarrage est effacé (l’installation remet ensuite les fichiers de Harmony-NG).',
+      firmware_update:
+        'Le firmware n’est pas le plus récent. Télécharger et installer d’abord le dernier firmware officiel ({version}) ?',
+      icons:
+        '{file} est introuvable. Le créer maintenant (environ 1 350 icônes d’appareils et d’activités, depuis une sauvegarde de télécommande sur cet ordinateur s’il y en a une, sinon depuis le firmware de télécommande de Logitech) ?',
+      fallback_wifi_ssid:
+        'Nom du réseau Wi-Fi de secours (laisser vide pour passer, Ethernet seulement)',
+      fallback_wifi_password: 'Mot de passe Wi-Fi de secours (vide pour un réseau ouvert)',
+      method_update: 'Mettre à jour {name} à {address} par le réseau (Harmony-NG)',
+      method_install: 'Installer sur {name} à {address} (firmware d’origine)',
+      remote_driver:
+        'Installer maintenant le pilote réseau USB de la télécommande ? Windows demande les droits d’administrateur.',
+      remote_switch:
+        'La télécommande redémarre sur le système Linux 6.18. Gardez-la chargée et sur son câble USB jusqu’à son retour (environ 20 minutes avec sa sauvegarde). Continuer ?',
+    },
+    error: {
+      host_key_changed: 'La clé d’hôte SSH de {ip} a changé.',
+      unknown_kernel: '{ip} tourne sous le noyau {release} : ce n’est pas un Harmony Hub.',
+      no_address: 'Aucune adresse de Hub n’a été donnée.',
+      root_failed:
+        'L’ouverture du Hub s’est arrêtée (code de sortie {status}) ; voir le journal de débogage.',
+      no_ssh: 'Le Hub a été ouvert, mais root ne se connecte pas en SSH à {ip}.',
+      no_ssh_usb_key:
+        'La clé SSH a été installée par USB, mais root ne se connecte pas en SSH à {ip}.',
+      usb_network:
+        'Le Hub en USB fait tourner Harmony-NG, mais SSH ne répond ni sur son réseau USB ({ip}) ni en Wi-Fi.',
+      ssh_key: 'Aucune clé SSH à installer par USB : {error}',
+      usb_key_failed:
+        'Le Hub n’a accepté aucune clé SSH par USB (code de sortie {status}) ; voir le journal de débogage.',
+      backup_failed:
+        'Aucune sauvegarde vérifiée du firmware d’origine : plus rien n’est écrit sur le Hub.',
+      kernel6_required:
+        'Ce Harmony-NG a besoin du système Linux 6.18 ; le Hub tourne sous le noyau d’origine.',
+      kernel6_failed:
+        'L’écriture du système Linux 6.18 s’est arrêtée (code de sortie {status}) ; voir le journal de débogage.',
+      deploy_missing: 'deploy_hub.py est introuvable à côté de l’installateur.',
+      deploy_failed:
+        'L’installation de Harmony-NG s’est arrêtée (code de sortie {status}) ; voir le journal de débogage.',
+      verify_ssh: 'La connexion SSH à {ip} a échoué : les services n’ont pas pu être vérifiés.',
+      verify_daemon: 'hub_daemon ne tourne pas sur le Hub.',
+      verify_web: 'L’interface web ne répond pas sur {ip}:{port}.',
+      internal: 'Erreur inattendue : {error}',
+      no_ssh_client: 'Le client OpenSSH est introuvable ({missing}).',
+      known_hosts: 'Le fichier known_hosts de SSH est inutilisable : {problem}',
+      cancelled: 'Annulé : rien de plus n’a été fait.',
+      cancelled_stop: 'Annulé : {stop}.',
+      interrupted: 'Interrompu.',
+      interrupted_stop: 'Interrompu : {stop}.',
+      interrupted_step: 'Interrompu',
+      ng_no_ssh:
+        '{name} à {ip} a Harmony-NG, mais root ne se connecte pas en SSH depuis cet ordinateur.',
+      remote_unknown_kernel:
+        'L’appareil à l’adresse {ip} tourne sous le noyau {release} : ce n’est pas une télécommande Harmony.',
+      remote_tool_missing: '{tool} est introuvable à côté de l’installateur.',
+      remote_driver: 'Le réseau USB de la télécommande n’a pas de pilote sur cet ordinateur.',
+      remote_no_ssh:
+        'La télécommande répond en SSH, mais root ne se connecte pas avec la clé de cet ordinateur.',
+      remote_no_answer:
+        'Le réseau USB de la télécommande est là, mais la télécommande ne répond pas à {ip}.',
+      remote_usb_access: '{details}',
+      remote_none: 'Aucune télécommande trouvée sur USB.',
+      remote_root_failed:
+        'L’ouverture de la télécommande s’est arrêtée (code de sortie {status}) ; voir le journal de débogage.',
+      remote_no_ssh_after_root:
+        'La télécommande a été ouverte, mais root ne se connecte pas en SSH à {ip}.',
+      remote_backup_failed:
+        'Pas de sauvegarde vérifiée de la télécommande : plus rien n’y est écrit.',
+      remote_kernel6_required:
+        'Ce Harmony-NG a besoin du système Linux 6.18 ; la télécommande tourne sous le noyau d’origine.',
+      remote_deploy_failed:
+        'L’installation de Harmony-NG sur la télécommande s’est arrêtée (code de sortie {status}) ; voir le journal de débogage.',
+      remote_kernel6_failed:
+        'L’écriture du système Linux 6.18 sur la télécommande s’est arrêtée (code de sortie {status}) ; voir le journal de débogage.',
+      remote_verify_ssh:
+        'La connexion SSH à la télécommande a échoué : son interface n’a pas pu être vérifiée.',
+      remote_verify_ui: 'L’interface de la télécommande (remote_ui) ne tourne pas.',
+      remote_verify_version: 'L’interface de la télécommande n’est pas celle de cette version.',
+      remote_hub_on_usb: 'Un Harmony Hub est sur USB, pas une télécommande.',
+    },
+    hint: {
+      host_key_changed:
+        'Vérifiez que {ip} est bien votre Hub, puis relancez l’installation et acceptez la nouvelle clé.',
+      check_address: 'Vérifiez l’adresse du Hub.',
+      enter_address: 'Saisissez l’adresse du Hub.',
+      root_failed:
+        'Corrigez la cause indiquée dans le journal de débogage, puis relancez l’installation.',
+      no_ssh: 'Vérifiez que {ip} est bien l’adresse du Hub, puis relancez l’installation.',
+      usb_network:
+        'Débranchez le câble USB, rebranchez-le et attendez une minute : cet ordinateur doit créer une carte réseau pour le Hub (adresse 192.168.7.2). Relancez ensuite l’installation.',
+      ssh_key: 'Corrigez la clé indiquée, puis relancez l’installation.',
+      usb_key_failed:
+        'Si le journal de débogage indique que le Hub a déjà une clé, ou si le Hub est sous Harmony-NG 3.x (qui n’accepte aucune clé par USB), copiez la clé avec laquelle le Hub a été ouvert (les fichiers harmony_owner_ du dossier .ssh de l’ordinateur qui l’a ouvert) dans le dossier .ssh de cet ordinateur, puis relancez l’installation.',
+      backup_failed:
+        'Corrigez la cause indiquée dans le journal de débogage, puis relancez l’installation.',
+      kernel6_required: 'Relancez l’installation avec le système Linux 6.18.',
+      deploy_missing: 'Utilisez l’installateur d’une version complète.',
+      verify_ssh: 'Attendez que le Hub revienne, puis ouvrez l’interface web dans un navigateur.',
+      verify_daemon: 'Consultez /tmp/harmony-init.log sur le Hub.',
+      verify_web:
+        'Attendez une minute et ouvrez-la dans un navigateur ; consultez /tmp/harmony-init.log sur le Hub.',
+      kernel_write:
+        'Lisez les dernières lignes du journal de débogage : si elles disent que l’écriture du noyau a échoué, ne redémarrez pas le Hub et relancez l’installation tout de suite.',
+      resume: 'Relancez l’installation : elle vérifie le Hub et saute les étapes déjà faites.',
+      run_again: 'Relancez l’installation.',
+      no_ssh_client:
+        'Installez le client OpenSSH (Windows : Paramètres > Fonctionnalités facultatives > Client OpenSSH), puis relancez l’installation.',
+      known_hosts: 'Corrigez le propriétaire du fichier indiqué.',
+      ng_no_ssh:
+        'Lancez l’installation sur l’ordinateur qui a installé Harmony-NG sur ce Hub : il a la clé SSH du Hub. Si le Hub vient de redémarrer, attendez une minute et réessayez.',
+      remote_kernel_write:
+        'Lisez les dernières lignes du journal de débogage : si elles disent que l’écriture du noyau a échoué, ne redémarrez pas la télécommande et relancez l’installation tout de suite.',
+      remote_resume:
+        'Relancez l’installation : elle vérifie la télécommande et saute les étapes déjà faites.',
+      remote_driver:
+        'Installez le pilote (Windows demande les droits d’administrateur), puis relancez l’installation.',
+      remote_no_ssh:
+        'Lancez l’installation sur l’ordinateur qui a ouvert cette télécommande : il a sa clé SSH.',
+      remote_no_answer:
+        'Redémarrez la télécommande avec le câble USB branché (une télécommande installée avec une version plus ancienne peut ne donner aucune adresse à cet ordinateur jusque-là), puis relancez l’installation.',
+      remote_no_answer_windows:
+        'Redémarrez la télécommande avec le câble USB branché (une télécommande installée avec une version plus ancienne peut ne donner aucune adresse à cet ordinateur jusque-là), puis relancez l’installation. Si elle ne répond toujours pas, réinstallez le pilote réseau USB de la télécommande (tools/setup_remote_driver.ps1, en administrateur) : il donne une adresse à l’adaptateur.',
+      remote_usb_access:
+        'Donnez à cet ordinateur l’accès à la télécommande (sous Linux, la règle udev du guide de la télécommande), puis relancez l’installation.',
+      remote_plug:
+        'Branchez la télécommande avec un câble USB de données sur son port du bas (pas la base de charge), allumez-la, puis relancez l’installation.',
+      remote_restart:
+        'Redémarrez la télécommande avec le câble USB branché, puis relancez l’installation.',
+      remote_hub_on_usb:
+        'Débranchez le câble USB du Hub, branchez la télécommande avec un câble USB de données sur son port du bas, puis relancez l’installation.',
+    },
+    stop: {
+      killed: '{tool} a été arrêté net au milieu de son étape',
+      killed_restarted:
+        '{tool} a été arrêté net au milieu de son étape ; les services du Hub ont été redémarrés',
+      killed_not_restarted:
+        '{tool} a été arrêté net au milieu de son étape ; les services du Hub n’ont pas pu être redémarrés : lancez /data/harmony/init.sh start sur {ip}',
+      ended: '{tool} a été arrêté au milieu de son étape et l’a terminée',
+      timeout:
+        '{tool} n’a pas terminé son étape en {seconds} s et a été arrêté net : le Hub peut être à moitié installé',
+      killed_half:
+        '{tool} a été arrêté net au milieu de son étape : le Hub peut être à moitié installé',
+      remote_timeout:
+        '{tool} n’a pas terminé son étape en {seconds} s et a été arrêté : la télécommande peut être à moitié installée',
+      remote_killed_half:
+        '{tool} a été arrêté au milieu de son étape : la télécommande peut être à moitié installée',
+    },
   },
 };
 

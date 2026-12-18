@@ -1,0 +1,27 @@
+{
+  "keywords": {
+    "set": "phosphor-regular",
+    "map": "phosphor",
+    "color": "#F2F4F8",
+    "brands": {
+      "sonos": [
+        "custom",
+        "sonos-regular"
+      ],
+      "roku": [
+        "custom",
+        "roku-regular"
+      ]
+    }
+  },
+  "glyphs": {
+    "color": "#FFFFFF",
+    "icons": {
+      "home/power_icon.png": [
+        "phosphor-regular",
+        "power",
+        32
+      ]
+    }
+  }
+}

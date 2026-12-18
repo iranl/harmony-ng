@@ -1,33 +1,38 @@
 /**
- * The state of the installer window: which screen shows, the steps, the prompt waiting for an
- * answer and how the last run ended. It turns the backend's outputs into that state and the
- * user's actions into backend calls.
+ * The state of the installer window: which screen shows, the device being installed (a Hub or a
+ * screen remote), the steps, the prompt waiting for an answer and how the last run ended. It turns
+ * the backend's outputs into that state and the user's actions into backend calls.
  */
 import {
-  STEP_IDS,
+  DEVICE_STEPS,
   type Backend,
   type CommandError,
+  type Device,
   type FailureCode,
+  type FoundHub,
   type LogEvent,
   type Output,
   type PromptEvent,
   type Reply,
   type ResultError,
   type ResultEvent,
+  type ScriptText,
   type Setup,
+  type StartOptions,
   type StepEvent,
   type StepId,
   isCommandError,
 } from './backend';
 
-export type Screen = 'start' | 'run' | 'done' | 'failed';
+/** `remote`: what to plug in before a remote is installed; the other screens serve both devices. */
+export type Screen = 'start' | 'remote' | 'run' | 'done' | 'failed';
 export type StepState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
 
 export interface StepView {
   id: StepId;
   state: StepState;
-  /** The installer's last message for the step. */
-  message: string;
+  /** The installer's last message for the step, until it sends one. */
+  text: ScriptText | null;
   /** 0 to 100 while the installer reports it. */
   percent: number | null;
 }
@@ -48,8 +53,19 @@ export interface LogEntry extends Omit<LogEvent, 'type'> {
 export const LOG_LINES = 5000;
 
 /**
- * The steps that write to the Hub: stopping during one asks first. `root` writes the Wi-Fi
- * settings and the root access, and may flash Logitech's latest firmware.
+ * A Hub run's `detect` that found the Hub on USB: the stock root over USB, or Harmony-NG on USB (the
+ * Hub's USB network, 192.168.7.1, also where root already logs in).
+ */
+const HUB_ON_USB_KEYS = ['detect.usb', 'detect.usb_ng'];
+const HUB_USB_NETWORK = '192.168.7.1';
+
+/** The remote guide, for what the window does not say. */
+export const REMOTE_GUIDE =
+  'https://github.com/iranl/harmony-ng/blob/main/docs/FIRST_INSTALL_REMOTE.md';
+
+/**
+ * The steps that write to the device: stopping during one asks first. `root` writes the root access
+ * (and on a Hub the Wi-Fi settings), and may flash Logitech's latest firmware.
  */
 const WRITE_STEPS: readonly StepId[] = ['root', 'kernel6', 'deploy'];
 
@@ -64,8 +80,8 @@ const STEP_STATES: Record<StepEvent['status'], StepState> = {
   failed: 'failed',
 };
 
-function waitingSteps(): StepView[] {
-  return STEP_IDS.map((id) => ({ id, state: 'waiting', message: '', percent: null }));
+function waitingSteps(device: Device): StepView[] {
+  return DEVICE_STEPS[device].map((id) => ({ id, state: 'waiting', text: null, percent: null }));
 }
 
 /** A backend call's failure as a {@link CommandError}; anything else becomes `unknown`. */
@@ -77,10 +93,15 @@ export function actionError(error: unknown): ActionError {
 
 export class Install {
   screen = $state<Screen>('start');
+  /** The device of the last run, or of the screen that starts the next one. */
+  device = $state<Device>('hub');
   setup = $state<Setup | null>(null);
-  /** The install_hub.py to run: the one next to the app, or the one the user picked. */
+  /**
+   * The install_hub.py to run: the one next to the app, or the one the user picked. A remote is
+   * installed by the install_remote.py of its bundle.
+   */
   script = $state<string | null>(null);
-  steps = $state<StepView[]>(waitingSteps());
+  steps = $state<StepView[]>(waitingSteps('hub'));
   prompt = $state<PromptEvent | null>(null);
   /** Why the prompt's last answer was not sent. */
   promptError = $state<ActionError | null>(null);
@@ -109,6 +130,15 @@ export class Install {
   stoppingAtOnce = $state(false);
   /** The installer's log lines of the current run, oldest first. */
   log = $state.raw<LogEntry[]>([]);
+  /** The Hubs the last search of the network found; null before one has ended. */
+  hubs = $state.raw<FoundHub[] | null>(null);
+  /** A search of the network is under way. */
+  searching = $state(false);
+  /**
+   * A Hub is on USB, which the cable screen says to unplug: a Hub this window installed over USB, or
+   * one install_remote.py --usb-state sees there when the cable screen opens.
+   */
+  hubOnUsb = $state(false);
   /** What the open "Stop the install?" dialog does when confirmed. */
   #stopAction: StopAction | null = null;
   /**
@@ -117,6 +147,10 @@ export class Install {
    */
   #hubAddress = $state<string | null>(null);
   #nextLogId = 0;
+  /** The last Hub run found the Hub on USB. */
+  #hubInstalledOverUsb = false;
+  /** The latest search: an earlier one that ends after it is not shown. */
+  #search = 0;
 
   readonly running = $derived(this.screen === 'run');
   readonly writingHub = $derived(
@@ -152,6 +186,7 @@ export class Install {
   async load(): Promise<void> {
     this.setup = await this.#backend.setup();
     this.script ??= this.setup.script;
+    void this.discover();
   }
 
   async chooseScript(): Promise<void> {
@@ -159,19 +194,78 @@ export class Install {
     if (path !== null) {
       this.script = path;
       this.scriptPicked = true;
+      void this.discover();
     }
   }
 
   /**
-   * Starts a run, or runs again after a failure. The address an earlier result named is given to
-   * the installer, which inspects the Hub there and skips what is done if it answers.
+   * Looks for the Hubs on the network with the script, which needs Python: the start screen offers
+   * each one. A search that fails finds none, and the install starts as before (USB, or an address).
    */
-  async start(): Promise<void> {
+  async discover(): Promise<void> {
+    if (this.script === null || this.setup?.python.status !== 'found') return;
+    const search = ++this.#search;
+    this.searching = true;
+    let hubs: FoundHub[] = [];
+    try {
+      hubs = await this.#backend.discover(this.script);
+    } catch {
+      // Nothing to show: the search is a shortcut, the usual ways to start stay.
+    }
+    if (search !== this.#search) return;
+    this.hubs = hubs;
+    this.searching = false;
+  }
+
+  /**
+   * Starts a Hub's run. The installer is given `hubIp`: a Hub found on the network, else the
+   * address an earlier result named. It inspects the Hub there and skips what is done if it answers.
+   */
+  async start(hubIp: string | null = this.#hubAddress): Promise<void> {
+    await this.#run({ device: 'hub', hubIp, startFresh: this.startFresh });
+  }
+
+  /** Starts a remote's run: install_remote.py finds the remote on USB and skips what is done. */
+  async startRemote(): Promise<void> {
+    await this.#run({ device: 'remote' });
+  }
+
+  /** Runs the last device's installer again, after a failure. */
+  async retry(): Promise<void> {
+    await (this.device === 'remote' ? this.startRemote() : this.start());
+  }
+
+  /** The cable screen: what to plug in (and to unplug: a Hub on USB), then the remote's run. */
+  async showRemote(): Promise<void> {
+    this.device = 'remote';
+    this.stopped = false;
+    this.startError = null;
+    this.screen = 'remote';
+    this.hubOnUsb = this.#hubInstalledOverUsb;
+    if (this.script === null || this.setup?.python.status !== 'found') return;
+    try {
+      const seen = await this.#backend.usbState(this.script);
+      this.hubOnUsb = this.#hubInstalledOverUsb || seen;
+    } catch {
+      // Nothing seen: the line shows for a Hub installed over USB only.
+    }
+  }
+
+  /** Back to the start screen, for the Hub. */
+  showStart(): void {
+    this.device = 'hub';
+    this.stopped = false;
+    this.startError = null;
+    this.screen = 'start';
+  }
+
+  async #run(options: StartOptions): Promise<void> {
     if (!this.canStart || this.script === null) return;
     this.starting = true;
     this.startError = null;
+    this.device = options.device;
     // Reset before starting: the first outputs can come before the start call returns.
-    this.steps = waitingSteps();
+    this.steps = waitingSteps(options.device);
     this.log = [];
     this.result = null;
     this.failure = null;
@@ -180,11 +274,10 @@ export class Install {
     this.stopping = null;
     this.screen = 'run';
     try {
-      const options = { hubIp: this.#hubAddress, startFresh: this.startFresh };
       await this.#backend.start(this.script, options, (output) => this.receive(output));
     } catch (error) {
       this.startError = actionError(error);
-      this.screen = 'start';
+      this.screen = this.#startScreen;
     } finally {
       this.starting = false;
     }
@@ -208,12 +301,16 @@ export class Install {
     const event = output.event;
     switch (event.type) {
       case 'step':
+        if (this.device === 'hub' && event.id === 'detect' && event.status === 'done') {
+          this.#hubInstalledOverUsb =
+            HUB_ON_USB_KEYS.includes(event.key ?? '') || event.params?.ip === HUB_USB_NETWORK;
+        }
         this.steps = this.steps.map((step) =>
           step.id === event.id
             ? {
                 id: step.id,
                 state: STEP_STATES[event.status],
-                message: event.message,
+                text: { message: event.message, key: event.key, params: event.params },
                 // The backend refuses a percentage on any status but progress.
                 percent: event.percent ?? null,
               }
@@ -343,8 +440,17 @@ export class Install {
     if (url) await this.#backend.openUrl(url);
   }
 
+  async openRemoteGuide(): Promise<void> {
+    await this.#backend.openUrl(REMOTE_GUIDE);
+  }
+
+  /** The screen a run of the current device starts from, and goes back to when stopped. */
+  get #startScreen(): Screen {
+    return this.device === 'remote' ? 'remote' : 'start';
+  }
+
   #stopped(): void {
-    this.#end('start');
+    this.#end(this.#startScreen);
     this.stopped = true;
   }
 

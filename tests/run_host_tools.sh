@@ -72,6 +72,8 @@ python3 "$SCRIPT_DIR/test_migrate_keep_transport.py"
 # tools/migrate_hub_configs.py: remote maps written compact, one the Hub would not read stops it
 python3 "$SCRIPT_DIR/test_migrate_map_size.py"
 python3 "$SCRIPT_DIR/test_root_hub_lan.py"
+# tools/hub_discovery.py: the Hubs on the network (mDNS, SSDP) against loopback responders
+python3 "$SCRIPT_DIR/test_hub_discovery.py"
 # tools/install_hub.py: the one-command install against a fake Hub (steps, resume, order, JSON events)
 python3 "$SCRIPT_DIR/test_install_hub.py"
 # The release bundles (release.yml packaging step, fake build outputs): tools, documents, links

@@ -312,7 +312,14 @@ extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
 extern bool g_physical_nav_enabled;
 extern bool g_cap_buttons_enabled;
+/* Local interface preference; never changes RF command mappings. */
 extern bool g_home_key_activities;
+extern bool g_original_home_activities;
+
+/* Switching interfaces keeps each Home destination, including its own default. */
+static inline bool home_opens_activities(void) {
+    return g_theme.footer_navigation ? g_original_home_activities : g_home_key_activities;
+}
 extern int g_haptic_ms;
 extern int g_touch_sensitivity;
 extern uint64_t g_last_switch_completed_ms;
@@ -344,6 +351,10 @@ extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
 extern int g_confirm_pending_idx;
 extern uint64_t g_confirm_pending_deadline_ms;
+/* Outside the RF code space so OK cannot resolve this as a physical key. */
+enum { CONFIRM_TILE_OFF = -1 };
+bool power_tile_pending(uint64_t now);
+void power_tile_arm(uint64_t deadline);
 extern int g_confirm_pending_rf_code;
 extern uint64_t g_confirm_pending_rf_deadline_ms;
 extern uint8_t g_confirm_pending_btn_ctype;

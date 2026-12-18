@@ -301,6 +301,8 @@ export default {
     "control": "Fernbedienung",
     "copy_button_mappings": "Tastenbelegungen kopieren",
     "copy_mappings": "Belegungen kopieren",
+    "setup_empty_map": "Keine Tasten zugewiesen. Sie können Tasten aus einem anderen Slot kopieren.",
+    "empty_map_source": "Dieser Slot enthält keine Tasten. Es wurde nichts kopiert.",
     "copy_mappings_btn": "📋 Belegungen kopieren",
     "copy_mappings_confirm": "Alle Tastenbelegungen für Aktivitäten und Geräte von Slot {other} nach Slot {cur} kopieren? Vorhandene Belegungen auf Slot {cur} werden überschrieben.",
     "copy_token_once_warn": "Kopieren Sie dieses Token jetzt. Sie können es später nicht mehr einsehen!",

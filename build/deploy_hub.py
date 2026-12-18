@@ -13,16 +13,19 @@ import argparse
 import base64
 import getpass
 import hashlib
+import io
 import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
+from collections.abc import Iterable
 
 # Shared SSH host key policy: tools/ssh_hostkeys.py (tools/ next to this script in a release bundle)
 for _hk_dir in (pathlib.Path(__file__).resolve().parent, pathlib.Path(__file__).resolve().parent / "tools",
@@ -36,6 +39,10 @@ import ssh_hostkeys  # noqa: E402
 # The new app's folder under the web root, served at /app/ (build_webui.APP_WWW; a release bundle
 # has no build_webui.py)
 APP_WWW = "app"
+# The web root on the Hub, and the folder the web UI is unpacked in before its files are moved
+# there: on the same file system (/cache), so each move is a rename, and outside the served folder
+WWW_ROOT = "/cache/www"
+WWW_STAGE = "/cache/.www-stage"
 # The web UI's folders on the Hub, under /cache/www: their files' hashes are read before the upload
 # and the folders are made readable after it
 WWW_DIRS = ("", "assets", "assets/themes", APP_WWW, f"{APP_WWW}/assets")
@@ -43,7 +50,69 @@ WWW_DIRS = ("", "assets", "assets/themes", APP_WWW, f"{APP_WWW}/assets")
 
 def www_dir_paths(suffix: str = "") -> str:
     """The Hub's web UI folders (WWW_DIRS) as shell words, each followed by suffix"""
-    return " ".join(f"/cache/www/{d}".rstrip("/") + suffix for d in WWW_DIRS)
+    return " ".join(f"{WWW_ROOT}/{d}".rstrip("/") + suffix for d in WWW_DIRS)
+
+
+# Room kept free on the Hub's flash beyond the files an upload writes
+FLASH_HEADROOM_KB = 32
+# The BusyBox this tool deploys (bin/busybox)
+HUB_BUSYBOX = "/cache/bin/busybox"
+
+
+def df_cmd(folder: str) -> str:
+    """Shell printing "<free KB> <total KB>" of folder's file system, nothing when df fails: the
+    Hub's BusyBox df, the one staged in RAM, then the system's (parse_space_reply reads it)"""
+    return (f"({HUB_BUSYBOX} df -k '{folder}' 2>/dev/null || /tmp/busybox df -k '{folder}' 2>/dev/null || "
+            f"df -k '{folder}' 2>/dev/null) | awk 'END {{ if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }}'")
+
+
+def is_webui_page(rel: str) -> bool:
+    """rel (relative to the web root) is the legacy UI's page or the new app's (index.html*): each
+    names a bundle that must be on the Hub before it"""
+    folder, _, name = rel.rpartition("/")
+    return folder in ("", APP_WWW) and name.startswith("index.html")
+
+
+def obsolete_webui_assets(remote_paths: Iterable[str], local_rels: set[str]) -> list[str]:
+    """The Hub's web UI assets (the files of assets/ and app/assets/, not their subfolders) that the
+    web UI being deployed, whose files relative to the web root are local_rels, no longer has"""
+    folders = {f"{WWW_ROOT}/assets", f"{WWW_ROOT}/{APP_WWW}/assets"}
+    return sorted(p for p in remote_paths
+                  if p.rpartition("/")[0] in folders and p[len(WWW_ROOT) + 1:] not in local_rels)
+
+
+def webui_moves_script(rels: list[str], obsolete: list[str]) -> str:
+    """The shell the Hub runs in the stage folder once every file there (www/<rel>) passed its MD5
+    check: the files of each folder moved into the web root in one mv, the assets first and the
+    pages last, then the obsolete assets removed. The first failed move ends it (status 1): the
+    pages after it and the old assets stay, so each web UI keeps a page whose bundle is there."""
+    lines = []
+    for pages in (False, True):
+        folders: dict[str, list[str]] = {}
+        for rel in rels:
+            if is_webui_page(rel) == pages:
+                folders.setdefault(rel.rpartition("/")[0], []).append(shlex.quote(f"www/{rel}"))
+        for folder, staged in folders.items():
+            dst = shlex.quote(f"{WWW_ROOT}/{folder}".rstrip("/"))
+            files = " ".join(staged)
+            lines.append(f"mkdir -p {dst} && mv -f {files} {dst}/ || exit 1")
+    if obsolete:
+        lines.append(f"rm -f {' '.join(map(shlex.quote, obsolete))} || true")
+    return "".join(f"{line}\n" for line in lines)
+
+
+def webui_install_cmd() -> str:
+    """The Hub's side of the one-transfer web UI deploy: unpack the tar read from stdin (md5: the
+    MD5 list of the files, moves: webui_moves_script, www/: the files) into WWW_STAGE, check every
+    file, then run moves. Prints one status word: ok, or stage-failed, unpack-failed or
+    staged-mismatch (nothing moved: the stage is removed), or move-failed (webui_moves_script)."""
+    return (f"S='{WWW_STAGE}'; rm -rf \"$S\"; mkdir -p \"$S\" && cd \"$S\" || {{ echo stage-failed; exit; }}; "
+            # tar in the PATH (the 6.18 root file system), else the one of the BusyBox deployed
+            f"T=tar; command -v tar >/dev/null 2>&1 || T='{HUB_BUSYBOX} tar'; "
+            "if ! $T -xf - >/dev/null 2>&1; then cd /; rm -rf \"$S\"; echo unpack-failed; exit; fi; "
+            # an empty list (only obsolete assets to remove) has nothing to check
+            "if [ -s md5 ] && ! md5sum -c md5 >/dev/null 2>&1; then cd /; rm -rf \"$S\"; echo staged-mismatch; exit; fi; "
+            "sh moves >/dev/null 2>&1 && r=ok || r=move-failed; cd /; rm -rf \"$S\"; echo $r")
 
 
 def find_default_ssh_key() -> str | None:
@@ -370,7 +439,7 @@ class HubDeployer:
             return
         try:
             if ssh_hostkeys.record_host_key(self.hub_host, line):
-                print(f"[*] Recorded the Hub's Ed25519 host key in {ssh_hostkeys.known_hosts_file()}.")
+                print(f"[*] Recorded the Hub's Ed25519 host key in {ssh_hostkeys.known_hosts_file(self.hub_host)}.")
         except OSError as e:
             print(f"[!] Could not record the Hub's Ed25519 host key: {e}")
 
@@ -619,15 +688,12 @@ class HubDeployer:
         return True
 
     def deploy_webui_files(self) -> bool:
-        """Upload the web UI: the assets, then the page itself (index.html*), then the purge of the
-        old assets. With --webui-only the services keep running, and a page loaded during the
-        upload still finds the bundle its index.html names.
-
-        The page goes up only once every asset is there, and the old assets go only once the page
-        is there: a failed upload leaves the Hub with its whole old web UI. An asset refused for
-        room on /cache purges the old assets first and is tried once more (the room the old bundle
-        held, as before this order); after that the old page has no bundle until a deploy gets
-        through, and the output says so."""
+        """Upload the web UI, the legacy UI and the new app: the assets, then the pages
+        (index.html*), then the purge of the old assets. With --webui-only the services keep
+        running, and a page loaded during the upload still finds the bundle its index.html names.
+        The changed files go in one transfer (send_webui_archive), or file by file
+        (deploy_webui_per_file) when the Hub cannot take them that way. False when the web UI was
+        not deployed whole."""
         if not (self.www_dir / APP_WWW).is_dir():
             # the app comes whole with the web UI (update.sh's step E too): a web UI without it, an
             # older build or a failed app build, leaves no app older or newer than it at /app/
@@ -639,9 +705,111 @@ class HubDeployer:
         files = sorted(
             (pathlib.Path(root) / f for root, _, names in os.walk(self.www_dir) for f in names),
             key=lambda w: w.relative_to(self.www_dir).as_posix())
-        # the legacy UI's page and the new app's (www/app): each names the bundle uploaded first
-        is_page = lambda w: w.parent in (self.www_dir, self.www_dir / APP_WWW) and w.name.startswith("index.html")
-        remote = lambda w: f"/cache/www/{w.relative_to(self.www_dir).as_posix()}"
+        sent = self.send_webui_archive(files)
+        return self.deploy_webui_per_file(files) if sent is None else sent
+
+    def webui_changes(self, files: list[pathlib.Path]) -> list[tuple[pathlib.Path, str, str]]:
+        """(file, name relative to the web root, MD5) of the web UI files whose MD5 differs from
+        the Hub's copy (self.remote_hashes), or that the Hub has not"""
+        changes = []
+        for f in files:
+            rel, md5 = f.relative_to(self.www_dir).as_posix(), get_file_md5(f)
+            if self.remote_hashes.get(f"{WWW_ROOT}/{rel}") != md5:
+                changes.append((f, rel, md5))
+        return changes
+
+    # The Hub answered and nothing was moved: the files can still go one by one
+    WEBUI_UNPACK_FAILURES = ("stage-failed", "unpack-failed", "staged-mismatch")
+
+    def send_webui_archive(self, files: list[pathlib.Path]) -> bool | None:
+        """Send the changed web UI files in one tar, over one SSH connection, to webui_install_cmd:
+        unpacked into WWW_STAGE, checked, then moved into the web root, the pages last, and the
+        obsolete assets removed. A connection per file is what made the web UI the slowest step
+        (three per changed file). True when done (or nothing changed), False when it failed, None
+        when the Hub cannot take it this way and nothing was changed: too little room on /cache to
+        stage the files, or no tar, or a file that did not unpack whole."""
+        changes = self.webui_changes(files)
+        obsolete = obsolete_webui_assets(self.remote_hashes, {f.relative_to(self.www_dir).as_posix() for f in files})
+        if not changes and not obsolete:
+            print("    -> Web UI unchanged (MD5 match): nothing sent")
+            return True
+        size_kb = sum((f.stat().st_size + 1023) // 1024 for f, _, _ in changes)
+        summary = f"{len(changes)} changed files ({size_kb} KB) in one transfer, {len(obsolete)} obsolete assets to remove"
+        if self.dry_run:
+            for _, rel, _ in changes:
+                print(f"    -> Would upload {rel}")
+            for path in obsolete:
+                print(f"    -> Would purge obsolete asset: {path[len(WWW_ROOT) + 1:]}")
+            print(f"    [dry-run] would send {summary}")
+            return True
+        # a stage left by a cut connection goes first: its room counts
+        reply = self.run_ssh(f"rm -rf '{WWW_STAGE}'; a=$( {df_cmd(WWW_ROOT)} ); echo \"${{a:-unknown unknown}} 0\"")
+        if reply.returncode == self.SSH_FAILED:
+            print("    [-] Web UI: the Hub did not answer, nothing was sent: the Hub keeps its old web UI. "
+                  "Deploy again.", file=sys.stderr)
+            self.deploy_failures.append(f"{WWW_ROOT}/ (no answer)")
+            return False
+        avail_kb, _ = parse_space_reply(reply.stdout)
+        need_kb = size_kb + FLASH_HEADROOM_KB
+        if avail_kb is not None and avail_kb < need_kb:
+            print(f"       /cache has {avail_kb} KB free and staging the web UI needs {need_kb} KB: "
+                  "sending it file by file instead.")
+            return None
+        print(f"    -> Sending {summary}...")
+        status = self.stream_webui_archive(changes, webui_moves_script([rel for _, rel, _ in changes], obsolete))
+        if status == "ok":
+            return True
+        if status in self.WEBUI_UNPACK_FAILURES:
+            print(f"       The Hub could not unpack the web UI ({status}): sending it file by file instead.")
+            return None
+        if status == "move-failed":
+            print("    [-] Web UI: a file could not be moved into place, so the pages after it and the old assets "
+                  "were left alone: the Hub keeps a web UI whose bundle is there. Deploy again.", file=sys.stderr)
+        else:
+            status = "transfer cut"
+            print("    [-] Web UI: the connection was lost while it was sent. The Hub keeps its old web UI, or the "
+                  "files moved before the cut, the pages last. Deploy again.", file=sys.stderr)
+        self.deploy_failures.append(f"{WWW_ROOT}/ ({status})")
+        return False
+
+    def stream_webui_archive(self, changes: list[tuple[pathlib.Path, str, str]], moves: str) -> str:
+        """Run webui_install_cmd on the Hub with a tar of the changes (webui_changes) and of moves
+        written straight into its stdin: nothing held in memory here, and the Hub unpacks it as it
+        comes. Returns the Hub's status word, the last line it printed (a shell start file may
+        print before it), "" when there is none (the connection was lost)."""
+        # the time of the upload, as an scp copy has: the Hub's web server sees a new page by it
+        mtime = int(time.time())
+
+        def member(name: str, size: int) -> tarfile.TarInfo:
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime = size, mtime   # TarInfo's mode: 0644, as the files had (chmod 644)
+            return info
+
+        manifest = "".join(f"{md5}  www/{rel}\n" for _, rel, md5 in changes).encode()
+        proc = subprocess.Popen(self.get_ssh_cmd(webui_install_cmd()), stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            with tarfile.open(fileobj=proc.stdin, mode="w|", format=tarfile.GNU_FORMAT) as tar:
+                for name, data in (("md5", manifest), ("moves", moves.encode())):
+                    tar.addfile(member(name, len(data)), io.BytesIO(data))
+                for path, rel, _ in changes:
+                    with path.open("rb") as f:
+                        tar.addfile(member(f"www/{rel}", path.stat().st_size), f)
+        except OSError:
+            pass   # the Hub stopped reading (or the connection was lost): its answer says which
+        out = proc.communicate()[0]
+        lines = out.decode(errors="replace").strip().splitlines()
+        return lines[-1].strip() if lines else ""
+
+    def deploy_webui_per_file(self, files: list[pathlib.Path]) -> bool:
+        """Upload the web UI file by file: the assets, then the pages, then the purge of the old
+        assets. A page goes up only once every asset is there, and the old assets go only once the
+        page is there: a failed upload leaves the Hub with its whole old web UI. An asset refused
+        for room on /cache purges the old assets first and is tried once more (the room the old
+        bundle held, as before this order); after that the old page has no bundle until a deploy
+        gets through, and the output says so."""
+        is_page = lambda w: is_webui_page(w.relative_to(self.www_dir).as_posix())
+        remote = lambda w: f"{WWW_ROOT}/{w.relative_to(self.www_dir).as_posix()}"
         purged = False
         for wfile in [w for w in files if not is_page(w)]:
             dst = remote(wfile)
@@ -789,15 +957,14 @@ class HubDeployer:
         size_kb = (src.stat().st_size + 1023) // 1024
         space_check = (
             f"mkdir -p '{ddir}' 2>/dev/null; rm -f '{dst}.new' 2>/dev/null; "
-            f"a=$( (/cache/bin/busybox df -k '{ddir}' 2>/dev/null || /tmp/busybox df -k '{ddir}' 2>/dev/null || df -k '{ddir}' 2>/dev/null) | "
-            f"awk 'END {{ if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }}' ); o=0; "
+            f"a=$( {df_cmd(ddir)} ); o=0; "
             f"[ -f '{dst}' ] && o=$(ls -l '{dst}' 2>/dev/null | awk '{{print int(($5+1023)/1024)}}'); "
             f'echo "${{a:-unknown unknown}} ${{o:-0}}"'
         )
         res = self.run_ssh(space_check)
         avail_kb, old_kb = parse_space_reply(res.stdout)
 
-        need_kb = size_kb + 32  # flash headroom
+        need_kb = size_kb + FLASH_HEADROOM_KB
         if avail_kb is None or avail_kb >= need_kb:
             stage = f"{dst}.new"
         elif (avail_kb + old_kb) >= need_kb:
