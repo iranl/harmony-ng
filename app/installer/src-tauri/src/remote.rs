@@ -28,13 +28,17 @@ pub enum RemoteTool {
 }
 
 impl RemoteTool {
-    /// Where the tool is in the release folder: the repository's layout first, then the remote
-    /// bundle's (`harmony-remote-*`).
+    /// Where the tool is in the release folder: the repository's layout first (a git checkout,
+    /// and the app's CI builds), then the release's, which holds the remote bundle as it is in
+    /// `remote/` (scripts/package_installer.py).
     pub fn candidates(self) -> &'static [&'static str] {
         match self {
-            RemoteTool::Root => &["remote/setup_remote.py", "tools/setup_remote.py"],
-            RemoteTool::Kernel6 => &["tools/install_remote_kernel6.py"],
-            RemoteTool::Deploy => &["remote/deploy_remote.py", "deploy_remote.py"],
+            RemoteTool::Root => &["remote/setup_remote.py", "remote/tools/setup_remote.py"],
+            RemoteTool::Kernel6 => &[
+                "tools/install_remote_kernel6.py",
+                "remote/tools/install_remote_kernel6.py",
+            ],
+            RemoteTool::Deploy => &["remote/deploy_remote.py"],
         }
     }
 }
@@ -389,41 +393,54 @@ mod tests {
 
     #[test]
     fn finds_the_tools_in_either_layout() {
-        let release = tempfile::tempdir().unwrap();
-        let root = release.path();
+        let write = |root: &Path, names: &[&str]| {
+            for name in names {
+                let path = root.join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, "").unwrap();
+            }
+        };
+        let tools = |root: &Path| {
+            [RemoteTool::Root, RemoteTool::Kernel6, RemoteTool::Deploy].map(|tool| {
+                find_tool(root, tool).map(|path| path.strip_prefix(root).unwrap().to_owned())
+            })
+        };
         // Nothing there: the first place looked at is named.
+        let empty = tempfile::tempdir().unwrap();
         assert_eq!(
-            find_tool(root, RemoteTool::Root),
-            Err(root.join("remote/setup_remote.py"))
+            find_tool(empty.path(), RemoteTool::Root),
+            Err(empty.path().join("remote/setup_remote.py"))
         );
-        // The remote bundle's layout.
-        fs::create_dir_all(root.join("tools")).unwrap();
-        fs::write(root.join("tools/setup_remote.py"), "").unwrap();
-        fs::write(root.join("deploy_remote.py"), "").unwrap();
-        fs::write(root.join("tools/install_remote_kernel6.py"), "").unwrap();
-        assert_eq!(
-            find_tool(root, RemoteTool::Root),
-            Ok(root.join("tools/setup_remote.py"))
-        );
-        assert_eq!(
-            find_tool(root, RemoteTool::Deploy),
-            Ok(root.join("deploy_remote.py"))
+        // The release: the remote bundle as it is in remote/.
+        let release = tempfile::tempdir().unwrap();
+        write(
+            release.path(),
+            &[
+                "remote/tools/setup_remote.py",
+                "remote/tools/install_remote_kernel6.py",
+                "remote/deploy_remote.py",
+            ],
         );
         assert_eq!(
-            find_tool(root, RemoteTool::Kernel6),
-            Ok(root.join("tools/install_remote_kernel6.py"))
+            tools(release.path()),
+            [
+                Ok("remote/tools/setup_remote.py".into()),
+                Ok("remote/tools/install_remote_kernel6.py".into()),
+                Ok("remote/deploy_remote.py".into()),
+            ]
         );
         // The repository's layout comes first.
-        fs::create_dir_all(root.join("remote")).unwrap();
-        fs::write(root.join("remote/setup_remote.py"), "").unwrap();
-        fs::write(root.join("remote/deploy_remote.py"), "").unwrap();
-        assert_eq!(
-            find_tool(root, RemoteTool::Root),
-            Ok(root.join("remote/setup_remote.py"))
+        write(
+            release.path(),
+            &["remote/setup_remote.py", "tools/install_remote_kernel6.py"],
         );
         assert_eq!(
-            find_tool(root, RemoteTool::Deploy),
-            Ok(root.join("remote/deploy_remote.py"))
+            tools(release.path()),
+            [
+                Ok("remote/setup_remote.py".into()),
+                Ok("tools/install_remote_kernel6.py".into()),
+                Ok("remote/deploy_remote.py".into()),
+            ]
         );
         // A folder of that name is not the tool.
         let other = tempfile::tempdir().unwrap();
