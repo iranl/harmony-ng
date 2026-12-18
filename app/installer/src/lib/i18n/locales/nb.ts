@@ -176,11 +176,13 @@ const nb: InstallerCatalog = {
       ssh_rooted: 'Huben på {ip} svarer over SSH (opprinnelig fastvare, allerede åpnet)',
       lan: 'Hub på nettverket på {ip} (ikke åpnet ennå)',
       usb: 'Hub over USB',
+      usb_ng: 'Hub over USB med Harmony-NG; root logger ikke inn over SSH på {ip} ennå',
       searching: 'Ser etter huber på nettverket',
     },
     wifi: {
       rooted: 'Huben er allerede åpnet',
       on_network: 'Huben er allerede på nettverket',
+      harmony_ng: 'Harmony-NG kjører allerede på Huben',
       settings: 'Wi-Fi-innstillinger',
       kept: 'Huben beholder Wi-Fi-en sin (neste trinn sjekker at den er tilkoblet)',
       set: 'Neste trinn sender innstillingene for «{ssid}» over USB',
@@ -188,6 +190,7 @@ const nb: InstallerCatalog = {
     root: {
       ssh_works: 'Root-tilgang over SSH virker allerede',
       rooting: 'Åpner Huben (SSH-tilgang, sikkerhetskopi av den opprinnelige fastvaren)',
+      usb_key: 'Installerer SSH-nøkkelen din over USB',
       done: 'Root-tilgang over SSH virker på {ip}',
     },
     backup: {
@@ -248,6 +251,13 @@ const nb: InstallerCatalog = {
       no_address: 'Ingen adresse til Huben ble oppgitt.',
       root_failed: 'Åpningen av Huben stoppet (avslutningskode {status}); se feilsøkingsloggen.',
       no_ssh: 'Huben ble åpnet, men root logger ikke inn over SSH på {ip}.',
+      no_ssh_usb_key:
+        'SSH-nøkkelen ble installert over USB, men root logger ikke inn over SSH på {ip}.',
+      usb_network:
+        'Huben på USB kjører Harmony-NG, men SSH svarer verken på USB-nettverket ({ip}) eller over Wi-Fi.',
+      ssh_key: 'Ingen SSH-nøkkel å installere over USB: {error}',
+      usb_key_failed:
+        'Huben tok ikke imot noen SSH-nøkkel over USB (avslutningskode {status}); se feilsøkingsloggen.',
       backup_failed:
         'Ingen kontrollert sikkerhetskopi av den opprinnelige fastvaren: ingenting mer skrives til Huben.',
       kernel6_required:
@@ -278,6 +288,11 @@ const nb: InstallerCatalog = {
       enter_address: 'Skriv inn adressen til Huben.',
       root_failed: 'Rett årsaken som feilsøkingsloggen nevner, og kjør installasjonen på nytt.',
       no_ssh: 'Sjekk at {ip} er adressen til Huben, og kjør installasjonen på nytt.',
+      usb_network:
+        'Koble fra USB-kabelen, koble den til igjen og vent et minutt: denne datamaskinen må sette opp et nettverkskort for Huben (adresse 192.168.7.2). Kjør deretter installasjonen på nytt.',
+      ssh_key: 'Rett nøkkelen som nevnes, og kjør installasjonen på nytt.',
+      usb_key_failed:
+        'Når feilsøkingsloggen sier at Huben allerede har en nøkkel, eller Huben kjører Harmony-NG 3.x (som ikke tar imot nøkler over USB), kopier nøkkelen Huben ble åpnet med (harmony_owner_-filene i .ssh-mappen på datamaskinen som åpnet den) til .ssh-mappen på denne datamaskinen, og kjør installasjonen på nytt.',
       backup_failed: 'Rett årsaken som feilsøkingsloggen nevner, og kjør installasjonen på nytt.',
       kernel6_required: 'Kjør installasjonen på nytt med Linux 6.18-systemet.',
       deploy_missing: 'Bruk installasjonsprogrammet fra en fullstendig utgivelsespakke.',

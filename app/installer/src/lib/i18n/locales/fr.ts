@@ -176,11 +176,13 @@ const fr: InstallerCatalog = {
       ssh_rooted: 'Le Hub à {ip} répond en SSH (firmware d’origine, déjà ouvert)',
       lan: 'Hub sur le réseau à {ip} (pas encore ouvert)',
       usb: 'Hub en USB',
+      usb_ng: 'Hub en USB avec Harmony-NG ; root ne se connecte pas encore en SSH à {ip}',
       searching: 'Recherche des Hubs sur le réseau',
     },
     wifi: {
       rooted: 'Le Hub est déjà ouvert',
       on_network: 'Le Hub est déjà sur le réseau',
+      harmony_ng: 'Harmony-NG fonctionne déjà sur le Hub',
       settings: 'Réglages Wi-Fi',
       kept: 'Le Hub garde son Wi-Fi (l’étape suivante vérifie qu’il est connecté)',
       set: 'L’étape suivante envoie les réglages de « {ssid} » par USB',
@@ -188,6 +190,7 @@ const fr: InstallerCatalog = {
     root: {
       ssh_works: 'L’accès root en SSH fonctionne déjà',
       rooting: 'Ouverture du Hub (accès SSH, sauvegarde du firmware d’origine)',
+      usb_key: 'Installation de votre clé SSH par USB',
       done: 'L’accès root en SSH fonctionne à {ip}',
     },
     backup: {
@@ -249,6 +252,13 @@ const fr: InstallerCatalog = {
       root_failed:
         'L’ouverture du Hub s’est arrêtée (code de sortie {status}) ; voir le journal de débogage.',
       no_ssh: 'Le Hub a été ouvert, mais root ne se connecte pas en SSH à {ip}.',
+      no_ssh_usb_key:
+        'La clé SSH a été installée par USB, mais root ne se connecte pas en SSH à {ip}.',
+      usb_network:
+        'Le Hub en USB fait tourner Harmony-NG, mais SSH ne répond ni sur son réseau USB ({ip}) ni en Wi-Fi.',
+      ssh_key: 'Aucune clé SSH à installer par USB : {error}',
+      usb_key_failed:
+        'Le Hub n’a accepté aucune clé SSH par USB (code de sortie {status}) ; voir le journal de débogage.',
       backup_failed:
         'Aucune sauvegarde vérifiée du firmware d’origine : plus rien n’est écrit sur le Hub.',
       kernel6_required:
@@ -280,6 +290,11 @@ const fr: InstallerCatalog = {
       root_failed:
         'Corrigez la cause indiquée dans le journal de débogage, puis relancez l’installation.',
       no_ssh: 'Vérifiez que {ip} est bien l’adresse du Hub, puis relancez l’installation.',
+      usb_network:
+        'Débranchez le câble USB, rebranchez-le et attendez une minute : cet ordinateur doit créer une carte réseau pour le Hub (adresse 192.168.7.2). Relancez ensuite l’installation.',
+      ssh_key: 'Corrigez la clé indiquée, puis relancez l’installation.',
+      usb_key_failed:
+        'Si le journal de débogage indique que le Hub a déjà une clé, ou si le Hub est sous Harmony-NG 3.x (qui n’accepte aucune clé par USB), copiez la clé avec laquelle le Hub a été ouvert (les fichiers harmony_owner_ du dossier .ssh de l’ordinateur qui l’a ouvert) dans le dossier .ssh de cet ordinateur, puis relancez l’installation.',
       backup_failed:
         'Corrigez la cause indiquée dans le journal de débogage, puis relancez l’installation.',
       kernel6_required: 'Relancez l’installation avec le système Linux 6.18.',

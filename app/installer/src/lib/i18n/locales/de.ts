@@ -178,11 +178,13 @@ const de: InstallerCatalog = {
       ssh_rooted: 'Der Hub unter {ip} antwortet per SSH (Original-Firmware, bereits geöffnet)',
       lan: 'Hub im Netzwerk unter {ip} (noch nicht geöffnet)',
       usb: 'Hub über USB',
+      usb_ng: 'Hub über USB mit Harmony-NG; root meldet sich unter {ip} noch nicht per SSH an',
       searching: 'Hubs im Netzwerk werden gesucht',
     },
     wifi: {
       rooted: 'Der Hub ist bereits geöffnet',
       on_network: 'Der Hub ist bereits im Netzwerk',
+      harmony_ng: 'Auf dem Hub läuft bereits Harmony-NG',
       settings: 'WLAN-Einstellungen',
       kept: 'Der Hub behält sein WLAN (der nächste Schritt prüft, ob er verbunden ist)',
       set: 'Der nächste Schritt sendet die Einstellungen für „{ssid}“ über USB',
@@ -190,6 +192,7 @@ const de: InstallerCatalog = {
     root: {
       ssh_works: 'Der Root-Zugang per SSH funktioniert bereits',
       rooting: 'Hub wird geöffnet (SSH-Zugang, Sicherung der Original-Firmware)',
+      usb_key: 'Ihr SSH-Schlüssel wird über USB installiert',
       done: 'Der Root-Zugang per SSH funktioniert unter {ip}',
     },
     backup: {
@@ -251,6 +254,13 @@ const de: InstallerCatalog = {
       root_failed:
         'Das Öffnen des Hubs wurde abgebrochen (Exit-Code {status}); siehe Debug-Protokoll.',
       no_ssh: 'Der Hub wurde geöffnet, aber root meldet sich unter {ip} nicht per SSH an.',
+      no_ssh_usb_key:
+        'Der SSH-Schlüssel wurde über USB installiert, aber root meldet sich unter {ip} nicht per SSH an.',
+      usb_network:
+        'Auf dem Hub über USB läuft Harmony-NG, aber SSH antwortet weder in seinem USB-Netzwerk ({ip}) noch über WLAN.',
+      ssh_key: 'Kein SSH-Schlüssel zum Installieren über USB: {error}',
+      usb_key_failed:
+        'Der Hub hat über USB keinen SSH-Schlüssel angenommen (Exit-Code {status}); siehe Debug-Protokoll.',
       backup_failed:
         'Keine geprüfte Sicherung der Original-Firmware: Es wird nichts mehr auf den Hub geschrieben.',
       kernel6_required:
@@ -283,6 +293,12 @@ const de: InstallerCatalog = {
         'Beheben Sie die im Debug-Protokoll genannte Ursache und starten Sie die Installation erneut.',
       no_ssh:
         'Prüfen Sie, ob {ip} die Adresse des Hubs ist, und starten Sie die Installation erneut.',
+      usb_network:
+        'Ziehen Sie das USB-Kabel ab, stecken Sie es wieder ein und warten Sie eine Minute: Dieser Computer muss einen Netzwerkadapter für den Hub einrichten (Adresse 192.168.7.2). Starten Sie dann die Installation erneut.',
+      ssh_key:
+        'Beheben Sie das Problem mit dem genannten Schlüssel und starten Sie die Installation erneut.',
+      usb_key_failed:
+        'Wenn das Debug-Protokoll meldet, dass der Hub bereits einen Schlüssel hat, oder auf dem Hub Harmony-NG 3.x läuft (das über USB keinen Schlüssel annimmt), kopieren Sie den Schlüssel, mit dem der Hub geöffnet wurde (die harmony_owner_-Dateien im .ssh-Ordner des Computers, der ihn geöffnet hat), in den .ssh-Ordner dieses Computers und starten Sie die Installation erneut.',
       backup_failed:
         'Beheben Sie die im Debug-Protokoll genannte Ursache und starten Sie die Installation erneut.',
       kernel6_required: 'Starten Sie die Installation erneut mit dem Linux-6.18-System.',
