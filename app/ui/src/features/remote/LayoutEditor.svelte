@@ -8,6 +8,7 @@
   import ListRow from '../../lib/components/ListRow.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
   import SaveBar from '../../lib/components/SaveBar.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import {
     appSnackbar,
     showFailure,
@@ -89,6 +90,7 @@
     onclose,
   }: Props = $props();
 
+  const uid = $props.id();
   const morePaths = phosphorPaths(moreIcon);
   const key = $derived(layoutKey(scope, id));
 
@@ -292,7 +294,10 @@
       <p class="note">{t('remote_edit.full')}</p>
     {/if}
     {#if keypadCell}
-      <ListGroup label={t('remote_edit.keypad_keys')}>
+      <!-- The editor's title is its h2: the keys are a section of it. -->
+      <SectionLabel label={t('remote_edit.keypad_keys')} id={`${uid}-keys`} level={3} />
+      <p class="note">{t('remote_edit.keypad_help')}</p>
+      <ListGroup labelledby={`${uid}-keys`}>
         {#each EDITABLE_KEYS as [role, slot] (role)}
           {@const key = roleKey(role, keys)}
           <ListRow
@@ -314,7 +319,6 @@
           </ListRow>
         {/each}
       </ListGroup>
-      <p class="note">{t('remote_edit.keypad_help')}</p>
     {/if}
     <SaveBar label={t('remote_edit.save')} {dirty} {saving} onsave={() => void save()}>
       {#snippet secondary(off)}
