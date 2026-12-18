@@ -1,14 +1,16 @@
 <script lang="ts">
   import Dialog from '@ui/lib/components/Dialog.svelte';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import markDark from './assets/mark-dark.png';
   import mark from './assets/mark.png';
   import { tauriBackend, type Backend } from './lib/backend';
   import { ti } from './lib/i18n/index.svelte';
   import { Install } from './lib/install.svelte';
+  import { Remotes } from './lib/remotes.svelte';
   import DebugLog from './screens/DebugLog.svelte';
   import DoneScreen from './screens/DoneScreen.svelte';
   import FailedScreen from './screens/FailedScreen.svelte';
+  import RemoteScreen from './screens/RemoteScreen.svelte';
   import RunScreen from './screens/RunScreen.svelte';
   import StartScreen from './screens/StartScreen.svelte';
 
@@ -22,6 +24,10 @@
 
   // svelte-ignore state_referenced_locally
   const install = new Install(backend);
+  // svelte-ignore state_referenced_locally
+  const remotes = new Remotes(backend, () => install.script);
+  // The remote screen opens from the start and done screens, where no run is going on.
+  const shown = $derived(remotes.shown ? 'remote' : install.screen);
   let screenArea = $state<HTMLElement>();
   const showLog = $derived(install.screen !== 'start' || install.log.length > 0);
 
@@ -33,10 +39,10 @@
 
   // A new screen moves the focus to its title, so a screen reader reads where it is. The first
   // screen keeps the focus where the window starts it.
-  let shownScreen = install.screen;
+  let shownScreen = untrack(() => shown);
   $effect(() => {
-    if (install.screen === shownScreen) return;
-    shownScreen = install.screen;
+    if (shown === shownScreen) return;
+    shownScreen = shown;
     void tick().then(() => screenArea?.querySelector<HTMLElement>('h1')?.focus());
   });
 </script>
@@ -44,12 +50,14 @@
 <main class:with-log={showLog}>
   <div class="screen" bind:this={screenArea}>
     <img class="mark" src={theme === 'dark' ? markDark : mark} alt="" width="56" height="56" />
-    {#if install.screen === 'start'}
-      <StartScreen {install} />
+    {#if shown === 'remote'}
+      <RemoteScreen {remotes} />
+    {:else if shown === 'start'}
+      <StartScreen {install} {remotes} />
     {:else if install.screen === 'run'}
       <RunScreen {install} />
     {:else if install.screen === 'done'}
-      <DoneScreen {install} />
+      <DoneScreen {install} {remotes} />
     {:else}
       <FailedScreen {install} />
     {/if}

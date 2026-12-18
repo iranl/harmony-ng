@@ -51,6 +51,29 @@ for n in dropbear dropbearkey scp; do cp remote/bin/dropbearmulti_musl remote/bi
 
 Without these copies `deploy_remote.py` installs no `/data/dropbear` and says nothing. `remote_ui` starts SSH from that file when the USB cable is plugged in, so SSH then works only until the cable is unplugged once, and comes back only at a boot with USB connected.
 
+### With the installer app
+
+The Harmony-NG Installer app (`app/installer`) installs the Hub and then offers **Install a remote**;
+its start screen has the same button for a Hub installed before. The remote screen says what to
+plug in (the Hub's USB cable out, the remote in with a USB data cable on its bottom port) and lists
+the three tools of this guide in order, each with a **Run** button:
+
+| Step | Tool | Section |
+| :--- | :--- | :--- |
+| Open the remote | `setup_remote.py` | [2](#2-automated-usb-hid-rooting--firmware-update) and [3](#3-stock-remote-backup-automatic) |
+| Linux 6.18 system | `install_remote_kernel6.py` | [8](#8-linux-618-kernel-screen-remotes-experimental) |
+| Install Harmony-NG | `deploy_remote.py` | [4](#4-deploy-harmony-ng-firmware) |
+
+The app does not drive these tools: each opens in a terminal window (a console window on Windows,
+Terminal on macOS, the first of GNOME Terminal, Konsole, Xfce Terminal, MATE Terminal, kitty,
+Alacritty, WezTerm, foot or xterm on Linux) with the Python the app found, in the folder of the
+release the app runs from, and asks its questions there. Windows and Linux keep the window open
+until you press Enter. The first time on macOS, the system asks whether the app may control
+Terminal. When no terminal opens (none found, or that question refused), the app shows the
+commands to run in a terminal of your own. For another remote, plug it in instead and run the
+steps again. The prerequisites above (the network adapter, the Linux udev rule, the SSH client)
+apply as they are.
+
 ---
 
 ## 2. Automated USB HID Rooting & Firmware Update

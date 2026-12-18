@@ -6,12 +6,14 @@
   import { t } from '@ui/lib/i18n/index.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
+  import type { Remotes } from '../lib/remotes.svelte';
 
   interface Props {
     install: Install;
+    remotes: Remotes;
   }
 
-  let { install }: Props = $props();
+  let { install, remotes }: Props = $props();
 
   const hub = $derived(install.result?.hub);
   const backup = $derived(install.result?.backup);
@@ -31,14 +33,24 @@
   <p class="path">{backup}</p>
 {/if}
 
+<p class="next">{ti('done.remote_hint')}</p>
+
 <div class="actions">
   <Button variant="outlined" onclick={() => void install.close()}>{t('actions.close')}</Button>
+  <Button variant="outlined" onclick={() => remotes.show()}>{ti('remote.open')}</Button>
   {#if hub}
     <Button onclick={() => void install.openWebUi()}>{ti('done.open_web_ui')}</Button>
   {/if}
 </div>
 
 <style>
+  .next {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-body);
+    line-height: 1.5;
+  }
+
   .path {
     margin: 0;
     font-family: var(--font-mono);

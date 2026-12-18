@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import type { ResultEvent } from '../lib/backend';
 import { Install } from '../lib/install.svelte';
+import { Remotes } from '../lib/remotes.svelte';
 import { fakeBackend } from '../test/fake-backend';
 import DoneScreen from './DoneScreen.svelte';
 
@@ -12,14 +13,15 @@ async function done(result: Omit<ResultEvent, 'type' | 'status'>) {
   await install.load();
   await install.start();
   backend.emit({ kind: 'event', event: { type: 'result', status: 'ok', ...result } });
-  render(DoneScreen, { install });
+  const remotes = new Remotes(backend, () => install.script);
+  render(DoneScreen, { install, remotes });
   await tick();
-  return backend;
+  return { backend, remotes };
 }
 
 describe('DoneScreen', () => {
   it('gives the Hub address, opens its web UI and says where the backup is', async () => {
-    const backend = await done({
+    const { backend } = await done({
       hub: { address: '192.0.2.10', web_ui: 'http://192.0.2.10/app/' },
       backup: '/home/user/backups/hub.tar',
     });
@@ -37,5 +39,12 @@ describe('DoneScreen', () => {
     expect(screen.queryByText('Hub address')).not.toBeInTheDocument();
     expect(screen.queryByText('Backup of the original firmware')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open the web UI' })).not.toBeInTheDocument();
+  });
+
+  it('offers to install a remote next', async () => {
+    const { remotes } = await done({});
+    expect(screen.getByText(/also runs on the Harmony screen remotes/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Install a remote' }));
+    expect(remotes.shown).toBe(true);
   });
 });

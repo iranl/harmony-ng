@@ -77,6 +77,40 @@ const de: InstallerCatalog = {
     open_web_ui: 'Weboberfläche öffnen',
     backup: 'Sicherung der Original-Firmware',
     backup_hint: 'Bewahren Sie sie auf: Damit kommt die Original-Firmware wieder auf den Hub.',
+    remote_hint:
+      'Harmony-NG läuft auch auf den Harmony-Fernbedienungen mit Bildschirm: Installieren Sie jetzt eine oder später über den Startbildschirm.',
+  },
+  remote: {
+    open: 'Fernbedienung installieren',
+    title: 'Harmony-NG auf einer Fernbedienung installieren',
+    intro:
+      'Für Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home und Touch. Jeder Schritt öffnet sich in einem Terminalfenster, in dem er seine Fragen stellt und seinen Fortschritt zeigt.',
+    before: 'Bevor Sie beginnen',
+    unplug_hub: 'Ziehen Sie das USB-Kabel des Hubs von diesem Computer ab',
+    plug_remote:
+      'Schließen Sie die Fernbedienung mit einem USB-Datenkabel an ihrem unteren Anschluss an (nicht an der Ladeschale)',
+    steps: 'Schritte',
+    root: 'Fernbedienung öffnen',
+    root_hint:
+      'Einmal pro Fernbedienung: gibt diesem Computer Zugriff und sichert ihre Originaldateien.',
+    kernel6: 'Linux-6.18-System',
+    kernel6_hint:
+      'Einmal pro Fernbedienung, nach dem Öffnen: etwa 20 Minuten mit der Sicherung. Die Harmony-NG-Oberfläche läuft darauf.',
+    deploy: 'Harmony-NG installieren',
+    deploy_hint:
+      'Installiert die Oberfläche der Fernbedienung. Erneut ausführen, um sie zu aktualisieren.',
+    run: 'Ausführen',
+    run_step: 'Ausführen: {step}',
+    next_remote:
+      'Eine weitere Fernbedienung: Diese abziehen, die nächste anschließen und die Schritte erneut ausführen.',
+    opened: '{step} läuft in einem Terminalfenster: Beantworten Sie dort seine Fragen.',
+    manual:
+      'Es konnte kein Terminalfenster geöffnet werden. Führen Sie diese Befehle in einem Terminal aus:',
+    manual_detail: 'Das Terminal meldete: {detail}',
+    command: 'Auszuführende Befehle',
+    close_terminal:
+      'Der Schritt ist beendet. Drücken Sie die Eingabetaste, um dieses Fenster zu schließen.',
+    guide: 'Anleitung für Fernbedienungen',
   },
   failed: {
     title: 'Die Installation wurde angehalten',

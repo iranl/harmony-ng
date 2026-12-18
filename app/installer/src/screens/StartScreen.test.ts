@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { Install } from '../lib/install.svelte';
+import { Remotes } from '../lib/remotes.svelte';
 import { fakeBackend, READY } from '../test/fake-backend';
 import type { Setup } from '../lib/backend';
 import StartScreen from './StartScreen.svelte';
@@ -10,9 +11,10 @@ async function show(setup: Setup = READY) {
   const backend = fakeBackend(setup);
   const install = new Install(backend);
   await install.load();
-  render(StartScreen, { install });
+  const remotes = new Remotes(backend, () => install.script);
+  render(StartScreen, { install, remotes });
   await tick();
-  return { backend, install };
+  return { backend, install, remotes };
 }
 
 describe('StartScreen', () => {
@@ -124,5 +126,11 @@ describe('StartScreen', () => {
     backend.start.mockRejectedValueOnce({ code: 'busy' });
     await install.start();
     expect(await screen.findByText('An install is already running.')).toBeInTheDocument();
+  });
+
+  it('opens the remote screen for a Hub already done', async () => {
+    const { remotes } = await show();
+    await userEvent.click(screen.getByRole('button', { name: 'Install a remote' }));
+    expect(remotes.shown).toBe(true);
   });
 });
