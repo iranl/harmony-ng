@@ -55,6 +55,12 @@ typedef struct {
      * and for a HomeAssistant device by its class (cmd_is_power() in orchestrator_queue.c) */
     uint8_t power_cmd;
     orch_caller_t caller; /* a device-power job's step: who asked for the job */
+    /* a step of a device macro the builder sent in place of the macro (orchestrator_queue.c):
+     * the steps of one macro share a group (never 0), and go out as the macro runner sends
+     * them (g_macro_step); macro_stop: the macro step had stopOnError, and when it cannot be
+     * sent the rest of its group is not sent either */
+    uint16_t macro_group;
+    uint8_t macro_stop;
 } orch_step_t;
 
 typedef struct {

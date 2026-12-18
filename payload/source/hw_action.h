@@ -326,6 +326,12 @@ int hw_device_command_exists_ref(const char *target, int match_mode,
 int hw_device_command_ambiguous_ref(const char *target, int match_mode,
                                     const char *command_id, const char *command,
                                     const char *transport, const char *plugin_id);
+/* A copy of the command the sender takes for this reference (by command id, its name when the
+ * id is stale, else by name with transport and plugin_id as filters), or NULL when the device
+ * or the command is not found. The caller deletes it. An activity's steps read a macro's steps
+ * with it (orchestrator_queue.c). */
+cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                  const char *transport, const char *plugin_id);
 
 /* The Hub's name for plugins (settings hub_name), sent as "hub_name" in every plugin datagram: a
  * plugin that registers the Hub on its device (a Samsung TV's list of allowed devices) shows it.

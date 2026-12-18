@@ -2283,6 +2283,21 @@ int hw_device_command_exists_ref(const char *target, int match_mode,
     return found;
 }
 
+cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                  const char *transport, const char *plugin_id) {
+    if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return NULL;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return NULL;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambig = 0;
+    const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    cJSON *copy = c ? cJSON_Duplicate(c, 1) : NULL;
+    release_device_list(&snap);
+    return copy;
+}
+
 int hw_device_command_ambiguous_ref(const char *target, int match_mode,
                                     const char *command_id, const char *command,
                                     const char *transport, const char *plugin_id) {
