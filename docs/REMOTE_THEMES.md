@@ -1,37 +1,91 @@
 # Remote themes
 
-This is a guide for customising your Harmony-NG touchscreen remote, allowing
-you to easily compare themes, choose a layout and control which icons are
-displayed.
+This guide describes how to install and personalise colour and graphic themes
+for the Harmony-NG touchscreen remote. It also outlines proposed improvements
+to theme selection.
 
-Open **Settings → Display → Theme → Manual theme** on the touchscreen remote to cycle
-through the installed themes. Set **Auto switch** to choose a separate **Day theme**
-and **Night theme**. The night window follows the remote's local time.
+## Customisation options
 
-Under **Settings → Display → Home Layout**, choose **Theme** to use the theme's
-default, or pick **List**, **Grid**, or **Carousel**. Choose **Theme** or **Grid**
-to see a theme's textured activity tiles.
+Themes control the appearance of the remote. A theme package can customise the
+following elements.
 
-## Built-in themes
+| Category | Options |
+| --- | --- |
+| Layout | List, Grid or Carousel (one activity card per screen, browsed by swiping sideways) |
+| Colours | Backgrounds, tiles, borders, dividers, highlights, text and status bar |
+| Images | Wallpapers, activity tile artwork and running-activity overlays |
+| Icons | Activity, device, command and navigation artwork |
+| Fonts | Typeface, size, colour, per-view fonts and dark outlines for labels on illustrated activity tiles |
+| Labels | Uppercase or custom text for labels on illustrated activity tiles |
 
-These previews use the firmware renderer from [PR #674](https://github.com/iranl/harmony-ng/pull/674)
+### Proposed theme menu
+
+The touchscreen UI work in [PR #742](https://github.com/iranl/harmony-ng/pull/742)
+adds a visual theme picker and the Aurora, Dusk and Tide colour palettes.
+
+Building on that work, the proposed **Settings → Display** menu would provide
+three theme controls.
+
+| Control | Purpose |
+| --- | --- |
+| Colour themes | Choose a palette-based theme using the visual picker. |
+| Graphic themes | Browse installed artwork-based themes in a scrollable list. |
+| Theme schedule | Choose day and night themes from either category and set the night hours. |
+
+### Other work in progress
+
+The following improvements are proposed for future development.
+
+- A choice of wallpapers within a theme.
+- Mixing colours, artwork and fonts from different theme packages.
+- Custom outline colours.
+- Three-column activity grids.
+
+## Selecting and personalising a theme
+
+In PR #674, open **Settings → Display** on your touchscreen remote.
+
+- **Theme → Manual theme** — choose any installed theme.
+- **Theme → Auto switch** — automatically switch between a **Day theme** and
+  **Night theme**. Set **Night Starts** and **Night Ends** using the remote's
+  local time.
+- **Home Layout** — choose **Theme** for the theme's default, **List**, **Grid**
+  or **Carousel**. Themes with activity tile artwork display it in Grid layout.
+- **Font Size** — choose **Normal**, **Large** or **X-Large** for the UI text.
+- **Theme → Icon priority** — choose **Synced** (default) or **Theme** to prefer
+  matching theme artwork. See [Icon priority](#icon-priority).
+
+For advanced customisation of theme package colours, artwork and fonts, see the
+[theme authoring notes](../tools/remote_render/README.md#themes).
+
+## Colour themes
+
+These previews of the four built-in themes use the firmware renderer from [PR #674](https://github.com/iranl/harmony-ng/pull/674)
 with the same sample activities, font size and status bar. Synced custom icons
 are excluded so each theme's own artwork is visible in both layouts.
+
+The renderer built from the 950's installed firmware source matched six live
+Activities captures pixel for pixel in the remote's RGB565 display format.
 
 | Layout | Classic | Colourful | Dark | Light |
 | --- | --- | --- | --- | --- |
 | List | <img src="images/remote-themes/classic-list.png" alt="Classic Activities screen in List layout" width="150"> | <img src="images/remote-themes/colourful-list.png" alt="Colourful Activities screen in List layout" width="150"> | <img src="images/remote-themes/dark-list.png" alt="Dark Activities screen in List layout" width="150"> | <img src="images/remote-themes/light-list.png" alt="Light Activities screen in List layout" width="150"> |
 | Grid | <img src="images/remote-themes/classic.png" alt="Classic Activities screen in Grid layout" width="150"> | <img src="images/remote-themes/colourful.png" alt="Colourful Activities screen in Grid layout" width="150"> | <img src="images/remote-themes/dark.png" alt="Dark Activities screen in Grid layout" width="150"> | <img src="images/remote-themes/light.png" alt="Light Activities screen in Grid layout" width="150"> |
 
-Classic uses the original Logitech artwork and palette. Colourful and Dark share
-the same dark palette and Inter fonts, with multicoloured and white line icons
-respectively. Colourful is the default on a fresh install. Light uses a pale
-palette and bold dark icons. All four use List as their default home layout.
+Classic uses Harmony-NG's built-in dark palette and stock Logitech icons. Colourful and Dark share the same dark palette and Inter fonts, with
+multicoloured and white line icons respectively. Colourful is the default on a
+fresh install. Light uses a pale palette and bold dark icons. All four use List
+as their default home layout.
 
-## Neon
+## Graphic themes
 
-Neon is an optional theme with a two-column textured grid, compact Inter text,
-and an amber overlay on the running activity. It comes in two packs that differ
+Graphic themes use artwork such as custom wallpapers and activity tile images
+to change the remote's appearance.
+
+### Neon
+
+Neon is an optional theme with a two-column grid of illustrated tiles, compact
+Inter text and an amber overlay on the running activity. It comes in two packs that differ
 only in wallpaper: Portable uses a flat grid and Perspective a receding grid.
 The tiles, icons and fonts are the same. Both are available in the
 [Neon v1.0.0 release](https://github.com/DARKFiB3R/harmony-ng/releases/tag/neon-v1.0.0).
@@ -50,8 +104,8 @@ Neon Commands screen (earlier capture from a Harmony 950):
 Download `neon-portable.tar` or `neon-perspective.tar` from the release. With SSH
 available over USB Ethernet, extract the archive under `/data/themes` using the
 remote's BusyBox. See the release instructions for the USB commands. Select the
-installed theme under **Manual theme**. Textured tiles and the running-activity
-overlay require a renderer with textured-grid support. Other builds can use the
+installed theme under **Manual theme**. Tile artwork and the running-activity
+overlay require the renderer support added in PR #674. Other builds can use the
 theme's wallpaper, colours, and keyword icons on standard tiles.
 
 ## Icon priority
