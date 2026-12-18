@@ -122,6 +122,139 @@ const nl: InstallerCatalog = {
     spawn: 'Het installatieprogramma kon niet starten: {detail}',
     unknown: 'Er ging iets mis: {detail}',
   },
+  script: {
+    detect: {
+      looking: 'Zoeken naar de Hub',
+      ssh_system: 'De Hub op {ip} antwoordt via SSH (Linux 6.18-systeem)',
+      ssh_ng3: 'De Hub op {ip} antwoordt via SSH (originele kernel, Harmony-NG 3.x)',
+      ssh_rooted: 'De Hub op {ip} antwoordt via SSH (originele firmware, al geopend)',
+      lan: 'Hub op het netwerk op {ip} (nog niet geopend)',
+      usb: 'Hub via USB',
+    },
+    wifi: {
+      rooted: 'De Hub is al geopend',
+      on_network: 'De Hub is al op het netwerk',
+      settings: 'Wifi-instellingen',
+      kept: 'De Hub houdt zijn wifi (de volgende stap controleert of hij verbonden is)',
+      set: 'De volgende stap stuurt de instellingen voor ‘{ssid}’ via USB',
+    },
+    root: {
+      ssh_works: 'Root-toegang via SSH werkt al',
+      rooting: 'De Hub wordt geopend (SSH-toegang, back-up van de originele firmware)',
+      done: 'Root-toegang via SSH werkt op {ip}',
+    },
+    backup: {
+      ng3: 'De Hub draait niet meer de originele firmware: Harmony-NG is geïnstalleerd',
+      system: 'De Hub draait niet meer de originele firmware: hij draait het Linux 6.18-systeem',
+      earlier: 'Eerder gemaakt: {path}',
+      saving: 'Back-up van /cache en /data',
+      saved: 'Opgeslagen en gecontroleerd: {path}',
+    },
+    kernel6: {
+      kept: 'De Hub houdt zijn Linux 6.18-systeem',
+      switching: 'Overstappen naar het Linux 6.18-systeem',
+      updating: 'Het Linux 6.18-systeem wordt bijgewerkt',
+      unchanged: 'De Hub heeft deze kernel en dit root-bestandssysteem al',
+      done: 'De Hub draait het Linux 6.18-systeem',
+    },
+    deploy: {
+      deploying: 'Harmony-NG wordt geïnstalleerd',
+      done: 'Harmony-NG geïnstalleerd',
+    },
+    verify: {
+      checking: 'De diensten en de webinterface worden gecontroleerd',
+      done: 'De diensten draaien en de webinterface antwoordt',
+    },
+    prompt: {
+      host_key:
+        'De SSH-hostsleutel van {ip} is veranderd (Hub opnieuw geopend, gereset of vervangen?). De oude sleutel vergeten en de nieuwe vertrouwen?',
+      hub_ip: 'Het IP-adres van de Hub op je netwerk',
+      method: 'Hoe is de Hub verbonden?',
+      method_usb: 'USB-kabel (Harmony Hub)',
+      method_lan: 'Alleen netwerk (Harmony Pro 2400, of een Hub die USB niet ziet)',
+      wifi_setup: 'De wifi van de Hub nu instellen? (Nee: hij zit al op je 2,4 GHz-netwerk)',
+      wifi_ssid: 'Naam van het wifi-netwerk (2,4 GHz)',
+      wifi_ssid_empty: 'De netwerknaam mag niet leeg zijn. Naam van het wifi-netwerk (2,4 GHz)',
+      wifi_password: 'Wifi-wachtwoord voor ‘{ssid}’',
+      battery:
+        'Krijgt de Hub stroom van een bron met accu (powerbank, laptop)? Een stroomonderbreking terwijl de kernel wordt geschreven kan hem onbruikbaar maken.',
+      battery_stock:
+        'Krijgt de Hub stroom van een bron met accu (powerbank, laptop)? Een stroomonderbreking terwijl de kernel wordt geschreven kan hem onbruikbaar maken. Alles in /cache wordt gewist (het Linux 6.18-systeem maakt een nieuwe; de installatie zet daarna de bestanden van Harmony-NG terug).',
+      battery_old_layout:
+        'Krijgt de Hub stroom van een bron met accu (powerbank, laptop)? Een stroomonderbreking terwijl de kernel wordt geschreven kan hem onbruikbaar maken. Alles in /cache behalve de opstartvlaggen wordt gewist (de installatie zet daarna de bestanden van Harmony-NG terug).',
+      firmware_update:
+        'De firmware van de Hub is niet de nieuwste. Eerst de nieuwste officiële firmware ({version}) downloaden en installeren?',
+      icons:
+        '{file} is niet gevonden. Nu maken (ongeveer 1.350 apparaat- en activiteitpictogrammen, uit een back-up van een afstandsbediening op deze computer als die er is, anders uit de afstandsbedieningsfirmware van Logitech)?',
+      fallback_wifi_ssid:
+        'Naam van het reserve-wifinetwerk (leeg laten om over te slaan, alleen Ethernet)',
+      fallback_wifi_password: 'Wachtwoord van het reserve-wifinetwerk (leeg voor een open netwerk)',
+    },
+    error: {
+      host_key_changed: 'De SSH-hostsleutel van {ip} is veranderd.',
+      unknown_kernel: '{ip} draait kernel {release}: geen Harmony Hub.',
+      no_address: 'Er is geen adres van de Hub opgegeven.',
+      root_failed:
+        'Het openen van de Hub is gestopt (afsluitcode {status}); zie het foutopsporingslogboek.',
+      no_ssh: 'De Hub is geopend, maar root logt niet in via SSH op {ip}.',
+      backup_failed:
+        'Geen gecontroleerde back-up van de originele firmware: er wordt niets meer naar de Hub geschreven.',
+      kernel6_required:
+        'Deze Harmony-NG heeft het Linux 6.18-systeem nodig; de Hub draait de originele kernel.',
+      kernel6_failed:
+        'Het schrijven van het Linux 6.18-systeem is gestopt (afsluitcode {status}); zie het foutopsporingslogboek.',
+      deploy_missing: 'deploy_hub.py is niet gevonden naast het installatieprogramma.',
+      deploy_failed:
+        'De installatie van Harmony-NG is gestopt (afsluitcode {status}); zie het foutopsporingslogboek.',
+      verify_ssh: 'SSH naar {ip} is mislukt: de diensten konden niet worden gecontroleerd.',
+      verify_daemon: 'hub_daemon draait niet op de Hub.',
+      verify_web: 'De webinterface antwoordt niet op {ip}:{port}.',
+      internal: 'Onverwachte fout: {error}',
+      no_ssh_client: 'De OpenSSH-client is niet gevonden ({missing}).',
+      known_hosts: 'Het known_hosts-bestand van SSH is niet bruikbaar: {problem}',
+      cancelled: 'Geannuleerd: er is niets meer gedaan.',
+      cancelled_stop: 'Geannuleerd: {stop}.',
+      interrupted: 'Onderbroken.',
+      interrupted_stop: 'Onderbroken: {stop}.',
+      interrupted_step: 'Onderbroken',
+    },
+    hint: {
+      host_key_changed:
+        'Controleer of {ip} je Hub is, start de installatie dan opnieuw en accepteer de nieuwe sleutel.',
+      check_address: 'Controleer het adres van de Hub.',
+      enter_address: 'Voer het adres van de Hub in.',
+      root_failed:
+        'Los de oorzaak op die het foutopsporingslogboek noemt en start de installatie opnieuw.',
+      no_ssh: 'Controleer of {ip} het adres van de Hub is en start de installatie opnieuw.',
+      backup_failed:
+        'Los de oorzaak op die het foutopsporingslogboek noemt en start de installatie opnieuw.',
+      kernel6_required: 'Start de installatie opnieuw met het Linux 6.18-systeem.',
+      deploy_missing: 'Gebruik het installatieprogramma van een volledig releasepakket.',
+      verify_ssh: 'Wacht tot de Hub terug is en open dan de webinterface in een browser.',
+      verify_daemon: 'Bekijk /tmp/harmony-init.log op de Hub.',
+      verify_web:
+        'Wacht een minuut en open hem in een browser; bekijk /tmp/harmony-init.log op de Hub.',
+      kernel_write:
+        'Lees de laatste regels van het foutopsporingslogboek: als daar staat dat het schrijven van de kernel is mislukt, herstart de Hub dan niet en start de installatie meteen opnieuw.',
+      resume:
+        'Start de installatie opnieuw: ze controleert de Hub en slaat de stappen over die al klaar zijn.',
+      run_again: 'Start de installatie opnieuw.',
+      no_ssh_client:
+        'Installeer de OpenSSH-client (Windows: Instellingen > Optionele onderdelen > OpenSSH-client) en start de installatie opnieuw.',
+      known_hosts: 'Corrigeer de eigenaar van het genoemde bestand.',
+    },
+    stop: {
+      killed: '{tool} is midden in zijn stap beëindigd',
+      killed_restarted:
+        '{tool} is midden in zijn stap beëindigd; de diensten van de Hub zijn opnieuw gestart',
+      killed_not_restarted:
+        '{tool} is midden in zijn stap beëindigd; de diensten van de Hub konden niet opnieuw starten: voer /data/harmony/init.sh start uit op {ip}',
+      ended: '{tool} is midden in zijn stap gestopt en heeft die afgemaakt',
+      timeout:
+        '{tool} heeft zijn stap niet binnen {seconds} s afgemaakt en is beëindigd: de Hub kan half geïnstalleerd zijn',
+      killed_half: '{tool} is midden in zijn stap beëindigd: de Hub kan half geïnstalleerd zijn',
+    },
+  },
 };
 
 export default nl;

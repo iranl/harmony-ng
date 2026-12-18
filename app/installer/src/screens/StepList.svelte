@@ -10,7 +10,7 @@
   import { phosphorPaths } from '@ui/lib/icons/phosphor';
   import { ti } from '../lib/i18n/index.svelte';
   import type { StepState, StepView } from '../lib/install.svelte';
-  import { stepLabel } from '../lib/messages';
+  import { messageText, stepLabel } from '../lib/messages';
 
   interface Props {
     steps: readonly StepView[];
@@ -38,7 +38,7 @@
   {#each steps as step (step.id)}
     <ListRow
       title={stepLabel(step.id)}
-      subtitle={step.message || undefined}
+      subtitle={(step.text && messageText(step.text)) || undefined}
       value={statusText(step)}
     >
       {#snippet leading()}

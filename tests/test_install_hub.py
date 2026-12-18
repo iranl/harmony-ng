@@ -40,6 +40,63 @@ PROMPT_KINDS = {"text", "secret", "choice", "confirm"}
 LOG_LEVELS = {"info", "warn", "error", "debug"}
 SOURCES = {"tool", "usb", "ssh", "hub", "http"}
 RESULT_STATUS = {"ok", "failed", "cancelled"}
+KEY = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+# a message key of the script: a step id, or a kind of text
+SCRIPT_KEY = re.compile(r"(?:detect|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+")
+MADE: set[str] = set()   # the message keys the tests made the script produce
+RAN: set[type] = set()   # the test classes that ran (the key check needs them all)
+
+
+REAL_TEXT = ih.text
+
+
+def made_text(key, template, **params):
+    MADE.add(key)
+    return REAL_TEXT(key, template, **params)
+
+
+def setUpModule():
+    ih.text = made_text   # not a mock.patch: the tests stop all of theirs
+
+
+def tearDownModule():
+    """Every message key of the script is made by a test, when the whole module ran"""
+    ih.text = REAL_TEXT
+    cases = {c for c in globals().values() if isinstance(c, type) and issubclass(c, Case)
+             and unittest.defaultTestLoader.getTestCaseNames(c)}
+    if RAN >= cases:
+        missing = sorted(script_keys() - MADE)
+        assert not missing, f"message keys no test makes: {missing}"
+
+
+def script_keys() -> set[str]:
+    """Every message key in install_hub.py"""
+    import ast
+    tree = ast.parse((REPO_DIR / "tools/install_hub.py").read_text())
+    return {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and SCRIPT_KEY.fullmatch(n.value)}
+
+
+class Case(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        RAN.add(cls)
+
+
+def check_keyed(obj: dict, prefix: str = "") -> None:
+    """The message key and params a window translates by: params only with a key; a param is text, a
+    number or a message itself"""
+    key, params = obj.get(f"{prefix}key"), obj.get(f"{prefix}params")
+    assert key is None or KEY.fullmatch(key), obj
+    if key:
+        MADE.add(key)
+    assert params is None or (key is not None and isinstance(params, dict) and params), obj
+    for value in (params or {}).values():
+        if isinstance(value, dict):
+            assert set(value) <= {"key", "params"} and "key" in value, obj
+            check_keyed(value)
+        else:
+            assert isinstance(value, (str, int)), obj
 
 
 def check_event(obj: dict) -> None:
@@ -55,17 +112,20 @@ def check_event(obj: dict) -> None:
         assert isinstance(obj[name], str), (name, obj)
 
     if t == "step":
-        keys({"id", "status", "message"}, {"percent"})
+        keys({"id", "status", "message", "key"}, {"percent", "params"})
         assert obj["id"] in ih.STEPS and obj["status"] in STEP_STATUS, obj
-        text("message")
+        text("message"), check_keyed(obj)
         if "percent" in obj:
             assert obj["status"] == "progress" and isinstance(obj["percent"], int) and 0 <= obj["percent"] <= 100
     elif t == "prompt":
-        keys({"id", "kind", "label"}, {"choices", "default"})
+        keys({"id", "kind", "label"}, {"choices", "default", "key", "params"})
         assert obj["kind"] in PROMPT_KINDS, obj
-        text("id"), text("label")
+        text("id"), text("label"), check_keyed(obj)
+        assert "key" in obj or obj["id"] == "tool_confirm", obj   # only a tool's unknown question has no key
         if obj["kind"] == "choice":
-            assert obj["choices"] and all(set(c) == {"value", "label"} for c in obj["choices"]), obj
+            assert obj["choices"] and all(set(c) == {"value", "label", "key"} and KEY.fullmatch(c["key"])
+                                          for c in obj["choices"]), obj
+            MADE.update(c["key"] for c in obj["choices"])
         else:
             assert "choices" not in obj, obj
         if "default" in obj:   # typed by kind; never for a secret
@@ -87,8 +147,12 @@ def check_event(obj: dict) -> None:
         if obj["status"] == "ok":
             assert "hub" in obj, obj
         if "error" in obj:
-            assert set(obj["error"]) == {"step", "code", "message", "hint"}, obj
-            assert all(isinstance(v, str) for v in obj["error"].values()) and obj["error"]["step"] in ih.STEPS
+            error = obj["error"]
+            assert {"step", "code", "message", "hint", "key", "hint_key"} <= set(error) <= \
+                {"step", "code", "message", "hint", "key", "params", "hint_key", "hint_params"}, obj
+            assert all(isinstance(error[k], str) for k in ("step", "code", "message", "hint")), obj
+            assert error["step"] in ih.STEPS, obj
+            check_keyed(error), check_keyed(error, "hint_")
         if "backup" in obj:
             text("backup")
         assert (obj["status"] == "ok") == ("error" not in obj), obj
@@ -209,7 +273,7 @@ class EventSink(io.StringIO):
         return super().write(s)
 
 
-class Base(unittest.TestCase):
+class Base(Case):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -370,19 +434,25 @@ class HappyPaths(Base):
                 self.assertEqual(self.inst.calls[3][1][2:4], ["--key", "/u/my_key"])
 
     def test_battery_question_names_what_goes_from_cache(self):
-        for rel, mtd, note in ((STOCK_REL, "", "Everything in /cache goes"),
-                               (K6_REL, 'mtd5: 01000000 00020000 "cache"\n', "except the boot flags"),
-                               (K6_REL, "", None)):
+        """and the key says which note it is, for the window's own words"""
+        for rel, mtd, note, key in ((STOCK_REL, "", "Everything in /cache goes", "prompt.battery_stock"),
+                                    (K6_REL, 'mtd5: 01000000 00020000 "cache"\n', "except the boot flags",
+                                     "prompt.battery_old_layout"),
+                                    (K6_REL, "", None, "prompt.battery")):
             with self.subTest(note):
                 self.hub = FakeHub(self.hub.backups)
                 self.hub.rooted, self.hub.rel, self.hub.mtd = True, rel, mtd
                 self.run_json("--hub-ip", IP, answers=[{"id": "battery", "cancel": True}])
-                label = next(e["label"] for e in self.events if e.get("id") == "battery")
+                prompt = next(e for e in self.events if e.get("id") == "battery")
+                label = prompt["label"]
                 self.assertTrue(label.startswith("Is the Hub powered"))
+                self.assertEqual(prompt["key"], key)
                 if note:
                     self.assertIn(note, label)
+                    self.assertIn(note, prompt["params"]["note"])
                 else:
                     self.assertNotIn("/cache", label)
+                    self.assertNotIn("params", prompt)
 
     def test_yes_answers_the_battery_question(self):
         self.run_json("--yes", answers=USB_ANSWERS[:1])
@@ -623,7 +693,7 @@ class Hints(Base):
         self.assertIn(f"Hint: Run install_hub.py --hub-ip {IP} from the release bundle", out)
 
 
-class PromptDefaults(unittest.TestCase):
+class PromptDefaults(Case):
     """prompt.default is typed by kind, and never sent for a secret"""
 
     def test_each_kind(self):
@@ -631,10 +701,11 @@ class PromptDefaults(unittest.TestCase):
         ui = ih.Ui(True, out=out, err=io.StringIO(), inp=io.StringIO("".join(
             json.dumps(a) + "\n" for a in ({"id": "c", "value": True}, {"id": "h", "value": "lan"},
                                            {"id": "t", "value": "x"}, {"id": "s", "value": "pw"}))))
-        ui.prompt("c", "confirm", "C?", default=False)
-        ui.prompt("h", "choice", "H?", default="usb", choices=[{"value": "usb", "label": "U"}, {"value": "lan", "label": "L"}])
-        ui.prompt("t", "text", "T?", default="10.0.0.5")
-        ui.prompt("s", "secret", "S?", default="leak")
+        ui.prompt("c", "confirm", ih.text("prompt.c", "C?"), default=False)
+        ui.prompt("h", "choice", ih.text("prompt.h", "H?"), default="usb",
+                  choices=[{"value": "usb", "label": "U", "key": "prompt.u"}, {"value": "lan", "label": "L", "key": "prompt.l"}])
+        ui.prompt("t", "text", ih.text("prompt.t", "T?"), default="10.0.0.5")
+        ui.prompt("s", "secret", ih.text("prompt.s", "S?"), default="leak")
         self.assertEqual([e.get("default") for e in out.events], [False, "usb", "10.0.0.5", None])
         for bad in ({"kind": "confirm", "default": "false"}, {"kind": "text", "default": 1},
                     {"kind": "secret", "default": "x"},
@@ -707,7 +778,7 @@ class Prompts(Base):
     def test_not_json_is_ignored(self):
         out = EventSink([])
         ui = ih.Ui(True, out=out, err=io.StringIO(), inp=io.StringIO('nope\n{"id":"x","value":"ok"}\n'))
-        self.assertEqual(ui.prompt("x", "text", "X"), "ok")
+        self.assertEqual(ui.prompt("x", "text", ih.text("prompt.x", "X")), "ok")
         self.assertEqual(out.events[-1]["level"], "warn")
 
     def test_choice_prompt_shape(self):
@@ -760,6 +831,22 @@ class Interrupt(Base):
                 self.assertIn("run the install again", self.result["error"]["hint"].lower())
                 self.assertEqual("hub" in self.result, step != "root", "the address once the root tool named it")
                 self.assertEqual("do not restart" in self.result["error"]["hint"], step == "kernel6")
+
+    def test_the_result_says_how_a_stopped_tool_ended(self):
+        """The message names the tool's stop as a message of its own, which the window translates"""
+        stop = ih.Text("stop.ended", "root_hub_usb.py was stopped in the middle of its step and ended it",
+                       {"tool": "root_hub_usb.py"})
+        for error, key, start in ((KeyboardInterrupt(), "error.interrupted_stop", "Interrupted. "),
+                                  (ih.Cancelled("x"), "error.cancelled_stop", "Cancelled: ")):
+            def stopped(inst, *_):
+                inst.tool_stop = stop
+                raise error
+            with self.subTest(key), mock.patch.object(FakeInstaller, "run_tool", stopped):
+                self.run_json(answers=USB_ANSWERS)
+                err = self.result["error"]
+                self.assertEqual(err["message"], f"{start}{stop}.")
+                self.assertEqual((err["key"], err["params"]),
+                                 (key, {"stop": {"key": "stop.ended", "params": {"tool": "root_hub_usb.py"}}}))
 
 
 class Redaction(Base):
@@ -842,15 +929,17 @@ class Redaction(Base):
         out = EventSink([])
         ui = ih.Ui(True, out=out, err=io.StringIO())
         ui.secrets.append(PASSWORD)
-        ui.step("root", "failed", f"bad {PASSWORD}")
+        ui.step("root", "failed", ih.text("root.x", "bad {detail}", detail=ih.text("root.y", "{pw}", pw=PASSWORD)))
         ui.log("error", f"unitid={PASSWORD}")
         dump = out.getvalue()
         self.assertNotIn(PASSWORD, dump)
         self.assertEqual([e["message"] for e in out.events], ["bad ***", "unitid=***"])
+        self.assertEqual(out.events[0]["params"], {"detail": {"key": "root.y", "params": {"pw": "***"}}},
+                         "a parameter is redacted too, also inside a message parameter")
         text = io.StringIO()
         ui = ih.Ui(False, out=text, err=text)
         ui.secrets.append(PASSWORD)
-        ui.step("root", "failed", PASSWORD)
+        ui.step("root", "failed", ih.text("root.x", PASSWORD))
         ui.result("failed", error={"step": "root", "code": "x", "message": PASSWORD, "hint": "h"})
         self.assertNotIn(PASSWORD, text.getvalue())
 
@@ -986,6 +1075,29 @@ class ToolQuestions(Base):
         self.assertEqual((p["kind"], p["default"]), ("confirm", False))
         self.assertTrue(p["label"].startswith("[?] Download and install latest official firmware (4.15.600)"))
 
+    def test_tool_questions_carry_their_key_and_params(self):
+        """The window translates a tool's question by its key, with what the question names; a question
+        it has no key for keeps the tool's own words"""
+        code = ("input('[?] Download and install latest official firmware (4.15.600) first? (y/N): ')\n"
+                "input('Build icons.tar.gz now (about 1,350 icons: ...)? [Y/n] ')\n"
+                "input('SSID cannot be empty. Enter Wi-Fi SSID: ')\n"
+                "input(\"Enter Wi-Fi password for 'Home': \")\n"
+                "input('    Enter fallback Wi-Fi SSID (leave blank to skip for Ethernet-only): ')\n"
+                "input('Go on? [y/N] ')\n")
+        rc, text, _ = self.run_child(code, [{"id": "firmware_update", "value": False}, {"id": "icons", "value": True},
+                                            {"id": "wifi_ssid", "value": "Home"},
+                                            {"id": "wifi_password", "value": PASSWORD},
+                                            {"id": "fallback_wifi_ssid", "value": ""},
+                                            {"id": "tool_confirm", "value": False}])
+        self.assertEqual(rc, 0, text)
+        self.assertEqual([(e["id"], e.get("key"), e.get("params")) for e in self.out.events if e["type"] == "prompt"],
+                         [("firmware_update", "prompt.firmware_update", {"version": "4.15.600"}),
+                          ("icons", "prompt.icons", {"file": "icons.tar.gz"}),
+                          ("wifi_ssid", "prompt.wifi_ssid_empty", None),
+                          ("wifi_password", "prompt.wifi_password", {"ssid": "Home"}),
+                          ("fallback_wifi_ssid", "prompt.fallback_wifi_ssid", None),
+                          ("tool_confirm", None, None)])
+
     def test_yes_still_asks_the_firmware_question_and_builds_the_icons(self):
         code = ("a = input('[?] Download and install latest official firmware (4) first? (y/N): ')\n"
                 "b = input('Build icons.tar.gz now (about 1,350 device and activity icons: ...)? [Y/n] ')\n"
@@ -1035,8 +1147,8 @@ class ToolQuestions(Base):
         with self.assertRaises(ih.Cancelled):
             self.run_child(self.CLEANUP, [{"id": "tool_confirm", "cancel": True}])
         self.assertEqual(self.prompt("tool_confirm")["label"], "Go on? [y/N]")
-        self.assertIn("services started again", self.ui.err.getvalue(), self.installer.tool_stop)  # not killed
-        self.assertIn("tool.py was stopped in the middle of its step and ended it", self.installer.tool_stop)
+        self.assertIn("services started again", self.ui.err.getvalue(), str(self.installer.tool_stop))  # not killed
+        self.assertIn("tool.py was stopped in the middle of its step and ended it", str(self.installer.tool_stop))
 
     def test_stop_from_the_window_reaches_the_tool_once(self):
         """--json: the window's Stop (SIGINT) reaches install_hub.py alone; the tool gets it and cleans up"""
@@ -1081,10 +1193,10 @@ class ToolQuestions(Base):
                 with mock.patch.object(ih, "WINDOWS", True):
                     inst.stop_tool(proc, script, [], interrupted=False)
                 self.assertLess(time.monotonic() - start, 3, "killed, not waited for")
-                self.assertTrue(inst.tool_stop.startswith(f"{script.name} was killed in the middle of its step"))
+                self.assertTrue(str(inst.tool_stop).startswith(f"{script.name} was killed in the middle of its step"))
                 if script == deploy:
                     self.assertEqual(sent, [deploy_hub.HubDeployer.RESTART_CMD])
-                    self.assertIn("started again" if ssh_rc == 0 else f"init.sh start on {IP}", inst.tool_stop)
+                    self.assertIn("started again" if ssh_rc == 0 else f"init.sh start on {IP}", str(inst.tool_stop))
                 else:
                     self.assertEqual(sent, [])
         proc = self.started("import time\ntime.sleep(1)\nprint('kernel written')\n")
@@ -1122,7 +1234,22 @@ class ToolQuestions(Base):
             inst, out = self.stop(proc, interrupted=True)
         self.assertNotIn("second ctrl+c", out)
         self.assertIsNotNone(proc.poll())
-        self.assertIn("was killed: the Hub may be half done", inst.tool_stop)
+        self.assertIn("was killed: the Hub may be half done", str(inst.tool_stop))
+
+    def test_a_second_ctrl_c_kills_the_tool(self):
+        proc = self.started("import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\ntime.sleep(30)\n")
+        real_wait, second = proc.wait, [KeyboardInterrupt()]
+
+        def wait(timeout=None):
+            if second:
+                raise second.pop()
+            return real_wait(timeout)
+        inst = ih.Installer(ih.Ui(True, out=EventSink([]), err=io.StringIO()), ih.parse_args([]))
+        with mock.patch.object(proc, "wait", wait), self.assertRaises(KeyboardInterrupt):
+            inst.stop_tool(proc, pathlib.Path("deploy_hub.py"), [], interrupted=True)
+        self.assertIsNotNone(real_wait(5), "killed")
+        self.assertEqual((inst.tool_stop.key, inst.tool_stop.params), ("stop.killed_half", {"tool": "deploy_hub.py"}))
+        self.assertEqual(str(inst.tool_stop), "deploy_hub.py was killed in the middle of its step: the Hub may be half done")
 
     def test_kernel_tool_ends_its_step(self):
         proc = self.started("import time\ntry:\n    time.sleep(1)\n    print('kernel written')\n"
@@ -1143,7 +1270,7 @@ class ToolQuestions(Base):
         self.assertFalse(any(e["type"] == "prompt" for e in self.out.events))
 
 
-class Process(unittest.TestCase):
+class Process(Case):
     """The real program: with --json, stdout has only JSON lines, also what ssh prints"""
 
     def test_stdout_is_only_json(self):
@@ -1189,7 +1316,56 @@ class Process(unittest.TestCase):
         self.assertEqual(res.stderr, "", "no traceback")
 
 
-class Stdin(unittest.TestCase):
+class Texts(Case):
+    """The texts a window translates: one English per key, whose fields are its params"""
+
+    def test_each_text_call(self):
+        import ast
+        tree = ast.parse((REPO_DIR / "tools/install_hub.py").read_text())
+        english: dict[str, str] = {}
+        for call in ast.walk(tree):
+            if not (isinstance(call, ast.Call) and getattr(call.func, "id", None) == "text"):
+                continue
+            key, template = call.args
+            with self.subTest(ast.unparse(call)):
+                self.assertIsInstance(key, ast.Constant, "a literal key, which the window's test finds")
+                self.assertRegex(key.value, SCRIPT_KEY)
+                fields = {f for n in ast.walk(template) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                          for f in re.findall(r"\{(\w+)\}", n.value)}
+                self.assertEqual(fields, {k.arg for k in call.keywords}, "each field is a param, each param a field")
+                self.assertEqual(english.setdefault(key.value, ast.unparse(template)), ast.unparse(template),
+                                 "one English per key")
+
+    def test_question_params_are_named_groups(self):
+        for pattern, pid, _, _, key in ih.QUESTIONS:
+            with self.subTest(pid):
+                self.assertTrue(key is None or SCRIPT_KEY.fullmatch(key))
+                self.assertEqual(key is None, pid == "tool_confirm", "only an unknown question keeps the tool's words")
+
+    def test_a_param_is_text_a_number_or_a_message(self):
+        t = ih.text("root.x", "{a} {b} {c}", a=pathlib.Path("/p"), b=3, c=ih.text("root.y", "y"))
+        self.assertEqual(str(t), "/p 3 y")
+        self.assertEqual(t.params, {"a": "/p", "b": 3, "c": ih.Text("root.y", "y")})
+        ui = ih.Ui(True, out=io.StringIO())
+        self.assertEqual(ui.keyed(t), {"key": "root.x", "params": {"a": "/p", "b": 3, "c": {"key": "root.y"}}})
+        self.assertEqual(ui.keyed(ih.Text(None, "a tool's question")), {}, "no key: the window shows the English")
+        self.assertEqual(ui.keyed("plain"), {})
+
+
+class KnownHosts(Case):
+    def test_a_known_hosts_file_that_cannot_be_written(self):
+        out = EventSink([])
+        with mock.patch.object(ih, "json_stdout", return_value=out), \
+                mock.patch.object(ih.shutil, "which", return_value="/bin/ssh"), \
+                mock.patch.object(ih.ssh_hostkeys, "known_hosts_problem", return_value="/k/known_hosts is not a regular file"):
+            self.assertEqual(ih.main(["--json"]), 1)
+        err = out.events[-1]["error"]
+        self.assertEqual((err["code"], err["message"], err["key"], err["params"], err["hint_key"]),
+                         ("known_hosts", "/k/known_hosts is not a regular file", "error.known_hosts",
+                          {"problem": "/k/known_hosts is not a regular file"}, "hint.known_hosts"))
+
+
+class Stdin(Case):
     def test_answers_are_read_as_utf8_whatever_the_locale(self):
         stdin = io.TextIOWrapper(io.BytesIO('{"id":"wifi_ssid","value":"Café"}\n'.encode()), encoding="cp1252")
         with mock.patch("sys.stdin", stdin), mock.patch.object(ih, "json_stdout", return_value=io.StringIO()), \
@@ -1199,7 +1375,7 @@ class Stdin(unittest.TestCase):
             self.assertIn('"Café"', ih.main(["--json"]))
 
 
-class WebUi(unittest.TestCase):
+class WebUi(Case):
     def test_answers_only_with_200(self):
         import http.server
         import threading

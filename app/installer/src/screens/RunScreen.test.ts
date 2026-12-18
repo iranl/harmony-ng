@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/svelte';
+import { setLocale } from '@ui/lib/i18n/index.svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
+import { ti } from '../lib/i18n/index.svelte';
 import { Install } from '../lib/install.svelte';
 import { fakeBackend, READY, step } from '../test/fake-backend';
 import RunScreen from './RunScreen.svelte';
@@ -15,7 +17,7 @@ async function running(setup = READY) {
 }
 
 function row(name: string): HTMLElement {
-  const steps = screen.getByRole('list', { name: 'Install steps' });
+  const steps = screen.getByRole('list', { name: ti('steps.label') });
   const item = within(steps)
     .getAllByRole('listitem')
     .find((li) => li.textContent?.includes(name));
@@ -24,6 +26,11 @@ function row(name: string): HTMLElement {
 }
 
 describe('RunScreen', () => {
+  afterEach(async () => {
+    await setLocale('en');
+    localStorage.clear();
+  });
+
   it('says why a stop takes time, and offers no second Cancel meanwhile', async () => {
     const { backend, install } = await running();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -115,6 +122,37 @@ describe('RunScreen', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
     expect(backend.answer).toHaveBeenCalledWith({ id: 'wifi_ssid', value: 'Home' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows each step’s message in the window’s language, and the English of a newer key', async () => {
+    await setLocale('de');
+    const { backend } = await running();
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'step',
+        id: 'detect',
+        status: 'done',
+        message: 'Hub on the network at 192.0.2.10 (not rooted yet)',
+        key: 'detect.lan',
+        params: { ip: '192.0.2.10' },
+      },
+    });
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'step',
+        id: 'wifi',
+        status: 'start',
+        message: 'Newer text',
+        key: 'wifi.newer',
+      },
+    });
+    await tick();
+    expect(row('Hub finden')).toHaveTextContent(
+      'Hub im Netzwerk unter 192.0.2.10 (noch nicht geöffnet)',
+    );
+    expect(row('WLAN')).toHaveTextContent('Newer text');
   });
 
   it('keeps the sheet open with the reason when an answer is refused', async () => {

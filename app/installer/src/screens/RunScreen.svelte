@@ -7,7 +7,7 @@
   import { STEP_IDS } from '../lib/backend';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
-  import { actionErrorText, stepLabel } from '../lib/messages';
+  import { actionErrorText, messageText, stepLabel } from '../lib/messages';
   import PromptSheet from './PromptSheet.svelte';
   import StepList from './StepList.svelte';
 
@@ -32,7 +32,7 @@
   /** What a screen reader hears when a step moves. */
   const announcement = $derived(
     current
-      ? `${stepLabel(current.id)}: ${current.message || ti(`status.${current.state}` as const)}`
+      ? `${stepLabel(current.id)}: ${(current.text && messageText(current.text)) || ti(`status.${current.state}` as const)}`
       : '',
   );
 </script>

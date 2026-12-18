@@ -20,8 +20,9 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
-    // Tauri serves the app from this dev server; the web app's sources live beside it.
-    fs: { allow: ['..'] },
+    // Tauri serves the app from this dev server; the web app's sources live beside it. The test
+    // of the window's texts reads install_hub.py's message keys from its source.
+    fs: { allow: ['..', fileURLToPath(new URL('../../tools/install_hub.py', import.meta.url))] },
   },
   // The WebViews Tauri 2 runs on: WebView2 (Chromium) on Windows, WebKit on macOS and Linux.
   build: { target: ['chrome111', 'safari16.4'] },

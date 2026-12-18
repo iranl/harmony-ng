@@ -21,17 +21,36 @@ export const STEP_IDS = [
 export type StepId = (typeof STEP_IDS)[number];
 export type StepStatus = 'start' | 'progress' | 'done' | 'skipped' | 'failed';
 
-export interface StepEvent {
+/** A message key and its params; a param can be a message itself. */
+export interface Message {
+  key: string;
+  params?: Params;
+}
+
+/**
+ * The params of a message key. As they come from the installer, unchecked: a param the window
+ * cannot use makes it show the installer's English.
+ */
+export type Params = Readonly<Record<string, unknown>>;
+
+/** A text the installer sends in English, with the message key the window translates it by. */
+export interface ScriptText {
+  message: string;
+  key?: string;
+  params?: Params;
+}
+
+export interface StepEvent extends ScriptText {
   type: 'step';
   id: StepId;
   status: StepStatus;
-  message: string;
   percent?: number;
 }
 
 export interface Choice {
   value: string;
   label: string;
+  key?: string;
 }
 
 export type PromptKind = 'text' | 'secret' | 'choice' | 'confirm';
@@ -41,6 +60,9 @@ export interface PromptEvent {
   id: string;
   kind: PromptKind;
   label: string;
+  /** None for a tool's question the installer does not know: its own words are shown. */
+  key?: string;
+  params?: Params;
   choices?: Choice[];
   /** The answer offered first: a boolean for `confirm`, text for `text` and `choice`; never for `secret`. */
   default?: string | boolean;
@@ -57,11 +79,12 @@ export interface LogEvent {
   message: string;
 }
 
-export interface ResultError {
+export interface ResultError extends ScriptText {
   step: StepId;
   code: string;
-  message: string;
   hint?: string;
+  hint_key?: string;
+  hint_params?: Params;
 }
 
 export interface ResultEvent {

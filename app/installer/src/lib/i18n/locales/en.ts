@@ -124,6 +124,133 @@ const en = {
     spawn: 'The installer could not start: {detail}',
     unknown: 'Something went wrong: {detail}',
   },
+  // install_hub.py's texts, by its message keys (docs/INSTALL_HUB_EVENTS.md, Translated texts).
+  script: {
+    detect: {
+      looking: 'Looking for the Hub',
+      ssh_system: 'The Hub at {ip} answers over SSH (Linux 6.18 system)',
+      ssh_ng3: 'The Hub at {ip} answers over SSH (original kernel, Harmony-NG 3.x)',
+      ssh_rooted: 'The Hub at {ip} answers over SSH (original firmware, already open)',
+      lan: 'Hub on the network at {ip} (not open yet)',
+      usb: 'Hub on USB',
+    },
+    wifi: {
+      rooted: 'The Hub is already open',
+      on_network: 'The Hub is already on the network',
+      settings: 'Wi-Fi settings',
+      kept: 'The Hub keeps its Wi-Fi (the next step checks that it is connected)',
+      set: 'The next step sends the settings for “{ssid}” over USB',
+    },
+    root: {
+      ssh_works: 'Root access over SSH already works',
+      rooting: 'Opening the Hub (SSH access, backup of the original firmware)',
+      done: 'Root access over SSH works at {ip}',
+    },
+    backup: {
+      ng3: 'The Hub no longer runs the original firmware: Harmony-NG is installed',
+      system: 'The Hub no longer runs the original firmware: it runs the Linux 6.18 system',
+      earlier: 'Taken before: {path}',
+      saving: 'Backing up /cache and /data',
+      saved: 'Saved and checked: {path}',
+    },
+    kernel6: {
+      kept: 'The Hub keeps its Linux 6.18 system',
+      switching: 'Switching to the Linux 6.18 system',
+      updating: 'Updating the Linux 6.18 system',
+      unchanged: 'The Hub already has this kernel and root file system',
+      done: 'The Hub runs the Linux 6.18 system',
+    },
+    deploy: {
+      deploying: 'Installing Harmony-NG',
+      done: 'Harmony-NG installed',
+    },
+    verify: {
+      checking: 'Checking the services and the web UI',
+      done: 'The services run and the web UI answers',
+    },
+    prompt: {
+      host_key:
+        'The SSH host key of {ip} changed (Hub opened again, reset or replaced?). Forget the old key and trust the new one?',
+      hub_ip: 'The Hub’s IP address on your network',
+      method: 'How is the Hub connected?',
+      method_usb: 'USB cable (Harmony Hub)',
+      method_lan: 'Network only (Harmony Pro 2400, or a Hub that USB does not see)',
+      wifi_setup: 'Set the Hub’s Wi-Fi now? (No: it is already on your 2.4 GHz network)',
+      wifi_ssid: 'Wi-Fi network name (2.4 GHz)',
+      wifi_ssid_empty: 'The network name cannot be empty. Wi-Fi network name (2.4 GHz)',
+      wifi_password: 'Wi-Fi password for “{ssid}”',
+      battery:
+        'Is the Hub powered from a battery-backed source (power bank, laptop)? A power cut while the kernel is written can brick it.',
+      battery_stock:
+        'Is the Hub powered from a battery-backed source (power bank, laptop)? A power cut while the kernel is written can brick it. Everything in /cache goes (the Linux 6.18 system makes a new one; the install then puts Harmony-NG’s files back).',
+      battery_old_layout:
+        'Is the Hub powered from a battery-backed source (power bank, laptop)? A power cut while the kernel is written can brick it. Everything in /cache except the boot flags goes (the install then puts Harmony-NG’s files back).',
+      firmware_update:
+        'The Hub’s firmware is not the latest. Download and install the latest official firmware ({version}) first?',
+      icons:
+        '{file} was not found. Build it now (about 1,350 device and activity icons, from a remote backup on this computer when there is one, else from Logitech’s remote firmware)?',
+      fallback_wifi_ssid: 'Fallback Wi-Fi network name (leave it empty to skip, for Ethernet only)',
+      fallback_wifi_password: 'Fallback Wi-Fi password (empty for an open network)',
+    },
+    error: {
+      host_key_changed: 'The SSH host key of {ip} changed.',
+      unknown_kernel: '{ip} runs kernel {release}: not a Harmony Hub.',
+      no_address: 'No Hub address was given.',
+      root_failed: 'Opening the Hub stopped (exit status {status}); see the debug log.',
+      no_ssh: 'The Hub was opened, but root does not log in over SSH at {ip}.',
+      backup_failed:
+        'No checked backup of the original firmware: nothing more is written to the Hub.',
+      kernel6_required:
+        'This Harmony-NG needs the Linux 6.18 system; the Hub runs the original kernel.',
+      kernel6_failed:
+        'Writing the Linux 6.18 system stopped (exit status {status}); see the debug log.',
+      deploy_missing: 'deploy_hub.py was not found next to the installer.',
+      deploy_failed: 'Installing Harmony-NG stopped (exit status {status}); see the debug log.',
+      verify_ssh: 'SSH to {ip} failed: the services could not be checked.',
+      verify_daemon: 'hub_daemon is not running on the Hub.',
+      verify_web: 'The web UI does not answer on {ip}:{port}.',
+      internal: 'Unexpected error: {error}',
+      no_ssh_client: 'The OpenSSH client was not found ({missing}).',
+      known_hosts: 'SSH’s known_hosts file cannot be used: {problem}',
+      cancelled: 'Cancelled: nothing more was done.',
+      cancelled_stop: 'Cancelled: {stop}.',
+      interrupted: 'Interrupted.',
+      interrupted_stop: 'Interrupted: {stop}.',
+      interrupted_step: 'Interrupted',
+    },
+    hint: {
+      host_key_changed:
+        'Check that {ip} is your Hub, then run the install again and accept the new key.',
+      check_address: 'Check the Hub’s address.',
+      enter_address: 'Enter the Hub’s address.',
+      root_failed: 'Fix the cause the debug log names, then run the install again.',
+      no_ssh: 'Check that {ip} is the Hub’s address, then run the install again.',
+      backup_failed: 'Fix the cause the debug log names, then run the install again.',
+      kernel6_required: 'Run the install again with the Linux 6.18 system.',
+      deploy_missing: 'Use the installer of a complete release bundle.',
+      verify_ssh: 'Wait for the Hub to come back, then open the web UI in a browser.',
+      verify_daemon: 'Check /tmp/harmony-init.log on the Hub.',
+      verify_web: 'Wait a minute and open it in a browser; check /tmp/harmony-init.log on the Hub.',
+      kernel_write:
+        'Read the last lines of the debug log: when they say the kernel write failed, do not restart the Hub and run the install again at once.',
+      resume: 'Run the install again: it checks the Hub and skips the steps already done.',
+      run_again: 'Run the install again.',
+      no_ssh_client:
+        'Install the OpenSSH client (Windows: Settings > Optional features > OpenSSH Client), then run the install again.',
+      known_hosts: 'Fix the owner of the file it names.',
+    },
+    stop: {
+      killed: '{tool} was ended in the middle of its step',
+      killed_restarted:
+        '{tool} was ended in the middle of its step; the Hub’s services were started again',
+      killed_not_restarted:
+        '{tool} was ended in the middle of its step; the Hub’s services could not be started again: run /data/harmony/init.sh start on {ip}',
+      ended: '{tool} was stopped in the middle of its step and ended it',
+      timeout:
+        '{tool} did not end its step within {seconds} s and was ended: the Hub may be half installed',
+      killed_half: '{tool} was ended in the middle of its step: the Hub may be half installed',
+    },
+  },
 };
 
 type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };

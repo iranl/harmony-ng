@@ -50,11 +50,16 @@ describe('Install', () => {
   it('follows each step, with a percentage only while it progresses', async () => {
     const backend = fakeBackend();
     const install = await started(backend);
-    backend.emit(step('backup', 'progress', 40));
+    const message = { message: 'Taken before: /b', key: 'backup.earlier', params: { path: '/b' } };
+    backend.emit({
+      kind: 'event',
+      event: { type: 'step', id: 'backup', status: 'progress', ...message, percent: 40 },
+    });
+    // The message is kept with its key, translated where it shows.
     expect(install.steps.find((s) => s.id === 'backup')).toEqual({
       id: 'backup',
       state: 'running',
-      message: 'backup progress',
+      text: message,
       percent: 40,
     });
     backend.emit(step('backup', 'done'));

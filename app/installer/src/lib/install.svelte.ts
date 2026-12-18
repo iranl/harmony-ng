@@ -14,6 +14,7 @@ import {
   type Reply,
   type ResultError,
   type ResultEvent,
+  type ScriptText,
   type Setup,
   type StepEvent,
   type StepId,
@@ -26,8 +27,8 @@ export type StepState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
 export interface StepView {
   id: StepId;
   state: StepState;
-  /** The installer's last message for the step. */
-  message: string;
+  /** The installer's last message for the step, until it sends one. */
+  text: ScriptText | null;
   /** 0 to 100 while the installer reports it. */
   percent: number | null;
 }
@@ -65,7 +66,7 @@ const STEP_STATES: Record<StepEvent['status'], StepState> = {
 };
 
 function waitingSteps(): StepView[] {
-  return STEP_IDS.map((id) => ({ id, state: 'waiting', message: '', percent: null }));
+  return STEP_IDS.map((id) => ({ id, state: 'waiting', text: null, percent: null }));
 }
 
 /** A backend call's failure as a {@link CommandError}; anything else becomes `unknown`. */
@@ -213,7 +214,7 @@ export class Install {
             ? {
                 id: step.id,
                 state: STEP_STATES[event.status],
-                message: event.message,
+                text: { message: event.message, key: event.key, params: event.params },
                 // The backend refuses a percentage on any status but progress.
                 percent: event.percent ?? null,
               }
