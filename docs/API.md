@@ -8,6 +8,8 @@
 
 **Request size.** A request body may be at most 64 KB, except `POST /api/rf-mapping-save`, `POST /api/remote-mapping-save` and `POST /api/ui-remote-layout` (a whole button map or the web remote layouts, up to 256 KB), and `POST /import`, `POST /api/custom-icons` and `POST /api/plugins/install` (up to 2 MB; the icon image itself may be at most 16 KB, see 1.8). A larger `Content-Length` is answered `413` before the body is read.
 
+**Other platforms.** On the Harmony Hub every route below is offered. A build of this firmware for other hardware (see `payload/source/platform.h`) may leave the network, the hostname, the clock, updates and the factory reset to its operating system: a route it does not offer answers `501` with `{"ok": false, "error": "Not available on this platform: the operating system manages it"}`, and `GET /api/system-info` names the platform (1.3).
+
 **Request bodies.** Most `POST` routes take a JSON object, or a form-encoded body (`a=1&b=2`; every value is then a string). JSON only: activity start, power off, Help and its answer, `activity-progress`, `pronto-blast`, `ir-raw`, `ir-capture`, `button-press` and `custom-icons`.
 
 ---
@@ -149,6 +151,7 @@ use it to decide whether an install or update fits.
 ### 1.3 System Info
 #### `GET /api/system-info`
 Returns Linux system uptime, CPU load average, kernel version, RAM breakdown, and network statistics.
+`platform` is `"hub"` on the Harmony Hub; a build for other hardware gives its own name (for example `"linux"`).
 - **Response `200 OK`**:
   ```json
   {
@@ -161,6 +164,7 @@ Returns Linux system uptime, CPU load average, kernel version, RAM breakdown, an
     "version": "2.4.2",
     "commit": "abc1234",
     "build_time": "Nov 14 2026 18:00:00",
+    "platform": "hub",
     "memory": "Total: 128 MB, Free: 48 MB (Avail: 72 MB)",
     "mem_total_kb": 131072,
     "mem_free_kb": 49152,
