@@ -287,7 +287,7 @@ const en = {
         'Install the OpenSSH client (Windows: Settings > Optional features > OpenSSH Client), then run the install again.',
       known_hosts: 'Fix the owner of the file it names.',
       ng_no_ssh:
-        'Run the install on the computer that installed Harmony-NG on this Hub: it has the Hub’s SSH key.',
+        'Run the install on the computer that installed Harmony-NG on this Hub: it has the Hub’s SSH key. If the Hub has just restarted, wait a minute and try again.',
     },
     stop: {
       killed: '{tool} was ended in the middle of its step',

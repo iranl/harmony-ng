@@ -293,7 +293,7 @@ const fr: InstallerCatalog = {
         'Installez le client OpenSSH (Windows : Paramètres > Fonctionnalités facultatives > Client OpenSSH), puis relancez l’installation.',
       known_hosts: 'Corrigez le propriétaire du fichier indiqué.',
       ng_no_ssh:
-        'Lancez l’installation sur l’ordinateur qui a installé Harmony-NG sur ce Hub : il a la clé SSH du Hub.',
+        'Lancez l’installation sur l’ordinateur qui a installé Harmony-NG sur ce Hub : il a la clé SSH du Hub. Si le Hub vient de redémarrer, attendez une minute et réessayez.',
     },
     stop: {
       killed: '{tool} a été arrêté net au milieu de son étape',

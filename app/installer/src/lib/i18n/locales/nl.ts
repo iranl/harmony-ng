@@ -294,7 +294,7 @@ const nl: InstallerCatalog = {
         'Installeer de OpenSSH-client (Windows: Instellingen > Optionele onderdelen > OpenSSH-client) en start de installatie opnieuw.',
       known_hosts: 'Corrigeer de eigenaar van het genoemde bestand.',
       ng_no_ssh:
-        'Start de installatie op de computer die Harmony-NG op deze Hub heeft geïnstalleerd: die heeft de SSH-sleutel van de Hub.',
+        'Start de installatie op de computer die Harmony-NG op deze Hub heeft geïnstalleerd: die heeft de SSH-sleutel van de Hub. Is de Hub net opnieuw gestart, wacht dan een minuut en probeer het opnieuw.',
     },
     stop: {
       killed: '{tool} is midden in zijn stap beëindigd',

@@ -299,7 +299,7 @@ const de: InstallerCatalog = {
         'Installieren Sie den OpenSSH-Client (Windows: Einstellungen > Optionale Features > OpenSSH-Client) und starten Sie die Installation erneut.',
       known_hosts: 'Korrigieren Sie den Eigentümer der genannten Datei.',
       ng_no_ssh:
-        'Führen Sie die Installation auf dem Computer aus, der Harmony-NG auf diesem Hub installiert hat: Er hat den SSH-Schlüssel des Hubs.',
+        'Führen Sie die Installation auf dem Computer aus, der Harmony-NG auf diesem Hub installiert hat: Er hat den SSH-Schlüssel des Hubs. Wenn der Hub gerade neu gestartet ist, warten Sie eine Minute und versuchen Sie es erneut.',
     },
     stop: {
       killed: '{tool} wurde mitten in seinem Schritt beendet',

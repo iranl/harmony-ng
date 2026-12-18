@@ -290,7 +290,7 @@ const es: InstallerCatalog = {
         'Instale el cliente OpenSSH (Windows: Configuración > Características opcionales > Cliente OpenSSH) y vuelva a ejecutar la instalación.',
       known_hosts: 'Corrija el propietario del archivo indicado.',
       ng_no_ssh:
-        'Ejecute la instalación en el ordenador que instaló Harmony-NG en este Hub: tiene la clave SSH del Hub.',
+        'Ejecute la instalación en el ordenador que instaló Harmony-NG en este Hub: tiene la clave SSH del Hub. Si el Hub acaba de reiniciarse, espere un minuto y vuelva a intentarlo.',
     },
     stop: {
       killed: '{tool} se cortó en mitad de su paso',

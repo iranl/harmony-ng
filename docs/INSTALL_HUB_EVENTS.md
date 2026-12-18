@@ -32,7 +32,7 @@ The prompts, in the order they can come, with the answer used by `--yes` (none: 
 | id | kind | when | `--yes` |
 | :--- | :--- | :--- | :--- |
 | `host_key` | confirm | the Hub's SSH host key changed: the run stops until the user decides | asked |
-| `method` | choice `hub:<address>` (one per Hub found on the network, keys `prompt.method_update` and `prompt.method_install` with params `name` and `address`) / `usb` / `lan`; default the only Harmony-NG Hub found, else `usb` | no Hub answers over SSH and `--method` was not given; after a stock Hub is picked, asked again with `usb` / `lan` | asked |
+| `method` | choice `hub:<address>` (one per Hub found on the network, keys `prompt.method_update` and `prompt.method_install` with params `name` and `address`) / `usb` / `lan`; default `hub:<address>` when the one Hub that answered runs Harmony-NG, else `usb` (with a stock Hub there too, Enter keeps meaning USB) | no Hub answers over SSH and `--method` was not given; after a stock Hub is picked, asked again with `usb` / `lan` | asked |
 | `hub_ip` | text | a Hub on the network only, or the root tool named no address | asked |
 | `wifi_setup` | confirm | USB, no `--wifi-ssid` | `false` (the Hub keeps its Wi-Fi) |
 | `wifi_ssid` | text | `wifi_setup` answered `true` | asked |
@@ -72,4 +72,5 @@ One Hub per address, Harmony-NG first, then by name. Both answer only on the com
 
 - `install_hub.py --discover` sends one `hub` event per Hub found, then exits with 0 (no `result`, no SSH check, nothing written); in plain-text mode it prints one line per Hub. The window runs it when it opens and offers each Hub on its start screen: "Update over the network" for a Harmony-NG Hub, "Install" for a stock one; both start a run with `--hub-ip` and the Hub's address.
 - An install run without `--hub-ip` and without `--method` does the same search in `detect` (a `progress` of key `detect.searching` first) and offers the Hubs found in the `method` prompt.
-- A run whose address does not let root in over SSH asks that address alone over mDNS (a unicast query to its port 5353, 1.5 s): a Harmony-NG Hub there ends the run with `ng_no_ssh`.
+- A run whose address does not let root in over SSH asks that address alone over mDNS (a unicast query to its port 5353, 1.5 s; a host name such as `harmony-ng.local` is resolved first): a Harmony-NG Hub there ends the run with `ng_no_ssh`, whose hint also says to wait a minute when the Hub has just restarted.
+- The questions go out of each IPv4 address the system names for this computer; on most Linux and macOS systems that is only the interface of the default route. A VPN that takes the default route carries them into the tunnel, and nothing is found: turn the VPN off, or give the address.

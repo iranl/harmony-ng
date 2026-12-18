@@ -243,6 +243,16 @@ class NgHubAt(unittest.TestCase):
     def test_no_answer(self):
         self.assertIsNone(self.ask([])[0])
 
+    def test_a_host_name_is_asked_at_its_address(self):
+        responder = Responder(self, lambda _: [answer(address="127.0.0.1")])
+        hub = hd.ng_hub_at("localhost", WAIT, port=responder.address[1])
+        self.assertEqual(hub, hd.FoundHub(hd.NG, "127.0.0.1", "Living Room", "4.1.0"))
+
+    def test_a_name_that_does_not_resolve_asks_nothing(self):
+        with mock.patch.object(hd, "discover") as discover:
+            self.assertIsNone(hd.ng_hub_at("no-such-hub.invalid"))
+        discover.assert_not_called()
+
     def test_it_asks_port_5353_of_the_address_and_no_ssdp(self):
         with mock.patch.object(hd, "discover", return_value=[]) as discover:
             hd.ng_hub_at("192.0.2.10")

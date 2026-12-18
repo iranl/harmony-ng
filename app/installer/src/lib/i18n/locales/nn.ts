@@ -290,7 +290,7 @@ const nn: InstallerCatalog = {
         'Installer OpenSSH-klienten (Windows: Innstillingar > Valfrie funksjonar > OpenSSH-klient), og køyr installasjonen på nytt.',
       known_hosts: 'Rett eigaren av fila som blir nemnd.',
       ng_no_ssh:
-        'Køyr installasjonen på datamaskina som installerte Harmony-NG på denne Huben: ho har SSH-nøkkelen til Huben.',
+        'Køyr installasjonen på datamaskina som installerte Harmony-NG på denne Huben: ho har SSH-nøkkelen til Huben. Viss Huben nettopp har starta på nytt, vent eit minutt og prøv igjen.',
     },
     stop: {
       killed: '{tool} vart avslutta midt i steget sitt',

@@ -648,10 +648,11 @@ class Installer:
         return self.ip
 
     def choose_method(self, found: Sequence[hub_discovery.FoundHub] = ()) -> str:
-        """usb or lan, or "" with self.ip set when the user picks one of the Hubs found (a Harmony-NG
-        Hub is offered first when it is the only one)"""
+        """usb or lan, or "" with self.ip set when the user picks one of the Hubs found. A Harmony-NG
+        Hub is the answer offered only when it is the one Hub that answered: with another Hub there
+        (a stock one to root over USB, say), Enter keeps meaning USB."""
         hubs = {f"hub:{hub.address}": hub for hub in found}
-        ng = [value for value, hub in hubs.items() if hub.kind == hub_discovery.NG]
+        only = next(iter(hubs), None) if len(hubs) == 1 else None
         choices = [self.ui.choice(value, text("prompt.method_update", "Update {name} at {address} over the network "
                                               "(Harmony-NG)", name=hub.name, address=hub.address)
                                   if hub.kind == hub_discovery.NG else
@@ -659,7 +660,7 @@ class Installer:
                                        name=hub.name, address=hub.address)) for value, hub in hubs.items()]
         self.method = self.args.method or self.ui.prompt(
             "method", "choice", text("prompt.method", "How is the Hub connected?"),
-            default=ng[0] if len(ng) == 1 else "usb",
+            default=only if only and hubs[only].kind == hub_discovery.NG else "usb",
             choices=[*choices, self.ui.choice("usb", text("prompt.method_usb", "USB cable (Harmony Hub)")),
                      self.ui.choice("lan", text("prompt.method_lan", "Network only (Harmony Pro 2400, or a Hub "
                                                 "USB does not see)"))])
@@ -688,9 +689,11 @@ class Installer:
             raise StepFailed("ng_no_ssh", text("error.ng_no_ssh", "{name} at {ip} runs Harmony-NG, but root does not "
                                                "log in over SSH from this computer.", name=hub.name, ip=self.ip),
                              self.ui.pick(f"Run {self.command()} on the computer that installed Harmony-NG on this "
-                                          "Hub, or give its SSH key with --key.",
+                                          "Hub, or give its SSH key with --key. If the Hub has just restarted, wait a "
+                                          "minute and try again.",
                                           text("hint.ng_no_ssh", "Run the install on the computer that installed "
-                                               "Harmony-NG on this Hub: it has the Hub's SSH key.")))
+                                               "Harmony-NG on this Hub: it has the Hub's SSH key. If the Hub has just "
+                                               "restarted, wait a minute and try again.")))
         if not self.method:
             self.choose_method()
         if self.method == "lan":

@@ -303,13 +303,13 @@ def play(scenario, hub_ip):
         skip_done(["wifi", "root", "backup"])
         kernel6_deploy_verify()
     elif scenario == "network_choice":
-        # No address: the Hubs on the network come first, the only Harmony-NG one offered
+        # No address: the Hubs on the network come first; a stock Hub there too keeps USB offered
         step("detect", "start", "Looking for the Hub", "detect.looking")
         step("detect", "progress", "Looking for Hubs on the network", "detect.searching")
         debug("lan", "mDNS _harmony-ng._tcp.local, SSDP urn:myharmony-com:device:harmony:1")
         reply(f"Living Room at {LIVING_ROOM['address']} (Harmony-NG 4.1.0)")
         method = ask("method", "choice", "How is the Hub connected?", "prompt.method",
-                     default=f"hub:{LIVING_ROOM['address']}",
+                     default="usb",
                      choices=[hub_choice(LIVING_ROOM), hub_choice(STOCK), *METHODS])
         address = method.removeprefix("hub:") if method.startswith("hub:") else HUB
         know(address)
@@ -324,7 +324,7 @@ def play(scenario, hub_ip):
         raise Failed(error("ng_no_ssh", f"Living Room at {hub_ip} runs Harmony-NG, but root does not log in over SSH "
                            "from this computer.", "error.ng_no_ssh",
                            "Run the install on the computer that installed Harmony-NG on this Hub: it has the Hub's "
-                           "SSH key.", "hint.ng_no_ssh", {"name": "Living Room", "ip": hub_ip}))
+                           "SSH key. If the Hub has just restarted, wait a minute and try again.", "hint.ng_no_ssh", {"name": "Living Room", "ip": hub_ip}))
     elif scenario == "kernel6_required":
         know(HUB)
         step("detect", "done", f"Hub at {HUB} answers over SSH (stock system, rooted)", "detect.ssh_rooted",

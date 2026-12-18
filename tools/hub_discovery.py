@@ -232,9 +232,14 @@ def discover(wait: float = WAIT, mdns_to: tuple[str, int] | None = MDNS, ssdp_to
     return sorted([*ng.values(), *stock], key=lambda hub: (hub.kind != NG, hub.name.casefold(), hub.address))
 
 
-def ng_hub_at(address: str, wait: float = 1.5, port: int = MDNS[1]) -> FoundHub | None:
-    """The Harmony-NG Hub at address, asked directly (a unicast mDNS query to its port 5353), or
-    None when no Harmony-NG Hub answers there"""
+def ng_hub_at(host: str, wait: float = 1.5, port: int = MDNS[1]) -> FoundHub | None:
+    """The Harmony-NG Hub at host (an address or a name such as harmony-ng.local), asked directly
+    (a unicast mDNS query to its port 5353), or None when no Harmony-NG Hub answers there or the
+    name does not resolve"""
+    try:
+        address = socket.gethostbyname(host)
+    except OSError:
+        return None
     return next((hub for hub in discover(wait, mdns_to=(address, port), ssdp_to=None, sources=[None])
                  if hub.address == address), None)
 
