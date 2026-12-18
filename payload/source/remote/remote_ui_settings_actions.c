@@ -268,6 +268,10 @@ void execute_settings_action(int idx) {
                 else g_home_key_activities = !g_home_key_activities;
                 save_settings_conf();
                 break;
+            case 6:
+                g_key_screen_wake = !g_key_screen_wake;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;

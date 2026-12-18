@@ -492,6 +492,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
 
+    /* STR_KEY_SCREEN_WAKE */
+    { "Key screen wake", "Tasten wecken Display", "Touches reveillent", "Toetsen wekken scherm", "Teclas despiertan", "Tasti accendono schermo", "הדלקת מסך במקשים" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

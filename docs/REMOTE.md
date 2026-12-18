@@ -456,6 +456,15 @@ schedule. A full remote backup includes these local settings; restoring only the
 settings does not restore the schedule. No RF protocol change or new assets are required.
 
 ### 3. `TOUCH`
+
+- **`Key screen wake`**: on by default. Turning it off lets control keys send their
+  commands while the display stays dark. Press, hold and release still reach the Hub;
+  the radio wakes as needed. Activities/Devices still wake the screen for navigation.
+  A kernel resume identified as `key` stays dark with this option off; touch and other
+  wake sources retain their existing behavior, and the alarm wake stays dark.
+  Stored locally as `key_screen_wake` in `/data/remote_settings.conf`; a Hub settings
+  push does not overwrite it. This does not disable the separate tilt-wake setting.
+
 - **`Touchscreen`**: `[ ON ]` or `[ OFF ]`.
   - When `OFF`, the Synaptics Clearpad input device is ignored, and the remote operates exclusively via physical buttons; the bottom keys drive the screen.
 - **`Capacitive Buttons`**: `[ ON ]` or `[ OFF ]`: the two touch keys below the display.

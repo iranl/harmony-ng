@@ -110,7 +110,7 @@ int main(void) {
     g_haptic_ms = 0;
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = SETTINGS_VIEW_TOUCH;
-    CHECK(get_settings_sub_count() == 6, "the TOUCH page has 6 rows (Vibration at index 4)");
+    CHECK(get_settings_sub_count() == 7, "the TOUCH page has 7 rows (Vibration at index 4)");
     remove(s_log);
     const int steps[4] = { 20, 40, 80, 0 };
     bool steps_ok = true;

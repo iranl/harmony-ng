@@ -297,6 +297,7 @@ typedef enum {
 
     STR_ORIGINAL_GESTURE_PAGE,
 
+    STR_KEY_SCREEN_WAKE,
     STR_COUNT
 } remote_str_id_t;
 

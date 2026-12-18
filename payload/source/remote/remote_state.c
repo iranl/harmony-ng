@@ -103,6 +103,7 @@ int g_factory_reset_stage = 0;
 uint64_t g_suspend_countdown_start_ms = 0;
 int g_selected_pair_opt = 0;
 bool g_touch_enabled = true;
+bool g_key_screen_wake = true;
 bool g_physical_nav_enabled = false;
 bool g_cap_buttons_enabled = true;
 bool g_original_home_activities = true;

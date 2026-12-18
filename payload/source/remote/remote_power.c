@@ -681,10 +681,10 @@ void enter_kernel_suspend(void) {
     if (fev) {
         if (fscanf(fev, "%31s", wev) == 1) {
             log_power_debug("[*] Kernel resume wakeup_event: %s\n", wev);
-            if (strcmp(wev, "alarm") != 0) {
+            if (remote_resume_lights_screen(wev)) {
                 g_wake_requested = 1;
             } else {
-                /* the hourly alarm: stay up to link and report the battery, then suspend again */
+                /* A dark key/alarm wake still needs time to reconnect RF and drain input. */
                 g_suspend_hold_until_ms = get_monotonic_ms() + REMOTE_ALARM_WAKE_HOLD_MS;
             }
         }
@@ -904,6 +904,29 @@ void reset_idle_timer(void) {
  * take far longer than the key, and all of it used to run before the key was sent.
  * remote_key_wake_radio() is the part the key needs: the idle timer and the radio. The caller
  * then handles the key and calls remote_key_wake_screen(). */
+bool remote_key_prepare_input(int code, int value, bool wake_pending) {
+    if (!g_screen_on && !remote_key_lights_screen(code)) {
+        if (value == 1) remote_key_wake_radio();
+        else g_last_activity_time = time(NULL);
+        return wake_pending;
+    }
+    if (!g_screen_on && (value == 1 || wake_pending)) {
+        if (!wake_pending) remote_key_wake_radio();
+        return true;
+    }
+    reset_idle_timer();
+    return wake_pending;
+}
+
+bool remote_key_lights_screen(int code) {
+    return g_key_screen_wake || code == 102 || code == 364;
+}
+
+bool remote_resume_lights_screen(const char *reason) {
+    if (strcmp(reason, "alarm") == 0) return false;
+    return g_key_screen_wake || strcmp(reason, "key") != 0;
+}
+
 void remote_key_wake_radio(void) {
     g_last_activity_time = time(NULL);
     /* The screen still counts as off while the key is handled: the power thread must not start a
