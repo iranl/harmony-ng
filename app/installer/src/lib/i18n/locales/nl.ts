@@ -162,10 +162,12 @@ const nl: InstallerCatalog = {
       ssh_rooted: 'De Hub op {ip} antwoordt via SSH (originele firmware, al geopend)',
       lan: 'Hub op het netwerk op {ip} (nog niet geopend)',
       usb: 'Hub via USB',
+      usb_ng: 'Hub via USB met Harmony-NG; root logt nog niet in via SSH op {ip}',
     },
     wifi: {
       rooted: 'De Hub is al geopend',
       on_network: 'De Hub is al op het netwerk',
+      harmony_ng: 'Harmony-NG draait al op de Hub',
       settings: 'Wifi-instellingen',
       kept: 'De Hub houdt zijn wifi (de volgende stap controleert of hij verbonden is)',
       set: 'De volgende stap stuurt de instellingen voor ‘{ssid}’ via USB',
@@ -173,6 +175,7 @@ const nl: InstallerCatalog = {
     root: {
       ssh_works: 'Root-toegang via SSH werkt al',
       rooting: 'De Hub wordt geopend (SSH-toegang, back-up van de originele firmware)',
+      usb_key: 'Uw SSH-sleutel wordt via USB geïnstalleerd',
       done: 'Root-toegang via SSH werkt op {ip}',
     },
     backup: {
@@ -231,6 +234,13 @@ const nl: InstallerCatalog = {
       root_failed:
         'Het openen van de Hub is gestopt (afsluitcode {status}); zie het foutopsporingslogboek.',
       no_ssh: 'De Hub is geopend, maar root logt niet in via SSH op {ip}.',
+      no_ssh_usb_key:
+        'De SSH-sleutel is via USB geïnstalleerd, maar root logt niet in via SSH op {ip}.',
+      usb_network:
+        'De Hub via USB draait Harmony-NG, maar SSH antwoordt niet op zijn USB-netwerk ({ip}) en niet via wifi.',
+      ssh_key: 'Geen SSH-sleutel om via USB te installeren: {error}',
+      usb_key_failed:
+        'De Hub heeft via USB geen SSH-sleutel aangenomen (afsluitcode {status}); zie het foutopsporingslogboek.',
       backup_failed:
         'Geen gecontroleerde back-up van de originele firmware: er wordt niets meer naar de Hub geschreven.',
       kernel6_required:
@@ -260,6 +270,11 @@ const nl: InstallerCatalog = {
       root_failed:
         'Los de oorzaak op die het foutopsporingslogboek noemt en start de installatie opnieuw.',
       no_ssh: 'Controleer of {ip} het adres van de Hub is en start de installatie opnieuw.',
+      usb_network:
+        'Trek de USB-kabel los, sluit hem opnieuw aan en wacht een minuut: deze computer moet een netwerkadapter voor de Hub instellen (adres 192.168.7.2). Start daarna de installatie opnieuw.',
+      ssh_key: 'Los het probleem met de genoemde sleutel op en start de installatie opnieuw.',
+      usb_key_failed:
+        'Als het foutopsporingslogboek zegt dat de Hub al een sleutel heeft, kopieer die sleutel (de harmony_owner_-bestanden in de map .ssh van de computer die hem installeerde) naar de map .ssh van deze computer en start de installatie opnieuw.',
       backup_failed:
         'Los de oorzaak op die het foutopsporingslogboek noemt en start de installatie opnieuw.',
       kernel6_required: 'Start de installatie opnieuw met het Linux 6.18-systeem.',

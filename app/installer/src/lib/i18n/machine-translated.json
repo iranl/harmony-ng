@@ -197,7 +197,17 @@
     "script.stop.killed_not_restarted",
     "script.stop.ended",
     "script.stop.timeout",
-    "script.stop.killed_half"
+    "script.stop.killed_half",
+    "script.detect.usb_ng",
+    "script.wifi.harmony_ng",
+    "script.root.usb_key",
+    "script.error.no_ssh_usb_key",
+    "script.error.usb_network",
+    "script.error.ssh_key",
+    "script.error.usb_key_failed",
+    "script.hint.usb_network",
+    "script.hint.ssh_key",
+    "script.hint.usb_key_failed"
   ],
   "es": [
     "start.title",
@@ -396,7 +406,17 @@
     "script.stop.killed_not_restarted",
     "script.stop.ended",
     "script.stop.timeout",
-    "script.stop.killed_half"
+    "script.stop.killed_half",
+    "script.detect.usb_ng",
+    "script.wifi.harmony_ng",
+    "script.root.usb_key",
+    "script.error.no_ssh_usb_key",
+    "script.error.usb_network",
+    "script.error.ssh_key",
+    "script.error.usb_key_failed",
+    "script.hint.usb_network",
+    "script.hint.ssh_key",
+    "script.hint.usb_key_failed"
   ],
   "fr": [
     "start.title",
@@ -595,7 +615,17 @@
     "script.stop.killed_not_restarted",
     "script.stop.ended",
     "script.stop.timeout",
-    "script.stop.killed_half"
+    "script.stop.killed_half",
+    "script.detect.usb_ng",
+    "script.wifi.harmony_ng",
+    "script.root.usb_key",
+    "script.error.no_ssh_usb_key",
+    "script.error.usb_network",
+    "script.error.ssh_key",
+    "script.error.usb_key_failed",
+    "script.hint.usb_network",
+    "script.hint.ssh_key",
+    "script.hint.usb_key_failed"
   ],
   "it": [
     "start.title",
@@ -794,7 +824,17 @@
     "script.stop.killed_not_restarted",
     "script.stop.ended",
     "script.stop.timeout",
-    "script.stop.killed_half"
+    "script.stop.killed_half",
+    "script.detect.usb_ng",
+    "script.wifi.harmony_ng",
+    "script.root.usb_key",
+    "script.error.no_ssh_usb_key",
+    "script.error.usb_network",
+    "script.error.ssh_key",
+    "script.error.usb_key_failed",
+    "script.hint.usb_network",
+    "script.hint.ssh_key",
+    "script.hint.usb_key_failed"
   ],
   "nl": [
     "start.title",
@@ -993,7 +1033,17 @@
     "script.stop.killed_not_restarted",
     "script.stop.ended",
     "script.stop.timeout",
-    "script.stop.killed_half"
+    "script.stop.killed_half",
+    "script.detect.usb_ng",
+    "script.wifi.harmony_ng",
+    "script.root.usb_key",
+    "script.error.no_ssh_usb_key",
+    "script.error.usb_network",
+    "script.error.ssh_key",
+    "script.error.usb_key_failed",
+    "script.hint.usb_network",
+    "script.hint.ssh_key",
+    "script.hint.usb_key_failed"
   ],
   "nb": [
     "start.title",
@@ -1192,7 +1242,17 @@
     "script.stop.killed_not_restarted",
     "script.stop.ended",
     "script.stop.timeout",
-    "script.stop.killed_half"
+    "script.stop.killed_half",
+    "script.detect.usb_ng",
+    "script.wifi.harmony_ng",
+    "script.root.usb_key",
+    "script.error.no_ssh_usb_key",
+    "script.error.usb_network",
+    "script.error.ssh_key",
+    "script.error.usb_key_failed",
+    "script.hint.usb_network",
+    "script.hint.ssh_key",
+    "script.hint.usb_key_failed"
   ],
   "nn": [
     "start.title",
@@ -1391,6 +1451,16 @@
     "script.stop.killed_not_restarted",
     "script.stop.ended",
     "script.stop.timeout",
-    "script.stop.killed_half"
+    "script.stop.killed_half",
+    "script.detect.usb_ng",
+    "script.wifi.harmony_ng",
+    "script.root.usb_key",
+    "script.error.no_ssh_usb_key",
+    "script.error.usb_network",
+    "script.error.ssh_key",
+    "script.error.usb_key_failed",
+    "script.hint.usb_network",
+    "script.hint.ssh_key",
+    "script.hint.usb_key_failed"
   ]
 }

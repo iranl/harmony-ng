@@ -162,10 +162,12 @@ const en = {
       ssh_rooted: 'The Hub at {ip} answers over SSH (original firmware, already open)',
       lan: 'Hub on the network at {ip} (not open yet)',
       usb: 'Hub on USB',
+      usb_ng: 'Hub on USB with Harmony-NG; root does not log in over SSH at {ip} yet',
     },
     wifi: {
       rooted: 'The Hub is already open',
       on_network: 'The Hub is already on the network',
+      harmony_ng: 'Harmony-NG already runs on the Hub',
       settings: 'Wi-Fi settings',
       kept: 'The Hub keeps its Wi-Fi (the next step checks that it is connected)',
       set: 'The next step sends the settings for “{ssid}” over USB',
@@ -173,6 +175,7 @@ const en = {
     root: {
       ssh_works: 'Root access over SSH already works',
       rooting: 'Opening the Hub (SSH access, backup of the original firmware)',
+      usb_key: 'Installing your SSH key over USB',
       done: 'Root access over SSH works at {ip}',
     },
     backup: {
@@ -229,6 +232,12 @@ const en = {
       no_address: 'No Hub address was given.',
       root_failed: 'Opening the Hub stopped (exit status {status}); see the debug log.',
       no_ssh: 'The Hub was opened, but root does not log in over SSH at {ip}.',
+      no_ssh_usb_key:
+        'The SSH key was installed over USB, but root does not log in over SSH at {ip}.',
+      usb_network:
+        'The Hub on USB runs Harmony-NG, but SSH answers neither on its USB network ({ip}) nor over Wi-Fi.',
+      ssh_key: 'No SSH key to install over USB: {error}',
+      usb_key_failed: 'The Hub took no SSH key over USB (exit status {status}); see the debug log.',
       backup_failed:
         'No checked backup of the original firmware: nothing more is written to the Hub.',
       kernel6_required:
@@ -256,6 +265,11 @@ const en = {
       enter_address: 'Enter the Hub’s address.',
       root_failed: 'Fix the cause the debug log names, then run the install again.',
       no_ssh: 'Check that {ip} is the Hub’s address, then run the install again.',
+      usb_network:
+        'Unplug the USB cable, plug it in again and wait a minute: this computer must set up a network adapter for the Hub (address 192.168.7.2). Then run the install again.',
+      ssh_key: 'Fix the key it names, then run the install again.',
+      usb_key_failed:
+        'When the debug log says the Hub has a key already, copy that key (the harmony_owner_ files in the .ssh folder of the computer that installed it) to this computer’s .ssh folder, then run the install again.',
       backup_failed: 'Fix the cause the debug log names, then run the install again.',
       kernel6_required: 'Run the install again with the Linux 6.18 system.',
       deploy_missing: 'Use the installer of a complete release bundle.',

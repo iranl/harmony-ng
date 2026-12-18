@@ -355,6 +355,16 @@ def usb_wifi_connected(wifi_status: dict[str, str]) -> bool:
     return wifi_status.get("connect_status", "").strip().lower() == "connected"
 
 
+# A Harmony-NG Hub on the Linux 6.18 system on its USB network (build/kernel6/usb_gadget.sh; the
+# computer gets 192.168.7.2 from the Hub's DHCP server)
+USB_NETWORK_HUB = "192.168.7.1"
+
+
+def runs_harmony_ng(wifi_status: dict[str, str]) -> bool:
+    """Whether the Wi-Fi status read over USB comes from Harmony-NG (hub_util usbwifi), not stock"""
+    return wifi_status.get("firmware", "").strip().lower() == "harmony-ng"
+
+
 def read_usb_wifi(hid, wait_s: float | None = None, interval_s: float = 1.0) -> dict[str, str]:
     """Read /sys/wifi/connect over USB; while the Hub says "connected" but gives no address,
     read it again for up to wait_s (a 4.15.600 Hub just plugged in gave its address later).
@@ -968,9 +978,10 @@ def main() -> None:
             print("[-] The Hub did not answer the Wi-Fi status request over USB HID.")
             print("    Wait for the Hub to finish booting and try again (or check with tools/set_wifi_usb.py --status).")
             sys.exit(1)
-        if wifi_status.get("firmware", "").lower() == "harmony-ng":
+        if runs_harmony_ng(wifi_status):
             print("[-] Hub is already running Harmony-NG (not stock firmware); USB HID rooting is for stock firmware only.")
-            print("    Use tools/set_wifi_usb.py --ssh-key <pubkey> (if no SSH key is installed) and SSH on 192.168.7.1.")
+            print("    tools/install_hub.py installs it over SSH; or use tools/set_wifi_usb.py --ssh-key <pubkey>")
+            print(f"    (if no SSH key is installed) and SSH on {USB_NETWORK_HUB}.")
             sys.exit(1)
         conn_status = wifi_status.get("connect_status", "").lower()
         hub_ip, ip_from_hub = hub_lan_address(wifi_status, args.hub_ip)

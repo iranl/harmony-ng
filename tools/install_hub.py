@@ -3,9 +3,12 @@
 
 Runs the existing tools one after the other, each as it runs on its own:
   detect   USB (standard Hub) or LAN (Pro 2400, or a Hub USB does not see); a Hub whose address
-           is known and that already answers over SSH is inspected, and the root is skipped
+           is known and that already answers over SSH is inspected, and the root is skipped. A Hub
+           on USB that runs Harmony-NG goes the same way at the address of its USB network
+           (192.168.7.1), else at the Wi-Fi address it reports over USB
   wifi     the Wi-Fi settings the USB root tool sends (asked here, never on the command line)
-  root     tools/root_hub_usb.py, or tools/root_hub_lan.py <ip> --no-shell
+  root     tools/root_hub_usb.py, or tools/root_hub_lan.py <ip> --no-shell; for a Harmony-NG Hub on
+           USB whose root does not log in yet, tools/set_wifi_usb.py --ssh-key <pubkey>
   backup   the stock backup of /cache and /data, checked (the root tools take it; --backup-only
            when it is missing). Nothing more is written to the Hub before this step is done.
   kernel6  tools/install_kernel6.py <ip> --no-deploy --yes (required on the stock kernel)
@@ -41,6 +44,7 @@ import subprocess
 import sys
 import tarfile
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
@@ -51,6 +55,7 @@ if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import install_kernel6  # noqa: E402
 import root_hub_usb  # noqa: E402
+import set_wifi_usb  # noqa: E402
 import ssh_hostkeys  # noqa: E402
 
 STEPS = ("detect", "wifi", "root", "backup", "kernel6", "deploy", "verify")
@@ -58,6 +63,7 @@ REPLY_LIMIT = 2048   # bytes of one reply in a debug line
 WEB_UI_PORT = 8089
 PARTIAL_WAIT = 0.2    # seconds before an unfinished line of a tool is shown (a question waits there)
 STOP_WAIT = 60       # seconds a tool stopped in the middle of its step has for its own cleanup
+USB_NETWORK_WAIT = 20   # seconds this computer has to set up the Hub's USB network (the Hub's DHCP answer)
 WINDOWS = os.name == "nt"   # no SIGINT to send to a tool, and select() takes no pipes
 SSH_CLIENT = ("ssh", "scp", "ssh-keygen")
 # the kernel, Harmony-NG on the stock kernel (root_hub_usb's check) and the partitions, in one call
@@ -341,8 +347,8 @@ def new_stock_backup(folder: pathlib.Path, before: set[str]) -> pathlib.Path | N
 
 
 class Installer:
-    """The steps, in order. run_tool, ssh and web_ui_answers are the only ways out (tests replace
-    them)."""
+    """The steps, in order. run_tool, ssh, web_ui_answers, usb_status and ssh_port_answers are the only
+    ways out (tests replace them)."""
 
     def __init__(self, ui: Ui, args: argparse.Namespace):
         self.ui = ui
@@ -350,7 +356,8 @@ class Installer:
         self.ip: str | None = args.hub_ip
         self.own_key = args.key or os.environ.get("SSH_KEY")   # the root tools authorize its .pub
         self.key = install_kernel6.find_key(args.key)
-        self.method = ""                 # usb, lan, or ssh (the Hub already answers over SSH)
+        self.method = ""                 # usb, lan, ssh (the Hub already answers over SSH), or usb_ng (a
+        #                                  Harmony-NG Hub on USB whose root does not log in yet)
         self.mode = ""                   # install_kernel6's STOCK, OLD_LAYOUT or CURRENT once SSH answers
         self.not_stock = None            # why a stock-kernel Hub is no longer stock (Harmony-NG 3.x)
         self.wifi_ssid = args.wifi_ssid
@@ -535,6 +542,38 @@ class Installer:
             self.ui.debug("hub", str(e))
             return False
 
+    def usb_status(self) -> dict[str, str]:
+        """The Wi-Fi status of the Hub on USB, read over USB HID as set_wifi_usb.py reads it; {} when no
+        Hub answers there"""
+        self.ui.debug("usb", "read /sys/wifi/connect")
+        try:
+            hid = set_wifi_usb.connect()
+        except set_wifi_usb.UsbAccessError as e:
+            self.ui.debug("usb", str(e))
+            return {}
+        if hid is None:
+            self.ui.debug("usb", "no Hub on USB")
+            return {}
+        current: set_wifi_usb.HarmonyHid | None = hid
+        try:
+            current, status = set_wifi_usb.read_status(hid)
+        finally:
+            if current is not None:
+                current.close()
+        self.ui.debug("hub", ", ".join(f"{k}={v}" for k, v in status.items() if k != "password") or "(no answer)")
+        return status
+
+    def ssh_port_answers(self, ip: str, wait: float) -> bool:
+        """Whether the SSH port of ip answers within wait seconds"""
+        self.ui.debug("ssh", f"connect {ip}:22")
+        deadline = time.monotonic() + wait
+        while not root_hub_usb.check_tcp_port(ip, 22):
+            if time.monotonic() >= deadline:
+                self.ui.debug("hub", f"{ip}:22 does not answer")
+                return False
+            time.sleep(1)
+        return True
+
     # ---- Hub state ------------------------------------------------------------------------
     def probe(self) -> bool:
         """Whether root logs in over SSH; sets self.mode and self.not_stock. A changed host key stops
@@ -570,6 +609,31 @@ class Installer:
     @property
     def stock(self) -> bool:
         return self.mode == install_kernel6.STOCK
+
+    @property
+    def rooted_earlier(self) -> bool:
+        """Whether root SSH was set up before this run (on stock, by an earlier root)"""
+        return self.method in ("ssh", "usb_ng")
+
+    def usb_ng_address(self) -> str | None:
+        """Where SSH reaches the Hub on USB when it runs Harmony-NG: its USB network (Linux 6.18), else
+        the Wi-Fi address it reports over USB (Harmony-NG 3.x has no USB network). None when the Hub on
+        USB is not Harmony-NG or does not answer: the root tool takes it, as for a stock Hub."""
+        status = self.usb_status()
+        if not root_hub_usb.runs_harmony_ng(status):
+            return None
+        usb = root_hub_usb.USB_NETWORK_HUB
+        if self.ssh_port_answers(usb, USB_NETWORK_WAIT):
+            return usb
+        wifi = root_hub_usb.usb_wifi_address(status)
+        if wifi and self.ssh_port_answers(wifi, 0):
+            return wifi
+        replug = ("Unplug the USB cable, plug it in again and wait a minute: this computer must set up a network "
+                  "adapter for the Hub (address 192.168.7.2). Then ")
+        raise StepFailed("usb_network", text("error.usb_network", "The Hub on USB runs Harmony-NG, but SSH answers "
+                                             "neither on its USB network ({ip}) nor over Wi-Fi.", ip=usb),
+                         self.ui.pick(replug + f"{self.run_again()}, or give its Wi-Fi address with --hub-ip.",
+                                      text("hint.usb_network", replug + "run the install again.")))
 
     def command(self) -> str:
         """install_hub.py with the address once it is known: a new run cannot inspect a Hub on USB
@@ -629,24 +693,36 @@ class Installer:
         if not self.ip and self.choose_method() == "lan":
             self.need_ip()
         if self.ip and self.probe():
-            self.method = "ssh"
-            self.ui.step("detect", "done",
-                         text("detect.ssh_system", "Hub at {ip} answers over SSH (Linux 6.18 system)", ip=self.ip)
-                         if not self.stock else
-                         text("detect.ssh_ng3", "Hub at {ip} answers over SSH (stock kernel, Harmony-NG 3.x)",
-                              ip=self.ip) if self.not_stock else
-                         text("detect.ssh_rooted", "Hub at {ip} answers over SSH (stock system, rooted)", ip=self.ip))
+            self.detected_ssh()
             return
         if not self.method:
             self.choose_method()
         if self.method == "lan":
             self.ui.step("detect", "done", text("detect.lan", "Hub on the network at {ip} (not rooted yet)", ip=self.ip))
+        elif usb_ip := self.usb_ng_address():
+            self.ip = usb_ip
+            if self.probe():
+                self.detected_ssh()
+                return
+            self.method = "usb_ng"
+            self.ui.step("detect", "done", text("detect.usb_ng", "Hub on USB runs Harmony-NG; root does not log in "
+                                                "over SSH at {ip} yet", ip=self.ip))
         else:
             self.ui.step("detect", "done", text("detect.usb", "Hub on USB (the root tool finds it)"))
+
+    def detected_ssh(self) -> None:
+        self.method = "ssh"
+        self.ui.step("detect", "done",
+                     text("detect.ssh_system", "Hub at {ip} answers over SSH (Linux 6.18 system)", ip=self.ip)
+                     if not self.stock else
+                     text("detect.ssh_ng3", "Hub at {ip} answers over SSH (stock kernel, Harmony-NG 3.x)",
+                          ip=self.ip) if self.not_stock else
+                     text("detect.ssh_rooted", "Hub at {ip} answers over SSH (stock system, rooted)", ip=self.ip))
 
     def step_wifi(self) -> None:
         if self.method != "usb":
             self.ui.step("wifi", "skipped", text("wifi.rooted", "Already rooted") if self.method == "ssh" else
+                         text("wifi.harmony_ng", "Harmony-NG already runs on the Hub") if self.method == "usb_ng" else
                          text("wifi.on_network", "The Hub is already on the network"))
             return
         self.ui.step("wifi", "start", text("wifi.settings", "Wi-Fi settings"))
@@ -670,6 +746,18 @@ class Installer:
         if self.method == "ssh":
             self.ui.step("root", "skipped", text("root.ssh_works", "Root SSH already works"))
             return
+        if self.method == "usb_ng":
+            self.ui.step("root", "start", text("root.usb_key", "Installing your SSH key over USB"))
+            self.install_usb_key()
+            if not self.probe():
+                raise StepFailed("no_ssh", text("error.no_ssh_usb_key", "The SSH key was installed over USB, but root "
+                                                "does not log in over SSH at {ip}.", ip=self.ip))
+        else:
+            self.root()
+        self.ui.step("root", "done", text("root.done", "Root SSH works at {ip}", ip=self.ip))
+
+    def root(self) -> None:
+        """Root a stock Hub with the root tool of its method; root logs in over SSH afterwards"""
         self.ui.step("root", "start", text("root.rooting", "Rooting the Hub (SSH access, stock backup)"))
         if self.method == "usb":
             argv = [*(["--hub-ip", self.ip] if self.ip else []), *(["--wifi-ssid", self.wifi_ssid] if self.wifi_ssid else []),
@@ -694,7 +782,28 @@ class Installer:
                              self.ui.pick(f"Check that {self.ip} is the Hub's address, then {self.run_again()}.",
                                           text("hint.no_ssh", "Check that {ip} is the Hub's address, then run the "
                                                "install again.", ip=self.ip)))
-        self.ui.step("root", "done", text("root.done", "Root SSH works at {ip}", ip=self.ip))
+
+    def install_usb_key(self) -> None:
+        """Install the chosen key (--key, SSH_KEY, else the newest owner key, made when there is none) over
+        USB with set_wifi_usb.py, which the Hub takes when it has no key yet; ssh then logs in with it"""
+        try:
+            pub, _ = root_hub_usb.resolve_ssh_key(f"{self.own_key}.pub" if self.own_key else None)
+        except (OSError, ValueError, subprocess.CalledProcessError) as e:
+            raise StepFailed("ssh_key", text("error.ssh_key", "No SSH key to install over USB: {error}", error=e),
+                             self.ui.pick(f"Give an Ed25519 key with --key, then {self.run_again()}.",
+                                          text("hint.ssh_key", "Fix the key it names, then run the install "
+                                               "again."))) from None
+        rc, _ = self.run_tool(HERE / "set_wifi_usb.py", ["--ssh-key", str(pub)])
+        if rc != 0:
+            raise StepFailed("usb_key_failed", text("error.usb_key_failed", "The Hub took no SSH key over USB (exit "
+                                                    "status {status}); see its output.", status=rc),
+                             self.ui.pick(f"When it says the Hub has a key already, {self.run_again()} with that key "
+                                          "(--key <private key>).",
+                                          text("hint.usb_key_failed", "When the log says the Hub has a key already, "
+                                               "copy that key (the harmony_owner_ files in the .ssh folder of the "
+                                               "computer that installed it) to this computer's .ssh folder, then "
+                                               "run the install again.")))
+        self.key = str(root_hub_usb.private_key_path(pub))
 
     def step_backup(self) -> None:
         earlier = earlier_backup(self.folder)
@@ -708,7 +817,7 @@ class Installer:
                          if self.not_stock else
                          text("backup.system", "The Hub is no longer stock: it runs the Linux 6.18 system"))
             return
-        if self.method == "ssh" and earlier:   # rooted earlier: a backup now may not be stock any more
+        if self.rooted_earlier and earlier:   # a backup now may not be stock any more
             self.backup = earlier
             self.ui.log("warn", f"Rooted earlier: no new stock backup; the one kept is {earlier}")
             self.ui.step("backup", "skipped", text("backup.earlier", "Taken before: {path}", path=earlier))
