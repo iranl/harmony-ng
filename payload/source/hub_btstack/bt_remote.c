@@ -5,6 +5,7 @@
 #include "../net_device.h"
 #include "../cmd_class.h"
 #include "../key_disambig.h"
+#include "../remote_slots.h"
 #include <sys/stat.h>
 
 #ifndef DEVICES_FILE
@@ -31,6 +32,63 @@ static uint64_t get_time_monotonic_ms(void) {
 static uint64_t g_remote_btn_down_ms = 0;
 static uint64_t g_remote_btn_last_repeat_ms = 0;
 
+/* Holds while a key is down. hub_daemon's IR player takes a hold as the heartbeat of a held key
+ * and ends the key when none comes for HW_IR_HOLD_DEADLINE_MS, as it does for an RF remote. A
+ * remote that sends its report again while the key is down gives the holds by its repeats. One
+ * that sends only the press and the release (the Homatics BIG does) gets them from this timer:
+ * REMOTE_HOLD_FIRST_MS after the press, then every REMOTE_HOLD_EVERY_MS, until the release or
+ * the remote's own first repeat. */
+#define REMOTE_HOLD_FIRST_MS 350
+#define REMOTE_HOLD_EVERY_MS 140
+static btstack_timer_source_t g_remote_hold_timer;
+static bool g_remote_hold_timer_active = false;
+static bool g_remote_btn_repeats = false; /* the remote repeats the key down: its repeats give the holds */
+
+/* The HIDS client (handle_gatt_client_event) reports every key while it is connected. The plain
+ * notification listener hears the same notifications then, and BTstack builds both events in the
+ * same buffer: the listener comes second and reads a length the HIDS client's event overwrote
+ * (the report ID times 256). The HIDS client is connected after a new pairing only; after a
+ * reconnection with the stored bond the listener is the only one. */
+static bool g_remote_hids_connected = false;
+
+/* A keyboard report's key (HID Keyboard/Keypad page) by the hub's button name */
+static const char *keyboard_key_name(uint8_t k) {
+    switch (k) {
+        case 0x52: return "up";
+        case 0x51: return "down";
+        case 0x50: return "left";
+        case 0x4F: return "right";
+        case 0x28: return "select";
+        case 0x29: return "back";
+        case 0x4A: return "home";
+        case 0x80: return "vol_up";
+        case 0x81: return "vol_down";
+        case 0x1E: return "1"; case 0x1F: return "2"; case 0x20: return "3";
+        case 0x21: return "4"; case 0x22: return "5"; case 0x23: return "6";
+        case 0x24: return "7"; case 0x25: return "8"; case 0x26: return "9";
+        case 0x27: return "0";
+        /* F1 to F14 and the PG keys, named by the BuzzTV BT-350's labels. Other keyboard remotes
+         * share these names: another remote's F7 is "info", its F11 "red". */
+        case 0x3A: return "faves";    /* F1 */
+        case 0x3B: return "category"; /* F2 */
+        case 0x3C: return "server";   /* F3 */
+        case 0x3D: return "vod";      /* F4 */
+        case 0x3E: return "series";   /* F5, TV SERIES */
+        case 0x3F: return "pvr";      /* F6 */
+        case 0x40: return "info";     /* F7 */
+        case 0x41: return "recall";   /* F8, the circled arrow between VOL and CH */
+        case 0x42: return "tv";       /* F9, LIVE TV: the Homatics BIG's LIVE TV key is "tv" too */
+        case 0x43: return "guide";    /* F10 */
+        case 0x44: return "red";      /* F11 */
+        case 0x45: return "green";    /* F12 */
+        case 0x68: return "yellow";   /* F13 */
+        case 0x69: return "blue";     /* F14 */
+        case 0x4B: return "page_up";
+        case 0x4E: return "page_down";
+        default: return NULL;
+    }
+}
+
 const char *parse_button(const uint8_t *data, uint16_t len) {
     if (len < 1) return NULL;
 
@@ -38,44 +96,15 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
     if (data[0] == 0x01 && len >= 3) {
         uint8_t k = (len >= 4 && data[1] == 0) ? data[3] : data[2];
         if (k == 0x00) return NULL; // Release
-        switch (k) {
-            case 0x52: return "up";
-            case 0x51: return "down";
-            case 0x50: return "left";
-            case 0x4F: return "right";
-            case 0x28: return "select";
-            case 0x29: return "back";
-            case 0x4A: return "home";
-            case 0x80: return "vol_up";
-            case 0x81: return "vol_down";
-            case 0x1E: return "1"; case 0x1F: return "2"; case 0x20: return "3";
-            case 0x21: return "4"; case 0x22: return "5"; case 0x23: return "6";
-            case 0x24: return "7"; case 0x25: return "8"; case 0x26: return "9";
-            case 0x27: return "0";
-            default: return NULL;
-        }
+        return keyboard_key_name(k);
     }
 
     /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8) */
     if (len == 8) {
         uint8_t k = (data[1] == 0 && data[3] != 0) ? data[3] : data[2];
         if (k != 0x00) {
-            switch (k) {
-                case 0x52: return "up";
-                case 0x51: return "down";
-                case 0x50: return "left";
-                case 0x4F: return "right";
-                case 0x28: return "select";
-                case 0x29: return "back";
-                case 0x4A: return "home";
-                case 0x80: return "vol_up";
-                case 0x81: return "vol_down";
-                case 0x1E: return "1"; case 0x1F: return "2"; case 0x20: return "3";
-                case 0x21: return "4"; case 0x22: return "5"; case 0x23: return "6";
-                case 0x24: return "7"; case 0x25: return "8"; case 0x26: return "9";
-                case 0x27: return "0";
-                default: break;
-            }
+            const char *name = keyboard_key_name(k);
+            if (name) return name;
         }
     }
 
@@ -118,6 +147,18 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
         case 0x0096: return "settings";
         case 0x0221: return "assistant";
         case 0x022A: return "watchlist";
+        case 0x009F: return "settings"; /* the Homatics BIG's gear key */
+        case 0x0187: return "tv";       /* the Homatics BIG's TV key */
+        case 0x019C: return "profile";  /* the Homatics BIG's profile key */
+        /* the BuzzTV BT-350's: ≡ (Consumer Menu) is the House menu key, as the BIG's gear; the
+         * magnifier, and its media keys */
+        case 0x0040: return "settings";
+        case 0x021F: return "search";   /* AC Find (the mic is AC Search, "assistant") */
+        case 0x00B4: return "rewind";
+        case 0x00CD: return "play_pause";
+        case 0x00B3: return "fast_forward";
+        case 0x00B2: return "record";
+        case 0x00B7: return "stop";
         default: return NULL;
     }
 }
@@ -157,7 +198,9 @@ char *read_entire_file(const char *path) {
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz <= 0 || sz > 500000) { fclose(f); return NULL; }
+    /* below the size the map's save and GET /api/remote-mapping take (remote_slots.h): a map the
+     * editor cannot load is not used here either */
+    if (sz <= 0 || sz >= REMOTE_MAP_FILE_MAX) { fclose(f); return NULL; }
     char *buf = (char *)malloc(sz + 1);
     if (!buf) { fclose(f); return NULL; }
     size_t rd = fread(buf, 1, sz, f);
@@ -318,11 +361,70 @@ static void remote_wake_grace_timeout_handler(btstack_timer_source_t *ts) {
     hub_bt_log_debug("Remote wake grace window closed; full hold-mode active");
 }
 
+static void remote_hold_timer_stop(void) {
+    if (g_remote_hold_timer_active) {
+        btstack_run_loop_remove_timer(&g_remote_hold_timer);
+        g_remote_hold_timer_active = false;
+    }
+}
+
+static void remote_hold_timeout_handler(btstack_timer_source_t *ts);
+
+static void remote_hold_timer_start(uint32_t ms) {
+    remote_hold_timer_stop();
+    btstack_run_loop_set_timer_handler(&g_remote_hold_timer, remote_hold_timeout_handler);
+    btstack_run_loop_set_timer(&g_remote_hold_timer, ms);
+    btstack_run_loop_add_timer(&g_remote_hold_timer);
+    g_remote_hold_timer_active = true;
+}
+
+static void remote_hold_timeout_handler(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    g_remote_hold_timer_active = false;
+    if (!g_active_remote_btn[0] || g_remote_btn_repeats) return;
+    g_remote_btn_last_repeat_ms = get_time_monotonic_ms();
+    dispatch_button_event(g_active_remote_btn, 2 /* hold */);
+    remote_hold_timer_start(REMOTE_HOLD_EVERY_MS);
+}
+
+static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts);
+
+static void remote_watchdog_arm(void) {
+    if (g_remote_watchdog_active) {
+        btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
+    }
+    btstack_run_loop_set_timer_handler(&g_remote_watchdog_timer, remote_watchdog_timeout_handler);
+    btstack_run_loop_set_timer(&g_remote_watchdog_timer, 10000);
+    btstack_run_loop_add_timer(&g_remote_watchdog_timer);
+    g_remote_watchdog_active = true;
+}
+
+/* The key is up (a release report), or the link that would bring its release is gone */
+static void remote_key_up(void) {
+    if (g_remote_watchdog_active) {
+        btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
+        g_remote_watchdog_active = false;
+    }
+    remote_hold_timer_stop();
+    g_remote_btn_down_ms = 0;
+    g_remote_btn_last_repeat_ms = 0;
+    g_remote_btn_repeats = false;
+    if (g_active_remote_btn[0]) {
+        dispatch_button_event(g_active_remote_btn, 0 /* release */);
+        g_active_remote_btn[0] = 0;
+    } else {
+        send_host_release_all();
+    }
+}
+
 static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
     UNUSED(ts);
+    g_remote_watchdog_active = false;
+    remote_hold_timer_stop();
     g_remote_wake_grace_active = false;
     g_remote_btn_down_ms = 0;
     g_remote_btn_last_repeat_ms = 0;
+    g_remote_btn_repeats = false;
     if (g_active_remote_btn[0]) {
         char msg[128];
         snprintf(msg, sizeof(msg), "Remote hold watchdog expired (auto-release): %s", g_active_remote_btn);
@@ -332,7 +434,25 @@ static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
     }
 }
 
-static int bt_cmd_is_repeatable(const char *target, const char *command_id, const char *command) {
+/* Whether addr, the host of a device, is the one the next key goes to. A device without a usable
+ * address has no host of its own: its keys go to the current one. */
+static int bt_host_is_target(const char *addr) {
+    bd_addr_t a;
+    if (!addr[0] || !parse_bd_addr(addr, a)) return 1;
+    uint16_t cid = g_active_host_idx == -1 ? get_target_host_hid_cid() : 0;
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (memcmp(g_hosts[i].addr, a, sizeof(bd_addr_t)) != 0) continue;
+        return i == g_active_host_idx || (cid && g_hosts[i].connected && g_hosts[i].hid_cid == cid);
+    }
+    return 0;
+}
+
+/* Whether the command repeats while held; its saved code goes into code ("" when it has none), the
+ * address of its device's host into host ("" when it names none) */
+static int bt_cmd_is_repeatable(const char *target, const char *command_id, const char *command,
+                                char *code, size_t code_len, char host[32]) {
+    code[0] = '\0';
+    host[0] = '\0';
     if (!command_id) command_id = "";
     if (!command) command = "";
     if (!target || !target[0] || (!command_id[0] && !command[0])) return 1;
@@ -360,6 +480,8 @@ static int bt_cmd_is_repeatable(const char *target, const char *command_id, cons
                     cJSON *jn = cJSON_GetObjectItemCaseSensitive(d, "name");
                     const char *nstr = cJSON_IsString(jn) ? jn->valuestring : "";
                     if (strcmp(id_str, target) == 0 || (nstr[0] && strcasecmp(nstr, target) == 0)) {
+                        const char *ha = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "bdaddr"));
+                        if (ha) snprintf(host, 32, "%s", ha);
                         cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
                         cJSON *c = NULL, *matched = NULL;
                         cJSON_ArrayForEach(c, (cJSON_IsArray(cmds) ? cmds : NULL)) {
@@ -368,8 +490,12 @@ static int bt_cmd_is_repeatable(const char *target, const char *command_id, cons
                             if (command_id[0] && cid && strcmp(cid, command_id) == 0) { matched = c; break; }
                             if (command[0] && cn && strcasecmp(cn, command) == 0) { matched = c; break; }
                         }
-                        if (matched) repeatable = hw_command_is_repeatable(d, matched);
-                        else repeatable = !cmd_class_name_is_fire_once_default(command);
+                        if (matched) {
+                            repeatable = hw_command_is_repeatable(d, matched);
+                            const char *kc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(matched, "keyCode"));
+                            if (!kc || !kc[0]) kc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(matched, "raw"));
+                            if (kc) snprintf(code, code_len, "%s", kc);
+                        } else repeatable = !cmd_class_name_is_fire_once_default(command);
                         break;
                     }
                 }
@@ -456,7 +582,13 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
         }
         hub_bt_log_debug(msg);
     } else if (strcmp(action, "device_cmd") == 0 && target[0] && (cmd[0] || cmd_id[0])) {
-        if (is_bt_device_id(target)) {
+        int to_bt = is_bt_device_id(target), rep = 1;
+        char code[80] = "", host[32] = "";
+        if (to_bt) rep = bt_cmd_is_repeatable(target, cmd_id, cmd, code, sizeof(code), host);
+        /* By the request below, hub_daemon runs a saved script (bt_script.c) and sends the key of
+         * a device whose host is not the current target, with its TARGET line. A key sent from
+         * here goes to the current target: it went to the host used last. */
+        if (to_bt && strncmp(code, "BT:SCRIPT:", 10) != 0 && bt_host_is_target(host)) {
             if (!g_host_connected || !g_host_hid_cid) {
                 if (!g_host_reconnect_active) {
                     bd_addr_t tgt;
@@ -465,10 +597,10 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
                 }
             }
             if (g_host_connected && g_host_hid_cid) {
-                int rep = bt_cmd_is_repeatable(target, cmd_id, cmd);
                 if (is_press == 1 || is_press == 3) {
                     int hold_mode = (is_press == 1 && rep && !g_remote_wake_grace_active) ? 1 : 0;
-                    if (send_host_named_key_ex(cmd, hold_mode)) {
+                    /* the saved code first, as hub_daemon sends it; the name when it is no key */
+                    if (send_host_named_key_ex(code, hold_mode) || send_host_named_key_ex(cmd, hold_mode)) {
                         snprintf(msg, sizeof(msg), "Dispatched device_cmd %s to BT host: dev=%s cmd=%s", hold_mode ? "hold" : "tap", target, cmd);
                         hub_bt_log_debug(msg);
                         return;
@@ -487,16 +619,32 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
                 return;
             }
         }
-        char body[384];
         const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : (is_press == 3 ? "tap" : "press"));
-        snprintf(body, sizeof(body),
-                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true}",
-                 target, cmd,
-                 cmd_id[0] ? ",\"commandId\":\"" : "", cmd_id[0] ? cmd_id : "", cmd_id[0] ? "\"" : "",
-                 tr[0] ? ",\"transport\":\"" : "", tr[0] ? tr : "", tr[0] ? "\"" : "",
-                 plug[0] ? ",\"plugin\":\"" : "", plug[0] ? plug : "", plug[0] ? "\"" : "",
-                 act_name);
-        trigger_http_post("/api/ir-send", body);
+        /* live: a person's press, dropped by hub_daemon when it is late, as a key from the RF remote.
+         * origin: a Home Assistant command says it came from the Bluetooth remote (12.4).
+         * Built with cJSON: a command name may hold a quote or a backslash (12.2 refuses only <,
+         * > and control characters, and Home Assistant names follow labels) */
+        cJSON *jb = cJSON_CreateObject();
+        char *body = NULL;
+        if (jb) {
+            cJSON_AddStringToObject(jb, "deviceId", target);
+            cJSON_AddStringToObject(jb, "command", cmd);
+            if (cmd_id[0]) cJSON_AddStringToObject(jb, "commandId", cmd_id);
+            if (tr[0]) cJSON_AddStringToObject(jb, "transport", tr);
+            if (plug[0]) cJSON_AddStringToObject(jb, "plugin", plug);
+            cJSON_AddStringToObject(jb, "action", act_name);
+            cJSON_AddBoolToObject(jb, "live", 1);
+            cJSON_AddStringToObject(jb, "origin", "bt_remote");
+            /* the binding's fixed value of a Home Assistant slider or select (12.4) */
+            cJSON *jv = cJSON_GetObjectItemCaseSensitive(btn_obj, "value");
+            if (jv && (cJSON_IsNumber(jv) || cJSON_IsString(jv))) cJSON_AddItemToObject(jb, "value", cJSON_Duplicate(jv, 1));
+            body = cJSON_PrintUnformatted(jb);
+            cJSON_Delete(jb);
+        }
+        if (body) {
+            trigger_http_post("/api/ir-send", body);
+            cJSON_free(body);
+        }
         snprintf(msg, sizeof(msg), "Dispatched device_cmd %s: dev=%s cmd=%s", act_name, target, cmd);
         hub_bt_log_debug(msg);
     } else if (is_press == 1 || is_press == 3) {
@@ -649,6 +797,60 @@ void dispatch_button(const char *btn) {
     dispatch_button_event(btn, 1);
 }
 
+/* Writes a report to the Bluetooth log while BT_DEBUG_FLAG exists */
+static void remote_log_report(const char *what, const uint8_t *val, uint16_t len) {
+    if (access(BT_DEBUG_FLAG, F_OK) != 0) return;
+    char hex_buf[128];
+    int hpos = snprintf(hex_buf, sizeof(hex_buf), "%s len=%u: ", what, len);
+    for (uint16_t i = 0; i < len && i < 16; i++) {
+        hpos += snprintf(hex_buf + hpos, sizeof(hex_buf) - hpos, "%02X ", val[i]);
+    }
+    log_msg(hex_buf);
+}
+
+/* One input report of the remote, from the HIDS client or the notification listener: a release,
+ * a key down, or the key that is down already again (the remote's repeat) */
+static void remote_report(const uint8_t *val, uint16_t len) {
+    if (is_remote_release_packet(val, len)) {
+        remote_key_up();
+        return;
+    }
+
+    const char *btn = parse_button(val, len);
+    if (!btn) return;
+    if (app_state != APP_READY) {
+        app_state = APP_READY;
+        bt_listen_remote_ready();
+        update_status("ready");
+    }
+    if (g_active_remote_btn[0] && strcmp(g_active_remote_btn, btn) == 0) {
+        /* the remote repeats: its repeats give the holds from now on */
+        g_remote_btn_repeats = true;
+        remote_hold_timer_stop();
+        remote_watchdog_arm();
+
+        uint64_t now = get_time_monotonic_ms();
+        if (now >= g_remote_btn_down_ms + REMOTE_HOLD_FIRST_MS && now >= g_remote_btn_last_repeat_ms + REMOTE_HOLD_EVERY_MS) {
+            g_remote_btn_last_repeat_ms = now;
+            dispatch_button_event(btn, 2 /* hold/repeat */);
+        }
+        return;
+    }
+    if (g_active_remote_btn[0]) {
+        dispatch_button_event(g_active_remote_btn, 0);
+        g_active_remote_btn[0] = 0;
+    }
+    remote_hold_timer_stop();
+    strncpy(g_active_remote_btn, btn, sizeof(g_active_remote_btn) - 1);
+    g_remote_btn_down_ms = get_time_monotonic_ms();
+    g_remote_btn_last_repeat_ms = g_remote_btn_down_ms;
+    g_remote_btn_repeats = false;
+    dispatch_button_event(btn, 1 /* press */);
+    remote_watchdog_arm();
+    /* a woken remote's first press is a tap (as for a Bluetooth host): no holds of its own */
+    if (!g_remote_wake_grace_active) remote_hold_timer_start(REMOTE_HOLD_FIRST_MS);
+}
+
 void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     UNUSED(channel);
     UNUSED(size);
@@ -661,75 +863,15 @@ void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8
      * peer without a bond. */
     if (app_state != APP_READY && app_state != APP_W4_HIDS) return;
 
+    /* the HIDS client has this report already, and the length read here is not the report's */
+    if (g_remote_hids_connected) return;
+
     uint16_t val_len = gatt_event_notification_get_value_length(packet);
     const uint8_t *val = gatt_event_notification_get_value(packet);
     if (!val || val_len == 0) return;
 
-    if (access(BT_DEBUG_FLAG, F_OK) == 0) {
-        char hex_buf[128];
-        int hpos = snprintf(hex_buf, sizeof(hex_buf), "GATT notify len=%u: ", val_len);
-        for (uint16_t i = 0; i < val_len && i < 16; i++) {
-            hpos += snprintf(hex_buf + hpos, sizeof(hex_buf) - hpos, "%02X ", val[i]);
-        }
-        log_msg(hex_buf);
-    }
-
-    if (is_remote_release_packet(val, val_len)) {
-        if (g_remote_watchdog_active) {
-            btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-            g_remote_watchdog_active = false;
-        }
-        g_remote_btn_down_ms = 0;
-        g_remote_btn_last_repeat_ms = 0;
-        if (g_active_remote_btn[0]) {
-            dispatch_button_event(g_active_remote_btn, 0 /* release */);
-            g_active_remote_btn[0] = 0;
-        } else {
-            send_host_release_all();
-        }
-        return;
-    }
-
-    const char *btn = parse_button(val, val_len);
-    if (btn) {
-        if (app_state != APP_READY) {
-            app_state = APP_READY;
-            bt_listen_remote_ready();
-            update_status("ready");
-        }
-        if (g_active_remote_btn[0] && strcmp(g_active_remote_btn, btn) == 0) {
-            if (g_remote_watchdog_active) {
-                btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-            }
-            btstack_run_loop_set_timer_handler(&g_remote_watchdog_timer, remote_watchdog_timeout_handler);
-            btstack_run_loop_set_timer(&g_remote_watchdog_timer, 10000);
-            btstack_run_loop_add_timer(&g_remote_watchdog_timer);
-            g_remote_watchdog_active = true;
-
-            uint64_t now = get_time_monotonic_ms();
-            if (now >= g_remote_btn_down_ms + 350 && now >= g_remote_btn_last_repeat_ms + 140) {
-                g_remote_btn_last_repeat_ms = now;
-                dispatch_button_event(btn, 2 /* hold/repeat */);
-            }
-            return;
-        }
-        if (g_active_remote_btn[0]) {
-            dispatch_button_event(g_active_remote_btn, 0);
-            g_active_remote_btn[0] = 0;
-        }
-        strncpy(g_active_remote_btn, btn, sizeof(g_active_remote_btn) - 1);
-        g_remote_btn_down_ms = get_time_monotonic_ms();
-        g_remote_btn_last_repeat_ms = g_remote_btn_down_ms;
-        dispatch_button_event(btn, 1 /* press */);
-
-        if (g_remote_watchdog_active) {
-            btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-        }
-        btstack_run_loop_set_timer_handler(&g_remote_watchdog_timer, remote_watchdog_timeout_handler);
-        btstack_run_loop_set_timer(&g_remote_watchdog_timer, 10000);
-        btstack_run_loop_add_timer(&g_remote_watchdog_timer);
-        g_remote_watchdog_active = true;
-    }
+    remote_log_report("GATT notify", val, val_len);
+    remote_report(val, val_len);
 }
 
 void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
@@ -744,6 +886,7 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
             uint8_t status = gattservice_subevent_hid_service_connected_get_status(packet);
             if (status == ERROR_CODE_SUCCESS) {
                 log_msg("HIDS client connected successfully");
+                g_remote_hids_connected = true;
                 g_remote_wake_grace_active = true;
                 btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
                 btstack_run_loop_set_timer_handler(&g_remote_wake_grace_timer, remote_wake_grace_timeout_handler);
@@ -764,18 +907,10 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
         }
         case GATTSERVICE_SUBEVENT_HID_SERVICE_DISCONNECTED:
             log_msg("HIDS client disconnected");
+            g_remote_hids_connected = false;
             g_remote_wake_grace_active = true;
             btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-            if (g_remote_watchdog_active) {
-                btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-                g_remote_watchdog_active = false;
-            }
-            if (g_active_remote_btn[0]) {
-                dispatch_button_event(g_active_remote_btn, 0);
-                g_active_remote_btn[0] = 0;
-            } else {
-                send_host_release_all();
-            }
+            remote_key_up();
             app_state = APP_IDLE;
             update_status("disconnected");
             schedule_reconnect(1000);
@@ -784,38 +919,8 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
         case GATTSERVICE_SUBEVENT_HID_REPORT: {
             const uint8_t *report = gattservice_subevent_hid_report_get_report(packet);
             uint16_t report_len = gattservice_subevent_hid_report_get_report_len(packet);
-            if (access(BT_DEBUG_FLAG, F_OK) == 0) {
-                char hex_buf[128];
-                int hpos = snprintf(hex_buf, sizeof(hex_buf), "HID report len=%u: ", report_len);
-                for (uint16_t i = 0; i < report_len && i < 16; i++) {
-                    hpos += snprintf(hex_buf + hpos, sizeof(hex_buf) - hpos, "%02X ", report[i]);
-                }
-                log_msg(hex_buf);
-            }
-
-            if (is_remote_release_packet(report, report_len)) {
-                if (g_remote_watchdog_active) {
-                    btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-                    g_remote_watchdog_active = false;
-                }
-                if (g_active_remote_btn[0]) {
-                    dispatch_button_event(g_active_remote_btn, 0 /* release */);
-                    g_active_remote_btn[0] = 0;
-                } else {
-                    send_host_release_all();
-                }
-                break;
-            }
-
-            const char *btn = parse_button(report, report_len);
-            if (btn) {
-                if (g_active_remote_btn[0]) {
-                    dispatch_button_event(g_active_remote_btn, 0);
-                    g_active_remote_btn[0] = 0;
-                }
-                strncpy(g_active_remote_btn, btn, sizeof(g_active_remote_btn) - 1);
-                dispatch_button(btn);
-            }
+            remote_log_report("HID report", report, report_len);
+            remote_report(report, report_len);
             break;
         }
         default:
@@ -824,16 +929,8 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
 }
 
 void bt_remote_on_disconnect(void) {
+    g_remote_hids_connected = false;
     g_remote_wake_grace_active = true;
     btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-    if (g_remote_watchdog_active) {
-        btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-        g_remote_watchdog_active = false;
-    }
-    if (g_active_remote_btn[0]) {
-        dispatch_button_event(g_active_remote_btn, 0);
-        g_active_remote_btn[0] = 0;
-    } else {
-        send_host_release_all();
-    }
+    remote_key_up();
 }

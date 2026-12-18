@@ -11,14 +11,30 @@ Every tool that runs ssh or scp takes its host key options from ssh_options():
   second line for the IP), so --reset-host-key always finds it.
 - One project known_hosts file, ~/.ssh/harmony_ng_known_hosts ($HARMONY_KNOWN_HOSTS
   overrides it). The file is per account (Windows and WSL, a user and root each have
-  their own). It is kept apart from the user's own known_hosts because every rooted
-  remote answers at 192.168.2.1 and gets a new key when it is rooted again: resetting that
-  entry must not touch anything else. ~/.ssh is where OpenSSH keeps its files on Linux,
-  macOS and Windows, and the tools already keep the owner key there.
+  their own). It is kept apart from the user's own known_hosts, so resetting an entry
+  never touches anything else. ~/.ssh is where OpenSSH keeps its files on Linux, macOS
+  and Windows, and the tools already keep the owner key there.
 
 A device that was rooted again, factory reset or replaced has a new key. The tools then
 stop with a message naming --reset-host-key, which removes the recorded key of that
 address (forget_host()) so the next connection records the new one.
+
+The remotes' USB address (REMOTE_USB_ADDRESSES: 192.168.2.1) is the one exception, scoped
+by address, not by tool: every remote answers there over its own USB cable, each with its
+own key, and a remote gets a new key when it is rooted again or its root file system is
+replaced. Its keys are kept in a second file next to the first, <file>_remotes
+(remote_known_hosts_file()), and a changed key there is accepted and replaced, with a log
+line: before the first connection of a run to that address, ssh_options() probes it
+(refresh_remote_key(): a connection without login, checked against the recorded key) and,
+when the key differs, forgets the recorded one so the connection records the new one. The
+link is a direct cable between this computer and the remote: there is no network path for
+a device in the middle, and several remotes sharing the address is by design. That assumes
+the address is reachable only over the remote's USB network: with no remote plugged in, on a
+network whose router has that address and runs SSH, the router's key replaces the remote's
+(logged the same way; the tools log in with the owner key only, so nothing runs there) and
+the next run with a remote replaces it again. Every other address, a Hub's included (on USB
+the Hub is 192.168.7.1), keeps the strict check above.
+--reset-host-key still works for the remote address.
 """
 
 from __future__ import annotations
@@ -38,6 +54,14 @@ import time
 
 KNOWN_HOSTS_ENV = "HARMONY_KNOWN_HOSTS"
 RESET_OPTION = "--reset-host-key"
+# Addresses only remotes answer at (over their USB cable): changed keys there are accepted
+REMOTE_USB_ADDRESSES = frozenset({"192.168.2.1"})
+REMOTE_FILE_SUFFIX = "_remotes"
+# The log line of a replaced key: it names the address, not a remote (with no remote on the cable,
+# another device on a network that uses the address, such as a router, may answer there)
+NEW_KEY_TEXT = "The SSH host key of the device at {name} changed"
+# How long the probe of the remote address may take (the remote's dropbear on a slow CPU)
+PROBE_TIMEOUT = 20
 
 # What OpenSSH prints when the recorded key does not match (or cannot be recorded)
 _FAILURE_TEXTS = (
@@ -46,11 +70,31 @@ _FAILURE_TEXTS = (
 )
 
 
-def known_hosts_file() -> pathlib.Path:
+def is_remote_usb_address(host: str) -> bool:
+    """True for an address only a remote answers at (REMOTE_USB_ADDRESSES), given as the tools
+    take it (root@, any case)."""
+    return entry_name(host) in REMOTE_USB_ADDRESSES
+
+
+def main_known_hosts_file() -> pathlib.Path:
     env = os.environ.get(KNOWN_HOSTS_ENV)
     if env:
         return pathlib.Path(env).expanduser()
     return pathlib.Path.home() / ".ssh" / "harmony_ng_known_hosts"
+
+
+def remote_known_hosts_file() -> pathlib.Path:
+    """The file of the remotes' USB address: next to the main file, with REMOTE_FILE_SUFFIX."""
+    main = main_known_hosts_file()
+    return main.with_name(main.name + REMOTE_FILE_SUFFIX)
+
+
+def known_hosts_file(host: str | None = None) -> pathlib.Path:
+    """The file the key of host is kept in: the remotes' file for a remote USB address, else
+    the main file (also without host)."""
+    if host is not None and is_remote_usb_address(host):
+        return remote_known_hosts_file()
+    return main_known_hosts_file()
 
 
 def format_ssh_path(path: pathlib.Path) -> str:
@@ -62,16 +106,17 @@ def format_ssh_path(path: pathlib.Path) -> str:
     return f'"{text}"' if any(c.isspace() for c in text) else text
 
 
-def known_hosts_value() -> str:
-    """The known_hosts file as the value of an ssh -o option or an ssh_config line."""
-    return format_ssh_path(known_hosts_file())
+def known_hosts_value(host: str | None = None) -> str:
+    """The known_hosts file of host as the value of an ssh -o option or an ssh_config line."""
+    return format_ssh_path(known_hosts_file(host))
 
 
 _checked_files: set[str] = set()
 
 
-def known_hosts_problem() -> str | None:
-    """Why the known_hosts file cannot be written, or None. Creates its folder (0700).
+def known_hosts_problem(path: pathlib.Path | None = None) -> str | None:
+    """Why the known_hosts file path (default: the main one) cannot be written, or None.
+    Creates its folder (0700).
 
     ssh with accept-new that cannot write the file only logs that at INFO level (hidden by
     the LogLevel=ERROR the tools use) and connects anyway: no key would ever be recorded or
@@ -79,7 +124,7 @@ def known_hosts_problem() -> str | None:
     exists (it must be a regular file), create the target of a link that points to a file not
     made yet, or create a file in its folder when there is none. A real open also catches, on
     Windows, an access list that denies writing. Whatever the check creates, it removes."""
-    path = known_hosts_file()
+    path = path or main_known_hosts_file()
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     except OSError as e:
@@ -109,18 +154,19 @@ def known_hosts_problem() -> str | None:
 
 
 def require_known_hosts() -> None:
-    """Stop the tool when the known_hosts file cannot be written (checked once per file). Every
-    tool calls it at the start of main(), before any USB or device work, so the stop always
-    comes with nothing changed."""
-    key = str(known_hosts_file())
-    if key in _checked_files:
-        return
-    problem = known_hosts_problem()
-    if problem:
-        sys.exit(f"[-] SSH host keys cannot be recorded: {problem}.\n"
-                 f"    Fix the owner or the permissions (for example after a run with sudo), or set "
-                 f"{KNOWN_HOSTS_ENV} to a file this account can write. Nothing was changed.")
-    _checked_files.add(key)
+    """Stop the tool when a known_hosts file (the main one and the remotes' one) cannot be
+    written (checked once per file). Every tool calls it at the start of main(), before any USB
+    or device work, so the stop always comes with nothing changed."""
+    for path in (main_known_hosts_file(), remote_known_hosts_file()):
+        key = str(path)
+        if key in _checked_files:
+            continue
+        problem = known_hosts_problem(path)
+        if problem:
+            sys.exit(f"[-] SSH host keys cannot be recorded: {problem}.\n"
+                     f"    Fix the owner or the permissions (for example after a run with sudo), or set "
+                     f"{KNOWN_HOSTS_ENV} to a file this account can write. Nothing was changed.")
+        _checked_files.add(key)
 
 
 def entry_name(host: str) -> str:
@@ -129,18 +175,84 @@ def entry_name(host: str) -> str:
     return host
 
 
-def ssh_options(host: str) -> list[str]:
-    """Host key options for ssh and scp (both take -o) to host. Stops the tool when the
-    known_hosts file cannot be written (require_known_hosts())."""
-    require_known_hosts()
+def _key_options(host: str) -> list[str]:
     return [
         "-o", "StrictHostKeyChecking=accept-new",
-        "-o", "UserKnownHostsFile=" + known_hosts_value(),
+        "-o", "UserKnownHostsFile=" + known_hosts_value(host),
         "-o", "HostKeyAlias=" + entry_name(host),
         "-o", "CheckHostIP=no",
         # Plain host names in the file, so forget_host() and the user can find an entry
         "-o", "HashKnownHosts=no",
     ]
+
+
+def ssh_options(host: str) -> list[str]:
+    """Host key options for ssh and scp (both take -o) to host. Stops the tool when the
+    known_hosts file cannot be written (require_known_hosts()). For a remote USB address, a
+    changed key is replaced first (refresh_remote_key())."""
+    require_known_hosts()
+    if is_remote_usb_address(host):
+        refresh_remote_key(host)
+    return _key_options(host)
+
+
+# Remote addresses whose recorded key a probe of this run found current
+_probed_remotes: set[str] = set()
+
+
+def is_recorded(host: str) -> bool:
+    """True when a key of host is recorded in its file."""
+    try:
+        data = known_hosts_file(host).read_bytes()
+    except FileNotFoundError:
+        return False
+    return any(_line_matches(line, {entry_name(host)}) for line in data.split(b"\n"))
+
+
+def probe_command(host: str, port: int = 22) -> list[str]:
+    """An ssh connection to host that checks its key against the recorded one and logs in with
+    no method (PreferredAuthentications=none), so it never runs anything and never writes the
+    file. The first -o of an option wins: StrictHostKeyChecking=yes over the accept-new of
+    _key_options()."""
+    return ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
+            "-o", "PreferredAuthentications=none", "-o", "NumberOfPasswordPrompts=0",
+            "-o", f"ConnectTimeout={PROBE_TIMEOUT // 2}", "-p", str(port), *_key_options(host),
+            f"root@{entry_name(host)}", "true"]
+
+
+def probe_reached_login(res: subprocess.CompletedProcess[str]) -> bool:
+    """The probe got past the host key check: logged in, or refused at the login."""
+    return res.returncode == 0 or "Permission denied" in res.stderr
+
+
+def refresh_remote_key(host: str, port: int = 22) -> bool:
+    """Replace a changed key of a remote USB address (see the module text), once per run: when
+    a key of host is recorded and the device now there shows another, forget the recorded key
+    and log it; the next connection records the new one. A remote that does not answer is left
+    to the connection (probed again next time). True when a key was forgotten."""
+    name = entry_name(host)
+    if name in _probed_remotes or not is_recorded(host):
+        return False
+    try:
+        res = subprocess.run(probe_command(host, port), stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, errors="replace", timeout=PROBE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if is_host_key_failure(res.stderr):
+        try:
+            forget_host(host, port)
+        except OSError as e:
+            # The connection then stops on the old key and names --reset-host-key
+            print(f"[!] {NEW_KEY_TEXT.format(name=name)}, but the old one cannot be removed from "
+                  f"{known_hosts_file(host)}: {e.strerror or e}", file=sys.stderr)
+            return False
+        print(f"[*] {NEW_KEY_TEXT.format(name=name)} (usually a different remote, or the same one reinstalled). "
+              f"The new key replaces the recorded one in {known_hosts_file(host)}.", file=sys.stderr)
+        _probed_remotes.add(name)
+        return True
+    if probe_reached_login(res):
+        _probed_remotes.add(name)
+    return False
 
 
 def _hashed_match(pattern: str, name: str) -> bool:
@@ -170,7 +282,7 @@ def forget_host(host: str, port: int = 22, path: pathlib.Path | None = None) -> 
     """Remove the recorded keys of host (all key types): the entry the tools write (its
     HostKeyAlias) and, for files written otherwise, the host and [host]:port forms. The file's
     other bytes and line ends are kept. Returns how many lines were removed."""
-    path = path or known_hosts_file()
+    path = path or known_hosts_file(host)
     try:
         data = path.read_bytes()
     except FileNotFoundError:
@@ -209,7 +321,7 @@ def record_host_key(host: str, key_line: str, path: pathlib.Path | None = None) 
     if len(fields) < 2:
         return False
     key_type = fields[0].encode()
-    path = path or known_hosts_file()
+    path = path or known_hosts_file(host)
     name = entry_name(host)
     try:
         data = path.read_bytes()
@@ -232,13 +344,13 @@ def reset_host(host: str, port: int = 22) -> None:
         removed = forget_host(host, port)
     except OSError as e:
         # Forgetting rewrites the file through a temporary file in its folder
-        sys.exit(f"[-] Cannot remove the SSH host key of {host} from {known_hosts_file()}: {e.strerror or e}.\n"
+        sys.exit(f"[-] Cannot remove the SSH host key of {host} from {known_hosts_file(host)}: {e.strerror or e}.\n"
                  f"    Nothing was changed by {RESET_OPTION}.")
     if removed:
-        print(f"[*] Removed the recorded SSH host key of {host} from {known_hosts_file()}; "
+        print(f"[*] Removed the recorded SSH host key of {host} from {known_hosts_file(host)}; "
               "the next connection records the key the device shows now.")
     else:
-        print(f"[*] No SSH host key of {host} was recorded in {known_hosts_file()}.")
+        print(f"[*] No SSH host key of {host} was recorded in {known_hosts_file(host)}.")
 
 
 def is_host_key_failure(stderr: str | bytes | None) -> bool:
@@ -249,7 +361,7 @@ def is_host_key_failure(stderr: str | bytes | None) -> bool:
 
 def host_key_help(host: str, hint: str | None = None) -> str:
     hint = hint or f"run this tool again with {RESET_OPTION} to record it."
-    return (f"[-] The SSH host key of {host} is not the one recorded in {known_hosts_file()}.\n"
+    return (f"[-] The SSH host key of {host} is not the one recorded in {known_hosts_file(host)}.\n"
             f"    A device that was rooted again, factory reset, replaced or updated from v2.5.3 or older\n"
             f"    (its SSH server now loads only an Ed25519 host key) has a new key:\n"
             f"    {hint}\n"
@@ -265,10 +377,11 @@ def report_failure(stderr: str | bytes | None, host: str, hint: str | None = Non
     return True
 
 
-def add_reset_option(parser: argparse.ArgumentParser, what: str = "the target") -> None:
+def add_reset_option(parser: argparse.ArgumentParser, what: str = "the target", host: str | None = None) -> None:
+    """host: the tool's default address, for the file named in the help."""
     parser.add_argument(RESET_OPTION, action="store_true",
                         help=f"Forget the recorded SSH host key of {what} first (after a device was rooted "
-                             f"again, factory reset or replaced). Keys are kept in {known_hosts_file()}")
+                             f"again, factory reset or replaced). Keys are kept in {known_hosts_file(host)}")
 
 
 def run_with_input(cmd: list[str], data: bytes, timeout: float = 120) -> subprocess.CompletedProcess[bytes]:

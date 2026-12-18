@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { appStorage } from '../../lib/services/storage';
+  import { appHubHttp } from '../../lib/services/app-hub';
+  import type { CommandMatch } from '../devices/devices';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -23,12 +26,49 @@
   const searchPaths = phosphorPaths(searchIcon);
   let query = $state('');
 
+  // Keep the preference local. Store no command payloads or credentials.
+  const storage = appStorage();
+  const scope = new URL(appHubHttp.baseUrl || '/', window.location.href).origin;
+  function pinKey({ device, command }: CommandMatch) {
+    return (
+      'command-pin.' +
+      JSON.stringify([
+        scope,
+        device.id,
+        command.id ?? null,
+        command.id == null ? command.name : null,
+      ])
+    );
+  }
+  // Keep rows in place under the pointer and keyboard focus until the next opening.
+  const initial: Record<string, boolean> = {};
+  function pinnedAtOpen(match: CommandMatch) {
+    const key = pinKey(match);
+    return (initial[key] ??= storage.get(key) === '1');
+  }
+  let changes = $state<Record<string, boolean>>({});
+  const pins = {
+    has(match: CommandMatch) {
+      const key = pinKey(match);
+      return changes[key] ?? pinnedAtOpen(match);
+    },
+    toggle(match: CommandMatch) {
+      const key = pinKey(match);
+      const pinned = !pins.has(match);
+      changes[key] = pinned;
+      if (pinned) storage.set(key, '1');
+      else storage.remove(key);
+    },
+  };
+
   const groups = $derived.by(() => {
     const matches = matcher(query);
     return devices
       .map((device) => ({
         device,
-        matches: deviceCommands(device).filter(({ command }) => matches(command.name)),
+        matches: deviceCommands(device)
+          .filter(({ command }) => matches(command.name))
+          .sort((a, b) => Number(pinnedAtOpen(b)) - Number(pinnedAtOpen(a))),
       }))
       .filter((group) => group.matches.length > 0);
   });
@@ -42,7 +82,7 @@
   {#each groups as { device, matches }, index (device.id)}
     <section>
       <SectionLabel label={device.name} id={`${uid}-device-${index}`} level={3} />
-      <CommandList {matches} labelledby={`${uid}-device-${index}`} {sender} />
+      <CommandList {pins} {matches} labelledby={`${uid}-device-${index}`} {sender} />
     </section>
   {:else}
     <EmptyState message={t('devices.no_command_match', { query: query.trim() })}>

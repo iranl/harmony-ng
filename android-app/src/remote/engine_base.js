@@ -645,12 +645,9 @@ export class RemoteEngineBase {
     const targetName = this.currentTarget?.name || this.currentTarget?.label || this.currentTarget?.model || t('remote_tab');
     try {
       const key = `${this.currentScope}_${this.currentTarget.id}`;
-      let hubData = null;
-      try {
-        hubData = await this.client.getUiRemoteLayout();
-      } catch {
-        hubData = { ok: true, layouts: {} };
-      }
+      // The save replaces the Hub's whole layouts file: after a failed read (the Hub answers 500
+      // for a stored file it cannot serve) it would drop every other layout, so it stops here
+      let hubData = await this.client.getUiRemoteLayout();
       if (!hubData || typeof hubData !== 'object') hubData = { ok: true, layouts: {} };
       if (!hubData.layouts || typeof hubData.layouts !== 'object') hubData.layouts = {};
 

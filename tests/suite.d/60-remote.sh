@@ -110,6 +110,11 @@ done
 # USB-only bidi/font support, missing/corrupt assets, bounded fallback and OTA exclusion.
 python3 "$SCRIPT_DIR/test_remote_text_usb.py"
 
+# USB network on cable plug-in: the 6.18 gadget script (udhcpd kept, replaced or stopped) and
+# the command remote_ui runs (6.18 waits for the gadget start, stock starts usbeth without usb0)
+python3 "$SCRIPT_DIR/test_remote_usb_gadget_sh.py"
+python3 "$SCRIPT_DIR/test_remote_usb_start_cmd.py"
+
 # Pairing entry fixes (issue #432): device info query, unavailable RF notice, Exit + Menu hold combo
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_pairing_entry" \
     "$SCRIPT_DIR/test_remote_pairing_entry.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm

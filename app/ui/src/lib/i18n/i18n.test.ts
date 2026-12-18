@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  detectBrowserLocale,
   formatDate,
   formatNumber,
+  followBrowserLocale,
+  formatRegion,
   formatRelativeTime,
+  intlLocales,
   getLocale,
   initLocale,
+  isFollowingBrowser,
   isLocale,
   LOCALE_STORAGE_KEY,
   setLocale,
@@ -169,8 +174,10 @@ describe('locale', () => {
     await expect(setLocale('ja' as Locale)).rejects.toThrow('Unsupported locale "ja"');
   });
 
-  it('accepts the six languages only', () => {
+  it('accepts the eight languages only', () => {
     expect(isLocale('de')).toBe(true);
+    expect(isLocale('nn')).toBe(true);
+    expect(isLocale('no')).toBe(false);
     expect(isLocale('pseudo')).toBe(false);
     expect(isLocale(null)).toBe(false);
   });
@@ -194,6 +201,64 @@ describe('locale', () => {
     languages.mockReturnValue(['ja-JP']);
     await expect(initLocale()).resolves.toBe('en');
   });
+
+  it('reads Norwegian: Bokmål and Nynorsk by their codes, `no` as Bokmål', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['nn-NO', 'en']);
+    expect(detectBrowserLocale()).toBe('nn');
+    languages.mockReturnValue(['no', 'en']);
+    expect(detectBrowserLocale()).toBe('nb');
+    languages.mockReturnValue(['nb-NO']);
+    await expect(initLocale()).resolves.toBe('nb');
+    expect(document.documentElement.lang).toBe('nb');
+    expect(t('nav.devices')).toBe('Enheter');
+    await setLocale('nn');
+    expect(t('nav.devices')).toBe('Einingar');
+  });
+
+  it('forgets the saved language and follows the browser language', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-CA', 'en']);
+    await setLocale('de');
+    expect(isFollowingBrowser()).toBe(false);
+
+    await followBrowserLocale();
+
+    expect(getLocale()).toBe('fr');
+    expect(document.documentElement.lang).toBe('fr');
+    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+    expect(isFollowingBrowser()).toBe(true);
+
+    await setLocale('it');
+    expect(isFollowingBrowser()).toBe(false);
+  });
+
+  it('follows a change of the browser language while no language is saved', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-CA']);
+    await followBrowserLocale();
+    await initLocale();
+    expect(getLocale()).toBe('fr');
+
+    languages.mockReturnValue(['de-DE']);
+    window.dispatchEvent(new Event('languagechange'));
+    await vi.waitFor(() => expect(getLocale()).toBe('de'));
+    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+
+    await setLocale('it');
+    languages.mockReturnValue(['nl-NL']);
+    window.dispatchEvent(new Event('languagechange'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getLocale()).toBe('it');
+  });
+
+  it('follows the browser at start-up only when no language is saved', async () => {
+    await setLocale('de');
+    localStorage.clear();
+    await initLocale();
+    expect(isFollowingBrowser()).toBe(true);
+
+    localStorage.setItem(STORED_LOCALE, 'it');
+    await initLocale();
+    expect(isFollowingBrowser()).toBe(false);
+  });
 });
 
 describe('formatting', () => {
@@ -213,5 +278,41 @@ describe('formatting', () => {
       }),
     ).toBe('31. Dezember 2024');
     expect(formatRelativeTime(-2, 'hour')).toBe('vor 2 Stunden');
+  });
+
+  it('names a country in the current language, and gives back a code it cannot read', async () => {
+    expect(formatRegion('DE')).toBe('Germany');
+    await setLocale('fr');
+    expect(formatRegion('DE')).toBe('Allemagne');
+    expect(formatRegion('not a code')).toBe('not a code');
+  });
+
+  it('formats Nynorsk as Bokmål where the browser has no Nynorsk data', async () => {
+    expect(intlLocales('fr')).toEqual(['fr']);
+    await setLocale('nn');
+    expect(intlLocales()).toEqual(['nn', 'nb']);
+    const made: unknown[] = [];
+    for (const name of [
+      'NumberFormat',
+      'DateTimeFormat',
+      'RelativeTimeFormat',
+      'DisplayNames',
+    ] as const) {
+      const real = Intl[name];
+      vi.spyOn(Intl, name).mockImplementation(function (this: unknown, ...args: unknown[]) {
+        made.push(args[0]);
+        return Reflect.construct(real, args);
+      } as never);
+    }
+    formatNumber(1);
+    formatDate(0);
+    formatRelativeTime(-1, 'hour');
+    formatRegion('DE');
+    expect(made).toEqual([
+      ['nn', 'nb'],
+      ['nn', 'nb'],
+      ['nn', 'nb'],
+      ['nn', 'nb'],
+    ]);
   });
 });

@@ -19,6 +19,11 @@ export class FakeDevicesHub implements InventoryHub {
   configRevisions = $state.raw<InventoryHub['configRevisions']>({});
   staleFiles = $state<ConfigFileName[]>([]);
   markFresh = vi.fn();
+
+  /** A `config_changed` naming devices.json, counted as `HubStore` counts it. */
+  changeDevices(): void {
+    this.configRevisions = { devices: (this.configRevisions.devices ?? 0) + 1 };
+  }
 }
 
 /**
@@ -29,7 +34,11 @@ export function devicesTab(devices: readonly Device[] = inventoryFixture.devices
   const hub = new FakeDevicesHub();
   const inventoryHttp = { baseUrl: '', get: vi.fn(async () => ({ devices: [...devices] })) };
   const inventory = new InventoryStore(inventoryHttp as unknown as InventoryHttp, hub);
-  const http = { post: vi.fn(async (): Promise<unknown> => ({ ok: true })) };
+  const http = {
+    // The device remote's saved layouts: none.
+    get: vi.fn(async (): Promise<unknown> => ({ ok: true, layouts: {} })),
+    post: vi.fn(async (): Promise<unknown> => ({ ok: true })),
+  };
   const snackbar = { show: vi.fn(() => 1) };
   const sender = new CommandSender(http as unknown as HubHttpClient, snackbar);
   return { hub, inventory, inventoryHttp, http, snackbar, sender };

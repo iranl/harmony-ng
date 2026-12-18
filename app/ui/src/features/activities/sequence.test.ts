@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivityStep } from '../../lib/services/types';
 import {
+  activityDeviceIds,
   commandStep,
   delayStep,
-  moveItem,
   readSequence,
   stepKind,
   stepUsesCommand,
@@ -82,21 +82,6 @@ describe('readSequence', () => {
   });
 });
 
-describe('moveItem', () => {
-  it('moves one item and leaves the list it was given as it was', () => {
-    const list = ['a', 'b', 'c'];
-
-    expect(moveItem(list, 2, 0)).toEqual(['c', 'a', 'b']);
-    expect(moveItem(list, 0, 1)).toEqual(['b', 'a', 'c']);
-    expect(list).toEqual(['a', 'b', 'c']);
-  });
-
-  it('changes nothing for a move off either end', () => {
-    expect(moveItem(['a', 'b'], 0, -1)).toEqual(['a', 'b']);
-    expect(moveItem(['a', 'b'], 1, 2)).toEqual(['a', 'b']);
-  });
-});
-
 describe('withCommand', () => {
   it('drops what pointed at the old command and keeps the rest of the step', () => {
     const step: ActivityStep = {
@@ -121,6 +106,20 @@ describe('withCommand', () => {
     });
   });
 
+  it('keeps a fixed value for the same command and drops it for another', () => {
+    // docs/API.md 12.4: a step on a Home Assistant slider or select carries its value
+    const step: ActivityStep = {
+      type: 'Command',
+      deviceId: '3',
+      command: 'Input',
+      value: 'HDMI 2',
+    };
+    expect(readSequence([step])).toEqual([step]);
+    expect(withCommand(step, '3', 'Input')).toEqual(step);
+    expect(withCommand(step, '3', 'Volume')).not.toHaveProperty('value');
+    expect(withCommand(step, '4', 'Input')).not.toHaveProperty('value');
+  });
+
   it('turns a raw Bluetooth step into a device command step, and back', () => {
     const raw: ActivityStep = { type: 'BTCommand', deviceId: '4', command: 'HID:KEY_HOME' };
 
@@ -142,5 +141,26 @@ describe('stepUsesCommand', () => {
     expect(stepUsesCommand(step, '3', ['InputHdmi1'])).toBe(true);
     expect(stepUsesCommand(step, '2', ['InputHdmi1'])).toBe(false);
     expect(stepUsesCommand(delayStep(), '0', [''])).toBe(false);
+  });
+});
+
+describe('activityDeviceIds', () => {
+  it('lists its devices, then those its start and stop steps name, once, without the Hub', () => {
+    expect(
+      activityDeviceIds({
+        deviceIds: ['2', '1'],
+        startSequence: [commandStep('3', 'PowerOn'), delayStep(), commandStep('1', 'Up')],
+        stopSequence: 'Command|4|PowerOff|0\nCommand||Down|0\nSwitched|0|Switched|0',
+      }),
+    ).toEqual(['2', '1', '3', '4']);
+  });
+
+  it('reads only the sequences given, as the Hub, which counts the start steps only', () => {
+    const activity = {
+      deviceIds: ['2'],
+      startSequence: [commandStep('3', 'PowerOn')],
+      stopSequence: [commandStep('4', 'PowerOff')],
+    };
+    expect(activityDeviceIds(activity, ['startSequence'])).toEqual(['2', '3']);
   });
 });

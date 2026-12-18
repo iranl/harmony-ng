@@ -18,11 +18,17 @@ async function setup({
   state = activityState('-1', 0),
   canRepair = true,
   details = true,
-}: { state?: ReturnType<typeof activityState>; canRepair?: boolean; details?: boolean } = {}) {
+  wrap = false,
+}: {
+  state?: ReturnType<typeof activityState>;
+  canRepair?: boolean;
+  details?: boolean;
+  wrap?: boolean;
+} = {}) {
   const harness = activityHarness({ state });
   stops.push(harness.stop);
   const snackbar = { show: vi.fn() };
-  render(ActivityBanner, { control: harness.control, canRepair, details, snackbar });
+  render(ActivityBanner, { control: harness.control, canRepair, details, wrap, snackbar });
   await screen.findByRole('region', { name: 'Activities' });
   return { ...harness, snackbar, user: userEvent.setup() };
 }
@@ -51,6 +57,18 @@ describe('ActivityBanner', () => {
     expect(screen.getByRole('button', { name: 'Power Off' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Watch TV' }));
     expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
+  });
+
+  it('keeps the activities on one scrolling line by default', async () => {
+    await setup();
+
+    expect(screen.getByRole('list')).not.toHaveClass('wrap');
+  });
+
+  it('wraps the activities on as many lines as they take when asked to', async () => {
+    await setup({ wrap: true });
+
+    expect(screen.getByRole('list')).toHaveClass('wrap');
   });
 
   it('marks the running activity and turns it off at once, without asking', async () => {
@@ -227,6 +245,21 @@ describe('ActivityBanner', () => {
       await user.click(screen.getByRole('button', { name: 'Sleep timer' }));
       const menu = screen.getByRole('menu', { name: 'Sleep timer' });
       expect(within(menu).queryByRole('menuitem', { name: 'Cancel the timer' })).toBeNull();
+      // The legacy page's delays, 15 minutes to 4 hours.
+      expect(
+        within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent?.trim()),
+      ).toEqual([
+        '15 minutes',
+        '30 minutes',
+        '45 minutes',
+        '1 hour',
+        '90 minutes',
+        '2 hours',
+        '3 hours',
+        '4 hours',
+      ]);
       await user.click(within(menu).getByRole('menuitem', { name: '1 hour' }));
 
       expect(http.post).toHaveBeenCalledWith('/api/sleep-timer', { minutes: 60, activity: '1001' });

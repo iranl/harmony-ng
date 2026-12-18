@@ -68,16 +68,180 @@ void sync_time_from_rtc(void) {
     fclose(f);
 }
 
-void set_backlight_level(int level) {
+static int backlight_raw(int level) {
+    int val = level * 6; /* 1..5 maps to 6..30 */
+    if (val > 31) val = 31;
+    if (val < 0) val = 0;
+    return val;
+}
+
+static void write_backlight_raw(int raw) {
     int fd = open(BACKLIGHT_SYSFS, O_WRONLY);
     if (fd >= 0) {
         char buf[16];
-        int val = level * 6; /* 1..5 maps to 6..30 */
-        if (val > 31) val = 31;
-        snprintf(buf, sizeof(buf), "%d\n", val);
+        snprintf(buf, sizeof(buf), "%d\n", raw);
         write(fd, buf, strlen(buf));
         close(fd);
     }
+}
+
+/* ---- Backlight fades ----
+ * The screen used to light at full level the moment it was unblanked, before the first frame: a
+ * panel that was powered down at the blank (Clean Wake off, the default) is reset by the kernel at
+ * the unblank and shows white (the panel is normally white while it is not driven) until the
+ * controller has started and the first frame has been scanned out. Now a wake keeps the backlight
+ * at 0 until a frame has been shown (and, for a panel powered up again, until the controller has
+ * settled), then fades it up; the idle blank fades it down first (fb_fade_out_and_blank()).
+ *
+ * A thread of its own does the steps, so neither the key path nor drawing waits for a fade. The
+ * AP3156 takes 32 levels (0..31); each write is one short pulse command with no reset, so a step
+ * does not flicker. The level follows the square of the time: the eye sees a duty cycle roughly
+ * as its square root, so the fade looks even. */
+#define BL_STEP_MS        10
+#define BL_FRAME_SETTLE_MS 30  /* two refreshes (about 70 Hz) after a frame is panned to */
+#define BL_PANEL_SETTLE_MS 120 /* a powered-up panel: the ILI9341 needs up to 120 ms after sleep out */
+#define BL_FIRST_FRAME_MAX_MS 400 /* no frame by then (nothing draws): fade in anyway */
+
+static pthread_mutex_t s_bl_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_bl_cond = PTHREAD_COND_INITIALIZER;
+static bool s_bl_thread_started = false;
+static int s_bl_raw = 0;            /* the level last written (0..31) */
+static int s_bl_target = 0;         /* where the fade in progress or due goes */
+static int s_bl_fade_ms = 0;
+static uint64_t s_bl_gen = 0;       /* bumped by every request: a fade in progress stops at a new one */
+static uint64_t s_bl_done_gen = 0;  /* the request the thread finished last */
+static bool s_bl_wait_frame = false;    /* a wake: dark until a frame is shown */
+static bool s_bl_frame_shown = false;
+static uint64_t s_bl_not_before_ms = 0; /* a powered-up panel: dark until then at least */
+volatile bool g_screen_fading_out = false;
+
+static void *backlight_thread(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&s_bl_lock);
+    for (;;) {
+        while (s_bl_done_gen == s_bl_gen) pthread_cond_wait(&s_bl_cond, &s_bl_lock);
+        uint64_t gen = s_bl_gen;
+        if (s_bl_wait_frame) {
+            /* Dark until a frame is shown (or the wait gives up), then until it has been scanned
+             * out and a powered-up panel has settled. A new request ends the wait. */
+            uint64_t give_up = get_monotonic_ms() + BL_FIRST_FRAME_MAX_MS;
+            while (gen == s_bl_gen && !s_bl_frame_shown && get_monotonic_ms() < give_up) {
+                pthread_mutex_unlock(&s_bl_lock);
+                usleep(BL_STEP_MS * 1000);
+                pthread_mutex_lock(&s_bl_lock);
+            }
+            if (gen != s_bl_gen) continue;
+            uint64_t start = get_monotonic_ms() + BL_FRAME_SETTLE_MS;
+            if (start < s_bl_not_before_ms) start = s_bl_not_before_ms;
+            while (gen == s_bl_gen && get_monotonic_ms() < start) {
+                pthread_mutex_unlock(&s_bl_lock);
+                usleep(BL_STEP_MS * 1000);
+                pthread_mutex_lock(&s_bl_lock);
+            }
+            if (gen != s_bl_gen) continue;
+            s_bl_wait_frame = false;
+        }
+        int from = s_bl_raw, to = s_bl_target, ms = s_bl_fade_ms;
+        uint64_t t0 = get_monotonic_ms();
+        for (;;) {
+            uint64_t el = get_monotonic_ms() - t0;
+            int val = to;
+            if (ms > 0 && el < (uint64_t)ms) {
+                /* up: from + (to - from) * t^2, rounded down; down: to + (from - to) * (1 - t)^2,
+                 * rounded up. Either way the level reaches the target at the end of the fade. */
+                double t = (double)el / ms;
+                if (to > from) {
+                    val = from + (int)((to - from) * t * t);
+                } else {
+                    double d = (from - to) * (1.0 - t) * (1.0 - t);
+                    int di = (int)d;
+                    val = to + (d > di ? di + 1 : di);
+                }
+            }
+            if (val != s_bl_raw) {
+                s_bl_raw = val;
+                write_backlight_raw(val); /* under the lock: set_backlight_level() can't cross it */
+            }
+            if (val == to || gen != s_bl_gen) break;
+            pthread_mutex_unlock(&s_bl_lock);
+            usleep(BL_STEP_MS * 1000);
+            pthread_mutex_lock(&s_bl_lock);
+            if (gen != s_bl_gen) break;
+        }
+        if (gen == s_bl_gen) s_bl_done_gen = gen;
+        pthread_cond_broadcast(&s_bl_cond);
+    }
+    return NULL;
+}
+
+/* With s_bl_lock held: a level at once, with nothing left for the thread to do */
+static void backlight_set_locked(int raw) {
+    s_bl_gen++;                 /* a fade in progress stops */
+    s_bl_done_gen = s_bl_gen;   /* and nothing is due */
+    s_bl_wait_frame = false;
+    s_bl_target = raw;
+    s_bl_raw = raw;
+    write_backlight_raw(raw);   /* under the lock, so a fade step can't land after it */
+}
+
+/* With s_bl_lock held: a new request for the thread. Without a thread (it could not be started;
+ * the next request tries again) the level is set at once: a wake must never stay dark. */
+static void backlight_request_locked(int raw, int ms, bool wait_frame) {
+    if (!s_bl_thread_started) {
+        pthread_t th;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setstacksize(&attr, 64 * 1024);
+        if (pthread_create(&th, &attr, backlight_thread, NULL) == 0) s_bl_thread_started = true;
+        pthread_attr_destroy(&attr);
+    }
+    if (!s_bl_thread_started) {
+        backlight_set_locked(raw);
+        return;
+    }
+    s_bl_target = raw;
+    s_bl_fade_ms = ms;
+    s_bl_wait_frame = wait_frame;
+    if (wait_frame) s_bl_frame_shown = false;
+    s_bl_gen++;
+    pthread_cond_broadcast(&s_bl_cond);
+}
+
+void set_backlight_level(int level) {
+    pthread_mutex_lock(&s_bl_lock);
+    backlight_set_locked(backlight_raw(level));
+    pthread_mutex_unlock(&s_bl_lock);
+}
+
+void backlight_fade_to(int level, int ms) {
+    pthread_mutex_lock(&s_bl_lock);
+    backlight_request_locked(backlight_raw(level), ms, false);
+    pthread_mutex_unlock(&s_bl_lock);
+}
+
+/* A wake: dark until the first frame is shown (and a powered-up panel has settled), then a fade up */
+static void backlight_wake_fade_in(int level, bool panel_powered_up) {
+    pthread_mutex_lock(&s_bl_lock);
+    s_bl_not_before_ms = panel_powered_up ? get_monotonic_ms() + BL_PANEL_SETTLE_MS : 0;
+    backlight_request_locked(backlight_raw(level), BL_FADE_IN_MS, true);
+    pthread_mutex_unlock(&s_bl_lock);
+}
+
+void backlight_frame_shown(void) {
+    pthread_mutex_lock(&s_bl_lock);
+    if (s_bl_wait_frame && !s_bl_frame_shown) {
+        s_bl_frame_shown = true;
+        pthread_cond_broadcast(&s_bl_cond);
+    }
+    pthread_mutex_unlock(&s_bl_lock);
+}
+
+int backlight_current_raw(void) {
+    pthread_mutex_lock(&s_bl_lock);
+    int raw = s_bl_raw;
+    pthread_mutex_unlock(&s_bl_lock);
+    return raw;
 }
 
 bool is_remote_docked(void) {
@@ -141,16 +305,25 @@ bool is_night_time(void) {
 }
 
 /* By default the screen blank powers the panel down (FB_BLANK_POWERDOWN), which stops the display
- * controller's DMA (docs/REMOTE_BATTERY_OPTIMIZATION.md). The price is a flash of static at the
- * next wake: the kernel initialises the panel again at the unblank (dmesg: "ili9341 : lcd module
- * id") and lights the backlight at its old level while the panel still shows noise, before the
- * first frame. With the Clean Wake setting on, only the backlight goes off, the panel stays powered
- * and the wake is clean. A powered-down panel is unblanked at the next wake; at the first wake of
- * a run in any case, as an earlier run (or an older build) may have left it powered down. */
+ * controller's DMA (docs/REMOTE_BATTERY_OPTIMIZATION.md). The kernel initialises the panel again
+ * at the unblank (dmesg: "ili9341 : lcd module id"), and until it has settled and the first frame
+ * has been scanned out it shows white or noise. The backlight used to be lit right at the unblank,
+ * which showed that as a white flash at every wake; now it stays dark through it and fades up
+ * after the first frame (backlight_wake_fade_in()). With the Clean Wake setting on, only the
+ * backlight goes off and the panel stays powered. A powered-down panel is unblanked at the next
+ * wake; at the first wake of a run in any case, as an earlier run (or an older build) may have
+ * left it powered down. */
 static bool s_panel_powered_down = true;
 
 void fb_set_blank(bool blank) {
     if (blank) transition_reset(); /* the frame before sleep isn't one to slide away from */
+    bool was_on = g_screen_on;
+    bool panel_powered_up = false;
+    if (blank) {
+        /* Dark before the panel goes down: a kernel that restores the backlight at the unblank
+         * then restores 0, and the wake lights it (backlight_wake_fade_in()) */
+        set_backlight_level(0);
+    }
     if (blank && !g_clean_wake) {
         if (g_fb_fd >= 0) {
             ioctl(g_fb_fd, FBIOBLANK, FB_BLANK_POWERDOWN);
@@ -162,6 +335,7 @@ void fb_set_blank(bool blank) {
         }
         s_panel_powered_down = true;
     } else if (!blank && s_panel_powered_down) {
+        set_backlight_level(0); /* the panel is white until it has settled (at a start the logo was lit) */
         if (g_fb_fd >= 0) {
             ioctl(g_fb_fd, FBIOBLANK, FB_BLANK_UNBLANK);
         }
@@ -171,6 +345,7 @@ void fb_set_blank(bool blank) {
             close(fd);
         }
         s_panel_powered_down = false;
+        panel_powered_up = true;
     }
     g_screen_on = !blank;
     uint64_t now_ms = get_boot_ms(); /* the blank time counts a suspend (get_boot_ms) */
@@ -178,7 +353,12 @@ void fb_set_blank(bool blank) {
     if (g_screen_on) {
         s_last_wake_ms = now_ms;
         uint64_t sleep_sec = s_last_blank_time_ms > 0 ? (now_ms - s_last_blank_time_ms) / 1000 : 0;
-        set_backlight_level(g_brightness_val);
+        if (!was_on || panel_powered_up) {
+            /* dark until the first frame is up, then a fade: no white flash at the wake */
+            backlight_wake_fade_in(g_brightness_val, panel_powered_up);
+        } else {
+            set_backlight_level(g_brightness_val); /* already lit: a new level, or the same again */
+        }
         read_remote_battery();
         rf_wake_and_reconnect();
         g_screen_dirty = true;
@@ -190,7 +370,6 @@ void fb_set_blank(bool blank) {
                         g_battery_info.powersource, g_battery_info.charging);
     } else {
         s_last_blank_time_ms = now_ms;
-        set_backlight_level(0);
         if (g_gyro_fd >= 0) {
             struct input_event ev[16];
             while (read(g_gyro_fd, ev, sizeof(ev)) > 0) {}
@@ -215,6 +394,27 @@ void fb_set_blank(bool blank) {
         write(lfd, turn_on ? "255\n" : "0\n", turn_on ? 4 : 2);
         close(lfd);
     }
+}
+
+bool fb_fade_out_and_blank(void) {
+    time_t activity = g_last_activity_time;
+    g_screen_fading_out = true;
+    backlight_fade_to(0, BL_FADE_OUT_MS);
+    uint64_t give_up = get_monotonic_ms() + BL_FADE_OUT_MS + 300;
+    for (;;) {
+        usleep(BL_STEP_MS * 1000);
+        /* A touch, a key or a wake request during the fade: back up, no blank */
+        if (g_last_activity_time != activity || g_wake_requested || !g_screen_on || remote_suspend_blocked()) {
+            g_screen_fading_out = false;
+            if (g_screen_on) backlight_fade_to(g_brightness_val, BL_FADE_BACK_MS);
+            log_power_debug("[*] Screen fade-out stopped by activity\n");
+            return false;
+        }
+        if (backlight_current_raw() == 0 || get_monotonic_ms() >= give_up) break;
+    }
+    fb_set_blank(true);
+    g_screen_fading_out = false;
+    return true;
 }
 
 /* Read USB connection state from the PMIC sysfs node. Returns true if powersource
@@ -365,7 +565,13 @@ void stop_usbeth_and_dropbear(void) {
 void start_usbeth_and_dropbear(void) {
     log_power_debug("[*] Starting USB Ethernet and Dropbear...\n");
     system("chmod -x /usr/bin/usbhid 2>/dev/null; killall -9 usbhid 2>/dev/null; "
-           "if [ ! -d /sys/class/net/usb0 ]; then /usr/bin/usbeth start 2>/dev/null & fi; "
+           /* Linux 6.18: usb_gadget.sh start is safe to repeat, and it starts udhcpd only when
+            * none serves the interface. It runs before system() returns, so the main loop's own
+            * stop cannot run in the middle of it. A usb0 left from before would otherwise skip
+            * the whole start, the DHCP server included, while dropbear below still came back.
+            * tests/test_remote_usb_start_cmd.py runs this command. */
+           "if [ -x /etc/usb_gadget.sh ]; then /etc/usb_gadget.sh start >/dev/null 2>&1; "
+           "elif [ ! -d /sys/class/net/usb0 ]; then /usr/bin/usbeth start 2>/dev/null & fi; "
            "if ! pidof dropbear >/dev/null 2>&1 && ! pidof dropbearmulti >/dev/null 2>&1; then "
            /* the Linux 6.18 root file system (it has /etc/usb_gadget.sh) ships its own dropbear */
            "if [ -x /etc/usb_gadget.sh ]; then /usr/sbin/dropbear -R -p 22 2>/dev/null & else "
@@ -676,8 +882,7 @@ void *power_manager(void *arg) {
                     reset_idle_timer();
                 } else {
                     printf("[*] Idle timeout reached (%ds), blanking display\n", g_timeout_seconds);
-                    fb_set_blank(true);
-                    flush_activity_usage();
+                    if (fb_fade_out_and_blank()) flush_activity_usage();
                 }
             }
         }

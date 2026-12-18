@@ -25,11 +25,13 @@
     bindings: KeyBindings;
     onScreen: readonly RemoteKey[];
     devices: readonly Device[];
+    /** The number pad's device until another is picked, by id (NumberPad). */
+    numberDevice?: string | null;
     sender: Pick<CommandSender, 'send' | 'log'>;
     onpreview?: (text: string | null) => void;
   }
 
-  let { bindings, onScreen, devices, sender, onpreview }: Props = $props();
+  let { bindings, onScreen, devices, numberDevice, sender, onpreview }: Props = $props();
 
   const uid = $props.id();
   const backPaths = phosphorPaths(backIcon);
@@ -38,6 +40,8 @@
   // The keypad shows Home, or Menu when the devices have no Home: the other one is here.
   const extraRoles = $derived<KeyRole[]>([
     ...(bindings.home && bindings.menu ? (['menu'] as const) : []),
+    ...(bindings.pageUp ? (['pageUp'] as const) : []),
+    ...(bindings.pageDown ? (['pageDown'] as const) : []),
     'guide',
     'info',
     'dvr',
@@ -86,7 +90,7 @@
   </section>
   <section aria-labelledby={`${uid}-numbers`}>
     <SectionLabel id={`${uid}-numbers`} label={t('remote.number_pad')} level={3} />
-    <NumberPad {devices} {sender} {onpreview} />
+    <NumberPad {devices} preferred={numberDevice} {sender} {onpreview} />
   </section>
   <ListGroup label={t('remote.more_pages')}>
     <ListRow

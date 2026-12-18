@@ -6,4 +6,16 @@
  * 1 to 6. Used by hub_rf and hub_daemon. */
 #define REMOTE_SLOT_MAX 6
 
+/* A remote's button map (remote_slotN_map.json, bt_remote_map.json) and the web remote layouts
+ * (web_remote_layouts.json): the saves refuse a body of this size or more (also the HTTP body
+ * limit of their routes, http_server.c), and so does a restore; hub_rf, hub_btstack and the GET
+ * routes load a file below it (the GET routes answer 500 for a larger one), and hub_daemon
+ * rewrites a larger one compact at its start when it then fits (remote_map_compact.c). Two
+ * readers take more on purpose: the map clean-up after a delete and the Home Assistant reference
+ * count read up to 512 KB (http_api_devices.c, ha_bridge_daemon.c), so they still clean and count
+ * a map over the limit. http_api_remotes.c defines it again; a _Static_assert there against
+ * REMOTE_MAP_FILE_MAX_HEADER fails the build when the two differ. */
+#define REMOTE_MAP_FILE_MAX (256 * 1024)
+enum { REMOTE_MAP_FILE_MAX_HEADER = REMOTE_MAP_FILE_MAX };
+
 #endif /* HARMONY_REMOTE_SLOTS_H */

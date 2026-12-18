@@ -10,6 +10,7 @@ import type { NewDevice } from '../../../lib/services/devices';
 import { HubError } from '../../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../../lib/services/inventory.svelte';
 import type { Device, InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
+import { customIconsFixture, iconNamesFixture } from '../../../test/fixtures/icons';
 import { runningPlugin } from '../../../test/fixtures/plugins';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import DeviceWizardScreen from './DeviceWizardScreen.svelte';
@@ -109,6 +110,8 @@ function fakeHub(options: HubOptions = {}) {
       }
       if (path === '/api/plugins') return { ok: true, plugins: installed };
       if (path.startsWith('/api/plugins/marketplace')) return { marketplace: [receiverOffer] };
+      if (path === '/api/icons') return iconNamesFixture;
+      if (path === '/api/custom-icons') return customIconsFixture;
       if (path === '/api/ha-bridge') {
         return { connected: true, name: 'Home', devices: 2, notExported: 0 };
       }
@@ -119,6 +122,11 @@ function fakeHub(options: HubOptions = {}) {
         if (options.dropTvOnInstall) installed = installed.filter((plugin) => plugin !== tvPlugin);
         installed = [...installed, receiverPlugin];
         return { ok: true };
+      }
+      // A pairing done at once. Its config holds only declared fields (docs/PLUGINS.md): here
+      // the address the TV answered from.
+      if (path === '/api/plugins/pair') {
+        return { ok: true, stage: 'done', config: { host: '192.0.2.40' } };
       }
       if (path !== '/api/device-save') throw new Error(`unexpected POST ${path}`);
       saves.push(body);
@@ -194,6 +202,24 @@ describe('DeviceWizardScreen', () => {
     ]);
     expect(hub.snackbar.current?.message).toBe('Living TV created');
     expect(hub.router.leavePending).toBe(false);
+  });
+
+  it('stores an icon picked among all the icons by its file name', async () => {
+    const hub = open();
+    await click(/^Infrared/);
+    await userEvent.type(field('Name'), 'Lamp');
+    await userEvent.type(field('Manufacturer'), 'Acme');
+    await userEvent.type(field('Model'), 'L1');
+    await click('Next: Icon');
+
+    // The legacy wizard's icons first, the TV ticked; the Hub's uploaded icons after them.
+    expect(screen.getByRole('radio', { name: 'TV / display' })).toBeChecked();
+    await click('Custom');
+    await userEvent.click(await screen.findByRole('radio', { name: /^Kodi / }));
+    await click('Create device');
+
+    await waitFor(() => expect(hub.saves).toHaveLength(1));
+    expect(hub.saves[0]).toMatchObject({ name: 'Lamp', icon: 'custom_kodi.png' });
   });
 
   it('keeps the input and shows why when the Hub refuses the device', async () => {
@@ -378,6 +404,32 @@ describe('DeviceWizardScreen', () => {
       plugin: 'demo-tv',
       config: { host: '10.0.0.9' },
     });
+  });
+
+  it('creates the device with what its pairing found, over the address typed', async () => {
+    const hub = open({ plugin: 'demo-tv' });
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Hostname / IP Address' }),
+      '10.0.0.9',
+    );
+
+    await click('Pair with TV');
+    const sheet = within(await screen.findByRole('dialog'));
+    expect(sheet.getByLabelText('Device address')).toHaveValue('10.0.0.9');
+    // The plugin names the pairing's button, in the sheet too.
+    await userEvent.click(sheet.getByRole('button', { name: 'Pair with TV' }));
+    expect(await sheet.findByText('192.0.2.40')).toBeInTheDocument();
+    expect(hub.http.post).toHaveBeenCalledWith(
+      '/api/plugins/pair',
+      { id: 'demo-tv', action: 'start', host: '10.0.0.9' },
+      expect.anything(),
+    );
+    await userEvent.click(sheet.getAllByRole('button', { name: /^(Done|Close)$/ })[0]);
+    await click('Next: Icon');
+    await click('Create device');
+
+    await waitFor(() => expect(hub.saves).toHaveLength(1));
+    expect(hub.saves[0].config).toEqual({ host: '192.0.2.40' });
   });
 
   it('says so when the plugin of the address is not installed', async () => {

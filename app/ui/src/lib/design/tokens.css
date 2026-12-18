@@ -1,8 +1,8 @@
 /*
  * Harmony-NG design tokens.
  *
- * Dark is the default theme: every token lives on :root. The light theme
- * overrides the colour tokens on [data-theme='light'] on <html>.
+ * Dark is the default theme: every token lives on :root. Light and Signature
+ * override colour tokens via data-theme on <html>.
  * Components read these custom properties only; no raw colour, radius or type
  * size belongs in a component.
  */
@@ -10,6 +10,7 @@
 :root {
   /* Colours, section 3.1 of docs/UI_DESIGN.md. */
   --canvas: #0a0e17;
+  --shell-background: var(--canvas);
   --nav: #0f1522;
   --card: #161f2e;
   --key: #1c2739;
@@ -18,22 +19,26 @@
   --outline: #64748b;
   --text: #f1f5f9;
   --text-variant: #9ca3af;
-  --primary: #38bdf8;
-  --on-primary: #04263a;
-  --primary-container: #0c4a6e;
-  --on-primary-container: #cfeafc;
-  --running: #10283d;
+  --primary: #f2b036;
+  --on-primary: #3a2300;
+  --primary-container: #5c3b06;
+  --on-primary-container: #ffe7bd;
+  --running: #2a1f0f;
   --live: #34d399;
-  --warning: #fbbf24;
+  --warning: #fde047;
   --error: #fda4af;
   --power-container: #4c1420;
   --on-power-container: #fda4af;
   --inverse: #e2e8f0;
   --on-inverse: #0f172a;
+  /* Behind sheets and dialogs: dims the page in both themes. */
+  --scrim: rgb(10 14 23 / 72%);
   --key-red: #ef4444;
   --key-green: #22c55e;
   --key-yellow: #eab308;
   --key-blue: #3b82f6;
+  /* The dot of the Harmony-NG mark (BrandMark), as in its light and dark brand images. */
+  --mark-dot: #f2b036;
 
   /* Fonts, section 4. No web font is loaded. */
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -101,18 +106,20 @@
   --outline: #64748b;
   --text: #0f172a;
   --text-variant: #475569;
-  --primary: #0369a1;
+  --primary: #a14d00;
   --on-primary: #ffffff;
-  --primary-container: #d6efff;
-  --on-primary-container: #0c4a6e;
-  --running: #e0f2fe;
+  --primary-container: #fde6c2;
+  --on-primary-container: #6b3500;
+  --running: #fdf1dc;
   --live: #047857;
-  --warning: #b45309;
+  --warning: #8a6400;
   --error: #be123c;
   --power-container: #ffe4e6;
   --on-power-container: #9f1239;
   --inverse: #1e293b;
   --on-inverse: #f1f5f9;
+  --scrim: rgb(15 23 42 / 32%);
+  --mark-dot: #ed9e20;
 
   --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 
@@ -120,8 +127,9 @@
 }
 
 /*
- * First paint on a light system: initTheme() sets data-theme from a module script (the CSP rules
- * out an inline one), so until it runs the light tokens come from the media query.
+ * First paint on a light system: a saved Dark, Light or Signature is set by public/theme-boot.js before it,
+ * but "system" waits for initTheme() in a module script (the CSP rules out an inline one), so
+ * until it runs the light tokens come from the media query.
  */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
@@ -134,18 +142,20 @@
     --outline: #64748b;
     --text: #0f172a;
     --text-variant: #475569;
-    --primary: #0369a1;
+    --primary: #a14d00;
     --on-primary: #ffffff;
-    --primary-container: #d6efff;
-    --on-primary-container: #0c4a6e;
-    --running: #e0f2fe;
+    --primary-container: #fde6c2;
+    --on-primary-container: #6b3500;
+    --running: #fdf1dc;
     --live: #047857;
-    --warning: #b45309;
+    --warning: #8a6400;
     --error: #be123c;
     --power-container: #ffe4e6;
     --on-power-container: #9f1239;
     --inverse: #1e293b;
     --on-inverse: #f1f5f9;
+    --scrim: rgb(15 23 42 / 32%);
+    --mark-dot: #ed9e20;
 
     --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 
@@ -176,6 +186,17 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /*
+   * The page scrolls under a sticky top bar, bottom bar and save bar: an element focused or
+   * scrolled to stops clear of them (WCAG 2.4.11). The top bar grows with the text size; the
+   * shell sets the height of the bars stuck to the bottom (--shell-scroll-bottom). Below, the
+   * extra space-2 keeps the whole focus ring in view, not only the control.
+   */
+  scroll-padding-top: max(var(--nav-bar-height), 5rem);
+  scroll-padding-bottom: calc(
+    var(--shell-scroll-bottom, calc(var(--nav-bar-height) + env(safe-area-inset-bottom, 0px))) +
+      var(--space-2)
+  );
 }
 
 body {
@@ -216,4 +237,26 @@ textarea {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Signature keeps opaque controls over a soft wash of colour. */
+[data-theme='signature'] {
+  --canvas: #0a1017;
+  --shell-background:
+    radial-gradient(ellipse 105% 30rem at 0 0, #123c40, transparent),
+    radial-gradient(ellipse 95% 32rem at 100% 100%, #112645, transparent), var(--canvas);
+  --nav: #0d1822;
+  --card: #151f2b;
+  --key: #202e3e;
+  --key-raised: #2a4054;
+  --divider: #293949;
+  --outline: #7791a6;
+  --text: #f3f7fb;
+  --text-variant: #a2b2c4;
+  --primary: #5ccfe6;
+  --on-primary: #04263a;
+  --primary-container: #10465a;
+  --on-primary-container: #c8f5ff;
+  --running: #123a38;
+  --live: #66efbd;
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '../../../lib/components/Button.svelte';
   import Icon from '../../../lib/components/Icon.svelte';
-  import IconChoiceGrid from '../../../lib/components/IconChoiceGrid.svelte';
+  import IconPicker from '../../../lib/components/IconPicker.svelte';
   import ListGroup from '../../../lib/components/ListGroup.svelte';
   import ListRow from '../../../lib/components/ListRow.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
@@ -11,7 +11,7 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import type { Device, InstalledPlugin } from '../../../lib/services/types';
-  import { deviceIconChoices, deviceIconName } from '../device-icons';
+  import { deviceIconChoices, deviceIconName, drawDeviceIcon } from '../device-icons';
   import { COMBINED_TRANSPORTS, combinedTransportLabel, transportBadge } from '../devices';
   import type { DeviceForm, DeviceKinds } from './device-form';
 
@@ -138,10 +138,12 @@
   closeLabel={t('actions.close')}
   onclose={() => (choosingIcon = false)}
 >
-  <IconChoiceGrid
+  <IconPicker
     label={t('device_settings.icon')}
-    choices={deviceIconChoices(device.icon)}
+    choices={deviceIconChoices()}
+    choicesCategory="devices"
     value={form.icon}
+    draw={drawDeviceIcon}
     onchange={(icon) => {
       form.icon = icon;
       choosingIcon = false;

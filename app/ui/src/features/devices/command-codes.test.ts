@@ -65,6 +65,7 @@ describe('sentOverBluetooth', () => {
     expect(sentOverBluetooth({ name: 'OK', raw: 'G:HID 16 Bit:()(07000052)():1' })).toBe(true);
     expect(sentOverBluetooth({ name: 'Eject', raw: 'PS3:16' })).toBe(true);
     expect(sentOverBluetooth({ name: 'Beacon', raw: 'BLEADV:0201' })).toBe(true);
+    expect(sentOverBluetooth({ name: 'Login', raw: 'BT:SCRIPT:KEY tab' })).toBe(true);
     expect(sentOverBluetooth({ name: 'connect' })).toBe(true);
     expect(sentOverBluetooth({ name: 'BT_DISCONNECT' })).toBe(true);
   });

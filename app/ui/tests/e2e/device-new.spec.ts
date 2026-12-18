@@ -93,7 +93,7 @@ async function fakeHub(page: Page) {
     devices.push({ ...body, id, commands: body.commands ?? [] });
     return route.fulfill({ json: { ok: true, deviceId: id, id } });
   });
-  await page.route('https://cdn.jsdelivr.net/gh/iranl/harmony-ng-plugins@main/**', (route) => {
+  await page.route('https://cdn.jsdelivr.net/gh/Harmony-NG/harmony-ng-plugins@main/**', (route) => {
     const file = new URL(route.request().url()).pathname.replace(/^.*@main\//, '');
     if (file === 'devices/index.json') return route.fulfill({ json: templateIndex });
     if (file === 'devices/demo-avr.json') return route.fulfill({ json: template });
@@ -135,7 +135,7 @@ for (const layout of layouts) {
       ]);
 
       // The wizard replaced itself: Back goes to the list.
-      await page.getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/#\/devices$/);
       await expect(page.getByRole('link', { name: /^Living TV/ })).toBeVisible();
     });

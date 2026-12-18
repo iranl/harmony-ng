@@ -11,6 +11,9 @@
 #ifndef TLV_DB_PATH
 #define TLV_DB_PATH "/data/harmony/btstack_keys.tlv"
 #endif
+#ifndef BT_BD_ADDR_FILE
+#define BT_BD_ADDR_FILE "/data/harmony/bt_bd_addr.conf"
+#endif
 /* A command left in CMD_FILE longer than this is not run: it was written while hub_btstack was
  * not running (hub_send_btstack_cmd falls back to the file), maybe long ago */
 #define CMD_FILE_MAX_AGE_S 10
@@ -157,8 +160,8 @@ void pairing_timeout_hold_pin(void) {
  * IPC: "bt_page <target_bdaddr> [spoof_bdaddr]"
  *
  * Sends a raw HCI Create Connection to <target>.  If spoof_bdaddr is given,
- * the Hub's BD_ADDR is temporarily changed to it via CSR8811 BCCMD before
- * paging and restored after the Connection Complete event.
+ * the controller's BD_ADDR is temporarily changed to it before paging and
+ * restored after the Connection Complete event (see bd_addr_cmd()).
  *
  * Uses hci_send_cmd_packet() (raw HCI) instead of gap_connect() to avoid
  * creating an hci_connection_t entry in BTstack's connection list, which
@@ -174,16 +177,70 @@ static bool      s_page_active  = false;
 #define BT_PAGE_TIMEOUT_MS 10000
 static btstack_timer_source_t s_page_timer;
 
+/* The vendor command that sets the controller's BD_ADDR, built into pkt (at least 28 bytes): its
+ * length, or 0 when the controller has none known here.
+ * - CSR (the Hub's CSR8811): BCCMD write of persistent-store key 0x0001 (BD_ADDR) to RAM.
+ * - Broadcom (a Raspberry Pi's controller; BTstack reports Cypress and Infineon as Broadcom):
+ *   Write_BD_ADDR, OCF 0x001, the address in HCI order.
+ * The CSR command sent to a Broadcom controller failed while the page went on, and the log
+ * said the address had been changed. */
+static int bd_addr_cmd(const bd_addr_t a, uint8_t *pkt) {
+    switch (hci_get_manufacturer()) {
+    case BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO: {
+        const uint8_t csr[28] = {
+            0x00, 0xFC, 25, 0xC2,
+            0x02, 0x00, 0x0c, 0x00, 0x11, 0x47, 0x03, 0x70,
+            0x00, 0x00, 0x01, 0x00, 0x04, 0x00, 0x08, 0x00,
+            a[3], 0x00, a[5], a[4],
+            a[2], 0x00, a[1], a[0]
+        };
+        memcpy(pkt, csr, sizeof(csr));
+        return (int)sizeof(csr);
+    }
+    case BLUETOOTH_COMPANY_ID_BROADCOM_CORPORATION:
+    case BLUETOOTH_COMPANY_ID_CYPRESS_SEMICONDUCTOR:
+    case BLUETOOTH_COMPANY_ID_INFINEON_TECHNOLOGIES_AG:
+        pkt[0] = 0x01; pkt[1] = 0xFC; pkt[2] = 6;
+        for (int i = 0; i < 6; i++) pkt[3 + i] = a[5 - i];
+        return 9;
+    default:
+        return 0;
+    }
+}
+
+int bt_bd_addr_conf_read(bd_addr_t out) {
+    FILE *f = fopen(BT_BD_ADDR_FILE, "r");
+    if (!f) return 0;
+    char line[64] = "";
+    int ok = fgets(line, sizeof(line), f) != NULL;
+    fclose(f);
+    if (!ok) return 0;
+    line[strcspn(line, " \t\r\n")] = '\0';
+    bd_addr_t a;
+    if (strlen(line) != 17 || !parse_bd_addr(line, a)) return 0;
+    static const bd_addr_t zero = {0};
+    if (memcmp(a, zero, 6) == 0) return 0;
+    memcpy(out, a, 6);
+    return 1;
+}
+
+void bt_bd_addr_set_command(bd_addr_t addr, uint8_t *cmd) {
+    char msg[128];
+    if (bd_addr_cmd(addr, cmd) > 0) {
+        snprintf(msg, sizeof(msg), "BD_ADDR: setting %s (from %s)", bd_addr_to_str(addr), BT_BD_ADDR_FILE);
+    } else {
+        cmd[0] = 0x09; cmd[1] = 0x10; cmd[2] = 0; /* Read_BD_ADDR */
+        snprintf(msg, sizeof(msg), "BD_ADDR: this controller (manufacturer 0x%04x) cannot change its "
+                 "address, %s not used", hci_get_manufacturer(), BT_BD_ADDR_FILE);
+    }
+    log_msg(msg);
+}
+
 static void bt_page_restore_addr(void) {
     if (!s_page_spoofed) return;
-    uint8_t pkt[28] = {
-        0x00, 0xFC, 25, 0xC2,
-        0x02, 0x00, 0x0c, 0x00, 0x11, 0x47, 0x03, 0x70,
-        0x00, 0x00, 0x01, 0x00, 0x04, 0x00, 0x08, 0x00,
-        s_page_orig_addr[3], 0x00, s_page_orig_addr[5], s_page_orig_addr[4],
-        s_page_orig_addr[2], 0x00, s_page_orig_addr[1], s_page_orig_addr[0]
-    };
-    if (hci_send_cmd_packet(pkt, sizeof(pkt)) != 0) log_msg("bt_page: BD_ADDR restore command not sent");
+    uint8_t pkt[28];
+    int len = bd_addr_cmd(s_page_orig_addr, pkt);
+    if (len == 0 || hci_send_cmd_packet(pkt, len) != 0) log_msg("bt_page: BD_ADDR restore command not sent");
     else log_msg("bt_page: BD_ADDR restored");
     s_page_spoofed = false;
 }
@@ -243,14 +300,17 @@ static void bt_page(const bd_addr_t target, const char *spoof_str) {
     if (spoof_str && spoof_str[0]) {
         bd_addr_t spoof;
         if (parse_bd_addr(spoof_str, spoof)) {
-            uint8_t pkt[28] = {
-                0x00, 0xFC, 25, 0xC2,
-                0x02, 0x00, 0x0c, 0x00, 0x11, 0x47, 0x03, 0x70,
-                0x00, 0x00, 0x01, 0x00, 0x04, 0x00, 0x08, 0x00,
-                spoof[3], 0x00, spoof[5], spoof[4],
-                spoof[2], 0x00, spoof[1], spoof[0]
-            };
-            if (hci_send_cmd_packet(pkt, sizeof(pkt)) != 0) {
+            uint8_t pkt[28];
+            int len = bd_addr_cmd(spoof, pkt);
+            if (len == 0) {
+                char nmsg[128];
+                snprintf(nmsg, sizeof(nmsg), "bt_page: this controller (manufacturer 0x%04x) cannot change "
+                         "its BD_ADDR, page dropped", hci_get_manufacturer());
+                log_msg(nmsg);
+                s_page_active = false;
+                return;
+            }
+            if (hci_send_cmd_packet(pkt, len) != 0) {
                 log_msg("bt_page: spoof command not sent, page dropped");
                 s_page_active = false;
                 return;
@@ -297,6 +357,14 @@ static size_t s_fifo_carry_len = 0;
 static void bthid_fifo_process(btstack_data_source_t *ds, btstack_data_source_callback_type_t callback_type) {
     (void)ds;
     if (callback_type == DATA_SOURCE_CALLBACK_READ) poll_bthid_fifo();
+}
+
+/* "KEY <key>" or "KEY <code>\t<command name>": hub_daemon sends both when a command's code may be a
+ * key name; the command's name counts only when the code is none. */
+static void send_key_or_name(char *keys, int hold_mode) {
+    char *name = strchr(keys, '\t');
+    if (name) *name++ = '\0';
+    if (!send_host_named_key_ex(keys, hold_mode) && name) send_host_named_key_ex(name, hold_mode);
 }
 
 void poll_bthid_fifo(void) {
@@ -432,11 +500,11 @@ void poll_bthid_fifo(void) {
                     send_host_keyboard_report(0, (uint8_t)kcode);
                 }
             } else if (strncmp(line, "KEYDOWN ", 8) == 0) {
-                send_host_named_key_ex(line + 8, 1);
+                send_key_or_name(line + 8, 1);
             } else if (strncmp(line, "KEYUP ", 6) == 0) {
                 send_host_release_all();
             } else if (strncmp(line, "KEY ", 4) == 0) {
-                send_host_named_key_ex(line + 4, 0);
+                send_key_or_name(line + 4, 0);
             } else if (strncmp(line, "PS3_DOWN ", 9) == 0 || strncmp(line, "PS3 ", 4) == 0) {
                 /* A BD Remote key code (hex) for a PS3 host; PS3_DOWN holds it until RELEASE */
                 bool hold = line[3] == '_';

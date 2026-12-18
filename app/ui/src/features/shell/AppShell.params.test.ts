@@ -93,6 +93,7 @@ function createHub(connection: HubConnectionState) {
   return {
     connection,
     configChanged: null,
+    connectingVisible: false,
     resyncCount: 0,
     rfStatus: null,
     snapshot: null,
@@ -105,6 +106,7 @@ function createHub(connection: HubConnectionState) {
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
+    requireSignIn: vi.fn(),
   };
 }
 

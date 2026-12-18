@@ -52,6 +52,14 @@ def main():
         with HubHarness(port=PORT, args=["--mfg-file", mfg_path]) as hub:
             st, s = hub.http_get("/api/status")
             check(st == 200 and s.get("ok") is True, "GET /api/status", "%s %s" % (st, s))
+            code, details = hub.http_get("/api/system-info")
+            total = s.get("mem_total_kb")
+            check(code == 200 and type(total) is int and total > 0
+                  and total == details.get("mem_total_kb"),
+                  "status RAM matches the kernel total in system-info")
+            check(not any(key in s for key in ("mem_free_kb", "mem_available_kb",
+                                               "network_details", "swap_total_kb")),
+                  "status excludes detailed memory and network diagnostics")
             check(s.get("hub_id") == UNIT_ID, "hub_id is the unit id of the mfg blob", str(s.get("hub_id")))
             check(isinstance(s.get("version"), str) and s["version"].count(".") == 2, "version", str(s.get("version")))
             check(isinstance(s.get("commit"), str) and s["commit"], "commit", str(s.get("commit")))

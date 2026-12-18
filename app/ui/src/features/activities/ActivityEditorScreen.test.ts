@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -12,14 +13,34 @@ import { createRouter } from '../../lib/router/router.svelte';
 import type { ActivitySaveRequest } from '../../lib/services/activities';
 import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { InventoryStore } from '../../lib/services/inventory.svelte';
-import type { Activity, Inventory } from '../../lib/services/types';
+import type { Activity, Inventory, RemoteSlotMap, RfStatusEvent } from '../../lib/services/types';
+import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
+import { configHub } from '../../test/harness/config-hub.svelte';
+import { holdNextCall } from '../../test/mock-hub-http';
 import ActivityEditorScreen from './ActivityEditorScreen.svelte';
+import { appHubHttp } from '../../lib/services/app-hub';
+import { LiveTest } from './editor/live-test.svelte';
 
 const inventory: Inventory = {
   devices: [
-    { id: '1', name: 'Receiver', type: 'AV Receiver', commands: ['InputGame', 'InputCd'] },
-    { id: '3', name: 'TV', type: 'Television', commands: ['PowerOn', 'InputHdmi1', 'InputHdmi2'] },
-    { id: '5', name: 'Console', type: 'Game Console', commands: ['PowerToggle', 'Home'] },
+    {
+      id: '1',
+      name: 'Receiver',
+      type: 'AV Receiver',
+      commands: ['InputGame', 'InputCd', 'VolumeUp', 'VolumeDown', 'Mute'],
+    },
+    {
+      id: '3',
+      name: 'TV',
+      type: 'Television',
+      commands: ['PowerOn', 'InputHdmi1', 'InputHdmi2', 'ChannelUp', 'ChannelDown', 'Mute'],
+    },
+    {
+      id: '5',
+      name: 'Console',
+      type: 'Game Console',
+      commands: ['PowerToggle', 'Home', 'DirectionUp', 'DirectionDown', 'Select', 'Back', 'Play'],
+    },
     { id: '7', name: 'Lamp', type: 'Light', commands: ['InputScene'] },
   ],
 };
@@ -39,18 +60,45 @@ const music: Activity = {
 /** A Hub that stores what it is sent and lists it back, as docs/API.md 4.1 and 4.6 say. */
 function fakeHub(
   stored: Activity[],
-  options: { refuse?: boolean; forget?: boolean; dropSteps?: boolean } = {},
+  options: {
+    refuse?: boolean;
+    forget?: boolean;
+    dropSteps?: boolean;
+    testAnswer?: () => Promise<unknown>;
+    /** The button maps of the slots, docs/API.md 7.6. */
+    maps?: Record<number, RemoteSlotMap>;
+    /** Slots whose map save the Hub refuses. */
+    refuseMaps?: number[];
+  } = {},
 ) {
   let activities = [...stored];
   const saves: ActivitySaveRequest[] = [];
+  const mapSaves: Array<{ slot: number; map: RemoteSlotMap }> = [];
   const posts: string[] = [];
+  const slotOf = (path: string) => Number(new URLSearchParams(path.split('?')[1]).get('slot'));
   const http = {
-    get: vi.fn(async (path: string) =>
-      path === '/api/inventory' ? inventory : { activities, currentId: '-1', state: 0 },
-    ),
+    get: vi.fn(async (path: string) => {
+      if (path === '/api/inventory') return inventory;
+      if (path === '/api/rf/status') return rfStatusFixture;
+      if (path === '/api/icons' || path === '/api/custom-icons') return [];
+      if (path.startsWith('/api/rf-mapping')) {
+        return structuredClone(options.maps?.[slotOf(path)] ?? { activities: {} });
+      }
+      return { activities, currentId: '-1', state: 0 };
+    }),
     post: vi.fn(async (path: string, body: { id?: string } & ActivitySaveRequest) => {
       posts.push(path);
+      if (path.startsWith('/api/rf-mapping-save')) {
+        const slot = slotOf(path);
+        if (options.refuseMaps?.includes(slot)) throw new HubError('http', 'Mapping too large');
+        mapSaves.push({ slot, map: body as unknown as RemoteSlotMap });
+        return { ok: true };
+      }
       if (options.refuse) throw new HubError('http', 'Activity file too large');
+      // Test Live (docs/API.md 4.8): the steps run, nothing is stored.
+      if (path === '/api/activity-test-sequence') {
+        return options.testAnswer ? options.testAnswer() : { ok: true, executed: 1 };
+      }
       if (path === '/api/activity-delete') {
         activities = activities.filter((activity) => activity.id !== body.id);
         return { ok: true };
@@ -65,20 +113,33 @@ function fakeHub(
       return { ok: true };
     }),
   };
-  return { http, saves, posts };
+  return { http, saves, mapSaves, posts };
 }
 
-function open(params: RouteParams, hub = fakeHub([music])) {
+interface OpenOptions {
+  /** 'app' mounts the editor as the app does, on the app's Test Live. */
+  liveTest?: Pick<LiveTest, 'running' | 'waiting' | 'run'> | 'app';
+  rfStatus?: RfStatusEvent | null;
+}
+
+function open(
+  params: RouteParams,
+  hub = fakeHub([music]),
+  { liveTest, rfStatus = rfStatusFixture }: OpenOptions = {},
+) {
   const router = createRouter();
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
-  const store = { configChanged: null, configRevisions: {}, staleFiles: [], markFresh: vi.fn() };
+  const http = hub.http as unknown as HubHttpClient;
+  const store = configHub();
+  store.rfStatus = rfStatus;
   const { rerender, unmount } = render(ActivityEditorScreen, {
     context: routerContext(router),
     props: {
       params,
-      http: hub.http as unknown as HubHttpClient,
+      http,
       snackbar,
+      ...(liveTest !== 'app' && { liveTest: liveTest ?? new LiveTest(http, snackbar) }),
       hub: store,
       inventory: new InventoryStore(
         { ...hub.http, baseUrl: '' } as unknown as HubHttpClient,
@@ -86,7 +147,7 @@ function open(params: RouteParams, hub = fakeHub([music])) {
       ),
     },
   });
-  return { ...hub, back, snackbar, rerender, unmount, router };
+  return { ...hub, back, snackbar, rerender, unmount, router, store };
 }
 
 const next = (name: RegExp | string = /^Next/) =>
@@ -97,16 +158,16 @@ afterEach(() => {
 });
 
 describe('ActivityEditorScreen, a new activity', () => {
-  it('walks the four steps and saves what was chosen, read back from the Hub', async () => {
-    const { saves, back, snackbar } = open({});
+  it('walks the five steps and saves what was chosen, read back from the Hub', async () => {
+    const { saves, mapSaves, back, snackbar } = open({});
 
-    expect(await screen.findByText('Step 1 of 4')).toBeInTheDocument();
+    expect(await screen.findByText('Step 1 of 5')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Inputs' })).toBeDisabled();
 
     // A name is needed before going on.
     await next('Next: Devices and roles');
     expect(screen.getByText('Give the activity a name.')).toBeInTheDocument();
-    expect(screen.getByText('Step 1 of 4')).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 5')).toBeInTheDocument();
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Play');
     await userEvent.click(screen.getByRole('radio', { name: 'Game' }));
     await next('Next: Devices and roles');
@@ -132,7 +193,22 @@ describe('ActivityEditorScreen, a new activity', () => {
         name: 'InputHdmi2',
       }),
     );
+    await next('Next: Buttons');
+
+    // Each set of keys goes to the device with most of its commands, a source before the TV.
+    expect(
+      await screen.findByText('We filled these in from the devices you picked. 10 of 33 keys set.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
+    expect(screen.getByRole('combobox', { name: 'Navigation and menus' })).toHaveValue('5');
+    expect(screen.getByRole('combobox', { name: 'Channels' })).toHaveValue('3');
+    expect(screen.getByRole('combobox', { name: 'Number keys' })).toHaveValue('');
+    expect(screen.getByText('Keys: Volume up, Volume down, Mute')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Playback' }), '');
     await next('Next: Review');
+    expect(
+      screen.getByText('Volume: Receiver · Navigation and menus: Console · Channels: TV'),
+    ).toBeInTheDocument();
 
     // The turn-on steps came from the inputs, announced as such; Advanced opens them.
     expect(
@@ -168,6 +244,31 @@ describe('ActivityEditorScreen, a new activity', () => {
         stopSequence: [],
       },
     ]);
+    // Its keys go to both paired remotes, under the id the Hub gave the activity. As the
+    // remote's only activity, it would be every activity's fallback: an empty "-1" keeps it its own.
+    const bind = (deviceId: string, command: string) => ({
+      type: 'command',
+      action: 'device_cmd',
+      deviceId,
+      command,
+    });
+    const keys = {
+      VolumeUp: bind('1', 'VolumeUp'),
+      VolumeDown: bind('1', 'VolumeDown'),
+      VolumeMute: bind('1', 'Mute'),
+      DirectionUp: bind('5', 'DirectionUp'),
+      DirectionDown: bind('5', 'DirectionDown'),
+      Select: bind('5', 'Select'),
+      Back: bind('5', 'Back'),
+      ChannelUp: bind('3', 'ChannelUp'),
+      ChannelDown: bind('3', 'ChannelDown'),
+    };
+    expect(mapSaves).toEqual(
+      [1, 2].map((slot) => ({
+        slot,
+        map: { activities: { '-1': {}, '11': keys }, devices: {}, layers: {} },
+      })),
+    );
     expect(snackbar.current?.message).toBe('Play saved');
     expect(back).toHaveBeenCalledWith('/activities');
   });
@@ -182,6 +283,7 @@ describe('ActivityEditorScreen, a new activity', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await next('Next: Buttons');
     await next('Next: Review');
     await next('Save activity');
 
@@ -203,6 +305,7 @@ describe('ActivityEditorScreen, a new activity', () => {
     ).toBeInTheDocument();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await next('Next: Buttons');
     await next('Next: Review');
     await next('Save activity');
 
@@ -230,7 +333,7 @@ describe('ActivityEditorScreen, a new activity', () => {
   it('does not close when the Hub did not store the activity', async () => {
     const { back } = open({}, fakeHub([], { forget: true }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');
-    for (let i = 0; i < 3; i++) await next();
+    for (let i = 0; i < 4; i++) await next();
     await next('Save activity');
 
     expect(
@@ -243,6 +346,23 @@ describe('ActivityEditorScreen, a new activity', () => {
 });
 
 describe('ActivityEditorScreen, an existing activity', () => {
+  it('takes an icon from the full picker, beyond the 28 of the list', async () => {
+    const { saves } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+
+    await userEvent.click(screen.getByRole('button', { name: 'More icons' }));
+    const sheet = screen.getByRole('dialog', { name: 'Icon' });
+    await userEvent.type(within(sheet).getByRole('searchbox', { name: 'Search icons' }), '212.png');
+    await userEvent.click(await within(sheet).findByRole('radio', { name: /^Window Blinds / }));
+    expect(screen.queryByRole('dialog', { name: 'Icon' })).toBeNull();
+    // Not one of the list's 28: the list shows it as the current icon.
+    expect(screen.getByRole('radio', { name: 'Current icon' })).toBeChecked();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+    expect(saves[0]).toMatchObject({ id: '2', icon: '212.png' });
+  });
+
   it('opens on every step and saves the old text steps back without losing any', async () => {
     const { saves } = open({ id: '2' });
 
@@ -271,6 +391,36 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
+  it('saves the display order, a later power-on and the Switched point added back', async () => {
+    const { saves } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    expect(screen.getByRole('button', { name: 'Power on TV later' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Power on Receiver later' }));
+    expect(screen.getByText('1. TV')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete step 3' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add the Switched point' }));
+    // One Switched point a sequence: it is offered no more.
+    expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to review' }));
+    await next('Save activity');
+
+    expect(saves[0]).toMatchObject({ order: 4, deviceIds: ['3', '1'] });
+    expect(saves[0].startSequence).toEqual([
+      { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
+      { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+      { type: 'Switched', deviceId: '0', command: 'Switched', delay: 0 },
+    ]);
+  });
+
   it('edits a step: tap or hold, hold time, wait, move and delete', async () => {
     const { saves } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
@@ -293,6 +443,148 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves[0].stopSequence).toEqual([
       { type: 'Command', deviceId: '1', command: 'InputCd', hold: 1300, delay: 50, extra: 'kept' },
     ]);
+  });
+
+  it('tests the turn-off steps live as edited, without saving them', async () => {
+    const { http, saves, snackbar } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
+    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(
+      '/api/activity-test-sequence',
+      {
+        steps: [{ type: 'Command', deviceId: '1', command: 'InputCd', hold: 1300, extra: 'kept' }],
+      },
+      { timeoutMs: 12000 + 10000 + 1300 },
+    );
+    expect(snackbar.current?.message).toBe('The Hub ran the steps.');
+    expect(saves).toEqual([]);
+  });
+
+  it('keeps the button off while a test runs, on both tabs and in an editor opened again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const hub = fakeHub([music], {
+      testAnswer: () => new Promise((resolve) => (answer = resolve)),
+    });
+    const liveTest = new LiveTest(hub.http as unknown as HubHttpClient, new SnackbarService());
+    const openSequences = async () => {
+      await screen.findByDisplayValue('Music');
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    };
+    const { unmount } = open({ id: '2' }, hub, { liveTest });
+    await openSequences();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+
+    // Leaving the editor does not end the Hub's test: the next editor waits for it too.
+    unmount();
+    open({ id: '2' }, hub, { liveTest });
+    await openSequences();
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    expect(hub.posts).toEqual(['/api/activity-test-sequence']);
+
+    answer({ ok: true, executed: 1 });
+    expect(await screen.findByRole('button', { name: 'Test live' })).toBeEnabled();
+  });
+
+  it('uses the app’s Test Live, which a test still running keeps off in an editor opened again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const send = vi
+      .spyOn(appHubHttp, 'post')
+      .mockImplementation(() => new Promise((done) => (answer = done)));
+    const openSequences = async () => {
+      await screen.findByDisplayValue('Music');
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    };
+    const { unmount } = open({ id: '2' }, fakeHub([music]), { liveTest: 'app' });
+    await openSequences();
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+    unmount();
+
+    open({ id: '2' }, fakeHub([music]), { liveTest: 'app' });
+    await openSequences();
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    expect(send).toHaveBeenCalledOnce();
+
+    answer({ ok: true, executed: 1 });
+    expect(await screen.findByRole('button', { name: 'Test live' })).toBeEnabled();
+    send.mockRestore();
+  });
+
+  it('tests each Power Off sequence live', async () => {
+    const { http } = open({ id: '-1' });
+    await screen.findByText('Step 1 of 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(
+      '/api/activity-test-sequence',
+      { steps: [{ type: 'Delay', deviceId: '0', command: '', delay: 1000 }] },
+      { timeoutMs: 12000 + 1000 },
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: 'When leaving Power Off' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/api/activity-test-sequence',
+      { steps: Array(2).fill({ type: 'Delay', deviceId: '0', command: '', delay: 1000 }) },
+      { timeoutMs: 12000 + 2000 },
+    );
+  });
+
+  it('offers no test for a sequence without steps', async () => {
+    open({ id: '2' }, fakeHub([{ ...music, stopSequence: [] }]));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+  });
+
+  it('says it waits for the Hub while a test without an answer may still run', async () => {
+    open({ id: '2' }, fakeHub([music]), {
+      liveTest: { running: true, waiting: true, run: vi.fn() },
+    });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    expect(screen.getByRole('button', { name: 'Waiting for the Hub…' })).toBeDisabled();
+  });
+
+  it('offers no test while a step has no command, which the Hub would skip', async () => {
+    open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    expect(
+      screen.getByText('Sends these steps to the devices now, without saving them.'),
+    ).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Choose a command for every step to test them: the Hub skips a step without one.',
+      ),
+    ).toBeVisible();
   });
 
   it('will not save a step whose device was deleted', async () => {
@@ -328,26 +620,58 @@ describe('ActivityEditorScreen, an existing activity', () => {
     const { saves } = open({ from: '2' });
 
     expect(await screen.findByDisplayValue('Music (copy)')).toBeInTheDocument();
-    for (let i = 0; i < 3; i++) await next();
+    for (let i = 0; i < 4; i++) await next();
     await next('Save activity');
 
     expect(saves[0].id).toBeUndefined();
     expect(saves[0]).toMatchObject({ name: 'Music (copy)', order: 3, deviceIds: ['1'] });
   });
 
-  it('edits the Power Off steps on their own', async () => {
+  it('edits both Power Off sequences on their own, each with what it does', async () => {
     const { saves } = open({ id: '-1' });
 
     expect(await screen.findByText('Step 1 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'When everything turns off' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText(/each time everything turns off, after the Hub/)).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+
+    await userEvent.click(screen.getByRole('tab', { name: 'When leaving Power Off' }));
+    expect(screen.getByText(/once when you start any activity from Power Off/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'TV');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'PowerOn');
     await next('Next: Review');
+    expect(
+      screen.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
+    ).toBeInTheDocument();
     await next('Save activity');
 
     expect(saves[0]).toMatchObject({
       id: '-1',
       name: 'PowerOff',
       startSequence: [{ type: 'Delay', delay: 1000 }],
+      stopSequence: [{ type: 'Command', deviceId: '3', command: 'PowerOn' }],
     });
+  });
+
+  it('names the Power Off sequence a problem is in', async () => {
+    const powerOff: Activity = {
+      ...music,
+      id: '-1',
+      name: 'PowerOff',
+      deviceIds: [],
+      startSequence: [],
+      stopSequence: [{ type: 'Command', deviceId: '3', command: '' }],
+    };
+    open({ id: '-1' }, fakeHub([powerOff]));
+    await userEvent.click(await screen.findByRole('button', { name: 'Next: Review' }));
+
+    expect(
+      await screen.findByText('When leaving Power Off, step 1: choose a command.'),
+    ).toBeInTheDocument();
   });
 
   it('says so when the activity is no longer on the Hub', async () => {
@@ -380,8 +704,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(await screen.findByDisplayValue('Watch TV')).toBeInTheDocument();
     await rerender({ params: { from: '2' } });
     expect(await screen.findByDisplayValue('Music (copy)')).toBeInTheDocument();
-    expect(screen.getByText('Step 1 of 4')).toBeInTheDocument();
-    for (let i = 0; i < 3; i++) await next();
+    expect(screen.getByText('Step 1 of 5')).toBeInTheDocument();
+    for (let i = 0; i < 4; i++) await next();
     await next('Save activity');
 
     expect(saves[0]).toMatchObject({ name: 'Music (copy)', deviceIds: ['1'] });
@@ -588,5 +912,300 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(within(device).getByRole('option', { selected: true })).toHaveTextContent(
       'Choose a device',
     );
+  });
+});
+
+describe('ActivityEditorScreen, the Buttons step of an existing activity', () => {
+  const amp = (command: string) => ({ deviceId: '1', command });
+  /** Slot 1 sends the volume to the receiver, slot 2 to the TV, with a long press kept. */
+  const maps = (): Record<number, RemoteSlotMap> => ({
+    1: { activities: { '2': { VolumeUp: amp('VolumeUp'), Guide: amp('InputCd') } } },
+    2: {
+      activities: {
+        '2': { VolumeUp: { deviceId: '3', command: 'Mute', longPress: amp('Mute') } },
+      },
+    },
+  });
+  const toButtons = async () => {
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Buttons' }));
+  };
+
+  it('says what each set of keys does now on each remote, and changes nothing by itself', async () => {
+    const { mapSaves } = open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await toButtons();
+
+    expect(screen.getByRole('combobox', { name: 'Volume' })).toHaveValue('');
+    expect(
+      await screen.findByText(
+        'Now: Receiver on Slot 1 · Harmony Ultimate; TV on Slot 2 · Harmony Companion',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Now: not set').length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(screen.getByText('The remotes’ keys stay as they are')).toBeInTheDocument();
+    await next('Save activity');
+
+    expect(mapSaves).toEqual([]);
+  });
+
+  it('writes a picked set of keys over the stored ones, keeping the others and the long press', async () => {
+    const { mapSaves } = open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await toButtons();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+
+    const volume = { type: 'command', action: 'device_cmd', deviceId: '1' };
+    expect(mapSaves.map(({ slot, map }) => ({ slot, keys: map.activities['2'] }))).toEqual([
+      {
+        slot: 1,
+        keys: {
+          // Already the receiver's VolumeUp: left as it was stored.
+          VolumeUp: amp('VolumeUp'),
+          Guide: amp('InputCd'),
+          VolumeDown: { ...volume, command: 'VolumeDown' },
+          VolumeMute: { ...volume, command: 'Mute' },
+        },
+      },
+      {
+        slot: 2,
+        keys: {
+          VolumeUp: { ...volume, command: 'VolumeUp', longPress: amp('Mute') },
+          VolumeDown: { ...volume, command: 'VolumeDown' },
+          VolumeMute: { ...volume, command: 'Mute' },
+        },
+      },
+    ]);
+  });
+
+  it('closes once the activity is saved, and names the remote that refused its keys', async () => {
+    const { saves, mapSaves, back, snackbar } = open(
+      { id: '2' },
+      fakeHub([music], { maps: maps(), refuseMaps: [2] }),
+    );
+    await toButtons();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+
+    expect(saves).toHaveLength(1);
+    expect(mapSaves.map(({ slot }) => slot)).toEqual([1]);
+    expect(snackbar.current?.message).toBe(
+      'Music saved, but not all its keys: Slot 2 · Harmony Companion: Mapping too large',
+    );
+    expect(back).toHaveBeenCalledWith('/activities');
+  });
+
+  it('says so when a remote’s keys cannot be read, and still writes the others', async () => {
+    const hub = fakeHub([music], { maps: maps() });
+    const read = hub.http.get.getMockImplementation()!;
+    hub.http.get.mockImplementation(async (path: string) => {
+      if (path === '/api/rf-mapping?slot=2') throw new HubError('network', 'Cannot reach the Hub');
+      return read(path);
+    });
+    const { mapSaves, snackbar } = open({ id: '2' }, hub);
+    await toButtons();
+
+    expect(
+      await screen.findByText(
+        'The keys of Slot 2 · Harmony Companion could not be read: Cannot reach the Hub',
+      ),
+    ).toBeInTheDocument();
+    // The volume and the Guide key of slot 1 both go to the receiver.
+    expect(await screen.findAllByText('Now: Receiver')).toHaveLength(2);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+
+    expect(mapSaves.map(({ slot }) => slot)).toEqual([1]);
+    expect(snackbar.current?.message).toBe(
+      'Music saved, but not all its keys: Slot 2 · Harmony Companion: Cannot reach the Hub',
+    );
+  });
+
+  it('sets no keys without a paired remote', async () => {
+    const { mapSaves } = open({}, fakeHub([music]), { rfStatus: rfStatusStoppedFixture });
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: 'Add Receiver' }));
+    await next();
+    await next('Next: Buttons');
+
+    expect(screen.getByText(/^No Harmony remote is paired\./)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Volume' })).toBeNull();
+    await next('Next: Review');
+    // Nothing is proposed for remotes that are not there.
+    expect(screen.getByText('No Harmony remote is paired')).toBeInTheDocument();
+    await next('Save activity');
+    expect(mapSaves).toEqual([]);
+  });
+
+  it('offers a device for a role only when it has a command for one of its keys', async () => {
+    open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Lamp' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Buttons' }));
+
+    const names = (role: string) =>
+      within(screen.getByRole('combobox', { name: role }))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+    expect(names('Volume')).toEqual(['Keep as it is', 'Receiver · 3 keys', 'TV · 1 key']);
+    expect(names('Channels')).toEqual(['Keep as it is', 'TV · 2 keys']);
+  });
+
+  it('shows in Review only the roles of devices the activity still has', async () => {
+    open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await toButtons();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Receiver' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+
+    expect(screen.queryByText(/Volume: Receiver/)).toBeNull();
+    expect(screen.getByText('The remotes’ keys stay as they are')).toBeInTheDocument();
+  });
+
+  it('asks before leaving with only a role picked', async () => {
+    const { router } = open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await toButtons();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+
+    await router.navigate('/devices');
+    expect(router.leavePending).toBe(true);
+  });
+
+  /** Music and Movie night, Music's save held until `answer()`; the maps' saves go through. */
+  function heldSave() {
+    const movie: Activity = { ...music, id: '4', name: 'Movie night', order: 3 };
+    const hub = fakeHub([music, movie], { maps: maps() });
+    const store = hub.http.post.getMockImplementation()!;
+    let answer: () => void = () => undefined;
+    hub.http.post.mockImplementation((path, body) =>
+      path.startsWith('/api/rf-mapping')
+        ? store(path, body)
+        : new Promise((done) => (answer = () => done(store(path, body)))),
+    );
+    return { ...open({ id: '2' }, hub), answer: () => answer() };
+  }
+
+  it('writes the keys picked when the save started, once another activity is open', async () => {
+    const { rerender, answer, mapSaves, snackbar } = heldSave();
+    await toButtons();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+    await rerender({ params: { id: '4' } });
+    await screen.findByDisplayValue('Movie night');
+
+    answer();
+    await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music saved'));
+    expect(mapSaves.map(({ slot, map }) => [slot, Object.keys(map.activities)])).toEqual([
+      [1, ['2']],
+      [2, ['2']],
+    ]);
+    expect(mapSaves[1]!.map.activities['2']!['VolumeDown']).toMatchObject({ deviceId: '1' });
+  });
+
+  it('leaves the keys picked in another activity, opened during a save without keys', async () => {
+    const { rerender, answer, mapSaves, snackbar } = heldSave();
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+    await rerender({ params: { id: '4' } });
+    await screen.findByDisplayValue('Movie night');
+    await userEvent.click(screen.getByRole('button', { name: 'Buttons' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+
+    answer();
+    await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music room saved'));
+    expect(mapSaves).toEqual([]);
+    expect(screen.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
+  });
+
+  it('reads the paired remotes itself before the Hub’s events give them', async () => {
+    const hub = fakeHub([music], { maps: maps() });
+    open({ id: '2' }, hub, { rfStatus: null });
+    await toButtons();
+
+    expect(await screen.findByRole('combobox', { name: 'Volume' })).toBeInTheDocument();
+    expect(hub.http.get).toHaveBeenCalledWith('/api/rf/status');
+  });
+
+  describe('a change made on the Hub (UI_INVENTORY 19.04)', () => {
+    const activityReads = (http: { get: { mock: { calls: unknown[][] } } }) =>
+      http.get.mock.calls.filter(([path]) => path === '/api/activities').length;
+
+    it('shows the activity as changed at once while nothing was changed here', async () => {
+      const hub = fakeHub([music]);
+      const { store } = open({ id: '2' }, hub);
+      const name = await screen.findByRole('textbox', { name: 'Name' });
+
+      await hub.http.post('/api/activity-save', {
+        ...music,
+        name: 'Records',
+        startSequence: [],
+        stopSequence: [],
+      });
+      store.push('activities');
+
+      await waitFor(() => expect(name).toHaveValue('Records'));
+      expect(screen.queryByText(/changed on the Hub/)).toBeNull();
+    });
+
+    it('keeps the name typed while the change is read, with its focus', async () => {
+      const hub = fakeHub([music]);
+      const { store } = open({ id: '2' }, hub);
+      const name = await screen.findByRole('textbox', { name: 'Name' });
+      const release = holdNextCall(hub.http.get);
+
+      store.push('activities');
+      await userEvent.type(name, ' room');
+      release();
+      await hub.http.get.mock.results.at(-1)!.value;
+      await tick();
+
+      expect(name).toHaveValue('Music room');
+      expect(name).toHaveFocus();
+      expect(
+        await screen.findByText('The activities changed on the Hub while you were editing.'),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps the name typed and says so when the change read meanwhile fails', async () => {
+      const hub = fakeHub([music]);
+      const { store } = open({ id: '2' }, hub);
+      const name = await screen.findByRole('textbox', { name: 'Name' });
+      const release = holdNextCall(hub.http.get, new Error('Hub unreachable'));
+
+      store.push('activities');
+      await userEvent.type(name, ' room');
+      release();
+      await hub.http.get.mock.results.at(-1)!.value.catch(() => undefined);
+      await tick();
+
+      expect(name).toHaveValue('Music room');
+      expect(
+        await screen.findByText('The activities changed on the Hub while you were editing.'),
+      ).toBeInTheDocument();
+    });
+
+    it('reads nothing more once the editor is left with a change waiting', async () => {
+      const hub = fakeHub([music]);
+      const { store, unmount } = open({ id: '2' }, hub);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), ' room');
+      store.push('activities');
+      const reads = activityReads(hub.http);
+
+      unmount();
+      store.push('activities');
+      await tick();
+
+      expect(activityReads(hub.http)).toBe(reads);
+    });
   });
 });

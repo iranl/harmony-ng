@@ -11,8 +11,30 @@ export function mockHubHttp<Get extends Answer, Post extends Answer>(
   get: Get,
   post: Post,
 ): HubHttpClient & { get: Mock<Get>; post: Mock<Post> } {
-  return { get: vi.fn(get), post: vi.fn(post) } as unknown as HubHttpClient & {
+  return { baseUrl: '', get: vi.fn(get), post: vi.fn(post) } as unknown as HubHttpClient & {
     get: Mock<Get>;
     post: Mock<Post>;
   };
+}
+
+/** The two methods of a Hub client's mock that {@link holdNextCall} uses. */
+interface HoldableMock {
+  getMockImplementation(): Answer | undefined;
+  mockImplementationOnce(answer: Answer): unknown;
+}
+
+/**
+ * Holds the next call of `mock` until the returned function lets it go, as a Hub that has not
+ * answered yet; the call then answers as the mock would have, or rejects with `failure`.
+ */
+export function holdNextCall(mock: HoldableMock, failure?: Error): () => void {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  const answer = mock.getMockImplementation();
+  mock.mockImplementationOnce(async (...args) => {
+    await held;
+    if (failure) throw failure;
+    return answer?.(...args);
+  });
+  return release;
 }

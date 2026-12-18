@@ -13,16 +13,19 @@ import argparse
 import base64
 import getpass
 import hashlib
+import io
 import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
+from collections.abc import Iterable
 
 # Shared SSH host key policy: tools/ssh_hostkeys.py (tools/ next to this script in a release bundle)
 for _hk_dir in (pathlib.Path(__file__).resolve().parent, pathlib.Path(__file__).resolve().parent / "tools",
@@ -36,6 +39,10 @@ import ssh_hostkeys  # noqa: E402
 # The new app's folder under the web root, served at /app/ (build_webui.APP_WWW; a release bundle
 # has no build_webui.py)
 APP_WWW = "app"
+# The web root on the Hub, and the folder the web UI is unpacked in before its files are moved
+# there: on the same file system (/cache), so each move is a rename, and outside the served folder
+WWW_ROOT = "/cache/www"
+WWW_STAGE = "/cache/.www-stage"
 # The web UI's folders on the Hub, under /cache/www: their files' hashes are read before the upload
 # and the folders are made readable after it
 WWW_DIRS = ("", "assets", "assets/themes", APP_WWW, f"{APP_WWW}/assets")
@@ -43,7 +50,69 @@ WWW_DIRS = ("", "assets", "assets/themes", APP_WWW, f"{APP_WWW}/assets")
 
 def www_dir_paths(suffix: str = "") -> str:
     """The Hub's web UI folders (WWW_DIRS) as shell words, each followed by suffix"""
-    return " ".join(f"/cache/www/{d}".rstrip("/") + suffix for d in WWW_DIRS)
+    return " ".join(f"{WWW_ROOT}/{d}".rstrip("/") + suffix for d in WWW_DIRS)
+
+
+# Room kept free on the Hub's flash beyond the files an upload writes
+FLASH_HEADROOM_KB = 32
+# The BusyBox this tool deploys (bin/busybox)
+HUB_BUSYBOX = "/cache/bin/busybox"
+
+
+def df_cmd(folder: str) -> str:
+    """Shell printing "<free KB> <total KB>" of folder's file system, nothing when df fails: the
+    Hub's BusyBox df, the one staged in RAM, then the system's (parse_space_reply reads it)"""
+    return (f"({HUB_BUSYBOX} df -k '{folder}' 2>/dev/null || /tmp/busybox df -k '{folder}' 2>/dev/null || "
+            f"df -k '{folder}' 2>/dev/null) | awk 'END {{ if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }}'")
+
+
+def is_webui_page(rel: str) -> bool:
+    """rel (relative to the web root) is the legacy UI's page or the new app's (index.html*): each
+    names a bundle that must be on the Hub before it"""
+    folder, _, name = rel.rpartition("/")
+    return folder in ("", APP_WWW) and name.startswith("index.html")
+
+
+def obsolete_webui_assets(remote_paths: Iterable[str], local_rels: set[str]) -> list[str]:
+    """The Hub's web UI assets (the files of assets/ and app/assets/, not their subfolders) that the
+    web UI being deployed, whose files relative to the web root are local_rels, no longer has"""
+    folders = {f"{WWW_ROOT}/assets", f"{WWW_ROOT}/{APP_WWW}/assets"}
+    return sorted(p for p in remote_paths
+                  if p.rpartition("/")[0] in folders and p[len(WWW_ROOT) + 1:] not in local_rels)
+
+
+def webui_moves_script(rels: list[str], obsolete: list[str]) -> str:
+    """The shell the Hub runs in the stage folder once every file there (www/<rel>) passed its MD5
+    check: the files of each folder moved into the web root in one mv, the assets first and the
+    pages last, then the obsolete assets removed. The first failed move ends it (status 1): the
+    pages after it and the old assets stay, so each web UI keeps a page whose bundle is there."""
+    lines = []
+    for pages in (False, True):
+        folders: dict[str, list[str]] = {}
+        for rel in rels:
+            if is_webui_page(rel) == pages:
+                folders.setdefault(rel.rpartition("/")[0], []).append(shlex.quote(f"www/{rel}"))
+        for folder, staged in folders.items():
+            dst = shlex.quote(f"{WWW_ROOT}/{folder}".rstrip("/"))
+            files = " ".join(staged)
+            lines.append(f"mkdir -p {dst} && mv -f {files} {dst}/ || exit 1")
+    if obsolete:
+        lines.append(f"rm -f {' '.join(map(shlex.quote, obsolete))} || true")
+    return "".join(f"{line}\n" for line in lines)
+
+
+def webui_install_cmd() -> str:
+    """The Hub's side of the one-transfer web UI deploy: unpack the tar read from stdin (md5: the
+    MD5 list of the files, moves: webui_moves_script, www/: the files) into WWW_STAGE, check every
+    file, then run moves. Prints one status word: ok, or stage-failed, unpack-failed or
+    staged-mismatch (nothing moved: the stage is removed), or move-failed (webui_moves_script)."""
+    return (f"S='{WWW_STAGE}'; rm -rf \"$S\"; mkdir -p \"$S\" && cd \"$S\" || {{ echo stage-failed; exit; }}; "
+            # tar in the PATH (the 6.18 root file system), else the one of the BusyBox deployed
+            f"T=tar; command -v tar >/dev/null 2>&1 || T='{HUB_BUSYBOX} tar'; "
+            "if ! $T -xf - >/dev/null 2>&1; then cd /; rm -rf \"$S\"; echo unpack-failed; exit; fi; "
+            # an empty list (only obsolete assets to remove) has nothing to check
+            "if [ -s md5 ] && ! md5sum -c md5 >/dev/null 2>&1; then cd /; rm -rf \"$S\"; echo staged-mismatch; exit; fi; "
+            "sh moves >/dev/null 2>&1 && r=ok || r=move-failed; cd /; rm -rf \"$S\"; echo $r")
 
 
 def find_default_ssh_key() -> str | None:
@@ -152,6 +221,12 @@ DROPBEAR_SELFTEST = (
     'if [ "$t" != 0 ]; then rm -f "$s"; echo selftest-failed; exit; fi; '
 )
 
+# Written when a deploy leaves the Logitech setup on the Hub out (--start-fresh), so a later deploy
+# does not bring it in after all (stock_setup_step)
+STOCK_LEFT_OUT_MARK = "/data/harmony/config/.stock_setup_left_out"
+# On the Hub while a stock import is uploading: activities found with it are the import's own.
+STOCK_PARTIAL_MARK = "/data/harmony/config/.stock_import_unfinished"
+
 RECOVERY_AP_CLEANUP = (
     "if [ -f /var/run/hub-recovery-ap.pid ]; then "
     "_l=$(cat /var/run/hub-recovery-ap.pid 2>/dev/null); [ -n \"$_l\" ] && kill -9 \"$_l\" 2>/dev/null; "
@@ -181,6 +256,9 @@ class HubDeployer:
         skip_kernel_check: bool = False,
         wifi_ssid: str | None = None,
         wifi_pass: str | None = None,
+        password_stdin: bool = False,
+        start_fresh: bool = False,
+        import_stock_setup: bool = False,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -190,11 +268,14 @@ class HubDeployer:
         self.reboot_hub = reboot_hub
         self.dry_run = dry_run
         self.no_backup = no_backup
+        self.start_fresh = start_fresh
+        self.import_stock_setup = import_stock_setup
         self.stage_remote_ota = stage_remote_ota
         self.dev_btstack = dev_btstack
         self.skip_kernel_check = skip_kernel_check
         self.wifi_ssid = wifi_ssid
         self.wifi_pass = wifi_pass
+        self.password_stdin = password_stdin   # an asked password is one line of stdin (no console)
 
         self.deploy_failures: list[str] = []
         # the last wait_for_services() ended with polls that found no SSH connection
@@ -298,6 +379,13 @@ class HubDeployer:
         cmd.extend([f"{self.hub_user}@{self.hub_host}", cmd_str])
         return cmd
 
+    def ask_secret(self, prompt: str) -> str:
+        """An asked password: from the console, or with --password-stdin one line of stdin"""
+        if not self.password_stdin:
+            return getpass.getpass(prompt).rstrip("\r\n")
+        print(prompt, end="", flush=True)
+        return sys.stdin.readline().rstrip("\r\n")
+
     def run_ssh(self, cmd_str: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(self.get_ssh_cmd(cmd_str), capture_output=True, text=True)
 
@@ -351,9 +439,187 @@ class HubDeployer:
             return
         try:
             if ssh_hostkeys.record_host_key(self.hub_host, line):
-                print(f"[*] Recorded the Hub's Ed25519 host key in {ssh_hostkeys.known_hosts_file()}.")
+                print(f"[*] Recorded the Hub's Ed25519 host key in {ssh_hostkeys.known_hosts_file(self.hub_host)}.")
         except OSError as e:
             print(f"[!] Could not record the Hub's Ed25519 host key: {e}")
+
+    def stock_activity_names(self) -> list[str] | None:
+        """The activities of the Logitech setup on the Hub (not PowerOff), in the stock order, to
+        show what is brought in or left out. Returns None when the list cannot be read."""
+        res = self.run_ssh("cat /data/resources/ActivityList.json 2>/dev/null")
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            return None
+        try:
+            stock = json.loads(res.stdout)
+        except ValueError:
+            return None
+        if not isinstance(stock, (dict, list)):
+            return None
+        arr = stock.get("Activities") if isinstance(stock, dict) else stock
+        if not isinstance(arr, list):
+            return None
+        found = []
+        for entry in arr:
+            a = entry.get("Activity") if isinstance(entry, dict) and "Activity" in entry else entry
+            if not isinstance(a, dict) or str(a.get("Id-") or a.get("Id") or "").strip() in ("", "0", "-1"):
+                continue
+            order = a.get("ActivityOrder") or a.get("Order") or 0
+            try:
+                order = int(order)
+            except (TypeError, ValueError):
+                order = 0
+            found.append((order, len(found), str(a.get("Name") or "Activity")))
+        return [name for _, _, name in sorted(found)]
+
+    def _devices_json_is_empty(self) -> bool:
+        """True when /data/harmony/config/devices.json parses as an explicit empty device list."""
+        res = self.run_ssh("cat /data/harmony/config/devices.json 2>/dev/null")
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            return False
+        try:
+            data = json.loads(res.stdout)
+        except ValueError:
+            return False
+        if isinstance(data, list):
+            return len(data) == 0
+        if isinstance(data, dict) and isinstance(data.get("devices"), list):
+            return len(data["devices"]) == 0
+        return False
+
+    def _has_own_activities(self) -> bool:
+        """True when /data/harmony/config/activities.json exists and has at least one activity
+        (or cannot be parsed as an empty list)."""
+        has_act = self.run_ssh("[ -f /data/harmony/config/activities.json ] && echo 1 || echo 0").stdout.strip() == "1"
+        if not has_act:
+            return False
+        res = self.run_ssh("cat /data/harmony/config/activities.json 2>/dev/null")
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            return True
+        try:
+            data = json.loads(res.stdout)
+        except ValueError:
+            return True
+        if isinstance(data, list):
+            return len(data) > 0
+        if isinstance(data, dict) and isinstance(data.get("activities"), list):
+            return len(data["activities"]) > 0
+        return True
+
+    def _stock_import_unfinished(self) -> bool:
+        return self.run_ssh(f"[ -f {STOCK_PARTIAL_MARK} ] && echo 1 || echo 0").stdout.strip() == "1"
+
+    def _stock_retry_hint(self) -> str:
+        if self.import_stock_setup:
+            return "Run again with --import-stock-setup to retry."
+        return "The next deploy imports it again."
+
+    def _stock_import_failure(self) -> str:
+        if self.import_stock_setup:
+            return "stock configuration (not imported: run again with --import-stock-setup to retry)"
+        return self.STOCK_IMPORT_FAILED
+
+    def stock_setup_step(self) -> None:
+        """Bring the Logitech setup already on the Hub (its devices and activities) into Harmony-NG,
+        or, with --start-fresh, leave it out: a second-hand Hub carries its previous owner's setup
+        (on 2026-12-10 one brought another home's Watch TV and Apple TV into the smart-home app).
+        Only a Hub without a Harmony-NG setup yet: one that has one keeps it either way. Leaving it
+        out writes STOCK_LEFT_OUT_MARK, so a later deploy does not bring it in after all;
+        --import-stock-setup does. The stock files stay where they are (a restore to stock uses
+        them)."""
+        has_dev = self.run_ssh("[ -f /data/harmony/config/devices.json ] && echo 1 || echo 0").stdout.strip() == "1"
+        if has_dev:
+            if self.import_stock_setup and self._devices_json_is_empty():
+                has_dev = False
+        # devices.json goes up last, so a failed import can leave the stock activities behind:
+        # those must not stop the retry.
+        own_activities = (not has_dev and self.import_stock_setup and not self._stock_import_unfinished()
+                          and self._has_own_activities())
+        if has_dev or own_activities:
+            if self.start_fresh:
+                print("[*] This Hub already has a Harmony-NG setup: --start-fresh changes nothing "
+                      "(remove devices and activities in the web UI)")
+            elif self.import_stock_setup:
+                print("[*] This Hub already has a Harmony-NG setup: --import-stock-setup changes nothing "
+                      "(only runs while the Hub has no devices or activities of its own yet).")
+            elif self.dry_run:
+                print("    [dry-run] /data/harmony/config/devices.json exists: stock config would not be imported")
+            return
+        has_stock = self.run_ssh("[ -f /data/resources/DeviceList.json ] && echo 1 || echo 0").stdout.strip() == "1"
+        if not has_stock:
+            if self.import_stock_setup:
+                print("[*] No stock Logitech setup found on this Hub: --import-stock-setup has nothing to import.")
+            return
+        names = self.stock_activity_names()
+        if names is None:
+            shown = "could not be read"
+        elif names:
+            shown = ", ".join(names)
+        else:
+            shown = "none"
+        if self.start_fresh:
+            if self.dry_skip(f"mark the stock setup as left out ({STOCK_LEFT_OUT_MARK})"):
+                print(f"[*] Starting fresh: the setup already on this Hub is left out (activities: {shown}).")
+                print("    To bring it in later, deploy again with --import-stock-setup.")
+                return
+            mark_res = self.run_ssh(f"mkdir -p /data/harmony/config && : > {STOCK_LEFT_OUT_MARK}")
+            if mark_res.returncode != 0:
+                err = (mark_res.stderr or "").strip() or f"ssh exit {mark_res.returncode}"
+                print(f"[-] Could not mark the stock setup as left out ({STOCK_LEFT_OUT_MARK}): {err}",
+                      file=sys.stderr)
+                self.deploy_failures.append(f"could not write {STOCK_LEFT_OUT_MARK}")
+                return
+            print(f"[*] Starting fresh: the setup already on this Hub is left out (activities: {shown}).")
+            print("    To bring it in later, deploy again with --import-stock-setup.")
+            if self._has_own_activities():
+                print("[!] Activities are already on this Hub, perhaps from an import that did not finish: "
+                      "remove them in the web UI if they are not yours.")
+            return
+        left_out = self.run_ssh(f"[ -f {STOCK_LEFT_OUT_MARK} ] && echo 1 || echo 0").stdout.strip() == "1"
+        if left_out and not self.import_stock_setup:
+            print("[*] The setup already on this Hub is left out: an earlier deploy started it fresh "
+                  "(--import-stock-setup brings it in).")
+            return
+        print(f"[*] Bringing in the setup already on this Hub (activities: {shown}).")
+        print("    Not yours (a second-hand Hub)? Deploy with --start-fresh instead.")
+        mig_script = None
+        for cand in ((self.script_dir if self.bundle_layout else self.repo_root) / "tools" / "migrate_hub_configs.py",):
+            if cand.is_file():
+                mig_script = cand
+                break
+
+        if not mig_script:
+            print("[-] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.",
+                  file=sys.stderr)
+            self.deploy_failures.append(self._stock_import_failure())
+        elif self.dry_run:
+            print("    [dry-run] would migrate stock configuration and upload")
+        else:
+            print("[*] Migrating stock Logitech configurations to canonical v2.0 format...")
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_p = pathlib.Path(tmp_dir)
+                # Pull /data/resources
+                scp_pull = ["scp", "-O", "-q", "-r", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
+                if self.ssh_key and os.path.isfile(self.ssh_key):
+                    scp_pull.extend(["-i", self.ssh_key])
+                scp_pull.extend([f"{self.hub_user}@{self.hub_host}:/data/resources", str(tmp_p / "resources")])
+                pull_res = subprocess.run(scp_pull, capture_output=True, text=True)
+
+                out_dir = tmp_p / "out"
+                if pull_res.returncode != 0:
+                    print("[-] Stock configuration not imported: copying /data/resources from the Hub failed "
+                          f"({pull_res.stderr.strip() or f'scp exit {pull_res.returncode}'}). "
+                          f"{self._stock_retry_hint()}", file=sys.stderr)
+                    self.deploy_failures.append(self._stock_import_failure())
+                else:
+                    mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
+                    if (out_dir / "config" / "devices.json").is_file():
+                        if self.push_migrated_config(out_dir):
+                            print("[+] Stock configurations converted and uploaded successfully.")
+                            self.run_ssh(f"rm -f {STOCK_LEFT_OUT_MARK}")
+                    else:
+                        print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
+                              f"{self._stock_retry_hint()}", file=sys.stderr)
+                        self.deploy_failures.append(self._stock_import_failure())
 
     def dry_skip(self, msg: str) -> bool:
         if self.dry_run:
@@ -386,8 +652,8 @@ class HubDeployer:
     def build_web(self) -> bool:
         """In the source repository, build the web UI into payload/www before anything on the Hub
         changes: a failed build stops the deploy with the Hub as it was, its services running. The
-        new app (www/app) only warns when it fails: the legacy web UI is the default, and a web UI
-        deployed without the app removes the Hub's (deploy_webui_files). False when the web UI
+        new app (www/app) only warns when it fails: a web UI deployed without the app removes the
+        Hub's (deploy_webui_files), and the Hub then serves the legacy web UI at / again. False when the web UI
         build failed."""
         if self.www_dir != self.repo_root / "payload" / "www" or not (self.repo_root / "frontend").is_dir():
             return True
@@ -422,15 +688,12 @@ class HubDeployer:
         return True
 
     def deploy_webui_files(self) -> bool:
-        """Upload the web UI: the assets, then the page itself (index.html*), then the purge of the
-        old assets. With --webui-only the services keep running, and a page loaded during the
-        upload still finds the bundle its index.html names.
-
-        The page goes up only once every asset is there, and the old assets go only once the page
-        is there: a failed upload leaves the Hub with its whole old web UI. An asset refused for
-        room on /cache purges the old assets first and is tried once more (the room the old bundle
-        held, as before this order); after that the old page has no bundle until a deploy gets
-        through, and the output says so."""
+        """Upload the web UI, the legacy UI and the new app: the assets, then the pages
+        (index.html*), then the purge of the old assets. With --webui-only the services keep
+        running, and a page loaded during the upload still finds the bundle its index.html names.
+        The changed files go in one transfer (send_webui_archive), or file by file
+        (deploy_webui_per_file) when the Hub cannot take them that way. False when the web UI was
+        not deployed whole."""
         if not (self.www_dir / APP_WWW).is_dir():
             # the app comes whole with the web UI (update.sh's step E too): a web UI without it, an
             # older build or a failed app build, leaves no app older or newer than it at /app/
@@ -442,9 +705,111 @@ class HubDeployer:
         files = sorted(
             (pathlib.Path(root) / f for root, _, names in os.walk(self.www_dir) for f in names),
             key=lambda w: w.relative_to(self.www_dir).as_posix())
-        # the legacy UI's page and the new app's (www/app): each names the bundle uploaded first
-        is_page = lambda w: w.parent in (self.www_dir, self.www_dir / APP_WWW) and w.name.startswith("index.html")
-        remote = lambda w: f"/cache/www/{w.relative_to(self.www_dir).as_posix()}"
+        sent = self.send_webui_archive(files)
+        return self.deploy_webui_per_file(files) if sent is None else sent
+
+    def webui_changes(self, files: list[pathlib.Path]) -> list[tuple[pathlib.Path, str, str]]:
+        """(file, name relative to the web root, MD5) of the web UI files whose MD5 differs from
+        the Hub's copy (self.remote_hashes), or that the Hub has not"""
+        changes = []
+        for f in files:
+            rel, md5 = f.relative_to(self.www_dir).as_posix(), get_file_md5(f)
+            if self.remote_hashes.get(f"{WWW_ROOT}/{rel}") != md5:
+                changes.append((f, rel, md5))
+        return changes
+
+    # The Hub answered and nothing was moved: the files can still go one by one
+    WEBUI_UNPACK_FAILURES = ("stage-failed", "unpack-failed", "staged-mismatch")
+
+    def send_webui_archive(self, files: list[pathlib.Path]) -> bool | None:
+        """Send the changed web UI files in one tar, over one SSH connection, to webui_install_cmd:
+        unpacked into WWW_STAGE, checked, then moved into the web root, the pages last, and the
+        obsolete assets removed. A connection per file is what made the web UI the slowest step
+        (three per changed file). True when done (or nothing changed), False when it failed, None
+        when the Hub cannot take it this way and nothing was changed: too little room on /cache to
+        stage the files, or no tar, or a file that did not unpack whole."""
+        changes = self.webui_changes(files)
+        obsolete = obsolete_webui_assets(self.remote_hashes, {f.relative_to(self.www_dir).as_posix() for f in files})
+        if not changes and not obsolete:
+            print("    -> Web UI unchanged (MD5 match): nothing sent")
+            return True
+        size_kb = sum((f.stat().st_size + 1023) // 1024 for f, _, _ in changes)
+        summary = f"{len(changes)} changed files ({size_kb} KB) in one transfer, {len(obsolete)} obsolete assets to remove"
+        if self.dry_run:
+            for _, rel, _ in changes:
+                print(f"    -> Would upload {rel}")
+            for path in obsolete:
+                print(f"    -> Would purge obsolete asset: {path[len(WWW_ROOT) + 1:]}")
+            print(f"    [dry-run] would send {summary}")
+            return True
+        # a stage left by a cut connection goes first: its room counts
+        reply = self.run_ssh(f"rm -rf '{WWW_STAGE}'; a=$( {df_cmd(WWW_ROOT)} ); echo \"${{a:-unknown unknown}} 0\"")
+        if reply.returncode == self.SSH_FAILED:
+            print("    [-] Web UI: the Hub did not answer, nothing was sent: the Hub keeps its old web UI. "
+                  "Deploy again.", file=sys.stderr)
+            self.deploy_failures.append(f"{WWW_ROOT}/ (no answer)")
+            return False
+        avail_kb, _ = parse_space_reply(reply.stdout)
+        need_kb = size_kb + FLASH_HEADROOM_KB
+        if avail_kb is not None and avail_kb < need_kb:
+            print(f"       /cache has {avail_kb} KB free and staging the web UI needs {need_kb} KB: "
+                  "sending it file by file instead.")
+            return None
+        print(f"    -> Sending {summary}...")
+        status = self.stream_webui_archive(changes, webui_moves_script([rel for _, rel, _ in changes], obsolete))
+        if status == "ok":
+            return True
+        if status in self.WEBUI_UNPACK_FAILURES:
+            print(f"       The Hub could not unpack the web UI ({status}): sending it file by file instead.")
+            return None
+        if status == "move-failed":
+            print("    [-] Web UI: a file could not be moved into place, so the pages after it and the old assets "
+                  "were left alone: the Hub keeps a web UI whose bundle is there. Deploy again.", file=sys.stderr)
+        else:
+            status = "transfer cut"
+            print("    [-] Web UI: the connection was lost while it was sent. The Hub keeps its old web UI, or the "
+                  "files moved before the cut, the pages last. Deploy again.", file=sys.stderr)
+        self.deploy_failures.append(f"{WWW_ROOT}/ ({status})")
+        return False
+
+    def stream_webui_archive(self, changes: list[tuple[pathlib.Path, str, str]], moves: str) -> str:
+        """Run webui_install_cmd on the Hub with a tar of the changes (webui_changes) and of moves
+        written straight into its stdin: nothing held in memory here, and the Hub unpacks it as it
+        comes. Returns the Hub's status word, the last line it printed (a shell start file may
+        print before it), "" when there is none (the connection was lost)."""
+        # the time of the upload, as an scp copy has: the Hub's web server sees a new page by it
+        mtime = int(time.time())
+
+        def member(name: str, size: int) -> tarfile.TarInfo:
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime = size, mtime   # TarInfo's mode: 0644, as the files had (chmod 644)
+            return info
+
+        manifest = "".join(f"{md5}  www/{rel}\n" for _, rel, md5 in changes).encode()
+        proc = subprocess.Popen(self.get_ssh_cmd(webui_install_cmd()), stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            with tarfile.open(fileobj=proc.stdin, mode="w|", format=tarfile.GNU_FORMAT) as tar:
+                for name, data in (("md5", manifest), ("moves", moves.encode())):
+                    tar.addfile(member(name, len(data)), io.BytesIO(data))
+                for path, rel, _ in changes:
+                    with path.open("rb") as f:
+                        tar.addfile(member(f"www/{rel}", path.stat().st_size), f)
+        except OSError:
+            pass   # the Hub stopped reading (or the connection was lost): its answer says which
+        out = proc.communicate()[0]
+        lines = out.decode(errors="replace").strip().splitlines()
+        return lines[-1].strip() if lines else ""
+
+    def deploy_webui_per_file(self, files: list[pathlib.Path]) -> bool:
+        """Upload the web UI file by file: the assets, then the pages, then the purge of the old
+        assets. A page goes up only once every asset is there, and the old assets go only once the
+        page is there: a failed upload leaves the Hub with its whole old web UI. An asset refused
+        for room on /cache purges the old assets first and is tried once more (the room the old
+        bundle held, as before this order); after that the old page has no bundle until a deploy
+        gets through, and the output says so."""
+        is_page = lambda w: is_webui_page(w.relative_to(self.www_dir).as_posix())
+        remote = lambda w: f"{WWW_ROOT}/{w.relative_to(self.www_dir).as_posix()}"
         purged = False
         for wfile in [w for w in files if not is_page(w)]:
             dst = remote(wfile)
@@ -493,15 +858,28 @@ class HubDeployer:
         checked, then renamed, so a cut copy leaves no empty devices.json that would skip the next
         import. config/devices.json goes last and the first failed copy ends the upload: a Hub
         without it imports again on the next deploy. False when a copy failed."""
-        uploads = [(f, f"/data/harmony/config/{f.name}") for f in sorted((out_dir / "config").glob("*.json"))]
+        has_settings = self.run_ssh("[ -f /data/harmony/config/settings.json ] && echo 1 || echo 0").stdout.strip() == "1"
+        if has_settings:
+            print("[*] Keeping existing /data/harmony/config/settings.json on the Hub.")
+        uploads = [
+            (f, f"/data/harmony/config/{f.name}")
+            for f in sorted((out_dir / "config").glob("*.json"))
+            if not (has_settings and f.name == "settings.json")
+        ]
         uploads += [(f, f"/data/harmony/{f.name}") for f in sorted(out_dir.glob("*.json"))]
         uploads.sort(key=lambda u: u[1] == "/data/harmony/config/devices.json")
+        if self.run_ssh(f"mkdir -p /data/harmony/config && : > {STOCK_PARTIAL_MARK}").returncode != 0:
+            print(f"[-] Stock configuration not imported: {STOCK_PARTIAL_MARK} could not be written. "
+                  f"{self._stock_retry_hint()}", file=sys.stderr)
+            self.deploy_failures.append(self._stock_import_failure())
+            return False
         for src, dst in uploads:
             if not self.deploy_file_if_changed(src, dst, "644"):
-                print(f"[-] Stock configuration not imported: {dst} was not uploaded. The next deploy imports it again.",
+                print(f"[-] Stock configuration not imported: {dst} was not uploaded. {self._stock_retry_hint()}",
                       file=sys.stderr)
-                self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
+                self.deploy_failures.append(self._stock_import_failure())
                 return False
+        self.run_ssh(f"rm -f {STOCK_PARTIAL_MARK}")
         return True
 
     def local_libc_versions(self) -> tuple[str, str]:
@@ -579,15 +957,14 @@ class HubDeployer:
         size_kb = (src.stat().st_size + 1023) // 1024
         space_check = (
             f"mkdir -p '{ddir}' 2>/dev/null; rm -f '{dst}.new' 2>/dev/null; "
-            f"a=$( (/cache/bin/busybox df -k '{ddir}' 2>/dev/null || /tmp/busybox df -k '{ddir}' 2>/dev/null || df -k '{ddir}' 2>/dev/null) | "
-            f"awk 'END {{ if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }}' ); o=0; "
+            f"a=$( {df_cmd(ddir)} ); o=0; "
             f"[ -f '{dst}' ] && o=$(ls -l '{dst}' 2>/dev/null | awk '{{print int(($5+1023)/1024)}}'); "
             f'echo "${{a:-unknown unknown}} ${{o:-0}}"'
         )
         res = self.run_ssh(space_check)
         avail_kb, old_kb = parse_space_reply(res.stdout)
 
-        need_kb = size_kb + 32  # flash headroom
+        need_kb = size_kb + FLASH_HEADROOM_KB
         if avail_kb is None or avail_kb >= need_kb:
             stage = f"{dst}.new"
         elif (avail_kb + old_kb) >= need_kb:
@@ -1037,52 +1414,7 @@ class HubDeployer:
             if not self.dry_skip("remove the recovery access point files (recovery_ap.sh, recovery_ap.conf, hub_portal and hub_dhcpd links)"):
                 self.run_ssh(RECOVERY_AP_CLEANUP)
 
-            # Stock config conversion via migrate_hub_configs.py if needed
-            has_dev_res = self.run_ssh("[ -f /data/harmony/config/devices.json ] && echo 1 || echo 0")
-            has_dev = has_dev_res.stdout.strip() == "1"
-            if not has_dev:
-                has_stock_res = self.run_ssh("[ -f /data/resources/DeviceList.json ] && echo 1 || echo 0")
-                has_stock = has_stock_res.stdout.strip() == "1"
-                mig_script = None
-                for cand in ((self.script_dir if self.bundle_layout else self.repo_root) / "tools" / "migrate_hub_configs.py",):
-                    if cand.is_file():
-                        mig_script = cand
-                        break
-
-                if has_stock and not mig_script:
-                    print("[-] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.",
-                          file=sys.stderr)
-                    self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
-                elif has_stock and mig_script and self.dry_run:
-                    print("    [dry-run] would migrate stock configuration and upload")
-                elif has_stock and mig_script:
-                    print("[*] Migrating stock Logitech configurations to canonical v2.0 format...")
-                    with tempfile.TemporaryDirectory() as tmp_dir:
-                        tmp_p = pathlib.Path(tmp_dir)
-                        # Pull /data/resources
-                        scp_pull = ["scp", "-O", "-q", "-r", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
-                        if self.ssh_key and os.path.isfile(self.ssh_key):
-                            scp_pull.extend(["-i", self.ssh_key])
-                        scp_pull.extend([f"{self.hub_user}@{self.hub_host}:/data/resources", str(tmp_p / "resources")])
-                        pull_res = subprocess.run(scp_pull, capture_output=True, text=True)
-
-                        out_dir = tmp_p / "out"
-                        if pull_res.returncode != 0:
-                            print("[-] Stock configuration not imported: copying /data/resources from the Hub failed "
-                                  f"({pull_res.stderr.strip() or f'scp exit {pull_res.returncode}'}). "
-                                  "The next deploy imports it again.", file=sys.stderr)
-                            self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
-                        else:
-                            mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
-                            if (out_dir / "config" / "devices.json").is_file():
-                                if self.push_migrated_config(out_dir):
-                                    print("[+] Stock configurations converted and uploaded successfully.")
-                            else:
-                                print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
-                                      "The next deploy imports it again.", file=sys.stderr)
-                                self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
-            elif self.dry_run:
-                print("    [dry-run] /data/harmony/config/devices.json exists: stock config would not be imported")
+            self.stock_setup_step()
 
             # Query remote hashes for core binaries and configs
             self.query_remote_hashes(
@@ -1232,7 +1564,7 @@ class HubDeployer:
                             try:
                                 ssid = input("    Enter fallback Wi-Fi SSID (leave blank to skip for Ethernet-only): ").rstrip("\r\n")
                                 if ssid and not psk:
-                                    psk = getpass.getpass("    Enter fallback Wi-Fi password (blank for open network): ").rstrip("\r\n")
+                                    psk = self.ask_secret("    Enter fallback Wi-Fi password (blank for open network): ")
                             except EOFError:
                                 print("    [!] No interactive terminal; skipping Wi-Fi fallback prompt (pass --wifi-ssid/--wifi-pass).")
                                 ssid = ""
@@ -1322,16 +1654,22 @@ class HubDeployer:
             print(f"    [dry-run] {self.icons_tar.name} not found: deployment would offer to build it; Hub icons left as-is")
         elif not self.icons_tar.is_file() and self.fw_tool.is_file():
             print(f"\n[?] {self.icons_tar.name} not found on host.")
+            question = (f"Build {self.icons_tar.name} now (about 1,350 device and activity icons: from a "
+                        "remote backup on this computer when there is one, else from Logitech's remote "
+                        "firmware)? [Y/n] ")
             try:
-                reply = input(f"Download official remote firmware, extract 1,350 icons, and build {self.icons_tar.name} now? [Y/n] ")
+                reply = input(question)
             except EOFError:
                 reply = "y"
             if not reply.strip() or reply.strip().lower().startswith("y"):
-                print(f"[*] Extracting remote UI icons and packaging {self.icons_tar.name}...")
+                print(f"[*] Building {self.icons_tar.name}...")
                 subprocess.run([sys.executable, str(self.fw_tool), "extract-icons", "--archive", str(self.icons_tar)])
 
             if not self.icons_tar.is_file():
-                print("[!] No icon archive: Hub icons left as-is.")
+                print("[!] No icon archive: Hub icons left as-is. Harmony-NG works without them (the web "
+                      "UI shows plain icons). To add them later, put a remote .hfw2 bundle in firmware/ or "
+                      "keep a rooted remote's backup in backups/remote/, then deploy again: only the "
+                      "icons are uploaded.")
 
         if self.icons_tar.is_file():
             # The Hub reads single icons from a packed archive (tools/icon_pack.py) instead of
@@ -1415,8 +1753,18 @@ def main() -> None:
     parser.add_argument("--skip-kernel-check", action="store_true",
                         help="Do not compare the Hub's kernel and root file system with the local images "
                              "(a stock-kernel Hub is still refused)")
+    stock = parser.add_mutually_exclusive_group()
+    stock.add_argument("--start-fresh", action="store_true",
+                       help="Leave out the Logitech setup already on the Hub (a second-hand Hub's devices and "
+                            "activities); later deploys leave it out too. Default: bring it in")
+    stock.add_argument("--import-stock-setup", action="store_true",
+                       help="Bring in the Logitech setup already on the Hub after an earlier --start-fresh "
+                            "(only while the Hub has no Harmony-NG setup)")
     parser.add_argument("--wifi-ssid", help="Fallback Wi-Fi SSID to configure if missing (Pro 2400)")
     parser.add_argument("--wifi-pass", help="Fallback Wi-Fi password to configure if missing (Pro 2400)")
+    parser.add_argument("--password-stdin", action="store_true",
+                        help="read an asked password as one line of stdin, not from the console "
+                             "(tools/install_hub.py --json: no console)")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
     import backup_location  # tools/, found with ssh_hostkeys: where backup_hub.py saves the backup
     backup_location.add_option(parser)
@@ -1455,6 +1803,9 @@ def main() -> None:
         skip_kernel_check=args.skip_kernel_check,
         wifi_ssid=args.wifi_ssid,
         wifi_pass=args.wifi_pass,
+        password_stdin=args.password_stdin,
+        start_fresh=args.start_fresh,
+        import_stock_setup=args.import_stock_setup,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)

@@ -22,7 +22,12 @@ interface StoredActivity {
 }
 
 const devices = [
-  { id: '1', name: 'Receiver', type: 'AV Receiver', commands: ['PowerOn', 'InputGame', 'InputCd'] },
+  {
+    id: '1',
+    name: 'Receiver',
+    type: 'AV Receiver',
+    commands: ['PowerOn', 'InputGame', 'InputCd', 'VolumeUp', 'VolumeDown', 'Mute'],
+  },
   { id: '3', name: 'TV', type: 'Television', commands: ['PowerOn', 'InputHdmi1', 'InputHdmi2'] },
   { id: '5', name: 'Console', type: 'Game Console', commands: ['PowerToggle', 'Home'] },
 ];
@@ -52,6 +57,17 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
   await page.routeWebSocket('**/ws', (socket) => {
     hub.socket = socket;
   });
+  // One paired remote, whose button map the Buttons step writes (docs/API.md 7.1, 7.6).
+  await page.route('**/api/rf/status', (route) =>
+    route.fulfill({
+      json: { slots: [{ slot: 1, active: true, model: 'elite', model_name: 'Harmony Elite' }] },
+    }),
+  );
+  await page.route('**/api/rf-mapping?*', (route) => route.fulfill({ json: { activities: {} } }));
+  await page.route('**/api/rf-mapping-save?*', (route) => {
+    hub.posts.push({ path: 'rf-mapping-save', body: route.request().postDataJSON() });
+    return route.fulfill({ json: { ok: true } });
+  });
   await page.route('**/api/rf/push-config', (route) =>
     route.fulfill({ json: { status: 'push_started' } }),
   );
@@ -79,6 +95,11 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
       },
     }),
   );
+  await page.route('**/api/activity-test-sequence', (route) => {
+    const body = route.request().postDataJSON() as { steps: unknown[] };
+    hub.posts.push({ path: 'activity-test-sequence', body });
+    return route.fulfill({ json: { ok: true, executed: body.steps.length } });
+  });
   for (const path of ['activity-save', 'activity-delete', 'activity-start', 'activity-stop']) {
     await page.route(`**/api/${path}`, (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -102,12 +123,12 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
   return hub;
 }
 
-test('creates an activity in four steps and finds it in the list', async ({ page }) => {
+test('creates an activity in five steps and finds it in the list', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');
 
   await page.getByRole('button', { name: 'New activity' }).click();
-  await expect(page.getByText('Step 1 of 4')).toBeVisible();
+  await expect(page.getByText('Step 1 of 5')).toBeVisible();
   await page.getByRole('textbox', { name: 'Name' }).fill('Play');
   await page.getByText('Game', { exact: true }).click();
   await page.getByRole('button', { name: 'Next: Devices and roles' }).click();
@@ -118,6 +139,8 @@ test('creates an activity in four steps and finds it in the list', async ({ page
   await expect(
     page.getByText('We filled these in from the devices you picked. 1 of 1 set.'),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Next: Buttons' }).click();
+  await expect(page.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
   await page.getByRole('button', { name: 'Next: Review' }).click();
   await page.getByRole('button', { name: /^Advanced/ }).click();
   await page.getByRole('button', { name: 'Add a delay' }).click();
@@ -142,6 +165,27 @@ test('creates an activity in four steps and finds it in the list', async ({ page
         stopSequence: [],
       },
     },
+    {
+      path: 'rf-mapping-save',
+      body: {
+        // The remote's only activity: an empty "-1" keeps it from being every one's fallback.
+        activities: {
+          '-1': {},
+          '11': {
+            VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '1', command: 'VolumeUp' },
+            VolumeDown: {
+              type: 'command',
+              action: 'device_cmd',
+              deviceId: '1',
+              command: 'VolumeDown',
+            },
+            VolumeMute: { type: 'command', action: 'device_cmd', deviceId: '1', command: 'Mute' },
+          },
+        },
+        devices: {},
+        layers: {},
+      },
+    },
   ]);
 });
 
@@ -158,6 +202,50 @@ test('saves an activity of an older generation without losing a step', async ({ 
     { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
     { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
   ]);
+});
+
+test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+
+  await page.getByRole('button', { name: 'Review' }).click();
+  await page.getByRole('button', { name: /^Advanced/ }).click();
+  await page.getByRole('button', { name: 'Delete step 2' }).click();
+  await page.getByRole('button', { name: 'Test live' }).click();
+
+  await expect(page.getByText('The Hub ran the steps.')).toBeVisible();
+  expect(hub.posts).toEqual([
+    {
+      path: 'activity-test-sequence',
+      body: { steps: [{ type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 }] },
+    },
+  ]);
+});
+
+test('edits and saves both Power Off sequences', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/-1/edit');
+
+  await page.getByRole('button', { name: 'Add a delay' }).click();
+  await page.getByRole('tab', { name: 'When leaving Power Off' }).click();
+  await page.getByRole('button', { name: 'Add a command' }).click();
+  await page.getByRole('combobox', { name: 'Device' }).selectOption('TV');
+  await page.getByRole('combobox', { name: 'Command' }).selectOption('PowerOn');
+  await page.getByRole('button', { name: 'Next: Review' }).click();
+  await expect(
+    page.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Save activity' }).click();
+
+  await expect(page).toHaveURL(/#\/activities$/);
+  expect(hub.posts[0].body).toMatchObject({
+    id: '-1',
+    startSequence: [{ type: 'Delay', delay: 1000 }],
+    stopSequence: [{ type: 'Command', deviceId: '3', command: 'PowerOn' }],
+  });
+  await expect(
+    page.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
+  ).toBeVisible();
 });
 
 test('starts an activity and turns everything off from the list', async ({ page }) => {
@@ -205,6 +293,45 @@ test('asks before leaving the editor with unsaved changes', async ({ page }) => 
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Keep editing' }).click();
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Records');
+});
+
+test('simulates a transition from Power off and back, for every role', async ({ page }) => {
+  await fakeHub(page, 'user');
+  await page.addInitScript(() => localStorage.setItem('harmony-ng.session.token', 'hht_e2e'));
+  await page.goto('/#/activities');
+
+  await page.getByText('Transition preview').click();
+  await expect(page.getByRole('combobox', { name: 'From' })).toHaveValue('-1');
+  await expect(page.getByRole('combobox', { name: 'To' })).toHaveValue('2');
+  await page.getByRole('button', { name: 'Simulate' }).click();
+  const result = page.getByRole('list').filter({ hasText: 'Switched' });
+  // The receiver turns on with the Hub's 500 ms and 1.5 s warm-up (it stores neither), then
+  // Music's older text steps: its input and the wait (docs/API.md 4.6).
+  await expect(result.getByRole('listitem')).toHaveText([
+    /1\. Power on Receiver\s*Send PowerOn to Receiver \(500 ms, at 0\.0 s\)\s*Command/,
+    /2\. Warm-up\s*Wait 1,500 ms \(0\.5 s to 2\.0 s\)\s*Delay/,
+    /3\. Enter Music\s*Send InputCd to Receiver \(300 ms, at 2\.0 s\)\s*Command/,
+    /4\. Enter Music\s*Wait 1,500 ms \(2\.3 s to 3\.8 s\)\s*Delay/,
+    /The remote and the app switch to Music at 3\.8 s \(3,800 ms\)\s*Switched/,
+  ]);
+  await expect(page.getByText('4 steps', { exact: true })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'From' }).selectOption('Music');
+  await page.getByRole('combobox', { name: 'To' }).selectOption('Power Off');
+  await page.getByRole('button', { name: 'Simulate' }).click();
+  // The receiver has no PowerOff, PowerToggle or Power command: nothing turns it off.
+  await expect(result.getByRole('listitem')).toHaveText([
+    /The remote and the app switch to Power Off at 0\.0 s \(0 ms\)/,
+  ]);
+  await expect(page.getByText('0 steps', { exact: true })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'To' }).selectOption('Music');
+  await page.getByRole('button', { name: 'Simulate' }).click();
+  // Shown, and announced on its own.
+  await expect(page.getByText('Already on this activity: nothing to do.')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByText('Simulated transition')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Simulate' })).toBeFocused();
 });
 
 test('lets the user role run activities, and not edit them even by address', async ({ page }) => {

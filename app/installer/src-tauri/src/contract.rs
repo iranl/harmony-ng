@@ -1,0 +1,736 @@
+//! The events of `install_hub.py --json` and `install_remote.py --json`, contract version 1
+//! (docs/INSTALL_HUB_EVENTS.md, with its additions: debug lines with a source, Linux 6.18 before
+//! the deploy, the Hubs on the network of `--discover`, and the remote's events).
+//!
+//! With `--json` the installer writes one JSON object per line on stdout; every object has
+//! `"v": 1` and a `"type"`. The app answers a prompt with one JSON line on stdin. These types are
+//! the whole contract on the app's side: what comes in is parsed and checked here, what goes out
+//! is built here, so another implementation (hng-core) only has to produce the same events.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// The only contract version this app reads.
+pub const CONTRACT_VERSION: u64 = 1;
+
+/// The install steps, in the order the installers run them: the Hub's without `network`, the
+/// remote's without `wifi`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepId {
+    Detect,
+    /// The remote's USB network: its Windows driver, or a restart for a remote set up before #745.
+    Network,
+    Wifi,
+    Root,
+    Backup,
+    /// The Linux 6.18 system Harmony-NG runs on: required on a stock Hub, skipped when present.
+    Kernel6,
+    Deploy,
+    Verify,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Start,
+    Progress,
+    Done,
+    Skipped,
+    Failed,
+}
+
+/// The params of a message key: text, numbers, or messages themselves (`{"key", "params"}`).
+/// Passed to the window as they come: a param it cannot use makes it show the English, never
+/// stops the install.
+pub type Params = Map<String, Value>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepEvent {
+    pub id: StepId,
+    pub status: StepStatus,
+    /// In English; the window shows the text of `key` when it has one.
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
+    /// 0 to 100, only with `progress`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptKind {
+    Text,
+    Secret,
+    Choice,
+    Confirm,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The params of `key`: a Hub found on the network names its name and address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptEvent {
+    pub id: String,
+    pub kind: PromptKind,
+    pub label: String,
+    /// None for a tool's question the installer does not know: the window shows its own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
+    /// The options of a `choice` prompt, empty for the other kinds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Choice>,
+    /// The answer to offer first, of the same type as an answer: a boolean for `confirm`, one of
+    /// the values for `choice`, text for `text`; never for `secret`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<AnswerValue>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogLevel {
+    /// What the installer sends (commands, requests) and what the Hub answers.
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+/// Where a log line comes from: a tool's own output, a USB, SSH or HTTP request, the mDNS and SSDP
+/// questions to the network (`lan`), a Hub or remote reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogSource {
+    Tool,
+    Usb,
+    Ssh,
+    Hub,
+    Http,
+    Lan,
+    Remote,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogEvent {
+    pub level: LogLevel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<LogSource>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResultStatus {
+    Ok,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubAddress {
+    pub address: String,
+    /// Only with `ok`: failed and cancelled results name the Hub by its address alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_ui: Option<String>,
+}
+
+/// The remote `install_remote.py` installed: every remote answers at the same address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteAddress {
+    pub address: String,
+    /// The release's version, which its remote_ui is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Whether the remote keeps a pairing with a Hub.
+    pub paired: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultError {
+    pub step: StepId,
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_params: Option<Params>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultEvent {
+    pub status: ResultStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<HubAddress>,
+    /// Only with `ok`, from install_remote.py.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteAddress>,
+    /// Where the verified stock backup was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
+    /// Boxed: with its texts and keys, it would make every event as large as a result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<Box<ResultError>>,
+}
+
+/// What a Hub found on the network runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HubKind {
+    /// Harmony-NG, found over mDNS: it is updated over the network.
+    Ng,
+    /// The stock firmware, found over SSDP: it is installed at its address.
+    Stock,
+}
+
+/// A Hub that answered on the network (`install_hub.py --discover`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubEvent {
+    pub kind: HubKind,
+    /// Its IPv4 address, which the run that installs it is given.
+    pub address: String,
+    /// The name it gives, as it gives it (shown as text, never as markup).
+    pub name: String,
+    /// Its firmware version, when it gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// Whether a Harmony Hub is on USB (`install_remote.py --usb-state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsbEvent {
+    pub hub: bool,
+}
+
+/// One line of the installer's stdout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    Step(StepEvent),
+    Prompt(PromptEvent),
+    Log(LogEvent),
+    Result(ResultEvent),
+    Hub(HubEvent),
+    Usb(UsbEvent),
+}
+
+/// Why a line of stdout was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LineError {
+    #[error("contract version {0} is not supported (this app reads version {CONTRACT_VERSION})")]
+    UnsupportedVersion(String),
+    #[error("invalid line: {0}")]
+    Invalid(String),
+}
+
+/// Parses one line of stdout into an event, checking the version and the rules serde cannot.
+pub fn parse_line(line: &str) -> Result<Event, LineError> {
+    let value: Value =
+        serde_json::from_str(line).map_err(|error| LineError::Invalid(error.to_string()))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| LineError::Invalid("not a JSON object".into()))?;
+    match object.get("v") {
+        None => return Err(LineError::Invalid("no \"v\" field".into())),
+        Some(version) if version.as_u64() != Some(CONTRACT_VERSION) => {
+            return Err(LineError::UnsupportedVersion(version.to_string()));
+        }
+        Some(_) => {}
+    }
+    let event: Event =
+        serde_json::from_value(value).map_err(|error| LineError::Invalid(error.to_string()))?;
+    check(&event).map_err(|reason| LineError::Invalid(reason.into()))?;
+    Ok(event)
+}
+
+fn check(event: &Event) -> Result<(), &'static str> {
+    match event {
+        Event::Step(step) => match step.percent {
+            Some(_) if step.status != StepStatus::Progress => {
+                Err("\"percent\" is only sent with \"progress\"")
+            }
+            Some(percent) if percent > 100 => Err("\"percent\" is over 100"),
+            _ => Ok(()),
+        },
+        Event::Prompt(prompt) if prompt.kind == PromptKind::Choice && prompt.choices.is_empty() => {
+            Err("a \"choice\" prompt has no choices")
+        }
+        Event::Prompt(prompt)
+            if prompt
+                .default
+                .as_ref()
+                .is_some_and(|value| !prompt.fits(value)) =>
+        {
+            Err("the \"default\" does not fit the prompt's kind")
+        }
+        // A secret is never offered back.
+        Event::Prompt(prompt) if prompt.kind == PromptKind::Secret && prompt.default.is_some() => {
+            Err("a \"secret\" prompt has a \"default\"")
+        }
+        Event::Result(result)
+            if result.status == ResultStatus::Failed && result.error.is_none() =>
+        {
+            Err("a failed result has no \"error\"")
+        }
+        // The done screen opens the Hub's web UI, or names the remote.
+        Event::Result(result)
+            if result.status == ResultStatus::Ok
+                && result
+                    .hub
+                    .as_ref()
+                    .and_then(|hub| hub.web_ui.as_ref())
+                    .is_none()
+                && result.remote.is_none() =>
+        {
+            Err("an \"ok\" result has no \"hub.web_ui\" and no \"remote\"")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The value of an answer: text for `text`, `secret` and `choice`, a boolean for `confirm`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AnswerValue {
+    Bool(bool),
+    Text(String),
+}
+
+/// What the app writes on stdin for a prompt: an answer or a cancel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Reply {
+    Answer { id: String, value: AnswerValue },
+    Cancel { id: String, cancel: bool },
+}
+
+impl Reply {
+    pub fn id(&self) -> &str {
+        match self {
+            Reply::Answer { id, .. } | Reply::Cancel { id, .. } => id,
+        }
+    }
+}
+
+/// Why a reply was not sent.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReplyError {
+    #[error("no prompt \"{0}\" is waiting for an answer")]
+    NoSuchPrompt(String),
+    #[error("the answer does not fit the prompt \"{0}\"")]
+    Mismatch(String),
+    #[error("the installer is not running")]
+    NotRunning,
+}
+
+impl PromptEvent {
+    /// Checks that `reply` answers this prompt: a boolean for `confirm`, text for the others, one
+    /// of the choices for `choice`; a cancel always fits.
+    pub fn accepts(&self, reply: &Reply) -> bool {
+        match reply {
+            Reply::Cancel { id, cancel } => *id == self.id && *cancel,
+            Reply::Answer { id, value } => *id == self.id && self.fits(value),
+        }
+    }
+
+    /// Whether `value` can answer this prompt (an answer, or the default it offers).
+    fn fits(&self, value: &AnswerValue) -> bool {
+        match (self.kind, value) {
+            (PromptKind::Confirm, AnswerValue::Bool(_)) => true,
+            (PromptKind::Choice, AnswerValue::Text(text)) => {
+                self.choices.iter().any(|choice| choice.value == *text)
+            }
+            (PromptKind::Text | PromptKind::Secret, AnswerValue::Text(_)) => true,
+            _ => false,
+        }
+    }
+
+    /// The reply as it may be kept in the log: the value of a secret is never written.
+    pub fn loggable(&self, reply: &Reply) -> Reply {
+        match reply {
+            Reply::Answer { id, .. } if self.kind == PromptKind::Secret => Reply::Answer {
+                id: id.clone(),
+                value: AnswerValue::Text("(hidden)".into()),
+            },
+            other => other.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prompt(kind: PromptKind) -> PromptEvent {
+        PromptEvent {
+            id: "p".into(),
+            kind,
+            label: "Label".into(),
+            key: None,
+            params: None,
+            choices: vec![Choice {
+                value: "usb".into(),
+                label: "USB".into(),
+                key: None,
+                params: None,
+            }],
+            default: None,
+        }
+    }
+
+    fn answer(value: AnswerValue) -> Reply {
+        Reply::Answer {
+            id: "p".into(),
+            value,
+        }
+    }
+
+    #[test]
+    fn parses_every_type() {
+        let step = parse_line(
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","percent":40}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            step,
+            Event::Step(StepEvent {
+                id: StepId::Backup,
+                status: StepStatus::Progress,
+                message: "m".into(),
+                key: None,
+                params: None,
+                percent: Some(40),
+            })
+        );
+        let prompt = parse_line(
+            r#"{"v":1,"type":"prompt","id":"link","kind":"choice","label":"How?","choices":[{"value":"usb","label":"USB"}],"default":"usb"}"#,
+        )
+        .unwrap();
+        let Event::Prompt(prompt) = prompt else {
+            panic!("not a prompt")
+        };
+        assert_eq!(prompt.choices.len(), 1);
+        assert_eq!(prompt.default, Some(AnswerValue::Text("usb".into())));
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"warn","message":"w"}"#).unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Warn,
+                source: None,
+                message: "w".into()
+            })
+        );
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"debug","source":"ssh","message":"$ ls"}"#)
+                .unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Debug,
+                source: Some(LogSource::Ssh),
+                message: "$ ls".into()
+            })
+        );
+        let result = parse_line(
+            r#"{"v":1,"type":"result","status":"ok","hub":{"address":"h","web_ui":"http://h/app/"},"backup":"/b"}"#,
+        )
+        .unwrap();
+        let Event::Result(result) = result else {
+            panic!("not a result")
+        };
+        assert_eq!(result.hub.unwrap().web_ui.as_deref(), Some("http://h/app/"));
+        assert_eq!(result.backup.as_deref(), Some("/b"));
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"hub","kind":"ng","address":"192.0.2.10","name":"Den","version":"4.1.0"}"#)
+                .unwrap(),
+            Event::Hub(HubEvent {
+                kind: HubKind::Ng,
+                address: "192.0.2.10".into(),
+                name: "Den".into(),
+                version: Some("4.1.0".into()),
+            })
+        );
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"debug","source":"lan","message":"mDNS"}"#)
+                .unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Debug,
+                source: Some(LogSource::Lan),
+                message: "mDNS".into()
+            })
+        );
+    }
+
+    /// The keys and params the window translates by reach it as they came, nested params included;
+    /// lines without them (an older installer) still parse.
+    #[test]
+    fn passes_message_keys_and_params_on() {
+        for line in [
+            r#"{"v":1,"type":"step","id":"root","status":"done","message":"Root SSH works at h","key":"root.done","params":{"ip":"h"}}"#,
+            r#"{"v":1,"type":"prompt","id":"method","kind":"choice","label":"How?","key":"prompt.method","choices":[{"value":"usb","label":"USB","key":"prompt.method_usb"}]}"#,
+            r#"{"v":1,"type":"prompt","id":"method","kind":"choice","label":"How?","key":"prompt.method","choices":[{"value":"hub:h","label":"Update D at h","key":"prompt.method_update","params":{"name":"D","address":"h"}}],"default":"hub:h"}"#,
+            r#"{"v":1,"type":"hub","kind":"stock","address":"h","name":"Harmony Hub"}"#,
+            r#"{"v":1,"type":"result","status":"cancelled","error":{"step":"deploy","code":"cancelled","message":"m","hint":"h","key":"error.cancelled_stop","params":{"stop":{"key":"stop.timeout","params":{"tool":"deploy_hub.py","seconds":60}}},"hint_key":"hint.resume"}}"#,
+        ] {
+            let event = parse_line(line).unwrap();
+            let sent: Value = serde_json::to_value(&event).unwrap();
+            let mut read: Value = serde_json::from_str(line).unwrap();
+            read.as_object_mut().unwrap().remove("v");
+            assert_eq!(sent, read, "{line}");
+        }
+    }
+
+    #[test]
+    fn refuses_other_versions() {
+        let line = r#"{"v":2,"type":"log","level":"info","message":"m"}"#;
+        assert_eq!(
+            parse_line(line),
+            Err(LineError::UnsupportedVersion("2".into()))
+        );
+        let text = r#"{"v":"1","type":"log","level":"info","message":"m"}"#;
+        assert!(matches!(
+            parse_line(text),
+            Err(LineError::UnsupportedVersion(_))
+        ));
+        let missing = r#"{"type":"log","level":"info","message":"m"}"#;
+        assert!(matches!(parse_line(missing), Err(LineError::Invalid(_))));
+    }
+
+    #[test]
+    fn refuses_invalid_lines() {
+        for line in [
+            "Rooting the Hub...",
+            "[1]",
+            r#"{"v":1,"type":"party"}"#,
+            r#"{"v":1,"type":"step","id":"flash","status":"start","message":"m"}"#,
+            r#"{"v":1,"type":"step","id":"root","status":"maybe","message":"m"}"#,
+            r#"{"v":1,"type":"step","id":"root","status":"start"}"#,
+            r#"{"v":1,"type":"step","id":"root","status":"start","message":"m","percent":5}"#,
+            r#"{"v":1,"type":"step","id":"root","status":"progress","message":"m","percent":101}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l"}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"confirm","label":"l","default":"true"}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"text","label":"l","default":false}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"secret","label":"l","default":"hunter2"}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l","choices":[{"value":"usb","label":"U"}],"default":"lan"}"#,
+            r#"{"v":1,"type":"result","status":"failed"}"#,
+            r#"{"v":1,"type":"result","status":"ok","hub":{"address":"h"}}"#,
+            r#"{"v":1,"type":"result","status":"ok"}"#,
+            r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,
+            r#"{"v":1,"type":"log","level":"debug","source":"serial","message":"m"}"#,
+            r#"{"v":1,"type":"hub","kind":"pro","address":"h","name":"n"}"#,
+            r#"{"v":1,"type":"hub","kind":"ng","name":"n"}"#,
+            r#"{"v":1,"type":"hub","kind":"ng","address":"h"}"#,
+        ] {
+            assert!(
+                matches!(parse_line(line), Err(LineError::Invalid(_))),
+                "accepted {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_the_edges_of_the_rules() {
+        let full = r#"{"v":1,"type":"step","id":"deploy","status":"progress","message":"m","percent":100}"#;
+        assert!(parse_line(full).is_ok());
+        let no_percent = r#"{"v":1,"type":"step","id":"deploy","status":"progress","message":"m"}"#;
+        assert!(parse_line(no_percent).is_ok());
+        let cancelled = r#"{"v":1,"type":"result","status":"cancelled"}"#;
+        assert!(parse_line(cancelled).is_ok());
+        // Once the address is known, failed and cancelled results name the Hub without a web UI.
+        let failed = r#"{"v":1,"type":"result","status":"failed","hub":{"address":"h"},"error":{"step":"kernel6","code":"kernel6_failed","message":"m"}}"#;
+        assert!(parse_line(failed).is_ok());
+        let stopped = r#"{"v":1,"type":"result","status":"cancelled","hub":{"address":"h"}}"#;
+        assert!(parse_line(stopped).is_ok());
+        // As install_hub.py sends them: a boolean default for a confirm, a value for a choice.
+        let confirm = r#"{"v":1,"type":"prompt","id":"battery","kind":"confirm","label":"l","default":false}"#;
+        assert!(parse_line(confirm).is_ok());
+        let text = r#"{"v":1,"type":"prompt","id":"hub_ip","kind":"text","label":"l","default":"192.0.2.1"}"#;
+        assert!(parse_line(text).is_ok());
+    }
+
+    /// Lines `tools/install_hub.py --json` wrote (#712 at 13744e00), recorded with no network
+    /// and no Hub on USB: the USB path to the failed root step, the LAN path to the failed root
+    /// step, and a SIGINT while the root tool runs (a stand-in that sleeps).
+    const RECORDED: [&str; 3] = [
+        include_str!("../../tests/recorded/usb-no-hub.jsonl"),
+        include_str!("../../tests/recorded/lan-unreachable.jsonl"),
+        include_str!("../../tests/recorded/lan-cancelled-in-root.jsonl"),
+    ];
+
+    #[test]
+    fn reads_every_line_install_hub_py_wrote() {
+        let events: Vec<Event> = RECORDED
+            .iter()
+            .flat_map(|recording| recording.lines())
+            .map(|line| parse_line(line).unwrap_or_else(|error| panic!("{error}: {line}")))
+            .collect();
+        let wifi_setup = events.iter().find_map(|event| match event {
+            Event::Prompt(prompt) if prompt.kind == PromptKind::Confirm => Some(prompt),
+            _ => None,
+        });
+        assert_eq!(wifi_setup.unwrap().default, Some(AnswerValue::Bool(false)));
+        let results: Vec<&ResultEvent> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Result(result) => Some(result),
+                _ => None,
+            })
+            .collect();
+        // Before the address is known, then after: the Hub by its address alone.
+        let named = |result: &ResultEvent| result.hub.as_ref().map(|hub| hub.address.clone());
+        let summary: Vec<_> = results
+            .iter()
+            .map(|result| {
+                (
+                    result.status,
+                    result.error.as_ref().map(|e| e.code.as_str()),
+                    named(result),
+                )
+            })
+            .collect();
+        let address = Some("192.0.2.1".to_owned());
+        assert_eq!(
+            summary,
+            [
+                (ResultStatus::Failed, Some("root_failed"), None),
+                (ResultStatus::Failed, Some("root_failed"), address.clone()),
+                (ResultStatus::Cancelled, Some("interrupted"), address),
+            ]
+        );
+    }
+
+    /// install_remote.py --json, its tools and SSH faked as in tests/test_install_remote.py.
+    #[test]
+    fn reads_every_line_install_remote_py_wrote() {
+        let events: Vec<Event> = include_str!("../../tests/recorded/remote-stock-ok.jsonl")
+            .lines()
+            .map(|line| parse_line(line).unwrap_or_else(|error| panic!("{error}: {line}")))
+            .collect();
+        let steps: Vec<StepId> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Step(step) if step.status == StepStatus::Done => Some(step.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                StepId::Detect,
+                StepId::Root,
+                StepId::Backup,
+                StepId::Kernel6,
+                StepId::Deploy,
+                StepId::Verify
+            ]
+        );
+        let Some(Event::Result(result)) = events.last() else {
+            panic!("no result last")
+        };
+        assert_eq!(result.status, ResultStatus::Ok);
+        let remote = result.remote.as_ref().unwrap();
+        assert_eq!(remote.address, "192.168.2.1");
+        assert!(remote.paired && remote.version.is_some());
+        assert!(result.hub.is_none() && result.backup.is_some());
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"usb","hub":true}"#).unwrap(),
+            Event::Usb(UsbEvent { hub: true })
+        );
+        let network = parse_line(
+            r#"{"v":1,"type":"step","id":"network","status":"skipped","message":"m","key":"network.remote_up"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            network,
+            Event::Step(StepEvent {
+                id: StepId::Network,
+                ..
+            })
+        ));
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"debug","source":"remote","message":"6.18.2-harmony"}"#)
+                .unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Debug,
+                source: Some(LogSource::Remote),
+                message: "6.18.2-harmony".into()
+            })
+        );
+    }
+
+    #[test]
+    fn checks_that_a_reply_fits_its_prompt() {
+        let text = AnswerValue::Text("usb".into());
+        assert!(prompt(PromptKind::Text).accepts(&answer(text.clone())));
+        assert!(prompt(PromptKind::Secret).accepts(&answer(text.clone())));
+        assert!(prompt(PromptKind::Choice).accepts(&answer(text.clone())));
+        assert!(!prompt(PromptKind::Choice).accepts(&answer(AnswerValue::Text("lan".into()))));
+        assert!(prompt(PromptKind::Confirm).accepts(&answer(AnswerValue::Bool(false))));
+        assert!(!prompt(PromptKind::Confirm).accepts(&answer(text.clone())));
+        assert!(!prompt(PromptKind::Text).accepts(&answer(AnswerValue::Bool(true))));
+        let other = Reply::Answer {
+            id: "q".into(),
+            value: text,
+        };
+        assert!(!prompt(PromptKind::Text).accepts(&other));
+        let cancel = Reply::Cancel {
+            id: "p".into(),
+            cancel: true,
+        };
+        assert!(prompt(PromptKind::Confirm).accepts(&cancel));
+        let not_cancelled = Reply::Cancel {
+            id: "p".into(),
+            cancel: false,
+        };
+        assert!(!prompt(PromptKind::Confirm).accepts(&not_cancelled));
+        let other_cancel = Reply::Cancel {
+            id: "q".into(),
+            cancel: true,
+        };
+        assert!(!prompt(PromptKind::Confirm).accepts(&other_cancel));
+    }
+
+    #[test]
+    fn writes_replies_as_the_contract_says() {
+        let secret = answer(AnswerValue::Text("hunter2".into()));
+        assert_eq!(
+            serde_json::to_string(&secret).unwrap(),
+            r#"{"id":"p","value":"hunter2"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&answer(AnswerValue::Bool(true))).unwrap(),
+            r#"{"id":"p","value":true}"#
+        );
+        let cancel = Reply::Cancel {
+            id: "p".into(),
+            cancel: true,
+        };
+        assert_eq!(
+            serde_json::to_string(&cancel).unwrap(),
+            r#"{"id":"p","cancel":true}"#
+        );
+    }
+
+    #[test]
+    fn never_logs_a_secret() {
+        let reply = answer(AnswerValue::Text("hunter2".into()));
+        let logged = prompt(PromptKind::Secret).loggable(&reply);
+        assert!(!serde_json::to_string(&logged).unwrap().contains("hunter2"));
+        assert_eq!(prompt(PromptKind::Text).loggable(&reply), reply);
+    }
+}

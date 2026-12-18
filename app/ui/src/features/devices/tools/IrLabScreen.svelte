@@ -29,11 +29,15 @@
   inventory.follow();
 
   const devices = $derived(
-    (inventory.devices ?? []).filter((device) => runnableCommands(device).length > 0),
+    (inventory.devices ?? []).filter(
+      (device) => runnableCommands(device, inventory.devices ?? []).length > 0,
+    ),
   );
   let deviceId = $state('');
   const device = $derived(devices.find(({ id }) => id === deviceId) ?? devices[0]);
-  const commands = $derived(device ? keyedCommands(runnableCommands(device)) : []);
+  const commands = $derived(
+    device ? keyedCommands(runnableCommands(device, inventory.devices ?? [])) : [],
+  );
   let chosen = $state.raw<ReadonlySet<string>>(new Set());
   /** The device the ticks belong to. */
   let chosenFor: string | undefined;

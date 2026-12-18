@@ -20,7 +20,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    background: color-mix(in srgb, var(--canvas) 72%, transparent);
+    background: var(--scrim);
     cursor: default;
     animation: scrim-in var(--dur-short) var(--ease-standard);
   }

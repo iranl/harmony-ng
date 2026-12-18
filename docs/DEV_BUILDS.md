@@ -10,29 +10,29 @@ Roadmap task 6.14. The HTTP side is in [API.md, section 2.4](API.md#24-developme
 
 ## 1. For testers
 
-1. Turn authentication on (web UI, **System**, **User Accounts & Access Control**). While it is
+1. Turn authentication on (web app: **Settings**, **Users and access**, **Require sign-in**). While it is
    off every device on the network is an admin on the Hub, so the Hub refuses development
    channels then. Turning authentication off later puts the Hub back on `stable`.
-2. Back up the configuration (**Backup** page). A newer build may write settings an older release
+2. Back up the configuration (**Settings**, **Backup**). A newer build may write settings an older release
    reads differently.
 3. Make sure SSH to the Hub works and keep the release bundle at hand: a build that breaks the
    updater itself can only be replaced with `build/deploy_hub.py`.
-4. Legacy web UI, **System**, **Software Update**, **Update channel**:
-   - **Nightly build of main**: the newest build of `main`;
-   - **Development build (pull request or branch)**: a list of the published builds; pick one and
-     **Choose this build**.
-5. **Install Update**. A v4 install also writes the kernel partition (each install, never by
+4. Web app: **Settings**, **Hub**, **Software update**, **Channel** (legacy web UI: **System**,
+   **Software Update**, **Update channel**):
+   - **Nightly**: the newest build of `main`;
+   - **Development build**: a list of the published builds of pull requests and branches; pick one
+     and **Follow this build**.
+5. **Install**. A v4 install also writes the kernel partition (each install, never by
    itself).
 6. Remotes: after the Hub, update each remote from the **Remotes** page (the remote's own update
    mark does not show development builds). The remote image must be the Hub's version: when the
    nightly moved on after the Hub update, update the Hub first. For a `v4-time64` build, see
    below for remotes (a transition Hub updates them before step 5).
-7. Going back: **Update channel** **Stable releases**, then **Install Update**. The Hub offers the
+7. Going back: **Channel** **Stable**, then **Install**. The Hub offers the
    release the build was based on, or a newer one, although its version is lower than the build's
    (`4.0.0` after `4.0.0.57`). Then update the remotes the same way. While that base is only a
    pre-release (`main` is ahead of the stable branch between a pre-release and its release, and
-   after a version bump before its release), Stable releases has no such release: choose **Beta
-   (pre-releases)** instead, which has it once the pre-release is out; when neither channel has
+   after a version bump before its release), Stable has no such release: choose **Beta** instead, which has it once the pre-release is out; when neither channel has
    it, install a release with the release bundle (`build/deploy_hub.py`). The check says so
    instead of "up to date". This is for `v4` builds; a Hub that took a `v4-time64` build goes
    back as described below.

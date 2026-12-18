@@ -4,8 +4,10 @@ import type {
   ActivityStep,
   Device,
   DeviceCommand,
+  DeviceInput,
   DeviceUser,
   Inventory,
+  NetConnectionSave,
   StateProbe,
   StateSource,
 } from './types';
@@ -26,9 +28,10 @@ export function firstOfEachId(devices: readonly Device[]): Device[] {
 
 /**
  * The settings a device save changes (docs/API.md 3.2, 3.10, 13): a field left out keeps what the
- * Hub stored. `pressMinRepeats` `''` and `stateSource` / `stateProbe` `null` remove the value.
+ * Hub stored. `pressMinRepeats` `''` and `stateSource` / `stateProbe` `null` remove the value. An
+ * HTTP or TCP device's connection is among its fields (3.9).
  */
-export interface DeviceChanges {
+export interface DeviceChanges extends NetConnectionSave {
   name?: string;
   manufacturer?: string;
   model?: string;
@@ -57,6 +60,11 @@ export interface DeviceChanges {
   btTriggerCommandName?: string;
   stateSource?: StateSource | null;
   stateProbe?: StateProbe | null;
+  /** The whole list, which replaces the stored one; `[]` removes it (3.2). */
+  inputs?: DeviceInput[];
+  /** A combined device's HTTP and TCP connections (3.10); another's are its own fields. */
+  http?: NetConnectionSave;
+  tcp?: NetConnectionSave;
 }
 
 /** Saves settings of a device the Hub has (docs/API.md 3.2). */
@@ -190,11 +198,20 @@ export function sendDeviceCommand(
   http: Pick<HubHttpClient, 'post'>,
   deviceId: string,
   command: DeviceCommand,
-  { live = true, action = 'tap' }: { live?: boolean; action?: KeyAction } = {},
+  {
+    live = true,
+    action = 'tap',
+    value,
+  }: {
+    live?: boolean;
+    action?: KeyAction;
+    /** A fixed value the command takes (docs/API.md 5.1, 12.4). */
+    value?: number | string;
+  } = {},
 ): Promise<unknown> {
   const named = typeof command.transport === 'string' && command.transport !== '';
   const slot = named || !live ? commandSlot(command) : {};
-  const body = { deviceId, command: command.name, ...slot };
+  const body = { deviceId, command: command.name, ...slot, ...(value !== undefined && { value }) };
   if (!live) return http.post('/api/ir-send', body, { timeoutMs: QUEUED_SEND_TIMEOUT_MS });
   // A tap is the route's default: its body stays as it was.
   const key = { ...body, ...(action !== 'tap' && { action }), live: true };

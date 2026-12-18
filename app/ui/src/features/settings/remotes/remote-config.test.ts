@@ -65,6 +65,16 @@ describe('remote-config', () => {
     expect(readRemoteSettings({})).toEqual(DEFAULT_REMOTE_SETTINGS);
   });
 
+  it('preserves handset themes on unrelated edits and allows an explicit Classic choice', () => {
+    for (const config of [{}, { theme: 'original' }]) {
+      const edited = { ...readRemoteSettings(config), brightness: 4 };
+      expect(remoteConfigBody(config, edited, 1)).not.toHaveProperty('theme');
+      const classic = { ...edited, theme: 'classic' as const };
+      expect(changedSettings(edited, classic)).toEqual(['theme']);
+      expect(remoteConfigBody(config, classic, 1).theme).toBe('classic');
+    }
+  });
+
   it('sends the stored file back with every setting under every name', () => {
     const stored = readRemoteSettings(remoteConfigFixture);
     const edited = {

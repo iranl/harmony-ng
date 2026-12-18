@@ -7,6 +7,7 @@
 #include "bt_pairing.h"
 #include "bt_ps3.h"
 #include "bt_pages.h"
+#include "../bt_hid_code.h"
 
 btstack_timer_source_t g_host_key_release_timer;
 
@@ -571,6 +572,15 @@ bool send_host_named_key(const char *name) {
         }
     }
 
+    /* The HID code of a saved command (the BLE remote, the web UIs' Test button, a script) */
+    unsigned int page = 0, usage = 0;
+    if (bt_hid_code_parse(name, &page, &usage)) {
+        if (page == 0x07) send_host_keyboard_report(0, (uint8_t)usage);
+        else send_host_consumer_report((uint16_t)usage);
+        return true;
+    }
+    if (strncasecmp(name, "HID:", 4) == 0 || strncasecmp(name, "G:HID", 5) == 0) return false;
+
     uint8_t mod = 0;
     const char *p = name;
     while (*p) {
@@ -640,6 +650,7 @@ bool send_host_named_key(const char *name) {
     if (strcasecmp(name, "space") == 0) { send_host_keyboard_report(mod, 0x2c); return true; }
     if (strcasecmp(name, "insert") == 0) { send_host_keyboard_report(mod, 0x49); return true; }
     if (strcasecmp(name, "delete") == 0) { send_host_keyboard_report(mod, 0x4c); return true; }
+    if (strcasecmp(name, "keyboardhome") == 0) { send_host_keyboard_report(mod, 0x4a); return true; }
     if (strcasecmp(name, "pageup") == 0) { send_host_keyboard_report(mod, 0x4b); return true; }
     if (strcasecmp(name, "pagedown") == 0) { send_host_keyboard_report(mod, 0x4e); return true; }
     if (strcasecmp(name, "end") == 0) { send_host_keyboard_report(mod, 0x4d); return true; }

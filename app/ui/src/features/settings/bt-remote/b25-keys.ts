@@ -17,21 +17,28 @@ import mute from '@phosphor-icons/core/assets/regular/speaker-simple-x.svg?raw';
 import liveTv from '@phosphor-icons/core/assets/regular/television-simple.svg?raw';
 import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
 import { phosphorPaths } from '../../../lib/icons/phosphor';
+import type { KeyState } from './b25-map';
 
 export type B25KeyShape = 'round' | 'rect' | 'colour' | 'ok' | 'app';
 
 /**
- * One key of the Homatics B25. `id` is the name `hub_btstack` gives it (`parse_button()` in
- * payload/source/hub_btstack/bt_remote.c) and the key of the map file. The box places it on the
- * picture, in percent of its width and height: the legacy UI's hotspots, on a picture cut below
- * the last key (84% of the legacy one's height) so that each key is 48 px at its full width.
+ * A key of a Bluetooth remote: `id` is the name `hub_btstack` gives it (`parse_button()` in
+ * payload/source/hub_btstack/bt_remote.c) and the key of the map file.
  */
-export interface B25Key {
+export interface BtKey {
   readonly id: string;
   /** Its name for a screen reader and the mapping sheet; digits and app names need none. */
   readonly nameKey?: MessageKey;
   /** What is printed on it, when it is not a symbol: a digit or an app's name. */
   readonly text?: string;
+}
+
+/**
+ * One key of the Homatics B25. The box places it on the picture, in percent of its width and
+ * height: the legacy UI's hotspots, on a picture cut below the last key (84% of the legacy one's
+ * height) so that each key is 48 px at its full width.
+ */
+export interface B25Key extends BtKey {
   readonly icon?: readonly string[];
   readonly shape: B25KeyShape;
   readonly colour?: 'red' | 'green' | 'yellow' | 'blue';
@@ -228,7 +235,43 @@ export const B25_KEYS: readonly B25Key[] = [
   { id: 'google_play', text: 'Google Play', shape: 'app', box: [54.5, 93.6, 33.5, 3.8] },
 ];
 
+/**
+ * The keys `hub_btstack` names that the B25 does not have: other remotes' (the Homatics BIG's, the
+ * BuzzTV BT-350's), listed under the picture so that they can be mapped too.
+ */
+export const OTHER_KEYS: readonly BtKey[] = (
+  [
+    ['search', 'b25.key_search'],
+    ['profile', 'b25.key_profile'],
+    ['tv', 'b25.key_tv'],
+    ['recall', 'b25.key_recall'],
+    ['page_up', 'b25.key_page_up'],
+    ['page_down', 'b25.key_page_down'],
+    ['rewind', 'b25.key_rewind'],
+    ['play_pause', 'b25.key_play_pause'],
+    ['fast_forward', 'b25.key_fast_forward'],
+    ['stop', 'b25.key_stop'],
+    ['record', 'b25.key_record'],
+    ['faves', 'b25.key_faves'],
+    ['category', 'b25.key_category'],
+    ['server', 'b25.key_server'],
+    ['vod', 'b25.key_vod'],
+    ['series', 'b25.key_series'],
+    ['pvr', 'b25.key_pvr'],
+  ] as const
+).map(([id, nameKey]) => ({ id, nameKey }));
+
+/** Every key `hub_btstack` names: the picture's, then the others. */
+export const BT_KEYS: readonly BtKey[] = [...B25_KEYS, ...OTHER_KEYS];
+
 /** The key's name in the user's language, or what is printed on it. */
-export function keyName(key: B25Key): string {
+export function keyName(key: BtKey): string {
   return key.nameKey ? t(key.nameKey) : key.text!;
+}
+
+/** The key's name and what it does in the context, for a screen reader. */
+export function keyLabel(key: BtKey, state: KeyState, action: string | null): string {
+  const name = keyName(key);
+  if (state === 'unmapped' || !action) return t('b25.key_unmapped', { key: name });
+  return t(state === 'mapped' ? 'b25.key_mapped' : 'b25.key_inherited', { key: name, action });
 }

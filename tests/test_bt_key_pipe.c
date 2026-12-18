@@ -168,6 +168,11 @@ const char *bd_addr_to_str(const bd_addr_t a) {
 }
 uint8_t hci_send_cmd_packet(uint8_t *packet, int size) { UNUSED(packet); UNUSED(size); record("hci_cmd"); return 0; }
 void gap_local_bd_addr(bd_addr_t out) { memset(out, 0, 6); }
+uint16_t hci_get_manufacturer(void) { return 0x000A; } /* CSR, as on the Hub */
+#define BLUETOOTH_COMPANY_ID_INFINEON_TECHNOLOGIES_AG 0x0009
+#define BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO 0x000A
+#define BLUETOOTH_COMPANY_ID_BROADCOM_CORPORATION 0x000F
+#define BLUETOOTH_COMPANY_ID_CYPRESS_SEMICONDUCTOR 0x0131
 void bt_adv_handle_cmd(const char *args) { record("adv %s", args); }
 void bt_listen_handle_cmd(const char *args) { record("adv_listen %s", args); }
 void forget_ble_remote(void) {}
@@ -214,7 +219,7 @@ void send_host_consumer_report(uint16_t usage_id) { record("consumer %04x%s", us
 void send_host_mouse_report(uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel) { UNUSED(buttons); UNUSED(dx); UNUSED(dy); UNUSED(wheel); record("mouse"); }
 void send_host_mouse_click(uint8_t button) { UNUSED(button); record("click"); }
 bool send_host_named_key(const char *name) { UNUSED(name); return false; } /* not a key name */
-bool send_host_named_key_ex(const char *name, int hold_mode) { record("key %s%s", name, hold_mode ? " down" : ""); return true; }
+bool send_host_named_key_ex(const char *name, int hold_mode) { record("key %s%s", name, hold_mode ? " down" : ""); return strncmp(name, "no_", 3) != 0; }
 void send_host_text(const char *text) { s_texts++; record("text \"%s\"", text); }
 int parse_hex_bytes(const char *hex, uint8_t *out, int max_len) { UNUSED(hex); UNUSED(out); UNUSED(max_len); return 0; }
 void bt_hid_send_report(uint16_t cid, const uint8_t *report, uint16_t len) { UNUSED(cid); UNUSED(report); UNUSED(len); record("report"); }
@@ -366,6 +371,14 @@ int main(void) {
           "the traced command is not the key (%d offered, first '%s')", s_trace_ncmds, s_trace_cmds[0]);
     CHECK(s_ncalls == 2 && strcmp(s_calls[1], "kbd 4f down") == 0 && s_texts == 0,
           "target, TS and key: %d call(s), %d typed as text", s_ncalls, s_texts);
+
+    /* 8. A command's code and its name: the name only when the code is no key (#680) */
+    reset_calls();
+    put(wfd, "KEY comma\tSeek Backward\nKEYDOWN no_key\tMenu\n");
+    pump();
+    CHECK(s_ncalls == 3 && strcmp(s_calls[0], "key comma") == 0 && strcmp(s_calls[1], "key no_key down") == 0 &&
+          strcmp(s_calls[2], "key Menu down") == 0, "code and name: %d call(s)", s_ncalls);
+    if (s_ncalls != 3) dump_calls();
 
     close(wfd);
     close(g_bthid_fifo_fd);

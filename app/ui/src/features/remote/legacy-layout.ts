@@ -94,6 +94,17 @@ const CELLS: readonly (readonly [number, KeyRole, string, string?])[] = [
   [38, 'blue', 'BLUE', 'primary'],
 ];
 
+/** The role of each slot of the legacy default (Off can take Info's slot: a key all the same). */
+export const LEGACY_SLOT_ROLES: ReadonlyMap<number, KeyRole> = new Map(
+  CELLS.map(([slot, role]) => [slot, role]),
+);
+
+/** The caption and style the legacy default gives the key of a slot, for a cell made anew. */
+export function legacyCaption(slot: number): { label: string; variant: string } | undefined {
+  const cell = CELLS.find(([at]) => at === slot);
+  return cell && { label: cell[2], variant: cell[3] ?? '' };
+}
+
 const POWER_OFF = ['poweroff', 'systempoweroff', 'off'];
 
 /**
@@ -146,6 +157,14 @@ export function isOldActivityDefault(
   devices: readonly Device[],
 ): boolean {
   const old = legacyDefaultGrid(devices);
+  return grid.length === old.length && grid.every((button, slot) => sameCell(button, old[slot]));
+}
+
+/** Whether two cells are one, as the legacy remote compares them: device, command, caption, style. */
+export function sameCell(
+  a: LayoutButton | null | undefined,
+  b: LayoutButton | null | undefined,
+): boolean {
   const cell = (button: LayoutButton | null | undefined) =>
     button?.command
       ? [
@@ -156,7 +175,5 @@ export function isOldActivityDefault(
           button.commandId ?? '',
         ].join('\n')
       : '';
-  return (
-    grid.length === old.length && grid.every((button, slot) => cell(button) === cell(old[slot]))
-  );
+  return cell(a) === cell(b);
 }

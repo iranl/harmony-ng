@@ -45,7 +45,8 @@ pub(super) const CLEANUP_TIMEOUT: Duration = Duration::from_secs(3);
 /// The device to connect to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    /// The device's unit id, under which its host key is recorded.
+    /// The device's unit id, under which its host key is recorded. Not used
+    /// with [`NewHostKey::RecordLater`], whose caller does not know it yet.
     pub unit_id: String,
     /// The device's address or host name.
     pub host: String,
@@ -158,7 +159,9 @@ impl fmt::Debug for CommandOutput {
 ///
 /// Whatever the choice, a key is written only once the login with the
 /// user's key succeeded, and a key other than the recorded one is refused
-/// with [`Error::HostKeyChanged`] unless the user confirmed that very change.
+/// with [`Error::HostKeyChanged`] unless the user confirmed that very change,
+/// or the step records the key under the unit id the device reports
+/// ([`NewHostKey::RecordLater`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewHostKey {
     /// Refuses a device without a recorded key with [`Error::HostKeyUnknown`]
@@ -168,6 +171,15 @@ pub enum NewHostKey {
     /// and its factory reset once the caller forgot the old key
     /// ([`HostKeyStore::forget`]).
     Record,
+    /// The first access of a device whose unit id the step reads on the
+    /// device after the login, and the factory reset path: checks nothing
+    /// against the records and writes nothing, holds the key the device
+    /// shows and allows the login. The step then reads the unit id and
+    /// records the key under it with [`Session::record_host_key`], replacing
+    /// the key recorded for that unit id, if any. A connection that the step
+    /// ends without that call records nothing, so it also serves the step's
+    /// observation and dry run.
+    RecordLater,
     /// The fingerprint confirmation step: records or replaces only the key
     /// the user confirmed, so that a machine answering in between is never
     /// recorded in its place. Like any connection, it also accepts the key
@@ -190,13 +202,20 @@ pub enum NewHostKey {
 /// The host key a device showed, and what [`log_in`] writes once the login
 /// succeeded.
 struct SeenKey {
-    fingerprint: String,
+    key: PublicKey,
     record: Option<NewRecord>,
 }
 
 enum NewRecord {
-    Add(PublicKey),
-    Replace { replaced: String, key: PublicKey },
+    Add,
+    Replace { replaced: String },
+}
+
+/// The host key a [`NewHostKey::RecordLater`] session holds, and the records
+/// [`Session::record_host_key`] writes it to.
+struct HeldKey {
+    host_keys: HostKeyStore,
+    key: PublicKey,
 }
 
 /// A logged-in SSH connection to one device.
@@ -209,6 +228,7 @@ pub struct Session {
     handle: Handle<Client>,
     address: String,
     host_key: String,
+    held: Option<HeldKey>,
     pub(super) checksum: DeviceChecksum,
 }
 
@@ -222,7 +242,9 @@ impl Session {
     /// the user's key leaves no record. A device that shows another key than
     /// the recorded one stops with [`Error::HostKeyChanged`] before the login,
     /// unless `new_host_key` is the user's confirmation of that change
-    /// ([`NewHostKey::Confirmed`] with `replaces`).
+    /// ([`NewHostKey::Confirmed`] with `replaces`). With
+    /// [`NewHostKey::RecordLater`], any key is let in and nothing is written
+    /// until [`Session::record_host_key`].
     pub fn connect(
         target: &Target,
         key: &KeyPair,
@@ -238,6 +260,7 @@ impl Session {
         let address = format!("{}:{}", target.host, target.port);
         let budget = Budget::new(format!("connecting to {address}"), limits);
 
+        let later = new_host_key == NewHostKey::RecordLater;
         let (handle, host_key) = runtime.block_on(within(
             &budget,
             log_in(target, key, host_keys, new_host_key, &address),
@@ -246,7 +269,11 @@ impl Session {
             runtime,
             handle,
             address,
-            host_key,
+            host_key: fingerprint(&host_key),
+            held: later.then(|| HeldKey {
+                host_keys: host_keys.clone(),
+                key: host_key,
+            }),
             checksum: DeviceChecksum::default(),
         })
     }
@@ -256,6 +283,28 @@ impl Session {
     /// step.
     pub fn host_key(&self) -> &str {
         &self.host_key
+    }
+
+    /// Records the host key the device showed under `unit_id`, the unit id
+    /// the step read on the device after the login, replacing the key
+    /// recorded for it, if any: the first access of a device whose unit id
+    /// the step did not know, and the factory reset path
+    /// (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5 and 7.3.3). Returns the
+    /// fingerprint of the key it replaced, `None` when none was recorded or
+    /// it was this one.
+    ///
+    /// Only for a session connected with [`NewHostKey::RecordLater`]; any
+    /// other session gets [`Error::InvalidArguments`], since its connection
+    /// already checked or recorded the key under its target's unit id.
+    pub fn record_host_key(&self, unit_id: &str) -> Result<Option<String>, Error> {
+        let Some(held) = &self.held else {
+            return Err(Error::InvalidArguments {
+                message: "only a session connected with NewHostKey::RecordLater \
+                          records its host key afterwards"
+                    .to_owned(),
+            });
+        };
+        held.host_keys.overwrite(unit_id, &held.key)
     }
 
     /// Runs `command` in the device's shell and returns its status and
@@ -440,7 +489,7 @@ async fn log_in(
     host_keys: &HostKeyStore,
     new_host_key: NewHostKey,
     address: &str,
-) -> Result<(Handle<Client>, String), Error> {
+) -> Result<(Handle<Client>, PublicKey), Error> {
     let config = Arc::new(client::Config {
         keepalive_interval: Some(KEEPALIVE_INTERVAL),
         keepalive_max: KEEPALIVE_MAX,
@@ -480,13 +529,13 @@ async fn log_in(
         reason: "the device's host key was not checked".to_owned(),
     })?;
     match seen.record {
-        Some(NewRecord::Add(key)) => host_keys.record(&target.unit_id, &key)?,
-        Some(NewRecord::Replace { replaced, key }) => {
-            host_keys.replace(&target.unit_id, &replaced, &key)?
+        Some(NewRecord::Add) => host_keys.record(&target.unit_id, &seen.key)?,
+        Some(NewRecord::Replace { replaced }) => {
+            host_keys.replace(&target.unit_id, &replaced, &seen.key)?
         }
         None => {}
     }
-    Ok((handle, seen.fingerprint))
+    Ok((handle, seen.key))
 }
 
 /// The error for a failure of the SSH library: a device without an Ed25519
@@ -549,16 +598,20 @@ impl client::Handler for Client {
                 fingerprint,
                 replaces,
             } => *fingerprint == offered && replaces.as_ref() == replaced,
-            NewHostKey::Refuse | NewHostKey::Record => false,
+            NewHostKey::Refuse | NewHostKey::Record | NewHostKey::RecordLater => false,
         };
-        let record = match self
-            .host_keys
-            .lookup(&self.unit_id, key)
-            .map_err(ClientError::HostKey)?
-        {
+        let recorded = match self.new_host_key {
+            // The unit id is not known yet: the session holds the key.
+            NewHostKey::RecordLater => Recorded::Same,
+            _ => self
+                .host_keys
+                .lookup(&self.unit_id, key)
+                .map_err(ClientError::HostKey)?,
+        };
+        let record = match recorded {
             Recorded::Same => None,
             Recorded::Nothing if self.new_host_key == NewHostKey::Record || confirmed(None) => {
-                Some(NewRecord::Add(key.clone()))
+                Some(NewRecord::Add)
             }
             Recorded::Nothing => {
                 return Err(ClientError::HostKey(Error::HostKeyUnknown {
@@ -566,10 +619,9 @@ impl client::Handler for Client {
                     offered,
                 }))
             }
-            Recorded::Other(recorded) if confirmed(Some(&recorded)) => Some(NewRecord::Replace {
-                replaced: recorded,
-                key: key.clone(),
-            }),
+            Recorded::Other(recorded) if confirmed(Some(&recorded)) => {
+                Some(NewRecord::Replace { replaced: recorded })
+            }
             Recorded::Other(recorded) => {
                 return Err(ClientError::HostKey(Error::HostKeyChanged {
                     unit_id: self.unit_id.clone(),
@@ -581,7 +633,7 @@ impl client::Handler for Client {
         if let Some(seen) = self.seen.take() {
             // The receiver only goes away with a connection that failed.
             let _ = seen.send(SeenKey {
-                fingerprint: offered,
+                key: key.clone(),
                 record,
             });
         }

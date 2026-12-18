@@ -59,6 +59,24 @@ describe('SignInSection', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('changes the password of an admin whose stored name breaks the name rule', async () => {
+    const { fetch } = renderSection({
+      ok: true,
+      auth_enabled: false,
+      users: [{ username: 'my admin', role: 'admin' }],
+    });
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Require sign-in' }));
+    const sheet = screen.getByRole('dialog', { name: 'Turn on sign-in' });
+    await userEvent.type(within(sheet).getByLabelText('Password', { exact: true }), 'secret');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Turn on' }));
+
+    expect(sent(fetch)[0].body).toMatchObject({
+      authUsername: 'my admin',
+      authPassword: 'secret',
+    });
+  });
+
   it('puts the switch back when turning on is cancelled', async () => {
     const { fetch } = renderSection({ ok: true, auth_enabled: false, users: [] });
     const toggle = screen.getByRole('switch', { name: 'Require sign-in' });

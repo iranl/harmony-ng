@@ -74,6 +74,9 @@ class DeployHubRestart(unittest.TestCase):
         d.run_ssh = fake_ssh
         d.local_platform = lambda: "v4"   # as the Hub's missing /rom/etc/harmony/platform
         d.deploy_file_if_changed = lambda *a, **k: True
+        # The web UI file by file, as a Hub that cannot take it in one transfer: the one-transfer
+        # path has its own tests (test_deploy_hub_webui_archive.py)
+        d.send_webui_archive = lambda files: None
         # Repository layout with the web UI built from frontend/
         d.www_dir = d.repo_root / "payload" / "www"
         # The core binaries a deploy needs (payload/bin is empty in a clean checkout)

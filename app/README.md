@@ -11,11 +11,13 @@ the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, the SSH client (`ssh`). Stub modules for `usb`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)), release download and verification (`release`). The frames of the USB HID protocol (`usb::frame`) and Hub discovery (`hub::discover`). Stub modules for the rest of `usb` and `hub`, and for `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
+| `installer/src-tauri/` | `hng-installer` | The graphical Hub installer's Tauri shell ([`installer/README.md`](installer/README.md)). Not a default member: it needs the system WebView libraries, so `cargo build`, `test` and `clippy` here leave it out; build it with `-p hng-installer`. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
-will come later; this workspace only contains the library and the CLI.
+will come later; apart from the installer, this workspace contains the library
+and the CLI.
 
 ## Requirements
 
@@ -67,7 +69,32 @@ hng version
 hng --json version
 hng hub status --usb
 hng hub status --ip 192.168.1.10
+hng hub discover
+hng --json hub discover --wait 5
+hng release verify ota-staging-v4.0.0.tar.gz
+hng release verify --release 4.0.0
+hng release verify --channel beta [--platform v4-time64] [--source <mirror>]
 ```
+
+`hng hub discover` lists the Harmony-NG Hubs that answer on the local network
+over mDNS (`_harmony-ng._tcp`, `docs/API.md` 1.11): name, unit id, addresses,
+port and the values of their TXT record. It listens for `--wait` seconds (1 to
+60, default 3), and finding no Hub is not an error: the list is empty. A Hub on
+stock firmware, or with mDNS off, does not answer. TXT keys this version does
+not know are kept in `other_txt`. On macOS the tool needs the Local Network
+permission of the app that runs it (Terminal, for example) to see any answer.
+
+`hng release verify` checks a release as the Hub's updater does
+(`payload/source/ota_verify.c`): the Ed25519 signature of `manifest.json` with
+the project's keys, the channel rules, then the size and SHA-256 of every file
+the manifest lists. It takes an offline bundle (a release's signed staging
+archive, the asset `ota-staging-v<version>.tar.gz`), a GitHub release, or the
+current release of a channel's branch or of a mirror; a download must hold
+the version or the platform (`v4` by default) it asked for. It prints the
+version, the platform, the key that signed it and each file; a release that
+does not pass exits with code 10 (`verification_failed`). A mirror's user and
+password are never shown, not even when the mirror is refused. The release zips
+(`harmony-hub-v<version>.zip`) are not signed and are not accepted.
 
 `hng hub status` parses its options but is not implemented yet: it exits with
 code 3 and says so. With `--json` the error is one JSON object on stderr:
@@ -104,18 +131,25 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 5 | Output serialization failure |
 | 6 | No Hub found (reserved for M1) |
 | 7 | No permission on the USB device (reserved for M1) |
-| 8 | Device busy (reserved for M1) |
-| 9 | Precondition failed (reserved for M2 and M3) |
-| 10 | Verification failed (reserved for M2 and M3) |
+| 8 | Device busy (step engine: another run holds the device; USB in M1) |
+| 9 | Precondition failed (step engine) |
+| 10 | Verification failed (step engine; a release that does not pass its check) |
 | 11 | Interrupted, can resume (step engine) |
+| 14 | The device refused (SSH: the device refused the key) |
 | 16 | SSH host key changed or unknown |
+| 17 | Cancelled by the user at a prompt (step engine) |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 6 to 11 are reserved for the device flows of M1 to M3 and documented in
-`core/src/error.rs`; `hng` does not return them yet. Code 101 is a panic: a bug
+Codes 6 and 7 are reserved for the USB transport of M1, and 12 to 15 are
+agreed for the device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4),
+added with them; codes 8 to 11 and 17 come from the step engine of
+`hng-core`, 8 also from the USB transport later, and 16 from the SSH host key
+check. These are documented in `core/src/error.rs`;
+`hng` returns them once its device commands land, except 10, which
+`hng release verify` returns. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
 

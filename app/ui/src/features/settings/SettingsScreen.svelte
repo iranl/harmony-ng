@@ -52,21 +52,31 @@
   );
 </script>
 
-<ScreenTitle title={t('nav.settings')} />
-<ListGroup label={t('nav.settings')}>
-  {#each sections as section (section.id)}
-    <ListRow
-      title={t(section.titleKey)}
-      subtitle={section.id === 'users' ? usersStatus : status.lines[section.id]}
-      badge={markAdminOnly && section.adminOnly ? t('access.admin') : undefined}
-      href={`#/settings/${section.id}`}
-      chevron
-    >
-      {#snippet leading()}
-        <IconTile>
-          {#snippet icon()}<Icon paths={section.icon} />{/snippet}
-        </IconTile>
-      {/snippet}
-    </ListRow>
-  {/each}
-</ListGroup>
+<div class="screen">
+  <ScreenTitle title={t('nav.settings')} />
+  <ListGroup label={t('nav.settings')}>
+    {#each sections as section (section.id)}
+      <ListRow
+        title={t(section.titleKey)}
+        subtitle={section.id === 'users' ? usersStatus : status.lines[section.id]}
+        badge={markAdminOnly && section.adminOnly ? t('access.admin') : undefined}
+        href={`#/settings/${section.id}`}
+        chevron
+      >
+        {#snippet leading()}
+          <IconTile>
+            {#snippet icon()}<Icon paths={section.icon} />{/snippet}
+          </IconTile>
+        {/snippet}
+      </ListRow>
+    {/each}
+  </ListGroup>
+</div>
+
+<style>
+  .screen {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+</style>
