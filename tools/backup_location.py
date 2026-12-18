@@ -1,9 +1,10 @@
 """Where the host tools keep their backups.
 
 Run from a git checkout or an extracted release bundle, a tool keeps the backups/ folder it
-always used. Installed anywhere else (a distro package or Flatpak, often read-only), it uses
-$XDG_STATE_HOME/harmony-ng/backups (~/.local/state/harmony-ng/backups when that is unset),
-created private to the user (mode 0700). --backup-dir and then HNG_BACKUP_DIR come before both.
+always used. Installed anywhere else (a distro package or Flatpak, often read-only), or run from
+the installer app's archive, it uses $XDG_STATE_HOME/harmony-ng/backups
+(~/.local/state/harmony-ng/backups when that is unset), created private to the user (mode 0700).
+--backup-dir and then HNG_BACKUP_DIR come before both.
 
 --backup-dir is handed on as HNG_BACKUP_DIR, so the tools a tool runs (deploy_hub.py runs
 backup_hub.py, factory_reset.py runs restore_stock.py) keep their backups in the same folder.
@@ -23,11 +24,16 @@ OPTION = "--backup-dir"
 # always checked), the Hub bundle (deploy_hub.py), the remote bundle (deploy_remote.py). A distro
 # package that installs the tools elsewhere installs none of them.
 IN_PLACE_MARKERS = (".git", "payload", "deploy_hub.py", "deploy_remote.py")
+# The installer app's archive (scripts/package_installer.py) has the Hub bundle and, in remote/,
+# the remote bundle, each with this file. It is unpacked in Downloads, or is inside the macOS app,
+# which can be read-only: the stock backup, the only way back, must outlive it.
+PORTABLE_MARKER = "PORTABLE"
 
 
 def runs_in_place(root: pathlib.Path) -> bool:
-    """root (the folder above the tool's own folder) is a checkout or an extracted bundle."""
-    return any((root / name).exists() for name in IN_PLACE_MARKERS)
+    """root (the folder above the tool's own folder) is a checkout or an extracted bundle, not
+    the installer app's."""
+    return not (root / PORTABLE_MARKER).exists() and any((root / name).exists() for name in IN_PLACE_MARKERS)
 
 
 def state_backup_dir() -> pathlib.Path:

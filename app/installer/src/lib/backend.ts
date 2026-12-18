@@ -85,7 +85,8 @@ export type Output =
 export type Reply = { id: string; value: string | boolean } | { id: string; cancel: true };
 
 export type PythonStatus =
-  | { status: 'found'; version: string }
+  /** `bundled`: the archive's own Python, nothing the computer must have. */
+  | { status: 'found'; version: string; bundled: boolean }
   | { status: 'missing' }
   | { status: 'too_old'; version: string };
 

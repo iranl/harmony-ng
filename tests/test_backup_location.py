@@ -129,6 +129,17 @@ class Layouts(unittest.TestCase):
         self.assert_all(got, root / "backups")
         self.assertFalse(self.state.exists())
 
+    def test_installer_app_archive_keeps_backups_out_of_it(self):
+        """The installer app's archive: both bundles marked (scripts/package_installer.py), the
+        remote one in remote/; every backup in the per-user folder, which outlives the download."""
+        root = self.base / "harmony-ng-installer-v4.0.0-linux-x64"
+        tools, setup = self.stage(root, ("deploy_hub.py", "VERSION", backup_location.PORTABLE_MARKER), tools_bin=True)
+        self.assert_all(self.probe(tools, setup, XDG_STATE_HOME=str(self.state)), self.state / "harmony-ng" / "backups")
+        remote_tools, remote_setup = self.stage(root / "remote", ("deploy_remote.py", backup_location.PORTABLE_MARKER),
+                                                tools_bin=False)
+        got = self.probe(remote_tools, remote_setup)
+        self.assert_all(got, self.home / ".local" / "state" / "harmony-ng" / "backups")
+
     def test_system_install_uses_xdg_state_home(self):
         tools, setup = self.stage(self.base / "usr" / "share" / "harmony-ng", (), tools_bin=True)
         got = self.probe(tools, setup, XDG_STATE_HOME=str(self.state))
@@ -177,6 +188,10 @@ class Helper(unittest.TestCase):
                 (root / marker).mkdir() if is_dir else (root / marker).write_text("")
                 self.assertTrue(backup_location.runs_in_place(root))
         self.assertFalse(backup_location.runs_in_place(pathlib.Path(tempfile.mkdtemp(dir=self.base))))
+        portable = pathlib.Path(tempfile.mkdtemp(dir=self.base))
+        for name in ("deploy_hub.py", backup_location.PORTABLE_MARKER):
+            (portable / name).write_text("")
+        self.assertFalse(backup_location.runs_in_place(portable))
 
     def test_option_reaches_child_tools_as_an_absolute_path(self):
         cwd = os.getcwd()

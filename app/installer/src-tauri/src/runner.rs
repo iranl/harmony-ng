@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::contract::{parse_line, Event, LineError, Reply, ReplyError, StepId, StepStatus};
-use crate::locate::{hide_console, Python};
+use crate::locate::{bundle_root, bundled_ssh, hide_console, path_with, Python};
 use crate::session::Session;
 
 /// What a run tells the UI. A run ends with exactly one of: a `result` event, a [`Output::Failure`]
@@ -80,6 +80,8 @@ pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub dir: Option<PathBuf>,
+    /// A folder put at the end of PATH: the bundle's OpenSSH ([`bundled_ssh`]).
+    pub path_end: Option<PathBuf>,
 }
 
 impl Launch {
@@ -101,6 +103,7 @@ impl Launch {
             program: python.program.clone(),
             args,
             dir: script.parent().map(Path::to_path_buf),
+            path_end: bundle_root(script).and_then(bundled_ssh),
         }
     }
 }
@@ -143,6 +146,12 @@ impl Installer for ProcessInstaller {
             .stderr(Stdio::piped());
         if let Some(dir) = &self.launch.dir {
             command.current_dir(dir);
+        }
+        if let Some(folder) = &self.launch.path_end {
+            command.env(
+                "PATH",
+                path_with(std::env::var_os("PATH").as_deref(), folder),
+            );
         }
         // Its own process group, so SIGINT reaches its ssh commands too; with --json it starts the
         // tools in a session of their own and forwards one SIGINT to the running one. SIGINT back
@@ -531,6 +540,20 @@ mod tests {
             ["-3", "-u", "/b/tools/install_hub.py", "--json"]
         );
         assert_eq!(launch.dir, Some(PathBuf::from("/b/tools")));
+        assert_eq!(launch.path_end, None);
+    }
+
+    #[test]
+    fn puts_the_bundled_ssh_at_the_end_of_path() {
+        let bundle = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(bundle.path().join("tools")).unwrap();
+        std::fs::create_dir(bundle.path().join(crate::locate::BUNDLED_SSH)).unwrap();
+        let script = bundle.path().join("tools/install_hub.py");
+        let launch = Launch::python(&python(), &script, &StartOptions::default());
+        assert_eq!(
+            launch.path_end,
+            Some(bundle.path().join(crate::locate::BUNDLED_SSH))
+        );
     }
 
     #[test]

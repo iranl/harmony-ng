@@ -4,6 +4,7 @@
 //! its events ([`contract`]), and the commands below hand them to the UI through a channel.
 //! [`remote`] opens the remote tools in a terminal window once the Hub is done.
 
+pub mod bundle_copy;
 pub mod contract;
 pub mod locate;
 pub mod remote;
@@ -18,9 +19,9 @@ use tauri::ipc::Channel;
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{Reply, ReplyError};
-use locate::{find_python, find_script, AppImage, PythonError, SCRIPT_ENV};
+use locate::{bundle_root, bundled_python, find_python, script_beside_app, PythonError};
 use remote::{
-    appimage_env, find_in_path, find_tool, release_folder, Opened, Os, RemoteTool, ToolCommand,
+    appimage_env, find_in_path, find_tool, with_path_end, Opened, Os, RemoteTool, ToolCommand,
 };
 use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode};
 
@@ -36,9 +37,31 @@ pub struct Setup {
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum PythonStatus {
-    Found { version: String },
+    /// `bundled`: the archive's own, which the start screen does not list as something to have.
+    Found {
+        version: String,
+        bundled: bool,
+    },
     Missing,
-    TooOld { version: String },
+    TooOld {
+        version: String,
+    },
+}
+
+impl PythonStatus {
+    /// What [`find_python`] found for `bundle`.
+    fn of(found: Result<locate::Python, PythonError>, bundle: Option<&Path>) -> Self {
+        match found {
+            Ok(python) => PythonStatus::Found {
+                version: version_text(python.version),
+                bundled: bundle.is_some_and(|bundle| python.program == bundled_python(bundle)),
+            },
+            Err(PythonError::Missing) => PythonStatus::Missing,
+            Err(PythonError::TooOld(version)) => PythonStatus::TooOld {
+                version: version_text(version),
+            },
+        }
+    }
 }
 
 /// A command's failure, with a code the UI translates.
@@ -112,7 +135,7 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
             path: script.display().to_string(),
         });
     }
-    let python = find_python()?;
+    let python = find_python(bundle_root(&script))?;
     Ok(Box::new(ProcessInstaller::new(Launch::python(
         &python, &script, options,
     ))))
@@ -121,26 +144,9 @@ fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installe
 // The Python lookup starts processes: off the main thread, as `start` and `quit`.
 #[tauri::command(async)]
 fn setup() -> Setup {
-    let script = std::env::var_os(SCRIPT_ENV).map(PathBuf::from).or_else(|| {
-        let file = std::env::var_os("APPIMAGE").map(PathBuf::from);
-        let mount = std::env::var_os("APPDIR").map(PathBuf::from);
-        let appimage = file
-            .as_deref()
-            .zip(mount.as_deref())
-            .map(|(file, mount)| AppImage { file, mount });
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| find_script(&exe, appimage))
-    });
-    let python = match find_python() {
-        Ok(python) => PythonStatus::Found {
-            version: version_text(python.version),
-        },
-        Err(PythonError::Missing) => PythonStatus::Missing,
-        Err(PythonError::TooOld(version)) => PythonStatus::TooOld {
-            version: version_text(version),
-        },
-    };
+    let script = script_beside_app();
+    let bundle = script.as_deref().and_then(bundle_root);
+    let python = PythonStatus::of(find_python(bundle), bundle);
     Setup {
         script,
         python,
@@ -206,15 +212,17 @@ fn open_remote_tool(
     let script_missing = |path: PathBuf| CommandError::ScriptMissing {
         path: path.display().to_string(),
     };
-    let release = release_folder(&hub_script).ok_or_else(|| script_missing(hub_script.clone()))?;
+    let release = bundle_root(&hub_script).ok_or_else(|| script_missing(hub_script.clone()))?;
     let script = find_tool(release, tool).map_err(script_missing)?;
-    let command = ToolCommand::new(&find_python()?, &script, release);
+    let command = ToolCommand::new(&find_python(Some(release))?, &script, release);
     let path = std::env::var_os("PATH");
     // Started from an AppImage: the terminal gets the system's libraries back.
     let appdir = std::env::var_os("APPIMAGE").and(std::env::var_os("APPDIR"));
     let env = appdir.map_or_else(Vec::new, |appdir| {
         appimage_env(Path::new(&appdir), &std::env::vars_os().collect::<Vec<_>>())
     });
+    // The Windows archive's OpenSSH, after the system's.
+    let env = with_path_end(env, path.as_deref(), command.path_end.as_deref());
     Ok(remote::open_tool(
         Os::CURRENT,
         &command,
@@ -339,6 +347,33 @@ mod tests {
         fn log(&self) -> Vec<String> {
             vec!["line".into()]
         }
+    }
+
+    #[test]
+    fn says_whether_the_python_is_the_bundles() {
+        let bundle = Path::new("/b");
+        let python = |program: PathBuf| {
+            Ok(locate::Python {
+                program,
+                args: Vec::new(),
+                version: (3, 13),
+            })
+        };
+        let status = |found| serde_json::to_value(PythonStatus::of(found, Some(bundle))).unwrap();
+        assert_eq!(
+            status(python(bundled_python(bundle))),
+            serde_json::json!({ "status": "found", "version": "3.13", "bundled": true })
+        );
+        assert_eq!(
+            status(python(PathBuf::from("/usr/bin/python3")))["bundled"],
+            false
+        );
+        let unbundled = PythonStatus::of(python(bundled_python(bundle)), None);
+        assert_eq!(serde_json::to_value(unbundled).unwrap()["bundled"], false);
+        assert_eq!(
+            status(Err(PythonError::TooOld((3, 12)))),
+            serde_json::json!({ "status": "too_old", "version": "3.12" })
+        );
     }
 
     #[test]

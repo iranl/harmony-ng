@@ -2,6 +2,39 @@
 
 This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`) on a stock Logitech Harmony Hub (Standard Model O-R0004 or Harmony Pro 2400).
 
+## The installer app
+
+The simplest way. Each release has the installer app, one download per system on the [**Releases Page**](https://github.com/iranl/harmony-ng/releases):
+
+| System | Download |
+| :--- | :--- |
+| Windows 10 and 11 (x64) | `harmony-ng-installer-v<version>-windows-x64.zip` |
+| macOS, Apple silicon | `harmony-ng-installer-v<version>-macos-arm64.zip` |
+| macOS, Intel | `harmony-ng-installer-v<version>-macos-x64.zip` |
+| Linux (x64) | `harmony-ng-installer-v<version>-linux-x64.tar.gz` |
+
+Unpack it and open the app. It brings what the tools need: Python 3.13, 7-Zip (for the Logitech icons of the deploy) and, in the Windows archive, the OpenSSH client (Microsoft's Win32-OpenSSH, a build it publishes as Preview; used only when Windows has none), with the Hub and remote files of the release; each in its own folder with its licence and a `SOURCE.txt`. Nothing is installed on the computer. It runs `tools/install_hub.py` (see [One command](#one-command)) and shows its steps, its questions and a debug log.
+
+What it still needs from the computer:
+
+- the hardware of section 1 (USB data cable, the Hub on your network);
+- macOS and Linux: the OpenSSH client (`ssh`, `scp`, `ssh-keygen`), part of both systems;
+- Internet access, to download the Logitech firmware the icons and a firmware update come from;
+- Linux: FUSE 2 for the AppImage, and the udev rule for USB, which needs root once (below);
+- Windows, remotes only: the USB network driver (`remote/drivers/windows/rndis/` in the archive, installed by `remote/tools/setup_remote_driver.ps1`), which needs administrator rights once.
+
+The app is not signed, so the system asks once before it opens it:
+
+- **Windows**: unpack the zip first (**Extract All**), then open `Harmony-NG-Installer.exe` in the unpacked folder. When SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. The window needs the WebView2 runtime, part of Windows 11 and of an up-to-date Windows 10.
+- **macOS**: double-click the zip to unpack it. The first time, Control-click (or right-click) **Harmony-NG Installer**, choose **Open**, then **Open** again. When macOS only offers **Done** or **Move to Trash** (macOS 15 and newer): click **Done**, open **System Settings**, **Privacy & Security**, click **Open Anyway** under the message about Harmony-NG Installer and confirm. Everything is inside the app: it can be moved, to **Applications** for example.
+- **Linux**: `tar -xzf harmony-ng-installer-v<version>-linux-x64.tar.gz`, then start `Harmony-NG-Installer.AppImage` in the unpacked folder (from the file manager or a terminal). For USB, install the udev rule once (in `tools/udev/` of that folder, see section 1): `sudo cp tools/udev/60-harmony.rules /etc/udev/rules.d/`, `sudo udevadm control --reload`, then connect the Hub again. An AppImage needs FUSE 2 (package `libfuse2`, `libfuse2t64` on Ubuntu 24.04); without it, start it with `./Harmony-NG-Installer.AppImage --appimage-extract-and-run`.
+
+On Windows and Linux the app finds its files beside it: keep it in the unpacked folder. On macOS it runs a copy of them in `~/Library/Application Support/org.harmony-ng.installer` (an app opened from a download may be read-only), where the icon archive and firmware downloads are written; a new version replaces that copy.
+
+**Backups.** The stock backup (the only way back to the Logitech firmware) and the other backups do not stay in the download: they go to `~/.local/state/harmony-ng/backups` in your home folder (`C:\Users\<you>\.local\state\harmony-ng\backups` on Windows; `$XDG_STATE_HOME/harmony-ng/backups` when that is set), the same folder for every download and version. Keep that folder; the command-line tools of the archive use it too (`--backup-dir` or `HNG_BACKUP_DIR` choose another). The release bundles for the command line keep `backups/` beside `tools/` as before.
+
+The command line below stays the reference: the same script, with all its options.
+
 ## One command
 
 With the prerequisites of section 1 in place, `tools/install_hub.py` runs the whole install from the release bundle or the repository:
@@ -30,7 +63,7 @@ The sections below are the same install step by step.
 - **Harmony Hub**: Standard Hub (Model O-R0004, USB `046D:C129`) or Harmony Pro 2400 (PoE/RJ45 Ethernet; Micro-USB port is power-only with no USB data).
 - **Micro-USB Cable**: Data-capable cable (not charge-only) for Standard Hub.
 - **Host PC**: Windows 10/11, macOS, or Linux.
-- **Python 3.13 or newer**: Installed on host PC (no external libraries needed; uses standard library). Ubuntu 24.04 and Debian 12 ship an older Python: there, install 3.13 from python.org or with `uv python install 3.13`.
+- **Python 3.13 or newer**: Installed on host PC (no external libraries needed; uses standard library). Not needed for [the installer app](#the-installer-app), which brings its own. Ubuntu 24.04 and Debian 12 ship an older Python: there, install 3.13 from python.org or with `uv python install 3.13`.
 - **OpenSSH client**: `ssh`, `scp` and `ssh-keygen` in the PATH. The tools run these programs.
 - **7-Zip** (`7z` or `7zz` in the PATH): only for the icon archive of the deploy (section 4).
 - **Linux only**: the kernel binds no driver to Logitech's Harmony USB IDs (046D:C110-C14F are ignored on purpose), so there is no `/dev/hidraw*` node; the tools open the USB device node `/dev/bus/usb/<bus>/<device>` directly. No package is needed, only read and write access to that node: run the USB tools with `sudo`, or install the udev rule [`tools/udev/60-harmony.rules`](../tools/udev/60-harmony.rules) (in the checkout and in `tools/udev/` of both release bundles): `sudo cp tools/udev/60-harmony.rules /etc/udev/rules.d/`, run `sudo udevadm control --reload` and connect the device again. A distribution package can install the same file in `/usr/lib/udev/rules.d/`. Its rule gives the user logged in at the desktop access:
@@ -50,6 +83,7 @@ The sections below are the same install step by step.
 ### Choose Your Installation Method
 
 #### Option A: Release Bundle (Recommended — No Compilation)
+The installer app's archive ([above](#the-installer-app)) holds these files too (on macOS inside the app, in `Contents/Resources/harmony-ng`), with a Python in `python/`. For the command line:
 1. Download the latest `harmony-hub-v*.zip` (Windows) or `harmony-hub-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases).
 2. Extract the archive into a folder on your computer.
 3. Open a terminal (PowerShell or Bash) in the extracted directory. All required binaries, scripts, modules, and deployment tools are pre-packaged and ready to run.

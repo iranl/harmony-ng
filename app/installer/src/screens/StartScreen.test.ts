@@ -65,6 +65,14 @@ describe('StartScreen', () => {
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
   });
 
+  it("does not list the archive's own Python as something to have", async () => {
+    await show({ ...READY, python: { status: 'found', version: '3.13', bundled: true } });
+    const needs = screen.getByRole('list', { name: 'What you need' });
+    expect(needs).toHaveTextContent('A USB data cable');
+    expect(needs).not.toHaveTextContent('Python');
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
+  });
+
   it('says when Python is missing or too old, and cannot start', async () => {
     await show({ ...READY, python: { status: 'missing' } });
     expect(

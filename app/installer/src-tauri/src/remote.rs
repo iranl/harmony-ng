@@ -13,7 +13,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::locate::Python;
+use crate::locate::{bundled_ssh, path_with, Python};
 
 /// The remote tools the window offers, in the order a stock remote needs them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -43,19 +43,6 @@ impl RemoteTool {
     }
 }
 
-/// The release folder: the one that holds `tools/` with `install_hub.py`, or the script's own
-/// folder when it is not in `tools/`. None for a bare file name, which names no folder.
-pub fn release_folder(hub_script: &Path) -> Option<&Path> {
-    let folder = hub_script
-        .parent()
-        .filter(|folder| !folder.as_os_str().is_empty())?;
-    if folder.file_name() == Some(OsStr::new("tools")) {
-        folder.parent()
-    } else {
-        Some(folder)
-    }
-}
-
 /// The tool in the release folder, or the first place it was looked for.
 pub fn find_tool(release: &Path, tool: RemoteTool) -> Result<PathBuf, PathBuf> {
     let names = tool.candidates();
@@ -66,7 +53,8 @@ pub fn find_tool(release: &Path, tool: RemoteTool) -> Result<PathBuf, PathBuf> {
         .ok_or_else(|| release.join(names[0]))
 }
 
-/// A tool to run: `python [python args] script` in `folder`.
+/// A tool to run: `python [python args] script` in `folder`, with `path_end` (the bundle's
+/// OpenSSH, [`bundled_ssh`]) at the end of PATH.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolCommand {
     pub folder: PathBuf,
@@ -74,15 +62,18 @@ pub struct ToolCommand {
     /// The interpreter's own arguments: `-3` for `py`.
     pub python_args: Vec<String>,
     pub script: PathBuf,
+    pub path_end: Option<PathBuf>,
 }
 
 impl ToolCommand {
+    /// The tool `script` of the bundle `folder`.
     pub fn new(python: &Python, script: &Path, folder: &Path) -> Self {
         ToolCommand {
             folder: folder.to_path_buf(),
             python: python.program.clone(),
             python_args: python.args.clone(),
             script: script.to_path_buf(),
+            path_end: bundled_ssh(folder),
         }
     }
 
@@ -242,11 +233,16 @@ pub fn manual_command(os: Os, command: &ToolCommand) -> String {
         Os::Windows => "cd /d",
         Os::MacOs | Os::Linux => "cd",
     };
-    format!(
-        "{cd} {}\n{}",
-        quote(command.folder.as_os_str()),
-        run.join(" ")
-    )
+    let mut lines = vec![format!("{cd} {}", quote(command.folder.as_os_str()))];
+    if let Some(folder) = &command.path_end {
+        let folder = folder.to_string_lossy();
+        lines.push(match os {
+            Os::Windows => format!("set \"PATH=%PATH%;{folder}\""),
+            Os::MacOs | Os::Linux => format!("PATH=\"$PATH\":{}", posix_quote(&folder)),
+        });
+    }
+    lines.push(run.join(" "));
+    lines.join("\n")
 }
 
 /// Quotes for a POSIX shell, when the text needs it.
@@ -337,6 +333,31 @@ pub fn appimage_env(appdir: &Path, vars: &[(OsString, OsString)]) -> Vec<EnvChan
         .collect()
 }
 
+/// `env` with `path_end` at the end of PATH: of the PATH `env` sets already (an AppImage's
+/// restored one), else of `path`, the app's. Nothing changes without `path_end`.
+pub fn with_path_end(
+    mut env: Vec<EnvChange>,
+    path: Option<&OsStr>,
+    path_end: Option<&Path>,
+) -> Vec<EnvChange> {
+    let Some(folder) = path_end else {
+        return env;
+    };
+    let is_path = |change: &EnvChange| match change {
+        EnvChange::Set(name, _) | EnvChange::Remove(name) => name == "PATH",
+    };
+    let base = match env.iter().position(is_path).map(|at| env.remove(at)) {
+        Some(EnvChange::Set(_, value)) => Some(value),
+        Some(EnvChange::Remove(_)) => None,
+        None => path.map(OsStr::to_os_string),
+    };
+    env.push(EnvChange::Set(
+        "PATH".into(),
+        path_with(base.as_deref(), folder),
+    ));
+    env
+}
+
 /// Opens the terminal window, with `env` applied to what it inherits from the app.
 pub fn open(launch: &TerminalLaunch, env: &[EnvChange]) -> io::Result<()> {
     let mut command = Command::new(&launch.program);
@@ -422,6 +443,7 @@ mod tests {
             python: PathBuf::from("/py/python3"),
             python_args: Vec::new(),
             script: PathBuf::from(SCRIPT),
+            path_end: None,
         }
     }
 
@@ -429,15 +451,6 @@ mod tests {
 
     fn none(_: &str) -> Option<PathBuf> {
         None
-    }
-
-    #[test]
-    fn finds_the_release_folder_from_install_hub() {
-        let bundle = Path::new("/b/tools/install_hub.py");
-        assert_eq!(release_folder(bundle), Some(Path::new("/b")));
-        let beside = Path::new("/b/install_hub.py");
-        assert_eq!(release_folder(beside), Some(Path::new("/b")));
-        assert_eq!(release_folder(Path::new("install_hub.py")), None);
     }
 
     #[test]
@@ -605,6 +618,7 @@ mod tests {
             python: PathBuf::from("/usr/bin/python3"),
             python_args: Vec::new(),
             script: PathBuf::from("/home/me/Harmony NG/it's/setup_remote.py"),
+            path_end: None,
         };
         assert_eq!(
             manual_command(Os::Linux, &tool),
@@ -615,6 +629,7 @@ mod tests {
             python: PathBuf::from("py"),
             python_args: vec!["-3".into()],
             script: PathBuf::from(r"C:\Users\me\Harmony NG\remote\setup_remote.py"),
+            path_end: None,
         };
         assert_eq!(
             manual_command(Os::Windows, &tool),
@@ -623,6 +638,88 @@ mod tests {
         assert_eq!(posix_quote(""), "''");
         assert_eq!(posix_quote("$(rm -rf ~)"), "'$(rm -rf ~)'");
         assert_eq!(windows_quote("a&b"), "\"a&b\"");
+    }
+
+    #[test]
+    fn a_bundle_with_openssh_gives_it_to_the_tool() {
+        let bundle = tempfile::tempdir().unwrap();
+        let python = Python {
+            program: "py".into(),
+            args: Vec::new(),
+            version: (3, 13),
+        };
+        let script = bundle.path().join("remote/deploy_remote.py");
+        assert_eq!(
+            ToolCommand::new(&python, &script, bundle.path()).path_end,
+            None
+        );
+        fs::create_dir(bundle.path().join(crate::locate::BUNDLED_SSH)).unwrap();
+        assert_eq!(
+            ToolCommand::new(&python, &script, bundle.path()).path_end,
+            Some(bundle.path().join(crate::locate::BUNDLED_SSH))
+        );
+    }
+
+    #[test]
+    fn the_manual_command_puts_the_bundled_ssh_in_path() {
+        let tool = ToolCommand {
+            folder: PathBuf::from(r"C:\Users\me\hng"),
+            python: PathBuf::from(r"C:\Users\me\hng\python\python.exe"),
+            python_args: Vec::new(),
+            script: PathBuf::from(r"C:\Users\me\hng\remote\deploy_remote.py"),
+            path_end: Some(PathBuf::from(r"C:\Users\me\hng\openssh")),
+        };
+        assert_eq!(
+            manual_command(Os::Windows, &tool)
+                .lines()
+                .collect::<Vec<_>>(),
+            [
+                r"cd /d C:\Users\me\hng",
+                r#"set "PATH=%PATH%;C:\Users\me\hng\openssh""#,
+                r"C:\Users\me\hng\python\python.exe C:\Users\me\hng\remote\deploy_remote.py",
+            ]
+        );
+        let tool = ToolCommand {
+            path_end: Some(PathBuf::from("/b c/openssh")),
+            ..command()
+        };
+        assert_eq!(
+            manual_command(Os::Linux, &tool).lines().nth(1),
+            Some(r#"PATH="$PATH":'/b c/openssh'"#)
+        );
+    }
+
+    #[test]
+    fn the_terminal_gets_the_bundled_ssh_last_in_path() {
+        let ssh = PathBuf::from("/b/openssh");
+        let path = std::env::join_paths([Path::new("/usr/bin")]).unwrap();
+        let want = std::env::join_paths([Path::new("/usr/bin"), &ssh]).unwrap();
+        // From the app's PATH.
+        assert_eq!(
+            with_path_end(Vec::new(), Some(&path), Some(&ssh)),
+            [EnvChange::Set("PATH".into(), want.clone())]
+        );
+        // From the PATH an AppImage's restore sets; other changes kept.
+        let other = EnvChange::Remove("GTK_PATH".into());
+        let restored = vec![other.clone(), EnvChange::Set("PATH".into(), path.clone())];
+        assert_eq!(
+            with_path_end(restored, Some(OsStr::new("/appimage/usr/bin")), Some(&ssh)),
+            [other.clone(), EnvChange::Set("PATH".into(), want)]
+        );
+        // A PATH the restore removes: the bundle's folder alone.
+        assert_eq!(
+            with_path_end(
+                vec![EnvChange::Remove("PATH".into())],
+                Some(&path),
+                Some(&ssh)
+            ),
+            [EnvChange::Set("PATH".into(), ssh.clone().into_os_string())]
+        );
+        // No bundled OpenSSH: nothing changes.
+        assert_eq!(
+            with_path_end(vec![other.clone()], Some(&path), None),
+            [other]
+        );
     }
 
     #[test]

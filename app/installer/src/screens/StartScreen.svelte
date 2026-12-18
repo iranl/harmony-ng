@@ -51,7 +51,8 @@
   <ListRow title={ti('start.need_link')} />
   <ListRow title={ti('start.need_wifi')} />
   <ListRow title={ti('start.need_power')} />
-  {#if python?.status === 'found'}
+  <!-- The archive's own Python is nothing to have on the computer -->
+  {#if python?.status === 'found' && !python.bundled}
     <ListRow title={ti('start.python', { version: python.version })} />
   {/if}
 </ListGroup>

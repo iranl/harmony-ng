@@ -3,7 +3,7 @@ import type { Backend, Output, Setup, StartOptions, StepEvent } from '../lib/bac
 
 export const READY: Setup = {
   script: '/bundle/tools/install_hub.py',
-  python: { status: 'found', version: '3.13' },
+  python: { status: 'found', version: '3.13', bundled: false },
   stop_mode: 'graceful',
 };
 
