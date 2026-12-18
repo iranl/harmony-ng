@@ -1,5 +1,6 @@
 //! The events of `install_hub.py --json`, contract version 1 (docs/INSTALL_HUB_EVENTS.md, with
-//! its additions: debug lines with a source, and Linux 6.18 before the deploy).
+//! its additions: debug lines with a source, Linux 6.18 before the deploy, and the Hubs on the
+//! network of `--discover`).
 //!
 //! With `--json` the installer writes one JSON object per line on stdout; every object has
 //! `"v": 1` and a `"type"`. The app answers a prompt with one JSON line on stdin. These types are
@@ -71,6 +72,9 @@ pub struct Choice {
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The params of `key`: a Hub found on the network names its name and address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,7 +106,8 @@ pub enum LogLevel {
     Error,
 }
 
-/// Where a log line comes from: a tool's own output, a USB, SSH or HTTP request, a Hub reply.
+/// Where a log line comes from: a tool's own output, a USB, SSH or HTTP request, the mDNS and SSDP
+/// questions to the network (`lan`), a Hub reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogSource {
@@ -111,6 +116,7 @@ pub enum LogSource {
     Ssh,
     Hub,
     Http,
+    Lan,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +173,29 @@ pub struct ResultEvent {
     pub error: Option<Box<ResultError>>,
 }
 
+/// What a Hub found on the network runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HubKind {
+    /// Harmony-NG, found over mDNS: it is updated over the network.
+    Ng,
+    /// The stock firmware, found over SSDP: it is installed at its address.
+    Stock,
+}
+
+/// A Hub that answered on the network (`install_hub.py --discover`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubEvent {
+    pub kind: HubKind,
+    /// Its IPv4 address, which the run that installs it is given.
+    pub address: String,
+    /// The name it gives, as it gives it (shown as text, never as markup).
+    pub name: String,
+    /// Its firmware version, when it gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
 /// One line of the installer's stdout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -175,6 +204,7 @@ pub enum Event {
     Prompt(PromptEvent),
     Log(LogEvent),
     Result(ResultEvent),
+    Hub(HubEvent),
 }
 
 /// Why a line of stdout was refused.
@@ -334,6 +364,7 @@ mod tests {
                 value: "usb".into(),
                 label: "USB".into(),
                 key: None,
+                params: None,
             }],
             default: None,
         }
@@ -398,6 +429,25 @@ mod tests {
         };
         assert_eq!(result.hub.unwrap().web_ui.as_deref(), Some("http://h/app/"));
         assert_eq!(result.backup.as_deref(), Some("/b"));
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"hub","kind":"ng","address":"192.0.2.10","name":"Den","version":"4.1.0"}"#)
+                .unwrap(),
+            Event::Hub(HubEvent {
+                kind: HubKind::Ng,
+                address: "192.0.2.10".into(),
+                name: "Den".into(),
+                version: Some("4.1.0".into()),
+            })
+        );
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"debug","source":"lan","message":"mDNS"}"#)
+                .unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Debug,
+                source: Some(LogSource::Lan),
+                message: "mDNS".into()
+            })
+        );
     }
 
     /// The keys and params the window translates by reach it as they came, nested params included;
@@ -407,6 +457,8 @@ mod tests {
         for line in [
             r#"{"v":1,"type":"step","id":"root","status":"done","message":"Root SSH works at h","key":"root.done","params":{"ip":"h"}}"#,
             r#"{"v":1,"type":"prompt","id":"method","kind":"choice","label":"How?","key":"prompt.method","choices":[{"value":"usb","label":"USB","key":"prompt.method_usb"}]}"#,
+            r#"{"v":1,"type":"prompt","id":"method","kind":"choice","label":"How?","key":"prompt.method","choices":[{"value":"hub:h","label":"Update D at h","key":"prompt.method_update","params":{"name":"D","address":"h"}}],"default":"hub:h"}"#,
+            r#"{"v":1,"type":"hub","kind":"stock","address":"h","name":"Harmony Hub"}"#,
             r#"{"v":1,"type":"result","status":"cancelled","error":{"step":"deploy","code":"cancelled","message":"m","hint":"h","key":"error.cancelled_stop","params":{"stop":{"key":"stop.timeout","params":{"tool":"deploy_hub.py","seconds":60}}},"hint_key":"hint.resume"}}"#,
         ] {
             let event = parse_line(line).unwrap();
@@ -454,6 +506,9 @@ mod tests {
             r#"{"v":1,"type":"result","status":"ok"}"#,
             r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,
             r#"{"v":1,"type":"log","level":"debug","source":"serial","message":"m"}"#,
+            r#"{"v":1,"type":"hub","kind":"pro","address":"h","name":"n"}"#,
+            r#"{"v":1,"type":"hub","kind":"ng","name":"n"}"#,
+            r#"{"v":1,"type":"hub","kind":"ng","address":"h"}"#,
         ] {
             assert!(
                 matches!(parse_line(line), Err(LineError::Invalid(_))),

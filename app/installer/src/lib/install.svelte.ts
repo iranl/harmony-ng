@@ -8,6 +8,7 @@ import {
   type Backend,
   type CommandError,
   type FailureCode,
+  type FoundHub,
   type LogEvent,
   type Output,
   type PromptEvent,
@@ -110,6 +111,10 @@ export class Install {
   stoppingAtOnce = $state(false);
   /** The installer's log lines of the current run, oldest first. */
   log = $state.raw<LogEntry[]>([]);
+  /** The Hubs the last search of the network found; null before one has ended. */
+  hubs = $state.raw<FoundHub[] | null>(null);
+  /** A search of the network is under way. */
+  searching = $state(false);
   /** What the open "Stop the install?" dialog does when confirmed. */
   #stopAction: StopAction | null = null;
   /**
@@ -118,6 +123,8 @@ export class Install {
    */
   #hubAddress = $state<string | null>(null);
   #nextLogId = 0;
+  /** The latest search: an earlier one that ends after it is not shown. */
+  #search = 0;
 
   readonly running = $derived(this.screen === 'run');
   readonly writingHub = $derived(
@@ -153,6 +160,7 @@ export class Install {
   async load(): Promise<void> {
     this.setup = await this.#backend.setup();
     this.script ??= this.setup.script;
+    void this.discover();
   }
 
   async chooseScript(): Promise<void> {
@@ -160,14 +168,35 @@ export class Install {
     if (path !== null) {
       this.script = path;
       this.scriptPicked = true;
+      void this.discover();
     }
   }
 
   /**
-   * Starts a run, or runs again after a failure. The address an earlier result named is given to
-   * the installer, which inspects the Hub there and skips what is done if it answers.
+   * Looks for the Hubs on the network with the script, which needs Python: the start screen offers
+   * each one. A search that fails finds none, and the install starts as before (USB, or an address).
    */
-  async start(): Promise<void> {
+  async discover(): Promise<void> {
+    if (this.script === null || this.setup?.python.status !== 'found') return;
+    const search = ++this.#search;
+    this.searching = true;
+    let hubs: FoundHub[] = [];
+    try {
+      hubs = await this.#backend.discover(this.script);
+    } catch {
+      // Nothing to show: the search is a shortcut, the usual ways to start stay.
+    }
+    if (search !== this.#search) return;
+    this.hubs = hubs;
+    this.searching = false;
+  }
+
+  /**
+   * Starts a run, or runs again after a failure. The installer is given `hubIp`: a Hub found on the
+   * network, else the address an earlier result named. It inspects the Hub there and skips what is
+   * done if it answers.
+   */
+  async start(hubIp: string | null = this.#hubAddress): Promise<void> {
     if (!this.canStart || this.script === null) return;
     this.starting = true;
     this.startError = null;
@@ -181,7 +210,7 @@ export class Install {
     this.stopping = null;
     this.screen = 'run';
     try {
-      const options = { hubIp: this.#hubAddress, startFresh: this.startFresh };
+      const options = { hubIp, startFresh: this.startFresh };
       await this.#backend.start(this.script, options, (output) => this.receive(output));
     } catch (error) {
       this.startError = actionError(error);

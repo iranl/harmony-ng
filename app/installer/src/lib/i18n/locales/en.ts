@@ -28,6 +28,18 @@ const en = {
     fresh_hint:
       'Leaves the previous owner’s Logitech setup out of Harmony-NG. Choose it before the first install: it cannot be undone from this app.',
     stopped: 'The install was stopped.',
+    network: 'Hubs on your network',
+    searching: 'Looking for Hubs on your network…',
+    none_found: 'No Hub answered on your network.',
+    search_again: 'Search again',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Original firmware · {address}',
+    hub_stock_version: 'Original firmware {version} · {address}',
+    update: 'Update over the network',
+    update_hub: 'Update {name} over the network',
+    install: 'Install',
+    install_hub: 'Install Harmony-NG on {name}',
   },
   steps: {
     label: 'Install steps',
@@ -162,6 +174,7 @@ const en = {
       ssh_rooted: 'The Hub at {ip} answers over SSH (original firmware, already open)',
       lan: 'Hub on the network at {ip} (not open yet)',
       usb: 'Hub on USB',
+      searching: 'Looking for Hubs on the network',
     },
     wifi: {
       rooted: 'The Hub is already open',
@@ -222,6 +235,8 @@ const en = {
         '{file} was not found. Build it now (about 1,350 device and activity icons, from a remote backup on this computer when there is one, else from Logitech’s remote firmware)?',
       fallback_wifi_ssid: 'Fallback Wi-Fi network name (leave it empty to skip, for Ethernet only)',
       fallback_wifi_password: 'Fallback Wi-Fi password (empty for an open network)',
+      method_update: 'Update {name} at {address} over the network (Harmony-NG)',
+      method_install: 'Install on {name} at {address} (original firmware)',
     },
     error: {
       host_key_changed: 'The SSH host key of {ip} changed.',
@@ -248,6 +263,8 @@ const en = {
       interrupted: 'Interrupted.',
       interrupted_stop: 'Interrupted: {stop}.',
       interrupted_step: 'Interrupted',
+      ng_no_ssh:
+        '{name} at {ip} runs Harmony-NG, but root does not log in over SSH from this computer.',
     },
     hint: {
       host_key_changed:
@@ -269,6 +286,8 @@ const en = {
       no_ssh_client:
         'Install the OpenSSH client (Windows: Settings > Optional features > OpenSSH Client), then run the install again.',
       known_hosts: 'Fix the owner of the file it names.',
+      ng_no_ssh:
+        'Run the install on the computer that installed Harmony-NG on this Hub: it has the Hub’s SSH key.',
     },
     stop: {
       killed: '{tool} was ended in the middle of its step',

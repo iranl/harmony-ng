@@ -1,4 +1,5 @@
-import { fakeBackend, READY, step } from '../test/fake-backend';
+import type { FoundHub } from './backend';
+import { fakeBackend, LIVING_ROOM, READY, STOCK_HUB, step } from '../test/fake-backend';
 import { Install, LOG_LINES } from './install.svelte';
 
 async function started(backend = fakeBackend()): Promise<Install> {
@@ -36,6 +37,66 @@ describe('Install', () => {
     expect(install.canStart).toBe(false);
     await install.start();
     expect(tooOld.start).not.toHaveBeenCalled();
+  });
+
+  it('looks for the Hubs on the network once it has the script and Python', async () => {
+    const backend = fakeBackend(READY, [LIVING_ROOM, STOCK_HUB]);
+    const install = new Install(backend);
+    expect(install.hubs).toBeNull();
+    await install.load();
+    await vi.waitFor(() => expect(install.hubs).toEqual([LIVING_ROOM, STOCK_HUB]));
+    expect(install.searching).toBe(false);
+    expect(backend.discover).toHaveBeenCalledExactlyOnceWith(READY.script);
+
+    const noScript = fakeBackend({ ...READY, script: null });
+    const picked = new Install(noScript);
+    await picked.load();
+    expect(noScript.discover).not.toHaveBeenCalled();
+    await picked.chooseScript();
+    expect(noScript.discover).toHaveBeenCalledExactlyOnceWith('/picked/install_hub.py');
+
+    const noPython = fakeBackend({ ...READY, python: { status: 'missing' } });
+    await new Install(noPython).load();
+    expect(noPython.discover).not.toHaveBeenCalled();
+  });
+
+  it('finds no Hub when the search fails, so the install starts as before', async () => {
+    const backend = fakeBackend();
+    backend.discover.mockRejectedValueOnce({ code: 'spawn', detail: 'no Python' });
+    const install = new Install(backend);
+    await install.load();
+    await vi.waitFor(() => expect(install.hubs).toEqual([]));
+    expect(install.searching).toBe(false);
+    expect(install.canStart).toBe(true);
+  });
+
+  it('shows the latest search, not an earlier one that ends after it', async () => {
+    const backend = fakeBackend();
+    const ends: ((hubs: FoundHub[]) => void)[] = [];
+    backend.discover.mockImplementation(() => new Promise((resolve) => ends.push(resolve)));
+    const install = new Install(backend);
+    await install.load();
+    expect(install.searching).toBe(true);
+    void install.discover();
+    ends[1]([STOCK_HUB]);
+    await vi.waitFor(() => expect(install.hubs).toEqual([STOCK_HUB]));
+    expect(install.searching).toBe(false);
+    ends[0]([LIVING_ROOM]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(install.hubs).toEqual([STOCK_HUB]);
+  });
+
+  it('starts at the address of a Hub found on the network', async () => {
+    const backend = fakeBackend();
+    const install = new Install(backend);
+    await install.load();
+    await install.start(LIVING_ROOM.address);
+    expect(backend.start).toHaveBeenCalledWith(
+      READY.script,
+      { hubIp: LIVING_ROOM.address, startFresh: false },
+      expect.any(Function),
+    );
   });
 
   it('keeps the picked script when the user closes the dialog', async () => {

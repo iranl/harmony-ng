@@ -25,6 +25,18 @@ const fr: InstallerCatalog = {
     fresh_hint:
       'Laisse hors de Harmony-NG la configuration Logitech de l’ancien propriétaire. À choisir avant la première installation : impossible de revenir en arrière depuis cette application.',
     stopped: 'L’installation a été arrêtée.',
+    network: 'Hubs sur votre réseau',
+    searching: 'Recherche des Hubs sur votre réseau…',
+    none_found: 'Aucun Hub n’a répondu sur votre réseau.',
+    search_again: 'Chercher à nouveau',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Firmware d’origine · {address}',
+    hub_stock_version: 'Firmware d’origine {version} · {address}',
+    update: 'Mettre à jour par le réseau',
+    update_hub: 'Mettre à jour {name} par le réseau',
+    install: 'Installer',
+    install_hub: 'Installer Harmony-NG sur {name}',
   },
   steps: {
     label: 'Étapes de l’installation',
@@ -161,6 +173,7 @@ const fr: InstallerCatalog = {
       ssh_rooted: 'Le Hub à {ip} répond en SSH (firmware d’origine, déjà ouvert)',
       lan: 'Hub sur le réseau à {ip} (pas encore ouvert)',
       usb: 'Hub en USB',
+      searching: 'Recherche des Hubs sur le réseau',
     },
     wifi: {
       rooted: 'Le Hub est déjà ouvert',
@@ -223,6 +236,8 @@ const fr: InstallerCatalog = {
       fallback_wifi_ssid:
         'Nom du réseau Wi-Fi de secours (laisser vide pour passer, Ethernet seulement)',
       fallback_wifi_password: 'Mot de passe Wi-Fi de secours (vide pour un réseau ouvert)',
+      method_update: 'Mettre à jour {name} à {address} par le réseau (Harmony-NG)',
+      method_install: 'Installer sur {name} à {address} (firmware d’origine)',
     },
     error: {
       host_key_changed: 'La clé d’hôte SSH de {ip} a changé.',
@@ -251,6 +266,8 @@ const fr: InstallerCatalog = {
       interrupted: 'Interrompu.',
       interrupted_stop: 'Interrompu : {stop}.',
       interrupted_step: 'Interrompu',
+      ng_no_ssh:
+        '{name} à {ip} a Harmony-NG, mais root ne se connecte pas en SSH depuis cet ordinateur.',
     },
     hint: {
       host_key_changed:
@@ -275,6 +292,8 @@ const fr: InstallerCatalog = {
       no_ssh_client:
         'Installez le client OpenSSH (Windows : Paramètres > Fonctionnalités facultatives > Client OpenSSH), puis relancez l’installation.',
       known_hosts: 'Corrigez le propriétaire du fichier indiqué.',
+      ng_no_ssh:
+        'Lancez l’installation sur l’ordinateur qui a installé Harmony-NG sur ce Hub : il a la clé SSH du Hub.',
     },
     stop: {
       killed: '{tool} a été arrêté net au milieu de son étape',

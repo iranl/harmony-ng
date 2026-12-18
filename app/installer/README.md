@@ -96,7 +96,12 @@ Scenarios: `ok`, `fail_root`, `cancel_wifi`, `resume`, `invalid_line`, `unknown_
 `interrupted` (ends with its own `cancelled` result on SIGINT), `deaf` (ignores SIGINT),
 `bad_line_in_deploy`, `deaf_bad_line` (a refused line from a script that ignores SIGINT), `kernel6_slow_stop` and
 `deploy_slow_stop` (a stopped tool that takes a while to end its step), `prompt_misses_sigint` (a SIGINT
-that lands while the script waits for an answer).
+that lands while the script waits for an answer), `network_choice` (the Hubs on the network offered
+at the method prompt), `ng_no_ssh` (a Harmony-NG Hub root does not log in to).
+
+The start screen lists the Hubs `--discover` names: `FAKE_INSTALL_HUB_DISCOVERY` picks them, `none`
+(the default), `ng`, `stock`, `several`, `no_version`, `bad_lines` (lines that are not `hub` events
+first) or `hang` (never ends: the app stops it after 15 s).
 `tests/recorded/` holds lines the real `install_hub.py --json` wrote, with no network and no Hub on
 USB (for `lan-cancelled-in-root.jsonl`, a SIGINT while a sleeping stand-in replaced the root tool);
 the contract tests read them.
