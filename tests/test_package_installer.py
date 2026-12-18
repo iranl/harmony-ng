@@ -80,6 +80,13 @@ class Case(unittest.TestCase):
         for name in ("tools/install_hub.py", "remote/deploy_remote.py"):
             (self.payload / name).parent.mkdir(parents=True, exist_ok=True)
             (self.payload / name).write_text(f"import sys\nprint('usage: {name}')\n", encoding="utf-8")
+        # backup_folder() as the tools have it: in the archive unless FAKE_BACKUPS names another folder
+        backups = ("import os, pathlib\n"
+                   "def backup_folder():\n"
+                   "    return os.environ.get('FAKE_BACKUPS') or pathlib.Path(__file__).parent / 'backups'\n")
+        for name in ("tools/root_hub_usb.py", "remote/tools/setup_remote.py"):
+            (self.payload / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.payload / name).write_text(backups, encoding="utf-8")
         (self.payload / "bin").mkdir()
         (self.payload / "bin" / "hub_daemon").write_bytes(b"mips")
         self.out = self.tmp / "out"
@@ -227,9 +234,25 @@ class PackAndCheck(Case):
 
     def test_check_starts_both_scripts(self):
         archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
-        with contextlib.redirect_stdout(io.StringIO()) as out:
+        home = self.tmp / "home" / ".local" / "state" / "harmony-ng" / "backups"
+        with mock.patch.dict(os.environ, {"FAKE_BACKUPS": str(home)}), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
             pi.check(archive, LINUX)
         self.assertIn("remote/deploy_remote.py starts with python/bin/python3", out.getvalue())
+        self.assertIn(f"remote/tools/setup_remote.py keeps its backups in {home}", out.getvalue())
+
+    def test_check_fails_when_backups_stay_in_the_archive(self):
+        archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            pi.check(archive, LINUX)
+        self.assertIn("tools/root_hub_usb.py keeps its backups in the archive", str(cm.exception))
+
+    def test_check_needs_a_hub_and_a_remote_tool(self):
+        (self.payload / "remote" / "tools" / "setup_remote.py").unlink()
+        archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            pi.check(archive, LINUX)
+        self.assertIn("expected a Hub and a remote tool", str(cm.exception))
 
     def test_check_fails_when_a_script_does_not_start(self):
         (self.payload / "remote" / "deploy_remote.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
@@ -249,7 +272,8 @@ class PackAndCheck(Case):
     def test_macos_zip_and_check(self):
         archive = pi.pack(self.bundle_with_real_python(MACOS), MACOS)
         self.assertEqual(archive.name, "harmony-ng-installer-v9.8.7-macos-arm64.zip")
-        with contextlib.redirect_stdout(io.StringIO()) as out:
+        with mock.patch.dict(os.environ, {"FAKE_BACKUPS": str(self.tmp / "backups")}), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
             pi.check(archive, MACOS)
         self.assertIn("Contents/Resources/harmony-ng/python/bin/python3", out.getvalue())
 

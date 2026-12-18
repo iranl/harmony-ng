@@ -236,8 +236,35 @@ def bundled_python(bundle: pathlib.Path, target: Target) -> pathlib.Path:
 LATE_IMPORTS = "import ssl, ctypes, hashlib, tarfile, zipfile, urllib.request, xml.etree.ElementTree, concurrent.futures"
 
 
+# The backups folder of a Hub tool and of a remote tool, as each computes it from where it is
+BACKUP_PROBE = "import sys; sys.path.insert(0, sys.argv[1]); print(__import__(sys.argv[2]).backup_folder())"
+BACKUP_TOOLS = ("tools/root_hub_usb.py", "remote/tools/setup_remote.py", "remote/setup_remote.py")
+
+
+def run(python: pathlib.Path, args: list[str], cwd: pathlib.Path, what: str) -> str:
+    """The output of python with args; an error naming what failed."""
+    res = subprocess.run([str(python), "-I", *args], cwd=cwd, capture_output=True, text=True, timeout=120)
+    if res.returncode:
+        raise SystemExit(f"Error: {what} failed with the bundled Python ({res.returncode}):\n{res.stderr}")
+    return res.stdout
+
+
+def check_backups(python: pathlib.Path, bundle: pathlib.Path, top: pathlib.Path) -> None:
+    """The tools keep their backups out of the unpacked archive (the PORTABLE markers)."""
+    tools = [bundle / name for name in BACKUP_TOOLS if (bundle / name).is_file()]
+    if len(tools) != 2:
+        raise SystemExit(f"Error: expected a Hub and a remote tool with backups, found {tools}")
+    for tool in tools:
+        folder = pathlib.Path(run(python, ["-c", BACKUP_PROBE, str(tool.parent), tool.stem], bundle,
+                                  f"{tool.name}'s backup folder").strip())
+        if folder.resolve().is_relative_to(top.resolve()):
+            raise SystemExit(f"Error: {tool.relative_to(bundle)} keeps its backups in the archive: {folder}")
+        print(f"[+] {tool.relative_to(bundle)} keeps its backups in {folder}")
+
+
 def check(archive: pathlib.Path, target: Target) -> None:
-    """Unpack archive and start both scripts with its Python: they find their files there."""
+    """Unpack archive and start both scripts with its Python: they find their files there, and keep
+    their backups elsewhere."""
     with tempfile.TemporaryDirectory() as tmp:
         top = unpack(archive, target, pathlib.Path(tmp))
         apps = list(top.glob("*.app")) if target.macos else [top / target.app_name]
@@ -245,15 +272,12 @@ def check(archive: pathlib.Path, target: Target) -> None:
             raise SystemExit(f"Error: {archive} holds no app")
         bundle = bundle_dir(top, target, apps[0])
         python = bundled_python(bundle, target)
-        res = subprocess.run([str(python), "-I", "-c", LATE_IMPORTS], capture_output=True, text=True, timeout=120)
-        if res.returncode:
-            raise SystemExit(f"Error: the bundled Python lacks a module the tools use:\n{res.stderr}")
+        run(python, ["-c", LATE_IMPORTS], bundle, "importing the modules the tools use")
         for script in ("tools/install_hub.py", "remote/deploy_remote.py"):
-            res = subprocess.run([str(python), "-I", str(bundle / script), "--help"], cwd=bundle,
-                                 capture_output=True, text=True, timeout=120)
-            if res.returncode or "usage:" not in res.stdout:
-                raise SystemExit(f"Error: {script} --help failed with the bundled Python ({res.returncode}):\n{res.stderr}")
+            if "usage:" not in run(python, [str(bundle / script), "--help"], bundle, f"{script} --help"):
+                raise SystemExit(f"Error: {script} --help printed no usage")
             print(f"[+] {script} starts with {python.relative_to(top)}")
+        check_backups(python, bundle, top)
 
 
 def main() -> int:
