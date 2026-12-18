@@ -602,6 +602,14 @@ int main(void) {
     wave_add_segment(&sb2, &SAMSUNG16, 16, 0x0CF0);
     wave_add_segment(&sb2, &SAMSUNG20, 20, 0x0AE51);
     check("G:Samsung 16 and 20 Bit:()(0x0CF0_1x0AE51)():3", 38000, &sb2, NULL);
+    /* Several tokens in one group: every pair is played, in keycode order (the hand-written
+     * encoder sent the first pair alone) */
+    wave_t sb3 = { { 0 }, 0 };
+    wave_add_segment(&sb3, &SAMSUNG16, 16, 0x0CF0);
+    wave_add_segment(&sb3, &SAMSUNG20, 20, 0x00EF1);
+    wave_add_segment(&sb3, &SAMSUNG16, 16, 0x0CF0);
+    wave_add_segment(&sb3, &SAMSUNG20, 20, 0x0AE51);
+    check("G:Samsung 16 and 20 Bit:()(0x0CF0_1x00EF1_0x0CF0_1x0AE51)():3", 38000, &sb3, NULL);
 
     /* Xbox Series X PowerOff: one NEC-style frame, then the repeat code */
     wave_t xs = { { 0 }, 0 }, xr = { { 0 }, 0 };

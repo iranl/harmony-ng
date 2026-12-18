@@ -382,10 +382,12 @@ static int proto_def_has_toggle(const ir_proto_def_t *p) {
 static int is_hand_protocol(const char *proto) {
     /* Sharp 15 Bit 2, Roku 32 Bit 1, Philips RC5Ex and SIRC other than 12/15/20 bits go to the
      * table: it matches the archive's rendering for them, the hand encoders did not (and RC5Ex
-     * gets its toggle bit there) */
+     * gets its toggle bit there). Toshiba 32 Bit and Samsung 16 and 20 Bit go there too: the
+     * table plays every token of a group, as stock does ("(0x77E1C080_Repeat_Repeat...)", two
+     * "0x.._1x.." pairs), where their hand encoders sent the first one alone */
     static const char *const names[] = {
-        "Sharp 48 Bit 2", "GoVideoO1 32 Bit", "Saitek 11 Bit", "Samsung 16 and 20 Bit",
-        "Cambridge 32 Bit Dual", "Philips RC5 13 Bit Toggle",
+        "Sharp 48 Bit 2", "GoVideoO1 32 Bit", "Saitek 11 Bit", "Cambridge 32 Bit Dual",
+        "Philips RC5 13 Bit Toggle",
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         if (strcasecmp(proto, names[i]) == 0) return 1;
@@ -955,28 +957,6 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
             timings_add(timings, &timing_count, 1, ((val >> b) & 1) ? 1200 : 600);
         }
         timings_pad_to(timings, &timing_count, 0, 45000);
-    } else if (strstr(proto, "Samsung 16 and 20 Bit")) {
-        /* Samsung soundbars ("0x<16 bits>_1x<20 bits>"): a 16-bit segment with a header,
-         * then a 20-bit segment, both MSB first with a long space for 1 */
-        carrier_hz = 38000;
-        char *sep = NULL;
-        unsigned long first = strtoul(hex, &sep, 16);
-        if (*sep != '_' || !(sep = strchr(sep, 'x'))) return -3;
-        unsigned long second = strtoul(sep + 1, NULL, 16);
-        timings_add(timings, &timing_count, 1, 4500);
-        timings_add(timings, &timing_count, 0, 4480);
-        for (int b = 15; b >= 0; b--) {
-            timings_add(timings, &timing_count, 1, 495);
-            timings_add(timings, &timing_count, 0, ((first >> b) & 1) ? 1495 : 500);
-        }
-        timings_add(timings, &timing_count, 1, 495);
-        timings_add(timings, &timing_count, 0, 4495);
-        for (int b = 19; b >= 0; b--) {
-            timings_add(timings, &timing_count, 1, 495);
-            timings_add(timings, &timing_count, 0, ((second >> b) & 1) ? 1495 : 500);
-        }
-        timings_add(timings, &timing_count, 1, 495);
-        timings_add(timings, &timing_count, 0, 57500);
     } else if (strstr(proto, "Cambridge 32 Bit Dual")) {
         /* Two 32-bit frames ("0x<first>_0x<second>") sent once per press, MSB first
          * with a long space for 0, then a short repeat code while the key is held */
