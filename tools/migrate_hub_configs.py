@@ -183,14 +183,16 @@ _KEY_NAMES: Dict[int, str] = {
 _MODIFIER_PREFIXES = (("ctrl", 0x11), ("shift", 0x22), ("alt", 0x44), ("win", 0x88))
 
 
-def _hid_code_parts(code: str) -> Tuple[Optional[Tuple[int, int]], int, bool]:
-    """The key, the modifier byte and whether something was left unread in a stock
+def _hid_code_parts(code: str) -> Tuple[Optional[Tuple[int, int]], int, bool, int]:
+    """The key, the modifier byte, whether something was left unread, and the modifier bits read
+    from a short bracket (an unverified form, issue #724) in a stock
     `G:HID 16 Bit:(..)(..)(..):N` code. Each bracket holds usages of eight (PP00UUUU) or six
     (PPUUUU) hex digits; a keyboard usage E0 to E7 is a modifier, the first other usage the key. A
     bracket of one or two hex digits is a modifier byte."""
     key: Optional[Tuple[int, int]] = None
     mods = 0
     unread = False
+    guessed = 0
     for body in re.findall(r"\(([^()]*)\)", code):
         digits = re.sub(r"[\s,]", "", body)
         if not digits:
@@ -200,6 +202,7 @@ def _hid_code_parts(code: str) -> Tuple[Optional[Tuple[int, int]], int, bool]:
             continue
         if len(digits) <= 2:
             mods |= int(digits, 16)
+            guessed |= int(digits, 16)
             continue
         size = 8 if len(digits) % 8 == 0 else 6 if len(digits) % 6 == 0 else 0
         if not size:
@@ -214,11 +217,12 @@ def _hid_code_parts(code: str) -> Tuple[Optional[Tuple[int, int]], int, bool]:
                 key = (page, usage)
             else:
                 unread = True
-    return key, mods, unread
+    return key, mods, unread, guessed
 
 
 def convert_hid_code_checked(code: str) -> Tuple[str, str]:
-    """A stock HID code as harmony-ng stores it, and what of it was lost ("" when nothing was).
+    """A stock HID code as harmony-ng stores it, and what to check in it ("" when nothing): a
+    part that was lost, or a modifier read from a short bracket, an unverified form.
 
     A key without modifiers becomes `HID:<page>:<usage>`. A keyboard key with Ctrl, Shift, Alt or
     Win becomes the key name with them in front (`win+1`), which the Hub sends as typed: the
@@ -236,7 +240,7 @@ def convert_hid_code_checked(code: str) -> Tuple[str, str]:
     if not code.upper().startswith("G:HID"):
         return code, ""
     # e.g. G:HID 16 Bit:()(07000027)():1 or (070027)
-    key, mods, unread = _hid_code_parts(code)
+    key, mods, unread, guessed = _hid_code_parts(code)
     if key is None:
         return code, ("its modifier (no key found)" if mods else "")
     page, usage = key
@@ -248,6 +252,10 @@ def convert_hid_code_checked(code: str) -> Tuple[str, str]:
     prefixes = "".join(f"{p}+" for p, bits in _MODIFIER_PREFIXES if mods & bits)
     if name is None:
         return hid, f"its modifier {prefixes.rstrip('+')} (the key has no name to carry it)"
+    if guessed and not lost:
+        # The stock form of a modifier byte is not confirmed: say so, so a wrong guess shows up
+        # in the migration report rather than only in use
+        lost = f"modifier {prefixes.rstrip('+')} read from a short bracket of the stock code, check it"
     return prefixes + name, lost
 
 
@@ -561,8 +569,8 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
             warnings.append(f"device '{name}': {len(skipped_cmds)} {'IR' if is_bt else 'Bluetooth'} commands not migrated "
                             f"(device migrated as {clean_type}): {', '.join(skipped_cmds)}")
         if lost_parts:
-            warnings.append(f"device '{name}': {len(lost_parts)} commands migrated without part of their "
-                            f"stock code, check them: {', '.join(lost_parts)}")
+            warnings.append(f"device '{name}': {len(lost_parts)} commands to check, their stock code was not "
+                            f"fully kept or partly guessed: {', '.join(lost_parts)}")
 
         # Power: stock keeps it in the PowerFeature. Discrete on/off actions become the device's
         # power sequences; a toggle-only device keeps empty sequences so harmony-ng falls back to
