@@ -137,7 +137,10 @@ describe('CommandEditor', () => {
     await userEvent.clear(code);
     await userEvent.type(code, 'HID:0C:0223');
     await userEvent.click(sheet.getByRole('button', { name: 'Test' }));
-    expect(post).toHaveBeenLastCalledWith('/api/ir-send', expect.objectContaining({ commandId: 'c_2' }));
+    expect(post).toHaveBeenLastCalledWith(
+      '/api/ir-send',
+      expect.objectContaining({ commandId: 'c_2' }),
+    );
   });
 
   it('edits a Bluetooth code and tests the saved command over its transport', async () => {
