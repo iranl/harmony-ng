@@ -368,8 +368,8 @@ class RemoteAddressKeys(unittest.TestCase):
             self.options(self.REMOTE)
         self.assertEqual(len(self.probes), 1)
         self.assertEqual(self.remotes.read_text(), "# kept\n")
-        self.assertIn("Remote host key changed at 192.168.2.1: a different remote, or the same one "
-                      "reinstalled", log)
+        self.assertIn("The SSH host key of the device at 192.168.2.1 changed (usually a different remote, "
+                      "or the same one reinstalled)", log)
         self.assertIn(str(self.remotes), log)
         self.assertIn("StrictHostKeyChecking=accept-new", opts)
         # The main file is never touched for the remote address
@@ -616,14 +616,14 @@ class ToolRuns(unittest.TestCase):
                 text = res.stdout + res.stderr
                 calls = self.calls()
                 if host == "192.168.2.1":
-                    self.assertIn("Remote host key changed at 192.168.2.1", text)
+                    self.assertIn("The SSH host key of the device at 192.168.2.1 changed", text)
                     self.assertNotIn(ssh_hostkeys.RESET_OPTION, text)
                     self.assertEqual(kh.read_text(), f"192.168.9.9 ssh-ed25519 {KEY}\n")
                     self.assertIn("PreferredAuthentications=none", calls[0])
                     self.assertEqual(sum("PreferredAuthentications=none" in c for c in calls), 1, calls)
                 else:
                     self.assertIn(ssh_hostkeys.RESET_OPTION, text)
-                    self.assertNotIn("Remote host key changed", text)
+                    self.assertNotIn("of the device at", text)
                     self.assertIn(f"{host} ssh-ed25519", kh.read_text())
                     self.assertFalse(any("PreferredAuthentications=none" in c for c in calls), calls)
                 kh.unlink()
@@ -768,7 +768,7 @@ class RealOpenSsh(unittest.TestCase):
             self.start("hostkey2")
             with contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertTrue(ssh_hostkeys.refresh_remote_key("localhost", self.port))
-            self.assertIn("Remote host key changed", err.getvalue())
+            self.assertIn("The SSH host key of the device at localhost changed", err.getvalue())
             self.assertEqual(self.ssh("localhost").returncode, 0)
             new = (self.d / "hostkey2.pub").read_text().split()[1]
             self.assertIn(new, remotes.read_text())

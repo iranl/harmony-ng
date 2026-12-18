@@ -28,8 +28,12 @@ line: before the first connection of a run to that address, ssh_options() probes
 (refresh_remote_key(): a connection without login, checked against the recorded key) and,
 when the key differs, forgets the recorded one so the connection records the new one. The
 link is a direct cable between this computer and the remote: there is no network path for
-a device in the middle, and several remotes sharing the address is by design. Every other
-address, a Hub's included (on USB the Hub is 192.168.7.1), keeps the strict check above.
+a device in the middle, and several remotes sharing the address is by design. That assumes
+the address is reachable only over the remote's USB network: with no remote plugged in, on a
+network whose router has that address and runs SSH, the router's key replaces the remote's
+(logged the same way; the tools log in with the owner key only, so nothing runs there) and
+the next run with a remote replaces it again. Every other address, a Hub's included (on USB
+the Hub is 192.168.7.1), keeps the strict check above.
 --reset-host-key still works for the remote address.
 """
 
@@ -53,6 +57,9 @@ RESET_OPTION = "--reset-host-key"
 # Addresses only remotes answer at (over their USB cable): changed keys there are accepted
 REMOTE_USB_ADDRESSES = frozenset({"192.168.2.1"})
 REMOTE_FILE_SUFFIX = "_remotes"
+# The log line of a replaced key: it names the address, not a remote (with no remote on the cable,
+# another device on a network that uses the address, such as a router, may answer there)
+NEW_KEY_TEXT = "The SSH host key of the device at {name} changed"
 # How long the probe of the remote address may take (the remote's dropbear on a slow CPU)
 PROBE_TIMEOUT = 20
 
@@ -236,10 +243,10 @@ def refresh_remote_key(host: str, port: int = 22) -> bool:
             forget_host(host, port)
         except OSError as e:
             # The connection then stops on the old key and names --reset-host-key
-            print(f"[!] Remote host key changed, but the old one cannot be removed from "
+            print(f"[!] {NEW_KEY_TEXT.format(name=name)}, but the old one cannot be removed from "
                   f"{known_hosts_file(host)}: {e.strerror or e}", file=sys.stderr)
             return False
-        print(f"[*] Remote host key changed at {name}: a different remote, or the same one reinstalled. "
+        print(f"[*] {NEW_KEY_TEXT.format(name=name)} (usually a different remote, or the same one reinstalled). "
               f"The new key replaces the recorded one in {known_hosts_file(host)}.", file=sys.stderr)
         _probed_remotes.add(name)
         return True
