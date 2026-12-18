@@ -159,6 +159,16 @@ const it: Catalog = {
       other: '{shown} di {count} comandi',
     },
   },
+  ha_value: {
+    level: 'Valore (%)',
+    level_hint: 'Da 0 a 100: ciò che il tasto imposta, ad esempio una luminosità del 60 %.',
+    option: 'Valore',
+    choose: 'Scegli un valore',
+    missing: 'Ancora nessun valore: l’Hub non invia nulla finché non ne viene impostato uno.',
+    range: 'Una percentuale da 0 a 100.',
+    not_an_option:
+      '{value} non è più disponibile: l’Hub non invia nulla finché non si sceglie un altro valore.',
+  },
   device_new: {
     add: 'Aggiungi dispositivo',
     steps: 'Passaggi della procedura',

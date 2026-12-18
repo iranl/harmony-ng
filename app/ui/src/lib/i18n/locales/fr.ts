@@ -159,6 +159,16 @@ const fr: Catalog = {
       other: '{shown} sur {count} commandes',
     },
   },
+  ha_value: {
+    level: 'Valeur (%)',
+    level_hint: 'De 0 à 100 : ce que la touche règle, par exemple une luminosité de 60 %.',
+    option: 'Valeur',
+    choose: 'Choisir une valeur',
+    missing: 'Pas encore de valeur : le Hub n’envoie rien tant qu’aucune n’est choisie.',
+    range: 'Un pourcentage de 0 à 100.',
+    not_an_option:
+      '{value} n’est plus proposé : le Hub n’envoie rien tant qu’une autre valeur n’est pas choisie.',
+  },
   device_new: {
     add: 'Ajouter un appareil',
     steps: 'Étapes de l’assistant',

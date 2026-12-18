@@ -159,6 +159,16 @@ const nl: Catalog = {
       other: '{shown} van {count} opdrachten',
     },
   },
+  ha_value: {
+    level: 'Waarde (%)',
+    level_hint: 'Van 0 tot 100: wat de toets instelt, zoals een helderheid van 60 %.',
+    option: 'Waarde',
+    choose: 'Kies een waarde',
+    missing: 'Nog geen waarde: de Hub verstuurt niets tot er een is ingesteld.',
+    range: 'Een percentage van 0 tot 100.',
+    not_an_option:
+      '{value} wordt niet meer aangeboden: de Hub verstuurt niets tot er een andere waarde is gekozen.',
+  },
   device_new: {
     add: 'Apparaat toevoegen',
     steps: 'Stappen van de wizard',

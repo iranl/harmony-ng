@@ -10,6 +10,8 @@
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import { commandOf } from '../../../lib/services/devices';
   import type { ActivityStep, Device } from '../../../lib/services/types';
+  import HaValueField from '../../devices/HaValueField.svelte';
+  import { bindingValueSpec, formValue, valueText } from '../../devices/ha-value';
   import {
     commandStep,
     DEFAULT_DELAY_MS,
@@ -64,6 +66,25 @@
   // A raw Bluetooth code (`HID:...`) is always tapped (docs/API.md 4.6).
   const canHold = $derived(kind === 'command' && step.type !== 'BTCommand');
   const held = $derived((step.hold ?? 0) > 0);
+  /** What value the step's command takes (docs/API.md 12.4): none for most commands. */
+  const valueSpec = $derived(kind === 'command' ? bindingValueSpec(device, step, devices) : null);
+  // The field's own text while it is typed in: a step keeps a number, and "6" on the way to "60"
+  // or an emptied field must not be put back from it. It holds only for the step it made: the
+  // rows are kept by place, so a moved step comes with its own value.
+  const valueKey = (of: ActivityStep) => JSON.stringify([of.deviceId, of.command, of.value]);
+  let typed = $state<{ key: string; text: string } | null>(null);
+  const valueShown = $derived(
+    typed?.key === valueKey(step) ? typed.text : valueText(valueSpec, step.value),
+  );
+
+  /** The step with the value the field shows; none while the field is empty or out of range. */
+  function setValue(text: string): void {
+    const next: ActivityStep = { ...step };
+    delete next.value;
+    Object.assign(next, formValue(valueSpec, step.value, text));
+    typed = { key: valueKey(next), text };
+    onchange(next);
+  }
 
   const kindOptions = $derived<SelectOption[]>([
     { value: 'command', label: t('activity_editor.step_command') },
@@ -139,6 +160,11 @@
           onchange={(command) => onchange(withCommand(step, step.deviceId ?? '', command))}
         />
       </div>
+      {#if valueSpec}
+        <div class="wide">
+          <HaValueField spec={valueSpec} value={valueShown} onchange={setValue} />
+        </div>
+      {/if}
       {#if canHold}
         <SelectField
           label={t('activity_editor.press')}
