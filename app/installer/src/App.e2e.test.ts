@@ -612,6 +612,8 @@ describe('the installer window', () => {
     mockBackend(REMOTE_OK);
     render(App);
     await userEvent.click(await screen.findByRole('button', { name: 'Install a remote' }));
+    // No run yet: no empty debug log beside what to plug in.
+    expect(screen.queryByRole('log', { name: 'Debug log' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Install on this remote' }));
     const sheet = await screen.findByRole('dialog', { name: 'Linux 6.18 system' });
     await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
@@ -620,6 +622,7 @@ describe('the installer window', () => {
     expect(stop).toHaveTextContent('The remote is being written.');
     await userEvent.click(within(stop).getByRole('button', { name: 'Stop' }));
     expect(await screen.findByText('The install of the remote was stopped.')).toBeInTheDocument();
+    expect(screen.getByRole('log', { name: 'Debug log' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Install Harmony-NG on a remote' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(

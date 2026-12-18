@@ -26,7 +26,10 @@
   // svelte-ignore state_referenced_locally
   const install = new Install(backend);
   let screenArea = $state<HTMLElement>();
-  const showLog = $derived(install.screen !== 'start' || install.log.length > 0);
+  // From the first run on: the screens a run starts from show no empty log before it.
+  const showLog = $derived(
+    (install.screen !== 'start' && install.screen !== 'remote') || install.log.length > 0,
+  );
 
   onMount(() => {
     void install.load();
