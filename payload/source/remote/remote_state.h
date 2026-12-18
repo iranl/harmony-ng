@@ -128,12 +128,13 @@ typedef struct {
     char icon_path[128];
 } activity_item_t;
 
-#define MAX_ACTIVITIES 16
-#define MAX_RF_ACTIVITIES 16
+#define MAX_ACTIVITIES    RF_MAX_ACTIVITIES
+#define MAX_RF_ACTIVITIES RF_MAX_ACTIVITIES
 #define MAX_RF_DEVICES    RF_MAX_DEVICES
 #define MAX_RF_BUTTONS    RF_BUTTON_LIST_MAX   /* rf_proto.h: the most a push can carry */
 #define MAX_RF_STEPS      64
-#define MAX_ACT_TRIGGERS  16
+/* PwrOff, the Hub's start/stop and Help keys (RF_BUTTON_TRIGGERS_MAX, 15), then its Sleep Timer keys */
+#define MAX_ACT_TRIGGERS  (1 + 15 + RF_SLEEP_TRIGGERS_MAX)
 #define MAX_CONFIRM_KEYS  RF_CONFIRM_KEYS_MAX /* rf_proto.h: the Hub sends no more */
 
 typedef struct {
