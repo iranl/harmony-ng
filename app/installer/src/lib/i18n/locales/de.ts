@@ -156,6 +156,145 @@ const de: InstallerCatalog = {
     spawn: 'Der Installer konnte nicht starten: {detail}',
     unknown: 'Etwas ist schiefgelaufen: {detail}',
   },
+  script: {
+    detect: {
+      looking: 'Hub wird gesucht',
+      ssh_system: 'Der Hub unter {ip} antwortet per SSH (Linux-6.18-System)',
+      ssh_ng3: 'Der Hub unter {ip} antwortet per SSH (Original-Kernel, Harmony-NG 3.x)',
+      ssh_rooted: 'Der Hub unter {ip} antwortet per SSH (Original-Firmware, bereits geöffnet)',
+      lan: 'Hub im Netzwerk unter {ip} (noch nicht geöffnet)',
+      usb: 'Hub über USB',
+    },
+    wifi: {
+      rooted: 'Der Hub ist bereits geöffnet',
+      on_network: 'Der Hub ist bereits im Netzwerk',
+      settings: 'WLAN-Einstellungen',
+      kept: 'Der Hub behält sein WLAN (der nächste Schritt prüft, ob er verbunden ist)',
+      set: 'Der nächste Schritt sendet die Einstellungen für „{ssid}“ über USB',
+    },
+    root: {
+      ssh_works: 'Der Root-Zugang per SSH funktioniert bereits',
+      rooting: 'Hub wird geöffnet (SSH-Zugang, Sicherung der Original-Firmware)',
+      done: 'Der Root-Zugang per SSH funktioniert unter {ip}',
+    },
+    backup: {
+      ng3: 'Auf dem Hub läuft nicht mehr die Original-Firmware: Harmony-NG ist installiert',
+      system:
+        'Auf dem Hub läuft nicht mehr die Original-Firmware: Er läuft mit dem Linux-6.18-System',
+      earlier: 'Früher erstellt: {path}',
+      saving: '/cache und /data werden gesichert',
+      saved: 'Gespeichert und geprüft: {path}',
+    },
+    kernel6: {
+      kept: 'Der Hub behält sein Linux-6.18-System',
+      switching: 'Wechsel zum Linux-6.18-System',
+      updating: 'Das Linux-6.18-System wird aktualisiert',
+      unchanged: 'Der Hub hat diesen Kernel und dieses Root-Dateisystem bereits',
+      done: 'Der Hub läuft mit dem Linux-6.18-System',
+    },
+    deploy: {
+      deploying: 'Harmony-NG wird installiert',
+      done: 'Harmony-NG installiert',
+    },
+    verify: {
+      checking: 'Dienste und Weboberfläche werden geprüft',
+      done: 'Die Dienste laufen und die Weboberfläche antwortet',
+    },
+    prompt: {
+      host_key:
+        'Der SSH-Hostschlüssel von {ip} hat sich geändert (Hub erneut geöffnet, zurückgesetzt oder ersetzt?). Den alten Schlüssel vergessen und dem neuen vertrauen?',
+      hub_ip: 'Die IP-Adresse des Hubs in Ihrem Netzwerk',
+      method: 'Wie ist der Hub verbunden?',
+      method_usb: 'USB-Kabel (Harmony Hub)',
+      method_lan: 'Nur Netzwerk (Harmony Pro 2400 oder ein Hub, den USB nicht sieht)',
+      wifi_setup:
+        'Das WLAN des Hubs jetzt einstellen? (Nein: Er ist bereits in Ihrem 2,4-GHz-Netzwerk)',
+      wifi_ssid: 'Name des WLAN-Netzwerks (2,4 GHz)',
+      wifi_ssid_empty: 'Der Netzwerkname darf nicht leer sein. Name des WLAN-Netzwerks (2,4 GHz)',
+      wifi_password: 'WLAN-Passwort für „{ssid}“',
+      root_wifi_ssid: 'Name des WLAN-Netzwerks (2,4 GHz)',
+      root_wifi_password: 'WLAN-Passwort für „{ssid}“',
+      battery:
+        'Wird der Hub über eine akkugestützte Quelle versorgt (Powerbank, Laptop)? Ein Stromausfall, während der Kernel geschrieben wird, kann ihn unbrauchbar machen.',
+      battery_stock:
+        'Wird der Hub über eine akkugestützte Quelle versorgt (Powerbank, Laptop)? Ein Stromausfall, während der Kernel geschrieben wird, kann ihn unbrauchbar machen. Alles in /cache wird gelöscht (das Linux-6.18-System legt es neu an; die Installation stellt danach die Dateien von Harmony-NG wieder her).',
+      battery_old_layout:
+        'Wird der Hub über eine akkugestützte Quelle versorgt (Powerbank, Laptop)? Ein Stromausfall, während der Kernel geschrieben wird, kann ihn unbrauchbar machen. Alles in /cache außer den Boot-Flags wird gelöscht (die Installation stellt danach die Dateien von Harmony-NG wieder her).',
+      firmware_update:
+        'Die Firmware des Hubs ist nicht die neueste. Zuerst die neueste offizielle Firmware ({version}) herunterladen und installieren?',
+      icons:
+        '{file} wurde nicht gefunden. Jetzt erstellen (etwa 1.350 Geräte- und Aktivitätssymbole, aus einer Fernbedienungssicherung auf diesem Computer, falls vorhanden, sonst aus der Fernbedienungs-Firmware von Logitech)?',
+      fallback_wifi_ssid: 'Name des Ersatz-WLANs (leer lassen zum Überspringen, nur Ethernet)',
+      fallback_wifi_password: 'Passwort des Ersatz-WLANs (leer für ein offenes Netzwerk)',
+    },
+    error: {
+      host_key_changed: 'Der SSH-Hostschlüssel von {ip} hat sich geändert.',
+      unknown_kernel: '{ip} läuft mit dem Kernel {release}: kein Harmony Hub.',
+      no_address: 'Es wurde keine Hub-Adresse angegeben.',
+      root_failed:
+        'Das Öffnen des Hubs wurde abgebrochen (Exit-Code {status}); siehe Debug-Protokoll.',
+      no_ssh: 'Der Hub wurde geöffnet, aber root meldet sich unter {ip} nicht per SSH an.',
+      backup_failed:
+        'Keine geprüfte Sicherung der Original-Firmware: Es wird nichts mehr auf den Hub geschrieben.',
+      kernel6_required:
+        'Dieses Harmony-NG braucht das Linux-6.18-System; der Hub läuft mit dem Original-Kernel.',
+      kernel6_failed:
+        'Das Schreiben des Linux-6.18-Systems wurde abgebrochen (Exit-Code {status}); siehe Debug-Protokoll.',
+      deploy_missing: 'deploy_hub.py wurde neben dem Installationsprogramm nicht gefunden.',
+      deploy_failed:
+        'Die Installation von Harmony-NG wurde abgebrochen (Exit-Code {status}); siehe Debug-Protokoll.',
+      verify_ssh: 'SSH zu {ip} ist fehlgeschlagen: Die Dienste konnten nicht geprüft werden.',
+      verify_daemon: 'hub_daemon läuft nicht auf dem Hub.',
+      verify_web: 'Die Weboberfläche antwortet nicht unter {ip}:{port}.',
+      internal: 'Unerwarteter Fehler: {error}',
+      no_ssh_client: 'Der OpenSSH-Client wurde nicht gefunden ({missing}).',
+      known_hosts: 'Die known_hosts-Datei von SSH ist nicht verwendbar: {problem}',
+      cancelled: 'Abgebrochen: Es wurde nichts weiter getan.',
+      cancelled_stop: 'Abgebrochen: {stop}.',
+      interrupted: 'Unterbrochen.',
+      interrupted_stop: 'Unterbrochen: {stop}.',
+      interrupted_step: 'Unterbrochen',
+    },
+    hint: {
+      host_key_changed:
+        'Prüfen Sie, ob {ip} Ihr Hub ist, starten Sie dann die Installation erneut und akzeptieren Sie den neuen Schlüssel.',
+      check_address: 'Prüfen Sie die Adresse des Hubs.',
+      enter_address: 'Geben Sie die Adresse des Hubs ein.',
+      root_failed:
+        'Beheben Sie die im Debug-Protokoll genannte Ursache und starten Sie die Installation erneut.',
+      no_ssh:
+        'Prüfen Sie, ob {ip} die Adresse des Hubs ist, und starten Sie die Installation erneut.',
+      backup_failed:
+        'Beheben Sie die im Debug-Protokoll genannte Ursache und starten Sie die Installation erneut.',
+      kernel6_required: 'Starten Sie die Installation erneut mit dem Linux-6.18-System.',
+      deploy_missing: 'Verwenden Sie das Installationsprogramm eines vollständigen Release-Pakets.',
+      verify_ssh:
+        'Warten Sie, bis der Hub wieder erreichbar ist, und öffnen Sie dann die Weboberfläche im Browser.',
+      verify_daemon: 'Sehen Sie sich /tmp/harmony-init.log auf dem Hub an.',
+      verify_web:
+        'Warten Sie eine Minute und öffnen Sie sie im Browser; sehen Sie sich /tmp/harmony-init.log auf dem Hub an.',
+      kernel_write:
+        'Lesen Sie die letzten Zeilen des Debug-Protokolls: Steht dort, dass das Schreiben des Kernels fehlgeschlagen ist, starten Sie den Hub nicht neu und starten Sie die Installation sofort erneut.',
+      resume:
+        'Starten Sie die Installation erneut: Sie prüft den Hub und überspringt die bereits erledigten Schritte.',
+      run_again: 'Starten Sie die Installation erneut.',
+      no_ssh_client:
+        'Installieren Sie den OpenSSH-Client (Windows: Einstellungen > Optionale Features > OpenSSH-Client) und starten Sie die Installation erneut.',
+      known_hosts: 'Korrigieren Sie den Eigentümer der genannten Datei.',
+    },
+    stop: {
+      killed: '{tool} wurde mitten in seinem Schritt beendet',
+      killed_restarted:
+        '{tool} wurde mitten in seinem Schritt beendet; die Dienste des Hubs wurden neu gestartet',
+      killed_not_restarted:
+        '{tool} wurde mitten in seinem Schritt beendet; die Dienste des Hubs konnten nicht neu gestartet werden: Führen Sie /data/harmony/init.sh start auf {ip} aus',
+      ended: '{tool} wurde mitten in seinem Schritt angehalten und hat ihn abgeschlossen',
+      timeout:
+        '{tool} hat seinen Schritt nicht innerhalb von {seconds} s abgeschlossen und wurde beendet: Der Hub ist womöglich nur halb installiert',
+      killed_half:
+        '{tool} wurde mitten in seinem Schritt beendet: Der Hub ist womöglich nur halb installiert',
+    },
+  },
 };
 
 export default de;

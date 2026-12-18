@@ -155,6 +155,142 @@ const it: InstallerCatalog = {
     spawn: 'Il programma di installazione non è partito: {detail}',
     unknown: 'Qualcosa è andato storto: {detail}',
   },
+  script: {
+    detect: {
+      looking: 'Ricerca dell’Hub',
+      ssh_system: 'L’Hub a {ip} risponde via SSH (sistema Linux 6.18)',
+      ssh_ng3: 'L’Hub a {ip} risponde via SSH (kernel originale, Harmony-NG 3.x)',
+      ssh_rooted: 'L’Hub a {ip} risponde via SSH (firmware originale, già aperto)',
+      lan: 'Hub in rete a {ip} (non ancora aperto)',
+      usb: 'Hub via USB',
+    },
+    wifi: {
+      rooted: 'L’Hub è già aperto',
+      on_network: 'L’Hub è già in rete',
+      settings: 'Impostazioni Wi-Fi',
+      kept: 'L’Hub mantiene il suo Wi-Fi (il passaggio successivo verifica che sia connesso)',
+      set: 'Il passaggio successivo invia le impostazioni di «{ssid}» via USB',
+    },
+    root: {
+      ssh_works: 'L’accesso root via SSH funziona già',
+      rooting: 'Apertura dell’Hub (accesso SSH, backup del firmware originale)',
+      done: 'L’accesso root via SSH funziona a {ip}',
+    },
+    backup: {
+      ng3: 'L’Hub non ha più il firmware originale: Harmony-NG è installato',
+      system: 'L’Hub non ha più il firmware originale: usa il sistema Linux 6.18',
+      earlier: 'Fatto in precedenza: {path}',
+      saving: 'Backup di /cache e /data',
+      saved: 'Salvato e verificato: {path}',
+    },
+    kernel6: {
+      kept: 'L’Hub mantiene il suo sistema Linux 6.18',
+      switching: 'Passaggio al sistema Linux 6.18',
+      updating: 'Aggiornamento del sistema Linux 6.18',
+      unchanged: 'L’Hub ha già questo kernel e questo file system root',
+      done: 'L’Hub usa il sistema Linux 6.18',
+    },
+    deploy: {
+      deploying: 'Installazione di Harmony-NG',
+      done: 'Harmony-NG installato',
+    },
+    verify: {
+      checking: 'Verifica dei servizi e dell’interfaccia web',
+      done: 'I servizi funzionano e l’interfaccia web risponde',
+    },
+    prompt: {
+      host_key:
+        'La chiave host SSH di {ip} è cambiata (Hub riaperto, ripristinato o sostituito?). Dimenticare la vecchia chiave e fidarsi della nuova?',
+      hub_ip: 'L’indirizzo IP dell’Hub nella tua rete',
+      method: 'Come è collegato l’Hub?',
+      method_usb: 'Cavo USB (Harmony Hub)',
+      method_lan: 'Solo rete (Harmony Pro 2400, o un Hub che l’USB non vede)',
+      wifi_setup: 'Impostare ora il Wi-Fi dell’Hub? (No: è già sulla tua rete a 2,4 GHz)',
+      wifi_ssid: 'Nome della rete Wi-Fi (2,4 GHz)',
+      wifi_ssid_empty: 'Il nome della rete non può essere vuoto. Nome della rete Wi-Fi (2,4 GHz)',
+      wifi_password: 'Password Wi-Fi di «{ssid}»',
+      root_wifi_ssid: 'Nome della rete Wi-Fi (2,4 GHz)',
+      root_wifi_password: 'Password Wi-Fi di «{ssid}»',
+      battery:
+        'L’Hub è alimentato da una fonte a batteria (power bank, portatile)? Un’interruzione di corrente mentre viene scritto il kernel può renderlo inutilizzabile.',
+      battery_stock:
+        'L’Hub è alimentato da una fonte a batteria (power bank, portatile)? Un’interruzione di corrente mentre viene scritto il kernel può renderlo inutilizzabile. Tutto il contenuto di /cache viene cancellato (il sistema Linux 6.18 ne crea uno nuovo; poi l’installazione rimette i file di Harmony-NG).',
+      battery_old_layout:
+        'L’Hub è alimentato da una fonte a batteria (power bank, portatile)? Un’interruzione di corrente mentre viene scritto il kernel può renderlo inutilizzabile. Tutto il contenuto di /cache tranne i flag di avvio viene cancellato (poi l’installazione rimette i file di Harmony-NG).',
+      firmware_update:
+        'Il firmware dell’Hub non è il più recente. Scaricare e installare prima l’ultimo firmware ufficiale ({version})?',
+      icons:
+        '{file} non è stato trovato. Crearlo ora (circa 1350 icone di dispositivi e attività, da un backup di un telecomando su questo computer se c’è, altrimenti dal firmware del telecomando di Logitech)?',
+      fallback_wifi_ssid:
+        'Nome della rete Wi-Fi di riserva (lascialo vuoto per saltare, solo Ethernet)',
+      fallback_wifi_password: 'Password della rete Wi-Fi di riserva (vuota per una rete aperta)',
+    },
+    error: {
+      host_key_changed: 'La chiave host SSH di {ip} è cambiata.',
+      unknown_kernel: '{ip} usa il kernel {release}: non è un Harmony Hub.',
+      no_address: 'Non è stato indicato alcun indirizzo dell’Hub.',
+      root_failed:
+        'L’apertura dell’Hub si è interrotta (codice di uscita {status}); vedi il registro di debug.',
+      no_ssh: 'L’Hub è stato aperto, ma root non accede via SSH a {ip}.',
+      backup_failed:
+        'Nessun backup verificato del firmware originale: non viene scritto altro sull’Hub.',
+      kernel6_required:
+        'Questo Harmony-NG richiede il sistema Linux 6.18; l’Hub usa il kernel originale.',
+      kernel6_failed:
+        'La scrittura del sistema Linux 6.18 si è interrotta (codice di uscita {status}); vedi il registro di debug.',
+      deploy_missing: 'deploy_hub.py non è stato trovato accanto al programma di installazione.',
+      deploy_failed:
+        'L’installazione di Harmony-NG si è interrotta (codice di uscita {status}); vedi il registro di debug.',
+      verify_ssh:
+        'La connessione SSH a {ip} non è riuscita: non è stato possibile verificare i servizi.',
+      verify_daemon: 'hub_daemon non è in esecuzione sull’Hub.',
+      verify_web: 'L’interfaccia web non risponde su {ip}:{port}.',
+      internal: 'Errore imprevisto: {error}',
+      no_ssh_client: 'Il client OpenSSH non è stato trovato ({missing}).',
+      known_hosts: 'Il file known_hosts di SSH non è utilizzabile: {problem}',
+      cancelled: 'Annullato: non è stato fatto altro.',
+      cancelled_stop: 'Annullato: {stop}.',
+      interrupted: 'Interrotto.',
+      interrupted_stop: 'Interrotto: {stop}.',
+      interrupted_step: 'Interrotto',
+    },
+    hint: {
+      host_key_changed:
+        'Verifica che {ip} sia il tuo Hub, poi avvia di nuovo l’installazione e accetta la nuova chiave.',
+      check_address: 'Verifica l’indirizzo dell’Hub.',
+      enter_address: 'Inserisci l’indirizzo dell’Hub.',
+      root_failed:
+        'Correggi la causa indicata nel registro di debug, poi avvia di nuovo l’installazione.',
+      no_ssh: 'Verifica che {ip} sia l’indirizzo dell’Hub, poi avvia di nuovo l’installazione.',
+      backup_failed:
+        'Correggi la causa indicata nel registro di debug, poi avvia di nuovo l’installazione.',
+      kernel6_required: 'Avvia di nuovo l’installazione con il sistema Linux 6.18.',
+      deploy_missing: 'Usa il programma di installazione di un pacchetto di rilascio completo.',
+      verify_ssh: 'Attendi che l’Hub torni disponibile, poi apri l’interfaccia web in un browser.',
+      verify_daemon: 'Controlla /tmp/harmony-init.log sull’Hub.',
+      verify_web:
+        'Attendi un minuto e aprila in un browser; controlla /tmp/harmony-init.log sull’Hub.',
+      kernel_write:
+        'Leggi le ultime righe del registro di debug: se dicono che la scrittura del kernel non è riuscita, non riavviare l’Hub e avvia subito di nuovo l’installazione.',
+      resume: 'Avvia di nuovo l’installazione: verifica l’Hub e salta i passaggi già fatti.',
+      run_again: 'Avvia di nuovo l’installazione.',
+      no_ssh_client:
+        'Installa il client OpenSSH (Windows: Impostazioni > Funzionalità facoltative > Client OpenSSH), poi avvia di nuovo l’installazione.',
+      known_hosts: 'Correggi il proprietario del file indicato.',
+    },
+    stop: {
+      killed: '{tool} è stato terminato a metà del suo passaggio',
+      killed_restarted:
+        '{tool} è stato terminato a metà del suo passaggio; i servizi dell’Hub sono stati riavviati',
+      killed_not_restarted:
+        '{tool} è stato terminato a metà del suo passaggio; non è stato possibile riavviare i servizi dell’Hub: esegui /data/harmony/init.sh start su {ip}',
+      ended: '{tool} è stato fermato a metà del suo passaggio e lo ha concluso',
+      timeout:
+        '{tool} non ha concluso il suo passaggio entro {seconds} s ed è stato terminato: l’Hub potrebbe essere installato a metà',
+      killed_half:
+        '{tool} è stato terminato a metà del suo passaggio: l’Hub potrebbe essere installato a metà',
+    },
+  },
 };
 
 export default it;

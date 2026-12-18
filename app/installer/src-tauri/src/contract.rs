@@ -7,7 +7,7 @@
 //! is built here, so another implementation (hng-core) only has to produce the same events.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The only contract version this app reads.
 pub const CONTRACT_VERSION: u64 = 1;
@@ -36,11 +36,21 @@ pub enum StepStatus {
     Failed,
 }
 
+/// The params of a message key: text, numbers, or messages themselves (`{"key", "params"}`).
+/// Passed to the window as they come: a param it cannot use makes it show the English, never
+/// stops the install.
+pub type Params = Map<String, Value>;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepEvent {
     pub id: StepId,
     pub status: StepStatus,
+    /// In English; the window shows the text of `key` when it has one.
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
     /// 0 to 100, only with `progress`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
@@ -59,6 +69,8 @@ pub enum PromptKind {
 pub struct Choice {
     pub value: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +78,11 @@ pub struct PromptEvent {
     pub id: String,
     pub kind: PromptKind,
     pub label: String,
+    /// None for a tool's question the installer does not know: the window shows its own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
     /// The options of a `choice` prompt, empty for the other kinds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
@@ -127,6 +144,14 @@ pub struct ResultError {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Params>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_params: Option<Params>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,8 +162,9 @@ pub struct ResultEvent {
     /// Where the verified stock backup was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
+    /// Boxed: with its texts and keys, it would make every event as large as a result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<ResultError>,
+    pub error: Option<Box<ResultError>>,
 }
 
 /// One line of the installer's stdout.
@@ -302,9 +328,12 @@ mod tests {
             id: "p".into(),
             kind,
             label: "Label".into(),
+            key: None,
+            params: None,
             choices: vec![Choice {
                 value: "usb".into(),
                 label: "USB".into(),
+                key: None,
             }],
             default: None,
         }
@@ -329,6 +358,8 @@ mod tests {
                 id: StepId::Backup,
                 status: StepStatus::Progress,
                 message: "m".into(),
+                key: None,
+                params: None,
                 percent: Some(40),
             })
         );
@@ -367,6 +398,23 @@ mod tests {
         };
         assert_eq!(result.hub.unwrap().web_ui.as_deref(), Some("http://h/app/"));
         assert_eq!(result.backup.as_deref(), Some("/b"));
+    }
+
+    /// The keys and params the window translates by reach it as they came, nested params included;
+    /// lines without them (an older installer) still parse.
+    #[test]
+    fn passes_message_keys_and_params_on() {
+        for line in [
+            r#"{"v":1,"type":"step","id":"root","status":"done","message":"Root SSH works at h","key":"root.done","params":{"ip":"h"}}"#,
+            r#"{"v":1,"type":"prompt","id":"method","kind":"choice","label":"How?","key":"prompt.method","choices":[{"value":"usb","label":"USB","key":"prompt.method_usb"}]}"#,
+            r#"{"v":1,"type":"result","status":"cancelled","error":{"step":"deploy","code":"cancelled","message":"m","hint":"h","key":"error.cancelled_stop","params":{"stop":{"key":"stop.timeout","params":{"tool":"deploy_hub.py","seconds":60}}},"hint_key":"hint.resume"}}"#,
+        ] {
+            let event = parse_line(line).unwrap();
+            let sent: Value = serde_json::to_value(&event).unwrap();
+            let mut read: Value = serde_json::from_str(line).unwrap();
+            read.as_object_mut().unwrap().remove("v");
+            assert_eq!(sent, read, "{line}");
+        }
     }
 
     #[test]

@@ -218,7 +218,17 @@ fn reports_a_failed_step_with_its_hint() {
     )));
     let error = result(&outputs).error.as_ref().unwrap();
     assert_eq!(error.step, StepId::Root);
-    assert!(error.hint.as_deref().unwrap().contains("retry"));
+    assert!(error
+        .hint
+        .as_deref()
+        .unwrap()
+        .contains("run the install again"));
+    // The keys the window translates by, from the script to the window.
+    assert_eq!(
+        (error.key.as_deref(), error.hint_key.as_deref()),
+        (Some("error.root_failed"), Some("hint.root_failed"))
+    );
+    assert_eq!(error.params.as_ref().unwrap()["status"], 1);
 }
 
 #[test]

@@ -8,8 +8,8 @@
   import SwitchRow from '@ui/lib/components/SwitchRow.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
+  import { actionErrorText, errorText } from '../lib/messages';
   import type { Remotes } from '../lib/remotes.svelte';
-  import { actionErrorText } from '../lib/messages';
   import KnownHub from './KnownHub.svelte';
 
   interface Props {
@@ -20,6 +20,7 @@
   let { install, remotes }: Props = $props();
 
   const python = $derived(install.setup?.python);
+  const stopReason = $derived(install.stopReason ? errorText(install.stopReason) : null);
   const needsId = $props.id();
 </script>
 
@@ -28,10 +29,10 @@
 
 {#if install.stopped}
   <!-- What the installer said when it stopped: its hint can say not to restart the Hub. -->
-  {#if install.stopReason}
-    <Banner tone="warning" message={install.stopReason.message} />
-    {#if install.stopReason.hint}
-      <p class="hint">{install.stopReason.hint}</p>
+  {#if stopReason}
+    <Banner tone="warning" message={stopReason.message} />
+    {#if stopReason.hint}
+      <p class="hint">{stopReason.hint}</p>
     {/if}
   {/if}
   <Banner message={ti('start.stopped')} />

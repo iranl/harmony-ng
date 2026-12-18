@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from '@ui/lib/components/Dialog.svelte';
+  import { initTheme, type ThemeStore } from '@ui/lib/design/theme.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import markDark from './assets/mark-dark.png';
   import mark from './assets/mark.png';
@@ -13,14 +14,15 @@
   import RemoteScreen from './screens/RemoteScreen.svelte';
   import RunScreen from './screens/RunScreen.svelte';
   import StartScreen from './screens/StartScreen.svelte';
+  import ThemeChoice from './screens/ThemeChoice.svelte';
 
   interface Props {
     backend?: Backend;
-    /** The resolved theme, for the mark's light or dark variant. */
-    theme?: 'light' | 'dark';
+    /** The web app's theme: the user's choice, and the resolved theme for the mark's variant. */
+    theme?: Pick<ThemeStore, 'preference' | 'resolved' | 'setPreference'>;
   }
 
-  let { backend = tauriBackend, theme = 'dark' }: Props = $props();
+  let { backend = tauriBackend, theme = initTheme() }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   const install = new Install(backend);
@@ -49,7 +51,10 @@
 
 <main class:with-log={showLog}>
   <div class="screen" bind:this={screenArea}>
-    <img class="mark" src={theme === 'dark' ? markDark : mark} alt="" width="56" height="56" />
+    <header class="top">
+      <img src={theme.resolved === 'dark' ? markDark : mark} alt="" width="56" height="56" />
+      <ThemeChoice {theme} />
+    </header>
     {#if shown === 'remote'}
       <RemoteScreen {remotes} />
     {:else if shown === 'start'}
@@ -106,8 +111,12 @@
     min-width: 0;
   }
 
-  .mark {
-    align-self: flex-start;
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-3);
   }
 
   @media (min-width: 60rem) {

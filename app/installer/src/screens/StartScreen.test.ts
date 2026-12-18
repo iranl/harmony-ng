@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/svelte';
+import { setLocale } from '@ui/lib/i18n/index.svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { Install } from '../lib/install.svelte';
@@ -18,6 +19,11 @@ async function show(setup: Setup = READY) {
 }
 
 describe('StartScreen', () => {
+  afterEach(async () => {
+    await setLocale('en');
+    localStorage.clear();
+  });
+
   it('says what the install needs and starts it', async () => {
     const { backend } = await show();
     expect(
@@ -127,6 +133,27 @@ describe('StartScreen', () => {
     };
     expect(await screen.findByText('Interrupted.')).toBeInTheDocument();
     expect(screen.getByText(/Do not restart the Hub/)).toBeInTheDocument();
+  });
+
+  it('says why it stopped in the window’s language, the tool’s stop included', async () => {
+    await setLocale('fr');
+    const { install } = await show();
+    install.stopped = true;
+    install.stopReason = {
+      step: 'deploy',
+      code: 'interrupted',
+      message: 'Interrupted. deploy_hub.py was stopped in the middle of its step and ended it.',
+      key: 'error.interrupted_stop',
+      params: { stop: { key: 'stop.ended', params: { tool: 'deploy_hub.py' } } },
+      hint: 'Run the install again: it checks the Hub and skips the steps already done.',
+      hint_key: 'hint.resume',
+    };
+    expect(
+      await screen.findByText(
+        'Interrompu : deploy_hub.py a été arrêté au milieu de son étape et l’a terminée.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Relancez l’installation : elle vérifie le Hub/)).toBeInTheDocument();
   });
 
   it('says why a start failed', async () => {
