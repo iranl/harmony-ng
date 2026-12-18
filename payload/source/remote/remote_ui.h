@@ -44,6 +44,9 @@ void stock_go_home(void);
 void stock_label(int x,int y,int w,int h,const char *label,uint16_t color);
 bool stock_footer_tap(int x, int y);
 #define STOCK_FOOTER_Y 292
+#define STOCK_ICON_X 13
+#define STOCK_ICON_SIZE 44
+#define STOCK_ICON_TOP ((STOCK_ROW_PITCH - STOCK_ICON_SIZE) / 2)
 #define STOCK_ROW_PITCH 72
 
 static inline bool footer_gesture_area(int x, int y) {
