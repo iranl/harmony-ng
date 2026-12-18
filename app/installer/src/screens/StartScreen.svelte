@@ -11,6 +11,7 @@
   import { actionErrorText, errorText } from '../lib/messages';
   import type { Remotes } from '../lib/remotes.svelte';
   import KnownHub from './KnownHub.svelte';
+  import NetworkHubs from './NetworkHubs.svelte';
 
   interface Props {
     install: Install;
@@ -46,6 +47,7 @@
 {:else if python?.status === 'too_old'}
   <Banner tone="error" message={ti('start.python_too_old', { version: python.version })} />
 {/if}
+<NetworkHubs {install} />
 
 <SectionLabel id={needsId} label={ti('start.needs')} />
 <ListGroup labelledby={needsId}>

@@ -10,8 +10,8 @@ import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import App from './App.svelte';
-import type { InstallEvent, Output, Reply, Setup, ToolOpened } from './lib/backend';
-import { READY } from './test/fake-backend';
+import type { FoundHub, InstallEvent, Output, Reply, Setup, ToolOpened } from './lib/backend';
+import { LIVING_ROOM, READY, STOCK_HUB } from './test/fake-backend';
 
 /** What the installer sends, up to and including each prompt; the next part waits for its answer. */
 type Scenario = Output[][];
@@ -216,11 +216,13 @@ interface Ipc {
   setup: Setup;
   /** What `open_remote_tool` answers. */
   opened: ToolOpened;
+  /** What `discover` answers: the Hubs on the network. */
+  hubs: FoundHub[];
 }
 
 /** Mocks the IPC: each `start` plays the next scenario of `runs`. */
 function mockBackend(...runs: Scenario[]): Ipc {
-  const ipc: Ipc = { calls: [], replies: [], setup: READY, opened: { kind: 'terminal' } };
+  const ipc: Ipc = { calls: [], replies: [], setup: READY, opened: { kind: 'terminal' }, hubs: [] };
   let channel: Channel<Output> | null = null;
   let parts: Output[][] = [];
 
@@ -236,6 +238,8 @@ function mockBackend(...runs: Scenario[]): Ipc {
       switch (cmd) {
         case 'setup':
           return ipc.setup;
+        case 'discover':
+          return ipc.hubs;
         case 'start':
           channel = payload.onOutput as Channel<Output>;
           parts = [...(runs.shift() ?? [])];
@@ -365,6 +369,23 @@ describe('the installer window', () => {
     const steps = screen.getByRole('list', { name: 'Install steps' });
     expect(await within(steps).findAllByText('Skipped')).toHaveLength(4);
     expect(within(steps).getByText('60%')).toBeInTheDocument();
+  });
+
+  it('updates a Harmony-NG Hub found on the network at its address', async () => {
+    const ipc = mockBackend(RESUME);
+    ipc.hubs = [LIVING_ROOM, STOCK_HUB];
+    render(App);
+    const update = await screen.findByRole('button', {
+      name: 'Update Living Room over the network',
+    });
+    expect(commands(ipc, 'discover')).toEqual([{ script: READY.script }]);
+    await userEvent.click(update);
+    expect(
+      await screen.findByRole('heading', { name: 'Installing Harmony-NG' }),
+    ).toBeInTheDocument();
+    expect(commands(ipc, 'start')).toMatchObject([{ options: { hubIp: '192.0.2.10' } }]);
+    const steps = screen.getByRole('list', { name: 'Install steps' });
+    expect(await within(steps).findAllByText('Skipped')).toHaveLength(4);
   });
 
   it('retries without the Hub once the user says to use another one', async () => {
