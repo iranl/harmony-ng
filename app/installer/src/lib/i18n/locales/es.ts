@@ -94,12 +94,15 @@ const es: InstallerCatalog = {
     root_hint: 'Una vez por mando: da acceso a este ordenador y guarda sus archivos originales.',
     kernel6: 'Sistema Linux 6.18',
     kernel6_hint:
-      'Una vez por mando, después de abrirlo: unos 20 minutos con su copia de seguridad. La interfaz de Harmony-NG funciona sobre él.',
+      'Después de abrir el mando, y de nuevo con cada nueva versión de Harmony-NG: unos 20 minutos con su copia de seguridad. La interfaz de Harmony-NG funciona sobre él.',
     deploy: 'Instalar Harmony-NG',
-    deploy_hint: 'Instala la interfaz del mando. Vuelve a ejecutarlo para actualizarla.',
+    deploy_hint:
+      'Instala la interfaz del mando. Vuelve a ejecutarlo con cada nueva versión, después del sistema Linux 6.18.',
     run: 'Ejecutar',
     run_step: 'Ejecutar: {step}',
     next_remote: 'Otro mando: desconecta este, conecta el siguiente y vuelve a ejecutar los pasos.',
+    no_answer:
+      'Un mando configurado con una versión anterior puede no responder al volver a conectarlo: reinícialo con el cable USB conectado y vuelve a ejecutar el paso.',
     opened: '{step} se ejecuta en una ventana de terminal: responde allí a sus preguntas.',
     manual: 'No se pudo abrir ninguna ventana de terminal. Ejecuta estos comandos en un terminal:',
     manual_detail: 'El terminal respondió: {detail}',

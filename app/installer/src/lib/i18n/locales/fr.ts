@@ -95,13 +95,16 @@ const fr: InstallerCatalog = {
       'Une fois par télécommande : donne l’accès à cet ordinateur et sauvegarde ses fichiers d’origine.',
     kernel6: 'Système Linux 6.18',
     kernel6_hint:
-      'Une fois par télécommande, après l’avoir ouverte : environ 20 minutes avec sa sauvegarde. L’interface Harmony-NG fonctionne dessus.',
+      'Après l’avoir ouverte, puis à chaque nouvelle version de Harmony-NG : environ 20 minutes avec sa sauvegarde. L’interface Harmony-NG fonctionne dessus.',
     deploy: 'Installer Harmony-NG',
-    deploy_hint: 'Installe l’interface de la télécommande. Relancez-la pour la mettre à jour.',
+    deploy_hint:
+      'Installe l’interface de la télécommande. Relancez-la à chaque nouvelle version, après le système Linux 6.18.',
     run: 'Lancer',
     run_step: 'Lancer : {step}',
     next_remote:
       'Une autre télécommande : débranchez celle-ci, branchez la suivante et relancez les étapes.',
+    no_answer:
+      'Une télécommande installée avec une version plus ancienne peut ne pas répondre une fois rebranchée : redémarrez-la avec le câble USB branché, puis relancez l’étape.',
     opened: '{step} tourne dans une fenêtre de terminal : répondez à ses questions là-bas.',
     manual: 'Aucune fenêtre de terminal n’a pu s’ouvrir. Lancez ces commandes dans un terminal :',
     manual_detail: 'Le terminal a répondu : {detail}',

@@ -95,13 +95,16 @@ const it: InstallerCatalog = {
       'Una volta per telecomando: dà accesso a questo computer e salva i suoi file originali.',
     kernel6: 'Sistema Linux 6.18',
     kernel6_hint:
-      'Una volta per telecomando, dopo averlo aperto: circa 20 minuti con il backup. L’interfaccia di Harmony-NG funziona su di esso.',
+      'Dopo aver aperto il telecomando, e di nuovo a ogni nuova versione di Harmony-NG: circa 20 minuti con il backup. L’interfaccia di Harmony-NG funziona su di esso.',
     deploy: 'Installa Harmony-NG',
-    deploy_hint: 'Installa l’interfaccia del telecomando. Eseguilo di nuovo per aggiornarla.',
+    deploy_hint:
+      'Installa l’interfaccia del telecomando. Eseguilo di nuovo a ogni nuova versione, dopo il sistema Linux 6.18.',
     run: 'Esegui',
     run_step: 'Esegui: {step}',
     next_remote:
       'Un altro telecomando: scollega questo, collega il successivo ed esegui di nuovo i passaggi.',
+    no_answer:
+      'Un telecomando configurato con una versione precedente potrebbe non rispondere una volta ricollegato: riavvialo con il cavo USB collegato, poi esegui di nuovo il passaggio.',
     opened: '{step} è in esecuzione in una finestra del terminale: rispondi lì alle sue domande.',
     manual:
       'Non è stato possibile aprire una finestra del terminale. Esegui questi comandi in un terminale:',

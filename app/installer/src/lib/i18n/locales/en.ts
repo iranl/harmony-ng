@@ -97,12 +97,15 @@ const en = {
     root_hint: 'Once per remote: gives this computer access to it and saves its original files.',
     kernel6: 'Linux 6.18 system',
     kernel6_hint:
-      'Once per remote, after opening it: about 20 minutes with its backup. The Harmony-NG interface runs on it.',
+      'After opening the remote, and again with each new Harmony-NG release: about 20 minutes with its backup. The Harmony-NG interface runs on it.',
     deploy: 'Install Harmony-NG',
-    deploy_hint: 'Installs the interface of the remote. Run it again to update it.',
+    deploy_hint:
+      'Installs the interface of the remote. Run it again with each new release, after the Linux 6.18 system.',
     run: 'Run',
     run_step: 'Run: {step}',
     next_remote: 'Another remote: unplug this one, plug in the next and run the steps again.',
+    no_answer:
+      'A remote set up with an older release may not answer once plugged back in: restart it with the USB cable plugged in, then run the step again.',
     opened: '{step} runs in a terminal window: answer its questions there.',
     manual: 'No terminal window could be opened. Run these commands in a terminal:',
     manual_detail: 'The terminal said: {detail}',

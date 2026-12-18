@@ -95,14 +95,16 @@ const de: InstallerCatalog = {
       'Einmal pro Fernbedienung: gibt diesem Computer Zugriff und sichert ihre Originaldateien.',
     kernel6: 'Linux-6.18-System',
     kernel6_hint:
-      'Einmal pro Fernbedienung, nach dem Öffnen: etwa 20 Minuten mit der Sicherung. Die Harmony-NG-Oberfläche läuft darauf.',
+      'Nach dem Öffnen der Fernbedienung und erneut mit jeder neuen Harmony-NG-Version: etwa 20 Minuten mit der Sicherung. Die Harmony-NG-Oberfläche läuft darauf.',
     deploy: 'Harmony-NG installieren',
     deploy_hint:
-      'Installiert die Oberfläche der Fernbedienung. Erneut ausführen, um sie zu aktualisieren.',
+      'Installiert die Oberfläche der Fernbedienung. Mit jeder neuen Version erneut ausführen, nach dem Linux-6.18-System.',
     run: 'Ausführen',
     run_step: 'Ausführen: {step}',
     next_remote:
       'Eine weitere Fernbedienung: Diese abziehen, die nächste anschließen und die Schritte erneut ausführen.',
+    no_answer:
+      'Eine mit einer älteren Version eingerichtete Fernbedienung antwortet nach dem erneuten Anschließen eventuell nicht: Starten Sie sie bei eingestecktem USB-Kabel neu und führen Sie den Schritt dann erneut aus.',
     opened: '{step} läuft in einem Terminalfenster: Beantworten Sie dort seine Fragen.',
     manual:
       'Es konnte kein Terminalfenster geöffnet werden. Führen Sie diese Befehle in einem Terminal aus:',

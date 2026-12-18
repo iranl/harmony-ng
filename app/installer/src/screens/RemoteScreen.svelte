@@ -52,6 +52,7 @@
   {/each}
 </ListGroup>
 <p class="intro">{ti('remote.next_remote')}</p>
+<p class="intro">{ti('remote.no_answer')}</p>
 
 {#if remotes.error}
   <Banner tone="error" message={actionErrorText(remotes.error)} />

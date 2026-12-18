@@ -95,13 +95,16 @@ const nn: InstallerCatalog = {
       'Éin gong per fjernkontroll: gjev denne datamaskina tilgang og tek vare på originalfilene.',
     kernel6: 'Linux 6.18-system',
     kernel6_hint:
-      'Éin gong per fjernkontroll, etter at han er opna: om lag 20 minutt med tryggleikskopien. Harmony-NG-grensesnittet køyrer på det.',
+      'Etter at fjernkontrollen er opna, og på nytt med kvar ny Harmony-NG-versjon: om lag 20 minutt med tryggleikskopien. Harmony-NG-grensesnittet køyrer på det.',
     deploy: 'Installer Harmony-NG',
-    deploy_hint: 'Installerer grensesnittet på fjernkontrollen. Køyr på nytt for å oppdatera.',
+    deploy_hint:
+      'Installerer grensesnittet på fjernkontrollen. Køyr på nytt med kvar ny versjon, etter Linux 6.18-systemet.',
     run: 'Køyr',
     run_step: 'Køyr: {step}',
     next_remote:
       'Ein fjernkontroll til: kopla frå denne, kopla til den neste og køyr stega på nytt.',
+    no_answer:
+      'Ein fjernkontroll som vart sett opp med ein eldre versjon, svarar kanskje ikkje når han vert kopla til att: start han på nytt med USB-kabelen tilkopla, og køyr steget på nytt.',
     opened: '{step} køyrer i eit terminalvindauge: svar på spørsmåla der.',
     manual: 'Ingen terminalvindauge kunne opnast. Køyr desse kommandoane i ein terminal:',
     manual_detail: 'Terminalen svarte: {detail}',
