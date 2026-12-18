@@ -13,7 +13,7 @@ The simplest way. Each release has the installer app, one download per system on
 | macOS, Intel | `harmony-ng-installer-v<version>-macos-x64.zip` |
 | Linux (x64) | `harmony-ng-installer-v<version>-linux-x64.tar.gz` |
 
-Unpack it and open the app. It brings what the tools need: Python 3.13, 7-Zip (for the Logitech icons of the deploy) and, in the Windows archive, the OpenSSH client (used only when Windows has none), with the Hub and remote files of the release; each in its own folder with its licence and a `SOURCE.txt`. Nothing is installed on the computer. It runs `tools/install_hub.py` (see [One command](#one-command)) and shows its steps, its questions and a debug log.
+Unpack it and open the app. It brings what the tools need: Python 3.13, 7-Zip (for the Logitech icons of the deploy) and, in the Windows archive, the OpenSSH client (Microsoft's Win32-OpenSSH, a build it publishes as Preview; used only when Windows has none), with the Hub and remote files of the release; each in its own folder with its licence and a `SOURCE.txt`. Nothing is installed on the computer. It runs `tools/install_hub.py` (see [One command](#one-command)) and shows its steps, its questions and a debug log.
 
 What it still needs from the computer:
 

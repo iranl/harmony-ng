@@ -150,7 +150,7 @@ COMPONENTS: dict[str, tuple[Component, ...]] = {
                   (("7z.exe", "7z.exe"), ("7z.dll", "7z.dll"), *SEVEN_ZIP_TEXTS), ("7z.exe", "i"), "SquashFS",
                   SEVEN_ZIP_WHY,
                   via=Download(SEVEN_ZIP + "7zr.exe", "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc")),
-        Component("openssh", "Win32-OpenSSH 10.4.0.0p1", "BSD-style, OpenSSH's (LICENSE.txt, NOTICE.txt)",
+        Component("openssh", "Win32-OpenSSH 10.4.0.0p1 (published as Preview)", "BSD-style, OpenSSH's (LICENSE.txt, NOTICE.txt)",
                   Download("https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/"
                            "OpenSSH-Win64.zip", "b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957"),
                   tuple((f"OpenSSH-Win64/{name}", name) for name in

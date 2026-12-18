@@ -620,6 +620,9 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [prepare-version, package-release, build-installer]
+    # The Hub's release and OTA update do not wait on the desktop app: when the installer build
+    # fails on a system (or a download it pins times out), that archive is left out
+    if: ${{ !cancelled() && needs.package-release.result == 'success' }}
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -636,7 +639,12 @@ jobs:
         run: |
           mkdir -p release_assets
           cp -f artifacts/release-assets/* release_assets/
-          cp -f artifacts/installer-*/harmony-ng-installer-* release_assets/
+          shopt -s nullglob
+          archives=(artifacts/installer-*/harmony-ng-installer-*)
+          if [ "${#archives[@]}" -gt 0 ]; then cp -f "${archives[@]}" release_assets/; fi
+          if [ "${{ needs.build-installer.result }}" != success ]; then
+            echo "::warning::the installer app was not built for every system: ${#archives[@]} archives in this release"
+          fi
           cd release_assets
           sha256sum * > sha256sums.txt
           cat sha256sums.txt
@@ -644,7 +652,8 @@ jobs:
       - name: Generate Release Notes
         run: |
           VERSION="${{ needs.prepare-version.outputs.version }}"
-          python scripts/generate_release_notes.py --version "$VERSION" --output release_notes.md
+          # the Install block lists the installer archives that are there
+          python scripts/generate_release_notes.py --version "$VERSION" --assets release_assets --output release_notes.md
           cat release_notes.md
 
       # The release first: Hubs are never offered a release that has no page (a draft has none

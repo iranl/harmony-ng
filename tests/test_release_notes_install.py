@@ -8,6 +8,7 @@ from __future__ import annotations
 import pathlib
 import re
 import sys
+import tempfile
 import unittest
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
@@ -52,8 +53,25 @@ class InstallBlock(unittest.TestCase):
         targets = set(re.findall(r"^ +- target: ([\w-]+)$", app, re.M))
         self.assertEqual(targets, set(package_installer.TARGETS))
         release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
-        self.assertIn("cp -f artifacts/installer-*/harmony-ng-installer-* release_assets/", release)
+        self.assertIn("archives=(artifacts/installer-*/harmony-ng-installer-*)", release)
         self.assertIn("uses: ./.github/workflows/installer-app.yml", release)
+        self.assertIn("--assets release_assets", release)
+
+    def test_the_release_does_not_wait_on_the_installer(self):
+        """publish-release runs when the bundles are packed, whatever became of build-installer."""
+        release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+        job = release[release.index("  publish-release:"):]
+        self.assertIn("if: ${{ !cancelled() && needs.package-release.result == 'success' }}", job)
+
+    def test_lists_only_the_archives_there(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            linux = package_installer.TARGETS["linux-x64"]
+            (pathlib.Path(tmp) / (linux.folder("v4.0.0") + linux.archive_suffix)).write_bytes(b"")
+            text = notes.generate_markdown("4.0.0", None, notes.categorize_commits([]), "iranl/harmony-ng", tmp)
+            self.assertEqual(re.findall(r"\| ([^|]+) \| \[harmony-ng-installer", text), ["Linux (x64)"])
+            empty = notes.generate_markdown("4.0.0", None, notes.categorize_commits([]), "iranl/harmony-ng",
+                                            pathlib.Path(tmp) / "none")
+            self.assertNotIn("#### Install", empty)
 
 
 if __name__ == "__main__":

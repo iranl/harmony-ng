@@ -20,6 +20,7 @@ pub const MACOS_DATA: &str = "Library/Application Support/org.harmony-ng.install
 const COPIES: &str = "bundle";
 
 /// A name that changes with the bundle's content: every file's path, size and time.
+/// `DefaultHasher` may hash differently after a Rust update: the app then makes one copy more.
 pub fn fingerprint(bundle: &Path) -> io::Result<String> {
     let mut entries = Vec::new();
     walk(bundle, Path::new(""), &mut entries)?;
@@ -48,7 +49,8 @@ fn walk(root: &Path, relative: &Path, out: &mut Vec<(PathBuf, u64, u64)>) -> io:
 }
 
 /// The copy of `bundle` in `data`, made when there is none for its content yet. Other copies are
-/// removed: the app runs one bundle at a time.
+/// removed: the app runs one bundle at a time (two apps of different versions open at once would
+/// remove each other's, which is rare and only costs a copy).
 pub fn writable_copy(bundle: &Path, data: &Path) -> io::Result<PathBuf> {
     let copies = data.join(COPIES);
     let copy = copies.join(fingerprint(bundle)?);
