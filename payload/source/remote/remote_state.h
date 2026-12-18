@@ -351,6 +351,10 @@ extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
 extern int g_confirm_pending_idx;
 extern uint64_t g_confirm_pending_deadline_ms;
+/* Outside the RF code space so OK cannot resolve this as a physical key. */
+enum { CONFIRM_TILE_OFF = -1 };
+bool power_tile_pending(uint64_t now);
+void power_tile_arm(uint64_t deadline);
 extern int g_confirm_pending_rf_code;
 extern uint64_t g_confirm_pending_rf_deadline_ms;
 extern uint8_t g_confirm_pending_btn_ctype;

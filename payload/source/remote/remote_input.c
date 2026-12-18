@@ -331,11 +331,6 @@ void remote_haptic_tap(void) {
     close(fd);
 }
 
-/* Negative sentinel is outside the RF code space. Share the existing timeout
- * and cancellation path but never resolve this as a physical key mapping. */
-enum { CONFIRM_TILE_OFF = -1 };
-static char tile_activity[sizeof(g_active_activity_id)];
-
 static void tile_clear(void) {
     g_confirm_pending_rf_code = 0;
     g_confirm_pending_rf_deadline_ms = 0;
@@ -344,16 +339,12 @@ static void tile_clear(void) {
 
 static void tile_off(bool from_ok) {
     uint64_t now = get_monotonic_ms();
-    bool pending = g_confirm_pending_rf_code == CONFIRM_TILE_OFF &&
-                   now < g_confirm_pending_rf_deadline_ms &&
-                   !strcmp(tile_activity, g_active_activity_id);
+    bool pending = power_tile_pending(now);
     tile_clear();
     if (g_current_view != VIEW_ACTIVITIES || !g_theme.footer_navigation ||
         !remote_activity_running() || (from_ok && !pending)) return;
     if (!pending && rf_activity_key_requires_confirm(linux_to_harmony_rf_key(116))) {
-        snprintf(tile_activity, sizeof(tile_activity), "%s", g_active_activity_id);
-        g_confirm_pending_rf_code = CONFIRM_TILE_OFF;
-        g_confirm_pending_rf_deadline_ms = now + 4000;
+        power_tile_arm(now + 4000);
         show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 4000);
         render_screen();
         return;
