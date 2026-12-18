@@ -74,8 +74,15 @@ HUB_BUTTON_NAMES = (
 )
 _HUB_BUTTON_BY_LOWER = {n.lower(): n for n in HUB_BUTTON_NAMES}
 
-# Stock MapList ButtonKey names that differ from hub_rf's names (compared case-insensitively)
-STOCK_BUTTON_KEY_ALIASES = {"prevchannel": "Back"}
+# Stock MapList ButtonKey names that differ from hub_rf's names (compared case-insensitively).
+# The home control keys of the Elite and Companion (the four light and plug keys and the +/- rocker)
+# are HomeControl1..4, HomeControlPlus and HomeControlMinus in stock; the remotes send them as the
+# codes hub_rf names Ha1..Ha4, RockerUp and RockerDown (rf_keymap.c, remote/remote_input.c).
+STOCK_BUTTON_KEY_ALIASES = {
+    "prevchannel": "Back",
+    "homecontrol1": "Ha1", "homecontrol2": "Ha2", "homecontrol3": "Ha3", "homecontrol4": "Ha4",
+    "homecontrolplus": "RockerUp", "homecontrolminus": "RockerDown",
+}
 
 # The stock touchscreen remote builds an activity's number pad from its soft buttons of
 # FunctionGroupType 2, by command name (case-insensitive). hub_rf has the pad's keys as the hard
