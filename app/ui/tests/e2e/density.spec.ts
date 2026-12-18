@@ -5,6 +5,19 @@ import { companion, elite, empty, fakeHub as rfHub, rfStatus } from './support/r
 /** What a desktop window shows at once (docs/UI_DESIGN.md 6.1): every activity, the key map. */
 const more = ['Play Xbox', 'Watch a Movie', 'Radio', 'PlayStation 5', 'Apple TV'];
 const switcher = (page: Page) => page.getByRole('region', { name: 'Activities' }).getByRole('list');
+/** 1440 × 900, then a MacBook Pro 14" and 16" at their default sizes, in both themes. */
+const desktops = [
+  { width: 1440, height: 900 },
+  { width: 1512, height: 982 },
+  { width: 1728, height: 1117 },
+].flatMap((size) => (['light', 'dark'] as const).map((colorScheme) => ({ ...size, colorScheme })));
+type Desktop = (typeof desktops)[number];
+const named = ({ width, height, colorScheme }: Desktop) => `${width}×${height} ${colorScheme}`;
+
+async function desktop(page: Page, { width, height, colorScheme }: Desktop) {
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ colorScheme });
+}
 
 async function box(locator: Locator) {
   return (await locator.boundingBox())!;
@@ -29,22 +42,24 @@ async function runningWithTimer(page: Page) {
   await expect(page.getByRole('button', { name: 'Off in 25 minutes' })).toBeVisible();
 }
 
-test('shows every activity at once on a desktop window, the sleep timer included', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await runningWithTimer(page);
+for (const size of desktops) {
+  test(`shows every activity at once at ${named(size)}, the sleep timer included`, async ({
+    page,
+  }) => {
+    await desktop(page, size);
+    await runningWithTimer(page);
 
-  const chips = switcher(page).getByRole('button');
-  await expect(chips).toHaveCount(7);
-  const lines = new Set<number>();
-  for (const chip of await chips.all()) {
-    expect(await shownWhole(page, chip, switcher(page))).toBe(true);
-    lines.add((await box(chip)).y);
-  }
-  // On lines as wide as the bar, not in the narrow room the actions leave beside them.
-  expect(lines.size).toBe(2);
-});
+    const chips = switcher(page).getByRole('button');
+    await expect(chips).toHaveCount(7);
+    const lines = new Set<number>();
+    for (const chip of await chips.all()) {
+      expect(await shownWhole(page, chip, switcher(page))).toBe(true);
+      lines.add((await box(chip)).y);
+    }
+    // On lines as wide as the bar, not in the narrow room the actions leave beside them.
+    expect(lines.size).toBe(2);
+  });
+}
 
 test('keeps the activities on one line that scrolls on a phone, each one within reach', async ({
   page,
@@ -61,33 +76,35 @@ test('keeps the activities on one line that scrolls on a phone, each one within 
   }
 });
 
-test('puts the remote picture beside the key map’s controls and key on a desktop window', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await rfHub(page);
-  await page.goto('/#/settings/remotes/1/buttons');
+for (const size of desktops) {
+  test(`puts the remote picture beside the key map’s controls and key at ${named(size)}`, async ({
+    page,
+  }) => {
+    await desktop(page, size);
+    await rfHub(page);
+    await page.goto('/#/settings/remotes/1/buttons');
 
-  const picture = page.getByRole('group', { name: 'Remote keys' }).first();
-  const activity = page.getByLabel('Activity', { exact: true });
-  const editKey = page.getByRole('button', { name: 'Edit key' });
-  await expect(editKey).toBeVisible();
+    const picture = page.getByRole('group', { name: 'Remote keys' }).first();
+    const activity = page.getByLabel('Activity', { exact: true });
+    const editKey = page.getByRole('button', { name: 'Edit key' });
+    await expect(editKey).toBeVisible();
 
-  const remote = await box(picture);
-  expect(remote.width).toBeLessThanOrEqual(280);
-  expect(remote.x + remote.width).toBeLessThan((await box(activity)).x);
-  // Both in the window as the page opens, above its Save bar.
-  const saveBar = await box(page.getByRole('button', { name: 'Save to the Hub' }));
-  for (const control of [activity, editKey]) {
-    const { y, height } = await box(control);
-    expect(y + height).toBeLessThan(saveBar.y);
-  }
-  // No empty row, and so no row gap, under the two columns of a remote without typing keys.
-  const rows = await page
-    .locator('.columns')
-    .evaluate((grid) => getComputedStyle(grid).gridTemplateRows.split(' ').length);
-  expect(rows).toBe(2);
-});
+    const remote = await box(picture);
+    expect(remote.width).toBeLessThanOrEqual(280);
+    expect(remote.x + remote.width).toBeLessThan((await box(activity)).x);
+    // Both in the window as the page opens, above its Save bar.
+    const saveBar = await box(page.getByRole('button', { name: 'Save to the Hub' }));
+    for (const control of [activity, editKey]) {
+      const { y, height } = await box(control);
+      expect(y + height).toBeLessThan(saveBar.y);
+    }
+    // No empty row, and so no row gap, under the two columns of a remote without typing keys.
+    const rows = await page
+      .locator('.columns')
+      .evaluate((grid) => getComputedStyle(grid).gridTemplateRows.split(' ').length);
+    expect(rows).toBe(2);
+  });
+}
 
 test('keeps the key map’s controls above the remote picture on a phone, 16 px apart', async ({
   page,
