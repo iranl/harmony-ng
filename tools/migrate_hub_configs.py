@@ -1366,6 +1366,23 @@ def _complete_remote_map(map_obj: Dict[str, Any], activities_obj: Dict[str, Any]
     return map_obj
 
 
+# Device fields of a Combined or plugin device (docs/API.md 3.10) that sanitize_devices_json()
+# keeps as they are: the Hub's config_sanitize.c checks them at load
+DEVICE_KEPT_FIELDS = ("transports", "http", "tcp", "plugin", "plugins", "config", "stateSource", "stateProbe")
+# Command fields kept as they are; on a Combined device every field of a command is kept (its
+# transport decides which ones the Hub reads), only IR fields go from a command of another transport
+COMMAND_KEPT_FIELDS = ("transport", "commandClass", "macroSteps")
+IR_COMMAND_FIELDS = ("port", "repeats")
+# Step fields that pick one command of a pair on a Combined device (docs/API.md 3.10)
+STEP_KEPT_FIELDS = ("commandId", "transport", "plugin")
+
+
+def _is_macro_command(c: Any) -> bool:
+    """A device command sequence, as the Hub's device_command_is_macro() (net_device.h) tells it."""
+    return isinstance(c, dict) and (str(c.get("transport") or "").lower() == "macro"
+                                    or isinstance(c.get("macroSteps"), list))
+
+
 def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize devices to canonical v2.0 schema."""
     devs = devices_obj.get("devices") or (devices_obj if isinstance(devices_obj, list) else [])
@@ -1409,6 +1426,11 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
         }
         if transport is not None:
             clean_dev["transport"] = transport
+        combined = str(dtype).lower() == "combined"
+        transports = d.get("transports") if isinstance(d.get("transports"), list) else []
+        for key in DEVICE_KEPT_FIELDS:
+            if d.get(key) is not None:
+                clean_dev[key] = d[key]
         press_min = _press_min_repeats(d.get("pressMinRepeats"))
         if press_min is not None:
             clean_dev["pressMinRepeats"] = press_min
@@ -1430,7 +1452,23 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
                 "keyCode": kcode,
                 "raw": raw
             }
-            if clean_dev["type"] == "IR" and not is_bt:
+            if isinstance(c, dict):
+                if combined:
+                    cobj = {**c, **cobj}
+                for key in COMMAND_KEPT_FIELDS:
+                    if c.get(key) is not None:
+                        cobj[key] = c[key]
+            if _is_macro_command(c):
+                for key in IR_COMMAND_FIELDS:
+                    cobj.pop(key, None)
+            elif combined:
+                # a command without a transport goes over the device's first one
+                if (cobj.get("transport") or (transports[0] if transports else "ir")) == "ir":
+                    cobj["port"] = _int(cobj.get("port"), clean_dev["controlPort"], keep_zero=True)
+                else:
+                    for key in IR_COMMAND_FIELDS:
+                        cobj.pop(key, None)
+            elif clean_dev["type"] == "IR" and not is_bt:
                 cobj["repeats"] = _int(c.get("repeats"), 3) if isinstance(c, dict) else 3
                 cobj["port"] = _int(c.get("port"), clean_dev["controlPort"]) if isinstance(c, dict) else clean_dev["controlPort"]
             if isinstance(c, dict) and c.get("isMacro") is True:
@@ -1535,7 +1573,8 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
                 "deviceId": str(s.get("deviceId") or s.get("DeviceId-") or s.get("DeviceId") or "0"),
                 "command": "Switched" if is_sw else cname,
                 "delay": del_val,
-                "order": _int(s.get("order"), idx, keep_zero=True)
+                "order": _int(s.get("order"), idx, keep_zero=True),
+                **{k: s[k] for k in STEP_KEPT_FIELDS if s.get(k) is not None}
             })
 
         # Normalize stopSequence
@@ -1556,7 +1595,8 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
                 "deviceId": str(s.get("deviceId") or s.get("DeviceId-") or s.get("DeviceId") or "0"),
                 "command": "Switched" if is_sw else cname,
                 "delay": del_val,
-                "order": _int(s.get("order"), idx, keep_zero=True)
+                "order": _int(s.get("order"), idx, keep_zero=True),
+                **{k: s[k] for k in STEP_KEPT_FIELDS if s.get(k) is not None}
             })
 
         clean_acts.append({
