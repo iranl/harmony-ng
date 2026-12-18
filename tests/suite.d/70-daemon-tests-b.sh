@@ -14,6 +14,8 @@ python3 "$SCRIPT_DIR/test_ir_raw.py"
 python3 "$SCRIPT_DIR/test_command_port_order.py"
 python3 "$SCRIPT_DIR/test_request_body_limit.py"
 python3 "$SCRIPT_DIR/test_activity_help_answer.py"
+# 3.8: Help asks only about toggles whose power state is unknown
+python3 "$SCRIPT_DIR/test_activity_help_state.py"
 python3 "$SCRIPT_DIR/test_mdns.py"
 python3 "$SCRIPT_DIR/test_import_validate.py"
 python3 "$SCRIPT_DIR/test_auth_hardening.py"

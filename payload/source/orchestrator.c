@@ -1661,18 +1661,6 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
     return rc;
 }
 
-static int is_power_toggle(const orch_step_t *s) {
-    if (s->type != STEP_ACT_DEVICE_CMD) return 0;
-    /* a Home Assistant command by its class, never by its name alone (12.2) */
-    char cls[16];
-    if (hw_device_command_ha_class_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
-                                       s->command_name[0] ? s->command_name : NULL,
-                                       s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
-                                       cls, sizeof(cls)))
-        return strcmp(cls, "power_toggle") == 0;
-    return strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0;
-}
-
 static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max, size_t *n) {
     for (size_t i = 0; i < *n; i++) {
         if (strcmp(toggles[i].device_id, s->device_id) == 0) return;
@@ -1718,18 +1706,31 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
         return -1;
     }
 
+    /* the devices, for their power commands (a toggle is known by its power sequences too) */
+    struct ir_inventory *inv = (struct ir_inventory *)calloc(1, sizeof(*inv));
+    if (!inv) {
+        free(main_steps);
+        free(bg_steps);
+        return -1;
+    }
+    int has_inv = (load_ir_inventory(inv) == 0);
+    const struct ir_inventory *pinv = has_inv ? inv : NULL;
     size_t m = 0, b = 0;
     /* Help's steps: a Home Assistant command goes out with origin repair (12.4) */
     for (size_t i = 0; i < main_count; i++) main_steps[i].repair = 1;
     for (size_t i = 0; i < bg_count; i++) bg_steps[i].step.repair = 1;
     for (size_t i = 0; i < main_count; i++) {
-        if (is_power_toggle(&main_steps[i])) note_toggle(&main_steps[i], toggles, max_toggles, toggle_count);
+        if (orch_step_power_on_kind(pinv, &main_steps[i]) == ORCH_POWER_TOGGLE)
+            note_toggle(&main_steps[i], toggles, max_toggles, toggle_count);
         else main_steps[m++] = main_steps[i];
     }
     for (size_t i = 0; i < bg_count; i++) {
-        if (is_power_toggle(&bg_steps[i].step)) note_toggle(&bg_steps[i].step, toggles, max_toggles, toggle_count);
+        if (orch_step_power_on_kind(pinv, &bg_steps[i].step) == ORCH_POWER_TOGGLE)
+            note_toggle(&bg_steps[i].step, toggles, max_toggles, toggle_count);
         else bg_steps[b++] = bg_steps[i];
     }
+    if (has_inv) free_ir_inventory(inv);
+    free(inv);
 
     if (dry_run) {
         orch_format_preview_json(act_id, main_steps, m, bg_steps, b, sw_ms, end_ms, preview_json, preview_len);

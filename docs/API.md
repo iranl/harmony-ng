@@ -1913,8 +1913,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     source.
 - **What the device state leaves out** (the skip table of `docs/ACTIVITY_FSM_DESIGN.md` 5.3).
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
-  device's own toggle (`PowerToggle` or `Power`; for a `HomeAssistant` device its command of
-  class `power_toggle`), which would turn the device the other way, is left out, and on a power
+  device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name; for a
+  `HomeAssistant` device its command of class `power_toggle`), which would turn the device the other way, is left out, and on a power
   on its discrete `PowerOn` (class `power_on`) too, which is not needed (`reason` `already_on` or
   `already_off`). A discrete `PowerOff` is always sent, whatever the state says:
   "everything off" must work even when the state lags the device (a TV switched on with its own
@@ -2196,7 +2196,7 @@ for a push (`sync_pending` in the RF status, 7.1). The push itself is `/api/rf/p
 
 ### 4.11 Help: Repair the Running Activity
 #### `POST /api/activity/help`
-Re-sends the running activity's start sequence, as if starting from Power Off, except power toggles (`PowerToggle`, `Power`; for a `HomeAssistant` device its command of class `power_toggle`, 12.2), and lists the devices whose power command is a toggle so the caller can ask whether each is on. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
+Re-sends the running activity's start sequence, as if starting from Power Off, except power toggles (`PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle`, 12.2), and lists the devices whose power command is a toggle so the caller can ask whether each is on. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
   {

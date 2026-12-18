@@ -87,9 +87,25 @@ static const struct ir_device *inv_device(const struct ir_inventory *inv, const 
     return NULL;
 }
 
+/* 1 when a command step of the device's power-on (on = 1) or power-off sequence names command */
+static int in_power_seq(const struct ir_device *dev, const char *command, int on) {
+    int n = on ? dev->power_on_count : dev->power_off_count;
+    const struct activity_step *seq = on ? dev->power_on_steps : dev->power_off_steps;
+    for (int k = 0; seq && k < n; k++) {
+        if (strcasecmp(seq[k].type, "Delay") == 0 || strcasecmp(seq[k].type, "BTCommand") == 0) continue;
+        if ((!seq[k].device_id[0] || strcmp(seq[k].device_id, dev->id) == 0) &&
+            strcasecmp(seq[k].command, command) == 0)
+            return 1;
+    }
+    return 0;
+}
+
 /* 1 when command is a power command of the device, on (1) or off (0), the toggle counting for
  * both: by name, and for a HomeAssistant device by its class only (docs/API.md 12.2: a scene named
- * "Power" is never a power command) */
+ * "Power" is never a power command). A command that both power sequences of the device name is
+ * its toggle, whatever its name: the stock migration keeps a toggle's own name (a toggle-only
+ * device gets it as its power-on and power-off sequence), and sending it as a plain command
+ * switched an "on" device off. */
 static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, const char *command, int on) {
     const struct ir_device *dev = inv_device(inv, dev_id);
     if (dev && dev->is_ha) {
@@ -100,6 +116,7 @@ static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, cons
         }
         return 0;
     }
+    if (dev && in_power_seq(dev, command, 1) && in_power_seq(dev, command, 0)) return 1;
     return strcasecmp(command, on ? "PowerOn" : "PowerOff") == 0 || strcasecmp(command, "PowerToggle") == 0 ||
            strcasecmp(command, "Power") == 0;
 }
@@ -581,6 +598,21 @@ static int step_is_power(const struct ir_inventory *inv, const orch_step_t *s, i
 /* A power toggle: a power command of both directions */
 static int step_is_power_toggle(const struct ir_inventory *inv, const orch_step_t *s) {
     return step_is_power(inv, s, 1) && step_is_power(inv, s, 0);
+}
+
+int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return ORCH_POWER_NONE;
+    /* a Home Assistant command (also a Combined device's) by its class, never by its name (12.2) */
+    char cls[16];
+    if (hw_device_command_ha_class_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                       s->command_name[0] ? s->command_name : NULL,
+                                       s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
+                                       cls, sizeof(cls)))
+        return strcmp(cls, "power_toggle") == 0 ? ORCH_POWER_TOGGLE
+               : strcmp(cls, "power_on") == 0   ? ORCH_POWER_ON
+                                                : ORCH_POWER_NONE;
+    if (step_is_power_toggle(inv, s)) return ORCH_POWER_TOGGLE;
+    return step_is_power(inv, s, 1) ? ORCH_POWER_ON : ORCH_POWER_NONE;
 }
 
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
