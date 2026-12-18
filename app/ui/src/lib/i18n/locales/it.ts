@@ -1122,6 +1122,15 @@ const it: Catalog = {
     hold_auto_single: 'Come il comando (una pressione)',
     hold_on: 'Ripeti sempre',
     hold_off: 'Non ripetere mai',
+    keypad_keys: 'Tasti del tastierino',
+    keypad_help:
+      'Ogni tasto invia il comando cambiato qui, altrimenti ciò che il passaggio Pulsanti dell’attività ha scelto per i telecomandi, altrimenti un comando trovato dal suo nome.',
+    key_saved: 'cambiato qui',
+    key_buttons_step: 'passaggio Pulsanti',
+    key_found: 'trovato dal nome',
+    key_none: 'Nessun comando',
+    key_reset: 'Ripristina predefinito',
+    key_title: 'Tasto: {key}',
   },
   unsaved: {
     title: 'Scartare le modifiche?',

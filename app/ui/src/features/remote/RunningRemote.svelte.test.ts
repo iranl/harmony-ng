@@ -11,7 +11,7 @@ import { createRouter } from '../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { LayoutButton, RemoteLayouts } from '../../lib/services/remote-layouts';
-import type { Device, UserRole } from '../../lib/services/types';
+import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
 import {
   lamp,
   movieActivity,
@@ -26,6 +26,8 @@ import { holdNextCall } from '../../test/mock-hub-http';
 import { HOLD_BEAT_MS, REPEAT_DELAY_MS } from './key-press';
 import { activityDevices, bindKeys } from './keys';
 import { defaultOnScreenKeys } from './layout';
+import { defaultGrid } from './layout-edit';
+import { legacyDefaultGrid } from './legacy-layout';
 import RemoteScreen from './RemoteScreen.svelte';
 
 const stops: (() => void)[] = [];
@@ -33,12 +35,15 @@ const stops: (() => void)[] = [];
 /** The Remote tab with "Watch a Movie" running on the living room devices. */
 function setup({
   layouts = { ok: true, layouts: {} },
+  maps = {},
   devices = remoteDevicesFixture,
   admin = true,
   session = { role: admin ? 'admin' : 'user' },
 }: {
   /** The Hub's layouts, or the error its read fails with; a save replaces them. */
   layouts?: RemoteLayouts | Error;
+  /** The button map of each paired remote, by slot (docs/API.md 7.6). */
+  maps?: Record<number, RemoteSlotMap>;
   devices?: Device[];
   admin?: boolean;
   session?: { role: UserRole | null };
@@ -51,6 +56,11 @@ function setup({
       if (layouts instanceof Error) throw layouts;
       return structuredClone(layouts);
     }
+    if (path === '/api/rf/status') {
+      return { slots: Object.keys(maps).map((slot) => ({ slot: Number(slot), active: true })) };
+    }
+    const slot = /^\/api\/rf-mapping\?slot=(\d)$/.exec(path)?.[1];
+    if (slot) return structuredClone(maps[Number(slot)]);
     return { activities: [movieActivity, radioActivity], currentId: movieActivity.id, state: 2 };
   });
   const post = harness.http.post.getMockImplementation()!;
@@ -310,6 +320,94 @@ describe('RunningRemote', () => {
 
     expect(sends()).toEqual([{ deviceId: '3002', command: 'Select', live: true }]);
     expect(screen.getByRole('status')).toHaveTextContent('OK → Streaming Box · Select');
+  });
+
+  describe('the keys the Buttons step chose', () => {
+    // The receiver's name reads as the sound device; the TV has volume keys too.
+    const marantz = { ...receiver, name: 'Marantz' };
+    const tvWithVolume = { ...tv, commands: [...tv.commands, { name: 'VolumeUp' }] };
+    const volumeToTv: RemoteSlotMap = {
+      activities: {
+        [movieActivity.id]: {
+          VolumeUp: { action: 'device_cmd', deviceId: tv.id, command: 'VolumeUp' },
+          Number1: { action: 'device_cmd', deviceId: tv.id, command: 'Number1' },
+        },
+      },
+    };
+
+    it('sends the volume to the device step 4 chose, not to the receiver its name suggests', async () => {
+      const { sends, user } = setup({
+        devices: [marantz, streamer, tvWithVolume, lamp],
+        maps: { 2: volumeToTv },
+      });
+      const keypad = within(await findKeypad());
+      const volumeUp = keypad.getByRole('button', { name: 'Volume up' });
+
+      // The maps come after the keypad: its preview says when the key follows them.
+      await vi.waitFor(async () => {
+        await fireEvent.pointerEnter(volumeUp, { pointerType: 'mouse' });
+        expect(screen.getByText('Volume up → Living Room TV · VolumeUp')).toBeInTheDocument();
+      });
+      await user.click(volumeUp);
+      await user.click(keypad.getByRole('button', { name: 'Volume down' }));
+
+      // Volume down is not in the map: it keeps the guess.
+      expect(sends()).toEqual([
+        { deviceId: tv.id, command: 'VolumeUp', live: true },
+        { deviceId: marantz.id, command: 'VolumeDown', live: true },
+      ]);
+    });
+
+    it('sends a key saved in the layout over the step’s choice', async () => {
+      const devices = [marantz, streamer, tvWithVolume, lamp];
+      const grid = legacyDefaultGrid(activityDevices(movieActivity, devices));
+      // The legacy remote's VOL + given to the receiver again, under a caption of the user's.
+      grid[10] = { deviceId: marantz.id, command: 'VolumeUp', label: 'Louder' };
+      const { sends, user, http } = setup({
+        devices,
+        maps: { 1: volumeToTv },
+        layouts: { ok: true, layouts: { activity_1101: { grid } } },
+      });
+      await vi.waitFor(() => expect(http.get).toHaveBeenCalledWith('/api/rf-mapping?slot=1'));
+
+      await user.click(within(await findKeypad()).getByRole('button', { name: 'Volume up' }));
+
+      expect(sends()).toEqual([{ deviceId: marantz.id, command: 'VolumeUp', live: true }]);
+    });
+
+    it('picks the number pad’s device the step chose', async () => {
+      const { user } = setup({ maps: { 1: volumeToTv } });
+      await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
+      const pad = within(screen.getByRole('dialog', { name: 'More keys' })).getByRole('region', {
+        name: 'Number pad',
+      });
+
+      await vi.waitFor(() =>
+        expect(within(pad).getByRole('button', { name: 'Living Room TV' })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        ),
+      );
+    });
+
+    it('keeps the guess when the remotes cannot be read', async () => {
+      const { sends, user, http } = setup({ maps: { 1: volumeToTv } });
+      http.get.mockImplementation(async (path: string) => {
+        if (path === '/api/inventory') return { devices: structuredClone(remoteDevicesFixture) };
+        if (path === '/api/ui-remote-layout') return { ok: true, layouts: {} };
+        if (path === '/api/rf/status') throw new Error('rf off');
+        return {
+          activities: [movieActivity, radioActivity],
+          currentId: movieActivity.id,
+          state: 2,
+        };
+      });
+
+      await user.click(within(await findKeypad()).getByRole('button', { name: 'Volume up' }));
+
+      expect(sends()).toEqual([{ deviceId: receiver.id, command: 'VolumeUp', live: true }]);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
   });
 
   it('shows a key no device has, inactive', async () => {
@@ -814,8 +912,12 @@ describe('the on-screen buttons editor', () => {
       .filter(([path]) => path === '/api/ui-remote-layout')
       .map(([, body]) => body);
 
-  async function openEditor(layouts: RemoteLayouts, admin = true) {
-    const harness = setup({ layouts, admin });
+  async function openEditor(
+    layouts: RemoteLayouts,
+    admin = true,
+    more: Pick<Parameters<typeof setup>[0] & object, 'maps' | 'devices'> = {},
+  ) {
+    const harness = setup({ layouts, admin, ...more });
     await findKeypad();
     await harness.user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
     await within(editor()).findByRole('button', { name: 'Add a button' });
@@ -870,6 +972,150 @@ describe('the on-screen buttons editor', () => {
         .getAllByRole('button')
         .map((key) => key.textContent),
     ).toEqual(['TV power', 'Lamp']);
+  });
+
+  describe('the keypad’s keys', () => {
+    const tvWithVolume = {
+      ...tv,
+      commands: [...tv.commands, { name: 'VolumeUp' }, { name: 'VolumeDown' }],
+    };
+    const devices = [receiver, streamer, tvWithVolume, lamp];
+    const maps = {
+      1: {
+        activities: {
+          [movieActivity.id]: {
+            VolumeUp: { action: 'device_cmd', deviceId: tv.id, command: 'VolumeUp' },
+          },
+        },
+      },
+    };
+    const keys = () => within(editor()).getByRole('list', { name: 'Keypad keys' });
+    const keyRow = (name: string) =>
+      within(keys())
+        .getByRole('button', { name: new RegExp(`^${name}`) })
+        .textContent?.replace(/\s+/g, ' ')
+        .trim();
+
+    it('says what each key sends and where it comes from: saved, Buttons step, then guess', async () => {
+      const legacyGrid = legacyDefaultGrid(activityDevices(movieActivity, devices));
+      // The legacy remote's VOL - given to the TV, as Montezumeflex could have done.
+      legacyGrid[15] = { deviceId: tv.id, command: 'VolumeDown', label: 'VOL -' };
+      await openEditor({ ok: true, layouts: { activity_1101: { grid: legacyGrid } } }, true, {
+        devices,
+        maps,
+      });
+
+      await vi.waitFor(() =>
+        expect(keyRow('Volume up')).toBe('Volume up Living Room TV › VolumeUp · Buttons step'),
+      );
+      expect(keyRow('Volume down')).toBe('Volume down Living Room TV › VolumeDown · changed here');
+      expect(keyRow('Mute')).toBe('Mute AV Receiver › Mute · found by name');
+      expect(keyRow('Pause')).toBe('Pause No command');
+      // Power and the default on-screen buttons are not keys of this list.
+      expect(within(keys()).queryByRole('button', { name: /^Power/ })).toBeNull();
+      expect(within(keys()).queryByRole('button', { name: /^Input/ })).toBeNull();
+    });
+
+    it('changes a key’s device and command, saves it in its slot, and the keypad sends it', async () => {
+      const { http, user, sends } = await openEditor({ ok: true, layouts: {} }, true, {
+        devices,
+      });
+
+      await user.click(within(keys()).getByRole('button', { name: /^Volume down/ }));
+      const sheet = screen.getByRole('dialog', { name: 'Key: Volume down' });
+      // A key has no caption, style or hold of its own on the keypad.
+      expect(within(sheet).queryByLabelText('Label')).toBeNull();
+      expect(within(sheet).queryByLabelText('Style')).toBeNull();
+      expect(within(sheet).getByLabelText('Target device')).toHaveDisplayValue('AV Receiver');
+      expect(within(sheet).getByLabelText('Command')).toHaveDisplayValue('VolumeDown');
+      await user.selectOptions(within(sheet).getByLabelText('Target device'), 'Living Room TV');
+      await user.selectOptions(within(sheet).getByLabelText('Command'), 'VolumeDown');
+      await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+      expect(keyRow('Volume down')).toBe('Volume down Living Room TV › VolumeDown · changed here');
+      // Not an on-screen button: the list keeps the default ones.
+      expect(rows()).toEqual(defaultRows);
+
+      await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+      const [layout] = saved(http) as RemoteLayouts[];
+      expect(layout?.layouts?.['activity_1101']?.grid?.[15]).toEqual({
+        deviceId: tv.id,
+        command: 'VolumeDown',
+        label: 'VOL -',
+        keypadKey: 'volumeDown',
+      });
+
+      await user.click(within(editor()).getByRole('button', { name: 'Done' }));
+      const keypad = within(await findKeypad());
+      await vi.waitFor(async () => {
+        await user.click(keypad.getByRole('button', { name: 'Volume down' }));
+        expect(sends().at(-1)).toEqual({ deviceId: tv.id, command: 'VolumeDown', live: true });
+      });
+    });
+
+    it('leaves a key unsaved when its sheet is saved without a change, so it keeps following the step', async () => {
+      const { user } = await openEditor({ ok: true, layouts: {} }, true, { devices, maps });
+      await vi.waitFor(() =>
+        expect(keyRow('Volume up')).toBe('Volume up Living Room TV › VolumeUp · Buttons step'),
+      );
+
+      await user.click(within(keys()).getByRole('button', { name: /^Volume up/ }));
+      await user.click(
+        within(screen.getByRole('dialog', { name: 'Key: Volume up' })).getByRole('button', {
+          name: 'Save',
+        }),
+      );
+
+      expect(keyRow('Volume up')).toBe('Volume up Living Room TV › VolumeUp · Buttons step');
+      expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+    });
+
+    it('clears a saved key whose device is gone on reading, so it has nothing to reset', async () => {
+      const scope = activityDevices(movieActivity, devices);
+      const grid = defaultGrid(scope, bindKeys(scope));
+      grid[15] = {
+        deviceId: '9999',
+        command: 'VolumeDown',
+        label: 'VOL -',
+        keypadKey: 'volumeDown',
+      };
+      const { user } = await openEditor({ ok: true, layouts: { activity_1101: { grid } } }, true, {
+        devices,
+      });
+
+      expect(await within(editor()).findByText(/^1 button was taken out/)).toBeInTheDocument();
+      expect(keyRow('Volume down')).toBe('Volume down AV Receiver › VolumeDown · found by name');
+      await user.click(within(keys()).getByRole('button', { name: 'More for Volume down' }));
+      expect(screen.getByRole('menuitem', { name: 'Reset to default' })).toBeDisabled();
+    });
+
+    it('gives a changed key its default back, and saves no layout when all is default', async () => {
+      const scope = activityDevices(movieActivity, devices);
+      const grid = defaultGrid(scope, bindKeys(scope));
+      grid[15] = {
+        deviceId: tv.id,
+        command: 'VolumeDown',
+        label: 'VOL -',
+        keypadKey: 'volumeDown',
+      };
+      const { http, user } = await openEditor(
+        { ok: true, layouts: { activity_1101: { grid } } },
+        true,
+        { devices },
+      );
+      const reset = async (name: string) => {
+        await user.click(within(keys()).getByRole('button', { name: `More for ${name}` }));
+        return screen.getByRole('menuitem', { name: 'Reset to default' });
+      };
+
+      // A key that is not changed has nothing to reset.
+      expect(await reset('Volume up')).toBeDisabled();
+      await user.keyboard('{Escape}');
+      await user.click(await reset('Volume down'));
+      expect(keyRow('Volume down')).toBe('Volume down AV Receiver › VolumeDown · found by name');
+      await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+
+      expect(saved(http)).toEqual([{ ok: true, layouts: {} }]);
+    });
   });
 
   it('moves and removes buttons around the keypad’s keys, and takes the Hub’s back', async () => {

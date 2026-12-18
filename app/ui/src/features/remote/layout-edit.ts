@@ -1,9 +1,9 @@
 import { commandIndex, commandOf, commandSlot } from '../../lib/services/devices';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device, DeviceCommand } from '../../lib/services/types';
-import { roleKey, type KeyBindings } from './keys';
-import { DEFAULT_ON_SCREEN, savedKey } from './layout';
-import { LEGACY_SLOT_ROLES, legacyDefaultGrid, sameCell } from './legacy-layout';
+import { roleKey, type KeyBinding, type KeyBindings, type KeyRole } from './keys';
+import { DEFAULT_ON_SCREEN, EDITABLE_KEYS, KEYPAD_KEY, savedKey } from './layout';
+import { LEGACY_SLOT_ROLES, legacyCaption, legacyDefaultGrid, sameCell } from './legacy-layout';
 
 /**
  * The on-screen buttons editor (docs/UI_INVENTORY.md 3.07 to 3.13): edits the legacy 5 by 8 grid
@@ -111,12 +111,73 @@ function isButton(cell: unknown): cell is LayoutButton {
   );
 }
 
-/** The grid with `button` in `slot`, or in the first free slot; null when every slot is taken. */
+const KEY_SLOTS = new Set(EDITABLE_KEYS.values());
+
+/**
+ * A free slot for a button, other than `except`: one that is no key's before one that is, so that
+ * the slot of a key the default left empty stays the key's; null when every slot is taken.
+ */
+function freeSlot(grid: Grid, except?: number): number | null {
+  const free = grid.flatMap((cell, slot) => (cell === null && slot !== except ? [slot] : []));
+  return free.find((slot) => !KEY_SLOTS.has(slot)) ?? free[0] ?? null;
+}
+
+/** The grid with `button` in `slot`, or in a free slot; null when every slot is taken. */
 export function withButton(grid: Grid, slot: number | null, button: LayoutButton): Grid | null {
-  const at = slot ?? grid.indexOf(null);
-  if (at < 0) return null;
+  const at = slot ?? freeSlot(grid);
+  if (at === null) return null;
   return grid.map((cell, index) => (index === at ? button : cell));
 }
+
+/**
+ * The grid with `cell` in the slot of a key: a key saved by the editor, or the default's cell
+ * back. An on-screen button there (`displaced`) moves to a free slot first; null when none is.
+ * Any other cell there is replaced: the default's, a key's, or a button More keys does not show
+ * because it sends what another key sends already.
+ */
+export function withKey(
+  grid: Grid,
+  slot: number,
+  cell: LayoutButton | null,
+  displaced: boolean,
+): Grid | null {
+  let next = grid;
+  if (displaced) {
+    const to = freeSlot(grid, slot);
+    if (to === null) return null;
+    next = grid.map((each, index) => (index === to ? grid[slot]! : each));
+  }
+  return next.map((each, index) => (index === slot ? cell : each));
+}
+
+/**
+ * The cell a key's editor starts from: the one saved for it, else what the key sends now in the
+ * legacy default's caption and style, kept for the legacy remotes. A key that sends nothing starts
+ * on `deviceId`, with no command.
+ */
+export function keyCell(
+  slot: number,
+  saved: LayoutButton | null,
+  binding: KeyBinding | undefined,
+  deviceId: string,
+): LayoutButton {
+  if (saved) return saved;
+  const caption = legacyCaption(slot);
+  return binding
+    ? {
+        deviceId: binding.device.id,
+        command: binding.command.name,
+        ...commandSlot(binding.command),
+        ...caption,
+      }
+    : { deviceId, command: '', ...caption };
+}
+
+/** The cell the editor saves for a key: the button the form made, named as that key. */
+export const asKey = (button: LayoutButton, role: KeyRole): LayoutButton => ({
+  ...button,
+  [KEYPAD_KEY]: role,
+});
 
 /** The grid with `slot` cleared (3.11). */
 export const withoutButton = (grid: Grid, slot: number): Grid =>
