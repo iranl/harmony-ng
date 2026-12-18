@@ -1,8 +1,8 @@
 //! Runs the installer and turns what it says into [`Output`]s.
 //!
 //! [`Installer`] is the boundary the app depends on: today [`ProcessInstaller`] starts
-//! `install_hub.py --json`; hng-core can take its place behind the same trait and the same
-//! events, with nothing to change in the UI.
+//! `install_hub.py --json` or `install_remote.py --json`; hng-core can take its place behind the
+//! same trait and the same events, with nothing to change in the UI.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -94,26 +94,43 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// `python -u script --json [--hub-ip address] [--start-fresh]`, run from the script's folder,
-    /// unbuffered and in UTF-8.
-    pub fn python(python: &Python, script: &Path, options: &StartOptions) -> Self {
-        let mut launch = Self::script(python, script, &["--json"]);
-        if let Some(address) = &options.hub_ip {
-            launch.args.push("--hub-ip".into());
-            launch.args.push(address.clone());
-        }
-        if options.start_fresh {
-            launch.args.push("--start-fresh".into());
+    /// `python -u script --json`, with `--hub-ip address` and `--start-fresh` for the Hub, run from
+    /// the script's folder, unbuffered and in UTF-8, with the OpenSSH of `bundle` (the bundle of
+    /// install_hub.py, which holds the remote's in `remote/`).
+    pub fn python(
+        python: &Python,
+        script: &Path,
+        bundle: Option<&Path>,
+        options: &StartOptions,
+    ) -> Self {
+        let mut launch = Self::script(python, script, bundle, &["--json"]);
+        if let StartOptions::Hub {
+            hub_ip,
+            start_fresh,
+        } = options
+        {
+            if let Some(address) = hub_ip {
+                launch.args.push("--hub-ip".into());
+                launch.args.push(address.clone());
+            }
+            if *start_fresh {
+                launch.args.push("--start-fresh".into());
+            }
         }
         launch
     }
 
     /// `python -u script --discover --json`: the Hubs on the network, nothing changed.
     pub fn discover(python: &Python, script: &Path) -> Self {
-        Self::script(python, script, &["--discover", "--json"])
+        Self::script(
+            python,
+            script,
+            bundle_root(script),
+            &["--discover", "--json"],
+        )
     }
 
-    fn script(python: &Python, script: &Path, args: &[&str]) -> Self {
+    fn script(python: &Python, script: &Path, bundle: Option<&Path>, args: &[&str]) -> Self {
         let mut all = python.args.clone();
         all.push("-u".into());
         all.push(script.to_string_lossy().into_owned());
@@ -122,7 +139,7 @@ impl Launch {
             program: python.program.clone(),
             args: all,
             dir: script.parent().map(Path::to_path_buf),
-            path_end: bundle_root(script).and_then(bundled_ssh),
+            path_end: bundle.and_then(bundled_ssh),
         }
     }
 
@@ -195,14 +212,31 @@ pub fn discover(launch: &Launch, timeout: Duration) -> std::io::Result<Vec<HubEv
     Ok(hubs)
 }
 
-/// What the window starts a run with.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StartOptions {
-    /// The address an earlier result named, so the new run inspects that Hub and resumes.
-    pub hub_ip: Option<String>,
-    /// A second-hand Hub: the deploy leaves the previous owner's devices and activities out.
-    pub start_fresh: bool,
+/// What the window starts a run with: the device it installs, and the Hub's options.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "device", rename_all = "snake_case")]
+pub enum StartOptions {
+    /// `install_hub.py`.
+    Hub {
+        /// The address an earlier result named, so the new run inspects that Hub and resumes.
+        #[serde(rename = "hubIp")]
+        hub_ip: Option<String>,
+        /// A second-hand Hub: the deploy leaves the previous owner's devices and activities out.
+        #[serde(rename = "startFresh")]
+        start_fresh: bool,
+    },
+    /// `install_remote.py`, from the bundle of install_hub.py: every remote answers at the same
+    /// address, so it needs nothing more.
+    Remote,
+}
+
+impl Default for StartOptions {
+    fn default() -> Self {
+        StartOptions::Hub {
+            hub_ip: None,
+            start_fresh: false,
+        }
+    }
 }
 
 /// Runs the installer as a child process.
@@ -586,6 +620,7 @@ mod tests {
             ProcessInstaller::new(Launch::python(
                 &python(),
                 Path::new("/i.py"),
+                None,
                 &StartOptions::default()
             ))
             .grace,
@@ -606,6 +641,7 @@ mod tests {
         let launch = Launch::python(
             &python(),
             Path::new("/b/tools/install_hub.py"),
+            Some(Path::new("/b")),
             &StartOptions::default(),
         );
         assert_eq!(launch.program, PathBuf::from("py"));
@@ -623,11 +659,29 @@ mod tests {
         std::fs::create_dir_all(bundle.path().join("tools")).unwrap();
         std::fs::create_dir(bundle.path().join(crate::locate::BUNDLED_SSH)).unwrap();
         let script = bundle.path().join("tools/install_hub.py");
-        let launch = Launch::python(&python(), &script, &StartOptions::default());
+        let launch = Launch::python(
+            &python(),
+            &script,
+            Some(bundle.path()),
+            &StartOptions::default(),
+        );
         assert_eq!(
             launch.path_end,
             Some(bundle.path().join(crate::locate::BUNDLED_SSH))
         );
+        // The remote's script, in the bundle's remote/: the bundle's OpenSSH all the same.
+        let remote = bundle.path().join("remote/tools/install_remote.py");
+        let launch = Launch::python(
+            &python(),
+            &remote,
+            Some(bundle.path()),
+            &StartOptions::Remote,
+        );
+        assert_eq!(
+            launch.path_end,
+            Some(bundle.path().join(crate::locate::BUNDLED_SSH))
+        );
+        assert_eq!(launch.dir, Some(bundle.path().join("remote/tools")));
     }
 
     #[test]
@@ -648,11 +702,11 @@ mod tests {
 
     #[test]
     fn names_the_hub_it_found_before_and_a_fresh_start() {
-        let options = StartOptions {
+        let options = StartOptions::Hub {
             hub_ip: Some("192.0.2.10".into()),
             start_fresh: true,
         };
-        let launch = Launch::python(&python(), Path::new("install_hub.py"), &options);
+        let launch = Launch::python(&python(), Path::new("install_hub.py"), None, &options);
         assert_eq!(
             &launch.args[launch.args.len() - 3..],
             ["--hub-ip", "192.0.2.10", "--start-fresh"]
@@ -660,15 +714,30 @@ mod tests {
     }
 
     #[test]
+    fn starts_the_remote_installer_with_no_option() {
+        let script = Path::new("/b/remote/tools/install_remote.py");
+        let launch = Launch::python(&python(), script, None, &StartOptions::Remote);
+        assert_eq!(
+            launch.args,
+            ["-3", "-u", "/b/remote/tools/install_remote.py", "--json"]
+        );
+    }
+
+    #[test]
     fn reads_the_options_the_window_sends() {
         let options: StartOptions =
-            serde_json::from_str(r#"{"hubIp":null,"startFresh":true}"#).unwrap();
+            serde_json::from_str(r#"{"device":"hub","hubIp":null,"startFresh":true}"#).unwrap();
         assert_eq!(
             options,
-            StartOptions {
+            StartOptions::Hub {
                 hub_ip: None,
                 start_fresh: true
             }
+        );
+        let options: StartOptions = serde_json::from_str(r#"{"device":"remote"}"#).unwrap();
+        assert_eq!(options, StartOptions::Remote);
+        assert!(
+            serde_json::from_str::<StartOptions>(r#"{"hubIp":null,"startFresh":true}"#).is_err()
         );
     }
 }

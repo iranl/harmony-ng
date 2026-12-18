@@ -1,13 +1,12 @@
-//! The graphical Hub installer: a window over `install_hub.py --json`.
+//! The graphical installer: a window over `install_hub.py --json`, and `install_remote.py --json`
+//! for the screen remotes.
 //!
-//! The app is a thin shell: [`locate`] finds the script and Python, [`runner`] runs it and reads
-//! its events ([`contract`]), and the commands below hand them to the UI through a channel.
-//! [`remote`] opens the remote tools in a terminal window once the Hub is done.
+//! The app is a thin shell: [`locate`] finds the scripts and Python, [`runner`] runs them and reads
+//! their events ([`contract`]), and the commands below hand them to the UI through a channel.
 
 pub mod bundle_copy;
 pub mod contract;
 pub mod locate;
-pub mod remote;
 pub mod runner;
 pub mod session;
 
@@ -19,9 +18,8 @@ use tauri::ipc::Channel;
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use contract::{HubEvent, Reply, ReplyError};
-use locate::{bundle_root, bundled_python, find_python, script_beside_app, PythonError};
-use remote::{
-    appimage_env, find_in_path, find_tool, with_path_end, Opened, Os, RemoteTool, ToolCommand,
+use locate::{
+    bundle_root, bundled_python, find_python, remote_script, script_beside_app, PythonError,
 };
 use runner::{
     Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode, DISCOVER_TIMEOUT,
@@ -140,11 +138,27 @@ fn python_for(script: &Path) -> Result<locate::Python, CommandError> {
     Ok(find_python(bundle_root(script))?)
 }
 
-/// The one place that picks what installs: swap it for hng-core when it can.
+/// The one place that picks what installs: swap it for hng-core when it can. `script` is the
+/// install_hub.py the window runs; a remote is installed by the install_remote.py of its bundle,
+/// with the same Python.
 fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installer>, CommandError> {
     let python = python_for(&script)?;
+    let bundle = bundle_root(&script).map(Path::to_path_buf);
+    let script = match options {
+        StartOptions::Hub { .. } => script,
+        StartOptions::Remote => bundle
+            .as_deref()
+            .ok_or_else(|| script.clone())
+            .and_then(remote_script)
+            .map_err(|path| CommandError::ScriptMissing {
+                path: path.display().to_string(),
+            })?,
+    };
     Ok(Box::new(ProcessInstaller::new(Launch::python(
-        &python, &script, options,
+        &python,
+        &script,
+        bundle.as_deref(),
+        options,
     ))))
 }
 
@@ -218,37 +232,6 @@ fn export_log(state: State<'_, AppState>, path: PathBuf) -> Result<(), CommandEr
     })
 }
 
-/// Opens a remote tool in a terminal window, from the release folder of `hub_script` (the
-/// install_hub.py the window runs). `close_text` asks to press Enter once the tool has ended.
-#[tauri::command(async)]
-fn open_remote_tool(
-    tool: RemoteTool,
-    hub_script: PathBuf,
-    close_text: String,
-) -> Result<Opened, CommandError> {
-    let script_missing = |path: PathBuf| CommandError::ScriptMissing {
-        path: path.display().to_string(),
-    };
-    let release = bundle_root(&hub_script).ok_or_else(|| script_missing(hub_script.clone()))?;
-    let script = find_tool(release, tool).map_err(script_missing)?;
-    let command = ToolCommand::new(&find_python(Some(release))?, &script, release);
-    let path = std::env::var_os("PATH");
-    // Started from an AppImage: the terminal gets the system's libraries back.
-    let appdir = std::env::var_os("APPIMAGE").and(std::env::var_os("APPDIR"));
-    let env = appdir.map_or_else(Vec::new, |appdir| {
-        appimage_env(Path::new(&appdir), &std::env::vars_os().collect::<Vec<_>>())
-    });
-    // The Windows archive's OpenSSH, after the system's.
-    let env = with_path_end(env, path.as_deref(), command.path_end.as_deref());
-    Ok(remote::open_tool(
-        Os::CURRENT,
-        &command,
-        &close_text,
-        |name| find_in_path(name, path.as_deref()),
-        |launch| remote::open(launch, &env),
-    ))
-}
-
 /// Closes the app once the UI has confirmed it. A run is stopped first and waited for (up to
 /// [`runner::GRACE`], longer while the Linux 6.18 system is written): killed at once,
 /// install_hub.py could not stop the running tool cleanly nor write its result.
@@ -309,14 +292,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            setup,
-            start,
-            discover,
-            answer,
-            cancel,
-            export_log,
-            open_remote_tool,
-            quit
+            setup, start, discover, answer, cancel, export_log, quit
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
