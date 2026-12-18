@@ -91,7 +91,9 @@ _STDLIB_UNUSED = ("idlelib", "tkinter", "turtledemo", "turtle.py", "ensurepip", 
 TRIM = (
     "include", "share", "libs", "tcl", "Scripts",
     "bin/idle3*", "bin/pip*", "bin/pydoc3*", "bin/python3*-config",
-    "lib/pkgconfig", "lib/tcl*", "lib/tk*", "lib/itcl*", "lib/thread*", "lib/libtcl*", "lib/python3.*/config-3.*",
+    # Tcl/Tk's versioned folders: "lib/thread*" would also take Windows' Lib/threading.py
+    "lib/pkgconfig", "lib/tcl[0-9]*", "lib/tk[0-9]*", "lib/itcl[0-9]*", "lib/thread[0-9]*", "lib/libtcl*",
+    "lib/python3.*/config-3.*",
     "lib/python3.*/lib-dynload/_tkinter*", "lib/python3.*/lib-dynload/_test*", "lib/python3.*/lib-dynload/_xxtestfuzz*",
     "DLLs/_tkinter.pyd", "DLLs/tcl*.dll", "DLLs/tk*.dll", "DLLs/_test*.pyd",
     *(f"{lib}/{name}" for lib in ("lib/python3.*", "Lib") for name in _STDLIB_UNUSED),
@@ -198,7 +200,7 @@ def unpack_python(archive: pathlib.Path, target: Target, bundle: pathlib.Path) -
         tar.extractall(bundle, filter="data")
     python = bundle / "python"
     for pattern in TRIM:
-        for path in python.glob(pattern):
+        for path in python.glob(pattern, case_sensitive=True):
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path)
             else:

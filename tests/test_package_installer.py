@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import fnmatch
 import io
 import os
 import pathlib
@@ -49,7 +50,8 @@ UNIX_PYTHON = {
 UNIX_LINKS = {"python/bin/python3": "python3.13", "python/bin/pip": "pip3"}
 WINDOWS_PYTHON = {
     "python/python.exe": "", "python/python313.dll": "", "python/LICENSE.txt": "PSF", "python/Lib/os.py": "",
-    "python/Lib/tkinter/__init__.py": "", "python/Lib/site-packages/pip/__init__.py": "", "python/DLLs/_ssl.pyd": "",
+    "python/Lib/threading.py": "", "python/Lib/tkinter/__init__.py": "",
+    "python/Lib/site-packages/pip/__init__.py": "", "python/DLLs/_ssl.pyd": "",
     "python/DLLs/tk86t.dll": "", "python/DLLs/_testcapi.pyd": "", "python/Scripts/pip.exe": "",
     "python/tcl/tcl8.6/init.tcl": "", "python/libs/python313.lib": "", "python/include/Python.h": "",
 }
@@ -161,8 +163,20 @@ class Layout(Case):
     def test_windows_python_is_trimmed(self):
         top = self.stage(WINDOWS, WINDOWS_PYTHON, {})
         self.assertEqual(files_under(top / "python"), {
-            "python.exe", "python313.dll", "LICENSE.txt", "Lib/os.py", "DLLs/_ssl.pyd", "SOURCE.txt",
+            "python.exe", "python313.dll", "LICENSE.txt", "Lib/os.py", "Lib/threading.py", "DLLs/_ssl.pyd", "SOURCE.txt",
         })
+
+    def test_trim_keeps_the_same_files_without_case(self):
+        """Windows' file system ignores case: no pattern may take a kept file there either."""
+        for files in (UNIX_PYTHON, WINDOWS_PYTHON):
+            top = self.stage(LINUX if files is UNIX_PYTHON else WINDOWS, files, {})
+            for kept in files_under(top / "python") - {"SOURCE.txt"}:
+                for pattern in pi.TRIM:
+                    with self.subTest(kept=kept, pattern=pattern):
+                        self.assertFalse(fnmatch.fnmatch(kept.lower(), pattern.lower())
+                                         or any(fnmatch.fnmatch(part.lower(), pattern.lower())
+                                                for part in map(str, pathlib.PurePosixPath(kept).parents)))
+            self.out = self.tmp / "out2"
 
     def test_payload_and_python_beside_the_app(self):
         for target, files, links in ((LINUX, UNIX_PYTHON, UNIX_LINKS), (WINDOWS, WINDOWS_PYTHON, {})):
