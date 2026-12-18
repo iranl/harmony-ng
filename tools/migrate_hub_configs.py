@@ -61,6 +61,19 @@ STOCK_INPUT_NAVIGATION = frozenset({
     "directionup", "directiondown", "directionleft", "directionright", "select", "ok", "enter",
     "back", "return", "exit", "menu",
 })
+# A stock input of several commands that is a fixed sequence (an Onkyo's "FM" = InputTuner,
+# InputFM) becomes a device macro (docs/API.md 3.2, "transport": "macro") that the input names.
+# A sequence is fixed when no navigation key comes before a command that selects an input by
+# itself (Input<Name>, not a key that opens or steps through a source menu): a walk through a
+# source menu from where it opens ("Source, DirectionDown, Select") depends on the input the
+# device is on, which a macro cannot know (the menu profiles of roadmap 3.14, #735).
+STOCK_INPUT_MENU_KEYS = frozenset({
+    "inputselect", "inputnext", "inputprev", "inputprevious", "inputtoggle", "inputcycle", "inputmenu",
+})
+# A macro holds at most 32 steps (hw_macro.h HW_MACRO_MAX_STEPS); its name is "Input <input>",
+# a command name of at most 127 bytes
+MACRO_STEPS_MAX = 32
+STOCK_INPUT_MACRO_PREFIX = "Input "
 
 # Button names hub_rf's map_button_code() produces (rf_keymap.c); map keys must use these names.
 # Its gesture keys (STOCK_GESTURE_KEYS) are not hard keys: they come from gesture entries only.
@@ -376,21 +389,75 @@ def clean_device_inputs(inputs: Any, commands: List[Dict[str, Any]]) -> List[Dic
     return out
 
 
+def _direct_input_command(name: str) -> bool:
+    """A command that selects an input by itself (InputHdmi2, InputTuner), not a key that opens or
+    steps through a source menu (Input, InputSelect, Source)"""
+    f = _fold(name)
+    return f.startswith("input") and len(f) > len("input") and f not in STOCK_INPUT_MENU_KEYS
+
+
+def _stock_input_is_walk(names: List[str]) -> bool:
+    """A navigation key comes before any command that selects an input by itself: the sequence
+    walks a source menu from where it opens, so what it selects depends on the current input. The
+    Exit presses that open a sequence only close a menu."""
+    anchored = False
+    for i, n in enumerate(names):
+        f = _fold(n)
+        if f in STOCK_INPUT_MENU_CLOSERS and all(_fold(m) in STOCK_INPUT_MENU_CLOSERS for m in names[:i]):
+            continue
+        if _direct_input_command(n):
+            anchored = True
+        elif f in STOCK_INPUT_NAVIGATION and not anchored:
+            return True
+    return False
+
+
+def _stock_input_macro_steps(steps: List[Dict[str, Any]], stored: List[str], delay: int) -> List[Dict[str, Any]]:
+    """The macroSteps of a stock input's actions: each command, and between two commands the wait
+    stock had after the first (its Duration, else the device's InputDelay, else 300 ms), as the
+    input's activity steps waited"""
+    out: List[Dict[str, Any]] = []
+    for i, (st, name) in enumerate(zip(steps, stored)):
+        out.append({"type": "command", "command": name})
+        if i + 1 < len(steps):
+            out.append({"type": "delay", "delay": st.get("delay") or delay})
+    return out
+
+
+def _free_command_name(commands: List[Dict[str, Any]], base: str) -> str:
+    """base, or base with " 2", " 3", ... when the device has a command of that name (case ignored)"""
+    name, n = base, 1
+    while _command_named(commands, name) is not None:
+        n += 1
+        name = f"{base} {n}"
+    return name
+
+
+def _next_command_id(commands: List[Dict[str, Any]]) -> int:
+    """A command id above every numeric id of the device"""
+    ids = [int(c["id"]) for c in commands if isinstance(c, dict) and str(c.get("id", "")).lstrip("-").isdigit()]
+    return max(ids) + 1 if ids else len(commands)
+
+
 def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], dev_name: str,
                         warnings: List[str]) -> List[Dict[str, str]]:
     """The device's input list from its stock InputFeature (Inputs[], a name and its actions).
 
     An input becomes an entry named as in stock. Its command is the command of its actions (sent
-    once or repeated, as "HDMI 2" = InputHdmi2, InputHdmi2), or, for an input of several commands,
-    the last one: stock puts the command that selects the input last ("TV" = Exit, Exit, InputTv;
-    "SmartHub" = Exit, delay, Exit, SmartHub), the earlier ones (Exit presses that close a menu,
-    delays) are not kept, with a warning. An input whose earlier commands do more than close a
-    menu, or whose command is a navigation key (a walk through a source menu: "Source,
-    DirectionDown, Select"), an input without actions, one whose command was not migrated, inputs
-    with different names that end up with the same command (HDMI 1 = Source, HDMI 2 = Source,
-    Source: that command cannot select each of them), and every input of a device that cycles
-    through a Source key (InputType 4) are left out with a warning: their steps still come from
-    the activities (stock_input_steps)."""
+    once or repeated, as "HDMI 2" = InputHdmi2, InputHdmi2). An input of several commands whose
+    earlier commands only close a menu takes the last one ("TV" = Exit, Exit, InputTv; "SmartHub"
+    = Exit, delay, Exit, SmartHub), with a warning. Any other input of several commands that is a
+    fixed sequence (an Onkyo's "FM" = InputTuner, InputFM; a TV's "AV" = Source, InputAv) becomes a
+    device macro, "Input <name>", added to commands with the same commands and the waits stock had
+    between them (docs/API.md 3.2: its steps go out in its place in an activity), and the entry
+    names it. Left out with a warning: an input that walks through a source menu from where it
+    opens (a navigation key before any command that selects an input by itself: "Source,
+    DirectionDown, Select"; its result depends on the current input, roadmap 3.14 #735), an input
+    whose only command is a navigation key, an input without actions, one with a command that was
+    not migrated, one of more steps than a macro holds, inputs with different names that end up
+    with the same command or the same sequence (HDMI 1 = Source, HDMI 2 = Source, Source: that
+    command cannot select each of them), and every input of a device that cycles through a Source
+    key (InputType 4). Their steps still come from the activities (stock_input_steps)."""
     feat = _stock_feature(item, "InputFeature")
     raw = [x for x in feat.get("Inputs") or [] if isinstance(x, dict)]
     if not raw:
@@ -399,16 +466,21 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
         warnings.append(f"device '{dev_name}': {len(raw)} inputs not migrated as its input list "
                         f"(stock InputType 4 cycles through one key)")
         return []
-    cands: List[Tuple[str, str, List[str]]] = []  # (name, stored command, stock commands)
+    input_delay = _int(feat.get("InputDelay"), 0)
+    input_delay = input_delay if input_delay > 0 else DEFAULT_INPUT_STEP_DELAY_MS
+    # (name, stored command or None for a macro, stock commands, key that selects it, macro steps)
+    cands: List[Tuple[str, Optional[str], List[str], str, Optional[List[Dict[str, Any]]]]] = []
     seen: Dict[str, str] = {}
     for inp in raw:
         iname = str(inp.get("InputName") or "").strip()
         if not iname:
             continue
-        names = [st["command"] for st in _stock_action_steps(inp.get("Actions"))]
+        steps = _stock_action_steps(inp.get("Actions"))
+        names = [st["command"] for st in steps]
         distinct = {_fold(n) for n in names}
+        key = "\x00".join(_fold(n) for n in names)
         if _fold(iname) in seen:
-            if names and _fold(seen[_fold(iname)]) == _fold(names[-1]):
+            if names and seen[_fold(iname)] in (key, _fold(names[-1])):
                 continue  # the same input listed twice
             warnings.append(f"device '{dev_name}': input '{iname}' listed twice, the second left out")
             continue
@@ -420,39 +492,61 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
             warnings.append(f"device '{dev_name}': input '{iname}' not in its input list (no command)")
             continue
         last = _fold(names[-1])
-        if last in STOCK_INPUT_NAVIGATION or any(_fold(n) not in STOCK_INPUT_MENU_CLOSERS
-                                                 for n in names if _fold(n) != last):
+        closers_only = all(_fold(n) in STOCK_INPUT_MENU_CLOSERS for n in names if _fold(n) != last)
+        if (len(distinct) == 1 or closers_only) and last not in STOCK_INPUT_NAVIGATION:
+            stored = _command_named(commands, names[-1])
+            if stored is None:
+                warnings.append(f"device '{dev_name}': input '{iname}' not in its input list "
+                                f"(command '{names[-1]}' not migrated)")
+                continue
+            seen[_fold(iname)] = _fold(stored)
+            cands.append((iname, stored, names, _fold(stored), None))
+            continue
+        if len(distinct) == 1 or _stock_input_is_walk(names):
             warnings.append(f"device '{dev_name}': input '{iname}' not in its input list (stock sends "
                             f"{', '.join(names)}: not one command that selects it)")
             continue
-        stored = _command_named(commands, names[-1])
-        if stored is None:
+        stored_all = [_command_named(commands, n) for n in names]
+        missing = [n for n, st in zip(names, stored_all) if st is None]
+        if missing:
             warnings.append(f"device '{dev_name}': input '{iname}' not in its input list "
-                            f"(command '{names[-1]}' not migrated)")
+                            f"(command '{missing[0]}' not migrated)")
             continue
-        seen[_fold(iname)] = stored
-        cands.append((iname, stored, names))
-    # Inputs with different names that end up with the same command (HDMI 1 = Source, HDMI 2 =
-    # Source, Source) are all left out: that command cannot select each of them.
+        macro = _stock_input_macro_steps(steps, [str(x) for x in stored_all], input_delay)
+        if len(macro) > MACRO_STEPS_MAX:
+            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list (stock sends "
+                            f"{len(names)} commands, more than a macro of {MACRO_STEPS_MAX} steps holds)")
+            continue
+        seen[_fold(iname)] = key
+        cands.append((iname, None, names, key, macro))
+    # Inputs with different names that end up with the same command or sequence (HDMI 1 = Source,
+    # HDMI 2 = Source, Source) are all left out: that command cannot select each of them.
     sharing: Dict[str, List[str]] = {}
-    for iname, stored, _ in cands:
-        sharing.setdefault(_fold(stored), []).append(iname)
+    for iname, _, _, key, _ in cands:
+        sharing.setdefault(key, []).append(iname)
     out: List[Dict[str, str]] = []
-    for iname, stored, names in cands:
-        group = sharing[_fold(stored)]
+    for iname, stored, names, key, macro in cands:
+        group = sharing[key]
         if len(group) > 1:
             if iname == group[0]:
                 listed = ", ".join("'" + n + "'" for n in group)
+                sends = stored if stored is not None else ", ".join(names)
                 warnings.append(f"device '{dev_name}': inputs {listed} not in its "
-                                f"input list (all send {stored}: one command cannot select each of them)")
+                                f"input list (all send {sends}: one command cannot select each of them)")
             continue
         if len(out) >= DEVICE_INPUTS_MAX:
             warnings.append(f"device '{dev_name}': input '{iname}' left out (at most {DEVICE_INPUTS_MAX} inputs)")
             continue
-        if len({_fold(n) for n in names}) > 1:
+        if macro is not None:
+            stored = _free_command_name(commands, STOCK_INPUT_MACRO_PREFIX + iname)
+            commands.append({"name": stored, "id": _next_command_id(commands), "keyCode": "", "raw": "",
+                             "transport": "macro", "macroSteps": macro})
+            warnings.append(f"device '{dev_name}': input '{iname}' is the new command '{stored}', a macro "
+                            f"of what stock sends ({', '.join(names)})")
+        elif len({_fold(n) for n in names}) > 1:
             warnings.append(f"device '{dev_name}': input '{iname}' takes its last command, {stored} "
                             f"(stock sends {', '.join(names)}; the commands before it are not kept)")
-        out.append({"name": iname, "command": stored})
+        out.append({"name": iname, "command": str(stored)})
     return out
 
 
@@ -660,9 +754,23 @@ def _role_device(r: Dict[str, Any]) -> str:
     return str(r.get("DeviceId-") or r.get("DeviceId") or r.get("deviceId") or "").strip()
 
 
+def _input_macro(dev: Optional[Dict[str, Any]], iname: str) -> Optional[str]:
+    """The macro command of the device's input of this name (stock_device_inputs made it), or None"""
+    if not dev:
+        return None
+    for e in dev.get("inputs") or []:
+        if isinstance(e, dict) and _fold(str(e.get("name") or "")) == _fold(iname):
+            for c in dev.get("commands") or []:
+                if isinstance(c, dict) and c.get("name") == e.get("command") and c.get("transport") == "macro":
+                    return str(c["name"])
+    return None
+
+
 def stock_input_steps(a: Dict[str, Any], device_inputs: Dict[str, Dict[str, Any]],
-                      warnings: List[str]) -> List[Dict[str, Any]]:
-    """Build the steps that select each role's input (Roles[].SelectedInput), in power-on order."""
+                      warnings: List[str], devices: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Build the steps that select each role's input (Roles[].SelectedInput), in power-on order.
+    devices: the migrated devices by stock id; an input that became a device macro there
+    (stock_device_inputs) is one step that sends the macro, else the input's actions are the steps."""
     steps: List[Dict[str, Any]] = []
     done = set()
     for r in _sorted_roles(a):
@@ -681,6 +789,11 @@ def stock_input_steps(a: Dict[str, Any], device_inputs: Dict[str, Dict[str, Any]
                             f"(no direct input commands, stock InputType {dev_inp['type']})")
             continue
         delay = dev_inp["delay"] if dev_inp["delay"] > 0 else DEFAULT_INPUT_STEP_DELAY_MS
+        macro = _input_macro((devices or {}).get(did), iname)
+        if macro:
+            steps.append({"type": "Command", "deviceId": did, "command": macro,
+                          "delay": actions[-1]["delay"] or delay})
+            continue
         for st in actions:
             steps.append({"type": "Command", "deviceId": did, "command": st["command"],
                           "delay": st["delay"] or delay})
@@ -732,12 +845,14 @@ def _stock_activity_actions(actions: Optional[List[Dict[str, Any]]]) -> List[Dic
 
 
 def migrate_stock_activities(activity_list_path: str, device_list_path: Optional[str] = None,
-                             warnings: Optional[List[str]] = None) -> Tuple[Dict[str, Any], Dict[str, str]]:
+                             warnings: Optional[List[str]] = None,
+                             devices_obj: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, str]]:
     """Convert stock Logitech ActivityList.json to canonical activities.json with short IDs.
 
     With device_list_path, each activity's start sequence first selects the inputs from its
     roles (Roles[].SelectedInput, using the devices' InputFeature actions), then runs the
-    stock EnterActions.
+    stock EnterActions. With devices_obj (migrate_stock_devices() of the same DeviceList.json,
+    before its ids are shortened), an input that became a device macro is selected by that macro.
 
     Returns:
         (canonical_activities_dict, id_mapping_dict)
@@ -745,6 +860,7 @@ def migrate_stock_activities(activity_list_path: str, device_list_path: Optional
     if warnings is None:
         warnings = []
     device_inputs = load_stock_device_inputs(device_list_path)
+    devices = {str(d.get("id")): d for d in (devices_obj or {}).get("devices", []) if isinstance(d, dict)}
     with open(activity_list_path, "r", encoding="utf-8") as f:
         stock = json.load(f)
 
@@ -786,7 +902,7 @@ def migrate_stock_activities(activity_list_path: str, device_list_path: Optional
         # Start sequence: inputs from the roles, then the stock EnterActions
         start_seq = a.get("startSequence") or a.get("StartSequence") or _stock_activity_actions(a.get("EnterActions"))
         norm_start = []
-        for st in stock_input_steps(a, device_inputs, warnings):
+        for st in stock_input_steps(a, device_inputs, warnings, devices):
             st.update({"id": 9000 + len(norm_start), "order": len(norm_start)})
             norm_start.append(st)
         for idx, s in enumerate(start_seq):
@@ -1658,7 +1774,8 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
         warnings.append("ActivityList.json not found next to DeviceList.json: no activities migrated")
     elif (not activities_obj or not activities_obj.get("activities")) and res_dir:
         dev_list = os.path.join(res_dir, "DeviceList.json") if devices_from_stock else None
-        activities_obj, id_map = migrate_stock_activities(act_list, dev_list, warnings)
+        activities_obj, id_map = migrate_stock_activities(act_list, dev_list, warnings,
+                                                          devices_obj if devices_from_stock else None)
         activities_from_stock = True
 
     # Legacy bt-devices.json: its host addresses go into devices.json. Its ids are the ids of

@@ -768,7 +768,7 @@ pub fn write(s: &Session, plan: &ImportPlan) -> Result<WriteOutcome, ImportError
 
 **Errors.** `NoStockConfig` (no `DeviceList.json` on the Hub or in the backup), `Unreadable { file, why }`, `ArchiveUnsafe` (a backup member outside its folder is refused, `migrate_hub_configs.py:1630-1640`), `ConvertFailed`, `WriteFailed { file }`, `Declined`.
 
-**Coming with roadmap 3.14** (device inputs; on our branch `feat/device-inputs`, not on main yet): the import also writes each device's `inputs` list from its stock InputFeature (at most 32 entries, names of 1 to 63 bytes). An input made of several commands keeps its last one (stock puts the command that selects the input last, as `TV` = Exit, Exit, InputTv); inputs without actions, with a command that was not migrated, and every input of a device that cycles through a Source key are left out with a reason. The report then lists those too.
+**Coming with roadmap 3.14** (device inputs; on our branch `feat/device-inputs`, not on main yet): the import also writes each device's `inputs` list from its stock InputFeature (at most 32 entries, names of 1 to 63 bytes). An input whose earlier commands only close a menu keeps its last one (stock puts the command that selects the input last, as `TV` = Exit, Exit, InputTv); any other input of several commands that is a fixed sequence becomes a device macro, `Input <input>` (an Onkyo's `FM` = InputTuner, InputFM), which the input and the activities that select it name; inputs reached by walking a source menu, inputs without actions, with a command that was not migrated, and every input of a device that cycles through a Source key are left out with a reason. The report then lists those too.
 
 #### 7.3.5 M5: remote (`remote_install`, `remote_system`, `remote_pair`)
 

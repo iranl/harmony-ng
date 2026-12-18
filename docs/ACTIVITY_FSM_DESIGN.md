@@ -195,8 +195,12 @@ A device's inputs are a list in its configuration, a name and the command that s
 
 Names are 1 to 63 bytes and unique without case; each `command` names a command of the device.
 The stock migration fills the list from the stock configuration (`InputFeature.Inputs[]`, a
-name and its actions per input; an input of several commands takes the last one, the command
-that selects it), and the device editors edit it. For a `HomeAssistant` device
+name and its actions per input; an input whose earlier commands only close a menu takes the last
+one, the command that selects it, and any other input of several commands that is a fixed sequence
+is a device macro, `"transport": "macro"`, that the entry names: the Hub sends its steps in its
+place, before the next step), and the device editors edit it. An input reached by walking a source
+menu from where it opens depends on the current input: it is not a macro (the menu profiles of
+roadmap 3.14). For a `HomeAssistant` device
 the list is the `options` of its input `select` (`docs/API.md` 12.2). An input in a state
 report, in a `verified` step (`input=<name>`) and in the skip rule of 5.3 is one of these names.
 A reporter whose own names differ (a Home Assistant source list) maps them to the Hub's names on

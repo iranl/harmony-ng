@@ -92,6 +92,20 @@ int main(void) {
     CHECK(check_text(dev, "[{\"name\":\"HDMI 2\",\"command\":\"inputhdmi2\"}]", canon, sizeof(canon), err, sizeof(err)) == 0 &&
           strstr(canon, "\"command\":\"InputHdmi2\"") != NULL,
           "the command is matched without case and stored as the command's saved name");
+    {
+        /* an input reached by a sequence names a device macro (the stock migration makes one for
+         * an input of several commands, tools/migrate_hub_configs.py): a command like any other */
+        cJSON *amp = cJSON_Parse("{\"id\":\"4\",\"name\":\"Receiver\",\"type\":\"IR\",\"commands\":["
+                                 "{\"id\":\"a1\",\"name\":\"InputTuner\",\"keyCode\":\"x\"},"
+                                 "{\"id\":\"a2\",\"name\":\"InputFm\",\"keyCode\":\"x\"},"
+                                 "{\"id\":\"a3\",\"name\":\"Input FM\",\"transport\":\"macro\",\"macroSteps\":["
+                                 "{\"type\":\"command\",\"command\":\"InputTuner\"},{\"type\":\"delay\",\"delay\":300},"
+                                 "{\"type\":\"command\",\"command\":\"InputFm\"}]}]}");
+        CHECK(check_text(amp, "[{\"name\":\"FM\",\"command\":\"input fm\"}]", canon, sizeof(canon), err, sizeof(err)) == 0 &&
+                  strcmp(canon, "[{\"name\":\"FM\",\"command\":\"Input FM\"}]") == 0,
+              "an input may name a device macro (an input of several commands)");
+        cJSON_Delete(amp);
+    }
     CHECK(check_text(dev, "[{\"name\":\"HDMI 9\",\"command\":\"InputHdmi9\"}]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
           strcmp(err, "inputs[0] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device") == 0,
           "a command the device does not have: 400 naming the entry");

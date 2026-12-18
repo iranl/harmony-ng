@@ -70,11 +70,13 @@ class MigrateInputShapes(unittest.TestCase):
         self.assertEqual(extra, ["device 'TV': input 'Extra' left out (at most 32 inputs)"], warnings)
 
     def test_stock_inputs_through_a_menu_left_out(self):
-        """A stock input reached by a walk through the device's source menu (iranl on #549) is
-        left out with a warning, not stored as its last key: HDMI 1 = Source, DirectionDown,
+        """A stock input that walks the device's source menu from where it opens (iranl on #549)
+        is left out with a warning, not stored as its last key nor as a macro: what it selects
+        depends on the current input (the menu profiles of #735). HDMI 1 = Source, DirectionDown,
         Select would store Select and HDMI 2 = Source, DirectionDown, DirectionDown would store
         DirectionDown. Exit presses before the input's own command are still dropped (TV), a
-        command repeated stays (HDMI 3), and no input becomes a navigation key (Ok alone)"""
+        command repeated stays (HDMI 3), no input becomes a navigation key (Ok alone), and a fixed
+        sequence without a walk (AV = Source, InputAv) becomes a macro"""
         press = lambda *names: [{"__type": "IRPressAction", "IRCommandName": n, "Order": i, "Duration": None}
                                 for i, n in enumerate(names)]
         inputs = [{"InputName": "HDMI 1", "Actions": press("Source", "DirectionDown", "Select")},
@@ -82,21 +84,102 @@ class MigrateInputShapes(unittest.TestCase):
                   {"InputName": "AV", "Actions": press("Source", "InputAv")},
                   {"InputName": "Ok alone", "Actions": press("OK")},
                   {"InputName": "TV", "Actions": press("Exit", "EXIT", "InputTv")},
-                  {"InputName": "HDMI 3", "Actions": press("InputHdmi3", "InputHdmi3")}]
+                  {"InputName": "HDMI 3", "Actions": press("InputHdmi3", "InputHdmi3")},
+                  {"InputName": "Menu walk", "Actions": press("InputSelect", "DirectionRight", "Select")}]
         item = {"DeviceFeatures": [{"__type": "InputFeature", "InputType": 1, "Inputs": inputs}]}
-        cmds = [{"name": n} for n in ("Source", "DirectionDown", "Select", "InputAv", "OK", "Exit",
-                                      "InputTv", "InputHdmi3")]
+        cmds = [{"name": n, "id": i} for i, n in enumerate(("Source", "DirectionDown", "Select", "InputAv", "OK",
+                                                            "Exit", "InputTv", "InputHdmi3", "InputSelect",
+                                                            "DirectionRight"))]
         warnings = []
         out = mig.stock_device_inputs(item, cmds, "TV", warnings)
-        self.assertEqual(out, [{"name": "TV", "command": "InputTv"}, {"name": "HDMI 3", "command": "InputHdmi3"}])
+        self.assertEqual(out, [{"name": "AV", "command": "Input AV"}, {"name": "TV", "command": "InputTv"},
+                               {"name": "HDMI 3", "command": "InputHdmi3"}])
+        self.assertEqual(cmds[-1], {"name": "Input AV", "id": 10, "keyCode": "", "raw": "", "transport": "macro",
+                                    "macroSteps": [{"type": "command", "command": "Source"},
+                                                   {"type": "delay", "delay": 300},
+                                                   {"type": "command", "command": "InputAv"}]})
         for name, sent in (("HDMI 1", "Source, DirectionDown, Select"),
                            ("HDMI 2", "Source, DirectionDown, DirectionDown"),
-                           ("AV", "Source, InputAv"), ("Ok alone", "OK")):
+                           ("Ok alone", "OK"), ("Menu walk", "InputSelect, DirectionRight, Select")):
             self.assertIn(f"device 'TV': input '{name}' not in its input list (stock sends {sent}: "
                           f"not one command that selects it)", warnings)
         self.assertIn("device 'TV': input 'TV' takes its last command, InputTv (stock sends Exit, EXIT, "
                       "InputTv; the commands before it are not kept)", warnings)
-        self.assertEqual(len(warnings), 5, warnings)
+        self.assertIn("device 'TV': input 'AV' is the new command 'Input AV', a macro of what stock sends "
+                      "(Source, InputAv)", warnings)
+        self.assertEqual(len(warnings), 6, warnings)
+
+    def test_stock_inputs_of_several_commands_become_macros(self):
+        """A fixed stock sequence becomes a device macro the input names (docs/API.md 3.2): an
+        Onkyo's FM and AM (InputTuner, then the band), with the stock waits between the commands
+        (an action's Duration, else the device's InputDelay); a TV input reached from a direct
+        input command then the menu (fixed: it starts from the same place every time). The macro's
+        name is free on the device ("Input FM" taken: "Input FM 2"); a sequence longer than a
+        macro, a command not migrated and two inputs with the same sequence are left out"""
+        def press(*names, durations=None):
+            return [{"__type": "IRPressAction", "IRCommandName": n, "Order": i,
+                     "Duration": (durations or {}).get(i)} for i, n in enumerate(names)]
+        inputs = [{"InputName": "FM", "Actions": press("InputTuner", "InputFm")},
+                  {"InputName": "AM", "Actions": press("InputTuner", "InputAm", durations={0: 800})},
+                  {"InputName": "PC", "Actions": press("InputHdmi4", "DirectionDown", "Select")},
+                  {"InputName": "Long", "Actions": press(*(["InputTuner", "InputFm"] * 9))},
+                  {"InputName": "Lost", "Actions": press("InputTuner", "InputDab")},
+                  {"InputName": "Radio", "Actions": press("InputTuner", "InputNet")},
+                  {"InputName": "Web", "Actions": press("inputtuner", "INPUTNET")}]
+        item = {"DeviceFeatures": [{"__type": "InputFeature", "InputType": 1, "InputDelay": 500, "Inputs": inputs}]}
+        cmds = [{"name": n, "id": 100 + i} for i, n in enumerate(("InputTuner", "InputFm", "InputAm", "InputHdmi4",
+                                                                  "DirectionDown", "Select", "InputNet", "Input FM"))]
+        warnings = []
+        out = mig.stock_device_inputs(item, cmds, "Receiver", warnings)
+        self.assertEqual(out, [{"name": "FM", "command": "Input FM 2"}, {"name": "AM", "command": "Input AM"},
+                               {"name": "PC", "command": "Input PC"}])
+        macros = {c["name"]: c for c in cmds if c.get("transport") == "macro"}
+        self.assertEqual(sorted(macros), ["Input AM", "Input FM 2", "Input PC"])
+        self.assertEqual(macros["Input FM 2"]["macroSteps"], [
+            {"type": "command", "command": "InputTuner"}, {"type": "delay", "delay": 500},
+            {"type": "command", "command": "InputFm"}])
+        self.assertEqual(macros["Input AM"]["macroSteps"][1], {"type": "delay", "delay": 800})
+        self.assertEqual([st.get("command") for st in macros["Input PC"]["macroSteps"]],
+                         ["InputHdmi4", None, "DirectionDown", None, "Select"])
+        self.assertEqual(len({c["id"] for c in cmds}), len(cmds), "every command keeps its own id")
+        self.assertIn("device 'Receiver': input 'Long' not in its input list (stock sends 18 commands, "
+                      "more than a macro of 32 steps holds)", warnings)
+        self.assertIn("device 'Receiver': input 'Lost' not in its input list (command 'InputDab' not migrated)",
+                      warnings)
+        self.assertIn("device 'Receiver': inputs 'Radio', 'Web' not in its input list (all send InputTuner, "
+                      "InputNet: one command cannot select each of them)", warnings)
+
+    def test_stock_input_macros_in_activities(self):
+        """The whole stock migration: the input of an activity's role that became a macro is one
+        step that sends the macro (not its commands one by one), and the macro's steps name
+        commands of the device"""
+        res = self.base / "resources"
+        press = lambda *names: [{"__type": "IRPressAction", "IRCommandName": n, "Order": i, "Duration": None}
+                                for i, n in enumerate(names)]
+        write_json(res / "DeviceList.json", {"DevicesWithFeatures": [
+            {"Device": {"Id-": "75563901", "Name": "Receiver", "Transport": 1},
+             "Commands": [{"Name": n, "KeyCode": "G:NEC:()(0x20DF10EF)():3"} for n in ("InputTuner", "InputFm", "InputCd")],
+             "DeviceFeatures": [{"__type": "InputFeature", "InputType": 1, "InputDelay": 400, "Inputs": [
+                 {"InputName": "FM", "Actions": press("InputTuner", "InputFm")},
+                 {"InputName": "CD", "Actions": press("InputCd")}]}]}]})
+        write_json(res / "ActivityList.json", {"Activities": [
+            {"Id-": "33333333", "Name": "Radio", "ActivityOrder": 1, "EnterActions": [], "LeaveActions": [],
+             "Roles": [{"__type": "VolumeActivityRole", "DeviceId-": "75563901", "SelectedInput": {"Name": "FM"},
+                        "PowerOnOrder": 1}]},
+            {"Id-": "33333334", "Name": "CD", "ActivityOrder": 2, "EnterActions": [], "LeaveActions": [],
+             "Roles": [{"__type": "VolumeActivityRole", "DeviceId-": "75563901", "SelectedInput": {"Name": "CD"},
+                        "PowerOnOrder": 1}]}]})
+        out = self.base / "out"
+        stats = mig.migrate(str(res), str(out))
+        dev = json.loads((out / "config" / "devices.json").read_text())["devices"][0]
+        acts = {a["name"]: a for a in json.loads((out / "config" / "activities.json").read_text())["activities"]}
+        self.assertEqual(dev["inputs"], [{"name": "FM", "command": "Input FM"}, {"name": "CD", "command": "InputCd"}])
+        macro = next(c for c in dev["commands"] if c["name"] == "Input FM")
+        self.assertEqual(macro["transport"], "macro")
+        self.assertEqual([(s["deviceId"], s["command"], s["delay"]) for s in acts["Radio"]["startSequence"]],
+                         [(dev["id"], "Input FM", 400)])
+        self.assertEqual([s["command"] for s in acts["CD"]["startSequence"]], ["InputCd"])
+        self.assertFalse([w for w in stats["warnings"] if "not found on device" in w], stats["warnings"])
 
     def test_stock_inputs_sharing_a_command_left_out(self):
         """Stock inputs with different names that end up with the same command (iranl on #549:
