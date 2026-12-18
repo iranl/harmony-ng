@@ -1192,6 +1192,32 @@ class StageImages(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self._run_stage(13964, 1000)
 
+    def test_tmp_too_small_for_datacache_deletes_nothing(self):
+        # datacache.bin always goes to RAM: with /tmp below hub_util + datacache.bin no room on
+        # /data helps, so nothing is deleted, also when /data has room for kernels + root
+        for data_free in (1000, 8000):
+            cmds = []
+
+            class Hub:
+                def run(self, remote, check=True, timeout=600):
+                    cmds.append(remote)
+                    if "df -k '/tmp'" in remote:
+                        return "9000\n"
+                    if "df -k '/data'" in remote:
+                        return f"{data_free}\n"
+                    return ""
+
+                def push(self, local, remote):
+                    cmds.append(f"push {remote}")
+
+            with tempfile.TemporaryDirectory() as d:
+                hu = pathlib.Path(d) / "hub_util"
+                hu.write_bytes(b"U" * 200_000)
+                with self.assertRaises(SystemExit) as cm:
+                    rk.stage_images(Hub(), hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760, [])
+            self.assertIn("hub_util + datacache.bin", str(cm.exception))
+            self.assertFalse([c for c in cmds if "rm -rf" in c or c.startswith("push")], cmds)
+
     def test_rescue_files_are_never_deleted(self):
         # the fallback boot's BusyBox and the kernel module packages stay, also when nothing fits
         for p in rk.REDEPLOYABLE:
@@ -1241,6 +1267,48 @@ class AbortMessage(unittest.TestCase):
         msg = rk.abort_message([])
         self.assertIn("services are stopped", msg)
         self.assertNotIn("Removed", msg)
+
+
+class RollbackAbort(unittest.TestCase):
+    def test_timeout_while_staging_cleans_up_and_says_services_are_stopped(self):
+        # a copy that hangs (subprocess.TimeoutExpired) takes the same abort path as an error
+        import contextlib
+        import io
+        import subprocess
+        from unittest import mock
+
+        cmds = []
+
+        class StubHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def run(self, remote, check=True, timeout=600):
+                cmds.append(remote)
+                return "6.18.0-harmony\n" if remote == "uname -r" else ""
+
+        def hang(*_a, **_k):
+            raise subprocess.TimeoutExpired("ssh", 900)
+
+        with tempfile.TemporaryDirectory() as d:
+            bk = pathlib.Path(d)
+            (bk / "kernel.bin").write_bytes(b"k")
+            (bk / "kernel2.bin").write_bytes(b"k")
+            (bk / "root.bin").write_bytes(b"hsqs" + b"r" * 16)
+            hu = bk / "hub_util"
+            hu.write_bytes(b"u")
+            err = io.StringIO()
+            with mock.patch.object(rk, "Hub", StubHub), \
+                 mock.patch.object(rk, "find_key", return_value=None), \
+                 mock.patch.object(rk.backup_location, "find", return_value=bk), \
+                 mock.patch.object(rk, "stage_images", hang), \
+                 mock.patch.object(sys, "argv", ["rollback_kernel6.py", "10.0.0.1", str(bk), "--hub-util", str(hu),
+                                                 "--factory-fresh", "--yes"]), \
+                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    rk.main()
+        self.assertIn("rm -rf /tmp/rb /data/rb", cmds[-1])
+        self.assertIn("services are stopped", err.getvalue())
 
 
 class ConfirmPrompt(unittest.TestCase):

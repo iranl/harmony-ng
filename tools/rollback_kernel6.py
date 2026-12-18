@@ -69,6 +69,8 @@ def stage_layout(hub_util_size: int, kernels: int, root: int, datacache: int, tm
     if tmp_free < 0 or tmp_free >= (hub_util_size + kernels + root + datacache) // 1024 + 1024:
         return "/tmp/rb", "/tmp/rb"
     tmp_left = tmp_free - ((hub_util_size + datacache) // 1024 + 256)
+    if tmp_left < 0:
+        return None   # hub_util and datacache.bin alone do not fit: no room on /data helps
     if data_free < 0 or data_free >= (kernels + root) // 1024 + 512:
         return "/data/rb", "/data/rb"
     if tmp_left >= kernels // 1024 + 256 and data_free >= root // 1024 + 256:
@@ -87,6 +89,11 @@ def stage_images(hub, hub_util: pathlib.Path, kernels: bytes, root: bytes, datac
     tmp_free = free_kb(hub, "/tmp")
     data_free = free_kb(hub, "/data")
     layout = stage_layout(*sizes, tmp_free, data_free)
+    need_tmp_kb = (sizes[0] + sizes[3]) // 1024 + 256
+    if layout is None and 0 <= tmp_free < need_tmp_kb:
+        # deleting files on /data cannot help: datacache.bin always goes to RAM
+        raise SystemExit(f"Error: /tmp has {tmp_free} KB free, too little for hub_util + datacache.bin "
+                         f"({need_tmp_kb} KB). Restart the Hub and try again.")
     for p in REDEPLOYABLE:
         if layout:
             break
@@ -181,7 +188,7 @@ def main() -> None:
     try:
         imgs = stage_images(hub, a.hub_util, kernels, root, datacache, deleted)
         hub.run(f"chmod 755 /tmp/rb/hub_util && /tmp/rb/hub_util restore --dry-run {imgs}")
-    except (SystemExit, KeyboardInterrupt):
+    except BaseException:   # also a copy that times out (subprocess.TimeoutExpired)
         try:
             hub.run("rm -rf /tmp/rb /data/rb", check=False, timeout=60)
         except (OSError, subprocess.SubprocessError):
