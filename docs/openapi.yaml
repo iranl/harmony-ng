@@ -296,7 +296,7 @@ paths:
       tags:
         - System & Status
       summary: Linux system telemetry
-      description: Returns CPU load, memory usage, uptime, and kernel details.
+      description: Returns CPU load, memory usage, uptime, and kernel details. platform is hub on the Harmony Hub; a build for other hardware gives its own name (for example linux) and answers 501 to the routes its operating system manages.
       responses:
         '200':
           description: System info
@@ -312,6 +312,7 @@ paths:
                 version: "2.4.2"
                 commit: abc1234
                 build_time: "Nov 14 2026 18:00:00"
+                platform: hub
                 memory: "Total: 128 MB, Free: 48 MB (Avail: 72 MB)"
                 mem_total_kb: 131072
                 mem_free_kb: 49152
