@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """
-Help (POST /api/activity/help) and power toggles (docs/ACTIVITY_FSM_DESIGN.md 10):
+Help (POST /api/activity/help) and the device state (docs/ACTIVITY_FSM_DESIGN.md 10 and 5.3,
+roadmap 3.8): Help asks "is it on?" only for a power toggle whose state is unknown.
 
 - a toggle whose power sequences both name the same command (the stock migration writes a
   toggle-only device this way when its toggle is not called PowerToggle or Power) is a toggle:
   Help leaves it out and asks, it used to send it and switch the device off
-- PowerToggle and Power stay toggles; a discrete PowerOn and the inputs are sent
-- a real Help sends neither toggle, and the answer to the question sends it
+- a toggle with a state source that says "on": left out, no question
+- a toggle with a state source that says "off": sent, no question
+- a toggle with a state source and no report (unknown): left out and asked, as before
+- a toggle without a state source: left out and asked, as before
+- a discrete PowerOn with a state that says "on": left out; without a state: sent, as before
+- the answer lists every device with a power step: its state and what Help did with it
+- a real Help sends what the dry run lists, and the answer to a question still toggles
 
 The daemon runs with --dry-run on its own config; sends are read from its log.
 """
@@ -98,6 +104,11 @@ def asked(r):
     return sorted(d.get("id") for d in (r.get("toggleDevices") or [])) if isinstance(r, dict) else None
 
 
+def decisions(r):
+    return {d.get("id"): (d.get("power"), d.get("action")) for d in (r.get("devices") or [])} \
+        if isinstance(r, dict) else {}
+
+
 def orch_sends(text):
     """the description of each step the queue ran"""
     return [ln.split(": ", 1)[1].split(" (type=")[0] for ln in text.splitlines() if "Orch step" in ln and ": " in ln]
@@ -121,24 +132,49 @@ def main():
             check(("1", "PowerOn") in cmds and ("6", "PowerOn") in cmds,
                   "discrete PowerOn without a known state: sent", cmds)
             check(("1", "InputHdmi1") in cmds and ("2", "InputCd") in cmds, "the inputs are sent", cmds)
+            d = decisions(r)
+            check(d.get("2") == (None, "ask") and d.get("5") == ("unknown", "ask") and d.get("1") == (None, "sent"),
+                  "devices: state and action per device", r.get("devices"))
+
+            print("[-] Home Assistant reports: player on, projector off, box on; fan not reported")
+            st, rr = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 1, "states": [
+                {"device": "3", "available": True, "power": "on"},
+                {"device": "4", "available": True, "power": "off"},
+                {"device": "6", "available": True, "power": "on"}]})
+            check(st == 200, "state report accepted", rr)
+            st, r = hub.http_post("/api/activity/help", {"activity": "30", "dry_run": True})
+            cmds = preview_cmds(r)
+            check(st == 200 and asked(r) == ["2", "5"], "only the toggles with an unknown state are asked about",
+                  r.get("toggleDevices"))
+            check(("3", "PowerToggle") not in cmds, "a toggle reported on: left out, no question", cmds)
+            check(("4", "Power") in cmds, "a toggle reported off: sent, no question", cmds)
+            check(("6", "PowerOn") not in cmds and ("1", "PowerOn") in cmds,
+                  "a PowerOn reported on: left out; without a state: sent", cmds)
+            d = decisions(r)
+            check(d.get("3") == ("on", "skipped") and d.get("4") == ("off", "sent") and
+                  d.get("5") == ("unknown", "ask") and d.get("6") == ("on", "skipped") and d.get("2") == (None, "ask"),
+                  "devices: skipped / sent / ask with the state", r.get("devices"))
 
             print("[-] a real Help")
             mark = len(open(log_path, errors="replace").read())
             st, r = hub.http_post("/api/activity/help", {"activity": "30"})
-            check(st == 200 and asked(r) == ["2", "3", "4", "5"], "Help asks about the four toggles", r)
+            check(st == 200 and asked(r) == ["2", "5"], "Help asks about the amp and the fan", r)
             check(wait_quiet(hub, "30"), "the Help re-send ends")
             sent = orch_sends(open(log_path, errors="replace").read()[mark:])
-            check("Power on Amp: PowerOnOff" not in sent and "Power on TV" in sent,
-                  "the queue sent the TV's PowerOn, not the amp's toggle", sent)
+            check("Power on Projector" in sent and "Power on Amp: PowerOnOff" not in sent and
+                  "Power on Player: PowerToggle" not in sent and "Power on Box" not in sent and "Power on Fan" not in sent,
+                  "of the toggles, the queue sent the projector's only", sent)
             st, r = hub.http_post("/api/activity/help/answer", {"device": "2", "on": False})
             check(st == 200 and r.get("sent") is True, "'the amp is off': its toggle is sent", r)
+            st, r = hub.http_post("/api/activity/help/answer", {"device": "3", "on": False})
+            check(st == 404, "no question for the player (its state was known)", r)
     finally:
         shutil.rmtree(cfg, ignore_errors=True)
 
     if failures:
-        print("activity help toggles: %d FAILED" % len(failures))
+        print("activity help state: %d FAILED" % len(failures))
         return 1
-    print("all activity help toggles checks passed")
+    print("all activity help state checks passed")
     return 0
 
 

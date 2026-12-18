@@ -1671,20 +1671,59 @@ static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max
     (*n)++;
 }
 
+/* What Help does with one step (docs/ACTIVITY_FSM_DESIGN.md 10 and 5.3): 1 keep it, 0 leave it
+ * out. A power-on step follows the device state; the first one of each device is listed in
+ * devices with that state and the action. */
+static int help_keep_step(const struct ir_inventory *inv, const orch_step_t *s, orch_toggle_t *toggles,
+                          size_t max_toggles, size_t *toggle_count, orch_help_device_t *devices,
+                          size_t max_devices, size_t *device_count) {
+    int kind = orch_step_power_on_kind(inv, s);
+    if (kind == ORCH_POWER_NONE) return 1;
+    char state[8];
+    orch_device_power_state(s->device_id, state, sizeof(state));
+    orch_help_action_t action;
+    if (strcmp(state, "on") == 0) action = ORCH_HELP_SKIPPED;
+    else if (kind == ORCH_POWER_TOGGLE && strcmp(state, "off") != 0) action = ORCH_HELP_ASK;
+    else action = ORCH_HELP_SENT;
+    if (action == ORCH_HELP_ASK) note_toggle(s, toggles, max_toggles, toggle_count);
+    if (action == ORCH_HELP_SKIPPED)
+        printf("[*] Orch: Help leaves out %s of device %s: its state says on\n", s->command_name, s->device_id);
+    size_t i = 0;
+    while (devices && i < *device_count && strcmp(devices[i].device_id, s->device_id) != 0) i++;
+    if (devices && i == *device_count && i < max_devices) {
+        orch_help_device_t *d = &devices[i];
+        memset(d, 0, sizeof(*d));
+        snprintf(d->device_id, sizeof(d->device_id), "%s", s->device_id);
+        snprintf(d->command, sizeof(d->command), "%s", s->command_name);
+        snprintf(d->power, sizeof(d->power), "%s", state);
+        d->action = action;
+        (*device_count)++;
+    }
+    return action == ORCH_HELP_SENT;
+}
+
 static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
-                                  size_t *toggle_count, char *preview_json, size_t preview_len);
+                                  size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
+                                  size_t *device_count, char *preview_json, size_t preview_len);
 
 int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
-                         size_t *toggle_count, char *preview_json, size_t preview_len) {
+                         size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
+                         size_t *device_count, char *preview_json, size_t preview_len) {
     queue_lock();
-    int rc = repair_activity_locked(act_id, dry_run, toggles, max_toggles, toggle_count, preview_json, preview_len);
+    int rc = repair_activity_locked(act_id, dry_run, toggles, max_toggles, toggle_count, devices, max_devices,
+                                    device_count, preview_json, preview_len);
     queue_unlock();
     return rc;
 }
 
 static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
-                                  size_t *toggle_count, char *preview_json, size_t preview_len) {
+                                  size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
+                                  size_t *device_count, char *preview_json, size_t preview_len) {
     *toggle_count = 0;
+    if (device_count) *device_count = 0;
+    if (!device_count) max_devices = 0;
+    size_t dummy_devices = 0;
+    if (!device_count) device_count = &dummy_devices;
     if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0) return -3;
     if (!dry_run) {
         if (orch_is_busy() || g_device_job[0]) return -2;
@@ -1720,14 +1759,14 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     for (size_t i = 0; i < main_count; i++) main_steps[i].repair = 1;
     for (size_t i = 0; i < bg_count; i++) bg_steps[i].step.repair = 1;
     for (size_t i = 0; i < main_count; i++) {
-        if (orch_step_power_on_kind(pinv, &main_steps[i]) == ORCH_POWER_TOGGLE)
-            note_toggle(&main_steps[i], toggles, max_toggles, toggle_count);
-        else main_steps[m++] = main_steps[i];
+        if (help_keep_step(pinv, &main_steps[i], toggles, max_toggles, toggle_count, devices, max_devices,
+                           device_count))
+            main_steps[m++] = main_steps[i];
     }
     for (size_t i = 0; i < bg_count; i++) {
-        if (orch_step_power_on_kind(pinv, &bg_steps[i].step) == ORCH_POWER_TOGGLE)
-            note_toggle(&bg_steps[i].step, toggles, max_toggles, toggle_count);
-        else bg_steps[b++] = bg_steps[i];
+        if (help_keep_step(pinv, &bg_steps[i].step, toggles, max_toggles, toggle_count, devices, max_devices,
+                           device_count))
+            bg_steps[b++] = bg_steps[i];
     }
     if (has_inv) free_ir_inventory(inv);
     free(inv);

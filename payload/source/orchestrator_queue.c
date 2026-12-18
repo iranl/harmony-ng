@@ -575,7 +575,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
  * source gives a value and can see the device, "unknown" otherwise, "" when the device has no
  * state source (stateSource assumed) */
-static void device_power_state(const char *device_id, char *out, size_t len) {
+void orch_device_power_state(const char *device_id, char *out, size_t len) {
     out[0] = '\0';
     cJSON *arr = device_state_entries(device_id);
     const cJSON *e = cJSON_GetArrayItem(arr, 0);
@@ -636,7 +636,7 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         return -5;
     }
     snprintf(info->name, sizeof(info->name), "%s", dev->name);
-    device_power_state(dev->id, info->power_state, sizeof(info->power_state));
+    orch_device_power_state(dev->id, info->power_state, sizeof(info->power_state));
 
     size_t count = 0;
     uint32_t t_sim = 0;

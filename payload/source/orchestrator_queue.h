@@ -56,6 +56,11 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
 enum { ORCH_POWER_NONE = 0, ORCH_POWER_ON = 1, ORCH_POWER_TOGGLE = 2 };
 int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s);
 
+/* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
+ * source gives a value and can see the device, "unknown" otherwise, "" when the device has no
+ * state source (stateSource assumed) */
+void orch_device_power_state(const char *device_id, char *out, size_t len);
+
 #ifdef __cplusplus
 }
 #endif
