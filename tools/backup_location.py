@@ -3,7 +3,8 @@
 Run from a git checkout or an extracted release bundle, a tool keeps the backups/ folder it
 always used. Installed anywhere else (a distro package or Flatpak, often read-only), or run from
 the installer app's archive, it uses $XDG_STATE_HOME/harmony-ng/backups
-(~/.local/state/harmony-ng/backups when that is unset), created private to the user (mode 0700). --backup-dir and then HNG_BACKUP_DIR come before both.
+(~/.local/state/harmony-ng/backups when that is unset), created private to the user (mode 0700).
+--backup-dir and then HNG_BACKUP_DIR come before both.
 
 --backup-dir is handed on as HNG_BACKUP_DIR, so the tools a tool runs (deploy_hub.py runs
 backup_hub.py, factory_reset.py runs restore_stock.py) keep their backups in the same folder.
