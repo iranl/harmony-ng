@@ -1,0 +1,71 @@
+name: App MCP
+
+# The optional MCP server (app/mcp), a Cargo workspace of its own. Runs when it,
+# the hng-core crate it builds on (its dependency versions are in app/Cargo.toml),
+# or this workflow changes.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/Cargo.toml'
+      - 'app/mcp/**'
+      - 'app/core/**'
+      - '.github/workflows/app-mcp.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'app/Cargo.toml'
+      - 'app/mcp/**'
+      - 'app/core/**'
+      - '.github/workflows/app-mcp.yml'
+
+jobs:
+  test-mcp:
+    name: App MCP (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest, windows-latest ]
+    defaults:
+      run:
+        working-directory: app/mcp
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/mcp
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Run clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Run tests
+        run: cargo test --locked
+
+  msrv:
+    name: App MCP MSRV (1.89)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/mcp
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Set up Rust 1.89
+        uses: dtolnay/rust-toolchain@1.89
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/mcp
+      - name: Check the declared MSRV against the lockfile
+        run: cargo check --locked --all-targets

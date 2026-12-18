@@ -8,6 +8,28 @@
 # 192.168.2.2 (a PC set to that static address works too).
 G=/sys/kernel/config/usb_gadget/remote
 
+# udhcpd_alive PID IFACE: PID is a udhcpd that still runs, for IFACE. A stale pid file may name
+# another program now, or another interface's udhcpd, and a killed udhcpd can stay a while as a
+# zombie, which keeps its /proc entry and name.
+udhcpd_alive() {
+    [ -n "$1" ] && [ "$(cat "/proc/$1/comm" 2>/dev/null)" = udhcpd ] &&
+        ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status" 2>/dev/null &&
+        tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" | grep -q "udhcpd\.$2\.conf"
+}
+
+# udhcpd_end PID IFACE: stops it and waits until it is gone; one that is still there after 1 s
+# gets SIGKILL. An exiting udhcpd deletes its pid file, and would then take a new one's pid with it.
+# After 2 s it goes on anyway (a process stuck in the kernel), so the caller never hangs here.
+udhcpd_end() {
+    kill "$1" 2>/dev/null
+    n=0
+    while udhcpd_alive "$1" "$2" && [ $n -lt 10 ]; do
+        [ $n = 5 ] && kill -9 "$1" 2>/dev/null
+        sleep 0.2
+        n=$((n + 1))
+    done
+}
+
 case "$1" in
 start)
     grep -q ' /sys/kernel/config ' /proc/mounts || mount -t configfs none /sys/kernel/config || exit 1
@@ -45,7 +67,12 @@ start)
         echo 500 > configs/c.2/MaxPower
         ln -s functions/ecm.usb0 configs/c.2/
     fi
-    grep -q '[^[:space:]]' "$G/UDC" 2>/dev/null || ls /sys/class/udc > $G/UDC || exit 1
+    # bound=1: the gadget was bound here, so its network interfaces are new
+    bound=0
+    if ! grep -q '[^[:space:]]' "$G/UDC" 2>/dev/null; then
+        ls /sys/class/udc > $G/UDC || exit 1
+        bound=1
+    fi
 
     ifaces=""
     for f in $G/functions/rndis.usb0 $G/functions/ecm.usb0; do
@@ -69,13 +96,21 @@ start)
         touch "$leases"
         printf 'start 192.168.2.2\nend 192.168.2.2\ninterface %s\nlease_file %s\npidfile %s\noption subnet 255.255.255.0\n' \
             "$iface" "$leases" "$pid" > "$conf"
-        kill "$(cat "$pid" 2>/dev/null)" 2>/dev/null
+        # A udhcpd that still serves this interface stays. On new interfaces the old one serves
+        # nothing: it goes before the new one starts.
+        old=$(cat "$pid" 2>/dev/null)
+        if udhcpd_alive "$old" "$iface"; then
+            [ $bound = 0 ] && continue
+            udhcpd_end "$old" "$iface"
+        fi
         udhcpd "$conf"
     done
     ;;
 stop)
     for pid in /var/run/udhcpd.*.pid; do
-        [ -f "$pid" ] && kill "$(cat "$pid" 2>/dev/null)" 2>/dev/null
+        old=$(cat "$pid" 2>/dev/null)
+        iface=${pid##*/udhcpd.}
+        udhcpd_alive "$old" "${iface%.pid}" && kill "$old" 2>/dev/null
     done
     [ -d $G ] || exit 0
     echo "" > $G/UDC 2>/dev/null

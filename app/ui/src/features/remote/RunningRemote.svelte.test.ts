@@ -1,3 +1,4 @@
+import { appHubHttp } from '../../lib/services/app-hub';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,7 +75,7 @@ function setup({
     harness.http.post.mock.calls
       .filter(([path]) => path === '/api/ir-send')
       .map(([, body]) => body as { command: string; action?: string });
-  return { ...harness, router, sends, user: userEvent.setup() };
+  return { ...harness, inventory, router, sends, user: userEvent.setup() };
 }
 
 describe('RunningRemote', () => {
@@ -561,8 +562,9 @@ describe('RunningRemote', () => {
   });
 
   describe('More keys', () => {
-    async function openMore() {
+    async function openMore(devices = remoteDevicesFixture) {
       const harness = setup({
+        devices,
         layouts: {
           ok: true,
           layouts: {
@@ -605,6 +607,74 @@ describe('RunningRemote', () => {
       ]);
     });
 
+    it('pins a command locally without sending it and restores it on reopening', async () => {
+      const { sheet, sends, user } = await openMore();
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      await user.click(button('All device commands'));
+      await user.click(button('Pin InputHdmi1'));
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        within(sheet).getByRole('list', { name: receiver.name }).querySelector('button'),
+      ).toHaveAccessibleName(/^InputHdmi1/);
+      await user.click(button('Pin InputHdmi1'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      expect(button('Pin InputHdmi1')).toHaveFocus();
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      expect(sends()).toEqual([]);
+    });
+
+    it('isolates identical commands on different devices', async () => {
+      const { sheet, user } = await openMore();
+      await user.click(within(sheet).getByRole('button', { name: 'All device commands' }));
+      const [first, second] = within(sheet).getAllByRole('button', { name: 'Pin DirectionUp' });
+      await user.click(first!);
+      expect(first).toHaveFocus();
+      expect(first).toHaveAttribute('aria-pressed', 'true');
+      expect(second).toHaveAttribute('aria-pressed', 'false');
+      await user.click(first!);
+    });
+
+    it('keeps a pin across a command rename when the ID stays the same', async () => {
+      const command = { id: 0, name: 'Before rename' };
+      const devices = remoteDevicesFixture.map((d) =>
+        d.id === receiver.id ? { ...d, commands: [...d.commands, command] } : d,
+      );
+      const { sheet, user, inventory } = await openMore(devices);
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      await user.click(button('All device commands'));
+      await user.click(button('Pin Before rename'));
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      command.name = 'After rename';
+      await inventory.load();
+      await user.click(button('All device commands'));
+      expect(button('Pin After rename')).toHaveAttribute('aria-pressed', 'true');
+      await user.click(button('Pin After rename'));
+    });
+
+    it('keeps pins separate across Hub origins', async () => {
+      const { sheet, user } = await openMore();
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      const original = appHubHttp.baseUrl;
+      await user.click(button('All device commands'));
+      await user.click(button('Pin InputHdmi1'));
+      try {
+        await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+        appHubHttp.setBaseUrl('http://192.0.2.7:8089');
+        await user.click(button('All device commands'));
+        expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      } finally {
+        appHubHttp.setBaseUrl(original);
+      }
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'true');
+      await user.click(button('Pin InputHdmi1'));
+    });
+
     it('searches every command of the devices, grouped by device', async () => {
       const { sheet, sends, user } = await openMore();
 
@@ -613,7 +683,7 @@ describe('RunningRemote', () => {
 
       expect(within(sheet).getByRole('status')).toHaveTextContent('1 command');
       const group = within(sheet).getByRole('list', { name: receiver.name });
-      await user.click(within(group).getByRole('button', { name: /InputHdmi1/ }));
+      await user.click(within(group).getByRole('button', { name: /^InputHdmi1/ }));
       expect(sends()).toEqual([{ deviceId: '3001', command: 'InputHdmi1', live: true }]);
     });
 

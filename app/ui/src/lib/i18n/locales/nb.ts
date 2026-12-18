@@ -882,6 +882,8 @@ const nb: Catalog = {
     copied: 'Plass {from} er kopiert til plass {to}.',
     copied_without_settings:
       'Tastetilordningene for plass {from} er kopiert til plass {to}; plass {from} har ingen lagrede innstillinger.',
+    copy_empty:
+      'Ingenting ble kopiert. Kilden har ingen knappetilordninger som denne fjernkontrollen kan bruke.',
     copy_failed: 'Huben kopierte ikke plassen: {error}',
     picture_label: 'Taster på fjernkontrollen',
     live_hint: 'Trykk på en tast på fjernkontrollen for å finne den her.',
@@ -1455,6 +1457,7 @@ const nb: Catalog = {
     night_start: 'Natten starter',
     night_end: 'Natten slutter',
     theme: 'Tema',
+    theme_on_remote: 'Angitt på fjernkontrollen',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
@@ -1491,6 +1494,7 @@ const nb: Catalog = {
     save_failed: 'Innstillingene ble ikke lagret: {error}',
   },
   remote: {
+    pin_command: 'Fest {command}',
     key_page_up: 'Side opp',
     key_page_down: 'Side ned',
     control_layout: 'Kontrolloppsett',
@@ -1763,10 +1767,7 @@ const nb: Catalog = {
     running: 'Kjører',
     no_devices: 'Ingen enheter',
     steps: 'Trinn: {start} på, {stop} av',
-    steps_power_off: {
-      one: '{count} trinn når alt slås av',
-      other: '{count} trinn når alt slås av',
-    },
+    steps_power_off: 'Trinn: {off} når alt slås av, {leave} når du går ut av «Slå av»',
     power_off: 'Slå av',
     power_off_detail: 'Slår av alt',
     turn_off_all: 'Slå av alt',
@@ -2040,7 +2041,7 @@ const nb: Catalog = {
     sequences_help: 'Trinn som sendes etter at enhetene er på, og før de slås av.',
     review_question: 'Klar til å lagre?',
     review_help: 'Dette er det huben vil lagre. Velg en linje for å endre den.',
-    power_off_help: 'Disse trinnene kjøres hver gang alt slås av.',
+    power_off_help: 'Trinn huben kjører når alt slås av, og når en aktivitet startes fra «Slå av».',
     next: 'Neste: {step}',
     save: 'Lagre aktivitet',
     name: 'Navn',
@@ -2076,6 +2077,12 @@ const nb: Catalog = {
     turn_on_steps: 'Slå på',
     turn_off_steps: 'Slå av',
     power_off_steps: 'Trinn for å slå av',
+    power_off_enter_steps: 'Når alt slås av',
+    power_off_enter_help:
+      'Disse trinnene kjøres hver gang alt slås av, etter at huben har slått av enhetene til aktiviteten som kjørte.',
+    power_off_leave_steps: 'Når du går ut av «Slå av»',
+    power_off_leave_help:
+      'Disse trinnene kjøres én gang når du starter en aktivitet fra «Slå av», før huben slår på enhetene til aktiviteten og sender dens egne trinn. Bruk dem til å slå på det alle aktiviteter trenger, som en smartplugg, TV-en eller receiveren.',
     turn_on_help: 'Sendes etter at huben har slått på enhetene.',
     turn_off_help: 'Sendes før huben slår av enhetene.',
     test_live: 'Test direkte',

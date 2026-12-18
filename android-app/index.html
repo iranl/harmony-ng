@@ -3319,6 +3319,7 @@
               </div>
             </div>
             <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
+              <div id="rfEmptyMapNotice" role="status" style="display:none" data-i18n="setup_empty_map"></div>
               <button id="rfCopySlotMappingBtn" type="button" class="btn btn-sm btn-outline" style="display: none;" data-i18n="copy_mappings_btn">📋
                 Copy Mappings</button>
               <button id="remoteClearMapBtn" type="button" class="btn btn-sm btn-danger" data-i18n="clear_remote_map_btn">Clear Map</button>
@@ -4829,7 +4830,7 @@ harmony_send_command:
                 <option value="EST5EDT,M3.2.0,M11.1.0">America/New York, Toronto, Miami (Eastern)</option>
                 <option value="CST6CDT,M3.2.0,M11.1.0">America/Chicago, Dallas, Mexico City (Central)</option>
                 <option value="MST7MDT,M3.2.0,M11.1.0">America/Denver, Salt Lake City (Mountain)</option>
-                <option value="PST8PDT,M3.2.0,M11.1.0">America/Los Angeles, Vancouver, Seattle (Pacific)</option>
+                <option value="PST8PDT,M3.2.0,M11.1.0">America/Los Angeles, San Francisco, Seattle (Pacific)</option>
               </optgroup>
               <optgroup label="Europe">
                 <option value="GMT0BST,M3.5.0/1,M10.5.0">United Kingdom / Ireland (GMT/BST)</option>
@@ -4847,23 +4848,23 @@ harmony_send_command:
                 <option value="AST4ADT,M3.2.0,M11.1.0">Atlantic - Halifax, Bermuda, Puerto Rico (AST/ADT)</option>
                 <option value="EST5EDT,M3.2.0,M11.1.0">Eastern - New York, Boston, Atlanta, Detroit, Toronto (EST/EDT)
                 </option>
-                <option value="CST6CDT,M3.2.0,M11.1.0">Central - Chicago, Houston, Minneapolis, Winnipeg (CST/CDT)
+                <option value="CST6CDT,M3.2.0,M11.1.0">Central - Chicago, Houston, Minneapolis (CST/CDT)
                 </option>
-                <option value="MST7MDT,M3.2.0,M11.1.0">Mountain - Denver, Calgary, Edmonton (MST/MDT)</option>
-                <option value="MST7">Mountain (No DST) - Phoenix, Arizona, Sonora</option>
-                <option value="PST8PDT,M3.2.0,M11.1.0">Pacific - Los Angeles, San Francisco, Seattle, Vancouver
-                  (PST/PDT)</option>
+                <option value="MST7MDT,M3.2.0,M11.1.0">Mountain - Denver, Salt Lake City (MST/MDT)</option>
+                <option value="EST5">Canada (No DST, UTC-5) - Winnipeg</option>
+                <option value="MST7">Mountain (No DST) - Phoenix, Arizona, Sonora, Vancouver</option>
+                <option value="PST8PDT,M3.2.0,M11.1.0">Pacific - Los Angeles, San Francisco, Seattle (PST/PDT)</option>
                 <option value="AKST9AKDT,M3.2.0,M11.1.0">Alaska - Anchorage, Fairbanks, Juneau (AKST/AKDT)</option>
                 <option value="HST10">Hawaii - Honolulu, Aleutian (HST)</option>
-                <option value="CST5CDT,M3.2.0/0,M11.1.0/1">Cuba - Havana (CST/CDT)</option>
+                <option value="CDT4">Cuba - Havana (CDT)</option>
               </optgroup>
               <optgroup label="Central & South America">
-                <option value="CST6">Central America - Costa Rica, Guatemala, Managua (CST)</option>
+                <option value="CST6">Canada / Central America (No DST, UTC-6) - Calgary, Edmonton, Regina, Costa Rica, Guatemala, Managua</option>
                 <option value="COT5">Colombia / Peru / Ecuador - Bogota, Lima, Quito (COT/PET)</option>
                 <option value="VET4:30">Venezuela - Caracas (VET)</option>
                 <option value="BOT4">Bolivia - La Paz, Sucre (BOT)</option>
                 <option value="CLT4CLST,M9.1.6/24,M4.1.6/24">Chile - Santiago (CLT/CLST)</option>
-                <option value="PYT4PYST,M10.1.0,M3.4.0">Paraguay - Asuncion (PYT/PYST)</option>
+                <option value="PYT3">Paraguay - Asuncion (PYT)</option>
                 <option value="BRT3BRST,M10.3.0/0,M2.3.0/0">Brazil - Sao Paulo, Rio de Janeiro, Brasilia (BRT/BRST)
                 </option>
                 <option value="ART3">Argentina / Uruguay - Buenos Aires, Montevideo (ART)</option>
@@ -4875,10 +4876,10 @@ harmony_send_command:
                 <option value="IRST-3:30IRDT,M3.3.4,M9.3.4">Iran - Tehran (IRST/IRDT)</option>
                 <option value="GST-4">Gulf - Dubai, Abu Dhabi, Muscat (GST)</option>
                 <option value="AFT-4:30">Afghanistan - Kabul (AFT)</option>
-                <option value="PKT-5">Pakistan / Uzbekistan - Karachi, Islamabad, Tashkent (PKT)</option>
+                <option value="PKT-5">Pakistan / Uzbekistan / Kazakhstan - Karachi, Tashkent, Almaty (PKT)</option>
                 <option value="IST-5:30">India / Sri Lanka - New Delhi, Mumbai, Colombo (IST)</option>
                 <option value="NPT-5:45">Nepal - Kathmandu (NPT)</option>
-                <option value="BST-6">Bangladesh / Kazakhstan - Dhaka, Almaty (BST)</option>
+                <option value="BST-6">Bangladesh - Dhaka (BST)</option>
                 <option value="MMT-6:30">Myanmar - Yangon (MMT)</option>
                 <option value="ICT-7">Indochina - Bangkok, Jakarta, Hanoi (ICT)</option>
                 <option value="CST-8">China / Singapore / Taiwan - Beijing, Hong Kong, Singapore, Taipei (CST)</option>

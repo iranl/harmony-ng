@@ -520,7 +520,7 @@ void render_settings_screen(void) {
             snprintf(values[3], sizeof(values[3]), "[ %s ]", g_physical_nav_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             if (g_haptic_ms > 0) snprintf(values[4], sizeof(values[4]), "[ %d ms ]", g_haptic_ms);
             else snprintf(values[4], sizeof(values[4]), tr(STR_DETAIL_FORMAT_OFF));
-            snprintf(values[5], sizeof(values[5]), "[ %s ]", tr(g_home_key_activities ? STR_ACTIVITIES : STR_DEVICES));
+            snprintf(values[5], sizeof(values[5]), "[ %s ]", tr(home_opens_activities() ? STR_ACTIVITIES : STR_DEVICES));
             uint16_t cols[6] = {
                 g_touch_enabled ? RGB_GREEN : RGB_RED,
                 g_cap_buttons_enabled ? RGB_GREEN : RGB_RED,

@@ -301,6 +301,8 @@ export default {
     "control": "Afstandsbediening",
     "copy_button_mappings": "Knoptoewijzingen kopiëren",
     "copy_mappings": "Toewijzingen kopiëren",
+    "setup_empty_map": "Geen knoppen toegewezen. Je kunt ze uit een ander slot kopiëren.",
+    "empty_map_source": "Dit slot heeft geen knoppen om te kopiëren. Er is niets gekopieerd.",
     "copy_mappings_btn": "📋 Koppelingen kopiëren",
     "copy_mappings_confirm": "Alle activiteits- en apparaatknoptoewijzingen kopiëren van Slot {other} naar Slot {cur}? Bestaande toewijzingen op Slot {cur} worden overschreven.",
     "copy_token_once_warn": "Kopieer dit token nu. U zult het later niet meer kunnen bekijken!",

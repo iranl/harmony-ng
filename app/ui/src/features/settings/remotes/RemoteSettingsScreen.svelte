@@ -245,8 +245,11 @@
   // chosen layout stays, for when they stop.
   const shown = (name: ChoiceName) =>
     name === 'layout' && edited?.physicalNavEnabled ? 'list' : edited?.[name];
-  const choiceLabel = (name: ChoiceName) =>
-    choices[name].options.find((option) => option.value === shown(name))?.label ?? '';
+  function choiceLabel(name: ChoiceName): string {
+    const value = shown(name);
+    if (name === 'theme' && value === '') return t('remote_settings.theme_on_remote');
+    return choices[name].options.find((option) => option.value === value)?.label ?? '';
+  }
 
   function choose(value: string | number): void {
     // The value is one of the options built above for this setting.

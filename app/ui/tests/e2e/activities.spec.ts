@@ -222,6 +222,32 @@ test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => 
   ]);
 });
 
+test('edits and saves both Power Off sequences', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/-1/edit');
+
+  await page.getByRole('button', { name: 'Add a delay' }).click();
+  await page.getByRole('tab', { name: 'When leaving Power Off' }).click();
+  await page.getByRole('button', { name: 'Add a command' }).click();
+  await page.getByRole('combobox', { name: 'Device' }).selectOption('TV');
+  await page.getByRole('combobox', { name: 'Command' }).selectOption('PowerOn');
+  await page.getByRole('button', { name: 'Next: Review' }).click();
+  await expect(
+    page.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Save activity' }).click();
+
+  await expect(page).toHaveURL(/#\/activities$/);
+  expect(hub.posts[0].body).toMatchObject({
+    id: '-1',
+    startSequence: [{ type: 'Delay', delay: 1000 }],
+    stopSequence: [{ type: 'Command', deviceId: '3', command: 'PowerOn' }],
+  });
+  await expect(
+    page.getByText('Steps: 1 when everything turns off, 1 when leaving Power Off'),
+  ).toBeVisible();
+});
+
 test('starts an activity and turns everything off from the list', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');

@@ -105,6 +105,7 @@ int g_selected_pair_opt = 0;
 bool g_touch_enabled = true;
 bool g_physical_nav_enabled = false;
 bool g_cap_buttons_enabled = true;
+bool g_original_home_activities = true;
 bool g_home_key_activities = false;
 int g_haptic_ms = 0;   /* the Vibration setting: pulse length in ms (0 off, 20, 40 or 80) */
 int g_touch_sensitivity = 2;   /* 1 = Low, 2 = Normal, 3 = High */
@@ -286,6 +287,20 @@ bool has_configured_activities(void) {
         }
     }
     return false;
+}
+
+static char tile_activity[sizeof(g_active_activity_id)];
+
+bool power_tile_pending(uint64_t now) {
+    return g_confirm_pending_rf_code == CONFIRM_TILE_OFF &&
+           now < g_confirm_pending_rf_deadline_ms &&
+           !strcmp(tile_activity, g_active_activity_id);
+}
+
+void power_tile_arm(uint64_t deadline) {
+    snprintf(tile_activity, sizeof(tile_activity), "%s", g_active_activity_id);
+    g_confirm_pending_rf_code = CONFIRM_TILE_OFF;
+    g_confirm_pending_rf_deadline_ms = deadline;
 }
 
 bool remote_activity_running(void) {

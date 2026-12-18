@@ -301,6 +301,8 @@ export default {
     "control": "Control",
     "copy_button_mappings": "Copiar mapeos de botones",
     "copy_mappings": "Copiar mapeos",
+    "setup_empty_map": "Sin botones asignados. Puedes copiarlos de otra ranura.",
+    "empty_map_source": "Esta ranura no tiene botones para copiar. No se copió nada.",
     "copy_mappings_btn": "📋 Copiar mapeos",
     "copy_mappings_confirm": "¿Copiar todos los mapeos de botones de actividad y dispositivo de la ranura {other} a la ranura {cur}? Se sobrescribirán los mapeos existentes en la ranura {cur}.",
     "copy_token_once_warn": "Copia este token ahora. ¡No podrás volver a verlo!",

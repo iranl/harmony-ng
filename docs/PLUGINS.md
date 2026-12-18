@@ -2,7 +2,7 @@
 
 Harmony-NG features a lightweight, decentralized **Plugin System & Community Marketplace**. This allows adding community-maintained device integrations (such as **Roku ECP**, **PlayStation 5 Bluetooth Wake**, and **Android TV / Google TV**).
 
-Official plugin repository: [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins)
+Official plugin repository: [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins)
 
 ---
 
@@ -61,21 +61,22 @@ The Hub uses JFFS2 on SPI NOR flash, which is shared with the CC2544 RF transcei
 ## User Guide
 
 ### Accessing the Marketplace
-Open the Harmony-NG Web UI or Android Companion App:
-1. Tap the **Menu Drawer** in the upper left.
-2. Select **Plugins & Marketplace** (or tap the **Plugins & Marketplace** card on the Settings Overview screen).
+Open the web app (`http://<YOUR_HUB_IP>:8089`) and go to **Settings**, **Plugins**.
+
+In the legacy web UI (`/index.html`) and the Android companion app: tap the **Menu Drawer** in the upper left and select **Plugins & Marketplace** (or the card on the Settings Overview screen).
 
 ### Installing & Managing Plugins
-The Plugins view has three tabs:
+The Plugins page has three tabs, **Installed**, **Marketplace** and **Repositories**:
 - **Installed**: Shows all installed plugin daemons, their running state, PID, version, and controls:
-  - **Enable / Disable Toggle**: Disabling a plugin prevents it from starting on boot.
+  - **Enabled** (Starts with the Hub): Disabling a plugin prevents it from starting on boot.
   - **Start / Stop / Restart**: Instantly control the live process.
   - **Uninstall**: Stops the daemon and removes its folder, its state in `/data/harmony/plugin-data/<id>` (pairing keys) and its log. Refused while a device uses the plugin.
 - **Marketplace**: Browse community plugins from configured repositories.
   - Click **Install** for 1-click installation.
-  - If a newer version is released, an **Update** button appears automatically.
-  - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the WebUI downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
-- **Upload Archive**: Click **Upload Archive (.tar.gz)** in the top bar to install a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
+  - If a newer version is released, an **Update to v…** button appears automatically.
+  - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the web app downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
+- **Repositories**: The catalogs the marketplace reads. Paste the address of a `repository.json` and click **Add repository**.
+- **Upload an archive**: In the web app, use **Upload an archive** under **Install another way**; in the legacy web UI, click **Upload Archive (.tar.gz)** in the top bar. It installs a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
 - **Authentication**: a plugin runs as root on the Hub. Install, pull and repository changes are refused (HTTP 403) while authentication is off. All plugin routes, `GET /api/plugins` included, need the admin role.
 - **Space**. The complete download and unpacked files still have to fit in temporary storage. The Hub stages the replacement beside the installed version and keeps a 256 KiB reserve on the plugin partition. Only one install can run at a time (HTTP 409 for a second one).
 
@@ -141,7 +142,7 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
   "version": "1.0.0",
   "author": "Harmony-NG Community",
   "description": "Control Roku streaming boxes and Roku TVs over local Wi-Fi via External Control Protocol (ECP)",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins",
   "entrypoint": "bin/roku_ecp",
   "device_definition": {
     "device_type": "roku",
@@ -536,7 +537,7 @@ There are two ways to publish your plugin:
 
 #### Option A: Submit a PR to Official `harmony-ng-plugins` (Recommended)
 To make your plugin visible to all Harmony-NG users out-of-the-box:
-1. Fork [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins).
+1. Fork [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins).
 2. Add your plugin folder `<plugin_id>/` at the repository root and its build to `build_plugins.sh`.
 3. Open a Pull Request: CI builds it for the Hub and runs the host tests. Once merged, the release workflow publishes `<plugin_id>-v<version>` and adds the plugin, with its SHA-256, to `repository.json`. Bump `version` in `manifest.json` to release a change.
 
@@ -578,7 +579,7 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
 }
 ```
 
-Users can simply paste your repository URL into the **Repositories** tab in their WebUI or Android App to install your plugin.
+Users paste your repository URL into the **Repositories** tab (web app: **Settings**, **Plugins**) and then install your plugin from the **Marketplace** tab.
 
 **Unpacked size** *(optional)*: `unpacked_bytes` (a non-negative integer, in bytes) is the total
 size of the files in the archive at `download_url`, the figure the Hub adds up from `tar -tvzf`
@@ -637,13 +638,13 @@ an older one than the installed plugin.
 - A plugin runs as root. Installing one runs its code as root, so the install, pull and repository routes need authentication to be on and the admin role.
 - **IPv6 (`"needs": ["ipv6"]`)**: the Hub gets a global IPv6 address, with no NAT in front of it, and its kernel has no firewall (no netfilter). Whatever the plugin listens on with `[::]` can then be reached from the internet wherever the router does not filter IPv6, and so can any other installed plugin's `[::]` listener (or one opened with `getaddrinfo(NULL, ...)`, `AF_UNSPEC` and `AI_PASSIVE`), also a plugin that does not need IPv6. Listen on IPv6 only for what needs it, protect it (Matter's PASE and CASE sessions are encrypted and authenticated), and say in the plugin's documentation what it opens.
 - **What the authentication gate does not stop**: while authentication is off, any client on the LAN can turn it on with an account of its own (`POST /api/system-action`, action `auth`), sign in and install a plugin. The gate makes that visible (the owner is locked out of the Hub afterwards), it does not prevent it. Turn authentication on yourself before the Hub is on a network you do not control. Real protection against an untrusted LAN needs signed catalogs and archives (roadmap task 1.3).
-- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. For the official `iranl/harmony-ng-plugins` repository, the Hub also fetches `repository.json.sig` and verifies its Ed25519 signature against the firmware's release keys (`ota_verify_signature()`). A catalog whose signature is missing or wrong is refused, and the last verified one since the Hub started stays. Community repositories without a signature are still accepted (`"verified": false`); add only community repositories you trust.
+- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. For the official `Harmony-NG/harmony-ng-plugins` repository, the Hub also fetches `repository.json.sig` and verifies its Ed25519 signature against the firmware's release keys (`ota_verify_signature()`). A catalog whose signature is missing or wrong is refused, and the last verified one since the Hub started stays. The repository's former URL (`iranl/harmony-ng-plugins`) is read as this one: it needs the signature too, and the repository list shows only the new URL. Community repositories without a signature are still accepted (`"verified": false`); add only community repositories you trust.
 
 ---
 
 ## Reference Plugins
 
 The plugins the marketplace offers are in the **harmony-ng-plugins** repository, with a `template/` to start from:
-👉 [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins)
+👉 [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins)
 
 Two to read first: **`roku-ecp`**, the smallest one (plain HTTP to a Roku), and **`android-tv`**, which pairs (`pin_display`) and talks TLS with the shared BearSSL. The repository's README lists the others (TVs, consoles, Wake-on-LAN, ...).

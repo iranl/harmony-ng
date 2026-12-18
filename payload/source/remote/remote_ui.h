@@ -38,6 +38,25 @@ void show_notice(const char *msg, int duration_ms);
 void render_frame(void);
 void render_screen(void);
 void render_header(void);
+bool ui_footer_visible(void);
+void render_stock_footer(void);
+void stock_go_home(void);
+void stock_label(int x,int y,int w,int h,const char *label,uint16_t color);
+bool stock_footer_tap(int x, int y);
+#define STOCK_FOOTER_Y 292
+#define STOCK_ICON_X 13
+#define STOCK_ICON_SIZE 44
+#define STOCK_ICON_TOP ((STOCK_ROW_PITCH - STOCK_ICON_SIZE) / 2)
+#define STOCK_ROW_PITCH 72
+
+static inline bool footer_gesture_area(int x, int y) {
+    return x >= FB_WIDTH / 3 && x < 2 * FB_WIDTH / 3 &&
+           y >= STOCK_FOOTER_Y && y < FB_HEIGHT;
+}
+
+static inline int ui_content_bottom(void) {
+    return g_theme.footer_navigation ? STOCK_FOOTER_Y : FB_HEIGHT;
+}
 void header_layout(header_layout_t *l);
 /* Page dots in the middle of the status bar: the pages of the running activity a swipe moves
  * between (its commands, then its number pad), as the carousel home's dots */
@@ -210,6 +229,7 @@ int settings_item_at(int y);
 #define SETTINGS_POWER_SUSPEND_ITEM 4
 
 /* Status bar menu (remote_ui_menu.c): opened from the gear or a long press of the Activities key */
+int ui_menu_item_count(void);
 void ui_menu_open(void);
 void ui_menu_close(void);
 void render_menu(void);

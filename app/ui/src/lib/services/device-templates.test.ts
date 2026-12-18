@@ -78,8 +78,8 @@ describe('TemplateCatalog', () => {
 
     await expect(catalog.index()).resolves.toEqual([index.templates[0]]);
     expect(download.mock.calls.map(([url]) => url)).toEqual([
-      'https://cdn.jsdelivr.net/gh/iranl/harmony-ng-plugins@main/devices/index.json',
-      'https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/devices/index.json',
+      'https://cdn.jsdelivr.net/gh/Harmony-NG/harmony-ng-plugins@main/devices/index.json',
+      'https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/devices/index.json',
     ]);
     // jsDelivr keeps a file 7 days: without no-cache a template merged since stays hidden.
     for (const [, init] of download.mock.calls) {

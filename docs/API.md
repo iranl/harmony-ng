@@ -388,7 +388,7 @@ Returns tail (up to 12KB) of requested daemon or system log.
   ```
 
 **Log levels.** One scale for hub_daemon and hub_rf (`payload/source/hub_log.h`), set with the
-`log_level` action of `POST /system` (1.10) or the legacy UI: `0` errors and warnings, `1` default
+`log_level` action of `POST /system` (1.10), the web app (Settings, System, Log detail) or the legacy UI: `0` errors and warnings, `1` default
 (start and stop, activity switch steps and who asked for them, links, battery reports, errors; no line per key), `2`
 developer (also a line per key press, MQTT and HBUS details), `3` debug (also the
 radio frames and sync requests of hub_rf, and the debug flag below). hub_btstack only follows the
@@ -4726,8 +4726,9 @@ Harmony Hub supports a multi-tier authentication model:
 (`/data/harmony/config/users.json`, or the older `webui_auth.conf`) enables it, and the installers
 create none. Until then every client on the LAN is admin on every route of port 8089, the
 WebSocket included. To turn it on:
-- web UI, System page, "User Accounts & Access Control": enter the admin user name and password,
-  tick "Require authentication" and save;
+- web app, Settings, Users and access: set up the administrator account, then switch on "Require
+  sign-in" (legacy web UI: System page, "User Accounts & Access Control": enter the admin user name
+  and password, tick "Require authentication" and save);
 - or `POST /api/system-action` with
   `{"action": "auth", "authUsername": "admin", "authPassword": "<password>", "authEnabled": true}`
   (refused with `400` while no admin account exists and no password is given).

@@ -2068,14 +2068,35 @@ do_apply() {
       mkdir -p /cache/www 2>/dev/null
       [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ] && rm -rf /data/harmony/www 2>/dev/null || true
       ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-      # the new app (/app/) comes whole with the web UI, as in the package (step E)
-      rm -rf /cache/www/app 2>/dev/null || true
-      if $TAR -xzf "$TMPDIR/www.tar.gz" -C /cache/www/ 2>/dev/null; then
+      # Unpacked in RAM, then file by file (install_file): a failed write leaves each installed file
+      # whole. The start pages go last, so they never name a script that is not there
+      mkdir -p "$FB_PKG/www" 2>/dev/null
+      FB_WWW_OK=0
+      if $TAR -xzf "$TMPDIR/www.tar.gz" -C "$FB_PKG/www" 2>/dev/null; then
+        (cd "$FB_PKG/www" && find . -type f) | sed 's#^\./##' > "$TMPDIR/www.names"
+        {
+          grep -vxE '(app/)?index\.html(\.gz)?' "$TMPDIR/www.names"
+          grep -xE '(app/)?index\.html(\.gz)?' "$TMPDIR/www.names"
+        } > "$TMPDIR/www.order"
+        [ -s "$TMPDIR/www.order" ] && FB_WWW_OK=1
+        while read -r _wf; do
+          case "$_wf" in */*) mkdir -p "/cache/www/${_wf%/*}" 2>/dev/null ;; esac
+          install_file "$FB_PKG/www/$_wf" "/cache/www/$_wf" 644 || { FB_WWW_OK=0; break; }
+        done < "$TMPDIR/www.order"
+      fi
+      if [ "$FB_WWW_OK" = 1 ]; then
+        # The files of the old app (/app/) that the new web UI does not have go only now: after a
+        # failed install the Hub still needs them (the room check counts them as kept)
+        [ -d /cache/www/app ] && (cd /cache/www && find app -type f 2>/dev/null) | while read -r _wf; do
+          grep -qxF "$_wf" "$TMPDIR/www.names" || rm -f "/cache/www/$_wf" 2>/dev/null
+        done
+        grep -q '^app/' "$TMPDIR/www.names" || rm -rf /cache/www/app 2>/dev/null || true
         echo "[+] WebUI bundle updated in /cache/www."
       else
         echo "[-] WebUI bundle could not be unpacked to /cache/www (flash full?)."
         INSTALL_OK=0
       fi
+      rm -rf "$FB_PKG/www" "$TMPDIR/www.names" "$TMPDIR/www.order" 2>/dev/null
       rm -f "$TMPDIR/www.tar.gz"
     fi
     OTA_FALLBACK_OK=1

@@ -886,6 +886,8 @@ const nn: Catalog = {
     copied: 'Plass {from} er kopiert til plass {to}.',
     copied_without_settings:
       'Tastetilordningane for plass {from} er kopierte til plass {to}; plass {from} har ingen lagra innstillingar.',
+    copy_empty:
+      'Ingenting vart kopiert. Kjelda har ingen knappetildelingar som denne fjernkontrollen kan bruke.',
     copy_failed: 'Huben kopierte ikkje plassen: {error}',
     picture_label: 'Tastar på fjernkontrollen',
     live_hint: 'Trykk på ein tast på fjernkontrollen for å finne han her.',
@@ -1457,6 +1459,7 @@ const nn: Catalog = {
     night_start: 'Natta startar',
     night_end: 'Natta sluttar',
     theme: 'Tema',
+    theme_on_remote: 'Valt på fjernkontrollen',
     theme_classic: 'Klassisk',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
@@ -1493,6 +1496,7 @@ const nn: Catalog = {
     save_failed: 'Innstillingane vart ikkje lagra: {error}',
   },
   remote: {
+    pin_command: 'Fest {command}',
     key_page_up: 'Side opp',
     key_page_down: 'Side ned',
     control_layout: 'Kontrolloppsett',
@@ -1766,10 +1770,7 @@ const nn: Catalog = {
     running: 'Køyrer',
     no_devices: 'Ingen einingar',
     steps: 'Steg: {start} på, {stop} av',
-    steps_power_off: {
-      one: '{count} steg når alt blir slått av',
-      other: '{count} steg når alt blir slått av',
-    },
+    steps_power_off: 'Steg: {off} når alt blir slått av, {leave} når du går ut av «Slå av»',
     power_off: 'Slå av',
     power_off_detail: 'Slår av alt',
     turn_off_all: 'Slå av alt',
@@ -2044,7 +2045,8 @@ const nn: Catalog = {
     sequences_help: 'Steg som blir sende etter at einingane er på, og før dei blir slått av.',
     review_question: 'Klar til å lagre?',
     review_help: 'Dette er det huben vil lagre. Vel ei linje for å endre ho.',
-    power_off_help: 'Desse stega blir køyrde kvar gong alt blir slått av.',
+    power_off_help:
+      'Steg huben køyrer når alt blir slått av, og når ein aktivitet blir starta frå «Slå av».',
     next: 'Neste: {step}',
     save: 'Lagre aktivitet',
     name: 'Namn',
@@ -2080,6 +2082,12 @@ const nn: Catalog = {
     turn_on_steps: 'Slå på',
     turn_off_steps: 'Slå av',
     power_off_steps: 'Steg for å slå av',
+    power_off_enter_steps: 'Når alt blir slått av',
+    power_off_enter_help:
+      'Desse stega blir køyrde kvar gong alt blir slått av, etter at huben har slått av einingane til aktiviteten som køyrde.',
+    power_off_leave_steps: 'Når du går ut av «Slå av»',
+    power_off_leave_help:
+      'Desse stega blir køyrde éin gong når du startar ein aktivitet frå «Slå av», før huben slår på einingane til aktiviteten og sender dei eigne stega hennar. Bruk dei til å slå på det alle aktivitetar treng, som ein smartplugg, TV-en eller receivaren.',
     turn_on_help: 'Blir sende etter at huben har slått på einingane.',
     turn_off_help: 'Blir sende før huben slår av einingane.',
     test_live: 'Test direkte',

@@ -85,3 +85,22 @@ The icon sets and fonts the themes use:
 |---|---|---|
 | `nanosvg.h`, `nanosvgrast.h` | [memononen/nanosvg](https://github.com/memononen/nanosvg) `239e102` | zlib |
 | `stb_image_write.h` | [nothings/stb](https://github.com/nothings/stb) `003501f` (v1.16) | Public domain / MIT |
+
+## Synthetic Original-interface demonstration
+
+Build the renderer and the `original` theme package, then run:
+
+```sh
+python3 tools/remote_render/demo_original.py \
+  --renderer build/tmp/remote-render/remote_render \
+  --theme-package build/tmp/remote-themes/original \
+  --out /tmp/original-demo
+```
+
+Requires FFmpeg. The script writes a 12.7-second MP4, GIF, rendered frames and
+a synthetic configuration. No personal recording, device configuration or Logitech
+artwork is read. The frames use the firmware's actual screen/transition renderer;
+30 fps is an illustration setting, not a measured handset frame rate.
+
+`remote_render demo --root ROOT --theme original --active ID -o FRAME_DIRECTORY` is
+the lower-level frame generator.

@@ -1,5 +1,5 @@
 icon.png, icon-dark.png and apple-touch-icon.png: the Harmony-NG mark from
-https://github.com/alexdelprete/ha-harmony-ng (custom_components/harmony_ng/brand),
+https://github.com/Harmony-NG/ha-harmony-ng (custom_components/harmony_ng/brand),
 apple-touch-icon.png drawn from its icon@2x.png on the app's light canvas.
 src/lib/components/BrandMark.svelte: the same mark as an SVG, traced from its icon@2x.png.
 
