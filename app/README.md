@@ -11,7 +11,7 @@ the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)), release download and verification (`release`). Stub modules for `usb`, `hub`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)), release download and verification (`release`). The frames of the USB HID protocol (`usb::frame`) and Hub discovery (`hub::discover`). Stub modules for the rest of `usb` and `hub`, and for `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 | `installer/src-tauri/` | `hng-installer` | The graphical Hub installer's Tauri shell ([`installer/README.md`](installer/README.md)). Not a default member: it needs the system WebView libraries, so `cargo build`, `test` and `clippy` here leave it out; build it with `-p hng-installer`. |
 
