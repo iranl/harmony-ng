@@ -434,6 +434,25 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
   - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
   - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume).
 
+#### List text appearance
+
+Display > List text size and List text color customize device names, their command
+rows, and an activity's on-screen command buttons. Size cycles through Theme,
+Small (13 px), Large (19 px), and Extra large (23 px). Color cycles through Theme,
+White, Black, Cyan, Green, Yellow, Orange, Pink, and Blue. Choose Theme for both
+to restore the existing appearance. Menus and the status bar keep the global font
+size; the Theme row remains in its existing position.
+
+The size uses a scaled copy of the current theme font, cached in RAM and discarded
+when the theme changes. No additional fonts or USB assets are shipped. Hebrew still
+uses the existing USB text support. Labels are fitted to the available width.
+Confirmation warnings retain their warning color. Choose a color contrasting with
+the selected background (for example, black is not suitable for a black background).
+
+`list_text_size` (0..3) and `list_text_color` (0..8) are local settings in
+`/data/remote_settings.conf`. They survive runtime updates; a Hub settings push
+does not overwrite them. A full remote backup includes them.
+
 #### Day and night themes
 
 Display > Theme opens a subpage with Manual theme, Auto switch, Day theme, Night theme,

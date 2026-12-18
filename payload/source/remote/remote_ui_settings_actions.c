@@ -193,6 +193,14 @@ void execute_settings_action(int idx) {
                 pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
+            case 9:
+                g_list_text_size = (g_list_text_size + 1) % 4;
+                save_settings_conf();
+                break;
+            case 10:
+                g_list_text_color = (g_list_text_color + 1) % 9;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;

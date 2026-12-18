@@ -492,6 +492,30 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
 
+    /* STR_LIST_TEXT_SIZE */
+    { "List text size", "Listenschriftgroesse", "Taille texte listes", "Tekstgrootte lijsten", "Tamano texto listas", "Dimensione testo liste", "גודל כתב ברשימות" },
+    /* STR_LIST_TEXT_COLOR */
+    { "List text color", "Listenschriftfarbe", "Couleur texte listes", "Tekstkleur lijsten", "Color texto listas", "Colore testo liste", "צבע כתב ברשימות" },
+    /* STR_TEXT_SMALL */
+    { "Small", "Klein", "Petit", "Klein", "Pequeno", "Piccolo", "קטן" },
+    /* STR_COLOR_THEME */
+    { "Theme", "Thema", "Theme", "Thema", "Tema", "Tema", "ערכת נושא" },
+    /* STR_COLOR_WHITE */
+    { "White", "Weiss", "Blanc", "Wit", "Blanco", "Bianco", "לבן" },
+    /* STR_COLOR_BLACK */
+    { "Black", "Schwarz", "Noir", "Zwart", "Negro", "Nero", "שחור" },
+    /* STR_COLOR_CYAN */
+    { "Cyan", "Cyan", "Cyan", "Cyaan", "Cian", "Ciano", "תכלת" },
+    /* STR_COLOR_GREEN */
+    { "Green", "Gruen", "Vert", "Groen", "Verde", "Verde", "ירוק" },
+    /* STR_COLOR_YELLOW */
+    { "Yellow", "Gelb", "Jaune", "Geel", "Amarillo", "Giallo", "צהוב" },
+    /* STR_COLOR_ORANGE */
+    { "Orange", "Orange", "Orange", "Oranje", "Naranja", "Arancione", "כתום" },
+    /* STR_COLOR_PINK */
+    { "Pink", "Rosa", "Rose", "Roze", "Rosa", "Rosa", "ורוד" },
+    /* STR_COLOR_BLUE */
+    { "Blue", "Blau", "Bleu", "Blauw", "Azul", "Blu", "כחול" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

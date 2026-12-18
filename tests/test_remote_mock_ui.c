@@ -791,7 +791,7 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 9);
+        assert(get_settings_sub_count() == 11);
         /* Clean Wake is row 7: off by default, one tap turns it on, one more off */
         assert(!g_clean_wake);
         execute_settings_action(7);

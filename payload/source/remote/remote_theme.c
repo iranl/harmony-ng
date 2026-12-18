@@ -21,11 +21,12 @@ theme_t g_theme = {
     .line_art = { 245, 245, 250 },
 };
 
+static font_aa_t *s_list_fonts[3];
 static font_aa_t *s_scaled_main = NULL;
 static font_aa_t *s_scaled_title = NULL;
 
 static font_aa_t *scale_font_aa(const font_aa_t *src, int num, int den) {
-    if (!src || num <= den || den <= 0) return NULL;
+    if (!src || num <= 0 || den <= 0) return NULL;
     size_t total_px = 0;
     for (int i = 0; i < 95; i++) {
         const glyph_aa_t *sg = &src->glyphs[i];
@@ -214,6 +215,10 @@ static bool parse_colour(const char *s, uint16_t *out) {
 }
 
 void theme_load(const char *name) {
+    for (int i = 0; i < 3; i++) {
+        free(s_list_fonts[i]);
+        s_list_fonts[i] = NULL;
+    }
     const font_aa_t *main_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main_classic;
     const font_aa_t *title_font = g_theme.font_title_base ? g_theme.font_title_base : &g_font_title_classic;
     snprintf(g_theme.name, sizeof(g_theme.name), "classic");
@@ -334,4 +339,27 @@ const char *theme_stock_path(const char *path, char *buf, size_t len) {
     if (!g_theme.dir[0] || !path || strncmp(path, STOCK_ASSET_PREFIX, n) != 0) return path;
     snprintf(buf, len, "%s/stock/%s", g_theme.dir, path + n);
     return readable(buf) ? buf : path;
+}
+
+const font_aa_t *fb_list_font(const font_aa_t *fallback) {
+    if (g_list_text_size < 1 || g_list_text_size > 3) return fallback;
+    int i = g_list_text_size - 1;
+    static const int heights[] = {13, 19, 23};
+    const font_aa_t *base = g_theme.font_main_base;
+    if (!base || !base->height) return fallback;
+    if (!s_list_fonts[i]) s_list_fonts[i] = scale_font_aa(base, heights[i], base->height);
+    return s_list_fonts[i] ? s_list_fonts[i] : base;
+}
+uint16_t fb_list_color(uint16_t fallback) {
+    static const uint16_t colors[] = {0, 0xffff, 0x0000, 0x07ff, 0x07e0, 0xffe0, 0xfd20, 0xf81f, 0x5dff};
+    if (g_list_text_color > 0 && g_list_text_color < 9) return colors[g_list_text_color];
+    return fallback;
+}
+const char *fb_list_size_label(void) {
+    const remote_str_id_t ids[] = {STR_DETAIL_THEME, STR_TEXT_SMALL, STR_FONT_LARGE, STR_FONT_XLARGE};
+    return tr(ids[g_list_text_size >= 0 && g_list_text_size < 4 ? g_list_text_size : 0]);
+}
+const char *fb_list_color_label(void) {
+    const remote_str_id_t ids[] = {STR_COLOR_THEME, STR_COLOR_WHITE, STR_COLOR_BLACK, STR_COLOR_CYAN, STR_COLOR_GREEN, STR_COLOR_YELLOW, STR_COLOR_ORANGE, STR_COLOR_PINK, STR_COLOR_BLUE};
+    return tr(ids[g_list_text_color >= 0 && g_list_text_color < 9 ? g_list_text_color : 0]);
 }

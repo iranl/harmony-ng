@@ -288,13 +288,17 @@ void render_header(void) {
 
 int ui_screen_btn_row_h(void) {
     if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
-    int h = g_font_main.height + 25;
+    int height = fb_list_font(&g_font_main)->height;
+    if (height < g_font_main.height) height = g_font_main.height;
+    int h = height + 25;
     return h < 40 ? 40 : h;
 }
 
 int ui_list_row_h(void) {
     if (g_theme.footer_navigation) return STOCK_ROW_PITCH - LIST_ROW_GAP;
-    int h = g_font_main.height + 19;
+    int height = fb_list_font(&g_font_main)->height;
+    if (height < g_font_main.height) height = g_font_main.height;
+    int h = height + 19;
     return h < LIST_ROW_H ? LIST_ROW_H : h;
 }
 

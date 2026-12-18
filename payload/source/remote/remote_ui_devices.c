@@ -282,14 +282,16 @@ void render_devices_screen(void) {
 
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
         bool rtl = label_is_rtl(disp);
-        const font_aa_t *f = &g_font_main;
-        uint16_t text_col = confirming ? RGB_YELLOW : (is_sel ? RGB_WHITE : RGB_CYAN);
+        const font_aa_t *f = fb_list_font(&g_font_main);
+        uint16_t text_col = confirming ? RGB_YELLOW : fb_list_color(is_sel ? RGB_WHITE : RGB_CYAN);
 
         if(g_theme.flat_rows && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
             char fit[64];
             if(!confirming && has_btn_icon)blit_png_file(x+w-28,y+(h-22)/2,22,22,btn_icon_path);
-            fb_draw_text_aa(x+5,y+(h-g_font_title.height)/2,
-                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+            const font_aa_t *flat_font = fb_list_font(&g_font_title);
+            fb_draw_text_aa(x+5,y+(h-flat_font->height)/2,
+                fb_fit_text_aa(fit,sizeof(fit),disp,flat_font,w-40),
+                confirming ? RGB_YELLOW : fb_list_color(RGB_WHITE),flat_font);
             continue;
         }
         if (!confirming && icon_only && has_btn_icon) {
@@ -497,9 +499,12 @@ void render_device_browser_view(void) {
 
         int text_x = has_icon ? 14 + icon_size + 6 : 16;
         char fit[RF_NAME_SIZE];
-        fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, FB_WIDTH - 30 - text_x);
-        if(g_theme.flat_rows)stock_label(text_x,y,FB_WIDTH-30-text_x,card_h,label,0x18e3);
-        else fb_draw_text_aa(text_x, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
+        const font_aa_t *font = fb_list_font(g_theme.flat_rows ? &g_font_title : &g_font_main);
+        fb_fit_text_aa(fit, sizeof(fit), label, font, FB_WIDTH - 30 - text_x);
+        if (g_theme.flat_rows && g_list_text_size == 0)
+            stock_label(text_x, y, FB_WIDTH - 30 - text_x, card_h, label, fb_list_color(0x18e3));
+        else fb_draw_text_aa(text_x, y + (card_h - font->height) / 2, fit,
+                            fb_list_color(g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_WHITE : RGB_CYAN)), font);
         if (g_browse_dev < 0) {
             fb_draw_text_aa(FB_WIDTH - 24, y + (card_h - g_font_title.height) / 2, ">", g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_CYAN : RGB_TEXT_MUTED), &g_font_title);
         }

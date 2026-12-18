@@ -91,6 +91,12 @@ bool theme_keyword_icon(const char *keyword, char *out, size_t len);
    directory>), or path itself when the theme doesn't replace it */
 const char *theme_stock_path(const char *path, char *buf, size_t len);
 
+/* List overrides reuse the selected theme's fonts; zero keeps its normal look. */
+const font_aa_t *fb_list_font(const font_aa_t *fallback);
+uint16_t fb_list_color(uint16_t fallback);
+const char *fb_list_size_label(void);
+const char *fb_list_color_label(void);
+
 #ifdef __cplusplus
 }
 #endif
