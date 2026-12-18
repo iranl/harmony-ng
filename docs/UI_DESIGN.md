@@ -164,6 +164,15 @@ layout with the remote scaled to the height.
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
 
+**Phone home screen** (Settings → App) defaults to Standard. On compact screens, Classic
+opens Activities with a Devices tab alongside it. Swipe between the lists or tap a tab.
+Tap an activity to start it and open its remote. The running row opens the remote again
+without restarting the activity. Its separate power button turns it off.
+
+The menu opens Settings, Hubs, the remote and the sleep timer when available. Pending sync
+details stay in Settings. Edit activities and Device tools open the full lists. The choice
+is local to the app and independent of theme and control layout. Larger windows keep Standard.
+
 ### 6.3 Where today's sections go
 
 | Today (Setup) | New place |
@@ -325,7 +334,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 

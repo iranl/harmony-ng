@@ -10,7 +10,8 @@ import { SessionStore, type SessionHttp } from '../../lib/services/session.svelt
 import { LocalStorageStore } from '../../lib/services/storage';
 import { hubSettingsFixture } from '../../test/fixtures/settings';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
-import { activityHarness } from '../../test/harness/activity-hub.svelte';
+import { homeLayout } from '../../lib/design/home-layout.svelte';
+import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
 import AppShell from './AppShell.svelte';
 import { DryRunState, type DryRunHttp } from './dry-run.svelte';
 
@@ -699,5 +700,63 @@ describe('AppShell', () => {
     const host = container.querySelector<HTMLElement>('.snackbar')?.parentElement;
     expect(host?.style.getPropertyValue('--snackbar-inset-left')).toBe(left);
     expect(host?.style.getPropertyValue('--snackbar-inset-bottom')).toBe(bottom);
+  });
+});
+
+describe('Classic phone home', () => {
+  beforeEach(() => homeLayout.select('classic'));
+  afterEach(() => homeLayout.select('standard'));
+
+  function runningHome() {
+    const harness = activityHarness({ state: activityState('1001', 2) });
+    harness.stop();
+    render(AppShell, {
+      hub: createHub('connected'),
+      session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
+      dryRun: new DryRunState(fakeSettingsHttp(false) as unknown as DryRunHttp),
+      activities: harness.control,
+    });
+    return harness;
+  }
+
+  it('starts at Activities and reopens the running remote without sending a command', async () => {
+    const { http } = runningHome();
+    const row = await screen.findByRole('button', { name: /^Watch TV/ });
+    expect(window.location.hash).toBe('#/activities');
+    expect(screen.getAllByText('Watch TV')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Devices' })).toHaveAttribute('href', '#/devices');
+    await userEvent.click(row);
+    expect(window.location.hash).toBe('#/remote');
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('only powers off from the separate power button', async () => {
+    const { http } = runningHome();
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off Watch TV' }));
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/activity-stop', {});
+    expect(window.location.hash).toBe('#/activities');
+  });
+
+  it('starts another activity once and opens its remote', async () => {
+    const { http } = runningHome();
+    await userEvent.click(await screen.findByRole('button', { name: 'Listen to Music' }));
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/activity-start', { activity: '1002' });
+    expect(window.location.hash).toBe('#/remote');
+  });
+
+  it('keeps explicit routes and larger windows on their usual screens', async () => {
+    setWidth(900);
+    renderShell();
+    await waitFor(() => expect(window.location.hash).toBe('#/remote'));
+    setWidth(360);
+    setHash('#/settings/app');
+    const picker = await screen.findByRole(
+      'combobox',
+      { name: 'Phone home screen' },
+      { timeout: 5000 },
+    );
+    expect(picker).toHaveValue('classic');
+    await userEvent.selectOptions(picker, 'standard');
+    expect(localStorage.getItem('harmony-ng.home-layout')).toBe('standard');
   });
 });

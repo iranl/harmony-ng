@@ -16,6 +16,10 @@ const fr: Catalog = {
     loading: 'Chargement…',
   },
   nav: {
+    phone_home: 'Écran d’accueil du téléphone',
+    classic: 'Classique',
+    edit_activities: 'Modifier les activités',
+    device_tools: 'Outils des appareils',
     remote: 'Télécommande',
     activities: 'Activités',
     devices: 'Appareils',

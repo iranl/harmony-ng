@@ -16,6 +16,10 @@ const nl: Catalog = {
     loading: 'Laden…',
   },
   nav: {
+    phone_home: 'Startscherm op de telefoon',
+    classic: 'Klassiek',
+    edit_activities: 'Activiteiten bewerken',
+    device_tools: 'Apparaathulpmiddelen',
     remote: 'Afstandsbediening',
     activities: 'Activiteiten',
     devices: 'Apparaten',

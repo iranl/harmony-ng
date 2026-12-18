@@ -16,6 +16,10 @@ const de: Catalog = {
     loading: 'Wird geladen…',
   },
   nav: {
+    phone_home: 'Startbildschirm auf dem Smartphone',
+    classic: 'Klassisch',
+    edit_activities: 'Aktivitäten bearbeiten',
+    device_tools: 'Gerätewerkzeuge',
     remote: 'Fernbedienung',
     activities: 'Aktionen',
     devices: 'Geräte',
