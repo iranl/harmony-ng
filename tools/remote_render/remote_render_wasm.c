@@ -20,11 +20,13 @@ static uint8_t g_rgba[FB_WIDTH * FB_HEIGHT * 4];
 EMSCRIPTEN_KEEPALIVE
 uint8_t *er_render(const char *root, const char *view, int select, const char *active, const char *icons,
                    int battery, int usb, int charging, int no_hub, int minutes, const char *theme,
-                   const char *layout, int list_top) {
+                   const char *layout, int list_top,
+                   const char *font_size, const char *language) {
     render_options_t o = {
         .root = root, .view = view, .select = select, .active = active, .icons = icons, .theme = theme, .layout = layout,
         .battery = battery, .usb = usb != 0, .charging = charging != 0, .no_hub = no_hub != 0, .minutes = minutes,
         .list_top = list_top, .has_list_top = list_top >= 0,
+        .font_size = font_size, .language = language,
     };
     render_load(&o);
     render_frame();
