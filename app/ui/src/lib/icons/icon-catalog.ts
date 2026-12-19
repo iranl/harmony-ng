@@ -87,6 +87,27 @@ export function iconFileLabel(file: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+const GUID_FILENAME = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+/** True when a file name contains a raw UUID/GUID (e.g. legacy Harmony asset names). */
+export function isGuidFilename(file: string): boolean {
+  return GUID_FILENAME.test(file);
+}
+
+/**
+ * Secondary filename caption under an icon tile: never prints raw GUIDs, and shows a readable
+ * filename only for uploaded icons or to tell apart tiles that share the same label.
+ */
+export function iconTileDetail(options: {
+  key: string;
+  isCustom: boolean;
+  duplicateLabel: boolean;
+}): string | undefined {
+  const { key, isCustom, duplicateLabel } = options;
+  if (isGuidFilename(key)) return undefined;
+  return isCustom || duplicateLabel ? key : undefined;
+}
+
 /** The same icon with or without `.png`, in any case. */
 export function iconFileKey(file: string): string {
   return file.toLowerCase().replace(/\.png$/, '');
@@ -97,6 +118,7 @@ const imageUrl = (baseUrl: string, path: string) => `${baseUrl.replace(/\/+$/, '
 /**
  * Every icon to offer: the uploaded ones first, then the stock ones by name. A stock icon has an
  * image only when the Hub lists it (it holds the archive); the others are drawn by the app.
+ * Set `includeUnserved: false` to hide stock entries the Hub does not serve images for.
  */
 export function buildCatalog(options: {
   stock: StockIcons;
@@ -110,8 +132,10 @@ export function buildCatalog(options: {
    * `immutable`, so the browser's copy is told from the new one by it.
    */
   revision: number;
+  /** When false, omit stock icons whose images the Hub does not serve. Defaults to true. */
+  includeUnserved?: boolean;
 }): CatalogIcon[] {
-  const { stock, hubNames, custom, baseUrl, revision } = options;
+  const { stock, hubNames, custom, baseUrl, revision, includeUnserved = true } = options;
   const customKeys = new Set(custom.map((icon) => iconFileKey(icon.filename)));
   const served = new Set(hubNames.map(iconFileKey));
   const uploaded = custom.map<CatalogIcon>((icon) => {
@@ -127,6 +151,7 @@ export function buildCatalog(options: {
   const stockFiles = new Set([...Object.keys(stock), ...hubNames]);
   const stockIcons = [...stockFiles]
     .filter((file) => !customKeys.has(iconFileKey(file)))
+    .filter((file) => includeUnserved || served.has(iconFileKey(file)))
     .map<CatalogIcon>((file) => {
       const [name = iconFileLabel(file), category, words = ''] = Object.hasOwn(stock, file)
         ? stock[file]

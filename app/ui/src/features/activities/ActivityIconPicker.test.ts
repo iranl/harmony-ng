@@ -36,6 +36,10 @@ describe('ActivityIconPicker', () => {
         .slice(0, 28)
         .map((tile) => tile.getAttribute('value')),
     ).toContain('night.png');
+    expect(screen.getByText('32 icons')).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Show remote-only icons without Hub previews' }),
+    );
     expect(screen.getByText(/^6\d\d icons$/)).toBeInTheDocument();
   });
 
@@ -55,8 +59,11 @@ describe('ActivityIconPicker', () => {
 
   it('gives back a stock icon by its file', async () => {
     const { onchange } = open('music.png');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show remote-only icons without Hub previews' }),
+    );
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search icons' }), '212.png');
-    await userEvent.click(await screen.findByRole('radio', { name: /^Window Blinds / }));
+    await userEvent.click(await screen.findByRole('radio', { name: /^Window Blinds/ }));
 
     expect(onchange).toHaveBeenCalledWith('212.png');
   });
