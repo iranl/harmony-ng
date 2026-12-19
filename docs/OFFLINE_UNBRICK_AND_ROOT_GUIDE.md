@@ -338,7 +338,11 @@ so a tool can write the kernel to flash again.
 
 - The serial console of [section 5](#5-serial-console-opening-and-wiring-the-hub) (the case has to be opened).
 - The Pro on your network by Ethernet, and a computer on the same network.
-- `kernel6/harmony-hub-flash.uImage` from the Hub release bundle (**not** `harmony-hub-recovery.uImage`).
+- `kernel6/harmony-hub-flash.uImage` from the Hub release bundle (**not** `harmony-hub-recovery.uImage`), from
+  the bundle of the **same Harmony-NG version** the Pro was running. The Ethernet driver is a module on the Pro's
+  root file system, and it only loads with the kernel it was built with: with a kernel from another version, the
+  Pro starts but never comes back on Ethernet. If you don't know the version, try the latest bundle first, then
+  the one before.
 
 #### Step 1: Load the kernel into RAM
 
@@ -360,8 +364,9 @@ This uses the same tool as step 1 of section 6.
    python tools/uboot_mm_load.py /dev/ttyUSB0 kernel6/harmony-hub-flash.uImage --catch --boot
    ```
 
-2. **Plug the Pro in** when the tool says `Power the Hub on now`. Do not unplug anything while the tool runs.
-   If it never catches U-Boot (the boot loader), check the 1 ms latency setting of section 5.
+2. **Plug the Pro in** when the tool says `Power the Hub on now`. Typing the kernel in takes **about 15 minutes**
+   (about 9 minutes per MB): the tool is not stuck, do not unplug anything while it runs. If it never catches
+   U-Boot (the boot loader), check the 1 ms latency setting of section 5.
 
 **Option B: Over Ethernet with TFTP**
 
@@ -394,8 +399,12 @@ The Pro's boot loader can download the image from your computer with TFTP, a sim
 
 The boot loader first checks the image (`Verifying Checksum ... OK`) and
 refuses a damaged one. The Pro is back on your network after a minute or two. The front light stays steady and
-shows no progress, so look for the Pro in your router's device list. If it does not come back, more than the
-kernel is damaged: ask on [Discord](https://discord.gg/jRBYkZa4sG) or in an issue before you try anything else.
+shows no progress, so look for the Pro in your router's device list. If it does not come back:
+
+1. **Check the bundle first.** A kernel from another Harmony-NG version than the Pro's starts but cannot load
+   the Ethernet driver. Try again with the kernel of the matching bundle (see "What you need").
+2. If the matching kernel doesn't bring it back either, more than the kernel is damaged: ask on
+   [Discord](https://discord.gg/jRBYkZa4sG) or in an issue before you try anything else.
 
 #### Step 3: Write the kernel back to flash
 
@@ -404,6 +413,10 @@ Keep the power connected until the tool is done:
 ```bash
 python tools/install_kernel6.py <HUB_IP>
 ```
+
+The tool writes the kernel and restarts the Pro from flash on its own (it prints `back:` with the version once
+the Pro is up), then runs the deploy (`build/deploy_hub.py`). When the deploy is done, the Pro is on your network
+and its web UI comes back. Your configuration is kept when the `data` partition was intact.
 
 > [!NOTE]
 > Starting `harmony-hub-flash.uImage` from RAM was confirmed on a working Pro 2400 (10.0.152) over TFTP and over
