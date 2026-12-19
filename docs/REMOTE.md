@@ -647,3 +647,15 @@ The Elite firmware SquashFS filesystem contains about 1,350 official UI icons (a
 python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 ```
 The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is automatically staged to `/cache/icons.tar.gz` during `deploy_hub.py`.
+
+### Non-ASCII device command names
+
+The Devices command browser preserves UTF-8 command names received from the Hub,
+including Hebrew. Hebrew labels are right-aligned. Hebrew drawing requires the
+existing USB text assets. The RF protocol is unchanged: command names arrive as
+22-byte prefixes, and a command press returns the existing 20-byte identifying
+prefix. A character cut by the receive boundary is omitted from the drawing copy
+only; the raw prefix is retained for Hub matching and configuration persistence.
+Long names remain limited by this existing protocol, rather than being expanded.
+Update both the Hub and remote: the Hub must accept raw UTF-8 identifying prefixes.
+It also accepts the old ASCII-blanked prefixes so older remotes keep working.
