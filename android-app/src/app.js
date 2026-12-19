@@ -9,5 +9,9 @@ export class HarmonyApp extends HarmonyAppPlugins {}
 document.addEventListener('DOMContentLoaded', () => {
   const app = new HarmonyApp();
   window.harmonyApp = app;
-  app.init();
+  if (import.meta.env.MODE === 'phone') {
+    import('../phone/start.js').then(({ start }) => start(app));
+  } else {
+    app.init();
+  }
 });

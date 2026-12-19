@@ -620,6 +620,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
   }
 
   updateActivityBanner() {
+    this.phoneRemote?.refresh();
     const listEl = document.getElementById('bannerActivitiesList');
     if (!listEl) return;
 
