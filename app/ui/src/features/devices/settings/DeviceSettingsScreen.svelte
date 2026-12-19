@@ -53,7 +53,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: Pick<HubStore, 'btStatus'>;
+    hub?: Pick<HubStore, 'btStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
