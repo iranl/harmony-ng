@@ -3030,8 +3030,13 @@ bound to `{}`, `null` or `{"action": "none"}` in a layer sends nothing.
   during one, and is off after `hub_btstack` restarts. No API call sets it.
 - `"layerSlot": 1` to `6` shares the layer of that RF slot, which `hub_rf` keeps: a toggle on either
   remote, or `POST /api/rf/layer` (7.6), turns it over for both, and each remote has its own keys in
-  it. A named layer must also be in the slot's mapping, as `hub_rf` turns on no other. When `hub_rf`
-  does not answer, the keys are the activity's and a toggle sends nothing.
+  it. A named layer must also be in the slot's mapping, as `hub_rf` turns on no other. A key reads
+  the layer from `/tmp/rf_layers`, which `hub_rf` writes when it starts and at every change (7.6),
+  and makes no request: only a toggle asks `hub_rf`, to turn the layer over. While `hub_rf` has
+  written no file, the keys are the activity's and a toggle sends nothing; a toggle also sends
+  nothing when `hub_rf` does not answer. When `hub_rf` is busy and answers after more than 400 ms,
+  the toggle's `on` or `off` is sent once the file shows the layer turned (as one tap, up to 5 s
+  later), and not when `hub_rf` then refuses.
 - The app's Bluetooth remote page shares by itself: on a save it sets `layerSlot` to a paired RF
   remote's slot (the one chosen when there are more, else the first) and adds to that slot's mapping,
   with no keys, the named layers this map has and it lacks. With no RF remote paired it leaves
@@ -3604,6 +3609,11 @@ not one of them, as `"devices"` is not.
   `layer_toggle` key then sends nothing, unless a layer is still on, which it turns off. A Help re-send of the running
   activity is no switch: a layer comes on during it, and one that is on stays. It is kept in memory only, so it is off
   after `hub_rf` restarts.
+- `hub_rf` also writes the layers to `/tmp/rf_layers`, when it starts (every layer off) and whenever one is turned on
+  or off: one line `<slot> <switches> <activity>[ <name>]` per slot whose layer was turned on, with the count of
+  `/tmp/activity_switches` by then. `hub_btstack` reads it for a Bluetooth remote that shares a slot's layer (6.7),
+  with the same rule: the layer is on only while that activity runs and that count stands. The file is internal to
+  the Hub; clients use `GET /api/rf/layer`.
 ```json
 {
   "activities": {
