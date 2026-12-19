@@ -598,7 +598,7 @@ class HubDeployer:
             with tempfile.TemporaryDirectory() as tmp_dir:
                 tmp_p = pathlib.Path(tmp_dir)
                 # Pull /data/resources
-                scp_pull = ["scp", "-O", "-q", "-r", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
+                scp_pull = ["scp", *ssh_hostkeys.scp_legacy_options(), "-q", "-r", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
                 if self.ssh_key and os.path.isfile(self.ssh_key):
                     scp_pull.extend(["-i", self.ssh_key])
                 scp_pull.extend([f"{self.hub_user}@{self.hub_host}:/data/resources", str(tmp_p / "resources")])
@@ -980,15 +980,19 @@ class HubDeployer:
             return False
 
         # SCP upload
-        scp_cmd = ["scp", "-O", "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
+        scp_cmd = ["scp", *ssh_hostkeys.scp_legacy_options(), "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
         if self.ssh_key and os.path.isfile(self.ssh_key):
             scp_cmd.extend(["-i", self.ssh_key])
         scp_cmd.extend([str(src), f"{self.hub_user}@{self.hub_host}:{stage}"])
 
-        upload_res = subprocess.run(scp_cmd, capture_output=True, text=True)
+        upload_res = subprocess.run(scp_cmd, capture_output=True, text=True, errors="replace")
         if upload_res.returncode != 0:
             self.run_ssh(f"rm -f '{stage}' 2>/dev/null")
-            print(f"    [-] {fname}: upload failed; Hub keeps old copy.", file=sys.stderr)
+            detail = upload_res.stderr.strip()
+            # Remote diagnostics are untrusted: escape control characters and bound the log line.
+            reason = ascii(detail[:500]) if detail else f"scp exit {upload_res.returncode}"
+            print(f"    [-] {fname}: upload failed ({reason}); "
+                  "Hub keeps old copy.", file=sys.stderr)
             self.deploy_failures.append(f"{dst} (upload failed)")
             return False
 
@@ -1144,7 +1148,10 @@ class HubDeployer:
             )
             self.services_stopped = False
             self.run_ssh(reboot_cmd)
-            print(f"=== Deployment to {self.hub_host} Complete! Hub is rebooting safely. ===")
+            if self.deploy_failures:
+                print(f"[-] Deployment to {self.hub_host} incomplete; Hub is rebooting safely.", file=sys.stderr)
+            else:
+                print(f"=== Deployment to {self.hub_host} Complete! Hub is rebooting safely. ===")
         else:
             print("[5/5] Flushing NOR flash buffers and hot-restarting services (no reboot)...")
             old = frozenset(self.service_pids())
@@ -1152,7 +1159,10 @@ class HubDeployer:
             self.run_ssh(self.RESTART_CMD)
             procs = self.wait_for_services(old)
             if procs:
-                print(f"=== Deployment to {self.hub_host} Complete! Hub services running (PIDs: {procs}). ===")
+                if self.deploy_failures:
+                    print(f"[-] Deployment to {self.hub_host} incomplete; Hub services running (PIDs: {procs}).", file=sys.stderr)
+                else:
+                    print(f"=== Deployment to {self.hub_host} Complete! Hub services running (PIDs: {procs}). ===")
             else:
                 print(f"[-] Deployment to {self.hub_host}: files copied, but {self.services_not_back()}", file=sys.stderr)
                 return False

@@ -981,7 +981,7 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         "-o", "BatchMode=yes",
         "-i", str(priv_path),
     ]
-    scp_opts = ["-O"] + ssh_opts
+    scp_opts = [*ssh_hostkeys.scp_legacy_options(), *ssh_opts]
     target = f"root@{REMOTE_IP}"
 
     # Upload ARM binaries to /data/

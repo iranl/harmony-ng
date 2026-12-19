@@ -51,6 +51,9 @@ class PushMigratedConfig(unittest.TestCase):
 
     def push(self, fail_dst: str | None = None) -> tuple[bool, str]:
         def fake_run(cmd, *args, **kwargs):
+            if cmd == ["scp", "-O"]:
+                # The local option probe has no transfer operands.
+                return subprocess.CompletedProcess(cmd, 1, "", "usage: scp [-O] source target")
             if cmd[0] == "scp":
                 self.scp.append(cmd)
                 if fail_dst and cmd[-1].endswith(f":{fail_dst}.new"):
@@ -152,6 +155,9 @@ class StockImportInDeploy(unittest.TestCase):
         self.pushed: list[str] = []
 
         def fake_run(cmd, *args, **kwargs):
+            if cmd == ["scp", "-O"]:
+                # The local option probe has no transfer operands.
+                return subprocess.CompletedProcess(cmd, 1, "", "usage: scp [-O] source target")
             if cmd and cmd[0] == sys.executable and "--dest" in cmd:
                 if not convert_ok:
                     return subprocess.CompletedProcess(cmd, 1, "", "[-] Migration failed: ValueError: bad input")
