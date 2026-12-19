@@ -117,11 +117,13 @@ def check_event(obj: dict) -> None:
         assert isinstance(obj[name], str), (name, obj)
 
     if t == "step":
-        keys({"id", "status", "message", "key"}, {"percent", "params"})
+        keys({"id", "status", "message", "key"}, {"percent", "params", "uncut"})
         assert obj["id"] in ih.STEPS and obj["status"] in STEP_STATUS, obj
         text("message"), check_keyed(obj)
         if "percent" in obj:
             assert obj["status"] == "progress" and isinstance(obj["percent"], int) and 0 <= obj["percent"] <= 100
+        if "uncut" in obj:
+            assert obj["status"] == "progress" and obj["uncut"] is True, obj
     elif t == "prompt":
         keys({"id", "kind", "label"}, {"choices", "default", "key", "params"})
         assert obj["kind"] in PROMPT_KINDS, obj
@@ -1399,6 +1401,12 @@ class TextMode(Base):
         self.assertIn("Hint:", out)
 
 
+# A tool that writes the kernel in a part a stop must not cut, and would restart the Hub after it
+UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
+              "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
+              "time.sleep(1)\nprint('restarting', flush=True)\n")
+
+
 class ToolQuestions(Base):
     """--json: the tools' questions become prompts; their stdin carries only the answers"""
 
@@ -1575,9 +1583,13 @@ class ToolQuestions(Base):
         self.assertEqual(proc.stdout.readline(), b"ready\n")
         return proc
 
-    def stop(self, proc, name="deploy_hub.py", interrupted=False) -> tuple[ih.Installer, str]:
+    def stop(self, proc, name="deploy_hub.py", interrupted=False, uncut=False) -> tuple[ih.Installer, str]:
+        """uncut: the tool's next line starts a part a stop must not cut, read before the stop as run_tool
+        reads it"""
         ui = ih.Ui(True, out=EventSink([]), err=io.StringIO())
         inst = ih.Installer(ui, ih.parse_args([]))
+        if uncut:
+            inst.track(proc.stdout.readline().rstrip(b"\n"))
         chunks: list[bytes] = []
         inst.stop_tool(proc, pathlib.Path(name), chunks, interrupted)
         return inst, b"".join(chunks).decode()
@@ -1608,10 +1620,11 @@ class ToolQuestions(Base):
                     self.assertIn("started again" if ssh_rc == 0 else f"init.sh start on {IP}", str(inst.tool_stop))
                 else:
                     self.assertEqual(sent, [])
-        proc = self.started("import time\ntime.sleep(1)\nprint('kernel written')\n")
+        proc = self.started(UNCUT_TOOL)
         with mock.patch.object(ih, "WINDOWS", True):
-            inst, out = self.stop(proc, name="install_kernel6.py")
-        self.assertIn("kernel written", out, "never the kernel step")
+            inst, out = self.stop(proc, name="install_kernel6.py", uncut=True)
+        self.assertIn("kernel written", out, "never in the middle of its kernel write")
+        self.assertNotIn("restarting", out, "killed once the write has ended")
 
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_a_stop_reaches_a_silent_tool_at_once(self):
@@ -1660,14 +1673,25 @@ class ToolQuestions(Base):
         self.assertEqual((inst.tool_stop.key, inst.tool_stop.params), ("stop.killed_half", {"tool": "deploy_hub.py"}))
         self.assertEqual(str(inst.tool_stop), "deploy_hub.py was killed in the middle of its step: the Hub may be half done")
 
-    def test_kernel_tool_ends_its_step(self):
-        proc = self.started("import time\ntry:\n    time.sleep(1)\n    print('kernel written')\n"
-                            "except KeyboardInterrupt:\n    print('interrupted')\n")
-        with mock.patch.object(ih, "STOP_WAIT", 0.2):   # no time limit either
-            inst, out = self.stop(proc, name="install_kernel6.py")
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_kernel_tool_ends_its_write(self):
+        """Its SIGINT is held until the write has ended, past the time limit; then it stops there"""
+        proc = self.started(UNCUT_TOOL)
+        with mock.patch.object(ih, "STOP_WAIT", 0.2):
+            inst, out = self.stop(proc, name="install_kernel6.py", uncut=True)
         self.assertIn("kernel written", out)
-        self.assertNotIn("interrupted", out)
-        self.assertEqual(proc.returncode, 0)
+        self.assertNotIn("restarting", out)
+        self.assertEqual(inst.tool_stop.key, "stop.ended")
+
+    def test_a_tool_that_ends_inside_its_uncut_part_lets_the_window_stop_again(self):
+        """A tool that fails (or is killed) in the middle of such a part never says it ended: run_tool does"""
+        code = (f"import sys\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
+                "with uncut.section('writing the kernel'):\n    import os\n    os._exit(3)\n")
+        rc, _, _ = self.run_child(code, [])
+        self.assertEqual(rc, 3)
+        self.assertFalse(self.installer.tool_uncut)
+        steps = [e for e in self.out.events if e["type"] == "step"]
+        self.assertEqual([e.get("uncut", False) for e in steps], [True, False])
 
     def test_tool_output_is_utf8(self):
         rc, text, _ = self.run_child("import os\nprint('encoding', os.environ.get('PYTHONIOENCODING'))\n", [])

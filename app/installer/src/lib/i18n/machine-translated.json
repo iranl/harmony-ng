@@ -289,7 +289,16 @@
     "script.verify.remote_paired",
     "script.verify.remote_unpaired",
     "script.error.remote_hub_on_usb",
-    "script.hint.remote_hub_on_usb"
+    "script.hint.remote_hub_on_usb",
+    "run.uncut",
+    "run.uncut_remote",
+    "run.stopping_uncut",
+    "stop.message_uncut",
+    "stop.message_uncut_remote",
+    "stop.confirm_uncut",
+    "script.kernel6.remote_unchanged",
+    "script.stop.uncut",
+    "script.stop.uncut_ended"
   ],
   "es": [
     "start.title",
@@ -580,7 +589,16 @@
     "script.verify.remote_paired",
     "script.verify.remote_unpaired",
     "script.error.remote_hub_on_usb",
-    "script.hint.remote_hub_on_usb"
+    "script.hint.remote_hub_on_usb",
+    "run.uncut",
+    "run.uncut_remote",
+    "run.stopping_uncut",
+    "stop.message_uncut",
+    "stop.message_uncut_remote",
+    "stop.confirm_uncut",
+    "script.kernel6.remote_unchanged",
+    "script.stop.uncut",
+    "script.stop.uncut_ended"
   ],
   "fr": [
     "start.title",
@@ -871,7 +889,16 @@
     "script.verify.remote_paired",
     "script.verify.remote_unpaired",
     "script.error.remote_hub_on_usb",
-    "script.hint.remote_hub_on_usb"
+    "script.hint.remote_hub_on_usb",
+    "run.uncut",
+    "run.uncut_remote",
+    "run.stopping_uncut",
+    "stop.message_uncut",
+    "stop.message_uncut_remote",
+    "stop.confirm_uncut",
+    "script.kernel6.remote_unchanged",
+    "script.stop.uncut",
+    "script.stop.uncut_ended"
   ],
   "it": [
     "start.title",
@@ -1162,7 +1189,16 @@
     "script.verify.remote_paired",
     "script.verify.remote_unpaired",
     "script.error.remote_hub_on_usb",
-    "script.hint.remote_hub_on_usb"
+    "script.hint.remote_hub_on_usb",
+    "run.uncut",
+    "run.uncut_remote",
+    "run.stopping_uncut",
+    "stop.message_uncut",
+    "stop.message_uncut_remote",
+    "stop.confirm_uncut",
+    "script.kernel6.remote_unchanged",
+    "script.stop.uncut",
+    "script.stop.uncut_ended"
   ],
   "nl": [
     "start.title",
@@ -1453,7 +1489,16 @@
     "script.verify.remote_paired",
     "script.verify.remote_unpaired",
     "script.error.remote_hub_on_usb",
-    "script.hint.remote_hub_on_usb"
+    "script.hint.remote_hub_on_usb",
+    "run.uncut",
+    "run.uncut_remote",
+    "run.stopping_uncut",
+    "stop.message_uncut",
+    "stop.message_uncut_remote",
+    "stop.confirm_uncut",
+    "script.kernel6.remote_unchanged",
+    "script.stop.uncut",
+    "script.stop.uncut_ended"
   ],
   "nb": [
     "start.title",
@@ -1744,7 +1789,16 @@
     "script.verify.remote_paired",
     "script.verify.remote_unpaired",
     "script.error.remote_hub_on_usb",
-    "script.hint.remote_hub_on_usb"
+    "script.hint.remote_hub_on_usb",
+    "run.uncut",
+    "run.uncut_remote",
+    "run.stopping_uncut",
+    "stop.message_uncut",
+    "stop.message_uncut_remote",
+    "stop.confirm_uncut",
+    "script.kernel6.remote_unchanged",
+    "script.stop.uncut",
+    "script.stop.uncut_ended"
   ],
   "nn": [
     "start.title",
@@ -2035,6 +2089,15 @@
     "script.verify.remote_paired",
     "script.verify.remote_unpaired",
     "script.error.remote_hub_on_usb",
-    "script.hint.remote_hub_on_usb"
+    "script.hint.remote_hub_on_usb",
+    "run.uncut",
+    "run.uncut_remote",
+    "run.stopping_uncut",
+    "stop.message_uncut",
+    "stop.message_uncut_remote",
+    "stop.confirm_uncut",
+    "script.kernel6.remote_unchanged",
+    "script.stop.uncut",
+    "script.stop.uncut_ended"
   ]
 }

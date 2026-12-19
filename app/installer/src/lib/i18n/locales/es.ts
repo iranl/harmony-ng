@@ -80,6 +80,12 @@ const es: InstallerCatalog = {
     stopping_quit_kill:
       'Deteniendo; después la aplicación se cierra. En Windows, el paso en curso se termina de inmediato, sin limpiar; la escritura del sistema Linux 6.18 nunca se interrumpe.',
     writing_remote: 'Se está escribiendo en el mando: déjelo conectado al cable USB.',
+    uncut:
+      'Se está escribiendo el sistema Linux 6.18: mantén el Hub enchufado. Esta parte nunca se interrumpe.',
+    uncut_remote:
+      'Se está escribiendo el sistema Linux 6.18: mantén el mando en su cable USB. Esta parte nunca se interrumpe.',
+    stopping_uncut:
+      'Se detendrá en cuanto el sistema Linux 6.18 esté escrito: mantén el dispositivo enchufado hasta entonces.',
   },
   prompt: {
     submit: 'Continuar',
@@ -99,6 +105,11 @@ const es: InstallerCatalog = {
       'Se está escribiendo en el mando. Detenerlo ahora puede dejarlo a medio instalar: vuelva a empezar para terminar. La copia de sus archivos originales se conserva.',
     message_kill_remote:
       'Se está escribiendo en el mando. En Windows, detenerlo termina el paso en curso de inmediato, sin limpiar: el mando puede quedar a medio instalar hasta que vuelva a empezar. La escritura del sistema Linux 6.18 nunca se interrumpe. La copia de sus archivos originales se conserva.',
+    message_uncut:
+      'Se está escribiendo el sistema Linux 6.18. Si se interrumpe, el Hub podría no arrancar, así que la instalación solo se detiene al terminar esta parte, en unos minutos. Mantén el Hub enchufado hasta entonces.',
+    message_uncut_remote:
+      'Se está escribiendo el sistema Linux 6.18. Si se interrumpe, el mando podría no arrancar, así que la instalación solo se detiene al terminar esta parte, en unos minutos. Mantén el mando en su cable USB hasta entonces.',
+    confirm_uncut: 'Detener tras esta parte',
   },
   done: {
     title: 'Harmony-NG está instalado',
@@ -244,6 +255,7 @@ const es: InstallerCatalog = {
       remote_kept: 'El mando conserva su sistema Linux 6.18',
       remote_preparing: 'Instalando lo que el cambio necesita en el kernel original',
       remote_done: 'El mando funciona con el sistema Linux 6.18',
+      remote_unchanged: 'El mando ya tiene este núcleo y este sistema de archivos raíz',
     },
     deploy: {
       deploying: 'Instalando Harmony-NG',
@@ -417,6 +429,8 @@ const es: InstallerCatalog = {
         '{tool} no terminó su paso en {seconds} s y se cerró: el mando puede quedar a medio instalar',
       remote_killed_half:
         '{tool} se cerró a mitad de su paso: el mando puede quedar a medio instalar',
+      uncut: 'No desconectes: esta parte nunca se interrumpe, una detención espera a que termine',
+      uncut_ended: 'Ha terminado la parte que nunca se interrumpe',
     },
   },
 };

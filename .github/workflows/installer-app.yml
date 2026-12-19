@@ -4,8 +4,8 @@ name: Installer app
 # per system (scripts/package_installer.py: the app, a Python of its own and the files the scripts
 # install; unsigned). Pull requests and pushes pack the repository's tools/ and remote/ in place of
 # the release bundle and keep the archives as artifacts; release.yml calls this workflow with the
-# bundle and publishes them. Runs when the installer, the Rust workspace, install_hub.py and its
-# contract, the packaging script or this workflow changes. Not for a change of the app/ui code the
+# bundle and publishes them. Runs when the installer, the Rust workspace, the scripts it runs and
+# their contract, the packaging script or this workflow changes. Not for a change of the app/ui code the
 # window imports: installer.yml checks and builds the window for that, without the macOS and
 # Windows runners.
 on:
@@ -15,8 +15,13 @@ on:
       - 'app/installer/**'
       - 'app/Cargo.toml'
       - 'app/Cargo.lock'
-      # the script it runs and its contract
+      # the scripts it runs and their contract
       - 'tools/install_hub.py'
+      - 'tools/install_remote.py'
+      - 'tools/install_core.py'
+      - 'tools/install_kernel6.py'
+      - 'tools/install_remote_kernel6.py'
+      - 'tools/uncut.py'
       - 'docs/INSTALL_HUB_EVENTS.md'
       - 'scripts/package_installer.py'
       - '.github/workflows/installer-app.yml'
@@ -26,8 +31,13 @@ on:
       - 'app/installer/**'
       - 'app/Cargo.toml'
       - 'app/Cargo.lock'
-      # the script it runs and its contract
+      # the scripts it runs and their contract
       - 'tools/install_hub.py'
+      - 'tools/install_remote.py'
+      - 'tools/install_core.py'
+      - 'tools/install_kernel6.py'
+      - 'tools/install_remote_kernel6.py'
+      - 'tools/uncut.py'
       - 'docs/INSTALL_HUB_EVENTS.md'
       - 'scripts/package_installer.py'
       - '.github/workflows/installer-app.yml'
