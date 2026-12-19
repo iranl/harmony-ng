@@ -147,7 +147,7 @@ rm -rf "$BATTERY_HEADER_DIR"
 # Dim charging/lift clock: power gates, resume pipe, first contact, all locales and styles.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     "$SCRIPT_DIR/test_remote_screensaver.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=remote_on_external_power,--wrap=remote_suspend_blocked,--wrap=set_backlight_level,--wrap=fb_set_blank,--wrap=fb_draw_text_aa \
+    -Wl,--wrap=remote_on_external_power,--wrap=remote_suspend_blocked,--wrap=set_backlight_level,--wrap=fb_set_blank,--wrap=fb_draw_text_aa,--wrap=transition_reset,--wrap=remote_refresh_button_backlight \
     -lpthread -lm -o "$BUILD_DIR/test_remote_screensaver"
 CLOCK_DIR="$(mktemp -d /tmp/hng_clock.XXXXXX)"
 HARMONY_MOCK_DIR="$CLOCK_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_screensaver"

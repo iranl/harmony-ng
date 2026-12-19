@@ -4,6 +4,7 @@
 #include "remote_fb.h"
 #include "remote_transition.h"
 #include <signal.h>
+#include <pthread.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,8 +22,18 @@ static volatile sig_atomic_t s_active;
 static volatile sig_atomic_t s_preview;
 static volatile sig_atomic_t s_lift;
 static int s_resume_pipe[2] = {-1, -1};
+/* Registered by main before worker threads start, even if pipe setup fails. */
+static pthread_t s_ui_thread;
+static bool s_ui_thread_set;
+static pthread_mutex_t s_dismiss_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool s_dismiss_requested;
+enum { SAVER_RESUME = 1, SAVER_DISMISS = 2 };
 
 bool remote_saver_init_resume(void) {
+    if (!s_ui_thread_set) {
+        s_ui_thread = pthread_self();
+        s_ui_thread_set = true;
+    }
     if (s_resume_pipe[0] >= 0) return true;
     if (pipe(s_resume_pipe) != 0) return false;
     for (int i = 0; i < 2; i++) {
@@ -46,7 +57,7 @@ bool remote_saver_request_resume(const char *reason) {
     if (!g_saver_enabled || !g_gyro_enabled || g_no_screen_mode ||
         g_screen_on || remote_suspend_blocked() || remote_on_external_power() ||
         s_resume_pipe[1] < 0) return false;
-    char request = 1;
+    char request = SAVER_RESUME;
     return write(s_resume_pipe[1], &request, 1) == 1;
 }
 
@@ -68,7 +79,15 @@ bool remote_saver_due(time_t now) {
            remote_on_external_power();
 }
 
-void remote_saver_dismiss(void) {
+static bool take_dismiss_request(void) {
+    pthread_mutex_lock(&s_dismiss_lock);
+    bool requested = s_dismiss_requested;
+    s_dismiss_requested = false;
+    pthread_mutex_unlock(&s_dismiss_lock);
+    return requested;
+}
+
+static void dismiss_clock(void) {
     if (!s_active) return;
     printf("[*] SCREENSAVER dismissed (lift=%d preview=%d)\n", s_lift, s_preview);
     s_active = 0;
@@ -79,6 +98,24 @@ void remote_saver_dismiss(void) {
     if (g_screen_on) set_backlight_level(g_brightness_val);
     remote_refresh_button_backlight();
     g_screen_dirty = true;
+}
+
+void remote_saver_dismiss(void) {
+    if (s_ui_thread_set && pthread_equal(pthread_self(), s_ui_thread)) {
+        /* Local input remains immediate, including the first-touch gate. */
+        take_dismiss_request();
+        dismiss_clock();
+        return;
+    }
+    /* RF/power callers only post a request. Never touch render/backlight state
+     * here. The flag survives a full/unavailable pipe; main polls it each tick. */
+    pthread_mutex_lock(&s_dismiss_lock);
+    s_dismiss_requested = true;
+    pthread_mutex_unlock(&s_dismiss_lock);
+    if (s_resume_pipe[1] >= 0) {
+        char request = SAVER_DISMISS;
+        (void)write(s_resume_pipe[1], &request, 1);
+    }
 }
 
 static void start_clock(time_t now, bool preview) {
@@ -116,7 +153,17 @@ void remote_saver_tick(time_t now) {
     char requests[32];
     bool resumed = false;
     if (s_resume_pipe[0] >= 0) {
-        while (read(s_resume_pipe[0], requests, sizeof(requests)) > 0) resumed = true;
+        ssize_t count;
+        while ((count = read(s_resume_pipe[0], requests, sizeof(requests))) > 0) {
+            for (ssize_t i = 0; i < count; i++)
+                if (requests[i] == SAVER_RESUME) resumed = true;
+        }
+    }
+    /* User-facing notices win over a queued lift and the once-a-second gate.
+     * Do not immediately reactivate the clock after consuming a dismiss. */
+    if (take_dismiss_request()) {
+        dismiss_clock();
+        return;
     }
     if (resumed && !g_screen_on) {
         if (remote_saver_motion_wake(now))

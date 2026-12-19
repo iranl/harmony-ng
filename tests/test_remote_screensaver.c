@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include "remote/remote_screensaver.h"
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
@@ -12,10 +13,33 @@
 #include "remote/remote_config.h"
 #include "remote/remote_clock_touch.h"
 static bool plugged, blocked;
-static int dim, writes, source_reads;
+static int dim, writes, source_reads, transitions, button_writes;
+static pthread_t ui_thread;
+void __wrap_transition_reset(void) {
+ assert(pthread_equal(pthread_self(), ui_thread)); transitions++;
+}
+void __wrap_remote_refresh_button_backlight(void) {
+ assert(pthread_equal(pthread_self(), ui_thread)); button_writes++;
+}
+static void *worker_notice(void *unused) {
+ (void)unused;
+ show_notice("Hub unpaired this remote", 4000);
+ return NULL;
+}
+static void *worker_dismiss(void *unused) {
+ (void)unused;
+ remote_saver_dismiss();
+ remote_saver_dismiss(); /* coalesced, not two display updates */
+ return NULL;
+}
+static void run_worker(void *(*fn)(void *)) {
+ pthread_t worker;
+ assert(pthread_create(&worker, NULL, fn, NULL) == 0);
+ assert(pthread_join(worker, NULL) == 0);
+}
 bool __wrap_remote_on_external_power(void) { source_reads++; return plugged; }
 bool __wrap_remote_suspend_blocked(void) { return blocked; }
-void __wrap_set_backlight_level(int level) { dim=level;writes++; }
+void __wrap_set_backlight_level(int level) { assert(pthread_equal(pthread_self(), ui_thread)); dim=level;writes++; }
 void __wrap_fb_set_blank(bool blank) { g_screen_on=!blank; if(!blank)__wrap_set_backlight_level(remote_saver_active()?g_saver_dim:g_brightness_val); }
 void __real_fb_draw_text_aa(int,int,const char*,uint16_t,const font_aa_t*);
 void __wrap_fb_draw_text_aa(int x,int y,const char*s,uint16_t c,const font_aa_t*f) {
@@ -23,6 +47,8 @@ void __wrap_fb_draw_text_aa(int x,int y,const char*s,uint16_t c,const font_aa_t*
  __real_fb_draw_text_aa(x,y,s,c,f);
 }
 int main(void) {
+ ui_thread = pthread_self();
+ assert(remote_saver_init_resume());
  assert(g_saver_enabled==0);
  const char *sundays[REMOTE_LANG_COUNT]={"Sunday","Sonntag","Dimanche","Zondag","Domingo","Domenica","יום ראשון"};
  const char *march[REMOTE_LANG_COUNT]={"March","Maerz","Mars","Maart","Marzo","Marzo","מרץ"};
@@ -125,6 +151,43 @@ int main(void) {
  assert(remote_saver_preview(now));
  show_notice("Hub unpaired this remote", 4000);
  assert(!remote_saver_active());
+ /* A real worker notice must only queue dismissal, including within the same
+  * second as a prior tick. All transition/backlight writes run on main. */
+ assert(remote_saver_preview(now));
+ remote_saver_tick(now);
+ oldwrites = writes;
+ int oldtransitions = transitions, oldbuttons = button_writes;
+ run_worker(worker_notice);
+ assert(remote_saver_active() && dim == 1);
+ assert(writes == oldwrites && transitions == oldtransitions && button_writes == oldbuttons);
+ FD_ZERO(&ready); FD_SET(remote_saver_resume_fd(), &ready);
+ instant.tv_sec = instant.tv_usec = 0;
+ assert(select(remote_saver_resume_fd()+1, &ready, NULL, NULL, &instant) == 1);
+ remote_saver_tick(now); /* must bypass the same-second throttle */
+ assert(!remote_saver_active() && dim == 4);
+ assert(writes == oldwrites+1 && transitions == oldtransitions+1 && button_writes == oldbuttons+1);
+ remote_saver_tick(now);
+ assert(writes == oldwrites+1 && transitions == oldtransitions+1);
+ /* A dismiss with no active clock must not be mistaken for a lift wake. */
+ g_screen_on=false;
+ run_worker(worker_dismiss);
+ remote_saver_tick(now++);
+ assert(!remote_saver_active() && !g_screen_on);
+ /* A prompt takes precedence over a queued lift request. */
+ assert(remote_saver_request_resume("none"));
+ run_worker(worker_dismiss);
+ remote_saver_tick(now++);
+ assert(!remote_saver_active() && !g_screen_on);
+ /* Local dismissal consumes a pending worker request immediately; no stale
+  * request may dismiss a later preview. Pipe notification bytes are harmless. */
+ assert(remote_saver_preview(now));
+ run_worker(worker_dismiss);
+ remote_saver_dismiss();
+ assert(!remote_saver_active());
+ assert(remote_saver_preview(now));
+ remote_saver_tick(now++);
+ assert(remote_saver_active());
+ remote_saver_dismiss();
  /* Persist all combinations, display geometry and settings actions. */
  g_fb_mem=calloc(1,FB_SIZE);g_fb_size=FB_SIZE;g_rf_fd=-1;
  for(int lang=0;lang<REMOTE_LANG_COUNT;lang++)for(int style=1;style<=7;style++)for(int level=1;level<=2;level++) {
