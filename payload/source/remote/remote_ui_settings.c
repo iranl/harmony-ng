@@ -11,11 +11,23 @@
 #include <unistd.h>
 #include <sys/reboot.h>
 
+/* Only the label viewport moves. Values, badges and icons are drawn outside it. */
+static void settings_label(int x, int y, int width, const char *text,
+                           uint16_t color, const font_aa_t *font, bool rtl) {
+    if (width <= 0) return;
+    if (remote_marquee_draw(x, y, width, text, color, font, rtl)) return;
+    char fit[256];
+    fb_fit_text_aa(fit, sizeof(fit), text, font, width);
+    fb_draw_text_aa(rtl ? x + width - fb_text_width_aa(fit, font) : x,
+                    y, fit, color, font);
+}
+
 int get_settings_sub_count(void) {
     switch (g_settings_subview) {
         case SETTINGS_VIEW_CATEGORIES: return 6;
         case SETTINGS_VIEW_ACTIVITIES: return 5;
         case SETTINGS_VIEW_DISPLAY:    return 10;
+        case SETTINGS_VIEW_TEXT_APPEARANCE: return 5;
         case SETTINGS_VIEW_THEME_SCHEDULE: return 6;
         case SETTINGS_VIEW_TOUCH:      return 6;
         case SETTINGS_VIEW_POWER:      return 6;
@@ -61,6 +73,12 @@ static int settings_update_h(void) {
 #define SETTINGS_UPDATE_H     settings_update_h()
 
 static void settings_list_rows(int count, int *card_h, int *spacing) {
+    if (g_settings_subview == SETTINGS_VIEW_TEXT_APPEARANCE) {
+        /* Leave a permanent preview below five reachable rows at every size. */
+        *card_h = 33;
+        *spacing = 3;
+        return;
+    }
     int gap = (count >= 6) ? ((count >= 7) ? (count >= 9 ? 2 : 3) : 4) : 5;
     int max_h = (count > 0) ? ((318 - SETTINGS_LIST_Y - (count - 1) * gap) / count) : 36;
     int target_h = g_font_main.height + 14;
@@ -145,35 +163,35 @@ static void render_settings_categories(void) {
         bool ota_avail = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
         int badge_x;
         if (i == 5 && ota_avail) {
-            badge_x = rtl ? 14 : FB_WIDTH - 64;
+            badge_x = rtl ? 14 : FB_WIDTH - 14 - fb_text_width_aa(tr(STR_DETAIL_FORMAT_UPDATE), &g_font_main);
             fb_draw_text_aa(badge_x, y + 10, tr(STR_DETAIL_FORMAT_UPDATE), RGB_YELLOW, &g_font_main);
         } else if (i == 0 && g_update_config_available) {
-            badge_x = rtl ? 14 : FB_WIDTH - 55;
+            badge_x = rtl ? 14 : FB_WIDTH - 14 - fb_text_width_aa(tr(STR_DETAIL_FORMAT_SYNC), &g_font_main);
             fb_draw_text_aa(badge_x, y + 10, tr(STR_DETAIL_FORMAT_SYNC), RGB_TEAL, &g_font_main);
         } else {
             badge_x = rtl ? 14 : FB_WIDTH - 20;
             fb_draw_text_aa(badge_x, y + 9, rtl ? "<" : ">", is_sel ? RGB_TEAL : RGB_TEXT_MUTED, &g_font_title);
         }
-        const font_aa_t *cat_font = (g_font_title.height + g_theme.font_main_base->height + 4 <= card_h) ? &g_font_title : &g_font_main;
-        const font_aa_t *desc_font = (cat_font->height + g_font_main.height + 4 <= card_h) ? &g_font_main : g_theme.font_main_base;
+        const font_aa_t *cat_font = (g_font_title.height + theme_text_base()->height + 4 <= card_h) ? &g_font_title : &g_font_main;
+        const font_aa_t *desc_font = (cat_font->height + g_font_main.height + 4 <= card_h) ? &g_font_main : theme_text_base();
         int desc_y = y + card_h - desc_font->height - 2;
         int title_y = y + 2;
         if (title_y + cat_font->height > desc_y) title_y = y + 1;
-        char fit[96];
         int right = has_icon ? FB_WIDTH-40 : FB_WIDTH-14;
         const char *badge = i==5 && ota_avail ? tr(STR_DETAIL_FORMAT_UPDATE) : i==0 && g_update_config_available ? tr(STR_DETAIL_FORMAT_SYNC) : "<";
         int available = rtl ? right-(14+fb_text_width_aa(badge,&g_font_main)+6) : badge_x-4-text_x;
-        fb_fit_text_aa(fit,sizeof(fit),cat_names[i],cat_font,available);
-        fb_draw_text_aa(rtl ? right-fb_text_width_aa(fit,cat_font) : text_x,title_y,fit,
-                        is_sel ? RGB_WHITE : RGB_CYAN,cat_font);
-        fb_fit_text_aa(fit,sizeof(fit),cat_descs[i],desc_font,available);
-        fb_draw_text_aa(rtl ? right-fb_text_width_aa(fit,desc_font) : text_x,desc_y,fit,RGB_TEXT_MUTED,desc_font);
+        int left = rtl ? right - available : text_x;
+        settings_label(left, title_y, available, cat_names[i],
+                       is_sel ? RGB_WHITE : RGB_CYAN, cat_font, rtl);
+        settings_label(left, desc_y, available, cat_descs[i], RGB_TEXT_MUTED, desc_font, rtl);
 
     }
 }
 
 static void render_settings_items(const char *title, int count, const char **labels, const char values[][32], const uint16_t *val_colors, const char **icons, int sel_idx) {
-    fb_draw_text_aa(remote_lang_is_rtl() ? FB_WIDTH-14-fb_text_width_aa(title,&g_font_title) : 14, SETTINGS_HEADING_Y, title, RGB_CYAN, &g_font_title);
+    const font_aa_t *heading = g_settings_subview == SETTINGS_VIEW_TEXT_APPEARANCE && g_font_title.height > 22
+        ? theme_text_base() : &g_font_title;
+    settings_label(14, SETTINGS_HEADING_Y, FB_WIDTH - 28, title, RGB_CYAN, heading, remote_lang_is_rtl());
 
     int start_y = SETTINGS_LIST_Y;
     int card_h, spacing;
@@ -205,9 +223,8 @@ static void render_settings_items(const char *title, int count, const char **lab
                 fb_draw_text_aa(14, text_y, values[i], val_colors ? val_colors[i] : RGB_TEAL, &g_font_main);
                 label_left += vw + 6;
             }
-            char fit[96];
-            fb_fit_text_aa(fit,sizeof(fit),labels[i],&g_font_main,label_right-label_left);
-            fb_draw_text_aa(label_right-fb_text_width_aa(fit,&g_font_main),text_y,fit,text_col,&g_font_main);
+            settings_label(label_left, text_y, label_right - label_left, labels[i],
+                           text_col, &g_font_main, true);
         } else {
         /* The value first, right-aligned: the label is fitted to the space left of it */
         int label_end = FB_WIDTH - 18;
@@ -217,9 +234,8 @@ static void render_settings_items(const char *title, int count, const char **lab
             fb_draw_text_aa(FB_WIDTH - 18 - vw, text_y, values[i], col, &g_font_main);
             label_end = FB_WIDTH - 18 - vw - 6;
         }
-        char fit[64];
-        fb_draw_text_aa(text_x, text_y, fb_fit_text_aa(fit, sizeof(fit), labels[i], &g_font_main, label_end - text_x),
-                        text_col, &g_font_main);
+        settings_label(text_x, text_y, label_end - text_x, labels[i],
+                       text_col, &g_font_main, false);
         }
     }
 }
@@ -414,14 +430,14 @@ static void render_settings_update(void) {
         int tx = has_icon ? 40 : 14;
 
         uint16_t fg = is_sel ? RGB_WHITE : RGB_CYAN;
-        int badge_x = (i == 0 && ota_avail) ? FB_WIDTH - 55 : FB_WIDTH - 20;
+        int badge_x = (i == 0 && ota_avail)
+            ? FB_WIDTH - 14 - fb_text_width_aa("[READY]", &g_font_main) : FB_WIDTH - 20;
         if (i == 0 && ota_avail) {
             fb_draw_text_aa(badge_x, y + 9, "[READY]", RGB_YELLOW, &g_font_main);
         } else {
             fb_draw_text_aa(badge_x, y + 9, ">", is_sel ? RGB_TEAL : RGB_TEXT_MUTED, &g_font_main);
         }
-        char fit[64];
-        fb_draw_text_aa(tx, y + 9, fb_fit_text_aa(fit, sizeof(fit), labels[i], &g_font_main, badge_x - 4 - tx), fg, &g_font_main);
+        settings_label(tx, y + 9, badge_x - 4 - tx, labels[i], fg, &g_font_main, false);
     }
 }
 
@@ -469,10 +485,8 @@ void render_settings_screen(void) {
             break;
         }
         case SETTINGS_VIEW_DISPLAY: {
-            const char *labels[10] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), tr(STR_DISPLAY_THEME), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_FONT_SIZE), tr(STR_ROW_SIZE) };
+            const char *labels[10] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), tr(STR_DISPLAY_THEME), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_TEXT_APPEARANCE), tr(STR_ROW_SIZE) };
             const char *const layouts[HOME_LAYOUT_COUNT] = { tr(STR_DETAIL_THEME), tr(STR_DETAIL_LIST), tr(STR_DETAIL_GRID), tr(STR_DETAIL_CAROUSEL) };
-            const char *font_val = (g_font_size == RF_FONT_LARGE) ? tr(STR_FONT_LARGE)
-                                 : (g_font_size == RF_FONT_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
             const char *row_val = (g_row_size == ROW_SIZE_LARGE) ? tr(STR_FONT_LARGE)
                                 : (g_row_size == ROW_SIZE_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
             char values[10][32];
@@ -484,7 +498,7 @@ void render_settings_screen(void) {
             snprintf(values[5], sizeof(values[5]), "[ %s ]", g_theme.label);
             snprintf(values[6], sizeof(values[6]), "[ %s ]", g_physical_nav_enabled ? tr(STR_DETAIL_LIST) : layouts[g_home_layout]);
             snprintf(values[7], sizeof(values[7]), "[ %s ]", g_clean_wake ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
-            snprintf(values[8], sizeof(values[8]), "[ %s ]", font_val);
+            values[8][0] = '\0';
             snprintf(values[9], sizeof(values[9]), "[ %s ]", row_val);
             uint16_t cols[10] = {
                 RGB_TEAL,
@@ -511,6 +525,36 @@ void render_settings_screen(void) {
                 "/opt/luadraws/appscommon/asset/footer/menu.png"
             };
             render_settings_items(tr(STR_CAT_DISPLAY), 10, labels, values, cols, icons, g_selected_sub_item);
+            break;
+        }
+        case SETTINGS_VIEW_TEXT_APPEARANCE: {
+            const char *labels[5] = { tr(STR_FONT_SIZE), tr(STR_LIST_TEXT_SIZE), tr(STR_LIST_TEXT_COLOR), tr(STR_FONT_FAMILY), tr(STR_TEXT_WEIGHT) };
+            char values[5][32];
+            const char *font_val = g_font_size == RF_FONT_LARGE ? tr(STR_FONT_LARGE)
+                : (g_font_size == RF_FONT_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
+            snprintf(values[0], sizeof(values[0]), "[ %s ]", font_val);
+            snprintf(values[1], sizeof(values[1]), "[ %s ]", fb_list_size_label());
+            snprintf(values[2], sizeof(values[2]), "[ %s ]", fb_list_color_label());
+            snprintf(values[3], sizeof(values[3]), "[ %s ]", theme_font_family_label());
+            snprintf(values[4], sizeof(values[4]), "[ %s ]", tr(g_list_text_bold ? STR_TEXT_BOLD : STR_TEXT_REGULAR));
+            render_settings_items(tr(STR_TEXT_APPEARANCE), 5, labels, values, NULL, NULL, g_selected_sub_item);
+
+            /* A non-interactive live sample: each setting change redraws here.
+             * Global size previews UI text; the other rows preview list text. */
+            fb_fill_rect(8, 252, FB_WIDTH - 16, 64, RGB_CARD);
+            fb_draw_rect(8, 252, FB_WIDTH - 16, 64, g_theme.pal.outline);
+            settings_label(14, 255, FB_WIDTH - 28, tr(STR_TEXT_PREVIEW), RGB_TEXT_MUTED,
+                           &g_font_main_classic, remote_lang_is_rtl());
+            bool flat_sample = g_selected_sub_item != 0 && g_theme.flat_rows;
+            const font_aa_t *sample_font = g_selected_sub_item == 0 ? &g_font_main
+                : fb_list_font(flat_sample ? &g_font_title : &g_font_main);
+            /* Match the command list's light flat-row background and default
+             * ink as well as the themed cards, so colour choices are useful. */
+            if (flat_sample) fb_fill_rect(9, 275, FB_WIDTH - 18, 40, 0xef7d);
+            uint16_t sample_color = g_selected_sub_item == 0 ? RGB_WHITE
+                : fb_list_color(flat_sample ? 0x18e3 : RGB_WHITE);
+            settings_label(14, 279, FB_WIDTH - 28, tr(STR_TEXT_SAMPLE), sample_color,
+                           sample_font, remote_lang_is_rtl());
             break;
         }
         case SETTINGS_VIEW_TOUCH: {

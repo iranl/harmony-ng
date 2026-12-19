@@ -1127,6 +1127,11 @@ void load_settings_conf(void) {
             int val = atoi(sval);
             if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
             else if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
+            else if (strcmp(key, "list_text_bold") == 0) g_list_text_bold = val == 1;
+            else if (strcmp(key, "font_family") == 0)
+                g_font_family = val >= TEXT_FONT_AUTO && val < TEXT_FONT_COUNT ? val : TEXT_FONT_AUTO;
+            else if (strcmp(key, "list_text_size") == 0) g_list_text_size = (val >= 0 && val <= 3) ? val : 0;
+            else if (strcmp(key, "list_text_color") == 0) g_list_text_color = (val >= 0 && val <= 8) ? val : 0;
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
             else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
             else if (strcmp(key, "cap_buttons") == 0 || strcmp(key, "capacitive_buttons") == 0) g_cap_buttons_enabled = (val != 0);
@@ -1203,6 +1208,9 @@ void load_settings_conf(void) {
     if (!theme_set) theme_load(DEFAULT_THEME);
     snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
     theme_apply_font_size(g_font_size);
+    /* Build the list fonts after all settings are read; theme= can precede
+     * list_text_size=. Worker threads have not started during this load. */
+    theme_apply_list_text_size();
     /* 0 kept the screen on, and the remote awake, until the battery was empty */
     g_timeout_seconds = rf_clamp_screen_timeout(g_timeout_seconds);
     if (access("/data/debug_logging.conf", F_OK) == 0) {
@@ -1254,6 +1262,10 @@ void save_settings_conf(void) {
         "row_size=%d\n"
         "numpad_enabled=%d\n"
         "key_ack_enabled=%d\n"
+        "list_text_bold=%d\n"
+        "font_family=%d\n"
+        "list_text_size=%d\n"
+        "list_text_color=%d\n"
         "tz=%s\n",
         g_touch_enabled ? 1 : 0,
         g_physical_nav_enabled ? 1 : 0,
@@ -1290,6 +1302,10 @@ void save_settings_conf(void) {
         g_row_size,
         g_numpad_enabled ? 1 : 0,
         g_key_ack_enabled ? 1 : 0,
+        g_list_text_bold,
+        g_font_family,
+        g_list_text_size,
+        g_list_text_color,
         g_timezone_str);
 
     if (n > 0 && n < (int)sizeof(buf)) {

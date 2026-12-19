@@ -32,11 +32,17 @@ BIN_DIR = SCRIPT_DIR / "bin"
 RCS_LOCAL_FILE = SCRIPT_DIR / "rcS.local"
 THEMES_DIR = BIN_DIR / "themes"
 
+# Text assets are staged before the runtime; no change to the RF OTA payload.
+FONT_CHOICE_NAMES = [f"remote_font_{family}_{role}.faa"
+                     for family in ("inter", "hebrew")
+                     for role in ("main", "main_large", "main_xlarge", "title", "title_large", "title_xlarge")]
+FONT_CHOICE_NAMES.append("remote_fonts_bold_v1.bin")
+
 # Uploaded in this order. busybox goes first: the theme sync unpacks with its tar, which
 # stock BusyBox 1.13.4 lacks.
-DEPLOY_FILES = [BIN_DIR / b for b in ("busybox", "remote_bidi_v1", "remote_fonts_v1.bin", "remote_ui", "remote_sync", "dropbear", "dropbearkey", "scp")] + \
+DEPLOY_FILES = [BIN_DIR / b for b in ["busybox", "remote_bidi_v1", "remote_fonts_v1.bin", *FONT_CHOICE_NAMES, "remote_ui", "remote_sync", "dropbear", "dropbearkey", "scp"]] + \
                [SCRIPT_DIR / s for s in ("init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh")]
-REQUIRED_FILES = [BIN_DIR / "remote_bidi_v1", BIN_DIR / "remote_fonts_v1.bin", BIN_DIR / "remote_ui", BIN_DIR / "remote_sync", BIN_DIR / "busybox"]
+REQUIRED_FILES = [BIN_DIR / name for name in FONT_CHOICE_NAMES] + [BIN_DIR / "remote_bidi_v1", BIN_DIR / "remote_fonts_v1.bin", BIN_DIR / "remote_ui", BIN_DIR / "remote_sync", BIN_DIR / "busybox"]
 # Static BusyBox of the 2017.05 toolchain (32-bit time_t): runs on the stock 2.6.37 kernel, which
 # has none of the 64-bit time system calls (statx, clock_gettime64) the build's binaries make.
 # tools/install_remote_kernel6.py switches a stock remote with it (md5sum, dd, ubiupdatevol).
@@ -405,7 +411,7 @@ def main() -> None:
                       "missing (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm). Nothing was changed.")
                 sys.exit(1)
             STOCK_ONLY = True
-            skip = {"remote_ui", "remote_sync", "busybox", "remote_bidi_v1", "remote_fonts_v1.bin"}
+            skip = {"remote_ui", "remote_sync", "busybox", "remote_bidi_v1", "remote_fonts_v1.bin", *FONT_CHOICE_NAMES}
             DEPLOY_FILES = [STOCK_BUSYBOX] + [f for f in DEPLOY_FILES if f.name not in skip]
             REQUIRED_FILES = [STOCK_BUSYBOX]
             print(f"[!] The remote runs the stock kernel {release}: this runtime is built for the Linux 6.18 "
@@ -467,7 +473,7 @@ def main() -> None:
     # Query remote MD5 hashes, then check that the deployment can finish before changing anything
     print("[*] Querying remote checksums (md5sum)...")
     remote_hashes = {}
-    md5_res = run_cmd(["ssh"] + ssh_opts + [target, "md5sum /data/remote_bidi_v1 /data/remote_fonts_v1.bin /data/remote_ui /data/remote_sync /data/init.sh /data/remote_watchdog.sh /data/safe_reboot.sh /data/factory_reset.sh /data/dropbear /data/dropbearkey /data/scp /data/mknod /data/busybox /etc/init.d/rcS.local 2>/dev/null || true"])
+    md5_res = run_cmd(["ssh"] + ssh_opts + [target, "md5sum " + " ".join("/data/" + n for n in FONT_CHOICE_NAMES) + " /data/remote_bidi_v1 /data/remote_fonts_v1.bin /data/remote_ui /data/remote_sync /data/init.sh /data/remote_watchdog.sh /data/safe_reboot.sh /data/factory_reset.sh /data/dropbear /data/dropbearkey /data/scp /data/mknod /data/busybox /etc/init.d/rcS.local 2>/dev/null || true"])
     if md5_res.returncode == 0 and md5_res.stdout:
         for line in md5_res.stdout.strip().splitlines():
             parts = line.strip().split()
@@ -504,9 +510,9 @@ def main() -> None:
     print("[*] Syncing binaries and scripts to /data/ (MD5 check)...")
     failed: list[str] = []
     for src in DEPLOY_FILES:
-        if deploy_file_if_changed(src, f"/data/{remote_name(src)}", target, scp_opts, ssh_opts, remote_hashes, perm="644" if src.name == "remote_fonts_v1.bin" else "755") == FAILED:
+        if deploy_file_if_changed(src, f"/data/{remote_name(src)}", target, scp_opts, ssh_opts, remote_hashes, perm="644" if src.name == "remote_fonts_v1.bin" or src.name in FONT_CHOICE_NAMES else "755") == FAILED:
             failed.append(src.name)
-            if src.name in ("remote_bidi_v1", "remote_fonts_v1.bin"):
+            if src.name in ("remote_bidi_v1", "remote_fonts_v1.bin", *FONT_CHOICE_NAMES):
                 print("[-] USB text support install failed; stopping before remote_ui is replaced.")
                 sys.exit(1)
         if remote_name(src) == "busybox" and theme_dirs():

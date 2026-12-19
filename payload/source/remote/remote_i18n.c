@@ -494,6 +494,49 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
 
+    /* STR_LIST_TEXT_SIZE */
+    { "List text size", "Listenschriftgroesse", "Taille texte listes", "Tekstgrootte lijsten", "Tamano texto listas", "Dimensione testo liste", "גודל כתב ברשימות" },
+    /* STR_LIST_TEXT_COLOR */
+    { "List text color", "Listenschriftfarbe", "Couleur texte listes", "Tekstkleur lijsten", "Color texto listas", "Colore testo liste", "צבע כתב ברשימות" },
+    /* STR_TEXT_SMALL */
+    { "Small", "Klein", "Petit", "Klein", "Pequeno", "Piccolo", "קטן" },
+    /* STR_COLOR_WHITE */
+    { "White", "Weiss", "Blanc", "Wit", "Blanco", "Bianco", "לבן" },
+    /* STR_COLOR_BLACK */
+    { "Black", "Schwarz", "Noir", "Zwart", "Negro", "Nero", "שחור" },
+    /* STR_COLOR_CYAN */
+    { "Cyan", "Cyan", "Cyan", "Cyaan", "Cian", "Ciano", "תכלת" },
+    /* STR_COLOR_GREEN */
+    { "Green", "Gruen", "Vert", "Groen", "Verde", "Verde", "ירוק" },
+    /* STR_COLOR_YELLOW */
+    { "Yellow", "Gelb", "Jaune", "Geel", "Amarillo", "Giallo", "צהוב" },
+    /* STR_COLOR_ORANGE */
+    { "Orange", "Orange", "Orange", "Oranje", "Naranja", "Arancione", "כתום" },
+    /* STR_COLOR_PINK */
+    { "Pink", "Rosa", "Rose", "Roze", "Rosa", "Rosa", "ורוד" },
+    /* STR_COLOR_BLUE */
+    { "Blue", "Blau", "Bleu", "Blauw", "Azul", "Blu", "כחול" },
+    /* STR_TEXT_WEIGHT */
+    { "Font weight", "Schriftstaerke", "Graisse", "Letterdikte", "Grosor", "Spessore", "עובי גופן" },
+    /* STR_TEXT_REGULAR */
+    { "Regular", "Normal", "Normal", "Normaal", "Normal", "Normale", "רגיל" },
+    /* STR_TEXT_BOLD */
+    { "Bold", "Fett", "Gras", "Vet", "Negrita", "Grassetto", "מודגש" },
+    /* STR_TEXT_APPEARANCE */
+    { "Text appearance", "Textdarstellung", "Apparence du texte", "Tekstweergave", "Aspecto del texto", "Aspetto del testo", "מראה הכתב" },
+    /* STR_FONT_FAMILY */
+    { "Font", "Schrift", "Police", "Lettertype", "Fuente", "Carattere", "גופן" },
+    /* STR_FONT_AUTO */
+    { "Auto", "Auto", "Auto", "Auto", "Auto", "Auto", "אוטומטי" },
+    /* STR_FONT_HEBREW */
+    { "DejaVu Sans", "DejaVu Sans", "DejaVu Sans", "DejaVu Sans", "DejaVu Sans", "DejaVu Sans", "DejaVu Sans" },
+    /* STR_TEXT_PREVIEW */
+    { "Preview", "Vorschau", "Apercu", "Voorbeeld", "Vista previa", "Anteprima", "תצוגה מקדימה" },
+    /* STR_TEXT_SAMPLE */
+    { "Sample text 123", "Beispieltext 123", "Exemple de texte 123", "Voorbeeldtekst 123", "Texto de ejemplo 123", "Testo di esempio 123", "טקסט לדוגמה 123" },
+    /* STR_FONT_UNAVAILABLE */
+    { "Font missing: using theme", "Schrift fehlt: Design aktiv", "Police absente : theme actif", "Lettertype mist: thema actief", "Falta fuente: tema activo", "Font assente: tema attivo", "הגופן חסר: בשימוש גופן הערכה" },
+
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

@@ -43,6 +43,17 @@ void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t fg, const f
     __real_fb_draw_text_aa(x, y, text, fg, font);
 }
 
+void __real_fb_draw_text_aa_window(int, int, const char *, uint16_t, const font_aa_t *, int, int);
+void __wrap_fb_draw_text_aa_window(int x, int y, const char *text, uint16_t fg, const font_aa_t *font, int left, int right) {
+    if (text && *text && s_boxes < MAX_BOXES) {
+        s_box[s_boxes].x = left; s_box[s_boxes].y = y;
+        s_box[s_boxes].w = right - left; s_box[s_boxes].h = font->height;
+        snprintf(s_box[s_boxes].text, sizeof(s_box[0].text), "%s", text);
+        s_boxes++;
+    }
+    __real_fb_draw_text_aa_window(x, y, text, fg, font, left, right);
+}
+
 /* ---- cards ---- */
 #define MAX_CARDS 32
 static struct { int y, h; } s_card[MAX_CARDS];
@@ -80,6 +91,7 @@ static void draw_page(int page) {
     s_boxes = 0;
     s_cards = 0;
     memset(g_fb_mem, 0, FB_SIZE);
+    remote_marquee_begin();
     render_settings_screen();
 }
 
@@ -111,9 +123,11 @@ static void expect_text(const char *expected) {
 }
 
 int main(void) {
+    g_list_text_bold = getenv("HARMONY_TEST_BOLD") != NULL;
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
     if (!g_fb_mem) return 1;
+    g_key_hint_pending = false;
     g_screen_on = true;
     g_touch_enabled = true;
     g_rf_fd = -1;

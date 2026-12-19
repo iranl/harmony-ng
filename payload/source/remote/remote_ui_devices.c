@@ -4,6 +4,7 @@
 #include "remote_rf.h"
 #include "remote_input.h"
 #include "remote_ui_scroll.h"
+#include "remote_marquee.inc"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -282,14 +283,20 @@ void render_devices_screen(void) {
 
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
         bool rtl = label_is_rtl(disp);
-        const font_aa_t *f = &g_font_main;
-        uint16_t text_col = confirming ? RGB_YELLOW : (is_sel ? RGB_WHITE : RGB_CYAN);
+        const font_aa_t *f = fb_list_font(&g_font_main);
+        uint16_t text_col = confirming ? RGB_YELLOW : fb_list_color(is_sel ? RGB_WHITE : RGB_CYAN);
 
         if(g_theme.flat_rows && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
             char fit[64];
             if(!confirming && has_btn_icon)blit_png_file(x+w-28,y+(h-22)/2,22,22,btn_icon_path);
-            fb_draw_text_aa(x+5,y+(h-g_font_title.height)/2,
-                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+            const font_aa_t *flat_font = fb_list_font(&g_font_title);
+            uint16_t col = confirming ? RGB_YELLOW : fb_list_color(RGB_WHITE);
+            int ty = y + (h - flat_font->height) / 2;
+            if (confirming || !remote_marquee_draw(x + 5, ty, w - 40, disp, col, flat_font, rtl)) {
+                fb_fit_text_aa(fit, sizeof(fit), disp, flat_font, w - 40);
+                fb_draw_text_aa(rtl ? x + w - 35 - fb_text_width_aa(fit, flat_font) : x + 5,
+                                ty, fit, col, flat_font);
+            }
             continue;
         }
         if (!confirming && icon_only && has_btn_icon) {
@@ -308,11 +315,15 @@ void render_devices_screen(void) {
                 int max_isz = h - 6 - f->height;
                 int isz = max_isz > 20 ? 20 : (max_isz < 14 ? 14 : max_isz);
                 if (blit_png_file(x + (w - isz) / 2, y + 3, isz, isz, btn_icon_path)) {
-                    fb_draw_text_aa(x + (w - tw) / 2, y + h - f->height - 3, fit, text_col, f);
+                    int ty = y + h - f->height - 3;
+                    if (!remote_marquee_draw(x + 3, ty, w - 6, disp, text_col, f, rtl))
+                        fb_draw_text_aa(x + (w - tw) / 2, ty, fit, text_col, f);
                     continue;
                 }
             }
-            fb_draw_text_aa(x + (w - tw) / 2, y + (h - f->height) / 2, fit, text_col, f);
+            int ty = y + (h - f->height) / 2;
+            if (confirming || !remote_marquee_draw(x + 3, ty, w - 6, disp, text_col, f, rtl))
+                fb_draw_text_aa(x + (w - tw) / 2, ty, fit, text_col, f);
         } else {
             bool icon_drawn = false;
             if (!confirming && has_btn_icon) {
@@ -325,7 +336,12 @@ void render_devices_screen(void) {
             char fit[RF_BUTTON_LABEL_SIZE];
             fb_fit_text_aa(fit, sizeof(fit), disp, f, max_tw > 12 ? max_tw : 12);
             int ty = y + (h - f->height) / 2;
-            if (rtl) {
+            int right = icon_drawn ? x + w - 36 : x + w - 10;
+            int left = rtl ? right - max_tw : tx;
+            bool moving = !confirming && remote_marquee_draw(left, ty, max_tw, disp, text_col, f, rtl);
+            if (moving) {
+                /* The complete label was drawn inside its own text viewport. */
+            } else if (rtl) {
                 int right = icon_drawn ? x+w-36 : x+w-10;
                 fb_draw_text_aa(right-fb_text_width_aa(fit,f),ty,fit,text_col,f);
             } else if (w_enum == RF_BTN_WIDTH_HALF && !icon_drawn) {
@@ -363,12 +379,15 @@ const rf_dev_cmd_t *browser_cmd(int n) {
 }
 
 int browser_page_size(void) {
-    int p = ui_list_page_size();
-    return g_browse_dev >= 0 ? (p > 1 ? p - 1 : 1) : p;
+    int rows = (ui_content_bottom() - browser_list_y() + LIST_ROW_GAP) /
+               ui_list_row_pitch();
+    return rows > 0 ? rows : 1;
 }
 
 int browser_list_y(void) {
-    return g_browse_dev >= 0 ? SETTINGS_LIST_Y : UI_CONTENT_Y;
+    if (g_browse_dev < 0) return UI_CONTENT_Y;
+    int below_heading = SETTINGS_HEADING_Y + g_font_title.height + 4;
+    return below_heading > SETTINGS_LIST_Y ? below_heading : SETTINGS_LIST_Y;
 }
 
 /* The screen showing the activity card a device was opened from, or -1 */
@@ -466,10 +485,10 @@ void render_device_browser_view(void) {
     list_geometry(&g);
     int scroll = list_scroll_offset();
     int first = scroll > 0 ? scroll / pitch : 0;
-    fb_clip_rows(g.y, g.y + g.view_h + LIST_ROW_GAP);
+    fb_clip_rows(g.y, g.y + g.view_h);
     for (int idx = first; idx < total; idx++) {
         int y = start_y + idx * pitch - scroll;
-        if (y >= g.y + g.view_h + LIST_ROW_GAP) break;
+        if (y >= g.y + g.view_h) break;
         bool is_sel = (idx == g_browse_sel);
         const rf_dev_cmd_t *c = (g_browse_dev >= 0) ? browser_cmd(idx) : NULL;
         const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? c->name : "");
@@ -497,9 +516,21 @@ void render_device_browser_view(void) {
 
         int text_x = has_icon ? 14 + icon_size + 6 : 16;
         char fit[RF_NAME_SIZE];
-        fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, FB_WIDTH - 30 - text_x);
-        if(g_theme.flat_rows)stock_label(text_x,y,FB_WIDTH-30-text_x,card_h,label,0x18e3);
-        else fb_draw_text_aa(text_x, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
+        const font_aa_t *font = fb_list_font(g_theme.flat_rows ? &g_font_title : &g_font_main);
+        fb_fit_text_aa(fit, sizeof(fit), label, font, FB_WIDTH - 30 - text_x);
+        uint16_t col = fb_list_color(g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_WHITE : RGB_CYAN));
+        bool moving = remote_marquee_draw(text_x, y + (card_h - font->height) / 2,
+                                           FB_WIDTH - 30 - text_x, label, col, font, label_is_rtl(label));
+        if (moving) {
+            /* Text is clipped independently from the icon and navigation arrow. */
+        } else if (label_is_rtl(label))
+            fb_draw_text_aa(FB_WIDTH - 30 - fb_text_width_aa(fit, font),
+                            y + (card_h - font->height) / 2, fit,
+                            fb_list_color(g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_WHITE : RGB_CYAN)), font);
+        else if (g_theme.flat_rows && g_list_text_size == 0)
+            stock_label(text_x, y, FB_WIDTH - 30 - text_x, card_h, label, fb_list_color(0x18e3));
+        else fb_draw_text_aa(text_x, y + (card_h - font->height) / 2, fit,
+                            fb_list_color(g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_WHITE : RGB_CYAN)), font);
         if (g_browse_dev < 0) {
             fb_draw_text_aa(FB_WIDTH - 24, y + (card_h - g_font_title.height) / 2, ">", g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_CYAN : RGB_TEXT_MUTED), &g_font_title);
         }

@@ -139,6 +139,12 @@ static const glyph_aa_t *text_glyph(uint32_t cp, const font_aa_t **font) {
 #endif
 }
 
+/* Latin theme glyphs use allocation-free mask dilation for the global bold
+ * choice. Hebrew and accented fallback glyphs keep their existing font banks. */
+static int text_theme_bold(uint32_t cp, const glyph_aa_t *glyph) {
+    return g_list_text_bold && cp > 32 && cp <= 126 && glyph->w && glyph->h;
+}
+
 bool fb_text_support_available(void) {
 #ifdef HARMONY_EXTERNAL_TEXT
     return text_fonts_ready() && text_worker_ready();

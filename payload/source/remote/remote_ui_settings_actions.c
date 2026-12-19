@@ -110,7 +110,10 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 break;
             case 1:
+                pthread_mutex_lock(&g_render_mutex);
                 remote_lang_cycle();
+                theme_apply_font_size(g_font_size);
+                pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 show_notice(tr(STR_NOTICE_LANG_CHANGED), 2000);
                 break;
@@ -187,11 +190,8 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 break;
             case 8:
-                g_font_size = (g_font_size + 1) % 3;
-                pthread_mutex_lock(&g_render_mutex); /* frees the scaled fonts the renderer may draw with */
-                theme_apply_font_size(g_font_size);
-                pthread_mutex_unlock(&g_render_mutex);
-                save_settings_conf();
+                g_settings_subview = SETTINGS_VIEW_TEXT_APPEARANCE;
+                g_selected_sub_item = 0;
                 break;
             case 9:
                 g_row_size = (g_row_size + 1) % ROW_SIZE_COUNT;
@@ -199,6 +199,47 @@ void execute_settings_action(int idx) {
                 break;
             default: break;
         }
+        return;
+    }
+
+    if (g_settings_subview == SETTINGS_VIEW_TEXT_APPEARANCE) {
+        switch (idx) {
+            case 0:
+                pthread_mutex_lock(&g_render_mutex); /* frees the scaled fonts the renderer may draw with */
+                g_font_size = (g_font_size + 1) % 3;
+                theme_apply_font_size(g_font_size);
+                pthread_mutex_unlock(&g_render_mutex);
+                save_settings_conf();
+                break;
+            case 1:
+                pthread_mutex_lock(&g_render_mutex);
+                g_list_text_size = (g_list_text_size + 1) % 4;
+                theme_apply_list_text_size();
+                pthread_mutex_unlock(&g_render_mutex);
+                save_settings_conf();
+                break;
+            case 2:
+                g_list_text_color = (g_list_text_color + 1) % 9;
+                save_settings_conf();
+                break;
+            case 3:
+                pthread_mutex_lock(&g_render_mutex);
+                g_font_family = (g_font_family + 1) % TEXT_FONT_COUNT;
+                theme_apply_font_size(g_font_size);
+                bool loaded = theme_font_family_loaded();
+                pthread_mutex_unlock(&g_render_mutex);
+                save_settings_conf();
+                if (!loaded) show_notice(tr(STR_FONT_UNAVAILABLE), 2500);
+                break;
+            case 4:
+                pthread_mutex_lock(&g_render_mutex);
+                g_list_text_bold = !g_list_text_bold;
+                pthread_mutex_unlock(&g_render_mutex);
+                save_settings_conf();
+                break;
+            default: break;
+        }
+        g_screen_dirty = true;
         return;
     }
 
