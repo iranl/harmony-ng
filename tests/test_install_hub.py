@@ -7,11 +7,15 @@
 - prompts: answers, wrong answers ignored, cancel, end of input, --yes, the host key, the tools' own
   questions (a real child process: its stdin carries only their answers);
 - redaction: no Wi-Fi password, key, unit id or serial in any output; replies cut at 2 KiB;
-- Ctrl+C ends with a result; stdout carries only JSON, also for what the tools print.
+- Ctrl+C ends with a result; stdout carries only JSON, also for what the tools print;
+- a Hub on USB that runs Harmony-NG: SSH on its USB network or its Wi-Fi, its key sent over USB.
+- the Hubs on the network: offered without an address, a Harmony-NG one updated over SSH, a stock one
+  installed at its address, a Harmony-NG Hub SSH does not let in, --discover.
 """
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -30,6 +34,7 @@ sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_hub as ih  # noqa: E402
 
 IP = "10.0.0.5"
+USB_IP = ih.root_hub_usb.USB_NETWORK_HUB
 PASSWORD = "S3cr3t!pw-wifi"
 STOCK_REL, K6_REL = "2.6.31-g89d565c", "6.18.2-harmony"
 PUBKEY = ["--pubkey", "/k/id.pub"]   # SSH_KEY of the tests: the root tools authorize its .pub
@@ -38,8 +43,65 @@ HOST_KEY_ERR = "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost k
 STEP_STATUS = {"start", "progress", "done", "skipped", "failed"}
 PROMPT_KINDS = {"text", "secret", "choice", "confirm"}
 LOG_LEVELS = {"info", "warn", "error", "debug"}
-SOURCES = {"tool", "usb", "ssh", "hub", "http"}
+SOURCES = {"tool", "usb", "ssh", "hub", "http", "lan"}
 RESULT_STATUS = {"ok", "failed", "cancelled"}
+KEY = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+# a message key of the script: a step id, or a kind of text
+SCRIPT_KEY = re.compile(r"(?:detect|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+")
+MADE: set[str] = set()   # the message keys the tests made the script produce
+RAN: set[type] = set()   # the test classes that ran (the key check needs them all)
+
+
+REAL_TEXT = ih.text
+
+
+def made_text(key, template, **params):
+    MADE.add(key)
+    return REAL_TEXT(key, template, **params)
+
+
+def setUpModule():
+    ih.text = made_text   # not a mock.patch: the tests stop all of theirs
+
+
+def tearDownModule():
+    """Every message key of the script is made by a test, when the whole module ran"""
+    ih.text = REAL_TEXT
+    cases = {c for c in globals().values() if isinstance(c, type) and issubclass(c, Case)
+             and unittest.defaultTestLoader.getTestCaseNames(c)}
+    if RAN >= cases:
+        missing = sorted(script_keys() - MADE)
+        assert not missing, f"message keys no test makes: {missing}"
+
+
+def script_keys() -> set[str]:
+    """Every message key in install_hub.py"""
+    import ast
+    tree = ast.parse((REPO_DIR / "tools/install_hub.py").read_text())
+    return {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and SCRIPT_KEY.fullmatch(n.value)}
+
+
+class Case(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        RAN.add(cls)
+
+
+def check_keyed(obj: dict, prefix: str = "") -> None:
+    """The message key and params a window translates by: params only with a key; a param is text, a
+    number or a message itself"""
+    key, params = obj.get(f"{prefix}key"), obj.get(f"{prefix}params")
+    assert key is None or KEY.fullmatch(key), obj
+    if key:
+        MADE.add(key)
+    assert params is None or (key is not None and isinstance(params, dict) and params), obj
+    for value in (params or {}).values():
+        if isinstance(value, dict):
+            assert set(value) <= {"key", "params"} and "key" in value, obj
+            check_keyed(value)
+        else:
+            assert isinstance(value, (str, int)), obj
 
 
 def check_event(obj: dict) -> None:
@@ -55,17 +117,21 @@ def check_event(obj: dict) -> None:
         assert isinstance(obj[name], str), (name, obj)
 
     if t == "step":
-        keys({"id", "status", "message"}, {"percent"})
+        keys({"id", "status", "message", "key"}, {"percent", "params"})
         assert obj["id"] in ih.STEPS and obj["status"] in STEP_STATUS, obj
-        text("message")
+        text("message"), check_keyed(obj)
         if "percent" in obj:
             assert obj["status"] == "progress" and isinstance(obj["percent"], int) and 0 <= obj["percent"] <= 100
     elif t == "prompt":
-        keys({"id", "kind", "label"}, {"choices", "default"})
+        keys({"id", "kind", "label"}, {"choices", "default", "key", "params"})
         assert obj["kind"] in PROMPT_KINDS, obj
-        text("id"), text("label")
+        text("id"), text("label"), check_keyed(obj)
+        assert "key" in obj or obj["id"] == "tool_confirm", obj   # only a tool's unknown question has no key
         if obj["kind"] == "choice":
-            assert obj["choices"] and all(set(c) == {"value", "label"} for c in obj["choices"]), obj
+            assert obj["choices"] and all({"value", "label", "key"} <= set(c) <= {"value", "label", "key", "params"}
+                                          for c in obj["choices"]), obj
+            for c in obj["choices"]:
+                check_keyed(c)
         else:
             assert "choices" not in obj, obj
         if "default" in obj:   # typed by kind; never for a secret
@@ -76,6 +142,9 @@ def check_event(obj: dict) -> None:
         keys({"level", "message"}, {"source"})
         assert obj["level"] in LOG_LEVELS and obj.get("source", "tool") in SOURCES, obj
         text("message")
+    elif t == "hub":   # --discover only
+        keys({"kind", "address", "name"}, {"version"})
+        assert obj["kind"] in ("ng", "stock") and all(isinstance(v, str) and v for v in list(obj.values())[2:]), obj
     elif t == "result":
         keys({"status"}, {"hub", "backup", "error"})
         assert obj["status"] in RESULT_STATUS, obj
@@ -87,8 +156,12 @@ def check_event(obj: dict) -> None:
         if obj["status"] == "ok":
             assert "hub" in obj, obj
         if "error" in obj:
-            assert set(obj["error"]) == {"step", "code", "message", "hint"}, obj
-            assert all(isinstance(v, str) for v in obj["error"].values()) and obj["error"]["step"] in ih.STEPS
+            error = obj["error"]
+            assert {"step", "code", "message", "hint", "key", "hint_key"} <= set(error) <= \
+                {"step", "code", "message", "hint", "key", "params", "hint_key", "hint_params"}, obj
+            assert all(isinstance(error[k], str) for k in ("step", "code", "message", "hint")), obj
+            assert error["step"] in ih.STEPS, obj
+            check_keyed(error), check_keyed(error, "hint_")
         if "backup" in obj:
             text("backup")
         assert (obj["status"] == "ok") == ("error" not in obj), obj
@@ -122,6 +195,25 @@ class FakeHub:
         self.key_dir: pathlib.Path | None = None   # the root tool makes its owner key there
         self.ssh_down_after_deploy = False
         self.ssh_keys: list = []         # the key of each ssh call
+        self.reachable = {IP}            # where SSH reaches the Hub from this computer
+        self.usb: dict[str, str] = {"connect_status": "connected", "ip_address": IP}   # its Wi-Fi status over USB
+        self.usb_key_rc = 0              # set_wifi_usb.py --ssh-key
+        self.ssh_after_usb_key = True
+        self.port_checks: list = []      # (address, wait) of each SSH port check
+        self.found: list = []            # the Hubs the network search finds
+        self.searches = 0
+        self.ng_at: ih.hub_discovery.FoundHub | None = None   # the Harmony-NG Hub that answers mDNS at IP
+        self.ng_asked: list = []         # the addresses asked whether they are a Harmony-NG Hub
+
+    def harmony_ng_on_usb(self, key: bool, usb_network: bool = True, wifi_ip: str = "") -> None:
+        """A Hub that runs Harmony-NG on the 6.18 system, on USB; root logs in when it has the key"""
+        self.rel = K6_REL
+        self.rooted = key
+        self.reachable = {USB_IP} if usb_network else set()
+        if wifi_ip:
+            self.reachable.add(wifi_ip)
+        self.usb = {"connect_status": "connected" if wifi_ip else "inactive", "ip_address": wifi_ip or "0.0.0.0",
+                    "password": "", "firmware": "harmony-ng"}
 
     def write_backup(self) -> None:
         self.backups.mkdir(parents=True, exist_ok=True)
@@ -161,6 +253,11 @@ class FakeInstaller(ih.Installer):
             if h.root_backup:
                 h.write_backup()
             return 0, f"[+] SUCCESS\n    Connect: ssh -i ~/.ssh/k root@{IP}\n{h.extra_output}"
+        if name == "set_wifi_usb.py":
+            if h.usb_key_rc:
+                return h.usb_key_rc, "[-] The Hub refused the SSH key\n"
+            h.rooted = h.ssh_after_usb_key
+            return 0, "[+] SSH public key installed on Hub.\n"
         if name == "install_kernel6.py":
             if h.kernel6_rc:
                 return h.kernel6_rc, ""
@@ -180,7 +277,7 @@ class FakeInstaller(ih.Installer):
         if h.host_key_changed:
             return subprocess.CompletedProcess([], 255, "", HOST_KEY_ERR)
         h.ssh_keys.append(self.key)
-        if not h.rooted or self.ip != IP:
+        if not h.rooted or self.ip not in h.reachable:
             return subprocess.CompletedProcess([], 255, "", "Connection refused")
         if command == ih.PROBE:
             return subprocess.CompletedProcess([], 0, h.rel + "\n" + ("harmony-ng\n" if h.ng_data else "") + h.mtd, "")
@@ -190,6 +287,23 @@ class FakeInstaller(ih.Installer):
 
     def web_ui_answers(self):
         return self.hub.web
+
+    def usb_status(self):
+        self.timeline.append(("usb",))
+        return dict(self.hub.usb)
+
+    def ssh_port_answers(self, ip, wait):
+        self.hub.port_checks.append((ip, wait))
+        return ip in self.hub.reachable
+
+    def find_hubs(self):
+        self.hub.searches += 1
+        self.timeline.append(("search",))
+        return self.hub.found
+
+    def ng_hub(self):
+        self.hub.ng_asked.append(self.ip)
+        return self.hub.ng_at if self.ip == IP else None
 
 
 class EventSink(io.StringIO):
@@ -209,7 +323,7 @@ class EventSink(io.StringIO):
         return super().write(s)
 
 
-class Base(unittest.TestCase):
+class Base(Case):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -370,19 +484,25 @@ class HappyPaths(Base):
                 self.assertEqual(self.inst.calls[3][1][2:4], ["--key", "/u/my_key"])
 
     def test_battery_question_names_what_goes_from_cache(self):
-        for rel, mtd, note in ((STOCK_REL, "", "Everything in /cache goes"),
-                               (K6_REL, 'mtd5: 01000000 00020000 "cache"\n', "except the boot flags"),
-                               (K6_REL, "", None)):
+        """and the key says which note it is, for the window's own words"""
+        for rel, mtd, note, key in ((STOCK_REL, "", "Everything in /cache goes", "prompt.battery_stock"),
+                                    (K6_REL, 'mtd5: 01000000 00020000 "cache"\n', "except the boot flags",
+                                     "prompt.battery_old_layout"),
+                                    (K6_REL, "", None, "prompt.battery")):
             with self.subTest(note):
                 self.hub = FakeHub(self.hub.backups)
                 self.hub.rooted, self.hub.rel, self.hub.mtd = True, rel, mtd
                 self.run_json("--hub-ip", IP, answers=[{"id": "battery", "cancel": True}])
-                label = next(e["label"] for e in self.events if e.get("id") == "battery")
+                prompt = next(e for e in self.events if e.get("id") == "battery")
+                label = prompt["label"]
                 self.assertTrue(label.startswith("Is the Hub powered"))
+                self.assertEqual(prompt["key"], key)
                 if note:
                     self.assertIn(note, label)
+                    self.assertIn(note, prompt["params"]["note"])
                 else:
                     self.assertNotIn("/cache", label)
+                    self.assertNotIn("params", prompt)
 
     def test_yes_answers_the_battery_question(self):
         self.run_json("--yes", answers=USB_ANSWERS[:1])
@@ -575,6 +695,234 @@ class Failures(Base):
         self.assert_failed("detect", "no_address")
 
 
+class UsbHarmonyNg(Base):
+    """A Hub on USB that already runs Harmony-NG: SSH on its USB network (or its Wi-Fi), never the root tool"""
+
+    ANSWERS = [{"id": "method", "value": "usb"}, {"id": "battery", "value": True}]
+
+    def owner_key(self, name: str = "id", kind: str = "ssh-ed25519") -> str:
+        """A key pair in the test's folder, the key chosen with SSH_KEY; its private key's path"""
+        key = self.tmp / name
+        key.write_text("private")
+        key.with_name(f"{name}.pub").write_text(f"{kind} AAAAC3NzaC1lZDI1NTE5AAAAIOwner owner\n")
+        os.environ["SSH_KEY"] = str(key)
+        return str(key)
+
+    def keys(self) -> dict[str, str]:
+        """The message key of each step's last event"""
+        return {e["id"]: e["key"] for e in self.events if e["type"] == "step"}
+
+    def test_key_that_logs_in_goes_the_ssh_way_at_the_usb_network(self):
+        self.hub.harmony_ng_on_usb(key=True)
+        self.assertEqual(self.run_json(answers=self.ANSWERS), 0)
+        self.assertEqual(self.tools(), ["install_kernel6.py", "deploy_hub.py"], "no root tool, no key sent")
+        self.assertEqual(self.final_status(), {"detect": "done", "wifi": "skipped", "root": "skipped",
+                                               "backup": "skipped", "kernel6": "done", "deploy": "done",
+                                               "verify": "done"})
+        self.assertEqual(self.keys()["detect"], "detect.ssh_system")
+        self.assertEqual(self.keys()["wifi"], "wifi.rooted")
+        self.assertEqual(self.keys()["backup"], "backup.system")
+        self.assertEqual(self.hub.port_checks, [(USB_IP, ih.USB_NETWORK_WAIT)], "the computer gets time for DHCP")
+        self.assertEqual(self.inst.calls[0][1][0], USB_IP)
+        self.assertEqual(self.inst.calls[1][1][0], USB_IP)
+        self.assertEqual(self.result["hub"], {"address": USB_IP, "web_ui": f"http://{USB_IP}:8089/app/"})
+        self.assertEqual(self.prompts(), ["method", "battery"])
+
+    def test_no_key_yet_installs_it_over_usb_then_logs_in_with_it(self):
+        key = self.owner_key()
+        self.hub.harmony_ng_on_usb(key=False)
+        self.assertEqual(self.run_json(answers=self.ANSWERS), 0)
+        self.assertEqual(self.tools(), ["set_wifi_usb.py", "install_kernel6.py", "deploy_hub.py"])
+        self.assertEqual(self.inst.calls[0][1], ["--ssh-key", f"{key}.pub"])
+        self.assertEqual(self.keys(), {"detect": "detect.usb_ng", "wifi": "wifi.harmony_ng", "root": "root.done",
+                                       "backup": "backup.system", "kernel6": "kernel6.done", "deploy": "deploy.done",
+                                       "verify": "verify.done"})
+        root = [e for e in self.events if e["type"] == "step" and e["id"] == "root"]
+        self.assertEqual([e["key"] for e in root], ["root.usb_key", "root.done"])
+        self.assertEqual(set(self.hub.ssh_keys), {key})
+        self.assertEqual(self.inst.calls[2][1][2:4], ["--key", key])
+
+    def test_no_key_chosen_installs_the_newest_owner_key(self):
+        home = self.tmp / "home"
+        ssh = home / ".ssh"
+        ssh.mkdir(parents=True)
+        (ssh / "harmony_owner_ed25519").write_text("private")
+        (ssh / "harmony_owner_ed25519.pub").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner owner\n")
+        rsa = ssh / "harmony_owner_rsa"   # newer, so ssh's first choice; the Hub takes Ed25519 only
+        rsa.write_text("private")
+        rsa.with_name("harmony_owner_rsa.pub").write_text("ssh-rsa AAAAB3 owner\n")
+        os.utime(rsa, (2e9, 2e9))
+        self.hub.harmony_ng_on_usb(key=False)
+        with mock.patch.dict(os.environ, {"HOME": home.as_posix(), "USERPROFILE": str(home)}), \
+                contextlib.redirect_stdout(io.StringIO()):   # the key the root tools' helper picks
+            del os.environ["SSH_KEY"]
+            self.run_json(answers=self.ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.inst.calls[0][1], ["--ssh-key", str(ssh / "harmony_owner_ed25519.pub")])
+        self.assertEqual(self.hub.ssh_keys[0], str(rsa), "before the key goes over USB")
+        self.assertEqual(self.hub.ssh_keys[-1], str(ssh / "harmony_owner_ed25519"), "then the key that went")
+
+    def test_hub_refuses_the_key(self):
+        self.owner_key()
+        self.hub.harmony_ng_on_usb(key=False)
+        self.hub.usb_key_rc = 1
+        self.run_json(answers=self.ANSWERS)
+        self.assertEqual((self.result["error"]["step"], self.result["error"]["code"]), ("root", "usb_key_failed"))
+        self.assertEqual(self.result["error"]["hint_key"], "hint.usb_key_failed")
+        self.assertEqual(self.tools(), ["set_wifi_usb.py"], "nothing more")
+        self.assertEqual(self.result["hub"], {"address": USB_IP}, "a new run starts there")
+
+    def test_key_installed_but_root_does_not_log_in(self):
+        self.owner_key()
+        self.hub.harmony_ng_on_usb(key=False)
+        self.hub.ssh_after_usb_key = False
+        self.run_json(answers=self.ANSWERS)
+        error = self.result["error"]
+        self.assertEqual((error["code"], error["key"]), ("no_ssh", "error.no_ssh_usb_key"))
+        self.assertEqual(self.tools(), ["set_wifi_usb.py"])
+
+    def test_no_key_to_install(self):
+        for kind, why in (("", "the chosen key has no .pub"), ("ssh-rsa", "the Hub takes Ed25519 only")):
+            with self.subTest(why):
+                if kind:
+                    self.owner_key("rsa", kind)
+                self.hub.harmony_ng_on_usb(key=False)
+                self.run_json(answers=self.ANSWERS)
+                self.assertEqual((self.result["error"]["step"], self.result["error"]["code"]), ("root", "ssh_key"))
+                self.assertEqual(self.result["error"]["hint_key"], "hint.ssh_key")
+                self.assertEqual(self.tools(), [], "nothing is sent to the Hub")
+
+    def test_usb_network_not_up_and_no_wifi(self):
+        self.hub.harmony_ng_on_usb(key=True, usb_network=False)
+        self.run_json(answers=self.ANSWERS)
+        self.assertEqual((self.result["error"]["step"], self.result["error"]["code"]), ("detect", "usb_network"))
+        self.assertEqual(self.result["error"]["params"], {"ip": USB_IP})
+        self.assertEqual(self.result["error"]["hint_key"], "hint.usb_network")
+        self.assertEqual(self.tools(), [], "not the root tool, whose answer is only that it cannot")
+        self.assertNotIn("hub", self.result)
+        self.assertEqual(self.hub.port_checks, [(USB_IP, ih.USB_NETWORK_WAIT)], "no Wi-Fi address to try")
+
+    def test_usb_network_not_up_takes_the_wifi_address(self):
+        """Harmony-NG 3.x on the stock kernel has no USB network: its Wi-Fi address, once"""
+        self.hub.harmony_ng_on_usb(key=True, usb_network=False, wifi_ip=IP)
+        self.hub.rel, self.hub.ng_data = STOCK_REL, True
+        self.assertEqual(self.run_json(answers=self.ANSWERS), 0)
+        self.assertEqual(self.hub.port_checks, [(USB_IP, ih.USB_NETWORK_WAIT), (IP, 0)])
+        self.assertEqual(self.keys()["detect"], "detect.ssh_ng3")
+        self.assertEqual(self.keys()["kernel6"], "kernel6.done")
+        self.assertEqual(self.result["hub"]["address"], IP)
+
+    def test_usb_network_wins_over_the_wifi_address(self):
+        self.hub.harmony_ng_on_usb(key=True, wifi_ip=IP)
+        self.run_json(answers=self.ANSWERS)
+        self.assertEqual(self.result["hub"]["address"], USB_IP)
+        self.assertEqual(self.hub.port_checks, [(USB_IP, ih.USB_NETWORK_WAIT)])
+
+    def test_stock_hub_on_usb_is_unchanged(self):
+        for usb, why in (({"connect_status": "connected", "ip_address": IP}, "stock answers"),
+                         ({}, "no answer over USB: the root tool says why")):
+            with self.subTest(why):
+                self.hub = FakeHub(self.hub.backups)
+                self.hub.usb = usb
+                self.run_json(answers=USB_ANSWERS)
+                self.assertEqual(self.tools()[0], "root_hub_usb.py")
+                self.assertEqual(self.hub.port_checks, [])
+                self.assertEqual(self.keys()["detect"], "detect.usb")
+
+    def test_hub_ip_that_does_not_answer_gives_way_to_the_usb_network(self):
+        self.hub.harmony_ng_on_usb(key=True)
+        self.run_json("--hub-ip", "10.0.0.9", answers=self.ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.result["hub"]["address"], USB_IP)
+
+    def test_hub_ip_that_answers_reads_nothing_over_usb(self):
+        self.hub.harmony_ng_on_usb(key=True, usb_network=False, wifi_ip=IP)
+        self.run_json("--hub-ip", IP, answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.result["hub"]["address"], IP)
+        self.assertNotIn(("usb",), self.timeline)
+        self.assertEqual(self.hub.port_checks, [])
+
+    def test_network_only_reads_nothing_over_usb(self):
+        self.hub.harmony_ng_on_usb(key=False, wifi_ip=IP)
+        self.run_json("--method", "lan", "--hub-ip", IP, answers=[{"id": "battery", "value": True}])
+        self.assertNotIn(("usb",), self.timeline)
+        self.assertEqual(self.tools()[0], "root_hub_lan.py")
+
+    def test_a_backup_taken_before_is_kept(self):
+        """A Hub whose key went over USB was rooted before this run: no new backup, whatever it runs"""
+        self.owner_key()
+        self.hub.harmony_ng_on_usb(key=False)
+        self.hub.rel = STOCK_REL
+        self.hub.write_backup()
+        earlier = next(self.hub.backups.glob("*.tar"))
+        self.run_json(answers=self.ANSWERS)
+        self.assertEqual(self.keys()["backup"], "backup.earlier")
+        self.assertEqual(self.result["backup"], str(earlier))
+        self.assertEqual(self.tools(), ["set_wifi_usb.py", "install_kernel6.py", "deploy_hub.py"])
+
+    def test_text_mode_hints_name_the_options(self):
+        self.hub.harmony_ng_on_usb(key=True, usb_network=False)
+        rc, out, _ = self.run_text("--method", "usb")
+        self.assertEqual(rc, 1)
+        self.assertIn("--hub-ip", out)
+
+
+class UsbWaysOut(Case):
+    """usb_status and ssh_port_answers, with the USB device and the network replaced"""
+
+    def installer(self) -> ih.Installer:
+        self.out = io.StringIO()
+        return ih.Installer(ih.Ui(True, out=self.out, err=io.StringIO()), ih.parse_args(["--json"]))
+
+    def test_usb_status_reads_and_closes_the_device(self):
+        hid, again = mock.Mock(), mock.Mock()
+        status = {"ssid": "Home", "password": PASSWORD, "firmware": "harmony-ng"}
+        inst = self.installer()
+        with mock.patch.object(ih.set_wifi_usb, "connect", return_value=hid), \
+                mock.patch.object(ih.set_wifi_usb, "read_status", return_value=(again, status)) as read:
+            self.assertEqual(inst.usb_status(), status)
+        read.assert_called_once_with(hid)
+        again.close.assert_called_once_with()
+        hid.close.assert_not_called()
+        self.assertIn("ssid=Home, firmware=harmony-ng", self.out.getvalue(), "the reply in the debug log")
+        self.assertNotIn(PASSWORD, self.out.getvalue(), "a password sent back stays out of it")
+
+    def test_usb_status_closes_the_device_on_a_stop(self):
+        hid = mock.Mock()
+        with mock.patch.object(ih.set_wifi_usb, "connect", return_value=hid), \
+                mock.patch.object(ih.set_wifi_usb, "read_status", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.installer().usb_status()
+        hid.close.assert_called_once_with()
+
+    def test_usb_status_without_a_hub(self):
+        for connect in (mock.Mock(return_value=None), mock.Mock(side_effect=ih.set_wifi_usb.UsbAccessError("perm"))):
+            with self.subTest(connect), mock.patch.object(ih.set_wifi_usb, "connect", connect), \
+                    mock.patch.object(ih.set_wifi_usb, "read_status") as read:
+                self.assertEqual(self.installer().usb_status(), {})
+                read.assert_not_called()
+
+    def test_ssh_port_answers_waits_for_it(self):
+        clock = iter(range(100))
+        with mock.patch.object(ih.root_hub_usb, "check_tcp_port", side_effect=[False, False, True]) as port, \
+                mock.patch.object(ih.time, "monotonic", side_effect=lambda: next(clock)), \
+                mock.patch.object(ih.time, "sleep") as sleep:
+            self.assertTrue(self.installer().ssh_port_answers(USB_IP, 20))
+        port.assert_called_with(USB_IP, 22)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_ssh_port_answers_gives_up_after_wait(self):
+        clock = iter(range(100))
+        with mock.patch.object(ih.root_hub_usb, "check_tcp_port", return_value=False) as port, \
+                mock.patch.object(ih.time, "monotonic", side_effect=lambda: next(clock)), \
+                mock.patch.object(ih.time, "sleep"):
+            self.assertFalse(self.installer().ssh_port_answers(USB_IP, 3))
+            self.assertEqual(port.call_count, 3, "at 0, 1 and 2 s")
+            port.reset_mock()
+            self.assertFalse(self.installer().ssh_port_answers(USB_IP, 0))
+            self.assertEqual(port.call_count, 1, "no wait: one try")
+
+
 class ResultHub(Base):
     """result.hub with every status once the address is known: the window retries with --hub-ip"""
 
@@ -623,7 +971,7 @@ class Hints(Base):
         self.assertIn(f"Hint: Run install_hub.py --hub-ip {IP} from the release bundle", out)
 
 
-class PromptDefaults(unittest.TestCase):
+class PromptDefaults(Case):
     """prompt.default is typed by kind, and never sent for a secret"""
 
     def test_each_kind(self):
@@ -631,10 +979,11 @@ class PromptDefaults(unittest.TestCase):
         ui = ih.Ui(True, out=out, err=io.StringIO(), inp=io.StringIO("".join(
             json.dumps(a) + "\n" for a in ({"id": "c", "value": True}, {"id": "h", "value": "lan"},
                                            {"id": "t", "value": "x"}, {"id": "s", "value": "pw"}))))
-        ui.prompt("c", "confirm", "C?", default=False)
-        ui.prompt("h", "choice", "H?", default="usb", choices=[{"value": "usb", "label": "U"}, {"value": "lan", "label": "L"}])
-        ui.prompt("t", "text", "T?", default="10.0.0.5")
-        ui.prompt("s", "secret", "S?", default="leak")
+        ui.prompt("c", "confirm", ih.text("prompt.c", "C?"), default=False)
+        ui.prompt("h", "choice", ih.text("prompt.h", "H?"), default="usb",
+                  choices=[{"value": "usb", "label": "U", "key": "prompt.u"}, {"value": "lan", "label": "L", "key": "prompt.l"}])
+        ui.prompt("t", "text", ih.text("prompt.t", "T?"), default="10.0.0.5")
+        ui.prompt("s", "secret", ih.text("prompt.s", "S?"), default="leak")
         self.assertEqual([e.get("default") for e in out.events], [False, "usb", "10.0.0.5", None])
         for bad in ({"kind": "confirm", "default": "false"}, {"kind": "text", "default": 1},
                     {"kind": "secret", "default": "x"},
@@ -707,13 +1056,13 @@ class Prompts(Base):
     def test_not_json_is_ignored(self):
         out = EventSink([])
         ui = ih.Ui(True, out=out, err=io.StringIO(), inp=io.StringIO('nope\n{"id":"x","value":"ok"}\n'))
-        self.assertEqual(ui.prompt("x", "text", "X"), "ok")
+        self.assertEqual(ui.prompt("x", "text", ih.text("prompt.x", "X")), "ok")
         self.assertEqual(out.events[-1]["level"], "warn")
 
     def test_choice_prompt_shape(self):
         self.run_json(answers=[{"id": "method", "cancel": True}])
-        p = self.events[1]
-        self.assertEqual((p["type"], p["kind"], p["default"]), ("prompt", "choice", "usb"))
+        p = next(e for e in self.events if e["type"] == "prompt")
+        self.assertEqual((p["kind"], p["default"]), ("choice", "usb"))
         self.assertEqual([c["value"] for c in p["choices"]], ["usb", "lan"])
 
     def test_secret_prompt_has_no_default(self):
@@ -721,6 +1070,137 @@ class Prompts(Base):
                                                       {"id": "wifi_password", "cancel": True}])
         p = [e for e in self.events if e["type"] == "prompt"][-1]
         self.assertEqual((p["kind"], "default" in p), ("secret", False))
+
+
+NG_HUB = ih.hub_discovery.FoundHub("ng", IP, "Living Room", "4.1.0")
+STOCK_HUB = ih.hub_discovery.FoundHub("stock", "10.0.0.6", "Den", "4.15.600")
+OTHER_NG = ih.hub_discovery.FoundHub("ng", "10.0.0.7", "Attic", "4.0.0")
+
+
+class Discovery(Base):
+    """Without an address the Hubs on the network are offered first; a Harmony-NG Hub is updated over SSH"""
+
+    def method_prompt(self) -> dict:
+        return next(e for e in self.events if e["type"] == "prompt" and e["id"] == "method")
+
+    def test_the_only_hub_on_harmony_ng_is_offered_first(self):
+        self.hub.found = [NG_HUB]
+        self.run_json(answers=[{"id": "method", "cancel": True}])
+        self.assertEqual(self.method_prompt()["default"], f"hub:{IP}", "Enter updates it over the network")
+
+    def test_a_harmony_ng_hub_is_updated_over_the_network(self):
+        self.hub.found = [STOCK_HUB, NG_HUB]
+        self.hub.rooted, self.hub.rel, self.hub.kernel6_nothing = True, K6_REL, True
+        self.run_json(answers=[{"id": "method", "value": f"hub:{IP}"}, {"id": "battery", "value": True}])
+        prompt = self.method_prompt()
+        self.assertEqual([c["value"] for c in prompt["choices"]], ["hub:10.0.0.6", f"hub:{IP}", "usb", "lan"])
+        self.assertEqual(prompt["default"], "usb", "a stock Hub there too: Enter keeps meaning USB")
+        update = prompt["choices"][1]
+        self.assertEqual(update, {"value": f"hub:{IP}", "label": f"Update Living Room at {IP} over the network "
+                                  "(Harmony-NG)", "key": "prompt.method_update",
+                                  "params": {"name": "Living Room", "address": IP}})
+        self.assertEqual((prompt["choices"][0]["key"], prompt["choices"][0]["label"]),
+                         ("prompt.method_install", "Install on Den at 10.0.0.6 (stock firmware)"))
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.final_status(), {"detect": "done", "wifi": "skipped", "root": "skipped",
+                                               "backup": "skipped", "kernel6": "skipped", "deploy": "done",
+                                               "verify": "done"})
+        self.assertEqual(self.tools(), ["install_kernel6.py", "deploy_hub.py"])
+        self.assertEqual(self.hub.ng_asked, [], "SSH let it in: nothing more to ask")
+        searching = [e for e in self.events if e["type"] == "step" and e["status"] == "progress"]
+        self.assertEqual(searching[0]["key"], "detect.searching")
+        self.assertLess(self.timeline.index(("search",)), self.timeline.index(("event", prompt)))
+
+    def test_several_hubs_or_one_stock_hub_offer_usb_first(self):
+        for found in ([NG_HUB, OTHER_NG], [STOCK_HUB], [NG_HUB, STOCK_HUB]):
+            with self.subTest(found=[hub.name for hub in found]):
+                self.hub.found = found
+                self.run_json(answers=[{"id": "method", "cancel": True}])
+                self.assertEqual(self.method_prompt()["default"], "usb")
+
+    def test_a_stock_hub_is_installed_at_its_address(self):
+        """SSH does not let it in and it is no Harmony-NG Hub: USB or network is asked, the address kept"""
+        self.hub.found = [STOCK_HUB]
+        self.run_json(answers=[{"id": "method", "value": "hub:10.0.0.6"}, {"id": "method", "value": "usb"},
+                               {"id": "wifi_setup", "value": False}, {"id": "method", "cancel": True}])
+        methods = [e for e in self.events if e["type"] == "prompt" and e["id"] == "method"]
+        self.assertEqual([c["value"] for c in methods[1]["choices"]], ["usb", "lan"], "the Hubs are offered once")
+        self.assertEqual(self.hub.ng_asked, ["10.0.0.6"])
+        self.assertEqual(self.inst.calls[0][:2], ("root_hub_usb.py", ["--hub-ip", "10.0.0.6", *PUBKEY,
+                                                                       "--password-stdin"]))
+
+    def test_a_harmony_ng_hub_ssh_does_not_let_in_stops_before_any_tool(self):
+        self.hub.found, self.hub.ng_at = [NG_HUB], NG_HUB
+        self.run_json(answers=[{"id": "method", "value": f"hub:{IP}"}])
+        self.assertEqual((self.result["status"], self.result["error"]["code"]), ("failed", "ng_no_ssh"))
+        self.assertEqual(self.result["error"]["params"], {"name": "Living Room", "ip": IP})
+        self.assertEqual(self.result["error"]["hint_key"], "hint.ng_no_ssh")
+        self.assertEqual(self.result["hub"], {"address": IP})
+        self.assertEqual((self.tools(), self.prompts()), ([], ["method"]), "no root tool, no second question")
+        rc, out, _ = self.run_text("--hub-ip", IP)
+        self.assertIn(f"Hint: Run install_hub.py --hub-ip {IP} on the computer that installed Harmony-NG on this "
+                      "Hub, or give its SSH key with --key. If the Hub has just restarted, wait a minute and try "
+                      "again.", out)
+
+    def test_a_typed_address_of_a_harmony_ng_hub_is_asked_too(self):
+        self.hub.ng_at = NG_HUB
+        self.run_json("--method", "lan", answers=[{"id": "hub_ip", "value": IP}])
+        self.assertEqual(self.result["error"]["code"], "ng_no_ssh")
+        self.assertNotIn("root_hub_lan.py", self.tools(), "the LAN root tool is not run against Harmony-NG")
+
+    def test_an_address_or_a_method_given_skips_the_search(self):
+        self.hub.found = [NG_HUB]
+        self.hub.rooted = True
+        self.run_json("--hub-ip", IP, answers=[{"id": "battery", "cancel": True}])
+        self.run_json("--method", "usb", answers=[{"id": "wifi_setup", "cancel": True}])
+        self.assertEqual(self.hub.searches, 0)
+        self.assertNotIn("method", self.prompts())
+
+    def test_nothing_found_keeps_usb_and_network(self):
+        self.run_json(answers=[{"id": "method", "cancel": True}])
+        self.assertEqual(self.hub.searches, 1)
+        self.assertEqual([c["value"] for c in self.method_prompt()["choices"]], ["usb", "lan"])
+
+    def test_plain_text_lists_the_hubs_as_choices(self):
+        self.hub.found = [NG_HUB]
+        self.hub.rooted, self.hub.rel = True, K6_REL
+        self.hub.write_backup()
+        rc, out, _ = self.run_text("--no-kernel6", inputs=[""])   # Enter: the answer offered
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"  1. Update Living Room at {IP} over the network (Harmony-NG)\n  2. USB cable", out)
+        self.assertIn(f"[detect] done: Hub at {IP} answers over SSH", out, "Enter took the Harmony-NG Hub")
+
+
+class Discover(Case):
+    """--discover lists the Hubs and changes nothing: hub events with --json, no result, exit code 0"""
+
+    def discover(self, *argv, found=()):
+        out = io.StringIO()
+        with mock.patch.object(ih.hub_discovery, "discover", return_value=list(found)) as search, \
+                mock.patch.object(ih, "json_stdout", return_value=out), \
+                mock.patch.object(ih.shutil, "which", side_effect=AssertionError("no SSH check")), \
+                mock.patch("sys.stdout", out):
+            rc = ih.main(["--discover", *argv])
+        search.assert_called_once_with()
+        return rc, out.getvalue()
+
+    def test_json_sends_one_hub_event_each(self):
+        rc, out = self.discover("--json", found=[NG_HUB, ih.hub_discovery.FoundHub("stock", "10.0.0.6", "Den")])
+        events = [json.loads(line) for line in out.splitlines()]
+        for event in events:
+            check_event(event)
+        self.assertEqual(rc, 0)
+        self.assertEqual(events, [
+            {"v": 1, "type": "hub", "kind": "ng", "address": IP, "name": "Living Room", "version": "4.1.0"},
+            {"v": 1, "type": "hub", "kind": "stock", "address": "10.0.0.6", "name": "Den"}])
+
+    def test_json_with_nothing_found_sends_nothing(self):
+        self.assertEqual(self.discover("--json"), (0, ""))
+
+    def test_plain_text(self):
+        self.assertEqual(self.discover(found=[NG_HUB, STOCK_HUB]),
+                         (0, f"Living Room at {IP} (Harmony-NG 4.1.0)\nDen at 10.0.0.6 (stock firmware 4.15.600)\n"))
+        self.assertEqual(self.discover(), (0, "No Hub answered on the network.\n"))
 
 
 class HostKey(Base):
@@ -760,6 +1240,22 @@ class Interrupt(Base):
                 self.assertIn("run the install again", self.result["error"]["hint"].lower())
                 self.assertEqual("hub" in self.result, step != "root", "the address once the root tool named it")
                 self.assertEqual("do not restart" in self.result["error"]["hint"], step == "kernel6")
+
+    def test_the_result_says_how_a_stopped_tool_ended(self):
+        """The message names the tool's stop as a message of its own, which the window translates"""
+        stop = ih.Text("stop.ended", "root_hub_usb.py was stopped in the middle of its step and ended it",
+                       {"tool": "root_hub_usb.py"})
+        for error, key, start in ((KeyboardInterrupt(), "error.interrupted_stop", "Interrupted. "),
+                                  (ih.Cancelled("x"), "error.cancelled_stop", "Cancelled: ")):
+            def stopped(inst, *_):
+                inst.tool_stop = stop
+                raise error
+            with self.subTest(key), mock.patch.object(FakeInstaller, "run_tool", stopped):
+                self.run_json(answers=USB_ANSWERS)
+                err = self.result["error"]
+                self.assertEqual(err["message"], f"{start}{stop}.")
+                self.assertEqual((err["key"], err["params"]),
+                                 (key, {"stop": {"key": "stop.ended", "params": {"tool": "root_hub_usb.py"}}}))
 
 
 class Redaction(Base):
@@ -842,15 +1338,17 @@ class Redaction(Base):
         out = EventSink([])
         ui = ih.Ui(True, out=out, err=io.StringIO())
         ui.secrets.append(PASSWORD)
-        ui.step("root", "failed", f"bad {PASSWORD}")
+        ui.step("root", "failed", ih.text("root.x", "bad {detail}", detail=ih.text("root.y", "{pw}", pw=PASSWORD)))
         ui.log("error", f"unitid={PASSWORD}")
         dump = out.getvalue()
         self.assertNotIn(PASSWORD, dump)
         self.assertEqual([e["message"] for e in out.events], ["bad ***", "unitid=***"])
+        self.assertEqual(out.events[0]["params"], {"detail": {"key": "root.y", "params": {"pw": "***"}}},
+                         "a parameter is redacted too, also inside a message parameter")
         text = io.StringIO()
         ui = ih.Ui(False, out=text, err=text)
         ui.secrets.append(PASSWORD)
-        ui.step("root", "failed", PASSWORD)
+        ui.step("root", "failed", ih.text("root.x", PASSWORD))
         ui.result("failed", error={"step": "root", "code": "x", "message": PASSWORD, "hint": "h"})
         self.assertNotIn(PASSWORD, text.getvalue())
 
@@ -986,6 +1484,29 @@ class ToolQuestions(Base):
         self.assertEqual((p["kind"], p["default"]), ("confirm", False))
         self.assertTrue(p["label"].startswith("[?] Download and install latest official firmware (4.15.600)"))
 
+    def test_tool_questions_carry_their_key_and_params(self):
+        """The window translates a tool's question by its key, with what the question names; a question
+        it has no key for keeps the tool's own words"""
+        code = ("input('[?] Download and install latest official firmware (4.15.600) first? (y/N): ')\n"
+                "input('Build icons.tar.gz now (about 1,350 icons: ...)? [Y/n] ')\n"
+                "input('SSID cannot be empty. Enter Wi-Fi SSID: ')\n"
+                "input(\"Enter Wi-Fi password for 'Home': \")\n"
+                "input('    Enter fallback Wi-Fi SSID (leave blank to skip for Ethernet-only): ')\n"
+                "input('Go on? [y/N] ')\n")
+        rc, text, _ = self.run_child(code, [{"id": "firmware_update", "value": False}, {"id": "icons", "value": True},
+                                            {"id": "wifi_ssid", "value": "Home"},
+                                            {"id": "wifi_password", "value": PASSWORD},
+                                            {"id": "fallback_wifi_ssid", "value": ""},
+                                            {"id": "tool_confirm", "value": False}])
+        self.assertEqual(rc, 0, text)
+        self.assertEqual([(e["id"], e.get("key"), e.get("params")) for e in self.out.events if e["type"] == "prompt"],
+                         [("firmware_update", "prompt.firmware_update", {"version": "4.15.600"}),
+                          ("icons", "prompt.icons", {"file": "icons.tar.gz"}),
+                          ("wifi_ssid", "prompt.wifi_ssid_empty", None),
+                          ("wifi_password", "prompt.root_wifi_password", {"ssid": "Home"}),
+                          ("fallback_wifi_ssid", "prompt.fallback_wifi_ssid", None),
+                          ("tool_confirm", None, None)])
+
     def test_yes_still_asks_the_firmware_question_and_builds_the_icons(self):
         code = ("a = input('[?] Download and install latest official firmware (4) first? (y/N): ')\n"
                 "b = input('Build icons.tar.gz now (about 1,350 device and activity icons: ...)? [Y/n] ')\n"
@@ -1035,8 +1556,8 @@ class ToolQuestions(Base):
         with self.assertRaises(ih.Cancelled):
             self.run_child(self.CLEANUP, [{"id": "tool_confirm", "cancel": True}])
         self.assertEqual(self.prompt("tool_confirm")["label"], "Go on? [y/N]")
-        self.assertIn("services started again", self.ui.err.getvalue(), self.installer.tool_stop)  # not killed
-        self.assertIn("tool.py was stopped in the middle of its step and ended it", self.installer.tool_stop)
+        self.assertIn("services started again", self.ui.err.getvalue(), str(self.installer.tool_stop))  # not killed
+        self.assertIn("tool.py was stopped in the middle of its step and ended it", str(self.installer.tool_stop))
 
     def test_stop_from_the_window_reaches_the_tool_once(self):
         """--json: the window's Stop (SIGINT) reaches install_hub.py alone; the tool gets it and cleans up"""
@@ -1081,10 +1602,10 @@ class ToolQuestions(Base):
                 with mock.patch.object(ih, "WINDOWS", True):
                     inst.stop_tool(proc, script, [], interrupted=False)
                 self.assertLess(time.monotonic() - start, 3, "killed, not waited for")
-                self.assertTrue(inst.tool_stop.startswith(f"{script.name} was killed in the middle of its step"))
+                self.assertTrue(str(inst.tool_stop).startswith(f"{script.name} was killed in the middle of its step"))
                 if script == deploy:
                     self.assertEqual(sent, [deploy_hub.HubDeployer.RESTART_CMD])
-                    self.assertIn("started again" if ssh_rc == 0 else f"init.sh start on {IP}", inst.tool_stop)
+                    self.assertIn("started again" if ssh_rc == 0 else f"init.sh start on {IP}", str(inst.tool_stop))
                 else:
                     self.assertEqual(sent, [])
         proc = self.started("import time\ntime.sleep(1)\nprint('kernel written')\n")
@@ -1122,7 +1643,22 @@ class ToolQuestions(Base):
             inst, out = self.stop(proc, interrupted=True)
         self.assertNotIn("second ctrl+c", out)
         self.assertIsNotNone(proc.poll())
-        self.assertIn("was killed: the Hub may be half done", inst.tool_stop)
+        self.assertIn("was killed: the Hub may be half done", str(inst.tool_stop))
+
+    def test_a_second_ctrl_c_kills_the_tool(self):
+        proc = self.started("import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\ntime.sleep(30)\n")
+        real_wait, second = proc.wait, [KeyboardInterrupt()]
+
+        def wait(timeout=None):
+            if second:
+                raise second.pop()
+            return real_wait(timeout)
+        inst = ih.Installer(ih.Ui(True, out=EventSink([]), err=io.StringIO()), ih.parse_args([]))
+        with mock.patch.object(proc, "wait", wait), self.assertRaises(KeyboardInterrupt):
+            inst.stop_tool(proc, pathlib.Path("deploy_hub.py"), [], interrupted=True)
+        self.assertIsNotNone(real_wait(5), "killed")
+        self.assertEqual((inst.tool_stop.key, inst.tool_stop.params), ("stop.killed_half", {"tool": "deploy_hub.py"}))
+        self.assertEqual(str(inst.tool_stop), "deploy_hub.py was killed in the middle of its step: the Hub may be half done")
 
     def test_kernel_tool_ends_its_step(self):
         proc = self.started("import time\ntry:\n    time.sleep(1)\n    print('kernel written')\n"
@@ -1143,7 +1679,7 @@ class ToolQuestions(Base):
         self.assertFalse(any(e["type"] == "prompt" for e in self.out.events))
 
 
-class Process(unittest.TestCase):
+class Process(Case):
     """The real program: with --json, stdout has only JSON lines, also what ssh prints"""
 
     def test_stdout_is_only_json(self):
@@ -1189,7 +1725,64 @@ class Process(unittest.TestCase):
         self.assertEqual(res.stderr, "", "no traceback")
 
 
-class Stdin(unittest.TestCase):
+class Texts(Case):
+    """The texts a window translates: one English per key, whose fields are its params"""
+
+    def test_each_text_call(self):
+        import ast
+        tree = ast.parse((REPO_DIR / "tools/install_hub.py").read_text())
+        english: dict[str, str] = {}
+        for call in ast.walk(tree):
+            if not (isinstance(call, ast.Call) and getattr(call.func, "id", None) == "text"):
+                continue
+            key, template = call.args
+            with self.subTest(ast.unparse(call)):
+                self.assertIsInstance(key, ast.Constant, "a literal key, which the window's test finds")
+                self.assertRegex(key.value, SCRIPT_KEY)
+                fields = {f for n in ast.walk(template) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                          for f in re.findall(r"\{(\w+)\}", n.value)}
+                self.assertEqual(fields, {k.arg for k in call.keywords}, "each field is a param, each param a field")
+                self.assertEqual(english.setdefault(key.value, ast.unparse(template)), ast.unparse(template),
+                                 "one English per key")
+
+    def test_question_keys(self):
+        """A tool question's key is its own: never one of a text() call, whose English differs"""
+        import ast
+        tree = ast.parse((REPO_DIR / "tools/install_hub.py").read_text())
+        text_keys = {c.args[0].value for c in ast.walk(tree)
+                     if isinstance(c, ast.Call) and getattr(c.func, "id", None) == "text"}
+        keys = [key for *_, key in ih.QUESTIONS if key]
+        self.assertEqual(len(keys), len(set(keys)), "one question per key")
+        self.assertFalse(set(keys) & text_keys, "a key shared with a text() call")
+        for pattern, pid, _, _, key in ih.QUESTIONS:
+            with self.subTest(pid):
+                self.assertTrue(key is None or SCRIPT_KEY.fullmatch(key))
+                self.assertEqual(key is None, pid == "tool_confirm", "only an unknown question keeps the tool's words")
+
+    def test_a_param_is_text_a_number_or_a_message(self):
+        t = ih.text("root.x", "{a} {b} {c}", a=pathlib.Path("/p"), b=3, c=ih.text("root.y", "y"))
+        self.assertEqual(str(t), "/p 3 y")
+        self.assertEqual(t.params, {"a": "/p", "b": 3, "c": ih.Text("root.y", "y")})
+        ui = ih.Ui(True, out=io.StringIO())
+        self.assertEqual(ui.keyed(t), {"key": "root.x", "params": {"a": "/p", "b": 3, "c": {"key": "root.y"}}})
+        self.assertEqual(ui.keyed(ih.Text(None, "a tool's question")), {}, "no key: the window shows the English")
+        self.assertEqual(ui.keyed("plain"), {})
+
+
+class KnownHosts(Case):
+    def test_a_known_hosts_file_that_cannot_be_written(self):
+        out = EventSink([])
+        with mock.patch.object(ih, "json_stdout", return_value=out), \
+                mock.patch.object(ih.shutil, "which", return_value="/bin/ssh"), \
+                mock.patch.object(ih.ssh_hostkeys, "known_hosts_problem", return_value="/k/known_hosts is not a regular file"):
+            self.assertEqual(ih.main(["--json"]), 1)
+        err = out.events[-1]["error"]
+        self.assertEqual((err["code"], err["message"], err["key"], err["params"], err["hint_key"]),
+                         ("known_hosts", "/k/known_hosts is not a regular file", "error.known_hosts",
+                          {"problem": "/k/known_hosts is not a regular file"}, "hint.known_hosts"))
+
+
+class Stdin(Case):
     def test_answers_are_read_as_utf8_whatever_the_locale(self):
         stdin = io.TextIOWrapper(io.BytesIO('{"id":"wifi_ssid","value":"Café"}\n'.encode()), encoding="cp1252")
         with mock.patch("sys.stdin", stdin), mock.patch.object(ih, "json_stdout", return_value=io.StringIO()), \
@@ -1199,7 +1792,7 @@ class Stdin(unittest.TestCase):
             self.assertIn('"Café"', ih.main(["--json"]))
 
 
-class WebUi(unittest.TestCase):
+class WebUi(Case):
     def test_answers_only_with_200(self):
         import http.server
         import threading

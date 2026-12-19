@@ -176,6 +176,29 @@ int main(void) {
         CHECK(rf_image_runs_on("v4", 0), "a v4 image runs on any remote");
         CHECK(!rf_image_runs_on("v4-time64", RF_CAP_BUTTON_ICONS), "a v4-time64 image not sent to a stock-kernel remote");
         CHECK(rf_image_runs_on("v4-time64", RF_CAP_TIME64_KERNEL), "a v4-time64 image sent to a remote with the time64 kernel");
+
+        /* needs_kernel6 in GET /api/rf/status for a v4-time64 image */
+        const char *orig_plat = g_rf_image_platform;
+        g_rf_image_platform = "v4-time64";
+        g_remote_versions[0].caps = RF_CAP_BUTTON_ICONS;
+        rf_build_status_json(full, sizeof(full), 0);
+        j = parse(full);
+        if (j) {
+            cJSON *s1 = cJSON_GetArrayItem(cJSON_GetObjectItem(j, "slots"), 0);
+            CHECK(cJSON_IsTrue(cJSON_GetObjectItem(s1, "needs_kernel6")),
+                  "needs_kernel6 is true for v4-time64 without RF_CAP_TIME64_KERNEL");
+            cJSON_Delete(j);
+        }
+        g_remote_versions[0].caps = RF_CAP_BUTTON_ICONS | RF_CAP_TIME64_KERNEL;
+        rf_build_status_json(full, sizeof(full), 0);
+        j = parse(full);
+        if (j) {
+            cJSON *s1 = cJSON_GetArrayItem(cJSON_GetObjectItem(j, "slots"), 0);
+            CHECK(cJSON_IsFalse(cJSON_GetObjectItem(s1, "needs_kernel6")),
+                  "needs_kernel6 is false when RF_CAP_TIME64_KERNEL is set");
+            cJSON_Delete(j);
+        }
+        g_rf_image_platform = orig_plat;
         g_remote_versions[0] = orig;
         char vp[64];
         snprintf(vp, sizeof(vp), "%s/remote_slot1_version.json", dir);

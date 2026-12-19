@@ -1088,6 +1088,49 @@ class RollbackWait(unittest.TestCase):
         self.assertLess(t[0], 60 + 600 + 20)
         self.assertIn("did not restart", str(ctx.exception))
 
+    def test_alt_hub_answers_stock_after_usb_reboot(self):
+        import contextlib
+        import io
+        n = [0]
+
+        class UsbHub:
+            host = "192.168.7.1"
+
+            def reachable(self):
+                return n[0] == 0
+
+            def run(self, remote, check=True, timeout=600):
+                n[0] += 1
+                return "state=run\nrel=6.18.65-harmony\nwrote=1\nlast=restore: writing root\n"
+
+        class WifiHub:
+            host = "10.234.234.96"
+
+            def reachable(self):
+                return n[0] > 0
+
+            def run(self, remote, check=True, timeout=600):
+                return "state=gone\nrel=2.6.31-g89d565c\nnolog=1\n"
+
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rk.wait_restore(UsbHub(), "123", "b", sleep=sleep, now=lambda: t[0], alt_hubs=[WifiHub()])
+        self.assertIn("2.6.31-g89d565c (at 10.234.234.96)", out.getvalue())
+
+    def test_hub_ips_filters_self_and_loopback(self):
+        class Hub:
+            host = "192.168.7.1"
+
+            def run(self, remote, check=False, timeout=600):
+                return "127.0.0.1\n192.168.7.1\n10.234.234.96\n10.234.234.96\n"
+
+        self.assertEqual(rk.hub_ips(Hub()), ["10.234.234.96"])
+
 
 class DatacacheImage(unittest.TestCase):
     def test_backup_and_factory_fresh(self):
@@ -1103,6 +1146,169 @@ class DatacacheImage(unittest.TestCase):
             (bk / "cache.bin").write_bytes(b"C")
             with self.assertRaises(SystemExit):
                 rk.datacache_image(bk, False)
+
+
+class StageImages(unittest.TestCase):
+    def _run_stage(self, tmp_free_kb, data_free_kb):
+        class Hub:
+            def __init__(self):
+                self.pushed = []
+                self.cmds = []
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if "df -k '/tmp'" in remote:
+                    return f"{tmp_free_kb}\n"
+                if "df -k '/data'" in remote:
+                    return f"{data_free_kb}\n"
+                return ""
+
+            def push(self, local, remote):
+                self.pushed.append(remote)
+
+        hub = Hub()
+        with tempfile.TemporaryDirectory() as d:
+            hu = pathlib.Path(d) / "hub_util"
+            hu.write_bytes(b"U" * 200_000)
+            imgs = rk.stage_images(hub, hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760)
+        return imgs, hub.pushed, hub.cmds
+
+    def test_large_tmp_stages_all_in_tmp(self):
+        imgs, pushed, _ = self._run_stage(30000, 8000)
+        self.assertEqual(imgs, "/tmp/rb/kernels.bin /tmp/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/tmp/rb/kernels.bin", "/tmp/rb/root.bin"
+        ])
+
+    def test_small_tmp_32mb_hub_stages_kernels_and_root_on_data(self):
+        imgs, pushed, cmds = self._run_stage(13964, 8000)
+        self.assertEqual(imgs, "/data/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertTrue(any("mkdir -p /data/rb" in c for c in cmds))
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/data/rb/kernels.bin", "/data/rb/root.bin"
+        ])
+
+    def test_small_tmp_and_full_data_raises(self):
+        with self.assertRaises(SystemExit):
+            self._run_stage(13964, 1000)
+
+    def test_tmp_too_small_for_datacache_deletes_nothing(self):
+        # datacache.bin always goes to RAM: with /tmp below hub_util + datacache.bin no room on
+        # /data helps, so nothing is deleted, also when /data has room for kernels + root
+        for data_free in (1000, 8000):
+            cmds = []
+
+            class Hub:
+                def run(self, remote, check=True, timeout=600):
+                    cmds.append(remote)
+                    if "df -k '/tmp'" in remote:
+                        return "9000\n"
+                    if "df -k '/data'" in remote:
+                        return f"{data_free}\n"
+                    return ""
+
+                def push(self, local, remote):
+                    cmds.append(f"push {remote}")
+
+            with tempfile.TemporaryDirectory() as d:
+                hu = pathlib.Path(d) / "hub_util"
+                hu.write_bytes(b"U" * 200_000)
+                with self.assertRaises(SystemExit) as cm:
+                    rk.stage_images(Hub(), hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760, [])
+            self.assertIn("hub_util + datacache.bin", str(cm.exception))
+            self.assertFalse([c for c in cmds if "rm -rf" in c or c.startswith("push")], cmds)
+
+    def test_rescue_files_are_never_deleted(self):
+        # the fallback boot's BusyBox and the kernel module packages stay, also when nothing fits
+        for p in rk.REDEPLOYABLE:
+            self.assertFalse(p.startswith("/cache/kernel6"), p)
+
+    def test_small_tmp_frees_redeployable_on_data(self):
+        # neither layout fits as it is (/tmp too small even for kernels.bin): files go one at a
+        # time, least needed first, until kernels + root fit on /data
+        class Hub:
+            def __init__(self):
+                self.pushed = []
+                self.data_free = 4080
+
+            def run(self, remote, check=True, timeout=600):
+                if "df -k '/tmp'" in remote:
+                    return "12000\n"
+                if "df -k '/data'" in remote:
+                    return f"{self.data_free}\n"
+                if "rm -rf '/data/harmony/www'" in remote:
+                    self.data_free += 3000
+                return ""
+
+            def push(self, local, remote):
+                self.pushed.append(remote)
+
+        hub = Hub()
+        with tempfile.TemporaryDirectory() as d:
+            hu = pathlib.Path(d) / "hub_util"
+            hu.write_bytes(b"U" * 200_000)
+            deleted = []
+            imgs = rk.stage_images(hub, hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760, deleted)
+        self.assertEqual(imgs, "/data/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertEqual(deleted, ["/data/harmony/crashlogs", "/data/harmony/www"])
+        self.assertIn("/data/harmony/www", rk.abort_message(deleted))
+
+    def test_small_tmp_splits_kernels_to_tmp_before_deleting_anything(self):
+        imgs, pushed, cmds = self._run_stage(13944, 4920)
+        self.assertFalse([c for c in cmds if "rm -rf" in c], cmds)
+        self.assertEqual(imgs, "/tmp/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/tmp/rb/kernels.bin", "/data/rb/root.bin"
+        ])
+
+
+class AbortMessage(unittest.TestCase):
+    def test_says_services_are_stopped(self):
+        msg = rk.abort_message([])
+        self.assertIn("services are stopped", msg)
+        self.assertNotIn("Removed", msg)
+
+
+class RollbackAbort(unittest.TestCase):
+    def test_timeout_while_staging_cleans_up_and_says_services_are_stopped(self):
+        # a copy that hangs (subprocess.TimeoutExpired) takes the same abort path as an error
+        import contextlib
+        import io
+        import subprocess
+        from unittest import mock
+
+        cmds = []
+
+        class StubHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def run(self, remote, check=True, timeout=600):
+                cmds.append(remote)
+                return "6.18.0-harmony\n" if remote == "uname -r" else ""
+
+        def hang(*_a, **_k):
+            raise subprocess.TimeoutExpired("ssh", 900)
+
+        with tempfile.TemporaryDirectory() as d:
+            bk = pathlib.Path(d)
+            (bk / "kernel.bin").write_bytes(b"k")
+            (bk / "kernel2.bin").write_bytes(b"k")
+            (bk / "root.bin").write_bytes(b"hsqs" + b"r" * 16)
+            hu = bk / "hub_util"
+            hu.write_bytes(b"u")
+            err = io.StringIO()
+            with mock.patch.object(rk, "Hub", StubHub), \
+                 mock.patch.object(rk, "find_key", return_value=None), \
+                 mock.patch.object(rk.backup_location, "find", return_value=bk), \
+                 mock.patch.object(rk, "stage_images", hang), \
+                 mock.patch.object(sys, "argv", ["rollback_kernel6.py", "10.0.0.1", str(bk), "--hub-util", str(hu),
+                                                 "--factory-fresh", "--yes"]), \
+                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    rk.main()
+        self.assertIn("rm -rf /tmp/rb /data/rb", cmds[-1])
+        self.assertIn("services are stopped", err.getvalue())
 
 
 class ConfirmPrompt(unittest.TestCase):

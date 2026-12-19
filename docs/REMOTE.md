@@ -439,7 +439,7 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
 
 #### Day and night themes
 
-Display > Theme opens a subpage with Manual theme, Auto switch, Day theme, Night theme,
+Display > Themes opens a subpage with Manual theme, Auto switch, Day theme, Night theme,
 Night Starts, Night Ends and Icon priority. Auto switch is off by default. Each theme row cycles through
 installed theme packages. Selecting a manual theme turns automatic switching off; turning
 Auto switch off restores the manual choice. Back or a back swipe returns to Display.

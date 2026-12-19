@@ -303,7 +303,9 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertIn("environment: release", step6)
 
     def test_actions_pinned_like_the_other_workflows(self):
-        other = set(re.findall(r"uses: (\S+)", "".join(p.read_text() for p in WF.parent.glob("*.yml") if p != WF)))
+        # Actions only: a workflow of this repository (uses: ./.github/workflows/...) has no version
+        other = {u for u in re.findall(r"uses: (\S+)", "".join(p.read_text() for p in WF.parent.glob("*.yml") if p != WF))
+                 if not u.startswith("./")}
         majors = {u.split("@")[0].split("/")[0] + "/" + u.split("@")[0].split("/")[1]: u.split("@")[1] for u in other}
         for u in re.findall(r"uses: (\S+)", self.text):
             base = "/".join(u.split("@")[0].split("/")[:2])

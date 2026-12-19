@@ -1,26 +1,27 @@
 <script lang="ts">
   import Icon from '../../../lib/components/Icon.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import { B25_KEYS, keyName, type B25Key } from './b25-keys';
+  import { B25_KEYS, keyLabel, keyName, type B25Key } from './b25-keys';
   import type { KeyState } from './b25-map';
 
   /**
    * The Homatics B25 with its 38 keys (docs/UI_INVENTORY.md 10.04). Each key shows whether it is
    * mapped in the context, only by the no-activity default, or not at all, and opens its mapping.
+   * A key down on the remote now is lit.
    */
   interface Props {
     /** What the key does in the context, for its name: null when it is not mapped. */
     describe: (key: B25Key) => { state: KeyState; action: string | null };
     onpick: (key: B25Key) => void;
+    /** The key down on the remote now. */
+    pressed?: string | null;
   }
 
-  let { describe, onpick }: Props = $props();
+  let { describe, onpick, pressed = null }: Props = $props();
 
   function label(key: B25Key): string {
     const { state, action } = describe(key);
-    const name = keyName(key);
-    if (state === 'unmapped' || !action) return t('b25.key_unmapped', { key: name });
-    return t(state === 'mapped' ? 'b25.key_mapped' : 'b25.key_inherited', { key: name, action });
+    return keyLabel(key, state, action);
   }
 </script>
 
@@ -36,6 +37,7 @@
     <button
       type="button"
       class="key {key.shape} {describe(key).state}"
+      class:pressed={pressed === key.id}
       data-key={key.id}
       style:left="{left}%"
       style:top="{top}%"
@@ -144,5 +146,23 @@
 
   .colour {
     background: var(--colour);
+  }
+
+  /* Down on the remote now: lit, whatever the key's mapping (the class twice, to weigh more than
+     the state's). */
+  .key.pressed.pressed {
+    opacity: 1;
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--on-primary);
+    transition: none;
+  }
+
+  @media (forced-colors: active) {
+    .key.pressed.pressed {
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
   }
 </style>

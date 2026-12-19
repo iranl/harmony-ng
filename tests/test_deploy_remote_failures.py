@@ -184,6 +184,12 @@ class DeployRemoteFailures(unittest.TestCase):
         release = next(i for i, c in enumerate(remote.commands) if "rm -f /mnt/data/kernel6/ui-upgrade-pending" in c)
         restart = next(i for i, c in enumerate(remote.commands) if "init.sh stop" in c)
         self.assertLess(release, restart)
+        # the BusyBox feeder rcS starts while the UI is held must go also when init.sh exists, or
+        # it holds /dev/watchdog and the deploy reboots instead of hot-restarting remote_ui
+        cmd = remote.commands[restart]
+        then = cmd[cmd.index("init.sh stop"):cmd.index("else ")]
+        self.assertIn("killall -9 watchdog", then)
+        self.assertLess(cmd.index("killall -9 watchdog"), cmd.index("WDT_HELD=0"))
         self.assertFalse(any("rm -f /mnt/data/kernel6/no-ui" in c for c in remote.commands))
         self.assertEqual(remote.files["/data/remote_ui"], b"content of remote_ui\n")
 

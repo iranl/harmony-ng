@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from package_installer import TARGETS  # noqa: E402
 
 
 def run_git(args, cwd=REPO_ROOT):
@@ -124,30 +126,118 @@ def categorize_commits(commits):
     return categories
 
 
-def generate_markdown(version, prev_tag, categories, repo_slug):
+def install_block(tag, repo_slug, assets=None):
+    """Where to start: the installer app of each system (.github/workflows/installer-app.yml), then
+    the command line. With assets (the release's files), only the archives there are listed, and
+    none at all when the installer was not built."""
+    names = [t.folder(tag) + t.archive_suffix for t in TARGETS.values()]
+    rows = [(t, n) for t, n in zip(TARGETS.values(), names) if assets is None or (Path(assets) / n).is_file()]
+    if not rows:
+        return []
+    download = f"https://github.com/{repo_slug}/releases/download/{tag}"
+    guide = f"https://github.com/{repo_slug}/blob/{tag}/docs/FIRST_INSTALL_HUB.md"
+    lines = [
+        "#### Install",
+        "The installer app installs Harmony-NG on a Hub: download the archive of your system, unpack it and "
+        "open the app. Nothing else to install: it brings its own Python.",
+        "",
+        "| System | Download |",
+        "| :--- | :--- |",
+    ]
+    for target, name in rows:
+        lines.append(f"| {target.title} | [{name}]({download}/{name}) |")
+    lines += [
+        "",
+        f"The app is not signed: see [the installer app]({guide}#the-installer-app) for how to open it the first "
+        "time. From the command line, `harmony-hub-*` and `harmony-remote-*` hold the same tools "
+        f"([one command]({guide}#one-command)).",
+        "",
+    ]
+    return lines
+
+
+# GitHub refuses a release body over 125000 characters (HTTP 422 "body is too long"): the notes
+# stay under it with room to spare for an edit on the release page
+MAX_BODY_CHARS = 120000
+
+# Collapsed first when the notes are too long: the least read categories go before the features
+COLLAPSE_ORDER = (
+    "Other Changes",
+    "Maintenance & Tooling",
+    "Refactoring",
+    "Documentation",
+    "Performance Improvements",
+    "Bug Fixes",
+    "Features",
+)
+
+
+def _commit_word(n):
+    return f"{n} commit" if n == 1 else f"{n} commits"
+
+
+def _render(version, prev_tag, categories, repo_slug, assets, shown):
+    """The notes with at most shown[category] commits listed in each category (all when absent)."""
     norm_version = version.lstrip("v")
+    target_tag = "v" + norm_version
     lines = [f"### Harmony-NG Release v{norm_version}\n"]
+    lines += install_block(target_tag, repo_slug, assets)
 
     has_any = False
     for cat_name, items in categories.items():
         if not items:
             continue
         has_any = True
+        limit = shown.get(cat_name, len(items))
         lines.append(f"#### {cat_name}")
-        for item in items:
+        for item in items[:limit]:
             commit_url = f"https://github.com/{repo_slug}/commit/{item['full_hash']}"
             lines.append(f"* {item['subject']} ([{item['short_hash']}]({commit_url}))")
+        hidden = len(items) - limit
+        if hidden:
+            more = "and " if limit else ""
+            lines.append(f"* ...{more}{_commit_word(hidden)} more: see the full changelog below")
         lines.append("")
 
     if not has_any:
         lines.append("* No code changes recorded in this release.\n")
 
-    target_tag = "v" + norm_version
     if prev_tag:
         compare_url = f"https://github.com/{repo_slug}/compare/{prev_tag}...{target_tag}"
         lines.append(f"**Full Changelog**: {compare_url}")
+    elif shown:
+        lines.append(f"**Full Changelog**: https://github.com/{repo_slug}/commits/{target_tag}")
 
     return "\n".join(lines).strip() + "\n"
+
+
+def generate_markdown(version, prev_tag, categories, repo_slug, assets=None, max_chars=MAX_BODY_CHARS):
+    """Release notes of the commits by category. Over max_chars, whole categories are cut down to
+    a count in COLLAPSE_ORDER, and then the features list is shortened, until the notes fit."""
+    shown = {}
+    text = _render(version, prev_tag, categories, repo_slug, assets, shown)
+    for cat_name in COLLAPSE_ORDER:
+        if len(text) <= max_chars:
+            return text
+        items = categories.get(cat_name) or []
+        if not items:
+            continue
+        if cat_name != COLLAPSE_ORDER[-1]:
+            shown[cat_name] = 0
+            text = _render(version, prev_tag, categories, repo_slug, assets, shown)
+            continue
+        # the last category: as many of its first commits as fit
+        lo, hi = 0, len(items)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            shown[cat_name] = mid
+            if len(_render(version, prev_tag, categories, repo_slug, assets, shown)) <= max_chars:
+                lo = mid
+            else:
+                hi = mid - 1
+        shown[cat_name] = lo
+        text = _render(version, prev_tag, categories, repo_slug, assets, shown)
+    return text
 
 
 def main():
@@ -169,6 +259,11 @@ def main():
         "-o",
         default="",
         help="Path to output markdown file (prints to stdout if omitted).",
+    )
+    parser.add_argument(
+        "--assets",
+        default=None,
+        help="Folder of the release's files: the Install block lists the installer archives found there.",
     )
     parser.add_argument(
         "--repo",
@@ -198,7 +293,7 @@ def main():
 
     commits = get_commits_between(prev_tag, target_ref)
     categories = categorize_commits(commits)
-    markdown = generate_markdown(version, prev_tag, categories, repo_slug)
+    markdown = generate_markdown(version, prev_tag, categories, repo_slug, args.assets)
 
     if args.output:
         out_path = Path(args.output)

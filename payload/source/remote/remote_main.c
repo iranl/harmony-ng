@@ -1081,10 +1081,12 @@ int main(int argc, char **argv) {
                                 touch_released();
                             }
                         } else {
-                            if (!g_touch_is_down) s_touch_swallowed = g_screen_fading_out;
+                            if (!g_touch_is_down) {
+                                s_touch_swallowed = g_screen_fading_out;
+                                g_touch_is_down = true;
+                                g_touch_need_down_latch = true;
+                            }
                             reset_idle_timer();
-                            g_touch_is_down = true;
-                            g_touch_need_down_latch = true;
                         }
                     }
                 } else if (ev.type == EV_ABS) {

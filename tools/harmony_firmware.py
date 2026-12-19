@@ -657,8 +657,14 @@ def parse_hfw2_bundle(bundle_path: pathlib.Path) -> FirmwareBundle:
 # Icon & Asset Extraction
 # ==============================================================================
 
+# The 7-Zip of the installer app's archive (scripts/package_installer.py), beside tools/
+BUNDLED_7Z = pathlib.Path("7zip") / ("7z.exe" if os.name == "nt" else "7zz")
+
+
 def find_7z_executable() -> Optional[str]:
-    """Find 7z executable on system."""
+    """Find 7z: the installer archive's own, then the system's."""
+    if (REPO_DIR / BUNDLED_7Z).is_file():
+        return str(REPO_DIR / BUNDLED_7Z)
     for name in ("7z", "7zz"):  # Homebrew's sevenzip installs as 7zz
         candidate = shutil.which(name)
         if candidate:

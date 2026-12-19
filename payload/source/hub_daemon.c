@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "config_store.h"
+#include "platform.h"
 #include "orchestrator.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
@@ -281,7 +282,7 @@ int main(int argc, char **argv) {
     ota_update_state_init();
     ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */
-    wifi_config_recover();
+    if (!PLATFORM_OS_MANAGED) wifi_config_recover();
     /* Rewrite VERSION only when it differs: every daemon start wrote it to flash */
     char cur_ver[64] = {0};
     FILE *cvf = fopen("/data/harmony/VERSION", "r");
@@ -486,7 +487,7 @@ int main(int argc, char **argv) {
         hub_ssdp_tick();
 
         /* Tick SNTP network time sync (the round itself runs on a thread) */
-        sntp_tick_async(ntp_host);
+        if (!PLATFORM_OS_MANAGED) sntp_tick_async(ntp_host); /* else the OS keeps the time */
 
         /* Tick MQTT client packet reader, keepalive, and periodic state poll */
         hub_mqtt_tick();

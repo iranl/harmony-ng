@@ -276,6 +276,7 @@
             control={activities}
             canRepair={session.role === 'admin'}
             details={activeTab !== 'remote'}
+            wrap={expanded}
           />
         {/if}
       {/if}

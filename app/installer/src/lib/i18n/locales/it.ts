@@ -2,10 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const it: InstallerCatalog = {
   start: {
-    title: 'Installa Harmony-NG su un Hub',
+    title: 'Cosa vuoi installare?',
     intro:
-      'Harmony-NG sostituisce il software di un Logitech Harmony Hub. Il firmware originale viene salvato e verificato prima di installare Harmony-NG.',
-    needs: 'Cosa serve',
+      'Harmony-NG sostituisce il software del Logitech Harmony Hub e dei suoi telecomandi con schermo. I file originali vengono salvati e verificati prima di installare Harmony-NG.',
     need_link: 'Un cavo USB dati, oppure l’Hub sulla stessa rete di questo computer',
     need_wifi: 'Il nome e la password della rete Wi-Fi a cui l’Hub si collegherà',
     need_power: 'L’Hub collegato alla corrente per tutta l’installazione',
@@ -25,6 +24,22 @@ const it: InstallerCatalog = {
     fresh_hint:
       'Lascia fuori da Harmony-NG la configurazione Logitech del proprietario precedente. Sceglilo prima della prima installazione: da questa app non si può annullare.',
     stopped: 'L’installazione è stata interrotta.',
+    network: 'Hub sulla tua rete',
+    searching: 'Ricerca degli Hub sulla tua rete…',
+    none_found: 'Nessun Hub ha risposto sulla tua rete.',
+    search_again: 'Cerca di nuovo',
+    hub_ng: 'Harmony-NG · {address}',
+    hub_ng_version: 'Harmony-NG {version} · {address}',
+    hub_stock: 'Firmware originale · {address}',
+    hub_stock_version: 'Firmware originale {version} · {address}',
+    update: 'Aggiorna via rete',
+    update_hub: 'Aggiorna {name} via rete',
+    install: 'Installa',
+    install_hub: 'Installa Harmony-NG su {name}',
+    usb: 'Un Hub via USB',
+    remote: 'Un telecomando',
+    remote_hint:
+      'Un Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home o Touch, anche per un Hub installato prima',
   },
   steps: {
     label: 'Passaggi dell’installazione',
@@ -35,6 +50,15 @@ const it: InstallerCatalog = {
     deploy: 'Installa Harmony-NG',
     kernel6: 'Sistema Linux 6.18',
     verify: 'Verifica l’Hub',
+  },
+  steps_remote: {
+    detect: 'Trova il telecomando',
+    root: 'Apri il telecomando',
+    backup: 'Backup dei file originali',
+    kernel6: 'Sistema Linux 6.18',
+    deploy: 'Installa l’interfaccia del telecomando',
+    verify: 'Controlla il telecomando',
+    network: 'Rete USB',
   },
   status: {
     waiting: 'In attesa',
@@ -55,6 +79,7 @@ const it: InstallerCatalog = {
       'Interruzione in corso. Su Windows il passaggio in corso viene terminato subito, senza pulizia; la scrittura del sistema Linux 6.18 non viene mai interrotta.',
     stopping_quit_kill:
       'Interruzione in corso, poi l’app si chiude. Su Windows il passaggio in corso viene terminato subito, senza pulizia; la scrittura del sistema Linux 6.18 non viene mai interrotta.',
+    writing_remote: 'Il telecomando è in fase di scrittura: lascialo collegato al cavo USB.',
   },
   prompt: {
     submit: 'Continua',
@@ -70,6 +95,10 @@ const it: InstallerCatalog = {
       'È in corso la scrittura dell’Hub. Su Windows, interrompere termina subito il passaggio in corso, senza pulizia: l’Hub può restare installato a metà, senza Harmony-NG in funzione, finché non ricominci. La scrittura del sistema Linux 6.18 non viene mai interrotta. Il backup del firmware originale viene conservato.',
     confirm: 'Interrompi',
     keep: 'Continua l’installazione',
+    message_remote:
+      'Il telecomando è in fase di scrittura. Interrompere ora può lasciarlo installato a metà: ricomincia per finire. Il backup dei suoi file originali viene conservato.',
+    message_kill_remote:
+      'Il telecomando è in fase di scrittura. Su Windows, interrompere termina subito il passaggio in corso, senza pulizia: il telecomando può restare installato a metà finché non ricominci. La scrittura del sistema Linux 6.18 non viene mai interrotta. Il backup dei suoi file originali viene conservato.',
   },
   done: {
     title: 'Harmony-NG è installato',
@@ -77,6 +106,42 @@ const it: InstallerCatalog = {
     open_web_ui: 'Apri l’interfaccia web',
     backup: 'Backup del firmware originale',
     backup_hint: 'Conservalo: serve a rimettere il firmware originale sull’Hub.',
+    remote_hint:
+      'Harmony-NG funziona anche sui telecomandi Harmony con schermo: installane uno ora, o più tardi dalla schermata iniziale.',
+    remote_title: 'Telecomando pronto',
+    remote_backup: 'Backup dei file originali del telecomando',
+    remote_backup_hint: 'Conservalo: serve a rimettere i file originali sul telecomando.',
+    another: 'Un altro telecomando',
+    another_hint: 'Un altro telecomando: scollega questo, collega il successivo, poi installalo.',
+    remote_ui: 'Interfaccia del telecomando (remote_ui)',
+    paired: 'Associato all’Hub',
+    unpaired: 'Non ancora associato a un Hub',
+    unpaired_hint:
+      'Sul telecomando apri Settings > System > RF Pairing & Link > Start Pairing to Hub, poi fai clic su Associa nell’app web dell’Hub (Impostazioni > Telecomandi) entro 30 secondi.',
+    finish: 'Fine',
+  },
+  remote: {
+    open: 'Installa un telecomando',
+    title: 'Collega il telecomando',
+    intro:
+      'Per Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home e Touch. Una volta collegato, l’installazione esegue i suoi passaggi uno dopo l’altro in questa finestra.',
+    before: 'Prima di iniziare',
+    unplug_hub: 'Scollega il cavo USB dell’Hub da questo computer',
+    plug_remote:
+      'Collega il telecomando con un cavo USB dati, alla porta inferiore (non alla base di ricarica)',
+    steps: 'Passaggi',
+    root_hint:
+      'Un telecomando con il firmware originale, una volta: dà accesso a questo computer e salva i suoi file originali.',
+    kernel6_hint:
+      'Il sistema su cui gira l’interfaccia di Harmony-NG: circa 20 minuti la prima volta, con il backup; aggiornato a ogni nuova versione.',
+    deploy_hint: 'L’interfaccia del telecomando, aggiornata a ogni nuova versione.',
+    next_remote:
+      'Un altro telecomando: scollega questo, collega il successivo e ricomincia. A ogni nuova versione di Harmony-NG, reinstalla ogni telecomando: i passaggi già fatti vengono saltati.',
+    no_answer:
+      'Un telecomando configurato con una versione precedente potrebbe non rispondere una volta ricollegato: riavvialo con il cavo USB collegato, poi ricomincia.',
+    guide: 'Guida dei telecomandi',
+    start: 'Installa su questo telecomando',
+    stopped: 'L’installazione del telecomando è stata interrotta.',
   },
   failed: {
     title: 'L’installazione si è interrotta',
@@ -122,6 +187,239 @@ const it: InstallerCatalog = {
     busy: 'Un’installazione è già in corso.',
     spawn: 'Il programma di installazione non è partito: {detail}',
     unknown: 'Qualcosa è andato storto: {detail}',
+  },
+  script: {
+    detect: {
+      looking: 'Ricerca dell’Hub',
+      ssh_system: 'L’Hub a {ip} risponde via SSH (sistema Linux 6.18)',
+      ssh_ng3: 'L’Hub a {ip} risponde via SSH (kernel originale, Harmony-NG 3.x)',
+      ssh_rooted: 'L’Hub a {ip} risponde via SSH (firmware originale, già aperto)',
+      lan: 'Hub in rete a {ip} (non ancora aperto)',
+      usb: 'Hub via USB',
+      usb_ng: 'Hub via USB con Harmony-NG; root non accede ancora via SSH a {ip}',
+      searching: 'Ricerca degli Hub sulla rete',
+      remote_looking: 'Ricerca del telecomando su USB',
+      remote_ssh_stock: 'Il telecomando risponde via SSH (kernel originale, già aperto)',
+      remote_ssh_system: 'Il telecomando risponde via SSH (sistema Linux 6.18)',
+      remote_hid: '{model} su USB, firmware originale {version}',
+      remote_http: 'Telecomando sulla sua rete USB con il firmware originale (non ancora aperto)',
+      remote_network: 'Telecomando su USB; la sua rete USB non risponde ancora',
+    },
+    network: {
+      remote_after_root: 'La rete USB del telecomando arriva una volta aperto',
+      remote_up: 'Il telecomando risponde a {ip}',
+      remote_waiting: 'In attesa della rete USB del telecomando',
+      remote_driver: 'Windows ha bisogno del driver di rete USB del telecomando',
+    },
+    wifi: {
+      rooted: 'L’Hub è già aperto',
+      on_network: 'L’Hub è già in rete',
+      harmony_ng: 'Harmony-NG è già in funzione sull’Hub',
+      settings: 'Impostazioni Wi-Fi',
+      kept: 'L’Hub mantiene il suo Wi-Fi (il passaggio successivo verifica che sia connesso)',
+      set: 'Il passaggio successivo invia le impostazioni di «{ssid}» via USB',
+    },
+    root: {
+      ssh_works: 'L’accesso root via SSH funziona già',
+      rooting: 'Apertura dell’Hub (accesso SSH, backup del firmware originale)',
+      usb_key: 'Installazione della tua chiave SSH via USB',
+      done: 'L’accesso root via SSH funziona a {ip}',
+      remote_rooting: 'Apertura del telecomando (accesso SSH, backup dei suoi file originali)',
+    },
+    backup: {
+      ng3: 'L’Hub non ha più il firmware originale: Harmony-NG è installato',
+      system: 'L’Hub non ha più il firmware originale: usa il sistema Linux 6.18',
+      earlier: 'Fatto in precedenza: {path}',
+      saving: 'Backup di /cache e /data',
+      saved: 'Salvato e verificato: {path}',
+      remote_system: 'Il telecomando usa già il sistema Linux 6.18',
+      remote_saving: 'Backup di /data, /opt/luadraws e /etc del telecomando',
+    },
+    kernel6: {
+      kept: 'L’Hub mantiene il suo sistema Linux 6.18',
+      switching: 'Passaggio al sistema Linux 6.18',
+      updating: 'Aggiornamento del sistema Linux 6.18',
+      unchanged: 'L’Hub ha già questo kernel e questo file system root',
+      done: 'L’Hub usa il sistema Linux 6.18',
+      remote_kept: 'Il telecomando mantiene il suo sistema Linux 6.18',
+      remote_preparing: 'Installazione di ciò che serve al passaggio sul kernel originale',
+      remote_done: 'Il telecomando usa il sistema Linux 6.18',
+    },
+    deploy: {
+      deploying: 'Installazione di Harmony-NG',
+      done: 'Harmony-NG installato',
+    },
+    verify: {
+      checking: 'Verifica dei servizi e dell’interfaccia web',
+      done: 'I servizi funzionano e l’interfaccia web risponde',
+      remote_checking: 'Verifica che l’interfaccia del telecomando sia in funzione',
+      remote_paired:
+        'L’interfaccia del telecomando {version} è in funzione; il telecomando è associato a un Hub',
+      remote_unpaired:
+        'L’interfaccia del telecomando {version} è in funzione; il telecomando non è ancora associato a un Hub',
+    },
+    prompt: {
+      host_key:
+        'La chiave host SSH di {ip} è cambiata (Hub riaperto, ripristinato o sostituito?). Dimenticare la vecchia chiave e fidarsi della nuova?',
+      hub_ip: 'L’indirizzo IP dell’Hub nella tua rete',
+      method: 'Come è collegato l’Hub?',
+      method_usb: 'Cavo USB (Harmony Hub)',
+      method_lan: 'Solo rete (Harmony Pro 2400, o un Hub che l’USB non vede)',
+      wifi_setup: 'Impostare ora il Wi-Fi dell’Hub? (No: è già sulla tua rete a 2,4 GHz)',
+      wifi_ssid: 'Nome della rete Wi-Fi (2,4 GHz)',
+      wifi_ssid_empty: 'Il nome della rete non può essere vuoto. Nome della rete Wi-Fi (2,4 GHz)',
+      wifi_password: 'Password Wi-Fi di «{ssid}»',
+      root_wifi_ssid: 'Nome della rete Wi-Fi (2,4 GHz)',
+      root_wifi_password: 'Password Wi-Fi di «{ssid}»',
+      battery:
+        'L’Hub è alimentato da una fonte a batteria (power bank, portatile)? Un’interruzione di corrente mentre viene scritto il kernel può renderlo inutilizzabile.',
+      battery_stock:
+        'L’Hub è alimentato da una fonte a batteria (power bank, portatile)? Un’interruzione di corrente mentre viene scritto il kernel può renderlo inutilizzabile. Tutto il contenuto di /cache viene cancellato (il sistema Linux 6.18 ne crea uno nuovo; poi l’installazione rimette i file di Harmony-NG).',
+      battery_old_layout:
+        'L’Hub è alimentato da una fonte a batteria (power bank, portatile)? Un’interruzione di corrente mentre viene scritto il kernel può renderlo inutilizzabile. Tutto il contenuto di /cache tranne i flag di avvio viene cancellato (poi l’installazione rimette i file di Harmony-NG).',
+      firmware_update:
+        'Il firmware non è il più recente. Scaricare e installare prima l’ultimo firmware ufficiale ({version})?',
+      icons:
+        '{file} non è stato trovato. Crearlo ora (circa 1350 icone di dispositivi e attività, da un backup di un telecomando su questo computer se c’è, altrimenti dal firmware del telecomando di Logitech)?',
+      fallback_wifi_ssid:
+        'Nome della rete Wi-Fi di riserva (lascialo vuoto per saltare, solo Ethernet)',
+      fallback_wifi_password: 'Password della rete Wi-Fi di riserva (vuota per una rete aperta)',
+      method_update: 'Aggiorna {name} a {address} via rete (Harmony-NG)',
+      method_install: 'Installa su {name} a {address} (firmware originale)',
+      remote_driver:
+        'Installare ora il driver di rete USB del telecomando? Windows chiede i diritti di amministratore.',
+      remote_switch:
+        'Il telecomando si riavvia con il sistema Linux 6.18. Tienilo carico e collegato al cavo USB finché non torna (circa 20 minuti con il backup). Continuare?',
+    },
+    error: {
+      host_key_changed: 'La chiave host SSH di {ip} è cambiata.',
+      unknown_kernel: '{ip} usa il kernel {release}: non è un Harmony Hub.',
+      no_address: 'Non è stato indicato alcun indirizzo dell’Hub.',
+      root_failed:
+        'L’apertura dell’Hub si è interrotta (codice di uscita {status}); vedi il registro di debug.',
+      no_ssh: 'L’Hub è stato aperto, ma root non accede via SSH a {ip}.',
+      no_ssh_usb_key:
+        'La chiave SSH è stata installata via USB, ma root non accede via SSH a {ip}.',
+      usb_network:
+        'L’Hub via USB esegue Harmony-NG, ma SSH non risponde né sulla sua rete USB ({ip}) né via Wi-Fi.',
+      ssh_key: 'Nessuna chiave SSH da installare via USB: {error}',
+      usb_key_failed:
+        'L’Hub non ha accettato nessuna chiave SSH via USB (codice di uscita {status}); vedi il registro di debug.',
+      backup_failed:
+        'Nessun backup verificato del firmware originale: non viene scritto altro sull’Hub.',
+      kernel6_required:
+        'Questo Harmony-NG richiede il sistema Linux 6.18; l’Hub usa il kernel originale.',
+      kernel6_failed:
+        'La scrittura del sistema Linux 6.18 si è interrotta (codice di uscita {status}); vedi il registro di debug.',
+      deploy_missing: 'deploy_hub.py non è stato trovato accanto al programma di installazione.',
+      deploy_failed:
+        'L’installazione di Harmony-NG si è interrotta (codice di uscita {status}); vedi il registro di debug.',
+      verify_ssh:
+        'La connessione SSH a {ip} non è riuscita: non è stato possibile verificare i servizi.',
+      verify_daemon: 'hub_daemon non è in esecuzione sull’Hub.',
+      verify_web: 'L’interfaccia web non risponde su {ip}:{port}.',
+      internal: 'Errore imprevisto: {error}',
+      no_ssh_client: 'Il client OpenSSH non è stato trovato ({missing}).',
+      known_hosts: 'Il file known_hosts di SSH non è utilizzabile: {problem}',
+      cancelled: 'Annullato: non è stato fatto altro.',
+      cancelled_stop: 'Annullato: {stop}.',
+      interrupted: 'Interrotto.',
+      interrupted_stop: 'Interrotto: {stop}.',
+      interrupted_step: 'Interrotto',
+      ng_no_ssh: '{name} a {ip} ha Harmony-NG, ma root non accede via SSH da questo computer.',
+      remote_unknown_kernel:
+        'Il dispositivo a {ip} usa il kernel {release}: non è un telecomando Harmony.',
+      remote_tool_missing: '{tool} non è stato trovato accanto al programma di installazione.',
+      remote_driver: 'La rete USB del telecomando non ha un driver su questo computer.',
+      remote_no_ssh:
+        'Il telecomando risponde via SSH, ma root non accede con la chiave di questo computer.',
+      remote_no_answer: 'La rete USB del telecomando c’è, ma il telecomando non risponde a {ip}.',
+      remote_usb_access: '{details}',
+      remote_none: 'Nessun telecomando trovato su USB.',
+      remote_root_failed:
+        'L’apertura del telecomando si è fermata (stato di uscita {status}); vedi il log di debug.',
+      remote_no_ssh_after_root: 'Il telecomando è stato aperto, ma root non accede via SSH a {ip}.',
+      remote_backup_failed:
+        'Nessun backup verificato del telecomando: non viene scritto altro su di esso.',
+      remote_kernel6_required:
+        'Questo Harmony-NG richiede il sistema Linux 6.18; il telecomando usa il kernel originale.',
+      remote_deploy_failed:
+        'L’installazione di Harmony-NG sul telecomando si è fermata (stato di uscita {status}); vedi il log di debug.',
+      remote_kernel6_failed:
+        'La scrittura del sistema Linux 6.18 sul telecomando si è fermata (stato di uscita {status}); vedi il log di debug.',
+      remote_verify_ssh:
+        'SSH al telecomando non riuscito: non è stato possibile controllare la sua interfaccia.',
+      remote_verify_ui: 'L’interfaccia del telecomando (remote_ui) non è in funzione.',
+      remote_verify_version: 'L’interfaccia del telecomando non è quella di questa versione.',
+      remote_hub_on_usb: 'Su USB c’è un Harmony Hub, non un telecomando.',
+    },
+    hint: {
+      host_key_changed:
+        'Verifica che {ip} sia il tuo Hub, poi avvia di nuovo l’installazione e accetta la nuova chiave.',
+      check_address: 'Verifica l’indirizzo dell’Hub.',
+      enter_address: 'Inserisci l’indirizzo dell’Hub.',
+      root_failed:
+        'Correggi la causa indicata nel registro di debug, poi avvia di nuovo l’installazione.',
+      no_ssh: 'Verifica che {ip} sia l’indirizzo dell’Hub, poi avvia di nuovo l’installazione.',
+      usb_network:
+        'Scollega il cavo USB, ricollegalo e attendi un minuto: questo computer deve configurare una scheda di rete per l’Hub (indirizzo 192.168.7.2). Poi avvia di nuovo l’installazione.',
+      ssh_key: 'Correggi la chiave indicata, poi avvia di nuovo l’installazione.',
+      usb_key_failed:
+        'Se il registro di debug dice che l’Hub ha già una chiave, o l’Hub esegue Harmony-NG 3.x (che non accetta chiavi via USB), copia la chiave con cui l’Hub è stato aperto (i file harmony_owner_ nella cartella .ssh del computer che l’ha aperto) nella cartella .ssh di questo computer, poi avvia di nuovo l’installazione.',
+      backup_failed:
+        'Correggi la causa indicata nel registro di debug, poi avvia di nuovo l’installazione.',
+      kernel6_required: 'Avvia di nuovo l’installazione con il sistema Linux 6.18.',
+      deploy_missing: 'Usa il programma di installazione di un pacchetto di rilascio completo.',
+      verify_ssh: 'Attendi che l’Hub torni disponibile, poi apri l’interfaccia web in un browser.',
+      verify_daemon: 'Controlla /tmp/harmony-init.log sull’Hub.',
+      verify_web:
+        'Attendi un minuto e aprila in un browser; controlla /tmp/harmony-init.log sull’Hub.',
+      kernel_write:
+        'Leggi le ultime righe del registro di debug: se dicono che la scrittura del kernel non è riuscita, non riavviare l’Hub e avvia subito di nuovo l’installazione.',
+      resume: 'Avvia di nuovo l’installazione: verifica l’Hub e salta i passaggi già fatti.',
+      run_again: 'Avvia di nuovo l’installazione.',
+      no_ssh_client:
+        'Installa il client OpenSSH (Windows: Impostazioni > Funzionalità facoltative > Client OpenSSH), poi avvia di nuovo l’installazione.',
+      known_hosts: 'Correggi il proprietario del file indicato.',
+      ng_no_ssh:
+        'Avvia l’installazione sul computer che ha installato Harmony-NG su questo Hub: ha la chiave SSH dell’Hub. Se l’Hub si è appena riavviato, attendi un minuto e riprova.',
+      remote_kernel_write:
+        'Leggi le ultime righe del log di debug: se dicono che la scrittura del kernel non è riuscita, non riavviare il telecomando e riesegui subito l’installazione.',
+      remote_resume:
+        'Riesegui l’installazione: controlla il telecomando e salta i passaggi già fatti.',
+      remote_driver:
+        'Installa il driver (Windows chiede i diritti di amministratore), poi riesegui l’installazione.',
+      remote_no_ssh:
+        'Esegui l’installazione sul computer che ha aperto questo telecomando: ha la sua chiave SSH.',
+      remote_no_answer:
+        'Riavvia il telecomando con il cavo USB collegato (un telecomando configurato con una versione precedente potrebbe non dare un indirizzo a questo computer fino ad allora), poi riesegui l’installazione.',
+      remote_no_answer_windows:
+        'Riavvia il telecomando con il cavo USB collegato (un telecomando configurato con una versione precedente potrebbe non dare un indirizzo a questo computer fino ad allora), poi riesegui l’installazione. Se continua a non rispondere, reinstalla il driver di rete USB del telecomando (tools/setup_remote_driver.ps1, come amministratore): dà un indirizzo all’adattatore.',
+      remote_usb_access:
+        'Dai a questo computer l’accesso al telecomando (su Linux, la regola udev della guida del telecomando), poi riesegui l’installazione.',
+      remote_plug:
+        'Collega il telecomando con un cavo USB dati alla porta in basso (non alla base di ricarica), accendilo, poi riesegui l’installazione.',
+      remote_restart:
+        'Riavvia il telecomando con il cavo USB collegato, poi riesegui l’installazione.',
+      remote_hub_on_usb:
+        'Scollega il cavo USB dell’Hub, collega il telecomando con un cavo USB dati alla porta in basso, poi riesegui l’installazione.',
+    },
+    stop: {
+      killed: '{tool} è stato terminato a metà del suo passaggio',
+      killed_restarted:
+        '{tool} è stato terminato a metà del suo passaggio; i servizi dell’Hub sono stati riavviati',
+      killed_not_restarted:
+        '{tool} è stato terminato a metà del suo passaggio; non è stato possibile riavviare i servizi dell’Hub: esegui /data/harmony/init.sh start su {ip}',
+      ended: '{tool} è stato fermato a metà del suo passaggio e lo ha concluso',
+      timeout:
+        '{tool} non ha concluso il suo passaggio entro {seconds} s ed è stato terminato: l’Hub potrebbe essere installato a metà',
+      killed_half:
+        '{tool} è stato terminato a metà del suo passaggio: l’Hub potrebbe essere installato a metà',
+      remote_timeout:
+        '{tool} non ha finito il suo passaggio entro {seconds} s ed è stato terminato: il telecomando potrebbe essere installato a metà',
+      remote_killed_half:
+        '{tool} è stato terminato a metà del suo passaggio: il telecomando potrebbe essere installato a metà',
+    },
   },
 };
 

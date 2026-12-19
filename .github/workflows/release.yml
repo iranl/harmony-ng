@@ -34,6 +34,11 @@ on:
         required: false
         default: false
         type: boolean
+      crossing:
+        description: 'Hubs on the v4 platform (the 4.0.0 betas) also get this release online (VERSION_TIME64 on ota4 or ota-beta). Off: VERSION_TIME64 is removed and they move with the release bundle. Chosen per release: a later release without it withdraws the crossing again. Hubs on v4-time64 install it online either way'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -476,17 +481,14 @@ jobs:
           name: android-apks
           path: build/output/apk/
 
-  publish-release:
-    name: Package and Publish GitHub Release
+  package-release:
+    name: Package Release Bundles
     needs: [prepare-version, build-webui, build-remote, build-hub, build-kernel6, build-android]
     runs-on: ubuntu-latest
-    environment: release
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Fetch git tags
-        run: git fetch --tags --force
       - name: Download all build artifacts
         uses: actions/download-artifact@v8
         with:
@@ -513,7 +515,7 @@ jobs:
               mkdir -p staging_hub/tools/bin
               cp -f artifacts/stock-tools/* staging_hub/tools/bin/
             fi
-            cp -f tools/install_hub.py tools/root_hub_usb.py tools/root_hub_lan.py tools/set_wifi_usb.py tools/harmony_hid.py tools/harmony_firmware.py tools/migrate_hub_configs.py tools/backup_hub.py tools/restore_stock.py tools/factory_reset.py tools/ssh_hostkeys.py tools/backup_location.py tools/icon_pack.py tools/install_kernel6.py tools/rollback_kernel6.py tools/uboot_mm_load.py staging_hub/tools/
+            cp -f tools/install_hub.py tools/install_core.py tools/hub_discovery.py tools/root_hub_usb.py tools/root_hub_lan.py tools/set_wifi_usb.py tools/harmony_hid.py tools/harmony_firmware.py tools/migrate_hub_configs.py tools/backup_hub.py tools/restore_stock.py tools/factory_reset.py tools/ssh_hostkeys.py tools/backup_location.py tools/icon_pack.py tools/install_kernel6.py tools/rollback_kernel6.py tools/uboot_mm_load.py staging_hub/tools/
             # the Linux 6.18 system for tools/install_kernel6.py (bundle layout: kernel6/)
             if [ -d artifacts/kernel6-images ]; then
               mkdir -p staging_hub/kernel6
@@ -551,13 +553,21 @@ jobs:
                    staging_remote/bin/shared 2>/dev/null || true
             cp -f remote/rcS.local remote/init.sh remote/remote_watchdog.sh remote/safe_reboot.sh remote/factory_reset.sh staging_remote/
             cp -f remote/deploy_remote.py staging_remote/
+            # the release's version, which tools/install_remote.py reports for remote_ui
+            printf '%s\n' "$VERSION" > staging_remote/VERSION
             cp -f tools/harmony_hid.py tools/harmony_firmware.py tools/usb_state.py tools/setup_remote_driver.ps1 tools/factory_reset.py tools/ssh_hostkeys.py tools/backup_location.py remote/setup_remote.py staging_remote/tools/
             cp -rf drivers/windows/rndis/* staging_remote/drivers/windows/rndis/
-            # the Linux 6.18 system (experimental) for tools/install_remote_kernel6.py (bundle layout: kernel6/, bin/)
+            # the Linux 6.18 system (experimental) for tools/install_remote_kernel6.py (bundle layout: kernel6/, bin/),
+            # and tools/install_remote.py, which runs the three remote tools in one command
             if [ -d artifacts/kernel6-remote-images ]; then
               mkdir -p staging_remote/kernel6
               cp -rf artifacts/kernel6-remote-images/* staging_remote/kernel6/
-              cp -f tools/install_kernel6.py tools/install_remote_kernel6.py tools/rollback_remote_kernel6.py staging_remote/tools/
+              cp -f tools/install_kernel6.py tools/install_remote_kernel6.py tools/rollback_remote_kernel6.py tools/install_remote.py tools/install_core.py staging_remote/tools/
+            else
+              # without the 6.18 images the remote bundle installs nothing, and the installer app's
+              # remote screen (install_remote.py) would have no script: no release like that
+              echo "::error::artifacts/kernel6-remote-images is missing: the remote bundle needs the Linux 6.18 system"
+              exit 1
             fi
             # the udev rule for USB access on Linux (docs/FIRST_INSTALL_HUB.md)
             mkdir -p staging_remote/tools/udev
@@ -587,16 +597,76 @@ jobs:
           if [ -d artifacts/android-apks ]; then
             cp -f artifacts/android-apks/*.apk "${RELEASE_DIR}/"
           fi
-          
-          # 5. Generate SHA256 checksums
-          cd "${RELEASE_DIR}"
+
+          # 5. The payload of the portable installer (installer-app.yml, scripts/package_installer.py):
+          # the Hub bundle as is, with the remote bundle in remote/, so that tools/install_hub.py
+          # and remote/deploy_remote.py find their files as in the two bundles
+          if [ -d staging_hub ] && [ -d staging_remote ]; then
+            mkdir -p staging_installer
+            cp -a staging_hub/. staging_installer/
+            cp -a staging_remote staging_installer/remote
+            tar -cf installer-payload.tar -C staging_installer .
+          fi
+          ls -lh "${RELEASE_DIR}"
+      - name: Archive the Release Bundles
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: release_assets/
+          if-no-files-found: error
+      - name: Archive the Installer Payload
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-payload
+          path: installer-payload.tar
+          if-no-files-found: error
+
+  # The portable installer, one archive per system: the app, a Python of its own and the payload
+  build-installer:
+    name: Build the Installer App
+    needs: [prepare-version, package-release]
+    uses: ./.github/workflows/installer-app.yml
+    with:
+      version: ${{ needs.prepare-version.outputs.version }}
+      payload-artifact: installer-payload
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare-version, package-release, build-installer]
+    # The Hub's release and OTA update do not wait on the desktop app: when the installer build
+    # fails on a system (or a download it pins times out), that archive is left out
+    if: ${{ !cancelled() && needs.package-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Fetch git tags
+        run: git fetch --tags --force
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts/
+      - name: Collect Release Assets
+        run: |
+          mkdir -p release_assets
+          cp -f artifacts/release-assets/* release_assets/
+          shopt -s nullglob
+          archives=(artifacts/installer-*/harmony-ng-installer-*)
+          if [ "${#archives[@]}" -gt 0 ]; then cp -f "${archives[@]}" release_assets/; fi
+          if [ "${{ needs.build-installer.result }}" != success ]; then
+            echo "::warning::the installer app was not built for every system: ${#archives[@]} archives in this release"
+          fi
+          cd release_assets
           sha256sum * > sha256sums.txt
           cat sha256sums.txt
           ls -lh
       - name: Generate Release Notes
         run: |
           VERSION="${{ needs.prepare-version.outputs.version }}"
-          python scripts/generate_release_notes.py --version "$VERSION" --output release_notes.md
+          # the Install block lists the installer archives that are there
+          python scripts/generate_release_notes.py --version "$VERSION" --assets release_assets --output release_notes.md
           cat release_notes.md
 
       # The release first: Hubs are never offered a release that has no page (a draft has none
@@ -640,8 +710,10 @@ jobs:
           cp -f artifacts/kernel6-images/kbuild-id build/output/kernel6/
           # v4 (Linux 6.18) releases go to ota4 and point v3 Hubs at them (VERSION_V4 on ota); v4
           # pre-releases and drafts go to ota-beta, without the pointer. A v4-time64 build goes to
-          # ota4-time64 or ota-beta-time64 and writes VERSION_TIME64 onto ota4 or ota-beta (v4 Hubs
-          # cross from there): publish_ota.py picks the branch by the build's platform. Never ota
+          # ota4-time64 or ota-beta-time64, and a full one also writes VERSION_V4 onto ota. With the
+          # crossing input it writes VERSION_TIME64 onto ota4 or ota-beta (v4 Hubs cross from
+          # there); without it that pointer is removed, and the staging keeps the choice for
+          # release-promote.yml. publish_ota.py picks the branch by the build's platform. Never ota
           # itself from this tree (prepare-version refuses a 3.x version already)
           case "${VERSION#v}" in
             [4-9].*|[1-9][0-9]*.*) ;;
@@ -656,6 +728,7 @@ jobs:
           fi
           EXTRA=""
           [ "${{ github.event.inputs.install_tool_only }}" = "true" ] && EXTRA="--install-tool-only"
+          [ "${{ github.event.inputs.crossing }}" = "true" ] && EXTRA="$EXTRA --crossing"
           python scripts/publish_ota.py --version "$VERSION" --require-signature --channel "$CHANNEL" $EXTRA \
             --staging-tarball "release_assets/ota-staging-v${VERSION}.tar.gz" \
             --push --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" $POINTER

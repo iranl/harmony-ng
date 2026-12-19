@@ -1,4 +1,5 @@
 #include "hub_info.h"
+#include "platform.h"
 #include "mfg_id.h"
 #include "hub_network_util.h"
 #include "harmony_version.h"
@@ -46,14 +47,23 @@ static const char *const k_capabilities[] = {
     "device_power",
     "activity_keys", /* POST /api/activity-key, GET /api/activity-keys, activity_key (API.md 4.12) */
     "favorites",     /* GET /api/favorites, POST /api/favorite, favorite (4.13) */
-    /* "ha_bridge" (API.md 12): not yet, although the commands of 12.4 are in (discussion #461):
-     * it goes here once the remote capability filter (12.3) and the bindings' values are in */
+    /* API.md 12.1 to 12.6: the bridge, the catalog, the exported devices, the commands with the
+     * bindings' fixed values, the state and the bridge status. Announced per discussion #461; the
+     * remote capability filter (12.3 "Remotes") follows in step 2, and until then the remotes get
+     * no HomeAssistant devices in their lists. */
+    "ha_bridge",
     NULL
 };
 
 static int mac_fallback(char *out, size_t out_len) {
-    char ip[32] = {0}, mask[32] = {0}, mac[32] = {0};
-    net_get_iface_ip_mask_mac("ath0", ip, sizeof(ip), mask, sizeof(mask), mac, sizeof(mac));
+    char ip[32] = {0}, mask[32] = {0}, mac[32] = {0}, ifname[32];
+    net_get_iface_ip_mask_mac(platform_wifi_iface(ifname, sizeof(ifname)), ip, sizeof(ip), mask, sizeof(mask),
+                              mac, sizeof(mac));
+    if (PLATFORM_OS_MANAGED && !mac[0]) {
+        /* a system without Wi-Fi: the interface of the default route */
+        char gw[64], dmask[64], dif[32];
+        net_get_network_details(dif, sizeof(dif), gw, sizeof(gw), dmask, sizeof(dmask), mac, sizeof(mac));
+    }
     size_t n = 0;
     for (const char *p = mac; *p && n + 1 < out_len; p++) {
         if (isxdigit((unsigned char)*p)) out[n++] = (char)tolower((unsigned char)*p);
@@ -79,10 +89,11 @@ void hub_info_init(const char *mfg_path) {
     }
     g_hub_id_fallback = 1;
     if (mac_fallback(g_hub_id, sizeof(g_hub_id)) == 0) {
-        fprintf(stderr, "[!] No unit id in the mfg partition: hub_id falls back to the ath0 MAC %s\n", g_hub_id);
+        fprintf(stderr, "[!] No unit id in the mfg partition: hub_id falls back to the %s MAC %s\n",
+                PLATFORM_OS_MANAGED ? "network adapter's" : "ath0", g_hub_id);
     } else {
         snprintf(g_hub_id, sizeof(g_hub_id), "unknown");
-        fprintf(stderr, "[!] No unit id in the mfg partition and no ath0 MAC: hub_id is \"unknown\"\n");
+        fprintf(stderr, "[!] No unit id in the mfg partition and no Wi-Fi MAC: hub_id is \"unknown\"\n");
     }
 }
 

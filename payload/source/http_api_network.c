@@ -1,4 +1,5 @@
 #include "http_api_network.h"
+#include "platform.h"
 #include "hub_network_util.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -388,8 +389,9 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             net_get_iface_ip_mask_mac(eth_if, eth_ip, sizeof(eth_ip), eth_mask, sizeof(eth_mask), eth_mac, sizeof(eth_mac));
         }
 
-        char wifi_ip[32] = {0}, wifi_mask[32] = {0}, wifi_mac[32] = {0}, wifi_ssid[64] = {0};
-        net_get_iface_ip_mask_mac("ath0", wifi_ip, sizeof(wifi_ip), wifi_mask, sizeof(wifi_mask), wifi_mac, sizeof(wifi_mac));
+        char wifi_ip[32] = {0}, wifi_mask[32] = {0}, wifi_mac[32] = {0}, wifi_ssid[64] = {0}, wifi_if[32];
+        platform_wifi_iface(wifi_if, sizeof(wifi_if));
+        net_get_iface_ip_mask_mac(wifi_if, wifi_ip, sizeof(wifi_ip), wifi_mask, sizeof(wifi_mask), wifi_mac, sizeof(wifi_mac));
         int wifi_connected = (wifi_ip[0] != '\0');
         if (wifi_connected) {
             net_get_wifi_ssid(wifi_ssid, sizeof(wifi_ssid));
@@ -399,7 +401,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         char mask_dummy[64] = "", mac_dummy[64] = "";
         net_get_network_details(default_iface, sizeof(default_iface), gw, sizeof(gw), mask_dummy, sizeof(mask_dummy), mac_dummy, sizeof(mac_dummy));
 
-        const char *active_if = default_iface[0] ? default_iface : (eth_carrier && eth_ip[0] ? eth_if : "ath0");
+        const char *active_if = default_iface[0] ? default_iface : (eth_carrier && eth_ip[0] ? eth_if : wifi_if);
         cJSON_AddStringToObject(st, "active_interface", active_if);
 
         const char *conn_type = "Disconnected";
@@ -443,7 +445,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_AddStringToObject(st, "eth_mac", eth_mac);
 
         cJSON_AddBoolToObject(st, "wifi_connected", wifi_connected);
-        cJSON_AddStringToObject(st, "wifi_interface", "ath0");
+        cJSON_AddStringToObject(st, "wifi_interface", wifi_if);
         cJSON_AddStringToObject(st, "wifi_ip", wifi_ip);
         cJSON_AddStringToObject(st, "wifi_mask", wifi_mask);
         cJSON_AddStringToObject(st, "wifi_mac", wifi_mac);

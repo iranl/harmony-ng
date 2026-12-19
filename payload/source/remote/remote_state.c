@@ -291,6 +291,20 @@ bool has_configured_activities(void) {
     return false;
 }
 
+static char tile_activity[sizeof(g_active_activity_id)];
+
+bool power_tile_pending(uint64_t now) {
+    return g_confirm_pending_rf_code == CONFIRM_TILE_OFF &&
+           now < g_confirm_pending_rf_deadline_ms &&
+           !strcmp(tile_activity, g_active_activity_id);
+}
+
+void power_tile_arm(uint64_t deadline) {
+    snprintf(tile_activity, sizeof(tile_activity), "%s", g_active_activity_id);
+    g_confirm_pending_rf_code = CONFIRM_TILE_OFF;
+    g_confirm_pending_rf_deadline_ms = deadline;
+}
+
 bool remote_activity_running(void) {
     return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
 }

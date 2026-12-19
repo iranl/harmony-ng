@@ -1,23 +1,30 @@
-//! The graphical Hub installer: a window over `install_hub.py --json`.
+//! The graphical installer: a window over `install_hub.py --json`, and `install_remote.py --json`
+//! for the screen remotes.
 //!
-//! The app is a thin shell: [`locate`] finds the script and Python, [`runner`] runs it and reads
-//! its events ([`contract`]), and the commands below hand them to the UI through a channel.
+//! The app is a thin shell: [`locate`] finds the scripts and Python, [`runner`] runs them and reads
+//! their events ([`contract`]), and the commands below hand them to the UI through a channel.
 
+pub mod bundle_copy;
 pub mod contract;
 pub mod locate;
 pub mod runner;
 pub mod session;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
-use contract::{Reply, ReplyError};
-use locate::{find_python, find_script, AppImage, PythonError, SCRIPT_ENV};
-use runner::{Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode};
+use contract::{HubEvent, Reply, ReplyError};
+use locate::{
+    bundle_root, bundled_python, find_python, remote_script, script_beside_app, PythonError,
+};
+use runner::{
+    Installer, Launch, Output, ProcessInstaller, Run, StartOptions, StopMode, DISCOVER_TIMEOUT,
+    USB_STATE_TIMEOUT,
+};
 
 /// What the start screen needs to know.
 #[derive(Debug, Serialize)]
@@ -31,9 +38,31 @@ pub struct Setup {
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum PythonStatus {
-    Found { version: String },
+    /// `bundled`: the archive's own, which the start screen does not list as something to have.
+    Found {
+        version: String,
+        bundled: bool,
+    },
     Missing,
-    TooOld { version: String },
+    TooOld {
+        version: String,
+    },
+}
+
+impl PythonStatus {
+    /// What [`find_python`] found for `bundle`.
+    fn of(found: Result<locate::Python, PythonError>, bundle: Option<&Path>) -> Self {
+        match found {
+            Ok(python) => PythonStatus::Found {
+                version: version_text(python.version),
+                bundled: bundle.is_some_and(|bundle| python.program == bundled_python(bundle)),
+            },
+            Err(PythonError::Missing) => PythonStatus::Missing,
+            Err(PythonError::TooOld(version)) => PythonStatus::TooOld {
+                version: version_text(version),
+            },
+        }
+    }
 }
 
 /// A command's failure, with a code the UI translates.
@@ -100,42 +129,50 @@ impl AppState {
     }
 }
 
-/// The one place that picks what installs: swap it for hng-core when it can.
-fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installer>, CommandError> {
+/// The Python that runs `script`, which must be a file.
+fn python_for(script: &Path) -> Result<locate::Python, CommandError> {
     if !script.is_file() {
         return Err(CommandError::ScriptMissing {
             path: script.display().to_string(),
         });
     }
-    let python = find_python()?;
+    Ok(find_python(bundle_root(script))?)
+}
+
+/// The one place that picks what installs: swap it for hng-core when it can. `script` is the
+/// install_hub.py the window runs; a remote is installed by the install_remote.py of its bundle,
+/// with the same Python.
+fn installer(script: PathBuf, options: &StartOptions) -> Result<Box<dyn Installer>, CommandError> {
+    let python = python_for(&script)?;
+    let bundle = bundle_root(&script).map(Path::to_path_buf);
+    let script = match options {
+        StartOptions::Hub { .. } => script,
+        StartOptions::Remote => remote_beside(&script, bundle.as_deref())?,
+    };
     Ok(Box::new(ProcessInstaller::new(Launch::python(
-        &python, &script, options,
+        &python,
+        &script,
+        bundle.as_deref(),
+        options,
     ))))
+}
+
+/// The install_remote.py of `bundle`, the bundle of the install_hub.py `script`.
+fn remote_beside(script: &Path, bundle: Option<&Path>) -> Result<PathBuf, CommandError> {
+    bundle
+        .ok_or_else(|| script.to_path_buf())
+        .and_then(remote_script)
+        .map_err(|path| CommandError::ScriptMissing {
+            path: path.display().to_string(),
+        })
 }
 
 // The Python lookup starts processes: off the main thread, as `start` and `quit`.
 #[tauri::command(async)]
 fn setup() -> Setup {
-    let script = std::env::var_os(SCRIPT_ENV).map(PathBuf::from).or_else(|| {
-        let file = std::env::var_os("APPIMAGE").map(PathBuf::from);
-        let mount = std::env::var_os("APPDIR").map(PathBuf::from);
-        let appimage = file
-            .as_deref()
-            .zip(mount.as_deref())
-            .map(|(file, mount)| AppImage { file, mount });
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| find_script(&exe, appimage))
-    });
-    let python = match find_python() {
-        Ok(python) => PythonStatus::Found {
-            version: version_text(python.version),
-        },
-        Err(PythonError::Missing) => PythonStatus::Missing,
-        Err(PythonError::TooOld(version)) => PythonStatus::TooOld {
-            version: version_text(version),
-        },
-    };
+    let script = script_beside_app();
+    let bundle = script.as_deref().and_then(bundle_root);
+    let python = PythonStatus::of(find_python(bundle), bundle);
     Setup {
         script,
         python,
@@ -165,6 +202,30 @@ fn start(
         })?;
     *current = Some(Arc::from(run));
     Ok(())
+}
+
+/// The Hubs on the network (`install_hub.py --discover`): read-only, and apart from the run, so it
+/// never makes a start busy.
+#[tauri::command(async)]
+fn discover(script: PathBuf) -> Result<Vec<HubEvent>, CommandError> {
+    let launch = Launch::discover(&python_for(&script)?, &script);
+    runner::discover(&launch, DISCOVER_TIMEOUT).map_err(|error| CommandError::Spawn {
+        detail: error.to_string(),
+    })
+}
+
+/// Whether a Harmony Hub is on USB (`install_remote.py --usb-state` of the bundle of `script`): the
+/// cable screen then says to unplug it. Read-only, apart from the run.
+#[tauri::command(async)]
+fn usb_state(script: PathBuf) -> Result<bool, CommandError> {
+    let python = python_for(&script)?;
+    let bundle = bundle_root(&script);
+    let launch = Launch::usb_state(&python, &remote_beside(&script, bundle)?, bundle);
+    runner::usb_state(&launch, USB_STATE_TIMEOUT)
+        .map(|usb| usb.is_some_and(|usb| usb.hub))
+        .map_err(|error| CommandError::Spawn {
+            detail: error.to_string(),
+        })
 }
 
 #[tauri::command]
@@ -250,7 +311,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            setup, start, answer, cancel, export_log, quit
+            setup, start, discover, usb_state, answer, cancel, export_log, quit
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -299,6 +360,33 @@ mod tests {
         fn log(&self) -> Vec<String> {
             vec!["line".into()]
         }
+    }
+
+    #[test]
+    fn says_whether_the_python_is_the_bundles() {
+        let bundle = Path::new("/b");
+        let python = |program: PathBuf| {
+            Ok(locate::Python {
+                program,
+                args: Vec::new(),
+                version: (3, 13),
+            })
+        };
+        let status = |found| serde_json::to_value(PythonStatus::of(found, Some(bundle))).unwrap();
+        assert_eq!(
+            status(python(bundled_python(bundle))),
+            serde_json::json!({ "status": "found", "version": "3.13", "bundled": true })
+        );
+        assert_eq!(
+            status(python(PathBuf::from("/usr/bin/python3")))["bundled"],
+            false
+        );
+        let unbundled = PythonStatus::of(python(bundled_python(bundle)), None);
+        assert_eq!(serde_json::to_value(unbundled).unwrap()["bundled"], false);
+        assert_eq!(
+            status(Err(PythonError::TooOld((3, 12)))),
+            serde_json::json!({ "status": "too_old", "version": "3.12" })
+        );
     }
 
     #[test]

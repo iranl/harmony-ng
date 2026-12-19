@@ -10,6 +10,8 @@
   import type { Install } from '../lib/install.svelte';
   import { actionErrorText } from '../lib/messages';
   import KnownHub from './KnownHub.svelte';
+  import NetworkHubs from './NetworkHubs.svelte';
+  import StoppedRun from './StoppedRun.svelte';
 
   interface Props {
     install: Install;
@@ -18,22 +20,14 @@
   let { install }: Props = $props();
 
   const python = $derived(install.setup?.python);
-  const needsId = $props.id();
+  const usbId = $props.id();
+  const remoteId = `${usbId}-remote`;
 </script>
 
 <ScreenTitle title={ti('start.title')} />
 <p class="intro">{ti('start.intro')}</p>
 
-{#if install.stopped}
-  <!-- What the installer said when it stopped: its hint can say not to restart the Hub. -->
-  {#if install.stopReason}
-    <Banner tone="warning" message={install.stopReason.message} />
-    {#if install.stopReason.hint}
-      <p class="hint">{install.stopReason.hint}</p>
-    {/if}
-  {/if}
-  <Banner message={ti('start.stopped')} />
-{/if}
+<StoppedRun {install} message={ti('start.stopped')} />
 <KnownHub {install} />
 {#if install.startError}
   <Banner tone="error" message={actionErrorText(install.startError)} />
@@ -43,13 +37,16 @@
 {:else if python?.status === 'too_old'}
   <Banner tone="error" message={ti('start.python_too_old', { version: python.version })} />
 {/if}
+<NetworkHubs {install} />
 
-<SectionLabel id={needsId} label={ti('start.needs')} />
-<ListGroup labelledby={needsId}>
+<!-- Home: what to install. The Hubs on the network first, each with its way in. -->
+<SectionLabel id={usbId} label={ti('start.usb')} />
+<ListGroup labelledby={usbId}>
   <ListRow title={ti('start.need_link')} />
   <ListRow title={ti('start.need_wifi')} />
   <ListRow title={ti('start.need_power')} />
-  {#if python?.status === 'found'}
+  <!-- The archive's own Python is nothing to have on the computer -->
+  {#if python?.status === 'found' && !python.bundled}
     <ListRow title={ti('start.python', { version: python.version })} />
   {/if}
 </ListGroup>
@@ -59,6 +56,28 @@
   description={ti('start.fresh_hint')}
   bind:checked={install.startFresh}
 />
+<div class="actions">
+  <Button
+    size="large"
+    disabled={!install.canStart}
+    loading={install.starting}
+    onclick={() => void install.start()}
+  >
+    {ti('start.begin')}
+  </Button>
+</div>
+
+<!-- A remote, also for a Hub installed before. -->
+<SectionLabel id={remoteId} label={ti('start.remote')} />
+<ListGroup labelledby={remoteId}>
+  <ListRow title={ti('start.remote_hint')}>
+    {#snippet trailing()}
+      <Button variant="outlined" size="small" onclick={() => void install.showRemote()}>
+        {ti('remote.open')}
+      </Button>
+    {/snippet}
+  </ListRow>
+</ListGroup>
 
 {#if install.setup}
   {#if install.script}
@@ -75,21 +94,13 @@
   {/if}
 {/if}
 
-<div class="actions">
-  {#if install.script}
+{#if install.script}
+  <div class="actions">
     <Button variant="text" onclick={() => void install.chooseScript()}>
       {ti('start.choose_script')}
     </Button>
-  {/if}
-  <Button
-    size="large"
-    disabled={!install.canStart}
-    loading={install.starting}
-    onclick={() => void install.start()}
-  >
-    {ti('start.begin')}
-  </Button>
-</div>
+  </div>
+{/if}
 
 <style>
   .intro {
@@ -99,7 +110,6 @@
     line-height: 1.5;
   }
 
-  .hint,
   .picked {
     margin: 0;
     font-size: var(--size-body);

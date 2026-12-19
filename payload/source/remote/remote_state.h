@@ -128,12 +128,13 @@ typedef struct {
     char icon_path[128];
 } activity_item_t;
 
-#define MAX_ACTIVITIES 16
-#define MAX_RF_ACTIVITIES 16
+#define MAX_ACTIVITIES    RF_MAX_ACTIVITIES
+#define MAX_RF_ACTIVITIES RF_MAX_ACTIVITIES
 #define MAX_RF_DEVICES    RF_MAX_DEVICES
 #define MAX_RF_BUTTONS    RF_BUTTON_LIST_MAX   /* rf_proto.h: the most a push can carry */
 #define MAX_RF_STEPS      64
-#define MAX_ACT_TRIGGERS  16
+/* PwrOff, the Hub's start/stop and Help keys (RF_BUTTON_TRIGGERS_MAX, 15), then its Sleep Timer keys */
+#define MAX_ACT_TRIGGERS  (1 + 15 + RF_SLEEP_TRIGGERS_MAX)
 #define MAX_CONFIRM_KEYS  RF_CONFIRM_KEYS_MAX /* rf_proto.h: the Hub sends no more */
 
 typedef struct {
@@ -354,6 +355,10 @@ extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
 extern int g_confirm_pending_idx;
 extern uint64_t g_confirm_pending_deadline_ms;
+/* Outside the RF code space so OK cannot resolve this as a physical key. */
+enum { CONFIRM_TILE_OFF = -1 };
+bool power_tile_pending(uint64_t now);
+void power_tile_arm(uint64_t deadline);
 extern int g_confirm_pending_rf_code;
 extern uint64_t g_confirm_pending_rf_deadline_ms;
 extern uint8_t g_confirm_pending_btn_ctype;

@@ -172,7 +172,7 @@ def main() -> None:
     ap.add_argument("--remove-files", action="store_true", help="remove /kernel6 once the stock system is back")
     ap.add_argument("--key", "-k", help="SSH private key for root (default: SSH_KEY, ~/.ssh/harmony_owner_*)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask")
-    ssh_hostkeys.add_reset_option(ap, "the remote")
+    ssh_hostkeys.add_reset_option(ap, "the remote", DEFAULT_HOST)
     backup_location.add_option(ap)
     a = ap.parse_args()
     backup_location.use_option(a.backup_dir)

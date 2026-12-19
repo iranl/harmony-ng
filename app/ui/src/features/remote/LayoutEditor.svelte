@@ -8,6 +8,7 @@
   import ListRow from '../../lib/components/ListRow.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
   import SaveBar from '../../lib/components/SaveBar.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import {
     appSnackbar,
     showFailure,
@@ -27,12 +28,22 @@
   } from '../../lib/services/remote-layouts';
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
-  import type { KeyBindings } from './keys';
-  import { defaultOnScreenKeys, onScreenSlots } from './layout';
+  import { roleLabel, type KeyBindings, type KeyRole } from './keys';
   import {
+    defaultOnScreenKeys,
+    EDITABLE_KEYS,
+    onScreenSlots,
+    sameCommand,
+    savedKey,
+    savedKeypadKeys,
+  } from './layout';
+  import {
+    asKey,
     editableGrid,
+    keyCell,
     moved,
     withButton,
+    withKey,
     withoutButton,
     type DefaultLayout,
     type Grid,
@@ -43,7 +54,9 @@
    * The on-screen buttons editor of a remote (docs/UI_INVENTORY.md 3.07 to 3.13, UI_DESIGN 7.3):
    * add, change, move and clear the buttons of an activity's or a device's layout, then save it to
    * the Hub, take the Hub's back, or start again from the default. The layout stays the legacy
-   * grid: the keys the keypad already has keep their place in it, unlisted, for the legacy remote.
+   * grid: the keys the keypad already has keep their place in it for the legacy remote. Where the
+   * layout is the whole remote (`fallback.keypadCell`), each of those keys can be given another
+   * command in its slot, or its default back (UI_INVENTORY 3.07, 3.08).
    */
   interface Props {
     scope: 'activity' | 'device';
@@ -52,8 +65,13 @@
     devices: readonly Device[];
     /** Every device of the Hub. */
     inventory: readonly Device[];
-    /** The keys of the keypad and More keys: a button that sends one of them is not listed. */
+    /**
+     * The keys of the keypad and More keys before the layout's own: a button that sends one of
+     * them is not listed.
+     */
     bindings: KeyBindings;
+    /** Those of `bindings` that the remotes' maps give (the Buttons step), to say where each is from. */
+    mapped?: KeyBindings;
     /** The split layout: Playback has Replay and Skip, so they are not listed (kept in the grid). */
     split?: boolean;
     fallback: DefaultLayout;
@@ -70,6 +88,7 @@
     devices,
     inventory,
     bindings,
+    mapped = {},
     split = false,
     fallback,
     http = appHubHttp,
@@ -78,6 +97,7 @@
     onclose,
   }: Props = $props();
 
+  const uid = $props.id();
   const morePaths = phosphorPaths(moreIcon);
   const key = $derived(layoutKey(scope, id));
 
@@ -90,16 +110,21 @@
   let dropped = $state(0);
   let loadError = $state<string | null>(null);
   let saving = $state(false);
-  let editing = $state<{ slot: number | null; opened: LayoutButton | null } | null>(null);
+  /** The button being edited, in its slot (null for a new one), or a key (`role`) in its slot. */
+  let editing = $state<
+    | { slot: number | null; opened: LayoutButton | null; role?: undefined }
+    | { slot: number; opened: LayoutButton; role: KeyRole }
+    | null
+  >(null);
   let confirmingClose = $state(false);
 
-  const slots = $derived(
-    draft
-      ? onScreenSlots(draft, inventory, bindings, { split, keypadCell: fallback.keypadCell })
-      : [],
-  );
+  const keypadCell = $derived(fallback.keypadCell);
+  /** The keys the draft changes, which come before the others (docs/UI_DESIGN.md 7.3). */
+  const saved = $derived(draft && keypadCell ? savedKeypadKeys(draft, inventory, keypadCell) : {});
+  const keys = $derived<KeyBindings>({ ...bindings, ...saved });
+  const slots = $derived(draft ? onScreenSlots(draft, inventory, keys, { split, keypadCell }) : []);
   /** What More keys shows when no button is listed. */
-  const defaults = $derived(defaultOnScreenKeys(bindings, split).map((key) => key.label));
+  const defaults = $derived(defaultOnScreenKeys(keys, split).map((key) => key.label));
   const full = $derived(draft !== null && !draft.includes(null));
   // A grid cleaned on reading is saved clean, even when nothing else changed.
   const dirty = $derived(
@@ -179,6 +204,62 @@
     if (draft && editing) draft = withButton(draft, editing.slot, button) ?? draft;
     editing = null;
   }
+
+  /** Where a key's command comes from, in the order the remote looks (section 7.3). */
+  function keySource(role: KeyRole): string {
+    if (saved[role]) return t('remote_edit.key_saved');
+    return t(mapped[role] ? 'remote_edit.key_buttons_step' : 'remote_edit.key_found');
+  }
+
+  /**
+   * What a key's row says it sends: device, command, and the caption it shows in place of its
+   * name when that is not the command's name, said already.
+   */
+  function keySends(role: KeyRole): string {
+    const binding = keys[role];
+    if (!binding) return t('remote_edit.key_none');
+    const { device, command, label } = binding;
+    const own = label !== undefined && label !== command.name;
+    const shows = own ? [t('remote_edit.key_shows', { label })] : [];
+    return [`${device.name} › ${command.name}`, ...shows, keySource(role)].join(' · ');
+  }
+
+  function keyItems(role: KeyRole): MenuItem[] {
+    return [
+      { id: 'edit', label: t('remote_edit.edit') },
+      { id: 'reset', label: t('remote_edit.key_reset'), disabled: !saved[role] },
+    ];
+  }
+
+  function onkey(role: KeyRole, slot: number, action: string): void {
+    if (!draft) return;
+    if (action === 'reset') {
+      draft = withKey(draft, slot, fallback.grid()[slot] ?? null, false) ?? draft;
+      return;
+    }
+    const own = saved[role] ? draft[slot]! : null;
+    editing = { slot, role, opened: keyCell(slot, own, keys[role], String(devices[0]?.id ?? '')) };
+  }
+
+  /**
+   * A key saved from its editor (`opened`, the cell its sheet started from); a button in its slot
+   * moves to a free one, when there is one. A key that still sends what it sent, its label field
+   * as it opened, is left as it was: one that was not saved stays unsaved, so it keeps following
+   * the Buttons step, even with a command that is none of its own. keyCell() opens a key without
+   * the slot's legacy caption, so the field holds the admin's own label only.
+   */
+  function putKey(role: KeyRole, slot: number, opened: LayoutButton, button: LayoutButton): void {
+    editing = null;
+    if (!draft) return;
+    const now = keys[role];
+    const built = savedKey(button, inventory)?.binding;
+    // The form trims its label: a stored one with spaces around it is the same label.
+    const relabelled = (button.label ?? '') !== (opened.label?.trim() ?? '');
+    if (now && built && sameCommand(built, now) && !relabelled) return;
+    const next = withKey(draft, slot, asKey(button, role), slots.includes(slot));
+    if (next) draft = next;
+    else showFailure(snackbar, t('remote_edit.full'));
+  }
 </script>
 
 <section class="editor" aria-labelledby="layout-editor-title">
@@ -243,6 +324,27 @@
     {#if full}
       <p class="note">{t('remote_edit.full')}</p>
     {/if}
+    {#if keypadCell}
+      <!-- The editor's title is its h2: the keys are a section of it. -->
+      <SectionLabel label={t('remote_edit.keypad_keys')} id={`${uid}-keys`} level={3} />
+      <p class="note">{t('remote_edit.keypad_help')}</p>
+      <ListGroup labelledby={`${uid}-keys`}>
+        {#each EDITABLE_KEYS as [role, slot] (role)}
+          {@const name = roleLabel(role)}
+          <ListRow title={name} subtitle={keySends(role)} onclick={() => onkey(role, slot, 'edit')}>
+            {#snippet trailing()}
+              <Menu
+                label={t('remote_edit.more', { name })}
+                items={keyItems(role)}
+                onselect={(action) => onkey(role, slot, action)}
+              >
+                {#snippet trigger()}<Icon paths={morePaths} size={20} />{/snippet}
+              </Menu>
+            {/snippet}
+          </ListRow>
+        {/each}
+      </ListGroup>
+    {/if}
     <SaveBar label={t('remote_edit.save')} {dirty} {saving} onsave={() => void save()}>
       {#snippet secondary(off)}
         <Button variant="text" disabled={off || !dirty} onclick={() => void load()}>
@@ -253,12 +355,22 @@
   {/if}
 </section>
 
-{#if editing}
+{#if editing?.role !== undefined}
+  {@const { role, slot, opened } = editing}
+  <SlotEditorSheet
+    button={opened}
+    {role}
+    {devices}
+    {inventory}
+    onsave={(button) => putKey(role, slot, opened, button)}
+    onclose={() => (editing = null)}
+  />
+{:else if editing}
   <SlotEditorSheet
     button={editing.opened}
     {devices}
     {inventory}
-    shown={(button) => onScreenSlots([button], inventory, bindings, { split }).length > 0}
+    shown={(button) => onScreenSlots([button], inventory, keys, { split }).length > 0}
     onsave={put}
     onclose={() => (editing = null)}
   />

@@ -1,6 +1,7 @@
 /* mDNS / DNS-SD responder, see hub_mdns.h. */
 #define _GNU_SOURCE
 #include "hub_mdns.h"
+#include "platform.h"
 #include "hub_info.h"
 #include "hub_mqtt.h"
 #include "http_auth.h"
@@ -311,7 +312,8 @@ static void active_ip(uint8_t ip[4]) {
     char ipstr[32] = {0};
     net_get_network_details(iface, sizeof(iface), gw, sizeof(gw), mask, sizeof(mask), mac, sizeof(mac));
     if (iface[0]) net_get_iface_ip_mask_mac(iface, ipstr, sizeof(ipstr), mask, sizeof(mask), mac, sizeof(mac));
-    if (!ipstr[0]) net_get_iface_ip_mask_mac("ath0", ipstr, sizeof(ipstr), mask, sizeof(mask), mac, sizeof(mac));
+    char wifi_if[32];
+    if (!ipstr[0]) net_get_iface_ip_mask_mac(platform_wifi_iface(wifi_if, sizeof(wifi_if)), ipstr, sizeof(ipstr), mask, sizeof(mask), mac, sizeof(mac));
     struct in_addr a;
     if (ipstr[0] && inet_aton(ipstr, &a)) {
         memcpy(ip, &a.s_addr, 4);

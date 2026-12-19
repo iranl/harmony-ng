@@ -62,7 +62,8 @@ class ReleaseBundles(unittest.TestCase):
         for name in ("LICENSE", "README.md", "build", "docs", "drivers", "payload", "remote", "scripts", "tools"):
             (work / name).symlink_to(REPO_DIR / name)
         for name in ("hub-binaries/hub_daemon", "hub-binaries/hub_daemon.gz", "remote-binaries/remote_ui",
-                     "remote-binaries/remote_ui.gz", "stock-tools/dropbearmulti_mips"):
+                     "remote-binaries/remote_ui.gz", "stock-tools/dropbearmulti_mips",
+                     "kernel6-remote-images/harmony-remote.uImage"):
             path = work / "artifacts" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"fake")
@@ -73,7 +74,8 @@ class ReleaseBundles(unittest.TestCase):
         if not shutil.which("zip"):
             (shims / "zip").write_text(f'#!/bin/sh\nshift\nexec "{sys.executable}" -m zipfile -c "$1" *\n')
             (shims / "zip").chmod(0o755)
-        env = {**os.environ, "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}"}
+        # COPYFILE_DISABLE: no AppleDouble ._ files from the tar of macOS
+        env = {**os.environ, "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}", "COPYFILE_DISABLE": "1"}
         res = subprocess.run(["bash", "-eo", "pipefail", "-c", packaging_step()], cwd=work, env=env,
                              capture_output=True, text=True, timeout=300)
         if res.returncode:
@@ -87,6 +89,9 @@ class ReleaseBundles(unittest.TestCase):
                 tar.extractall(top / kind, filter="data")
             with zipfile.ZipFile(f"{name}.zip") as z:
                 cls.zipped[kind] = {n for n in z.namelist() if not n.endswith("/")}
+        cls.installer = top / "installer"
+        with tarfile.open(work / "installer-payload.tar") as tar:
+            tar.extractall(cls.installer, filter="data")
 
     def test_documents_in_both_archives(self):
         for kind, names in DOCS.items():
@@ -113,8 +118,8 @@ class ReleaseBundles(unittest.TestCase):
             self.assertIn("docs/API.md", page.findall(readme))
             images = image.findall(readme)
             self.assertIn("docs/images/webapp_device.png", images)
-            # srcset of the <picture> with the icon for a dark page
-            self.assertIn("docs/images/icon_dark.png", images)
+            # srcset of the <picture> with the logo for a dark page
+            self.assertIn("docs/images/logo_dark.png", images)
             for doc in [top / "README.md", *(top / "docs").glob("*.md")]:
                 text = doc.read_text(encoding="utf-8")
                 for path in page.findall(text) + image.findall(text):
@@ -155,6 +160,19 @@ class ReleaseBundles(unittest.TestCase):
                  contextlib.redirect_stderr(err):
                 self.assertEqual(pin_bundle_docs.main(), 1)
             self.assertIn("--ref", err.getvalue())
+
+    def test_installer_payload_is_both_bundles(self):
+        """The portable installer's payload (scripts/package_installer.py): the Hub bundle at the
+        top, the remote bundle in remote/, each as its own archive has it."""
+        for kind, folder in (("hub", self.installer), ("remote", self.installer / "remote")):
+            with self.subTest(bundle=kind):
+                files = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+                self.assertLessEqual(self.zipped[kind], files)
+        for script in ("tools/install_hub.py", "remote/deploy_remote.py"):
+            with self.subTest(script=script):
+                res = subprocess.run([sys.executable, "-I", str(self.installer / script), "--help"],
+                                     cwd=self.installer, capture_output=True, text=True, timeout=60)
+                self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_hub_tools_start_from_the_bundle(self):
         for tool in ("install_hub.py", "root_hub_usb.py", "root_hub_lan.py", "set_wifi_usb.py"):
