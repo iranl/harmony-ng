@@ -787,6 +787,8 @@ export interface Device {
   plugins?: Record<string, Record<string, unknown>>;
   stateSource?: StateSource;
   stateProbe?: StateProbe;
+  /** A Home Assistant device's group, such as `light` or `cover` (docs/API.md 12.3). */
+  group?: string;
   [key: string]: unknown;
 }
 
