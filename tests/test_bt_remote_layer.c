@@ -1,8 +1,11 @@
 /* The key layers of hub_btstack's BLE remote (bt_remote.c, the real one, against the fake BTstack).
- * First an RF remote slot's, shared (the map's "layerSlot"), whose state hub_rf keeps:
+ * First an RF remote slot's, shared (the map's "layerSlot"), whose state hub_rf keeps and writes
+ * to RF_LAYER_FILE at every change (remote_slots.h):
  *
- * - while the layer is off, the keys are the activity's, and hub_rf is asked only for a key a
- *   layer binds or one that turns the layer over;
+ * - a key reads the layer from that file and makes no request to hub_rf, which is asked only by
+ *   a key that turns the layer over; while hub_rf has written no file, the keys are the
+ *   activity's and a toggle sends nothing;
+ * - while the layer is off, the keys are the activity's;
  * - a layer_toggle key turns the layer on through hub_rf and sends "on", and off and "off"; it
  *   sends nothing when no activity runs or hub_rf will not turn it on (a switch under way);
  * - while the layer is on, the keys of "layers" -> <its activity> (or <its name>) come first, a
@@ -11,14 +14,19 @@
  * - a key's long press, and its short press told apart after the double press window, are those
  *   of the layer the key went down in;
  * - a layer_toggle that names a layer turns that one over, also as a long press;
- * - when hub_rf does not answer, the keys are the activity's.
+ * - when hub_rf does not answer, the keys are still those of the layer it wrote, and a toggle
+ *   sends nothing;
+ * - a toggle hub_rf answers late (it was busy with another request) sends its "on" or "off" once
+ *   hub_rf has turned the layer, and nothing when hub_rf then refuses;
+ * - a layer is off from the moment an activity switch begins, before hub_rf has written so.
  *
  * Then the remote's own, for a map without "layerSlot": the same keys, with no hub_rf asked. It
  * goes off when an activity switch begins, one that ends in the same activity included, and does
  * not come on during one (a Help re-send, which says "starting" too, is none).
  *
  * hub_daemon is a listener on 127.0.0.1:DAEMON_PORT that keeps every /api/ir-send body, and
- * hub_rf one on RF_API_PORT that answers /api/rf/layer as rf_api.c does. */
+ * hub_rf one on RF_API_PORT that answers /api/rf/layer as rf_api.c does and writes the file as
+ * rf_keymap.c does (tests/test_rf_keymap_layer.c checks the real one's lines). */
 #define TEST_DIR "/tmp/hng_bt_remote_layer_test"
 #define DAEMON_PORT 9695
 #define RF_API_PORT 9696
@@ -26,6 +34,7 @@
 #define ACTIVITY_NOW_FILE TEST_DIR "/no_such_file"
 #define ACTIVITY_STATE_FILE TEST_DIR "/activity_state"
 #define ACTIVITY_SWITCHES_FILE TEST_DIR "/activity_switches"
+#define RF_LAYER_FILE TEST_DIR "/rf_layers"
 #define BT_FAKE_WITH_REMOTE
 #include "bt_fake_btstack.h"
 
@@ -137,9 +146,21 @@ static int s_rf_on;               /* slot 2's layer */
 static char s_rf_act[32], s_rf_name[24];
 static int s_rf_refuse;           /* a switch under way: on=1 leaves it off */
 static int s_rf_silent;           /* hub_rf hung: it closes without an answer */
+static int s_rf_slow_ms;          /* hub_rf busy: it comes to a request this much later */
 static int s_rf_gets, s_rf_posts;
+static int s_rf_conns;            /* every connection, whatever it asked */
 static char s_rf_last_post[128];
 static char s_activity[32] = "-1";
+
+/* The layers' file as hub_rf writes it, under s_lock: slot 1's layer is on too, at the count 0 */
+static void write_layers(void) {
+    FILE *f = fopen(RF_LAYER_FILE ".tmp", "w");
+    if (!f) exit(2);
+    fprintf(f, "1 0 1\n");
+    if (s_rf_on) fprintf(f, "2 %lu %s%s%s\n", read_activity_switches(), s_rf_act, s_rf_name[0] ? " " : "", s_rf_name);
+    fclose(f);
+    rename(RF_LAYER_FILE ".tmp", RF_LAYER_FILE);
+}
 
 static void *rf_listener(void *arg) {
     (void)arg;
@@ -149,6 +170,11 @@ static void *rf_listener(void *arg) {
         char buf[1024];
         ssize_t n = read(c, buf, sizeof(buf) - 1);
         buf[n > 0 ? n : 0] = '\0';
+        pthread_mutex_lock(&s_lock);
+        s_rf_conns++;
+        int slow_ms = s_rf_slow_ms;
+        pthread_mutex_unlock(&s_lock);
+        if (slow_ms) usleep((useconds_t)slow_ms * 1000);
         pthread_mutex_lock(&s_lock);
         if (s_rf_silent) {
             pthread_mutex_unlock(&s_lock);
@@ -176,6 +202,7 @@ static void *rf_listener(void *arg) {
             } else if (strstr(buf, "slot=2&on=")) {
                 s_rf_on = 0;
             }
+            write_layers();
         }
         char res[512];
         snprintf(res, sizeof(res),
@@ -211,6 +238,13 @@ static void set_layer(int on, const char *act, const char *name) {
     s_rf_on = on;
     snprintf(s_rf_act, sizeof(s_rf_act), "%s", act);
     snprintf(s_rf_name, sizeof(s_rf_name), "%s", name);
+    write_layers();
+    pthread_mutex_unlock(&s_lock);
+}
+
+static void set_rf(int *what, int v) {
+    pthread_mutex_lock(&s_lock);
+    *what = v;
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -227,13 +261,27 @@ static void counts(int *gets, int *posts) {
     pthread_mutex_unlock(&s_lock);
 }
 
-/* Lets ms go by, with the press timer (bt_remote.c's, for long and double presses) running */
+/* The connections hub_rf took since the last call */
+static int conns(void) {
+    pthread_mutex_lock(&s_lock);
+    int n = s_rf_conns;
+    s_rf_conns = 0;
+    pthread_mutex_unlock(&s_lock);
+    return n;
+}
+
+/* Lets ms go by, with the press timer (bt_remote.c's, for long and double presses) and the one
+ * of a toggle hub_rf answers late running */
 static void run_for(int ms) {
     for (int i = 0; i < ms / 10; i++) {
         usleep(10000);
         if (s_bt_kd_timer.armed) {
             s_bt_kd_timer.armed = false;
             s_bt_kd_timer.process(&s_bt_kd_timer);
+        }
+        if (s_layer_late_timer.armed) {
+            s_layer_late_timer.armed = false;
+            s_layer_late_timer.process(&s_layer_late_timer);
         }
     }
 }
@@ -246,6 +294,9 @@ static void run_for(int ms) {
 int main(void) {
     mkdir(TEST_DIR, 0755);
     unlink(ACTIVITY_TARGET_FILE);
+    unlink(ACTIVITY_STATE_FILE);
+    unlink(ACTIVITY_SWITCHES_FILE);
+    unlink(RF_LAYER_FILE);
     FILE *f = fopen(MAP_FILE, "w");
     if (!f) return 2;
     fprintf(f, "{\"layerSlot\":2,"
@@ -275,27 +326,39 @@ int main(void) {
     int gets, posts;
     set_activity("1");
 
-    printf("-- the layer off: the activity's keys\n");
+    printf("-- no state from hub_rf yet (it has written no file): the activity's keys\n");
     key("up");
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "Up goes to the Sky box: %s", ir);
+    key("settings");
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0', "the toggle sends nothing: %s", ir);
+    CHECK(conns() == 0, "and hub_rf is not asked for either");
+    set_layer(0, "", ""); /* hub_rf starts: its file, slot 2's layer off */
+
+    printf("-- the layer off: the activity's keys\n");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "Up goes to the Sky box (slot 1's layer is not this remote's): %s", ir);
     key("vol_up");
     sent(ir, sizeof(ir));
-    counts(&gets, &posts);
     CHECK(strcmp(ir, "press:1/VolumeUp release:1/VolumeUp") == 0, "Vol+ goes to the amp: %s", ir);
-    CHECK(gets == 1 && posts == 0, "hub_rf asked once, for Up only (a layer binds it, not Vol+): %d GET, %d POST", gets, posts);
+    CHECK(conns() == 0, "no request to hub_rf for a key, also one a layer binds (Up)");
 
     printf("-- the toggle turns the layer on and sends \"on\"\n");
     key("settings");
     sent(ir, sizeof(ir));
     counts(&gets, &posts);
     CHECK(strcmp(ir, "press:3/Green release:3/Green") == 0, "Green to the Samsung: %s", ir);
-    CHECK(posts == 1 && strstr(s_rf_last_post, "slot=2&on=1") && s_rf_on, "hub_rf turned slot 2's layer on: %s", s_rf_last_post);
+    CHECK(posts == 1 && gets == 0 && strstr(s_rf_last_post, "slot=2&on=1") && s_rf_on,
+          "hub_rf turned slot 2's layer on, asked once: %s (%d GET, %d POST)", s_rf_last_post, gets, posts);
+    conns();
 
     printf("-- the layer on: its keys first\n");
     key("up");
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "press:3/DirectionUp release:3/DirectionUp") == 0, "Up goes to the Samsung: %s", ir);
+    CHECK(conns() == 0, "read from hub_rf's file, with no request");
     key("red");
     sent(ir, sizeof(ir));
     CHECK(ir[0] == '\0', "Red, {} in the layer, sends nothing: %s", ir);
@@ -322,7 +385,7 @@ int main(void) {
     sent(ir, sizeof(ir));
     counts(&gets, &posts);
     CHECK(strcmp(ir, "press:3/Blue release:3/Blue") == 0, "Blue to the Samsung: %s", ir);
-    CHECK(posts == 1 && strstr(s_rf_last_post, "slot=2&on=0") && !s_rf_on, "hub_rf turned it off: %s", s_rf_last_post);
+    CHECK(posts == 1 && gets == 0 && strstr(s_rf_last_post, "slot=2&on=0") && !s_rf_on, "hub_rf turned it off: %s", s_rf_last_post);
     CHECK(strstr(s_last_event, "\"button\":\"settings\"") && strstr(s_last_event, "\"deviceId\":\"3\"") &&
           strstr(s_last_event, "\"command\":\"Blue\"") && strstr(s_last_event, "\"source\":\"bt_remote\""),
           "its event names the key and the command it sent: %s", s_last_event);
@@ -459,18 +522,86 @@ int main(void) {
 
     printf("-- hub_rf does not answer\n");
     set_layer(1, "1", "");
-    pthread_mutex_lock(&s_lock);
-    s_rf_silent = 1;
-    pthread_mutex_unlock(&s_lock);
+    set_rf(&s_rf_silent, 1);
+    conns();
     key("up");
     sent(ir, sizeof(ir));
-    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "Up is the activity's: %s", ir);
+    CHECK(strcmp(ir, "press:3/DirectionUp release:3/DirectionUp") == 0 && conns() == 0,
+          "Up is still the layer's, as hub_rf wrote it, with no request: %s", ir);
     key("settings");
+    run_for(200);
     sent(ir, sizeof(ir));
     CHECK(ir[0] == '\0', "the toggle sends nothing: %s", ir);
-    pthread_mutex_lock(&s_lock);
-    s_rf_silent = 0;
-    pthread_mutex_unlock(&s_lock);
+    set_rf(&s_rf_silent, 0);
+    set_layer(0, "", "");
+
+    printf("-- hub_rf is busy: it answers a toggle late\n");
+    set_rf(&s_rf_slow_ms, 900);
+    conns();
+    key("up");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp press:2/DirectionUp release:2/DirectionUp") == 0 && conns() == 0,
+          "a key a layer binds does not wait for it: no request: %s", ir);
+    key("settings"); /* waits 400 ms for the answer, which comes after 900 */
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0' && !s_rf_on, "the toggle sends nothing while hub_rf has not turned the layer: %s", ir);
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0, "Up is the activity's until then: %s", ir);
+    run_for(1000);
+    sent(ir, sizeof(ir));
+    counts(&gets, &posts);
+    CHECK(strcmp(ir, "tap:3/Green") == 0 && s_rf_on && posts == 1,
+          "once hub_rf has turned it on, the toggle's \"on\" is sent, once: %s (%d POST)", ir, posts);
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/DirectionUp release:3/DirectionUp") == 0, "and Up is the layer's: %s", ir);
+    key("settings");
+    run_for(1000);
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "tap:3/Blue") == 0 && !s_rf_on, "off the same way, with its \"off\": %s", ir);
+    set_rf(&s_rf_refuse, 1);
+    key("settings");
+    run_for(1000);
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0' && !s_rf_on, "a late answer that refuses (a switch under way): nothing sent: %s", ir);
+    set_rf(&s_rf_refuse, 0);
+    set_rf(&s_rf_slow_ms, 0);
+    key("settings");
+    run_for(200);
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/Green release:3/Green") == 0 && s_rf_on,
+          "the next toggle, answered in time, sends its own \"on\" and nothing of the refused one: %s", ir);
+
+    printf("-- an activity switch begins: the layer is off before hub_rf has written so\n");
+    write_file(ACTIVITY_SWITCHES_FILE, "1"); /* hub_rf's file still has the layer, at the count 0 */
+    conns();
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp") == 0 && conns() == 0,
+          "Up is the activity's, with no request: %s", ir);
+    counts(&gets, &posts);
+    key("settings");
+    sent(ir, sizeof(ir));
+    counts(&gets, &posts);
+    CHECK(strcmp(ir, "press:3/Green release:3/Green") == 0 && posts == 1 && strstr(s_rf_last_post, "slot=2&on=1"),
+          "and the toggle turns it on again, not off: %s (%s)", ir, s_rf_last_post);
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/DirectionUp release:3/DirectionUp") == 0, "on in this run of the activity: %s", ir);
+    dispatch_button_event("home", 1);
+    write_file(ACTIVITY_SWITCHES_FILE, "2");
+    set_activity("2");
+    counts(&gets, &posts);
+    run_for(600);
+    dispatch_button_event("home", 0);
+    sent(ir, sizeof(ir));
+    counts(&gets, &posts);
+    CHECK(ir[0] == '\0' && posts == 0, "a long press whose activity was switched while it was down turns nothing: %s (%d POST)", ir, posts);
+    set_activity("1");
+    unlink(ACTIVITY_SWITCHES_FILE);
+    set_layer(0, "", "");
 
     printf("-- the remote's own layer (no layerSlot): on and off\n");
     f = fopen(MAP_FILE, "w");
@@ -586,6 +717,7 @@ int main(void) {
     unlink(MAP_FILE);
     unlink(CURRENT_ACT_FILE);
     unlink(ACTIVITY_SWITCHES_FILE);
+    unlink(RF_LAYER_FILE);
     if (s_fail) {
         printf("BLE remote key layer: FAILED\n");
         return 1;
