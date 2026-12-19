@@ -76,6 +76,16 @@ int main(void) {
     expect(NULL, "Nintendo Switch", "GameConsole", "switch");
     expect(NULL, "Roku Ultra", "MediaStreamer", "roku");
 
+    /* "switch" names the console alone or with "nintendo", not inside another name (#809) */
+    expect(NULL, "Switch", "", "switch");
+    expect(NULL, "Nintendo", "", "switch");
+    expect("switch_small.png", "Zzz", "", "switch");
+    expect(NULL, "HDMI Switch", "", "watchtv");
+    expect(NULL, "Switchboard", "", "watchtv");
+    expect(NULL, "Shelly 1 Gen4 - Pedonale Switch Pedonale", "", "watchtv");
+    expect("switches.png", "Zzz", "", "watchtv");
+    expect(NULL, "Light Switch", "", "light");
+
     if (failures) return 1;
     printf("ALL ICON MAPPING TESTS PASSED!\n");
     return 0;

@@ -80,7 +80,7 @@
         onclick={() => (choosingIcon = true)}
       >
         {#snippet leading()}<Icon
-            paths={deviceIconPaths({ name: form.name, icon: form.icon })}
+            paths={deviceIconPaths({ ...device, name: form.name, icon: form.icon })}
           />{/snippet}
       </ListRow>
       <ListRow title={t('device_settings.transport')} value={transportBadge(device)} />
