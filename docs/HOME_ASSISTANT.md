@@ -1,16 +1,16 @@
-# Home Assistant and harmony-ng
+# Home Assistant and Harmony-NG
 
-harmony-ng talks to Home Assistant in three ways. They can run at the same time on one Hub; pick
+Harmony-NG talks to Home Assistant in three ways. They can run at the same time on one Hub; pick
 the one that fits how you run Home Assistant. This page says what each layer is, what it gives you,
 what it costs, and how to switch it on. The wire details are in [API.md](API.md).
 
 | Layer | Needs in Home Assistant | Needs on the Hub | Discovery | Gives |
 | --- | --- | --- | --- | --- |
-| 1. harmony-ng integration | the `ha-harmony-ng` custom integration (HACS) | nothing (a token if authentication is on) | mDNS (`_harmony-ng._tcp`) | the full entity set, pushed over the WebSocket |
+| 1. Harmony-NG integration | the `ha-harmony-ng` custom integration (Marketplace) | nothing (a token if authentication is on) | mDNS (`_harmony-ng._tcp`) | the full entity set, pushed over the WebSocket |
 | 2. MQTT discovery | the MQTT integration and a broker, no custom code | MQTT settings with "Home Assistant entities" on | the broker (discovery topics) | an activity select, sensors and buttons |
 | 3. Logitech protocol | the core `harmony` integration, no custom code | "Answer as a Logitech Hub" on | SSDP | the entities of a stock Hub: remote and activity select |
 
-## 1. The harmony-ng integration
+## 1. The Harmony-NG integration
 
 **What it is.** A native Home Assistant integration,
 [Harmony-NG/ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng), that connects to the
@@ -37,7 +37,7 @@ password).
 **Pros.** The complete feature set and the lowest latency; no broker; nothing to configure on the
 Hub; one integration for several Hubs.
 
-**Cons.** A custom integration (installed through HACS); needs Home Assistant 2026.11 or newer;
+**Cons.** A custom integration (installed from Home Assistant's Marketplace, formerly HACS); needs Home Assistant 2026.11 or newer;
 Home Assistant must reach port 8089 of the Hub directly.
 
 **Configure.**
@@ -48,7 +48,9 @@ Home Assistant must reach port 8089 of the Hub directly.
    own token (role User) with `POST /api/auth/tokens` (API.md 11.1).
    Each time authentication is turned on, the web UI lists every other account and every token
    (this one too) to check: keep this token (Keep all, or simply do not delete it).
-2. Home Assistant: install `ha-harmony-ng` through HACS. The Hub appears under Settings, Devices
+2. Home Assistant: install `ha-harmony-ng` from the Marketplace (Settings, Marketplace, Add from
+   link, `https://github.com/Harmony-NG/ha-harmony-ng`, Install) and restart Home Assistant when a
+   repair asks you to. The Hub appears under Settings, Devices
    and services as a discovered device (mDNS); confirm it and paste the token if you created
    one. Without mDNS across your network, add the integration by hand with
    the Hub's address.
@@ -73,6 +75,71 @@ to build and test, and the bridge (roadmap 4.3, [API.md
 MQTT moved to the API automatically, with the same entities. The Hub's own MQTT (section 2) is not
 affected.
 
+### 1.1 Home Assistant devices on the Hub (the bridge)
+
+**What it is.** The other direction: Home Assistant entities become devices on the Hub. Bind them to
+a remote key or a screen button, or make them members and steps of an activity, like any other
+device: one key dims the lights, and an activity can also close the blinds or run a scene. The Hub
+sends each command back to Home Assistant, which runs it as a service call. From Harmony-NG 4.0.1
+(the Hub announces the `ha_bridge` capability).
+
+**What you can export.**
+- A light, switch, input boolean, fan, cover (blind, shutter) or media player becomes one Hub
+  device, with the commands it supports: on, off and toggle, steps such as Brightness + or
+  Volume +, a level for brightness, fan speed, cover position or volume, and a media player's
+  sources as one Input command.
+- The scenes, scripts and buttons of a Home Assistant area become one Hub device together.
+- Names and areas follow Home Assistant. A command keeps its first name on the Hub, so key bindings
+  survive a rename.
+- Exported entities report their state (1.2): the web app shows whether they are on, their input
+  and volume.
+
+**What it needs.**
+1. Sign-in on (web app: Settings, Users and access, "Require sign-in") and an access token of role
+   Admin made there ("Make an access token"). While sign-in is off, the Hub refuses every command to
+   a Home Assistant device, whatever sends it.
+2. The integration 0.1.17 or newer with that Admin token on the Hub's entry (Reconfigure, if the
+   Hub was added without one).
+
+**Configure.** In Home Assistant: Settings, Devices and services, Harmony-NG, the Hub's entry,
+Configure, **Export to Harmony-NG**, and pick the entities. They appear on the Hub as devices,
+ready for the button map and for activities. Exported entities get no Harmony-NG device or entity
+in Home Assistant. To stop exporting one, remove it from that step.
+
+**Limits.**
+- One Home Assistant instance per Hub. To move a Hub to another instance, the Hub forgets the
+  current one first: `POST /api/ha-bridge/forget` with an admin token
+  ([API.md 12.6](API.md#126-bridge-status-and-forgetting-the-instance)); a Forget button in the web
+  app comes in a later release.
+- Up to 64 exported devices, and up to 24 scenes, scripts and buttons per area. The integration
+  says so before the Hub refuses.
+- The remotes' device lists do not show Home Assistant devices yet; keys and screen buttons bound
+  to them work.
+- Port 8088 (section 3) cannot send to them, nor can the Hub's MQTT (section 2) unless the Hub logs
+  in to the broker with a user name and password. An activity sends its Home Assistant steps
+  whoever started it.
+
+The messages and rules are in [API.md 12](API.md#12-home-assistant-bridge-proposed-roadmap-43).
+
+### 1.2 Device state from Home Assistant
+
+**What it is.** Home Assistant tells the Hub whether its devices are on, which input they are on,
+and for media players the volume, mute, playing state and app. The web app shows it on the devices,
+and the activity engine will use power and input to skip steps already done. From Harmony-NG 4.0.0
+(capability `device_state_reports`).
+
+**Configure.**
+- Exported entities (1.1) report their own state: nothing to set.
+- A plain Hub device, such as an infrared TV, takes its state from an entity you choose: first set
+  the device's state source on the Hub (web app: the device's settings, State, "Where its state
+  comes from", Home Assistant), then pick the entity in the integration's options step
+  **Report state to Harmony-NG**, which lists only those devices.
+
+Changes reach the Hub within 2 seconds, and a full report goes at least every 30 seconds. A state
+Home Assistant does not know is sent as unknown, never guessed. While an instance is the Hub's
+bridge, only it may report. The other state sources (a Bluetooth link, a network check, a plugin)
+and the details are in [API.md 13](API.md#13-device-state-roadmap-34-and-35).
+
 ## 2. Home Assistant MQTT discovery
 
 **What it is.** The Hub publishes Home Assistant discovery configs through the broker, and the core
@@ -94,7 +161,7 @@ writes the automation YAML for `send_command`. The other topics the Hub listens 
 
 **Pros.** Nothing to install in Home Assistant beyond MQTT; works with any MQTT client, not only
 Home Assistant (Node-RED, dashboards, loggers read the same retained topics); Home Assistant needs
-no direct connection to the Hub; the entities created by the first MQTT layer of harmony-ng keep
+no direct connection to the Hub; the entities created by the first MQTT layer of Harmony-NG keep
 their ids.
 
 **Cons.** A small, fixed entity set: no per-device remotes, no key event entities, no IR emitters;
@@ -126,7 +193,7 @@ the pulse time is its `mqttPulseMs` (default 1000 ms). Neither web UI shows a fi
 the legacy UI writes `{base_topic}/button/<device name in lower case>/{command}` and 1000 ms when
 it creates a device of type MQTT, and `POST /api/device-save` changes them (see
 [API.md 8.1](API.md#81-mqtt-v2)). That
-is how a plug, a relay or a Node-RED flow becomes a device in an activity. With the harmony-ng
+is how a plug, a relay or a Node-RED flow becomes a device in an activity. With the Harmony-NG
 integration (layer 1) each MQTT-type device also has a Commands event entity that fires for every
 command the Hub sends to it, so an automation needs no MQTT trigger on the device's topic.
 
@@ -140,7 +207,7 @@ stock client (the `aioharmony` library, Homebridge plugins) talk to it unchanged
 
 **You get.** What a stock Hub gave: the Hub as a `remote` entity (activities, `send_command` to a
 device) and the `Activities` select. Entities are keyed on the stock `remoteId` stored on the Hub,
-so a Hub that was used with the core integration before harmony-ng gets its old device, entity ids
+so a Hub that was used with the core integration before Harmony-NG gets its old device, entity ids
 and history back. A Hub that has no stock provisioning file gets a `remoteId` derived from its hub
 id: its entities are stable, but they are not the old ones.
 

@@ -261,11 +261,12 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
      - **Wake-on-LAN**.
    - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/Harmony-NG/harmony-ng-plugins).
 
-2. **Bidirectional Home Assistant & MQTT Bridge**:
-   - **Harmony-NG integration** ([Harmony-NG/ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng), through HACS): finds the Hub by mDNS and gets every change pushed over the WebSocket, with the full entity set. The three ways to connect Home Assistant are compared in [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md).
-   - Built-in MQTT bridge with **Home Assistant MQTT Auto-Discovery**.
-   - Home Assistant acts on the Hub's key events and MQTT-type device pulses to control devices it knows (Philips Hue, Sonos, smart lights, AV receivers).
-   - Hub publishes real-time activity state changes, remote battery status, and button press events, and accepts activity select and remote control commands from Home Assistant.
+2. **Home Assistant, both ways** (full guide: [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md)):
+   - **Harmony-NG integration** ([Harmony-NG/ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng), from Home Assistant's Marketplace): finds the Hub by mDNS and gets every change pushed over the WebSocket. The Hub as a remote with its activities, one remote per device, an event entity per remote for every key, the Hub's IR blasters as Home Assistant infrared emitters, remote battery and sync sensors, and firmware updates ([guide, 1](docs/HOME_ASSISTANT.md#1-the-harmony-ng-integration)).
+   - **Home Assistant devices on the Hub** (the bridge, from 4.0.1): lights, switches, fans, covers, media players and an area's scenes and scripts, exported from the integration, become Hub devices: bind them to remote keys and screen buttons, or make them activity steps. Needs sign-in on the Hub and an admin token ([guide, 1.1](docs/HOME_ASSISTANT.md#11-home-assistant-devices-on-the-hub-the-bridge)).
+   - **Device state from Home Assistant**: whether a device is on, its input, volume and playing state, for exported entities and for any Hub device you link to an entity ([guide, 1.2](docs/HOME_ASSISTANT.md#12-device-state-from-home-assistant)).
+   - **MQTT with Home Assistant auto-discovery**, without custom code: an activity select, sensors and buttons, and every Hub event and command on MQTT topics for automations, Node-RED and other clients ([guide, 2](docs/HOME_ASSISTANT.md#2-home-assistant-mqtt-discovery)).
+   - **The Logitech protocol** for Home Assistant's core Harmony integration and Homebridge, unchanged ([guide, 3](docs/HOME_ASSISTANT.md#3-the-logitech-protocol-core-harmony-integration)).
 
 3. **Local Operation & Privacy**:
    - All REST, WebSocket, MQTT, and IR/RF/Bluetooth commands execute entirely on your local network.
@@ -544,7 +545,7 @@ This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for
 ### Attribution & Acknowledgments
 This project was originally inspired by and based on the foundational research and repository created by [Ripthulhu](https://github.com/Ripthulhu) (`harmony-hub-control` and `harmony-hub-root`). We express our sincere gratitude and credit to **Ripthulhu** for the original idea, pioneering hardware investigations, and proof-of-concept groundwork before this complete architectural reimplementation and expanded feature suite was undertaken.
 
-- The Harmony-NG icon is by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
+- The Harmony-NG icon and logo are by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
 
 ### Third-Party Components
 - **BlueKitchen BTstack**: Dual-licensed; free for non-commercial open-source use.
