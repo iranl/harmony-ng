@@ -2227,6 +2227,9 @@ const it: Catalog = {
     led_amber: 'Ambra',
     led_red: 'Rossa',
     led_off: 'Spenta',
+    led_ack: 'Lampeggia al comando',
+    led_ack_hint:
+      'Spegne brevemente la spia anteriore quando un comando viene accettato (inattivo se la spia è spenta).',
     source: 'Origine degli aggiornamenti',
     source_address: 'Indirizzo',
     source_hint: 'Vuoto: l’origine ufficiale. Un mirror è un indirizzo http:// o https://.',

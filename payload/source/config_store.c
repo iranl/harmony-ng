@@ -874,6 +874,7 @@ int config_store_get_settings(struct hub_settings *settings) {
     settings->ntp_server[0] = '\0';
     strncpy(settings->timezone, "UTC", sizeof(settings->timezone) - 1);
     strncpy(settings->led_mode, HUB_LED_DEFAULT_MODE, sizeof(settings->led_mode) - 1);
+    settings->led_ack = 0;
     settings->mdns_enabled = 1;
     settings->legacy_enabled = 0;
     settings->update_repo[0] = '\0';
@@ -910,6 +911,11 @@ int config_store_get_settings(struct hub_settings *settings) {
         strncpy(settings->led_mode, item->valuestring, sizeof(settings->led_mode) - 1);
         settings->led_mode[sizeof(settings->led_mode) - 1] = '\0';
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_ack");
+    if (item) {
+        if (cJSON_IsBool(item)) settings->led_ack = cJSON_IsTrue(item) ? 1 : 0;
+        else if (cJSON_IsNumber(item)) settings->led_ack = item->valueint ? 1 : 0;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "mdns_enabled");
     if (item) {
         if (cJSON_IsBool(item)) settings->mdns_enabled = cJSON_IsTrue(item) ? 1 : 0;
@@ -943,6 +949,7 @@ int config_store_save_settings(const struct hub_settings *settings) {
     cJSON_AddStringToObject(root, "ntp_server", settings->ntp_server);
     cJSON_AddStringToObject(root, "timezone", settings->timezone[0] ? settings->timezone : "UTC");
     cJSON_AddStringToObject(root, "led_mode", settings->led_mode[0] ? settings->led_mode : HUB_LED_DEFAULT_MODE);
+    cJSON_AddBoolToObject(root, "led_ack", settings->led_ack ? 1 : 0);
     cJSON_AddBoolToObject(root, "mdns_enabled", settings->mdns_enabled ? 1 : 0);
     cJSON_AddBoolToObject(root, "legacy_enabled", settings->legacy_enabled ? 1 : 0);
     cJSON_AddStringToObject(root, "update_repo", settings->update_repo);

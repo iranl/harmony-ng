@@ -2242,6 +2242,9 @@ const nl: Catalog = {
     led_amber: 'Oranje',
     led_red: 'Rood',
     led_off: 'Uit',
+    led_ack: 'Knipperen bij opdracht',
+    led_ack_hint:
+      'Laat het voorlicht kort uitgaan wanneer een opdracht wordt geaccepteerd (niet actief als het licht uit is).',
     source: 'Updatebron',
     source_address: 'Adres',
     source_hint: 'Leeg: de officiële bron. Een mirror is een http://- of https://-adres.',

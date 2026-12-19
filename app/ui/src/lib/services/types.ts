@@ -565,6 +565,7 @@ export interface HubSettings {
   ntp_server: string;
   timezone: string;
   led_mode: string;
+  led_ack?: boolean;
   mdns_enabled: boolean;
   legacy_enabled: boolean;
   update_repo: string;

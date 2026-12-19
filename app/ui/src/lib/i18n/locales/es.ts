@@ -2224,6 +2224,9 @@ const es: Catalog = {
     led_amber: 'Ámbar',
     led_red: 'Roja',
     led_off: 'Apagada',
+    led_ack: 'Parpadear al enviar un comando',
+    led_ack_hint:
+      'Apaga brevemente la luz frontal al aceptar un comando (inactivo si la luz está apagada).',
     source: 'Origen de las actualizaciones',
     source_address: 'Dirección',
     source_hint: 'Vacío: el origen oficial. Un espejo es una dirección http:// o https://.',

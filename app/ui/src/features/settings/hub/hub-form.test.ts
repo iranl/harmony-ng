@@ -48,11 +48,17 @@ describe('hub form', () => {
           hub_name: '  Living room  ',
           ntp_server: ' time.example ',
           led_mode: 'off',
+          led_ack: true,
           update_repo: 'https://example.com/ota4',
         },
         saved,
       ),
-    ).toEqual({ hub_name: 'Living room', ntp_server: 'time.example', led_mode: 'off' });
+    ).toEqual({
+      hub_name: 'Living room',
+      ntp_server: 'time.example',
+      led_mode: 'off',
+      led_ack: true,
+    });
   });
 
   it('keeps a stored legacy front light value unchanged until it is picked', () => {

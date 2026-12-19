@@ -131,7 +131,11 @@ void apply_hub_settings(const struct hub_settings *s) {
     hub_mdns_apply_settings(s);
     hbus_apply_settings(s);
     hub_ssdp_apply_settings(s);
-    hub_led_write(hub_led_mode_value(s->led_mode));
+    int led_val = hub_led_mode_value(s->led_mode);
+    hub_led_set_base_mode(led_val, s->led_ack);
+    if (!hub_led_busy_active()) {
+        hub_led_write(led_val);
+    }
     if (s->timezone[0]) {
         char posix_tz[64];
         timezone_to_posix(s->timezone, posix_tz, sizeof(posix_tz));
@@ -950,6 +954,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(resp, "ntp_server", s.ntp_server);
         cJSON_AddStringToObject(resp, "timezone", s.timezone[0] ? s.timezone : "UTC");
         cJSON_AddStringToObject(resp, "led_mode", s.led_mode[0] ? s.led_mode : HUB_LED_DEFAULT_MODE);
+        cJSON_AddBoolToObject(resp, "led_ack", s.led_ack ? 1 : 0);
         cJSON_AddBoolToObject(resp, "mdns_enabled", s.mdns_enabled ? 1 : 0);
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
@@ -998,6 +1003,11 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 strncpy(s.led_mode, item->valuestring, sizeof(s.led_mode) - 1);
                 s.led_mode[sizeof(s.led_mode) - 1] = '\0';
             }
+            item = cJSON_GetObjectItemCaseSensitive(p, "led_ack");
+            if (item) {
+                if (cJSON_IsBool(item)) s.led_ack = cJSON_IsTrue(item) ? 1 : 0;
+                else if (cJSON_IsNumber(item)) s.led_ack = item->valueint ? 1 : 0;
+            }
             item = cJSON_GetObjectItemCaseSensitive(p, "mdns_enabled");
             if (item) {
                 if (cJSON_IsBool(item)) s.mdns_enabled = cJSON_IsTrue(item) ? 1 : 0;
@@ -1039,6 +1049,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(resp, "ntp_server", s.ntp_server);
         cJSON_AddStringToObject(resp, "timezone", s.timezone[0] ? s.timezone : "UTC");
         cJSON_AddStringToObject(resp, "led_mode", s.led_mode[0] ? s.led_mode : HUB_LED_DEFAULT_MODE);
+        cJSON_AddBoolToObject(resp, "led_ack", s.led_ack ? 1 : 0);
         cJSON_AddBoolToObject(resp, "mdns_enabled", s.mdns_enabled ? 1 : 0);
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);

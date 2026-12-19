@@ -2219,6 +2219,9 @@ const nn: Catalog = {
     led_amber: 'Rav',
     led_red: 'Raud',
     led_off: 'Av',
+    led_ack: 'Blink ved kommando',
+    led_ack_hint:
+      'Blinkar frontlyset kort mørkt når ein kommando blir godteken (inaktiv når lyset er av).',
     source: 'Oppdateringskjelde',
     source_address: 'Adresse',
     source_hint: 'Tom: den offisielle kjelda. Ein spegel er ei http://- eller https://-adresse.',

@@ -2215,6 +2215,8 @@ const nb: Catalog = {
     led_amber: 'Rav',
     led_red: 'Rød',
     led_off: 'Av',
+    led_ack: 'Blink ved kommando',
+    led_ack_hint: 'Blinker frontlyset kort mørkt når en kommando godtas (inaktiv når lyset er av).',
     source: 'Oppdateringskilde',
     source_address: 'Adresse',
     source_hint: 'Tom: den offisielle kilden. Et speil er en http://- eller https://-adresse.',
