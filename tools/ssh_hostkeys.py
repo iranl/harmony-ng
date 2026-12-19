@@ -40,6 +40,7 @@ the Hub is 192.168.7.1), keeps the strict check above.
 from __future__ import annotations
 
 import argparse
+from functools import cache
 import base64
 import hashlib
 import hmac
@@ -68,6 +69,30 @@ _FAILURE_TEXTS = (
     "REMOTE HOST IDENTIFICATION HAS CHANGED",
     "Host key verification failed",
 )
+
+
+@cache
+def scp_legacy_options() -> tuple[str, ...]:
+    """Force legacy SCP on clients that support -O (the embedded server needs it).
+
+    Older OpenSSH clients already use SCP and reject -O. Probe the actual scp
+    executable without operands, so no connection or file transfer is attempted.
+    Only omit the flag for an explicit unsupported-option error.
+    """
+    try:
+        result = subprocess.run(
+            ["scp", "-O"], capture_output=True, text=True, errors="replace",
+            timeout=5, env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ("-O",)
+    output = (result.stdout + result.stderr).lower()
+    if result.returncode and any(message in output for message in (
+        "illegal option -- o", "unknown option -- o", "invalid option -- o",
+        "unrecognized option", "unknown option -o", "invalid option -o",
+    )):
+        return ()
+    return ("-O",)
 
 
 def is_remote_usb_address(host: str) -> bool:
