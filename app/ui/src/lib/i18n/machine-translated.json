@@ -2517,7 +2517,15 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "device_settings.port_all",
+    "system.ir_outputs",
+    "system.ir_outputs_intro",
+    "system.ir_output_unused",
+    "system.ir_output_device_commands",
+    "system.ir_pulse",
+    "system.ir_pulse_sent",
+    "system.ir_pulse_failed"
   ],
   "es": [
     "terms.activity",
@@ -5038,7 +5046,15 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "device_settings.port_all",
+    "system.ir_outputs",
+    "system.ir_outputs_intro",
+    "system.ir_output_unused",
+    "system.ir_output_device_commands",
+    "system.ir_pulse",
+    "system.ir_pulse_sent",
+    "system.ir_pulse_failed"
   ],
   "fr": [
     "terms.activity",
@@ -7560,7 +7576,15 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "device_settings.port_all",
+    "system.ir_outputs",
+    "system.ir_outputs_intro",
+    "system.ir_output_unused",
+    "system.ir_output_device_commands",
+    "system.ir_pulse",
+    "system.ir_pulse_sent",
+    "system.ir_pulse_failed"
   ],
   "it": [
     "terms.activity",
@@ -10081,7 +10105,15 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "device_settings.port_all",
+    "system.ir_outputs",
+    "system.ir_outputs_intro",
+    "system.ir_output_unused",
+    "system.ir_output_device_commands",
+    "system.ir_pulse",
+    "system.ir_pulse_sent",
+    "system.ir_pulse_failed"
   ],
   "nl": [
     "terms.activity",
@@ -12603,7 +12635,15 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "device_settings.port_all",
+    "system.ir_outputs",
+    "system.ir_outputs_intro",
+    "system.ir_output_unused",
+    "system.ir_output_device_commands",
+    "system.ir_pulse",
+    "system.ir_pulse_sent",
+    "system.ir_pulse_failed"
   ],
   "nb": [
     "terms.activity",
@@ -15222,7 +15262,15 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "device_settings.port_all",
+    "system.ir_outputs",
+    "system.ir_outputs_intro",
+    "system.ir_output_unused",
+    "system.ir_output_device_commands",
+    "system.ir_pulse",
+    "system.ir_pulse_sent",
+    "system.ir_pulse_failed"
   ],
   "nn": [
     "terms.activity",
@@ -17841,6 +17889,14 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "device_settings.port_all",
+    "system.ir_outputs",
+    "system.ir_outputs_intro",
+    "system.ir_output_unused",
+    "system.ir_output_device_commands",
+    "system.ir_pulse",
+    "system.ir_pulse_sent",
+    "system.ir_pulse_failed"
   ]
 }

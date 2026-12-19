@@ -1956,6 +1956,7 @@ const nl: Catalog = {
     port_6: 'Zenders 1 en 2',
     output_hub: 'Hub',
     output_jack: 'Zender {n}',
+    port_all: 'Alle',
     bluetooth: 'Bluetooth',
     bt_host: 'Bluetooth-host',
     bt_no_host: 'Geen host gekoppeld: de toetsen gaan naar de laatst gekoppelde host.',
@@ -2373,6 +2374,14 @@ const nl: Catalog = {
     zram_off: 'Niet beschikbaar',
     zram_on: 'Beschikbaar',
     zram_use: '{used} van {total} gebruikt ({percent})',
+    ir_outputs: 'IR-uitgangen',
+    ir_outputs_intro:
+      'Stuur een puls naar één zender om de kabel te herkennen (zichtbaar met een telefooncamera) en zie welke apparaten die gebruiken.',
+    ir_output_unused: 'Geen apparaten toegewezen',
+    ir_output_device_commands: '{name} ({commands})',
+    ir_pulse: 'Puls',
+    ir_pulse_sent: 'Testpuls verzonden op {output}.',
+    ir_pulse_failed: 'Testpuls mislukt: {error}',
     load_failed: 'De Hub antwoordde niet: vernieuw om het opnieuw te proberen.',
   },
   services: {

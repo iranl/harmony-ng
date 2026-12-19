@@ -1936,6 +1936,7 @@ const nb: Catalog = {
     port_6: 'Sender 1 og 2',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
+    port_all: 'Alle',
     bluetooth: 'Bluetooth',
     bt_host: 'Bluetooth-vert',
     bt_no_host: 'Ingen vert koblet til: tastene går til den sist parede verten.',
@@ -2348,6 +2349,14 @@ const nb: Catalog = {
     zram_off: 'Ikke tilgjengelig',
     zram_on: 'Tilgjengelig',
     zram_use: '{used} av {total} brukt ({percent})',
+    ir_outputs: 'IR-utganger',
+    ir_outputs_intro:
+      'Send en puls på én sender for å følge kabelen (synlig på mobilkamera) og se hvilke enheter som bruker den.',
+    ir_output_unused: 'Ingen enheter tilordnet',
+    ir_output_device_commands: '{name} ({commands})',
+    ir_pulse: 'Puls',
+    ir_pulse_sent: 'Testpuls sendt til {output}.',
+    ir_pulse_failed: 'Testpuls mislyktes: {error}',
     load_failed: 'Huben svarte ikke: oppdater for å prøve igjen.',
   },
   services: {

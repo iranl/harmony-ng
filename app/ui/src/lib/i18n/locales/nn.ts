@@ -1940,6 +1940,7 @@ const nn: Catalog = {
     port_6: 'Sendar 1 og 2',
     output_hub: 'Hub',
     output_jack: 'Sendar {n}',
+    port_all: 'Alle',
     bluetooth: 'Bluetooth',
     bt_host: 'Bluetooth-vert',
     bt_no_host: 'Ingen vert kopla til: tastane går til den sist para verten.',
@@ -2351,6 +2352,14 @@ const nn: Catalog = {
     zram_off: 'Ikkje tilgjengeleg',
     zram_on: 'Tilgjengeleg',
     zram_use: '{used} av {total} brukt ({percent})',
+    ir_outputs: 'IR-utgangar',
+    ir_outputs_intro:
+      'Send ein puls på éin sendar for å følgje kabelen (synleg på mobilkamera) og sjå kva einingar som bruker han.',
+    ir_output_unused: 'Ingen einingar tildelte',
+    ir_output_device_commands: '{name} ({commands})',
+    ir_pulse: 'Puls',
+    ir_pulse_sent: 'Testpuls sendt til {output}.',
+    ir_pulse_failed: 'Testpuls feila: {error}',
     load_failed: 'Huben svarte ikkje: oppdater for å prøve igjen.',
   },
   services: {

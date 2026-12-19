@@ -1915,6 +1915,7 @@ const en = {
     port_6: 'Blasters 1 and 2',
     output_hub: 'Hub',
     output_jack: 'Blaster {n}',
+    port_all: 'All',
     bluetooth: 'Bluetooth',
     bt_host: 'Bluetooth host',
     bt_no_host: 'No host linked: its keys go to the last host paired.',
@@ -2323,6 +2324,14 @@ const en = {
     zram_off: 'Not available',
     zram_on: 'Available',
     zram_use: '{used} of {total} used ({percent})',
+    ir_outputs: 'IR outputs',
+    ir_outputs_intro:
+      'Pulse an individual emitter to trace its cable (visible on a phone camera) and see which devices use it.',
+    ir_output_unused: 'No devices assigned',
+    ir_output_device_commands: '{name} ({commands})',
+    ir_pulse: 'Pulse',
+    ir_pulse_sent: 'Sent test pulse on {output}.',
+    ir_pulse_failed: 'Test pulse failed: {error}',
     load_failed: 'The Hub did not answer: refresh to try again.',
   },
   services: {
