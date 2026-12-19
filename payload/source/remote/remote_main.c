@@ -689,6 +689,12 @@ int main(int argc, char **argv) {
                 uint64_t now = get_monotonic_ms();
                 uint64_t wait_ms = s_nav_hold_next_ms > now ? s_nav_hold_next_ms - now : 0;
                 if (wait_ms < 100) tv.tv_usec = (suseconds_t)(wait_ms * 1000);
+            } else {
+                uint64_t held_ms = 0;
+                if (remote_held_key_info(NULL, &held_ms, NULL) && held_ms < 220) {
+                    uint64_t rem = held_ms < 200 ? (200 - held_ms) : 20;
+                    if (rem < 100) tv.tv_usec = (suseconds_t)(rem * 1000);
+                }
             }
         } else {
             in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
@@ -814,6 +820,15 @@ int main(int argc, char **argv) {
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);
+        {
+            static bool s_hold_pill_drawn = false;
+            uint64_t p_held_ms = 0;
+            bool p_held_show = remote_held_key_info(NULL, &p_held_ms, NULL) && p_held_ms >= 200;
+            if (p_held_show != s_hold_pill_drawn) {
+                s_hold_pill_drawn = p_held_show;
+                g_screen_dirty = true;
+            }
+        }
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
