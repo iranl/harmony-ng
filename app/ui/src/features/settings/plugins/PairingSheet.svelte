@@ -192,12 +192,7 @@
         />
       {/if}
       {#if portLabel}
-        <TextField
-          label={portLabel}
-          bind:value={port}
-          inputmode="numeric"
-          autocomplete="off"
-        />
+        <TextField label={portLabel} bind:value={port} inputmode="numeric" autocomplete="off" />
       {/if}
     {:else if step === 'pin'}
       <p class="text">{pairing.prompt || t('plugins.pair_prompt')}</p>
