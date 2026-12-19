@@ -16,6 +16,11 @@ const nn: Catalog = {
     loading: 'Lastar inn…',
   },
   nav: {
+    standard: 'Standard',
+    phone_home: 'Startskjerm på telefonen',
+    classic: 'Klassisk',
+    edit_activities: 'Rediger aktivitetar',
+    device_tools: 'Einingsverktøy',
     remote: 'Fjernkontroll',
     activities: 'Aktivitetar',
     devices: 'Einingar',

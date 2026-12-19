@@ -16,6 +16,11 @@ const it: Catalog = {
     loading: 'Caricamento…',
   },
   nav: {
+    standard: 'Standard',
+    phone_home: 'Schermata iniziale del telefono',
+    classic: 'Classica',
+    edit_activities: 'Modifica attività',
+    device_tools: 'Strumenti per i dispositivi',
     remote: 'Telecomando',
     activities: 'Attività',
     devices: 'Dispositivi',
