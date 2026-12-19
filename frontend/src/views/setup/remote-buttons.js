@@ -21,7 +21,8 @@ const pad = (x, y, w, hgt, r = 12) => ({ rect: [x, y, w, hgt, r] });
 const poly = (...pts) => ({ poly: pts });
 
 // The keys the remote sends to the Hub, by the names map_button_code() gives them.
-// Ha1..Ha4 (KEY_PROG1..4) run left to right, then top to bottom: lights left, plugs right.
+// Ha1..Ha4 (KEY_PROG1..4) run top to bottom, then left to right: Ha1, Ha2 the lights on the left,
+// Ha3, Ha4 the plugs on the right, as the Companion sends them too.
 const KEYS = [
   { id: 'PowerOffActivity', label: 'Off', ...pad(125, 88, 92, 30, 15), text: 'Off', size: 18 },  // i18n-ok: legend printed on the remote
   { id: 'Rewind', ...pad(97, 950, 145, 50), glyph: 'rew' },
@@ -52,8 +53,8 @@ const KEYS = [
   { id: 'Blue', ...pad(450, 1618, 85, 44), bar: '#3b82f6' },
   { id: 'Ha1', ...pad(97, 1690, 145, 52), glyph: 'bulb' },
   { id: 'RockerUp', ...pad(276, 1690, 80, 66, 10), text: '+', size: 30 },
-  { id: 'Ha2', ...pad(392, 1690, 143, 52), glyph: 'plug' },
-  { id: 'Ha3', ...pad(97, 1772, 145, 52), glyph: 'bulb' },
+  { id: 'Ha3', ...pad(392, 1690, 143, 52), glyph: 'plug' },
+  { id: 'Ha2', ...pad(97, 1772, 145, 52), glyph: 'bulb' },
   { id: 'RockerDown', ...pad(276, 1760, 80, 66, 10), text: '−', size: 30 },
   { id: 'Ha4', ...pad(392, 1772, 143, 52), glyph: 'plug' },
 ];
@@ -188,8 +189,8 @@ function keyLabel(k) {
     Blue: t('color_blue', 'Blue'),
     Ha1: t('rkey_light_1', 'Light 1'),
     RockerUp: t('rkey_dimmer_up', 'Dimmer +'),
-    Ha2: t('rkey_plug_1', 'Plug 1'),
-    Ha3: t('rkey_light_2', 'Light 2'),
+    Ha3: t('rkey_plug_1', 'Plug 1'),
+    Ha2: t('rkey_light_2', 'Light 2'),
     RockerDown: t('rkey_dimmer_down', 'Dimmer −'),
     Ha4: t('rkey_plug_2', 'Plug 2'),
     Media: t('rkey_media', 'Media'),
