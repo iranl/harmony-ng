@@ -131,7 +131,11 @@ void apply_hub_settings(const struct hub_settings *s) {
     hub_mdns_apply_settings(s);
     hbus_apply_settings(s);
     hub_ssdp_apply_settings(s);
-    hub_led_write(hub_led_mode_value(s->led_mode));
+    int led_val = hub_led_mode_value(s->led_mode);
+    hub_led_set_base_mode(led_val);
+    if (access(HUB_LED_BUSY_FILE, F_OK) != 0) {
+        hub_led_write(led_val);
+    }
     if (s->timezone[0]) {
         char posix_tz[64];
         timezone_to_posix(s->timezone, posix_tz, sizeof(posix_tz));

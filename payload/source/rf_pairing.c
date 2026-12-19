@@ -44,11 +44,14 @@ static void led_restore_locked(void) {
         cJSON_Delete(root);
     }
     hub_led_write(hub_led_mode_value(mode));
+    unlink(HUB_LED_BUSY_FILE);
 }
 
 void hub_led_show(int value) {
     pthread_mutex_lock(&s_led_lock);
     ++s_led_changes;
+    int fd = open(HUB_LED_BUSY_FILE, O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) close(fd);
     hub_led_write(value);
     pthread_mutex_unlock(&s_led_lock);
 }
@@ -76,6 +79,8 @@ static void *failure_restore_worker(void *arg) {
 void hub_led_show_failure(void) {
     pthread_mutex_lock(&s_led_lock);
     unsigned shown = ++s_led_changes;
+    int fd = open(HUB_LED_BUSY_FILE, O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) close(fd);
     hub_led_write(HUB_LED_RED_SLOW);
     pthread_mutex_unlock(&s_led_lock);
     pthread_t th;

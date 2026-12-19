@@ -141,6 +141,10 @@ if [ -f /tmp/harmony_supervisors.pid ]; then
 fi
 rm -f /tmp/harmony_supervisors.pid 2>/dev/null || true
 echo "$$" > /tmp/harmony_watchdog.pid
+# Slow red while starting up (unless an update or pairing owns the LED); hub_daemon sets the ready colour.
+if [ ! -f /tmp/hub_led_busy ] && [ -w /sys/class/input/input0/led ]; then
+  echo 3 > /sys/class/input/input0/led 2>/dev/null || true
+fi
 
 # 5-minute stability timer in background
 (
