@@ -5,13 +5,12 @@
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import { commandOf } from '../../../lib/services/devices';
   import type { Device, StateSource } from '../../../lib/services/types';
   import type { DeviceForm, DeviceKinds, ProbeKind } from './device-form';
 
   /**
-   * How the Hub knows the device's state (docs/API.md 13, docs/UI_DESIGN.md 7.5) and the inputs
-   * activities can pick on it: what the remote's state strip and Fix it read.
+   * How the Hub knows the device's state (docs/API.md 13, docs/UI_DESIGN.md 7.5): what the
+   * remote's state strip and Fix it read.
    */
   interface Props {
     device: Device;
@@ -46,14 +45,6 @@
     { value: 'tcp', label: t('device_settings.probe_tcp') },
     { value: 'url', label: t('device_settings.probe_url') },
   ]);
-
-  /** The commands the Hub treats as input selects (docs/ACTIVITY_FSM_DESIGN.md section 6). */
-  const inputs = $derived(
-    device.commands
-      .map(commandOf)
-      .filter((command) => command.class === 'input' || /^input/i.test(command.name))
-      .map((command) => command.name),
-  );
 
   function setSource(value: string | number): void {
     form.stateSource = value as StateSource;
@@ -111,17 +102,6 @@
       </div>
     {/if}
   {/if}
-
-  <div class="inputs">
-    <ListGroup label={t('device_settings.inputs')}>
-      <ListRow
-        title={t('device_settings.inputs')}
-        subtitle={inputs.length ? inputs.join(', ') : t('device_settings.no_inputs')}
-        href={`#/devices/${encodeURIComponent(device.id)}/commands`}
-        chevron
-      />
-    </ListGroup>
-  </div>
 </section>
 
 <style>
@@ -129,10 +109,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    margin-top: var(--space-4);
-  }
-
-  .inputs {
     margin-top: var(--space-4);
   }
 </style>

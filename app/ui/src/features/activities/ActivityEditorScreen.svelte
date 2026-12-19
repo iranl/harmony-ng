@@ -4,6 +4,7 @@
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
+  import type { IconPickerHttp } from '../../lib/components/IconPicker.svelte';
   import {
     appSnackbar,
     showFailure,
@@ -19,7 +20,8 @@
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
-  import type { ActivityStep, Device } from '../../lib/services/types';
+  import type { Activity, ActivityStep, Device } from '../../lib/services/types';
+  import { errorMessage } from '../../lib/util/errors';
   import {
     checkDraft,
     draftChanged,
@@ -28,8 +30,11 @@
     proposeInputs,
     type ActivityDraft,
   } from './draft';
+  import { ActivityButtons } from './editor/activity-buttons.svelte';
+  import ButtonsStep from './editor/ButtonsStep.svelte';
   import DevicesStep from './editor/DevicesStep.svelte';
   import InputsStep from './editor/InputsStep.svelte';
+  import { appLiveTest, type LiveTest } from './editor/live-test.svelte';
   import NameStep from './editor/NameStep.svelte';
   import ReviewStep from './editor/ReviewStep.svelte';
   import { openDraft, saveDraft } from './editor/persist';
@@ -45,10 +50,12 @@
    * only.
    */
   interface Props extends ScreenProps {
-    http?: Pick<HubHttpClient, 'get' | 'post'>;
-    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
+    http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
+    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
+    /** The app's, so a test still running keeps the button off in a later editor. */
+    liveTest?: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
   }
 
   let {
@@ -57,9 +64,12 @@
     hub = getHub(),
     snackbar = appSnackbar(),
     inventory = appInventory(),
+    liveTest = appLiveTest(),
   }: Props = $props();
 
   const router = getRouter();
+  // svelte-ignore state_referenced_locally
+  const buttons = new ActivityButtons(http);
   const editId = $derived(params.id);
   const powerOff = $derived(editId === POWER_OFF_ID);
   const steps = $derived(wizardSteps(powerOff));
@@ -88,7 +98,9 @@
   let opening = 0;
 
   const step = $derived<StepId>(advanced ? 'sequences' : steps[current]);
-  const changed = $derived(draft !== null && saved !== null && draftChanged(draft, saved));
+  const changed = $derived(
+    draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
+  );
   const problems = $derived(draft ? checkDraft(draft, inventory.devices) : []);
   const blocked = $derived(problems.some((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
@@ -102,24 +114,35 @@
     draft = structuredClone($state.snapshot(from)) as ActivityDraft;
   }
 
-  async function load(): Promise<void> {
+  /** The Hub's activities, read for the address opened as `address`. */
+  interface Read {
+    readonly address: number;
+    readonly activities: Activity[];
+  }
+
+  async function read(): Promise<Read> {
     const address = opening;
     try {
-      const activities = (await getActivities(http)).activities;
-      if (address !== opening) return;
-      const opened = openDraft(activities, params);
-      missing = opened === null;
-      failed = false;
-      // A copy or a new activity is not on the Hub: a change made there leaves it as it is.
-      if (opened && (saved === null || editId !== undefined)) {
-        edit(opened);
-        if (editId !== undefined) reached = steps.length - 1;
-      }
+      return { address, activities: (await getActivities(http)).activities };
     } catch (error) {
       if (address === opening) failed = true;
       throw error;
     }
   }
+
+  function show({ address, activities }: Read): void | false {
+    if (address !== opening) return false;
+    const opened = openDraft(activities, params);
+    missing = opened === null;
+    failed = false;
+    // A copy or a new activity is not on the Hub: a change made there leaves it as it is.
+    if (opened && (saved === null || editId !== undefined)) {
+      edit(opened);
+      if (editId !== undefined) reached = steps.length - 1;
+    }
+  }
+
+  const load = async (): Promise<void> => void show(await read());
 
   // The shell keeps this screen when only the address's activity changes (another edit, a
   // duplicate): each address opens afresh. Leaving unsaved changes was already confirmed.
@@ -131,6 +154,7 @@
       saving = false;
       saved = draft = beforeProposal = saveError = null;
       proposedFor = null;
+      buttons.reset();
       missing = failed = tried = advanced = false;
       current = reached = 0;
       void load().catch(() => undefined);
@@ -141,7 +165,8 @@
   const configChanges = followConfigChanges({
     files: ['activities'],
     dirty: () => changed,
-    reload: load,
+    read,
+    show,
     hub,
   });
   // svelte-ignore state_referenced_locally
@@ -181,10 +206,6 @@
     else open(current + 1);
   }
 
-  function reason(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-  }
-
   // Gone, the editor shows no address: a save that answers then leaves the user where they went.
   onDestroy(() => (opening += 1));
 
@@ -217,8 +238,8 @@
       if (router.leavePending) router.confirmLeave();
       else router.back('/activities');
     } catch (error) {
-      if (address === opening) saveError = { reason: reason(error), say: told.refused };
-      else showFailure(snackbar, told.failure(reason(error)));
+      if (address === opening) saveError = { reason: errorMessage(error), say: told.refused };
+      else showFailure(snackbar, told.failure(errorMessage(error)));
     } finally {
       if (address === opening) saving = false;
     }
@@ -227,12 +248,21 @@
   async function save(): Promise<void> {
     if (!draft || blocked || saving) return;
     const changes = draft;
-    // What the Hub stored is the new starting point, with the id it gave a new activity.
-    await write(async () => draftFromActivity(await saveDraft(http, changes)), {
-      done: (stored) => t('activity_editor.saved', { name: stored.name }),
-      refused: (why) => t('activity_editor.save_failed', { reason: why }),
-      failure: (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
-    });
+    // What the Hub stored is the new starting point. The keys, taken now (the user may open
+    // another activity before the answer), go to the remotes after it: a new one has no id before.
+    const keys = buttons.plan(changes, devices);
+    await write(
+      async () => {
+        const stored = await saveDraft(http, changes);
+        await keys.apply(stored.id);
+        return draftFromActivity(stored);
+      },
+      {
+        done: (stored) => keys.message(stored.name),
+        refused: (why) => t('activity_editor.save_failed', { reason: why }),
+        failure: (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
+      },
+    );
   }
 
   async function remove(): Promise<void> {
@@ -308,7 +338,7 @@
           message={t('activity_editor.changed_elsewhere')}
           action={{
             label: t('activity_editor.reload'),
-            onclick: () => void configChanges.reload(),
+            onclick: () => void configChanges.reload().catch(() => undefined),
           }}
         />
       {/if}
@@ -322,19 +352,22 @@
     {/if}
 
     {#if step === 'name'}
-      <NameStep bind:draft showErrors={tried} />
+      <NameStep bind:draft showErrors={tried} {http} />
     {:else if step === 'devices'}
       <DevicesStep bind:draft {devices} />
     {:else if step === 'inputs'}
       <InputsStep bind:draft {devices} />
+    {:else if step === 'buttons'}
+      <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
     {:else if step === 'sequences'}
-      <SequencesStep bind:draft {devices} {powerOff} />
+      <SequencesStep bind:draft {devices} {powerOff} {liveTest} />
     {:else}
       <ReviewStep
         {draft}
         {devices}
         {problems}
         {powerOff}
+        {buttons}
         onopen={(id) => (steps.includes(id) ? open(steps.indexOf(id)) : (advanced = true))}
       />
     {/if}

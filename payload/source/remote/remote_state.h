@@ -128,12 +128,13 @@ typedef struct {
     char icon_path[128];
 } activity_item_t;
 
-#define MAX_ACTIVITIES 16
-#define MAX_RF_ACTIVITIES 16
+#define MAX_ACTIVITIES    RF_MAX_ACTIVITIES
+#define MAX_RF_ACTIVITIES RF_MAX_ACTIVITIES
 #define MAX_RF_DEVICES    RF_MAX_DEVICES
 #define MAX_RF_BUTTONS    RF_BUTTON_LIST_MAX   /* rf_proto.h: the most a push can carry */
 #define MAX_RF_STEPS      64
-#define MAX_ACT_TRIGGERS  16
+/* PwrOff, the Hub's start/stop and Help keys (RF_BUTTON_TRIGGERS_MAX, 15), then its Sleep Timer keys */
+#define MAX_ACT_TRIGGERS  (1 + 15 + RF_SLEEP_TRIGGERS_MAX)
 #define MAX_CONFIRM_KEYS  RF_CONFIRM_KEYS_MAX /* rf_proto.h: the Hub sends no more */
 
 typedef struct {
@@ -312,7 +313,14 @@ extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
 extern bool g_physical_nav_enabled;
 extern bool g_cap_buttons_enabled;
+/* Local interface preference; never changes RF command mappings. */
 extern bool g_home_key_activities;
+extern bool g_original_home_activities;
+
+/* Switching interfaces keeps each Home destination, including its own default. */
+static inline bool home_opens_activities(void) {
+    return g_theme.footer_navigation ? g_original_home_activities : g_home_key_activities;
+}
 extern int g_haptic_ms;
 extern int g_touch_sensitivity;
 extern uint64_t g_last_switch_completed_ms;
@@ -337,6 +345,8 @@ extern bool g_confirm_activity;
 extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user's choice */
 extern int g_activity_order;         /* ACTIVITY_ORDER_*: the web UI's order, or most used first */
 extern int g_font_size;              /* RF_FONT_NORMAL / _LARGE / _XLARGE */
+enum { ROW_SIZE_NORMAL, ROW_SIZE_LARGE, ROW_SIZE_XLARGE, ROW_SIZE_COUNT };
+extern int g_row_size;               /* ROW_SIZE_*: height added to list rows and screen buttons */
 extern bool g_numpad_enabled;        /* global RF remote number pad enable */
 extern bool g_key_ack_enabled;       /* Task 2.13: ACK + 1 retry on RF_MSG_BUTTON_PRESS */
 extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */
@@ -344,6 +354,10 @@ extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
 extern int g_confirm_pending_idx;
 extern uint64_t g_confirm_pending_deadline_ms;
+/* Outside the RF code space so OK cannot resolve this as a physical key. */
+enum { CONFIRM_TILE_OFF = -1 };
+bool power_tile_pending(uint64_t now);
+void power_tile_arm(uint64_t deadline);
 extern int g_confirm_pending_rf_code;
 extern uint64_t g_confirm_pending_rf_deadline_ms;
 extern uint8_t g_confirm_pending_btn_ctype;

@@ -37,8 +37,50 @@ export interface MapContext {
   layer: string;
 }
 
+// http_api_remotes.c drops these activity fields and all device maps on screenless copies.
+const screenOnly = new Set([
+  'screen_buttons',
+  'favorites',
+  'favoritesEnabled',
+  'favoritesIconOnly',
+  'SwipeUp',
+  'SwipeDown',
+  'SwipeLeft',
+  'SwipeRight',
+  'Tap',
+  'icon',
+]);
+
+/** Sync only confirms delivery. A slot can have no keys even after a successful sync.
+ * Keep unfamiliar fields out of the empty-map prompt. */
+export function emptyButtonMap(map: RemoteSlotMap, screenless = false): boolean {
+  return Object.entries(map).every(([key, section]) => {
+    if (key === 'remote' || (screenless && key === 'devices')) return true;
+    if (
+      !['activities', 'devices', 'layers'].includes(key) ||
+      !section ||
+      typeof section !== 'object'
+    )
+      return false;
+    return Object.values(section).every(
+      (bindings) =>
+        !!bindings &&
+        typeof bindings === 'object' &&
+        Object.entries(bindings).every(
+          ([name, value]) =>
+            (screenless && key === 'activities' && screenOnly.has(name)) ||
+            ((name === 'screen_buttons' || name === 'favorites') &&
+              Array.isArray(value) &&
+              !value.length),
+        ),
+    );
+  });
+}
+
 export function keyMapOf(map: RemoteSlotMap, at: MapContext): Record<string, RemoteKeyBinding> {
-  if (at.scope === 'device') return map.devices?.[at.deviceId] ?? {};
+  if (at.scope === 'device') {
+    return (map.devices?.[at.deviceId] ?? {}) as Record<string, RemoteKeyBinding>;
+  }
   if (at.scope === 'layer') return at.layer ? (map.layers?.[at.layer] ?? {}) : {};
   return (map.activities?.[at.activityId] ?? {}) as Record<string, RemoteKeyBinding>;
 }
@@ -81,6 +123,26 @@ export function withoutLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
   const layers = { ...(map.layers ?? {}) };
   delete layers[name];
   return { ...map, layers };
+}
+
+/**
+ * The map with the layer `from` named `to`, in its place among the layers: every key that toggles
+ * it (a press, a long or double press, a screen button or a favourite) toggles it under its new
+ * name.
+ */
+export function withRenamedLayer(map: RemoteSlotMap, from: string, to: string): RemoteSlotMap {
+  const follow = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(follow);
+    if (value === null || typeof value !== 'object') return value;
+    const entry = Object.fromEntries(Object.entries(value).map(([key, v]) => [key, follow(v)]));
+    const toggles = is(entry as RemoteBindingAction, 'layer_toggle') && entry['layer'] === from;
+    return toggles ? { ...entry, layer: to } : entry;
+  };
+  const layers = Object.entries(map.layers ?? {}).map(([name, keys]) => [
+    name === from ? to : name,
+    keys,
+  ]);
+  return follow({ ...map, layers: Object.fromEntries(layers) }) as RemoteSlotMap;
 }
 
 /** A binding that does nothing, also instead of the fallback entry's (docs/API.md 7.6). */
@@ -164,7 +226,7 @@ const ALIAS_KINDS: Readonly<Record<string, ActionKind>> = {
   poweroff: 'activity_stop',
 };
 
-function actionKindOf(target: RemoteBindingAction | null): ActionKind {
+export function actionKindOf(target: RemoteBindingAction | null): ActionKind {
   if (!target || is(target, 'none')) return 'none';
   if (target.action === 'sleep_timer') return 'sleep_timer';
   const alias = Object.keys(ALIAS_KINDS).find((name) => is(target, name));
@@ -182,7 +244,8 @@ export interface ActionForm {
    */
   commandIndex: string;
   activityId: string;
-  sleepMinutes: string;
+  /** A number field's value; empty opens the remote's Sleep Timer screen. */
+  sleepMinutes: string | number;
   layer: string;
   layerOnDevice: string;
   layerOnCommand: string;
@@ -223,6 +286,38 @@ export function formFor(
   };
 }
 
+/** The longest sleep timer a binding starts, in minutes (docs/API.md 4.4a). */
+export const SLEEP_TIMER_MAX_MINUTES = 240;
+
+/**
+ * The `minutes` of a sleep timer binding from its number field, kept to 0 to 240; none for an
+ * empty field, which opens the remote's Sleep Timer screen instead.
+ */
+export function withMinutes(value: string | number): { minutes?: number } {
+  // An emptied number field binds `null`, which reads as no number here too.
+  const text = String(value ?? '').trim();
+  const minutes = text === '' ? NaN : Math.round(Number(text));
+  if (Number.isNaN(minutes)) return {};
+  return { minutes: Math.min(Math.max(minutes, 0), SLEEP_TIMER_MAX_MINUTES) };
+}
+
+/**
+ * The fixed value (docs/API.md 12.4) of `prev` when it still names `deviceId` and `command`:
+ * an edit keeps it, a binding to another command drops it (it was that command's value).
+ */
+export function keptValue(
+  prev:
+    | { deviceId?: string; targetDevice?: string; command?: string; value?: number | string }
+    | null
+    | undefined,
+  deviceId: string,
+  command: string,
+): { value?: number | string } {
+  if (!prev || prev.value === undefined || prev.value === null) return {};
+  const prevDevice = prev.deviceId ?? prev.targetDevice;
+  return prevDevice === deviceId && prev.command === command ? { value: prev.value } : {};
+}
+
 /** The action the form describes. */
 export function buildAction(
   form: ActionForm,
@@ -254,6 +349,10 @@ export function buildAction(
         deviceId: form.deviceId,
         command: command.name,
         ...commandSlot(command),
+        // the same slot only: one name can be on two transports of a combined device
+        ...(existing && commandIndex(commandsOf(device), existing) === Number(form.commandIndex)
+          ? keptValue(existing, form.deviceId, command.name)
+          : {}),
       };
     }
     case 'activity_start':
@@ -270,7 +369,7 @@ export function buildAction(
       return {
         type: 'sleep_timer',
         action: 'sleep_timer',
-        ...(form.sleepMinutes.trim() !== '' ? { minutes: Number(form.sleepMinutes) || 0 } : {}),
+        ...withMinutes(form.sleepMinutes),
       };
     case 'layer_toggle':
       return {
@@ -278,10 +377,22 @@ export function buildAction(
         action: 'layer_toggle',
         ...(form.layer ? { layer: form.layer } : {}),
         ...(form.layerOnDevice && form.layerOnCommand
-          ? { on: { deviceId: form.layerOnDevice, command: form.layerOnCommand } }
+          ? {
+              on: {
+                deviceId: form.layerOnDevice,
+                command: form.layerOnCommand,
+                ...keptValue(existing?.on, form.layerOnDevice, form.layerOnCommand),
+              },
+            }
           : {}),
         ...(form.layerOffDevice && form.layerOffCommand
-          ? { off: { deviceId: form.layerOffDevice, command: form.layerOffCommand } }
+          ? {
+              off: {
+                deviceId: form.layerOffDevice,
+                command: form.layerOffCommand,
+                ...keptValue(existing?.off, form.layerOffDevice, form.layerOffCommand),
+              },
+            }
           : {}),
       };
     case 'script':

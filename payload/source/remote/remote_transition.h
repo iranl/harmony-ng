@@ -13,7 +13,7 @@ extern "C" {
  * the right, going back slides it in from the left, other changes crossfade. The status bar
  * stays still. */
 
-typedef enum { TRANSITION_NONE = 0, TRANSITION_PUSH, TRANSITION_POP, TRANSITION_FADE } transition_t;
+typedef enum { TRANSITION_NONE = 0, TRANSITION_PUSH, TRANSITION_POP, TRANSITION_FADE, TRANSITION_MENU_UP, TRANSITION_MENU_DOWN } transition_t;
 
 /* Where a screen sits: its section (home, devices, Settings) and its depth in it */
 typedef struct {

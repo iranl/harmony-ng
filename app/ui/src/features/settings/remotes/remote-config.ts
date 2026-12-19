@@ -39,7 +39,7 @@ export interface RemoteSettings {
   /** Whole hours, 0 to 23. */
   nightStart: number;
   nightEnd: number;
-  theme: RemoteTheme;
+  theme: RemoteTheme | '';
   layout: HomeLayout;
   fontSize: FontSize;
   touchEnabled: boolean;
@@ -69,7 +69,8 @@ export const DEFAULT_REMOTE_SETTINGS: RemoteSettings = {
   btnBacklight: 2,
   nightStart: 22,
   nightEnd: 7,
-  theme: 'classic',
+  // No RF theme id means keep the handset's theme until explicitly selected.
+  theme: '',
   layout: 'theme',
   fontSize: 'normal',
   touchEnabled: true,
@@ -187,6 +188,10 @@ export function remoteConfigBody(
   for (const name of SETTING_NAMES) {
     const codec = CODECS[name] as Codec<unknown>;
     const value = edited[name];
+    if (name === 'theme' && value === '') {
+      delete body.theme;
+      continue;
+    }
     for (const key of [name, ...(codec.older ?? [])]) body[key] = value;
     for (const alias of codec.aliases) body[alias] = codec.snake(value);
   }

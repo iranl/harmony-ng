@@ -95,15 +95,16 @@
       adapterInUse={status.wifi_usb_adapter === true}
       hubId={hubInfo?.hub_id}
       mdns={hubInfo?.mdns_enabled ?? false}
-      onsaved={(next) => void saved(next)}
+      onsaved={saved}
     />
     <WifiSection
       {http}
       ssid={status.wifi_ssid ?? ''}
       fallbacks={status.wifi_fallbacks}
+      country={status.wifi_country}
       hubId={hubInfo?.hub_id}
       mdns={hubInfo?.mdns_enabled ?? false}
-      onsaved={(next) => void saved(next)}
+      onsaved={saved}
     />
   {/key}
 

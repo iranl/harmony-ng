@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { loadRemoteRenderer } from '../../../lib/services/remote-renderer';
   import type {
     Activity,
+    ButtonEvent,
     Device,
     RemoteKeyBinding,
     RemoteSlotConfig,
@@ -12,7 +14,6 @@
     RfSlot,
   } from '../../../lib/services/types';
   import BindingEditor from './BindingEditor.svelte';
-  import BindingList from './BindingList.svelte';
   import {
     holdsOnly,
     inheritedBinding,
@@ -27,6 +28,7 @@
   import ButtonMapContext from './ButtonMapContext.svelte';
   import {
     copyOf,
+    deviceById,
     isValidLayerName,
     keyMapOf,
     screenItemDraft,
@@ -35,6 +37,7 @@
     summarizeBinding,
     withLayer,
     withoutLayer,
+    withRenamedLayer,
     withScreenItem,
     type MapContext,
     type MappingScope,
@@ -42,11 +45,15 @@
     type ScreenListKind,
   } from './button-map';
   import KeyPanel, { SOURCE_LABELS } from './KeyPanel.svelte';
+  import { LivePress } from './live-press.svelte';
   import PadSection from './PadSection.svelte';
   import PresetSheet from './PresetSheet.svelte';
   import { numbersDevice, presetBinding, type PresetChange, type PresetKind } from './presets';
   import type { KeyState } from './RemotePicture.svelte';
   import RemoteKeysView from './RemoteKeysView.svelte';
+  import ScreenButtonList from './ScreenButtonList.svelte';
+  import { shownPictures } from './shown-pictures';
+  import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
   import {
     isHeadless,
     KEYBOARD,
@@ -59,7 +66,8 @@
   /**
    * The keys of one slot's map in a context (an activity, Off, a device or a key layer): the
    * remote's picture, the selected key, its editor and the presets. Edits change `map` only; the
-   * page saves it.
+   * page saves it. A key pressed on the physical remote lights in the picture and, when no editor
+   * is open, becomes the selected key.
    */
   interface Props {
     map: RemoteSlotMap;
@@ -69,6 +77,10 @@
     devices: readonly Device[];
     http: Pick<HubHttpClient, 'get' | 'baseUrl'>;
     loadRenderer?: typeof loadRemoteRenderer;
+    /** The activity the map opens on; the Off context by default. */
+    activityId?: string;
+    /** The Hub's last button event (docs/API.md 10.13). */
+    button?: ButtonEvent | null;
   }
 
   let {
@@ -79,10 +91,11 @@
     devices,
     http,
     loadRenderer,
+    activityId = $bindable(OFF_ID),
+    button = null,
   }: Props = $props();
 
   let scope = $state<MappingScope>('activity');
-  let activityId = $state(OFF_ID);
   let deviceId = $state('');
   let layer = $state('');
   let selected = $state('Select');
@@ -104,6 +117,38 @@
   const layerNames = $derived(Object.keys(map.layers ?? {}));
   const reserving = $derived(physicalNavOn(config));
   const noLayer = $derived(scope === 'layer' && !layer);
+  /** Whose on-screen buttons the page edits: an activity's (Off has none) or a device page's. */
+  const screenAt = $derived.by((): ScreenButtonsAt | null => {
+    if (screenless) return null;
+    if (scope === 'device') return deviceId ? { scope, deviceId } : null;
+    return scope === 'activity' && activityId !== OFF_ID ? { scope, activityId } : null;
+  });
+
+  const live = new LivePress(untrack(() => button));
+  onDestroy(() => live.dispose());
+  /** The slot's remote reported it has no gesture screen (an older software). */
+  const gesturesMissing = $derived(remote?.active === true && remote.gestures !== true);
+  /** The keys the page shows now, to match the Hub's key names to. */
+  const shownKeys = $derived(
+    shownPictures(model, headless, at, gesturesMissing).drawings.flatMap((pad) =>
+      pad.keys.map((key) => key.id),
+    ),
+  );
+  /**
+   * The last key pressed on the remote and its binding in the context shown then: a later edit or
+   * context change announces nothing.
+   */
+  let lastPressed = $state('');
+  const slotNumber = $derived(remote?.slot);
+  $effect(() => {
+    const event = button;
+    untrack(() => {
+      const key = live.take(event, slotNumber, shownKeys);
+      if (key === null) return;
+      lastPressed = keyState(key).label;
+      if (editing === null && preset === null) selected = key;
+    });
+  });
 
   // A remote without a screen browses no device: its keys use the activity maps only.
   $effect(() => {
@@ -184,8 +229,10 @@
   );
 
   function applyPreset(device: string, changes: PresetChange[]): void {
+    // a key already bound to the same command keeps its fixed value (presetBinding)
+    const bound = deviceById(devices, device);
     map = changes.reduce(
-      (next, change) => withBinding(next, at, change.key, presetBinding(device, change.command)),
+      (next, change) => withBinding(next, at, change.key, presetBinding(bound, device, change)),
       map,
     );
     preset = null;
@@ -205,59 +252,76 @@
   }
 </script>
 
-<ButtonMapContext
-  bind:scope
-  bind:activityId
-  bind:deviceId
-  bind:layer
-  activities={startableActivities(activities)}
-  devices={[...devices]}
-  {layerNames}
-  {screenless}
-  oncreatelayer={createLayer}
-  ondeletelayer={() => (map = withoutLayer(map, layer))}
-/>
-{#if layerError}
-  <p class="error" role="alert">{layerError}</p>
-{/if}
-
-<div class="presets">
-  <Button
-    size="small"
-    variant="outlined"
-    disabled={noLayer}
-    onclick={() => (preset = 'navigation')}
-  >
-    {t('remote_map.preset_navigation')}
-  </Button>
-  {#if numbersEditable}
-    <Button size="small" variant="outlined" onclick={() => (preset = 'numbers')}>
-      {t('remote_map.preset_numbers')}
-    </Button>
-  {/if}
-</div>
-
 <div class="columns">
-  <RemoteKeysView
-    {model}
-    {headless}
-    {at}
-    keys={keyState}
-    {selected}
-    onselect={select}
-    gesturesMissing={remote?.active === true && remote.gestures !== true}
-    numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
-    numpadDisabled={Boolean(activityOption('numpadDisabled'))}
-    numpadDevice={String(activityOption('numpadDevice') ?? '')}
-    onnumpad={(name, value) => (map = withActivityKey(map, activityId, name, value || null))}
-    {http}
-    {activities}
-    {devices}
-    remoteMap={map}
-    theme={String(config['theme'] ?? 'classic')}
-    layout={String(config['layout'] ?? 'theme')}
-    {loadRenderer}
-  />
+  <!-- What the page edits: above the remote, or beside it on a wide window. -->
+  <div class="context">
+    <ButtonMapContext
+      bind:scope
+      bind:activityId
+      bind:deviceId
+      bind:layer
+      activities={startableActivities(activities)}
+      devices={[...devices]}
+      {layerNames}
+      {screenless}
+      oncreatelayer={createLayer}
+      onrenamelayer={(name) => {
+        map = withRenamedLayer(map, layer, name);
+        layer = name;
+      }}
+      ondeletelayer={() => (map = withoutLayer(map, layer))}
+    />
+    {#if layerError}
+      <p class="error" role="alert">{layerError}</p>
+    {/if}
+
+    <div class="presets">
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={noLayer}
+        onclick={() => (preset = 'navigation')}
+      >
+        {t('remote_map.preset_navigation')}
+      </Button>
+      {#if numbersEditable}
+        <Button size="small" variant="outlined" onclick={() => (preset = 'numbers')}>
+          {t('remote_map.preset_numbers')}
+        </Button>
+      {/if}
+    </div>
+
+    <p class="live" aria-live="polite">
+      {#if lastPressed}
+        {t('remote_map.live_last', { key: lastPressed })}
+      {:else if remote?.active}
+        {t('remote_map.live_hint')}
+      {/if}
+    </p>
+  </div>
+  <div class="picture">
+    <RemoteKeysView
+      {model}
+      {headless}
+      {at}
+      keys={keyState}
+      {selected}
+      onselect={select}
+      pressed={live.pressed}
+      {gesturesMissing}
+      numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
+      numpadDisabled={Boolean(activityOption('numpadDisabled'))}
+      numpadDevice={String(activityOption('numpadDevice') ?? '')}
+      onnumpad={(name, value) => (map = withActivityKey(map, activityId, name, value || null))}
+      {http}
+      {activities}
+      {devices}
+      remoteMap={map}
+      theme={String(config['theme'] ?? 'classic')}
+      layout={String(config['layout'] ?? 'theme')}
+      {loadRenderer}
+    />
+  </div>
   {#if model === 'smart_keyboard'}
     <div class="typing">
       <PadSection
@@ -267,6 +331,7 @@
         keys={keyState}
         {selected}
         onselect={select}
+        pressed={live.pressed}
       />
     </div>
   {/if}
@@ -281,17 +346,36 @@
       {names}
       onedit={() => (editing = { key: selected })}
     />
-    {#each [['screen_buttons', 'remotes.screen_buttons_section'], ['favorites', 'remotes.favorites_section']] as const as [kind, label] (kind)}
-      {@const rows = screenRows(kind)}
-      {#if rows.length > 0}
-        <BindingList
-          label={t(label)}
-          {rows}
-          {names}
-          onedit={(index) => (editing = { key: rows[index]!.title, item: { kind, index } })}
-        />
-      {/if}
-    {/each}
+    {#if screenAt}
+      <ScreenButtonList
+        bind:map
+        at={screenAt}
+        {devices}
+        {names}
+        deviceId={newButtonDevice(activityId, activities, devices)}
+        onmultipress={screenAt.scope === 'activity'
+          ? (index) =>
+              (editing = {
+                key: screenRows('screen_buttons')[index]!.title,
+                item: { kind: 'screen_buttons', index },
+              })
+          : null}
+      />
+    {/if}
+    {#if screenAt?.scope === 'activity'}
+      <ScreenButtonList
+        bind:map
+        at={{ scope: 'favorites', activityId: screenAt.activityId }}
+        {devices}
+        {names}
+        deviceId={newButtonDevice(activityId, activities, devices)}
+        onmultipress={(index) =>
+          (editing = {
+            key: screenRows('favorites')[index]!.title,
+            item: { kind: 'favorites', index },
+          })}
+      />
+    {/if}
   </div>
 </div>
 
@@ -352,18 +436,48 @@
     align-items: start;
   }
 
+  .context {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  /* One column: the controls keep the page's spacing above the remote. */
+  @media (max-width: 899px) {
+    .context {
+      margin-block-end: calc(var(--space-4) - var(--space-5));
+    }
+  }
+
+  /*
+   * Wide: the remote, narrower, on the left from the top; the controls and the selected key on the
+   * right, both in view without scrolling. From 900 px rather than the shell's 840 px expanded
+   * class: the navigation rail takes some of the width the two columns need.
+   */
   @media (min-width: 900px) {
     .columns {
-      grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+      grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+      grid-template-areas:
+        'picture context'
+        'picture side';
+      grid-template-rows: auto 1fr;
+    }
+
+    .context {
+      grid-area: context;
+    }
+
+    .picture {
+      grid-area: picture;
     }
 
     .side {
       position: sticky;
       top: var(--space-4);
-      grid-area: 1 / 2;
+      grid-area: side;
     }
 
-    /* A Smart Keyboard's typing keys: too many for the remote's column. */
+    /* A Smart Keyboard's typing keys, too many for the remote's column: a row of their own. */
     .typing {
       grid-column: 1 / -1;
     }
@@ -373,6 +487,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .live {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-caption);
   }
 
   .error {

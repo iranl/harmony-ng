@@ -25,6 +25,31 @@ describe('button maps', () => {
     expect(await getButtonMap(http, 1)).toMatchObject({ version: 3 });
   });
 
+  it('moves the activities of an older map, without an "activities" object, into one', async () => {
+    const older = {
+      version: 2,
+      '-1': { VolumeUp: { deviceId: '1', command: 'VolumeUp' } },
+      '2': { Guide: { deviceId: '3', command: 'Guide' } },
+      devices: { '3': {} },
+      layers: { tv: {} },
+    };
+    const http = mockHubHttp(async () => older, ok);
+
+    expect(await getButtonMap(http, 1)).toEqual({
+      version: 2,
+      activities: { '-1': older['-1'], '2': older['2'] },
+      devices: { '3': {} },
+      layers: { tv: {} },
+    });
+  });
+
+  it('leaves top-level entries beside an "activities" object, even an empty one, as the Hub does', async () => {
+    const stored = { activities: {}, '2': { Guide: { deviceId: '3', command: 'Guide' } } };
+    const http = mockHubHttp(async () => stored, ok);
+
+    expect(await getButtonMap(http, 1)).toEqual({ ...stored, devices: {}, layers: {} });
+  });
+
   it('copies a slot to another with what to copy', async () => {
     const http = mockHubHttp(ok, async () => ({ ok: true, copiedSettings: false }));
     const copy = { copyMappings: true, copySettings: true, targetHasScreen: false };

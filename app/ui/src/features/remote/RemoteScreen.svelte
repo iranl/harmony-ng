@@ -6,9 +6,11 @@
   import IconTile from '../../lib/components/IconTile.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import { activityIconPaths } from '../../lib/icons/item-icons';
+  import { fillPattern } from '../../lib/router/match';
+  import { activityIconPaths, deviceIconPaths } from '../../lib/icons/item-icons';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import {
     getActivityControl,
@@ -18,7 +20,9 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import { servedByHub } from '../../lib/services/platform';
+  import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Activity } from '../../lib/services/types';
+  import { shownDevices } from '../devices/devices';
   import InventoryGate from '../devices/InventoryGate.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
@@ -28,8 +32,11 @@
   interface Props {
     control?: ActivityControl;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
-    /** Creating an activity is for admins (docs/API.md 11.5). */
-    admin?: boolean;
+    /**
+     * Creating an activity, editing its on-screen buttons and fixing a failed start are for
+     * admins (docs/API.md 11.5). The role can arrive after the screen opens.
+     */
+    session?: Pick<SessionStore, 'role'>;
     /** No Hub to talk to: a wrapped app before the user added one (docs/UI_DESIGN.md 7.7). */
     noHub?: boolean;
     /** The running remote reads its layout and sends its keys with it. */
@@ -39,11 +46,13 @@
   let {
     control = getActivityControl(),
     inventory = appInventory(),
-    admin = appSession().role === 'admin',
+    session = appSession(),
     noHub = !servedByHub() && appHubs().activeId === null,
     http = appHubHttp,
   }: Props = $props();
 
+  const isAdmin = $derived(session.role === 'admin');
+  const uid = $props.id();
   const noHubPaths = phosphorPaths(hubIcon);
 
   // The devices line of each card; read again when the devices change on the Hub. The screen
@@ -94,6 +103,7 @@
           {devicesLine}
           notice={failure}
           {http}
+          canEdit={isAdmin}
         />
       {/key}
     </InventoryGate>
@@ -109,6 +119,7 @@
     </div>
   {/if}
 {:else}
+  {@const visible = shownDevices(inventory.devices ?? [])}
   {@const unknown = control.phase === 'unknown'}
   <div class="state">
     <ScreenTitle
@@ -121,26 +132,51 @@
       <!-- Which step comes first is not known until the devices are read. -->
       <p class="note" role="status">{t('app.loading')}</p>
     {:else if control.activities.length === 0 && inventory.devices?.length === 0}
-      <EmptyState message={t('remote.no_devices')} action={admin ? addDevice : undefined} />
+      <EmptyState message={t('remote.no_devices')} action={isAdmin ? addDevice : undefined} />
     {:else if control.activities.length === 0}
-      <EmptyState message={t('remote.no_activities')} action={admin ? createActivity : undefined} />
+      <EmptyState
+        message={t('remote.no_activities')}
+        action={isAdmin ? createActivity : undefined}
+      />
     {:else}
-      <ListGroup label={t('nav.activities')}>
+      <!-- role: Safari drops the list, and its name, from a list without markers. -->
+      <ul class="tiles" role="list" aria-label={t('nav.activities')}>
         {#each control.activities as activity (activity.id)}
-          <ListRow
-            title={activity.name}
-            subtitle={devicesLine(activity)}
-            disabled={unknown}
-            onclick={() => void control.startActivity(activity.id)}
-          >
-            {#snippet leading()}
+          {@const devices = devicesLine(activity)}
+          <li>
+            <button
+              type="button"
+              disabled={unknown}
+              onclick={() => void control.startActivity(activity.id)}
+            >
               <IconTile>
                 {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
               </IconTile>
-            {/snippet}
-          </ListRow>
+              <strong>{activity.name}</strong>
+              {#if devices}<small>{devices}</small>{/if}
+            </button>
+          </li>
         {/each}
-      </ListGroup>
+      </ul>
+    {/if}
+
+    {#if visible.length}
+      <section>
+        <SectionLabel label={t('nav.devices')} id={`${uid}-devices`} />
+        <ListGroup labelledby={`${uid}-devices`}>
+          {#each visible as device (device.id)}
+            <ListRow
+              title={device.name}
+              href={'#' + fillPattern('/devices/:id', { id: device.id })}
+              chevron
+            >
+              {#snippet leading()}<IconTile>
+                  {#snippet icon()}<Icon paths={deviceIconPaths(device)} />{/snippet}
+                </IconTile>{/snippet}
+            </ListRow>
+          {/each}
+        </ListGroup>
+      </section>
     {/if}
   </div>
 {/if}
@@ -148,7 +184,7 @@
 <!-- A failed power off shows on the off screen, a failed start on the running one. -->
 {#snippet failure()}
   {#if control.failure}
-    <FailureCard {control} failure={control.failure} canRepair={admin} />
+    <FailureCard {control} failure={control.failure} canRepair={isAdmin} />
   {/if}
 {/snippet}
 
@@ -165,6 +201,49 @@
 {/snippet}
 
 <style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: var(--space-3);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .tiles button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    width: 100%;
+    height: 100%;
+    padding: var(--space-4);
+    /* Forced colours drop the fill: the border then draws the tile. */
+    border: 1px solid transparent;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .tiles button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .tiles button:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+  @media (hover: hover) {
+    .tiles button:enabled:hover {
+      background: var(--key);
+    }
+  }
+  .tiles small {
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+
   /* The Remote route is wide for the running remote; its lists keep to 720 px. */
   .state {
     display: flex;

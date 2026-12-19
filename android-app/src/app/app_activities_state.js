@@ -56,6 +56,14 @@ import { HarmonyAppEventsActions } from './app_events_actions.js';
 /* pages drawn from the inventory or the activities (see redrawDataView) */
 const DATA_VIEWS = new Set(['overview', 'activity-remote', 'activities', 'control', 'ir', 'bluetooth', 'bt-keyboard']);
 
+/** The header's link to the Hub's new web app (/app/), hidden while no Hub is chosen. */
+function setNewAppLink(url) {
+  const link = document.getElementById('newAppLink');
+  if (!link) return;
+  link.style.display = url ? '' : 'none';
+  if (url) link.href = url;
+}
+
 export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
   async refreshDiskSpace() {
     try {
@@ -172,6 +180,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
       if (ovLbl) ovLbl.textContent = t('active_none');
       this.client.updateHub(null);
       setStockIconBaseUrl('');
+      setNewAppLink(null);
       this.setHubStatus(false);
       this.activitiesData = { activities: [], currentId: '-1', currentName: t('no_hub_short'), isOffline: true };
       this.activitiesRead = false;
@@ -187,6 +196,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     if (ovLbl) ovLbl.textContent = tf('active_name', { name: this.activeHub.name || this.activeHub.host });
     this.client.updateHub(this.activeHub);
     setStockIconBaseUrl(this.client.baseUrl);
+    setNewAppLink(this.client.buildUrl('/app/'));
     await this.checkHealthAndVersion();
     await this.refreshData();
     this.switchTab(this.currentTab, false);

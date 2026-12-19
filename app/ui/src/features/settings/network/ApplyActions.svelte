@@ -13,10 +13,12 @@
     /** The action of the form that runs, if one does. */
     running: string | null;
     problem?: string;
+    /** Save without applying is off: the form holds a change only an applying save takes. */
+    storeOff?: boolean;
     onsave: (mode: ApplyMode) => void;
   }
 
-  let { dirty, running, problem, onsave }: Props = $props();
+  let { dirty, running, problem, storeOff = false, onsave }: Props = $props();
 </script>
 
 <SaveBar
@@ -38,7 +40,7 @@
     </Button>
     <Button
       variant="tonal"
-      disabled={off}
+      disabled={off || storeOff}
       loading={running === 'save'}
       onclick={() => onsave('save')}
     >

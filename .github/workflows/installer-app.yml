@@ -1,0 +1,204 @@
+name: Installer app
+
+# The graphical Hub installer (app/installer) with its Tauri shell: tests, then one portable archive
+# per system (scripts/package_installer.py: the app, a Python of its own and the files the scripts
+# install; unsigned). Pull requests and pushes pack the repository's tools/ and remote/ in place of
+# the release bundle and keep the archives as artifacts; release.yml calls this workflow with the
+# bundle and publishes them. Runs when the installer, the Rust workspace, install_hub.py and its
+# contract, the packaging script or this workflow changes. Not for a change of the app/ui code the
+# window imports: installer.yml checks and builds the window for that, without the macOS and
+# Windows runners.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/installer/**'
+      - 'app/Cargo.toml'
+      - 'app/Cargo.lock'
+      # the script it runs and its contract
+      - 'tools/install_hub.py'
+      - 'docs/INSTALL_HUB_EVENTS.md'
+      - 'scripts/package_installer.py'
+      - '.github/workflows/installer-app.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'app/installer/**'
+      - 'app/Cargo.toml'
+      - 'app/Cargo.lock'
+      # the script it runs and its contract
+      - 'tools/install_hub.py'
+      - 'docs/INSTALL_HUB_EVENTS.md'
+      - 'scripts/package_installer.py'
+      - '.github/workflows/installer-app.yml'
+  workflow_call:
+    inputs:
+      version:
+        description: 'The release version (x.y.z): the archives are named after it'
+        required: true
+        type: string
+      payload-artifact:
+        description: 'The artifact with installer-payload.tar: the Hub bundle, the remote bundle in remote/'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: Installer app (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-24.04
+            build: --bundles appimage
+            app: app/target/release/bundle/appimage/*.AppImage
+            checks: true
+          - target: macos-arm64
+            os: macos-latest
+            rust-target: aarch64-apple-darwin
+            build: --bundles app --target aarch64-apple-darwin
+            app: app/target/aarch64-apple-darwin/release/bundle/macos/*.app
+            checks: true
+          # built on the same Apple silicon runner; its check runs under Rosetta
+          - target: macos-x64
+            os: macos-latest
+            rust-target: x86_64-apple-darwin
+            build: --bundles app --target x86_64-apple-darwin
+            app: app/target/x86_64-apple-darwin/release/bundle/macos/*.app
+            checks: false
+          # the plain program: no installer (WebView2 comes with Windows 10 and 11)
+          - target: windows-x64
+            os: windows-latest
+            build: --no-bundle
+            app: app/target/release/hng-installer.exe
+            checks: true
+    steps:
+      - uses: actions/checkout@v7
+      # A release restores no cache (docs/DEV_BUILDS.md): inputs.version is set only then.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: ${{ !inputs.version && 'npm' || '' }}
+          cache-dependency-path: |
+            app/ui/package-lock.json
+            app/installer/package-lock.json
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: ${{ matrix.rust-target }}
+      # The runner tests play tests/fake_install_hub.py; the packaging script runs on it too.
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install the WebView libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - name: Cache Rust build
+        if: ${{ !inputs.version }}
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: ${{ matrix.target }}
+      - name: Install dependencies
+        working-directory: app/installer
+        run: |
+          npm ci --prefix ../ui
+          npm ci
+      - name: Check formatting
+        if: matrix.checks
+        working-directory: app
+        run: cargo fmt -p hng-installer --check
+      - name: Run clippy
+        if: matrix.checks
+        working-directory: app
+        run: cargo clippy -p hng-installer --all-targets --locked -- -D warnings
+      - name: Run tests
+        if: matrix.checks
+        working-directory: app
+        run: cargo test -p hng-installer --locked
+      - name: Build the app
+        working-directory: app/installer
+        run: npx tauri build ${{ matrix.build }}
+      - name: Download the release payload
+        if: inputs.payload-artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.payload-artifact }}
+          path: ${{ runner.temp }}/payload-artifact
+      - name: Lay out the payload
+        shell: bash
+        env:
+          FROM_RELEASE: ${{ inputs.payload-artifact }}
+        run: |
+          # not ./payload: the repository's Hub sources are there. Relative paths for tar: it
+          # takes "D:" of a Windows path for a remote host.
+          mkdir "$RUNNER_TEMP/payload"
+          if [ -n "$FROM_RELEASE" ]; then
+            (cd "$RUNNER_TEMP" && tar -xf payload-artifact/installer-payload.tar -C payload)
+          else
+            # no release bundle outside a release: the repository's scripts stand in for it
+            git archive --format=tar --output="$RUNNER_TEMP/repo-scripts.tar" HEAD tools remote drivers
+            (cd "$RUNNER_TEMP" && tar -xf repo-scripts.tar -C payload)
+          fi
+      - name: Pack the portable archive
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          label="v$VERSION"
+          [ -n "$VERSION" ] || label="dev-${GITHUB_SHA::7}"
+          apps=( ${{ matrix.app }} )
+          [ "${#apps[@]}" -eq 1 ] && [ -e "${apps[0]}" ] || { echo "::error::no single app at ${{ matrix.app }}: ${apps[*]}"; exit 1; }
+          python scripts/package_installer.py build --target ${{ matrix.target }} --label "$label" \
+            --app "${apps[0]}" --payload "$RUNNER_TEMP/payload" --out dist --cache "$RUNNER_TEMP/python"
+      - name: Start both scripts from the archive
+        shell: bash
+        run: python scripts/package_installer.py check dist/harmony-ng-installer-* --target ${{ matrix.target }}
+      - name: Upload the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.target }}
+          path: dist/harmony-ng-installer-*
+          if-no-files-found: error
+          # zipped already
+          compression-level: 0
+
+  msrv:
+    name: Installer MSRV (1.94)
+    # not again for a release: the pull request ran it
+    if: ${{ !inputs.version }}
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Rust 1.94
+        uses: dtolnay/rust-toolchain@1.94
+      - name: Install the WebView libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      # The crate's rust-version (1.94, the dialog plugin's) against the lockfile. The window is
+      # not built here: an empty page stands in for it.
+      - name: Check the declared MSRV against the lockfile
+        run: |
+          mkdir -p installer/dist
+          echo '<!doctype html>' > installer/dist/index.html
+          cargo check -p hng-installer --locked --all-targets

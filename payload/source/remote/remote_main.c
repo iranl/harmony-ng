@@ -251,10 +251,19 @@ static int touch_scale(int v, int max, int out) {
     return scaled;
 }
 
+/* A touch that began while the screen faded to sleep only keeps it on: the whole touch, down to
+ * the lift, goes to nothing else (no button, swipe, scroll or tap) */
+static bool s_touch_swallowed = false;
+
 /* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
  * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
     uint64_t ms = get_monotonic_ms();
+    if (s_touch_swallowed) {
+        s_touch_swallowed = false;
+        reset_idle_timer();
+        return;
+    }
     if (screen_btn_touch_up()) {
         reset_idle_timer();
         return;
@@ -1048,6 +1057,7 @@ int main(int argc, char **argv) {
                         (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
+                        s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
                     continue;
@@ -1071,9 +1081,12 @@ int main(int argc, char **argv) {
                                 touch_released();
                             }
                         } else {
+                            if (!g_touch_is_down) {
+                                s_touch_swallowed = g_screen_fading_out;
+                                g_touch_is_down = true;
+                                g_touch_need_down_latch = true;
+                            }
                             reset_idle_timer();
-                            g_touch_is_down = true;
-                            g_touch_need_down_latch = true;
                         }
                     }
                 } else if (ev.type == EV_ABS) {
@@ -1084,6 +1097,7 @@ int main(int argc, char **argv) {
                         g_touch_cur_y = touch_scale(ev.value, s_touch_max_y, FB_HEIGHT);
                     } else if (ev.code == ABS_PRESSURE) {
                         if (ev.value > 0) {
+                            if (!g_touch_is_down) s_touch_swallowed = g_screen_fading_out;
                             reset_idle_timer();
                             if (!g_touch_is_down) {
                                 g_touch_is_down = true;
@@ -1098,7 +1112,9 @@ int main(int argc, char **argv) {
                         }
                     }
                 } else if (ev.type == EV_SYN) {
-                    if (g_touch_need_down_latch && g_touch_is_down) {
+                    if (s_touch_swallowed) {
+                        g_touch_need_down_latch = false; /* the touch only keeps the screen on */
+                    } else if (g_touch_need_down_latch && g_touch_is_down) {
                         g_touch_down_x = g_touch_cur_x;
                         g_touch_down_y = g_touch_cur_y;
                         g_touch_down_ms = get_monotonic_ms();

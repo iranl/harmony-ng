@@ -182,6 +182,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "LARGE", "GROSS", "GRAND", "GROOT", "GRANDE", "GRANDE", "גדול" },
     /* STR_FONT_XLARGE */
     { "X-LARGE", "SEHR GROSS", "TRES GRAND", "EXTRA GROOT", "MUY GRANDE", "MOLTO GRANDE", "גדול מאוד" },
+    /* STR_ROW_SIZE */
+    { "Row Height", "Zeilenhoehe", "Hauteur lignes", "Rijhoogte", "Altura filas", "Altezza righe", "גובה שורות" },
     /* STR_NUMPAD_ENABLE */
     { "Number Pad", "Ziffernblock", "Pave numerique", "Numeriek blok", "Teclado num.", "Tastierino", "לוח מספרים" },
     /* STR_ACTIVITY_ORDER */
@@ -477,6 +479,20 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
 
     /* STR_KEY_HINT_HOME_ACTIVITIES */
     { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
+
+    /* STR_ORIGINAL_MENU */
+    { "MENU", "MENUE", "MENU", "MENU", "MENU", "MENU", "תפריט" },
+    /* STR_EDIT_WEBUI */
+    { "Edit in WebUI", "In WebUI bearbeiten", "Modifier via WebUI", "Bewerken in WebUI", "Editar en WebUI", "Modifica in WebUI", "עריכה בממשק האינטרנט" },
+    /* STR_EDIT_WEBUI_NOTICE */
+    { "Edit activities in the hub WebUI", "Aktivitaeten in der Hub-WebUI bearbeiten", "Modifier les activites via WebUI", "Bewerk activiteiten in de hub-WebUI", "Editar actividades en la WebUI del hub", "Modifica attivita nella WebUI del hub", "עריכת פעילויות בממשק האינטרנט של הרכזת" },
+    /* STR_ORIGINAL_MENU_HINT */
+    { "Footer or hold Activities: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu", "תפריט: למטה או לחיצה ארוכה על פעילויות" },
+    /* STR_NO_GESTURES */
+    { "No gestures configured", "Keine Gesten konfiguriert", "Aucun geste configure", "Geen gebaren ingesteld", "Sin gestos configurados", "Nessun gesto configurato", "לא הוגדרו מחוות" },
+
+    /* STR_ORIGINAL_GESTURE_PAGE */
+    { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
 
 };
 

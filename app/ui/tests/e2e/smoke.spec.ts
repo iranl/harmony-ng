@@ -23,6 +23,10 @@ async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
   await page.route('**/api/inventory', (route) =>
     route.fulfill({ json: { devices: [{ id: 'tv-1', name: 'TV', type: 'IR', commands: [] }] } }),
   );
+  // The device page's remote reads the saved layouts: none.
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.fulfill({ json: { ok: true, layouts: {} } }),
+  );
   // The Activities tab reads its list: a Hub without activities.
   await page.route('**/api/activities', (route) =>
     route.fulfill({ json: { activities: [], currentId: '-1', state: 0 } }),
@@ -89,7 +93,8 @@ for (const layout of layouts) {
       await page.goto('/#/devices/tv-1');
       // The device page titles itself with the device's name once the inventory is read.
       await expect(page.getByRole('heading', { name: 'TV', exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+      // The top bar's Back: the remote's keypad has a Back key too.
+      await expect(page.getByRole('banner').getByRole('button', { name: 'Back' })).toBeVisible();
       if (layout.name === 'compact') {
         await expect(page.locator('.bottom-bar')).toHaveCount(0);
       }
@@ -97,7 +102,7 @@ for (const layout of layouts) {
       await page.reload();
       await expect(page.getByRole('heading', { name: 'TV', exact: true })).toBeVisible();
 
-      await page.getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/#\/devices$/);
       await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
 
@@ -105,6 +110,54 @@ for (const layout of layouts) {
     });
   });
 }
+
+test('names a tab icon for each scheme and a home-screen icon, which the app serves', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const icons = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((links) =>
+      links.map((link) => [
+        link.getAttribute('rel'),
+        link.getAttribute('media'),
+        link.getAttribute('href'),
+      ]),
+    );
+  expect(icons).toEqual([
+    ['icon', null, './icon.png'],
+    ['icon', '(prefers-color-scheme: dark)', './icon-dark.png'],
+    ['apple-touch-icon', null, './apple-touch-icon.png'],
+  ]);
+  for (const [, , href] of icons) {
+    const icon = await page.request.get(new URL(href ?? '', page.url()).href);
+    expect(icon.ok()).toBe(true);
+    expect(icon.headers()['content-type']).toBe('image/png');
+  }
+});
+
+test('draws the Harmony-NG mark at the top of the rail in the colours of each scheme', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto('/');
+  const mark = page.locator('.nav-rail__mark svg');
+  const fills = () =>
+    mark.evaluate((svg) =>
+      ['path', 'circle'].map((part) => getComputedStyle(svg.querySelector(part)!).fill),
+    );
+
+  // The letters take the text colour, the dot that of the brand image for the scheme.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(fills).toEqual(['rgb(15, 23, 42)', 'rgb(237, 158, 32)']);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(fills).toEqual(['rgb(241, 245, 249)', 'rgb(242, 176, 54)']);
+
+  // Forced colours: the whole mark in the system's text colour.
+  await page.emulateMedia({ forcedColors: 'active' });
+  const text = await page.evaluate(() => getComputedStyle(document.body).color);
+  await expect.poll(fills).toEqual([text, text]);
+});
 
 for (const protocol of ['http', 'https']) {
   test(`allows a configured ${protocol} Hub origin through CSP`, async ({ page }) => {
@@ -129,7 +182,7 @@ for (const protocol of ['http', 'https']) {
 
 // Long tab labels (section 4: no fixed-width labels, text must survive 200%; section 13: 30%
 // longer strings) wrap instead of being cut, and the navigation item grows with them.
-for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES']) {
+for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES', 'nb-NO', 'nn-NO']) {
   for (const layout of layouts) {
     for (const textSize of ['100%', '200%']) {
       test.describe(`${locale} ${layout.name} navigation at ${textSize} text`, () => {

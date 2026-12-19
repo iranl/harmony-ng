@@ -1,4 +1,4 @@
-import type { ActivityStep, StoredSequence } from '../../lib/services/types';
+import type { Activity, ActivityStep, StoredSequence } from '../../lib/services/types';
 
 /**
  * The steps of a turn-on or turn-off sequence (docs/API.md 4.6), as the Hub reads and stores
@@ -25,6 +25,11 @@ export function stepKind(step: ActivityStep): StepKind {
   if (same(step.command, 'Switched')) return 'switched';
   if (same(step.type, 'Delay') || ((step.delay ?? 0) > 0 && !step.command)) return 'delay';
   return 'command';
+}
+
+/** A command step without its command, as "Add a command" leaves it: the Hub skips it. */
+export function commandMissing(step: ActivityStep): boolean {
+  return stepKind(step) === 'command' && !step.command;
 }
 
 export function commandStep(deviceId: string, command: string): ActivityStep {
@@ -79,13 +84,20 @@ export function readSequence(stored: StoredSequence | null | undefined): Activit
     .map(readLine);
 }
 
-/** The list with the item at `from` moved to `to`; out-of-range moves change nothing. */
-export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
-  const next = [...list];
-  if (from < 0 || from >= next.length || to < 0 || to >= next.length) return next;
-  const [item] = next.splice(from, 1);
-  next.splice(to, 0, item);
-  return next;
+/**
+ * The ids of the devices an activity uses: its own, then those its sequences name (start, then
+ * stop, or only those given), each once. `"0"`, the Hub itself, is not a device.
+ */
+export function activityDeviceIds(
+  activity: Pick<Activity, 'deviceIds' | 'startSequence' | 'stopSequence'>,
+  sequences: readonly ('startSequence' | 'stopSequence')[] = ['startSequence', 'stopSequence'],
+): string[] {
+  const ids = new Set(activity.deviceIds.map(String));
+  for (const step of sequences.flatMap((key) => readSequence(activity[key]))) {
+    const id = String(step.deviceId ?? '');
+    if (id !== '' && id !== '0') ids.add(id);
+  }
+  return [...ids];
 }
 
 /** A command step whose device has a command of that name, letter case aside as on the Hub. */
@@ -101,8 +113,8 @@ export function stepUsesCommand(step: ActivityStep, deviceId: string, names: str
 export const RAW_BT = /^(HID|BT):/;
 
 /**
- * The step with another command. The command id, transport and plugin pointed at the old
- * command, so they go; everything else (delay, hold, fields of later formats) stays. A raw
+ * The step with another command. The command id, transport, plugin and fixed value pointed at
+ * the old command, so they go; everything else (delay, hold, fields of later formats) stays. A raw
  * Bluetooth step given a device command becomes a device command step.
  */
 export function withCommand(step: ActivityStep, deviceId: string, command: string): ActivityStep {
@@ -115,6 +127,8 @@ export function withCommand(step: ActivityStep, deviceId: string, command: strin
   delete next.commandId;
   delete next.transport;
   delete next.plugin;
+  // The fixed value of a Home Assistant slider or select was the old command's (docs/API.md 12.4).
+  if (!same(step.command, command) || step.deviceId !== deviceId) delete next.value;
   // A raw Bluetooth code has no hold (docs/API.md 4.6).
   if (type === 'BTCommand') delete next.hold;
   return next;

@@ -152,6 +152,18 @@ int main(void) {
     CHECK(gestures_available() && activity_screen_bottom() == FB_HEIGHT - GESTURE_PULL_H,
           "with an activity the hero card ends above the handle");
 
+    g_theme.footer_navigation = true;
+    touch(75, 310, 75, 310);
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER, "left footer takes precedence over the old handle");
+    g_current_view = VIEW_DEVICES;
+    touch(165, 310, 165, 310);
+    CHECK(g_menu_open && g_current_view == VIEW_DEVICES, "right footer opens the menu");
+    ui_menu_close();
+    touch(120, 310, 120, 310);
+    CHECK(g_current_view == VIEW_GESTURES && drain(kf, 16) == 0, "centre footer opens gestures");
+    g_current_view = VIEW_DEVICES;
+    g_theme.footer_navigation = false;
+
     /* The handle: below the last row of commands, in the middle */
     CHECK(gestures_pull_handle_at(HANDLE_X, HANDLE_Y) && !gestures_pull_handle_at(10, HANDLE_Y) &&
           !gestures_pull_handle_at(HANDLE_X, UI_CONTENT_Y + 7 * LIST_ROW_H), "the handle sits below the last row, in the middle");

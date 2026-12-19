@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["core", "cli"]
+members = ["core", "cli", "installer/src-tauri"]
+# The graphical installer (installer/src-tauri) needs the system WebView libraries to build; it is
+# built by its own CI job (installer-app.yml). A plain `cargo build`, `test` or `clippy` here still
+# covers only the library and the command-line tool.
+default-members = ["core", "cli"]
+# The optional MCP server (app/mcp) is a workspace of its own: its MCP SDK and HTTP server
+# stay out of the device tools' builds and lock file.
+exclude = ["mcp"]
 
 [workspace.package]
 version = "0.1.0"
@@ -31,6 +38,29 @@ sha2 = "0.11"
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "net", "time", "fs", "io-util", "macros", "sync"] }
 zeroize = "1"
+
+# Hub discovery over mDNS (docs/APP_TOOLS_DESIGN.md, section 5): pure Rust,
+# its own thread rather than an async runtime. Without the default features:
+# no `log` facade (nothing here installs a logger) and no async receivers.
+mdns-sd = { version = "0.23", default-features = false }
+# The release module. ring checks the Ed25519 signature of a release manifest
+# (the crate russh already builds on). flate2 and tar open the signed staging
+# archive of a release. ureq downloads releases over rustls with ring as its
+# crypto provider, as for russh (no aws-lc), and Mozilla's root certificates;
+# the signature, not TLS, is what the release check relies on.
+flate2 = "1.1"
+ring = "0.17.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tar = { version = "0.4.45", default-features = false }
+ureq = { version = "3.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+
+# The graphical installer (installer/src-tauri): Tauri 2 and its file dialog and opener plugins.
+tauri = "2.13"
+tauri-build = "2.8"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
+# Stops the installer's whole process group on Unix (kill(2) on a negative pid).
+libc = "0.2"
 
 assert_cmd = "2.0"
 predicates = "3.1"

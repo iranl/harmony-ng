@@ -83,6 +83,7 @@ sh /etc/usb_gadget.sh start && up "USB network 192.168.2.1"
 # SSH: the stock-era host key and authorized_keys (/home/root is the data volume's)
 dropbear -R -p 22 && up "SSH"
 
+ui=0
 if [ ! -f $D/kernel6/no-ui ] && [ ! -f $D/kernel6/ui-upgrade-pending ] && [ -x /data/init.sh ]; then
     if [ ! -r /sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource ]; then
         # Older remote_ui binaries stop USB when powersource is unreadable; keep SSH reachable.
@@ -92,5 +93,16 @@ if [ ! -f $D/kernel6/no-ui ] && [ ! -f $D/kernel6/ui-upgrade-pending ] && [ -x /
         [ -n "$logo_at" ] && sleep $(awk -v t="$logo_at" '{ d = t + 4 - $1; print (d > 0 ? d : 0) }' /proc/uptime)
         /data/init.sh start &
         up "remote_ui started"
+        ui=1
     fi
+fi
+# remote_ui is what feeds the hardware watchdog (the stock watchdog daemon is off). Without it the
+# remote restarted about a minute after each boot (seen with ui-upgrade-pending after a stock to
+# 6.18 switch): USB re-enumerated in a loop and the installer could never confirm the boot. BusyBox
+# watchdog feeds it until a remote_ui takes over: init.sh and deploy_remote.py kill it by name
+# ("watchdog") before they start remote_ui.
+# ui=1 only means init.sh was started: if no remote_ui (nor .bak, .static) can run, nothing feeds
+# the watchdog. Starting the feeder then would race init.sh's killall, so it is left at that.
+if [ $ui = 0 ]; then
+    watchdog -T 60 -t 5 /dev/watchdog && up "no remote_ui: BusyBox watchdog feeds /dev/watchdog"
 fi

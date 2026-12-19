@@ -43,7 +43,8 @@ DROPBEAR_MIPS_PATH = BIN_DIR / "dropbearmulti_mips"
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from tools.harmony_hid import HarmonyHid, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS, usb_open_failure_message
+from tools.harmony_hid import (HarmonyHid, HidErrorResponse, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS,
+                               usb_open_failure_message)
 
 # Shared SSH host key policy (tools/ssh_hostkeys.py, next to this file)
 if str(SCRIPT_DIR) not in sys.path:
@@ -122,7 +123,8 @@ def ssh_failure_text(e: Exception) -> str:
 
 def wifi_password(args, ssid: str) -> str | None:
     """The Wi-Fi password: --wifi-pass, else $HARMONY_WIFI_PASS, else a prompt (open networks:
-    none). On the command line it lands in the shell history and the process list, so say so."""
+    none; --password-stdin: one line of stdin, for a caller with no console). On the command line
+    it lands in the shell history and the process list, so say so."""
     if args.wifi_pass is not None:
         print(f"[!] --wifi-pass puts the password in your shell history and the process list; "
               f"leave it out to be asked, or set {WIFI_PASS_ENV}.")
@@ -131,9 +133,13 @@ def wifi_password(args, ssid: str) -> str | None:
         return os.environ[WIFI_PASS_ENV]
     if args.wifi_enc.upper() in ("NONE", "OPEN"):
         return None
+    prompt = f"Enter Wi-Fi password for '{ssid}': "
+    if getattr(args, "password_stdin", False):   # restore_stock.py passes its own arguments, without it
+        print(prompt, end="", flush=True)
+        return sys.stdin.readline().rstrip("\r\n")
     import getpass
     print("Note: If password contains special characters (like $), interactive prompt preserves them literally.")
-    return getpass.getpass(f"Enter Wi-Fi password for '{ssid}': ")
+    return getpass.getpass(prompt)
 
 
 def parse_skin_id(value: object) -> int | None:
@@ -238,6 +244,22 @@ def find_dropbear_binary() -> pathlib.Path:
     raise FileNotFoundError(f"MIPS Dropbear binary missing. Checked: {[str(c) for c in candidates]}")
 
 
+def wifi_refused_message(ssid: str, err: HidErrorResponse) -> str:
+    """What a refused Wi-Fi write means. The stock firmware tries the network before it answers
+    the write of the settings and refuses the write when it cannot join: on 2026-12-10 a Hub on
+    4.15.330 refused a mistyped password so ("Write at offset 0/74 ... code 0x00"), and this tool
+    ended in a traceback. Other codes say nothing about the network. A refused open is a Hub that
+    offers no Wi-Fi setup over USB."""
+    if err.cmd == 0x03 and err.code == 0x00:
+        return (f"[-] The Hub could not join '{ssid}' and did not take the settings ({err}).\n"
+                "    The usual cause is the password: it is case-sensitive, and nothing shows as you\n"
+                "    type it. Also check that this is a 2.4 GHz network and that the Hub is in reach\n"
+                "    of the router, and that --wifi-enc matches it (an open network needs its own value).\n"
+                "    Nothing was rooted: run the same command again and type the password carefully.")
+    return (f"[-] The Hub refused the Wi-Fi setup over USB ({err}).\n"
+            "    Unplug it, wait five seconds, plug it in again and run the same command again.")
+
+
 def build_payload(pubkey_str: str) -> bytes:
     """Build self-extracting bootstrap script + MIPS Dropbear binary."""
     dropbear_path = find_dropbear_binary()
@@ -267,27 +289,29 @@ def check_tcp_port(ip: str, port: int, timeout_s: float = 1.0) -> bool:
         return False
 
 
-def get_local_subnets() -> list[str]:
-    """Discover local IPv4 /24 subnet prefixes (e.g. ['192.168.1'])."""
-    subnets: set[str] = set()
+def local_ipv4_addresses() -> list[str]:
+    """This computer's IPv4 addresses on its networks (no loopback, no link-local), one per
+    interface the system names: the one of the default route first."""
+    found: list[str] = []
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        local_ip = s.getsockname()[0]
+        s.connect(("8.8.8.8", 80))   # a UDP connect sends nothing: it only picks the route
+        found.append(s.getsockname()[0])
         s.close()
-        if not local_ip.startswith("127.") and not local_ip.startswith("169.254."):
-            subnets.add(".".join(local_ip.split(".")[:3]))
     except Exception:
         pass
 
     try:
-        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
-            if not ip.startswith("127.") and not ip.startswith("169.254."):
-                subnets.add(".".join(ip.split(".")[:3]))
+        found += socket.gethostbyname_ex(socket.gethostname())[2]
     except Exception:
         pass
 
-    return sorted(list(subnets))
+    return [ip for ip in dict.fromkeys(found) if not ip.startswith(("127.", "169.254."))]
+
+
+def get_local_subnets() -> list[str]:
+    """Discover local IPv4 /24 subnet prefixes (e.g. ['192.168.1'])."""
+    return sorted({".".join(ip.split(".")[:3]) for ip in local_ipv4_addresses()})
 
 
 def scan_subnet_for_port(subnet_prefix: str, port: int = 8088, timeout_s: float = 0.25) -> list[str]:
@@ -333,6 +357,16 @@ def usb_wifi_connected(wifi_status: dict[str, str]) -> bool:
     return wifi_status.get("connect_status", "").strip().lower() == "connected"
 
 
+# A Harmony-NG Hub on the Linux 6.18 system on its USB network (build/kernel6/usb_gadget.sh; the
+# computer gets 192.168.7.2 from the Hub's DHCP server)
+USB_NETWORK_HUB = "192.168.7.1"
+
+
+def runs_harmony_ng(wifi_status: dict[str, str]) -> bool:
+    """Whether the Wi-Fi status read over USB comes from Harmony-NG (hub_util usbwifi), not stock"""
+    return wifi_status.get("firmware", "").strip().lower() == "harmony-ng"
+
+
 def read_usb_wifi(hid, wait_s: float | None = None, interval_s: float = 1.0) -> dict[str, str]:
     """Read /sys/wifi/connect over USB; while the Hub says "connected" but gives no address,
     read it again for up to wait_s (a 4.15.600 Hub just plugged in gave its address later).
@@ -357,8 +391,10 @@ def hub_lan_address(wifi_status: dict[str, str], cli_ip: str | None) -> tuple[st
     return "", False
 
 
-def is_stock_hub_http(ip: str, port: int = 8088, timeout_s: float = HUB_HTTP_TIMEOUT_S) -> bool:
-    """True when ip:port answers as the Hub's local API does: a JSON object with a "code".
+def provision_info(ip: str, port: int = 8088, timeout_s: float = HUB_HTTP_TIMEOUT_S) -> dict | None:
+    """The Hub's answer to getProvisionInfo on ip:port (a JSON object with a "code"; with "data"
+    holding hubName and hubSwVersion when the engine answers), or None when ip:port does not
+    answer as the Hub's local API does.
 
     The stock Hub answers every request this way: a command the engine refuses with
     200 {"code":"417"}, a request its HTTP server refuses (no Origin, wrong Content-Type) with
@@ -383,12 +419,17 @@ def is_stock_hub_http(ip: str, port: int = 8088, timeout_s: float = HUB_HTTP_TIM
         with exc:
             text = exc.read(65536).decode("utf-8", "replace")
     except Exception:
-        return False
+        return None
     try:
         data = json.loads(text)
     except ValueError:
-        return False
-    return isinstance(data, dict) and "code" in data
+        return None
+    return data if isinstance(data, dict) and "code" in data else None
+
+
+def is_stock_hub_http(ip: str, port: int = 8088, timeout_s: float = HUB_HTTP_TIMEOUT_S) -> bool:
+    """True when ip:port answers as the Hub's local API does (provision_info)."""
+    return provision_info(ip, port, timeout_s) is not None
 
 
 def answers_as_stock_hub(ip: str) -> bool:
@@ -811,6 +852,9 @@ def main() -> None:
     parser.add_argument("--wifi-ssid", help="Wi-Fi SSID to provision over USB")
     parser.add_argument("--wifi-pass", default=None,
                         help=f"Wi-Fi password (better: leave it out to be asked, or set ${WIFI_PASS_ENV})")
+    parser.add_argument("--password-stdin", action="store_true",
+                        help="read an asked Wi-Fi password as one line of stdin, not from the console "
+                             "(tools/install_hub.py --json: no console)")
     parser.add_argument("--wifi-enc", default="WPA2-PSK", help="Wi-Fi encryption (default: WPA2-PSK)")
     parser.add_argument("--wifi-only", action="store_true", help="Only configure Wi-Fi and reboot without restaging Dropbear")
     parser.add_argument("--hub-ip", help="Known Hub LAN IP address to verify SSH after reboot")
@@ -943,9 +987,10 @@ def main() -> None:
             print("[-] The Hub did not answer the Wi-Fi status request over USB HID.")
             print("    Wait for the Hub to finish booting and try again (or check with tools/set_wifi_usb.py --status).")
             sys.exit(1)
-        if wifi_status.get("firmware", "").lower() == "harmony-ng":
+        if runs_harmony_ng(wifi_status):
             print("[-] Hub is already running Harmony-NG (not stock firmware); USB HID rooting is for stock firmware only.")
-            print("    Use tools/set_wifi_usb.py --ssh-key <pubkey> (if no SSH key is installed) and SSH on 192.168.7.1.")
+            print("    tools/install_hub.py installs it over SSH; or use tools/set_wifi_usb.py --ssh-key <pubkey>")
+            print(f"    (if no SSH key is installed) and SSH on {USB_NETWORK_HUB}.")
             sys.exit(1)
         conn_status = wifi_status.get("connect_status", "").lower()
         hub_ip, ip_from_hub = hub_lan_address(wifi_status, args.hub_ip)
@@ -971,7 +1016,12 @@ def main() -> None:
             target_pass = wifi_password(args, target_ssid)
 
             print(f"[*] Provisioning Wi-Fi SSID '{target_ssid}' over USB HID...")
-            if not hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc):
+            try:
+                sent = hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc)
+            except HidErrorResponse as e:
+                print(wifi_refused_message(target_ssid, e))
+                sys.exit(1)
+            if not sent:
                 print("[-] Error: Failed to send Wi-Fi credentials over USB HID.")
                 sys.exit(1)
 

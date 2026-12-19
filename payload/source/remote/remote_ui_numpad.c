@@ -16,7 +16,7 @@
 #define NUMPAD_Y     70  /* below the heading */
 #define NUMPAD_GAP   6
 #define NUMPAD_CELL_W ((FB_WIDTH - 2 * NUMPAD_X - (NUMPAD_COLS - 1) * NUMPAD_GAP) / NUMPAD_COLS)
-#define NUMPAD_CELL_H ((FB_HEIGHT - NUMPAD_Y - 6 - (NUMPAD_ROWS - 1) * NUMPAD_GAP) / NUMPAD_ROWS)
+#define NUMPAD_CELL_H ((ui_content_bottom() - NUMPAD_Y - 6 - (NUMPAD_ROWS - 1) * NUMPAD_GAP) / NUMPAD_ROWS)
 
 /* In the stock layout: 1 to 9, then "-", 0 and Enter. The codes are those of the Companion's
  * number keys (rf_keymap.c map_button_code(): Number1..Number9, NumberPlus, Number0,
@@ -36,6 +36,9 @@ uint16_t numpad_key_code(int n) {
 }
 
 static void cell_rect(int n, int *x, int *y) {
+    if(g_theme.telephone_keypad) {
+        *x=(n%3)*80;*y=UI_CONTENT_Y+(n/3)*63;return;
+    }
     *x = NUMPAD_X + (n % NUMPAD_COLS) * (NUMPAD_CELL_W + NUMPAD_GAP);
     *y = NUMPAD_Y + (n / NUMPAD_COLS) * (NUMPAD_CELL_H + NUMPAD_GAP);
 }
@@ -59,7 +62,8 @@ int numpad_key_at(int x, int y) {
     for (int n = 0; n < NUMPAD_KEYS; n++) {
         int cx, cy;
         cell_rect(n, &cx, &cy);
-        if (x >= cx && x < cx + NUMPAD_CELL_W && y >= cy && y < cy + NUMPAD_CELL_H) return n;
+        if(g_theme.telephone_keypad && (n==9 || n==11))continue;
+        if (x >= cx && x < cx + (g_theme.telephone_keypad?80:NUMPAD_CELL_W) && y >= cy && y < cy + (g_theme.telephone_keypad?63:NUMPAD_CELL_H)) return n;
     }
     return -1;
 }
@@ -67,7 +71,7 @@ int numpad_key_at(int x, int y) {
 void numpad_press(int n) {
     uint16_t code = numpad_key_code(n);
     /* no activity (the pad left up by an activity report during a sync): nothing to send */
-    if (!code || !remote_activity_running()) return;
+    if ((g_theme.telephone_keypad && (n == 9 || n == 11)) || !code || !remote_activity_running()) return;
     g_numpad_sel = n;
     /* A tap: the key goes down and up at once, so the Hub sends the command once and repeats
      * nothing. A key bound to an activity or to Help acts as the same hard key would (the
@@ -76,6 +80,21 @@ void numpad_press(int n) {
 }
 
 void render_numpad_screen(void) {
+    if(g_theme.telephone_keypad) {
+        const char *letters[]={"","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","","",""};
+        for(int n=0;n<NUMPAD_KEYS;n++) {
+            if(n==9 || n==11)continue;
+            int x,y;cell_rect(n,&x,&y);
+            if(n==g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled))fb_draw_rect(x+1,y+1,78,61,RGB_WHITE);
+            const font_aa_t *digits=theme_keypad_font();
+            const char *text=k_labels[n];int w=fb_text_width_aa(text,digits);
+            fb_draw_text_aa(x+(80-w)/2,y+1,text,RGB_WHITE,digits);
+            w=fb_text_width_aa(letters[n],&g_font_main);
+            fb_draw_text_aa(x+(80-w)/2,y+39,letters[n],RGB_WHITE,&g_font_main);
+            fb_fill_rect(x,y+62,80,1,RGB_DIVIDER);fb_fill_rect(x+79,y,1,63,RGB_DIVIDER);
+        }
+        return;
+    }
     fb_draw_text_aa(14, SETTINGS_HEADING_Y, tr(STR_NUMPAD), RGB_CYAN, &g_font_title);
     uint64_t now = get_monotonic_ms();
     for (int n = 0; n < NUMPAD_KEYS; n++) {

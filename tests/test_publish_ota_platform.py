@@ -197,6 +197,12 @@ class Time64Branches(unittest.TestCase):
         step = step[:step.index("gh release upload")]
         self.assertNotIn("--branch", step)
         self.assertIn("--channel \"$CHANNEL\"", step)
+        # the crossing input (off by default) reaches the script
+        inputs = text[:text.index("permissions:")]
+        crossing = inputs[inputs.index("      crossing:\n"):]
+        self.assertIn("default: false", crossing[:crossing.index("type: boolean")])
+        self.assertIn('[ "${{ github.event.inputs.crossing }}" = "true" ] && EXTRA="$EXTRA --crossing"', step)
+        self.assertIn("$EXTRA", step[step.index("python scripts/publish_ota.py"):])
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -210,10 +216,12 @@ class Time64Branches(unittest.TestCase):
         self.bare = self.t / "remote.git"
         subprocess.run(["git", "init", "-q", "--bare", str(self.bare)], check=True)
 
-    def seed(self, branch: str, version: str):
+    def seed(self, branch: str, version: str, **files):
         w = self.t / f"w-{branch}"
         subprocess.run(["git", "init", "-q", "-b", branch, str(w)], check=True)
         (w / "VERSION").write_text(version + "\n")
+        for name, text in files.items():
+            (w / name).write_text(text + "\n")
         subprocess.run(["git", "-C", str(w), "add", "."], check=True)
         subprocess.run(["git", "-C", str(w), "commit", "-qm", "v"], check=True)
         subprocess.run(["git", "-C", str(w), "push", "-q", str(self.bare), branch], check=True)
@@ -222,12 +230,15 @@ class Time64Branches(unittest.TestCase):
         return subprocess.run(["git", "--git-dir", str(self.bare), "show", ref], capture_output=True,
                               text=True).stdout.strip()
 
-    def tarball(self, version: str, platform: str) -> pathlib.Path:
+    def tarball(self, version: str, platform: str, crossing=None) -> pathlib.Path:
+        """A staging as release.yml leaves it; crossing None: one made before the choice (its
+        release.json has no "crossing" key, as v4.0.0's)."""
         d = self.t / f"st-{version}"
         d.mkdir()
         (d / "manifest.json").write_text(json.dumps({"version": version, "platform": platform, "files": {}}))
         (d / "manifest.json.sig").write_text("ab" * 64 + "\n")
         (d / "VERSION").write_text(version + "\n")
+        publish_ota.write_release_info(d, version, True, "beta", crossing)
         tb = self.t / f"ota-staging-v{version}.tar.gz"
         with tarfile.open(tb, "w:gz") as tar:
             for item in d.iterdir():
@@ -244,18 +255,21 @@ class Time64Branches(unittest.TestCase):
         self.seed("ota", "3.1.2")
         self.promote(self.tarball("4.0.1", "v4"))
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "")
-        self.promote(self.tarball("4.1.0", "v4-time64"))
+        self.assertNotIn("crossing", json.loads(self.show("ota4:release.json")), "a v4 release has none")
+        self.promote(self.tarball("4.1.0", "v4-time64", crossing=True))
         self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.1.0")
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.1.0")
         self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4"), "4.0.1", "the v4 release stays")
-        self.assertEqual(self.show("ota:VERSION_V4"), "4.0.1", "v3 Hubs keep the v4 pointer")
-        # a later v4 release keeps the pointer (CARRIED_FILES)
+        self.assertEqual(self.show("ota:VERSION_V4"), "4.1.0", "v3 Hubs are pointed at the time64 release")
+        self.assertEqual(self.show("ota:v4/VERSION"), "4.1.0")
+        # a later v4 release keeps the pointer (CARRIED_FILES), and the v3 one never goes back
         self.promote(self.tarball("4.0.2", "v4"))
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.1.0")
+        self.assertEqual(self.show("ota:VERSION_V4"), "4.1.0", "an older v4 release does not lower it")
         # the 4.2.0 promotion pushed ota4-time64, then its pointer push failed: the re-run writes it
         with mock.patch.object(publish_ota, "publish_pointer", side_effect=SystemExit("push failed")):
             with self.assertRaises(SystemExit):
-                self.promote(self.tarball("4.2.0", "v4-time64"))
+                self.promote(self.tarball("4.2.0", "v4-time64", crossing=True))
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.1.0")
         self.promote(self.t / "ota-staging-v4.2.0.tar.gz")
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.2.0")
@@ -263,9 +277,184 @@ class Time64Branches(unittest.TestCase):
         # try to cross to it), so the pointer goes after the release
         with mock.patch.object(publish_ota, "push_to_ota_branch", side_effect=SystemExit("push failed")):
             with self.assertRaises(SystemExit):
-                self.promote(self.tarball("4.3.0", "v4-time64"))
+                self.promote(self.tarball("4.3.0", "v4-time64", crossing=True))
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.2.0", "pointer unchanged")
         self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.2.0")
+
+    def test_v3_pointer_from_the_first_time64_release(self):
+        """The branches as v4.0.0 found them: ota with v3.1.2 and no pointer (the 4.0.0 betas were
+        pre-releases only), ota4 with an older release. Its promotion points v3 Hubs at it."""
+        self.seed("ota", "3.1.2")
+        self.seed("ota4", "3.1.0")
+        self.promote(self.tarball("4.0.0", "v4-time64", crossing=True))
+        self.assertEqual(self.show("ota:VERSION_V4"), "4.0.0")
+        self.assertEqual(self.show("ota:v4/VERSION"), "4.0.0")
+        self.assertEqual(self.show("ota:VERSION"), "3.1.2", "v3 Hubs keep their release")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.0")
+        # a re-run of the same promotion (the release is there): the pointers stay, nothing fails
+        self.promote(self.t / "ota-staging-v4.0.0.tar.gz")
+        self.assertEqual(self.show("ota:VERSION_V4"), "4.0.0")
+
+    def release(self, version: str, *extra, platform: str = "v4-time64"):
+        """release.yml's call: package (stubbed, with the real release.json), sign (stubbed), push,
+        and the staging tarball that release-promote.yml later promotes."""
+        def package(out, ver, ota_installable=True, channel="stable", crossing=None):
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "VERSION").write_text(ver + "\n")
+            (out / "manifest.json").write_text(json.dumps({"version": ver, "platform": platform, "files": {}}))
+            (out / "manifest.json.sig").write_text("ab" * 64 + "\n")
+            publish_ota.write_release_info(out, ver, ota_installable, channel, crossing)
+
+        tb = self.t / f"ota-staging-v{version}.tar.gz"
+        argv = ["publish_ota.py", "--version", version, "--push", "--remote", str(self.bare),
+                "--staging-tarball", str(tb), *extra]
+        with mock.patch.object(publish_ota, "STAGING_DIR", self.t / "staging"), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(publish_ota, "build_platform", return_value=platform), \
+                mock.patch.object(publish_ota, "package_ota", side_effect=package), \
+                mock.patch.object(publish_ota, "sign_manifest", return_value=True):
+            publish_ota.main()
+        return tb
+
+    def test_no_crossing_by_default_draft_then_promotion(self):
+        """Without --crossing (release.yml's crossing input off, a tag push): the v4 branches lose
+        VERSION_TIME64, on the beta channel and, after the promotion of the same staging, on
+        stable; v3 Hubs are still pointed."""
+        self.seed("ota", "3.1.2")
+        self.seed("ota4", "3.1.0", VERSION_TIME64="4.0.0")
+        self.seed("ota-beta", "4.0.0", VERSION_TIME64="4.0.0")
+        removal = mock.patch.object(publish_ota, "remove_time64_pointer", wraps=publish_ota.remove_time64_pointer)
+        with removal as removed:
+            tb = self.release("4.0.1", "--channel", "beta")
+        self.assertEqual(removed.call_count, 1, "removed once, before the release push")
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota-beta-time64"), "4.0.1")
+        self.assertEqual(self.show("ota-beta:VERSION_TIME64"), "", "no crossing on beta: pointer removed")
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota-beta"), "4.0.0", "the rest stays")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.0", "a draft leaves the stable branch")
+        rel = json.loads(self.show("ota-beta-time64:release.json"))
+        self.assertIs(rel["crossing"], False)
+        self.assertEqual(rel["channel"], "beta")
+        with removal as removed:
+            self.promote(tb)
+        self.assertEqual(removed.call_count, 1)
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.0.1")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "", "the promotion keeps the choice")
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4"), "3.1.0", "the rest stays")
+        rel = json.loads(self.show("ota4-time64:release.json"))
+        self.assertIs(rel["crossing"], False)
+        self.assertEqual(rel["channel"], "stable")
+        self.assertIs(rel["ota_installable"], True, "Hubs on 4.0.0 install it online")
+        self.assertEqual(self.show("ota:VERSION_V4"), "4.0.1", "v3 Hubs are still told")
+        # a re-run of the promotion (the release is there) does not bring it back, and removes
+        # one that came back meanwhile
+        self.promote(tb)
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "")
+        publish_ota.publish_pointer("4.0.0", str(self.bare), "ota4", ("VERSION_TIME64",))
+        self.promote(tb)
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "", "the re-run removes it")
+
+    def test_failed_v3_pointer_leaves_no_crossing(self):
+        """Without --crossing the pointer goes before the release push, so whatever fails after it
+        (VERSION_V4, the network) leaves no pointer to the new release (follow_time64 and apply
+        would cross)."""
+        self.seed("ota", "3.1.2")
+        self.seed("ota4", "3.1.0", VERSION_TIME64="4.0.0")
+        with mock.patch.object(publish_ota, "publish_pointers", side_effect=SystemExit("push failed")):
+            with self.assertRaises(SystemExit):
+                self.release("4.0.1", "--v4-pointer-branch", "ota")
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.0.1")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "", "removed before the release went out")
+        # the promotion path the same way
+        self.seed("ota-beta", "4.0.0")
+        tb = self.release("4.0.2", "--channel", "beta")
+        publish_ota.publish_pointer("4.0.0", str(self.bare), "ota4", ("VERSION_TIME64",))
+        with mock.patch.object(publish_ota, "publish_pointers", side_effect=SystemExit("push failed")):
+            with self.assertRaises(SystemExit):
+                self.promote(tb)
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.0.2")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "")
+
+    def test_promote_with_crossing_on_the_command_line(self):
+        """A staging made without the choice (no release.json) is promoted without the crossing;
+        by hand with --crossing it gets one, also on a re-run of a promotion made without."""
+        self.seed("ota", "3.1.2")
+        self.seed("ota4", "3.1.0", VERSION_TIME64="4.0.0")
+
+        def promote(tb, *extra):
+            argv = ["publish_ota.py", "--promote", str(tb), "--push", "--remote", str(self.bare),
+                    "--v4-pointer-branch", "ota", *extra]
+            with mock.patch.object(publish_ota, "STAGING_DIR", self.t / "staging"), \
+                    mock.patch.object(sys, "argv", argv):
+                publish_ota.main()
+
+        tb = self.tarball("4.0.1", "v4-time64")
+        promote(tb)
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "", "no choice: no crossing")
+        self.assertIs(json.loads(self.show("ota4-time64:release.json"))["crossing"], False)
+        promote(tb, "--crossing")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.1", "the re-run writes it")
+        promote(self.tarball("4.0.2", "v4-time64", crossing=False), "--crossing")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.2")
+        self.assertIs(json.loads(self.show("ota4-time64:release.json"))["crossing"], True)
+
+    def test_unreadable_staging_notice_stops_the_promotion(self):
+        self.seed("ota4", "3.1.0")
+        tb = self.tarball("4.0.1", "v4-time64")
+        d = self.t / "bad"
+        with tarfile.open(tb) as tar:
+            tar.extractall(d, filter="data")
+        (d / "release.json").write_text("{not json")
+        with tarfile.open(tb, "w:gz") as tar:
+            for item in d.iterdir():
+                tar.add(item, arcname=item.name)
+        with self.assertRaises(SystemExit) as cm:
+            self.promote(tb)
+        self.assertIn("does not parse", str(cm.exception))
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "", "nothing published")
+
+    def test_v3_pointer_rules(self):
+        """VERSION_V4 only from a stable v4 branch, and a pointer that is no version is written over."""
+        self.seed("ota", "3.1.2", VERSION_V4="<html>")
+        self.seed("ota-beta", "4.0.0")
+        self.seed("ota4", "3.1.0")
+        self.release("4.0.1", "--channel", "beta", "--v4-pointer-branch", "ota")
+        self.assertEqual(self.show("ota:VERSION_V4"), "<html>", "a beta release never writes it")
+        self.release("4.0.1", "--v4-pointer-branch", "ota")
+        self.assertEqual(self.show("ota:VERSION_V4"), "4.0.1", "not a version: written over")
+
+    def test_crossing_ignored_for_a_v4_build(self):
+        """A v4 build has no crossing: with or without the option it keeps the pointer of the
+        time64 release (CARRIED_FILES), and release.json says nothing."""
+        self.seed("ota", "3.1.2")
+        self.seed("ota4", "4.0.0", VERSION_TIME64="4.0.0")
+        self.release("4.0.1", "--crossing", platform="v4")
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4"), "4.0.1")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.0", "carried, not written")
+        self.assertNotIn("crossing", json.loads(self.show("ota4:release.json")))
+        tb = self.release("4.0.2", platform="v4")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.0", "carried, not removed")
+        self.assertNotIn("crossing", json.loads(self.show("ota4:release.json")))
+        self.promote(tb)
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.0", "a re-run does not remove it")
+
+    def test_crossing_with_the_option(self):
+        """--crossing (release.yml's crossing input): the release points v4 Hubs at itself, and
+        release.json says so for the promotion."""
+        self.seed("ota4", "3.1.0", VERSION_TIME64="4.0.0")
+        self.release("4.0.1", "--crossing")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.1")
+        self.assertIs(json.loads(self.show("ota4-time64:release.json"))["crossing"], True)
+        # the VERSION_V4 push fails after the release went out: the crossing is there as chosen
+        self.seed("ota", "3.1.2")
+        with mock.patch.object(publish_ota, "publish_v4_pointer", side_effect=SystemExit("push failed")):
+            with self.assertRaises(SystemExit):
+                self.release("4.0.2", "--crossing", "--v4-pointer-branch", "ota")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.2")
+        # it names what its time64 branch holds, also when that is lower (not newer-only):
+        # update.sh check offers the pointer's version
+        publish_ota.publish_pointer("4.2.0", str(self.bare), "ota4", ("VERSION_TIME64",))
+        self.release("4.0.3", "--crossing")
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.0.3")
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.0.3")
 
     def test_beta_of_a_time64_build(self):
         self.seed("ota-beta", "4.0.1")
@@ -274,7 +463,8 @@ class Time64Branches(unittest.TestCase):
             out.mkdir(parents=True, exist_ok=True)
             (out / "VERSION").write_text(version + "\n")
 
-        argv = ["publish_ota.py", "--version", "4.1.0", "--channel", "beta", "--push", "--remote", str(self.bare)]
+        argv = ["publish_ota.py", "--version", "4.1.0", "--channel", "beta", "--crossing", "--push", "--remote",
+                str(self.bare)]
         with mock.patch.object(publish_ota, "STAGING_DIR", self.t / "staging"), mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"), \
                 mock.patch.object(publish_ota, "package_ota", side_effect=package), \

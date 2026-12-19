@@ -115,6 +115,24 @@ describe('MacroEditor', () => {
     });
   });
 
+  it('keeps stopOnError on a step that gets another command', async () => {
+    const { post } = renderEditor({
+      ...movie,
+      macroSteps: [
+        { type: 'command', command: 'Home', commandId: '2', transport: 'bt', stopOnError: true },
+      ],
+    });
+
+    await userEvent.selectOptions(screen.getByLabelText('Command'), '[HTTP] Mute');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(saved(post)).toMatchObject({
+      macroSteps: [
+        { type: 'command', command: 'Mute', commandId: '3', transport: 'http', stopOnError: true },
+      ],
+    });
+  });
+
   it('saves and sends the sequence, and stays open for another try', async () => {
     const { sender, onclose } = renderEditor();
     await userEvent.type(screen.getByLabelText('Command name'), 'TheaterMode');

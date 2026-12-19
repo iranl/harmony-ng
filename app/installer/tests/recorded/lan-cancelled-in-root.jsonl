@@ -1,0 +1,11 @@
+{"v": 1, "type": "step", "id": "detect", "status": "start", "message": "Looking for the Hub"}
+{"v": 1, "type": "prompt", "id": "method", "kind": "choice", "label": "How is the Hub connected?", "choices": [{"value": "usb", "label": "USB cable (Harmony Hub)"}, {"value": "lan", "label": "Network only (Harmony Pro 2400, or a Hub USB does not see)"}], "default": "usb"}
+{"v": 1, "type": "prompt", "id": "hub_ip", "kind": "text", "label": "The Hub's IP address on your network"}
+{"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ uname -r; [ -e /data/harmony ] && echo harmony-ng; true; cat /proc/mtd"}
+{"v": 1, "type": "log", "level": "debug", "source": "hub", "message": "ssh: connect to host 192.0.2.1 port 22: Operation not permitted"}
+{"v": 1, "type": "step", "id": "detect", "status": "done", "message": "Hub on the network at 192.0.2.1 (not rooted yet)"}
+{"v": 1, "type": "step", "id": "wifi", "status": "skipped", "message": "The hub is already on the network"}
+{"v": 1, "type": "step", "id": "root", "status": "start", "message": "Rooting the Hub (SSH access, stock backup)"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "$ root_hub_lan.py 192.0.2.1 --no-shell"}
+{"v": 1, "type": "step", "id": "root", "status": "failed", "message": "Interrupted"}
+{"v": 1, "type": "result", "status": "cancelled", "hub": {"address": "192.0.2.1"}, "error": {"step": "root", "code": "interrupted", "message": "Interrupted.", "hint": "Run the install again: it checks the Hub and skips the steps already done."}}

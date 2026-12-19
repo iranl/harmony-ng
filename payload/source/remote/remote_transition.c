@@ -11,7 +11,7 @@
 #define SLIDE_MS         200
 #define FADE_MS          150
 
-enum { SECTION_HOME = 0, SECTION_DEVICES, SECTION_SETTINGS, SECTION_OTHER };
+enum { SECTION_HOME = 0, SECTION_DEVICES, SECTION_SETTINGS, SECTION_OTHER, SECTION_MENU };
 
 static uint16_t s_from[FB_WIDTH * FB_HEIGHT];
 static uint16_t s_to[FB_WIDTH * FB_HEIGHT];
@@ -44,11 +44,20 @@ screen_place_t screen_place(void) {
         case VIEW_PAIRING:    p.section = SECTION_SETTINGS; p.depth = 2; p.id = 100; break;
         default: break;
     }
+    if (g_theme.footer_navigation && g_menu_open) {
+        p.section = SECTION_MENU;
+        p.depth = 0;
+        p.id = 0;
+    }
     return p;
 }
 
 transition_t transition_between(screen_place_t from, screen_place_t to) {
     if (from.overlay || to.overlay) return TRANSITION_NONE;
+    if (g_theme.footer_navigation && from.section != to.section) {
+        if (to.section == SECTION_MENU) return TRANSITION_MENU_UP;
+        if (from.section == SECTION_MENU) return TRANSITION_MENU_DOWN;
+    }
     if (from.section == to.section && from.depth == to.depth && from.id == to.id) return TRANSITION_NONE;
     if (from.section != to.section || from.depth == to.depth) return TRANSITION_FADE;
     return to.depth > from.depth ? TRANSITION_PUSH : TRANSITION_POP;
@@ -74,11 +83,24 @@ static inline uint16_t blend565(uint16_t f, uint16_t t, uint32_t a) {
 void transition_compose(transition_t t, const uint16_t *from, const uint16_t *to, uint16_t *out, int progress) {
     if (progress < 0) progress = 0;
     if (progress > 256) progress = 256;
+    if(t==TRANSITION_MENU_UP || t==TRANSITION_MENU_DOWN) {
+        int shift=FB_HEIGHT*progress/256;
+        for(int y=0;y<FB_HEIGHT;y++) {
+            const uint16_t *src;
+            if(t==TRANSITION_MENU_UP)src=y<FB_HEIGHT-shift ? from+y*FB_WIDTH : to+(y-(FB_HEIGHT-shift))*FB_WIDTH;
+            else src=y<shift ? to+y*FB_WIDTH : from+(y-shift)*FB_WIDTH;
+            memcpy(out+y*FB_WIDTH,src,FB_WIDTH*sizeof(uint16_t));
+        }
+        return;
+    }
     memcpy(out, to, sizeof(uint16_t) * FB_WIDTH * TRANSITION_TOP);
     int shift = FB_WIDTH * progress / 256;
     uint32_t a = (uint32_t)progress / 8;
     for (int y = TRANSITION_TOP; y < FB_HEIGHT; y++) {
         const uint16_t *f = from + y * FB_WIDTH, *n = to + y * FB_WIDTH;
+        if(g_theme.footer_navigation && y>=STOCK_FOOTER_Y && (t==TRANSITION_PUSH || t==TRANSITION_POP)) {
+            memcpy(out+y*FB_WIDTH,n,FB_WIDTH*sizeof(uint16_t));continue;
+        }
         uint16_t *o = out + y * FB_WIDTH;
         if (t == TRANSITION_PUSH) {
             /* The old screen moves left and the new one follows it in from the right */

@@ -789,17 +789,24 @@ class Installer:
         return True
 
 
+def cache_note(mode: str) -> str:
+    """What the install takes from /cache, for the question before it ("" when nothing)"""
+    if mode == OLD_LAYOUT:
+        return "Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back)."
+    if mode == STOCK:
+        return ("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
+                "Harmony-NG's files back).")
+    return ""
+
+
 def confirm_install(mode: str) -> None:
     print("WARNING: Powering off or disconnecting the Hub during kernel installation or its first")
     print("reboot can soft-brick the device and require serial UART recovery")
     print("(docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
     print("Strongly advised: only proceed when the Hub is powered from a battery-backed device")
     print("(such as a power bank or a laptop) until the installation and reboot finish.")
-    if mode == OLD_LAYOUT:
-        print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
-    elif mode == STOCK:
-        print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
-              "Harmony-NG's files back).")
+    if cache_note(mode):
+        print(cache_note(mode))
     try:
         ans = input("Is the Hub connected to a battery-backed power source and ready to continue? [y/N] ")
     except (EOFError, RuntimeError, OSError):
@@ -828,6 +835,9 @@ def main() -> None:
     ap.add_argument("--force", "-f", action="store_true",
                     help="update: write the kernel and root file system also when the Hub's partitions hold them")
     ap.add_argument("--no-deploy", action="store_true", help="do not run build/deploy_hub.py afterwards")
+    ap.add_argument("--start-fresh", action="store_true",
+                    help="passed to build/deploy_hub.py: leave out the Logitech setup already on the Hub "
+                         "(a second-hand Hub's devices and activities)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation before installing or updating")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
     backup_location.add_option(ap)
@@ -864,12 +874,20 @@ def main() -> None:
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
-        print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install Harmony-NG."))
+        flag = " --start-fresh" if a.start_fresh else ""
+        if a.no_deploy and a.start_fresh:
+            print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG without the stock setup.")
+        elif a.no_deploy:
+            print("Done.")
+        else:
+            print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG.")
         return
     print("=== Harmony-NG (build/deploy_hub.py) ===")
     # the Hub holds these images now (or held them already): no second comparison by the deploy,
     # which would compare with its own folder, not with --files
     cmd = [sys.executable, str(deploy), a.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
+    if a.start_fresh:
+        cmd.append("--start-fresh")
     sys.exit(subprocess.call(cmd))
 
 

@@ -16,6 +16,8 @@
 #include "render_state.h"
 #include "remote_fb.h"
 #include "remote_ui.h"
+#include "remote_transition.h"
+#include "remote_ui_scroll.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -28,7 +30,7 @@
 
 static void usage(void) {
     fprintf(stderr,
-        "usage: remote_render render|sheet|compare|rasterize|font [options] -o out.png\n"
+        "usage: remote_render render|demo|sheet|compare|rasterize|font [options] -o out.png\n"
         "  --language CODE   remote UI language (en, de, fr, nl, es, it, he)\n"
         "  --settings-page N settings subpage 0..9 (render)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
@@ -108,6 +110,57 @@ static void write_backbuffer(const char *path, int scale) {
     render_copy_out(rgb, FB_WIDTH, 0, 0, 3);
     png_write(path, rgb, FB_WIDTH, FB_HEIGHT, scale);
     free(rgb);
+}
+
+/* A deterministic demonstration built with the real screen and transition renderers.
+ * This is a host illustration at 30 fps, not a hardware performance measurement. */
+static void demo_frame(const char *dir, int *frame) {
+    char path[512];
+    int n = snprintf(path, sizeof(path), "%s/frame-%04d.png", dir, (*frame)++);
+    if (n < 0 || (size_t)n >= sizeof(path)) { fprintf(stderr, "demo output path too long\n"); exit(1); }
+    write_backbuffer(path, 1);
+}
+
+static void demo_hold(const char *dir, int *frame, int count) {
+    while (count-- > 0) demo_frame(dir, frame);
+}
+
+static void demo_view(render_options_t *o, const char *view, transition_t transition,
+                      const char *dir, int *frame) {
+    static uint16_t from[FB_WIDTH * FB_HEIGHT], to[FB_WIDTH * FB_HEIGHT];
+    memcpy(from, g_backbuffer, sizeof(from));
+    o->view = view; o->scroll = 0;
+    render_load(o); render_frame();
+    memcpy(to, g_backbuffer, sizeof(to));
+    for (int step = 1; step <= 8; step++) {
+        transition_compose(transition, from, to, g_backbuffer, step * 32);
+        demo_frame(dir, frame);
+    }
+}
+
+static void demo_scroll(const char *dir, int *frame, int start, int end) {
+    for (int step = 1; step <= 20; step++) {
+        list_scroll_to(start + (end - start) * step / 20);
+        render_frame(); demo_frame(dir, frame);
+    }
+}
+
+static void cmd_demo(render_options_t *o, const char *dir) {
+    int frame = 0;
+    o->view = "activities"; o->scroll = 0;
+    render_load(o); render_frame(); demo_hold(dir, &frame, 30);
+    demo_scroll(dir, &frame, 0, 180); demo_hold(dir, &frame, 20);
+    demo_scroll(dir, &frame, 180, 0); demo_hold(dir, &frame, 15);
+    demo_view(o, "commands", TRANSITION_PUSH, dir, &frame); demo_hold(dir, &frame, 25);
+    demo_scroll(dir, &frame, 0, 140); demo_hold(dir, &frame, 15);
+    demo_view(o, "numpad", TRANSITION_PUSH, dir, &frame); demo_hold(dir, &frame, 35);
+    demo_view(o, "activities", TRANSITION_POP, dir, &frame); demo_hold(dir, &frame, 15);
+    demo_view(o, "menu", TRANSITION_MENU_UP, dir, &frame); demo_hold(dir, &frame, 20);
+    demo_scroll(dir, &frame, 0, 42); demo_hold(dir, &frame, 15);
+    demo_view(o, "activities", TRANSITION_MENU_DOWN, dir, &frame); demo_hold(dir, &frame, 10);
+    demo_view(o, "devices", TRANSITION_FADE, dir, &frame); demo_hold(dir, &frame, 25);
+    demo_view(o, "activities", TRANSITION_FADE, dir, &frame); demo_hold(dir, &frame, 20);
+    fprintf(stderr, "Wrote %d frames at 30 fps to %s\n", frame, dir);
 }
 
 static int cmd_rasterize(const char *svg, int size, const char *color, float pad, const char *out) {
@@ -252,7 +305,9 @@ int main(int argc, char **argv) {
     setenv("TZ", "UTC0", 1);
     tzset();
 
-    if (!strcmp(cmd, "render")) {
+    if (!strcmp(cmd, "demo")) {
+        cmd_demo(&o, out);
+    } else if (!strcmp(cmd, "render")) {
         render_load(&o);
         render_frame();
         write_backbuffer(out, scale);

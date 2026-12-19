@@ -12,6 +12,7 @@
   import PadSection from './PadSection.svelte';
   import { DRAWINGS, GESTURE_PAD, NUMBER_PAD, type RemoteModel } from './remote-drawings';
   import ScreenPreview from './ScreenPreview.svelte';
+  import { shownPictures } from './shown-pictures';
 
   /**
    * The remote's keys as pictures (docs/UI_INVENTORY.md 11.3.06 to 11.3.10 and the slot view of
@@ -26,6 +27,8 @@
     keys: (id: string) => KeyState;
     selected: string | null;
     onselect: (id: string) => void;
+    /** The key held down on the physical remote, lit in whichever picture draws it. */
+    pressed?: string | null;
     /** The slot's remote reported it has no gesture screen (an older software). */
     gesturesMissing: boolean;
     /** The remote's own number pad setting, which turns the pad off in every activity. */
@@ -50,6 +53,7 @@
     keys,
     selected,
     onselect,
+    pressed = null,
     gesturesMissing,
     numpadEnabled,
     numpadDisabled,
@@ -65,9 +69,7 @@
   }: Props = $props();
 
   const touch = $derived(model === 'touch' && !headless);
-  /** The number pad and the gesture screen are pages of a running activity's screen. */
-  const activityPages = $derived(touch && at.scope === 'activity' && at.activityId !== OFF_ID);
-  const showNumpad = $derived(activityPages || (touch && at.scope === 'layer' && at.layer !== ''));
+  const shown = $derived(shownPictures(model, headless, at, gesturesMissing));
 
   type BarView = Exclude<RemoteScreenView, 'device'>;
   let ready = $state(false);
@@ -92,6 +94,7 @@
     {keys}
     {selected}
     {onselect}
+    {pressed}
   >
     {#snippet screen()}
       {#if touch}
@@ -123,7 +126,7 @@
     />
   {/if}
 
-  {#if showNumpad}
+  {#if shown.numpad}
     <PadSection
       label={t('remote_map.numpad')}
       hint={t('remote_map.numpad_hint')}
@@ -131,6 +134,7 @@
       {keys}
       {selected}
       {onselect}
+      {pressed}
     >
       {#if at.scope === 'activity'}
         <SwitchRow
@@ -154,7 +158,7 @@
     </PadSection>
   {/if}
 
-  {#if activityPages}
+  {#if shown.gestures}
     <PadSection
       label={t('remote_map.gestures')}
       hint={t(gesturesMissing ? 'remote_map.gestures_missing' : 'remote_map.gestures_hint')}
@@ -162,6 +166,7 @@
       {keys}
       {selected}
       {onselect}
+      {pressed}
     />
   {/if}
 </div>

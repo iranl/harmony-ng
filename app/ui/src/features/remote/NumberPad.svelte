@@ -12,18 +12,25 @@
    */
   interface Props {
     devices: readonly Device[];
+    /** The device picked until the user picks another: the one the Buttons step chose, by id. */
+    preferred?: string | null;
     sender: Pick<CommandSender, 'send'>;
     onpreview?: (text: string | null) => void;
   }
 
-  let { devices, sender, onpreview }: Props = $props();
+  let { devices, preferred = null, sender, onpreview }: Props = $props();
 
   const labelId = $props.id();
   const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
   const candidates = $derived(numberDevices(devices));
   let picked = $state<string | null>(null);
-  // The first device with digits until another is picked, and again if the picked one goes.
-  const target = $derived(candidates.find(({ id }) => id === picked) ?? candidates[0]);
+  // The preferred device, else the first with digits, until another is picked, and again if the
+  // picked one goes.
+  const target = $derived(
+    candidates.find(({ id }) => id === picked) ??
+      candidates.find(({ id }) => id === preferred) ??
+      candidates[0],
+  );
 
   function digitKey(device: Device, digit: number): RemoteKey {
     const command = digitCommand(device, digit);

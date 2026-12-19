@@ -118,6 +118,25 @@ describe('DevicesScreen', () => {
     expect(await screen.findByText('Sent Input HDMI 1 to TV')).toBeTruthy();
   });
 
+  it('keeps the search being typed, and its focus, while the Hub’s list is read again (UI_INVENTORY 19.04)', async () => {
+    const { hub, inventoryHttp } = renderScreen();
+    await deviceList();
+    const search = screen.getByRole('searchbox', { name: 'Search devices and commands' });
+    await userEvent.type(search, 'hd');
+
+    hub.changeDevices();
+    await waitFor(() => expect(inventoryHttp.get).toHaveBeenCalledTimes(2));
+    await userEvent.type(search, 'mi');
+
+    expect(search).toHaveValue('hdmi');
+    expect(search).toHaveFocus();
+    expect(
+      within(screen.getByRole('list', { name: 'Commands' })).getByRole('button', {
+        name: /Input HDMI 1/,
+      }),
+    ).toBeTruthy();
+  });
+
   it('keeps the commands of a hidden device out of the search', async () => {
     renderScreen();
     await deviceList();
@@ -180,6 +199,10 @@ describe('DevicesScreen', () => {
       'href',
       '#/devices/tools/ir-lab',
     );
+    expect(within(tools).getByRole('link', { name: /Bluetooth keyboard/ })).toHaveAttribute(
+      'href',
+      '#/devices/tools/bt-keyboard',
+    );
     expect(within(tools).getByRole('link', { name: /Capture monitor/ })).toHaveAttribute(
       'href',
       '#/devices/tools/capture',
@@ -189,7 +212,7 @@ describe('DevicesScreen', () => {
     expect(screen.queryByRole('list', { name: 'Tools' })).toBeNull();
   });
 
-  it('gives the user role the IR lab but not the capture monitor', async () => {
+  it('gives the user role the IR lab and the Bluetooth keyboard, not the capture monitor', async () => {
     renderScreen(devicesTab(), 'user');
 
     const tools = await screen.findByRole('list', { name: 'Tools' });
@@ -197,6 +220,6 @@ describe('DevicesScreen', () => {
       within(tools)
         .getAllByRole('link')
         .map((link) => link.textContent?.trim()),
-    ).toEqual([expect.stringMatching(/^IR lab/)]);
+    ).toEqual([expect.stringMatching(/^IR lab/), expect.stringMatching(/^Bluetooth keyboard/)]);
   });
 });

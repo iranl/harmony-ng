@@ -1,4 +1,9 @@
-# Harmony-NG
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo_dark.png">
+    <img src="docs/images/logo.png" alt="Harmony-NG logo" width="400">
+  </picture>
+</p>
 
 [![GitHub Release](https://img.shields.io/github/v/release/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
@@ -14,9 +19,9 @@ Harmony-NG 4.0.0 brings a **custom modern Linux 6.18 LTS kernel**, upstream wire
   <table>
     <tr>
       <td width="65%" align="center">
-        <b>Harmony Hub Web UI & Companion App</b><br>
-        <i>Autonomous local control console (REST & WebSockets)</i><br><br>
-        <img src="docs/images/hub_webui.png" alt="Harmony Hub Web UI" width="100%">
+        <b>Harmony-NG Web App</b><br>
+        <i>Served by the Hub itself, live over WebSocket</i><br><br>
+        <img src="docs/images/webapp_device.png" alt="A device's remote in the Harmony-NG web app" width="100%">
       </td>
       <td width="35%" align="center">
         <b>Harmony Touchscreen Remote</b><br>
@@ -33,19 +38,23 @@ Harmony-NG 4.0.0 brings a **custom modern Linux 6.18 LTS kernel**, upstream wire
 
 Setting up Harmony-NG takes just a few minutes. Pre-built release bundles containing all binaries, kernel images, scripts, and deployment tools are ready on the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) — **no compilation required**.
 
+**Install**: download the installer app of your system from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) (`harmony-ng-installer-v<version>-windows-x64.zip`, `-macos-arm64.zip`, `-macos-x64.zip` or `-linux-x64.tar.gz`), unpack it and open the app. It brings its own Python: nothing to install. It is not signed: [how to open it the first time](docs/FIRST_INSTALL_HUB.md#the-installer-app). The command-line tools below do the same and stay the reference.
+
 | Target | Installation Guide | Requirements |
 | :--- | :--- | :--- |
-| **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable, or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux) with Python 3.13 or newer |
+| **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable (or over Wi-Fi when the PC never sees it on USB), or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux); the command-line tools need Python 3.13 or newer, the installer app brings its own |
 | **Harmony Touchscreen Remotes** | [**Harmony Remote Installation Guide**](docs/FIRST_INSTALL_REMOTE.md) | Harmony Elite, 950, Ultimate or Pro 2400 Remote (Skin 116), Micro-USB cable, PC with Python 3.13 or newer *(tested on a Harmony Ultimate, 2013; Ultimate Home, Touch and Pro 2400 supported, untested on physical hardware)* |
 | **Harmony Companion & Smart Control** | [**RF Remotes Guide**](docs/REMOTE.md#harmony-companion--smart-control-screenless-remotes) | Harmony Companion or Smart Control remote; pairs directly over 2.4 GHz RF (no USB connection or rooting needed) |
-| **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-console--android-app)) |
-| **Web UI** | Pre-installed on Hub at `http://<hub-ip>:8089` | Modern web browser |
+| **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); still has the legacy web UI, and the web app also works in the phone's browser; with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-app--android-app)) |
+| **Web App** | Pre-installed on Hub at `http://<hub-ip>:8089` ([tour](#-web-app)); the legacy web UI stays at `/index.html` | Chrome or Edge 111, Firefox 114, Safari or iOS 16.4, or newer |
 | **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`) |
 | **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN) via 1-click marketplace |
 
 ### 3-Step Hub Setup Workflow
 
-1. **Step 1: Root Hub** (Standard Hub over USB HID; Pro 2400 over LAN):
+`python tools/install_hub.py` runs the three steps below in one command (root, stock backup, Linux 6.18, deploy, check): see [One command](docs/FIRST_INSTALL_HUB.md#one-command).
+
+1. **Step 1: Root Hub** (Standard Hub over USB HID, or over LAN when it never shows up on USB; Pro 2400 over LAN):
    Connect a Standard Hub to your PC via Micro-USB and run:
    ```bash
    python tools/root_hub_usb.py --wifi-ssid "YourNetworkName"   # asks for Wi-Fi password
@@ -56,6 +65,8 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
    ```bash
    python tools/root_hub_lan.py <YOUR_HUB_IP>
    ```
+   A **Standard Hub that never enumerates on USB** can also root over LAN: factory-reset it, join Wi-Fi with the official Harmony app's "Set up a new hub" (quit when it hangs at Logitech login — do not sign in), then run the same `root_hub_lan.py <YOUR_HUB_IP>`. The LAN tool needs an unprovisioned Hub. See the [installation guide](docs/FIRST_INSTALL_HUB.md#step-23-lan-rooting-harmony-pro-2400-or-a-standard-hub-that-will-not-enumerate-on-usb).
+
    The USB tool (`root_hub_usb.py`) verifies official firmware, saves `/cache` and `/data` as a tar in `backups/`, installs Dropbear SSH with an Ed25519 key, and enables permanent SSH access. The LAN tool (`root_hub_lan.py`) installs Dropbear SSH with an Ed25519 key (session-only on Pro 2400 until `deploy_hub.py` or `install_kernel6.py` runs) and saves a partition backup; SSH runs key-only when a valid key is present, with Hub `unitid` password fallback when no key is set.
 
 2. **Step 2: Transition to Linux 6.18 LTS System**:
@@ -65,11 +76,41 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
    ```
    The installer saves the stock flash partitions as images in `backups/<hub>-<date>/` (keep that folder: `rollback_kernel6.py` needs it), stages the compressed SquashFS rootfs, writes the Linux 6.18 LTS kernel, merges the data and cache partitions into one ~10 MB storage partition, restarts into the modern kernel, and deploys Harmony-NG 4.0.0. *(Hubs already running Harmony-NG 3.x also upgrade with this single command).*
 
-3. **Step 3: Access Web Console**:
-   Open `http://<YOUR_HUB_IP>:8089` in your browser. Complete setup, pair remotes or Bluetooth devices, and configure activities. Subsequent updates install with one click over the air (OTA) directly from the Web UI. An online update never switches a 3.x Hub to 4: that takes `install_kernel6.py`.
+3. **Step 3: Open the Web App**:
+   Open `http://<YOUR_HUB_IP>:8089` in your browser. Add devices (**Devices**) and activities (**Activities**), and pair remotes and Bluetooth devices (**Settings**, **Remotes** and **Bluetooth**). Later updates install over the air (OTA) from **Settings**, **Hub**. An online update never switches a 3.x Hub to 4: that takes `install_kernel6.py`.
 
 > [!IMPORTANT]
-> **Authentication is off after install**: every device on your network is admin on the Hub until you turn it on (web UI, **System** page, **User Accounts & Access Control**). See [API.md, section 11](docs/API.md#11-authentication--security-architecture).
+> **Authentication is off after install**: every device on your network is admin on the Hub until you turn it on (web app: **Settings**, **Users and access**, **Require sign-in**). See [API.md, section 11](docs/API.md#11-authentication--security-architecture).
+
+---
+
+## 📱 Web App
+
+The Hub serves the app itself at `http://<YOUR_HUB_IP>:8089`: no account and no cloud. It has four tabs and adapts to phone, tablet and desktop.
+
+<div align="center">
+  <table>
+    <tr>
+      <td width="25%" valign="top" align="center"><b>Remote</b><br><br><img src="docs/images/webapp_remote.png" alt="Remote tab: activities and devices" width="200px"></td>
+      <td width="25%" valign="top" align="center"><b>Activities</b><br><br><img src="docs/images/webapp_activities.png" alt="Activities tab: the list of activities" width="200px"></td>
+      <td width="25%" valign="top" align="center"><b>Devices</b><br><br><img src="docs/images/webapp_devices.png" alt="Devices tab: infrared, Bluetooth, MQTT and plugin devices" width="200px"></td>
+      <td width="25%" valign="top" align="center"><b>Settings</b><br><br><img src="docs/images/webapp_settings.png" alt="Settings tab: the list of settings pages" width="200px"></td>
+    </tr>
+    <tr>
+      <td colspan="2" valign="top" align="center"><b>Button map of a Harmony remote</b><br><br><img src="docs/images/webapp_button_map.png" alt="Button map editor of a Harmony Elite" width="100%"></td>
+      <td colspan="2" valign="top" align="center"><b>Plugin marketplace</b><br><br><img src="docs/images/webapp_plugins.png" alt="Plugin marketplace" width="100%"></td>
+    </tr>
+  </table>
+</div>
+
+- **Remote**: start or switch an activity and control it: transport keys, D-pad, volume and channels, number pad, colour keys, and a keyboard and touchpad for Bluetooth hosts.
+- **Activities**: a step-by-step editor (name and icon, devices and roles, inputs, buttons, review) and a preview of what a switch between two activities sends.
+- **Devices**: add infrared, Bluetooth, MQTT, plugin and combined devices, learn or look up codes, and test them. Tools: IR lab, Bluetooth keyboard, capture monitor.
+- **Settings**: Hub and updates, remotes and their button maps, Bluetooth, integrations (MQTT, Home Assistant), network, plugins, users and access, backup, system.
+
+System, dark, light and signature themes; English, German, French, Dutch, Spanish, Italian and Norwegian (Bokmål and Nynorsk).
+
+**Legacy web UI**: still at `http://<YOUR_HUB_IP>:8089/index.html` until the new app replaces it fully ([parity report](docs/PARITY_REPORT.md)). Each links to the other: **Settings**, **App**, **About** in the app, **New app** in the header of the legacy web UI. The Android companion app still uses the legacy web UI; its successor is on the [roadmap](docs/ROADMAP.md#phase-5-one-app).
 
 ---
 
@@ -77,9 +118,11 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
 
 ```
                       +-----------------------------------+
-                      |   Client Application (SPA / App)  |
-                      |  - Modern Vite + Vanilla JS + CSS |
-                      |  - Android Capacitor Companion    |
+                      |              Clients              |
+                      |  - Web app (Svelte 5, TypeScript) |
+                      |  - Legacy web UI (/index.html)    |
+                      |  - Android companion (Capacitor)  |
+                      |  - Home Assistant, scripts        |
                       +-----------------+-----------------+
                                         | HTTP REST & WebSockets
                                         v
@@ -96,6 +139,7 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
 |                                                                               |
 |  [hub_daemon] (Lean Native C Micro-Daemon & Master select() Loop)             |
 |   ├── Non-blocking select() event loop, supervised by init.sh                 |
+|   ├── Static web server: web app (/app/), legacy web UI (/index.html)         |
 |   ├── REST JSON API (/api/status, /api/inventory, /api/activities)            |
 |   ├── WebSocket Server (/ws - live status & bidirectional button streaming)  |
 |   ├── Activity Orchestrator (interlocks, start/stop step queues, delays)      |
@@ -128,7 +172,7 @@ The table below details every major functional component for both the **Harmony 
 | :--- | :--- | :--- |
 | **Cloud Dependency** | **100% Mandatory**: Requires Logitech AWS cloud servers for account authentication, provisioning, configuration sync, and unbricking. Bricked once servers go offline. | **No Cloud**: Fully autonomous local operation. No account, no cloud service and no telemetry. The Hub contacts an NTP server and, for updates, plugins and code databases, GitHub. |
 | **Kernel & Base OS** | **End-of-Life Linux 2.6.31 (2011)**: Ancient vendor kernel without Device Tree, monolithic Lua 5.1 runtime consuming 12–16 MB RAM and 15–30% CPU, guarded by aggressive watchdog (`/usr/bin/watchdog`). | **Modern Linux 6.18 LTS Kernel**: Custom AR9330 port with an own device tree on the upstream AR9331 description, kernel futexes, SquashFS XZ rootfs + writable overlay, single ~10 MB storage partition, and a daemon supervisor loop in `init.sh`. |
-| **Web & App Interface** | **Cloud-Mediated Mobile App**: iOS/Android app routes all initial discovery and setups through remote AWS endpoints. Local WebUI was completely removed in v4.x. | **Integrated Local WebUI & Android App**: Fast SPA served directly from Hub flash (gzip-compressed), with companion Capacitor Android app and live WebSocket streaming. Optional login with user accounts (admin/operator roles) and API tokens. |
+| **Web & App Interface** | **Cloud-Mediated Mobile App**: iOS/Android app routes all initial discovery and setups through remote AWS endpoints. Local WebUI was completely removed in v4.x. | **Local Web App & Android App**: Svelte 5 app served directly from Hub flash (gzip-compressed) at `/app/`, the default page of the Hub: four tabs (Remote, Activities, Devices, Settings), phone to desktop layouts, dark and light themes, eight languages and live updates over WebSocket. The legacy web UI stays at `/index.html`, and the Capacitor Android companion app still uses it. Optional sign-in with user accounts (admin/operator roles) and access tokens. See [Web App](#-web-app). |
 | **Networking & Wi-Fi** | **Wi-Fi 2.4 GHz Only (WPA2)**: Restricted to 802.11b/g/n wireless. Micro-USB port locked to device gadget mode (USB serial / HID). No Ethernet support. | **Dual Network (Wi-Fi + Ethernet) & WPA3**: WPA3-Personal (SAE) + WPA2 via upstream mac80211 and `wpa_supplicant 2.11`. Supports optional **USB Wi-Fi 5 (802.11ac / 5 GHz)** adapters (fixed list), with a return to the built-in radio when unplugged. Ethernet over a USB adapter on the Standard Hub (Device Tree EHCI USB host mode). Pro 2400 onboard Ethernet (`eth1`, PoE): supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`). Link-state failover and unified static IP handover. See [Ethernet & Network Setup Guide](docs/ETHERNET_AND_NETWORK_SETUP.md). |
 | **Ethernet Subsystem** | **Zero / Unsupported**: No Ethernet hardware on standard Hub; Pro 2400 locked to factory network configuration. | **Native In-Tree USB Host & Ethernet**: High-Speed (480 Mbps) USB 2.0 host controller probed natively via Device Tree on Linux 6.18 (retiring legacy `/dev/mem` `register_ehci` hacks). Upstream kernel drivers (Realtek RTL8152/8153, ASIX, CDC-Ethernet), no `eth_fix` needed. |
 | **IR Transmission** | **HAL Subsystem**: Closed-source `hal` binary driving proprietary I2S kernel driver, restricted to fixed cloud database code sets. | **Own I2S IR Engine**: Own kernel driver (`harmony_i2s.c`) and userspace engine (`ir_i2s.c` / `ir_encoder.c`). Supports raw Pronto hex, Harmony raw timings, NEC family, Sony, RC5, RC5x, Sharp, Samsung, Toshiba, GoVideo, Roku, Saitek, Cambridge, and Sky 28 Bit keycodes across Port 1, Port 2, or front blaster. Hardware learning receiver with one-shot and continuous capture modes. |
@@ -146,7 +190,7 @@ The table below details every major functional component for both the **Harmony 
 | :--- | :--- | :--- |
 | **GUI & Display Engine** | **Monolithic Lua GUI**: `luadraws` + `luaworks` taking 30+ seconds to boot, heavy memory footprint, closed stock assets. | **Native Framebuffer GUI**: `remote_ui.c` rendering directly to `/dev/fb0` (240x320 16-bit RGB565) in under 2 seconds. Anti-aliased bitmap fonts (built in, or per theme as `.faa` files converted from TTF on the build host) and selectable themes. |
 | **Touch & Physical Controls** | **Vendor Input Handlers**: Custom event pipes dependent on stock daemons. | **Direct Linux Input Multiplexing**: Linux `/dev/input/event0` (physical buttons), `/dev/input/event1` (motion sensor) and `/dev/input/event2` (touch digitizer), with hold events sent while a key stays down. |
-| **Hub Synchronization** | **Desktop USB Sync Required**: Updating button maps or activities required connecting the remote via USB to a PC running MyHarmony. | **Over-the-Air RF Sync**: Over-the-air synchronization over 2.4 GHz CC2544 RF using Report `0x20` protocol. Screen updates state immediately when an activity starts on WebUI or HA. |
+| **Hub Synchronization** | **Desktop USB Sync Required**: Updating button maps or activities required connecting the remote via USB to a PC running MyHarmony. | **Over-the-Air RF Sync**: Over-the-air synchronization over 2.4 GHz CC2544 RF using Report `0x20` protocol. Screen updates state immediately when an activity starts in the web app or HA. |
 | **Battery Life & Power Management** | **High Drain**: Accelerometer polled continuously at 50 Hz, unconfigurable button backlight draining battery in ~24–48 hours. | **Multi-Tier Power Optimization**: LIS3DH accelerometer on its stock motion interrupt (powered down when tilt wake is off), night-mode button backlight scheduler, and configurable screen timeouts. |
 | **Offline Autonomy** | **Hub-Dependent Lockout**: Shows a persistent spinning gear / connection error screen if Hub is out of range or offline. | **Autonomous Cached Operation**: Operates smoothly offline from cached device profiles and button maps, with on-screen diagnostic settings and pairing tools. |
 
@@ -161,16 +205,16 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
   - `harmony_cc2544.c`: Dedicated SPI driver for the Texas Instruments CC2544 2.4 GHz RF transceiver, implementing Report `0x12` and Report `0x20` protocol framing with hardware interrupt handling.
   - `harmony_i2s.c`: DMA-driven I2S infrared transmitter and receiver replacing the proprietary vendor `ath_i2s`.
   - `harmony_pimento.c`: Front-panel multi-color LED and pairing button handler.
-- **Kernel Patches**: the kernel carries six own patches (`build/kernel6/patches/`).
+- **Kernel Patches**: the kernel carries seven own patches (`build/kernel6/patches/`).
 - **Flash Repartitioning & SquashFS Overlay**: Merges the legacy split 5MB `/data` and 5MB `/cache` partitions into a unified **~10 MB JFFS2 writable partition**, mounted as an overlay on top of an XZ-compressed SquashFS root filesystem.
 - **Kernel Futex Support**: True kernel-level fast userspace mutexes (`futex`), enabling zero-CPU condition waits (`cond_timedwait`) and thread synchronization without busy-polling.
 
 ### 2. Modern Wireless Stack, WPA3 & USB Wi-Fi 5
 - **Upstream mac80211 & wpa_supplicant 2.11**: Replaces ancient vendor wireless drivers with modern upstream mac80211 cipher acceleration and `nl80211` driver interfaces.
 - **WPA3-Personal (SAE) Support**: Connects securely to modern WPA3-Personal networks as well as mixed WPA2/WPA3 networks.
-- **USB Wi-Fi 5 Adapter (optional)**: with the switch on (web UI, **Network** page), a supported adapter (MT7610U, MT7612U, RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz. The adapter is looked for only at boot. Its drivers and firmware are a package the Hub downloads from its update source by itself when the switch is turned on, and updates keep ([KERNEL_PACKAGES.md](docs/KERNEL_PACKAGES.md)). The USB port then stays in host mode: no Wi-Fi setup over USB and no USB network, and an Ethernet adapter or USB stick needs a USB hub.
+- **USB Wi-Fi 5 Adapter (optional)**: with the switch on (web app: **Settings**, **Network**), a supported adapter (MT7610U, MT7612U, RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz. The adapter is looked for only at boot. Its drivers and firmware are a package the Hub downloads from its update source by itself when the switch is turned on, and updates keep ([KERNEL_PACKAGES.md](docs/KERNEL_PACKAGES.md)). The USB port then stays in host mode: no Wi-Fi setup over USB and no USB network, and an Ethernet adapter or USB stick needs a USB hub.
 - **Fallback Networks**: the Hub keeps a prioritized list of stored networks. If the adapter is unplugged, the Hub goes back to its built-in 2.4 GHz radio within seconds (the Wi-Fi link is down while the drivers swap), on the networks it has stored. With the adapter in, the built-in radio is not loaded.
-- **Offline Wi-Fi Setup over USB**: If the Hub is moved to a new network and cannot connect, connect it to a computer over USB, start the Hub there, and set Wi-Fi with `python tools/set_wifi_usb.py --ssid "YourSSID"` (git checkout; from the release bundle: `python tools/root_hub_usb.py --skip-fw-check --wifi-only --no-reboot --wifi-ssid "YourSSID"`). Not available with the USB Wi-Fi adapter or USB storage on.
+- **Offline Wi-Fi Setup over USB**: If the Hub is moved to a new network and cannot connect, connect it to a computer over USB, start the Hub there, and set Wi-Fi with `python tools/set_wifi_usb.py --ssid "YourSSID"` (in a release bundle without that tool, v4.0.0 beta-3 and older: `python tools/root_hub_usb.py --skip-fw-check --wifi-only --no-reboot --wifi-ssid "YourSSID"`). Not available with the USB Wi-Fi adapter or USB storage on.
 
 ### 3. Native Ethernet & Device Tree USB EHCI
 - **Device Tree USB EHCI Host Controller**: In Linux 6.18, USB 2.0 High-Speed (480 Mbps) host mode is probed natively via Device Tree. This completely retires the legacy Linux 2.6.31 runtime `/dev/mem` syscall table patch (`register_ehci`).
@@ -190,13 +234,13 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 - Independent per-slot configuration maps (`/data/harmony/remote_slot<N>_map.json`), one-click mapping duplication, and dedicated per-slot MQTT button event topics.
 
 ### 6. Data on a USB Stick (optional)
-- From the web UI the Hub can move its data and cache to a USB stick (OTG cable). **The stick is erased and formatted (ext4).** The flash then takes almost no writes.
+- From the web app (**Settings**, **System**, **USB storage**) the Hub can move its data and cache to a USB stick (OTG cable). **The stick is erased and formatted (ext4).** The flash then takes almost no writes.
 - The USB storage drivers (with `mke2fs`) are a package the Hub downloads from its update source by itself at the set-up ([KERNEL_PACKAGES.md](docs/KERNEL_PACKAGES.md)); updates keep it.
 - The stick must stay plugged in: without it the Hub starts in rescue mode. While it is in use the USB port is a host: no Wi-Fi setup over USB, and a USB Ethernet adapter needs a USB hub.
 - Turning it off goes back to the flash as it was at the set-up: what changed on the stick since is not on it.
 
 ### 7. Memory on 32 MB and 64 MB Hubs
-- The 6.18 system works on both 32 MB and 64 MB hubs. Both start a zram swap as a safety margin for peaks; its state shows in the web UI.
+- The 6.18 system works on both 32 MB and 64 MB hubs. Both start a zram swap as a safety margin for peaks; its state shows in the web app (**Settings**, **System**).
 
 ---
 
@@ -215,19 +259,18 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
      - **PlayStation 5 Wake**: wake over Bluetooth, also from power-off.
      - **Switch 2 Wake**: wake from sleep over Bluetooth LE.
      - **Wake-on-LAN**.
-   - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/iranl/harmony-ng-plugins).
+   - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/Harmony-NG/harmony-ng-plugins).
 
-2. **Bidirectional Home Assistant & MQTT Bridge**:
-   - Built-in MQTT bridge with **Home Assistant MQTT Auto-Discovery**.
-   - Home Assistant acts on the Hub's key events and MQTT-type device pulses to control devices it knows (Philips Hue, Sonos, smart lights, AV receivers).
-   - Hub publishes real-time activity state changes, remote battery status, and button press events, and accepts activity select and remote control commands from Home Assistant.
+2. **Home Assistant, both ways** (full guide: [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md)):
+   - **Harmony-NG integration** ([Harmony-NG/ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng), from Home Assistant's Marketplace): finds the Hub by mDNS and gets every change pushed over the WebSocket. The Hub as a remote with its activities, one remote per device, an event entity per remote for every key, the Hub's IR blasters as Home Assistant infrared emitters, remote battery and sync sensors, and firmware updates ([guide, 1](docs/HOME_ASSISTANT.md#1-the-harmony-ng-integration)).
+   - **Home Assistant devices on the Hub** (the bridge, from 4.0.1): lights, switches, fans, covers, media players and an area's scenes and scripts, exported from the integration, become Hub devices: bind them to remote keys and screen buttons, or make them activity steps. Needs sign-in on the Hub and an admin token ([guide, 1.1](docs/HOME_ASSISTANT.md#11-home-assistant-devices-on-the-hub-the-bridge)).
+   - **Device state from Home Assistant**: whether a device is on, its input, volume and playing state, for exported entities and for any Hub device you link to an entity ([guide, 1.2](docs/HOME_ASSISTANT.md#12-device-state-from-home-assistant)).
+   - **MQTT with Home Assistant auto-discovery**, without custom code: an activity select, sensors and buttons, and every Hub event and command on MQTT topics for automations, Node-RED and other clients ([guide, 2](docs/HOME_ASSISTANT.md#2-home-assistant-mqtt-discovery)).
+   - **The Logitech protocol** for Home Assistant's core Harmony integration and Homebridge, unchanged ([guide, 3](docs/HOME_ASSISTANT.md#3-the-logitech-protocol-core-harmony-integration)).
 
 3. **Local Operation & Privacy**:
    - All REST, WebSocket, MQTT, and IR/RF/Bluetooth commands execute entirely on your local network.
-   - No account, no cloud service and no telemetry. The Hub contacts an NTP server and, for updates, plugins and code databases, GitHub (the web UI also uses jsDelivr).
-
-### Not There Yet
-Compared to the stock firmware, these are still open (see [`docs/ROADMAP.md`](docs/ROADMAP.md)): long press and gestures on the touch remotes, device screens and favourite channels on the remote, Home Assistant devices on the remote and the Elite's home keys, and an iOS app.
+   - No account, no cloud service and no telemetry. The Hub contacts an NTP server and, for updates, plugins and code databases, GitHub (the browser also loads code databases and device templates from jsDelivr when you use them).
 
 ---
 
@@ -235,7 +278,7 @@ Compared to the stock firmware, these are still open (see [`docs/ROADMAP.md`](do
 
 Harmony-NG supports all major Logitech Harmony physical remotes:
 
-1. **Harmony touchscreen remotes: Elite 950, Pro 2400, Ultimate family (Handheld Remotes with Screen)**:
+1. **Harmony touchscreen remotes: Elite, 950, Pro 2400, Ultimate family (Handheld Remotes with Screen)**:
    - Full native framebuffer UI (`remote_ui.c`) at 240x320 RGB565.
    - Dynamic touch digitizer & physical button mapping.
    - Instant bidirectional RF state sync (time, activities, settings, device browser) over CC2544 Report `0x12`/`0x20`.
@@ -251,6 +294,10 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
          <td align="center"><b>Commands</b><br><br><img src="docs/images/remote_commands.png" alt="Commands Screen" width="160px"></td>
          <td align="center"><b>Settings</b><br><br><img src="docs/images/remote_settings.png" alt="Settings Screen" width="160px"></td>
        </tr>
+       <tr>
+         <td align="center"><b>Number pad</b><br><br><img src="docs/images/remote_numpad.png" alt="Number Pad Screen" width="160px"></td>
+         <td align="center"><b>Favorites</b><br><br><img src="docs/images/remote_favorites.png" alt="Favorites Screen" width="160px"></td>
+       </tr>
      </table>
    </div>
 
@@ -259,11 +306,11 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
    - Simply put the remote in pairing mode to register it to one of the Hub's 6 remote slots.
    - Real-time decoding of eQuad HID Keyboard (Sub-ID `0x01`) and Consumer Control (Sub-ID `0x03`) frames directly in `hub_rf`.
    - Dispatches mapped IR commands, Bluetooth HID keys, activity switches, and MQTT button events instantly with zero lag.
-   - Full per-activity physical button mapping in the Web UI with custom visual skins (including home automation buttons for Companion).
+   - Full per-activity physical button mapping in the web app with custom visual skins (including home automation buttons for Companion).
    - Independent per-slot configuration (`/data/harmony/remote_slot<N>_map.json`, N = 1 to 6), one-click mapping copy between slots, and slot-specific MQTT event topics.
 
 3. **Physical Bluetooth BLE Remotes (e.g. Homatics B25)**:
-   - Fully supported via the Hub Bluetooth stack with per-activity button mapping in the Web UI.
+   - Fully supported via the Hub Bluetooth stack with per-activity button mapping in the web app (**Settings**, **Bluetooth**, **Bluetooth remote**).
    - *Note: When a sleeping BLE remote is pressed, the first button press wakes the remote (showing a red light on the B25) and will drop; the second button press will register once the BLE remote finishes reconnecting to the Harmony Hub.*
 
 ---
@@ -272,7 +319,12 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 
 ```text
 .
-├── android-app/            # Legacy web UI (served by the Hub) & Android Capacitor project
+├── app/                    # The Harmony-NG app
+│   ├── ui/                 # Web app (Svelte 5, TypeScript, Vite): the Hub's default page, at /app/
+│   ├── core/, cli/         # Device tools in Rust: the hng-core library and the hng command line
+│   ├── installer/          # Graphical Hub installer (Tauri): the installer app of the release
+│   └── mcp/                # hng-mcp: local MCP server for AI agents
+├── android-app/            # Legacy web UI (at /index.html) & Android Capacitor project
 ├── frontend/               # Second web UI (frozen, see ROADMAP phase 5)
 ├── build/                  # Cross-compilation toolchains, build, and deploy scripts
 │   ├── kernel6/            # Linux 6.18 LTS port: Device Tree, drivers, config, scripts
@@ -284,9 +336,10 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── build_kernel6.sh    # Kernel 6.18 MIPS cross-compilation builder
 │   ├── build_rootfs6.sh    # SquashFS XZ root filesystem builder
 │   ├── build_btstack.sh    # MIPS32 BTstack cross-compilation script
-│   ├── build_webui.py      # Frontend Vite builder and gzip compressor
+│   ├── build_webui.py      # Builds the web app and the legacy web UI (Vite), gzip compressed
 │   ├── compile_all.sh      # Master build script for Hub and remote binaries
 │   └── deploy_hub.py       # Hub deployment script (cross-platform Python)
+├── CONTRIBUTING.md         # Rules for issues and pull requests
 ├── docs/                   # Technical documentation
 │   ├── API.md              # Complete REST & WebSocket API specification
 │   ├── PLUGINS.md          # Plugin architecture, marketplace, and developer guide
@@ -301,11 +354,12 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── RNDIS_AND_NETWORK_SETUP.md # USB network (RNDIS) driver and setup guide
 │   ├── openapi.yaml        # OpenAPI 3.1 description of the HTTP API
 │   ├── index.html          # Swagger UI page for openapi.yaml (GitHub Pages)
-│   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Recovery, UART, and SPI flash guide
+│   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Hub recovery: emergency boot, factory reset, serial console
 │   ├── ROADMAP.md          # What is done and what is open
 │   ├── DEV_BUILDS.md       # Development builds over OTA (nightly, pull requests, branches)
-│   ├── UI_DESIGN.md        # Design draft of the new app (web, Android, iOS, desktop; not implemented)
+│   ├── UI_DESIGN.md        # Design of the app (web app built; Android and desktop shells open)
 │   ├── UI_INVENTORY.md     # Legacy web UI inventory: the parity checklist for roadmap phase 5
+│   ├── PARITY_REPORT.md    # New app parity audit: proof per inventory row, gaps, what needs hardware
 │   └── TRANSLATIONS.md     # Web UI languages: keys, checks, machine translations to check
 ├── drivers/windows/rndis/  # Windows RNDIS driver package for the remote's USB network
 ├── remote/                 # Remote userspace binaries and deployment tools
@@ -335,11 +389,14 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
     ├── factory_reset.py    # Revert to stock: runs the device's factory_reset.sh
     ├── harmony_firmware.py # SUS firmware check, download, flasher & icon extractor
     ├── harmony_hid.py      # USB HID client for Hub and touchscreen remotes
+    ├── hub_discovery.py    # Finds the Hubs on the network: Harmony-NG (mDNS), stock (SSDP)
+    ├── install_hub.py      # One-command install: root, stock backup, Linux 6.18, deploy, check
     ├── install_kernel6.py  # Automated transition to Linux 6.18 LTS system
     ├── rollback_kernel6.py # Rollback tool from Linux 6.18 LTS back to stock firmware
     ├── migrate_hub_configs.py # Migrate stock configurations to current devices/activities
     ├── ota_sign.c          # Ed25519 key and signature tool for OTA manifests
     ├── remote_render/      # Draws remote screens on a PC with firmware code (PNG)
+    ├── remote_simulator/   # Runs the remote firmware's screens on a PC, in a browser or over MCP
     ├── restore_stock.py    # All-in-one stock restore and configuration recovery tool
     ├── rf_debug/           # rf_query and rf_sniff: CC2544 radio debug tools
     ├── root_hub_usb.py     # USB HID root unlock tool with auto stock backup (.tar)
@@ -386,11 +443,18 @@ LINK=static TOOLCHAIN_VER=2017.05 ./build/compile_all.sh util
 bash build/build_bluez_tools.sh && bash build/build_e2fsprogs.sh
 bash build/build_kernel6.sh && bash build/build_rootfs6.sh
 
-# 5. The web UI into payload/www and the new app (app/ui, served at /app/) into payload/www/app,
-#    gzipped as the Hub serves them (legacy = android-app/, the default; new = frontend/). The
-#    packages are installed when missing (npm ci; the new app needs Node ^22.22.2, ^24.15.0 or >=26)
-python3 build/build_webui.py --ui legacy
+# 5. The web app (app/ui, served at /app/, the Hub's default page) into payload/www/app and the
+#    legacy web UI (android-app/, served at /index.html) into payload/www, gzipped as the Hub
+#    serves them. The packages are installed when missing (npm ci; the web app needs
+#    Node ^22.22.2, ^24.15.0 or >=26). --app-only builds just the web app
+python3 build/build_webui.py
 ```
+
+`./build/compile_all.sh host` builds hub_daemon, hub_fetch (with `lib/libbearssl.so.0`) and hub_btstack
+for a Linux host with glibc instead of a Hub, with the host `gcc` or the compiler in `CC` (e.g.
+`CC=aarch64-linux-gnu-gcc`), into `build/output/host`; no MIPS toolchain is needed and `payload/` is
+left alone. It is the base for projects that run the firmware on other hardware: they give their own IR
+backend (`IR_SRC`), output folder (`HOST_OUT`) and compiler flags (`EXTRA_CFLAGS`).
 
 The host tools (`build/deploy_hub.py`, `remote/setup_remote.py`, `remote/deploy_remote.py` and the Python tools in `tools/`) need Python 3.13 or newer and stop with a message on an older one.
 
@@ -398,7 +462,7 @@ Deploy to Hub over SSH:
 ```bash
 python build/deploy_hub.py <HUB_IP>
 ```
-Options: `--ui legacy|new` (default `legacy`), `--webui-only`, `--reboot` (default is a hot restart), `--dry-run` / `-n` (reports what would change), `--no-backup`, `--stage-remote-ota`, `--dev-btstack` (installs `build/output/hub_btstack_dev`, the Bluetooth daemon with BTstack info logs; from a git checkout only), `--key <private key>`, `--user` and `--skip-kernel-check`.
+Options: `--ui legacy|new` (the web UI at `/index.html`: `android-app/`, the default, or `frontend/`; the web app at `/app/` is built and deployed with either; when its build fails, the deploy goes on without it and removes the Hub's `/app/`, so the Hub opens the legacy web UI), `--webui-only`, `--reboot` (default is a hot restart), `--dry-run` / `-n` (reports what would change), `--no-backup`, `--stage-remote-ota`, `--dev-btstack` (installs `build/output/hub_btstack_dev`, the Bluetooth daemon with BTstack info logs; from a git checkout only), `--key <private key>`, `--user` and `--skip-kernel-check`.
 
 `deploy_hub.py` does not deploy to a Hub on the stock kernel: it offers to run `tools/install_kernel6.py` first. It compares the Hub's kernel and root file system with the local images (`--skip-kernel-check` skips that).
 
@@ -412,7 +476,7 @@ bash tests/run_mock_suite.sh  # firmware tests
 
 CI runs both test suites on Python 3.13 against mock hardware; neither needs a Hub or a remote.
 
-The web UIs come in six languages; see [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) for how texts are translated and how to check them.
+The web app and the legacy web UI come in eight languages; see [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) for how texts are translated and how to check them.
 
 ---
 
@@ -424,10 +488,10 @@ The official Logitech Elite remote firmware contains about 1,350 official UI ico
 When running `python build/deploy_hub.py <HUB_IP>`, the installer checks for `build/icons.tar.gz`. If missing, it automatically prompts to download official Elite firmware (`remote_111_4.15.330.hfw2`), extract the icons, package them into `build/icons.tar.gz`, and stage them to `/cache/icons.tar.gz` on the Hub.
 
 ### Standalone Extraction Using Python
-You can also extract icons or build the WebUI archive manually at any time on any platform (Windows, macOS, Linux). 7-Zip must be installed (`7z` or `7zz` on the PATH: 7-Zip on Windows, p7zip on Linux, `brew install sevenzip` on macOS); the tool stops with an error without it:
+You can also extract icons or build the Hub's icon archive manually at any time on any platform (Windows, macOS, Linux). 7-Zip must be installed (`7z` or `7zz` on the PATH: 7-Zip on Windows, p7zip on Linux, `brew install sevenzip` on macOS); the tool stops with an error without it:
 
 ```bash
-# Extract all official icons and build the Hub WebUI archive:
+# Extract all official icons and build the Hub's icon archive:
 python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 
 # Or extract raw PNG icons into a directory of your choice:
@@ -464,7 +528,13 @@ Harmony-NG exposes an extensive local REST and WebSocket API running on port `80
 - **Development builds over OTA (nightly, pull requests, branches)**: [`docs/DEV_BUILDS.md`](docs/DEV_BUILDS.md)
 - **Plugin Architecture & Developer Guide**: [`docs/PLUGINS.md`](docs/PLUGINS.md)
 - **Ethernet & Network Setup Guide**: [`docs/ETHERNET_AND_NETWORK_SETUP.md`](docs/ETHERNET_AND_NETWORK_SETUP.md)
-- **Hub logs and log levels (set from the web UI or `POST /system`)**: [`docs/API.md`, section 1.7](docs/API.md#17-hub-logs)
+- **Hub logs and log levels (set in the web app under Settings, System, or with `POST /system`)**: [`docs/API.md`, section 1.7](docs/API.md#17-hub-logs)
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you open a pull request.
 
 ---
 
@@ -474,6 +544,8 @@ This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for
 
 ### Attribution & Acknowledgments
 This project was originally inspired by and based on the foundational research and repository created by [Ripthulhu](https://github.com/Ripthulhu) (`harmony-hub-control` and `harmony-hub-root`). We express our sincere gratitude and credit to **Ripthulhu** for the original idea, pioneering hardware investigations, and proof-of-concept groundwork before this complete architectural reimplementation and expanded feature suite was undertaken.
+
+- The Harmony-NG icon and logo are by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
 
 ### Third-Party Components
 - **BlueKitchen BTstack**: Dual-licensed; free for non-commercial open-source use.

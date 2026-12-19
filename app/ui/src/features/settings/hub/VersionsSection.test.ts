@@ -9,6 +9,7 @@ describe('VersionsSection', () => {
       status: {
         current_version: '4.0.0',
         commit: 'abc1234',
+        build_time: '2026-12-10 21:04',
         fw_version: '4.15.206',
         rf_version: '',
       },
@@ -28,6 +29,7 @@ describe('VersionsSection', () => {
       'Hub software 4.0.0',
       `Web app ${__APP_VERSION__}`,
       'Commit abc1234',
+      'Built 2026-12-10 21:04',
       'System 4.15.206',
       'Remote 1, Harmony Ultimate 2.4.2',
     ]);

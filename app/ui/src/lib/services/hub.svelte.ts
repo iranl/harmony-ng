@@ -207,6 +207,16 @@ export class HubStore {
     if (instance === this) instance = null;
   }
 
+  /**
+   * The account read says this Hub wants a sign-in: its socket will be refused, so the store says
+   * so at once instead of "connecting" until two refused upgrades and a probe tell it. The socket
+   * keeps trying in the background: an out-of-reach Hub still turns unreachable, and the probe
+   * of {@link checkConnectionHealth} confirms the refusal and stops it.
+   */
+  requireSignIn(): void {
+    if (!this.disposed) this.markUnauthorized();
+  }
+
   /** The Retry action of the unreachable banner. */
   retry(): void {
     if (this.disposed) return;
@@ -261,6 +271,22 @@ export class HubStore {
    */
   sendCommand(request: SendCommandRequest): Promise<HubAck> {
     return this.ws.request<HubAck>('send_command', { ...request });
+  }
+
+  /**
+   * Sends one action that answers with an ack (docs/API.md 10), such as the Bluetooth keys, text
+   * and mouse of 10.7, which have no REST route. Rejects as {@link sendCommand} does.
+   */
+  sendAction(action: string, payload: Record<string, unknown> = {}): Promise<HubAck> {
+    return this.ws.request<HubAck>(action, payload);
+  }
+
+  /**
+   * A start or power off the Hub took over REST: followed by polling while the socket is down,
+   * since no event will say the transition began.
+   */
+  expectTransition(): void {
+    this.ws.expectTransition();
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */
@@ -322,10 +348,7 @@ export class HubStore {
         error instanceof HubError &&
         error.kind === 'unauthorized'
       ) {
-        this.connection = 'unauthorized';
-        this.rejectedFor = { baseUrl, token: this.http.token };
-        this.connectingVisible = false;
-        this.clearGraceTimer();
+        this.markUnauthorized();
         this.ws.disconnect();
       }
     }
@@ -333,7 +356,7 @@ export class HubStore {
   }
 
   private handleHealth(reachable: boolean): void {
-    if (this.disposed || this.connection === 'unauthorized') return;
+    if (this.disposed) return;
     if (reachable) {
       this.failures = 0;
       return;
@@ -364,6 +387,13 @@ export class HubStore {
     this.connectingVisible = false;
     this.failures = 0;
     this.connection = 'connected';
+  }
+
+  private markUnauthorized(): void {
+    this.clearGraceTimer();
+    this.connectingVisible = false;
+    this.connection = 'unauthorized';
+    this.rejectedFor = { baseUrl: this.http.baseUrl, token: this.http.token };
   }
 
   private markUnreachable(): void {

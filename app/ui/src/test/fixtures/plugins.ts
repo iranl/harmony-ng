@@ -48,6 +48,35 @@ export const disabledPlugin = {
   size_formatted: '20.0 KB',
 } satisfies InstalledPlugin;
 
+/**
+ * A plugin with a catalogue (docs/PLUGINS.md, `default_commands`, `optional_commands`, the
+ * infrared alternative and a range). Placeholder data.
+ */
+export const cataloguePlugin = {
+  ...runningPlugin,
+  id: 'samsung-tv',
+  name: 'Samsung TV',
+  device_definition: {
+    device_type: 'samsungtv',
+    config_fields: [
+      { key: 'hdmi_via_ir', label: 'Send the HDMI keys as infrared', type: 'boolean' },
+    ],
+    default_commands: [
+      { name: 'Home', keyCode: 'PLUGIN:samsung-tv:KEY_HOME' },
+      {
+        name: 'HDMI 2',
+        keyCode: 'PLUGIN:samsung-tv:KEY_HDMI2',
+        irKeyCode: 'G:GoVideoO1 32 Bit:()(0xE0E07D82)():3',
+        irWhen: 'hdmi_via_ir',
+      },
+    ],
+    optional_commands: [
+      { name: 'Volume', keyCode: 'PLUGIN:samsung-tv:SET_VOLUME', range: [0, 100] },
+      { name: 'home', keyCode: 'PLUGIN:samsung-tv:KEY_HOME2' },
+    ],
+  },
+} satisfies InstalledPlugin;
+
 export const pluginsFixture = {
   ok: true,
   plugins: [runningPlugin, stoppedPlugin, disabledPlugin],

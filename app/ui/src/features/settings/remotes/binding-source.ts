@@ -14,6 +14,15 @@ export interface ResolvedBinding {
   binding: RemoteKeyBinding | null;
 }
 
+/** The switches of an activity's favourites grid, under both names the Hub reads (rf_button_list.c). */
+export const FAVORITES_OPTIONS = {
+  enabled: ['favoritesEnabled', 'favorites_enabled'],
+  iconOnly: ['favoritesIconOnly', 'favorites_icon_only'],
+} as const;
+
+/** An activity's own fields, which the Hub sends for each entry: its lists and the grid's switches. */
+const OWN_FIELDS = ['screen_buttons', 'favorites', ...Object.values(FAVORITES_OPTIONS).flat()];
+
 /** The activities' "Off / idle" entry, which the editor's Off context shows. */
 export const OFF_ID = '-1';
 
@@ -56,18 +65,19 @@ export function fallbackEntry(activities: Activities): Entry | null {
   return isEntry(entry) ? entry : null;
 }
 
-const explicitFallback = (id: string | null) => id === OFF_ID || id === 'default';
+/** Whether the fallback entry is one for every activity (`-1`, `default`), not another activity. */
+export const explicitFallback = (id: string | null): boolean => id === OFF_ID || id === 'default';
 
 /**
  * The activities with their fallback written as `-1`: a copy of the only activity's keys (its
- * screen buttons stay its own), or an empty entry when there is no fallback. The Hub resolves
+ * lists and favourites switches stay its own, or the Hub would send them twice), or an empty entry when there is no fallback. The Hub resolves
  * every key as before, and no later edit can make another activity the fallback.
  */
 function withExplicitFallback(activities: Activities): Activities {
   const id = fallbackId(activities);
   if (explicitFallback(id)) return activities;
   const keys = id === null ? {} : { ...activities[id] };
-  delete keys['screen_buttons'];
+  for (const field of OWN_FIELDS) delete keys[field];
   return { ...activities, [OFF_ID]: JSON.parse(JSON.stringify(keys)) as Entry };
 }
 
@@ -117,7 +127,7 @@ export function withBinding(
   if (at.scope === 'activity') return withActivityKey(map, at.activityId, key, binding);
   const section = at.scope === 'device' ? 'devices' : 'layers';
   const owner = at.scope === 'device' ? at.deviceId : at.layer;
-  const entries = { ...map[section] };
+  const entries: Record<string, Record<string, unknown>> = { ...map[section] };
   const entry = { ...entries[owner] };
   if (binding) entry[key] = binding;
   else delete entry[key];

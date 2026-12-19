@@ -24,6 +24,7 @@ async function openForm(): Promise<HTMLInputElement> {
     hub: {
       connection: 'connected',
       configChanged: null,
+      connectingVisible: false,
       resyncCount: 0,
       rfStatus: null,
       snapshot: null,
@@ -36,6 +37,7 @@ async function openForm(): Promise<HTMLInputElement> {
       start: vi.fn(),
       dispose: vi.fn(),
       retry: vi.fn(),
+      requireSignIn: vi.fn(),
     },
     session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
   });

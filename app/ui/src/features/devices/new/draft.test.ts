@@ -231,6 +231,44 @@ describe('deviceRequest', () => {
     ]);
   });
 
+  it('keeps a plugin’s sequence one on a Combined device, its steps tied to that plugin', () => {
+    const sequencePlugin: InstalledPlugin = {
+      ...wakePlugin,
+      device_definition: {
+        device_type: 'wol',
+        default_commands: [
+          { name: 'PowerOn' },
+          {
+            name: 'Wake',
+            transport: 'macro',
+            macroSteps: [
+              { type: 'command', command: 'PowerOn', stopOnError: true },
+              { type: 'delay', delay: 500 },
+            ],
+          },
+        ],
+      },
+    };
+    const draft = typed({ kind: 'Combined', transports: ['plugin'] });
+    togglePlugin(draft, tvPlugin, true);
+    togglePlugin(draft, sequencePlugin, true);
+
+    expect(deviceRequest(draft, [tvPlugin, sequencePlugin]).commands?.at(-1)).toEqual({
+      name: 'Wake',
+      transport: 'macro',
+      macroSteps: [
+        {
+          type: 'command',
+          command: 'PowerOn',
+          stopOnError: true,
+          transport: 'plugin',
+          plugin: 'demo-wol',
+        },
+        { type: 'delay', delay: 500 },
+      ],
+    });
+  });
+
   it('leaves a Combined device without its plugin transport free of plugins', () => {
     const draft = typed({ kind: 'Combined', transports: ['ir', 'tcp'] });
     togglePlugin(draft, tvPlugin, true);

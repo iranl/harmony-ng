@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Harmony · Remote simulator</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <b><i>≋</i> Harmony<span>NG</span></b
+      ><strong>Remote simulator</strong><small>● &nbsp; OFFLINE LAB</small>
+    </header>
+    <main>
+      <aside>
+        <h2>Workspace</h2>
+        <label>Active session<select id="sessions"></select></label>
+        <code id="sid"></code>
+        <details>
+          <summary>New session</summary>
+          <label>Build<select id="build"></select></label>
+          <label
+            >Model<select id="model">
+              <option>Elite</option>
+              <option>Ultimate</option>
+            </select></label
+          >
+          <label
+            >Theme<select id="theme">
+              <option>dark</option>
+              <option>light</option>
+              <option>colourful</option>
+            </select></label
+          >
+          <label
+            >Text<select id="font">
+              <option>large</option>
+              <option>normal</option>
+              <option>xlarge</option>
+            </select></label
+          >
+          <button id="create">Start session</button>
+        </details>
+        <details>
+          <summary>Compare builds</summary>
+          <label>Run Apple TV against<select id="other"></select></label>
+          <label>Checkpoint<select id="mark"></select></label>
+          <button id="compare">Compare LCDs</button>
+        </details>
+        <dialog id="diff">
+          <form method="dialog"><button>Close</button></form>
+          <p id="delta"></p>
+          <img id="panels" alt="Current, alternate, and changed pixels" />
+        </dialog>
+        <div class="row"><button id="reset">Reset</button><button id="close">Close</button></div>
+        <h2>Virtual home</h2>
+        <div id="home"></div>
+        <h2>Controls</h2>
+        <p>Tap a row twice to start. Swipe left for the number pad. Drag up to scroll.</p>
+        <div class="row"><button id="back">← Back</button><button id="sleep">Sleep</button></div>
+        <p>
+          Esc returns one page. A and D operate the two capacitive keys. The handset’s ↶ sends a simulated RF
+          key.
+        </p>
+        <details>
+          <summary>Fidelity and limits</summary>
+          <p>
+            Firmware LCD, gestures and transitions. Approximate shells and key positions. Scripted Hub,
+            simplified equipment, power and timing. Settings changes, pairing, OTA and hardware tests
+            unavailable.
+          </p>
+        </details>
+      </aside>
+      <section>
+        <div id="toolbar">
+          <button data-scale="fit" class="on">Fit</button><button data-scale="native">1× LCD</button
+          ><button data-scale="zoom">2× LCD</button><button id="save">Save LCD ↓</button>
+        </div>
+        <div id="stage">
+          <div id="unit"><div id="remote"></div></div>
+        </div>
+        <div id="error" role="status"></div>
+      </section>
+      <aside>
+        <h2>Timeline</h2>
+        <div id="clock">0.000 s</div>
+        <div class="row">
+          <button id="mode" class="primary">Pause</button><button id="step">+ Frame</button
+          ><button id="settle">Settle</button>
+        </div>
+        <h2>Inspector</h2>
+        <div id="info"></div>
+        <h2>Event log</h2>
+        <div id="log"></div>
+      </aside>
+    </main>
+    <script type="module" src="ui.js"></script>
+  </body>
+</html>
