@@ -5192,7 +5192,7 @@ always the whole catalog: what it does not list is no longer exported.
         "class": "step"},
        {"key": "brightness", "name": "Brightness", "label": "Brightness", "kind": "slider",
         "class": "action", "stateField": "level"}]},
-    {"key": "area:living_room:run", "name": "Scenes Living room", "group": "scene",
+    {"key": "area:living_room:run", "name": "Actions Living room", "group": "scene",
      "area": "Living room", "state": false,
      "commands": [
        {"key": "9c1e0d7a5b3f4e2a8d6c4b2a0f9e8d7c", "name": "Movie", "label": "Movie",
