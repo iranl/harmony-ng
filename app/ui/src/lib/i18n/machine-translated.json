@@ -2517,7 +2517,8 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "status.ram"
   ],
   "es": [
     "terms.activity",
@@ -5038,7 +5039,8 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "status.ram"
   ],
   "fr": [
     "terms.activity",
@@ -7560,7 +7562,8 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "status.ram"
   ],
   "it": [
     "terms.activity",
@@ -10081,7 +10084,8 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "status.ram"
   ],
   "nl": [
     "terms.activity",
@@ -12603,7 +12607,8 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "status.ram"
   ],
   "nb": [
     "terms.activity",
@@ -15222,7 +15227,8 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "status.ram"
   ],
   "nn": [
     "terms.activity",
@@ -17841,6 +17847,7 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "status.ram"
   ]
 }

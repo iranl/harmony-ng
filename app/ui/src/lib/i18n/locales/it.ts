@@ -2685,6 +2685,7 @@ const it: Catalog = {
     load_failed: 'Impossibile leggere la modalità compatibile Logitech.',
   },
   status: {
+    ram: '{size} MB di RAM',
     updating: 'Aggiornamento in corso',
     update_available: 'Aggiornamento disponibile',
     repair: 'Aggiornamento da reinstallare',
