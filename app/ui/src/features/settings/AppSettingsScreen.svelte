@@ -18,7 +18,7 @@
     label={t('nav.phone_home')}
     value={homeLayout.classic ? 'classic' : 'standard'}
     options={[
-      { value: 'standard', label: t('remote.layout_standard') },
+      { value: 'standard', label: t('nav.standard') },
       { value: 'classic', label: t('nav.classic') },
     ]}
     onchange={homeLayout.select}

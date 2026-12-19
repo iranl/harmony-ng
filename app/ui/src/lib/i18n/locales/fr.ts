@@ -16,6 +16,7 @@ const fr: Catalog = {
     loading: 'Chargement…',
   },
   nav: {
+    standard: 'Standard',
     phone_home: 'Écran d’accueil du téléphone',
     classic: 'Classique',
     edit_activities: 'Modifier les activités',

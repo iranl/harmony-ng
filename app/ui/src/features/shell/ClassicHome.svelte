@@ -64,11 +64,18 @@
 <header>
   <IconButton
     variant="ghost"
-    aria-label={t('remote.key_menu')}
+    aria-label={pending
+      ? `${t('remote.key_menu')} · ${t('rf.pending_details')}`
+      : t('remote.key_menu')}
     aria-haspopup="dialog"
     onclick={() => (menuOpen = true)}
   >
-    {#snippet icon()}<Icon paths={phosphorPaths(menu)} />{/snippet}
+    {#snippet icon()}
+      <span class="menu-icon">
+        <Icon paths={phosphorPaths(menu)} />
+        {#if pending}<span class="sync-dot" aria-hidden="true"></span>{/if}
+      </span>
+    {/snippet}
   </IconButton>
   <h1 tabindex="-1">{name}</h1>
   <IconButton
@@ -193,6 +200,22 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .menu-icon {
+    display: flex;
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .sync-dot {
+    position: absolute;
+    top: -2px;
+    inset-inline-end: -3px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--warning);
+    box-shadow: 0 0 0 2px var(--canvas);
   }
   .options {
     display: grid;

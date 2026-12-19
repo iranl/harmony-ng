@@ -9,6 +9,7 @@ import type { HubsStore } from '../../lib/services/hubs.svelte';
 import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
 import { LocalStorageStore } from '../../lib/services/storage';
 import { hubSettingsFixture } from '../../test/fixtures/settings';
+import { rfStatusFixture } from '../../test/fixtures/rfStatus';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
 import { homeLayout } from '../../lib/design/home-layout.svelte';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
@@ -742,6 +743,49 @@ describe('Classic phone home', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Listen to Music' }));
     expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/activity-start', { activity: '1002' });
     expect(window.location.hash).toBe('#/remote');
+  });
+
+  it('resolves home using the current layout and window size without a reload', async () => {
+    homeLayout.select('standard');
+    setHash('#/settings/app');
+    renderShell();
+    const picker = await screen.findByRole(
+      'combobox',
+      { name: 'Phone home screen' },
+      { timeout: 5000 },
+    );
+    await userEvent.selectOptions(picker, 'classic');
+    setHash('#/');
+    await waitFor(() => expect(window.location.hash).toBe('#/activities'));
+
+    setWidth(900);
+    setHash('#/');
+    await waitFor(() => expect(window.location.hash).toBe('#/remote'));
+    setWidth(360);
+    setHash('#/');
+    await waitFor(() => expect(window.location.hash).toBe('#/activities'));
+
+    setHash('#/settings/app');
+    await userEvent.selectOptions(
+      await screen.findByRole('combobox', { name: 'Phone home screen' }),
+      'standard',
+    );
+    setHash('#/');
+    await waitFor(() => expect(window.location.hash).toBe('#/remote'));
+  });
+
+  it('flags pending sync on the menu button and clears it after a push', async () => {
+    const hub = createHub('connected');
+    const { rerender } = render(AppShell, {
+      hub: { ...hub, rfStatus: { ...rfStatusFixture, sync_pending: true } },
+      session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
+      dryRun: new DryRunState(fakeSettingsHttp(false) as unknown as DryRunHttp),
+    });
+    const button = await screen.findByRole('button', { name: /Menu.*Pending changes/ });
+    expect(button.querySelector('.sync-dot')).toBeVisible();
+    await rerender({ hub: { ...hub, rfStatus: rfStatusFixture } });
+    expect(button).toHaveAccessibleName('Menu');
+    expect(button.querySelector('.sync-dot')).toBeNull();
   });
 
   it('keeps explicit routes and larger windows on their usual screens', async () => {

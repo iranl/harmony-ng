@@ -85,10 +85,15 @@
 
   const windowSize = createWindowSize();
   const router = createRouter({
-    redirects:
-      homeLayout.classic && windowSize.current === 'compact'
-        ? redirects.map((rule) => (rule.from === '/' ? { ...rule, to: '/activities' } : rule))
-        : redirects,
+    redirects: redirects.map((rule) => {
+      if (rule.from !== '/') return rule;
+      return {
+        ...rule,
+        get to() {
+          return homeLayout.classic && windowSize.current === 'compact' ? '/activities' : rule.to;
+        },
+      };
+    }),
   });
   // Screens read their parameters from props and reach navigate() and back() through context.
   setRouterContext(router);
@@ -121,15 +126,24 @@
   // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
   const needsHub = $derived(wrapped && hubs.active === null);
   // The Hub and its connection under the top-level screen titles, a link to the Hubs page.
-  setScreenStatus(() =>
-    needsHub
-      ? null
-      : hubStatus(
-          hub.connection,
-          hub.connectingVisible,
-          hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
-        ),
-  );
+  setScreenStatus(() => {
+    if (needsHub) return null;
+    const status = hubStatus(
+      hub.connection,
+      hub.connectingVisible,
+      hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
+    );
+    if (homeLayout.classic && compact && managing === router.navigation.id) {
+      return {
+        ...status,
+        onback: () => {
+          managing = null;
+          window.scrollTo(0, 0);
+        },
+      };
+    }
+    return status;
+  });
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
     !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
@@ -376,9 +390,6 @@
       }}
     />
   {:else if router.component && !adminOnlyWaiting}
-    {#if homeLayout.classic && compact && !subPage && managing === router.navigation.id}
-      <Button variant="text" onclick={() => (managing = null)}>{t('actions.back')}</Button>
-    {/if}
     {@const Screen = router.component}
     <Screen params={router.params} />
   {:else}

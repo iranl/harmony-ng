@@ -92,7 +92,8 @@
 
 {#if shown && (!hideSwitcher || (details && (control.transitioning || control.failure)))}
   <section class="activity-banner" aria-label={t('activity.banner')}>
-    {#if !hideSwitcher}<div class="bar">
+    {#if !hideSwitcher}
+      <div class="bar">
         <ul class="switcher" class:wrap>
           {#each control.activities ?? [] as activity (activity.id)}
             {@const current = control.phase === 'running' && activity.id === control.currentId}

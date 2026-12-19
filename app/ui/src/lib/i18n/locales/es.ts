@@ -16,6 +16,7 @@ const es: Catalog = {
     loading: 'Cargando…',
   },
   nav: {
+    standard: 'Estándar',
     phone_home: 'Pantalla de inicio del teléfono',
     classic: 'Clásica',
     edit_activities: 'Editar actividades',

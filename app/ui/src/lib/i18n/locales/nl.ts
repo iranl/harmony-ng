@@ -16,6 +16,7 @@ const nl: Catalog = {
     loading: 'Laden…',
   },
   nav: {
+    standard: 'Standaard',
     phone_home: 'Startscherm op de telefoon',
     classic: 'Klassiek',
     edit_activities: 'Activiteiten bewerken',

@@ -169,9 +169,11 @@ opens Activities with a Devices tab alongside it. Swipe between the lists or tap
 Tap an activity to start it and open its remote. The running row opens the remote again
 without restarting the activity. Its separate power button turns it off.
 
-The menu opens Settings, Hubs, the remote and the sleep timer when available. Pending sync
-details stay in Settings. Edit activities and Device tools open the full lists. The choice
-is local to the app and independent of theme and control layout. Larger windows keep Standard.
+The menu opens Settings, Hubs, the remote and the sleep timer when available. A dot on the
+menu button indicates pending sync changes, with details in Settings. Edit activities and
+Device tools open the full lists with a back arrow to return home. Each visit to `#/` uses
+the current preference and window size. Larger windows keep Standard. The choice is local
+to the app and independent of theme and control layout.
 
 ### 6.3 Where today's sections go
 
