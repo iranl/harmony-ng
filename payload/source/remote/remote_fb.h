@@ -29,6 +29,10 @@ void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const fo
 /* Horizontal text viewport; preserves the current vertical list clip. */
 void fb_draw_text_aa_window(int x, int y, const char *text, uint16_t color,
                             const font_aa_t *font, int left, int right);
+void fb_draw_visual_aa_window(int x, int y, const uint32_t *visual, size_t n,
+                             uint16_t color, const font_aa_t *font, int left, int right);
+void fb_visual_ink_rows(int y, const uint32_t *visual, size_t n,
+                        const font_aa_t *font, int *top, int *bottom);
 bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath);
 /* Tint monochrome category art while preserving alpha; coloured artwork is unchanged. */
 bool blit_png_file_tinted(int x, int y, int w, int h, const char *path, uint16_t colour);

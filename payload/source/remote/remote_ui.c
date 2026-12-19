@@ -571,6 +571,7 @@ void render_frame(void) {
         fb_draw_rect(box_x, box_y, box_w, box_h, border);
         fb_draw_text_aa(box_x + (box_w - nw) / 2, box_y + (box_h - fh) / 2, notice, RGB_WHITE, &g_font_main);
     }
+    remote_marquee_finish();
 }
 
 /* What the frame shows, for the frame timing log */
@@ -618,4 +619,16 @@ void render_screen(void) {
     }
 
     pthread_mutex_unlock(&g_render_mutex);
+}
+
+/* A scrolling label does not require decoding icons or laying out the screen. */
+bool render_marquee_screen(uint64_t now) {
+    pthread_mutex_lock(&g_render_mutex);
+    bool drawn = false;
+    if (g_fb_mem && g_screen_on && !g_screen_dirty && remote_marquee_redraw(now)) {
+        fb_present(g_backbuffer, false);
+        drawn = true;
+    }
+    pthread_mutex_unlock(&g_render_mutex);
+    return drawn;
 }

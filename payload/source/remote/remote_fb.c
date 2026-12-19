@@ -235,12 +235,9 @@ const char *fb_fit_text_aa(char *out, size_t size, const char *text, const font_
     }
 }
 
-void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const font_aa_t *font) {
-    if (!text || !font) return;
-    int pen_x = x;
-    int pen_y = y;
-    uint32_t visual[FB_TEXT_MAX];
-    size_t n=fb_text_visual(text,visual,FB_TEXT_MAX);
+static void draw_visual_aa(int x, int y, const uint32_t *visual, size_t n,
+                           uint16_t fg_color, const font_aa_t *font) {
+    int pen_x = x, pen_y = y;
     for (size_t i=0;i<n;i++) {
         if (text_control(visual[i])) continue;
         const font_aa_t *selected_font=font;
@@ -250,12 +247,14 @@ void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const fo
             const uint8_t *src = &selected_font->alpha_data[g->offset];
             int dst_x = pen_x + g->ox;
             int dst_y = pen_y + g->oy;
-            for (int r = 0; r < g->h; r++) {
+            int first_r = g_clip_y0 > dst_y ? g_clip_y0 - dst_y : 0;
+            int last_r = g_clip_y1 - dst_y < g->h ? g_clip_y1 - dst_y : g->h;
+            int first_c = s_text_x0 > dst_x ? s_text_x0 - dst_x : 0;
+            int last_c = s_text_x1 - dst_x < g->w + bold_extra ? s_text_x1 - dst_x : g->w + bold_extra;
+            for (int r = first_r; r < last_r; r++) {
                 int py = dst_y + r;
-                if (py < g_clip_y0 || py >= g_clip_y1) continue;
-                for (int col = 0; col < g->w + bold_extra; col++) {
+                for (int col = first_c; col < last_c; col++) {
                     int px = dst_x + col;
-                    if (px < s_text_x0 || px >= s_text_x1) continue;
                     uint8_t alpha = col < g->w ? src[r * g->w + col] : 0;
                     if (bold_extra && col > 0) {
                         uint8_t left = src[r * g->w + col - 1];
@@ -285,6 +284,38 @@ void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const fo
         }
         pen_x += g->adv + bold_extra;
     }
+}
+
+void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const font_aa_t *font) {
+    if (!text || !font) return;
+    uint32_t visual[FB_TEXT_MAX];
+    size_t n = fb_text_visual(text, visual, FB_TEXT_MAX);
+    draw_visual_aa(x, y, visual, n, fg_color, font);
+}
+
+/* Prepared text uses exactly the normal AA compositor, without repeating bidi IPC. */
+void fb_draw_visual_aa_window(int x, int y, const uint32_t *visual, size_t n,
+                             uint16_t color, const font_aa_t *font, int left, int right) {
+    int old_left = s_text_x0, old_right = s_text_x1;
+    if (left > s_text_x0) s_text_x0 = left;
+    if (right < s_text_x1) s_text_x1 = right;
+    if (s_text_x0 < s_text_x1) draw_visual_aa(x, y, visual, n, color, font);
+    s_text_x0 = old_left; s_text_x1 = old_right;
+}
+
+void fb_visual_ink_rows(int y, const uint32_t *visual, size_t n,
+                        const font_aa_t *font, int *top, int *bottom) {
+    int lo = FB_HEIGHT, hi = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (text_control(visual[i])) continue;
+        const font_aa_t *f = font;
+        const glyph_aa_t *g = text_glyph(visual[i], &f);
+        if (!g->w || !g->h) continue;
+        if (y + g->oy < lo) lo = y + g->oy;
+        if (y + g->oy + g->h > hi) hi = y + g->oy + g->h;
+    }
+    *top = lo > g_clip_y0 ? lo : g_clip_y0;
+    *bottom = hi < g_clip_y1 ? hi : g_clip_y1;
 }
 
 void fb_draw_text_aa_window(int x, int y, const char *text, uint16_t color,

@@ -37,6 +37,9 @@ typedef struct {
 void show_notice(const char *msg, int duration_ms);
 /* Marquee state is accessed under g_render_mutex, like the list renderer. */
 void remote_marquee_begin(void);
+void remote_marquee_finish(void);
+bool remote_marquee_redraw(uint64_t now);
+bool render_marquee_screen(uint64_t now);
 bool remote_marquee_tick(uint64_t now);
 unsigned remote_marquee_wait_ms(uint64_t now, unsigned max_wait_ms);
 bool remote_marquee_draw(int x, int y, int width, const char *text,

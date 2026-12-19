@@ -909,9 +909,13 @@ int main(int argc, char **argv) {
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         theme_schedule_tick(time(NULL));
         pthread_mutex_lock(&g_render_mutex);
-        if (remote_marquee_tick(get_monotonic_ms())) g_screen_dirty = true;
+        uint64_t marquee_now = get_monotonic_ms();
+        bool marquee_due = remote_marquee_tick(marquee_now);
         pthread_mutex_unlock(&g_render_mutex);
         if (g_screen_dirty && g_screen_on) {
+            render_screen();
+        } else if (marquee_due && g_screen_on && !render_marquee_screen(marquee_now)) {
+            g_screen_dirty = true;
             render_screen();
         }
 
