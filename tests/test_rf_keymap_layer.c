@@ -618,6 +618,22 @@ int main(void) {
     check("no activity: a layer_toggle key sends nothing", "Guide", "press", NULL, NULL);
     check("nor its release", "Guide", "release", NULL, NULL);
     expect_layer("and no layer is on", 0, "");
+
+    /* hub_rf stops: the file goes, and a change that comes during the way out does not bring it back */
+    write_file(s_act_path, "1\n");
+    rf_keymap_layer_set(2, 1, NULL);
+    snprintf(want_line, sizeof(want_line), "2 %lu 1\n", s_switches);
+    expect_file("a layer is on and written", want_line);
+    rf_keymap_layer_file_remove();
+    expect_file("hub_rf stops: the file is removed", NULL);
+    rf_keymap_layer_set(2, 0, NULL);
+    rf_keymap_layer_set(2, 1, NULL);
+    expect_file("and a layer turned afterwards does not write it again", NULL);
+    rf_keymap_layer_set(2, 0, NULL);
+    rf_keymap_layer_file_init();
+    expect_file("the next start writes it, every layer off", "");
+    write_file(s_act_path, "-1\n");
+
     int unknown = rf_keymap_layer_set(0, 1, NULL) + rf_keymap_layer_set(200, 1, NULL);
     printf("[%s] an unknown slot is refused (rc sum=%d)\n", unknown == -2 ? "+" : "-", unknown);
     if (unknown != -2) failures++;

@@ -3034,7 +3034,9 @@ bound to `{}`, `null` or `{"action": "none"}` in a layer sends nothing.
   the layer from `/tmp/rf_layers`, which `hub_rf` writes when it starts and at every change (7.6),
   and makes no request: only a toggle asks `hub_rf`, to turn the layer over. While `hub_rf` has
   written no file, the keys are the activity's and a toggle sends nothing; a toggle also sends
-  nothing when `hub_rf` does not answer. When `hub_rf` is busy and answers after more than 400 ms,
+  nothing when `hub_rf` does not answer. `hub_rf` removes the file when it stops; when it died with a
+  layer on in the file, the first toggle finds it gone and the keys are the activity's from then on,
+  until `hub_rf` writes again. When `hub_rf` is busy and answers after more than 400 ms,
   the toggle's `on` or `off` is sent once the file shows the layer turned (as one tap, up to 5 s
   later), and not when `hub_rf` then refuses.
 - The app's Bluetooth remote page shares by itself: on a save it sets `layerSlot` to a paired RF
@@ -3610,7 +3612,7 @@ not one of them, as `"devices"` is not.
   activity is no switch: a layer comes on during it, and one that is on stays. It is kept in memory only, so it is off
   after `hub_rf` restarts.
 - `hub_rf` also writes the layers to `/tmp/rf_layers`, when it starts (every layer off) and whenever one is turned on
-  or off: one line `<slot> <switches> <activity>[ <name>]` per slot whose layer was turned on, with the count of
+  or off, and removes the file when it stops: one line `<slot> <switches> <activity>[ <name>]` per slot whose layer was turned on, with the count of
   `/tmp/activity_switches` by then. `hub_btstack` reads it for a Bluetooth remote that shares a slot's layer (6.7),
   with the same rule: the layer is on only while that activity runs and that count stands. The file is internal to
   the Hub; clients use `GET /api/rf/layer`.

@@ -16,8 +16,11 @@
  * - a layer_toggle that names a layer turns that one over, also as a long press;
  * - when hub_rf does not answer, the keys are still those of the layer it wrote, and a toggle
  *   sends nothing;
+ * - when hub_rf is gone (nothing listens on its port) and left a layer on in its file, the toggle
+ *   sends nothing and the keys are the activity's from then on, until hub_rf writes again;
  * - a toggle hub_rf answers late (it was busy with another request) sends its "on" or "off" once
- *   hub_rf has turned the layer, and nothing when hub_rf then refuses;
+ *   hub_rf has turned the layer, and nothing when hub_rf then refuses or never turns it: the
+ *   wait ends after LAYER_LATE_MAX_MS;
  * - a layer is off from the moment an activity switch begins, before hub_rf has written so.
  *
  * Then the remote's own, for a map without "layerSlot": the same keys, with no hub_rf asked. It
@@ -35,6 +38,7 @@
 #define ACTIVITY_STATE_FILE TEST_DIR "/activity_state"
 #define ACTIVITY_SWITCHES_FILE TEST_DIR "/activity_switches"
 #define RF_LAYER_FILE TEST_DIR "/rf_layers"
+#define LAYER_LATE_MAX_MS 2000 /* 5000 on the Hub */
 #define BT_FAKE_WITH_REMOTE
 #include "bt_fake_btstack.h"
 
@@ -573,6 +577,54 @@ int main(void) {
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "press:3/Green release:3/Green") == 0 && s_rf_on,
           "the next toggle, answered in time, sends its own \"on\" and nothing of the refused one: %s", ir);
+
+    printf("-- hub_rf never turns the layer of a late toggle: the wait is given up\n");
+    set_layer(0, "", "");
+    set_rf(&s_rf_refuse, 1);
+    set_rf(&s_rf_slow_ms, 900);
+    key("settings");
+    CHECK(s_layer_late.slot == 2 && s_layer_late_timer.armed, "the toggle waits for hub_rf's file");
+    run_for(1000);
+    CHECK(s_layer_late.slot == 2 && s_layer_late_timer.armed, "and still does before LAYER_LATE_MAX_MS");
+    run_for(LAYER_LATE_MAX_MS - 1000 + 300);
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0' && s_layer_late.slot == 0 && !s_layer_late_timer.armed && !s_layer_late_timer_active,
+          "after it nothing was sent, and no timer is left: %s", ir);
+    set_rf(&s_rf_refuse, 0);
+    set_rf(&s_rf_slow_ms, 0);
+    set_layer(1, "1", "");
+    run_for(300);
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0' && !s_layer_late_timer.armed, "a layer turned on afterwards sends nothing of that toggle: %s", ir);
+
+    printf("-- hub_rf is gone and left the layer on in its file\n");
+    shutdown(s_rf_fd, SHUT_RDWR); /* nothing listens on its port any more */
+    pthread_join(th2, NULL);
+    close(s_rf_fd);
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/DirectionUp release:3/DirectionUp") == 0, "until a toggle asks, Up is the layer's: %s", ir);
+    key("settings");
+    sent(ir, sizeof(ir));
+    CHECK(ir[0] == '\0', "the toggle finds no hub_rf and sends nothing: %s", ir);
+    key("up");
+    key("settings");
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp release:2/DirectionUp press:2/DirectionUp release:2/DirectionUp") == 0,
+          "the layer it left is dropped: Up is the activity's, and stays so: %s", ir);
+    s_rf_fd = accept_on(RF_API_PORT); /* hub_rf is back: it writes every layer off */
+    pthread_create(&th2, NULL, rf_listener, NULL);
+    set_layer(0, "", "");
+    counts(&gets, &posts);
+    key("settings");
+    sent(ir, sizeof(ir));
+    counts(&gets, &posts);
+    CHECK(strcmp(ir, "press:3/Green release:3/Green") == 0 && posts == 1 && s_rf_on,
+          "once hub_rf is back and has written, the toggle turns the layer on: %s (%d POST)", ir, posts);
+    key("up");
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:3/DirectionUp release:3/DirectionUp") == 0, "and Up is the layer's: %s", ir);
 
     printf("-- an activity switch begins: the layer is off before hub_rf has written so\n");
     write_file(ACTIVITY_SWITCHES_FILE, "1"); /* hub_rf's file still has the layer, at the count 0 */

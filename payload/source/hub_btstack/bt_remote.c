@@ -610,14 +610,45 @@ static const char *own_layer_toggle(const cJSON *map, const char *name, const ch
     return "on";
 }
 
+/* hub_rf's file as it was when a toggle found no hub_rf to ask (its port refused the connection:
+ * hub_rf died without removing the file) while the file had the layer on. Nothing can turn that
+ * layer off, so that very file is no state: the keys are the activity's until hub_rf writes
+ * again, which it does when it starts. */
+static struct {
+    bool set;
+    ino_t ino;
+    time_t mtime;
+    off_t size;
+} s_layer_file_dead;
+
+static void shared_layer_file_dead(void) {
+    struct stat st;
+    if (stat(RF_LAYER_FILE, &st) != 0) return;
+    s_layer_file_dead.set = true;
+    s_layer_file_dead.ino = st.st_ino;
+    s_layer_file_dead.mtime = st.st_mtime;
+    s_layer_file_dead.size = st.st_size;
+    log_msg("Key layers of hub_rf: it is not running, its last state is dropped");
+}
+
 /* The slot's shared layer, as hub_rf wrote it last (remote_slots.h), for a key that went down in
  * act_id at that count of activity switches: 1 on (key_out: its name, or act_id for the
- * activity's own), 0 off, -1 when there is no file (hub_rf has not run). hub_rf's rule for "on"
- * is checked here, so a layer is off from the moment a switch begins, before hub_rf has seen it. */
+ * activity's own), 0 off, -1 when there is no file (hub_rf has not run, or has stopped) or the
+ * file is one a dead hub_rf left. hub_rf's rule for "on" is checked here, so a layer is off from
+ * the moment a switch begins, before hub_rf has seen it. */
 static int shared_layer_read(int slot, const char *act_id, unsigned long switches, char *key_out, size_t key_len) {
     if (key_out && key_len) key_out[0] = '\0';
     FILE *f = fopen(RF_LAYER_FILE, "r");
     if (!f) return -1;
+    if (s_layer_file_dead.set) {
+        struct stat st;
+        if (fstat(fileno(f), &st) == 0 && st.st_ino == s_layer_file_dead.ino &&
+            st.st_mtime == s_layer_file_dead.mtime && st.st_size == s_layer_file_dead.size) {
+            fclose(f);
+            return -1;
+        }
+        s_layer_file_dead.set = false; /* hub_rf has written since */
+    }
     char line[128];
     int on = 0;
     while (fgets(line, sizeof(line), f)) {
@@ -639,8 +670,10 @@ static int shared_layer_read(int slot, const char *act_id, unsigned long switche
  * ""), which answers with the state it left: 1 on (key_out: its name, or its activity's id for
  * the activity's own), 0 off. -1 when the request did not reach hub_rf or its answer is none,
  * RF_LAYER_LATE when hub_rf has the request and did not answer within 400 ms: it answers its API
- * one request at a time, and sets the layer when it comes to this one. */
+ * one request at a time, and sets the layer when it comes to this one. RF_LAYER_GONE when nothing
+ * listens on its port: hub_rf is not running. */
 #define RF_LAYER_LATE (-2)
+#define RF_LAYER_GONE (-3)
 static int rf_layer_post(int slot, int set_on, const char *name, char *key_out, size_t key_len) {
     if (key_out && key_len) key_out[0] = '\0';
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -654,8 +687,9 @@ static int rf_layer_post(int slot, int set_on, const char *name, char *key_out, 
     addr.sin_port = htons(RF_API_PORT);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        int gone = errno == ECONNREFUSED;
         close(fd);
-        return -1;
+        return gone ? RF_LAYER_GONE : -1;
     }
     char req[224];
     int rl = snprintf(req, sizeof(req), "POST /api/rf/layer?slot=%d&on=%d%s%s HTTP/1.1\r\nHost: 127.0.0.1\r\n"
@@ -697,7 +731,7 @@ static int rf_layer_post(int slot, int set_on, const char *name, char *key_out, 
  * kept with it (key_disambig.h's ctx): its long press, or the short press told apart only after
  * the double press window, belongs to the layer the key was pressed in. A shared layer is read
  * from hub_rf's file, for a key some layer binds, and hub_rf is not asked: when it has written
- * none, the keys are the activity's. */
+ * none, or left one behind and is gone, the keys are the activity's. */
 static void bt_press_ctx(const char *btn, char *out, size_t outlen) {
     char act_id[32] = "-1", lkey[40] = "";
     unsigned long switches = read_activity_switches();
@@ -772,7 +806,9 @@ static cJSON *layer_toggle_cmd(const cJSON *send) {
  * refused (a switch under way, no such layer): nothing is sent, as for a toggle that did not turn.
  * One at a time: the next toggle settles this one first. */
 #define LAYER_LATE_EVERY_MS 50
+#ifndef LAYER_LATE_MAX_MS /* a test's is shorter */
 #define LAYER_LATE_MAX_MS 5000
+#endif
 static struct {
     int slot;        /* 0: none waits */
     bool want_on;
@@ -846,6 +882,11 @@ static const char *rf_layer_toggle(int lslot, const char *name, const char *act_
     int r = rf_layer_post(lslot, want_on ? 1 : 0, name, lkey, sizeof(lkey));
     if (r == RF_LAYER_LATE) {
         *late = want_on ? "on" : "off";
+        return NULL;
+    }
+    if (r == RF_LAYER_GONE) {
+        /* a layer the file still has on would stay on for good: no hub_rf, no state */
+        if (on == 1) shared_layer_file_dead();
         return NULL;
     }
     if (!want_on) return r == 0 ? "off" : NULL;

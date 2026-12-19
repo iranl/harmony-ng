@@ -40,12 +40,15 @@ static unsigned long s_layer_switches[MAX_PAIRED_REMOTES + 1];
 
 /* Where the layers are written for hub_btstack (remote_slots.h). Tests point it at their own file. */
 const char *g_rf_layer_file = RF_LAYER_FILE;
+/* hub_rf is on its way out (rf_keymap_layer_file_remove()): the file is gone and stays so */
+static bool s_layer_file_closed = false;
 
 /* Writes every slot's layer there, under g_map_lock, after each change: hub_btstack reads the
  * file at a key of its Bluetooth remote and never asks. A file that cannot be written is removed:
  * a reader with no state uses the activity's keys, one with an old state the wrong layer's. */
 static void layer_file_write_unlocked(void) {
     char tmp[160];
+    if (s_layer_file_closed) return;
     if (snprintf(tmp, sizeof(tmp), "%s.tmp", g_rf_layer_file) >= (int)sizeof(tmp)) return;
     FILE *f = fopen(tmp, "w");
     int ok = f != NULL;
@@ -63,7 +66,15 @@ static void layer_file_write_unlocked(void) {
 
 void rf_keymap_layer_file_init(void) {
     pthread_mutex_lock(&g_map_lock);
+    s_layer_file_closed = false;
     layer_file_write_unlocked();
+    pthread_mutex_unlock(&g_map_lock);
+}
+
+void rf_keymap_layer_file_remove(void) {
+    pthread_mutex_lock(&g_map_lock);
+    s_layer_file_closed = true;
+    unlink(g_rf_layer_file);
     pthread_mutex_unlock(&g_map_lock);
 }
 
