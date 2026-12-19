@@ -262,12 +262,50 @@ class Hub:
             raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
     def pull(self, remote: str, local: pathlib.Path) -> None:
-        with open(local, "wb") as f:
-            r = subprocess.run(self._cmd(f"cat '{remote}'"), stdout=f, stderr=subprocess.PIPE, timeout=900)
-        if r.returncode != 0:
-            raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
-        if self.run(f"md5sum '{remote}'").split()[0] != md5_file(local):
-            raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
+        # Never let a short final transfer make an incomplete set look complete.
+        part = local.with_suffix(local.suffix + ".partial")
+        f = part.open("xb")
+        try:
+            try:
+                r = subprocess.run(self._cmd(f"cat '{remote}'"), stdout=f, stderr=subprocess.PIPE,
+                                   stdin=subprocess.DEVNULL, timeout=900)
+            except subprocess.TimeoutExpired:
+                if not re.fullmatch(r"/dev/mtd[0-9]+", remote):
+                    raise
+                print(f"Reading {remote} timed out. Retrying in 256 KiB blocks.")
+                f.seek(0)
+                f.truncate()
+                self._pull_blocks(remote, f)
+            else:
+                if r.returncode != 0:
+                    raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
+            f.close()
+            checksum = self.run(f"md5sum '{remote}'").split()
+            if not part.stat().st_size or not checksum or checksum[0] != md5_file(part):
+                raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
+            if os.name == 'nt':
+                part.rename(local)  # Windows refuses an existing destination
+            else:
+                os.link(part, local)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"Error: reading {remote} timed out. Backup incomplete. Check the connection and retry.") from None
+        finally:
+            f.close()
+            part.unlink(missing_ok=True)
+
+    def _pull_blocks(self, remote, out):
+        device = remote.removeprefix("/dev/")
+        sizes = [int(row[1], 16) for line in self.run("cat /proc/mtd").splitlines()
+                 if len(row := line.split()) >= 2 and row[0] == device + ":" and re.fullmatch("[0-9a-fA-F]{1,8}", row[1])]
+        if len(sizes) != 1 or not 0 < sizes[0] <= 128 * 1024 * 1024 or sizes[0] % 4096:
+            raise SystemExit(f"Error: cannot verify the size of {remote}")
+        for start in range(0, sizes[0], 262144):
+            length = min(262144, sizes[0] - start)
+            cmd = f"dd if={remote} bs=4096 skip={start // 4096} count={length // 4096}"
+            r = subprocess.run(self._cmd(cmd), stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            if r.returncode or len(r.stdout) != length:
+                raise SystemExit(f"Error: incomplete read of {remote} at byte {start}")
+            out.write(r.stdout)
 
     def mtd(self, name: str) -> str:
         n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
