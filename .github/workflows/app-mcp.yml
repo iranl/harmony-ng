@@ -2,10 +2,13 @@ name: App MCP
 
 # The optional MCP server (app/mcp), a Cargo workspace of its own. Runs when it,
 # the hng-core crate it builds on (its dependency versions are in app/Cargo.toml),
-# or this workflow changes.
+# or this workflow changes. Also packages cross-platform release binaries and
+# publishes GitHub Releases on `mcp-v*` tags (with `make_latest: false` so Hub
+# firmware releases stay Latest).
 on:
   push:
     branches: [ main ]
+    tags: [ 'mcp-v*' ]
     paths:
       - 'app/Cargo.toml'
       - 'app/mcp/**'
@@ -18,6 +21,12 @@ on:
       - 'app/mcp/**'
       - 'app/core/**'
       - '.github/workflows/app-mcp.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional tag to publish on avias8/harmony-ng (e.g. mcp-v0.2.0)
+        required: false
+        type: string
 
 jobs:
   test-mcp:
@@ -69,3 +78,100 @@ jobs:
           workspaces: app/mcp
       - name: Check the declared MSRV against the lockfile
         run: cargo check --locked --all-targets
+
+  package-mcp:
+    name: Package hng-mcp (${{ matrix.label }})
+    needs: [ test-mcp, msrv ]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x64
+            ext: tar.gz
+            bin: hng-mcp
+          - os: macos-latest
+            label: macos-arm64
+            ext: tar.gz
+            bin: hng-mcp
+          - os: windows-latest
+            label: windows-x64
+            ext: zip
+            bin: hng-mcp.exe
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/mcp
+      - name: Build release binary
+        working-directory: app/mcp
+        run: cargo build --release --locked
+      - name: Stage archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' app/mcp/Cargo.toml | head -n1)"
+          PKG="hng-mcp-${VER}-${{ matrix.label }}"
+          mkdir -p "dist/${PKG}"
+          cp "app/mcp/target/release/${{ matrix.bin }}" "dist/${PKG}/"
+          chmod +x "dist/${PKG}/${{ matrix.bin }}"
+          cp app/mcp/README.md app/mcp/hng-mcp.example.json "dist/${PKG}/"
+          (cd dist && tar -czf "${PKG}.tar.gz" "${PKG}")
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
+          else
+            (cd dist && shasum -a 256 "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
+          fi
+          rm -rf "dist/${PKG}"
+      - name: Stage archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $line = Select-String -Path app/mcp/Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1
+          $ver = $line.Matches[0].Groups[1].Value
+          $pkg = "hng-mcp-$ver-${{ matrix.label }}"
+          New-Item -ItemType Directory -Force "dist/$pkg" | Out-Null
+          Copy-Item "app/mcp/target/release/${{ matrix.bin }}" "dist/$pkg/"
+          Copy-Item "app/mcp/README.md","app/mcp/hng-mcp.example.json" "dist/$pkg/"
+          Compress-Archive -Path "dist/$pkg" -DestinationPath "dist/$pkg.zip" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$pkg.zip").Hash.ToLower()
+          "$hash  $pkg.zip" | Set-Content -Encoding ascii "dist/$pkg.zip.sha256"
+          Remove-Item -Recurse -Force "dist/$pkg"
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hng-mcp-${{ matrix.label }}
+          path: dist/*
+
+  publish-mcp-release:
+    name: Publish hng-mcp Release
+    needs: package-mcp
+    if: >-
+      github.repository == 'avias8/harmony-ng' &&
+      (startsWith(github.ref, 'refs/tags/mcp-v') ||
+       (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Build SHA256SUMS.txt and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          cd dist
+          cat *.sha256 > SHA256SUMS.txt
+          ls -la
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --latest=false \
+            --title "Harmony-NG MCP Server ($TAG)" \
+            --notes "Cross-platform binaries for \`hng-mcp\` (Windows x64, macOS arm64, Linux x64) with three-tier local AI control, diagnostics, authoring, MCP resources, prompts, \`hng-mcp init\`, \`dry_run\` previews, and JSONL audit logging. See \`README.md\` inside each archive." \
+            * || gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber *
