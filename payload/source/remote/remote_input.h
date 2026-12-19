@@ -14,6 +14,8 @@ extern "C" {
 extern uint16_t g_held_rf_code;
 extern pthread_mutex_t g_repeat_mutex;
 extern pthread_cond_t g_repeat_cond;
+/* Snapshot of a currently held physical key (false if none is held). */
+bool remote_held_key_info(uint16_t *code_out, uint64_t *held_ms_out, unsigned *ticks_out);
 
 int find_touchscreen_fd(void);
 void handle_screen_touch_tap(int x, int y);
