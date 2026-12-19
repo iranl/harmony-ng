@@ -109,10 +109,24 @@ describe('IconPicker', () => {
     ).toEqual(['fan', 'tv']);
 
     await loaded();
-    expect(screen.getByText(/^6\d\d icons$/)).toBeInTheDocument();
-    // The uploaded icons come right after the app's own.
+    // By default only built-in, uploaded, and Hub-served stock icons are shown (no 600+ generic tiles).
+    expect(tiles().map((tile) => tile.getAttribute('value'))).toEqual([
+      'fan',
+      'tv',
+      'activity_12.png',
+      'custom_kodi.png',
+      'receiver.png',
+      'bulb_on.png',
+    ]);
     expect(tiles()[2]).toHaveAccessibleName('Activity 12 activity_12.png');
     expect(tiles()[3]).toHaveAccessibleName('Kodi custom_kodi.png');
+    // Toggling remote-only icons reveals the full stock catalog.
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Show remote-only icons without Hub previews' }),
+    );
+    expect(screen.getByText(/^6\d\d icons$/)).toBeInTheDocument();
+    // GUID filenames are never rendered in tile captions.
+    expect(screen.queryByText(/3AEBFA09-DE9A-46F5-86FB-AC5E585295FB/i)).toBeNull();
   });
 
   it('selects an icon stored with `.png` on the same icon without it, offered once', async () => {
@@ -122,17 +136,19 @@ describe('IconPicker', () => {
     expect(screen.getByRole('radio', { name: 'TV / display' })).toBeChecked();
     // The Hub's tv.png is the app's own TV icon.
     await search('tv.png');
-    expect(tiles().map((tile) => tile.getAttribute('value'))).not.toContain('tv.png');
+    expect(screen.queryAllByRole('radio').map((tile) => tile.getAttribute('value'))).not.toContain(
+      'tv.png',
+    );
   });
 
   it('shows a stored icon from far down the list first', async () => {
     open('212.png');
     await loaded();
 
-    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds /);
+    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds/);
     expect(tiles()[0]).toBeChecked();
     await category('Commands');
-    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds /);
+    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds/);
   });
 
   it('keeps a stored icon found nowhere as the current icon, drawn as the app draws it', async () => {
@@ -147,6 +163,9 @@ describe('IconPicker', () => {
   it('draws a stock icon the Hub serves with its image, the others as the app draws them', async () => {
     open();
     await loaded();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Show remote-only icons without Hub previews' }),
+    );
     await search('bulb');
 
     const served = screen
@@ -182,13 +201,16 @@ describe('IconPicker', () => {
     await userEvent.clear(screen.getByRole('searchbox', { name: 'Search icons' }));
     await category('Home');
     await search('bulb_on');
-    await userEvent.click(screen.getByRole('radio', { name: 'Light Bulb (On) bulb_on.png' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Light Bulb (On)' }));
     expect(onchange).toHaveBeenCalledWith('bulb_on.png');
   });
 
   it('shows the icons in batches of 48, and starts again with one on a new search', async () => {
     open();
     await loaded();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Show remote-only icons without Hub previews' }),
+    );
 
     expect(tiles()).toHaveLength(48);
     await userEvent.click(screen.getByRole('button', { name: 'Show more icons' }));

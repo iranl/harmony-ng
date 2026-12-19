@@ -287,6 +287,8 @@ const fr: Catalog = {
     count: { one: '{count} icône', other: '{count} icônes' },
     none: 'Aucune icône ne correspond.',
     more: 'Afficher plus d’icônes',
+    show_remote_only: 'Afficher les icônes de la télécommande sans aperçu du Hub',
+    hide_remote_only: 'Masquer les icônes de la télécommande sans aperçu du Hub',
     load_failed: 'Les icônes du Hub n’ont pas pu être lues : {error}',
     delete: 'Supprimer {name}',
     delete_title: 'Supprimer l’icône {name} ?',

@@ -290,6 +290,8 @@ const nn: Catalog = {
     },
     none: 'Ingen ikon passar.',
     more: 'Vis fleire ikon',
+    show_remote_only: 'Vis fjernkontrollikon utan Hub-førehandsvising',
+    hide_remote_only: 'Skjul fjernkontrollikon utan Hub-førehandsvising',
     load_failed: 'Ikona på huben kunne ikkje lesast: {error}',
     delete: 'Slett {name}',
     delete_title: 'Slette ikonet {name}?',

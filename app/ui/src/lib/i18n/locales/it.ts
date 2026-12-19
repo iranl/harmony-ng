@@ -287,6 +287,8 @@ const it: Catalog = {
     count: { one: '{count} icona', other: '{count} icone' },
     none: 'Nessuna icona corrisponde.',
     more: 'Mostra altre icone',
+    show_remote_only: 'Mostra icone solo del telecomando senza anteprima Hub',
+    hide_remote_only: 'Nascondi icone solo del telecomando senza anteprima Hub',
     load_failed: 'Impossibile leggere le icone dell’Hub: {error}',
     delete: 'Elimina {name}',
     delete_title: 'Eliminare l’icona {name}?',

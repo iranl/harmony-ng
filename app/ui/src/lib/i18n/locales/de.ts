@@ -291,6 +291,8 @@ const de: Catalog = {
     count: { one: '{count} Symbol', other: '{count} Symbole' },
     none: 'Kein Symbol passt.',
     more: 'Mehr Symbole zeigen',
+    show_remote_only: 'Nur-Fernbedienungssymbole ohne Hub-Vorschau anzeigen',
+    hide_remote_only: 'Nur-Fernbedienungssymbole ohne Hub-Vorschau ausblenden',
     load_failed: 'Die Symbole des Hubs konnten nicht gelesen werden: {error}',
     delete: '{name} löschen',
     delete_title: 'Symbol {name} löschen?',

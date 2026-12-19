@@ -285,6 +285,8 @@ const es: Catalog = {
     count: { one: '{count} icono', other: '{count} iconos' },
     none: 'Ningún icono coincide.',
     more: 'Mostrar más iconos',
+    show_remote_only: 'Mostrar iconos solo del mando sin vista previa del Hub',
+    hide_remote_only: 'Ocultar iconos solo del mando sin vista previa del Hub',
     load_failed: 'No se pudieron leer los iconos del Hub: {error}',
     delete: 'Eliminar {name}',
     delete_title: '¿Eliminar el icono {name}?',

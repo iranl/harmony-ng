@@ -295,6 +295,8 @@ const en = {
     count: { one: '{count} icon', other: '{count} icons' },
     none: 'No icon matches.',
     more: 'Show more icons',
+    show_remote_only: 'Show remote-only icons without Hub previews',
+    hide_remote_only: 'Hide remote-only icons without Hub previews',
     load_failed: 'The Hub’s icons could not be read: {error}',
     delete: 'Delete {name}',
     delete_title: 'Delete the icon {name}?',

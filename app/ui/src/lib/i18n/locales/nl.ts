@@ -287,6 +287,8 @@ const nl: Catalog = {
     count: { one: '{count} pictogram', other: '{count} pictogrammen' },
     none: 'Geen pictogram komt overeen.',
     more: 'Meer pictogrammen tonen',
+    show_remote_only: 'Afstandsbedieningspictogrammen zonder Hub-voorbeeld tonen',
+    hide_remote_only: 'Afstandsbedieningspictogrammen zonder Hub-voorbeeld verbergen',
     load_failed: 'De pictogrammen van de Hub konden niet worden gelezen: {error}',
     delete: '{name} verwijderen',
     delete_title: 'Pictogram {name} verwijderen?',
