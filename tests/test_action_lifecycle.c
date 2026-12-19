@@ -170,6 +170,7 @@ int ir_i2s_part_encode(const uint8_t *blob, size_t len, int part, ir_i2s_part_t 
     return 0;
 }
 void ir_i2s_part_free(ir_i2s_part_t *p) { free(p); }
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) { (void)p; return 0; }
 int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) {
     (void)port_mask;
     *out = (ir_i2s_tx_t *)calloc(1, sizeof(**out));

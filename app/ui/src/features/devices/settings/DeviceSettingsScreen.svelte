@@ -222,6 +222,13 @@
                 bind:value={form.pressMinRepeats}
               />
             </li>
+            <li>
+              <SwitchRow
+                label={t('device_settings.repeat_per_hold')}
+                description={t('device_settings.repeat_per_hold_detail')}
+                bind:checked={form.repeatPerHold}
+              />
+            </li>
           {/if}
         </ListGroup>
       </section>

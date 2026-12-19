@@ -1213,6 +1213,26 @@ int main(void) {
         assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
         printf("[+] Activity-specific icons and fallbacks survive a theme reload\n");
 
+        /* Classic draws the stock Switch art for the console only, not for a device or an
+           activity named "... Switch ..." (#809), and the name is kept rather than read as the
+           keyword */
+        char console[128], other[128], kw[32];
+        assert(resolve_device_icon(0, NULL, "Switch", NULL, console, sizeof(console)));
+        assert(strstr(console, "switch.png") || strstr(console, "9D24EB35"));
+        assert(resolve_device_icon(0, NULL, "Nintendo Switch", NULL, other, sizeof(other)));
+        assert(strcmp(other, console) == 0);
+        assert(resolve_device_icon(0, NULL, "HDMI Switch", NULL, other, sizeof(other)));
+        assert(strcmp(other, console) != 0);
+        resolve_activity_icon(0, NULL, "Switch", console, sizeof(console));
+        assert(strstr(console, "switch.png") || strstr(console, "9D24EB35"));
+        resolve_activity_icon(0, NULL, "HDMI Switch", other, sizeof(other));
+        assert(strcmp(other, console) != 0);
+        map_icon_type_to_str(0, "HDMI Switch", kw, sizeof(kw));
+        assert(strcmp(kw, "HDMI Switch") == 0);
+        map_icon_type_to_str(0, "Nintendo Switch", kw, sizeof(kw));
+        assert(strcmp(kw, "switch") == 0);
+        printf("[+] Only the console gets the Switch art\n");
+
         FILE *bad_icon = fopen("/data/assets/custom/activity_broken.png", "wb");
         assert(bad_icon);
         fputs("not a PNG", bad_icon);

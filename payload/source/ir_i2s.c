@@ -268,6 +268,13 @@ void ir_i2s_part_free(ir_i2s_part_t *p) {
     free(p);
 }
 
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) {
+    if (!p) return 0;
+    /* a bit lasts stereo_clk * 40 / 65536 ns (ir_i2s_build_words()) */
+    uint64_t us = (uint64_t)p->bs.len * 8ULL * (uint64_t)p->stereo_clk * 40ULL / 65536ULL / 1000ULL;
+    return us > UINT32_MAX ? UINT32_MAX : (uint32_t)us;
+}
+
 int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) {
     if (!out) return -1;
     *out = NULL;

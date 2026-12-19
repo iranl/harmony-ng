@@ -16,6 +16,11 @@ const fr: Catalog = {
     loading: 'Chargement…',
   },
   nav: {
+    standard: 'Standard',
+    phone_home: 'Écran d’accueil du téléphone',
+    classic: 'Classique',
+    edit_activities: 'Modifier les activités',
+    device_tools: 'Outils des appareils',
     remote: 'Télécommande',
     activities: 'Activités',
     devices: 'Appareils',
@@ -1515,7 +1520,8 @@ const fr: Catalog = {
     sensitivity_normal: 'Normale',
     sensitivity_high: 'Élevée',
     physical_nav: 'Navigation par boutons physiques',
-    physical_nav_detail: 'Les boutons parcourent l’écran ; l’accueil est une liste',
+    physical_nav_detail:
+      'Le variateur +/− déplace, la touche ampoule du haut sélectionne, la touche prise du bas ouvre l’onglet suivant, les deux autres reviennent en arrière ; le pavé directionnel pilote toujours l’activité ; l’accueil est une liste',
     power: 'Alimentation',
     gyro: 'Réveil au mouvement',
     gyro_detail: 'Désactivé, il économise la batterie',
@@ -1906,6 +1912,9 @@ const fr: Catalog = {
     press_repeats: 'Trames après la première',
     press_repeats_hint:
       'Combien de trames infrarouges un appui envoie en plus. 3 si rien n’est réglé.',
+    repeat_per_hold: 'Un pas par maintien',
+    repeat_per_hold_detail:
+      'Une touche maintenue renvoie la commande à chaque battement de la télécommande, avec une pause entre deux, au lieu d’un signal continu. Pour un volume qui monte trop vite quand on maintient la touche.',
     less: 'Moins',
     more: 'Plus',
     state: 'État',
@@ -3088,6 +3097,7 @@ const fr: Catalog = {
     licences_failed: 'Les licences n’ont pas pu être chargées : {error}',
     support: 'Aide',
     support_hint: 'Questions et signalements de bugs, sur GitHub',
+    design_credit: 'Design basé sur Melodious',
     legacy_ui: 'Ancienne interface web',
     legacy_ui_hint: 'L’interface précédente du Hub, conservée le temps que cette app la remplace',
   },

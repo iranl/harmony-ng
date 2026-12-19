@@ -79,15 +79,19 @@
   destructive
   title={ti('stop.title')}
   message={ti(
-    install.device === 'remote'
-      ? install.stopKills
-        ? 'stop.message_kill_remote'
-        : 'stop.message_remote'
-      : install.stopKills
-        ? 'stop.message_kill'
-        : 'stop.message',
+    install.uncut
+      ? install.device === 'remote'
+        ? 'stop.message_uncut_remote'
+        : 'stop.message_uncut'
+      : install.device === 'remote'
+        ? install.stopKills
+          ? 'stop.message_kill_remote'
+          : 'stop.message_remote'
+        : install.stopKills
+          ? 'stop.message_kill'
+          : 'stop.message',
   )}
-  confirmLabel={ti('stop.confirm')}
+  confirmLabel={ti(install.uncut ? 'stop.confirm_uncut' : 'stop.confirm')}
   cancelLabel={ti('stop.keep')}
   onconfirm={() => void install.stop()}
   oncancel={() => install.keepInstalling()}

@@ -35,6 +35,8 @@ export interface StepView {
   text: ScriptText | null;
   /** 0 to 100 while the installer reports it. */
   percent: number | null;
+  /** A part a stop must not cut runs: a stop waits for its end (see {@link Install.uncut}). */
+  uncut: boolean;
 }
 
 /** Why the last run failed: a step the installer reports, or the runner itself. */
@@ -81,7 +83,13 @@ const STEP_STATES: Record<StepEvent['status'], StepState> = {
 };
 
 function waitingSteps(device: Device): StepView[] {
-  return DEVICE_STEPS[device].map((id) => ({ id, state: 'waiting', text: null, percent: null }));
+  return DEVICE_STEPS[device].map((id) => ({
+    id,
+    state: 'waiting',
+    text: null,
+    percent: null,
+    uncut: false,
+  }));
 }
 
 /** A backend call's failure as a {@link CommandError}; anything else becomes `unknown`. */
@@ -157,6 +165,11 @@ export class Install {
     this.running &&
       this.steps.some((step) => WRITE_STEPS.includes(step.id) && step.state === 'running'),
   );
+  /**
+   * A tool runs a part a stop must not cut (a kernel write): neither the installer nor the backend
+   * ends it, so a stop asked now takes effect once that part has ended.
+   */
+  readonly uncut = $derived(this.running && this.steps.some((step) => step.uncut));
   /**
    * A stop now ends the running step at once, without cleanup: on Windows, unless it cancels the
    * open prompt, which lets the installer end on its own.
@@ -311,8 +324,9 @@ export class Install {
                 id: step.id,
                 state: STEP_STATES[event.status],
                 text: { message: event.message, key: event.key, params: event.params },
-                // The backend refuses a percentage on any status but progress.
+                // The backend refuses a percentage, and uncut, on any status but progress.
                 percent: event.percent ?? null,
+                uncut: event.uncut ?? false,
               }
             : step,
         );

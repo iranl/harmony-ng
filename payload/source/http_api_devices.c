@@ -236,7 +236,7 @@ static int device_key_reserved(const char *key) {
     static const char *const reserved_dev_keys[] = {
         "id", "deviceId", "name", "type", "manufacturer", "model", "icon", "plugin", "config",
         "commands", "controlPort", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay",
-        "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
+        "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "repeatPerHold", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
         "btTriggerDeviceId", "btTriggerCommandName", "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
@@ -2054,6 +2054,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     int val = 0;
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "pressMinRepeats");
                     if (press_min_repeats_value(j_pmr, &val) == 1) cJSON_AddNumberToObject(found_dev, "pressMinRepeats", val);
+                }
+
+                /* true (1, "true"): a held infrared key steps once per hold; anything else removes it */
+                cJSON *j_rph = cJSON_GetObjectItemCaseSensitive(p, "repeatPerHold");
+                if (j_rph) {
+                    int val = cJSON_IsTrue(j_rph) || (cJSON_IsNumber(j_rph) && j_rph->valuedouble > 0) || (cJSON_IsString(j_rph) && (strcmp(j_rph->valuestring, "1") == 0 || strcasecmp(j_rph->valuestring, "true") == 0));
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "repeatPerHold");
+                    if (val) cJSON_AddTrueToObject(found_dev, "repeatPerHold");
                 }
 
                 cJSON *j_pao = cJSON_GetObjectItemCaseSensitive(p, "isPowerAlwaysOn");

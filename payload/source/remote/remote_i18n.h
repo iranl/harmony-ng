@@ -171,6 +171,7 @@ typedef enum {
     STR_NOTICE_RESTARTING,
     STR_NOTICE_RESTORING,
     STR_NOTICE_LANG_CHANGED,
+    STR_NOTICE_PHYSICAL_NAV_KEYS,
 
     /* One-time key hint after the dock was removed */
     STR_KEY_HINT_TITLE,

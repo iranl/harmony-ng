@@ -264,6 +264,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Restoring stock & rebooting...", "Werkseinstellung & Neustart...", "Restauration Logitech...", "Herstellen en herstarten...", "Restaurando y reiniciando...", "Ripristino e riavvio...", "משחזר למקור ומאתחל..." },
     /* STR_NOTICE_LANG_CHANGED */
     { "Language changed", "Sprache geaendert", "Langue modifiee", "Taal gewijzigd", "Idioma cambiado", "Lingua modificata", "השפה שונתה" },
+    /* STR_NOTICE_PHYSICAL_NAV_KEYS: the keys that drive the screen with Physical Button Nav on */
+    { "+/-: move, top bulb: select", "+/-: bewegen, obere Lampe: waehlen", "+/-: deplacer, ampoule haut: choisir", "+/-: bewegen, bovenste lamp: kiezen", "+/-: mover, bombilla superior: elegir", "+/-: muovi, lampadina in alto: scegli", "+/-: תזוזה, נורה עליונה: בחירה" },
     /* STR_KEY_HINT_TITLE */
     { "Navigation moved", "Navigation geaendert", "Navigation deplacee", "Navigatie verplaatst", "Navegacion movida", "Navigazione spostata", "ניווט בשלט" },
     /* STR_KEY_HINT_ACTIVITIES */

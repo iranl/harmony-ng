@@ -4,6 +4,7 @@
 #include "remote_rf.h"
 #include "remote_input.h"
 #include "remote_ui_scroll.h"
+#include "remote_command_text.h"
 #include "remote_marquee.inc"
 
 #include <stdio.h>
@@ -491,7 +492,9 @@ void render_device_browser_view(void) {
         if (y >= g.y + g.view_h) break;
         bool is_sel = (idx == g_browse_sel);
         const rf_dev_cmd_t *c = (g_browse_dev >= 0) ? browser_cmd(idx) : NULL;
-        const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? c->name : "");
+        char command_label[23];
+        remote_command_display_copy(command_label, sizeof(command_label), c ? c->name : "");
+        const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : command_label;
 
         if(g_theme.flat_rows)fb_fill_rect(8,y+card_h-1,224,1,0xbdf7);
         else fb_fill_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_CARD_SEL : RGB_CARD);

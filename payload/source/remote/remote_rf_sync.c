@@ -500,7 +500,9 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             char cname[23] = {0};
             memcpy(cname, &f->payload[3], 22);
             if (f->payload[0] < MAX_RF_DEVICES && cname[0]) {
-                sanitize_ascii(cname, sizeof(cname));
+                /* Keep the byte prefix used by the Hub to resolve this command.
+                 * A final partial UTF-8 character is removed only for drawing. */
+                sanitize_display(cname, sizeof(cname));
                 store_rf_dev_cmd(f->payload[0], f->payload[1], cname);
             }
             rf_frame_t ack;

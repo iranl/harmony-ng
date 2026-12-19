@@ -750,6 +750,8 @@ export interface Device {
   defaultInterDeviceDelay?: number;
   powerOnDelay?: number;
   pressMinRepeats?: number;
+  /** A held infrared key steps once per hold of the remote instead of streaming (docs/API.md 3.2). */
+  repeatPerHold?: boolean;
   isPowerAlwaysOn?: boolean;
   hideOnRemote?: boolean;
   hideInDevicesTab?: boolean;
@@ -787,6 +789,8 @@ export interface Device {
   plugins?: Record<string, Record<string, unknown>>;
   stateSource?: StateSource;
   stateProbe?: StateProbe;
+  /** A Home Assistant device's group, such as `light` or `cover` (docs/API.md 12.3). */
+  group?: string;
   [key: string]: unknown;
 }
 
