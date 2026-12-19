@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #define HUB_LED_SYSFS "/sys/class/input/input0/led"
+#define HUB_LED_BUSY_FILE "/tmp/hub_led_busy"
 
 /* A colour's mode */
 #define HUB_LED_UNLIT 0

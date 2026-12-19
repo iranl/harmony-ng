@@ -333,6 +333,9 @@ int hw_device_command_ambiguous_ref(const char *target, int match_mode,
  * name). Set by apply_hub_settings() at start and on every settings save. */
 #define HW_HUB_NAME_DEFAULT "Harmony-NG Hub"
 void hw_set_hub_name(const char *name);
+/* Configured steady Hub LED mode (hub_led.h value) and brief dark command-ack pulse. */
+void hub_led_set_base_mode(int value);
+void hub_led_pulse_ack(void);
 void hw_get_hub_name(char *out, size_t len);
 
 /*

@@ -22,6 +22,7 @@
 #include "net_action.h"
 #include "cJSON.h"
 #include "mono_cond.h"
+#include "hub_led.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,6 +105,76 @@ static struct {
     int per_hold;           /* and every repeat for a hold of its own (no repeat sequence) */
     unsigned holds;         /* holds of the key since it was handed over */
 } s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+/* Brief dark acknowledgment blink on the Hub's front LED when a command is accepted.
+ * Only active after apply_hub_settings() sets s_hub_led_base_mode (>= 0), never when dry-run,
+ * LED mode is off, or /tmp/hub_led_busy indicates pairing/update owns the LED. */
+static pthread_mutex_t s_led_ack_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_led_ack_cond = PTHREAD_COND_INITIALIZER;
+static int s_hub_led_base_mode = -1;
+static int s_led_ack_started = 0;
+static int s_led_ack_pending = 0;
+static uint64_t s_led_ack_last_ms = 0;
+
+static void *hub_led_ack_worker(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&s_led_ack_lock);
+    for (;;) {
+        while (!s_led_ack_pending) {
+            pthread_cond_wait(&s_led_ack_cond, &s_led_ack_lock);
+        }
+        s_led_ack_pending = 0;
+        int base = s_hub_led_base_mode;
+        pthread_mutex_unlock(&s_led_ack_lock);
+        if (base > 0 && access(HUB_LED_BUSY_FILE, F_OK) != 0) {
+            hub_led_write(HUB_LED_OFF);
+            usleep(60000);
+            pthread_mutex_lock(&s_led_ack_lock);
+            base = s_hub_led_base_mode;
+            pthread_mutex_unlock(&s_led_ack_lock);
+            if (base >= 0 && access(HUB_LED_BUSY_FILE, F_OK) != 0) {
+                hub_led_write(base);
+            }
+        }
+        pthread_mutex_lock(&s_led_ack_lock);
+    }
+    return NULL;
+}
+
+void hub_led_set_base_mode(int value) {
+    pthread_mutex_lock(&s_led_ack_lock);
+    s_hub_led_base_mode = value;
+    pthread_mutex_unlock(&s_led_ack_lock);
+}
+
+void hub_led_pulse_ack(void) {
+    if (g_dry_run) return;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    pthread_mutex_lock(&s_led_ack_lock);
+    if (s_hub_led_base_mode <= 0 || now_ms - s_led_ack_last_ms < 180) {
+        pthread_mutex_unlock(&s_led_ack_lock);
+        return;
+    }
+    if (access(HUB_LED_BUSY_FILE, F_OK) == 0) {
+        pthread_mutex_unlock(&s_led_ack_lock);
+        return;
+    }
+    s_led_ack_last_ms = now_ms;
+    s_led_ack_pending = 1;
+    if (!s_led_ack_started) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, hub_led_ack_worker, NULL) == 0) {
+            pthread_detach(th);
+            s_led_ack_started = 1;
+        } else {
+            s_led_ack_pending = 0;
+        }
+    }
+    pthread_cond_signal(&s_led_ack_cond);
+    pthread_mutex_unlock(&s_led_ack_lock);
+}
 
 static uint64_t ir_hold_now_ms(void) {
     struct timespec ts;
@@ -1491,7 +1562,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
             s_last_press_ms = 0;
     } else if (is_macro_cmd) {
-        if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) {
+        /* hw_command_is_repeatable() already enforces auto=fire_once for macros, so REPEAT only
+         * reaches here when the command explicitly opts into commandClass: "repeatable". */
+        if (action == HW_BTN_ACTION_RELEASE) {
             pthread_mutex_unlock(&s_hw_cmd_lock);
             return 0;
         }
@@ -1502,7 +1575,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         strncpy(s_last_cmd_name, command, sizeof(s_last_cmd_name) - 1);
         s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
         pthread_mutex_unlock(&s_hw_cmd_lock);
-        return s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        int mret = s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        if (mret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+            hub_led_pulse_ack();
+        }
+        return mret;
     } else if (ir_alt_code) {
         /* repeats as a command of an IR device gets when it has none (config_sanitize.c) */
         ret = send_ir_command(target_dev, target_cmd, ir_alt_code, ir_ports, actual_dev_id, command, action, 3);
@@ -1510,10 +1587,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         const cJSON *j_cfg = device_plugin_config(target_dev, plugin_id);
         ret = hw_plugin_command_send(plugin_id, actual_dev_id, dev_name, plug_cmd, action, value, j_cfg ? j_cfg : target_dev);
     } else if (net_kind) {
-        /* One request per press, like a BLE broadcast: the remote sends a hold every 300 ms, so
-         * a repeat would send a toggle (Power) twice. Queued for the net_action worker, so a slow
-         * device never holds this lock. */
-        ret = (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ? 0 :
+        /* hw_command_is_repeatable() above already enforces auto=fire_once for HTTP/TCP devices,
+         * so HW_BTN_ACTION_REPEAT only reaches here when a command explicitly sets
+         * commandClass: "repeatable" (e.g. AVR Volume Up/Down). Queued for the net_action worker,
+         * so a slow device never holds this lock. */
+        ret = (action == HW_BTN_ACTION_RELEASE) ? 0 :
               net_action_send(target_dev, target_cmd, actual_dev_id, dev_name, command, g_live_remote_key);
         if (ret == -3) ret = HW_ERR_QUEUE_FULL; /* -3 is also an infrared sender's code */
     } else if (is_ble_adv) {
@@ -1741,6 +1819,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
     pthread_mutex_unlock(&s_hw_cmd_lock);
 
+    if (ret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+        hub_led_pulse_ack();
+    }
     return ret;
 }
 
