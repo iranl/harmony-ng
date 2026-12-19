@@ -1,4 +1,5 @@
 # Preserve command identity through RF while displaying whole UTF-8 characters.
+. "$SCRIPT_DIR/remote_test_srcs.sh"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     -o "$BUILD_DIR/test_remote_command_utf8" "$SCRIPT_DIR/test_remote_command_utf8.c" \
     "${REMOTE_TEST_SRCS[@]}" -Wl,--wrap=rf_send_frame,--wrap=fb_draw_text_aa,--wrap=resolve_button_icon -lpthread -lm
