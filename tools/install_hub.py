@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import ipaddress
 import os
 import pathlib
 import re
@@ -550,6 +551,10 @@ class Installer(ToolSteps):
         if rc != 0:
             raise StepFailed("kernel6_failed", text("error.kernel6_failed", "install_kernel6.py stopped (exit status "
                                                     "{status}); see its output.", status=rc))
+        relocated = _relocated_ip(out)
+        if relocated:
+            self.ui.log("info", f"Hub moved from {self.ip} to {relocated} after the Linux 6.18 reboot.")
+            self.ip = relocated
         self.mode = install_kernel6.CURRENT
         if "nothing to write" in out:
             self.ui.step("kernel6", "skipped", text("kernel6.unchanged", "The Hub already holds this kernel and root "
@@ -590,6 +595,22 @@ class Installer(ToolSteps):
                              text("hint.verify_web", "Wait a minute and open it in a browser; check "
                                   "/tmp/harmony-init.log on the Hub."))
         self.ui.step("verify", "done", text("verify.done", "Services run and the web UI answers"))
+
+
+def _relocated_ip(output: str) -> str | None:
+    """Return a validated private IPv4 address from a HUB_RELOCATED_IP= line, or None."""
+    for line in reversed(output.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("HUB_RELOCATED_IP="):
+            raw = stripped.split("=", 1)[1].strip()
+            try:
+                addr = ipaddress.IPv4Address(raw)
+            except ipaddress.AddressValueError:
+                return None
+            if addr.is_private and not addr.is_loopback and not addr.is_link_local:
+                return str(addr)
+            return None
+    return None
 
 
 def install(ui: Ui, installer: Installer) -> int:

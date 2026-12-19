@@ -44,11 +44,13 @@ stock root (on a stock Hub) or from --stock-root.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime
 import hashlib
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -618,10 +620,104 @@ class Installer:
                      "/bin/sh -c true && (sleep 1; echo b > /proc/sysrq-trigger 2>/dev/null; reboot -f) >/dev/null 2>&1 &",
                      check=False, timeout=30)
 
-    def wait_back(self) -> None:
+    def _read_hub_serial(self) -> str:
+        """Best-effort read of the Hub's factory serial / unit ID for relocation checks."""
+        out = self.hub.run(
+            "cat /data/harmony/hub_id 2>/dev/null || "
+            "/usr/lib/kernel6/bin/hub_util mfg serial 2>/dev/null || "
+            "grep -o 'serial=[^ ]*' /proc/cmdline 2>/dev/null | cut -d= -f2; true",
+            check=False,
+            timeout=15,
+        ).strip()
+        return out.splitlines()[-1].strip() if out else ""
+
+    def _probe_relocated_candidate(self, ip: str, pinned_keys: list[str], pre_serial: str) -> tuple[str, str] | None:
+        """Verify candidate IP matches the pinned SSH host key, Linux 6.18 overlay root, and
+        (when known) the pre-reboot factory serial. Returns (kernel_rel, ip) or None."""
+        pin_file = ssh_hostkeys.write_temp_known_hosts(ip, pinned_keys)
+        try:
+            cmd = [
+                "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "-o", "LogLevel=ERROR",
+                "-o", "StrictHostKeyChecking=yes", "-o", "HashKnownHosts=no",
+                "-o", f"UserKnownHostsFile={ssh_hostkeys.format_ssh_path(pin_file)}",
+                "-o", "CheckHostIP=no",
+            ]
+            if self.hub.key:
+                cmd += ["-i", self.hub.key]
+            check_cmd = (
+                "uname -r; echo ---MTD---; cat /proc/mtd; echo ---OVR---; "
+                "grep -c '^overlay / overlay' /proc/mounts; "
+                "echo ---SER---; "
+                "cat /data/harmony/hub_id 2>/dev/null || "
+                "/usr/lib/kernel6/bin/hub_util mfg serial 2>/dev/null || "
+                "grep -o 'serial=[^ ]*' /proc/cmdline 2>/dev/null | cut -d= -f2; true"
+            )
+            try:
+                r = subprocess.run(cmd + [f"root@{ip}", check_cmd],
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+            except (subprocess.TimeoutExpired, OSError):
+                return None
+            if r.returncode != 0:
+                return None
+            parts_mtd = r.stdout.split("---MTD---", 1)
+            if len(parts_mtd) != 2:
+                return None
+            rel = parts_mtd[0].strip()
+            parts_ovr = parts_mtd[1].split("---OVR---", 1)
+            if len(parts_ovr) != 2:
+                return None
+            mtd = parts_ovr[0]
+            parts_ser = parts_ovr[1].split("---SER---", 1)
+            if len(parts_ser) != 2:
+                return None
+            ovr = parts_ser[0].strip().splitlines()[0].strip() if parts_ser[0].strip() else ""
+            ser = parts_ser[1].strip().splitlines()[-1].strip() if parts_ser[1].strip() else ""
+            try:
+                if detect_mode(rel, mtd) != CURRENT or ovr != "1":
+                    return None
+            except SystemExit:
+                return None
+            if pre_serial and ser and ser != pre_serial:
+                return None
+            if pre_serial and not ser:
+                return None
+            return rel, ip
+        finally:
+            try:
+                pin_file.unlink()
+            except OSError:
+                pass
+
+    def _find_relocated_hub(self, orig_ip: str, pinned_keys: list[str], pre_serial: str) -> tuple[str, str] | None:
+        """Scan nearby private /24 IPs for port 22 and verify pinned SSH host key + 6.18 state."""
+        candidates = ssh_hostkeys.nearby_lan_ips(orig_ip)
+        if not candidates or not pinned_keys:
+            return None
+
+        def _port_open(ip: str) -> str | None:
+            try:
+                with socket.create_connection((ip, 22), timeout=0.25):
+                    return ip
+            except OSError:
+                return None
+
+        for i in range(0, len(candidates), 16):
+            chunk = candidates[i:i + 16]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunk)) as pool:
+                open_ips = [ip for ip in pool.map(_port_open, chunk) if ip is not None]
+            for ip in open_ips:
+                hit = self._probe_relocated_candidate(ip, pinned_keys, pre_serial)
+                if hit is not None:
+                    return hit
+        return None
+
+    def wait_back(self, pre_serial: str = "") -> None:
         print("=== Waiting for the Hub (the first boot writes the root file system: a few minutes) ===")
+        orig_ip = self.hub.host
+        pinned_keys = ssh_hostkeys.pinned_keys_for_host(orig_ip)
         time.sleep(20)
         end = time.time() + 600
+        attempts = 0
         while time.time() < end:
             if self.hub.reachable():
                 rel = self.hub.run("uname -r").strip()
@@ -631,6 +727,16 @@ class Installer:
                     return
                 raise SystemExit(f"Error: the Hub is back but not as expected ({rel}; root file system boot: no). "
                                  "Over SSH: cat /tmp/rc.log, ls /cache/kernel6")
+            attempts += 1
+            if attempts >= 3 and attempts % 2 == 1 and pinned_keys:
+                hit = self._find_relocated_hub(orig_ip, pinned_keys, pre_serial)
+                if hit is not None:
+                    rel, new_ip = hit
+                    ssh_hostkeys.record_pinned_keys(new_ip, pinned_keys)
+                    self.hub.host = new_ip
+                    print(f"  back: {rel}, one data partition, root file system boot (Hub moved to {new_ip})")
+                    print(f"HUB_RELOCATED_IP={new_ip}")
+                    return
             time.sleep(10)
         raise SystemExit("Error: the Hub did not come back within 10 minutes. Check the light; the serial "
                          "console shows the boot. If the Hub will not boot, recover over serial with "
@@ -863,6 +969,7 @@ def main() -> None:
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
+    pre_serial = inst._read_hub_serial()
     if mode == CURRENT:
         changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
     else:
@@ -870,7 +977,7 @@ def main() -> None:
             confirm_install(mode)
         changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
     if changed:
-        inst.wait_back()
+        inst.wait_back(pre_serial=pre_serial)
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
@@ -885,7 +992,7 @@ def main() -> None:
     print("=== Harmony-NG (build/deploy_hub.py) ===")
     # the Hub holds these images now (or held them already): no second comparison by the deploy,
     # which would compare with its own folder, not with --files
-    cmd = [sys.executable, str(deploy), a.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
+    cmd = [sys.executable, str(deploy), inst.hub.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
     if a.start_fresh:
         cmd.append("--start-fresh")
     sys.exit(subprocess.call(cmd))
