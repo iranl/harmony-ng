@@ -1648,5 +1648,55 @@ class HubImagesCommand(unittest.TestCase):
         self.assertEqual(ik.parse_hub_images("sh: sha256sum: not found\n"), (False, "", ""))
 
 
+class RelocatedHubWait(unittest.TestCase):
+    def test_wait_back_relocates_with_pinned_key_and_records_it(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class MovedHub(FakeHub):
+            host = "192.168.1.128"
+            key = None
+
+            def reachable(self):
+                return False
+
+        hub = MovedHub()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            buf = io.StringIO()
+            with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+                 mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys") as record_mock, \
+                 mock.patch.object(inst, "_find_relocated_hub", return_value=("6.18.65-harmony", "192.168.1.127")), \
+                 mock.patch.object(ik.time, "sleep"), \
+                 contextlib.redirect_stdout(buf):
+                inst.wait_back(pre_serial="SER123")
+            self.assertEqual(hub.host, "192.168.1.127")
+            record_mock.assert_called_once_with("192.168.1.127", ["ssh-ed25519 AAAA1"])
+            self.assertIn("HUB_RELOCATED_IP=192.168.1.127", buf.getvalue())
+
+    def test_probe_relocated_candidate_rejects_mismatched_serial(self):
+        import subprocess
+        from unittest import mock
+
+        hub = FakeHub()
+        hub.host = "192.168.1.128"
+        hub.key = None
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            good_out = f"6.18.65-harmony\n---MTD---\n{NEW_MTD}---OVR---\n1\n---SER---\nSER123\n"
+            bad_out = f"6.18.65-harmony\n---MTD---\n{NEW_MTD}---OVR---\n1\n---SER---\nOTHER\n"
+            with mock.patch.object(ik.subprocess, "run", return_value=subprocess.CompletedProcess(["ssh"], 0, bad_out, "")):
+                self.assertIsNone(inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"], "SER123"))
+            with mock.patch.object(ik.subprocess, "run", return_value=subprocess.CompletedProcess(["ssh"], 0, good_out, "")) as run_mock:
+                self.assertEqual(
+                    inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"], "SER123"),
+                    ("6.18.65-harmony", "192.168.1.127"),
+                )
+                cmd = run_mock.call_args[0][0]
+                self.assertIn("StrictHostKeyChecking=yes", cmd)
+                self.assertNotIn("StrictHostKeyChecking=no", cmd)
+
+
 if __name__ == "__main__":
     unittest.main()

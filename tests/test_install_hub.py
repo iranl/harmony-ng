@@ -1823,6 +1823,13 @@ class WebUi(Case):
         with mock.patch.object(ih, "WEB_UI_PORT", srv.server_port):
             self.assertFalse(inst.web_ui_answers(), "nothing listening")
 
+    def test_relocated_ip_helper_validates_private_ipv4(self):
+        self.assertEqual(ih._relocated_ip("done\nHUB_RELOCATED_IP=192.168.1.127\n"), "192.168.1.127")
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=8.8.8.8\n"))
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=127.0.0.1\n"))
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=not-an-ip\n"))
+        self.assertIsNone(ih._relocated_ip("no marker here\n"))
+
 
 if __name__ == "__main__":
     unittest.main()
