@@ -27,6 +27,10 @@ fn fake_remote_script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fake_install_remote.py")
 }
 
+fn fake_switch_script() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fake_remote_switch.py")
+}
+
 /// Any Python 3 runs the fake; the runner does not care which one.
 fn python() -> Python {
     let candidates: &[(&str, &[&str])] = &[("python3", &[]), ("python", &[]), ("py", &["-3"])];
@@ -63,13 +67,17 @@ struct Started {
 }
 
 fn start_with(scenario: &str, options: &StartOptions) -> Started {
-    ignore_sigint_like_ci();
     let script = match options {
         StartOptions::Hub { .. } => fake_script(),
         StartOptions::Remote => fake_remote_script(),
     };
     let mut launch = Launch::python(&python(), &script, None, options);
     launch.args.extend(["--scenario".into(), scenario.into()]);
+    start_launch(launch)
+}
+
+fn start_launch(launch: Launch) -> Started {
+    ignore_sigint_like_ci();
     let (sender, outputs) = channel();
     let installer = ProcessInstaller {
         launch,
@@ -604,27 +612,88 @@ fn cancel_kills_a_script_that_ignores_sigint_after_the_grace_period() {
     let _ = asked;
 }
 
-/// install_hub.py waits for install_kernel6.py to end its step, past the grace period: the run is
-/// not killed meanwhile, and ends with the script's own result.
-#[cfg(unix)]
+/// While a tool runs a part a stop must not cut (a step event with `uncut`), the run is not killed,
+/// past the grace period: it ends once the part has, with the script's own result (Unix) or by the
+/// kill that waited for it (Windows).
 #[test]
 fn never_kills_the_run_while_the_kernel_is_written() {
     let fake = start("kernel6_slow_stop");
     while !matches!(
         fake.next(),
-        Output::Event { event: Event::Step(step) }
-            if step.id == StepId::Kernel6 && step.status == StepStatus::Progress
+        Output::Event { event: Event::Step(step) } if step.uncut
     ) {}
     let asked = Instant::now();
     fake.run.cancel();
     let outputs = fake.rest();
     assert!(asked.elapsed() > TEST_GRACE, "{:?}", asked.elapsed());
-    assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
+    assert!(fake.logged("kernel written"), "{:#?}", fake.run.log());
     assert!(outputs.iter().any(|output| matches!(
         output,
         Output::Event { event: Event::Step(step) }
-            if step.id == StepId::Kernel6 && step.status == StepStatus::Done
+            if step.id == StepId::Kernel6 && step.status == StepStatus::Progress && !step.uncut
     )));
+    #[cfg(unix)]
+    assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
+    #[cfg(windows)]
+    assert_eq!(outputs.last(), Some(&Output::Stopped));
+}
+
+/// What a process of tests/fake_remote_switch.py has beaten in `remote` so far (0: not started).
+fn beats(remote: &Path, process: &str) -> u64 {
+    std::fs::metadata(remote.join(format!("beat-{process}"))).map_or(0, |file| file.len())
+}
+
+/// Issue #805: Cancel during the backup of a remote's switch to Linux 6.18 ends install_remote.py,
+/// install_remote_kernel6.py and the ssh that reads the volume, on Windows too, and nothing is
+/// written to the remote's "kernel" volume; the backup it cut is not left as a complete one.
+#[test]
+fn cancel_during_the_switch_backup_ends_every_tool_and_writes_no_kernel() {
+    let remote = tempfile::tempdir().unwrap();
+    let mut launch = Launch::python(
+        &python(),
+        &fake_switch_script(),
+        None,
+        &StartOptions::Remote,
+    );
+    launch.args.extend([
+        "--remote".into(),
+        remote.path().to_string_lossy().into_owned(),
+    ]);
+    let fake = start_launch(launch);
+    assert_eq!(fake.until_prompt().id, "switch");
+    fake.reply("switch", yes());
+    let started = Instant::now();
+    while beats(remote.path(), "ssh") == 0 {
+        assert!(
+            started.elapsed() < TIMEOUT,
+            "no backup: {:#?}",
+            fake.run.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    fake.run.cancel();
+    let outputs = fake.rest();
+    // Unix: each tool ends its step on SIGINT and the script says so; Windows: the tree is ended.
+    #[cfg(unix)]
+    assert_eq!(result(&outputs).status, ResultStatus::Cancelled);
+    #[cfg(windows)]
+    assert_eq!(outputs.last(), Some(&Output::Stopped));
+    let beaten = (beats(remote.path(), "tool"), beats(remote.path(), "ssh"));
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        (beats(remote.path(), "tool"), beats(remote.path(), "ssh")),
+        beaten,
+        "a tool still runs"
+    );
+    assert!(!remote.path().join("kernel-written").exists());
+    let backups: Vec<String> = std::fs::read_dir(remote.path().join("backups"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        backups.len() == 1 && backups[0].ends_with(".partial"),
+        "{backups:?}"
+    );
 }
 
 /// A SIGINT that lands just before install_hub.py reads an answer waits for a line: Cancel also
@@ -706,6 +775,40 @@ fn dropping_the_run_stops_the_installer() {
     drop(run);
     let output = outputs.recv_timeout(TIMEOUT).expect("an output");
     assert_eq!(output, Output::Stopped);
+}
+
+/// A run dropped while the kernel is written (the app ends without its shutdown) is not killed:
+/// the write ends, then on Unix the stop ends the run. On Windows, with no SIGINT, the script goes
+/// on after the part, as after a crash of the app (the fake then idles until its own limit).
+#[test]
+fn dropping_the_run_never_cuts_the_kernel_write() {
+    let fake = start("kernel6_slow_stop");
+    while !matches!(
+        fake.next(),
+        Output::Event { event: Event::Step(step) } if step.uncut
+    ) {}
+    let Started { run, outputs } = fake;
+    drop(run);
+    let next = || outputs.recv_timeout(TIMEOUT).expect("an output");
+    loop {
+        match next() {
+            Output::Event {
+                event: Event::Step(step),
+            } if step.id == StepId::Kernel6 && !step.uncut => break,
+            Output::Event { .. } => {}
+            other => panic!("the kernel write was cut: {other:?}"),
+        }
+    }
+    #[cfg(unix)]
+    loop {
+        if let Output::Event {
+            event: Event::Result(result),
+        } = next()
+        {
+            assert_eq!(result.status, ResultStatus::Cancelled);
+            break;
+        }
+    }
 }
 
 #[test]

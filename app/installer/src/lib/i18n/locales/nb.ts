@@ -80,6 +80,11 @@ const nb: InstallerCatalog = {
     stopping_quit_kill:
       'Stopper, så lukkes appen. På Windows avsluttes trinnet som kjører, med en gang, uten å rydde opp; skrivingen av Linux 6.18-systemet avbrytes aldri.',
     writing_remote: 'Det skrives til fjernkontrollen: la den være koblet til USB-kabelen.',
+    uncut: 'Linux 6.18-systemet skrives: la huben være tilkoblet. Denne delen avbrytes aldri.',
+    uncut_remote:
+      'Linux 6.18-systemet skrives: la fjernkontrollen være på USB-kabelen. Denne delen avbrytes aldri.',
+    stopping_uncut:
+      'Stopper så snart Linux 6.18-systemet er skrevet: la enheten være tilkoblet til da.',
   },
   prompt: {
     submit: 'Fortsett',
@@ -99,6 +104,11 @@ const nb: InstallerCatalog = {
       'Det skrives til fjernkontrollen. Å stoppe nå kan la den være halvveis installert: start på nytt for å fullføre. Sikkerhetskopien av de opprinnelige filene beholdes.',
     message_kill_remote:
       'Det skrives til fjernkontrollen. På Windows avslutter stopp det pågående trinnet med en gang, uten å rydde opp: fjernkontrollen kan bli stående halvveis installert til du starter på nytt. Skrivingen av Linux 6.18-systemet avbrytes aldri. Sikkerhetskopien av de opprinnelige filene beholdes.',
+    message_uncut:
+      'Linux 6.18-systemet skrives. Avbrutt kan det hindre huben i å starte, så installasjonen stopper først når denne delen er ferdig, innen noen minutter. La huben være tilkoblet til da.',
+    message_uncut_remote:
+      'Linux 6.18-systemet skrives. Avbrutt kan det hindre fjernkontrollen i å starte, så installasjonen stopper først når denne delen er ferdig, innen noen minutter. La fjernkontrollen være på USB-kabelen til da.',
+    confirm_uncut: 'Stopp etter denne delen',
   },
   done: {
     title: 'Harmony-NG er installert',
@@ -246,6 +256,7 @@ const nb: InstallerCatalog = {
       remote_kept: 'Fjernkontrollen beholder Linux 6.18-systemet sitt',
       remote_preparing: 'Installerer det byttet trenger på den opprinnelige kjernen',
       remote_done: 'Fjernkontrollen kjører Linux 6.18-systemet',
+      remote_unchanged: 'Fjernkontrollen har allerede denne kjernen og dette rotfilsystemet',
     },
     deploy: {
       deploying: 'Installerer Harmony-NG',
@@ -420,6 +431,8 @@ const nb: InstallerCatalog = {
         '{tool} avsluttet ikke trinnet sitt innen {seconds} s og ble avsluttet: fjernkontrollen kan være halvveis installert',
       remote_killed_half:
         '{tool} ble avsluttet midt i trinnet sitt: fjernkontrollen kan være halvveis installert',
+      uncut: 'Ikke koble fra: denne delen avbrytes aldri, en stopp venter til den er ferdig',
+      uncut_ended: 'Delen som aldri avbrytes, er ferdig',
     },
   },
 };

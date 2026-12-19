@@ -28,10 +28,14 @@ from collections.abc import Callable
 from typing import IO, Any
 
 import ssh_hostkeys
+import uncut
 
 REPLY_LIMIT = 2048   # bytes of one reply in a debug line
 PARTIAL_WAIT = 0.2    # seconds before an unfinished line of a tool is shown (a question waits there)
 STOP_WAIT = 60       # seconds a tool stopped in the middle of its step has for its own cleanup
+WAIT_SLICE = 0.1     # seconds between two looks at a stopped tool
+KILL_WAIT = 0.5      # seconds a tool killed at once (Windows) still gets, so that a part it started just before
+                     # the stop, its line not read yet, is seen and not cut
 WINDOWS = os.name == "nt"   # no SIGINT to send to a tool, and select() takes no pipes
 SSH_CLIENT = ("ssh", "scp", "ssh-keygen")
 
@@ -60,6 +64,12 @@ def text(key: str, template: str, **params: Text | int | object) -> Text:
     Text or a number; anything else (a path, an error) becomes its text."""
     params = {k: v if isinstance(v, (Text, int)) else str(v) for k, v in params.items()}
     return Text(key, template.format(**{k: str(v) for k, v in params.items()}), params)
+
+
+# the step's message while its tool runs a part a stop must not cut (tools/uncut.py), and after it when
+# the step said nothing before
+UNCUT_TEXT = text("stop.uncut", "Do not unplug: this part is never cut short, a stop waits for its end")
+UNCUT_ENDED = text("stop.uncut_ended", "The part that is never cut short has ended")
 
 
 class Cancelled(Exception):
@@ -112,6 +122,7 @@ class Ui:
         self.inp = inp or sys.stdin
         self.assume_yes = assume_yes
         self.secrets: list[str] = []
+        self.said: dict[str, Text] = {}   # the last message of each step, said again after an uncut part
 
     def emit(self, obj: dict[str, Any]) -> None:
         self.out.write(json.dumps({"v": 1, **obj}, ensure_ascii=False) + "\n")
@@ -134,11 +145,17 @@ class Ui:
                   for name, v in message.params.items()}
         return {f"{prefix}key": message.key, **({f"{prefix}params": params} if params else {})}
 
-    def step(self, sid: str, status: str, message: Text, percent: int | None = None) -> None:
+    def step(self, sid: str, status: str, message: Text, percent: int | None = None, uncut: bool = False) -> None:
+        """uncut (with progress only): the step's tool runs a part a stop must not cut, until the step's
+        next event"""
         english = redact(str(message), self.secrets)
+        if not uncut:
+            self.said[sid] = message
         if self.json:
+            progress = status == "progress"
             self.emit({"type": "step", "id": sid, "status": status, "message": english, **self.keyed(message),
-                       **({"percent": percent} if percent is not None and status == "progress" else {})})
+                       **({"percent": percent} if percent is not None and progress else {}),
+                       **({"uncut": True} if uncut and progress else {})})
         else:
             self.human(f"[{sid}] {status}: {english}")
 
@@ -311,14 +328,14 @@ class ToolSteps:
     """The steps of an installer, run in order (step_<id> for each of STEPS), and the tools they run.
 
     A subclass sets STEPS, QUESTIONS (the tools' questions it answers, see install_hub.QUESTIONS),
-    UNCUT (the tool that is never stopped: it writes the system), REPLY_SOURCE (the source of the
-    device's replies in the debug log), and gives ssh_command, the texts of a stop that ends a tool
-    badly (timed_out, killed_half; killed for more than the default) and rerun_hint. run_tool and ssh
-    are its ways out to tools and to the device (tests replace them)."""
+    REPLY_SOURCE (the source of the device's replies in the debug log), and gives ssh_command, the
+    texts of a stop that ends a tool badly (timed_out, killed_half; killed for more than the default)
+    and rerun_hint. run_tool and ssh are its ways out to tools and to the device (tests replace them).
+    A part of a tool that a stop must not cut (tools/uncut.py: a kernel write) is never killed, and
+    the step's event says so to the window."""
 
     STEPS: tuple[str, ...] = ()
     QUESTIONS: tuple[tuple[str, str, str, bool | None, str | None], ...] = ()
-    UNCUT = ""
     REPLY_SOURCE = ""
     stop_wait: float = STOP_WAIT
     windows: bool = WINDOWS
@@ -327,6 +344,7 @@ class ToolSteps:
         self.ui = ui
         self.current = self.STEPS[0]
         self.tool_stop: Text | None = None   # how a tool stopped in the middle of its step ended, for the result
+        self.tool_uncut = False   # the running tool is in a part a stop must not cut (track)
 
     def run(self) -> None:
         for sid in self.STEPS:
@@ -386,7 +404,7 @@ class ToolSteps:
                             self.show(pending[shown:cr])
                             shown = cr
                         for ln in lines:
-                            self.ui.debug("tool", ln.decode("utf-8", "replace").rstrip("\r"))
+                            self.track(ln)
                     if data is None or wake is None:   # the tool waits (Windows: no wait to tell)
                         self.show(pending[shown:])
                         shown = len(pending)
@@ -403,17 +421,32 @@ class ToolSteps:
         except BaseException as e:
             # without --json the terminal's Ctrl+C reached the tool too: it is not sent a second one
             self.show(pending[shown:])
-            self.stop_tool(proc, script, chunks, interrupted=not bridge and isinstance(e, KeyboardInterrupt))
+            self.stop_tool(proc, script, chunks, interrupted=not bridge and isinstance(e, KeyboardInterrupt),
+                           pending=pending)
             raise
         finally:
             rc = proc.wait()
             for f in (proc.stdout, proc.stdin):
                 if f:
                     f.close()
+            if self.tool_uncut:   # it ended inside such a part (an error, a kill): the window can stop again
+                self.track(uncut.END.encode())
         if pending:
             self.show(pending[shown:])
-            self.ui.debug("tool", pending.decode("utf-8", "replace"))
+            self.track(pending)
         return rc, b"".join(chunks).decode("utf-8", "replace")
+
+    def track(self, line: bytes) -> None:
+        """A whole line of the running tool: to the debug log, and where it marks the start or the end of
+        a part a stop must not cut (tools/uncut.py), a step event that says so"""
+        text_line = line.decode("utf-8", "replace").rstrip("\r")
+        self.ui.debug("tool", text_line)
+        if text_line.startswith(uncut.START) and not self.tool_uncut:
+            self.tool_uncut = True
+            self.ui.step(self.current, "progress", UNCUT_TEXT, uncut=True)
+        elif text_line == uncut.END and self.tool_uncut:
+            self.tool_uncut = False
+            self.ui.step(self.current, "progress", self.ui.said.get(self.current, UNCUT_ENDED))
 
     def show(self, data: bytes) -> None:
         """tool output, redacted, on stdout (stderr with --json)"""
@@ -423,52 +456,68 @@ class ToolSteps:
         sink.write(redact(data.decode("utf-8", "replace"), self.ui.secrets))
         sink.flush()
 
-    def stop_tool(self, proc: subprocess.Popen, script: pathlib.Path, chunks: list[bytes], interrupted: bool) -> None:
+    def stop_tool(self, proc: subprocess.Popen, script: pathlib.Path, chunks: list[bytes], interrupted: bool,
+                  pending: bytes = b"") -> None:
         """Stop a tool in the middle of its step so that its own cleanup runs (a deploy starts the
         device's services again): its questions get no more answers, it gets one Ctrl+C (SIGINT) unless
-        it had it already, and is killed only after stop_wait. UNCUT is left to end its step: a stop
-        while it writes the kernel is the worst moment. Windows has no SIGINT to send, and the tools
-        read the end of their input as an answer, not a stop: there the tool is killed at once."""
+        it had it already, and is killed only after stop_wait. A part of it that a stop must not cut
+        (tools/uncut.py: it holds the SIGINT until that part ends) is never killed: the time limit
+        starts again at its end. Windows has no SIGINT to send, and the tools read the end of their
+        input as an answer, not a stop: there the tool is killed at once, or at the end of that part.
+        pending: the start of its next line, read already."""
         name = script.name
         if proc.poll() is not None:
             return
-        kernel = name == self.UNCUT
-        stop = not interrupted and not kernel
-        if stop and self.windows:
-            proc.kill()
-        elif stop:
+        if not interrupted and not self.windows:
             proc.send_signal(signal.SIGINT)   # before the end of its input: a Ctrl+C right after an EOF can be lost
         if proc.stdin:
             with contextlib.suppress(OSError):
                 proc.stdin.close()
-        if stop and self.windows:
-            proc.wait()
-            self.tool_stop = self.killed(script)
-            return
 
-        def drain() -> None:   # its last output (the cleanup's) is still shown, and the pipe never fills
+        def drain(rest: bytes) -> None:   # its last output (the cleanup's) is shown and tracked; the pipe never fills
             try:
                 while data := os.read(proc.stdout.fileno(), 4096):
                     chunks.append(data)
                     self.show(data)
+                    *lines, rest = (rest + data).split(b"\n")
+                    for ln in lines:
+                        self.track(ln)
             except (OSError, ValueError):   # closed once the tool is gone
                 pass
 
-        reader = threading.Thread(target=drain, daemon=True)
+        reader = threading.Thread(target=drain, args=(pending,), daemon=True)
         reader.start()
-        self.ui.human(f"Waiting for {name} to end its step" + ("" if kernel else f" (at most {self.stop_wait} s)") + "...")
+        at_once = not interrupted and self.windows
+        if not at_once:
+            self.ui.human(f"Waiting for {name} to end its step (at most {self.stop_wait} s, longer while it "
+                          "writes the system)...")
         try:
-            proc.wait(None if kernel else self.stop_wait)
-            self.tool_stop = text("stop.ended", "{tool} was stopped in the middle of its step and ended it", tool=name)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            self.tool_stop = self.timed_out(name)
+            if self.wait_tool(proc, KILL_WAIT if at_once else self.stop_wait):
+                self.tool_stop = text("stop.ended", "{tool} was stopped in the middle of its step and ended it",
+                                      tool=name)
+            else:
+                proc.kill()
+                proc.wait()
+                self.tool_stop = self.killed(script) if at_once else self.timed_out(name)
         except KeyboardInterrupt:   # a second Ctrl+C: no more waiting
             proc.kill()
             self.tool_stop = self.killed_half(name)
             raise
         finally:
             reader.join(5)
+
+    def wait_tool(self, proc: subprocess.Popen, limit: float) -> bool:
+        """Whether proc ended within limit seconds of the end of its last part a stop must not cut
+        (tool_uncut); it is never given up on inside one. Counted in waits, not read from a clock."""
+        waited = 0.0
+        while True:
+            try:
+                proc.wait(WAIT_SLICE)
+                return True
+            except subprocess.TimeoutExpired:
+                waited = 0.0 if self.tool_uncut else waited + WAIT_SLICE
+                if waited >= limit and not self.tool_uncut:
+                    return False
 
     def answer(self, line: str) -> str | None:
         """What to send to a tool whose last line is one of QUESTIONS (asked as a prompt), else None"""

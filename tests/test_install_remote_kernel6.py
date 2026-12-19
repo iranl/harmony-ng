@@ -46,9 +46,12 @@ class FakeRemote:
         self.ubi_fails = ubi_fails
         self.release, self.mounts, self.df_kb, self.unreadable = release, mounts, df_kb, unreadable
         self.log: list[str] = []
+        self.log_to: io.StringIO | None = None   # also says the volume writes and reads back there, in order
 
     def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
         self.log.append(cmd)
+        if self.log_to is not None and (m := re.match(r"(?:\S+ )?(ubiupdatevol |dd if=)(\S+)", cmd)):
+            self.log_to.write(f"$ {'read back ' if m[1] == 'dd if=' else m[1]}{m[2]}\n")
         if cmd == "uname -r":
             return self.release + "\n"
         if cmd == "cat /proc/mounts":
@@ -303,6 +306,19 @@ class Backup(Base):
         with self.assertRaises(SystemExit):
             self.inst.backup()
 
+    def test_a_backup_is_named_once_every_volume_is_there(self):
+        """A stopped backup (Cancel kills the tool on Windows) never looks like a complete one"""
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 10), "data": ("/dev/ubi0_3", 10)}
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"k", "/dev/ubi0_3": b"d"}, unreadable=("/dev/ubi0_3",))
+        with self.assertRaises(SystemExit):
+            self.inst.backup()
+        left = [p.name for p in self.inst.backups.iterdir()]
+        self.assertTrue(len(left) == 1 and left[0].endswith(".partial"), left)
+        self.inst.r.unreadable = ()
+        bk = self.inst.backup()
+        self.assertFalse(bk.name.endswith(".partial"))
+        self.assertEqual(sorted(p.name for p in bk.iterdir()), ["ubi0_0-kernel.img", "ubi0_3-data.img"])
+
 
 class RollbackRelease(unittest.TestCase):
     def test_kernel2_of_another_release_refused(self):
@@ -356,6 +372,21 @@ class EnsureStockFallback(Base):
         self.inst.ensure_stock_fallback()
         self.assertEqual(r.files["/dev/ubi0_1"], self.stock)
 
+    def test_the_write_to_kernel2_is_never_cut(self):
+        """Its write and read back in a part a stop must not cut (tools/uncut.py), also when it fails"""
+        for fails in (False, True):
+            with self.subTest(fails=fails):
+                r = self.inst.r = FakeRemote(dict(self.kept, **{"/dev/ubi0_1": b"old-kernel2"}), ubi_fails=fails)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+                    r.log_to = out
+                    self.inst.ensure_stock_fallback()
+                lines = out.getvalue().splitlines()
+                start = next(i for i, ln in enumerate(lines) if ln.startswith(irk.uncut.START))
+                self.assertLess(start, lines.index("$ ubiupdatevol /dev/ubi0_1"))
+                last_read = len(lines) - 1 - lines[::-1].index("$ read back /dev/ubi0_1")
+                self.assertLess(last_read, lines.index(irk.uncut.END))
+
     def test_skipped_when_kernel2_already_matches(self):
         r = self.inst.r = FakeRemote(dict(self.kept, **{"/dev/ubi0_1": self.stock}))
         self.inst.ensure_stock_fallback()
@@ -371,6 +402,37 @@ class EnsureStockFallback(Base):
         self.inst.r = FakeRemote({"/dev/ubi0_1": b"old-kernel2"})
         with self.assertRaises(SystemExit):
             self.inst.ensure_stock_fallback()
+
+
+class SystemCurrent(Base):
+    """An update writes nothing and does not restart only when the remote runs this very system"""
+
+    def remote(self, **changes: bytes | str) -> FakeRemote:
+        files = {"/sys/class/block/loop*/loop/backing_file": b"/mnt/data/kernel6/rootfs.sqfs\n",
+                 "/dev/ubi0_0": self.inst.kernel.read_bytes() + b"\xff" * 50,
+                 "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"}
+        release = str(changes.pop("release", "6.18.65-harmony"))
+        files.update(changes)
+        return FakeRemote(files, release=release)
+
+    def test_this_system(self):
+        self.inst.r = self.remote()
+        self.assertTrue(self.inst.system_current())
+
+    def test_anything_else(self):
+        for why, remote in (
+                ("another kernel in the volume", self.remote(**{"/dev/ubi0_0": uimage("Linux-6.18.65-harmony", b"o")})),
+                ("another image", self.remote(**{"/mnt/data/kernel6/rootfs.sqfs": b"rootfs-old"})),
+                ("the fallback image booted", self.remote(**{"/sys/class/block/loop*/loop/backing_file":
+                                                              b"/mnt/data/kernel6/rootfs.sqfs.old\n"})),
+                ("another release runs", self.remote(release="6.18.64-harmony"))):
+            with self.subTest(why):
+                self.inst.r = remote
+                self.assertFalse(self.inst.system_current())
+
+    def test_never_on_the_stock_kernel(self):
+        self.inst.mode, self.inst.r = irk.STOCK, self.remote()
+        self.assertFalse(self.inst.system_current())
 
 
 class Confirm(Base):
@@ -593,7 +655,9 @@ class ToolMain(Base):
 
     ED25519 = b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + b"A" * 43 + b" me\n"
 
-    def run_main(self, keys: bytes, *args: str) -> FakeRemote:
+    def run_main(self, keys: bytes, *args: str, files: dict[str, bytes] | None = None) -> FakeRemote:
+        """main() on a 6.18 remote with files on top of its own; self.out: what it printed, with RESTART and
+        BACK where it restarted the remote and saw it back"""
         d = pathlib.Path(self.tmp.name)
         (d / "tools").mkdir()
         (d / "build").mkdir()
@@ -607,18 +671,48 @@ class ToolMain(Base):
         (d / "remote" / "bin" / "remote_ui").write_bytes(b"\x7fELF static")
         r = FakeRemote({irk.AUTHORIZED_KEYS: keys, "/data/init.sh": b"factory_reset_pending",
                         "/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0",
-                        "/sys/class/block/loop*/loop/backing_file": b"/kernel6/rootfs.sqfs\n"}, release="6.18.65-harmony")
+                        "/sys/class/block/loop*/loop/backing_file": b"/kernel6/rootfs.sqfs\n", **(files or {})},
+                       release="6.18.65-harmony")
+        self.out = io.StringIO()
         with mock.patch.object(irk, "HERE", d / "tools"), mock.patch.object(irk, "Remote", lambda *a: r), \
                 mock.patch.object(irk, "find_key", lambda k: None), \
                 mock.patch.object(irk.ssh_hostkeys, "require_known_hosts", lambda: None), \
-                mock.patch.object(irk.Installer, "restart", lambda s: None), \
-                mock.patch.object(irk.Installer, "wait_back", lambda s: None), \
-                mock.patch.object(sys, "argv", ["install_remote_kernel6.py", "--yes", "--files", str(d / "out"), *args]):
+                mock.patch.object(irk.Installer, "restart", lambda s: print("RESTART")), \
+                mock.patch.object(irk.Installer, "wait_back", lambda s: print("BACK")), \
+                mock.patch.object(sys, "argv", ["install_remote_kernel6.py", "--yes", "--files", str(d / "out"), *args]), \
+                contextlib.redirect_stdout(self.out):
             try:
                 irk.main()
             finally:
                 self.r = r
         return r
+
+    def current_system(self) -> dict[str, bytes]:
+        """The remote's files when it runs this release's 6.18 system"""
+        d = pathlib.Path(self.tmp.name)
+        return {"/dev/ubi0_0": (d / "out" / "harmony-remote.uImage").read_bytes() + b"\xff" * 50,
+                "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"}
+
+    def test_a_remote_on_this_system_is_neither_written_nor_restarted(self):
+        """Issue #805, section 9"""
+        r = self.run_main(self.ED25519, files=self.current_system())
+        self.assertFalse(any("ubiupdatevol /dev/ubi0_0" in c for c in r.log))
+        self.assertNotIn("RESTART", self.out.getvalue())
+        self.assertIn(irk.SYSTEM_CURRENT, self.out.getvalue())
+        self.assertNotIn(irk.uncut.START, self.out.getvalue())
+
+    def test_force_writes_and_restarts_all_the_same(self):
+        r = self.run_main(self.ED25519, "--force", files=self.current_system())
+        self.assertTrue(any("ubiupdatevol /dev/ubi0_0" in c for c in r.log))
+        self.assertIn("RESTART", self.out.getvalue())
+
+    def test_from_the_kernel_write_to_the_remote_back_nothing_stops_it(self):
+        self.run_main(self.ED25519)
+        lines = self.out.getvalue().splitlines()
+        start = next(i for i, ln in enumerate(lines) if ln.startswith(irk.uncut.START))
+        self.assertLess(start, lines.index('=== Writing the 6.18 kernel to the "kernel" volume ==='))
+        self.assertLess(lines.index("BACK"), lines.index("Done."))
+        self.assertLess(lines.index("Done."), lines.index(irk.uncut.END))
 
     def test_rsa_key_only_stops_before_any_change(self):
         with self.assertRaises(SystemExit) as e:

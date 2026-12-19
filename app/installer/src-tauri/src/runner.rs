@@ -14,11 +14,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::contract::{
-    parse_line, Event, HubEvent, LineError, Reply, ReplyError, StepId, StepStatus, UsbEvent,
-};
+use crate::contract::{parse_line, Event, HubEvent, LineError, Reply, ReplyError, UsbEvent};
 use crate::locate::{bundle_root, bundled_ssh, hide_console, path_with, Python};
 use crate::session::Session;
+use crate::tree::{self, Tree};
 
 /// What a run tells the UI. A run ends with exactly one of: a `result` event, a [`Output::Failure`]
 /// or [`Output::Stopped`].
@@ -294,35 +293,26 @@ impl Installer for ProcessInstaller {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        // Its own process group, so SIGINT reaches its ssh commands too; with --json it starts the
-        // tools in a session of their own and forwards one SIGINT to the running one. SIGINT back
-        // to its default: a parent that ignores it (CI runners, some launchers) would pass that on,
-        // and Python then never turns SIGINT into the KeyboardInterrupt that lets it clean up.
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-            // SAFETY: runs in the child between fork and exec; signal(2) is async-signal-safe and
-            // touches no memory of the parent.
-            unsafe {
-                command.pre_exec(|| {
-                    libc::signal(libc::SIGINT, libc::SIG_DFL);
-                    Ok(())
-                });
-            }
-        }
+        // With --json the script starts the tools in a session of their own and forwards one
+        // SIGINT to the running one.
+        tree::prepare(&mut command);
 
         let mut child = command.spawn()?;
+        let (tree, no_job) = Tree::new(&child);
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             unreachable!("stdout and stderr are piped")
         };
+        let mut session = Session::default();
+        if let Some(error) = no_job {
+            session.record_text(&format!("no job object, Cancel uses taskkill: {error}"));
+        }
         let run = Arc::new(ProcessRun {
-            pid: child.id(),
+            tree,
             stdin: Mutex::new(child.stdin.take()),
-            session: Arc::new(Mutex::new(Session::default())),
+            session: Arc::new(Mutex::new(session)),
             stopped: Arc::new(AtomicBool::new(false)),
             ended: Arc::new(AtomicBool::new(false)),
-            writing_kernel: AtomicBool::new(false),
+            uncut: AtomicBool::new(false),
             prompt_cancelled: AtomicBool::new(false),
             grace: self.grace,
         });
@@ -342,7 +332,7 @@ impl Installer for ProcessInstaller {
             if matches!(ending, Ending::Refused(_)) {
                 // Stopped as Cancel stops it. stdout stays open, so the script can still say how
                 // it stopped: those lines go to the log only, as the run has already failed.
-                reader.interrupt();
+                reader.tree.interrupt();
                 let run = Arc::clone(&reader);
                 thread::spawn(move || run.kill_after(run.grace()));
                 for line in stdout {
@@ -384,13 +374,14 @@ enum Ending {
 }
 
 struct ProcessRun {
-    pid: u32,
+    tree: Tree,
     stdin: Mutex<Option<ChildStdin>>,
     session: Arc<Mutex<Session>>,
     stopped: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
-    /// install_kernel6.py is writing the Linux 6.18 system: nothing kills the run meanwhile.
-    writing_kernel: AtomicBool,
+    /// A tool runs a part a stop must not cut (the last step event said `uncut`: a kernel write):
+    /// nothing kills the run meanwhile.
+    uncut: AtomicBool,
     /// The stop cancelled an open prompt: the script then ends by itself, Windows included.
     prompt_cancelled: AtomicBool,
     grace: Duration,
@@ -406,11 +397,7 @@ impl ProcessRun {
                 Ok(event) => {
                     lock(&self.session).record_event(&event);
                     if let Event::Step(step) = &event {
-                        if step.id == StepId::Kernel6 {
-                            let writing =
-                                matches!(step.status, StepStatus::Start | StepStatus::Progress);
-                            self.writing_kernel.store(writing, Ordering::SeqCst);
-                        }
+                        self.uncut.store(step.uncut, Ordering::SeqCst);
                     }
                     let is_result = matches!(event, Event::Result(_));
                     sink(Output::Event { event });
@@ -444,7 +431,7 @@ impl ProcessRun {
             return false;
         }
         lock(&self.session).record_text("stopped by the user");
-        self.interrupt();
+        self.tree.interrupt();
         self.end_input();
         true
     }
@@ -465,13 +452,6 @@ impl ProcessRun {
         }
     }
 
-    /// SIGINT, which install_hub.py turns into a clean stop. Windows has no such signal for a
-    /// process without a console: there a running tool is stopped by the kill.
-    fn interrupt(&self) {
-        #[cfg(unix)]
-        signal(self.pid, false);
-    }
-
     /// How long a stopped run has before it is killed (see [`grace_for`]).
     fn grace(&self) -> Duration {
         grace_for(
@@ -481,13 +461,13 @@ impl ProcessRun {
         )
     }
 
-    /// Kills the installer if it has not ended within `grace`, but never while the Linux 6.18
-    /// system is written: install_hub.py waits for install_kernel6.py to end its step, then ends.
+    /// Kills the installer's whole tree if it has not ended within `grace`, but never while a tool
+    /// runs a part a stop must not cut: the script lets it end that part, then the kill comes.
     fn kill_after(&self, grace: Duration) {
         let deadline = Instant::now() + grace;
         while !self.ended.load(Ordering::SeqCst) {
-            if Instant::now() >= deadline && !self.writing_kernel.load(Ordering::SeqCst) {
-                signal(self.pid, true);
+            if Instant::now() >= deadline && !self.uncut.load(Ordering::SeqCst) {
+                self.tree.kill();
                 return;
             }
             thread::sleep(Duration::from_millis(50));
@@ -531,11 +511,20 @@ impl Run for RunHandle {
     }
 }
 
+/// A run dropped without [`Run::shutdown`] (a panic, an app ending some other way) is killed, but
+/// not inside a part a stop must not cut: there it is only stopped, as by Cancel, and its tool ends
+/// that part on its own (on Unix the script then stops; on Windows it goes on, as it would after a
+/// crash of the app).
 impl Drop for RunHandle {
     fn drop(&mut self) {
-        if self.is_running() {
+        if !self.is_running() {
+            return;
+        }
+        if self.0.uncut.load(Ordering::SeqCst) {
+            self.0.stop();
+        } else {
             self.0.stopped.store(true, Ordering::SeqCst);
-            signal(self.0.pid, true);
+            self.0.tree.kill();
         }
     }
 }
@@ -548,7 +537,7 @@ pub enum StopMode {
     /// result (Unix).
     Graceful,
     /// Only a kill stops a running tool, so the run is killed at once, unless the stop cancels an
-    /// open prompt (Windows).
+    /// open prompt or a tool runs a part a stop must not cut (Windows).
     Kill,
 }
 
@@ -595,30 +584,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Stops the installer's process group: SIGINT first, so Python unwinds and cleans up, SIGKILL
-/// when `hard`. Windows has no such signal for a windowless child: its tree is ended at once.
-fn signal(pid: u32, hard: bool) {
-    #[cfg(unix)]
-    {
-        let Ok(group) = i32::try_from(pid) else {
-            return;
-        };
-        let signal = if hard { libc::SIGKILL } else { libc::SIGINT };
-        // SAFETY: kill(2) takes no pointers; a negative pid names the child's own process group.
-        unsafe {
-            libc::kill(-group, signal);
-        }
-    }
-    #[cfg(windows)]
-    {
-        let _ = hard;
-        let mut command = Command::new("taskkill");
-        command.args(["/PID", &pid.to_string(), "/T", "/F"]);
-        hide_console(&mut command);
-        let _ = command.output();
-    }
 }
 
 #[cfg(test)]
