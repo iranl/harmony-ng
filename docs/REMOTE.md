@@ -457,11 +457,12 @@ settings does not restore the schedule. No RF protocol change or new assets are 
 
 ### 3. `TOUCH`
 
-- **`Key screen wake`**: on by default. Turning it off lets control keys send their
+- **`Power > Key screen wake`**: on by default. Turning it off lets plain RF control keys send their
   commands while the display stays dark. Press, hold and release still reach the Hub;
   the radio wakes as needed. Activities/Devices still wake the screen for navigation.
   A kernel resume identified as `key` stays dark with this option off; touch and other
   wake sources retain their existing behavior, and the alarm wake stays dark.
+  Screen navigation, confirmation prompts, Help and Sleep Timer still light the screen.
   Stored locally as `key_screen_wake` in `/data/remote_settings.conf`; a Hub settings
   push does not overwrite it. This does not disable the separate tilt-wake setting.
 

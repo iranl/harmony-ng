@@ -919,7 +919,17 @@ bool remote_key_prepare_input(int code, int value, bool wake_pending) {
 }
 
 bool remote_key_lights_screen(int code) {
-    return g_key_screen_wake || code == 102 || code == 364;
+    if (g_key_screen_wake || code == 102 || code == 364) return true;
+    if (g_menu_open || ui_help_active() || ui_sleep_active()) return true;
+    bool bottom = code == 78 || code == 74 || code == 149 || code == 203 ||
+                  code == 148 || code == 202;
+    if (g_physical_nav_enabled && bottom) return true;
+    if ((!g_touch_enabled || g_current_view == VIEW_SETTINGS ||
+         g_current_view == VIEW_PAIRING) && (bottom || code == 158)) return true;
+    uint16_t rf_code = linux_to_harmony_rf_key(code);
+    /* Trigger keys may open a prompt, Help, or Sleep Timer. Unknown keys also
+     * wake: only a plain, sendable RF key is permitted to stay dark. */
+    return !rf_code || remote_key_trigger(rf_code) != NULL || rf_key_requires_confirm(rf_code);
 }
 
 bool remote_resume_lights_screen(const char *reason) {
