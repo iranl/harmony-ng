@@ -772,6 +772,20 @@ const fr: Catalog = {
     community_commands: 'Commandes de {file}',
     community_empty: '{file} n’a aucune commande que l’app sait lire.',
     community_readable: 'Le Hub peut envoyer {count} de ces {total} commandes.',
+    readyware_tab: 'ReadyWare',
+    readyware_steps:
+      'Cherchez dans Remote Finder depuis votre navigateur, choisissez la télécommande correspondante et téléchargez « HarmonyNG batch .json ». Importez ensuite le fichier ici.',
+    readyware_search: 'Marque, modèle ou type d’appareil',
+    readyware_open: 'Ouvrir ReadyWare',
+    readyware_file: 'Importer un JSON',
+    readyware_commands: 'Commandes de {file}',
+    readyware_skipped: {
+      one: '{count} commande a été ignorée : seules les commandes infrarouges peuvent être importées.',
+      other:
+        '{count} commandes ont été ignorées : seules les commandes infrarouges peuvent être importées.',
+    },
+    readyware_not_json: 'Choisissez un export JSON HarmonyNG de moins de 4 Mo.',
+    readyware_none: 'Le fichier ne contient aucune commande infrarouge.',
     community_kind_keycode: 'Keycode Harmony',
     community_kind_raw: 'Durées brutes',
     community_kind_pronto: 'Pronto hex',
