@@ -538,6 +538,9 @@ int main(int argc, char **argv) {
     }
     printf("[+] Opened %s (fd=%d)\n", RFSPI_DEV, g_rf_fd);
 
+    /* the key layers are in memory only: every one is off now, also for hub_btstack */
+    rf_keymap_layer_file_init();
+
     FILE *vf = fopen("/data/harmony/config_version", "r");
     if (vf) {
         int v = 1;
