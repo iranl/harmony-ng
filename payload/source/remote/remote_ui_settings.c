@@ -460,7 +460,7 @@ void render_settings_screen(void) {
         case SETTINGS_VIEW_THEME_SCHEDULE: {
             const char *labels[] = { tr(STR_THEME_MANUAL), tr(STR_THEME_AUTO),
                 tr(STR_THEME_DAY), tr(STR_THEME_NIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END) };
-            char values[5][32] = {{0}};
+            char values[6][32] = {{0}};
             fb_fit_text_aa(values[0], sizeof(values[0]), g_theme_manual, &g_font_main, 85);
             snprintf(values[1], sizeof(values[1]), "%s", tr(g_theme_auto ? STR_THEME_ON : STR_THEME_OFF));
             fb_fit_text_aa(values[2], sizeof(values[2]), g_theme_day, &g_font_main, 85);
