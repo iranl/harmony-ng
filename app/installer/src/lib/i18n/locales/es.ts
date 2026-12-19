@@ -264,6 +264,9 @@ const es: InstallerCatalog = {
     verify: {
       checking: 'Comprobando los servicios y la interfaz web',
       done: 'Los servicios funcionan y la interfaz web responde',
+      plugins: 'Actualizando {count} plugins para este sistema',
+      done_plugins:
+        'Los servicios funcionan y la interfaz web responde. Actualice estos plugins en Ajustes, Plugins: {names}',
       remote_checking: 'Comprobando que la interfaz del mando funciona',
       remote_paired:
         'La interfaz del mando {version} funciona; el mando está emparejado con un Hub',

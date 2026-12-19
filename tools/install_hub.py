@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
+import shlex
 import os
 import pathlib
 import re
@@ -60,6 +62,8 @@ import install_core  # noqa: E402
 
 STEPS = ("detect", "wifi", "root", "backup", "kernel6", "deploy", "verify")
 WEB_UI_PORT = 8089
+# The Hub's plugin API on its loopback, where root's requests need no token (http_auth.c)
+PLUGIN_API = "http://127.0.0.1:8089/api/plugins"
 USB_NETWORK_WAIT = 20   # seconds this computer has to set up the Hub's USB network (the Hub's DHCP answer)
 # the kernel, Harmony-NG on the stock kernel (root_hub_usb's check) and the partitions, in one call
 PROBE = root_hub_usb.HUB_STOCK_CHECK + "; cat /proc/mtd"
@@ -588,7 +592,40 @@ class Installer(ToolSteps):
                                                    ip=self.ip, port=WEB_UI_PORT),
                              text("hint.verify_web", "Wait a minute and open it in a browser; check "
                                   "/tmp/harmony-init.log on the Hub."))
+        left = self.update_plugins()
+        if left:
+            self.ui.step("verify", "done", text("verify.done_plugins", "Services run and the web UI answers. Update "
+                                                "these plugins in Settings, Plugins: {names}", names=", ".join(left)))
+            return
         self.ui.step("verify", "done", text("verify.done", "Services run and the web UI answers"))
+
+    def update_plugins(self) -> list[str]:
+        """Updates the plugins the Hub does not start (compatible false in GET /api/plugins): a 4.0.0
+        beta Hub's plugins are built for platform v4, and after the switch to v4-time64 none starts
+        (issue #805). Each is updated in place from where it came from (POST /api/plugins/pull, as the
+        web UI's Update does), which keeps its data in /data/harmony/plugin-data: never uninstalled.
+        The Hub's loopback is trusted, so no token is needed. The names of those still not started."""
+        res = self.ssh(f"wget -q -T 10 -O - {PLUGIN_API}")
+        try:
+            plugins = json.loads(res.stdout).get("plugins") if res.returncode == 0 else None
+        except (ValueError, AttributeError):
+            plugins = None
+        stale = [p for p in plugins or [] if isinstance(p, dict) and p.get("compatible") is False
+                 and isinstance(p.get("id"), str) and p["id"]]
+        if not stale:
+            return []
+        self.ui.step("verify", "progress", text("verify.plugins", "Updating {count} plugins for this system",
+                                                count=len(stale)))
+        left = []
+        for plugin in stale:
+            body = shlex.quote(json.dumps({"id": plugin["id"]}))
+            res = self.ssh(f"wget -q -T 120 -O - --header 'Content-Type: application/json' --post-data {body} "
+                           f"{PLUGIN_API}/pull", timeout=180)
+            if res.returncode != 0:
+                left.append(str(plugin.get("name") or plugin["id"]))
+                self.ui.debug(self.REPLY_SOURCE,
+                              f"{plugin['id']}: not updated ({plugin.get('incompatible_reason', '')})")
+        return left
 
 
 def install(ui: Ui, installer: Installer) -> int:

@@ -389,6 +389,10 @@ class HubDeployer:
     def run_ssh(self, cmd_str: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(self.get_ssh_cmd(cmd_str), capture_output=True, text=True)
 
+    def hub_has_icons(self) -> bool:
+        """The Hub holds an icon archive (/cache/icons.tar.gz, not empty)"""
+        return self.run_ssh("[ -s /cache/icons.tar.gz ] && echo yes").stdout.strip() == "yes"
+
     def kernel_incomplete(self) -> bool:
         """The Hub's last update left the kernel partition without a bootable kernel (update.sh)"""
         res = self.run_ssh("[ -e /tmp/harmony_kernel_incomplete ] && echo incomplete")
@@ -1597,7 +1601,11 @@ class HubDeployer:
                 self.run_ssh("rm -f /data/harmony/remote_ui.ota.gz /cache/remote_ui.ota.gz "
                              "/data/harmony/elite_ui.ota.gz /cache/elite_ui.ota.gz /data/harmony/elite_ui.version 2>/dev/null || true; "
                              "cmp -s /data/harmony/VERSION /data/harmony/remote_ui.version || "
-                             "cp -f /data/harmony/VERSION /data/harmony/remote_ui.version 2>/dev/null || true")
+                             "cp -f /data/harmony/VERSION /data/harmony/remote_ui.version 2>/dev/null; "
+                             # an earlier install's copy, which update.sh rewrites (issue #805)
+                             "if [ -f /etc/harmony_version ] && [ -s /data/harmony/VERSION ]; then "
+                             "cmp -s /data/harmony/VERSION /etc/harmony_version || "
+                             "cat /data/harmony/VERSION > /etc/harmony_version; fi 2>/dev/null; true")
 
             self.stage_remote_ota_images()
 
@@ -1652,6 +1660,10 @@ class HubDeployer:
         # Icon archive
         if not self.icons_tar.is_file() and self.dry_run:
             print(f"    [dry-run] {self.icons_tar.name} not found: deployment would offer to build it; Hub icons left as-is")
+        elif not self.icons_tar.is_file() and self.hub_has_icons():
+            # A release bundle has no icon archive: the Hub's own stays (building one would replace
+            # it with icons from a remote backup or Logitech's firmware, issue #805)
+            print(f"[*] {self.icons_tar.name} not found on host; the Hub has its icon archive: left as it is")
         elif not self.icons_tar.is_file() and self.fw_tool.is_file():
             print(f"\n[?] {self.icons_tar.name} not found on host.")
             question = (f"Build {self.icons_tar.name} now (about 1,350 device and activity icons: from a "

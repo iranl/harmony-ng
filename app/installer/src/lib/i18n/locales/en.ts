@@ -267,6 +267,9 @@ const en = {
     verify: {
       checking: 'Checking the services and the web UI',
       done: 'The services run and the web UI answers',
+      plugins: 'Updating {count} plugins for this system',
+      done_plugins:
+        'The services run and the web UI answers. Update these plugins in Settings, Plugins: {names}',
       remote_checking: 'Checking that the remote’s interface runs',
       remote_paired: 'The remote’s interface {version} runs; the remote is paired with a Hub',
       remote_unpaired:

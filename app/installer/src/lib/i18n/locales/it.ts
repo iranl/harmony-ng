@@ -264,6 +264,9 @@ const it: InstallerCatalog = {
     verify: {
       checking: 'Verifica dei servizi e dell’interfaccia web',
       done: 'I servizi funzionano e l’interfaccia web risponde',
+      plugins: 'Aggiornamento di {count} plugin per questo sistema',
+      done_plugins:
+        'I servizi funzionano e l’interfaccia web risponde. Aggiorna questi plugin in Impostazioni, Plugin: {names}',
       remote_checking: 'Verifica che l’interfaccia del telecomando sia in funzione',
       remote_paired:
         'L’interfaccia del telecomando {version} è in funzione; il telecomando è associato a un Hub',
