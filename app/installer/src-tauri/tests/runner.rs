@@ -778,7 +778,8 @@ fn dropping_the_run_stops_the_installer() {
 }
 
 /// A run dropped while the kernel is written (the app ends without its shutdown) is not killed:
-/// the write ends, then on Unix the stop ends the run.
+/// the write ends, then on Unix the stop ends the run. On Windows, with no SIGINT, the script goes
+/// on after the part, as after a crash of the app (the fake then idles until its own limit).
 #[test]
 fn dropping_the_run_never_cuts_the_kernel_write() {
     let fake = start("kernel6_slow_stop");
@@ -788,24 +789,26 @@ fn dropping_the_run_never_cuts_the_kernel_write() {
     ) {}
     let Started { run, outputs } = fake;
     drop(run);
-    let mut ended = false;
+    let next = || outputs.recv_timeout(TIMEOUT).expect("an output");
     loop {
-        match outputs.recv_timeout(TIMEOUT).expect("an output") {
+        match next() {
             Output::Event {
                 event: Event::Step(step),
-            } if step.id == StepId::Kernel6 && !step.uncut => ended = true,
-            Output::Event {
-                event: Event::Result(_result),
-            } => {
-                #[cfg(unix)]
-                assert_eq!(_result.status, ResultStatus::Cancelled);
-                break;
-            }
-            Output::Stopped | Output::Failure { .. } => break,
+            } if step.id == StepId::Kernel6 && !step.uncut => break,
             Output::Event { .. } => {}
+            other => panic!("the kernel write was cut: {other:?}"),
         }
     }
-    assert!(ended, "the kernel write was cut");
+    #[cfg(unix)]
+    loop {
+        if let Output::Event {
+            event: Event::Result(result),
+        } = next()
+        {
+            assert_eq!(result.status, ResultStatus::Cancelled);
+            break;
+        }
+    }
 }
 
 #[test]
