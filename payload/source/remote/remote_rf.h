@@ -31,6 +31,8 @@ void rf_retry_device_info(uint64_t now_ms);
 void rf_start_pairing(void);
 void rf_stop_pairing(void);
 void cc2544_clear_bonding(void);
+/* The radio reports the Hub this remote was last unpaired from, and nothing paired it since */
+bool rf_hub_addr_is_stale(const uint8_t addr[4]);
 void rf_perform_unpair_cleanup(bool notify_hub);
 void rf_unpair(void);
 void send_battery_status_rf(void);

@@ -988,7 +988,10 @@ void *rf_rx_worker(void *arg) {
                 printf("[+] Remote Own RF Address (pipe 0x03): %02X%02X%02X%02X\n",
                        g_remote_own_addr[0], g_remote_own_addr[1], g_remote_own_addr[2], g_remote_own_addr[3]);
             } else if (pipe == 0x20 || pipe == 0x30) {
-                if (pkt[12] != 0 || pkt[13] != 0 || pkt[14] != 0 || pkt[15] != 0) {
+                if (rf_hub_addr_is_stale(&pkt[12])) {
+                    printf("[*] Remote radio still holds the unpaired Hub %02X%02X%02X%02X (pipe 0x%02X): ignored\n",
+                           pkt[12], pkt[13], pkt[14], pkt[15], pipe);
+                } else if (pkt[12] != 0 || pkt[13] != 0 || pkt[14] != 0 || pkt[15] != 0) {
                     memcpy(g_paired_hub_addr, &pkt[12], 4);
                     printf("[+] Remote Paired Hub Address (pipe 0x%02X): %02X%02X%02X%02X\n",
                            pipe, g_paired_hub_addr[0], g_paired_hub_addr[1], g_paired_hub_addr[2], g_paired_hub_addr[3]);
