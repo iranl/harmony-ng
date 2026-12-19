@@ -1,0 +1,92 @@
+{
+  "version": "4.0.1",
+  "ota_installable": true,
+  "files": {
+    "bin/mips/hub_util": {
+      "size": 327224,
+      "md5": "ad721021ec9886fb702b5292fcacc7e3",
+      "sha256": "ea5d4895b98852a20f4ded975e604c6be4cc1f219229ffc57eb0dd74f9d748d1"
+    },
+    "bin/mips/hub_daemon": {
+      "size": 958008,
+      "md5": "89ac04e5a3b4f8e3a251cfaadd77439c",
+      "sha256": "bae77a00da2bb0bb0c3469bfc4aea0abfa32a316ac1e0b23e77ee5ceef59e826"
+    },
+    "bin/mips/hub_fetch": {
+      "size": 30376,
+      "md5": "497968987dcf5679e94017947bd9d7b8",
+      "sha256": "6bdc776634f1efae432fa945538c6bb95b75df27047e218f186e42a83cf41a11"
+    },
+    "bin/mips/hub_rf": {
+      "size": 302068,
+      "md5": "e7202164ec5e2813d9bb0d9b3fb112d6",
+      "sha256": "a0434a38139b6a7a894a473d4b355352ebfad10f30a67a8fadd034ab42e81b8a"
+    },
+    "bin/mips/hub_btstack": {
+      "size": 344440,
+      "md5": "5590601863a3e8eb06d4aec3da65a78a",
+      "sha256": "7b67c3949472e16c53ffe9c80d0c0467ce3921f705d027eea6266b7171992abc"
+    },
+    "bin/mips/hub_sntp": {
+      "size": 327224,
+      "md5": "ad721021ec9886fb702b5292fcacc7e3",
+      "sha256": "ea5d4895b98852a20f4ded975e604c6be4cc1f219229ffc57eb0dd74f9d748d1"
+    },
+    "lib/libbearssl.so.0": {
+      "size": 198768,
+      "md5": "6415501d61504d8213dddd40c04ea0e1",
+      "sha256": "27336d57d27e1239432597ae33e9acf8bbd9407bb52296e214382c87b8130d36"
+    },
+    "bin/arm/remote_ui": {
+      "size": 556124,
+      "md5": "9f1d95f108ec63d42941e3d7ebb7015b",
+      "sha256": "c4daa0697cf57e214f9d70a3b147986cc3900c3393a8a154c594234eb3cc784c"
+    },
+    "bin/arm/remote_ui.ota.gz": {
+      "size": 253136,
+      "md5": "faa7a275c07f183f01d44398f864c9b8",
+      "sha256": "b3118b6d1ba699b901b157330bb3d942a855931fc7c72a6d15cde5c614aa320b"
+    },
+    "bin/arm/remote_ui-shared.ota.gz": {
+      "size": 186174,
+      "md5": "d077db44640fcb0a011f0aa317559c7b",
+      "sha256": "04d2f807c743c9acf00a4ccb71e4507c01e0bf8f7bf8a2d81c044f054cb765f5"
+    },
+    "www.tar.gz": {
+      "size": 1354091,
+      "md5": "bba6e4355ae4ceeafa4df9548991a499",
+      "sha256": "57f8f39e866c597b4c0e33dd02eb5a63916823d5a1a6aceaa6f683ccbd5cfa8f"
+    },
+    "kernel6/harmony-hub-flash.uImage": {
+      "size": 1473425,
+      "md5": "97958bfd4b3071dce8ea2a48f8f4de9b",
+      "sha256": "28bec41f5c84321a57fff679ef4a3cacd707c6f5c7bd27acf394183f1f88d9d3"
+    },
+    "kernel6/harmony-hub-rootfs.sqfs": {
+      "size": 2781184,
+      "md5": "a97f3744007a284786bbd80ac0bc5591",
+      "sha256": "88ed2c7c3f4428519b626449e6477e8279d413a6d9bf7af1f4d9fcb040c927af"
+    },
+    "kernel6/kbuild-id": {
+      "size": 17,
+      "md5": "46e27fd02a0eee66b54c37d7e22015c8",
+      "sha256": "70e4a8719b7bd9eeedeb40913cfb03d8726b18a59bb27dfb2a982df8eacbecf3"
+    },
+    "kernel6/pkg/usb-storage.tar.gz": {
+      "size": 753256,
+      "md5": "aa15ada441e4c086266feb4d02885ad5",
+      "sha256": "19ceb4aeab6fc1a50cfa41cfb45a490f81bfe3d370bb195e83966e83f62b61fd"
+    },
+    "kernel6/pkg/usb-wifi.tar.gz": {
+      "size": 616992,
+      "md5": "cdef80ad3e5eb56b6c3a064baefb0c59",
+      "sha256": "a752434983feb2b4e2173a6f65ad172960af2b7bebb3058063474e3b9f392b4c"
+    },
+    "hub_ota.tar.gz": {
+      "size": 2580543,
+      "md5": "ef310994fb288cb61229ca99c4b5bbc2",
+      "sha256": "93c003b1b38caeb08eb33ccd2663bda2262691c380fa34bcd2194d9d0f9897ab"
+    }
+  },
+  "platform": "v4-time64"
+}
