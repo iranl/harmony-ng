@@ -345,6 +345,8 @@ extern bool g_confirm_activity;
 extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user's choice */
 extern int g_activity_order;         /* ACTIVITY_ORDER_*: the web UI's order, or most used first */
 extern int g_font_size;              /* RF_FONT_NORMAL / _LARGE / _XLARGE */
+enum { ROW_SIZE_NORMAL, ROW_SIZE_LARGE, ROW_SIZE_XLARGE, ROW_SIZE_COUNT };
+extern int g_row_size;               /* ROW_SIZE_*: height added to list rows and screen buttons */
 extern bool g_numpad_enabled;        /* global RF remote number pad enable */
 extern bool g_key_ack_enabled;       /* Task 2.13: ACK + 1 retry on RF_MSG_BUTTON_PRESS */
 extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */

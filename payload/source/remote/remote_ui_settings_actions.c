@@ -193,6 +193,10 @@ void execute_settings_action(int idx) {
                 pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
+            case 9:
+                g_row_size = (g_row_size + 1) % ROW_SIZE_COUNT;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
