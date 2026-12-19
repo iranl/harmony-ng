@@ -13,6 +13,7 @@ fallback installs only when every binary the release lists was downloaded.
 from __future__ import annotations
 
 import hashlib
+import os
 import io
 import pathlib
 import re
@@ -285,6 +286,23 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual((self.data / "cacert.pem").read_text(), "new ca\n")
         self.assertEqual((self.root / "cache/icons.tar.gz").read_text(), "new icons\n")
 
+    def test_usb_setup_uses_only_transferred_files(self):
+        self.serve_bundle()
+        cache = self.root / "tmp/setup-files.123ABC"
+        (self.root / "serve").rename(cache)
+        result = self.run_apply(extra_env={"HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_new_installed()
+        self.assertFalse((cache / "hub_ota.tar.gz").exists())
+
+    def test_usb_setup_missing_files_never_fall_back_to_network(self):
+        self.serve_bundle()
+        cache = self.root / "tmp/empty"
+        cache.mkdir()
+        result = self.run_apply(extra_env={"HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.version(), OLD_VER)
+
     def test_bundle_installs_everything(self):
         self.serve_bundle()
         # what a reboot cleared: old extracted icons and a kept remote image of the old version
@@ -390,6 +408,9 @@ class UpdateApply(unittest.TestCase):
                 self.assertIn("dropbearmulti not updated", r.stdout)
                 self.assertEqual((self.data / "bin" / "hub_daemon").read_text(), self.new_files["bin/hub_daemon"])
                 self.assertEqual(self.version(), NEW_VER)
+                # The restart runs in the background. Finish it before the
+                # next subtest removes this Hub's temporary directory.
+                self.assertTrue(self.restarted().endswith("restart"))
                 self.assertEqual(self.leftovers(), [])
 
     def test_key_with_options_counts(self):
@@ -571,6 +592,112 @@ class UpdateApply(unittest.TestCase):
         names = [e.rsplit(" ", 2)[0].replace(str(self.root), "") for e in listed.split(", ")]
         self.assertEqual(names, ["/data/harmony/plugins/samsung-tv", "/data/loggly"])
         self.assertNotIn("/data/resources", line.replace(str(self.root), ""))
+
+    # A plugin program that waits in RAM during the update (plugins_to_ram), and the Hub light
+
+    def plugin_setup(self, kb: int = 400) -> bytes:
+        """One plugin with a kb KB program and its state; the Hub light and meminfo as files"""
+        self.stock_layout()
+        prog = bytes((i * 37 + 11) % 251 for i in range(kb * 1024))
+        self.write(self.data / "plugins/big/manifest.json", '{"id": "big"}\n')
+        (self.data / "plugins/big/bin").mkdir(parents=True)
+        (self.data / "plugins/big/bin/run").write_bytes(prog)
+        self.write(self.data / "plugin-data/big/kv", "fabric keys\n")
+        self.write(self.data / "config/settings.json", '{"hub_name": "Hub", "led_mode": "red"}\n')
+        self.write(self.root / "sys_led", "4\n")
+        self.write(self.root / "proc_meminfo", "MemTotal: 61440 kB\nMemAvailable: 40000 kB\n")
+        text = self.script.read_text().replace("/sys/class/input/input0/led", f"{self.root}/sys_led")
+        self.script.write_text(text.replace("/proc/meminfo", f"{self.root}/proc_meminfo"))
+        self.serve_bundle()
+        return prog
+
+    def need_kb(self) -> int:
+        """The KB the update needs on /data (a refused run, which changes nothing)"""
+        r = self.run_apply(data_budget=self.data_used() + 8 * 1024, cache_budget=64 * 1024 * 1024)
+        return int(re.search(r"needs about ([0-9]+) KB on /data", r.stdout).group(1))
+
+    def test_plugin_waits_in_ram_when_that_makes_the_update_fit(self):
+        """/data 200 KB short and a 400 KB plugin program: the program waits in RAM, the update
+        installs, and the program comes back whole; its state never moves"""
+        prog = self.plugin_setup()
+        need = self.need_kb()
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog, "the probe changed nothing")
+        r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("[-]", r.stdout)
+        self.assertIn("the program of plugin big waits in RAM", r.stdout)
+        self.assertIn("[+] Plugin big is back on flash.", r.stdout)
+        self.assert_new_installed()
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertEqual((self.data / "plugin-data/big/kv").read_text(), "fabric keys\n")
+        self.assertFalse((self.data / "ota_plugins_moved").exists())
+        self.assertFalse((self.root / "tmp/ota_plugins").exists())
+        # put back with the services stopped, then restarted
+        for _ in range(50):
+            if self.restarted().endswith("restart"):
+                break
+            subprocess.run(["sleep", "0.1"])
+        self.assertEqual(self.restarted(), f"new {self.data}/init.sh restart")
+        # blinking until the restarted hub_daemon sets the light again
+        self.assertEqual((self.root / "sys_led").read_text().strip(), "10")
+
+    def test_bridge_flash_shortfall_with_matter_sized_program(self):
+        """Reproduce a 4.0.5 Hub after rootfs staging. Only the room estimate is fixed."""
+        prog = self.plugin_setup(kb=2120)
+        text = self.script.read_text()
+        self.assertIn("room_need_kb() {", text)
+        self.script.write_text(text.replace(
+            "room_need_kb() {", 'room_need_kb() {\n  if [ "$2" = data ]; then echo 1944; return 0; fi', 1))
+        result = self.run_apply(data_budget=self.data_used() + 1288 * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("the program of plugin big waits in RAM", result.stdout)
+        self.assert_new_installed()
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertEqual((self.data / "plugin-data/big/kv").read_text(), "fabric keys\n")
+        self.assertFalse((self.data / "ota_plugins_moved").exists())
+
+    def test_plugin_stays_when_ram_is_short(self):
+        """Too little RAM to hold the program: nothing moves, the refusal names the plugin, and the
+        light goes back to the led_mode colour (red)"""
+        prog = self.plugin_setup()
+        need = self.need_kb()
+        self.write(self.root / "proc_meminfo", "MemTotal: 30720 kB\nMemAvailable: 6000 kB\n")
+        before = self.installed()
+        r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("waits in RAM", r.stdout)
+        self.assertIn("largest you can remove: " + str(self.data / "plugins/big"), r.stdout)
+        self.assertEqual(self.installed(), before)
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertEqual((self.root / "sys_led").read_text().strip(), "1")
+
+    def test_plugin_not_moved_when_it_would_not_fit_anyway(self):
+        """/data short by more than the plugin frees: refused with nothing moved"""
+        prog = self.plugin_setup(kb=100)
+        need = self.need_kb()
+        before = self.installed()
+        r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("waits in RAM", r.stdout)
+        self.assertRegex(r.stdout, r"\[-\] The update needs about [0-9]+ KB on /data")
+        self.assertEqual(self.installed(), before)
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+
+    def test_plugin_left_in_ram_by_a_killed_run_comes_back(self):
+        """A run killed while a program waited in RAM: the next run puts it back first; a program
+        whose RAM copy a restart took is reported, its state kept"""
+        prog = self.plugin_setup()
+        (self.root / "tmp/ota_plugins").mkdir(parents=True)
+        (self.data / "plugins/big").rename(self.root / "tmp/ota_plugins/big")
+        self.write(self.data / "plugin-data/gone/kv", "other keys\n")
+        self.write(self.data / "ota_plugins_moved", "big 0\ngone 1\n")
+        r = self.run_apply(cache_budget=64 * 1024 * 1024, data_budget=self.data_used() + 16 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+        self.assertIn("Plugin gone was not put back", r.stdout)
+        self.assertEqual((self.data / "plugin-data/gone/kv").read_text(), "other keys\n")
+        self.assertFalse((self.data / "ota_plugins_moved").exists())
 
     def test_full_data_refused_names_data(self):
         """/data without room for the new binaries: refused before anything is written, the
@@ -820,9 +947,78 @@ done
                 self.assertTrue((self.data / "bin" / "dropbear").is_symlink())
                 self.assertEqual(self.version(), NEW_VER)
 
+    def test_usb_web_retry_keeps_identical_assets_and_repairs_partial_files(self):
+        self.serve_bundle()
+        asset = self.root / "cache/www/assets/index-new.js.gz"
+        self.write(asset, self.new_files["www/assets/index-new.js.gz"])
+        os.utime(asset, (100, 100))
+        self.write(self.root / "cache/www/index.html.gz", "partial")
+        cache = self.root / "tmp/setup-files.123ABC"
+        (self.root / "serve").rename(cache)
+        result = self.run_apply(extra_env={"HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(asset.stat().st_mtime, 100)
+        self.assertEqual((self.root / "cache/www/index.html.gz").read_text(), "new index\n")
+
+    def test_usb_retry_after_partial_web_copy_on_shared_flash(self):
+        """2,912 KiB free, signed root still in RAM, stock icons on the same partition."""
+        del self.new_files["icons.tar.gz"]
+        self.serve_bundle()
+        archive = self.root / "cache/icons.tar.gz"
+        archive.write_bytes(b"i" * (2048 * 1024))
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.write(self.root / "fakebin/df", f"""#!/bin/sh
+free=2912
+[ -f '{archive}' ] || free=4960
+echo 'Filesystem 1K-blocks Used Available Use% Mounted on'
+echo "/dev/mtdblock4 10176 0 $free 0% /overlay"
+""", 0o755)
+        # Simulate the kernel download and handoff, keeping the real combined
+        # room check. No image is flashed by this harness.
+        script = self.script.read_text().replace(
+            "if ! kernel6_fetch; then", "K6=1; K6_DEFER_KB=2780; if false; then", 1
+        ).replace("kernel6_store() {", "kernel6_store() { K6=0; return 0;", 1)
+        self.script.write_text(script)
+        cache = self.root / "tmp/setup-files.123ABC"
+        (self.root / "serve").rename(cache)
+        result = self.run_apply(extra_env={
+            "HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO, "HNG_SETUP_ICONS": digest,
+        })
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Setup saved the icon archive", result.stdout)
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertTrue(self.restarted().endswith("restart"))
+
+    def test_usb_space_recovery_requires_the_exact_saved_icons(self):
+        budget = self.full_cache()
+        self.stock_layout()
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        archive = self.root / "cache/icons.tar.gz"
+        link = self.data / "icons.tar.gz"
+        link.symlink_to(archive)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        cache = self.root / "tmp/setup-files.123ABC"
+        (self.root / "serve").rename(cache)
+        bundle = (cache / "hub_ota.tar.gz").read_bytes()
+        for pin in ("", "0" * 64, digest):
+            env = {"HNG_SETUP_CACHE": str(cache), "HNG_SETUP_SOURCE": REPO, "HNG_SETUP_ICONS": pin}
+            result = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024, extra_env=env)
+            if pin != digest:
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
+                self.assertEqual(self.version(), OLD_VER)
+                (cache / "hub_ota.tar.gz").write_bytes(bundle)
+            else:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(archive.exists())
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(self.version(), NEW_VER)
+
     def test_web_ui_failure_keeps_version(self):
         self.serve_bundle()
         r = self.run_apply(fail_cp="www")
+        self.assertIn("WebUI bundle could not be copied: no space left.", r.stdout)
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertEqual(self.version(), OLD_VER)
         self.assertFalse((self.root / "tmp" / "restarted").exists())
@@ -873,10 +1069,9 @@ done
         self.assertEqual(self.version(), OLD_VER)
         self.assertEqual(self.leftovers(), [])
 
-    def test_modular_fallback_counts_the_web_ui_unpacked_over_the_old_one(self):
-        """www.tar.gz is unpacked over /cache/www with nothing removed first but the new app,
-        which comes whole with the web UI: a new hashed bundle adds its whole size beside the old
-        one. /cache without room for it is refused before anything is written"""
+    def test_modular_fallback_checks_room_before_replacing_web_assets(self):
+        """Preflight reserves the new bundle without relying on stale files being removed.
+        A refusal leaves the installed UI intact. Success replaces old chunks and the preview."""
         self.stock_layout()
         listed = ["hub_util", "hub_daemon"]
         self.serve_modular(listed, listed)
@@ -896,13 +1091,29 @@ done
         self.assertIn("KB on /cache", r.stdout)
         self.assertEqual(self.installed(), before)
         self.assertTrue((self.root / "cache/www/app/index.html.gz").exists())
-        # with room: installed, the old bundle stays, and the old app goes (this web UI has none)
+        self.assertEqual((self.root / "cache/www/assets/index-old.js.gz").read_bytes(), b"o" * (300 * 1024))
+        self.assertFalse((self.root / "cache/www/assets/index-new.js.gz").exists())
+        # With room, the new root app supersedes both the hashed bundle and the /app/ preview.
         r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024, cache_budget=used + 400 * 1024 + self.RESERVE)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue((self.root / "cache/www/assets/index-new.js.gz").exists())
-        self.assertTrue((self.root / "cache/www/assets/index-old.js.gz").exists())
+        self.assertEqual((self.root / "cache/www/assets/index-new.js.gz").read_bytes(), data)
+        self.assertFalse((self.root / "cache/www/assets/index-old.js.gz").exists())
         self.assertFalse((self.root / "cache/www/app").exists())
         self.assertEqual(self.version(), NEW_VER)
+
+    def test_modular_fallback_keeps_old_chunks_when_unpack_fails(self):
+        """A web UI archive that cannot be unpacked leaves the installed chunks in place, so the
+        old index.html still loads"""
+        self.stock_layout()
+        listed = ["hub_util", "hub_daemon"]
+        self.serve_modular(listed, listed)
+        self.write(self.root / "cache/www/assets/index-old.js.gz", "old\n")
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
+        (self.root / "serve/www.tar.gz").write_bytes(b"\x1f\x8b not a whole archive")
+        r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertIn("could not be unpacked", r.stdout)
+        self.assertEqual((self.root / "cache/www/assets/index-old.js.gz").read_text(), "old\n")
+        self.assertTrue((self.root / "cache/www/app/index.html.gz").exists())
 
     def test_modular_fallback_keeps_the_web_ui_when_it_cannot_be_unpacked(self):
         """The new app is the Hub's web page: a www.tar.gz that does not unpack leaves it there"""
