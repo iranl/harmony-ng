@@ -25,20 +25,25 @@
   const hubs = $derived(install.hubs ?? []);
 
   let address = $state('');
-  let addressError = $state<string | undefined>(undefined);
+  /** The text last refused: the error shows until the field changes. */
+  let refused = $state<string | null>(null);
+  const addressError = $derived(
+    refused !== null && refused === address ? ti('start.address_invalid') : undefined,
+  );
 
-  /** An IPv4 address or a host name: what install_hub.py's --hub-ip takes. */
+  /** An IPv4 address or a host name (a fully qualified one may end in a dot): what install_hub.py's
+   *  --hub-ip takes. No IPv6 literal: the tools build user@host and http://host/ strings without brackets. */
   const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
-  const ADDRESS = new RegExp(`^${LABEL}(?:\\.${LABEL})*$`);
+  const ADDRESS = new RegExp(`^${LABEL}(?:\\.${LABEL})*\\.?$`);
 
   function useAddress(event: SubmitEvent): void {
     event.preventDefault();
     const typed = address.trim();
-    if (typed.length > 253 || !ADDRESS.test(typed)) {
-      addressError = ti('start.address_invalid');
+    if (typed.replace(/\.$/, '').length > 253 || !ADDRESS.test(typed)) {
+      refused = address;
       return;
     }
-    addressError = undefined;
+    refused = null;
     void install.start(typed);
   }
 

@@ -123,6 +123,16 @@ describe('NetworkHubs', () => {
     await userEvent.click(use);
     expect(screen.getByText(/Enter an IP address such as/)).toBeInTheDocument();
     expect(backend.start).not.toHaveBeenCalled();
+    await userEvent.type(field, '{Backspace}');
+    expect(screen.queryByText(/Enter an IP address such as/)).not.toBeInTheDocument();
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'hub.example.lan.{Enter}');
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      { device: 'hub', hubIp: 'hub.example.lan.', startFresh: false },
+      expect.any(Function),
+    );
 
     await userEvent.clear(field);
     await userEvent.type(field, ' 10.0.20.5 {Enter}');
