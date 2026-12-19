@@ -22,7 +22,7 @@ static inline bool remote_touch_wake_filter(remote_touch_wake_t *gate,
           ev->code == ABS_X || ev->code == ABS_Y ||
           ev->code == ABS_MT_POSITION_X || ev->code == ABS_MT_POSITION_Y ||
           (ev->code == ABS_MT_TRACKING_ID && ev->value >= 0)));
-    if (!gate->swallowing && enabled && touch_enabled && !screen_on && contact) {
+    if (enabled && touch_enabled && !screen_on && contact) {
         gate->swallowing = true;
         gate->released = false;
         *wake = true;

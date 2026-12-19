@@ -66,6 +66,13 @@ int main(void) {
     assert(event(EV_SYN, SYN_REPORT, 0)); assert(gate.swallowing);
     assert(event(EV_KEY, BTN_TOUCH, 0));
     assert(event(EV_SYN, SYN_REPORT, 0)); assert(!gate.swallowing);
+    /* A lost release must not prevent the next contact from waking the screen. */
+    fresh(); assert(event(EV_KEY, BTN_TOUCH, 1));
+    screen = false;
+    assert(event(EV_ABS, ABS_X, 42)); assert(wakes == 2 && screen);
+    assert(event(EV_KEY, BTN_TOUCH, 0));
+    assert(event(EV_SYN, SYN_REPORT, 0)); assert(!gate.swallowing);
+    assert(!event(EV_KEY, BTN_TOUCH, 1));
     /* Option off, touchscreen disabled, and an already-awake screen pass through. */
     fresh(); enabled = false;
     assert(!event(EV_KEY, BTN_TOUCH, 1)); assert(wakes == 0);
