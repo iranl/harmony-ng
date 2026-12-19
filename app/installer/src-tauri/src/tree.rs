@@ -4,8 +4,10 @@
 //! it on to its running tool, in a session of its own so that its `ssh` never gets it. A kill also
 //! ends each process that descends from the script, as the tools are not in its group.
 //! Windows: a Job Object that every process the script starts joins, ended with
-//! `TerminateJobObject`, and by Windows itself when the app ends (KILL_ON_JOB_CLOSE); `taskkill /T`
-//! only when the job could not be made, as it misses a process whose parent has ended.
+//! `TerminateJobObject`; `taskkill /T` only when the job could not be made, as it misses a process
+//! whose parent has ended. The job is not ended when the app is (no KILL_ON_JOB_CLOSE): an app that
+//! crashes or is ended from the Task Manager must not cut a kernel write short. Its tools go on, as
+//! they do on Unix in sessions of their own.
 
 use std::process::{Child, Command};
 
@@ -142,18 +144,15 @@ mod unix {
 
 #[cfg(windows)]
 mod job {
-    use std::ffi::c_void;
     use std::io;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::process::Child;
 
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
     };
 
-    /// A Job Object that ends its processes when it is terminated or its last handle closes.
+    /// A Job Object, whose processes end when it is terminated (not when its handle closes).
     pub struct Job(OwnedHandle);
 
     impl Job {
@@ -164,23 +163,7 @@ mod job {
                 return Err(io::Error::last_os_error());
             }
             // SAFETY: a valid handle this function owns alone.
-            let job = Job(unsafe { OwnedHandle::from_raw_handle(handle) });
-            // SAFETY: a plain C struct, all zero but the flag set below.
-            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            // SAFETY: the pointer and size describe `limits`, which outlives the call.
-            let set = unsafe {
-                SetInformationJobObject(
-                    job.0.as_raw_handle(),
-                    JobObjectExtendedLimitInformation,
-                    std::ptr::from_ref(&limits).cast::<c_void>(),
-                    u32::try_from(std::mem::size_of_val(&limits)).expect("a small struct"),
-                )
-            };
-            if set == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(job)
+            Ok(Job(unsafe { OwnedHandle::from_raw_handle(handle) }))
         }
 
         pub fn assign(&self, child: &Child) -> io::Result<()> {

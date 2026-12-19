@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -686,12 +687,16 @@ class Stops(Base):
             inst.stop_tool(proc, pathlib.Path("deploy_remote.py"), [], interrupted=True)
         self.assertEqual(inst.tool_stop.key, "stop.remote_killed_half")
 
-    def stopped_in_its_uncut_part(self, windows: bool) -> tuple[ir.Installer, bytes]:
-        """A tool stopped in the middle of a part a stop must not cut (tools/uncut.py), as Cancel stops it"""
+    def stopped_in_its_uncut_part(self, windows: bool, read: bool = True) -> tuple[ir.Installer, bytes]:
+        """A tool stopped in the middle of a part a stop must not cut (tools/uncut.py), as Cancel stops it;
+        the line that starts the part read before the stop (as run_tool reads it), or still in the pipe"""
         proc = self.started(UNCUT_TOOL)
         inst, chunks = self.installer(), []
         inst.current = "kernel6"
-        inst.track(proc.stdout.readline().rstrip(b"\n"))   # read before the stop, as run_tool reads it
+        if read:
+            inst.track(proc.stdout.readline().rstrip(b"\n"))
+        else:
+            time.sleep(0.3)
         with mock.patch.object(ir.Installer, "stop_wait", 0.2), mock.patch.object(ir.Installer, "windows", windows):
             inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False)
         return inst, b"".join(chunks)
@@ -712,6 +717,12 @@ class Stops(Base):
         inst, out = self.stopped_in_its_uncut_part(windows=True)
         self.assertIn(b"kernel written", out)
         self.assertNotIn(b"restarting", out, "killed at the end of the part")
+        self.assertEqual(inst.tool_stop.key, "stop.killed")
+
+    def test_windows_sees_a_part_started_just_before_the_stop(self):
+        """Its line still unread when the kill would come: the write ends all the same"""
+        inst, out = self.stopped_in_its_uncut_part(windows=True, read=False)
+        self.assertIn(b"kernel written", out)
         self.assertEqual(inst.tool_stop.key, "stop.killed")
 
     def test_a_tool_outside_its_uncut_part_is_killed_at_once_on_windows(self):

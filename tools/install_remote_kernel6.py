@@ -79,7 +79,8 @@ def backup_folder() -> pathlib.Path:
 DEFAULT_HOST = "192.168.2.1"
 STOCK, CURRENT = "stock", "current"
 UIMAGE_MAGIC = 0x27051956
-# printed when an update finds the remote on the bundle's system (tools/install_remote.py reads it)
+# printed when an update finds the remote on the bundle's system: tools/install_remote.py looks for this exact
+# text in the output to skip the step, so never reword it (nor translate it)
 SYSTEM_CURRENT = "the 6.18 system is current"
 # what the rescue boot and /kernel6/init need next to the root file system image
 SUPPORT = {"init": "init", "usb_gadget.sh": "usb_gadget.sh", "busybox": "busybox",

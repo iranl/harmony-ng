@@ -511,9 +511,18 @@ impl Run for RunHandle {
     }
 }
 
+/// A run dropped without [`Run::shutdown`] (a panic, an app ending some other way) is killed, but
+/// not inside a part a stop must not cut: there it is only stopped, as by Cancel, and its tool ends
+/// that part on its own (on Unix the script then stops; on Windows it goes on, as it would after a
+/// crash of the app).
 impl Drop for RunHandle {
     fn drop(&mut self) {
-        if self.is_running() {
+        if !self.is_running() {
+            return;
+        }
+        if self.0.uncut.load(Ordering::SeqCst) {
+            self.0.stop();
+        } else {
             self.0.stopped.store(true, Ordering::SeqCst);
             self.0.tree.kill();
         }

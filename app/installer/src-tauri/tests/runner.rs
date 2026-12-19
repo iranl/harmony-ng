@@ -777,6 +777,37 @@ fn dropping_the_run_stops_the_installer() {
     assert_eq!(output, Output::Stopped);
 }
 
+/// A run dropped while the kernel is written (the app ends without its shutdown) is not killed:
+/// the write ends, then on Unix the stop ends the run.
+#[test]
+fn dropping_the_run_never_cuts_the_kernel_write() {
+    let fake = start("kernel6_slow_stop");
+    while !matches!(
+        fake.next(),
+        Output::Event { event: Event::Step(step) } if step.uncut
+    ) {}
+    let Started { run, outputs } = fake;
+    drop(run);
+    let mut ended = false;
+    loop {
+        match outputs.recv_timeout(TIMEOUT).expect("an output") {
+            Output::Event {
+                event: Event::Step(step),
+            } if step.id == StepId::Kernel6 && !step.uncut => ended = true,
+            Output::Event {
+                event: Event::Result(_result),
+            } => {
+                #[cfg(unix)]
+                assert_eq!(_result.status, ResultStatus::Cancelled);
+                break;
+            }
+            Output::Stopped | Output::Failure { .. } => break,
+            Output::Event { .. } => {}
+        }
+    }
+    assert!(ended, "the kernel write was cut");
+}
+
 #[test]
 fn relays_a_tool_question_by_its_kind_alone() {
     let fake = start("tool_confirm");

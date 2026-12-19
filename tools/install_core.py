@@ -34,6 +34,8 @@ REPLY_LIMIT = 2048   # bytes of one reply in a debug line
 PARTIAL_WAIT = 0.2    # seconds before an unfinished line of a tool is shown (a question waits there)
 STOP_WAIT = 60       # seconds a tool stopped in the middle of its step has for its own cleanup
 WAIT_SLICE = 0.1     # seconds between two looks at a stopped tool
+KILL_WAIT = 0.5      # seconds a tool killed at once (Windows) still gets, so that a part it started just before
+                     # the stop, its line not read yet, is seen and not cut
 WINDOWS = os.name == "nt"   # no SIGINT to send to a tool, and select() takes no pipes
 SSH_CLIENT = ("ssh", "scp", "ssh-keygen")
 
@@ -490,7 +492,7 @@ class ToolSteps:
             self.ui.human(f"Waiting for {name} to end its step (at most {self.stop_wait} s, longer while it "
                           "writes the system)...")
         try:
-            if self.wait_tool(proc, 0 if at_once else self.stop_wait):
+            if self.wait_tool(proc, KILL_WAIT if at_once else self.stop_wait):
                 self.tool_stop = text("stop.ended", "{tool} was stopped in the middle of its step and ended it",
                                       tool=name)
             else:
