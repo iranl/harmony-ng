@@ -36,7 +36,7 @@ DEVICE_LIST = {"DevicesWithFeatures": [
      "Commands": [ir(n) for n in ("PowerOn", "PowerOff", "Exit", "InputTv", "InputHdmi2", "Mute", "VolumeUp",
                                   "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "0", "1", "2", "-", ".", "ENT",
                                   "InputHdmi1")]
-     + [ir("HIDDirectionUp", 32)],
+     + [ir("HIDDirectionUp", 32), ir("DongleHome", 2)],
      "DeviceFeatures": [
          {"__type": "InputFeature", "InputType": 1, "InputDelay": 0,
           # the real stock shapes of a Samsung TV: the selecting command last, Exit presses (and a
@@ -50,6 +50,7 @@ DEVICE_LIST = {"DevicesWithFeatures": [
                      {"InputName": "HDMI 2", "Actions": press("InputHdmi2", "InputHdmi2")},
                      {"InputName": "Hdmi 2", "Actions": press("InputHdmi2")},
                      {"InputName": "Keyboard", "Actions": press("HIDDirectionUp")},
+                     {"InputName": "Dongle", "Actions": press("DongleHome")},
                      {"InputName": "Tuner", "Actions": None},
                      {"InputName": "HDMI 1", "Actions": press("inputhdmi1")}]},
          {"__type": "PowerFeature", "PowerTypeId": 1, "PowerOnDelay": 5000, "IsPowerAlwaysOn": False,
@@ -185,13 +186,25 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual([self.devices[n]["id"] for n in ("TV", "Soundbar", "Player")], ["1", "2", "3"])
 
     def test_transport_bitmask(self):
+        """Each command goes over its own TransportType: the IR + Bluetooth TV (33) becomes a
+        Combined device with IR first, its Bluetooth command kept; a command of a transport
+        Harmony-NG has none for (2, an RF dongle) is left out, with a warning"""
         tv = self.devices["TV"]
-        self.assertEqual(tv["type"], "IR")
-        names = [c["name"] for c in tv["commands"]]
-        self.assertNotIn("HIDDirectionUp", names)
-        self.assertIn("PowerOn", names)
-        self.assertTrue(self.warned("1 Bluetooth commands not migrated"))
+        self.assertEqual(tv["type"], "Combined")
+        self.assertEqual(tv["transports"], ["ir", "bt"])
+        cmds = {c["name"]: c for c in tv["commands"]}
+        self.assertEqual((cmds["PowerOn"]["transport"], cmds["PowerOn"]["port"]), ("ir", 7))
+        self.assertEqual(cmds["HIDDirectionUp"]["transport"], "bt")
+        self.assertNotIn("port", cmds["HIDDirectionUp"])
+        self.assertNotIn("DongleHome", cmds)
+        self.assertNotIn("Connect", cmds)  # the Hub adds Connect and Disconnect to a Combined with bt
+        self.assertTrue(self.warned("device 'TV': stock transport 33, migrated as a Combined device (ir, bt)"))
+        self.assertTrue(self.warned("device 'TV': 1 RF dongle commands not migrated"))
+        self.assertFalse(self.warned("Bluetooth commands not migrated"))
         self.assertEqual(self.devices["Player"]["type"], "BT")
+        self.assertNotIn("transports", self.devices["Player"])
+        self.assertEqual(self.devices["Soundbar"]["type"], "IR")
+        self.assertNotIn("transport", self.devices["Soundbar"]["commands"][0])
 
     def test_press_min_repeats(self):
         """The account's PressMinRepeats becomes the device's pressMinRepeats (0 kept); none
@@ -276,12 +289,13 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(self.devices["TV"].get("inputs"), [{"name": "TV", "command": "InputTv"},
                                                           {"name": "Smart Hub", "command": "SmartHub"},
                                                           {"name": "HDMI 2", "command": "InputHdmi2"},
+                                                          {"name": "Keyboard", "command": "HIDDirectionUp"},
                                                           {"name": "HDMI 1", "command": "InputHdmi1"}])
         self.assertTrue(self.warned("input 'TV' takes its last command, InputTv (stock sends Exit, Exit, InputTv; "
                                     "the commands before it are not kept)"))
         self.assertTrue(self.warned("input 'Smart Hub' takes its last command, SmartHub (stock sends Exit, Exit, "
                                     "SmartHub; the commands before it are not kept)"))
-        self.assertTrue(self.warned("input 'Keyboard' not in its input list (command 'HIDDirectionUp' not migrated)"))
+        self.assertTrue(self.warned("input 'Dongle' not in its input list (command 'DongleHome' not migrated)"))
         self.assertTrue(self.warned("input 'Tuner' not in its input list (no command)"))
         self.assertFalse(self.warned("input 'Hdmi 2' listed twice"))  # the same input again (other case): silent
         self.assertNotIn("inputs", self.devices["Soundbar"])
