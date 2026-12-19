@@ -3089,6 +3089,7 @@ const fr: Catalog = {
     licences_failed: 'Les licences n’ont pas pu être chargées : {error}',
     support: 'Aide',
     support_hint: 'Questions et signalements de bugs, sur GitHub',
+    design_credit: 'Design basé sur Melodious',
     legacy_ui: 'Ancienne interface web',
     legacy_ui_hint: 'L’interface précédente du Hub, conservée le temps que cette app la remplace',
   },

@@ -9,9 +9,14 @@ Android, iOS and desktop app. It covers identity, tokens, layout, every screen, 
 behaviour and platform notes, so that a screen can be built from this document without asking
 what it should look like.
 
-The direction (a phone remote first, four tabs, Material 3, sheets that do one job) is inspired
-by the Melodious apps for the stock Harmony firmware. Only the ideas are taken: palette, values,
-wording, icons and code here are Harmony-NG's own.
+**Design based on Melodious**, [github.com/schlambos/harmony-hub-control](https://github.com/schlambos/harmony-hub-control),
+the apps for the stock Harmony firmware by Matthew Gibbons. From its design system come the
+direction (a phone remote first, four tabs, Material 3, sheets that do one job), the token names
+and their roles, the layout sizes, the type scale, the rules for keys, flows and motion, and
+wording such as "Everything's off", "What do you want to do?", "Fix it" and "More keys". The
+colour values, the Light and Signature themes, the icons and the code are Harmony-NG's own. The
+Melodious design is under the MIT License, Copyright (c) 2026 Matthew Gibbons (see its
+`LICENSE`). The app's About (Settings, App) and the README carry the same credit.
 
 ## 1. Principles
 

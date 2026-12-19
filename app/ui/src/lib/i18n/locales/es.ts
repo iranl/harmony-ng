@@ -3064,6 +3064,7 @@ const es: Catalog = {
     licences_failed: 'No se pudieron cargar las licencias: {error}',
     support: 'Ayuda',
     support_hint: 'Preguntas e informes de errores, en GitHub',
+    design_credit: 'Diseño basado en Melodious',
     legacy_ui: 'Interfaz web anterior',
     legacy_ui_hint: 'La interfaz anterior del Hub, mientras esta app la sustituye',
   },
