@@ -791,13 +791,19 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 9);
+        assert(get_settings_sub_count() == 10);
         /* Clean Wake is row 7: off by default, one tap turns it on, one more off */
         assert(!g_clean_wake);
         execute_settings_action(7);
         assert(g_clean_wake);
         execute_settings_action(7);
         assert(!g_clean_wake);
+        /* Snap to rows is row 9: off by default, a tap toggles and saves it */
+        assert(!g_snap_rows);
+        execute_settings_action(9);
+        assert(g_snap_rows);
+        execute_settings_action(9);
+        assert(!g_snap_rows);
         /* night start and end are two rows, one hour per tap, wrapping at midnight */
         g_night_start_hour = 23; g_night_end_hour = 8;
         execute_settings_action(3);
@@ -1303,7 +1309,7 @@ int main(void) {
         mkdir("/data/themes/scheduled", 0755);
         FILE *scheduled = fopen("/data/themes/scheduled/theme.json", "w");
         assert(scheduled);
-        fputs("{\"layout\":\"carousel\"}", scheduled);
+        fputs("{\"layout\":\"carousel\",\"grid_style\":\"textured\"}", scheduled);
         fclose(scheduled);
         snprintf(g_theme_day, sizeof(g_theme_day), "scheduled");
         snprintf(g_theme_night, sizeof(g_theme_night), "scheduled");
@@ -1312,6 +1318,7 @@ int main(void) {
         assert(!strcmp(g_theme.name, "scheduled") && !g_theme.flat_rows);
         assert(g_theme.layout == THEME_LAYOUT_LIST);
         assert(g_theme.footer_navigation && g_theme.telephone_keypad);
+        assert(g_theme.textured_grid); /* the scheduled theme's tiles, with the manual footer */
         g_theme_auto = false;
         apply_theme("scheduled");
         assert(!g_theme.footer_navigation && !g_theme.telephone_keypad);
@@ -1361,6 +1368,116 @@ int main(void) {
         list_scroll_to(53);ui_menu_open();list_scroll_to(40);ui_menu_close();
         assert(list_scroll_offset()==53);
         stock_go_home();assert(list_scroll_offset()==0);
+        /* Footer navigation keeps the chosen layout: grid rows scroll continuously above the
+           footer, and the carousel pages sideways with its card and dots above it */
+        g_home_layout = HOME_LAYOUT_GRID;
+        assert(home_layout() == HOME_LAYOUT_GRID && home_scrolls_continuously());
+        list_scroll_to(0);
+        assert(home_activity_at(20, UI_CONTENT_Y) == 0);
+        assert(home_activity_at(200, UI_CONTENT_Y + 5) == 1);
+        assert(home_activity_at(200, UI_CONTENT_Y + ACT_FOOTER_GRID_PITCH + 5) == 3);
+        assert(home_activity_at(60, STOCK_FOOTER_Y - 1) == 4);
+        assert(home_activity_at(60, STOCK_FOOTER_Y) == -1);
+        assert(home_activity_at(2, UI_CONTENT_Y + 5) == -1);
+        /* Three whole rows fill the space: the third ends exactly at the footer */
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        render_activities_screen();
+        bool third_row_bottom = false;
+        for (int x = 6; x < 118 && !third_row_bottom; x++)
+            third_row_bottom = g_backbuffer[(STOCK_FOOTER_Y - 1) * FB_WIDTH + x] != 0;
+        assert(third_row_bottom);
+        int grid_max = 4 * ACT_FOOTER_GRID_PITCH - ACT_CARD_GAP - (STOCK_FOOTER_Y - UI_CONTENT_Y);
+        assert(grid_max % ACT_FOOTER_GRID_PITCH == 0); /* the end of the list is whole rows too */
+        list_scroll_to(1000);
+        assert(list_scroll_offset() == grid_max);
+        assert(home_activity_at(60, 250) == 6 && home_activity_at(200, 250) == -1);
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        render_activities_screen();
+        for (int y = STOCK_FOOTER_Y; y < FB_HEIGHT; y++)
+            for (int x = 0; x < FB_WIDTH; x++) assert(!g_backbuffer[y * FB_WIDTH + x]);
+        bool drew_tile = false;
+        for (int x = 6; x < 118 && !drew_tile; x++) drew_tile = g_backbuffer[(STOCK_FOOTER_Y - 40) * FB_WIDTH + x] != 0;
+        assert(drew_tile);
+        assert(grid_max == ACT_FOOTER_GRID_PITCH); /* 7 activities: one row below the first screen */
+        list_scroll_to(0);
+        g_selected_activity = 5;
+        g_touch_enabled = false;
+        handle_navigation_key(74, 1);
+        list_scroll_tick(get_monotonic_ms() + 1000);
+        assert(g_selected_activity == 6 && list_scroll_offset() == grid_max);
+        g_touch_enabled = true;
+        g_selected_activity = 5;
+        list_scroll_to(0);
+        list_geom_t opened;
+        assert(list_geometry(&opened) && opened.key == 202);
+        list_scroll_set_drag(0); /* opens afresh on the selection: row 2, shown whole */
+        assert(list_scroll_offset() == 0 &&
+               2 * ACT_FOOTER_GRID_PITCH + ACT_FOOTER_TILE_H <= STOCK_FOOTER_Y - UI_CONTENT_Y);
+        g_selected_activity = 6;
+        list_scroll_set_drag(0); /* row 3 opens on the screen holding it: whole rows */
+        assert(list_scroll_offset() == grid_max);
+        g_selected_activity = 0;
+        list_scroll_to(50); ui_menu_open(); list_scroll_to(40); ui_menu_close();
+        assert(list_scroll_offset() == 50);
+        /* A slow drag comes to rest where it was let go, unless Snap to rows is on, when it
+           comes to rest on the nearest row */
+        for (int snap = 0; snap < 2; snap++) {
+            g_snap_rows = snap;
+            for (int drag = 40; drag <= 50; drag += 10) {
+                list_scroll_to(0);
+                uint64_t t = 20000 + (uint64_t)(snap * 100 + drag) * 1000;
+                list_scroll_touch_down(120, 200, t);
+                list_scroll_touch_move(120, 200 - drag, t + 100);
+                list_scroll_touch_up(120, 200 - drag, t + 400);
+                list_scroll_tick(t + 5000);
+                int expect = !snap ? drag : (drag < ACT_FOOTER_GRID_PITCH / 2 ? 0 : ACT_FOOTER_GRID_PITCH);
+                assert(list_scroll_offset() == expect);
+            }
+        }
+        g_snap_rows = false;
+        /* The footer list keeps upstream's free scrolling even with Snap to rows on */
+        g_home_layout = HOME_LAYOUT_LIST;
+        g_snap_rows = true;
+        list_scroll_to(0);
+        list_scroll_touch_down(120, 200, 40000);
+        list_scroll_touch_move(120, 160, 40100);
+        list_scroll_touch_up(120, 160, 40400);
+        list_scroll_tick(45000);
+        assert(list_scroll_offset() == 40);
+        g_snap_rows = false;
+        g_home_layout = HOME_LAYOUT_GRID;
+        /* A theme's footer_opacity shows the wallpaper through the footer, never the tiles */
+        g_theme.footer_opacity = 50;
+        g_has_wallpaper = true;
+        for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) g_bg_wallpaper[i] = 0x001f; /* blue */
+        uint16_t footer_c = g_theme.pal.header;
+        list_scroll_to(40); /* a row passes under the footer */
+        render_frame();
+        uint16_t got = g_backbuffer[(STOCK_FOOTER_Y + 2) * FB_WIDTH + 60];
+        int a = 50 * 256 / 100;
+        uint16_t want = (uint16_t)((((((footer_c >> 11) & 31) * a) >> 8) << 11) |
+                                   (((((footer_c >> 5) & 63) * a) >> 8) << 5) |
+                                   (((footer_c & 31) * a + 31 * (256 - a)) >> 8));
+        assert(got == want);
+        g_theme.footer_opacity = 100;
+        render_frame();
+        assert(g_backbuffer[(STOCK_FOOTER_Y + 2) * FB_WIDTH + 60] == footer_c);
+        g_has_wallpaper = false;
+        list_scroll_to(0);
+        g_home_layout = HOME_LAYOUT_CAROUSEL;
+        assert(!home_scrolls_continuously() && home_page_bottom() + HOME_FOOTER_DOTS_H == STOCK_FOOTER_Y);
+        stock_go_home();
+        assert(g_selected_activity == 1);
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        render_activities_screen();
+        for (int y = STOCK_FOOTER_Y; y < FB_HEIGHT; y++)
+            for (int x = 0; x < FB_WIDTH; x++) assert(!g_backbuffer[y * FB_WIDTH + x]);
+        home_scroll_touch_down(200, 150, 5000);
+        assert(home_scroll_touch_move(110, 150, 5040));
+        home_scroll_cancel();
+        g_home_layout = HOME_LAYOUT_LIST;
+        g_selected_activity = 0;
+        stock_go_home();
         static uint16_t old_frame[FB_WIDTH*FB_HEIGHT],new_frame[FB_WIDTH*FB_HEIGHT],mixed[FB_WIDTH*FB_HEIGHT];
         for(int i=0;i<FB_WIDTH*FB_HEIGHT;i++){old_frame[i]=i%65535;new_frame[i]=65535-i%65535;}
         transition_t slides[]={TRANSITION_MENU_UP,TRANSITION_MENU_DOWN};

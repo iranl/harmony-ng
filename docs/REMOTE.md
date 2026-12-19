@@ -153,7 +153,7 @@ and from then on 300 s before the next one.
   `physical_nav`, `cap_buttons`, `haptic` (vibration length in ms, `0` off), `touch_sens`, `gyro`, `deep_standby` (`-1` at once,
   `0` never, or 15, 30, 60, 120, 240 minutes), `btn_backlight`, `clean_wake`, `night_start`, `night_end`,
   `timeout`, `brightness`, `no_screen`, `log_level`, `debug_logging`, `confirm_act`, `slot`,
-  `language`, `theme`, `prefer_theme_icons`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
+  `language`, `theme`, `prefer_theme_icons`, `snap_rows`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
   `tz`), `remote_rf_config.json` (the config the Hub pushed), `remote_activity_usage.conf` (for
   the Most Used order), `debug_logging.conf` (exists while Debug Logging is on), `themes/<name>/`
   and `assets/custom/` (icons the Hub sent).
@@ -429,12 +429,13 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
   - `ON`: Keypad LEDs illuminated while screen is awake.
   - `NIGHT`: Keypad LEDs illuminated only during the night window below.
 - **`Night Starts`**, **`Night Ends`**: `[ HH:00 ]`, one hour per tap. The window of the `NIGHT` backlight.
-- **`Theme`**: opens the manual/day/night theme settings described below.
+- **`Themes`**: opens the manual/day/night theme settings described below.
 - **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways — with two or more activities, sideways swipes page between activity cards rather than opening commands; tap a card to open or start it). Shows `[ LIST ]` while Physical Button Nav is on.
 - **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the panel stays powered while the screen is off; takes effect from the next blank.
 - **`Font Size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
   - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
   - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume).
+- **`Snap to rows`**: `[ OFF ]` (default) or `[ ON ]`. With [Original](ORIGINAL_INTERFACE.md)'s footer and the Grid layout, a scroll comes to rest with three whole rows of tiles showing. Off, the grid scrolls freely like Original's list. Saved on the remote only.
 
 #### Day and night themes
 

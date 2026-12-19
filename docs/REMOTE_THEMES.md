@@ -45,14 +45,18 @@ The following improvements are proposed for future development.
 
 In PR #674, open **Settings → Display** on your touchscreen remote.
 
-- **Theme → Manual theme** — choose any installed theme.
-- **Theme → Auto switch** — automatically switch between a **Day theme** and
+- **Themes → Manual theme** — choose any installed theme.
+- **Themes → Auto switch** — automatically switch between a **Day theme** and
   **Night theme**. Set **Night Starts** and **Night Ends** using the remote's
   local time.
 - **Home Layout** — choose **Theme** for the theme's default, **List**, **Grid**
-  or **Carousel**. Themes with activity tile artwork display it in Grid layout.
+  or **Carousel**. Themes with activity tile artwork display it in Grid layout,
+  including with Original's footer navigation.
 - **Font Size** — choose **Normal**, **Large** or **X-Large** for the UI text.
-- **Theme → Icon priority** — choose **Synced** (default) or **Theme** to prefer
+- **Snap to rows** — with Original's footer and the Grid layout, makes scrolling
+  come to rest with three whole rows showing. Off by default, so the grid scrolls
+  freely like Original's list.
+- **Themes → Icon priority** — choose **Synced** (default) or **Theme** to prefer
   matching theme artwork. See [Icon priority](#icon-priority).
 
 For advanced customisation of theme package colours, artwork and fonts, see the
@@ -76,6 +80,13 @@ Classic uses Harmony-NG's built-in dark palette and stock Logitech icons. Colour
 multicoloured and white line icons respectively. Colourful is the default on a
 fresh install. Light uses a pale palette and bold dark icons. All four use List
 as their default home layout.
+
+Harmony-NG also includes [Original](ORIGINAL_INTERFACE.md), which adds a fixed
+footer, flat rows and a telephone keypad in the style of the stock remote. Its
+footer keeps your Home Layout: list rows and grid tiles scroll above it, and a
+day or night graphic theme keeps its tile artwork. Above the footer, grid tiles
+are slightly shorter so three whole rows fit. A theme can make the footer
+see-through to its wallpaper with `footer_opacity`.
 
 ## Graphic themes
 
@@ -110,7 +121,7 @@ theme's wallpaper, colours, and keyword icons on standard tiles.
 
 ## Icon priority
 
-Under **Settings → Display → Theme → Icon priority**, choose **Synced** (the
+Under **Settings → Display → Themes → Icon priority**, choose **Synced** (the
 default) to keep your synced custom activity and device icons. Choose **Theme**
 to use matching per-item artwork when a theme supplies it. A theme can also
 supply a replacement for the synced icon's filename. When the preferred artwork
@@ -122,11 +133,65 @@ both scheduled themes. Selecting a priority keeps your Home Layout selection.
 
 For theme assets and configuration, see [the renderer's theme authoring notes](../tools/remote_render/README.md#themes).
 
-## Capture a theme
+## Preview and capture screens
 
-Connect the touchscreen remote over USB Ethernet, select the theme, and open
-**Activities**. With the display awake and SSH configured, run this from the
-repository root using Python 3.13 or later.
+There are two ways to get screenshots of a theme:
+- **Render a preview** without touching the remote.
+- **Capture the live screen** from the remote itself.
+
+### Render a preview
+
+The [host renderer](../tools/remote_render/README.md) draws the remote's screens
+on a computer using the firmware's own drawing code, so a preview matches what
+the remote displays. It can render any installed theme, layout, font size and
+screen without changing the remote's settings. The previews in this guide were
+made this way.
+
+Build it once from the repository root. It needs only a C compiler.
+
+```sh
+R=build/tmp/remote-render/remote_render
+tools/remote_render/build.sh "$R"
+```
+
+The renderer reads the remote's files from a copy of its filesystem, called
+`ROOT`. That copy holds your synced activities and icons, the stock Logitech
+assets and the installed themes. With the remote connected over USB Ethernet,
+copy them once:
+
+```sh
+mkdir -p ROOT
+ssh root@192.168.2.1 '/data/busybox tar -c -C / data/remote_rf_config.json data/assets data/themes opt/luadraws/appscommon/asset' | tar -x -C ROOT
+```
+
+[Filesystem root](../tools/remote_render/README.md#filesystem-root) describes each
+path. You can also add a theme package under `ROOT/data/themes/` to preview it
+before installing it.
+
+Then render any screen:
+
+```sh
+"$R" render --root ROOT --theme dark --layout grid --view activities --scale 2 -o dark-activities.png
+"$R" render --root ROOT --theme dark --view commands --active ID --scale 2 -o dark-commands.png
+```
+
+Options:
+- `--theme` takes the theme's folder name.
+- `--layout` takes `list`, `grid` or `carousel`.
+- `--font-size` takes `normal`, `large` or `xlarge`.
+- `--active` takes an activity ID from `data/remote_rf_config.json`. It marks that
+  activity as running, which the commands and number pad views need.
+- `--scale 2` saves a 480 × 640 PNG.
+
+[Commands](../tools/remote_render/README.md#commands) lists every view and option.
+
+### Capture the live screen
+
+Capture the remote's actual display to check a theme on the hardware.
+
+Connect the touchscreen remote over USB Ethernet, select the theme, and open the
+screen you want. With the display awake and SSH configured, run this from the
+repository root using Python 3.13 or later:
 
 ```sh
 python tools/capture_remote_fb.py --scale 2 -o theme.png

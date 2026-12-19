@@ -71,7 +71,9 @@ Options: `-o DIR` / `--out DIR` (where the packages go, default `build/tmp/remot
 Custom theme packages can add `"grid_style": "textured"` to `theme.json`. The remote draws
 `grid/tile.png` over the current wallpaper or background in the activity grid, then composites
 `grid/tile_active_overlay.png`, if present, for the running activity. Both images may use PNG
-alpha. The native tile is 112 × 86 pixels. A missing base image falls back to the regular grid.
+alpha. The native tile is 112 × 86 pixels. Above [Original](../../docs/ORIGINAL_INTERFACE.md)'s
+footer the tiles are 112 × 82, so three whole rows fit, and the same images are scaled to that
+size. A missing base image falls back to the regular grid.
 
 | Optional field | Effect |
 |---|---|
@@ -80,6 +82,7 @@ alpha. The native tile is 112 × 86 pixels. A missing base image falls back to t
 | `grid_labels` | Maps activity IDs to display labels on the textured grid. |
 | `grid_uppercase` | Uppercases ASCII letters in grid labels. |
 | `grid_art_outline` | Draws a dark outline around grid artwork and labels. |
+| `footer_opacity` | 0–100, default 100. How solidly Original's footer is drawn in the theme's header colour. Below 100, the theme's wallpaper shows through the footer; scrolled content never does. Under a day/night schedule, the displayed theme's value applies. |
 | `large_text` and `fonts_large` | Selects views (`activities`, `activity`, `devices`, `device`, or `settings`) for a theme's alternate `main` and `title` fonts. Themes with this option use their base fonts on the other views. |
 
 Put per-ID artwork at `activities/<id>.png` or `devices/<id>.png` inside the theme. The

@@ -681,7 +681,7 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity > 0) ? g_selected_activity - 1 : count - 1;
-                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
+                if (home_scrolls_continuously()) list_scroll_reveal(get_monotonic_ms());
                 else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(-1);
@@ -715,7 +715,7 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity < count - 1) ? g_selected_activity + 1 : 0;
-                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
+                if (home_scrolls_continuously()) list_scroll_reveal(get_monotonic_ms());
                 else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(1);

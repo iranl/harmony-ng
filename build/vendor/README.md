@@ -54,7 +54,7 @@ https://busybox.net/downloads/, check the hash (`sha256sum -c`), replace the fil
 
 | | |
 |---|---|
-| Folder | `build/vendor/theme-sources/` (115 files, about 1 MB) |
+| Folder | `build/vendor/theme-sources/` (118 files, about 1 MB) |
 | Upstream | the URLs in `tools/remote_render/icon_sets.json`, all on https://cdn.jsdelivr.net/npm/ |
 | Packages | `@phosphor-icons/core@2.1.1` (regular, bold, duotone), `@tabler/icons@3.50.0` (outline), `simple-icons@16.36.0`, `inter-font@3.19.0` (Inter Medium and SemiBold TTF) |
 | Licences | Phosphor MIT, Tabler MIT, Simple Icons CC0-1.0 (the logos stay trademarks of their owners), Inter OFL-1.1: each package's licence file is in the folder |

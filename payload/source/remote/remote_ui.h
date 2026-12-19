@@ -16,6 +16,10 @@ extern "C" {
 #define ACT_GRID_COLS     2   /* the grid home layout: tiles per row */
 #define ACT_GRID_ROWS     3
 #define ACT_TILE_H        86
+/* Above Original's footer the grid's tiles are 4 px shorter, so three whole rows fill the space
+   between the header and the footer: 3 * 82 + 2 * 4 = 254 */
+#define ACT_FOOTER_TILE_H     82
+#define ACT_FOOTER_GRID_PITCH (ACT_FOOTER_TILE_H + ACT_CARD_GAP) /* one row and the gap below it */
 #define LIST_PAGE_SIZE    7   /* command and device rows per page */
 #define LIST_ROW_H        34
 #define LIST_ROW_GAP      5
@@ -45,6 +49,7 @@ void stock_label(int x,int y,int w,int h,const char *label,uint16_t color);
 bool stock_footer_tap(int x, int y);
 #define STOCK_FOOTER_Y 292
 #define STOCK_ROW_PITCH 72
+#define HOME_FOOTER_DOTS_H 12 /* the carousel's page dots, between its card and the footer */
 
 static inline bool footer_gesture_area(int x, int y) {
     return x >= FB_WIDTH / 3 && x < 2 * FB_WIDTH / 3 &&
@@ -84,6 +89,13 @@ bool home_layout_is_carousel(void);
 /* The home layout in use, after the user's choice and the theme's: HOME_LAYOUT_LIST, _GRID or _CAROUSEL */
 int home_layout(void);
 const char *home_layout_name(void);
+/* Footer navigation scrolls list rows and grid tiles continuously above the footer; the
+   carousel still pages sideways */
+bool home_scrolls_continuously(void);
+/* Activities in one row of the continuous home: two grid tiles, otherwise one */
+int home_row_items(void);
+/* The bottom of the home page's content, above the page dots and any footer */
+int home_page_bottom(void);
 /* Shows the running activity's page in the carousel */
 void home_select_running(void);
 int activity_page_size(void);

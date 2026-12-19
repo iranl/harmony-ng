@@ -11,6 +11,7 @@
 #include "remote/remote_state.h"
 #include "remote/remote_theme.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_ui_scroll.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../tools/remote_render/stb_image_write.h"
@@ -130,6 +131,19 @@ int main(void) {
     g_confirm_pending_idx = 0;
     render_frame();
     assert(pixel(x + 16, y + 1) == RGB_YELLOW); /* confirmation wins */
+
+    /* A day/night textured theme keeps its tiles under footer navigation, in the same place */
+    g_theme.footer_navigation = true;
+    list_scroll_to(0);
+    render_frame();
+    assert(home_scrolls_continuously() && pixel(x + 16, y + 1) == RGB_YELLOW);
+    g_confirm_pending_idx = -1;
+    render_frame();
+    assert(pixel(x + 16, y + 1) == 0xf800 && pixel(x + w / 2, y + h / 2) == centre);
+    assert(pixel(4, STOCK_FOOTER_Y + 1) == g_theme.pal.header);
+    assert(home_activity_at(x + w / 2, y + h / 2) == 0);
+    g_theme.footer_navigation = false;
+    g_confirm_pending_idx = 0;
 
     /* Per-item artwork and filename overrides both compete with synced uploads. */
     snprintf(path, sizeof(path), "%s/data/assets", root);

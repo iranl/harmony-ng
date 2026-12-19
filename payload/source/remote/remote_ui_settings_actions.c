@@ -193,6 +193,10 @@ void execute_settings_action(int idx) {
                 pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
+            case 9:   /* applies to Original's footer grid from the next scroll */
+                g_snap_rows = !g_snap_rows;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;

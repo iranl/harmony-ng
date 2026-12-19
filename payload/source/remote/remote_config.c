@@ -1096,6 +1096,7 @@ void load_settings_conf(void) {
     g_home_key_activities = false;
     g_theme_auto = false;
     g_prefer_theme_icons = false;
+    g_snap_rows = false;
     snprintf(g_theme_day, sizeof(g_theme_day), "light");
     snprintf(g_theme_night, sizeof(g_theme_night), "dark");
     FILE *f = fopen(SETTINGS_CONFIG_FILE, "r");
@@ -1140,6 +1141,7 @@ void load_settings_conf(void) {
             }
             else if (strcmp(key, "theme_auto") == 0) g_theme_auto = (val == 1);
             else if (strcmp(key, "prefer_theme_icons") == 0) g_prefer_theme_icons = strcmp(sval, "1") == 0;
+            else if (strcmp(key, "snap_rows") == 0) g_snap_rows = strcmp(sval, "1") == 0;
             else if (strcmp(key, "theme_day") == 0 && strlen(sval) < sizeof(g_theme_day) && !strchr(sval, '/')) {
                 snprintf(g_theme_day, sizeof(g_theme_day), "%s", sval);
             }
@@ -1228,6 +1230,7 @@ void save_settings_conf(void) {
         "theme=%s\n"
         "theme_auto=%d\n"
         "prefer_theme_icons=%d\n"
+        "snap_rows=%d\n"
         "theme_day=%s\n"
         "theme_night=%s\n"
         "layout=%s\n"
@@ -1263,6 +1266,7 @@ void save_settings_conf(void) {
         g_theme_manual,
         g_theme_auto ? 1 : 0,
         g_prefer_theme_icons ? 1 : 0,
+        g_snap_rows ? 1 : 0,
         g_theme_day,
         g_theme_night,
         g_home_layout == HOME_LAYOUT_GRID ? "grid" : g_home_layout == HOME_LAYOUT_LIST ? "list"

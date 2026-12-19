@@ -68,6 +68,9 @@ typedef struct {
     bool footer_navigation;
     bool telephone_keypad;
     bool flat_rows;
+    /* Percent of the header colour Original's footer is drawn with over the wallpaper
+       (theme.json "footer_opacity", 0-100): 100 is solid; below it the wallpaper shows through */
+    uint8_t footer_opacity;
     char wallpaper[96];        /* remote path of the wallpaper; empty: Classic's; "none": pal.bg */
     uint8_t line_art[3];       /* RGB the dark pixels of stock line art are drawn in: near-white on
                                   dark themes, dark on light ones (theme.json "line_art") */

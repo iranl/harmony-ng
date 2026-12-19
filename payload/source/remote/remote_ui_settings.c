@@ -15,7 +15,7 @@ int get_settings_sub_count(void) {
     switch (g_settings_subview) {
         case SETTINGS_VIEW_CATEGORIES: return 6;
         case SETTINGS_VIEW_ACTIVITIES: return 5;
-        case SETTINGS_VIEW_DISPLAY:    return 9;
+        case SETTINGS_VIEW_DISPLAY:    return 10;
         case SETTINGS_VIEW_THEME_SCHEDULE: return 7;
         case SETTINGS_VIEW_TOUCH:      return 6;
         case SETTINGS_VIEW_POWER:      return 6;
@@ -472,21 +472,28 @@ void render_settings_screen(void) {
             break;
         }
         case SETTINGS_VIEW_DISPLAY: {
-            const char *labels[9] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), tr(STR_DISPLAY_THEME), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_FONT_SIZE) };
+            const char *labels[10] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), tr(STR_DISPLAY_THEME), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_FONT_SIZE), tr(STR_SNAP_ROWS) };
             const char *const layouts[HOME_LAYOUT_COUNT] = { tr(STR_DETAIL_THEME), tr(STR_DETAIL_LIST), tr(STR_DETAIL_GRID), tr(STR_DETAIL_CAROUSEL) };
             const char *font_val = (g_font_size == RF_FONT_LARGE) ? tr(STR_FONT_LARGE)
                                  : (g_font_size == RF_FONT_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
-            char values[9][32];
+            char values[10][32];
             snprintf(values[0], sizeof(values[0]), tr(STR_DETAIL_FORMAT_LVL_D), g_brightness_val);
             snprintf(values[1], sizeof(values[1]), tr(STR_DETAIL_FORMAT_DS), g_timeout_seconds);
             snprintf(values[2], sizeof(values[2]), "[ %s ]", g_btn_backlight_mode == 0 ? tr(STR_DETAIL_OFF) : (g_btn_backlight_mode == 1 ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_NIGHT)));
             snprintf(values[3], sizeof(values[3]), "[ %02d:00 ]", g_night_start_hour);
             snprintf(values[4], sizeof(values[4]), "[ %02d:00 ]", g_night_end_hour);
-            snprintf(values[5], sizeof(values[5]), "[ %s ]", g_theme.label);
+            {   /* The theme in use, shortened so the word Themes always shows whole */
+                int room = FB_WIDTH - 18 - 38 - fb_text_width_aa(labels[5], &g_font_main) - 6
+                         - fb_text_width_aa("[  ]", &g_font_main) - 2;
+                char name[32];
+                snprintf(values[5], sizeof(values[5]), "[ %s ]",
+                         fb_fit_text_aa(name, sizeof(name), g_theme.label, &g_font_main, room));
+            }
             snprintf(values[6], sizeof(values[6]), "[ %s ]", g_physical_nav_enabled ? tr(STR_DETAIL_LIST) : layouts[g_home_layout]);
             snprintf(values[7], sizeof(values[7]), "[ %s ]", g_clean_wake ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[8], sizeof(values[8]), "[ %s ]", font_val);
-            uint16_t cols[9] = {
+            snprintf(values[9], sizeof(values[9]), "[ %s ]", g_snap_rows ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
+            uint16_t cols[10] = {
                 RGB_TEAL,
                 RGB_TEAL,
                 g_btn_backlight_mode == 0 ? RGB_RED : (g_btn_backlight_mode == 1 ? RGB_GREEN : RGB_YELLOW),
@@ -495,9 +502,10 @@ void render_settings_screen(void) {
                 RGB_TEAL,
                 RGB_TEAL,
                 g_clean_wake ? RGB_GREEN : RGB_TEAL,
-                RGB_TEAL
+                RGB_TEAL,
+                g_snap_rows ? RGB_GREEN : RGB_TEAL
             };
-            const char *icons[9] = {
+            const char *icons[10] = {
                 "/opt/luadraws/appscommon/asset/hue/brightness.png",
                 "/opt/luadraws/appscommon/asset/commands/145.png",
                 "/opt/luadraws/appscommon/asset/juniperHomeAutomation/lamp_on.png",
@@ -506,9 +514,10 @@ void render_settings_screen(void) {
                 "/opt/luadraws/appscommon/asset/hue/color.png",
                 "/opt/luadraws/appscommon/asset/footer/menu.png",
                 "/opt/luadraws/appscommon/asset/battery/level100.png",
-                "/opt/luadraws/appscommon/asset/footer/settings.png"
+                "/opt/luadraws/appscommon/asset/footer/settings.png",
+                "/opt/luadraws/appscommon/asset/footer/menu.png"
             };
-            render_settings_items(tr(STR_CAT_DISPLAY), 9, labels, values, cols, icons, g_selected_sub_item);
+            render_settings_items(tr(STR_CAT_DISPLAY), 10, labels, values, cols, icons, g_selected_sub_item);
             break;
         }
         case SETTINGS_VIEW_TOUCH: {

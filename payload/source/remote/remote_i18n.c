@@ -169,7 +169,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_NIGHT_END */
     { "Night Ends", "Nacht endet", "Fin nuit", "Nacht eindigt", "Fin noche", "Fine notte", "סיום הלילה" },
     /* STR_DISPLAY_THEME */
-    { "Theme", "Design", "Theme", "Thema", "Tema", "Tema", "ערכת נושא" },
+    { "Themes", "Designs", "Themes", "Thema's", "Temas", "Temi", "ערכות נושא" },
     /* STR_HOME_LAYOUT */
     { "Home Layout", "Startseite", "Accueil", "Startscherm", "Inicio", "Home", "פריסת הבית" },
     /* STR_CLEAN_WAKE */
@@ -497,6 +497,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
 
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
+    /* STR_SNAP_ROWS */
+    { "Snap to rows", "An Zeilen ausrichten", "Aligner sur lignes", "Uitlijnen op rijen", "Ajustar a filas", "Allinea alle righe", "הצמדה לשורות" },
 
 };
 

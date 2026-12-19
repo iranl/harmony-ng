@@ -299,6 +299,7 @@ typedef enum {
     STR_NO_GESTURES,
 
     STR_ORIGINAL_GESTURE_PAGE,
+    STR_SNAP_ROWS,
 
     STR_COUNT
 } remote_str_id_t;

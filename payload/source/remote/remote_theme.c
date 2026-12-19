@@ -308,6 +308,10 @@ void theme_load(const char *name) {
     g_theme.telephone_keypad = cJSON_IsString(pad) && !strcmp(pad->valuestring, "telephone");
     const cJSON *nav = cJSON_GetObjectItemCaseSensitive(root, "navigation");
     g_theme.footer_navigation = cJSON_IsString(nav) && !strcmp(nav->valuestring, "footer");
+    const cJSON *footer_opacity = cJSON_GetObjectItemCaseSensitive(root, "footer_opacity");
+    g_theme.footer_opacity = 100;
+    if (cJSON_IsNumber(footer_opacity) && footer_opacity->valuedouble >= 0 && footer_opacity->valuedouble <= 100)
+        g_theme.footer_opacity = (uint8_t)footer_opacity->valuedouble;
     const cJSON *layout = cJSON_GetObjectItem(root, "layout");
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "grid") == 0) g_theme.layout = THEME_LAYOUT_GRID;
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "carousel") == 0) g_theme.layout = THEME_LAYOUT_CAROUSEL;

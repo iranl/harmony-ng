@@ -19,6 +19,7 @@ b61683707f518cb825c158e3ea703887e6a787e40fa79f3cbdae1c7409a95287  cdn.jsdelivr.n
 a7c2585ba405cda2f7d20620244bb68955b93928f671f853a82451458c72b10c  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/bold/moon-bold.svg
 7e66ceb986063292c6477a56d693fce015347e02b5159207303657c872d8b373  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/bold/moon-stars-bold.svg
 9b46fd28e1d67ed654730c11c1c928366d581eaa337dea44ba33c0a97eb21620  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/bold/music-notes-bold.svg
+49acd5a889f61caf0405e04a0e01947654fa8f8ea2f14112b7215e31e487c37c  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/bold/paint-brush-bold.svg
 75e426fd01c5feeb1e3067908cc9f81b7d1fa09b201236706d6f03783cf1d5f1  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/bold/plugs-connected-bold.svg
 7abd3ef7de1a44aab43d98b395013ae91058a969bb6ced2a31642815ffa571b2  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/bold/power-bold.svg
 866b18a15bea1c31bc6873402038a019b357c8e3bfac7580db896c3abc291527  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/bold/projector-screen-bold.svg
@@ -53,6 +54,7 @@ aab43bf156d9047ff4002359cecedc867c8e3fecd9d1475635ea4e7b8416267c  cdn.jsdelivr.n
 64c8f8b7ba1ad4ae1e892a34ba895744747d9bcd8daaf1d924051c69c4c64650  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/duotone/moon-duotone.svg
 05463280716f6ec28485c0ef4c25417f5d0f857ba635c3e011daabaa358f0984  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/duotone/moon-stars-duotone.svg
 3bef98ba3b52c89aa02fa9e77d76aae93cebe71f116afa1eb5df57ff21d17d02  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/duotone/music-notes-duotone.svg
+0b51caafe4ae1a139e7da7bd4051f199fdf466ef9cc2ba6b1a30058eaf93285a  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/duotone/paint-brush-duotone.svg
 efd9719ae5dc8fac82db613a6dec9b03965893da7c5a70d200d527446ec0bd23  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/duotone/plugs-connected-duotone.svg
 663fcfcebf142cc92bf7e0d89bbb877349431dfa8761cbadbe12708d7d0c5406  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/duotone/power-duotone.svg
 30270680353a40aa0cf82467da17b58a8c032c73d9cd5d6dd01c88ba3e8f82c2  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/duotone/projector-screen-duotone.svg
@@ -87,6 +89,7 @@ b61e4d9685a1d74e579a7dbbe0d5222bdf8dcdcaf5b67825a17ff45363e4fadd  cdn.jsdelivr.n
 a87d9314c9313a719a3297985a9d8cd1c4aa4602490b9286d8caf5bec82c466d  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/regular/moon-stars.svg
 5c91f82aea4e7b53305bf29628caebc22a1198ba9fa46c62eef13fb8b3c3f21d  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/regular/moon.svg
 b991d76e24e781b864f9ad8b7aa14e516d4fd851871a979928917e20d492eca0  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/regular/music-notes.svg
+71f96a0b1a20e671a4af66d3b6bfaa41cf01778ad858193515d0268f07666972  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/regular/paint-brush.svg
 cca84487a9a3b1a3c413576efe1fc400f119cfff59bcc5fc336e5b3d8e1788ea  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/regular/plugs-connected.svg
 7c493f7a807a08a5fcaadd33493fd4ad66cb0aa752a822c71a5f5cf5fd665b53  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/regular/power.svg
 0707045545f3678cc69036e55a155909c91d7b5c5d9b665c74b86df603d90c8f  cdn.jsdelivr.net/npm/@phosphor-icons/core@2.1.1/assets/regular/projector-screen.svg
