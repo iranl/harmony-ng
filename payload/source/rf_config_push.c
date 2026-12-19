@@ -54,6 +54,16 @@ static bool send_as_custom_icon(const char *name) {
     return !rf_activity_icon_match(name) && custom_icon_registry_has_file(name);
 }
 
+/* Placeholder names carry no image of their own: let the remote draw its icon from icon_type
+   rather than overriding it with the stock default.png image (index 569). */
+static bool is_placeholder_activity_icon(const char *name) {
+    if (!name || !name[0]) return false;
+    const char *base = strrchr(name, '/');
+    base = base ? base + 1 : name;
+    return strcasecmp(base, "generic.png") == 0 || strcasecmp(base, "generic") == 0 ||
+           strcasecmp(base, "default.png") == 0 || strcasecmp(base, "default") == 0;
+}
+
 /* Queue the part of an activity (kind 0) or device (kind 1) name that did not fit in its
    list chunk, 22 bytes per frame, for remotes that report RF_CAP_LONG_NAMES */
 static void queue_name_tail(push_queue_t *q, uint8_t slot, uint8_t kind, int idx, const char *name, size_t sent) {
@@ -256,17 +266,20 @@ static void *config_push_once(void *arg) {
 
                                     uint16_t icon_id = 0;
                                     char custom_name[64] = {0};
+                                    bool icon_is_keyword = (icon_str && icon_str[0] &&
+                                                            (is_placeholder_activity_icon(icon_str) ||
+                                                             rf_activity_icon_from_icon(icon_str) != 0));
                                     if (icon_str && icon_str[0] && send_as_custom_icon(icon_str)) {
                                         icon_id = custom_icon_registry_get_id(icon_str);
                                         strncpy(custom_name, icon_str, sizeof(custom_name) - 1);
-                                    } else if (icon_str && icon_str[0]) {
+                                    } else if (icon_str && icon_str[0] && !icon_is_keyword) {
                                         icon_id = lookup_stock_icon_id(icon_str);
                                     }
                                     if (icon_id == 0 && j_name->valuestring && j_name->valuestring[0]) {
                                         if (send_as_custom_icon(j_name->valuestring)) {
                                             icon_id = custom_icon_registry_get_id(j_name->valuestring);
                                             strncpy(custom_name, j_name->valuestring, sizeof(custom_name) - 1);
-                                        } else {
+                                        } else if (!icon_is_keyword && rf_activity_icon_match(j_name->valuestring) == 0) {
                                             icon_id = lookup_stock_icon_id(j_name->valuestring);
                                         }
                                     }

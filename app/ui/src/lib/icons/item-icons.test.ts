@@ -102,6 +102,18 @@ describe('activityIconPaths', () => {
     expect(
       activityIconPaths({ icon: '0F40F257-68C8-4F24-9561-3CB3441DA395', name: 'Music' }),
     ).toEqual(paths(appleLogo));
+    expect(
+      activityIconPaths({
+        icon: '0F40F257-68C8-4F24-9561-3CB3441DA395_small.png',
+        name: 'Music',
+      }),
+    ).toEqual(paths(appleLogo));
+    expect(
+      activityIconPaths({
+        icon: '/assets/icons/3bf99e7b-9904-4afa-8d3d-7337cd8e9bfd_smallon.png',
+        name: 'Chromecast Audio',
+      }),
+    ).toEqual(paths(television));
     expect(activityIconPaths({ icon: 'generic.png', name: 'Play the console' })).toEqual(
       paths(gameController),
     );
