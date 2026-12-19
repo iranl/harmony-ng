@@ -29,8 +29,7 @@ const nn: InstallerCatalog = {
     none_found: 'Ingen Hub svara på nettverket ditt.',
     search_again: 'Søk igjen',
     address: 'Er ikkje huben på lista? IP-adressa hans',
-    address_hint:
-      'For ein hub på eit anna nettverk eller VLAN, som søket ikkje når.',
+    address_hint: 'For ein hub på eit anna nettverk eller VLAN, som søket ikkje når.',
     address_use: 'Bruk denne adressa',
     address_invalid: 'Skriv inn ei IP-adresse som 192.168.1.20, eller eit vertsnamn.',
     hub_ng: 'Harmony-NG · {address}',

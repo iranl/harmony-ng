@@ -29,8 +29,7 @@ const fr: InstallerCatalog = {
     none_found: 'Aucun Hub n’a répondu sur votre réseau.',
     search_again: 'Chercher à nouveau',
     address: 'Le Hub n’est pas dans la liste ? Son adresse IP',
-    address_hint:
-      'Pour un Hub sur un autre réseau ou VLAN, que la recherche n’atteint pas.',
+    address_hint: 'Pour un Hub sur un autre réseau ou VLAN, que la recherche n’atteint pas.',
     address_use: 'Utiliser cette adresse',
     address_invalid: 'Saisissez une adresse IP comme 192.168.1.20, ou un nom d’hôte.',
     hub_ng: 'Harmony-NG · {address}',

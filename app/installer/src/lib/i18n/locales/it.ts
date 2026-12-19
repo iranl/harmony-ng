@@ -29,8 +29,7 @@ const it: InstallerCatalog = {
     none_found: 'Nessun Hub ha risposto sulla tua rete.',
     search_again: 'Cerca di nuovo',
     address: 'L’Hub non è nell’elenco? Il suo indirizzo IP',
-    address_hint:
-      'Per un Hub su un’altra rete o VLAN, che la ricerca non raggiunge.',
+    address_hint: 'Per un Hub su un’altra rete o VLAN, che la ricerca non raggiunge.',
     address_use: 'Usa questo indirizzo',
     address_invalid: 'Inserisci un indirizzo IP come 192.168.1.20, o un nome host.',
     hub_ng: 'Harmony-NG · {address}',

@@ -29,8 +29,7 @@ const nl: InstallerCatalog = {
     none_found: 'Geen Hub heeft geantwoord op uw netwerk.',
     search_again: 'Opnieuw zoeken',
     address: 'Hub niet in de lijst? Het IP-adres',
-    address_hint:
-      'Voor een Hub op een ander netwerk of VLAN, dat de zoekopdracht niet bereikt.',
+    address_hint: 'Voor een Hub op een ander netwerk of VLAN, dat de zoekopdracht niet bereikt.',
     address_use: 'Dit adres gebruiken',
     address_invalid: 'Voer een IP-adres in zoals 192.168.1.20, of een hostnaam.',
     hub_ng: 'Harmony-NG · {address}',

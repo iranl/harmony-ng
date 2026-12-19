@@ -32,8 +32,7 @@ const en = {
     none_found: 'No Hub answered on your network.',
     search_again: 'Search again',
     address: 'Hub not in the list? Its IP address',
-    address_hint:
-      'For a Hub on another network or VLAN, which the search does not reach.',
+    address_hint: 'For a Hub on another network or VLAN, which the search does not reach.',
     address_use: 'Use this address',
     address_invalid: 'Enter an IP address such as 192.168.1.20, or a host name.',
     hub_ng: 'Harmony-NG · {address}',
