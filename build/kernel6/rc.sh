@@ -483,6 +483,27 @@ up "syslog, watchdog, crash records, zram"
 if [ "$skin" = 115 ]; then
     echo none > /tmp/harmony_usb_port_mode
     echo "rc.sh: Pro 2400 (skin 115): skipping USB gadget"
+    # The internal USB hub (GL850G) holds the IR port controller (STM32 "Moosehead", 046d:c12e),
+    # which switches the IR outputs on (ir_i2s.c). At boot the hub often fails to enumerate (seen
+    # at full speed, -EPROTO); a role cycle brings it up at 480 Mb/s (issue #827). In the
+    # background: the boot does not wait for it.
+    (
+        _pro_hub_up() { [ "$(cat /sys/bus/usb/devices/1-1/speed 2>/dev/null)" = 480 ]; }
+        _pro_wait() { _n=0; while ! _pro_hub_up && [ $_n -lt 10 ]; do sleep 1; _n=$((_n + 1)); done; _pro_hub_up; }
+        _try=0
+        while ! _pro_wait && [ $_try -lt 3 ]; do
+            _try=$((_try + 1))
+            echo "rc.sh: Pro 2400: internal USB hub not up, role cycle $_try"
+            echo gadget > $R 2>/dev/null
+            sleep 2
+            echo host > $R 2>/dev/null
+        done
+        if _pro_hub_up; then
+            echo "rc.sh: Pro 2400: internal USB hub up"
+        else
+            echo "rc.sh: Pro 2400: internal USB hub did not come up: no IR outputs"
+        fi
+    ) &
 elif [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && HUB_UTIL=$T/hub_util sh $K/usb_gadget.sh start; then
     :
 else
