@@ -1119,7 +1119,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
   when one was set. By kind of device:
   - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 7:
     bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2),
-    `pressMinRepeats` when set (3.2), and `repeats` in each command. A command has `port` (1 to 7) only when it has its own Emitter
+    `pressMinRepeats` when set and `repeatPerHold` when on (3.2), and `repeats` in each command. A command has `port` (1 to 7) only when it has its own Emitter
     Port, which a send uses instead of `controlPort`. `"commandPorts": 1` at the top marks a file
     whose command ports were set that way: in a file without it, every command's `port` is a copy
     of its device's port that no send used, and the Hub drops those once at load;
@@ -1240,6 +1240,22 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- `repeatPerHold` (infrared devices): `true` makes a held key step instead of stream. The press
+  goes out as usual; after it, a hold of the remote (its heartbeat while the key is down) sends
+  one step, the code's shortest press (its press at `pressMinRepeats` 0: the start frame, for a
+  code without one its repeat frame, for a Sony code three frames), and nothing goes out between
+  holds. A hold counts only once the transmitter has been quiet for at least the length of one
+  step since the last frame; a hold that comes sooner (while a frame is on air, or just after
+  it) is dropped, not kept for later, and still keeps the key held. So every step follows at
+  least a step's length of silence, whatever the remote's beat: a touch remote's holds every
+  300 ms step at each hold for a step of up to 150 ms; the 140 ms holds of a Companion or BLE
+  remote step at every other hold for a step of 70 to 140 ms, and the web UI's 180 ms holds for
+  one of 90 to 180 ms (most codes' frames are 100 to 140 ms). A receiver that takes a
+  frame after a gap as a new press (an AV receiver's volume) then moves one step per step sent
+  instead of running its own fast auto-repeat. A code with a toggle bit (RC5 "Toggle", Microsoft,
+  Thomson) flips it at every step, as at every press, and the next press of the device goes on
+  from the last step. A timed hold (`hold_secs`) still streams. `true`, `1` or `"true"` sets it;
+  `false` or any other value removes it; left out, the stored value is kept. Stored only when on.
 - `inputs` (every kind of device; design section 5 of `docs/ACTIVITY_FSM_DESIGN.md`): the
   device's inputs, a name and the command that selects it, as
   `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that

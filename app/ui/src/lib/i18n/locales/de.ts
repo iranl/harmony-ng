@@ -1917,6 +1917,9 @@ const de: Catalog = {
     hold_inter_key_hint: 'Zwischen zwei Sendungen desselben Befehls, etwa bei gehaltener Taste.',
     press_repeats: 'Rahmen nach dem ersten',
     press_repeats_hint: 'Wie viele Infrarotrahmen ein Druck zusätzlich sendet. Ohne Wert 3.',
+    repeat_per_hold: 'Einmal pro Halten schalten',
+    repeat_per_hold_detail:
+      'Eine gehaltene Taste sendet den Befehl bei jedem Takt der Fernbedienung erneut, mit einer Pause dazwischen, statt eines durchgehenden Signals. Für Lautstärke, die beim Halten zu schnell steigt.',
     less: 'Weniger',
     more: 'Mehr',
     state: 'Zustand',

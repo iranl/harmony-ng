@@ -1882,6 +1882,9 @@ const nb: Catalog = {
     hold_inter_key_hint: 'Mellom to sendinger av samme kommando, som når en tast holdes inne.',
     press_repeats: 'Rammer etter den første',
     press_repeats_hint: 'Hvor mange ekstra infrarøde rammer et trykk sender. 3 hvis ikke angitt.',
+    repeat_per_hold: 'Ett steg per hold',
+    repeat_per_hold_detail:
+      'En tast som holdes inne, sender kommandoen på nytt ved hvert slag fra fjernkontrollen, med en pause imellom, i stedet for et sammenhengende signal. For lydstyrke som stiger for fort når tasten holdes inne.',
     less: 'Mindre',
     more: 'Mer',
     state: 'Tilstand',

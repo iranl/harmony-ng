@@ -60,6 +60,9 @@ typedef struct ir_i2s_tx ir_i2s_tx_t;
  */
 int ir_i2s_part_encode(const uint8_t *blob, size_t blob_len, int part, ir_i2s_part_t **out);
 void ir_i2s_part_free(ir_i2s_part_t *p);
+/* How long a part takes on air in microseconds: its whole stream, trailing silence included, at
+ * its clock (the drain after it returns when that time is up); 0 for NULL */
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p);
 
 /**
  * Reusable TX session: holds the I2S lock, capture TX mark, and I2S_FREQ across

@@ -1378,6 +1378,12 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         if (press_min_repeats_value(cJSON_GetObjectItemCaseSensitive(src_d, "pressMinRepeats"), &pmr) == 1)
             cJSON_AddNumberToObject(cdev, "pressMinRepeats", pmr);
 
+        /* A held infrared key steps once per hold of the remote instead of streaming
+         * (hw_action.c): kept only when on */
+        cJSON *jrph = cJSON_GetObjectItemCaseSensitive(src_d, "repeatPerHold");
+        if (cJSON_IsTrue(jrph) || (cJSON_IsNumber(jrph) && jrph->valuedouble > 0))
+            cJSON_AddTrueToObject(cdev, "repeatPerHold");
+
         /* Left out of the web UIs' Devices tab only (not the remote) */
         cJSON *jhtab = cJSON_GetObjectItemCaseSensitive(src_d, "hideInDevicesTab");
         if (cJSON_IsTrue(jhtab) || (cJSON_IsNumber(jhtab) && jhtab->valuedouble > 0))

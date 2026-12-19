@@ -5,6 +5,7 @@
  *  - a device that is Bluetooth only by "transport": 32 stays Bluetooth over two passes
  *  - powerOnDelay, Delay steps, command port and repeats are kept in range
  *  - pressMinRepeats is kept (0..20, numeric text), dropped when not a count, never added
+ *  - repeatPerHold is kept when on, dropped when off, never added
  *  - an unknown Area/City timezone is reported as unknown (it ran as Central European time)
  *  - the infrared alternative of a plugin command (irKeyCode, irWhen) is kept when valid
  *
@@ -166,6 +167,18 @@ int main(void) {
     CHECK(cJSON_GetObjectItemCaseSensitive(dev_of(root, 0), "hideInDevicesTab") == NULL, "hideInDevicesTab absent not added");
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev_of(root, 1), "hideInDevicesTab")),
           "hideInDevicesTab kept apart from hideOnRemote");
+    cJSON_Delete(root);
+
+    printf("[-] repeatPerHold (a held IR key steps once per hold)\n");
+    root = cJSON_Parse("{\"devices\":[{\"id\":\"1\",\"name\":\"AVR\",\"repeatPerHold\":true},"
+                       "{\"id\":\"2\",\"name\":\"TV\",\"repeatPerHold\":false},"
+                       "{\"id\":\"3\",\"name\":\"Amp\",\"repeatPerHold\":1},"
+                       "{\"id\":\"4\",\"name\":\"BD\"}]}");
+    sanitize_devices_json(root);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev_of(root, 0), "repeatPerHold")), "true kept");
+    CHECK(cJSON_GetObjectItemCaseSensitive(dev_of(root, 1), "repeatPerHold") == NULL, "false not stored");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev_of(root, 2), "repeatPerHold")), "1 kept as true");
+    CHECK(cJSON_GetObjectItemCaseSensitive(dev_of(root, 3), "repeatPerHold") == NULL, "none added to a device without it");
     cJSON_Delete(root);
 
     printf("[-] timezones\n");

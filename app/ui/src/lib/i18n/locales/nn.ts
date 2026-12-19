@@ -1886,6 +1886,9 @@ const nn: Catalog = {
     press_repeats: 'Rammer etter den første',
     press_repeats_hint:
       'Kor mange ekstra infraraude rammer eit trykk sender. 3 viss ikkje oppgitt.',
+    repeat_per_hold: 'Eitt steg per hald',
+    repeat_per_hold_detail:
+      'Ein tast som blir halden inne, sender kommandoen på nytt ved kvart slag frå fjernkontrollen, med ein pause imellom, i staden for eit samanhengande signal. For lydstyrke som stig for fort når tasten blir halden inne.',
     less: 'Mindre',
     more: 'Meir',
     state: 'Tilstand',
