@@ -3052,6 +3052,7 @@ const nn: Catalog = {
     licences_failed: 'Kunne ikkje laste inn lisensane: {error}',
     support: 'Støtte',
     support_hint: 'Spørsmål og feilrapportar, på GitHub',
+    design_credit: 'Design basert på Melodious',
     legacy_ui: 'Gammalt nettgrensesnitt',
     legacy_ui_hint:
       'Det tidlegare grensesnittet til huben, halde på medan denne appen erstattar det',

@@ -3085,6 +3085,7 @@ const nl: Catalog = {
     licences_failed: 'De licenties konden niet worden geladen: {error}',
     support: 'Hulp',
     support_hint: 'Vragen en foutmeldingen, op GitHub',
+    design_credit: 'Ontwerp gebaseerd op Melodious',
     legacy_ui: 'Oude webinterface',
     legacy_ui_hint: 'De vorige interface van de Hub, bewaard zolang deze app hem vervangt',
   },
