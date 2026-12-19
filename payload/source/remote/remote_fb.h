@@ -27,6 +27,8 @@ void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const fo
 bool blit_png_file(int dst_x, int dst_y, int target_w, int target_h, const char *filepath);
 /* Optionally fits the visible content of a transparent image inside the requested box. */
 bool blit_png_logo(int x, int y, int w, int h, const char *path, bool fit, bool outline);
+/* Tint monochrome category art while preserving alpha; coloured artwork is unchanged. */
+bool blit_png_file_tinted(int x, int y, int w, int h, const char *path, uint16_t colour);
 void load_wallpaper_asset(void);
 void fb_invalidate_png_cache(const char *substr);
 /* PNG decodes and scalings since the last call, for the frame timing log */

@@ -484,6 +484,19 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Synced", "Synchron", "Synchronisees", "Gesynct", "Sincronizados", "Sincronizzate", "מסונכרנים" },
     /* STR_ICON_THEME */
     { "Theme", "Design", "Theme", "Thema", "Tema", "Tema", "ערכה" },
+    /* STR_ORIGINAL_MENU */
+    { "MENU", "MENUE", "MENU", "MENU", "MENU", "MENU", "תפריט" },
+    /* STR_EDIT_WEBUI */
+    { "Edit in WebUI", "In WebUI bearbeiten", "Modifier via WebUI", "Bewerken in WebUI", "Editar en WebUI", "Modifica in WebUI", "עריכה בממשק האינטרנט" },
+    /* STR_EDIT_WEBUI_NOTICE */
+    { "Edit activities in the hub WebUI", "Aktivitaeten in der Hub-WebUI bearbeiten", "Modifier les activites via WebUI", "Bewerk activiteiten in de hub-WebUI", "Editar actividades en la WebUI del hub", "Modifica attivita nella WebUI del hub", "עריכת פעילויות בממשק האינטרנט של הרכזת" },
+    /* STR_ORIGINAL_MENU_HINT */
+    { "Footer or hold Activities: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu", "תפריט: למטה או לחיצה ארוכה על פעילויות" },
+    /* STR_NO_GESTURES */
+    { "No gestures configured", "Keine Gesten konfiguriert", "Aucun geste configure", "Geen gebaren ingesteld", "Sin gestos configurados", "Nessun gesto configurato", "לא הוגדרו מחוות" },
+
+    /* STR_ORIGINAL_GESTURE_PAGE */
+    { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
 
 };
 

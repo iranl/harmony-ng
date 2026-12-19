@@ -370,6 +370,8 @@
     max-width: 440px;
     margin-inline: auto;
     border-radius: var(--radius-card);
+    /* The column it gets, against the text size: see the query at the end. */
+    container-type: inline-size;
   }
 
   .keypad:focus-visible {
@@ -427,7 +429,7 @@
     align-self: center;
     /* The ring takes what the height leaves: a phone shows the whole keypad without scrolling. */
     width: min(100%, 18rem, 34svh);
-    min-width: 12rem;
+    min-width: min(12rem, 100%);
     aspect-ratio: 1;
     overflow: hidden;
     border-radius: var(--radius-full);
@@ -498,5 +500,42 @@
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: var(--space-2);
+  }
+
+  /*
+   * Large text (a column narrower than 16 times the text size, where the lower row and a longer
+   * More keys label stop fitting: a 360 px phone's 328 px column past about 128 %, a 320 px
+   * phone's 288 px past 112 %): More keys takes a row of its own, the rockers share one above the
+   * keys between them, the split layout's shortcuts go two a row, and a label breaks between its
+   * words before it breaks inside one.
+   */
+  @container (max-width: 16rem) {
+    .more {
+      grid-column: 1 / -1;
+      overflow-wrap: break-word;
+    }
+
+    .lower,
+    .fixed-shortcuts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .fixed-shortcuts {
+      grid-auto-flow: row;
+    }
+
+    .middle {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+
+    /* Keyboard focus as the screen reads: VOL, CH, then the keys between them. */
+    .lower {
+      reading-flow: grid-rows;
+    }
+
+    .overline {
+      overflow-wrap: break-word;
+    }
   }
 </style>

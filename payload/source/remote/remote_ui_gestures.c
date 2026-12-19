@@ -99,12 +99,14 @@ int gestures_direction(int dx, int dy) {
 }
 
 bool gestures_pull_handle_at(int x, int y) {
+    if (g_theme.footer_navigation)
+        return g_current_view == VIEW_DEVICES && gestures_available() && footer_gesture_area(x, y);
     return g_current_view == VIEW_DEVICES && gestures_available() &&
            y >= FB_HEIGHT - GESTURE_PULL_H && y < FB_HEIGHT && abs(x - FB_WIDTH / 2) <= GESTURE_PULL_W / 2;
 }
 
 int activity_screen_bottom(void) {
-    return gestures_available() ? FB_HEIGHT - GESTURE_PULL_H : FB_HEIGHT;
+    return g_theme.footer_navigation ? STOCK_FOOTER_Y : (gestures_available() ? FB_HEIGHT - GESTURE_PULL_H : FB_HEIGHT);
 }
 
 /* Overlays and states in which the screen takes no touch: the other handlers deal with them */

@@ -41,6 +41,13 @@ function setup(
 
 const posts = (http: ReturnType<typeof setup>['http']) => http.post.mock.calls;
 
+/** A row of the status list as read aloud: its title, then what it says. */
+const row = (title: string) =>
+  within(screen.getByRole('list', { name: 'Status' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent?.replace(/\s+/g, ' ').trim())
+    .find((text) => text?.startsWith(title));
+
 describe('BluetoothScreen', () => {
   it('shows the stack, the connected host, the keyboard link and the Bluetooth remote', async () => {
     setup();
@@ -54,6 +61,41 @@ describe('BluetoothScreen', () => {
       '#/settings/remotes/b25',
     );
     expect(screen.queryByText(/Bluetooth is not running/)).toBeNull();
+  });
+
+  it('shows the keyboard link and the Bluetooth remote as the Hub pushes them', async () => {
+    const { push } = setup();
+    await waitFor(() => expect(row('Keyboard link')).toBe('Keyboard link Connected'));
+    expect(row('Bluetooth remote')).toBe('Bluetooth remote 11:22:33:44:55:66 Connected');
+
+    push({
+      host: { connected: false, addr: '', name: '', pairing: true },
+      remote: { connected: false, addr: '' },
+    });
+    expect(row('Keyboard link')).toBe('Keyboard link Pairing');
+    expect(row('Bluetooth remote')).toBe('Bluetooth remote Homatics B25 Not connected');
+  });
+
+  it('reads the state again on Refresh, and says when that fails', async () => {
+    const { http, snackbar } = setup();
+    const status = screen.getByRole('list', { name: 'Status' });
+    await waitFor(() => expect(status).toHaveTextContent('Media Player'));
+    http.get.mockResolvedValueOnce({
+      ...btStatusFixture,
+      host: { connected: false, addr: '', name: '', pairing: false },
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(status).not.toHaveTextContent('Media Player'));
+    expect(row('Keyboard link')).toBe('Keyboard link Not connected');
+
+    http.get.mockRejectedValueOnce(new Error('Cannot reach the Hub'));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith('Bluetooth: Cannot reach the Hub', {
+        duration: 8000,
+      }),
+    );
   });
 
   it('says when Bluetooth does not run and offers no pairing', async () => {
@@ -268,5 +310,68 @@ describe('BluetoothScreen', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(log).not.toHaveTextContent('Pairing mode on');
+  });
+
+  describe('a pushed status while something is typed or chosen (UI_INVENTORY 19.04)', () => {
+    const waiting = {
+      pin: { state: 'waiting', addr: 'AA:BB:CC:DD:EE:02', name: 'PS3', reason: null },
+    } as const;
+
+    it('keeps the code being typed, and its focus, while the request still waits', async () => {
+      const { push } = setup();
+      await screen.findByText('Television');
+      push(waiting);
+      const code = within(screen.getByRole('dialog', { name: 'Pairing code' })).getByLabelText(
+        'Code',
+      );
+      await userEvent.type(code, '84');
+
+      push({ ...waiting, host: { connected: false, addr: '', name: '', pairing: false } });
+      push(waiting);
+
+      expect(code).toHaveValue('84');
+      expect(code).toHaveFocus();
+    });
+
+    it('keeps the pairing name being typed, and its focus', async () => {
+      const { push } = setup();
+      await screen.findByText('Television');
+      const name = screen.getByRole('textbox', { name: 'Name the host sees' });
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Den');
+
+      push({ hosts: [] });
+
+      expect(name).toHaveValue('Den');
+      expect(name).toHaveFocus();
+    });
+
+    it('keeps the pages chosen for a host that is not connected, until the Hub changes them', async () => {
+      const { http, push } = setup();
+      const television = await screen.findByRole('list', { name: 'Television' });
+      const unpaired = { ...btStatusFixture.hosts[0]!, paired_pages: undefined };
+      push({ hosts: [unpaired, btStatusFixture.hosts[1]!] });
+      const keyboard = within(television).getByRole('button', { name: 'Keyboard' });
+      await userEvent.click(keyboard);
+      expect(keyboard).toHaveAttribute('aria-pressed', 'true');
+
+      // A status that changes something else, and the host's pages as they were.
+      push({ hosts: [{ ...unpaired }, { ...btStatusFixture.hosts[1]!, connected: false }] });
+      expect(keyboard).toHaveAttribute('aria-pressed', 'true');
+      expect(keyboard).toHaveFocus();
+      await userEvent.click(within(television).getByRole('button', { name: 'Connect' }));
+      expect(posts(http).at(-1)).toEqual([
+        '/api/bt-connect',
+        { bdaddr: 'AA:BB:CC:DD:EE:01', pages: ['keyboard', 'media'] },
+      ]);
+
+      // The Hub stored other pages for the host: the chips show them.
+      push({ hosts: [{ ...unpaired, pages: ['mouse'] }] });
+      expect(keyboard).toHaveAttribute('aria-pressed', 'false');
+      expect(within(television).getByRole('button', { name: 'Mouse' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    });
   });
 });

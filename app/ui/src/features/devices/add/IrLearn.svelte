@@ -1,4 +1,7 @@
 <script lang="ts">
+  import SelectField from '../../../lib/components/SelectField.svelte';
+  import { irProtocol } from '../command-codes';
+  import { necHex, necHexKeycode } from './nec';
   import Button from '../../../lib/components/Button.svelte';
   import CodeBlock from '../../../lib/components/CodeBlock.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
@@ -15,7 +18,8 @@
   /**
    * Learns a command from its remote (UI_INVENTORY 7.4.01, legacy `#addModeLearn`): the Hub's
    * receiver records one press as raw timings, shown with its carrier, frames and length; the
-   * code is sent once to try it, and saved under a name.
+   * code is sent once to try it, and saved under a name. Automatic keeps the press as it was
+   * learned; the other formats store it as a Harmony keycode, an NEC value or edited timings.
    */
   interface Props {
     device: Device;
@@ -29,6 +33,26 @@
 
   let name = $state('');
   let learned = $state.raw<LearnedCode | null>(null);
+  let format = $state('auto');
+  let nec = $state('');
+  let compact = $state('');
+  let raw = $state('');
+  /** What Test and Save use: nothing until a press was learned (a typed code is the Paste tab's). */
+  const selected = $derived(
+    !learned
+      ? ''
+      : format === 'nec'
+        ? necHexKeycode(nec)
+        : format === 'keycode'
+          ? irProtocol(compact.trim()) === 'keycode'
+            ? compact.trim()
+            : ''
+          : format === 'raw'
+            ? irProtocol(raw.trim()) === 'raw'
+              ? raw.trim()
+              : ''
+            : learned.raw,
+  );
   let checked = $state(false);
   const request = new CreatorRequest();
   const router = getRouter();
@@ -43,6 +67,9 @@
     void request.run(async () => {
       const code = await learn();
       learned = code;
+      raw = code.raw;
+      nec = necHex(raw);
+      compact = necHexKeycode(nec);
       return t('command_add.learned', {
         count: code.frames ?? 1,
         ms: Math.round((code.duration_us ?? 0) / 1000),
@@ -53,8 +80,8 @@
 
   async function save(): Promise<void> {
     checked = true;
-    if (nameProblem || !learned) return;
-    const fields = { name: name.trim(), raw: learned.raw };
+    if (nameProblem || !selected) return;
+    const fields = { name: name.trim(), raw: selected };
     if (await request.run(() => add(fields))) {
       name = '';
       learned = null;
@@ -78,6 +105,39 @@
     bind:value={name}
   />
   {#if learned}
+    <SelectField
+      label={t('command_add.learn_format')}
+      bind:value={format}
+      options={[
+        { value: 'auto', label: t('command_add.learn_format_auto') },
+        { value: 'keycode', label: t('command_add.learn_format_keycode') },
+        { value: 'nec', label: t('command_add.learn_format_nec') },
+        { value: 'raw', label: t('command_add.learn_format_raw') },
+      ]}
+    />
+    {#if format === 'nec' || (format === 'auto' && nec)}
+      <TextField
+        label={t('command_add.learn_format_hex')}
+        code
+        bind:value={nec}
+        disabled={format === 'auto'}
+        placeholder="20DF10EF"
+      />
+    {/if}
+    {#if format === 'keycode' || (format === 'auto' && compact)}
+      <TextField
+        label={t('command_add.learn_format_compact')}
+        code
+        bind:value={compact}
+        disabled={format === 'auto'}
+      />
+    {/if}
+    {#if format === 'raw'}
+      <TextField label={t('command_add.learn_format_raw')} rows={3} code bind:value={raw} />
+    {/if}
+    {#if (format === 'nec' || format === 'keycode') && !necHex(learned.raw)}
+      <p class="note" role="status">{t('command_add.learn_format_not_nec')}</p>
+    {/if}
     <CodeBlock label={t('command_add.learn_code')} text={learned.raw} />
   {:else if checked}
     <p class="problem">{t('command_add.learn_first')}</p>
@@ -87,8 +147,8 @@
     <Button variant={learned ? 'outlined' : 'filled'} disabled={request.busy} onclick={listen}>
       {t(learned ? 'command_add.learn_again' : 'command_add.learn_start')}
     </Button>
-    {#if learned}
-      {@const code = learned.raw}
+    {#if selected}
+      {@const code = selected}
       <Button
         variant="outlined"
         disabled={request.busy}

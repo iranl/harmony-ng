@@ -666,6 +666,30 @@ def main():
                   [c["name"] for c in d.get("commands", [])] == ["Home"],
                   "http: null once nothing uses it: connection and password removed", (st, r, d.get("http")))
 
+            # a new device gets the sequences of its plugins' default commands, and their steps stay
+            # with their own plugin when another one has a command of that name
+            for pid in ("seq-a", "seq-b"):
+                pdir = os.path.join(hub.data_dir, "plugins", pid)
+                os.makedirs(pdir, exist_ok=True)
+                with open(os.path.join(pdir, "manifest.json"), "w") as f:
+                    json.dump({"id": pid, "name": pid, "version": "1.0.0", "entrypoint": "bin/drv",
+                               "device_definition": {"device_type": pid, "display_name": pid, "default_commands": [
+                                   {"name": "Check"},
+                                   {"name": "Wake " + pid, "transport": "macro", "macroSteps": [
+                                       {"type": "command", "command": "Check", "stopOnError": True},
+                                       {"type": "delay", "delay": 500}]}]}}, f)
+            st, r = hub.http_post("/api/device-save", {"id": "83", "name": "Two", "type": "Combined",
+                                                       "transports": ["plugin"], "plugin": "seq-a",
+                                                       "plugins": {"seq-a": {}, "seq-b": {}}, "commands": []})
+            cmds = stored_dev("83").get("commands", [])
+            for pid in ("seq-a", "seq-b"):
+                chk = next((c for c in cmds if c["name"] == "Check" and c.get("plugin") == pid), {})
+                steps = next((c for c in cmds if c["name"] == "Wake " + pid), {}).get("macroSteps")
+                check(st == 200 and chk.get("id") and steps == [
+                    {"type": "command", "commandId": chk["id"], "command": "Check", "transport": "plugin",
+                     "plugin": pid, "stopOnError": True}, {"type": "delay", "delay": 500}],
+                      "sequence of %s: steps tied to that plugin" % pid, (st, r, cmds))
+
             # a combined device stays combined, so a save with another type is refused (second
             # review, suggestion "Convert is one way" and the smaller point on plugin:<other id>)
             hub.http_post("/api/device-save", {"id": "82", "name": "TV Y", "type": "Combined", "transports": ["plugin", "ir"],

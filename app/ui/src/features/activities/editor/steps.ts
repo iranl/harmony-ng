@@ -46,3 +46,31 @@ export const STEP_TITLES: Record<
 export function wizardSteps(powerOff: boolean): StepId[] {
   return powerOff ? ['sequences', 'review'] : ['name', 'devices', 'inputs', 'buttons', 'review'];
 }
+
+export type SequenceId = 'start' | 'stop';
+
+/**
+ * The label and help of each stored sequence. Power Off's run at other times than an activity's
+ * (orch_build_steps() in payload/source/orchestrator_queue.c): its start sequence when everything
+ * turns off, its stop sequence when an activity starts from Power Off, before that activity's
+ * devices are turned on.
+ */
+export function sequenceTexts(
+  powerOff: boolean,
+): Record<SequenceId, { label: MessageKey; help: MessageKey }> {
+  return powerOff
+    ? {
+        start: {
+          label: 'activity_editor.power_off_enter_steps',
+          help: 'activity_editor.power_off_enter_help',
+        },
+        stop: {
+          label: 'activity_editor.power_off_leave_steps',
+          help: 'activity_editor.power_off_leave_help',
+        },
+      }
+    : {
+        start: { label: 'activity_editor.turn_on_steps', help: 'activity_editor.turn_on_help' },
+        stop: { label: 'activity_editor.turn_off_steps', help: 'activity_editor.turn_off_help' },
+      };
+}

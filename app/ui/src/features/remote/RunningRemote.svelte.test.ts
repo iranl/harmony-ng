@@ -1,3 +1,4 @@
+import { appHubHttp } from '../../lib/services/app-hub';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,7 @@ import {
   tv,
 } from '../../test/fixtures/remote';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
+import { holdNextCall } from '../../test/mock-hub-http';
 import { HOLD_BEAT_MS, REPEAT_DELAY_MS } from './key-press';
 import { activityDevices, bindKeys } from './keys';
 import { defaultOnScreenKeys } from './layout';
@@ -57,6 +59,7 @@ function setup({
     return post(path, body);
   });
   const inventory = new InventoryStore(harness.http as unknown as InventoryHttp, harness.hub);
+  const router = createRouter();
   render(RemoteScreen, {
     props: {
       control: harness.control,
@@ -66,13 +69,13 @@ function setup({
       http: harness.http as unknown as HubHttpClient,
     },
     // The on-screen buttons editor holds unsaved changes against leaving the page.
-    context: routerContext(createRouter()),
+    context: routerContext(router),
   });
   const sends = () =>
     harness.http.post.mock.calls
       .filter(([path]) => path === '/api/ir-send')
       .map(([, body]) => body as { command: string; action?: string });
-  return { ...harness, sends, user: userEvent.setup() };
+  return { ...harness, inventory, router, sends, user: userEvent.setup() };
 }
 
 describe('RunningRemote', () => {
@@ -559,8 +562,9 @@ describe('RunningRemote', () => {
   });
 
   describe('More keys', () => {
-    async function openMore() {
+    async function openMore(devices = remoteDevicesFixture) {
       const harness = setup({
+        devices,
         layouts: {
           ok: true,
           layouts: {
@@ -603,6 +607,74 @@ describe('RunningRemote', () => {
       ]);
     });
 
+    it('pins a command locally without sending it and restores it on reopening', async () => {
+      const { sheet, sends, user } = await openMore();
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      await user.click(button('All device commands'));
+      await user.click(button('Pin InputHdmi1'));
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        within(sheet).getByRole('list', { name: receiver.name }).querySelector('button'),
+      ).toHaveAccessibleName(/^InputHdmi1/);
+      await user.click(button('Pin InputHdmi1'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      expect(button('Pin InputHdmi1')).toHaveFocus();
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      expect(sends()).toEqual([]);
+    });
+
+    it('isolates identical commands on different devices', async () => {
+      const { sheet, user } = await openMore();
+      await user.click(within(sheet).getByRole('button', { name: 'All device commands' }));
+      const [first, second] = within(sheet).getAllByRole('button', { name: 'Pin DirectionUp' });
+      await user.click(first!);
+      expect(first).toHaveFocus();
+      expect(first).toHaveAttribute('aria-pressed', 'true');
+      expect(second).toHaveAttribute('aria-pressed', 'false');
+      await user.click(first!);
+    });
+
+    it('keeps a pin across a command rename when the ID stays the same', async () => {
+      const command = { id: 0, name: 'Before rename' };
+      const devices = remoteDevicesFixture.map((d) =>
+        d.id === receiver.id ? { ...d, commands: [...d.commands, command] } : d,
+      );
+      const { sheet, user, inventory } = await openMore(devices);
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      await user.click(button('All device commands'));
+      await user.click(button('Pin Before rename'));
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      command.name = 'After rename';
+      await inventory.load();
+      await user.click(button('All device commands'));
+      expect(button('Pin After rename')).toHaveAttribute('aria-pressed', 'true');
+      await user.click(button('Pin After rename'));
+    });
+
+    it('keeps pins separate across Hub origins', async () => {
+      const { sheet, user } = await openMore();
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      const original = appHubHttp.baseUrl;
+      await user.click(button('All device commands'));
+      await user.click(button('Pin InputHdmi1'));
+      try {
+        await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+        appHubHttp.setBaseUrl('http://192.0.2.7:8089');
+        await user.click(button('All device commands'));
+        expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      } finally {
+        appHubHttp.setBaseUrl(original);
+      }
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'true');
+      await user.click(button('Pin InputHdmi1'));
+    });
+
     it('searches every command of the devices, grouped by device', async () => {
       const { sheet, sends, user } = await openMore();
 
@@ -611,8 +683,26 @@ describe('RunningRemote', () => {
 
       expect(within(sheet).getByRole('status')).toHaveTextContent('1 command');
       const group = within(sheet).getByRole('list', { name: receiver.name });
-      await user.click(within(group).getByRole('button', { name: /InputHdmi1/ }));
+      await user.click(within(group).getByRole('button', { name: /^InputHdmi1/ }));
       expect(sends()).toEqual([{ deviceId: '3001', command: 'InputHdmi1', live: true }]);
+    });
+
+    it('keeps the search being typed while the activities and devices change on the Hub (UI_INVENTORY 19.04)', async () => {
+      const { sheet, http, push, user } = await openMore();
+      await user.click(within(sheet).getByRole('button', { name: 'All device commands' }));
+      const search = within(sheet).getByRole('searchbox', { name: 'Search commands' });
+      await user.type(search, 'hd');
+      const reads = http.get.mock.calls.length;
+
+      push({ configChanged: { type: 'config_changed', files: ['activities'], seq: 2, ts: 2 } });
+      push({ configRevisions: { devices: 1 } });
+      await vi.waitFor(() => expect(http.get.mock.calls.length).toBe(reads + 2));
+      await user.type(search, 'mi');
+
+      expect(screen.getByRole('dialog', { name: 'More keys' })).toBe(sheet);
+      expect(search).toHaveValue('hdmi');
+      expect(search).toHaveFocus();
+      expect(within(sheet).getByRole('status')).toHaveTextContent('1 command');
     });
 
     it('gives the focus back to the row that opened a page', async () => {
@@ -912,12 +1002,7 @@ describe('the on-screen buttons editor', () => {
     });
     expect(screen.getByRole('button', { name: 'Turn off' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeDisabled();
-    let answer: (value: unknown) => void = () => undefined;
-    const post = http.post.getMockImplementation()!;
-    http.post.mockImplementationOnce(async (path: string, body?: unknown) => {
-      await new Promise((done) => (answer = done));
-      return post(path, body);
-    });
+    const answer = holdNextCall(http.post);
 
     await user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
     await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
@@ -926,7 +1011,7 @@ describe('the on-screen buttons editor', () => {
     await vi.waitFor(() => expect(saved(http)).toHaveLength(1));
     await user.click(within(editor()).getByRole('button', { name: 'More for TV power' }));
     await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
-    answer(undefined);
+    answer();
 
     // Once it answers, the removal is still to save: Take the Hub's back is on again.
     const restore = within(editor()).getByRole('button', { name: 'Take the Hub’s back' });
@@ -936,6 +1021,31 @@ describe('the on-screen buttons editor', () => {
       layouts: { activity_1101: { grid: gridOf(toggle, tvPower) } },
     });
     expect(rows()).toEqual(['Lamp Lamp › Toggle']);
+  });
+
+  it('keeps Done off while the Hub saves, then closes without asking', async () => {
+    const { http, router, user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower, toggle) } },
+    });
+    const answer = holdNextCall(http.post);
+
+    await user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    await vi.waitFor(() => expect(saved(http)).toHaveLength(1));
+    // The changes are on their way: Done would offer to discard them.
+    const done = within(editor()).getByRole('button', { name: 'Done' });
+    expect(done).toBeDisabled();
+    // Leaving the page waits for the save.
+    expect(router.saving).toBe(true);
+
+    answer();
+    await vi.waitFor(() => expect(done).toBeEnabled());
+    expect(router.saving).toBe(false);
+    await user.click(done);
+    expect(screen.queryByRole('alertdialog', { name: 'Discard changes?' })).toBeNull();
+    expect(await findKeypad()).toBeInTheDocument();
   });
 
   it('asks before leaving unsaved changes, and offers no editing to the user role', async () => {

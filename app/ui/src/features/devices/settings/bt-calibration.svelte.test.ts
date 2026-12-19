@@ -28,6 +28,10 @@ describe('suggestedDelay', () => {
   it('rounds up the tenths shown, then adds a second', () => {
     expect([0, 40, 4040, 4300, 4960, 5000].map(suggestedDelay)).toEqual([1, 1, 5, 6, 6, 6]);
   });
+
+  it('never suggests more than the 60 s the field takes', () => {
+    expect([59049, 59500, CALIBRATION_TIMEOUT_MS].map(suggestedDelay)).toEqual([60, 60, 60]);
+  });
 });
 
 describe('BtCalibration', () => {

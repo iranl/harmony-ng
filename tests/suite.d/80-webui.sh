@@ -27,11 +27,19 @@ webui_node_test test_webui_legacy_fallback.mjs
 # Sleep timer next to Power Off: durations, time left, cancel, the sleep_timer event (issue #338)
 webui_node_test test_webui_sleep_timer.mjs
 webui_node_test test_webui_idle_activities.mjs
+# Legacy UI: the header links to the Hub's new app (/app/)
+webui_node_test test_webui_new_app_link.mjs
+# Neither web UI loads the Hub's root, which opens the new app (/app/)
+python3 "$SCRIPT_DIR/test_webui_root_links.py"
 webui_node_test test_frontend_b25.mjs
 webui_node_test test_webui_dead_routes.mjs
 # Every Hub path the two UIs call has a handler in payload/source
 python3 "$SCRIPT_DIR/test_webui_routes.py"
 webui_node_test test_webui_form_limits.mjs
+# The MQTT command preview shows the topic the Hub publishes on (#637)
+webui_node_test test_webui_mqtt_topic.mjs
+# Rows do not hide their input fields (#620)
+webui_node_test test_webui_row_fields.mjs
 # Renderer import versions and Android backup flags of both UIs (static checks)
 python3 "$SCRIPT_DIR/test_webui_packaging.py"
 webui_node_test test_webui_i18n.mjs

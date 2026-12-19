@@ -260,6 +260,78 @@ int main(void) {
     handle_screen_touch_tap(60, 150);
     CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1 && drain_rf(NULL, 0, bp, 8) == 0,
           "a right-to-left swipe on VIEW_FAVORITES opens the Device Browser with no RF command sent");
+    static const ui_view_t back[] = { VIEW_DEVICE_BROWSER, VIEW_FAVORITES, VIEW_NUMPAD, VIEW_DEVICES, VIEW_ACTIVITIES };
+    for (int key = 0; key < 2; key++) {
+        bool in_order = true;
+        g_touch_enabled = !key;
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+        for (size_t i = 0; i < sizeof(back) / sizeof(back[0]); i++) {
+            g_touch_down_x = 60;
+            g_touch_down_y = 150;
+            if (key) handle_navigation_key(158, 1); /* KEY_BACK */
+            else handle_screen_touch_tap(200, 150);
+            if (g_current_view != back[i]) in_order = false;
+        }
+        CHECK(in_order, key ? "Back goes from Settings to home one page at a time"
+                            : "left-to-right swipes go from Settings to home one page at a time");
+    }
+    g_touch_enabled = true;
+
+    /* Going back into the favourites and the pad records the activity they belong to, so a report of
+     * the same activity keeps them up */
+    memset(&g_rf_activities[1], 0, sizeof(g_rf_activities[1]));
+    snprintf(g_rf_activities[1].id, sizeof(g_rf_activities[1].id), "1002");
+    g_rf_activities[1].ui_flags = RF_ACT_FLAG_FAVORITES_ENABLED;
+    g_rf_activity_count = 2;
+    int saved_btns = g_rf_button_count;
+    add_fav("1002", "Two", 0, 0, 0, 1);
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "1002");
+    open_device_browser();
+    CHECK(!favorites_is_for("1002") && !numpad_is_for("1002"), "no page of activity 1002 shown yet");
+    CHECK(ui_go_back() && g_current_view == VIEW_FAVORITES && favorites_is_for("1002"),
+          "back into the favourites opens them for the running activity");
+    remote_follow_hub_activity("1002");
+    CHECK(g_current_view == VIEW_FAVORITES, "they stay up when the Hub reports the same activity");
+    g_rf_button_count = saved_btns; /* without favourites the pad is next */
+    open_device_browser();
+    CHECK(ui_go_back() && g_current_view == VIEW_NUMPAD && numpad_is_for("1002"),
+          "back into the pad opens it for the running activity");
+    remote_follow_hub_activity("1002");
+    CHECK(g_current_view == VIEW_NUMPAD, "it stays up when the Hub reports the same activity");
+    g_rf_activity_count = 1;
+
+    /* Powered off: Settings, Device Browser, activities, and no further */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    CHECK(ui_go_back() && g_current_view == VIEW_DEVICE_BROWSER && ui_go_back() &&
+          g_current_view == VIEW_ACTIVITIES && !ui_go_back() && g_current_view == VIEW_ACTIVITIES,
+          "powered off, back goes from Settings over the Device Browser to the activity list");
+
+    /* Without activities the Device Browser is the first page */
+    int saved_acts = g_activity_count;
+    g_activity_count = 0;
+    open_device_browser();
+    CHECK(!ui_go_back() && g_current_view == VIEW_DEVICE_BROWSER, "back does nothing on the first page");
+    g_activity_count = saved_acts;
+
+    /* A page the list does not have goes to the first one (unpaired: no Device Browser) */
+    bool saved_link = g_rf_link_connected;
+    int saved_pairing = g_pairing_state;
+    uint8_t saved_addr[sizeof(g_paired_hub_addr)];
+    memcpy(saved_addr, g_paired_hub_addr, sizeof(saved_addr));
+    g_rf_link_connected = false;
+    g_pairing_state = 0;
+    memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
+    CHECK(!is_remote_paired(), "unpaired");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = -1;
+    CHECK(ui_go_back() && g_current_view == VIEW_NOT_PAIRED, "a page missing from the list is no dead end");
+    memcpy(g_paired_hub_addr, saved_addr, sizeof(saved_addr));
+    g_pairing_state = saved_pairing;
+    g_rf_link_connected = saved_link;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "1001");
     g_rf_device_count = saved_dc;
     favorites_open();
 

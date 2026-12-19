@@ -19,7 +19,8 @@ import {
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf, tfHtml } from '../i18n.js';
 import { deviceInputs, inputsReadOnly, renderInputRows, readInputRows, followCommandRenames } from './device_inputs.js';
-import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
+import { mqttCommandTopic } from './mqtt_topic.js';
+import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginCombinedCommand, pluginPresetRequest, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
   initIconCache,
@@ -1066,6 +1067,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (pMqtt) pMqtt.style.display = 'block';
 
       this.updateMqttTopicPreview(dev);
+      this.refreshMqttTopicPreview();
     } else if (isIr) {
       if (pBtPresets) pBtPresets.style.display = 'none';
       if (pBtCustom) pBtCustom.style.display = 'none';
@@ -1124,21 +1126,12 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     cont.querySelectorAll('.btn-plug-preset-add').forEach(btn => {
       btn.addEventListener('click', async () => {
         const name = btn.getAttribute('data-name');
-        const keyCode = btn.getAttribute('data-code');
         btn.textContent = '...';
         btn.disabled = true;
         try {
           const cmdObj = defCmds.find(x => x.name === name);
-          // withCommandTransport: on a combined device, the plugin transport the studio shows
-          await this.client.postJson('/api/command-save', this.client.withCommandTransport({
-            deviceId: String(dev.id),
-            name,
-            raw: keyCode,
-            mode: 'plugin',
-            ...(Array.isArray(cmdObj?.range) ? { range: cmdObj.range } : {}),
-            ...(cmdObj?.irKeyCode ? { irKeyCode: cmdObj.irKeyCode } : {}),
-            ...(cmdObj?.irWhen ? { irWhen: cmdObj.irWhen } : {})
-          }));
+          await this.client.postJson('/api/command-save',
+            pluginPresetRequest(cmdObj, dev, pluginId, d => this.client.withCommandTransport(d)));
           await this.refreshData();
           const updatedDev = (this.inventory.devices || []).find(d => String(d.id) === String(dev.id));
           if (updatedDev) this.updateStudioDeviceView(updatedDev);
@@ -1250,18 +1243,21 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     });
   }
 
+  // The base topic is a setting of the Hub: read each time the MQTT panel opens
+  async refreshMqttTopicPreview() {
+    const st = await this.client.getMqttStatus().catch(() => null);
+    this.mqttBaseTopic = st?.reportedBaseTopic || null;
+    const devId = document.getElementById('manageDeviceSelect')?.value;
+    const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+    if (dev) this.updateMqttTopicPreview(dev);
+  }
+
   updateMqttTopicPreview(dev) {
     const previewEl = document.getElementById('mqttCmdTopicPreview');
     if (!previewEl) return;
     const cmdName = document.getElementById('mqttNewCmdName')?.value.trim() || '<command>';
-    const template = dev.mqttTopic || '{base_topic}/button/{device}/{command}';
-    const devSlug = (dev.name || 'device').toLowerCase().replace(/\s+/g, '_');
-    const preview = template
-      .replace('{base_topic}', 'harmony')
-      .replace('{device}', devSlug)
-      .replace('{device_id}', dev.id)
-      .replace('{command}', cmdName);
-    previewEl.textContent = preview;
+    // without the Hub's base topic the placeholder stays, not a topic that may be wrong
+    previewEl.textContent = mqttCommandTopic(dev, this.mqttBaseTopic || '{base_topic}', cmdName);
   }
 
   /* ---- HTTP(S) and TCP devices (payload/source/net_device.h) ---- */
@@ -1784,8 +1780,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
           payload.plugins[pid] = cfg;
           if (pid === plugs[0].pid) payload.config = cfg;
           for (const c of plug.device_definition?.default_commands || []) {
-            const kc = c.keyCode || `PLUGIN:${pid}:${c.name}`;
-            commands.push({ name: c.name, keyCode: kc, raw: kc, transport: 'plugin', plugin: pid, ...(Array.isArray(c.range) ? { range: c.range } : {}) });
+            commands.push(pluginCombinedCommand(c, pid));
           }
         }
       }
@@ -2134,7 +2129,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         ...(cmdObj.id ? { commandId: cmdObj.id } : {}),
         ...(cmdObj.transport ? { transport: cmdObj.transport } : {}),
         ...(plug ? { plugin: plug } : {}),
-        hold: Number(this._macroSteps[i].hold) || 0
+        hold: Number(this._macroSteps[i].hold) || 0,
+        ...(this._macroSteps[i].stopOnError ? { stopOnError: true } : {})
       };
     }));
     listEl.querySelectorAll('.btn-macro-up').forEach(b => b.addEventListener('click', () => {
@@ -2174,6 +2170,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (st.plugin) out.plugin = st.plugin;
       const h = Math.max(0, Math.min(10000, Number(st.hold) || 0));
       if (h > 0) out.hold = h;
+      if (st.stopOnError) out.stopOnError = true;
       return out;
     });
     return { devId, cmdId, oldName, name, commandClass, steps };

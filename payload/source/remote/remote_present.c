@@ -5,6 +5,7 @@
  * one 150 KB copy instead of one per page, and the shown page is never written to. */
 #include "remote_present.h"
 #include "remote_state.h"
+#include "remote_power.h"
 #include <linux/fb.h>
 #include <sys/ioctl.h>
 #include <stdio.h>
@@ -65,7 +66,7 @@ static void copy_to_every_page(const uint16_t *frame) {
     }
 }
 
-bool fb_present(const uint16_t *frame, bool wait_vsync) {
+static bool present_frame(const uint16_t *frame, bool wait_vsync) {
     if (s_pages < 2) {
         copy_to_every_page(frame);
         return false;
@@ -82,6 +83,12 @@ bool fb_present(const uint16_t *frame, bool wait_vsync) {
     }
     s_shown = next;
     return true;
+}
+
+bool fb_present(const uint16_t *frame, bool wait_vsync) {
+    bool flipped = present_frame(frame, wait_vsync);
+    backlight_frame_shown(); /* a wake's backlight stays dark until this first frame */
+    return flipped;
 }
 
 static FILE *s_timing_log = NULL;

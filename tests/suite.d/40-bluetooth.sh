@@ -38,3 +38,5 @@ python3 "$SCRIPT_DIR/test_ha_fixtures_bt.py"
 # roadmap 3.3: request ids, ACK/NACK replies, link events and HELLO resync in hub_daemon,
 # the REST "wait" answer, and an older hub_btstack (no HELLO) beside a new hub_daemon
 python3 "$SCRIPT_DIR/test_bt_ack.py"
+# saved Bluetooth scripts through hub_daemon: save checks, errors of every route, the three ways to stop one
+python3 "$SCRIPT_DIR/test_bt_script_hub.py"

@@ -4,6 +4,9 @@
  * hub_daemon instead of sent late, as a key from the RF remote (API.md 3.9); without the field it
  * waited in the send queue of an HTTP or TCP device and went out seconds later.
  *
+ * A Bluetooth device's key goes out from here only while its host is the current target; it was
+ * sent to the host used last. Its code decides what is sent, as in hub_daemon (#680).
+ *
  * hub_daemon is a listener on 127.0.0.1:DAEMON_PORT here that keeps every request body. */
 #define TEST_DIR "/tmp/hng_bt_remote_live_test"
 #define DAEMON_PORT 9689
@@ -79,6 +82,28 @@ static const char *find_body(const char *path, int nth) {
     return found;
 }
 
+/* Forgets the requests so far, once the posts still under way have arrived (each runs on its own
+ * thread): a late one counted as the next press's */
+static void reset_requests(void) {
+    for (int quiet = 0, last = -1; quiet < 30; quiet++) {
+        pthread_mutex_lock(&s_req_lock);
+        if (s_req_count != last) quiet = 0;
+        last = s_req_count;
+        pthread_mutex_unlock(&s_req_lock);
+        usleep(10000);
+    }
+    pthread_mutex_lock(&s_req_lock);
+    s_req_count = 0;
+    pthread_mutex_unlock(&s_req_lock);
+}
+
+/* The first POST to path, waited for up to 5 s */
+static const char *wait_body(const char *path) {
+    const char *b = NULL;
+    for (int i = 0; i < 500 && !(b = find_body(path, 0)); i++) usleep(10000);
+    return b;
+}
+
 static void wait_requests(int n) {
     for (int i = 0; i < 200; i++) {
         pthread_mutex_lock(&s_req_lock);
@@ -97,9 +122,21 @@ int main(void) {
      * both): the body must still be valid JSON with the name whole */
     fprintf(f, "{\"activities\":{\"-1\":{\"up\":{\"action\":\"device_cmd\",\"deviceId\":\"63\",\"command\":\"Down\"},"
                "\"down\":{\"action\":\"device_cmd\",\"deviceId\":\"64\",\"command\":\"Movie \\\"night\\\" \\\\ late\"},"
+               "\"b_name\":{\"action\":\"device_cmd\",\"deviceId\":\"70\",\"command\":\"Seek Backward\"},"
+               "\"b_hid\":{\"action\":\"device_cmd\",\"deviceId\":\"70\",\"command\":\"Go to Home\"},"
+               "\"b_stock\":{\"action\":\"device_cmd\",\"deviceId\":\"70\",\"command\":\"Play\"},"
+               "\"b_script\":{\"action\":\"device_cmd\",\"deviceId\":\"70\",\"command\":\"Mute\"},"
                "\"left\":{\"action\":\"device_cmd\",\"deviceId\":\"65\",\"command\":\"Input\",\"value\":\"HDMI 2\"}}}}\n");
     fclose(f);
     unlink(CURRENT_ACT_FILE);
+    f = fopen(DEVICES_FILE, "w");
+    if (!f) return 2;
+    fprintf(f, "{\"devices\":[{\"id\":\"70\",\"name\":\"Box\",\"type\":\"BT\",\"bdaddr\":\"00:11:22:33:44:01\",\"commands\":["
+               "{\"name\":\"Seek Backward\",\"keyCode\":\"comma\"},"
+               "{\"name\":\"Go to Home\",\"keyCode\":\"HID:0C:0223\"},"
+               "{\"name\":\"Play\",\"keyCode\":\"G:HID 16 Bit:()(0C0000CD)():1\"},"
+               "{\"name\":\"Mute\",\"keyCode\":\"BT:SCRIPT:KEY tab\"}]}]}\n");
+    fclose(f);
 
     s_listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
@@ -148,6 +185,63 @@ int main(void) {
     CHECK(cJSON_IsString(jv) && strcmp(jv->valuestring, "HDMI 2") == 0,
           "the binding's value goes with the command: %s", valued ? valued : "(none)");
     cJSON_Delete(jvb);
+
+    /* two connected hosts; the device's is the target: sent from here, by the code */
+    static const uint8_t box[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x01 }, tv[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x02 };
+    memcpy(g_hosts[0].addr, box, 6);
+    memcpy(g_hosts[1].addr, tv, 6);
+    g_hosts[0].connected = g_hosts[1].connected = true;
+    g_hosts[0].hid_cid = 0x41;
+    g_hosts[1].hid_cid = 0x42;
+    g_host_connected = true;
+    g_host_hid_cid = 0x41;
+    g_active_host_idx = 0;
+    static const struct { const char *btn; uint8_t kind, lo, hi; } keys[] = {
+        { "b_name", 0x01, 0x36, 0 }, { "b_hid", 0x02, 0x23, 0x02 }, { "b_stock", 0x02, 0xCD, 0x00 } };
+    for (int i = 0; i < 3; i++) {
+        s_reports[0] = s_reports[1] = 0;
+        dispatch_button_event(keys[i].btn, 1);
+        const uint8_t *r = s_last_report[0];
+        int hit = s_reports[0] == 1 && r[1] == keys[i].kind &&
+                  (keys[i].kind == 0x01 ? r[4] == keys[i].lo : (r[2] == keys[i].lo && r[3] == keys[i].hi));
+        CHECK(hit, "%s: its code goes to the device's host from here", keys[i].btn);
+        dispatch_button_event(keys[i].btn, 0);
+    }
+    usleep(300 * 1000);
+    CHECK(find_body("/api/ir-send", 4) == NULL, "none of them went to hub_daemon too");
+
+    /* "Auto" target: the first connected host is the current one */
+    g_active_host_idx = -1;
+    s_reports[0] = s_reports[1] = 0;
+    dispatch_button_event("b_hid", 3);
+    CHECK(s_reports[0] > 0 && s_reports[1] == 0, "without a target the connected host of the device gets its key from here");
+
+    /* the device is on the second connected host: its key must not go to the first */
+    memcpy(g_hosts[0].addr, tv, 6);
+    memcpy(g_hosts[1].addr, box, 6);
+    reset_requests();
+    s_reports[0] = s_reports[1] = 0;
+    dispatch_button_event("b_hid", 3);
+    const char *second = wait_body("/api/ir-send");
+    CHECK(second && strstr(second, "Go to Home") && s_reports[0] + s_reports[1] == 0,
+          "without a target the key of a device on the second host goes to hub_daemon: %s", second ? second : "(none)");
+    memcpy(g_hosts[0].addr, box, 6);
+    memcpy(g_hosts[1].addr, tv, 6);
+
+    /* a script runs in hub_daemon, also one with the name of a key */
+    g_active_host_idx = 0;
+    reset_requests();
+    s_reports[0] = s_reports[1] = 0;
+    dispatch_button_event("b_script", 1);
+    const char *script = wait_body("/api/ir-send");
+    CHECK(script && strstr(script, "Mute") && s_reports[0] + s_reports[1] == 0, "a script goes to hub_daemon: %s", script ? script : "(none)");
+
+    /* the other host is the target: hub_daemon sends the key, to the device's host */
+    g_active_host_idx = 1;
+    reset_requests();
+    dispatch_button_event("b_hid", 1);
+    const char *other = wait_body("/api/ir-send");
+    CHECK(other && strstr(other, "Go to Home") && s_reports[0] + s_reports[1] == 0, "a key of another host than the target goes to hub_daemon: %s", other ? other : "(none)");
 
     shutdown(s_listen_fd, SHUT_RDWR);
     close(s_listen_fd);

@@ -180,6 +180,18 @@ describe('binding-source', () => {
       '11': { Menu: amp },
       '-1': { Back: tv },
     });
+    // The copy leaves out the activity's own lists and grid switches: the Hub sends each entry's.
+    const favorites = map({
+      '10': {
+        Back: tv,
+        favorites: [{ label: 'Back', deviceId: '1', command: 'Back' }],
+        favoritesEnabled: true,
+        favorites_enabled: true,
+        favoritesIconOnly: true,
+        favorites_icon_only: true,
+      },
+    });
+    expect(withActivityKey(favorites, '11', 'Menu', amp).activities['-1']).toEqual({ Back: tv });
     // Two activities and no fallback: emptying one would make the other the fallback.
     const two = map({ '10': { Back: tv }, '11': { Menu: amp } });
     expect(withActivityKey(two, '11', 'Menu', null).activities).toEqual({

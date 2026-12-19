@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
+import { packCatalogs } from './scripts/pack-catalogs.ts';
 
 // The release the app is built from (the repository's VERSION), shown with the Hub's versions.
 const appVersion = readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim();
@@ -24,7 +25,7 @@ if (existsSync(servedAssets)) {
 // The Hub serves the build from an arbitrary path, so every asset URL is relative.
 export default defineConfig({
   base: './',
-  plugins: [svelte()],
+  plugins: [svelte(), packCatalogs()],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __REMOTE_RENDERER_VERSION__: JSON.stringify(rendererHash.digest('hex').slice(0, 12)),
@@ -36,6 +37,10 @@ export default defineConfig({
     // The licences of the packages in the bundle (Svelte, the Phosphor icons...), served next to
     // the app: their MIT licences ask for the notice to come with the copies.
     license: { fileName: 'licenses.txt' },
+    // One stylesheet for the whole app instead of one per lazy chunk (70 files on 16/12, most
+    // under 1 KiB): gzip does better on one file than on many small ones, and the Hub's update
+    // package holds each file in whole 4 KB pages of /tmp. The page loads it with index.html.
+    cssCodeSplit: false,
   },
   // Resolve Svelte's client runtime in tests instead of its server entry.
   resolve: {

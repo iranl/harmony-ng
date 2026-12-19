@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tabIcons } from '../../icons/tab-icons';
   import BottomBar, { type NavigationItem } from '../BottomBar.svelte';
+  import BrandMark from '../BrandMark.svelte';
   import Button from '../Button.svelte';
   import NavRail from '../NavRail.svelte';
   import TopBar, { type TopBarAction } from '../TopBar.svelte';
@@ -70,12 +71,7 @@
   </section>
 </div>
 
-{#snippet markIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <circle cx="12" cy="12" r="8" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-{/snippet}
+{#snippet markIcon()}<BrandMark />{/snippet}
 
 {#snippet powerIcon()}
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
