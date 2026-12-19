@@ -40,6 +40,45 @@
   /* The dot of the Harmony-NG mark (BrandMark), as in its light and dark brand images. */
   --mark-dot: #f2b036;
 
+  /* Equipment panel and SVG device art tokens (dark default). */
+  --equipment-bg-glow: #235373;
+  --equipment-bg-start: #172c42;
+  --equipment-bg-end: #081727;
+  --equipment-stripe: rgb(164 223 255 / 3%);
+  --equipment-ink: #ffffff;
+  --equipment-kicker: #90dafa;
+  --equipment-shadow: 0 5px 12px rgb(8 14 28 / 6%);
+  --equipment-key-bg: rgb(255 255 255 / 7%);
+  --equipment-key-border: rgb(170 203 225 / 24%);
+  --equipment-key-hover: rgb(255 255 255 / 15%);
+  --equipment-key-pressed-bg: #96dffb;
+  --equipment-key-pressed-ink: #082036;
+  --equipment-art-shadow: #000000;
+  --equipment-art-face-1: #526376;
+  --equipment-art-face-2: #293745;
+  --equipment-art-face-3: #15202c;
+  --equipment-art-face-4: #080f18;
+  --equipment-art-rim-1: #f3ffff;
+  --equipment-art-rim-2: #72869c;
+  --equipment-art-rim-3: #263548;
+  --equipment-art-rim-4: #8c9fb6;
+  --equipment-art-lens-1: #e7ffff;
+  --equipment-art-lens-2: #63e0ff;
+  --equipment-art-lens-3: #0576ac;
+  --equipment-art-lens-4: #332c6e;
+  --equipment-art-lens-5: #090f1a;
+  --equipment-art-chassis: #3f5164;
+  --equipment-art-recess: #060d15;
+  --equipment-art-slot: #172334;
+  --equipment-art-accent: #70eaff;
+  --equipment-art-accent-muted: #42839d;
+  --equipment-art-led: #79f7d9;
+  --equipment-art-detail: #657487;
+  --equipment-art-screen-hill: #4080a3;
+  --equipment-art-screen-sun: #ffe8bb;
+  --equipment-art-projector-top: #c4d3e0;
+  --equipment-art-glint: #ffffff;
+
   /* Fonts, section 4. No web font is loaded. */
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
@@ -121,6 +160,44 @@
   --scrim: rgb(15 23 42 / 32%);
   --mark-dot: #ed9e20;
 
+  --equipment-bg-glow: #d4e8f7;
+  --equipment-bg-start: #eef4fa;
+  --equipment-bg-end: #d8e4ef;
+  --equipment-stripe: rgb(15 23 42 / 3%);
+  --equipment-ink: #0f172a;
+  --equipment-kicker: #a14d00;
+  --equipment-shadow: 0 5px 12px rgb(15 23 42 / 8%);
+  --equipment-key-bg: rgb(255 255 255 / 72%);
+  --equipment-key-border: rgb(100 116 139 / 32%);
+  --equipment-key-hover: rgb(255 255 255 / 95%);
+  --equipment-key-pressed-bg: #fde6c2;
+  --equipment-key-pressed-ink: #6b3500;
+  --equipment-art-shadow: #334155;
+  --equipment-art-face-1: #64748b;
+  --equipment-art-face-2: #334155;
+  --equipment-art-face-3: #1e293b;
+  --equipment-art-face-4: #0f172a;
+  --equipment-art-rim-1: #f8fafc;
+  --equipment-art-rim-2: #94a3b8;
+  --equipment-art-rim-3: #475569;
+  --equipment-art-rim-4: #cbd5e1;
+  --equipment-art-lens-1: #e0f2fe;
+  --equipment-art-lens-2: #38bdf8;
+  --equipment-art-lens-3: #0369a1;
+  --equipment-art-lens-4: #312e81;
+  --equipment-art-lens-5: #0f172a;
+  --equipment-art-chassis: #475569;
+  --equipment-art-recess: #0f172a;
+  --equipment-art-slot: #1e293b;
+  --equipment-art-accent: #38bdf8;
+  --equipment-art-accent-muted: #0284c7;
+  --equipment-art-led: #10b981;
+  --equipment-art-detail: #64748b;
+  --equipment-art-screen-hill: #0284c7;
+  --equipment-art-screen-sun: #fde68a;
+  --equipment-art-projector-top: #cbd5e1;
+  --equipment-art-glint: #ffffff;
+
   --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 
   color-scheme: light;
@@ -156,6 +233,44 @@
     --on-inverse: #f1f5f9;
     --scrim: rgb(15 23 42 / 32%);
     --mark-dot: #ed9e20;
+
+    --equipment-bg-glow: #d4e8f7;
+    --equipment-bg-start: #eef4fa;
+    --equipment-bg-end: #d8e4ef;
+    --equipment-stripe: rgb(15 23 42 / 3%);
+    --equipment-ink: #0f172a;
+    --equipment-kicker: #a14d00;
+    --equipment-shadow: 0 5px 12px rgb(15 23 42 / 8%);
+    --equipment-key-bg: rgb(255 255 255 / 72%);
+    --equipment-key-border: rgb(100 116 139 / 32%);
+    --equipment-key-hover: rgb(255 255 255 / 95%);
+    --equipment-key-pressed-bg: #fde6c2;
+    --equipment-key-pressed-ink: #6b3500;
+    --equipment-art-shadow: #334155;
+    --equipment-art-face-1: #64748b;
+    --equipment-art-face-2: #334155;
+    --equipment-art-face-3: #1e293b;
+    --equipment-art-face-4: #0f172a;
+    --equipment-art-rim-1: #f8fafc;
+    --equipment-art-rim-2: #94a3b8;
+    --equipment-art-rim-3: #475569;
+    --equipment-art-rim-4: #cbd5e1;
+    --equipment-art-lens-1: #e0f2fe;
+    --equipment-art-lens-2: #38bdf8;
+    --equipment-art-lens-3: #0369a1;
+    --equipment-art-lens-4: #312e81;
+    --equipment-art-lens-5: #0f172a;
+    --equipment-art-chassis: #475569;
+    --equipment-art-recess: #0f172a;
+    --equipment-art-slot: #1e293b;
+    --equipment-art-accent: #38bdf8;
+    --equipment-art-accent-muted: #0284c7;
+    --equipment-art-led: #10b981;
+    --equipment-art-detail: #64748b;
+    --equipment-art-screen-hill: #0284c7;
+    --equipment-art-screen-sun: #fde68a;
+    --equipment-art-projector-top: #cbd5e1;
+    --equipment-art-glint: #ffffff;
 
     --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 
@@ -259,4 +374,10 @@ textarea {
   --on-primary-container: #c8f5ff;
   --running: #123a38;
   --live: #66efbd;
+  --equipment-bg-glow: #326887;
+  --equipment-bg-start: #1d3752;
+  --equipment-bg-end: #0d1c2b;
+  --equipment-kicker: #5ccfe6;
+  --equipment-key-pressed-bg: #10465a;
+  --equipment-key-pressed-ink: #c8f5ff;
 }

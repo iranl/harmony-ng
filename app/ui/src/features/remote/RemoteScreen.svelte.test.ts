@@ -106,7 +106,7 @@ describe('RemoteScreen', () => {
     // The devices line: the activity's devices by name, read from the inventory.
     expect(await within(card).findByText('TV')).toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: 'TV' })).toHaveAttribute('href', '#/devices/2001');
+    expect(screen.getByRole('link', { name: /^TV\b/ })).toHaveAttribute('href', '#/devices/2001');
     await user.click(card);
     expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
   });
@@ -132,7 +132,7 @@ describe('RemoteScreen', () => {
     expect(screen.getByRole('button', { name: /Watch TV/ })).toBeDisabled();
     // A device's page still opens: the list has its own name, and an icon in each row.
     const devices = within(screen.getByRole('list', { name: 'Devices' }));
-    const link = devices.getByRole('link', { name: 'TV' });
+    const link = devices.getByRole('link', { name: /^TV\b/ });
     expect(link).toHaveAttribute('href', '#/devices/2001');
     expect(link.querySelector('svg')).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Devices' })).toBeVisible();
@@ -153,7 +153,7 @@ describe('RemoteScreen', () => {
 
     expect(await screen.findByText('No activities yet.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Create an activity' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'TV' })).toHaveAttribute('href', '#/devices/2001');
+    expect(screen.getByRole('link', { name: /^TV\b/ })).toHaveAttribute('href', '#/devices/2001');
     expect(screen.queryByRole('link', { name: 'Projector' })).toBeNull();
   });
 
@@ -256,7 +256,10 @@ describe('RemoteScreen', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Loading…');
     answer(inventoryFixture.devices);
     expect(await screen.findByRole('heading', { name: 'Listen to Music' })).toBeInTheDocument();
-    expect(screen.getByText('Media Player')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Media Player' })).toHaveAttribute(
+      'href',
+      '#/devices/2002',
+    );
     expect(screen.getByRole('group', { name: 'Keypad' })).toBeInTheDocument();
   });
 
