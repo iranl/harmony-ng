@@ -1,9 +1,9 @@
-<div align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo_dark.png">
     <img src="docs/images/logo.png" alt="Harmony-NG logo" width="400">
   </picture>
-</div>
+</p>
 
 [![GitHub Release](https://img.shields.io/github/v/release/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
