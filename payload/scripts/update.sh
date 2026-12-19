@@ -53,15 +53,15 @@ else
   TOKEN_ARG="${3:-}"
 fi
 
-OTA_STABLE="https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
-OTA_BETA="https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
+OTA_STABLE="https://raw.githubusercontent.com/avias8/harmony-ng/ota4"
+OTA_BETA="https://raw.githubusercontent.com/avias8/harmony-ng/ota-beta"
 # The 64-bit time line ("v4-time64": uClibc-ng 1.0.59, payload/source/ota_source.h) has branches
 # of its own: a Hub whose hub_util refuses its manifests (4.0.0 and older) never sees it. Each v4
 # branch names the newest release of its time64 branch in VERSION_TIME64 (follow_time64).
 OTA_V4_STABLE="$OTA_STABLE"
 OTA_V4_BETA="$OTA_BETA"
-OTA_T64_STABLE="https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
-OTA_T64_BETA="https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta-time64"
+OTA_T64_STABLE="https://raw.githubusercontent.com/avias8/harmony-ng/ota4-time64"
+OTA_T64_BETA="https://raw.githubusercontent.com/avias8/harmony-ng/ota-beta-time64"
 # The platform of the running root file system (build/build_rootfs6.sh; in the squashfs, so no
 # file in the overlay can hide it). None: a root file system from before the marker, v4.
 ROM_PLATFORM=$(tr -d '\r\n ' 2>/dev/null < /rom/etc/harmony/platform)
@@ -88,7 +88,7 @@ if [ -x "$HUB_UTIL" ] && _och=$("$HUB_UTIL" ota-channel 2>/dev/null) && echo "$_
   if [ "$(echo "$_och" | sed -n 's/^dev=//p')" = 1 ]; then
     DEV_URL=$(echo "$_och" | sed -n 's/^url=//p')
     case "$DEV_URL" in
-      https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev/*)
+      https://raw.githubusercontent.com/avias8/harmony-ng/ota-dev/*)
         DEV_CHANNEL=1
         UPDATE_CHANNEL=$(echo "$_och" | sed -n 's/^channel=//p')
         [ "$(echo "$_och" | sed -n 's/^switch=//p')" = 1 ] && DEV_SWITCH=1 ;;
@@ -104,7 +104,7 @@ else
 fi
 [ "$UPDATE_CHANNEL" = beta ] && DEFAULT_OTA="$OTA_BETA"
 # The development builds' branch (one folder per build)
-OTA_DEV="https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev"
+OTA_DEV="https://raw.githubusercontent.com/avias8/harmony-ng/ota-dev"
 # A usable update source: http(s):// and URL characters only (it ends up in wget arguments).
 repo_ok() {
   case "$1" in
@@ -132,12 +132,13 @@ REPO="${REPO%/bin/mips}"
 REPO="${REPO%/}"
 [ -z "$REPO" ] && REPO="$DEFAULT_OTA"
 # the v3 releases' official source (a setting kept from before the migration): v4 is on ota4
-[ "$REPO" = "https://raw.githubusercontent.com/iranl/harmony-ng/ota" ] && REPO="$OTA_STABLE"
+[ "$REPO" = "https://raw.githubusercontent.com/avias8/harmony-ng/ota" ] && REPO="$OTA_STABLE"
 # The other platform's official branches mean this platform's: the web UI passes the v4 stable
 # URL (frontend update_source.js), the programs of a v4 Hub too (HARMONY_OTA_DEFAULT_URL), and
 # update_state.conf may hold a time64 branch that a check followed (follow_time64) while the
 # remote commands want this Hub's own release
 case "$REPO" in
+  https://raw.githubusercontent.com/iranl/harmony-ng/ota*) REPO="$OTA_STABLE" ;;
   "$OTA_V4_STABLE"|"$OTA_T64_STABLE") REPO="$OTA_STABLE" ;;
   "$OTA_V4_BETA"|"$OTA_T64_BETA") REPO="$OTA_BETA" ;;
 esac
@@ -216,6 +217,22 @@ fetch_once() {
 # the token. Anything else (VERSION files, the GitHub release list) is not: an unchecked server
 # could show any version and would get the token of a private source.
 download_retry() {
+  # Setup can deliver one pinned release over authenticated USB SSH. Stay
+  # offline even if a file is missing. Manifest and image checks below remain
+  # identical. Move large one-use files within tmpfs instead of copying them.
+  if [ -n "$HNG_SETUP_CACHE" ]; then
+    local item
+    case "$1" in "$HNG_SETUP_SOURCE"/*) ;; *) return 1 ;; esac
+    item=${1#"$HNG_SETUP_SOURCE"/}
+    item=${item%%\?*}
+    case "$item" in
+      VERSION|manifest.json|manifest.json.sig) cp "$HNG_SETUP_CACHE/$item" "$2" ;;
+      hub_ota.tar.gz|kernel6/harmony-hub-flash.uImage|kernel6/harmony-hub-rootfs.sqfs|kernel6/kbuild-id|kernel6/pkg/usb-storage.tar.gz|kernel6/pkg/usb-wifi.tar.gz)
+        mv "$HNG_SETUP_CACHE/$item" "$2" ;;
+      *) return 1 ;;
+    esac
+    return $?
+  fi
   local url="$1"
   local dst="$2"
   local timeout="${3:-12}"
@@ -503,6 +520,156 @@ flash_free_kb() {
   df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'
 }
 
+# The Hub's light while an update runs: red and green alternating rapidly (hub_led.h
+# HUB_LED_ALT_FAST, 10) so nobody unplugs the Hub. /tmp/hub_led_busy keeps command-ack blinks off
+# while the update owns the light. led_restore puts back the colour of the led_mode setting
+# (hub_led.h hub_led_mode_value) when the update stops without a restart. After a successful update
+# the restarted hub_daemon sets it (apply_hub_settings); a reboot clears it.
+HUB_LED_SYSFS=/sys/class/input/input0/led
+HUB_LED_BUSY=/tmp/hub_led_busy
+led_updating() {
+  touch "$HUB_LED_BUSY" 2>/dev/null || true
+  [ -w "$HUB_LED_SYSFS" ] && echo 10 > "$HUB_LED_SYSFS" 2>/dev/null
+  return 0
+}
+led_restore() {
+  rm -f "$HUB_LED_BUSY" 2>/dev/null || true
+  [ -w "$HUB_LED_SYSFS" ] || return 0
+  _lm=$(sed -n 's/.*"led_mode": *"\([^"]*\)".*/\1/p' /data/harmony/config/settings.json 2>/dev/null | awk 'NR == 1 { print tolower($0) }')
+  case "$_lm" in off|always_off) _lv=0 ;; red) _lv=1 ;; amber|orange) _lv=5 ;; *) _lv=4 ;; esac
+  echo "$_lv" > "$HUB_LED_SYSFS" 2>/dev/null
+  return 0
+}
+
+# Plugin programs that wait in RAM while an update installs (plugins_to_ram), when that is what
+# makes it fit on flash. Only a plugin's folder (/data/harmony/plugins/<id>: its program, replaced
+# by every install anyway) moves; its state (/data/harmony/plugin-data/<id>: pairings, keys) and
+# settings never do. PLUGIN_MARK, on flash, names each moved plugin and whether it ran ("<id> 1"),
+# so plugins_back puts it back after the install, after a failed one, and at the next run when a
+# run was killed. A Hub that restarted in between lost the RAM copy: the plugin is then reported to
+# install again from the catalog, which keeps its state (only uninstall removes plugin-data).
+PLUGIN_DIR=/data/harmony/plugins
+PLUGIN_RAM=/tmp/ota_plugins
+PLUGIN_MARK=/data/harmony/ota_plugins_moved
+PLUGIN_RAM_SPARE_KB=8192
+
+plugin_action() {
+  $WGET -q -T 10 -O /dev/null --header "Content-Type: application/json" \
+    --post-data "{\"id\":\"$1\",\"action\":\"$2\"}" "http://127.0.0.1:8089/api/plugins/action" 2>/dev/null
+}
+
+# plugin_runs ID: 0 when a process of plugin ID runs (hub_daemon gives each HARMONY_PLUGIN_ID)
+plugin_runs() {
+  for _pe in /proc/[0-9]*/environ; do
+    tr '\000' '\n' < "$_pe" 2>/dev/null | grep -qx "HARMONY_PLUGIN_ID=$1" && return 0
+  done
+  return 1
+}
+
+# ram_free_kb: the KB the system can still give (MemAvailable; MemFree plus Cached on a kernel
+# without it)
+ram_free_kb() {
+  awk '/^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 } /^Cached:/ { c = $2 }
+       END { if (a != "") print a; else print f + c }' /proc/meminfo 2>/dev/null
+}
+
+# plugins_to_ram NEED_KB: moves the largest plugin folders to RAM until they free NEED_KB on flash;
+# 0 when moved. Nothing moves when all of them would not free enough, when RAM cannot hold them
+# with PLUGIN_RAM_SPARE_KB to spare, or when one does not stop (its files stay in use). A failure
+# half way puts back what moved.
+plugins_to_ram() {
+  _pt_need=$1
+  case "$_pt_need" in ''|*[!0-9]*) return 1 ;; esac
+  [ -d "$PLUGIN_DIR" ] || return 1
+  _pt_sum=0
+  _pt_ids=""
+  for _pt_e in $(for _pt_d in "$PLUGIN_DIR"/*; do
+                   [ -d "$_pt_d" ] && [ ! -L "$_pt_d" ] || continue
+                   _pt_k=$(du -sk "$_pt_d" 2>/dev/null | awk '{ print $1 }')
+                   case "$_pt_k" in ''|*[!0-9]*) continue ;; esac
+                   echo "$_pt_k:${_pt_d##*/}"
+                 done | sort -rn); do
+    [ "$_pt_sum" -ge "$_pt_need" ] && break
+    _pt_sum=$((_pt_sum + ${_pt_e%%:*}))
+    _pt_ids="$_pt_ids ${_pt_e#*:}"
+  done
+  [ -n "$_pt_ids" ] && [ "$_pt_sum" -ge "$_pt_need" ] || return 1
+  _pt_ram=$(ram_free_kb)
+  case "$_pt_ram" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$_pt_ram" -ge $((_pt_sum + PLUGIN_RAM_SPARE_KB)) ] || return 1
+  mkdir -p "$PLUGIN_RAM" 2>/dev/null || return 1
+  for _pt_id in $_pt_ids; do
+    _pt_run=0
+    if plugin_runs "$_pt_id"; then
+      _pt_run=1
+      plugin_action "$_pt_id" stop
+      _pt_i=0
+      while plugin_runs "$_pt_id" && [ $_pt_i -lt 15 ]; do sleep 1; _pt_i=$((_pt_i + 1)); done
+      if plugin_runs "$_pt_id"; then
+        echo "[!] Plugin $_pt_id did not stop: it stays on flash."
+        plugin_action "$_pt_id" start
+        plugins_back
+        return 1
+      fi
+    fi
+    rm -rf "${PLUGIN_RAM:?}/$_pt_id" 2>/dev/null
+    if ! cp -a "$PLUGIN_DIR/$_pt_id" "$PLUGIN_RAM/$_pt_id" 2>/dev/null || \
+       ! echo "$_pt_id $_pt_run" >> "$PLUGIN_MARK" 2>/dev/null; then
+      rm -rf "${PLUGIN_RAM:?}/$_pt_id" 2>/dev/null
+      if [ "$_pt_run" = 1 ]; then
+        rm -f "/tmp/plugins/$_pt_id.stopped" 2>/dev/null
+        plugin_action "$_pt_id" start
+      fi
+      plugins_back
+      return 1
+    fi
+    rm -rf "${PLUGIN_DIR:?}/$_pt_id" 2>/dev/null
+    echo "[*] To make room on flash, the program of plugin $_pt_id waits in RAM during the update (its settings and pairings stay on flash)."
+  done
+  return 0
+}
+
+# plugins_back: puts the plugins PLUGIN_MARK names back from RAM and starts the ones that ran.
+# One that does not fit stays in RAM and named, for the next call or run; one whose RAM copy is
+# gone (the Hub restarted) is reported, its state kept. 1 while one waits in RAM.
+plugins_back() {
+  [ -f "$PLUGIN_MARK" ] || return 0
+  _pb_left=""
+  while read -r _pb_id _pb_run; do
+    case "$_pb_id" in ''|*/*|.*) continue ;; esac
+    if [ -d "$PLUGIN_DIR/$_pb_id" ]; then
+      :
+    elif [ -d "$PLUGIN_RAM/$_pb_id" ]; then
+      rm -rf "$PLUGIN_DIR/.$_pb_id.back" 2>/dev/null
+      if cp -a "$PLUGIN_RAM/$_pb_id" "$PLUGIN_DIR/.$_pb_id.back" 2>/dev/null && \
+         mv "$PLUGIN_DIR/.$_pb_id.back" "$PLUGIN_DIR/$_pb_id" 2>/dev/null; then
+        rm -rf "${PLUGIN_RAM:?}/$_pb_id" 2>/dev/null
+        echo "[+] Plugin $_pb_id is back on flash."
+      else
+        rm -rf "$PLUGIN_DIR/.$_pb_id.back" 2>/dev/null
+        echo "[!] Plugin $_pb_id could not go back on flash (full?): it waits in RAM until the next update run. Its settings and pairings are kept; installing it again from the plugin catalog also brings it back."
+        _pb_left="$_pb_left$_pb_id $_pb_run
+"
+        continue
+      fi
+    else
+      echo "[!] Plugin $_pb_id was not put back after an update that was cut (the Hub restarted). Its settings and pairings are kept: install it again from the plugin catalog."
+      continue
+    fi
+    if [ "$_pb_run" = 1 ]; then
+      rm -f "/tmp/plugins/$_pb_id.stopped" 2>/dev/null
+      plugin_action "$_pb_id" start
+    fi
+  done < "$PLUGIN_MARK"
+  if [ -n "$_pb_left" ]; then
+    printf '%s' "$_pb_left" > "$PLUGIN_MARK.new" 2>/dev/null && mv -f "$PLUGIN_MARK.new" "$PLUGIN_MARK" 2>/dev/null
+    return 1
+  fi
+  rm -f "$PLUGIN_MARK" 2>/dev/null
+  rmdir "$PLUGIN_RAM" 2>/dev/null
+  return 0
+}
+
 # prune_www: the web UI files no page loads (bundles of earlier versions: each install brings new
 # hashed names, and build/deploy_hub.py and earlier releases left the old ones). Kept: what
 # index.html names, and what the bundles it names name (their lazy chunks, the wasm). Not when
@@ -510,6 +677,8 @@ flash_free_kb() {
 prune_www() {
   _pw=/cache/www/assets
   [ -d "$_pw" ] || return 0
+  # Svelte chunks can import further chunks. Only prune those during a full replacement.
+  [ -f /cache/www/theme-boot.js ] && return 0
   _pw_t=/tmp/prune_www.$$
   if [ -f /cache/www/index.html.gz ]; then
     gzip -dc /cache/www/index.html.gz > "$_pw_t" 2>/dev/null
@@ -554,6 +723,14 @@ drop_icons() {
   case "$2" in ''|*[!0-9]*) return 1 ;; esac
   flash_bytes "$_di" || return 1
   [ $(( $1 + _fb_bytes / 1024 )) -ge "$2" ] || return 1
+  if [ -n "$HNG_SETUP_CACHE" ]; then
+    # Only borrow the archive for which Setup holds a verified, per-Hub copy.
+    # Keep its symlink so restoring the file after reboot also restores the UI.
+    [ -n "$HNG_SETUP_ICONS" ] && [ "$(sha256sum "$_di" | cut -d' ' -f1)" = "$HNG_SETUP_ICONS" ] || return 1
+    rm -f "$_di" 2>/dev/null || return 1
+    echo "[*] Setup saved the icon archive on the PC for restoration after restart."
+    return 0
+  fi
   rm -f "$_di" 2>/dev/null || return 1
   [ -L /data/harmony/icons.tar.gz ] && rm -f /data/harmony/icons.tar.gz 2>/dev/null
   echo "[!] Not enough room on flash: the icon archive ($_di) was removed for this update. To put it back, run build/deploy_hub.py from a PC once there is room (it builds the archive from the official remote firmware), for example after moving the data to a USB stick."
@@ -565,8 +742,8 @@ drop_icons() {
 # the old hashed bundles, assets/icons and the new app's folder (app/) that step E removes first
 # count as freed when the package does not bring them back. So an unchanged web UI adds 0 (du
 # compared 4 KB pages in /tmp with 512-byte blocks on JFFS2: 24 KB of growth for the same files).
-# "over": unpacked over the installed files with nothing removed first (the modular fallback's
-# www.tar.gz). A failed size check returns status 1 with no output. Never count space
+# "over": the modular fallback reserves space without counting on removal of stale chunks
+# or the old preview. A failed size check returns status 1 with no output. Never count space
 # reclaimed from installed files unless the entire measurement succeeds.
 www_room_bytes() {
   {
@@ -584,7 +761,7 @@ www_room_bytes() {
       echo $(( _wn - _wo ))
     done
     if [ "$2" != over ]; then
-      for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css*; do
+      for _wf in /cache/www/assets/*-*.js* /cache/www/assets/*-*.css*; do
         [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] || continue
         _ws=$(wc -c < "$_wf") || { echo x; continue; }
         _ws=${_ws##* }
@@ -610,6 +787,31 @@ www_room_bytes() {
     fi
   } | awk '$1 !~ /^-?[0-9]+$/ { bad = 1 } { s += $1 } END { if (bad) exit 1; print s + 0 }'
 }
+
+# On a USB retry the signed package may already be partly installed. Keep
+# matching assets in place, copy only the rest and verify the whole result.
+# The file list and digests stay in RAM. Never print paths from cp errors.
+copy_web_bundle() (
+  cd "$1" || exit 1
+  if [ -z "$HNG_SETUP_CACHE" ]; then
+    cp -rf ./* /cache/www/ 2>"$TMPDIR/web-error"
+    exit $?
+  fi
+  find . -type f > "$TMPDIR/web-files" || exit 1
+  [ -s "$TMPDIR/web-files" ] || exit 1
+  while IFS= read -r _file; do
+    sha256sum "$_file" || exit 1
+    _old="/cache/www/$_file"
+    if [ -f "$_old" ] && [ ! -L "$_old" ] && cmp -s "$_file" "$_old"; then
+      rm -f "$_file" || exit 1
+    fi
+  done < "$TMPDIR/web-files" > "$TMPDIR/web-sha256" || exit 1
+  set -- ./*
+  if [ -e "$1" ]; then
+    cp -rf "$@" /cache/www/ 2>"$TMPDIR/web-error" || exit 1
+  fi
+  cd /cache/www/ && sha256sum -c "$TMPDIR/web-sha256" >/dev/null 2>&1
+)
 
 # flash_bytes FILE sets _fb_bytes to what FILE takes on JFFS2, which compresses each 4 KB block with zlib: its
 # gzip size and a quarter (the 4 KB blocks compress worse than the whole file: measured on a Hub,
@@ -737,6 +939,12 @@ room_need_kb() {
     _fr=$(flash_reserve_kb) || return 1
     case "$_fr" in ''|*[!0-9]*) return 1 ;; esac
     _rn=$((_rn + _fr))
+    # A USB bundle replaces many small compressed files on JFFS2. Net sizes
+    # miss dirty blocks, directory entries and files still held by services.
+    # Budget another 12 erase blocks while the staged root shares the flash.
+    if [ -n "$HNG_SETUP_CACHE" ] && [ -z "$2" ] && [ "$K6" = 1 ] && [ -d "$1/www" ]; then
+      _rn=$((_rn + 3 * _fr))
+    fi
   fi
   echo "$_rn"
 }
@@ -754,7 +962,13 @@ install_room_check() {
   while [ $# -ge 3 ]; do
     _rc_name="$1"; _rc_part="$2"; _rc_free="$3"
     shift 3
-    case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
+    case "$_rc_free" in ''|*[!0-9]*)
+      if [ -n "$HNG_SETUP_CACHE" ]; then
+        echo "[-] Could not check free space for the USB update."
+        return 1
+      fi
+      echo "[!] Free space on $_rc_name unknown: not checked."; continue ;;
+    esac
     _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
     case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed: restart the Hub and run the update again."; return 1 ;; esac
     [ "$_rc_free" -ge "$_rc_need" ] && continue
@@ -772,6 +986,15 @@ install_room_check() {
         case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. The icon archive was removed (see above); nothing else was changed. Restart the Hub and run the update again."; return 1 ;; esac
         [ "$_rc_free" -ge "$_rc_need" ] && continue
       fi
+    fi
+    # then the plugin programs, to RAM for the install (plugins_to_ram: their state stays), when
+    # that makes the update fit; a refusal puts them back first, so it changes nothing
+    if [ "$_rc_part" != cache ] && plugins_to_ram $((_rc_need - _rc_free)); then
+      _rc_free=$(flash_free_kb /data/harmony)
+      case "$_rc_free" in ''|*[!0-9]*) _rc_free=0 ;; esac
+      [ "$_rc_free" -ge "$_rc_need" ] && continue
+      plugins_back
+      _rc_free=$(flash_free_kb /data/harmony)
     fi
     _rc_big=$(room_hint "$_rc_part")
     echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name}${_rc_big:+ (largest you can remove: $_rc_big)} and run the update again.$([ "$_rc_part" = data ] || kpkg_hint)"
@@ -973,15 +1196,15 @@ installed_build_sha() {
 # value is the folder, "/" as "-": not a branch name GitHub knows)
 dev_channel_url() {
   case "$UPDATE_CHANNEL" in
-    pr:*) echo "https://github.com/iranl/harmony-ng/pull/${UPDATE_CHANNEL#pr:}" ;;
+    pr:*) echo "https://github.com/avias8/harmony-ng/pull/${UPDATE_CHANNEL#pr:}" ;;
     branch:*)
       _bsha=$(installed_build_sha)
       if [ -n "$_bsha" ]; then
-        echo "https://github.com/iranl/harmony-ng/commit/$_bsha"
+        echo "https://github.com/avias8/harmony-ng/commit/$_bsha"
       else
-        echo "https://github.com/iranl/harmony-ng/branches"
+        echo "https://github.com/avias8/harmony-ng/branches"
       fi ;;
-    *) echo "https://github.com/iranl/harmony-ng/commits/main" ;;
+    *) echo "https://github.com/avias8/harmony-ng/commits/main" ;;
   esac
 }
 
@@ -994,6 +1217,19 @@ dev_channel_url() {
 # matches no 2.x or newer Hub.
 source_version() {
   _sv=""
+  # Current official v4 feeds have root metadata. A custom mirror or a
+  # pre-v4 installation can still require the legacy ordering below.
+  case "$1:$(get_local_version)" in
+    "$OTA_STABLE":4.*|"$OTA_BETA":4.*)
+      _tries=3
+      [ "$2" = quick ] && _tries=1
+      [ "$2" = follow ] && _tries=2
+      if download_retry "$1/VERSION?_=$TIMESTAMP" /tmp/ota_ver.$$ 8 "$_tries"; then
+        tr -d '\r\n v' < /tmp/ota_ver.$$
+      fi
+      rm -f /tmp/ota_ver.$$ 2>/dev/null
+      return 0 ;;
+  esac
   if [ "$2" = quick ] || [ "$2" = follow ]; then
     _tries=1
     [ "$2" = follow ] && _tries=2
@@ -1136,9 +1372,13 @@ do_check() {
   # (apply decides on the signed manifest), counts only for the version found, and names no
   # page: the page is always the project's GitHub release.
   INSTALLABLE=1
-  RELEASE_URL="https://github.com/iranl/harmony-ng/releases/tag/v${REMOTE_VER}"
+  RELEASE_URL="https://github.com/avias8/harmony-ng/releases/tag/hub-v${REMOTE_VER}"
   [ "$DEV_CHANNEL" = 1 ] && RELEASE_URL=$(dev_channel_url)
-  if download_retry "${REPO}/v2/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1 || \
+  _legacy_notice=1
+  case "$REPO:$LOCAL_VER" in
+    "$OTA_STABLE":4.*|"$OTA_BETA":4.*|"$OTA_T64_STABLE":4.*|"$OTA_T64_BETA":4.*) _legacy_notice=0 ;;
+  esac
+  if [ "$_legacy_notice" = 1 ] && download_retry "${REPO}/v2/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1 || \
      download_retry "${REPO}/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1; then
     if grep -q "\"version\": *\"v*${REMOTE_VER}\"" /tmp/ota_rel.$$ && \
        grep -q '"ota_installable": *false' /tmp/ota_rel.$$; then
@@ -1167,7 +1407,7 @@ do_check() {
   NEXT_MAJOR=""
   _v4src="$REPO"
   [ "$REPO" = "$OTA_BETA" ] && _v4src="$OTA_STABLE"
-  if [ "$DEV_CHANNEL" != 1 ] && download_retry "${_v4src}/VERSION_V4?_=${TIMESTAMP}" /tmp/ota_v4.$$ 8 1; then
+  if [ "$LOCAL_MAJOR" != 4 ] && [ "$DEV_CHANNEL" != 1 ] && download_retry "${_v4src}/VERSION_V4?_=${TIMESTAMP}" /tmp/ota_v4.$$ 8 1; then
     _v4=$(tr -d '\r\n v' < /tmp/ota_v4.$$)
     case "$_v4" in
       ""|*[!0-9.]*) ;;
@@ -1648,7 +1888,7 @@ kernel6_killed() {
   rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
   stage_drop
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
-  rm -f /tmp/harmony_stop 2>/dev/null
+  rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
   [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
   return 0
 }
@@ -1736,6 +1976,8 @@ apply_exit() {
   rm -rf "$TMPDIR" 2>/dev/null
   if [ "$1" != 0 ]; then
     [ -e /tmp/harmony_kernel_step ] && return 0
+    plugins_back
+    led_restore
     echo "[-] The software update ended with exit code $1."
     set_update_state failed
   fi
@@ -1787,7 +2029,7 @@ do_apply() {
 
   # A release made for the release bundle only (signed: scripts/publish_ota.py --install-tool-only)
   if grep -q '"ota_installable": *false' "$TMPDIR/manifest.json" 2>/dev/null; then
-    echo "[-] v${NEW_VER} is not installed as an online update: install it with the release bundle (https://github.com/iranl/harmony-ng/releases/tag/v${NEW_VER}). Nothing was changed."
+    echo "[-] v${NEW_VER} is not installed as an online update: install it with the release bundle (https://github.com/avias8/harmony-ng/releases/tag/hub-v${NEW_VER}). Nothing was changed."
     return 1
   fi
 
@@ -1800,7 +2042,7 @@ do_apply() {
       LOCAL_MAJOR="2"
       echo "2.0.0" > /data/harmony/VERSION 2>/dev/null || true
     else
-      echo "[-] v${NEW_VER} is a new major version: install it with the release bundle (https://github.com/iranl/harmony-ng/releases/tag/v${NEW_VER}). Nothing was changed."
+      echo "[-] v${NEW_VER} is a new major version: install it with the release bundle (https://github.com/avias8/harmony-ng/releases/tag/hub-v${NEW_VER}). Nothing was changed."
       return 1
     fi
   fi
@@ -1834,6 +2076,9 @@ do_apply() {
   [ "$_offer" = return ] && echo "[*] Back from the development build v${LOCAL_VER} to the release v${NEW_VER}."
 
   echo "[*] Updating Hub from v${LOCAL_VER} to v${NEW_VER}..."
+  led_updating
+  # plugin programs an earlier run left in RAM (killed before it put them back)
+  plugins_back
 
   # The Linux 6.18 system image first: its download, check and room before anything is installed
   # files no page loads take room the checks below would miss (kernel6_fetch, install_room_check)
@@ -1934,12 +2179,14 @@ do_apply() {
           rm -rf /data/harmony/www 2>/dev/null || true
         fi
         ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-        rm -f /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css* 2>/dev/null || true
+        for _asset in /cache/www/assets/*-*.js* /cache/www/assets/*-*.css*; do
+          [ -n "$HNG_SETUP_CACHE" ] && [ -f "$TMPDIR/pkg/www/assets/${_asset##*/}" ] && continue
+          rm -f "$_asset" 2>/dev/null || true
+        done
         rm -rf /cache/www/assets/icons 2>/dev/null || true
-        # the new app (/app/) comes whole with the web UI: its old hashed bundles go with the folder,
-        # and a web UI without it (an older version) leaves no app newer than itself
+        # Reclaim the old /app/ preview before installing Svelte at the root.
         rm -rf /cache/www/app 2>/dev/null || true
-        if cp -rf "$TMPDIR/pkg/www/"* /cache/www/ 2>/dev/null; then
+        if copy_web_bundle "$TMPDIR/pkg/www"; then
           # Prune raw uncompressed assets where .gz exists to save flash
           for f in /cache/www/assets/*.js /cache/www/assets/*.css /cache/www/index.html; do
             [ -f "${f}.gz" ] && rm -f "$f" 2>/dev/null || true
@@ -1947,7 +2194,11 @@ do_apply() {
           rm -f /cache/www/assets/*.png.gz /cache/www/*.png.gz 2>/dev/null || true
           echo "[+] WebUI bundle updated in /cache/www (raw files pruned, .gz preserved)."
         else
-          echo "[-] WebUI bundle could not be copied to /cache/www (flash full?)."
+          if grep -qi 'no space left' "$TMPDIR/web-error" 2>/dev/null; then
+            echo "[-] WebUI bundle could not be copied: no space left."
+          else
+            echo "[-] WebUI bundle could not be copied or verified."
+          fi
           INSTALL_OK=0
         fi
       fi
@@ -2085,8 +2336,11 @@ do_apply() {
         done < "$TMPDIR/www.order"
       fi
       if [ "$FB_WWW_OK" = 1 ]; then
-        # The files of the old app (/app/) that the new web UI does not have go only now: after a
-        # failed install the Hub still needs them (the room check counts them as kept)
+        # Remove obsolete hashed chunks and old /app/ files only once the new web UI is installed
+        for f in /cache/www/assets/*-*.js* /cache/www/assets/*-*.css*; do
+          [ -e "$f" ] || continue
+          grep -qxF "${f#/cache/www/}" "$TMPDIR/www.names" || rm -f "$f" 2>/dev/null || true
+        done
         [ -d /cache/www/app ] && (cd /cache/www && find app -type f 2>/dev/null) | while read -r _wf; do
           grep -qxF "$_wf" "$TMPDIR/www.names" || rm -f "/cache/www/$_wf" 2>/dev/null
         done
@@ -2126,6 +2380,8 @@ do_apply() {
       # the services again (no reboot!): the web UI shows the error. As at the normal end, not in
       # the middle of an activity switch
       wait_activity_switch
+      plugins_back
+      led_restore
       rm -f /tmp/harmony_stop 2>/dev/null
       [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
       return 1
@@ -2179,6 +2435,12 @@ do_apply() {
   /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
 
   wait_activity_switch
+  # Plugin programs moved to RAM go back with the services stopped: until the old programs exit,
+  # the flash they took is not free again (the new ones were written beside them)
+  if [ -f "$PLUGIN_MARK" ]; then
+    [ -x /data/harmony/init.sh ] && /data/harmony/init.sh stop >/dev/null 2>&1 </dev/null
+    plugins_back
+  fi
   # As build/deploy_hub.py: restarting the services loads the new files, no reboot needed (an
   # update has no kernel modules; a new rcS.local and the network boot itself wait for the next
   # boot; init.sh starts the network monitor again from the new files). Detached, its
@@ -2186,7 +2448,7 @@ do_apply() {
   set_update_state restarting "$NEW_VER"
   if [ -x /data/harmony/init.sh ] && [ "$K6_REBOOT" != 1 ]; then
     echo "[+] Update to v${NEW_VER} applied successfully. Restarting Hub services..."
-    rm -f /tmp/harmony_stop 2>/dev/null || true
+    rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
     /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
     return 0
   fi
