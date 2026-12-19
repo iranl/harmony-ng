@@ -1124,7 +1124,9 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
   - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 127:
     bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2, and on a
     Hub Pro 2400 bits 3 to 6 are jacks 3 to 6; `127` is every output of the Hub, the same as `7` on a
-    standard Hub; `ir_outputs` in 1.2 says how many the Hub has),
+    standard Hub; `ir_outputs` in 1.2 says how many the Hub has. On a Hub Pro 2400 a `controlPort` or command
+    `port` of `7`, the old "All", is made `127` once at start, and `devices.json` gets `"proPorts": 1` so a
+    `7` picked after that keeps its three outputs; a send fails when the Pro's IR port controller is missing),
     `pressMinRepeats` when set and `repeatPerHold` when on (3.2), and `repeats` in each command. A command has `port` (1 to 127) only when it has its own Emitter
     Port, which a send uses instead of `controlPort`. `"commandPorts": 1` at the top marks a file
     whose command ports were set that way: in a file without it, every command's `port` is a copy

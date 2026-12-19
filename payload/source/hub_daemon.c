@@ -301,6 +301,12 @@ int main(int argc, char **argv) {
      * hub_rf and hub_btstack, started at the same time, load a rewritten map at their next read */
     remote_maps_compact_stored(HARMONY_DIR, NULL);
     hub_info_init(mfg_file);
+    if (hub_info_ir_outputs() == 7) {
+        /* Hub Pro 2400 (issue #827): a send fails when the IR port controller is missing, and the
+         * old "All" (7) takes jacks 3 to 6 too, once */
+        ir_i2s_set_port_controller(1);
+        config_store_widen_pro_ports();
+    }
     struct hub_settings settings;
     config_store_get_settings(&settings);
     apply_hub_settings(&settings);

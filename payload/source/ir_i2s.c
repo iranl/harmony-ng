@@ -78,6 +78,10 @@ static const uint8_t s_mh_pins[MH_OUTPUTS] = { 0x01, 0x03, 0x10, 0x11, 0x1f, 0x2
 static int s_mh_fd = -1;
 static int s_mh_state = -1;        /* the outputs last set, -1 unknown */
 static time_t s_mh_next_scan;      /* no device: when to look again */
+static int s_mh_required;          /* a Hub Pro 2400: no IR without the controller */
+static time_t s_mh_missing_logged; /* a Pro's missing controller, last logged */
+
+void ir_i2s_set_port_controller(int required) { s_mh_required = required ? 1 : 0; }
 
 static int mh_read_attr(const char *dir, const char *name, char *buf, size_t len) {
     char path[300];
@@ -166,9 +170,19 @@ static int mh_set_pin(int i, int on) {
 }
 
 /* The outputs of a send: mask bit i is output i. Only those that change are sent. 0 also when
- * there is no controller (a standard Hub); -1 when a Pro's controller did not take them. */
+ * there is no controller on a standard Hub; -1 when a Pro's controller is missing or did not
+ * take them. */
 static int mh_select(uint8_t mask) {
-    if (mh_open() != 0) return 0;
+    if (mh_open() != 0) {
+        if (!s_mh_required) return 0;
+        time_t now = time(NULL);
+        if (s_mh_missing_logged == 0 || now - s_mh_missing_logged >= 60) {
+            s_mh_missing_logged = now;
+            fprintf(stderr, "[-] IR port controller (Hub Pro 2400, 046d:c12e) not found: no IR sent "
+                            "(is the internal USB hub up?)\n");
+        }
+        return -1;
+    }
     for (int attempt = 0; attempt < 2; attempt++) {
         int failed = 0;
         for (int i = 0; i < MH_OUTPUTS && !failed; i++) {
@@ -485,6 +499,9 @@ int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
     if (outputs == 0) outputs = MH_ALL;
     uint32_t sel = outputs & IR_I2S_EMITTER_ALL;
     if (sel == 0) sel = IR_I2S_EMITTER_ALL;
+    /* a Pro's outputs are the controller's: its I2S reaches them whatever the standard Hub's
+     * emitter lines (GPIO 16/28/13) are, so those are left off (tested on a Pro, #840) */
+    if (s_mh_required) sel = 0;
     if (mh_select(outputs) != 0) {
         return -7;
     }
