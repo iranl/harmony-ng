@@ -1496,7 +1496,8 @@ const nb: Catalog = {
     sensitivity_normal: 'Normal',
     sensitivity_high: 'Høy',
     physical_nav: 'Navigering med fysiske knapper',
-    physical_nav_detail: 'Knappene navigerer på skjermen; oppsettet for startskjermen er en liste',
+    physical_nav_detail:
+      'Dimmer +/− flytter, den øverste lyspæreknappen velger, den nederste stikkontaktknappen åpner neste fane, de to andre går tilbake; styrekrysset styrer fortsatt aktiviteten; oppsettet for startskjermen er en liste',
     power: 'Power',
     gyro: 'Vekk ved bevegelse',
     gyro_detail: 'Av sparer batteri',

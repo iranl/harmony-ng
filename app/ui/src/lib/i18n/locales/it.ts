@@ -1498,7 +1498,8 @@ const it: Catalog = {
     sensitivity_normal: 'Normale',
     sensitivity_high: 'Alta',
     physical_nav: 'Navigazione con i tasti fisici',
-    physical_nav_detail: 'I tasti scorrono lo schermo; la home è un elenco',
+    physical_nav_detail:
+      'Il dimmer +/− sposta, il tasto lampadina in alto seleziona, il tasto presa in basso apre la scheda successiva, gli altri due tornano indietro; il pad direzionale comanda ancora l’attività; la home è un elenco',
     power: 'Alimentazione',
     gyro: 'Riattivazione al movimento',
     gyro_detail: 'Disattivata risparmia batteria',

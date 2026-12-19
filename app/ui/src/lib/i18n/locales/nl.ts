@@ -1507,7 +1507,8 @@ const nl: Catalog = {
     sensitivity_normal: 'Normaal',
     sensitivity_high: 'Hoog',
     physical_nav: 'Navigatie met fysieke knoppen',
-    physical_nav_detail: 'De knoppen lopen door het scherm; het beginscherm is een lijst',
+    physical_nav_detail:
+      'Dimmer +/− beweegt, de bovenste lamptoets kiest, de onderste stekkertoets opent het volgende tabblad, de andere twee gaan terug; de pijltoetsen bedienen nog steeds de activiteit; het beginscherm is een lijst',
     power: 'Energie',
     gyro: 'Wekken bij beweging',
     gyro_detail: 'Uit bespaart batterij',

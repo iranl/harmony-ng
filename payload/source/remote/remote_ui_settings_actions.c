@@ -258,6 +258,7 @@ void execute_settings_action(int idx) {
                     g_home_layout = HOME_LAYOUT_LIST;
                     g_selected_activity = 0;
                     home_select_running();
+                    show_notice(tr(STR_NOTICE_PHYSICAL_NAV_KEYS), 3000);
                 }
                 save_settings_conf();
                 break;

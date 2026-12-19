@@ -1494,7 +1494,8 @@ const es: Catalog = {
     sensitivity_normal: 'Normal',
     sensitivity_high: 'Alta',
     physical_nav: 'Navegación con botones físicos',
-    physical_nav_detail: 'Los botones recorren la pantalla; el inicio es una lista',
+    physical_nav_detail:
+      'El regulador +/− mueve, la tecla de bombilla superior selecciona, la tecla de enchufe inferior abre la pestaña siguiente y las otras dos vuelven atrás; la cruceta sigue controlando la actividad; el inicio es una lista',
     power: 'Energía',
     gyro: 'Despertar con el movimiento',
     gyro_detail: 'Desactivado ahorra batería',
