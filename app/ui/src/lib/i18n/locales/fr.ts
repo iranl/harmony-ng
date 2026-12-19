@@ -1515,7 +1515,8 @@ const fr: Catalog = {
     sensitivity_normal: 'Normale',
     sensitivity_high: 'Élevée',
     physical_nav: 'Navigation par boutons physiques',
-    physical_nav_detail: 'Les boutons parcourent l’écran ; l’accueil est une liste',
+    physical_nav_detail:
+      'Le variateur +/− déplace, la touche ampoule du haut sélectionne, la touche prise du bas ouvre l’onglet suivant, les deux autres reviennent en arrière ; le pavé directionnel pilote toujours l’activité ; l’accueil est une liste',
     power: 'Alimentation',
     gyro: 'Réveil au mouvement',
     gyro_detail: 'Désactivé, il économise la batterie',

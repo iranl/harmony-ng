@@ -343,16 +343,16 @@ The remote can be operated **100% via physical buttons**, allowing full control 
 *These buttons never transmit over RF to the Hub; they exclusively control UI navigation.*
 
 ### Bottom Navigation Row (Dimmer & Smart Home Buttons)
-With touch enabled, these keys go to the Hub like every other button, except in the **SETTINGS** and **PAIRING** views. With touch disabled in Settings (`touch=0`), or with **Physical Button Nav** on (Settings, TOUCH; touch stays on and the home layout is locked to the list), they drive the screen everywhere:
+With touch enabled, these keys go to the Hub like every other button, except in the **SETTINGS** and **PAIRING** views. With touch disabled in Settings (`touch=0`), or with **Physical Button Nav** on (Settings, TOUCH; touch stays on and the home layout is locked to the list), they drive the screen everywhere. The D-pad and OK still go to the Hub, so with Physical Button Nav on they keep driving the running activity. The light keys (bulb icons) are on the left of the rocker and the plug keys on the right: Light On is the top bulb key and Plug Off the bottom plug key; Light Off and Plug On, the other two, both go back. The Harmony Ultimate (2013) and Touch have none of these keys.
 
 | Button Name | Linux Input Code | Function when driving the screen |
 | :--- | :---: | :--- |
 | **Rocker Up (Dimmer +)** | `78` (`KEY_KPPLUS`) | Cursor Up / Previous card or item |
 | **Rocker Down (Dimmer -)** | `74` (`KEY_KPMINUS`) | Cursor Down / Next card or item |
-| **Light On** | `148` (`KEY_PROG1`) | Select / OK / Execute / Confirm switch |
+| **Light On** (top bulb key) | `148` (`KEY_PROG1`) | Select / OK / Execute / Confirm switch |
 | **Light Off** | `149` (`KEY_PROG2`) | Previous tab; inside a Settings page or a device, one level up; cancels a confirmation |
 | **Plug On** | `202` (`KEY_PROG3`) | Same as Light Off |
-| **Plug Off** | `203` (`KEY_PROG4`) | Next tab (activity screen, its number pad, devices; from the gesture screen, the number pad); cancels a confirmation |
+| **Plug Off** (bottom plug key) | `203` (`KEY_PROG4`) | Next tab (activity screen, its number pad, devices; from the gesture screen, the number pad); cancels a confirmation |
 | **Back Key** | `158` (`KEY_BACK`) | Back / Cancel / Dismiss confirmation |
 
 ---
@@ -461,7 +461,7 @@ settings does not restore the schedule. No RF protocol change or new assets are 
   - When `OFF`, the Synaptics Clearpad input device is ignored, and the remote operates exclusively via physical buttons; the bottom keys drive the screen.
 - **`Capacitive Buttons`**: `[ ON ]` or `[ OFF ]`: the two touch keys below the display.
 - **`Touch Sensitivity`**: `[ LOW ]`, `[ NORMAL ]`, `[ HIGH ]`. Adjusts tap slop tolerances and swipe thresholds.
-- **`Physical Button Nav`**: `[ ON ]` or `[ OFF ]`: drive the screen with the physical keys (see "Physical Button Navigation").
+- **`Physical Button Nav`**: `[ ON ]` or `[ OFF ]`: drive the screen with the physical keys (see "Physical Button Navigation"). Turning it on shows a 3 s notice with the keys that move and select (`+/-: move, top bulb: select`).
 - **`Vibration`**: `[ OFF ]` (default), `[ 20 ms ]`, `[ 40 ms ]` or `[ 80 ms ]`; each tap on the row steps to the next length and gives one pulse of it. A pulse of the vibration motor when an on-screen button sends a command (an activity, a command of a device or of the running activity) and on the two capacitive keys below the display; menus, swipes and the hard keys give none. The remote has a TI DRV2605 driving an LRA motor: `remote_ui` writes the driver's timed command to `/dev/drv2605` (`03`, then the length in ms, little endian), which returns at once.
 - **`Home key`**: `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where `KEY_HOME` (102) and the right half of the capacitive strip take you. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and Physical Button Nav off, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
 

@@ -63,7 +63,7 @@ HARMONY_MOCK_DIR="$HAPTIC_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUI
 rm -rf "$HAPTIC_DIR"
 
 # Settings pages: texts fit beside values and badges in every language, taps hit the drawn rows,
-# leaving the Suspend page returns to its own Power item
+# leaving the Suspend page returns to its own Power item, turning Physical Button Nav on names its keys
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
     -Wl,--wrap=fb_draw_text_aa,--wrap=fb_fill_rect,--wrap=execute_settings_action -lpthread -lm

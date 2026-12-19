@@ -1480,7 +1480,8 @@ const en = {
     sensitivity_normal: 'Normal',
     sensitivity_high: 'High',
     physical_nav: 'Physical button navigation',
-    physical_nav_detail: 'The buttons move through the screen; the home layout is a list',
+    physical_nav_detail:
+      'Dimmer +/− moves, the top bulb key selects, the bottom plug key opens the next tab, the other two go back; the D-pad still drives the activity; the home layout is a list',
     power: 'Power',
     gyro: 'Wake on motion',
     gyro_detail: 'Off saves battery',
