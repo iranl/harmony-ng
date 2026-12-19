@@ -494,6 +494,70 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
 
+    /* STR_SAVER */
+    { "Screensaver", "Bildschirmschoner", "Ecran de veille", "Schermbeveiliging", "Salvapantallas", "Salvaschermo", "שומר מסך" },
+    /* STR_SAVER_STYLE */
+    { "Style", "Stil", "Style", "Stijl", "Estilo", "Stile", "סגנון" },
+    /* STR_SAVER_DELAY */
+    { "Charging delay", "Lade-Wartezeit", "Delai en charge", "Wachttijd laden", "Espera en carga", "Attesa in carica", "המתנה בטעינה" },
+    /* STR_SAVER_DIM */
+    { "Dim level", "Dimmstufe", "Luminosite faible", "Dimniveau", "Nivel tenue", "Luminosita tenue", "בהירות עמומה" },
+    /* STR_SAVER_TEST */
+    { "Test now", "Jetzt testen", "Tester maintenant", "Nu testen", "Probar ahora", "Prova ora", "בדיקה מיידית" },
+    /* STR_SAVER_BUSY */
+    { "Unavailable while busy", "Bei Aktivitaet nicht verfuegbar", "Indisponible pendant une action", "Niet beschikbaar tijdens actie", "No disponible durante una accion", "Non disponibile durante azione", "לא זמין בזמן פעולה" },
+    /* STR_SAVER_STYLE_0 */
+    { "Classic", "Klassisch", "Classique", "Klassiek", "Clasico", "Classico", "קלאסי" },
+    /* STR_SAVER_STYLE_1 */
+    { "Stacked", "Gestapelt", "Empile", "Gestapeld", "Apilado", "Impilato", "שתי שורות" },
+    /* STR_SAVER_STYLE_2 */
+    { "Analog", "Analog", "Analogique", "Analoog", "Analogico", "Analogico", "מחוגים" },
+    /* STR_SAVER_STYLE_3 */
+    { "Amber", "Bernstein", "Ambre", "Amber", "Ambar", "Ambra", "ענבר" },
+    /* STR_SAVER_STYLE_4 */
+    { "Digital", "Digital", "Numerique", "Digitaal", "Digital", "Digitale", "דיגיטלי" },
+    /* STR_SAVER_STYLE_5 */
+    { "Calendar", "Kalender", "Calendrier", "Kalender", "Calendario", "Calendario", "תאריך" },
+    /* STR_SAVER_STYLE_6 */
+    { "Tiles", "Kacheln", "Tuiles", "Tegels", "Mosaico", "Riquadri", "אריחים" },
+    /* STR_SAVER_DAY_0 */
+    { "Sunday", "Sonntag", "Dimanche", "Zondag", "Domingo", "Domenica", "יום ראשון" },
+    /* STR_SAVER_DAY_1 */
+    { "Monday", "Montag", "Lundi", "Maandag", "Lunes", "Lunedi", "יום שני" },
+    /* STR_SAVER_DAY_2 */
+    { "Tuesday", "Dienstag", "Mardi", "Dinsdag", "Martes", "Martedi", "יום שלישי" },
+    /* STR_SAVER_DAY_3 */
+    { "Wednesday", "Mittwoch", "Mercredi", "Woensdag", "Miercoles", "Mercoledi", "יום רביעי" },
+    /* STR_SAVER_DAY_4 */
+    { "Thursday", "Donnerstag", "Jeudi", "Donderdag", "Jueves", "Giovedi", "יום חמישי" },
+    /* STR_SAVER_DAY_5 */
+    { "Friday", "Freitag", "Vendredi", "Vrijdag", "Viernes", "Venerdi", "יום שישי" },
+    /* STR_SAVER_DAY_6 */
+    { "Saturday", "Samstag", "Samedi", "Zaterdag", "Sabado", "Sabato", "יום שבת" },
+    /* STR_SAVER_MONTH_0 */
+    { "January", "Januar", "Janvier", "Januari", "Enero", "Gennaio", "ינואר" },
+    /* STR_SAVER_MONTH_1 */
+    { "February", "Februar", "Fevrier", "Februari", "Febrero", "Febbraio", "פברואר" },
+    /* STR_SAVER_MONTH_2 */
+    { "March", "Maerz", "Mars", "Maart", "Marzo", "Marzo", "מרץ" },
+    /* STR_SAVER_MONTH_3 */
+    { "April", "April", "Avril", "April", "Abril", "Aprile", "אפריל" },
+    /* STR_SAVER_MONTH_4 */
+    { "May", "Mai", "Mai", "Mei", "Mayo", "Maggio", "מאי" },
+    /* STR_SAVER_MONTH_5 */
+    { "June", "Juni", "Juin", "Juni", "Junio", "Giugno", "יוני" },
+    /* STR_SAVER_MONTH_6 */
+    { "July", "Juli", "Juillet", "Juli", "Julio", "Luglio", "יולי" },
+    /* STR_SAVER_MONTH_7 */
+    { "August", "August", "Aout", "Augustus", "Agosto", "Agosto", "אוגוסט" },
+    /* STR_SAVER_MONTH_8 */
+    { "September", "September", "Septembre", "September", "Septiembre", "Settembre", "ספטמבר" },
+    /* STR_SAVER_MONTH_9 */
+    { "October", "Oktober", "Octobre", "Oktober", "Octubre", "Ottobre", "אוקטובר" },
+    /* STR_SAVER_MONTH_10 */
+    { "November", "November", "Novembre", "November", "Noviembre", "Novembre", "נובמבר" },
+    /* STR_SAVER_MONTH_11 */
+    { "December", "Dezember", "Decembre", "December", "Diciembre", "Dicembre", "דצמבר" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

@@ -7,6 +7,7 @@
  * The Hub also sends the state unasked when the timer changes from anywhere (web UI, MQTT,
  * another remote, its end): while one runs, the status bar shows an icon. */
 #include "remote_ui.h"
+#include "remote_screensaver.h"
 #include "remote_fb.h"
 #include "remote_rf.h"
 #include "remote_power.h"
@@ -80,6 +81,7 @@ bool ui_sleep_active(void) {
 
 void ui_sleep_open(void) {
     if (!remote_activity_running()) return;
+    remote_saver_dismiss();
     pthread_mutex_lock(&s_sleep_lock);
     memset(&s_sleep, 0, sizeof(s_sleep));
     snprintf(s_sleep.act_id, sizeof(s_sleep.act_id), "%s", g_active_activity_id);

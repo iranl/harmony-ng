@@ -1,3 +1,4 @@
+#include "remote_screensaver.h"
 #include "remote_ui.h"
 #include "remote_config.h"
 #include "remote_fb.h"
@@ -16,6 +17,7 @@
 #include <time.h>
 
 void show_notice(const char *msg, int duration_ms) {
+    if (msg && duration_ms > 0) remote_saver_dismiss();
     if (!msg) {
         g_notice_msg[0] = '\0';
         g_notice_until_ms = 0;
@@ -506,6 +508,7 @@ void render_sync_overlay(void) {
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
     fb_clip_reset();
+    if (remote_saver_active()) { remote_saver_render(time(NULL)); return; }
     if (g_has_wallpaper) {
         memcpy(g_backbuffer, g_bg_wallpaper, sizeof(g_backbuffer));
     } else {

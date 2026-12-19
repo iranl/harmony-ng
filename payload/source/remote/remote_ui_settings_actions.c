@@ -1,3 +1,4 @@
+#include "remote_screensaver.h"
 #include "remote_ui.h"
 #include "remote_ui_scroll.h"
 #include "remote_input.h"
@@ -277,8 +278,22 @@ void execute_settings_action(int idx) {
         return;
     }
 
+    if (g_settings_subview == SETTINGS_VIEW_SCREENSAVER) {
+        switch (idx) {
+            case 0: g_saver_enabled = !g_saver_enabled; break;
+            case 1: g_saver_style = g_saver_style % 7 + 1; break;
+            case 2: g_saver_delay = g_saver_delay == 30 ? 60 : g_saver_delay == 60 ? 120 : g_saver_delay == 120 ? 300 : 30; break;
+            case 3: g_saver_dim = g_saver_dim == 1 ? 2 : 1; break;
+            case 4:
+                if (!remote_saver_preview(time(NULL))) show_notice(tr(STR_SAVER_BUSY), 3000);
+                return;
+            default: return;
+        }
+        save_settings_conf(); g_screen_dirty = true; return;
+    }
     if (g_settings_subview == SETTINGS_VIEW_POWER) {
         switch (idx) {
+            case 6: g_settings_subview = SETTINGS_VIEW_SCREENSAVER; g_selected_sub_item = 0; break;
             case 0:
                 set_gyro_enabled(!g_gyro_enabled);
                 save_settings_conf();

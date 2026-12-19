@@ -11,6 +11,7 @@ extern volatile sig_atomic_t g_wake_requested;
 extern char g_timezone_str[64];
 
 void set_backlight_level(int level);
+void remote_refresh_button_backlight(void);
 bool is_remote_docked(void);
 bool remote_gyro_wake_allowed(void);
 /* The power source read now (cradle or USB), for the reboot decision: is_remote_docked() also
