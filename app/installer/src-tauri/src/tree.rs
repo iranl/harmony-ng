@@ -211,7 +211,8 @@ mod tests {
     /// A Python that starts BEAT in a session of its own, as install_core.py starts a tool (on
     /// Windows a plain child), then waits for its input to end.
     const PARENT: &str = "import subprocess, sys
-subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]], start_new_session=True)
+child = subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]], start_new_session=True)
+print('started', child.pid, sys.executable, file=sys.stderr, flush=True)
 sys.stdin.read()
 ";
     /// Beats into the file it is given until it is ended.
@@ -250,11 +251,12 @@ while True:
         let started = Instant::now();
         while beats(&beat) == 0 {
             if started.elapsed() > Duration::from_secs(20) {
+                let status = child.try_wait();
                 tree.kill();
                 let mut stderr = String::new();
                 let _ =
                     std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr);
-                panic!("the child never beat: {stderr}");
+                panic!("the child never beat (parent: {status:?}): {stderr}");
             }
             std::thread::sleep(Duration::from_millis(50));
         }
