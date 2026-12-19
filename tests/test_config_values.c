@@ -69,7 +69,7 @@ int main(void) {
     printf("[-] limits\n");
     root = cJSON_Parse("{\"commandPorts\":1,\"devices\":[{\"id\":\"1\",\"name\":\"TV\",\"controlPort\":3,\"powerOnDelay\":2000000000,"
                        "\"powerOnSequence\":[{\"type\":\"Delay\",\"delay\":2000000000}],"
-                       "\"commands\":[{\"name\":\"A\",\"keyCode\":\"x\",\"port\":99,\"repeats\":-7},"
+                       "\"commands\":[{\"name\":\"A\",\"keyCode\":\"x\",\"port\":200,\"repeats\":-7},"
                        "{\"name\":\"B\",\"keyCode\":\"x\",\"port\":5,\"repeats\":1}]}]}");
     sanitize_devices_json(root);
     d = dev_of(root, 0);
@@ -78,7 +78,7 @@ int main(void) {
     CHECK(num_of(step, "delay") == STEP_DELAY_MAX_MS, "Delay step lowered to its limit");
     cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
     CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cmds, 0), "port") == NULL,
-          "port 99 removed: the command uses the device port");
+          "port 200 removed (above 127): the command uses the device port");
     CHECK(num_of(cJSON_GetArrayItem(cmds, 0), "repeats") == 3, "repeats -7 becomes 3");
     CHECK(num_of(cJSON_GetArrayItem(cmds, 1), "port") == 5 && num_of(cJSON_GetArrayItem(cmds, 1), "repeats") == 1,
           "valid port and repeats kept");

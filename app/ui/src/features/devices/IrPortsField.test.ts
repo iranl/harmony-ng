@@ -26,7 +26,10 @@ describe('IrPortsField', () => {
     });
     const chips = screen.getAllByRole('button', { pressed: true });
     expect(chips.map((c) => c.textContent?.trim())).toEqual(['Hub', 'Blaster 2']);
-    expect(screen.getByRole('button', { name: 'Blaster 6' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Blaster 6' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
 
     await user.click(screen.getByRole('button', { name: 'Blaster 5' }));
     expect(onchange).toHaveBeenLastCalledWith(0b0100101);
