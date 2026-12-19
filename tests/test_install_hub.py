@@ -206,6 +206,12 @@ class FakeHub:
         self.searches = 0
         self.ng_at: ih.hub_discovery.FoundHub | None = None   # the Harmony-NG Hub that answers mDNS at IP
         self.ng_asked: list = []         # the addresses asked whether they are a Harmony-NG Hub
+        self.plugins: list = []          # GET /api/plugins "plugins"
+        self.pull_fails: set = set()     # plugin ids POST /api/plugins/pull fails for
+        self.pull_late: set = set()      # plugin ids whose pull outlasts wget, then finishes on the Hub
+        self.list_fails = False          # GET /api/plugins does not answer
+        self.list_fails_after_pull = False  # it answers until the first pull, then no more
+        self.pulled: list = []           # (id, ssh timeout) of each pull
 
     def harmony_ng_on_usb(self, key: bool, usb_network: bool = True, wifi_ip: str = "") -> None:
         """A Hub that runs Harmony-NG on the 6.18 system, on USB; root logs in when it has the key"""
@@ -273,7 +279,7 @@ class FakeInstaller(ih.Installer):
             return 0, ""
         raise AssertionError(name)
 
-    def ssh(self, command):
+    def ssh(self, command, timeout=30):
         h = self.hub
         self.ui.debug("ssh", f"$ {command}")
         if h.host_key_changed:
@@ -285,6 +291,19 @@ class FakeInstaller(ih.Installer):
             return subprocess.CompletedProcess([], 0, h.rel + "\n" + ("harmony-ng\n" if h.ng_data else "") + h.mtd, "")
         if command == "pidof hub_daemon":
             return subprocess.CompletedProcess([], 0, "123\n" if h.daemon else "", "")
+        if command == f"wget -q -T 10 -O - {ih.PLUGIN_API}":
+            if h.list_fails:
+                return subprocess.CompletedProcess([], 1, "", "")
+            return subprocess.CompletedProcess([], 0, json.dumps({"ok": True, "plugins": h.plugins}), "")
+        if command.startswith("wget ") and command.endswith(f" {ih.PLUGIN_API}/pull"):
+            pid = json.loads(re.search(r"--post-data '([^']*)'", command).group(1))["id"]
+            h.pulled.append((pid, timeout))
+            h.list_fails = h.list_fails or h.list_fails_after_pull
+            if pid not in h.pull_fails:
+                for p in h.plugins:
+                    if p["id"] == pid:
+                        p["compatible"] = True
+            return subprocess.CompletedProcess([], 1 if pid in h.pull_fails | h.pull_late else 0, "", "")
         raise AssertionError(command)
 
     def web_ui_answers(self):
@@ -679,6 +698,63 @@ class Failures(Base):
                 self.run_json("--hub-ip", IP)
                 self.assert_failed("detect", "unknown_kernel")
                 self.assertEqual((self.tools(), self.prompts()), ([], []))
+
+    def test_plugins_of_another_platform_are_updated_in_place(self):
+        """Issue #805: a 4.0.0 beta Hub's plugins (platform v4) do not start on v4-time64. The verify
+        step pulls each one the Hub does not start, never uninstalls, and names those left."""
+        self.hub.plugins = [
+            {"id": "webos", "name": "LG webOS", "compatible": False,
+             "incompatible_reason": "This plugin is built for platform v4 but this Hub runs v4-time64"},
+            {"id": "atv", "name": "Android TV", "compatible": False, "incompatible_reason": "platform"},
+            {"id": "fine", "name": "Fine", "compatible": True},
+        ]
+        self.hub.pull_fails = {"atv"}
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual([pid for pid, _ in self.hub.pulled], ["webos", "atv"])
+        self.assertTrue(all(t > ih.PLUGIN_PULL_WAIT for _, t in self.hub.pulled),
+                        "ssh waits longer than wget, which waits for the Hub's whole pull")
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done_plugins")
+        self.assertEqual(done["params"]["names"], "Android TV")
+
+    def test_a_pull_that_outlasts_wget_but_finishes_is_not_named(self):
+        """The Hub's own list after the pulls decides, not each wget's exit status (review of #838)"""
+        self.hub.plugins = [{"id": "webos", "name": "LG webOS", "compatible": False}]
+        self.hub.pull_late = {"webos"}
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done")
+
+    def test_plugin_list_unreadable_says_unchecked(self):
+        self.hub.plugins = [{"id": "webos", "name": "LG webOS", "compatible": False}]
+        self.hub.list_fails = True
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.hub.pulled, [])
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done_plugins_unchecked")
+
+    def test_plugin_list_unreadable_after_the_pulls_says_unchecked(self):
+        """Every pull answered, but the list after them is not read: not "done" (self-review of #838)"""
+        self.hub.plugins = [{"id": "webos", "name": "LG webOS", "compatible": False}]
+        self.hub.list_fails_after_pull = True
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual([pid for pid, _ in self.hub.pulled], ["webos"])
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done_plugins_unchecked")
+
+    def test_no_plugin_to_update(self):
+        self.hub.plugins = [{"id": "fine", "name": "Fine", "compatible": True}]
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.hub.pulled, [])
 
     def test_ssh_lost_at_verify(self):
         self.hub.ssh_down_after_deploy = True

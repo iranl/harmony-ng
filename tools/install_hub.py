@@ -33,9 +33,11 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import pathlib
 import re
+import shlex
 import shutil  # noqa: F401  (install_core.setup_error looks the OpenSSH client up with it)
 import subprocess
 import sys
@@ -60,6 +62,10 @@ import install_core  # noqa: E402
 
 STEPS = ("detect", "wifi", "root", "backup", "kernel6", "deploy", "verify")
 WEB_UI_PORT = 8089
+# The Hub's plugin API on its loopback, where root's requests need no token (http_auth.c)
+PLUGIN_API = "http://127.0.0.1:8089/api/plugins"
+# How long the installer waits for one plugin update on the Hub (s)
+PLUGIN_PULL_WAIT = 300
 USB_NETWORK_WAIT = 20   # seconds this computer has to set up the Hub's USB network (the Hub's DHCP answer)
 # the kernel, Harmony-NG on the stock kernel (root_hub_usb's check) and the partitions, in one call
 PROBE = root_hub_usb.HUB_STOCK_CHECK + "; cat /proc/mtd"
@@ -588,7 +594,59 @@ class Installer(ToolSteps):
                                                    ip=self.ip, port=WEB_UI_PORT),
                              text("hint.verify_web", "Wait a minute and open it in a browser; check "
                                   "/tmp/harmony-init.log on the Hub."))
+        left = self.update_plugins()
+        if left is None:
+            self.ui.step("verify", "done", text("verify.done_plugins_unchecked", "Services run and the web UI "
+                                                "answers. The plugins could not be checked: look in Settings, "
+                                                "Plugins."))
+            return
+        if left:
+            self.ui.step("verify", "done", text("verify.done_plugins", "Services run and the web UI answers. Update "
+                                                "these plugins in Settings, Plugins: {names}", names=", ".join(left)))
+            return
         self.ui.step("verify", "done", text("verify.done", "Services run and the web UI answers"))
+
+    def installed_plugins(self) -> list[dict] | None:
+        """GET /api/plugins on the Hub's loopback: its plugins, or None when the list could not be read"""
+        res = self.ssh(f"wget -q -T 10 -O - {PLUGIN_API}")
+        if res.returncode != 0:
+            return None
+        try:
+            plugins = json.loads(res.stdout).get("plugins")
+        except (ValueError, AttributeError):
+            return None
+        return [p for p in plugins if isinstance(p, dict)] if isinstance(plugins, list) else None
+
+    def update_plugins(self) -> list[str] | None:
+        """Updates the plugins the Hub does not start (compatible false in GET /api/plugins): a 4.0.0
+        beta Hub's plugins are built for platform v4, and after the switch to v4-time64 none starts
+        (issue #805). Each is updated in place from where it came from (POST /api/plugins/pull, as the
+        web UI's Update does), which keeps its data in /data/harmony/plugin-data: never uninstalled.
+        The Hub's loopback is trusted, so no token is needed. Returns the names of those the Hub
+        still does not start, read from its list again after the pulls (a pull that outlasts wget may
+        still finish on the Hub), or None when the list could not be read."""
+        plugins = self.installed_plugins()
+        if plugins is None:
+            return None
+        stale = [p for p in plugins if p.get("compatible") is False and isinstance(p.get("id"), str) and p["id"]]
+        if not stale:
+            return []
+        self.ui.step("verify", "progress", text("verify.plugins", "Updating plugins for this system: {count}",
+                                                count=len(stale)))
+        for plugin in stale:
+            body = shlex.quote(json.dumps({"id": plugin["id"]}))
+            # The Hub answers when the whole pull is done: the catalog (up to 20 s a repository), the
+            # archive (up to 120 s), the copy to flash and the plugin's restart
+            res = self.ssh(f"wget -q -T {PLUGIN_PULL_WAIT} -O - --header 'Content-Type: application/json' "
+                           f"--post-data {body} {PLUGIN_API}/pull", timeout=PLUGIN_PULL_WAIT + 30)
+            if res.returncode != 0:
+                self.ui.debug(self.REPLY_SOURCE, f"{plugin['id']}: the pull did not answer success")
+        after = self.installed_plugins()
+        if after is None:
+            return None   # every wget may say yes and a plugin still not start: only the list tells
+        ids = {p["id"] for p in stale}
+        return [str(p.get("name") or p["id"]) for p in after
+                if p.get("id") in ids and p.get("compatible") is False]
 
 
 def install(ui: Ui, installer: Installer) -> int:

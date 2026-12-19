@@ -530,15 +530,15 @@ class ToolSteps:
                 return ("y" if value else "n") if kind == "confirm" else value
         return None
 
-    def ssh(self, command: str) -> subprocess.CompletedProcess[str]:
+    def ssh(self, command: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
         """command run as root on the device (ssh_command); the exit status and stderr are kept for the
         host key check"""
         cmd = self.ssh_command(command)
         self.ui.debug("ssh", f"$ {command}")
         try:
-            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
-            res = subprocess.CompletedProcess(cmd, 255, "", "timed out after 30 s")
+            res = subprocess.CompletedProcess(cmd, 255, "", f"timed out after {timeout} s")
         self.ui.debug(self.REPLY_SOURCE, (res.stdout + res.stderr).strip() or f"(exit status {res.returncode})")
         return res
 

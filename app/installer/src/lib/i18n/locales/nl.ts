@@ -270,6 +270,11 @@ const nl: InstallerCatalog = {
     verify: {
       checking: 'De diensten en de webinterface worden gecontroleerd',
       done: 'De diensten draaien en de webinterface antwoordt',
+      plugins: 'Plug-ins worden bijgewerkt voor dit systeem: {count}',
+      done_plugins:
+        'De diensten draaien en de webinterface antwoordt. Werk deze plug-ins bij in Instellingen, Plug-ins: {names}',
+      done_plugins_unchecked:
+        'De diensten draaien en de webinterface antwoordt. De plug-ins konden niet worden gecontroleerd: kijk in Instellingen, Plug-ins.',
       remote_checking: 'Controleren of de interface van de afstandsbediening draait',
       remote_paired:
         'De interface van de afstandsbediening {version} draait; de afstandsbediening is gekoppeld aan een Hub',
