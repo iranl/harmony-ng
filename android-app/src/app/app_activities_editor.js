@@ -183,7 +183,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
         row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 8px;margin-bottom:4px;';
         row.innerHTML = `
           <span class="muted mini act-dev-num" style="min-width:24px;">#</span>
-          <span style="display:inline-flex;align-items:center;margin-inline-end:2px;">${devIconSvg}</span>
+          <span style="display:inline-flex;align-items:center;margin-right:2px;">${devIconSvg}</span>
           <span style="flex:1;font-weight:600;font-size:13px;">${escapeHtml(name)}</span>
           <div style="display:flex;gap:4px;">
             <button type="button" class="btn btn-xs btn-ghost btn-dev-up" title="${t('power_on_earlier')}">↑</button>

@@ -1,11 +1,9 @@
-<div align="center">
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/icon_dark.png">
-    <img src="docs/images/icon.png" alt="Harmony-NG icon" width="160">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo_dark.png">
+    <img src="docs/images/logo.png" alt="Harmony-NG logo" width="400">
   </picture>
-</div>
-
-# Harmony-NG
+</p>
 
 [![GitHub Release](https://img.shields.io/github/v/release/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
@@ -263,10 +261,12 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
      - **Wake-on-LAN**.
    - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/Harmony-NG/harmony-ng-plugins).
 
-2. **Bidirectional Home Assistant & MQTT Bridge**:
-   - Built-in MQTT bridge with **Home Assistant MQTT Auto-Discovery**.
-   - Home Assistant acts on the Hub's key events and MQTT-type device pulses to control devices it knows (Philips Hue, Sonos, smart lights, AV receivers).
-   - Hub publishes real-time activity state changes, remote battery status, and button press events, and accepts activity select and remote control commands from Home Assistant.
+2. **Home Assistant, both ways** (full guide: [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md)):
+   - **Harmony-NG integration** ([Harmony-NG/ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng), from Home Assistant's Marketplace): finds the Hub by mDNS and gets every change pushed over the WebSocket. The Hub as a remote with its activities, one remote per device, an event entity per remote for every key, the Hub's IR blasters as Home Assistant infrared emitters, remote battery and sync sensors, and firmware updates ([guide, 1](docs/HOME_ASSISTANT.md#1-the-harmony-ng-integration)).
+   - **Home Assistant devices on the Hub** (the bridge, from 4.0.1): lights, switches, fans, covers, media players and an area's scenes and scripts, exported from the integration, become Hub devices: bind them to remote keys and screen buttons, or make them activity steps. Needs sign-in on the Hub and an admin token ([guide, 1.1](docs/HOME_ASSISTANT.md#11-home-assistant-devices-on-the-hub-the-bridge)).
+   - **Device state from Home Assistant**: whether a device is on, its input, volume and playing state, for exported entities and for any Hub device you link to an entity ([guide, 1.2](docs/HOME_ASSISTANT.md#12-device-state-from-home-assistant)).
+   - **MQTT with Home Assistant auto-discovery**, without custom code: an activity select, sensors and buttons, and every Hub event and command on MQTT topics for automations, Node-RED and other clients ([guide, 2](docs/HOME_ASSISTANT.md#2-home-assistant-mqtt-discovery)).
+   - **The Logitech protocol** for Home Assistant's core Harmony integration and Homebridge, unchanged ([guide, 3](docs/HOME_ASSISTANT.md#3-the-logitech-protocol-core-harmony-integration)).
 
 3. **Local Operation & Privacy**:
    - All REST, WebSocket, MQTT, and IR/RF/Bluetooth commands execute entirely on your local network.
@@ -278,7 +278,7 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
 
 Harmony-NG supports all major Logitech Harmony physical remotes:
 
-1. **Harmony touchscreen remotes: Elite 950, Pro 2400, Ultimate family (Handheld Remotes with Screen)**:
+1. **Harmony touchscreen remotes: Elite, 950, Pro 2400, Ultimate family (Handheld Remotes with Screen)**:
    - Full native framebuffer UI (`remote_ui.c`) at 240x320 RGB565.
    - Dynamic touch digitizer & physical button mapping.
    - Instant bidirectional RF state sync (time, activities, settings, device browser) over CC2544 Report `0x12`/`0x20`.
@@ -322,7 +322,8 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 ├── app/                    # The Harmony-NG app
 │   ├── ui/                 # Web app (Svelte 5, TypeScript, Vite): the Hub's default page, at /app/
 │   ├── core/, cli/         # Device tools in Rust: the hng-core library and the hng command line
-│   └── installer/          # Graphical Hub installer (Tauri; not part of the release yet)
+│   ├── installer/          # Graphical Hub installer (Tauri): the installer app of the release
+│   └── mcp/                # hng-mcp: local MCP server for AI agents
 ├── android-app/            # Legacy web UI (at /index.html) & Android Capacitor project
 ├── frontend/               # Second web UI (frozen, see ROADMAP phase 5)
 ├── build/                  # Cross-compilation toolchains, build, and deploy scripts
@@ -449,6 +450,12 @@ bash build/build_kernel6.sh && bash build/build_rootfs6.sh
 python3 build/build_webui.py
 ```
 
+`./build/compile_all.sh host` builds hub_daemon, hub_fetch (with `lib/libbearssl.so.0`) and hub_btstack
+for a Linux host with glibc instead of a Hub, with the host `gcc` or the compiler in `CC` (e.g.
+`CC=aarch64-linux-gnu-gcc`), into `build/output/host`; no MIPS toolchain is needed and `payload/` is
+left alone. It is the base for projects that run the firmware on other hardware: they give their own IR
+backend (`IR_SRC`), output folder (`HOST_OUT`) and compiler flags (`EXTRA_CFLAGS`).
+
 The host tools (`build/deploy_hub.py`, `remote/setup_remote.py`, `remote/deploy_remote.py` and the Python tools in `tools/`) need Python 3.13 or newer and stop with a message on an older one.
 
 Deploy to Hub over SSH:
@@ -538,7 +545,7 @@ This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for
 ### Attribution & Acknowledgments
 This project was originally inspired by and based on the foundational research and repository created by [Ripthulhu](https://github.com/Ripthulhu) (`harmony-hub-control` and `harmony-hub-root`). We express our sincere gratitude and credit to **Ripthulhu** for the original idea, pioneering hardware investigations, and proof-of-concept groundwork before this complete architectural reimplementation and expanded feature suite was undertaken.
 
-- The Harmony-NG icon is by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
+- The Harmony-NG icon and logo are by [alexdelprete](https://github.com/alexdelprete), from [ha-harmony-ng](https://github.com/Harmony-NG/ha-harmony-ng/tree/main/custom_components/harmony_ng/brand) (MIT License).
 
 ### Third-Party Components
 - **BlueKitchen BTstack**: Dual-licensed; free for non-commercial open-source use.

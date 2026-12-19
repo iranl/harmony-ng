@@ -199,6 +199,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="keypad"
+  dir="ltr"
   role="group"
   aria-label={t('remote.keypad')}
   aria-describedby={hintId}

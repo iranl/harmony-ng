@@ -1,4 +1,4 @@
-//! Finds `install_hub.py` and a Python able to run it.
+//! Finds `install_hub.py`, `install_remote.py` beside it, and a Python able to run them.
 //!
 //! The release bundle holds the script in `tools/`. The app looks for it only where a bundle puts
 //! it: in the macOS app's `Contents/Resources/harmony-ng`, beside the app, one folder up, beside a
@@ -16,6 +16,21 @@ use crate::bundle_copy::{writable_copy, MACOS_DATA};
 
 /// The name of the installer script.
 pub const SCRIPT_NAME: &str = "install_hub.py";
+
+/// Where the remote installer is in a bundle: the repository's layout first (a git checkout, and the
+/// app's CI builds), then the installer archive's, which holds the remote bundle as it is in
+/// `remote/` (scripts/package_installer.py).
+pub const REMOTE_SCRIPTS: [&str; 2] = ["tools/install_remote.py", "remote/tools/install_remote.py"];
+
+/// The remote installer of `bundle` (the folder of install_hub.py's `tools/`), or the first place
+/// it was looked for.
+pub fn remote_script(bundle: &Path) -> Result<PathBuf, PathBuf> {
+    REMOTE_SCRIPTS
+        .iter()
+        .map(|name| bundle.join(name))
+        .find(|path| path.is_file())
+        .ok_or_else(|| bundle.join(REMOTE_SCRIPTS[0]))
+}
 
 /// The oldest Python the host tools run on (README, "Host tools").
 pub const MIN_PYTHON: (u32, u32) = (3, 13);
@@ -310,6 +325,38 @@ mod tests {
         fs::create_dir_all(bundle.path().join("tools")).unwrap();
         fs::write(bundle.path().join("tools").join(SCRIPT_NAME), "").unwrap();
         bundle
+    }
+
+    #[test]
+    fn finds_the_remote_installer_in_either_layout() {
+        let write = |root: &Path, name: &str| {
+            let path = root.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        };
+        // Nothing there: the first place looked at is named.
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(
+            remote_script(empty.path()),
+            Err(empty.path().join("tools/install_remote.py"))
+        );
+        // The installer archive: the remote bundle as it is in remote/.
+        let release = tempfile::tempdir().unwrap();
+        write(release.path(), "remote/tools/install_remote.py");
+        assert_eq!(
+            remote_script(release.path()),
+            Ok(release.path().join("remote/tools/install_remote.py"))
+        );
+        // The repository's layout comes first.
+        write(release.path(), "tools/install_remote.py");
+        assert_eq!(
+            remote_script(release.path()),
+            Ok(release.path().join("tools/install_remote.py"))
+        );
+        // A folder of that name is not the script.
+        let other = tempfile::tempdir().unwrap();
+        fs::create_dir_all(other.path().join("tools/install_remote.py")).unwrap();
+        assert!(remote_script(other.path()).is_err());
     }
 
     #[test]

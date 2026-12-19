@@ -1,7 +1,11 @@
 # `install_hub.py --json` events (version 1)
 
 The contract between `tools/install_hub.py` and a graphical installer. The script and the GUI follow
-it exactly. A change goes through both sides, never by one side alone.
+it exactly. A change goes through both sides, never by one side alone. `tools/install_remote.py`, which
+installs a screen remote, speaks the same contract with its own steps and texts: see
+[What `install_remote.py` sends](#what-install_remotepy-sends). What both scripts share (the texts and
+their keys, the output, the prompts, redaction, running a tool and stopping it) is in
+`tools/install_core.py`.
 
 - With `--json`, stdout carries only JSON objects, one per line (UTF-8, `\n`). The answers on stdin are read as UTF-8 too, whatever the locale. Human text goes to stderr. Without `--json`, the script prints plain text as the other tools do.
 - Every object has `"v": 1` and a `"type"`.
@@ -11,7 +15,7 @@ it exactly. A change goes through both sides, never by one side alone.
 - Types:
   1. `{"v":1,"type":"step","id":"root","status":"start|progress|done|skipped|failed","message":"…","key":"root.done","params":{…}?,"percent":0-100?}`. `percent` is optional and only sent with `progress`. `key` and `params`: see Translated texts.
   2. `{"v":1,"type":"prompt","id":"wifi_password","kind":"text|secret|choice|confirm","label":"…","key":"prompt.wifi_password"?,"params":{…}?,"choices":[{"value":"usb","label":"…","key":"prompt.method_usb"}]?,"default":…?}`. `default` is typed by `kind`: a JSON boolean for `confirm`, one of the `choices[].value` for `choice`, a string for `text`; never sent for `secret`. Answered on stdin with one line `{"id":"wifi_password","value":"…"}`. For `confirm` the value is `true` or `false`. A cancelled prompt gets `{"id":…,"cancel":true}`, and the script stops cleanly with a `result` of status `cancelled` (see Stopping). The script waits for the answer. It never reads a secret from argv, and never prints or logs a secret.
-  3. `{"v":1,"type":"log","level":"info|warn|error|debug","source":"tool|usb|ssh|hub|http|lan"?,"message":"…"}`. Text is redacted at the source: no passwords, no keys, no tokens.
+  3. `{"v":1,"type":"log","level":"info|warn|error|debug","source":"tool|usb|ssh|hub|http|lan|remote"?,"message":"…"}`. Text is redacted at the source: no passwords, no keys, no tokens.
   4. `{"v":1,"type":"result","status":"ok|failed|cancelled","hub":{"address":"…","web_ui":"http://…/app/"}?,"backup":"<path>"?,"error":{"step":"…","code":"…","message":"…","hint":"…","key":"…","params":{…}?,"hint_key":"…","hint_params":{…}?}?}`. Always the last line of an install run (`--discover` sends none). Exit code 0 only for `ok`. `hub.address` comes with every status once the script has an address: the one given with `--hub-ip`, typed at `hub_ip`, or named by the root tool. It is not checked until root logs in over SSH, so a failed or cancelled run can carry an address that never answered. The GUI retries with `--hub-ip <address>`, which a new run needs to inspect a Hub rooted over USB. `web_ui` only comes with `ok`. With `--json`, `error.hint` is written for the user and names no command-line option (the window cannot take one); plain-text mode names them.
   5. `{"v":1,"type":"hub","kind":"ng|stock","address":"192.0.2.10","name":"…","version":"…"?}`: a Hub that answered on the network, sent by `--discover` only (see Finding the Hubs). `name` and `version` come from the network, with control and format characters replaced by U+FFFD; the window shows them as text. No unit id.
 - Debug lines (for the GUI's debug log window, so users can check issues):
@@ -25,6 +29,7 @@ it exactly. A change goes through both sides, never by one side alone.
 - Apart from the Wi-Fi settings and the root (`wifi`, `root`), nothing is written to the Hub before `backup` is `done` (the backup is verified) or `skipped` (a backup taken before, or a Hub no longer stock).
 - Translated texts: the texts the user reads (`step.message`, `prompt.label`, a choice's `label`, `error.message` and `error.hint`) are English, and come with a message key and its parameters, as the events of `docs/APP_TOOLS_CONTRACTS.md` section 3.1 do: `key` and `params` (`hint_key` and `hint_params` for the hint; a choice has a `key`, and `params` when its text names a Hub found on the network). A window shows the text for the key in its own language, filled with the params, and the English when it has no text for the key, so a newer script never shows a blank or a raw key. A key is `<group>.<name>`, the group a step id, `prompt`, `error`, `hint` or `stop`. `params` is left out when the text has none; a param is text, a number, or a message itself (`{"key":"…","params":{…}?}`, for example the tool's stop in `error.cancelled_stop`), translated the same way. Params are redacted as the texts are. Only a tool's yes/no question that the script does not know (`tool_confirm`) has no key: the window shows the tool's own words. The command line, the plain-text mode and the debug log stay English. `error.code` stays the stable kind of the failure: one code can have several messages (`verify_failed`). The keys and their English are the `text(...)` calls and the `QUESTIONS` of `install_hub.py`; the installer window has a text for each in `script` of `app/installer/src/lib/i18n/locales/*.ts`, which `script-texts.test.ts` checks against the script's source.
 - The names follow the event vocabulary of `docs/APP_TOOLS_CONTRACTS.md` (the `hng-core` step engine) where it fits, so `hng-core` can replace the Python later.
+- A key means one text, whichever script sends it: `install_remote.py` uses a key of `install_hub.py` only where the English is the same (`root.done`, `backup.saved`, `deploy.deploying`…), and keys of its own for the rest (`detect.remote_hid`, `error.remote_no_answer`…). `tests/test_install_remote.py` checks that a key has one English across the three files; the window's `script-texts.test.ts` reads all three.
 
 ## What `install_hub.py` sends
 
@@ -76,3 +81,44 @@ One Hub per address, Harmony-NG first, then by name. Both answer only on the com
 - An install run without `--hub-ip` and without `--method` does the same search in `detect` (a `progress` of key `detect.searching` first) and offers the Hubs found in the `method` prompt.
 - A run whose address does not let root in over SSH asks that address alone over mDNS (a unicast query to its port 5353, 1.5 s; a host name such as `harmony-ng.local` is resolved first): a Harmony-NG Hub there ends the run with `ng_no_ssh`, whose hint also says to wait a minute when the Hub has just restarted.
 - The questions go out of each IPv4 address the system names for this computer; on most Linux and macOS systems that is only the interface of the default route. A VPN that takes the default route carries them into the tunnel, and nothing is found: turn the VPN off, or give the address.
+
+## What `install_remote.py` sends
+
+`tools/install_remote.py` installs Harmony-NG on a screen remote (Elite, 950, Ultimate, Touch, Pro 2400
+remote) over its USB cable, with the remote tools as they run on their own: `remote/setup_remote.py`,
+`tools/install_remote_kernel6.py` and `remote/deploy_remote.py` (in the remote release bundle:
+`tools/setup_remote.py`, `tools/install_remote_kernel6.py`, `deploy_remote.py`). Everything above holds
+(the lines, the prompts and their answers, stopping, the keys and redaction), with these differences:
+
+- Step ids, in order: `detect`, `network`, `root`, `backup`, `kernel6`, `deploy`, `verify` (no `wifi`; `network` is the remote's alone).
+  - `detect` reads the USB state as `setup_remote.py --check-usb` does (`tools/usb_state.py`): a stock remote in USB HID mode (its model and firmware over USB HID, key `detect.remote_hid`), on its USB network with the stock web service at `192.168.2.1:8088` (`detect.remote_http`), a remote whose SSH port answers, or a USB network that answers nothing yet (`detect.remote_network`). It waits up to 20 s for a remote just plugged in. Where SSH answers, root logs in and `uname -r` says what it runs: the stock kernel (2.6.37, opened before) or the Linux 6.18 system. With no remote: `failed` with code `hub_on_usb` (a Harmony Hub is on USB instead: its USB HID device 046D:C129, or the USB network of a Hub on Harmony-NG, 192.168.7.1; 046D:C132 is also a remote's and does not count), `usb_access` (on USB, but this computer may not open it: on Linux, the udev rule), `no_remote`; and `no_ssh` (SSH answers, but root does not log in with this computer's key), `unknown_kernel`.
+  - `network` is `skipped` for a stock remote in USB HID mode (its USB network comes up once it is opened) and for a remote that answers already. Otherwise, on Windows without the remote's USB network driver (the remote bound as a serial port, or no driver), it sends a `progress` of key `network.remote_driver` and asks `driver`; `true` runs `tools/setup_remote_driver.ps1` elevated (Windows asks for administrator rights) and waits up to 25 s for the adapter. `false`, a driver that does not install or a network that does not come up: `failed` with code `usb_driver`. A USB network that still answers neither SSH nor the web service: `failed` with code `no_answer`, whose hint says to restart the remote with the cable plugged in (a remote set up before #745 needs it to give the computer an address again), and on Windows to install the driver again.
+  - `root` runs `setup_remote.py` on a stock remote (`--key` when given, `--skip-fw-check`): it opens the remote over USB HID (or over the stock web service when the remote is on its USB network) and takes the backup. Skipped where root logs in already. Then root must log in over SSH: else `failed` with code `no_ssh`.
+  - `backup` checks a new `remote_backup_<date>.tar` (named, not dated, as for the Hub) and runs `setup_remote.py --backup` when there is none. A stock remote opened before always gets a new backup: the backups of every remote share one folder, so one taken before may be another remote's. On the 6.18 system it is `skipped` (a warning when no backup of a remote is on this computer). Apart from the root, nothing is written to a stock remote before `backup` is `done` or `skipped`: no backup, `failed` with code `backup_failed`.
+  - `kernel6` on the stock kernel asks `switch`, runs `deploy_remote.py` (which installs only what the switch needs on that kernel: the stock-kernel BusyBox, the scripts, the SSH programs), then `install_remote_kernel6.py --yes`. On 6.18 it is the update (`install_remote_kernel6.py`, which asks nothing). `--no-kernel6` skips it on 6.18 and ends with `kernel6_required` on the stock kernel.
+  - `deploy` runs `deploy_remote.py` (`--no-screen` when given), which installs `remote_ui` and restarts it, or the remote when an old process holds the watchdog.
+  - `verify` waits up to 90 s for `remote_ui` to run (`pidof remote_ui` over SSH) and checks that `/data/remote_ui` is the `bin/remote_ui` beside `deploy_remote.py` (MD5): `failed` with code `verify_failed` otherwise (keys `error.remote_verify_ssh`, `error.remote_verify_ui`, `error.remote_verify_version`). It also reads whether the remote keeps a pairing with a Hub (`/data/remote_rf_config.json`, which remote_ui's `is_remote_paired()` counts): `done` of key `verify.remote_paired` or `verify.remote_unpaired`, with the release's version as `version` (the `VERSION` file of the repository or of the remote bundle).
+- The result: `{"v":1,"type":"result","status":"ok","remote":{"address":"192.168.2.1","version":"4.1.0"?,"paired":true|false},"backup":"<path>"?}`. `remote` comes only with `ok`; there is no `hub`. `version` is the release's, which the remote's remote_ui is (left out without a `VERSION` file).
+- `install_remote.py --usb-state --json` sends one `{"v":1,"type":"usb","hub":true|false}` (a Harmony Hub on USB, as `detect` tells it) and exits with 0: no result, no SSH, nothing written. The window's cable screen runs it to say to unplug the Hub only when one is there.
+- Every remote answers at `192.168.2.1`, so a new run needs no option to resume: it finds the remote on USB and skips the steps it already has (`root` once SSH works, `backup` on 6.18; `kernel6` and `deploy` always run: the update writes the kernel again and restarts the remote, the deploy uploads only what changed).
+- Another remote: plug it in instead and run the script again. Each remote's host key is accepted and replaced at `192.168.2.1` (`tools/ssh_hostkeys.py`), its backup has its own name, and the window's done screen offers "Install another remote".
+- The remote's replies are debug lines of source `remote`.
+- Stopping: `install_remote_kernel6.py` gets no Ctrl+C and is waited for until it ends its step, as `install_kernel6.py` for the Hub. A tool that does not end within 60 s is killed, with `stop.remote_timeout`; a second Ctrl+C kills it with `stop.remote_killed_half`.
+- Prompts, with the answer used by `--yes`:
+
+| id | kind | when | `--yes` |
+| :--- | :--- | :--- | :--- |
+| `driver` | confirm | Windows, the remote's USB network has no driver (default `true`) | asked |
+| `switch` | confirm | before the switch of a stock remote to the Linux 6.18 system (default `false`) | `true` |
+| `firmware_update` | confirm | `setup_remote.py`: the remote's firmware is not the latest official one | asked |
+| `tool_confirm` | confirm | any other yes/no question of a tool | asked |
+
+`install_remote_kernel6.py` is given `--yes` on the stock kernel (the script asked `switch`), and
+`setup_remote.py`'s "Continue without the firmware check?" is asked only on a terminal.
+`tests/test_install_remote.py` reads every question from the tools' source and checks the id it gets.
+
+The `error.code` values: `no_ssh_client`, `known_hosts`, `hub_on_usb`, `usb_driver`, `no_remote`, `usb_access`,
+`no_answer`, `no_ssh`, `unknown_kernel`, `tool_missing` (a tool is not beside the script),
+`root_failed`, `backup_failed`, `kernel6_required`, `deploy_failed` (also when the switch's
+preparation fails, at `kernel6`), `kernel6_failed`, `verify_failed`, `internal_error`; with status
+`cancelled`: `cancelled` and `interrupted`.

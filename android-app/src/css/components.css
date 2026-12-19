@@ -238,7 +238,7 @@
   background-repeat: no-repeat;
   background-position: right 6px center;
   background-size: 13px;
-  padding-inline-end: 24px !important;
+  padding-right: 24px !important;
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;

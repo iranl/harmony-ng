@@ -118,6 +118,7 @@
     <div class="fields">
       <TextField
         label={t('network.static_ip')}
+        dir="ltr"
         autocomplete="off"
         placeholder="192.168.1.50"
         error={errors.ip && t(errors.ip)}
@@ -125,6 +126,7 @@
       />
       <TextField
         label={t('network.netmask')}
+        dir="ltr"
         autocomplete="off"
         placeholder="255.255.255.0"
         error={errors.netmask && t(errors.netmask)}
@@ -132,6 +134,7 @@
       />
       <TextField
         label={t('network.gateway')}
+        dir="ltr"
         autocomplete="off"
         placeholder="192.168.1.1"
         error={errors.gateway && t(errors.gateway)}
@@ -140,6 +143,7 @@
       <TextField
         label={t('network.dns')}
         hint={t('network.dns_hint')}
+        dir="ltr"
         autocomplete="off"
         placeholder="1.1.1.1"
         error={errors.dns && t(errors.dns)}

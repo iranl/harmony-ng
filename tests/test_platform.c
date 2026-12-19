@@ -1,0 +1,32 @@
+/* platform.h, built twice: as the Hub (no flag), where every answer is the Hub's (ath0, every route
+ * served, the OTA platform for plugins), and with -DHARMONY_PLATFORM_OVERRIDE naming
+ * fixtures/platform/override.h, whose answers must replace the Hub's. */
+#include <stdio.h>
+#include <string.h>
+#include "ota_source.h"
+#include "platform.h"
+
+static int s_fail;
+#define CHECK(cond, what) do { if (!(cond)) { printf("[-] FAIL: %s\n", what); s_fail = 1; } else printf("  ok  %s\n", what); } while (0)
+
+int main(void) {
+    char ifname[32];
+    printf("[-] platform %s\n", PLATFORM_NAME);
+#ifndef HARMONY_PLATFORM_OVERRIDE
+    CHECK(strcmp(PLATFORM_NAME, "hub") == 0, "the name is hub");
+    CHECK(!PLATFORM_OS_MANAGED, "hub_daemon owns the network, clock and updates");
+    CHECK(strcmp(PLATFORM_PLUGIN_ABI, HARMONY_OTA_PLATFORM) == 0, "plugins are the OTA platform's");
+    CHECK(strcmp(platform_wifi_iface(ifname, sizeof(ifname)), "ath0") == 0, "the Wi-Fi interface is ath0");
+    CHECK(!platform_route_unavailable("POST", "/api/wifi-save") && !platform_route_unavailable("POST", "/api/update-apply") &&
+          !platform_route_unavailable("GET", "/api/network-status"), "every route is served");
+#else
+    CHECK(strcmp(PLATFORM_NAME, "test-board") == 0, "the override names the platform");
+    CHECK(PLATFORM_OS_MANAGED, "the override's OS owns the system");
+    CHECK(strcmp(PLATFORM_PLUGIN_ABI, "test-abi") == 0, "the override's plugin platform");
+    CHECK(strcmp(platform_wifi_iface(ifname, sizeof(ifname)), "wlan9") == 0, "the override's Wi-Fi interface");
+    CHECK(platform_route_unavailable("POST", "/api/wifi-save") && !platform_route_unavailable("GET", "/api/status"),
+          "the override's routes");
+#endif
+    printf(s_fail ? "[-] test_platform FAILED\n" : "[+] test_platform passed\n");
+    return s_fail;
+}

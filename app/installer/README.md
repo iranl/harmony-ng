@@ -11,18 +11,17 @@ host tools).
 
 ## Layout
 
-| Path                        | What it is                                                                                                                                                                              |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/`                      | The window: `App.svelte`, the screens and the debug log panel (`screens/`), the state of an install (`lib/install.svelte.ts`) and the backend as the window sees it (`lib/backend.ts`). |
-| `src/lib/i18n/`             | The installer's own texts in the eight languages, in `app/ui`'s format. Shared words (Cancel, Retry, Close) come from `app/ui`'s catalogue.                                             |
-| `src-tauri/`                | The Rust shell, crate `hng-installer` in the `app/` workspace.                                                                                                                          |
-| `src-tauri/src/contract.rs` | The events of `install_hub.py --json` (contract version 1) and the answers to its prompts.                                                                                              |
-| `src-tauri/src/runner.rs`   | Starts the script, reads its lines, writes answers, stops it. The `Installer` trait is the boundary: hng-core can take the script's place behind it.                                    |
-| `src-tauri/src/session.rs`  | The prompts waiting for an answer and the last 5,000 log lines, for Export log; never the value of a secret.                                                                            |
-| `src-tauri/src/locate.rs`   | Finds `install_hub.py` where a bundle puts it (in the macOS app, beside the app, one folder up, beside a `.app` or an AppImage) and Python 3.13+, the bundle's `python/` first.         |
-| `src-tauri/src/remote.rs`   | Opens the remote tools (`setup_remote.py`, `install_remote_kernel6.py`, `deploy_remote.py`) in a terminal window of the system, or gives the commands to run.                           |
-| `src-tauri/Info.plist`      | Merged into the macOS app: why it asks to control Terminal (for `remote.rs`).                                                                                                           |
-| `tests/fake_install_hub.py` | A stand-in for the script that plays scenarios; it touches nothing.                                                                                                                     |
+| Path                           | What it is                                                                                                                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`                         | The window: `App.svelte`, the screens and the debug log panel (`screens/`), the state of an install (`lib/install.svelte.ts`) and the backend as the window sees it (`lib/backend.ts`).                             |
+| `src/lib/i18n/`                | The installer's own texts in the eight languages, in `app/ui`'s format. Shared words (Cancel, Retry, Close) come from `app/ui`'s catalogue.                                                                         |
+| `src-tauri/`                   | The Rust shell, crate `hng-installer` in the `app/` workspace.                                                                                                                                                      |
+| `src-tauri/src/contract.rs`    | The events of `install_hub.py --json` and `install_remote.py --json` (contract version 1) and the answers to their prompts.                                                                                         |
+| `src-tauri/src/runner.rs`      | Starts the script, reads its lines, writes answers, stops it. The `Installer` trait is the boundary: hng-core can take the script's place behind it.                                                                |
+| `src-tauri/src/session.rs`     | The prompts waiting for an answer and the last 5,000 log lines, for Export log; never the value of a secret.                                                                                                        |
+| `src-tauri/src/locate.rs`      | Finds `install_hub.py` where a bundle puts it (in the macOS app, beside the app, one folder up, beside a `.app` or an AppImage), `install_remote.py` in its bundle, and Python 3.13+, the bundle's `python/` first. |
+| `tests/fake_install_hub.py`    | A stand-in for the script that plays scenarios; it touches nothing.                                                                                                                                                 |
+| `tests/fake_install_remote.py` | The same for `install_remote.py`, with the helpers of `fake_install_hub.py`.                                                                                                                                        |
 
 The window imports `app/ui`'s design tokens, components, icons and i18n through the `@ui` alias
 (`vite.config.ts`, `tsconfig.app.json`), so it needs `app/ui`'s dependencies installed too.
@@ -79,7 +78,7 @@ the download.
 Nothing is signed with a certificate: the Hub guide (`docs/FIRST_INSTALL_HUB.md`, "The installer
 app") says how to open it the first time. Pull requests build the archives with the repository's
 `tools/` and `remote/` in place of the release bundles (artifacts `installer-<system>`), and each
-job unpacks its archive and starts both scripts with the bundled Python.
+job unpacks its archive and starts the installers and the remote deploy with the bundled Python.
 
 ## Trying it without a Hub
 
@@ -103,8 +102,25 @@ The start screen lists the Hubs `--discover` names: `FAKE_INSTALL_HUB_DISCOVERY`
 (the default), `ng`, `stock`, `several`, `no_version`, `bad_lines` (lines that are not `hub` events
 first) or `hang` (never ends: the app stops it after 15 s).
 `tests/recorded/` holds lines the real `install_hub.py --json` wrote, with no network and no Hub on
-USB (for `lan-cancelled-in-root.jsonl`, a SIGINT while a sleeping stand-in replaced the root tool);
-the contract tests read them.
+USB (for `lan-cancelled-in-root.jsonl`, a SIGINT while a sleeping stand-in replaced the root tool),
+and `remote-stock-ok.jsonl`, which the real `install_remote.py --json` wrote with its tools, SSH and
+USB faked as in `tests/test_install_remote.py`; the contract tests read them.
+
+A remote runs the `install_remote.py` of the bundle of `install_hub.py` (`tools/`, else
+`remote/tools/`). To walk through the remote screens, put both fakes in a folder of their own:
+
+```sh
+mkdir -p /tmp/fake-bundle/tools
+ln -sf $PWD/tests/fake_install_hub.py /tmp/fake-bundle/tools/install_hub.py
+ln -sf $PWD/tests/fake_install_remote.py /tmp/fake-bundle/tools/install_remote.py
+HNG_INSTALL_HUB_SCRIPT=/tmp/fake-bundle/tools/install_hub.py FAKE_INSTALL_REMOTE_SCENARIO=ok \
+  FAKE_INSTALL_HUB_DELAY=0.5 npx tauri dev
+```
+
+Remote scenarios: `ok` (a stock remote: the firmware question, then the switch to Linux 6.18), `unpaired` (the same, not paired with a Hub),
+`update` (a remote on 6.18), `no_answer` (its USB network does not answer: the restart hint),
+`driver` (Windows without the USB network driver), `kernel6_fail`, `interrupted`. `FAKE_INSTALL_REMOTE_HUB=1`
+makes `--usb-state` say a Hub is on USB, for the cable screen's "Unplug the Hub".
 
 ## Icon
 

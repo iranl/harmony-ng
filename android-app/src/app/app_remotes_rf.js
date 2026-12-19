@@ -222,7 +222,7 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
           const inSync = s.in_sync !== false;
           const bCls = inSync ? 'ok' : 'warn';
           const bTxt = escapeHtml(inSync ? t('badge_in_sync') : tf('badge_out_of_sync', { version: st.hub_config_version || 0 }));
-          cfgVerEl.innerHTML = `${cVer} <span class="badge ${bCls} mini" style="font-size:10px;padding:1px 5px;margin-inline-start:4px;">${bTxt}</span>`;
+          cfgVerEl.innerHTML = `${cVer} <span class="badge ${bCls} mini" style="font-size:10px;padding:1px 5px;margin-left:4px;">${bTxt}</span>`;
         }
       }
       if (pairBtn) pairBtn.style.display = active ? 'none' : 'inline-block';

@@ -771,7 +771,7 @@ export class RemoteEngineBase {
               `).join('')}
             </select>
           </div>
-          <span class="badge subtle" style="font-size:10px; margin-inline-start:8px; flex-shrink:0;">${escapeHtml(this.currentTarget?.type || t('device_default'))}</span>
+          <span class="badge subtle" style="font-size:10px; margin-left:8px; flex-shrink:0;">${escapeHtml(this.currentTarget?.type || t('device_default'))}</span>
         `;
         const sel = infoHeader.querySelector('.remote-device-select');
         if (sel && this.onSelectDeviceCallback) {

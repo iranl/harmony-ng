@@ -265,6 +265,8 @@
       </ListRow>
     {:else if offer === 'usb'}
       <ListRow title={t('rf.update_usb')} />
+    {:else if offer === 'kernel6'}
+      <ListRow title={t('rf.update_kernel6')} />
     {/if}
 
     {#if kind === 'screen'}

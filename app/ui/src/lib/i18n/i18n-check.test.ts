@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const SCRIPT = resolve(process.cwd(), 'scripts/i18n-check.mjs');
-const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn'];
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn', 'he'];
 const roots: string[] = [];
 
 function runChecker(root: string) {
@@ -47,7 +47,7 @@ describe('i18n checker', () => {
     const result = runChecker(makeFixture());
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('8 languages');
+    expect(result.stdout).toContain('9 languages');
     expect(result.stdout).toContain('i18n: OK');
   });
 

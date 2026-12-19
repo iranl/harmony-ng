@@ -294,7 +294,7 @@
   grid-template-columns: 34px 1fr;
   gap: 10px;
   align-items: center;
-  text-align: start;
+  text-align: left;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-main);
@@ -382,7 +382,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 12px;
-  text-align: start;
+  text-align: left;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -582,7 +582,7 @@ summary::after {
   border-bottom: 2px solid var(--accent);
   transform: rotate(-45deg);
   transition: transform 0.2s ease;
-  margin-inline-start: 8px;
+  margin-left: 8px;
   flex-shrink: 0;
 }
 details[open] > summary::after {

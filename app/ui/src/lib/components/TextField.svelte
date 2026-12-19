@@ -48,6 +48,7 @@
     class: className = '',
     rows,
     code = false,
+    dir,
     'aria-describedby': describedByProp,
     ...rest
   }: Props = $props();
@@ -70,6 +71,12 @@
   const codeAttributes = $derived(
     code ? ({ spellcheck: false, autocapitalize: 'off', autocorrect: 'off' } as const) : {},
   );
+  // Values such as addresses and codes retain their technical order. Labels and
+  // empty-field hints follow the UI; explicit caller direction takes precedence.
+  const valueDirection = $derived(
+    dir ??
+      (code || ['password', 'email', 'number', 'tel', 'url'].includes(type) ? 'ltr' : undefined),
+  );
   const inputType = $derived(type === 'password' && revealed ? 'text' : type);
   const hasPasswordToggle = $derived(
     type === 'password' && Boolean(showPasswordLabel && hidePasswordLabel),
@@ -89,6 +96,7 @@
         id={inputId}
         class="input multiline"
         class:code
+        dir={valueDirection}
         {rows}
         {...codeAttributes}
         bind:value
@@ -101,6 +109,7 @@
         id={inputId}
         class="input"
         class:code
+        dir={valueDirection}
         type={inputType}
         {...codeAttributes}
         bind:value
@@ -232,5 +241,11 @@
 
   .message.error {
     color: var(--error);
+  }
+  .input::placeholder {
+    text-align: start;
+  }
+  :global(html[dir='rtl']) .input:placeholder-shown {
+    text-align: right;
   }
 </style>

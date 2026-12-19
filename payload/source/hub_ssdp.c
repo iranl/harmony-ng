@@ -1,6 +1,7 @@
 /* SSDP responder, see hub_ssdp.h. */
 #define _GNU_SOURCE
 #include "hub_ssdp.h"
+#include "platform.h"
 #include "hub_info.h"
 #include "ws_server.h"
 #include "hub_network_util.h"
@@ -87,7 +88,8 @@ static void active_ip(char *out, size_t cap) {
     char iface[32] = {0}, gw[32] = {0}, mask[32] = {0}, mac[32] = {0}, ip[32] = {0};
     net_get_network_details(iface, sizeof(iface), gw, sizeof(gw), mask, sizeof(mask), mac, sizeof(mac));
     if (iface[0]) net_get_iface_ip_mask_mac(iface, ip, sizeof(ip), mask, sizeof(mask), mac, sizeof(mac));
-    if (!ip[0]) net_get_iface_ip_mask_mac("ath0", ip, sizeof(ip), mask, sizeof(mask), mac, sizeof(mac));
+    char wifi_if[32];
+    if (!ip[0]) net_get_iface_ip_mask_mac(platform_wifi_iface(wifi_if, sizeof(wifi_if)), ip, sizeof(ip), mask, sizeof(mask), mac, sizeof(mac));
     snprintf(out, cap, "%s", ip[0] ? ip : "127.0.0.1");
 }
 

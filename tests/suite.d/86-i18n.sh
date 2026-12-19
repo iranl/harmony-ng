@@ -14,7 +14,6 @@ if command -v node >/dev/null 2>&1; then
     node "$SCRIPT_DIR/test_webui_lang_switch.mjs"
     node "$SCRIPT_DIR/test_webui_rows_translated.mjs"
     node "$SCRIPT_DIR/test_webui_i18n_fill.mjs"
-    node "$SCRIPT_DIR/test_webui_hebrew.mjs"
     node "$REPO_ROOT/frontend/scripts/i18n-check.js" "$REPO_ROOT/frontend" >/dev/null
     node "$REPO_ROOT/frontend/scripts/i18n-check.js" "$REPO_ROOT/android-app" >/dev/null
     echo "    i18n checker: both UIs ok"

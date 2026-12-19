@@ -1390,7 +1390,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
           b.id = 'headerUserBadge';
           b.className = 'badge';
           b.style.fontSize = '10px';
-          b.style.marginInlineStart = '6px';
+          b.style.marginLeft = '6px';
           b.style.background = isUser ? 'rgba(59, 130, 246, 0.15)' : 'rgba(16, 185, 129, 0.15)';
           b.style.color = isUser ? 'var(--accent)' : '#10b981';
           b.textContent = `${this.currentUser} (${isUser ? t('role_user') : t('role_admin')})`;

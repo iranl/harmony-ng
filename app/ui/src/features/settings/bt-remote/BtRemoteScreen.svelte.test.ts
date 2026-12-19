@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
-import type { BtRemoteMap, BtRemoteStatus, Device } from '../../../lib/services/types';
+import type { BtRemoteMap, BtRemoteStatus, ButtonEvent, Device } from '../../../lib/services/types';
 import { activitiesFixture } from '../../../test/fixtures/activities';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
@@ -47,16 +47,36 @@ function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
     },
   );
   const snackbar = { show: vi.fn(() => 0) };
-  const props = { http, inventory: { devices, follow: () => {} }, snackbar, pollMs: 60_000 };
+  const events = $state({ lastButton: null as ButtonEvent | null });
+  const props = {
+    http,
+    hub: events,
+    inventory: { devices, follow: () => {} },
+    snackbar,
+    pollMs: 60_000,
+  };
   const router = createRouter();
   render(BtRemoteScreen, { props, context: routerContext(router) });
-  return { hub, http, router, snackbar };
+  return { hub, events, http, router, snackbar };
 }
+
+let seq = 0;
+/** A key of the Bluetooth remote, as hub_btstack posts it (docs/API.md 5.3). */
+const btPress = (button: string, source = 'bt_remote'): ButtonEvent => ({
+  type: 'button',
+  seq: ++seq,
+  ts: 1,
+  button,
+  action: 'press',
+  source,
+});
 
 const key = (name: string | RegExp) =>
   within(screen.getByRole('group', { name: 'Keys of the Homatics B25' })).getByRole('button', {
     name,
   });
+const otherKey = (name: string | RegExp) =>
+  within(screen.getByRole('group', { name: 'Other keys' })).getByRole('button', { name });
 
 describe('BtRemoteScreen', () => {
   it('shows the paired remote, its link and its state', async () => {
@@ -164,6 +184,47 @@ describe('BtRemoteScreen', () => {
     await userEvent.selectOptions(screen.getByLabelText('Activity'), '1001');
     expect(key('Power: Turn off, from no activity')).toBeInTheDocument();
     expect(key('Volume up: Other action (passthrough_bt)')).toBeInTheDocument();
+  });
+
+  it('lists the keys other remotes have under the picture, and maps one', async () => {
+    const { hub } = setup();
+    const others = within(await screen.findByRole('group', { name: 'Other keys' }));
+    expect(others.getAllByRole('button')).toHaveLength(17);
+    await waitFor(() => expect(otherKey('Favourites: not mapped')).toBeInTheDocument());
+
+    await userEvent.click(otherKey(/^Favourites/));
+    const sheet = within(screen.getByRole('dialog', { name: 'Key: Favourites' }));
+    await userEvent.selectOptions(sheet.getByLabelText('Action'), 'activity_stop');
+    await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+    expect(otherKey('Favourites: Turn off')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    await waitFor(() =>
+      expect(hub.map.activities?.['-1']?.faves).toEqual({ action: 'activity_stop' }),
+    );
+  });
+
+  it('lights the key pressed on the remote and opens it when no key is open', async () => {
+    const { events } = setup();
+    await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
+    expect(await screen.findByText('Press a key on the remote to find it here.')).toBeTruthy();
+
+    // A command a client sent gives a button event too: it is not a key of the remote.
+    events.lastButton = btPress('faves', 'api');
+    await Promise.resolve();
+    expect(otherKey(/^Favourites/)).not.toHaveClass('pressed');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    events.lastButton = btPress('faves');
+    await waitFor(() => expect(otherKey(/^Favourites/)).toHaveClass('pressed'));
+    expect(screen.getByRole('dialog', { name: 'Key: Favourites' })).toBeInTheDocument();
+    expect(screen.getByText('Last pressed on the remote: Favourites')).toBeTruthy();
+
+    // With a key open, a press lights the key and leaves the open one as it is.
+    events.lastButton = btPress('power');
+    await waitFor(() => expect(key(/^Power/)).toHaveClass('pressed'));
+    expect(screen.getByRole('dialog', { name: 'Key: Favourites' })).toBeInTheDocument();
+    expect(screen.getByText('Last pressed on the remote: Power: Turn off')).toBeTruthy();
   });
 
   it('waits for the save before leaving, without asking', async () => {

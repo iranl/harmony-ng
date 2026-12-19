@@ -11,6 +11,8 @@
     badges?: readonly BadgeProps[];
     /** A plain value shown before the chevron, part of the row's action. */
     value?: string;
+    /** Technical values can retain their order independently of the UI language. */
+    valueDirection?: 'ltr' | 'rtl' | 'auto';
     leading?: Snippet;
     /** A control of its own (a switch, a button): it stays outside the row's action. */
     trailing?: Snippet;
@@ -32,6 +34,7 @@
     badge,
     badges = [],
     value,
+    valueDirection = 'auto',
     leading,
     trailing,
     chevron = false,
@@ -83,7 +86,7 @@
   {/if}
 
   {#if value}
-    <span class="value">{value}</span>
+    <bdi class="value" dir={valueDirection}>{value}</bdi>
   {/if}
 
   {#if chevron && !hasTrailing}
@@ -174,21 +177,21 @@
     color: inherit;
     font-family: var(--font-sans);
     font-size: var(--size-body);
-    text-align: left;
+    text-align: start;
     text-decoration: none;
   }
 
   /* With a trailing control the action, not the row, lights up: give it the card's corners. */
   .list-row.has-trailing:first-child .row-action {
-    border-top-left-radius: var(--radius-card);
+    border-start-start-radius: var(--radius-card);
   }
 
   .list-row.has-trailing:last-child .row-action {
-    border-bottom-left-radius: var(--radius-card);
+    border-end-start-radius: var(--radius-card);
   }
 
   .list-row:has(> .trailing) .row-action {
-    padding-right: var(--space-2);
+    padding-inline-end: var(--space-2);
   }
 
   button.row-action,
@@ -251,7 +254,7 @@
     max-width: 50%;
     color: var(--text-variant);
     font-size: var(--size-label);
-    text-align: right;
+    text-align: end;
   }
 
   .trailing {
@@ -261,8 +264,8 @@
     justify-content: flex-end;
     align-items: center;
     max-width: 100%;
-    margin-left: auto;
-    padding-right: var(--space-4);
+    margin-inline-start: auto;
+    padding-inline-end: var(--space-4);
     color: var(--text-variant);
     font-size: var(--size-label);
   }
@@ -271,9 +274,12 @@
     flex: 0 0 auto;
     width: 9px;
     height: 9px;
-    margin-left: var(--space-1);
+    margin-inline-start: var(--space-1);
     border-right: 2px solid var(--text-variant);
     border-bottom: 2px solid var(--text-variant);
     transform: rotate(-45deg);
+  }
+  .chevron:dir(rtl) {
+    transform: rotate(135deg);
   }
 </style>

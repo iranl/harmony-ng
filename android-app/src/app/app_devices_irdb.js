@@ -83,7 +83,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
       if (resBox) {
         resBox.style.display = matches.length ? 'block' : 'none';
         resBox.innerHTML = matches.map(m => `
-          <button type="button" class="btn btn-xs btn-ghost irdb-pick" data-path="${escapeHtml(m.path)}" data-source="${escapeHtml(m.source)}" style="width: 100%; text-align: start; margin-bottom: 4px;">
+          <button type="button" class="btn btn-xs btn-ghost irdb-pick" data-path="${escapeHtml(m.path)}" data-source="${escapeHtml(m.source)}" style="width: 100%; text-align: left; margin-bottom: 4px;">
             <strong>[${sourceLabel(m.source)}]</strong> ${escapeHtml(m.label || m.path)}
           </button>
         `).join('');

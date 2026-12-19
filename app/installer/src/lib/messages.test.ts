@@ -1,6 +1,6 @@
 import { setLocale } from '@ui/lib/i18n/index.svelte';
 import type { ResultError } from './backend';
-import { errorText, scriptText } from './messages';
+import { errorText, scriptText, stepLabel } from './messages';
 
 const STOP = { key: 'stop.timeout', params: { tool: 'deploy_hub.py', seconds: 60 } };
 
@@ -78,5 +78,13 @@ describe('errorText', () => {
     const noHint: ResultError = { ...error, hint: undefined, hint_key: undefined };
     expect(errorText({ ...noHint, key: 'error.newer' })).toEqual({ message: error.message });
     expect(errorText({ ...error, hint_key: undefined }).hint).toBe('Wait a minute.');
+  });
+});
+
+describe('stepLabel', () => {
+  it('names a step for the device it installs', () => {
+    expect(stepLabel('detect', 'hub')).toBe('Find the Hub');
+    expect(stepLabel('detect', 'remote')).toBe('Find the remote');
+    expect(stepLabel('kernel6', 'remote')).toBe('Linux 6.18 system');
   });
 });
