@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.118 (2026-12-19). Status: proposal for review. It collects the
+Version 0.119 (2026-12-19). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -77,7 +77,14 @@ requests merged since v3.1.2, among others:
 - the one-command Hub install and the graphical installer (#712, #718, #755, #773, #784);
 - the remote simulator (#730) and the local MCP server (#577).
 
-The announcement of `ha_bridge` (#633) was merged after v4.0.0.
+Released: v4.0.1 (2026-12-19), the first update of v4, among others:
+
+- Home Assistant devices on the Hub, the bridge announced as `ha_bridge` (#633);
+- up to 24 activities on the Hub and the remotes (#746);
+- BLE remotes: one press per key, holds for remotes that send no repeats (#762);
+- the Linux 6.18 switch shown for a remote slot that needs it (#749);
+- Bluetooth controllers other than CSR, the firmware on other hardware (#788, #789, #790);
+- Hubs on 3.1.x told that v4 is out and installs with the release bundle (#801).
 
 ## Phases at a glance
 
@@ -452,3 +459,4 @@ state.
 | 0.116 | 2026-12-18 | Open pull request recorded: 5.17 a Hub's Wi-Fi set and an SSH key installed over USB with `hng hub wifi` and `hng hub ssh-key` (#796, on #794); 5.17 stays in progress. "Where the project stands" records the release of v4.0.0 (2026-12-18) |
 | 0.117 | 2026-12-18 | #769 merged: 5.4 records a denser activity bar on wide windows and stays done; 5.7 records a denser button map page on wide windows and stays in progress. Open pull request recorded: 6.15 the flash backup of `install_kernel6.py` read again in blocks after a stalled read, before the switch from stock (#798); 6.15 stays in progress |
 | 0.118 | 2026-12-19 | #762 merged: 2.2 records one press per key from a BLE remote, with holds from a timer for remotes that send no repeats, and stays done. #749 merged: 5.7 records the Linux 6.18 switch shown for a remote slot that needs it, and stays in progress. New task 6.20: the firmware on other hardware (issue #720), done (#788, #789, #790). Open pull requests recorded: 4.4 the new app's value editor for Home Assistant sliders and selects (#799), stays in progress; 5.4 a Classic phone home screen (#800), stays done |
+| 0.119 | 2026-12-19 | "Where the project stands" records the release of v4.0.1 (2026-12-19) |
