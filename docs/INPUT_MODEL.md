@@ -96,7 +96,7 @@ Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per comma
 
 | Output Transport | `TAP` | `PRESS` (`repeatable`) | `REPEAT` (`repeatable`) | `RELEASE` (`repeatable`) | `PRESS`/`REPEAT`/`RELEASE` (`fire_once`) |
 |---|---|---|---|---|---|
-| **Infrared (`ir`)** | `pressMinRepeats` frames | Start `ir_hold_thread` (`START` + `min_parts`) | Extend deadline (`+600 ms`) | Stop loop + `IR_BLOB_FINISH` | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
+| **Infrared (`ir`)** | `pressMinRepeats` frames | Start `ir_hold_thread` (`START` + `min_parts`) | Extend deadline (`+600 ms`); with `repeatPerHold`, also send one step once a step's length of silence has passed | Stop loop + `IR_BLOB_FINISH` | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
 | **Bluetooth HID (`bt`)** | `KEY`/`KBD`/`CONSUMER`/`PS3` (`40 ms` auto-release) | `*_DOWN` (host repeats natively up to `10 s`) | No-op (host repeats) | `RELEASE`/`CONSUMER_UP`/`KEYUP` | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
 | **Plugins (`plugin`)** | `"action": "tap"` datagram | `"action": "press"` datagram | `"action": "repeat"` datagram | `"action": "release"` datagram | `"action": "tap"` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
 | **HTTP / TCP (`http`, `tcp`)** | Single async request | Single async request | No-op | No-op | Same (always one-shot) |
@@ -104,6 +104,16 @@ Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per comma
 | **MQTT Device (`mqtt`)** | Pulse `"1"` then `"0"` | Pulse `"1"` then `"0"` | No-op | No-op | Same (always one-shot) |
 | **Home Assistant (`ha`)** | One `ha_command` (waits for the result only for a REST, WebSocket or MQTT tap, 12.4) | One `ha_command` | Another `ha_command` only for a `step` command, one in flight, at most every 300 ms | Nothing sent; the held key ends | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` (only with an explicit `"commandClass"`) |
 | **Device Macro (`macro`)** | Run `macroSteps` asynchronously | Run `macroSteps` asynchronously | No-op | No-op (unless explicitly cancellable) | Same (`fire_once` by default) |
+
+A held infrared key streams its repeat frames back to back until the release. On a device with
+`repeatPerHold` (docs/API.md 3.2) it steps instead: after the press, a `REPEAT` sends one step
+(the code's press at `pressMinRepeats` 0) when the transmitter has been quiet for at least the
+length of one step since the last frame; one that comes sooner is dropped (it still extends the
+deadline). So there is always at least a step's length of silence between steps, and a receiver
+counts one press per step rather than a held key: for most codes (steps of 100 to 140 ms) that is
+one step per heartbeat of a touch remote (300 ms), and one every other heartbeat of Companion and
+BLE remotes (140 ms, "Default Timings" above) and of the web UI (180 ms). A code with a toggle bit
+flips it at every step.
 
 ## 6. Device Command Macros (`macroSteps`)
 

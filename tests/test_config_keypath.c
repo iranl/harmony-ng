@@ -89,6 +89,7 @@ int ir_i2s_blast_blob(const uint8_t *blob, size_t len, uint8_t port_mask) {
 int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8_t port_mask) { (void)blob; (void)blob_len; (void)part; (void)port_mask; return -1; }
 int ir_i2s_part_encode(const uint8_t *blob, size_t blob_len, int part, ir_i2s_part_t **out) { (void)blob; (void)blob_len; (void)part; if (out) *out = NULL; return -1; }
 void ir_i2s_part_free(ir_i2s_part_t *p) { (void)p; }
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) { (void)p; return 0; }
 int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) { (void)port_mask; if (out) *out = NULL; return -1; }
 int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) { (void)tx; (void)p; return -1; }
 int ir_i2s_tx_drain(ir_i2s_tx_t *tx) { (void)tx; return 0; }

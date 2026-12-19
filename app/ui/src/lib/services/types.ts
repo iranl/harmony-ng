@@ -750,6 +750,8 @@ export interface Device {
   defaultInterDeviceDelay?: number;
   powerOnDelay?: number;
   pressMinRepeats?: number;
+  /** A held infrared key steps once per hold of the remote instead of streaming (docs/API.md 3.2). */
+  repeatPerHold?: boolean;
   isPowerAlwaysOn?: boolean;
   hideOnRemote?: boolean;
   hideInDevicesTab?: boolean;

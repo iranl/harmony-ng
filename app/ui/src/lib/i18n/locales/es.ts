@@ -1889,6 +1889,9 @@ const es: Catalog = {
     hold_inter_key_hint: 'Entre dos envíos del mismo comando, como al mantener una tecla.',
     press_repeats: 'Tramas tras la primera',
     press_repeats_hint: 'Cuántas tramas infrarrojas más envía una pulsación. 3 si no se ajusta.',
+    repeat_per_hold: 'Un paso por pulsación mantenida',
+    repeat_per_hold_detail:
+      'Una tecla mantenida envía el comando de nuevo en cada pulso del mando, con una pausa entre ellos, en lugar de una señal continua. Para un volumen que sube demasiado rápido al mantener.',
     less: 'Menos',
     more: 'Más',
     state: 'Estado',
