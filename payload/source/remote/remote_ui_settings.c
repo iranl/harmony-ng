@@ -20,7 +20,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_THEME_SCHEDULE: return 6;
         case SETTINGS_VIEW_TOUCH:      return 6;
         case SETTINGS_VIEW_POWER:      return 7;
-        case SETTINGS_VIEW_SCREENSAVER: return 6;
+        case SETTINGS_VIEW_SCREENSAVER: return 5;
         case SETTINGS_VIEW_SYSTEM:     return 3;
         case SETTINGS_VIEW_UPDATE:     return 2;
         case SETTINGS_VIEW_FACTORY_RESET: return 2;
@@ -460,7 +460,7 @@ void render_settings_screen(void) {
         case SETTINGS_VIEW_THEME_SCHEDULE: {
             const char *labels[] = { tr(STR_THEME_MANUAL), tr(STR_THEME_AUTO),
                 tr(STR_THEME_DAY), tr(STR_THEME_NIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END) };
-            char values[6][32] = {{0}};
+            char values[5][32] = {{0}};
             fb_fit_text_aa(values[0], sizeof(values[0]), g_theme_manual, &g_font_main, 85);
             snprintf(values[1], sizeof(values[1]), "%s", tr(g_theme_auto ? STR_THEME_ON : STR_THEME_OFF));
             fb_fit_text_aa(values[2], sizeof(values[2]), g_theme_day, &g_font_main, 85);
@@ -580,13 +580,13 @@ void render_settings_screen(void) {
             break;
         }
         case SETTINGS_VIEW_SCREENSAVER: {
-            const char *labels[6] = {tr(STR_SAVER), tr(STR_SAVER_STYLE), tr(STR_SAVER_DELAY), tr(STR_SAVER_DIM), tr(STR_SAVER_TEST), tr(STR_SAVER_BACK)};
-            char values[6][32] = {{0}};
+            const char *labels[5] = {tr(STR_SAVER), tr(STR_SAVER_STYLE), tr(STR_SAVER_DELAY), tr(STR_SAVER_DIM), tr(STR_SAVER_TEST)};
+            char values[5][32] = {{0}};
             snprintf(values[0],32,"%s",tr(g_saver_enabled ? STR_DETAIL_ON : STR_DETAIL_OFF));
             snprintf(values[1],32,"%s",remote_saver_style_name());
             snprintf(values[2],32,"%ds",g_saver_delay);
             snprintf(values[3],32,"%d / 2",g_saver_dim);
-            render_settings_items(tr(STR_SAVER),6,labels,values,NULL,NULL,g_selected_sub_item);
+            render_settings_items(tr(STR_SAVER),5,labels,values,NULL,NULL,g_selected_sub_item);
             break;
         }
         case SETTINGS_VIEW_SYSTEM: {

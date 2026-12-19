@@ -502,8 +502,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Dim level", "Dimmstufe", "Luminosite faible", "Dimniveau", "Nivel tenue", "Luminosita tenue", "בהירות עמומה" },
     /* STR_SAVER_TEST */
     { "Test now", "Jetzt testen", "Tester maintenant", "Nu testen", "Probar ahora", "Prova ora", "בדיקה מיידית" },
-    /* STR_SAVER_BACK */
-    { "Back", "Zurueck", "Retour", "Terug", "Volver", "Indietro", "חזרה" },
     /* STR_SAVER_BUSY */
     { "Unavailable while busy", "Bei Aktivitaet nicht verfuegbar", "Indisponible pendant une action", "Niet beschikbaar tijdens actie", "No disponible durante una accion", "Non disponibile durante azione", "לא זמין בזמן פעולה" },
     /* STR_SAVER_STYLE_0 */

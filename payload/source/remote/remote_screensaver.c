@@ -18,8 +18,8 @@ int g_saver_style = 1;
 int g_saver_delay = 30;
 int g_saver_dim = 1;
 static volatile sig_atomic_t s_active;
-static bool s_preview;
-static bool s_lift;
+static volatile sig_atomic_t s_preview;
+static volatile sig_atomic_t s_lift;
 static int s_resume_pipe[2] = {-1, -1};
 
 bool remote_saver_init_resume(void) {
@@ -220,7 +220,7 @@ void remote_saver_render(time_t now) {
         line(120,119,120+(int)(58*sin(minute)),119-(int)(58*cos(minute)),ink);
         line(120,119,120+(int)(39*sin(hour)),119-(int)(39*cos(hour)),ink);
         fb_fill_rect(117,116,7,7,ink);
-        centered(clock,202,ink,&clock_font_19);day_y=237;date_y=264;
+        centered(clock,202,ink,&g_font_main);day_y=237;date_y=264;
     } else if (g_saver_style == 5) {
         segment_digit(20,110,t.tm_hour/10,ink);segment_digit(62,110,t.tm_hour%10,ink);
         segment_digit(136,110,t.tm_min/10,ink);segment_digit(178,110,t.tm_min%10,ink);
@@ -233,10 +233,10 @@ void remote_saver_render(time_t now) {
         char day[16], year[16];snprintf(day,sizeof(day),"%d",t.tm_mday);
         snprintf(year,sizeof(year),"%d",t.tm_year+1900);
         centered(day,119,ink,&clock_font_76);
-        centered(month_name,203,ink,&clock_font_19);
-        centered(year,235,muted,&clock_font_19);
+        centered(month_name,203,ink,&g_font_main);
+        centered(year,235,muted,&g_font_main);
         fb_fill_rect(30,262,180,1,muted);
-        centered(day_name,278,ink,&clock_font_19);
+        centered(day_name,278,ink,&g_font_main);
         return;
     } else if (g_saver_style == 7) {
         tile_number(15,t.tm_hour,ink);tile_number(129,t.tm_min,ink);
@@ -249,6 +249,6 @@ void remote_saver_render(time_t now) {
         centered(clock,106,ink,&clock_font_58);
         if (g_saver_style==4) fb_fill_rect(30,183,180,1,ink);
     }
-    centered(day_name,day_y,ink,&clock_font_19);
-    centered(date,date_y,muted,&clock_font_19);
+    centered(day_name,day_y,ink,&g_font_main);
+    centered(date,date_y,muted,&g_font_main);
 }

@@ -687,8 +687,10 @@ void enter_kernel_suspend(void) {
         if (fscanf(fev, "%31s", wev) == 1) {
             log_power_debug("[*] Kernel resume wakeup_event: %s\n", wev);
             if (strcmp(wev, "alarm") != 0) {
-                g_suspend_hold_until_ms = get_monotonic_ms() + REMOTE_ALARM_WAKE_HOLD_MS;
-                if (!remote_saver_request_resume(wev)) g_wake_requested = 1;
+                if (remote_saver_request_resume(wev))
+                    g_suspend_hold_until_ms = get_monotonic_ms() + REMOTE_ALARM_WAKE_HOLD_MS;
+                else
+                    g_wake_requested = 1;
             } else {
                 /* the hourly alarm: stay up to link and report the battery, then suspend again */
                 g_suspend_hold_until_ms = get_monotonic_ms() + REMOTE_ALARM_WAKE_HOLD_MS;
@@ -877,7 +879,7 @@ void *power_manager(void *arg) {
         }
         if (g_wake_requested) {
             g_wake_requested = 0;
-            reset_idle_timer();
+            reset_input_idle_timer();
         }
         if (g_timeout_seconds > 0 && g_screen_on) {
             time_t now = time(NULL);

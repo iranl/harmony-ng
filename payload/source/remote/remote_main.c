@@ -1,7 +1,7 @@
 #include "remote_state.h"
 #include "remote_screensaver.h"
 #include "remote_clock_touch.h"
-static remote_clock_touch_t s_clock_contact;
+static remote_touch_wake_t s_clock_contact;
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_config.h"
@@ -1047,7 +1047,7 @@ int main(int argc, char **argv) {
                 if (ev.type == EV_KEY && ev.value == 0 && (ev.code == 102 || ev.code == 364)) remote_key_held_reset();
                 if (remote_saver_active() && !s_clock_contact.swallowing && remote_saver_idle_input(&ev)) continue;
                 bool clock_touch = false;
-                if (remote_clock_touch_filter(&s_clock_contact, &ev, !remote_saver_active(),
+                if (remote_touch_wake_filter(&s_clock_contact, &ev, !remote_saver_active(),
                         remote_saver_active(), g_touch_enabled, &clock_touch)) {
                     g_touch_is_down = false;
                     g_touch_need_down_latch = false;

@@ -283,7 +283,6 @@ void execute_settings_action(int idx) {
             case 4:
                 if (!remote_saver_preview(time(NULL))) show_notice(tr(STR_SAVER_BUSY), 3000);
                 return;
-            case 5: g_settings_subview = SETTINGS_VIEW_POWER; g_selected_sub_item = 6; return;
             default: return;
         }
         save_settings_conf(); g_screen_dirty = true; return;

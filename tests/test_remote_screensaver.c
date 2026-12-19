@@ -8,6 +8,7 @@
 #include "remote/remote_ui.h"
 #include "remote/remote_fb.h"
 #include "remote/remote_power.h"
+#include "remote/remote_input.h"
 #include "remote/remote_config.h"
 #include "remote/remote_clock_touch.h"
 static bool plugged, blocked;
@@ -47,14 +48,14 @@ int main(void) {
  g_battery_info.charging=false;g_battery_info.percent=100;remote_saver_tick(now++);assert(remote_saver_active());
  g_screen_dirty=false;remote_saver_tick(now+60);assert(g_screen_dirty && writes==oldwrites);now+=61;
  /* A whole first touch is swallowed, even if normal touch-wake-only is disabled. */
- remote_clock_touch_t gate={0};bool wake;
+ remote_touch_wake_t gate={0};bool wake;
  struct input_event e={.type=EV_ABS,.code=ABS_X,.value=100};
- assert(remote_clock_touch_filter(&gate,&e,g_screen_on&&!remote_saver_active(),remote_saver_active(),true,&wake)&&wake);
+ assert(remote_touch_wake_filter(&gate,&e,g_screen_on&&!remote_saver_active(),remote_saver_active(),true,&wake)&&wake);
  remote_saver_dismiss();assert(!remote_saver_active() && dim==4);
- e.type=EV_KEY;e.code=BTN_TOUCH;e.value=1;assert(remote_clock_touch_filter(&gate,&e,true,false,true,&wake));
- e.value=0;assert(remote_clock_touch_filter(&gate,&e,true,false,true,&wake));
- e.type=EV_SYN;e.code=SYN_REPORT;assert(remote_clock_touch_filter(&gate,&e,true,false,true,&wake));
- e.type=EV_KEY;e.code=BTN_TOUCH;e.value=1;assert(!remote_clock_touch_filter(&gate,&e,true,false,true,&wake));
+ e.type=EV_KEY;e.code=BTN_TOUCH;e.value=1;assert(remote_touch_wake_filter(&gate,&e,true,false,true,&wake));
+ e.value=0;assert(remote_touch_wake_filter(&gate,&e,true,false,true,&wake));
+ e.type=EV_SYN;e.code=SYN_REPORT;assert(remote_touch_wake_filter(&gate,&e,true,false,true,&wake));
+ e.type=EV_KEY;e.code=BTN_TOUCH;e.value=1;assert(!remote_touch_wake_filter(&gate,&e,true,false,true,&wake));
  /* Manual preview is immediate on battery, even disabled and not idle. */
  g_saver_enabled=0;plugged=false;g_last_activity_time=now;g_saver_delay=300;
  for(int style=1;style<=7;style++) {
@@ -121,6 +122,9 @@ int main(void) {
  }
  g_saver_enabled=1;g_gyro_enabled=true;plugged=false;blocked=false;g_screen_on=false;
  assert(remote_saver_motion_wake(now));reset_input_idle_timer();assert(g_screen_on && !remote_saver_active());
+ assert(remote_saver_preview(now));
+ show_notice("Hub unpaired this remote", 4000);
+ assert(!remote_saver_active());
  /* Persist all combinations, display geometry and settings actions. */
  g_fb_mem=calloc(1,FB_SIZE);g_fb_size=FB_SIZE;g_rf_fd=-1;
  for(int lang=0;lang<REMOTE_LANG_COUNT;lang++)for(int style=1;style<=7;style++)for(int level=1;level<=2;level++) {
@@ -137,11 +141,17 @@ int main(void) {
 
   }
  }
- for(int row=0;row<6;row++)assert(settings_item_at(SETTINGS_LIST_Y+row*38+10)==row);
+ assert(get_settings_sub_count()==5);
+ for(int row=0;row<5;row++) {
+  int hits=0;
+  for(int y=SETTINGS_LIST_Y;y<318;y++) if(settings_item_at(y)==row) hits++;
+  assert(hits>=25);
+ }
  g_saver_style=7;execute_settings_action(1);assert(g_saver_style==1);
  g_saver_dim=2;execute_settings_action(3);assert(g_saver_dim==1);
  for(int i=0;i<4;i++)execute_settings_action(2);assert(g_saver_delay==30);
- execute_settings_action(5);assert(g_settings_subview==SETTINGS_VIEW_POWER&&g_selected_sub_item==6);
+ g_current_view=VIEW_SETTINGS; handle_navigation_key(158,1);
+ assert(g_settings_subview==SETTINGS_VIEW_POWER&&g_selected_sub_item==6);
  execute_settings_action(6);assert(g_settings_subview==SETTINGS_VIEW_SCREENSAVER);
  FILE*f=fopen(SETTINGS_CONFIG_FILE,"w");assert(f);fputs("saver_style=99\nsaver_delay=-1\nsaver_dim=99\nsaver_enabled=3\n",f);fclose(f);load_settings_conf();
  assert(g_saver_style==1&&g_saver_delay==30&&g_saver_dim==1&&g_saver_enabled==0);

@@ -17,6 +17,7 @@
 #include <time.h>
 
 void show_notice(const char *msg, int duration_ms) {
+    if (msg && duration_ms > 0) remote_saver_dismiss();
     if (!msg) {
         g_notice_msg[0] = '\0';
         g_notice_until_ms = 0;
