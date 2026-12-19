@@ -5674,11 +5674,12 @@ MQTT the retained topic `<base>/ha_bridge`:
 - Every role sees this object and the exported devices in the inventory (the registry ids in
   `ha.key`, `area`, `group`, the instance id and name). None of it is secret.
 
-`POST /api/ha-bridge/forget` (admin; also a button in the web UI): forgets the stored instance,
-closes the bridge's connection if there is one, and treats every `HomeAssistant` device as an
-entry that left the export (12.3): those nothing refers to are removed at once, the others stay
-with `exported: false` until their references are gone. When none is kept, it also clears
-`haRetiredIds` (12.2); `haNextId` stays. The next instance to send a catalog takes the place.
+`POST /api/ha-bridge/forget` (admin; a button in the web app comes with the bridge card):
+forgets the stored instance, closes the bridge's connection if there is one, and treats every
+`HomeAssistant` device as an entry that left the export (12.3): those nothing refers to are
+removed at once, the others stay with `exported: false` until their references are gone. When
+none is kept, it also clears `haRetiredIds` (12.2); `haNextId` stays. The next instance to send
+a catalog takes the place.
 Answer: `{"ok": true, "removed": 9, "kept": 3}`.
 
 An instance refused because another one was stored (`409`, `"reason": "instance"`) learns that
