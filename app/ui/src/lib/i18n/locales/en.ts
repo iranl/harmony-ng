@@ -27,6 +27,11 @@ const en = {
     loading: 'Loading…',
   },
   nav: {
+    standard: 'Standard',
+    phone_home: 'Phone home screen',
+    classic: 'Classic',
+    edit_activities: 'Edit activities',
+    device_tools: 'Device tools',
     remote: 'Remote',
     activities: 'Activities',
     devices: 'Devices',
