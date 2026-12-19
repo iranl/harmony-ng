@@ -510,7 +510,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
             }
 
             const cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-            dev->control_port = (cp && cJSON_IsNumber(cp)) ? cp->valueint : 7;
+            dev->control_port = (cp && cJSON_IsNumber(cp)) ? cp->valueint : 0x7f;
             const cJSON *tr = cJSON_GetObjectItemCaseSensitive(d, "transport");
             dev->transport = (tr && cJSON_IsNumber(tr)) ? tr->valueint : 1;
             const cJSON *idd = cJSON_GetObjectItemCaseSensitive(d, "interDeviceDelay");

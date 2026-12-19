@@ -1969,6 +1969,8 @@ const de: Catalog = {
     port_3: 'Hub und Sender 1',
     port_5: 'Hub und Sender 2',
     port_6: 'Sender 1 und 2',
+    output_hub: 'Hub',
+    output_jack: 'Sender {n}',
     bluetooth: 'Bluetooth',
     bt_host: 'Bluetooth-Host',
     bt_no_host: 'Kein Host verknüpft: Seine Tasten gehen an den zuletzt gekoppelten Host.',

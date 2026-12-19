@@ -478,11 +478,14 @@ int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
         tx->clk_valid = 1;
     }
 
-    uint32_t sel = (tx->port_mask & 0x07);
+    /* Bits 0 to 2: the built-in emitters and jacks 1 and 2; 3 to 6: a Pro's jacks 3 to 6. None:
+     * every output. On a Hub Pro 2400 the controller switches the outputs (mh_select); a standard
+     * Hub picks its emitters with I2S_START, and a mask of only a Pro's jacks sends on all three. */
+    uint8_t outputs = (uint8_t)(tx->port_mask & MH_ALL);
+    if (outputs == 0) outputs = MH_ALL;
+    uint32_t sel = outputs & IR_I2S_EMITTER_ALL;
     if (sel == 0) sel = IR_I2S_EMITTER_ALL;
-    /* Hub Pro 2400: the controller switches the outputs; "all" (7) is every one of its 7. The
-     * Pro's GPIOs of the standard emitters have no known role: all of them stay selected. */
-    if (mh_select(sel == IR_I2S_EMITTER_ALL ? MH_ALL : (uint8_t)sel) != 0) {
+    if (mh_select(outputs) != 0) {
         return -7;
     }
 
