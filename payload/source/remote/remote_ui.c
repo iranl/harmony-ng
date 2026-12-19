@@ -3,6 +3,7 @@
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_rf.h"
+#include "remote_input.h"
 #include "remote_rf_ota.h"
 #include "remote_present.h"
 #include "remote_ui_scroll.h"
@@ -563,6 +564,37 @@ void render_frame(void) {
         fb_fill_rect(box_x, box_y, box_w, box_h, bg);
         fb_draw_rect(box_x, box_y, box_w, box_h, border);
         fb_draw_text_aa(box_x + (box_w - nw) / 2, box_y + (box_h - fh) / 2, notice, RGB_WHITE, &g_font_main);
+    }
+
+    uint16_t held_code = 0;
+    uint64_t held_ms = 0;
+    unsigned held_ticks = 0;
+    if (remote_held_key_info(&held_code, &held_ms, &held_ticks) && held_ms >= 200) {
+        const char *raw = rf_short_button_name(held_code);
+        char label[32] = {0};
+        size_t o = 0;
+        for (size_t i = 0; raw && raw[i] && o + 2 < sizeof(label); i++) {
+            if (i > 0 && raw[i] >= 'A' && raw[i] <= 'Z' && raw[i - 1] >= 'a' && raw[i - 1] <= 'z')
+                label[o++] = ' ';
+            label[o++] = raw[i];
+        }
+        label[o] = '\0';
+        if (label[0]) {
+            int lw = fb_text_width_aa(label, &g_font_main);
+            int dots_w = 28;
+            int box_w = lw + dots_w + 20;
+            if (box_w > FB_WIDTH - 16) box_w = FB_WIDTH - 16;
+            int fh = g_font_main.height > 0 ? g_font_main.height : 14;
+            int box_h = fh + 12;
+            if (box_h < 26) box_h = 26;
+            int box_x = (FB_WIDTH - box_w) / 2;
+            int box_y = FB_HEIGHT - box_h - (g_theme.footer_navigation ? 40 : 12);
+            fb_fill_rect(box_x, box_y, box_w, box_h, RGB_CARD);
+            fb_draw_rect(box_x, box_y, box_w, box_h, RGB_TEAL);
+            fb_fill_rect(box_x, box_y, 3, box_h, RGB_TEAL);
+            fb_draw_text_aa(box_x + 10, box_y + (box_h - fh) / 2, label, RGB_WHITE, &g_font_main);
+            ui_draw_hold_dots(box_x + box_w - 10, box_y + box_h / 2, held_ticks);
+        }
     }
 }
 

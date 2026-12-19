@@ -29,7 +29,11 @@
 /* RF_MSG_DEVICE_CMD_INDEX payload: [0..3] device id, [4] command index, [5..24] name prefix.
    The index comes from the last config push; the name prefix guards against devices.json
    or screen_buttons having changed since then. */
-static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
+static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload, uint8_t flags) {
+    const char *action = (flags & RF_DEV_CMD_FLAG_PRESS) ? "press"
+                       : (flags & RF_DEV_CMD_FLAG_HOLD) ? "hold"
+                       : (flags & RF_DEV_CMD_FLAG_RELEASE) ? "release"
+                       : "tap";
     char dev_id[8] = {0};
     char prefix[22] = {0};
     memcpy(dev_id, payload, 4);
@@ -107,10 +111,10 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
             rf_devices_cache_unlock();
         }
         if (found) {
-            RF_LOG(LOG_LEVEL_DEV, "[*] Device browser command: dev=%s idx=%d -> %s\n", matched_full_id, cmd_idx, matched_cmd_name);
-            enqueue_remote_device_cmd_slot(slot, matched_full_id, matched_cmd_name, matched_cmd_id,
-                                           sbtn_res == 1 ? sbtn_tr : NULL, sbtn_res == 1 ? sbtn_plug : NULL,
-                                           sbtn_res == 1 ? sbtn_value : NULL);
+            RF_LOG(LOG_LEVEL_DEV, "[*] Device browser command: dev=%s idx=%d action=%s -> %s\n", matched_full_id, cmd_idx, action, matched_cmd_name);
+            enqueue_remote_device_cmd_action(slot, matched_full_id, matched_cmd_name, matched_cmd_id,
+                                             sbtn_res == 1 ? sbtn_tr : NULL, sbtn_res == 1 ? sbtn_plug : NULL,
+                                             sbtn_res == 1 ? sbtn_value : NULL, action);
         }
     }
 
@@ -197,7 +201,7 @@ void handle_rf_frame(const rf_frame_t *f) {
         case RF_MSG_DEVICE_CMD_INDEX: {
             uint8_t slot = (f->dev_slot & 0x0F);
             if (slot < 1 || slot > MAX_PAIRED_REMOTES) slot = 1;
-            enqueue_browsed_device_cmd(slot, f->payload);
+            enqueue_browsed_device_cmd(slot, f->payload, f->flags);
             break;
         }
 
