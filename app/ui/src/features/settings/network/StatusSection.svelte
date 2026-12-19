@@ -64,10 +64,10 @@
     subtitle={t(link.key, { iface: link.iface })}
     value={status.connection_type}
   />
-  <ListRow title={t('network.ip')} value={address} />
-  <ListRow title={t('network.netmask')} value={status.netmask || '–'} />
-  <ListRow title={t('network.gateway')} value={status.gateway || '–'} />
-  <ListRow title={t('network.mac')} value={status.mac || '–'} />
+  <ListRow title={t('network.ip')} valueDirection="ltr" value={address} />
+  <ListRow title={t('network.netmask')} valueDirection="ltr" value={status.netmask || '–'} />
+  <ListRow title={t('network.gateway')} valueDirection="ltr" value={status.gateway || '–'} />
+  <ListRow title={t('network.mac')} valueDirection="ltr" value={status.mac || '–'} />
   <ListRow title={t('network.usb_port')} value={usbPort} />
   <ListRow title={t('network.ethernet')} subtitle={ethernet} />
   <ListRow title={t('network.wifi')} subtitle={wifi} />

@@ -114,7 +114,7 @@
   {/if}
 {/snippet}
 
-<div class="picture" style:aspect-ratio="{vw} / {vh}">
+<div dir="ltr" class="picture" style:aspect-ratio="{vw} / {vh}">
   <svg viewBox="{vx} {vy} {vw} {vh}" role="group" aria-label={label}>
     <rect class="body" x={bx} y={by} width={bw} height={bh} rx={br} />
     {#if drawing.screen}

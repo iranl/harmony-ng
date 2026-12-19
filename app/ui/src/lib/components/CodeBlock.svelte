@@ -33,7 +33,7 @@
 <div class="code-block">
   <!-- A scrolling region: keyboard users reach it to scroll the text. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <pre class:wrap tabindex="0" aria-label={label}>{text}</pre>
+  <pre dir="ltr" class:wrap tabindex="0" aria-label={label}>{text}</pre>
   {#if copy}
     <div class="actions">
       <Button size="small" variant="text" onclick={() => void copyToClipboard()}>

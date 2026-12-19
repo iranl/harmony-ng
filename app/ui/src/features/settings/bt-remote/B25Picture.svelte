@@ -31,7 +31,7 @@
   <li><span class="swatch unmapped"></span>{t('b25.legend_unmapped')}</li>
 </ul>
 
-<div class="remote" role="group" aria-label={t('b25.picture')}>
+<div dir="ltr" class="remote" role="group" aria-label={t('b25.picture')}>
   {#each B25_KEYS as key (key.id)}
     {@const [left, top, width, height] = key.box}
     <button

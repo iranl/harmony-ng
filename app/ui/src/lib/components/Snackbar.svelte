@@ -199,6 +199,6 @@
   .actions {
     display: flex;
     gap: var(--space-3);
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 </style>

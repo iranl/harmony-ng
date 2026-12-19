@@ -96,7 +96,7 @@
 </script>
 
 {#if renderer}
-  <div class="screen" role="img" aria-label={t('remote_map.preview_label')}>
+  <div dir="ltr" class="screen" role="img" aria-label={t('remote_map.preview_label')}>
     <canvas bind:this={canvas} width="240" height="320"></canvas>
   </div>
 {:else if unavailable}
