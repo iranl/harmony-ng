@@ -801,6 +801,17 @@ echo "repo=$REPO ver=$PICKED_VER"
     def test_no_pointer_stays(self):
         self.assertEqual(self.run_follow({f"{self.STABLE}/VERSION": "4.0.1"}), f"repo={self.STABLE} ver=")
 
+    def test_pointer_is_compared_with_the_branch_not_the_hub(self):
+        """The branches after v4.0.0 (documents why publish_ota.py without --crossing removes the
+        pointer; update.sh is unchanged): ota4 holds 3.1.0, its pointer names 4.0.0, a beta Hub on
+        the stable channel runs 4.0.0. The pointer still moves its source to ota4-time64 (check offers nothing
+        there only because the version read is the pointer's), and apply follows too; with no
+        pointer the Hub stays."""
+        files = {f"{self.STABLE}/VERSION": "3.1.0", f"{self.STABLE}/VERSION_TIME64": "4.0.0"}
+        self.assertEqual(self.run_follow(files, local="4.0.0"), f"repo={self.T64} ver=4.0.0")
+        del files[f"{self.STABLE}/VERSION_TIME64"]
+        self.assertEqual(self.run_follow(files, local="4.0.0"), f"repo={self.STABLE} ver=")
+
     def test_beta_takes_the_newer_pointer(self):
         files = {f"{self.BETA}/VERSION": "4.0.1", f"{self.STABLE}/VERSION_TIME64": "4.1.0",
                  f"{self.BETA}/VERSION_TIME64": "4.1.1-beta"}

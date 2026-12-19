@@ -734,8 +734,9 @@ Returns running version, commit hash, build date, architecture, and whether an u
   version. `release_url` is the release's page on GitHub, for the notice; it is always built from
   the version (`release.json` is not signed, and counts only when its `version` is the one found).
   `next_major_version` is the next major release (v4, the Linux 6.18 system) when the v3 branch
-  names one in `VERSION_V4` (it has a branch of its own, `ota4`), else `""`: shown, and installed
-  with the release bundle only. `channel` is the update channel (`POST /api/update-channel`):
+  names one in `VERSION_V4` (it has a branch of its own, `ota4`, from the final 4.0.0 on
+  `ota4-time64`; the newer of the two counts), else `""`: shown, and installed with the release
+  bundle only. `channel` is the update channel (`POST /api/update-channel`):
   `stable`, `beta`, or a development channel (2.4) `nightly`, `pr` or `branch`; `channel_value` is
   its canonical value (`stable`, `beta`, `nightly`, `pr:317`, `branch:fix-x`), `channel_pr` the pull
   request number and `channel_branch` the branch folder name (else `null`). On a development
@@ -889,8 +890,8 @@ whose source the remote update and the remote commands read). Answers `{"ok": tr
 value, and for a development channel on a firmware without a development key; `403` for a
 development channel while authentication is off; `409` while an update runs or the services
 restart after one. The same as the command-channel action `update_channel` (10.6a). A pre-release or draft published later as a full release goes to the stable channel
-unchanged (`.github/workflows/release-promote.yml`: branch `ota4` with the `VERSION_V4` pointer on
-`ota` for a v4 release, `ota` for a v3 one), unless the stable branch holds the same or
+unchanged (`.github/workflows/release-promote.yml`: branch `ota4`, or `ota4-time64` for a
+`v4-time64` release, with the `VERSION_V4` pointer on `ota`, `ota` for a v3 one), unless the stable branch holds the same or
 a newer release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
 is offered) until a full release passes it. The 64-bit time platform has branches of its own
 (`ota4-time64`, `ota-beta-time64`): a Hub on that platform reads `ota4` and `ota-beta` as those, and
@@ -1001,13 +1002,25 @@ system. So programs, root file system and remote image change together, once, by
   (`sh /data/harmony/update.sh apply`; the `hub_util` of the transition release checks signatures
   on both C libraries), or deploy a build of the root file system's platform (`deploy_hub.py`
   refuses a build of another platform and says so).
-- **Branches**: the `v4-time64` releases are on `ota4-time64` and `ota-beta-time64`. The v4
-  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A Hub on
+- **Branches**: the `v4-time64` releases are on `ota4-time64` and `ota-beta-time64`. A release
+  made with `crossing` (`.github/workflows/release.yml`; `scripts/publish_ota.py --crossing`,
+  kept in its `release.json` for the promotion) names itself in `VERSION_TIME64` on the v4
+  branch of its channel (`ota4` or `ota-beta`), where Hubs on `v4` find it and cross. A Hub on
   4.0.0 beta-2 or older never reads it (its `hub_util` would refuse such a release anyway).
+  Without `crossing` (the default) the release removes `VERSION_TIME64` there: Hubs on
+  `v4-time64` install it online; Hubs on `v4` find it on none of their branches, and
+  `update.sh apply` refuses it, so they move with the release bundle. The choice is per release:
+  a later release made without `crossing` withdraws it again, so v4 Hubs that have not crossed
+  yet lose the online path; tick it on every release that should keep it. (A Hub that cannot read its
+  branch but reaches the GitHub API reports the latest release from there as available; `apply`
+  still installs nothing.) Removed, not left at an older release: the pointer is compared with
+  what the v4 branch holds (`ota4`: 3.1.0), so on the stable channel a pointer to 4.0.0 still
+  moves a beta Hub to `ota4-time64`, where `apply` would install the newer release.
 - **The final 4.0.0**: the first `v4-time64` release. A Hub on a 4.0.0 beta has the same version,
   so no update check offers it: such a Hub installs it over USB with the release bundle, as a Hub
   on the stock firmware or on 3.x does (docs/FIRST_INSTALL_HUB.md). The crossing by update below
-  is for the later `v4-time64` releases, on a Hub still on the transition release.
+  is for the later `v4-time64` releases made with `crossing`, on a Hub still on the transition
+  release.
 - **Limits of beta3** (the transition release, published before two fixes of this crossing): the
   crossing runs the `update.sh` the Hub has installed, beta3's. It copies the root file system
   image (about 3.8 MB) to flash before it checks the package, and removes neither unused web UI
@@ -1023,9 +1036,10 @@ system. So programs, root file system and remote image change together, once, by
   the release bundle avoids both.
 - **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
-  its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
-  both branches' pointers). A Hub on an older v4 release installs the newest v4 release first, so
-  a fix of the crossing code reaches every Hub before it crosses. Development channels and other
+  its v4 branch. Its update check follows `VERSION_TIME64` (written only by a release made with
+  `crossing`) when that is newer (on beta the newer of both branches' pointers). A Hub on an
+  older v4 release installs the newest v4 release first, so a fix of the crossing code reaches
+  every Hub before it crosses. Development channels and other
   sources never cross by themselves.
 - **The crossing** (`update.sh apply`): the signed manifest must be `"platform": "v4-time64"` and
   list `hub_ota.tar.gz`, `kernel6/harmony-hub-flash.uImage` and `kernel6/harmony-hub-rootfs.sqfs`
