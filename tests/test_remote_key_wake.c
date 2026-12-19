@@ -646,6 +646,30 @@ int main(void) {
     usleep(200000);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
 
+    /* Disabled key wake keeps the display dark without dropping RF holds/releases. */
+    g_key_screen_wake = false;
+    g_current_view = VIEW_DEVICES;
+    m = screen_off();
+    key_event(1);
+    wait_for("press", m, 1000);
+    usleep(KEY_HOLD_INTERVAL_MS * 1000 * 2 + 100000);
+    key_event(0);
+    wait_for("release", m, 1000);
+    usleep(100000);
+    CHECK(count("press", m) == 1 && count("hold", m) >= 1 && count("release", m) == 1,
+          "dark key wake delivers press, held volume, and release");
+    CHECK(!g_screen_on && count("unblank", m) == 0 && count("render", m) == 0,
+          "disabled key wake never lights or renders the display");
+    int held_after_release = count("hold", m);
+    usleep(KEY_HOLD_INTERVAL_MS * 1000 * 2);
+    CHECK(count("hold", m) == held_after_release, "dark key wake stops repeats at release");
+    touch_event(EV_KEY, KEY_HOME, 1);
+    touch_event(EV_SYN, SYN_REPORT, 0);
+    touch_event(EV_KEY, KEY_HOME, 0);
+    touch_event(EV_SYN, SYN_REPORT, 0);
+    CHECK(wait_screen(true, 1500), "capacitive navigation still wakes with key wake disabled");
+    g_key_screen_wake = true;
+
     g_running = false;
     {
         struct input_event ev;

@@ -75,6 +75,9 @@ extern uint64_t g_suspend_hold_until_ms;
  * handles the key, then the screen (remote_key_wake_screen). No suspend starts for this long
  * after the key, although the screen is still off while the key is handled. */
 #define REMOTE_KEY_WAKE_HOLD_MS 1000ULL
+bool remote_key_prepare_input(int code, int value, bool wake_pending);
+bool remote_key_lights_screen(int code);
+bool remote_resume_lights_screen(const char *reason);
 void remote_key_wake_radio(void);
 void remote_key_wake_screen(void);
 /* Called after a battery report went out: an alarm-wake hold can end now */
