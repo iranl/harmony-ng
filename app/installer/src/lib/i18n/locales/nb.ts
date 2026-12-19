@@ -269,6 +269,7 @@ const nb: InstallerCatalog = {
     },
     verify: {
       checking: 'Sjekker tjenestene og nettgrensesnittet',
+      moved: 'Huben flyttet fra {old} til {new} etter installasjonen',
       done: 'Tjenestene kjører og nettgrensesnittet svarer',
       plugins: 'Oppdaterer utvidelser for dette systemet: {count}',
       done_plugins:

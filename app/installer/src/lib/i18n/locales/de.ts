@@ -272,6 +272,7 @@ const de: InstallerCatalog = {
     },
     verify: {
       checking: 'Dienste und Weboberfläche werden geprüft',
+      moved: 'Der Hub ist nach der Installation von {old} nach {new} gewechselt',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
       plugins: 'Plugins werden für dieses System aktualisiert: {count}',
       done_plugins:
