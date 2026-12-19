@@ -54,6 +54,20 @@ int main(void) {
     load_settings_conf();
     assert(g_list_text_size == 1 && g_list_text_color == 1);
     assert(fb_list_color(RGB_CYAN) == 0xffff);
+    /* Simulate a cold start: the writer saves theme before list_text_size.
+     * Drop cached fonts before loading, so a warm cache cannot hide the bug. */
+    for (int size = 1; size <= 3; size++) {
+        static const int heights[] = {0, 13, 19, 23};
+        g_list_text_size = size;
+        save_settings_conf();
+        g_list_text_size = 0;
+        theme_load("classic");
+        assert(fb_list_font(&g_font_main) == &g_font_main);
+        load_settings_conf();
+        assert(g_list_text_size == size);
+        assert(fb_list_font(&g_font_main)->height == heights[size]);
+        assert(fb_list_font(&g_font_title)->height == heights[size]);
+    }
     /* Each language has translated rows and values; identifiers stay aligned. */
     for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
         g_language = lang;

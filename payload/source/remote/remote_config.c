@@ -1205,6 +1205,9 @@ void load_settings_conf(void) {
     if (!theme_set) theme_load(DEFAULT_THEME);
     snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
     theme_apply_font_size(g_font_size);
+    /* Build the list fonts after all settings are read; theme= can precede
+     * list_text_size=. Worker threads have not started during this load. */
+    theme_apply_list_text_size();
     /* 0 kept the screen on, and the remote awake, until the battery was empty */
     g_timeout_seconds = rf_clamp_screen_timeout(g_timeout_seconds);
     if (access("/data/debug_logging.conf", F_OK) == 0) {
