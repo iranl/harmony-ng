@@ -1,6 +1,6 @@
 import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
 import type { BtKeyBinding, BtRemoteMap, Device, DeviceCommand } from '../../../lib/services/types';
-import { keptValue } from '../remotes/button-map';
+import { fixedValue, keptValue } from '../remotes/button-map';
 
 /** The map's entry for no activity running: every activity falls back to it (bt_remote.c). */
 export const DEFAULT_CONTEXT = '-1';
@@ -63,19 +63,28 @@ export const boundCommand = (device: Device, binding: BtKeyBinding): number =>
  * The key bound to the device's command at `index`, over `prev`, the key's binding it replaces.
  * A binding that still names the same device and command keeps its fixed value (docs/API.md
  * 12.4), as the button map's editor: on a combined device the same one of a repeated name
- * (commandIndex). Another command drops it (it was that command's value).
+ * (commandIndex). Another command drops it (it was that command's value). With `edit`, the key
+ * sheet's value field: a Home Assistant slider or select takes the value it shows.
  */
 export function keyBinding(
   device: Device,
   index: number,
   prev: BtKeyBinding | null | undefined,
+  edit?: { text: string; devices: readonly Device[] },
 ): BtKeyBinding {
   const command = commandOf(device.commands[index]);
+  const binding = deviceBinding(device.id, command);
+  const same = prev && boundCommand(device, prev) === index ? prev : null;
   return {
-    ...deviceBinding(device.id, command),
-    ...(prev && boundCommand(device, prev) === index
-      ? keptValue(prev, device.id, command.name)
-      : {}),
+    ...binding,
+    ...(edit
+      ? fixedValue(
+          edit.devices,
+          { ...binding, command: command.name, deviceId: device.id },
+          same,
+          edit.text,
+        )
+      : keptValue(same, device.id, command.name)),
   };
 }
 

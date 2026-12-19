@@ -4,6 +4,8 @@
   import SelectField, { type SelectOption } from '../../../lib/components/SelectField.svelte';
   import Sheet from '../../../lib/components/Sheet.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import HaValueField from '../../devices/HaValueField.svelte';
+  import { haValueSpec, valueText } from '../../devices/ha-value';
   import { commandOf } from '../../../lib/services/devices';
   import type { Activity, BtKeyBinding, Device } from '../../../lib/services/types';
   import {
@@ -38,6 +40,8 @@
   /** The command's index in the device's list: a combined device can repeat a name (3.10). */
   let command = $state('');
   let activityId = $state('');
+  /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4), as the field shows it. */
+  let value = $state('');
   let tried = $state(false);
 
   // Each opening starts from the key's binding; a device list read meanwhile changes nothing.
@@ -51,12 +55,19 @@
       const bound = devices.find((each) => each.id === deviceId);
       const index = bound && current ? boundCommand(bound, current) : -1;
       command = index >= 0 ? String(index) : '';
+      value =
+        bound && index >= 0
+          ? valueText(haValueSpec(bound, commandOf(bound.commands[index]), devices), current?.value)
+          : '';
       tried = false;
     });
   });
 
   const device = $derived(devices.find((each) => each.id === deviceId));
   const commands = $derived((device?.commands ?? []).map(commandOf));
+  const valueSpec = $derived(
+    haValueSpec(device, command ? commands[Number(command)] : null, devices),
+  );
 
   /** A reference the Hub no longer has stays visible, so that it is not lost unnoticed. */
   const missing = (id: string, known: boolean): SelectOption[] =>
@@ -126,7 +137,8 @@
         return onapply(null);
       case 'device_cmd':
         // the key's binding it replaces: the same command keeps its fixed value (12.4)
-        if (device && command) onapply(keyBinding(device, Number(command), binding));
+        if (device && command)
+          onapply(keyBinding(device, Number(command), binding, { text: value, devices }));
         return;
       case 'activity_start':
         if (activityId) onapply({ action: 'activity_start', activityId });
@@ -159,7 +171,10 @@
         options={deviceOptions}
         bind:value={deviceId}
         error={deviceError}
-        onchange={() => (command = '')}
+        onchange={() => {
+          command = '';
+          value = '';
+        }}
       />
       {#if device}
         <SelectField
@@ -168,7 +183,9 @@
           bind:value={command}
           error={commandError}
           hint={commands.length ? undefined : t('b25.no_commands')}
+          onchange={() => (value = '')}
         />
+        <HaValueField spec={valueSpec} bind:value />
       {/if}
     {:else if kind === 'activity_start'}
       <SelectField

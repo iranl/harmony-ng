@@ -160,6 +160,16 @@ const de: Catalog = {
       other: '{shown} von {count} Befehlen',
     },
   },
+  ha_value: {
+    level: 'Wert (%)',
+    level_hint: 'Von 0 bis 100: was die Taste einstellt, etwa eine Helligkeit von 60 %.',
+    option: 'Wert',
+    choose: 'Wert wählen',
+    missing: 'Noch kein Wert: Der Hub sendet nichts, bis einer gesetzt ist.',
+    range: 'Ein Prozentwert von 0 bis 100.',
+    not_an_option:
+      '{value} wird nicht mehr angeboten: Der Hub sendet nichts, bis ein anderer Wert gewählt ist.',
+  },
   device_new: {
     add: 'Gerät hinzufügen',
     steps: 'Schritte des Assistenten',

@@ -2507,7 +2507,14 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "ha_value.level",
+    "ha_value.level_hint",
+    "ha_value.option",
+    "ha_value.choose",
+    "ha_value.missing",
+    "ha_value.range",
+    "ha_value.not_an_option"
   ],
   "es": [
     "terms.activity",
@@ -5018,7 +5025,14 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "ha_value.level",
+    "ha_value.level_hint",
+    "ha_value.option",
+    "ha_value.choose",
+    "ha_value.missing",
+    "ha_value.range",
+    "ha_value.not_an_option"
   ],
   "fr": [
     "terms.activity",
@@ -7530,7 +7544,14 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "ha_value.level",
+    "ha_value.level_hint",
+    "ha_value.option",
+    "ha_value.choose",
+    "ha_value.missing",
+    "ha_value.range",
+    "ha_value.not_an_option"
   ],
   "it": [
     "terms.activity",
@@ -10041,7 +10062,14 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "ha_value.level",
+    "ha_value.level_hint",
+    "ha_value.option",
+    "ha_value.choose",
+    "ha_value.missing",
+    "ha_value.range",
+    "ha_value.not_an_option"
   ],
   "nl": [
     "terms.activity",
@@ -12553,7 +12581,14 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "ha_value.level",
+    "ha_value.level_hint",
+    "ha_value.option",
+    "ha_value.choose",
+    "ha_value.missing",
+    "ha_value.range",
+    "ha_value.not_an_option"
   ],
   "nb": [
     "terms.activity",
@@ -15162,7 +15197,14 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "ha_value.level",
+    "ha_value.level_hint",
+    "ha_value.option",
+    "ha_value.choose",
+    "ha_value.missing",
+    "ha_value.range",
+    "ha_value.not_an_option"
   ],
   "nn": [
     "terms.activity",
@@ -17771,6 +17813,13 @@
     "remote_edit.key_reset",
     "remote_edit.key_title",
     "remote_edit.key_shows",
-    "remote_edit.key_label_hint"
+    "remote_edit.key_label_hint",
+    "ha_value.level",
+    "ha_value.level_hint",
+    "ha_value.option",
+    "ha_value.choose",
+    "ha_value.missing",
+    "ha_value.range",
+    "ha_value.not_an_option"
   ]
 }

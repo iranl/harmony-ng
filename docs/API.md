@@ -5519,11 +5519,14 @@ on the main loop blocks at all:
   `{"deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a step. Every press sends that
   value; a held key sends it once (a `step` slider or select sends it with every tick). The save
   of such a binding or step with a value the command does not take is refused (`400` "value out
-  of range", naming the binding). One saved without a value (the editors of the web UIs and the
-  app set none yet, and keep a value they read while the binding names the same command) is
-  saved, and at a press it sends nothing and is logged "value required" once; one whose value
-  left the `options` in a later catalog sends nothing and is logged, like a command that is not
-  exported. A value on a binding to any other command (not a Home Assistant slider or select) is
+  of range", naming the binding). The app's editors set it: a percentage from 0 to 100 for a
+  slider, one of the `options` for a select, kept as stored while the field shows it unchanged;
+  they keep no value when the binding names another command, and save the binding without one
+  while the field is empty, saying under the field that it sends nothing. The legacy web UI sets
+  none, and keeps a value it reads while the binding names the same command. One saved without a
+  value is saved, and at a press it sends nothing and is logged "value required" once; one whose
+  value left the `options` in a later catalog sends nothing and is logged, like a command that is
+  not exported. A value on a binding to any other command (not a Home Assistant slider or select) is
   ignored on every path, and the key is sent as without one. The text form of a sequence (4.6,
   `Type|deviceId|command|delay|hold`) gets no `value` field, so such steps are saved as JSON steps.
   A macro step (3.10) has no `value`: a macro cannot send a slider or select command. So

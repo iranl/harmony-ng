@@ -159,6 +159,16 @@ const nb: Catalog = {
       other: '{shown} av {count} kommandoer',
     },
   },
+  ha_value: {
+    level: 'Verdi (%)',
+    level_hint: 'Fra 0 til 100: det tasten stiller inn, for eksempel en lysstyrke på 60 %.',
+    option: 'Verdi',
+    choose: 'Velg en verdi',
+    missing: 'Ingen verdi ennå: Huben sender ingenting før en er satt.',
+    range: 'En prosent fra 0 til 100.',
+    not_an_option:
+      '{value} tilbys ikke lenger: Huben sender ingenting før en annen verdi er valgt.',
+  },
   device_new: {
     add: 'Legg til enhet',
     steps: 'Trinn i veiviseren',

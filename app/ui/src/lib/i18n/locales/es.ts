@@ -158,6 +158,15 @@ const es: Catalog = {
       other: '{shown} de {count} comandos',
     },
   },
+  ha_value: {
+    level: 'Valor (%)',
+    level_hint: 'De 0 a 100: lo que ajusta la tecla, como un brillo del 60 %.',
+    option: 'Valor',
+    choose: 'Elige un valor',
+    missing: 'Aún sin valor: el Hub no envía nada hasta que se fije uno.',
+    range: 'Un porcentaje de 0 a 100.',
+    not_an_option: '{value} ya no se ofrece: el Hub no envía nada hasta que se elija otro valor.',
+  },
   device_new: {
     add: 'Añadir dispositivo',
     steps: 'Pasos del asistente',
