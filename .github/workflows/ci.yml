@@ -16,8 +16,9 @@ jobs:
   changes:
     # A change that only touches Markdown files no test reads (the roadmap, guides) skips the
     # builds and the firmware tests; every other change runs them. A pull request is compared with
-    # main, a push to main with the commit main was on before it (all the commits it brought),
-    # and only when CI passed on that commit. The list is .github/scripts/changed_files.sh, the
+    # main, a push to main with the commit main was on before it (all the commits it brought);
+    # a push skips only when CI passed on that commit. The kernels build when a commit of the
+    # change touched them. The lists are .github/scripts/changed_files.sh, the
     # rule .github/scripts/code_changed.sh (tests/test_ci_changed_files.sh, test_ci_code_changed.sh).
     name: Changed Files
     runs-on: ubuntu-latest
@@ -38,20 +39,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          # The list goes to changed.txt; no list leaves it empty, and both checks below then run
-          # everything. On a push, how the CI run of the commit before it ended: only after a
-          # success may a docs-only push skip the tests (.github/scripts/changed_files.sh).
+          # Two lists, each empty when there is none (the check then runs everything): changed.txt,
+          # every file of the change, for the kernel check; docs.txt, the same but on a push only
+          # when the CI run of the commit before it succeeded, for the docs-only skip
+          # (.github/scripts/changed_files.sh).
           previous=""
           if [ "$EVENT" = "push" ] && [ -n "$BEFORE" ]; then
             previous=$(gh run list --repo "$REPO" --workflow ci.yml --event push --commit "$BEFORE" --limit 1 \
               --json status,conclusion --jq '.[0] | if . == null then "" elif .status == "completed" then .conclusion else .status end') || previous=""
           fi
-          sh .github/scripts/changed_files.sh "$EVENT" "$BEFORE" "$previous" > "$RUNNER_TEMP/changed.txt"
+          sh .github/scripts/changed_files.sh "$EVENT" "$BEFORE" > "$RUNNER_TEMP/changed.txt"
+          sh .github/scripts/changed_files.sh --docs "$EVENT" "$BEFORE" "$previous" > "$RUNNER_TEMP/docs.txt"
           cat "$RUNNER_TEMP/changed.txt"
       - name: Docs-only change?
         id: check
         run: |
-          code=$(sh .github/scripts/code_changed.sh < "$RUNNER_TEMP/changed.txt")
+          code=$(sh .github/scripts/code_changed.sh < "$RUNNER_TEMP/docs.txt")
           echo "code=$code" >> "$GITHUB_OUTPUT"
       - name: Kernel sources changed?
         id: kernel

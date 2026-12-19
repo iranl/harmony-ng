@@ -1,8 +1,8 @@
 #!/bin/sh
 # .github/scripts/changed_files.sh: the files a CI run checks. A push lists every commit it
-# brought, only when CI passed on the commit before it; no list (everything runs) whenever the
-# commit before is unknown, cannot be fetched or was not green. Runs against a scratch "origin"
-# and a depth-2 clone of it, as GitHub checks out a push.
+# brought; for the docs-only skip (--docs) only when CI passed on the commit before it. No list
+# (everything runs) whenever the commit before is unknown or cannot be fetched. Runs against a
+# scratch "origin" and a depth-2 clone of it, as GitHub checks out a push.
 set -u
 SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/.github/scripts/changed_files.sh"
 work=$(mktemp -d)
@@ -43,17 +43,22 @@ check() {
 }
 
 push "$B"
-check "docs/GUIDE.md payload/big.c" "a push of three commits lists them all (before is past the clone's depth)" push "$A" success
-check "" "the run before failed: no list" push "$A" failure
-check "" "the run before was cancelled: no list" push "$A" cancelled
-check "" "the run before is still going: no list" push "$A" in_progress
-check "" "no run before: no list" push "$A" ""
-check "" "no commit before: no list" push "" success
-check "" "commit before all zeros: no list" push 0000000000000000000000000000000000000000 success
-check "" "a commit before that origin does not have: no list" push 1234567890123456789012345678901234567890 success
+check "docs/GUIDE.md payload/big.c" "a push of three commits lists them all (before is past the clone's depth)" push "$A"
+check "docs/GUIDE.md payload/big.c" "--docs: the same after a green run before" --docs push "$A" success
+for previous in failure cancelled in_progress ""; do
+    check "docs/GUIDE.md payload/big.c" "the kernel list does not wait for the run before ('$previous')" push "$A" "$previous"
+    check "" "--docs: the run before ended '$previous': no list" --docs push "$A" "$previous"
+done
+for args in "push" "push 0000000000000000000000000000000000000000" "push 1234567890123456789012345678901234567890" \
+    "--docs push '' success" "--docs push 0000000000000000000000000000000000000000 success" \
+    "--docs push 1234567890123456789012345678901234567890 success"; do
+    # no commit before, all zeros, one that origin does not have
+    eval "check '' \"no list: \$args\" $args"
+done
 push "$C"
-check "docs/BIG.md payload/big.c" "a rename lists the old path and the new" push "$B" success
-check "" "a push that changes nothing lists nothing" push "$C" success
+check "docs/BIG.md payload/big.c" "a rename lists the old path and the new" push "$B"
+check "docs/BIG.md payload/big.c" "--docs: a rename lists the old path and the new" --docs push "$B" success
+check "" "a push that changes nothing lists nothing" push "$C"
 
 # a pull request: the checkout is the merge into main, main its first parent
 # (main moves on after the branch: its own change is not part of the list)
@@ -63,7 +68,20 @@ git -C "$src" checkout -q main
 echo d >> "$src/docs/GUIDE.md"; commit main-moves-on >/dev/null
 git -C "$src" merge -q --no-ff feature -m merge
 push "$(git -C "$src" rev-parse HEAD)"
-check "payload/new.c" "a pull request lists its change against main" pull_request "" ""
+check "payload/new.c" "a pull request lists its change against main" pull_request ""
+check "payload/new.c" "--docs: a pull request does not wait for a run before" --docs pull_request "" ""
+
+# ci.yml feeds the docs-only skip the --docs list and the kernel check the full one
+ci="$(cd "$(dirname "$0")/.." && pwd)/.github/workflows/ci.yml"
+# shellcheck disable=SC2016 # the $ names are the workflow's, matched as text
+if grep -qF 'changed_files.sh "$EVENT" "$BEFORE" > "$RUNNER_TEMP/changed.txt"' "$ci" &&
+    grep -qF 'changed_files.sh --docs "$EVENT" "$BEFORE" "$previous" > "$RUNNER_TEMP/docs.txt"' "$ci" &&
+    grep -qF 'code_changed.sh < "$RUNNER_TEMP/docs.txt"' "$ci" &&
+    grep -F 'kernel6_remote)/' "$ci" | grep -qF '"$RUNNER_TEMP/changed.txt"'; then
+    echo "  ok   ci.yml: the docs-only skip reads the --docs list, the kernel check the full list"
+else
+    echo "  FAIL ci.yml: the docs-only skip or the kernel check reads the wrong list"; fail=1
+fi
 
 [ "$fail" -eq 0 ] && echo "test_ci_changed_files: all checks passed"
 exit "$fail"

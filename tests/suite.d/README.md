@@ -12,10 +12,15 @@ CI runs the files in six groups on separate machines at the same time (`SUITE_GR
 `SUITE_GROUPS=6`). `tests/suite_groups.sh` deals the files into the groups by the seconds each
 takes on a CI machine, listed in `times.txt` here: longest first, each to the group with the least
 so far, so the groups end about the same length. A file not in `times.txt` counts as 60 s, so a
-new file needs no line there; add one (or update one) when a file takes much longer than that, from
-the `[-] Test group` lines of its CI log. Within a group the files run in name order. A file must
-not need anything another file builds or writes: which files share a machine changes whenever a
-time does.
+new file needs no line there; add one (or update one) when a file takes much longer than that.
+Within a group the files run in name order. A file must not need anything another file builds or
+writes: which files share a machine changes whenever a time does.
+
+To refresh `times.txt` (when one group gets much longer than the others): take a green CI run on
+main, `gh run view <run id> --log > ci.log`, and in each "Firmware Tests" job's step "Run Firmware
+Test Suite" read the timestamps of the `[-] Test group <name>` lines. A file's seconds run from
+its line to the next one in the same job (the last file: to the end of the step). Round to whole
+seconds, and write the commit and the run id in the comment at the top.
 
 Files named `*host-tools*.sh` test the tools that run on the user's computer: `tests/run_host_tools.sh`
 sources them instead, and `tests/run_mock_suite.sh` skips them. There they can use `SCRIPT_DIR`,
