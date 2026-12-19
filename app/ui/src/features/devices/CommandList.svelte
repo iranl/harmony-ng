@@ -18,6 +18,7 @@
     commandKey,
     commandTitle,
     haDetails,
+    holdClassOf,
     irAlternative,
     isLockedCommand,
     unsentReason,
@@ -62,7 +63,13 @@
    */
   function extraBadges(device: Device, command: DeviceCommand): BadgeProps[] {
     const ir = irAlternative(device, command);
+    const hc = holdClassOf(command);
     return [
+      ...(hc === 'repeatable'
+        ? [{ label: t('hold_ui.badge_repeats'), active: true }]
+        : hc === 'fire_once'
+          ? [{ label: t('hold_ui.badge_once') }]
+          : []),
       ...(isLockedCommand(device, command) ? [{ label: t('commands.locked_badge') }] : []),
       ...(ir ? [{ label: t('devices.transport_ir'), active: ir.on }] : []),
     ];
