@@ -52,4 +52,24 @@ describe('IrPortsField', () => {
     await user.click(screen.getByRole('switch', { name: /Default \(device setting\)/ }));
     expect(onchange).toHaveBeenLastCalledWith(0x7f);
   });
+
+  it('keeps a command’s last chip on: turning every output off is the switch', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(IrPortsField, {
+      props: {
+        label: 'Emitter port',
+        outputs: 7,
+        value: 0b0001000,
+        options: OPTIONS,
+        useDevice: 'Default (device setting)',
+        onchange,
+      },
+    });
+    const last = screen.getByRole('button', { name: 'Blaster 3' });
+    expect(last).toBeDisabled();
+    await user.click(last);
+    expect(onchange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Hub' })).toBeEnabled();
+  });
 });

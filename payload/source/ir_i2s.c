@@ -225,6 +225,7 @@ void ir_i2s_shutdown(void) {
         close(s_i2s_tx_fd);
         s_i2s_tx_fd = -1;
     }
+    mh_close();
 }
 
 /* Largest bit stream one send may build: the Linux 6.18 I2S driver's TX ring (512 x 768
