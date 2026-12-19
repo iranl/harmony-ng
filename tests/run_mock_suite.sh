@@ -26,14 +26,22 @@ gcc -Wall -O2 -fPIC -shared \
 # 2. The tests, in group files sourced in name order (tests/suite.d/*.sh). A new group adds a
 # file there instead of a line here, so branches do not touch this script.
 # Parts named *host-tools* test the host tools and run in tests/run_host_tools.sh instead.
-# SUITE_GROUP=1, 2, 3 or 4 runs one quarter of the groups (CI runs the four quarters on separate
-# machines at the same time); without it every group runs. The two digits that start a group
-# file's name pick its quarter: 00-24 is 1, 25-49 is 2, 50-74 is 3, 75-99 is 4.
+# SUITE_GROUP=<g> with SUITE_GROUPS=<n> runs group g of n (CI runs the groups on separate machines
+# at the same time); without them every file runs. tests/suite_groups.sh picks a group's files by
+# their times in tests/suite.d/times.txt, so the groups take about as long as each other.
 SUITE_GROUP="${SUITE_GROUP:-}"
-case "$SUITE_GROUP" in
-    ""|1|2|3|4) ;;
-    *) echo "[-] SUITE_GROUP must be 1, 2, 3 or 4 (or unset for all)"; exit 1 ;;
-esac
+SUITE_GROUPS="${SUITE_GROUPS:-}"
+group_files=""
+if [ -n "$SUITE_GROUP" ] || [ -n "$SUITE_GROUPS" ]; then
+    case "$SUITE_GROUPS:$SUITE_GROUP" in
+        *[!0-9:]*|:*|*:|0*|*:0*) echo "[-] SUITE_GROUP and SUITE_GROUPS go together, as numbers from 1 (or both unset for all)"; exit 1 ;;
+    esac
+    [ "$SUITE_GROUP" -le "$SUITE_GROUPS" ] || { echo "[-] SUITE_GROUP $SUITE_GROUP is past SUITE_GROUPS $SUITE_GROUPS"; exit 1; }
+    group_files=$(sh "$SCRIPT_DIR/suite_groups.sh" "$SUITE_GROUPS" "$SUITE_GROUP")
+    # a group without files would pass with no test run
+    [ -n "$group_files" ] || { echo "[-] group $SUITE_GROUP of $SUITE_GROUPS has no test files"; exit 1; }
+fi
+parts_run=0
 for suite_part in "$SCRIPT_DIR"/suite.d/*.sh; do
     [ -e "$suite_part" ] || continue
     part_name=$(basename "$suite_part" .sh)
@@ -42,16 +50,20 @@ for suite_part in "$SCRIPT_DIR"/suite.d/*.sh; do
         [0-9][0-9]-*) ;;
         *) echo "[-] tests/suite.d/$part_name.sh: a test group file name starts with two digits"; exit 1 ;;
     esac
-    if [ -n "$SUITE_GROUP" ] && [ $(( 10#${part_name%%-*} / 25 + 1 )) -ne "$SUITE_GROUP" ]; then
+    if [ -n "$SUITE_GROUP" ] && ! printf '%s\n' "$group_files" | grep -qxF -- "$part_name"; then
         continue
     fi
     echo "[-] Test group $part_name"
+    parts_run=$((parts_run + 1))
     . "$suite_part"
 done
+if [ -n "$SUITE_GROUP" ] && [ "$parts_run" -ne "$(printf '%s\n' "$group_files" | wc -l)" ]; then
+    echo "[-] group $SUITE_GROUP of $SUITE_GROUPS: $parts_run test files ran, not the ones tests/suite_groups.sh names"; exit 1
+fi
 
 echo "==========================================================="
 if [ -n "$SUITE_GROUP" ]; then
-    echo "  GROUP $SUITE_GROUP OF 4: ALL TESTS COMPLETED WITH 100% PASS"
+    echo "  GROUP $SUITE_GROUP OF $SUITE_GROUPS: ALL TESTS COMPLETED WITH 100% PASS"
 else
     echo "  ALL MOCKING & AUTOMATED TESTS COMPLETED WITH 100% PASS   "
 fi
