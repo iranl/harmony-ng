@@ -28,6 +28,11 @@ const de: InstallerCatalog = {
     searching: 'Hubs in Ihrem Netzwerk werden gesucht…',
     none_found: 'Kein Hub hat in Ihrem Netzwerk geantwortet.',
     search_again: 'Erneut suchen',
+    address: 'Hub nicht in der Liste? Seine IP-Adresse',
+    address_hint:
+      'Für einen Hub in einem anderen Netzwerk oder VLAN, das die Suche nicht erreicht.',
+    address_use: 'Diese Adresse verwenden',
+    address_invalid: 'Geben Sie eine IP-Adresse wie 192.168.1.20 oder einen Hostnamen ein.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Original-Firmware · {address}',
