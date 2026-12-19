@@ -76,8 +76,14 @@ int main(void) {
     expect(NULL, "Nintendo Switch", "GameConsole", "switch");
     expect(NULL, "Roku Ultra", "MediaStreamer", "roku");
 
-    /* "switch" names the console alone or with "nintendo", not inside another name (#809) */
+    /* "switch" names the console as the first word or with "nintendo", not after another word
+       (#809) */
     expect(NULL, "Switch", "", "switch");
+    expect(NULL, "Switch 2", "", "switch");
+    expect(NULL, "Switch OLED", "", "switch");
+    expect(NULL, "Switch Lite", "", "switch");
+    expect("switch.v2", "Zzz", "", "switch");
+    expect(NULL, "KVM Switch", "", "watchtv");
     expect(NULL, "Nintendo", "", "switch");
     expect("switch_small.png", "Zzz", "", "switch");
     expect(NULL, "HDMI Switch", "", "watchtv");

@@ -97,8 +97,9 @@ const RULES: readonly (readonly [IconKeyword, (text: string) => boolean])[] = [
   ['bluray', either(has('dvd', 'blu'), word('disc'))],
   ['game', has('game', 'console')],
   ['ps', either(has('playstation'), word('ps'))],
-  // "switch" alone, not inside a name such as "HDMI Switch" (`rf_names_switch_console`).
-  ['switch', either(has('nintendo'), (text) => text === 'switch')],
+  // "switch" as the first word ("Switch OLED"), not after another ("HDMI Switch"), as
+  // `rf_names_switch_console` reads it.
+  ['switch', either(has('nintendo'), (text) => /^switch($|[^a-z])/.test(text))],
   ['pc', either(has('computer', 'laptop'), word('pc'))],
   ['sonos', has('sonos')],
   ['receiver', either(has('receiver', 'heos', 'denon'), word('avr', 'amp'))],

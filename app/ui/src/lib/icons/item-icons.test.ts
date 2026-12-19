@@ -31,6 +31,9 @@ describe('iconKeyword', () => {
     ['Switch', 'switch'],
     ['switch_small.png', 'switch'],
     ['Nintendo Switch', 'switch'],
+    ['Switch 2', 'switch'],
+    ['Switch OLED', 'switch'],
+    ['Switch Lite', 'switch'],
     ['Light Switch', 'light'],
   ])('reads %s as %s, as the remote does', (text, keyword) => {
     expect(iconKeyword(text)).toBe(keyword);
@@ -43,6 +46,7 @@ describe('iconKeyword', () => {
     '',
     'HDMI Switch',
     'Switchboard',
+    'KVM Switch',
     'Shelly 1 Gen4 - Pedonale Switch Pedonale',
   ])('finds no keyword in "%s"', (text) => {
     expect(iconKeyword(text)).toBeNull();

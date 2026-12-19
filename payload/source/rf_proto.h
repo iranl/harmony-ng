@@ -428,13 +428,11 @@ static inline int rf_has_word(const char *s, const char *word) {
     return 0;
 }
 
-/* True if a lower-case name or icon file names the Nintendo Switch: "nintendo" anywhere, "switch"
-   only as the whole name ("switch", "switch.png", "switch_small.png"). In a longer name ("HDMI
-   Switch", a Home Assistant relay) it is a switch, not the console. */
+/* True if a lower-case name or icon file names the Nintendo Switch: "nintendo" anywhere, or
+   "switch" as the first word ("Switch 2", "Switch OLED", "switch.png", "switch_small.png"). After
+   another word ("HDMI Switch", "Light Switch") it is a switch, not the console. */
 static inline int rf_names_switch_console(const char *low) {
-    if (strstr(low, "nintendo")) return 1;
-    if (strncmp(low, "switch", 6) != 0) return 0;
-    return !low[6] || low[6] == '.' || strncmp(low + 6, "_small", 6) == 0;
+    return strstr(low, "nintendo") || (strncmp(low, "switch", 6) == 0 && !isalpha((unsigned char)low[6]));
 }
 
 /* Icon type for a keyword, activity name or Logitech activity type; 0 when nothing matches. */
