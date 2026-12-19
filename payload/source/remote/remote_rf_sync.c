@@ -905,6 +905,7 @@ void rf_handle_pairing_event(const uint8_t pkt[7]) {
         printf("[+] Remote RF Pairing SUCCESS! Paired to Hub on Slot %d\n", g_remote_slot);
         g_rf_link_connected = true;
         g_pairing_state = 2;
+        rf_forget_unpaired_hub();
         s_hub_sends_start = false; /* a new Hub: learnt again from its first start notice */
         if (g_current_view == VIEW_PAIRING || g_current_view == VIEW_NOT_PAIRED) g_current_view = VIEW_ACTIVITIES;
         rf_send_full_sync_request();
@@ -1022,6 +1023,7 @@ void *rf_rx_worker(void *arg) {
 
         if (rf_is_valid_frame(pkt, (size_t)n)) {
             g_last_hub_frame_ms = get_monotonic_ms();
+            rf_forget_unpaired_hub(); /* a Hub talks to us: paired again */
             if (!g_rf_link_connected) {
                 g_rf_link_connected = true;
                 g_screen_dirty = true;

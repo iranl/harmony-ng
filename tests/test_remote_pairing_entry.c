@@ -163,7 +163,7 @@ int main(void) {
     /* 6. After an unpair the radio can go on reporting the old Hub: that is no pairing */
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) return 1;
-    const uint8_t old_hub[4] = {0xC5, 0x93, 0x93, 0xF7}, new_hub[4] = {0x6D, 0x3F, 0x9B, 0x68};
+    const uint8_t old_hub[4] = {0x11, 0x22, 0x33, 0x44}, new_hub[4] = {0x55, 0x66, 0x77, 0x88};
     g_rf_link_connected = false;
     g_pairing_state = 0;
     memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
@@ -182,6 +182,14 @@ int main(void) {
     g_pairing_state = 2; /* paired with the same Hub again */
     send_hub_addr(sv[1], old_hub);
     CHECK(memcmp(g_paired_hub_addr, old_hub, 4) == 0, "the same Hub's address is taken once paired again");
+    /* a pairing the radio accepted forgets the unpaired Hub: a later report while unlinked still counts */
+    const uint8_t pair_ok[7] = {0x10, 0x01, 0x4A, 0x00, 0x00, 0x00, 0x00};
+    rf_handle_pairing_event(pair_ok);
+    g_rf_link_connected = false;
+    g_pairing_state = 0;
+    memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
+    send_hub_addr(sv[1], old_hub);
+    CHECK(memcmp(g_paired_hub_addr, old_hub, 4) == 0, "the same Hub's address counts after a pairing, link down or not");
     g_running = false;
     send_hub_addr(sv[1], old_hub); /* ends the read */
     pthread_join(rx, NULL);

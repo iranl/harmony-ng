@@ -230,6 +230,10 @@ bool rf_hub_addr_is_stale(const uint8_t addr[4]) {
     return memcmp(s_unpaired_hub_addr, addr, 4) == 0;
 }
 
+void rf_forget_unpaired_hub(void) {
+    memset(s_unpaired_hub_addr, 0, sizeof(s_unpaired_hub_addr));
+}
+
 void cc2544_clear_bonding(void) {
     if (g_rf_fd < 0) return;
     printf("[*] Entering test mode and clearing CC2544 stored device pipes...\n");
