@@ -305,7 +305,7 @@ int is_bt_device_id(const char *target) {
                             if ((id_str[0] && strcmp(id_str, target) == 0) ||
                                 (name_str && name_str[0] && strcasecmp(name_str, target) == 0)) {
                                 cJSON *j_type = cJSON_GetObjectItemCaseSensitive(item, "type");
-                                cJSON *j_cp = cJSON_GetObjectItemCaseSensitive(item, "controlPort");
+                                cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(item, "transport");
                                 if (j_type && cJSON_IsString(j_type) && strcasecmp(j_type->valuestring, "BT") == 0) {
                                     is_bt = 1;
                                 } else if (device_is_combined(item)) {
@@ -313,7 +313,7 @@ int is_bt_device_id(const char *target) {
                                      * over its command's own transport (Bluetooth keys through the
                                      * key pipe), as for any device that is not BT */
                                     is_bt = 0;
-                                } else if (j_cp && cJSON_IsNumber(j_cp) && (int)j_cp->valuedouble == 32) {
+                                } else if (j_tr && cJSON_IsNumber(j_tr) && (int)j_tr->valuedouble == 32) {
                                     is_bt = 1;
                                 }
                                 break;
