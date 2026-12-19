@@ -9,13 +9,13 @@
 //! | 0 | Success | none, see [`EXIT_SUCCESS`] |
 //! | 2 | Invalid arguments | [`Error::InvalidArguments`], [`Error::InvalidKey`] |
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
-//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
+//! | 4 | I/O failure | [`Error::Io`], [`Error::Device`], and the SSH errors: [`Error::SshConnection`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
-//! | 6 | No Hub found (reserved for M1) | none yet |
-//! | 7 | No permission on the USB device (reserved for M1) | none yet |
+//! | 6 | No Hub found | [`Error::NoHub`] |
+//! | 7 | No permission on the USB device | [`Error::UsbPermission`] |
 //! | 8 | Device busy | [`Error::DeviceBusy`] |
-//! | 9 | Precondition failed | [`Error::PreconditionFailed`] |
-//! | 10 | Verification failed | [`Error::VerificationFailed`] |
+//! | 9 | Precondition failed | [`Error::PreconditionFailed`], [`Error::NotReady`] |
+//! | 10 | Verification failed | [`Error::VerificationFailed`], [`Error::CheckFailed`] |
 //! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
 //! | 14 | The device refused | [`Error::SshAuthentication`] |
 //! | 16 | SSH host key changed or unknown | [`Error::HostKeyChanged`], [`Error::HostKeyUnknown`] |
@@ -25,11 +25,11 @@
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
 //! script can tell a missing feature (3) from a bad invocation (2).
 //!
-//! Codes 6 and 7 are reserved for the USB transport of the later milestones
-//! so the contract stays stable, but no variant exists until a call site
-//! returns it: reserving a code does not add dead code. Codes 8 to 11 and 17
-//! come from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4), 8
-//! also from the USB transport later; the SSH calls also return 11 when the
+//! Codes 6 and 7 come from the USB transport and the Hub lookup. Codes 8 to 11
+//! and 17 come from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4),
+//! 8 also from the USB transport, and 9 and 10 also from the device modules,
+//! whose errors are sentences rather than message keys ([`Error::NotReady`]
+//! and [`Error::CheckFailed`]); the SSH calls also return 11 when the
 //! user cancels them. Codes 12 to 15 are agreed for the device steps
 //! (section 7.4) and added with them; 14 already covers a login the device
 //! refuses (7.7.13).
@@ -80,11 +80,49 @@ pub enum Error {
     #[error("I/O error: {0}")]
     Io(std::io::Error),
 
+    /// No Hub is on USB (or at the address given).
+    #[error("{message}")]
+    NoHub {
+        /// What was looked for, and what to check.
+        message: String,
+    },
+
+    /// A Hub is there, but this user may not open its USB device.
+    #[error("{message}")]
+    UsbPermission {
+        /// What to do about it, such as the udev rule on Linux.
+        message: String,
+    },
+
+    /// The device cannot do what was asked as it is, such as a Hub that offers
+    /// no Wi-Fi setup over USB.
+    #[error("{message}")]
+    NotReady {
+        /// What is missing.
+        message: String,
+    },
+
+    /// The device did what was asked, but the check after it failed, such as
+    /// a Hub that did not join the network.
+    #[error("{message}")]
+    CheckFailed {
+        /// What the check found.
+        message: String,
+    },
+
+    /// The device failed, refused a request, or did not answer.
+    #[error("device error: {message}")]
+    Device {
+        /// What happened.
+        message: String,
+    },
+
     /// A result could not be rendered as JSON.
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
 
-    /// The device is busy: another run, of this tool or of the app, holds it.
+    /// The device is busy: another run, of this tool or of the app, or another
+    /// program holds it.
     #[error("device busy: {reason}")]
     DeviceBusy {
         /// What holds the device.
@@ -260,14 +298,17 @@ impl Error {
             Self::InvalidArguments { .. } | Self::InvalidKey { .. } => 2,
             Self::NotImplemented { .. } => 3,
             Self::Io(_)
+            | Self::Device { .. }
             | Self::SshConnection { .. }
             | Self::HostKeyUnsupported { .. }
             | Self::Transfer { .. }
             | Self::Timeout { .. } => 4,
             Self::Json(_) => 5,
+            Self::NoHub { .. } => 6,
+            Self::UsbPermission { .. } => 7,
             Self::DeviceBusy { .. } => 8,
-            Self::PreconditionFailed { .. } => 9,
-            Self::VerificationFailed { .. } => 10,
+            Self::PreconditionFailed { .. } | Self::NotReady { .. } => 9,
+            Self::VerificationFailed { .. } | Self::CheckFailed { .. } => 10,
             Self::Interrupted { .. } => 11,
             Self::SshAuthentication { .. } => 14,
             Self::HostKeyChanged { .. } | Self::HostKeyUnknown { .. } => 16,
@@ -283,6 +324,11 @@ impl Error {
             Self::NotImplemented { .. } => "not_implemented",
             Self::Io(_) => "io",
             Self::Json(_) => "json",
+            Self::NoHub { .. } => "no_hub",
+            Self::UsbPermission { .. } => "usb_permission",
+            Self::Device { .. } => "device",
+            Self::NotReady { .. } => "precondition_failed",
+            Self::CheckFailed { .. } => "verification_failed",
             Self::InvalidKey { .. } => "invalid_key",
             Self::SshConnection { .. } => "ssh_connection",
             Self::SshAuthentication { .. } => "ssh_authentication",
@@ -323,6 +369,11 @@ impl Error {
             Self::NotImplemented { feature } => feature.clone(),
             Self::Io(error) => error.to_string(),
             Self::Json(error) => error.to_string(),
+            Self::NoHub { message }
+            | Self::UsbPermission { message }
+            | Self::Device { message }
+            | Self::NotReady { message }
+            | Self::CheckFailed { message } => message.clone(),
             Self::InvalidKey { .. }
             | Self::SshConnection { .. }
             | Self::SshAuthentication { .. }
@@ -337,6 +388,73 @@ impl Error {
             Self::VerificationFailed { mismatch } => mismatch.to_string(),
             Self::Cancelled { reason } => reason.clone(),
             Self::StepFailed { report, .. } => report.message.clone(),
+        }
+    }
+}
+
+impl From<crate::net::NetError> for Error {
+    fn from(error: crate::net::NetError) -> Self {
+        use crate::net::NetError;
+        let message = error.to_string();
+        match error {
+            NetError::BadAddress(_) => Self::InvalidArguments { message },
+            NetError::Resolve { .. } | NetError::Unreachable { .. } => Self::NoHub {
+                message: format!(
+                    "no Harmony Hub found: {message}. Check the Hub's address in your \
+                     router, and that this computer is on the Hub's network"
+                ),
+            },
+            NetError::NotAHub { .. } => Self::NoHub { message },
+            NetError::Io { .. } | NetError::BadResponse { .. } => Self::Device { message },
+        }
+    }
+}
+
+impl From<crate::hub::ssh_key::KeyError> for Error {
+    fn from(error: crate::hub::ssh_key::KeyError) -> Self {
+        use crate::hub::ssh_key::KeyError;
+        match error {
+            KeyError::Stock | KeyError::Refused(_) => Self::NotReady {
+                message: error.to_string(),
+            },
+            KeyError::NotInstalled => Self::CheckFailed {
+                message: error.to_string(),
+            },
+            KeyError::Usb(usb) => usb.into(),
+        }
+    }
+}
+
+impl From<crate::hub::wifi::WifiError> for Error {
+    fn from(error: crate::hub::wifi::WifiError) -> Self {
+        use crate::hub::wifi::WifiError;
+        match error {
+            WifiError::NotOffered(_) | WifiError::Rejected(_) => Self::NotReady {
+                message: error.to_string(),
+            },
+            WifiError::NotJoined { .. } => Self::CheckFailed {
+                message: error.to_string(),
+            },
+            WifiError::Usb(usb) => usb.into(),
+        }
+    }
+}
+
+impl From<crate::usb::UsbError> for Error {
+    fn from(error: crate::usb::UsbError) -> Self {
+        use crate::usb::UsbError;
+        let message = error.to_string();
+        match error {
+            UsbError::NotFound => Self::NoHub { message },
+            UsbError::PermissionDenied { .. } => Self::UsbPermission { message },
+            UsbError::Busy { .. } => Self::DeviceBusy { reason: message },
+            UsbError::BadRequest(_) => Self::InvalidArguments { message },
+            UsbError::Gone
+            | UsbError::Os { .. }
+            | UsbError::Refused { .. }
+            | UsbError::NoAnswer { .. }
+            | UsbError::Unexpected { .. }
+            | UsbError::Incomplete { .. } => Self::Device { message },
         }
     }
 }

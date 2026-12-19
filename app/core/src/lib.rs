@@ -17,6 +17,7 @@ pub mod steps;
 pub mod version;
 
 pub mod hub;
+pub mod net;
 pub mod release;
 pub mod remote;
 pub mod ssh;

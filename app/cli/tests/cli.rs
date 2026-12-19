@@ -147,21 +147,39 @@ fn release_verify_reports_an_unreadable_bundle_and_invalid_arguments() {
 }
 
 #[test]
-fn hub_status_returns_the_not_implemented_exit_code() {
+fn hub_status_without_usb_is_not_implemented_yet() {
     hng()
-        .args(["hub", "status", "--usb"])
+        .args(["hub", "status"])
         .assert()
         .code(3)
         .stdout(predicate::str::is_empty())
         .stderr(predicate::str::contains("not implemented yet: hub status"));
 }
 
+/// The test machines have no Hub on USB; with one plugged in, the command
+/// reads it and succeeds instead.
+#[test]
+fn hub_status_over_usb_without_a_hub_says_none_was_found() {
+    let output = hng()
+        .args(["--json", "hub", "status", "--usb"])
+        .output()
+        .expect("run hng");
+    if output.status.code() == Some(0) {
+        let value: Value = serde_json::from_slice(&output.stdout).expect("status is JSON");
+        assert!(value["model"].is_string());
+        return;
+    }
+
+    assert_eq!(output.status.code(), Some(6), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "no_hub");
+    assert_eq!(value["exit_code"], 6);
+}
+
 #[test]
 fn hub_status_prints_a_json_error_with_the_global_flag_after_the_subcommand() {
-    let assert = hng()
-        .args(["hub", "status", "--json", "--ip", "192.168.1.10"])
-        .assert()
-        .code(3);
+    let assert = hng().args(["hub", "status", "--json"]).assert().code(3);
     let output = assert.get_output();
 
     assert!(output.stdout.is_empty());
@@ -169,7 +187,117 @@ fn hub_status_prints_a_json_error_with_the_global_flag_after_the_subcommand() {
     let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
     assert_eq!(value["kind"], "not_implemented");
     assert_eq!(value["exit_code"], 3);
-    assert_eq!(value["message"], "hub status at 192.168.1.10");
+    assert!(value["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("hub status without an address"));
+}
+
+// No test reaches a real network address: `--ip` is tested with addresses
+// that fail the check, before any connection.
+#[test]
+fn hub_status_refuses_a_url_or_a_port_as_the_address() {
+    for address in ["http://192.168.1.10", "192.168.1.10:8089", "two words"] {
+        let output = hng()
+            .args(["--json", "hub", "status", "--ip", address])
+            .output()
+            .expect("run hng");
+        assert_eq!(output.status.code(), Some(2), "{address}: {output:?}");
+        let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+        assert_eq!(value["kind"], "invalid_arguments");
+    }
+}
+
+#[test]
+fn hub_wifi_checks_the_settings_before_touching_usb() {
+    let output = hng()
+        .args(["--json", "hub", "wifi", "--ssid", "Home"])
+        .env("HNG_WIFI_PASSWORD", "short")
+        .output()
+        .expect("run hng");
+    assert_eq!(output.status.code(), Some(2));
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "invalid_arguments");
+    assert!(value["message"].as_str().unwrap().contains("8 to 63"));
+}
+
+// The Wi-Fi tests stop at the settings check, before USB: a test must never
+// send Wi-Fi settings to a Hub that happens to be plugged in.
+
+#[test]
+fn hub_wifi_reads_the_password_from_stdin() {
+    // a too-short password on stdin is rejected: proof that stdin was read
+    // (without it, the environment variable or a prompt would be used)
+    let output = hng()
+        .args([
+            "--json",
+            "hub",
+            "wifi",
+            "--ssid",
+            "Home",
+            "--password-stdin",
+        ])
+        .env_remove("HNG_WIFI_PASSWORD")
+        .write_stdin("short\n")
+        .output()
+        .expect("run hng");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert!(value["message"].as_str().unwrap().contains("8 to 63"));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("short\""));
+}
+
+#[test]
+fn hub_wifi_on_an_open_network_asks_no_password() {
+    // no password source at all, and no prompt: the name check answers first
+    let long_name = "x".repeat(33);
+    let output = hng()
+        .args([
+            "--json",
+            "hub",
+            "wifi",
+            "--ssid",
+            &long_name,
+            "--encryption",
+            "NONE",
+        ])
+        .env_remove("HNG_WIFI_PASSWORD")
+        .output()
+        .expect("run hng");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert!(value["message"].as_str().unwrap().contains("1 to 32 bytes"));
+}
+
+#[test]
+fn hub_ssh_key_refuses_a_wrong_file_before_usb() {
+    let dir = std::env::temp_dir().join(format!("hng-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let rsa = dir.join("id_rsa.pub");
+    std::fs::write(&rsa, "ssh-rsa AAAAB3NzaC1yc2E= me@laptop\n").expect("write key");
+    let output = hng()
+        .args(["--json", "hub", "ssh-key"])
+        .arg(&rsa)
+        .output()
+        .expect("run hng");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert!(value["message"].as_str().unwrap().contains("ssh-ed25519"));
+}
+
+#[test]
+fn hub_ssh_key_needs_a_readable_file() {
+    let output = hng()
+        .args(["--json", "hub", "ssh-key", "no/such/key.pub"])
+        .output()
+        .expect("run hng");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[test]
+fn hub_wifi_needs_a_network_name() {
+    hng().args(["hub", "wifi"]).assert().code(2);
 }
 
 #[test]
@@ -346,7 +474,7 @@ mod output_failures {
             .open("/dev/full")
             .expect("open /dev/full");
         let output = hng()
-            .args(["--json", "hub", "status", "--usb"])
+            .args(["--json", "hub", "status"])
             .stderr(Stdio::from(sink))
             .output()
             .expect("run hng");
