@@ -208,20 +208,19 @@ mod tests {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    /// A Python that starts a child in a session of its own, as install_core.py starts a tool (on
-    /// Windows a plain child), which beats into the file it is given until it is ended.
-    const SCRIPT: &str = r#"
-import subprocess, sys
-BEAT = """
-import sys, time
-while True:
-    with open(sys.argv[1], "ab") as beat:
-        beat.write(b".")
-    time.sleep(0.05)
-"""
-subprocess.Popen([sys.executable, "-c", BEAT, sys.argv[1]], start_new_session=True)
+    /// A Python that starts BEAT in a session of its own, as install_core.py starts a tool (on
+    /// Windows a plain child), then waits for its input to end.
+    const PARENT: &str = "import subprocess, sys
+subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]], start_new_session=True)
 sys.stdin.read()
-"#;
+";
+    /// Beats into the file it is given until it is ended.
+    const BEAT: &str = "import sys, time
+while True:
+    with open(sys.argv[1], 'ab') as beat:
+        beat.write(b'.')
+    time.sleep(0.05)
+";
 
     fn beats(beat: &Path) -> u64 {
         std::fs::metadata(beat).map_or(0, |file| file.len())
@@ -230,24 +229,33 @@ sys.stdin.read()
     #[test]
     fn a_kill_ends_the_tools_in_sessions_of_their_own() {
         let folder = tempfile::tempdir().unwrap();
-        let beat = folder.path().join("beat");
+        let (parent, child_script, beat) = (
+            folder.path().join("parent.py"),
+            folder.path().join("beat.py"),
+            folder.path().join("beat"),
+        );
+        std::fs::write(&parent, PARENT).unwrap();
+        std::fs::write(&child_script, BEAT).unwrap();
         let python = if cfg!(windows) { "python" } else { "python3" };
         let mut command = Command::new(python);
         command
-            .args(["-c", SCRIPT])
-            .arg(&beat)
+            .args([&parent, &child_script, &beat])
             .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped());
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
         prepare(&mut command);
         let mut child = command.spawn().expect("Python 3 runs");
         let (tree, no_job) = Tree::new(&child);
         assert!(no_job.is_none(), "{no_job:?}");
         let started = Instant::now();
         while beats(&beat) == 0 {
-            assert!(
-                started.elapsed() < Duration::from_secs(20),
-                "the child never beat"
-            );
+            if started.elapsed() > Duration::from_secs(20) {
+                tree.kill();
+                let mut stderr = String::new();
+                let _ =
+                    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr);
+                panic!("the child never beat: {stderr}");
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
         tree.kill();
