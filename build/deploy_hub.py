@@ -985,10 +985,13 @@ class HubDeployer:
             scp_cmd.extend(["-i", self.ssh_key])
         scp_cmd.extend([str(src), f"{self.hub_user}@{self.hub_host}:{stage}"])
 
-        upload_res = subprocess.run(scp_cmd, capture_output=True, text=True)
+        upload_res = subprocess.run(scp_cmd, capture_output=True, text=True, errors="replace")
         if upload_res.returncode != 0:
             self.run_ssh(f"rm -f '{stage}' 2>/dev/null")
-            print(f"    [-] {fname}: upload failed ({upload_res.stderr.strip() or f'scp exit {upload_res.returncode}'}); "
+            detail = upload_res.stderr.strip()
+            # Remote diagnostics are untrusted: escape control characters and bound the log line.
+            reason = ascii(detail[:500]) if detail else f"scp exit {upload_res.returncode}"
+            print(f"    [-] {fname}: upload failed ({reason}); "
                   "Hub keeps old copy.", file=sys.stderr)
             self.deploy_failures.append(f"{dst} (upload failed)")
             return False
