@@ -80,6 +80,12 @@ const nl: InstallerCatalog = {
     stopping_quit_kill:
       'Bezig met stoppen, daarna sluit de app. Op Windows wordt de lopende stap meteen beëindigd, zonder op te ruimen; het schrijven van het Linux 6.18-systeem wordt nooit afgebroken.',
     writing_remote: 'Er wordt naar de afstandsbediening geschreven: laat hem aan de USB-kabel.',
+    uncut:
+      'Het Linux 6.18-systeem wordt geschreven: houd de Hub aangesloten. Dit deel wordt nooit afgebroken.',
+    uncut_remote:
+      'Het Linux 6.18-systeem wordt geschreven: houd de afstandsbediening aan de USB-kabel. Dit deel wordt nooit afgebroken.',
+    stopping_uncut:
+      'Stopt zodra het Linux 6.18-systeem is geschreven: houd het apparaat tot dan aangesloten.',
   },
   prompt: {
     submit: 'Doorgaan',
@@ -99,6 +105,11 @@ const nl: InstallerCatalog = {
       'Er wordt naar de afstandsbediening geschreven. Nu stoppen kan hem half geïnstalleerd achterlaten: begin opnieuw om af te ronden. De back-up van de originele bestanden blijft bewaard.',
     message_kill_remote:
       'Er wordt naar de afstandsbediening geschreven. Op Windows beëindigt stoppen de lopende stap meteen, zonder opruimen: de afstandsbediening kan half geïnstalleerd blijven tot u opnieuw begint. Het schrijven van het Linux 6.18-systeem wordt nooit afgebroken. De back-up van de originele bestanden blijft bewaard.',
+    message_uncut:
+      'Het Linux 6.18-systeem wordt geschreven. Afgebroken kan de Hub daarna niet meer starten, dus de installatie stopt pas aan het eind van dit deel, binnen enkele minuten. Houd de Hub tot dan aangesloten.',
+    message_uncut_remote:
+      'Het Linux 6.18-systeem wordt geschreven. Afgebroken kan de afstandsbediening daarna niet meer starten, dus de installatie stopt pas aan het eind van dit deel, binnen enkele minuten. Houd de afstandsbediening tot dan aan de USB-kabel.',
+    confirm_uncut: 'Stoppen na dit deel',
   },
   done: {
     title: 'Harmony-NG is geïnstalleerd',
@@ -246,6 +257,7 @@ const nl: InstallerCatalog = {
       remote_kept: 'De afstandsbediening houdt haar Linux 6.18-systeem',
       remote_preparing: 'Installeren wat de overstap nodig heeft op de originele kernel',
       remote_done: 'De afstandsbediening draait het Linux 6.18-systeem',
+      remote_unchanged: 'De afstandsbediening heeft deze kernel en dit root-bestandssysteem al',
     },
     deploy: {
       deploying: 'Harmony-NG wordt geïnstalleerd',
@@ -424,6 +436,8 @@ const nl: InstallerCatalog = {
         '{tool} heeft zijn stap niet binnen {seconds} s afgerond en is beëindigd: de afstandsbediening kan half geïnstalleerd zijn',
       remote_killed_half:
         '{tool} is midden in zijn stap beëindigd: de afstandsbediening kan half geïnstalleerd zijn',
+      uncut: 'Niet loskoppelen: dit deel wordt nooit afgebroken, een stop wacht tot het klaar is',
+      uncut_ended: 'Het deel dat nooit wordt afgebroken, is klaar',
     },
   },
 };

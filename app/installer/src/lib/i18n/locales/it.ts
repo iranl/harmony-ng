@@ -80,6 +80,12 @@ const it: InstallerCatalog = {
     stopping_quit_kill:
       'Interruzione in corso, poi l’app si chiude. Su Windows il passaggio in corso viene terminato subito, senza pulizia; la scrittura del sistema Linux 6.18 non viene mai interrotta.',
     writing_remote: 'Il telecomando è in fase di scrittura: lascialo collegato al cavo USB.',
+    uncut:
+      'Il sistema Linux 6.18 è in scrittura: tieni l’Hub collegato. Questa parte non viene mai interrotta.',
+    uncut_remote:
+      'Il sistema Linux 6.18 è in scrittura: tieni il telecomando sul cavo USB. Questa parte non viene mai interrotta.',
+    stopping_uncut:
+      'Arresto appena il sistema Linux 6.18 è scritto: tieni il dispositivo collegato fino ad allora.',
   },
   prompt: {
     submit: 'Continua',
@@ -99,6 +105,11 @@ const it: InstallerCatalog = {
       'Il telecomando è in fase di scrittura. Interrompere ora può lasciarlo installato a metà: ricomincia per finire. Il backup dei suoi file originali viene conservato.',
     message_kill_remote:
       'Il telecomando è in fase di scrittura. Su Windows, interrompere termina subito il passaggio in corso, senza pulizia: il telecomando può restare installato a metà finché non ricominci. La scrittura del sistema Linux 6.18 non viene mai interrotta. Il backup dei suoi file originali viene conservato.',
+    message_uncut:
+      'Il sistema Linux 6.18 è in scrittura. Interromperla potrebbe impedire all’Hub di avviarsi, quindi l’installazione si ferma solo alla fine di questa parte, entro pochi minuti. Tieni l’Hub collegato fino ad allora.',
+    message_uncut_remote:
+      'Il sistema Linux 6.18 è in scrittura. Interromperla potrebbe impedire al telecomando di avviarsi, quindi l’installazione si ferma solo alla fine di questa parte, entro pochi minuti. Tieni il telecomando sul cavo USB fino ad allora.',
+    confirm_uncut: 'Ferma dopo questa parte',
   },
   done: {
     title: 'Harmony-NG è installato',
@@ -244,6 +255,7 @@ const it: InstallerCatalog = {
       remote_kept: 'Il telecomando mantiene il suo sistema Linux 6.18',
       remote_preparing: 'Installazione di ciò che serve al passaggio sul kernel originale',
       remote_done: 'Il telecomando usa il sistema Linux 6.18',
+      remote_unchanged: 'Il telecomando ha già questo kernel e questo file system root',
     },
     deploy: {
       deploying: 'Installazione di Harmony-NG',
@@ -419,6 +431,9 @@ const it: InstallerCatalog = {
         '{tool} non ha finito il suo passaggio entro {seconds} s ed è stato terminato: il telecomando potrebbe essere installato a metà',
       remote_killed_half:
         '{tool} è stato terminato a metà del suo passaggio: il telecomando potrebbe essere installato a metà',
+      uncut:
+        'Non scollegare: questa parte non viene mai interrotta, un arresto attende la sua fine',
+      uncut_ended: 'La parte che non viene mai interrotta è terminata',
     },
   },
 };

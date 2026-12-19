@@ -110,7 +110,6 @@ class Installer(ToolSteps):
 
     STEPS = STEPS
     QUESTIONS = QUESTIONS
-    UNCUT = "install_kernel6.py"
     REPLY_SOURCE = "hub"
 
     def __init__(self, ui: Ui, args: argparse.Namespace):

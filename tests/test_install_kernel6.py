@@ -1311,6 +1311,54 @@ class RollbackAbort(unittest.TestCase):
         self.assertIn("services are stopped", err.getvalue())
 
 
+class UncutPart(unittest.TestCase):
+    """From the stop of the Hub's services to its return on the new system, nothing stops the tool
+    (tools/uncut.py): tools/install_hub.py and the installer app wait for that part to end"""
+
+    def run_main(self, update) -> list[str]:
+        import contextlib
+        import io
+        from unittest import mock
+
+        class StubHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                return {"uname -r": "6.18.65-harmony", "cat /proc/mtd": NEW_MTD}.get(remote, "")
+
+        with tempfile.TemporaryDirectory() as d:
+            files = pathlib.Path(d)
+            (files / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (files / name).write_bytes(b"x")
+            out = io.StringIO()
+            with mock.patch.object(ik, "Hub", StubHub), mock.patch.object(ik.Installer, "update", update), \
+                    mock.patch.object(ik.Installer, "wait_back", lambda s: print("BACK")), \
+                    mock.patch.object(ik.Installer, "push_rescue_busybox", lambda s: print("RESCUE")), \
+                    mock.patch.object(sys, "argv", ["install_kernel6.py", "10.0.0.1", "--files", str(files), "--yes",
+                                                    "--no-deploy"]), \
+                    contextlib.redirect_stdout(out):
+                ik.main()
+        return [ln.split(":")[0] if ln.startswith(ik.uncut.START[:3]) else ln for ln in out.getvalue().splitlines()]
+
+    def test_from_the_stop_of_the_services_to_the_hub_back(self):
+        def update(inst, confirm=None):
+            inst.stop_services()
+            print("WRITING")
+            return True
+        lines = self.run_main(update)
+        start = ik.uncut.START.split(":")[0]
+        self.assertEqual([ln for ln in lines if ln in (start, "WRITING", "BACK", "RESCUE", ik.uncut.END)],
+                         [start, "WRITING", "BACK", "RESCUE", ik.uncut.END])
+
+    def test_nothing_uncut_when_nothing_is_written(self):
+        self.assertNotIn(ik.uncut.END, self.run_main(lambda inst, confirm=None: False))
+
+
 class ConfirmPrompt(unittest.TestCase):
     def _run_main(self, mode_mtd, uname, answer, extra_args=()):
         import contextlib

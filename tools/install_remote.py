@@ -149,7 +149,6 @@ class Installer(ToolSteps):
 
     STEPS = STEPS
     QUESTIONS = QUESTIONS
-    UNCUT = "install_remote_kernel6.py"
     REPLY_SOURCE = "remote"
 
     def __init__(self, ui: Ui, args: argparse.Namespace):
@@ -444,11 +443,16 @@ class Installer(ToolSteps):
             argv.append("--yes")
         else:
             self.ui.step("kernel6", "start", text("kernel6.updating", "Updating the Linux 6.18 system"))
+            argv += ["--force"] if self.args.force else []
         self.kernel_write = True
-        rc, _ = self.run_tool(self.tool(KERNEL6), argv)
+        rc, out = self.run_tool(self.tool(KERNEL6), argv)
         if rc != 0:
             raise StepFailed("kernel6_failed", text("error.remote_kernel6_failed", "install_remote_kernel6.py stopped "
                                                     "(exit status {status}); see its output.", status=rc))
+        if install_remote_kernel6.SYSTEM_CURRENT in out:   # no kernel write, no restart
+            self.ui.step("kernel6", "skipped", text("kernel6.remote_unchanged", "The remote already runs this "
+                                                    "kernel and root file system"))
+            return
         self.mode = install_remote_kernel6.CURRENT
         self.ui.step("kernel6", "done", text("kernel6.remote_done", "The remote runs the Linux 6.18 system"))
 
@@ -508,6 +512,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                                             "6.18 system, deploy)")
     p.add_argument("--key", "-k", help="SSH private key (default: SSH_KEY, else the newest ~/.ssh/harmony_owner_*)")
     p.add_argument("--no-kernel6", action="store_true", help="do not update the 6.18 system of a remote that runs it")
+    p.add_argument("--force", "-f", action="store_true",
+                   help="write the 6.18 kernel and restart the remote even when it runs this release's system already")
     p.add_argument("--no-screen", action="store_true", help="passed to deploy_remote.py: a remote with a broken screen")
     p.add_argument("--skip-fw-check", action="store_true", help="no Logitech firmware check when the remote is opened")
     p.add_argument("--yes", "-y", action="store_true",
