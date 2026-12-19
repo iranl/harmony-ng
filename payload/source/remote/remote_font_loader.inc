@@ -3,11 +3,18 @@
 #ifndef REMOTE_FONT_PATH
 #define REMOTE_FONT_PATH "/data/remote_fonts_v1.bin"
 #endif
+typedef struct {
+    uint32_t cps[512];
+    font_aa_t fonts[6];
+    size_t count;
+    int valid;
+} text_font_bank_t;
+static text_font_bank_t text_regular_bank, text_bold_bank;
 static pthread_once_t text_font_once = PTHREAD_ONCE_INIT;
-static uint32_t text_font_cps[512];
-static font_aa_t text_fonts[6];
-static size_t text_font_count;
-static int text_font_valid;
+static pthread_once_t text_bold_once = PTHREAD_ONCE_INIT;
+#ifndef REMOTE_BOLD_FONT_PATH
+#define REMOTE_BOLD_FONT_PATH "/data/remote_fonts_bold_v1.bin"
+#endif
 static unsigned text_u16(const unsigned char *p) {
     return p[0] | ((unsigned)p[1] << 8);
 }
@@ -17,8 +24,8 @@ static uint32_t text_u32(const unsigned char *p) {
 static int text_read(FILE *f, void *p, size_t n) {
     return fread(p, 1, n, f) == n;
 }
-static void text_fonts_load(void) {
-    FILE *f = fopen(REMOTE_FONT_PATH, "rb");
+static void text_fonts_load_bank(text_font_bank_t *bank, const char *path) {
+    FILE *f = fopen(path, "rb");
     if (!f) return;
     unsigned char head[16];
     if (!text_read(f, head, 16) || memcmp(head, "HNGFNT1\0", 8) || text_u32(head + 8) != 6) goto fail;
@@ -27,11 +34,11 @@ static void text_fonts_load(void) {
     for (size_t i = 0; i < count; i++) {
         unsigned char cp[4];
         if (!text_read(f, cp, 4)) goto fail;
-        text_font_cps[i] = text_u32(cp);
-        if (text_font_cps[i] > 0x10ffff || (text_font_cps[i] >= 0xd800 && text_font_cps[i] <= 0xdfff))
+        bank->cps[i] = text_u32(cp);
+        if (bank->cps[i] > 0x10ffff || (bank->cps[i] >= 0xd800 && bank->cps[i] <= 0xdfff))
             goto fail;
     }
-    if (text_font_cps[count - 1] != 0xfffd) goto fail;
+    if (bank->cps[count - 1] != 0xfffd) goto fail;
     const unsigned heights[] = {10, 15, 19, 22, 25, 29};
     for (size_t i = 0; i < 6; i++) {
         unsigned char fh[8];
@@ -41,7 +48,7 @@ static void text_fonts_load(void) {
         if (!bytes || bytes > 65535) goto fail;
         glyph_aa_t *glyphs = calloc(count, sizeof(*glyphs));
         unsigned char *data = malloc(bytes);
-        text_fonts[i] = (font_aa_t){fh[0], fh[1], glyphs, data};
+        bank->fonts[i] = (font_aa_t){fh[0], fh[1], glyphs, data};
         if (!glyphs || !data) goto fail;
         for (size_t j = 0; j < count; j++) {
             unsigned char g[7];
@@ -53,27 +60,34 @@ static void text_fonts_load(void) {
     }
     if (fgetc(f) != EOF || ferror(f)) goto fail;
     fclose(f);
-    text_font_count = count;
-    text_font_valid = 1;
+    bank->count = count;
+    bank->valid = 1;
     return;
 fail:
     fclose(f);
     for (size_t i = 0; i < 6; i++) {
-        free((void *)text_fonts[i].glyphs);
-        free((void *)text_fonts[i].alpha_data);
-        memset(&text_fonts[i], 0, sizeof(text_fonts[i]));
+        free((void *)bank->fonts[i].glyphs);
+        free((void *)bank->fonts[i].alpha_data);
+        memset(&bank->fonts[i], 0, sizeof(bank->fonts[i]));
     }
 }
+static void text_fonts_load(void) { text_fonts_load_bank(&text_regular_bank, REMOTE_FONT_PATH); }
+static void text_bold_load(void) { text_fonts_load_bank(&text_bold_bank, REMOTE_BOLD_FONT_PATH); }
 static int text_fonts_ready(void) {
     pthread_once(&text_font_once, text_fonts_load);
-    return text_font_valid;
+    return text_regular_bank.valid;
 }
 static const glyph_aa_t *text_external_glyph(uint32_t cp, const font_aa_t **font) {
     if (!text_fonts_ready()) return &(*font)->glyphs['?' - 32];
+    text_font_bank_t *bank = &text_regular_bank;
+    if (g_list_text_bold) {
+        pthread_once(&text_bold_once, text_bold_load);
+        if (text_bold_bank.valid) bank = &text_bold_bank;
+    }
     unsigned h = (*font)->height;
     size_t i = h <= 10 ? 0 : h <= 16 ? 1 : h <= 19 ? 2 : h <= 22 ? 3 : h <= 25 ? 4 : 5;
-    *font = &text_fonts[i];
-    for (size_t j = 0; j < text_font_count; j++)
-        if (text_font_cps[j] == cp) return &text_fonts[i].glyphs[j];
-    return &text_fonts[i].glyphs[text_font_count - 1];
+    *font = &bank->fonts[i];
+    for (size_t j = 0; j < bank->count; j++)
+        if (bank->cps[j] == cp) return &bank->fonts[i].glyphs[j];
+    return &bank->fonts[i].glyphs[bank->count - 1];
 }

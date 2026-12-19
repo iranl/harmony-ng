@@ -47,9 +47,24 @@ int main(void) {
         }
     }
     g_settings_subview = SETTINGS_VIEW_DISPLAY;
-    assert(get_settings_sub_count() == 12);
+    assert(get_settings_sub_count() == 10);
+    execute_settings_action(8);
+    assert(g_settings_subview == SETTINGS_VIEW_TEXT_APPEARANCE && get_settings_sub_count() == 5);
+    g_current_view = VIEW_SETTINGS;
+    for (int font = 0; font < 3; font++) {
+        theme_apply_font_size(font);
+        for (int row = 0; row < 5; row++) {
+            int pixels = 0;
+            for (int y = SETTINGS_LIST_Y; y < 318; y++) pixels += settings_item_at(y) == row;
+            assert(pixels > g_font_main.height);
+        }
+        render_settings_screen();
+    }
+    assert(ui_go_back());
+    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == 8);
+    execute_settings_action(8);
     g_list_text_size = g_list_text_color = 0;
-    execute_settings_action(10); execute_settings_action(11);
+    execute_settings_action(1); execute_settings_action(2);
     g_list_text_size = g_list_text_color = 0;
     load_settings_conf();
     assert(g_list_text_size == 1 && g_list_text_color == 1);
@@ -101,6 +116,12 @@ int main(void) {
             render_devices_screen(); assert(drawn == 1);
         }
     }
+    g_settings_subview = SETTINGS_VIEW_TEXT_APPEARANCE;
+    g_list_text_bold = 0;
+    execute_settings_action(4);
+    assert(g_list_text_bold == 1);
+    g_list_text_bold = 0; load_settings_conf(); assert(g_list_text_bold == 1);
+    execute_settings_action(4); assert(g_list_text_bold == 0);
     FILE *f = fopen(SETTINGS_CONFIG_FILE, "w"); assert(f);
     fputs("list_text_size=99\nlist_text_color=-2\n", f); fclose(f);
     load_settings_conf(); assert(g_list_text_size == 0 && g_list_text_color == 0);

@@ -66,7 +66,7 @@ rm -rf "$HAPTIC_DIR"
 # leaving the Suspend page returns to its own Power item
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=fb_draw_text_aa,--wrap=fb_fill_rect,--wrap=execute_settings_action -lpthread -lm
+    -Wl,--wrap=fb_draw_text_aa,--wrap=fb_draw_text_aa_window,--wrap=fb_fill_rect,--wrap=execute_settings_action -lpthread -lm
 SETTINGS_SCREENS_DIR="$(mktemp -d /tmp/hng_settings_screens.XXXXXX)"
 HARMONY_MOCK_DIR="$SETTINGS_SCREENS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_settings_screens"
 rm -rf "$SETTINGS_SCREENS_DIR"

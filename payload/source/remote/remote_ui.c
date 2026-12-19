@@ -303,10 +303,8 @@ int ui_screen_btn_row_h(void) {
 
 int ui_list_row_h(void) {
     if (g_theme.footer_navigation) return STOCK_ROW_PITCH - LIST_ROW_GAP;
-    static const int list_heights[] = {0, 13, 19, 23};
-    int height = g_list_text_size >= 1 && g_list_text_size <= 3
-        ? list_heights[g_list_text_size] : g_font_main.height;
-    if (height < g_font_main.height) height = g_font_main.height;
+    const font_aa_t *font = fb_list_font(g_theme.flat_rows ? &g_font_title : &g_font_main);
+    int height = font->height;
     int h = height + 19;
     return (h < LIST_ROW_H ? LIST_ROW_H : h) + ui_row_size_extra();
 }
@@ -513,6 +511,7 @@ void render_sync_overlay(void) {
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
+    remote_marquee_begin();
     fb_clip_reset();
     if (g_has_wallpaper) {
         memcpy(g_backbuffer, g_bg_wallpaper, sizeof(g_backbuffer));

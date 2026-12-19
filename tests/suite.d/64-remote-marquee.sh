@@ -1,0 +1,7 @@
+# Local text scrolling: real framebuffer pixels and list renderers, with a fake monotonic clock.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_marquee" "$SCRIPT_DIR/test_remote_marquee.c" \
+    "${REMOTE_TEST_SRCS[@]}" -Wl,--wrap=get_monotonic_ms -lpthread -lm
+MARQUEE_DIR=$(mktemp -d)
+HARMONY_MOCK_DIR="$MARQUEE_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_marquee"
+rm -rf "$MARQUEE_DIR"

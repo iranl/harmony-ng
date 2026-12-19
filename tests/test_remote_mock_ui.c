@@ -791,7 +791,7 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 12);
+        assert(get_settings_sub_count() == 10);
         /* Row Height is row 9: each tap makes list rows and screen buttons taller, then back */
         {
             int list_h = ui_list_row_h(), btn_h = ui_screen_btn_row_h();
@@ -848,7 +848,7 @@ int main(void) {
         open_device_browser();
         list_geom_t g;
         assert(list_geometry(&g) && g.rows == 7 && g.count == MAX_RF_DEVICES && list_scroll_offset() == 0);
-        int max = (MAX_RF_DEVICES - 7) * LIST_ROW_PITCH;
+        int max = g.total_h - g.view_h;
 
         /* A slow drag moves the list with the finger and comes to rest with a row at the top */
         list_scroll_touch_down(120, 250, ms);
@@ -909,7 +909,7 @@ int main(void) {
         for (int i = 0; i < 7; i++) { device_browser_move(1); list_scroll_reveal(ms); }
         assert(g_browse_sel == 7 && list_scroll_settling());
         SETTLE();
-        assert(list_scroll_offset() == LIST_ROW_PITCH);
+        assert(list_scroll_offset() == 8 * LIST_ROW_PITCH - LIST_ROW_GAP - g.view_h);
 
         /* A list that fits doesn't scroll */
         g_rf_device_count = 3;

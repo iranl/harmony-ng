@@ -24,6 +24,15 @@ theme_t g_theme = {
 static font_aa_t *s_list_fonts[3];
 static font_aa_t *s_scaled_main = NULL;
 static font_aa_t *s_scaled_title = NULL;
+static font_aa_t *s_family_fonts[6];
+static int s_family_id = -1;
+static void select_text_family(void);
+
+const font_aa_t *theme_text_base(void) {
+    if (s_family_id == TEXT_FONT_CLASSIC) return &g_font_main_classic;
+    if (s_family_fonts[0]) return s_family_fonts[0];
+    return g_theme.font_main_base ? g_theme.font_main_base : &g_font_main_classic;
+}
 
 /* Bilinear scaling supports both enlargement and shrinking. Small glyphs
  * should also be checked on the physical panel for stroke readability. */
@@ -102,27 +111,37 @@ const font_aa_t *theme_keypad_font(void) {
 }
 
 void theme_apply_font_size(int font_size) {
+    select_text_family();
     if (!g_theme.font_main_base) g_theme.font_main_base = &g_font_main_classic;
     if (!g_theme.font_title_base) g_theme.font_title_base = &g_font_title_classic;
     free(s_scaled_main); s_scaled_main = NULL;
     free(s_scaled_title); s_scaled_title = NULL;
 
-    const font_aa_t *main_f = g_theme.font_main_base;
-    const font_aa_t *title_f = g_theme.font_title_base;
+    const font_aa_t *main_base = theme_text_base();
+    const font_aa_t *title_base = s_family_id == TEXT_FONT_CLASSIC ? &g_font_title_classic
+        : s_family_fonts[3] ? s_family_fonts[3] : g_theme.font_title_base;
+    bool custom = s_family_id == TEXT_FONT_CLASSIC || s_family_fonts[0];
+    const font_aa_t *main_large = custom ? s_family_fonts[1] : g_theme.font_main_large;
+    const font_aa_t *main_xlarge = custom ? s_family_fonts[2] : g_theme.font_main_xlarge;
+    const font_aa_t *title_large = custom ? s_family_fonts[4] : g_theme.font_title_large;
+    const font_aa_t *title_xlarge = custom ? s_family_fonts[5] : g_theme.font_title_xlarge;
+    const font_aa_t *main_f = main_base;
+    const font_aa_t *title_f = title_base;
 
     if (font_size == RF_FONT_LARGE) {
-        if (g_theme.font_main_large) main_f = g_theme.font_main_large;
-        else { s_scaled_main = scale_font_aa(g_theme.font_main_base, 5, 4); if (s_scaled_main) main_f = s_scaled_main; }
-        if (g_theme.font_title_large) title_f = g_theme.font_title_large;
-        else { s_scaled_title = scale_font_aa(g_theme.font_title_base, 5, 4); if (s_scaled_title) title_f = s_scaled_title; }
+        if (main_large) main_f = main_large;
+        else { s_scaled_main = scale_font_aa(main_base, 5, 4); if (s_scaled_main) main_f = s_scaled_main; }
+        if (title_large) title_f = title_large;
+        else { s_scaled_title = scale_font_aa(title_base, 5, 4); if (s_scaled_title) title_f = s_scaled_title; }
     } else if (font_size == RF_FONT_XLARGE) {
-        if (g_theme.font_main_xlarge) main_f = g_theme.font_main_xlarge;
-        else { s_scaled_main = scale_font_aa(g_theme.font_main_base, 7, 5); if (s_scaled_main) main_f = s_scaled_main; }
-        if (g_theme.font_title_xlarge) title_f = g_theme.font_title_xlarge;
-        else { s_scaled_title = scale_font_aa(g_theme.font_title_base, 7, 5); if (s_scaled_title) title_f = s_scaled_title; }
+        if (main_xlarge) main_f = main_xlarge;
+        else { s_scaled_main = scale_font_aa(main_base, 7, 5); if (s_scaled_main) main_f = s_scaled_main; }
+        if (title_xlarge) title_f = title_xlarge;
+        else { s_scaled_title = scale_font_aa(title_base, 7, 5); if (s_scaled_title) title_f = s_scaled_title; }
     }
     g_theme.font_main = main_f;
     g_theme.font_title = title_f;
+    theme_apply_list_text_size();
 }
 
 static const struct { const char *name; size_t offset; } PALETTE_ROLES[] = {
@@ -194,6 +213,46 @@ static font_aa_t *load_font(const char *path) {
     font->alpha_data = alpha;
     free(file);
     return font;
+}
+
+/* Only called at startup or under g_render_mutex. Input/layout getters never
+ * open files or allocate. The six assets are installed over USB, not in OTA. */
+static void select_text_family(void) {
+    int id = g_font_family;
+    if (id < 0 || id >= TEXT_FONT_COUNT) id = TEXT_FONT_AUTO;
+    if (id == TEXT_FONT_AUTO && g_language == REMOTE_LANG_HE) id = TEXT_FONT_HEBREW;
+    if (id == s_family_id) return;
+    for (int i = 0; i < 3; i++) { free(s_list_fonts[i]); s_list_fonts[i] = NULL; }
+    for (int i = 0; i < 6; i++) { free(s_family_fonts[i]); s_family_fonts[i] = NULL; }
+    s_family_id = id;
+    if (id != TEXT_FONT_INTER && id != TEXT_FONT_HEBREW) return;
+    const char *roles[] = {"main", "main_large", "main_xlarge", "title", "title_large", "title_xlarge"};
+    const int heights[] = {15, 19, 22, 19, 22, 26};
+    bool valid = true;
+    for (int i = 0; i < 6; i++) {
+        char path[128];
+        snprintf(path, sizeof(path), "/data/remote_font_%s_%s.faa", id == TEXT_FONT_INTER ? "inter" : "hebrew", roles[i]);
+        s_family_fonts[i] = load_font(path);
+        if (!s_family_fonts[i] || s_family_fonts[i]->height != heights[i] ||
+            s_family_fonts[i]->ascent > s_family_fonts[i]->height) valid = false;
+    }
+    if (!valid) {
+        for (int i = 0; i < 6; i++) { free(s_family_fonts[i]); s_family_fonts[i] = NULL; }
+        printf("[-] Font family %d unavailable; keeping the theme font\n", id);
+    }
+}
+
+bool theme_font_family_loaded(void) {
+    return (s_family_id != TEXT_FONT_INTER && s_family_id != TEXT_FONT_HEBREW) || s_family_fonts[0];
+}
+
+const char *theme_font_family_label(void) {
+    switch (g_font_family) {
+        case TEXT_FONT_CLASSIC: return "Classic";
+        case TEXT_FONT_INTER: return "Inter";
+        case TEXT_FONT_HEBREW: return tr(STR_FONT_HEBREW);
+        default: return tr(STR_FONT_AUTO);
+    }
 }
 
 static void set_font(const font_aa_t **slot, const font_aa_t *classic, const cJSON *fonts, const char *role) {
@@ -350,7 +409,7 @@ void theme_apply_list_text_size(void) {
     if (g_list_text_size < 1 || g_list_text_size > 3) return;
     int i = g_list_text_size - 1;
     static const int heights[] = {13, 19, 23};
-    const font_aa_t *base = g_theme.font_main_base;
+    const font_aa_t *base = theme_text_base();
     if (base && base->height && !s_list_fonts[i])
         s_list_fonts[i] = scale_font_aa(base, heights[i], base->height);
 }
@@ -358,7 +417,7 @@ void theme_apply_list_text_size(void) {
 const font_aa_t *fb_list_font(const font_aa_t *fallback) {
     if (g_list_text_size < 1 || g_list_text_size > 3) return fallback;
     int i = g_list_text_size - 1;
-    const font_aa_t *base = g_theme.font_main_base;
+    const font_aa_t *base = theme_text_base();
     if (!base || !base->height) return fallback;
     return s_list_fonts[i] ? s_list_fonts[i] : base;
 }

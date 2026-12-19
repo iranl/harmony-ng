@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="hng-text-usb-") as tmp:
     flags = ["-O1", "-g", "-DHARMONY_EXTERNAL_TEXT", "-Ipayload/source",
              f'-DREMOTE_BIDI_PATH="{helper}"', f'-DREMOTE_FONT_PATH="{fonts}"',
              "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]
-    sources = [f"payload/source/remote/{n}.c" for n in ("remote_fb", "remote_theme", "remote_i18n")]
+    sources = [f"payload/source/remote/{n}.c" for n in ("remote_fb", "remote_theme", "remote_i18n", "remote_state")]
     if os.environ.get("TEXT_SANITIZE"):
         flags += ["-fsanitize=address,undefined"]
     for name in ("hebrew", "text_external"):
@@ -76,13 +76,13 @@ spec = importlib.util.spec_from_file_location("deploy_remote_usb_test", ROOT / "
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 names = [p.name for p in mod.DEPLOY_FILES]
-for name in ("remote_bidi_v1", "remote_fonts_v1.bin"):
+for name in ("remote_bidi_v1", "remote_fonts_v1.bin", *mod.FONT_CHOICE_NAMES):
     assert name in [p.name for p in mod.REQUIRED_FILES]
     assert names.index(name) < names.index("remote_ui")
 build = (ROOT / "build/compile_all.sh").read_text()
 assert "-DHARMONY_EXTERNAL_TEXT" in build
 # The OTA staging uses an explicit allowlist: new USB assets must never be copied to it.
 ota = build.split('echo "[-] Packaging remote_ui.ota.gz')[1].split('tar -czf')[0]
-assert "remote_bidi" not in ota and "remote_fonts" not in ota
+assert "remote_bidi" not in ota and "remote_font" not in ota
 assert "remote_bidi_v1.c" in build and "export_font.c" in build
 print("PASS: USB text support, failure bounds, protocol validation, deploy order and OTA exclusion")

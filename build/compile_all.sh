@@ -385,6 +385,9 @@ build_remote() {
     ${HOSTCC:-cc} -Os -Ipayload/source tools/hebrew/export_font.c -o "$OUT/remote/export_font"
     "$OUT/remote/export_font" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin"
     cp -f "$REPO_ROOT/remote/bin/remote_bidi_v1" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin" "$REPO_ROOT/build/output/remote/"
+    # Optional font choices are USB assets, never embedded in remote_ui or its RF OTA.
+    cp -f "$REPO_ROOT"/remote/font-choices/*.faa "$REPO_ROOT"/remote/font-choices/*.bin "$REPO_ROOT/remote/bin/"
+    cp -f "$REPO_ROOT"/remote/font-choices/*.faa "$REPO_ROOT"/remote/font-choices/*.bin "$REPO_ROOT/build/output/remote/"
     echo "[-] Building remote_ui (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."

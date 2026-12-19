@@ -77,6 +77,13 @@ void theme_load(const char *name);
 const font_aa_t *theme_keypad_font(void);
 void theme_apply_font_size(int font_size);
 
+/* Auto follows the original theme, with the existing Hebrew face in Hebrew.
+ * Explicit choices affect fonts only, not the theme's palette/navigation. */
+enum { TEXT_FONT_AUTO, TEXT_FONT_CLASSIC, TEXT_FONT_INTER, TEXT_FONT_HEBREW, TEXT_FONT_COUNT };
+const font_aa_t *theme_text_base(void);
+const char *theme_font_family_label(void);
+bool theme_font_family_loaded(void);
+
 /* The name of the theme after the current one: Classic, then the themes in THEME_DIR in
    name order */
 void theme_next_name(char *out, size_t len);

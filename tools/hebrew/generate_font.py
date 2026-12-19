@@ -8,10 +8,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 parser = argparse.ArgumentParser()
 parser.add_argument('--binary', type=Path, help='Write USB font asset instead of the host/WASM header')
+parser.add_argument('--font', type=Path, help='Alternate face, e.g. DejaVuSans-Bold.ttf for the optional USB bold bank')
 args = parser.parse_args()
 blob = bytearray(b'HNGFNT1\0')
 ROOT = Path(__file__).resolve().parents[2]
-FONT = Path(__file__).parent / 'fonts/DejaVuSans.ttf'
+FONT = args.font or Path(__file__).parent / 'fonts/DejaVuSans.ttf'
 # Latin-1, French ligatures, unpointed Hebrew, punctuation and replacement glyph.
 # Niqqud needs shaping.
 CPS = list(range(0xA0, 0x100)) + [0x152, 0x153] + list(range(0x5D0, 0x5EB)) + [0x5BE, 0x5F3, 0x5F4, 0xFFFD]

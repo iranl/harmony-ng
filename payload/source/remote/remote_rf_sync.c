@@ -643,8 +643,11 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             else if (f->payload[18] == 2) g_cap_buttons_enabled = false;
             if (f->payload[19] == 1) g_power_debug = true;
             else if (f->payload[19] == 2) g_power_debug = false;
-            if (f->payload[20] < REMOTE_LANG_COUNT) {
+            if (f->payload[20] < REMOTE_LANG_COUNT && g_language != (remote_lang_t)f->payload[20]) {
+                pthread_mutex_lock(&g_render_mutex);
                 g_language = (remote_lang_t)f->payload[20];
+                theme_apply_font_size(g_font_size);
+                pthread_mutex_unlock(&g_render_mutex);
             }
             if (rf_theme_name(f->payload[21])) apply_theme(rf_theme_name(f->payload[21]));
             g_physical_nav_enabled = (f->payload[23] != 0);

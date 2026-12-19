@@ -248,7 +248,8 @@ bool list_geometry(list_geom_t *g) {
         int pitch = ui_list_row_pitch();
         int cnt = browser_item_count();
         *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, g_browse_sel,
-                            g_theme.footer_navigation ? ui_content_bottom()-browser_list_y() : rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
+                            ui_content_bottom() - browser_list_y(), pitch,
+                            cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
     } else if (g_current_view == VIEW_FAVORITES) {
         int total_h = 0;
         favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
@@ -440,7 +441,7 @@ int list_item_at(int x, int y) {
     if(g_theme.footer_navigation && (y<g.y || y>=g.y+g.view_h))return -1;
     if (g.key == 1) return screen_btns_hit(x, y, l.scroll);
     if (g.key == 100) return favorites_item_at(x, y, l.scroll);
-    if (x<0 || x>=FB_WIDTH || y < g.y || y >= g.y + (g_theme.footer_navigation?g.view_h:g.rows*g.row_pitch)) return -1;
+    if (x<0 || x>=FB_WIDTH || y < g.y || y >= g.y + g.view_h) return -1;
     int idx = (y - g.y + l.scroll) / g.row_pitch;
     return idx >= 0 && idx < g.count ? idx : -1;
 }

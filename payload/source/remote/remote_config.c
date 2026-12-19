@@ -1127,6 +1127,9 @@ void load_settings_conf(void) {
             int val = atoi(sval);
             if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
             else if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
+            else if (strcmp(key, "list_text_bold") == 0) g_list_text_bold = val == 1;
+            else if (strcmp(key, "font_family") == 0)
+                g_font_family = val >= TEXT_FONT_AUTO && val < TEXT_FONT_COUNT ? val : TEXT_FONT_AUTO;
             else if (strcmp(key, "list_text_size") == 0) g_list_text_size = (val >= 0 && val <= 3) ? val : 0;
             else if (strcmp(key, "list_text_color") == 0) g_list_text_color = (val >= 0 && val <= 8) ? val : 0;
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
@@ -1259,6 +1262,8 @@ void save_settings_conf(void) {
         "row_size=%d\n"
         "numpad_enabled=%d\n"
         "key_ack_enabled=%d\n"
+        "list_text_bold=%d\n"
+        "font_family=%d\n"
         "list_text_size=%d\n"
         "list_text_color=%d\n"
         "tz=%s\n",
@@ -1297,6 +1302,8 @@ void save_settings_conf(void) {
         g_row_size,
         g_numpad_enabled ? 1 : 0,
         g_key_ack_enabled ? 1 : 0,
+        g_list_text_bold,
+        g_font_family,
         g_list_text_size,
         g_list_text_color,
         g_timezone_str);
