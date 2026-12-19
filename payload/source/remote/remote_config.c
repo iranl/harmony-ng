@@ -1179,6 +1179,11 @@ void load_settings_conf(void) {
                 else if (strcmp(sval, "xlarge") == 0 || val == RF_FONT_XLARGE) g_font_size = RF_FONT_XLARGE;
                 else g_font_size = RF_FONT_NORMAL;
             }
+            else if (strcmp(key, "row_size") == 0) {
+                if (strcmp(sval, "large") == 0 || val == ROW_SIZE_LARGE) g_row_size = ROW_SIZE_LARGE;
+                else if (strcmp(sval, "xlarge") == 0 || val == ROW_SIZE_XLARGE) g_row_size = ROW_SIZE_XLARGE;
+                else g_row_size = ROW_SIZE_NORMAL;
+            }
             else if (strcmp(key, "numpad_enabled") == 0) {
                 g_numpad_enabled = (val != 0);
             }
@@ -1248,6 +1253,7 @@ void save_settings_conf(void) {
         "layout=%s\n"
         "order=%s\n"
         "font_size=%d\n"
+        "row_size=%d\n"
         "numpad_enabled=%d\n"
         "key_ack_enabled=%d\n"
         "list_text_size=%d\n"
@@ -1285,6 +1291,7 @@ void save_settings_conf(void) {
                                  : g_home_layout == HOME_LAYOUT_CAROUSEL ? "carousel" : "theme",
         g_activity_order == ACTIVITY_ORDER_MOST_USED ? "used" : "yours",
         g_font_size,
+        g_row_size,
         g_numpad_enabled ? 1 : 0,
         g_key_ack_enabled ? 1 : 0,
         g_list_text_size,

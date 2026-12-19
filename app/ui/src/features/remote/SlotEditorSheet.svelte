@@ -8,7 +8,7 @@
   import type { LayoutButton } from '../../lib/services/remote-layouts';
   import type { Device } from '../../lib/services/types';
   import { commandChoices, deviceOptions } from '../settings/remotes/command-options';
-  import { holdRepeats } from './keys';
+  import { holdRepeats, isRoleCommand, roleLabel, type KeyRole } from './keys';
   import {
     BUTTON_VARIANTS,
     formCommand,
@@ -18,7 +18,8 @@
 
   /**
    * One on-screen button of the remote (docs/UI_INVENTORY.md 3.08 to 3.10): the device and the
-   * command it sends, its label, its style and whether a held press repeats.
+   * command it sends, its label, its style and whether a held press repeats. A key of the keypad
+   * (`role`) has its device, its command and its label only.
    */
   interface Props {
     /** The button as stored; null for a new one. */
@@ -28,12 +29,18 @@
     /** Every device of the Hub: a button may send to one outside the scope. */
     inventory: readonly Device[];
     /** Whether More keys shows a button: not one that sends a key the keypad has. */
-    shown: (button: LayoutButton) => boolean;
+    shown?: (button: LayoutButton) => boolean;
+    /**
+     * The key of the keypad being changed: its style stays for the legacy remotes, and without a
+     * label it shows its name and icon while it sends one of its own commands, else the command's
+     * name (docs/UI_DESIGN.md 7.3).
+     */
+    role?: KeyRole;
     onsave: (button: LayoutButton) => void;
     onclose: () => void;
   }
 
-  let { button, devices, inventory, shown, onsave, onclose }: Props = $props();
+  let { button, devices, inventory, shown = () => true, role, onsave, onclose }: Props = $props();
 
   // The editor mounts the sheet for one button: it starts from that button.
   let form = $state(
@@ -55,6 +62,12 @@
   const commands = $derived(commandsOf(form.deviceId));
   const command = $derived(formCommand(form, inventory));
   const built = $derived(layoutButtonFromForm(form, button, inventory));
+  /** What the button shows without a label of its own. */
+  const caption = $derived(
+    role !== undefined && (!command || isRoleCommand(role, command.name))
+      ? roleLabel(role)
+      : (command?.name ?? ''),
+  );
   const VARIANT_LABELS: Record<(typeof BUTTON_VARIANTS)[number], MessageKey> = {
     '': 'remote_edit.variant_dark',
     primary: 'remote_edit.variant_primary',
@@ -71,7 +84,9 @@
 
 <FormSheet
   open
-  title={t(button ? 'remote_edit.edit_title' : 'remote_edit.new_title')}
+  title={role !== undefined
+    ? t('remote_edit.key_title', { key: roleLabel(role) })
+    : t(button ? 'remote_edit.edit_title' : 'remote_edit.new_title')}
   closeLabel={t('actions.close')}
   submitLabel={t('actions.save')}
   error={missing ? t('remote_edit.no_command') : null}
@@ -92,29 +107,32 @@
   />
   <TextField
     label={t('screen_buttons.label')}
-    placeholder={command?.name ?? ''}
+    placeholder={caption}
+    hint={role !== undefined ? t('remote_edit.key_label_hint') : undefined}
     autocomplete="off"
     bind:value={form.label}
   />
-  <SelectField
-    label={t('remote_edit.variant')}
-    bind:value={form.variant}
-    options={BUTTON_VARIANTS.map((value) => ({ value, label: t(VARIANT_LABELS[value]) }))}
-  />
-  <SelectField
-    label={t('remote_edit.hold_repeat')}
-    bind:value={form.holdRepeat}
-    options={[
-      {
-        value: 'auto',
-        label: t(
-          command && holdRepeats(command, form.label)
-            ? 'remote_edit.hold_auto_repeat'
-            : 'remote_edit.hold_auto_single',
-        ),
-      },
-      { value: 'on', label: t('remote_edit.hold_on') },
-      { value: 'off', label: t('remote_edit.hold_off') },
-    ]}
-  />
+  {#if role === undefined}
+    <SelectField
+      label={t('remote_edit.variant')}
+      bind:value={form.variant}
+      options={BUTTON_VARIANTS.map((value) => ({ value, label: t(VARIANT_LABELS[value]) }))}
+    />
+    <SelectField
+      label={t('remote_edit.hold_repeat')}
+      bind:value={form.holdRepeat}
+      options={[
+        {
+          value: 'auto',
+          label: t(
+            command && holdRepeats(command, form.label)
+              ? 'remote_edit.hold_auto_repeat'
+              : 'remote_edit.hold_auto_single',
+          ),
+        },
+        { value: 'on', label: t('remote_edit.hold_on') },
+        { value: 'off', label: t('remote_edit.hold_off') },
+      ]}
+    />
+  {/if}
 </FormSheet>

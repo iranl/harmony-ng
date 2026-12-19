@@ -252,72 +252,76 @@
   }
 </script>
 
-<ButtonMapContext
-  bind:scope
-  bind:activityId
-  bind:deviceId
-  bind:layer
-  activities={startableActivities(activities)}
-  devices={[...devices]}
-  {layerNames}
-  {screenless}
-  oncreatelayer={createLayer}
-  onrenamelayer={(name) => {
-    map = withRenamedLayer(map, layer, name);
-    layer = name;
-  }}
-  ondeletelayer={() => (map = withoutLayer(map, layer))}
-/>
-{#if layerError}
-  <p class="error" role="alert">{layerError}</p>
-{/if}
-
-<div class="presets">
-  <Button
-    size="small"
-    variant="outlined"
-    disabled={noLayer}
-    onclick={() => (preset = 'navigation')}
-  >
-    {t('remote_map.preset_navigation')}
-  </Button>
-  {#if numbersEditable}
-    <Button size="small" variant="outlined" onclick={() => (preset = 'numbers')}>
-      {t('remote_map.preset_numbers')}
-    </Button>
-  {/if}
-</div>
-
-<p class="live" aria-live="polite">
-  {#if lastPressed}
-    {t('remote_map.live_last', { key: lastPressed })}
-  {:else if remote?.active}
-    {t('remote_map.live_hint')}
-  {/if}
-</p>
-
 <div class="columns">
-  <RemoteKeysView
-    {model}
-    {headless}
-    {at}
-    keys={keyState}
-    {selected}
-    onselect={select}
-    pressed={live.pressed}
-    {gesturesMissing}
-    numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
-    numpadDisabled={Boolean(activityOption('numpadDisabled'))}
-    numpadDevice={String(activityOption('numpadDevice') ?? '')}
-    onnumpad={(name, value) => (map = withActivityKey(map, activityId, name, value || null))}
-    {http}
-    {activities}
-    {devices}
-    remoteMap={map}
-    theme={String(config['theme'] ?? 'classic')}
-    layout={String(config['layout'] ?? 'theme')}
-    {loadRenderer}
-  />
+  <!-- What the page edits: above the remote, or beside it on a wide window. -->
+  <div class="context">
+    <ButtonMapContext
+      bind:scope
+      bind:activityId
+      bind:deviceId
+      bind:layer
+      activities={startableActivities(activities)}
+      devices={[...devices]}
+      {layerNames}
+      {screenless}
+      oncreatelayer={createLayer}
+      onrenamelayer={(name) => {
+        map = withRenamedLayer(map, layer, name);
+        layer = name;
+      }}
+      ondeletelayer={() => (map = withoutLayer(map, layer))}
+    />
+    {#if layerError}
+      <p class="error" role="alert">{layerError}</p>
+    {/if}
+
+    <div class="presets">
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={noLayer}
+        onclick={() => (preset = 'navigation')}
+      >
+        {t('remote_map.preset_navigation')}
+      </Button>
+      {#if numbersEditable}
+        <Button size="small" variant="outlined" onclick={() => (preset = 'numbers')}>
+          {t('remote_map.preset_numbers')}
+        </Button>
+      {/if}
+    </div>
+
+    <p class="live" aria-live="polite">
+      {#if lastPressed}
+        {t('remote_map.live_last', { key: lastPressed })}
+      {:else if remote?.active}
+        {t('remote_map.live_hint')}
+      {/if}
+    </p>
+  </div>
+  <div class="picture">
+    <RemoteKeysView
+      {model}
+      {headless}
+      {at}
+      keys={keyState}
+      {selected}
+      onselect={select}
+      pressed={live.pressed}
+      {gesturesMissing}
+      numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
+      numpadDisabled={Boolean(activityOption('numpadDisabled'))}
+      numpadDevice={String(activityOption('numpadDevice') ?? '')}
+      onnumpad={(name, value) => (map = withActivityKey(map, activityId, name, value || null))}
+      {http}
+      {activities}
+      {devices}
+      remoteMap={map}
+      theme={String(config['theme'] ?? 'classic')}
+      layout={String(config['layout'] ?? 'theme')}
+      {loadRenderer}
+    />
+  </div>
   {#if model === 'smart_keyboard'}
     <div class="typing">
       <PadSection
@@ -432,18 +436,48 @@
     align-items: start;
   }
 
+  .context {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  /* One column: the controls keep the page's spacing above the remote. */
+  @media (max-width: 899px) {
+    .context {
+      margin-block-end: calc(var(--space-4) - var(--space-5));
+    }
+  }
+
+  /*
+   * Wide: the remote, narrower, on the left from the top; the controls and the selected key on the
+   * right, both in view without scrolling. From 900 px rather than the shell's 840 px expanded
+   * class: the navigation rail takes some of the width the two columns need.
+   */
   @media (min-width: 900px) {
     .columns {
-      grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+      grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
+      grid-template-areas:
+        'picture context'
+        'picture side';
+      grid-template-rows: auto 1fr;
+    }
+
+    .context {
+      grid-area: context;
+    }
+
+    .picture {
+      grid-area: picture;
     }
 
     .side {
       position: sticky;
       top: var(--space-4);
-      grid-area: 1 / 2;
+      grid-area: side;
     }
 
-    /* A Smart Keyboard's typing keys: too many for the remote's column. */
+    /* A Smart Keyboard's typing keys, too many for the remote's column: a row of their own. */
     .typing {
       grid-column: 1 / -1;
     }

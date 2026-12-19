@@ -297,6 +297,9 @@ export interface RfSlot {
   ota_sent?: string | null;
   /** Older than 2.4.0: updated once over USB, never offered an RF update. */
   needs_usb?: boolean;
+  /** The Hub's remote image needs the Linux 6.18 system and this remote runs its original kernel:
+   *  switched over USB first, never offered an RF update. */
+  needs_kernel6?: boolean;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */

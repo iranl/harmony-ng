@@ -25,6 +25,8 @@ static font_aa_t *s_list_fonts[3];
 static font_aa_t *s_scaled_main = NULL;
 static font_aa_t *s_scaled_title = NULL;
 
+/* Bilinear scaling supports both enlargement and shrinking. Small glyphs
+ * should also be checked on the physical panel for stroke readability. */
 static font_aa_t *scale_font_aa(const font_aa_t *src, int num, int den) {
     if (!src || num <= 0 || den <= 0) return NULL;
     size_t total_px = 0;
@@ -287,6 +289,7 @@ void theme_load(const char *name) {
     }
     cJSON_Delete(root);
     theme_apply_font_size(g_font_size);
+    theme_apply_list_text_size();
 }
 
 bool theme_available(const char *name) {
@@ -341,13 +344,22 @@ const char *theme_stock_path(const char *path, char *buf, size_t len) {
     return readable(buf) ? buf : path;
 }
 
-const font_aa_t *fb_list_font(const font_aa_t *fallback) {
-    if (g_list_text_size < 1 || g_list_text_size > 3) return fallback;
+/* Called under the render mutex, after loading a theme or selecting a size.
+ * Populate the cache here: layout/input queries must never allocate fonts. */
+void theme_apply_list_text_size(void) {
+    if (g_list_text_size < 1 || g_list_text_size > 3) return;
     int i = g_list_text_size - 1;
     static const int heights[] = {13, 19, 23};
     const font_aa_t *base = g_theme.font_main_base;
+    if (base && base->height && !s_list_fonts[i])
+        s_list_fonts[i] = scale_font_aa(base, heights[i], base->height);
+}
+
+const font_aa_t *fb_list_font(const font_aa_t *fallback) {
+    if (g_list_text_size < 1 || g_list_text_size > 3) return fallback;
+    int i = g_list_text_size - 1;
+    const font_aa_t *base = g_theme.font_main_base;
     if (!base || !base->height) return fallback;
-    if (!s_list_fonts[i]) s_list_fonts[i] = scale_font_aa(base, heights[i], base->height);
     return s_list_fonts[i] ? s_list_fonts[i] : base;
 }
 uint16_t fb_list_color(uint16_t fallback) {
@@ -360,6 +372,6 @@ const char *fb_list_size_label(void) {
     return tr(ids[g_list_text_size >= 0 && g_list_text_size < 4 ? g_list_text_size : 0]);
 }
 const char *fb_list_color_label(void) {
-    const remote_str_id_t ids[] = {STR_COLOR_THEME, STR_COLOR_WHITE, STR_COLOR_BLACK, STR_COLOR_CYAN, STR_COLOR_GREEN, STR_COLOR_YELLOW, STR_COLOR_ORANGE, STR_COLOR_PINK, STR_COLOR_BLUE};
+    const remote_str_id_t ids[] = {STR_DETAIL_THEME, STR_COLOR_WHITE, STR_COLOR_BLACK, STR_COLOR_CYAN, STR_COLOR_GREEN, STR_COLOR_YELLOW, STR_COLOR_ORANGE, STR_COLOR_PINK, STR_COLOR_BLUE};
     return tr(ids[g_list_text_color >= 0 && g_list_text_color < 9 ? g_list_text_color : 0]);
 }

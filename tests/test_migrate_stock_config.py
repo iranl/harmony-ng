@@ -442,6 +442,54 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(mig.convert_hid_code("G:HID 16 Bit:()(07000027)():1"), "HID:07:0027")
         self.assertEqual(mig.convert_hid_code("G:HID 16 Bit:()(0C000041)():1"), "HID:0C:0041")
 
+    def test_convert_hid_code_keeps_modifiers(self):
+        """Issue #724: Win+1 and the like keep their modifier, as the key name the Hub sends."""
+        check = mig.convert_hid_code_checked
+        # a modifier usage (E0 to E7) beside the key, in its own bracket or the key's
+        self.assertEqual(check("G:HID 16 Bit:(070000E3)(0700001E)():1"), ("win+1", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(070000E00700001B)():1"), ("ctrl+x", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(0700001E)(070000E3):1"), ("win+1", ""))
+        # a modifier byte: right Alt and left Shift, written in hub_btstack's order
+        # (an unverified form: kept, and named for a check)
+        code, note = check("G:HID 16 Bit:(42)(0700003D)():1")
+        self.assertEqual(code, "shift+alt+f4")
+        self.assertIn("short bracket", note)
+        code, note = check("G:HID 16 Bit:(08)(07000052)():1")
+        self.assertEqual(code, "win+up")
+        self.assertIn("win", note)
+        # no modifier: unchanged
+        self.assertEqual(check("G:HID 16 Bit:()(0700001E)():1"), ("HID:07:001E", ""))
+        # a modifier the key-name form cannot carry is reported, not silently dropped
+        code, lost = check("G:HID 16 Bit:(01)(0C0000E9)():1")
+        self.assertEqual(code, "HID:0C:00E9")
+        self.assertIn("ctrl", lost)
+        code, lost = check("G:HID 16 Bit:(LGUI)(0700001E)():1")
+        self.assertEqual(code, "HID:07:001E")
+        self.assertTrue(lost)
+
+    def test_dropped_modifier_warns(self):
+        """A Bluetooth command whose modifier cannot be kept is named in a warning."""
+        warnings = []
+        stock = {"DevicesWithFeatures": [{
+            "Device": {"Id": "77", "Name": "PC", "Type": "Computer", "Transport": 32},
+            "Commands": [
+                {"Name": "Pinned1", "KeyCode": "G:HID 16 Bit:(070000E3)(0700001E)():1"},
+                {"Name": "CtrlVolUp", "KeyCode": "G:HID 16 Bit:(01)(0C0000E9)():1"},
+                {"Name": "AltF4", "KeyCode": "G:HID 16 Bit:(04)(0700003D)():1"},
+            ],
+        }]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "DeviceList.json"
+            path.write_text(json.dumps(stock))
+            dev = mig.migrate_stock_devices(str(path), warnings=warnings)["devices"][0]
+        codes = {c["name"]: c["keyCode"] for c in dev["commands"]}
+        self.assertEqual(codes["Pinned1"], "win+1")
+        self.assertEqual(codes["CtrlVolUp"], "HID:0C:00E9")
+        self.assertEqual(codes["AltF4"], "alt+f4")
+        # a dropped modifier and a guessed one are named; a modifier usage (E0 to E7) is not
+        self.assertTrue(any("CtrlVolUp" in w and "AltF4" in w and "Pinned1" not in w for w in warnings),
+                        warnings)
+
 
 if __name__ == "__main__":
     unittest.main()

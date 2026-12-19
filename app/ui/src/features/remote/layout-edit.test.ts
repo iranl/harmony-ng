@@ -3,17 +3,20 @@ import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
 import { lamp, receiver, remoteDevicesFixture, tv } from '../../test/fixtures/remote';
 import { bindKeys } from './keys';
-import { defaultOnScreenKeys, onScreenSlots } from './layout';
+import { defaultOnScreenKeys, EDITABLE_KEYS, KEYPAD_KEY, onScreenSlots } from './layout';
 import { legacyDefaultGrid } from './legacy-layout';
 import {
+  asKey,
   defaultGrid,
   editableGrid,
   GRID_SLOTS,
+  keyCell,
   layoutButtonForm,
   legacyKeypadCell,
   layoutButtonFromForm,
   moved,
   withButton,
+  withKey,
   withoutButton,
   type Grid,
 } from './layout-edit';
@@ -86,6 +89,86 @@ describe('grid edits', () => {
     expect(withButton(grid, 2, toggle)?.slice(0, 3)).toEqual([tvPower, null, toggle]);
     expect(withButton(Array<LayoutButton>(GRID_SLOTS).fill(mute), null, toggle)).toBeNull();
     expect(withoutButton(grid, 0).slice(0, 3)).toEqual([null, null, mute]);
+  });
+
+  it('puts a new button in a slot that is no key’s before one that is', () => {
+    // Slot 0 is Power's, which is a button; the next free slots before 9 are keys' but Input's.
+    const grid = gridOf(tvPower, mute);
+    const keySlots = new Set(EDITABLE_KEYS.values());
+
+    const next = withButton(grid, null, toggle)!;
+    const at = next.indexOf(toggle);
+    expect(keySlots.has(at)).toBe(false);
+    expect(at).toBe(9);
+    // Only keys' slots left: a button takes the first.
+    const keysOnly = grid.map((cell, slot) => (keySlots.has(slot) ? null : (cell ?? mute)));
+    expect(withButton(keysOnly, null, toggle)!.indexOf(toggle)).toBe(Math.min(...keySlots));
+  });
+
+  it('puts a key in its slot, moving a button there to a free slot first', () => {
+    const slot = EDITABLE_KEYS.get('dvr')!;
+    const key = asKey(mute, 'dvr');
+    const grid = withButton(gridOf(), slot, toggle)!;
+
+    const kept = withKey(grid, slot, key, true)!;
+    expect(kept[slot]).toEqual({ ...mute, [KEYPAD_KEY]: 'dvr' });
+    // Power's slot is a button's.
+    expect(kept.indexOf(toggle)).toBe(0);
+    expect(withKey(grid, slot, null, false)!.includes(toggle)).toBe(false);
+    // No free slot for the button: nothing changes.
+    expect(withKey(Array<LayoutButton>(GRID_SLOTS).fill(toggle), slot, key, true)).toBeNull();
+    expect(withKey(Array<LayoutButton>(GRID_SLOTS).fill(toggle), slot, key, false)![slot]).toBe(
+      key,
+    );
+  });
+
+  it('opens a key on its saved cell, else on what it sends in the legacy style, without the caption', () => {
+    const slot = EDITABLE_KEYS.get('volumeUp')!;
+    const saved = asKey(toggle, 'volumeUp');
+    const command = { id: 'v1', name: 'VolumeUp', transport: 'ir' };
+
+    expect(keyCell(slot, saved, undefined, tv.id)).toBe(saved);
+    // The slot's legacy caption is no label of the admin's: the field starts empty.
+    const captioned = { ...mute, label: 'VOL +', variant: 'warning', [KEYPAD_KEY]: 'volumeUp' };
+    expect(keyCell(slot, captioned, undefined, tv.id)).toEqual({
+      ...mute,
+      variant: 'warning',
+      [KEYPAD_KEY]: 'volumeUp',
+    });
+    expect(captioned.label).toBe('VOL +');
+    expect(keyCell(slot, null, { device: receiver, command }, tv.id)).toEqual({
+      deviceId: receiver.id,
+      command: 'VolumeUp',
+      commandId: 'v1',
+      transport: 'ir',
+      variant: '',
+    });
+    expect(keyCell(EDITABLE_KEYS.get('mute')!, null, undefined, tv.id)).toEqual({
+      deviceId: tv.id,
+      command: '',
+      variant: 'warning',
+    });
+  });
+
+  it('saves a key with its label, else the legacy caption for one of its own commands only', () => {
+    const volumeUp = { deviceId: receiver.id, command: 'VolumeUp' };
+
+    expect(asKey({ ...toggle, label: 'Lights' }, 'volumeUp')).toEqual({
+      ...toggle,
+      label: 'Lights',
+      [KEYPAD_KEY]: 'volumeUp',
+    });
+    expect(asKey(volumeUp, 'volumeUp')).toEqual({
+      ...volumeUp,
+      label: 'VOL +',
+      [KEYPAD_KEY]: 'volumeUp',
+    });
+    // Another command: no caption, so the legacy remote shows the command's name.
+    expect(asKey({ deviceId: lamp.id, command: 'Toggle' }, 'volumeUp')).toEqual({
+      deviceId: lamp.id,
+      command: 'Toggle',
+      [KEYPAD_KEY]: 'volumeUp',
+    });
   });
 
   it('swaps a button with the next one shown, leaving the keys between in their slots', () => {

@@ -214,7 +214,7 @@ static void *config_push_once(void *arg) {
         uint8_t icon_type;
         char dev_ids[RF_MAX_DEVICES][8];  /* deviceIds, matched to the device list in section 3a */
         int dev_id_count;
-    } acts[16];
+    } acts[RF_MAX_ACTIVITIES];
     int act_count = 0;
 
     FILE *fa = fopen("/data/harmony/config/activities.json", "r");
@@ -234,7 +234,7 @@ static void *config_push_once(void *arg) {
                     if (acts_arr && cJSON_IsArray(acts_arr)) {
                         cJSON *act_obj = NULL;
                         cJSON_ArrayForEach(act_obj, acts_arr) {
-                            if (act_count >= 16) break;
+                            if (act_count >= RF_MAX_ACTIVITIES) break;
 
                             cJSON *j_name = cJSON_GetObjectItem(act_obj, "name");
                             cJSON *j_id = cJSON_GetObjectItem(act_obj, "id");
@@ -594,8 +594,8 @@ static void *config_push_once(void *arg) {
                 cJSON *map = get_remote_map_unlocked(target_slot);
                 int help_keys = (scaps & RF_CAP_HELP_KEY) != 0;
                 int sleep_menu = (scaps & RF_CAP_SLEEP_TIMER) != 0;
-                const char *act_ids[16];
-                for (int a = 0; a < act_count && a < 16; a++) act_ids[a] = acts[a].id;
+                const char *act_ids[RF_MAX_ACTIVITIES];
+                for (int a = 0; a < act_count && a < RF_MAX_ACTIVITIES; a++) act_ids[a] = acts[a].id;
                 n = rf_build_button_list_opts(map, entries, RF_BUTTON_LIST_MAX, help_keys, sleep_menu,
                                               act_ui_opts, act_ids, act_count);
                 pthread_mutex_unlock(&g_map_lock);
@@ -632,10 +632,10 @@ static void *config_push_once(void *arg) {
                 cJSON *map = get_remote_map_unlocked(target_slot);
                 cJSON *map_acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
                 if (!map_acts || !cJSON_IsObject(map_acts)) map_acts = map;
-                const char *ctxs[17];
+                const char *ctxs[1 + RF_MAX_ACTIVITIES];
                 int nctx = 0;
                 ctxs[nctx++] = "-1";
-                for (int a = 0; a < act_count && nctx < 17; a++) ctxs[nctx++] = acts[a].id;
+                for (int a = 0; a < act_count && nctx < 1 + RF_MAX_ACTIVITIES; a++) ctxs[nctx++] = acts[a].id;
 
                 if (act_ui_opts && map_acts && cJSON_IsObject(map_acts)) {
                     for (int ci = 0; ci < nctx; ci++) {

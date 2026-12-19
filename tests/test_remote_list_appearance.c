@@ -7,6 +7,9 @@
 #include "remote/remote_ui.h"
 #include "remote/remote_config.h"
 
+static int allocations;
+void *__real_malloc(size_t);
+void *__wrap_malloc(size_t size) { allocations++; return __real_malloc(size); }
 static int drawn;
 static int expected_height;
 static uint16_t expected_color;
@@ -34,16 +37,19 @@ int main(void) {
         theme_load("classic");
         for (int size = 1; size <= 3; size++) {
             static const int heights[] = {0, 13, 19, 23};
-            g_list_text_size = size;
+            g_list_text_size = size; theme_apply_list_text_size();
+            int before = allocations;
             assert(fb_list_font(&g_font_main)->height == heights[size]);
+            assert(fb_list_font(&g_font_title)->height == heights[size]);
+            assert(allocations == before); /* reads in layout/input never allocate */
             assert(ui_list_row_h() >= heights[size] + 19);
             assert(ui_screen_btn_row_h() >= heights[size] + 25);
         }
     }
     g_settings_subview = SETTINGS_VIEW_DISPLAY;
-    assert(get_settings_sub_count() == 11);
+    assert(get_settings_sub_count() == 12);
     g_list_text_size = g_list_text_color = 0;
-    execute_settings_action(9); execute_settings_action(10);
+    execute_settings_action(10); execute_settings_action(11);
     g_list_text_size = g_list_text_color = 0;
     load_settings_conf();
     assert(g_list_text_size == 1 && g_list_text_color == 1);
@@ -53,7 +59,7 @@ int main(void) {
         g_language = lang;
         assert(strlen(tr(STR_LIST_TEXT_SIZE)) && strlen(tr(STR_LIST_TEXT_COLOR)));
         for (int size = 0; size < 4; size++) for (int color = 0; color < 9; color++) {
-            g_list_text_size = size; g_list_text_color = color;
+            g_list_text_size = size; theme_apply_list_text_size(); g_list_text_color = color;
             assert(strlen(fb_list_size_label()) && strlen(fb_list_color_label()));
         }
     }
@@ -71,7 +77,7 @@ int main(void) {
     for (int flat = 0; flat < 2; flat++) {
         g_theme.flat_rows = flat;
         for (int size = 0; size < 4; size++) for (int color = 0; color < 9; color++) {
-            g_list_text_size = size; g_list_text_color = color;
+            g_list_text_size = size; theme_apply_list_text_size(); g_list_text_color = color;
             expected_height = fb_list_font(flat ? &g_font_title : &g_font_main)->height;
             expected_color = fb_list_color(flat ? 0x18e3 : RGB_WHITE);
             drawn = 0; g_current_view = VIEW_DEVICE_BROWSER;

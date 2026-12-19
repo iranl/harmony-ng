@@ -286,20 +286,29 @@ void render_header(void) {
     fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
 }
 
+/* Pixels the Row Height setting adds to every list row and screen button */
+static int ui_row_size_extra(void) {
+    return g_row_size == ROW_SIZE_XLARGE ? 16 : (g_row_size == ROW_SIZE_LARGE ? 8 : 0);
+}
+
 int ui_screen_btn_row_h(void) {
     if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
-    int height = fb_list_font(&g_font_main)->height;
+    static const int list_heights[] = {0, 13, 19, 23};
+    int height = g_list_text_size >= 1 && g_list_text_size <= 3
+        ? list_heights[g_list_text_size] : g_font_main.height;
     if (height < g_font_main.height) height = g_font_main.height;
     int h = height + 25;
-    return h < 40 ? 40 : h;
+    return (h < 40 ? 40 : h) + ui_row_size_extra();
 }
 
 int ui_list_row_h(void) {
     if (g_theme.footer_navigation) return STOCK_ROW_PITCH - LIST_ROW_GAP;
-    int height = fb_list_font(&g_font_main)->height;
+    static const int list_heights[] = {0, 13, 19, 23};
+    int height = g_list_text_size >= 1 && g_list_text_size <= 3
+        ? list_heights[g_list_text_size] : g_font_main.height;
     if (height < g_font_main.height) height = g_font_main.height;
     int h = height + 19;
-    return h < LIST_ROW_H ? LIST_ROW_H : h;
+    return (h < LIST_ROW_H ? LIST_ROW_H : h) + ui_row_size_extra();
 }
 
 int ui_list_row_pitch(void) {

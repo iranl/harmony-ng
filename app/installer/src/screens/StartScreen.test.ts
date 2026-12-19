@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/svelte';
+import { setLocale } from '@ui/lib/i18n/index.svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { Install } from '../lib/install.svelte';
@@ -16,13 +17,18 @@ async function show(setup: Setup = READY) {
 }
 
 describe('StartScreen', () => {
+  afterEach(async () => {
+    await setLocale('en');
+    localStorage.clear();
+  });
+
   it('says what the install needs and starts it', async () => {
     const { backend } = await show();
     expect(
-      screen.getByRole('heading', { name: 'Install Harmony-NG on a Hub' }),
+      screen.getByRole('heading', { name: 'What do you want to install?' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'What you need' })).toBeInTheDocument();
-    const needs = screen.getByRole('list', { name: 'What you need' });
+    expect(screen.getByRole('heading', { name: 'A Hub over USB' })).toBeInTheDocument();
+    const needs = screen.getByRole('list', { name: 'A Hub over USB' });
     expect(needs).toHaveTextContent('A USB data cable');
     expect(needs).toHaveTextContent('Wi-Fi network');
     expect(needs).toHaveTextContent('Python 3.13 on this computer');
@@ -40,14 +46,14 @@ describe('StartScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
     await userEvent.click(fresh);
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: true },
+      { device: 'hub', hubIp: null, startFresh: true },
       expect.any(Function),
     );
   });
@@ -60,6 +66,14 @@ describe('StartScreen', () => {
     expect(backend.pickScript).toHaveBeenCalledOnce();
     expect(await screen.findByText('Installer: /picked/install_hub.py')).toBeInTheDocument();
     expect(screen.getByText(/runs as a program on this computer/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
+  });
+
+  it("does not list the archive's own Python as something to have", async () => {
+    await show({ ...READY, python: { status: 'found', version: '3.13', bundled: true } });
+    const needs = screen.getByRole('list', { name: 'A Hub over USB' });
+    expect(needs).toHaveTextContent('A USB data cable');
+    expect(needs).not.toHaveTextContent('Python');
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
   });
 
@@ -101,7 +115,7 @@ describe('StartScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
   });
@@ -119,10 +133,37 @@ describe('StartScreen', () => {
     expect(screen.getByText(/Do not restart the Hub/)).toBeInTheDocument();
   });
 
+  it('says why it stopped in the window’s language, the tool’s stop included', async () => {
+    await setLocale('fr');
+    const { install } = await show();
+    install.stopped = true;
+    install.stopReason = {
+      step: 'deploy',
+      code: 'interrupted',
+      message: 'Interrupted. deploy_hub.py was stopped in the middle of its step and ended it.',
+      key: 'error.interrupted_stop',
+      params: { stop: { key: 'stop.ended', params: { tool: 'deploy_hub.py' } } },
+      hint: 'Run the install again: it checks the Hub and skips the steps already done.',
+      hint_key: 'hint.resume',
+    };
+    expect(
+      await screen.findByText(
+        'Interrompu : deploy_hub.py a été arrêté au milieu de son étape et l’a terminée.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Relancez l’installation : elle vérifie le Hub/)).toBeInTheDocument();
+  });
+
   it('says why a start failed', async () => {
     const { backend, install } = await show();
     backend.start.mockRejectedValueOnce({ code: 'busy' });
     await install.start();
     expect(await screen.findByText('An install is already running.')).toBeInTheDocument();
+  });
+
+  it('opens the remote screen for a Hub already done', async () => {
+    const { install } = await show();
+    await userEvent.click(screen.getByRole('button', { name: 'Install a remote' }));
+    expect([install.screen, install.device]).toEqual(['remote', 'remote']);
   });
 });

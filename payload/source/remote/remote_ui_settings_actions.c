@@ -194,10 +194,17 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 break;
             case 9:
-                g_list_text_size = (g_list_text_size + 1) % 4;
+                g_row_size = (g_row_size + 1) % ROW_SIZE_COUNT;
                 save_settings_conf();
                 break;
             case 10:
+                pthread_mutex_lock(&g_render_mutex);
+                g_list_text_size = (g_list_text_size + 1) % 4;
+                theme_apply_list_text_size();
+                pthread_mutex_unlock(&g_render_mutex);
+                save_settings_conf();
+                break;
+            case 11:
                 g_list_text_color = (g_list_text_color + 1) % 9;
                 save_settings_conf();
                 break;

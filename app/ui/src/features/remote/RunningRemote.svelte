@@ -13,11 +13,12 @@
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
   import { layoutKey } from '../../lib/services/remote-layouts';
-  import type { Activity, Device } from '../../lib/services/types';
+  import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import { activityDevices, bindKeys } from './keys';
   import LayoutEditor from './LayoutEditor.svelte';
+  import { mappedKeys, readRemoteMaps } from './mapped-keys';
   import { defaultGrid, legacyKeypadCell, type DefaultLayout } from './layout-edit';
   import { isOldActivityDefault } from './legacy-layout';
   import RemoteControls from './RemoteControls.svelte';
@@ -63,7 +64,15 @@
   const uid = $props.id();
 
   const devices = $derived(activityDevices(activity, inventory));
-  const bindings = $derived(bindKeys(devices));
+  // The paired remotes' maps, read once: the activity's keys follow its Buttons step (section
+  // 7.4) over the devices' guess. Until they answer, and when they cannot be read, the guess.
+  let maps = $state.raw<readonly RemoteSlotMap[]>([]);
+  async function loadMaps(): Promise<void> {
+    maps = await readRemoteMaps(http);
+  }
+  void loadMaps();
+  const mapped = $derived(mappedKeys(maps, activity.id, inventory));
+  const bindings = $derived({ ...bindKeys(devices), ...mapped.keys });
   const split = $derived(initRemoteLayout().preference === 'split');
   // The legacy default's keys of the keypad stay in a saved grid for the legacy remotes, unlisted.
   const layoutDefault = $derived<DefaultLayout>({
@@ -124,6 +133,7 @@
       {devices}
       {inventory}
       {bindings}
+      mapped={mapped.keys}
       {split}
       fallback={layoutDefault}
       {http}
@@ -136,6 +146,8 @@
       buttonDevices={inventory}
       layoutKey={layoutKey('activity', activity.id)}
       keypadCell={layoutDefault.keypadCell}
+      {bindings}
+      numberDevice={mapped.numberDevice}
       {http}
       {sender}
       {wide}

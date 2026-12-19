@@ -171,7 +171,7 @@ int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, i
 int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
                               int favorites_cap, const char *const *act_ids, int n_act_ids) {
     if (!out || max <= 0) return 0;
-    rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + 1];
+    rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + RF_SLEEP_TRIGGERS_MAX + 1];
     int nt = 0, n = 0;
     int has_pwroff = 0;
     const int maps = map && cJSON_IsObject(map);
@@ -212,8 +212,9 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
             }
         }
 
-        /* Sleep Timer keys only in the room the start/stop and Help keys leave: one in the
-         * fallback layout can take a slot per activity, and must not push those keys out */
+        /* Sleep Timer keys after the start/stop and Help keys, in a room of their own: one in the
+         * fallback layout takes a slot per activity, and must not push those keys out */
+        const int sleep_end = nt + RF_SLEEP_TRIGGERS_MAX;
         if (sleep_menu) {
             const cJSON *sleep_fb = act_ids ? fallback_obj(acts) : NULL;
             cJSON_ArrayForEach(act, acts) {
@@ -231,12 +232,12 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                         /* A key of the fallback layout: the remote matches the Sleep Timer key
                          * of the running activity only, so it gets one entry per activity that
                          * does not map the key itself, as the Hub resolves it */
-                        for (int i = 0; i < n_act_ids && nt < RF_BUTTON_TRIGGERS_MAX; i++) {
+                        for (int i = 0; i < n_act_ids && nt < sleep_end; i++) {
                             const cJSON *own = cJSON_GetObjectItemCaseSensitive(acts, act_ids[i]);
                             if (own && cJSON_GetObjectItemCaseSensitive(own, name)) continue;
                             put(&trig[nt++], act_ids[i], name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
                         }
-                    } else if (nt < RF_BUTTON_TRIGGERS_MAX) {
+                    } else if (nt < sleep_end) {
                         put(&trig[nt++], ctx, name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
                     }
                 }

@@ -309,10 +309,17 @@
   </div>
 {/snippet}
 
+<!-- A key shows its role's icon unless a saved layout gave it a caption of its own (it sends
+     another command, or the admin named it): then that caption, whatever the UI language. -->
 {#snippet iconKey(role: KeyRole, paths: readonly string[], shape: 'key' | 'segment' = 'key')}
-  <RemoteKeyButton key={key(role)} {sender} {shape} {onpreview}>
-    <Icon {paths} />
-  </RemoteKeyButton>
+  {@const shown = key(role)}
+  {#if shown.binding?.label === undefined}
+    <RemoteKeyButton key={shown} {sender} {shape} {onpreview}>
+      <Icon {paths} />
+    </RemoteKeyButton>
+  {:else}
+    <RemoteKeyButton key={shown} {sender} {shape} {onpreview} />
+  {/if}
 {/snippet}
 
 <!-- A rocker: two keys in one pill, with its name between them. -->
@@ -421,11 +428,12 @@
   /* The ring: four segments around OK, on one round key surface. */
   .dpad {
     display: grid;
+    /* minmax(0, …): a caption in a segment wraps in it and leaves the ring round. */
     grid-template:
-      '. up .' 1fr
-      'left ok right' 1.3fr
-      '. down .' 1fr
-      / 1fr 1.3fr 1fr;
+      '. up .' minmax(0, 1fr)
+      'left ok right' minmax(0, 1.3fr)
+      '. down .' minmax(0, 1fr)
+      / minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
     align-self: center;
     /* The ring takes what the height leaves: a phone shows the whole keypad without scrolling. */
     width: min(100%, 18rem, 34svh);

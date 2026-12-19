@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { B25_KEYS } from './b25-keys';
+import { B25_KEYS, BT_KEYS, OTHER_KEYS } from './b25-keys';
 
 describe('B25_KEYS', () => {
   it('has the 38 keys of the remote, each once', () => {
@@ -10,20 +10,21 @@ describe('B25_KEYS', () => {
     expect(new Set(ids).size).toBe(38);
   });
 
-  it('names each key as hub_btstack reports it', () => {
-    // parse_button() turns the remote's reports into these names, which the map file keys.
+  it('has every key hub_btstack reports, on the picture or under it, each once', () => {
+    // Its tables turn the remote's reports into these names, which the map file keys. They name
+    // other remotes' keys too (the Homatics BIG's, the BuzzTV BT-350's): those are listed under
+    // the picture.
     const source = readFileSync(
       resolve(process.cwd(), '../../payload/source/hub_btstack/bt_remote.c'),
       'utf8',
     );
-    const parser = source.slice(
-      source.indexOf('parse_button('),
-      source.indexOf('trigger_http_post'),
-    );
     const reported = new Set(
-      [...parser.matchAll(/return "([a-z0-9_]+)";/g)].map((match) => match[1]),
+      [...source.matchAll(/case 0x[0-9A-F]+: return "([a-z0-9_]+)";/g)].map((match) => match[1]),
     );
-    expect([...reported].sort()).toEqual(B25_KEYS.map((key) => key.id).sort());
+    const ids = BT_KEYS.map((key) => key.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect([...reported].sort()).toEqual([...ids].sort());
+    expect(OTHER_KEYS.every((key) => key.nameKey)).toBe(true);
   });
 
   it('keeps every key inside the picture', () => {

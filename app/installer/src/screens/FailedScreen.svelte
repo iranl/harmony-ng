@@ -17,7 +17,7 @@
   const text = $derived(install.failure ? failureText(install.failure) : null);
   const step = $derived(
     install.failure?.kind === 'step'
-      ? ti('failed.step', { step: stepLabel(install.failure.error.step) })
+      ? ti('failed.step', { step: stepLabel(install.failure.error.step, install.device) })
       : undefined,
   );
   const detail = $derived(install.failure?.kind === 'runner' ? install.failure.detail : null);
@@ -35,13 +35,15 @@
   <p class="detail">{detail}</p>
 {/if}
 <p class="retry-hint">{ti('failed.retry_hint')}</p>
-<KnownHub {install} />
+{#if install.device === 'hub'}
+  <KnownHub {install} />
+{/if}
 
 <div class="actions">
   <Button
     disabled={!install.canStart}
     loading={install.starting}
-    onclick={() => void install.start()}
+    onclick={() => void install.retry()}
   >
     {t('actions.retry')}
   </Button>

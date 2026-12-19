@@ -12,11 +12,4 @@ try {
   // English is bundled: the window stays in English.
 }
 
-mount(App, {
-  target: document.getElementById('app')!,
-  props: {
-    get theme() {
-      return theme.resolved;
-    },
-  },
-});
+mount(App, { target: document.getElementById('app')!, props: { theme } });
