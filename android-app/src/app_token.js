@@ -1,3 +1,4 @@
+import { hubFetch } from './hub_http.js';
 // Login of the Android app: the password is used once to create a personal access token on the
 // Hub, and only that token is kept in the Hub profile. The web UI in a browser keeps its session
 // login (api_system_remotes.js login()).
@@ -49,7 +50,8 @@ async function hubCall(baseUrl, path, { method = 'GET', token = null, body, time
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   try {
-    const res = await fetch(`${baseUrl}${path}`, {
+    const res = await hubFetch(`${baseUrl}${path}`, {
+      timeout,
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
