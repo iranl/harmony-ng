@@ -461,6 +461,8 @@ export interface SnapshotHub {
   version: string;
   api_version: number;
   capabilities: string[];
+  /** The Hub's IR outputs: 3, or 7 on a Hub Pro 2400 (docs/API.md 1.2); left out by older firmware. */
+  ir_outputs?: number;
   legacy_enabled: boolean;
   mdns_enabled: boolean;
   /** `null` while the Hub clock is not set yet. */
@@ -527,6 +529,7 @@ export interface HubStatus {
   commit?: string;
   api_version: number;
   capabilities: string[];
+  ir_outputs?: number;
   legacy_enabled: boolean;
   mdns_enabled: boolean;
   boot_time: number | null;

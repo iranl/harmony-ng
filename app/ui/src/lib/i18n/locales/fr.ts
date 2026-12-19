@@ -1959,6 +1959,8 @@ const fr: Catalog = {
     port_3: 'Hub et émetteur 1',
     port_5: 'Hub et émetteur 2',
     port_6: 'Émetteurs 1 et 2',
+    output_hub: 'Hub',
+    output_jack: 'Émetteur {n}',
     bluetooth: 'Bluetooth',
     bt_host: 'Hôte Bluetooth',
     bt_no_host: 'Aucun hôte lié : ses touches vont au dernier hôte appairé.',

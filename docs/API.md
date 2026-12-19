@@ -54,6 +54,7 @@ use it to decide whether an install or update fits.
     "commit": "abc1234",
     "api_version": 2,
     "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge"],
+    "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -118,6 +119,9 @@ use it to decide whether an install or update fits.
     an older copy of the object gives a wrong boot time. The same two fields are in the snapshot's
     `hub` object (10.14) and the retained MQTT `<base>/hub` (8.1), which is published again once the
     clock is set.
+  - `ir_outputs`: the Hub's IR outputs, `3` (internal emitter and jacks 1 and 2: port mask bits 0
+    to 2) or `7` on a Hub Pro 2400 (also jacks 3 to 6: bits 3 to 6), see `controlPort` in 3.1. Also
+    in the snapshot's `hub` object (10.14). Left out by older firmware: then 3.
   - `capabilities`: flags of the features compiled into this firmware, independent of settings:
     `events` (event bus, pushed WebSocket messages 10.8 to 10.13), `snapshot` (10.14), `ws_auth`
     (11.4), `ws_keepalive` (10.15), `ir_raw` (5.4), `ir_capture` (5.5), `mdns` (1.11), `legacy`
@@ -1117,9 +1121,13 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
   ```
   The object is `devices.json` as the Hub stores it. Every device has the fields above, and `icon`
   when one was set. By kind of device:
-  - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 7:
-    bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2),
-    `pressMinRepeats` when set and `repeatPerHold` when on (3.2), and `repeats` in each command. A command has `port` (1 to 7) only when it has its own Emitter
+  - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 127:
+    bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2, and on a
+    Hub Pro 2400 bits 3 to 6 are jacks 3 to 6; `127` is every output of the Hub, the same as `7` on a
+    standard Hub; `ir_outputs` in 1.2 says how many the Hub has. On a Hub Pro 2400 a `controlPort` or command
+    `port` of `7`, the old "All", is made `127` once at start, and `devices.json` gets `"proPorts": 1` so a
+    `7` picked after that keeps its three outputs; a send fails when the Pro's IR port controller is missing),
+    `pressMinRepeats` when set and `repeatPerHold` when on (3.2), and `repeats` in each command. A command has `port` (1 to 127) only when it has its own Emitter
     Port, which a send uses instead of `controlPort`. `"commandPorts": 1` at the top marks a file
     whose command ports were set that way: in a file without it, every command's `port` is a copy
     of its device's port that no send used, and the Hub drops those once at load;
@@ -1169,7 +1177,7 @@ Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/devi
 Without `deviceId` (also accepted as `id`) the Hub creates a device and gives it the lowest free
 number as id, skipping the ids of removed Home Assistant devices (`haRetiredIds`, 12.2); the
 answer carries it. A `deviceId` given for a new device that is one of `haRetiredIds` is refused
-(`400`): such an id names no other device (12.2). A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `7`, without `type`
+(`400`): such an id names no other device (12.2). A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `127` (every output), without `type`
 gets `"Generic"`, and without `name` is named after its id. `powerOnDelay` is 0 to 120000 ms
 (default 1500; a larger value is lowered to 120000).
 
@@ -1189,7 +1197,7 @@ the stored one; `"plugin": ""` makes the device a non-plugin device again. A com
 device may carry `irKeyCode` (an infrared code, as an IR device's `keyCode`) and `irWhen` (the key of
 a boolean `config` field, letters, digits, `_` or `-`, at most 63): while `config[irWhen]` is on
 (`true`, a number other than 0, `"true"` or `"1"`) the command is sent as infrared, as a command of
-an IR device (its `port` 1 to 7, else all blasters; `repeats`, 3 when missing), instead of going to
+an IR device (its `port` 1 to 127, else all blasters; `repeats`, 3 when missing), instead of going to
 the plugin (docs/PLUGINS.md). An invalid `irKeyCode` or `irWhen` is left out. In a `commands` list,
 each of the two keys a command leaves out keeps the value the device's command of that name had
 (so a save that changes only `irKeyCode` keeps `irWhen`), `null` or `""` removes it, and a command the device did not have gets those of the plugin manifest's
@@ -1471,7 +1479,7 @@ Adds or updates a single command for a device.
     `repeats` left out keeps the stored value (3 for a new command). It is stored and kept for
     clients, but it does not set how many frames a press sends: the device's `pressMinRepeats`
     does (3.2, 5.1), as on a stock Hub, where the trailing `:3` of a keycode is not read either.
-  - `port`: the command's own IR port mask, 1 to 7, used by a send instead of the device's
+  - `port`: the command's own IR port mask, 1 to 127 (3.1), used by a send instead of the device's
     `controlPort`, also when that is `0` (No Blasters). `0` (Default (Device Setting)) removes it, so the device's port applies; left
     out, the stored one is kept. For a Bluetooth or MQTT device, and for a Bluetooth (`HID:`,
     `G:HID`) or MQTT (`G:MQTT`) code, `port` and `repeats` are not stored. 3.6 treats both fields

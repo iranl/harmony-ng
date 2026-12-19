@@ -54,6 +54,155 @@ static void i2s_lock_release(int lfd) {
 
 static int s_i2s_tx_fd = -1;
 
+/* ---- Hub Pro 2400: the IR port controller (issue #827) ------------------------------------
+ * On a Pro the I2S signal reaches its 7 outputs (built-in emitters, jacks 1 to 6) only through
+ * an STM32 on the internal USB hub, "Harmony Moosehead Port" (046d:c12e), which powers up with
+ * every output off. The stock hal switched them before each send over the 4th CDC-ACM function
+ * (/dev/ttyACM3); here over usbfs (no cdc_acm in the kernel): interfaces 6 + 7, bulk OUT 0x05,
+ * IN 0x85. One command per output, 80 <pin> 01 <state>, state 00 on and 01 off; the STM32
+ * answers each with a byte. Output bit i of the mask is pin s_mh_pins[i]. A standard Hub has no
+ * such device: nothing is done. */
+#include <dirent.h>
+#include <linux/usbdevice_fs.h>
+
+#define MH_VENDOR  "046d"
+#define MH_PRODUCT "c12e"
+#define MH_IF_COMM 6
+#define MH_IF_DATA 7
+#define MH_EP_OUT  0x05
+#define MH_EP_IN   0x85
+#define MH_OUTPUTS 7
+#define MH_ALL     0x7f
+
+static const uint8_t s_mh_pins[MH_OUTPUTS] = { 0x01, 0x03, 0x10, 0x11, 0x1f, 0x2d, 0x2e };
+static int s_mh_fd = -1;
+static int s_mh_state = -1;        /* the outputs last set, -1 unknown */
+static time_t s_mh_next_scan;      /* no device: when to look again */
+static int s_mh_required;          /* a Hub Pro 2400: no IR without the controller */
+static time_t s_mh_missing_logged; /* a Pro's missing controller, last logged */
+
+void ir_i2s_set_port_controller(int required) { s_mh_required = required ? 1 : 0; }
+
+static int mh_read_attr(const char *dir, const char *name, char *buf, size_t len) {
+    char path[300];
+    snprintf(path, sizeof(path), "/sys/bus/usb/devices/%s/%s", dir, name);
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    int ok = fgets(buf, (int)len, f) != NULL;
+    fclose(f);
+    if (!ok) return -1;
+    buf[strcspn(buf, "\r\n")] = '\0';
+    return 0;
+}
+
+static void mh_close(void) {
+    if (s_mh_fd >= 0) close(s_mh_fd);
+    s_mh_fd = -1;
+    s_mh_state = -1;
+}
+
+static int mh_bulk(unsigned int ep, void *data, unsigned int len, unsigned int timeout_ms) {
+    struct usbdevfs_bulktransfer bt = { .ep = ep, .len = len, .timeout = timeout_ms, .data = data };
+    return ioctl(s_mh_fd, USBDEVFS_BULK, &bt);
+}
+
+/* Finds and opens the controller: 0, or -1 when there is none (scanned again after 10 s) */
+static int mh_open(void) {
+    if (s_mh_fd >= 0) return 0;
+    time_t now = time(NULL);
+    if (now < s_mh_next_scan) return -1;
+    s_mh_next_scan = now + 10;
+    DIR *d = opendir("/sys/bus/usb/devices");
+    if (!d) return -1;
+    struct dirent *e;
+    char path[64] = "";
+    while ((e = readdir(d)) != NULL) {
+        char v[16], p[16], bus[16], dev[16];
+        if (e->d_name[0] == '.' || strchr(e->d_name, ':')) continue;
+        if (mh_read_attr(e->d_name, "idVendor", v, sizeof(v)) || strcmp(v, MH_VENDOR)) continue;
+        if (mh_read_attr(e->d_name, "idProduct", p, sizeof(p)) || strcmp(p, MH_PRODUCT)) continue;
+        if (mh_read_attr(e->d_name, "busnum", bus, sizeof(bus)) ||
+            mh_read_attr(e->d_name, "devnum", dev, sizeof(dev))) continue;
+        snprintf(path, sizeof(path), "/dev/bus/usb/%03d/%03d", atoi(bus), atoi(dev));
+        break;
+    }
+    closedir(d);
+    if (!path[0]) return -1;
+    s_mh_fd = open(path, O_RDWR | O_CLOEXEC);
+    if (s_mh_fd < 0) {
+        fprintf(stderr, "[-] IR port controller %s: %s\n", path, strerror(errno));
+        return -1;
+    }
+    unsigned int ifs[2] = { MH_IF_COMM, MH_IF_DATA };
+    for (int i = 0; i < 2; i++) {
+        if (ioctl(s_mh_fd, USBDEVFS_CLAIMINTERFACE, &ifs[i]) < 0) {
+            fprintf(stderr, "[-] IR port controller: interface %u: %s\n", ifs[i], strerror(errno));
+            mh_close();
+            return -1;
+        }
+    }
+    /* as cdc_acm would: 115200 8N1 (SET_LINE_CODING), DTR and RTS (SET_CONTROL_LINE_STATE) */
+    uint8_t coding[7] = { 0x00, 0xc2, 0x01, 0x00, 0x00, 0x00, 0x08 };
+    struct usbdevfs_ctrltransfer ct = { .bRequestType = 0x21, .bRequest = 0x20, .wValue = 0,
+                                        .wIndex = MH_IF_COMM, .wLength = sizeof(coding),
+                                        .timeout = 200, .data = coding };
+    if (ioctl(s_mh_fd, USBDEVFS_CONTROL, &ct) < 0)
+        fprintf(stderr, "[!] IR port controller: line coding: %s\n", strerror(errno));
+    struct usbdevfs_ctrltransfer cl = { .bRequestType = 0x21, .bRequest = 0x22, .wValue = 3,
+                                        .wIndex = MH_IF_COMM, .wLength = 0, .timeout = 200, .data = NULL };
+    if (ioctl(s_mh_fd, USBDEVFS_CONTROL, &cl) < 0)
+        fprintf(stderr, "[!] IR port controller: control lines: %s\n", strerror(errno));
+    uint8_t junk[64];
+    for (int i = 0; i < 8 && mh_bulk(MH_EP_IN, junk, sizeof(junk), 10) > 0; i++) {}
+    printf("[+] IR port controller (Hub Pro 2400) at %s\n", path);
+    return 0;
+}
+
+/* One output on or off; its answer read (3 tries of 100 ms, as stock) */
+static int mh_set_pin(int i, int on) {
+    uint8_t cmd[4] = { 0x80, s_mh_pins[i], 0x01, (uint8_t)(on ? 0x00 : 0x01) };
+    if (mh_bulk(MH_EP_OUT, cmd, sizeof(cmd), 200) != (int)sizeof(cmd)) return -1;
+    uint8_t reply[64];
+    for (int t = 0; t < 3; t++) {
+        if (mh_bulk(MH_EP_IN, reply, sizeof(reply), 100) > 0) return 0;
+    }
+    return -1;
+}
+
+/* The outputs of a send: mask bit i is output i. Only those that change are sent. 0 also when
+ * there is no controller on a standard Hub; -1 when a Pro's controller is missing or did not
+ * take them. */
+static int mh_select(uint8_t mask) {
+    if (mh_open() != 0) {
+        if (!s_mh_required) return 0;
+        time_t now = time(NULL);
+        if (s_mh_missing_logged == 0 || now - s_mh_missing_logged >= 60) {
+            s_mh_missing_logged = now;
+            fprintf(stderr, "[-] IR port controller (Hub Pro 2400, 046d:c12e) not found: no IR sent "
+                            "(is the internal USB hub up?)\n");
+        }
+        return -1;
+    }
+    for (int attempt = 0; attempt < 2; attempt++) {
+        int failed = 0;
+        for (int i = 0; i < MH_OUTPUTS && !failed; i++) {
+            int on = (mask >> i) & 1;
+            if (s_mh_state >= 0 && ((s_mh_state >> i) & 1) == on) continue;
+            if (mh_set_pin(i, on) != 0) failed = 1;
+        }
+        if (!failed) {
+            s_mh_state = mask;
+            return 0;
+        }
+        /* unplugged or re-enumerated: open again and send every output */
+        mh_close();
+        s_mh_next_scan = 0;
+        if (mh_open() != 0) break;
+    }
+    fprintf(stderr, "[-] IR port controller (Hub Pro 2400) did not take the outputs %02x: no IR sent\n", mask);
+    return -1;
+}
+
 /* the capture mode drops what it reads during a send (defined with the receive code) */
 static void ir_rx_tx_begin(void);
 static void ir_rx_tx_end(void);
@@ -76,6 +225,7 @@ void ir_i2s_shutdown(void) {
         close(s_i2s_tx_fd);
         s_i2s_tx_fd = -1;
     }
+    mh_close();
 }
 
 /* Largest bit stream one send may build: the Linux 6.18 I2S driver's TX ring (512 x 768
@@ -343,6 +493,20 @@ int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
         tx->clk_valid = 1;
     }
 
+    /* Bits 0 to 2: the built-in emitters and jacks 1 and 2; 3 to 6: a Pro's jacks 3 to 6. None:
+     * every output. On a Hub Pro 2400 the controller switches the outputs (mh_select); a standard
+     * Hub picks its emitters with I2S_START, and a mask of only a Pro's jacks sends on all three. */
+    uint8_t outputs = (uint8_t)(tx->port_mask & MH_ALL);
+    if (outputs == 0) outputs = MH_ALL;
+    uint32_t sel = outputs & IR_I2S_EMITTER_ALL;
+    if (sel == 0) sel = IR_I2S_EMITTER_ALL;
+    /* a Pro's outputs are the controller's: its I2S reaches them whatever the standard Hub's
+     * emitter lines (GPIO 16/28/13) are, so those are left off (tested on a Pro, #840) */
+    if (s_mh_required) sel = 0;
+    if (mh_select(outputs) != 0) {
+        return -7;
+    }
+
     ssize_t written = write(fd, p->bs.buf, p->bs.len);
     if (written != (ssize_t)p->bs.len) {
         close(fd);
@@ -351,9 +515,6 @@ int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
         tx->queued = 0;
         return -5;
     }
-
-    uint32_t sel = (tx->port_mask & 0x07);
-    if (sel == 0) sel = IR_I2S_EMITTER_ALL;
 
     /* START's low word is a flag, not a length: 0 plays what was written once, anything else
      * makes ath_i2s play it again and again from where the last drain left off until the next
