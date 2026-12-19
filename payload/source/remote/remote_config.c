@@ -1127,6 +1127,7 @@ void load_settings_conf(void) {
             int val = atoi(sval);
             if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
             else if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
+            else if (strcmp(key, "touch_wake_only") == 0) g_touch_wake_only = (val != 0);
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
             else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
             else if (strcmp(key, "cap_buttons") == 0 || strcmp(key, "capacitive_buttons") == 0) g_cap_buttons_enabled = (val != 0);
@@ -1254,6 +1255,7 @@ void save_settings_conf(void) {
         "row_size=%d\n"
         "numpad_enabled=%d\n"
         "key_ack_enabled=%d\n"
+        "touch_wake_only=%d\n"
         "tz=%s\n",
         g_touch_enabled ? 1 : 0,
         g_physical_nav_enabled ? 1 : 0,
@@ -1290,6 +1292,7 @@ void save_settings_conf(void) {
         g_row_size,
         g_numpad_enabled ? 1 : 0,
         g_key_ack_enabled ? 1 : 0,
+        g_touch_wake_only ? 1 : 0,
         g_timezone_str);
 
     if (n > 0 && n < (int)sizeof(buf)) {
