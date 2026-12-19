@@ -79,12 +79,18 @@ void hw_get_hub_name(char *out, size_t len) {
  * wait.
  *
  * A device with "repeatPerHold" steps instead of streaming: the press goes out as it is, then
- * every hold of the remote that comes after it sends one step, the code's shortest press (the
- * press at pressMinRepeats 0: the start frame, for a code without one its repeat frame, for a Sony
- * code three frames), and nothing goes out between holds. Holds that come while a frame is on air
- * are dropped, so there is always a gap before a step: a receiver that counts a frame after a gap
- * as a new press of the key (an AV receiver's volume) moves one step per hold instead of running
- * its own fast auto-repeat. A timed hold streams as before.
+ * a hold of the remote that comes after it sends one step, the code's shortest press (the press
+ * at pressMinRepeats 0: the start frame, for a code without one its repeat frame, for a Sony code
+ * three frames), and nothing goes out between holds. A hold counts only when the line has been
+ * quiet for at least the length of one step since the last frame; holds that come sooner (while
+ * a frame is on air, or just after it) are dropped, not kept for later, but still keep the key
+ * alive. So the silence before every step is at least a step long, whatever the remote's beat (a
+ * touch remote's 300 ms, a Companion or BLE remote's 140 ms, the web UI's 180 ms): a receiver
+ * that counts a frame after a gap as a new press of the key (an AV receiver's volume) moves one
+ * step per hold instead of running its own fast auto-repeat. A code with a toggle bit (RC5,
+ * Microsoft, Thomson) flips it at every step, as at every press: each step takes the device's
+ * bit (toggle_take()), so the next press goes on from the last step. A timed hold streams as
+ * before.
  *
  * A tap of a code with repeat parts is played by the same thread with the key already
  * released: the caller waits for it, and every other sender waits for it like for a held key,
@@ -93,6 +99,18 @@ void hw_get_hub_name(char *out, size_t len) {
  * One condition variable, broadcast on every hand-over and end: the player waits on it for a
  * key, callers for the player to become idle or for a key to end.
  */
+/* repeatPerHold: how a held key steps after its press (the held-key player) */
+typedef struct {
+    int parts;              /* repeat parts of one step after its start part; -1: no steps */
+    uint8_t *alt;           /* the code with the other toggle bit, for the steps that send it;
+                             * NULL: no toggle bit. Owned by the player once handed over. */
+    size_t alt_len;
+    int press_bit;          /* the toggle bit the press (the blob) was encoded with */
+    char toggle_key[128];   /* the device's toggle bit in s_toggles that every step takes */
+} ir_step_t;
+
+static int toggle_take_key(const char *key);
+
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t changed; /* a key was handed over, or one ended */
@@ -111,8 +129,10 @@ static struct {
     int wait_hold;          /* repeats wait for the key's first hold (pressMinRepeats 0) */
     int per_hold;           /* and every repeat for a hold of its own (no repeat sequence) */
     unsigned holds;         /* holds of the key since it was handed over */
-    int step_parts;         /* repeatPerHold: repeat parts of one step after the press; -1: off */
-} s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1 };
+    uint64_t hold_ms;       /* when the last of them came */
+    ir_step_t step;         /* repeatPerHold; step.parts -1: off */
+} s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                { -1, NULL, 0, 0, {0} } };
 
 static uint64_t ir_hold_now_ms(void) {
     struct timespec ts;
@@ -150,17 +170,20 @@ static void ir_hold_wait_idle(void) {
 }
 
 /* Plays start, repeats (fixed_parts >= 0: exact repeat count; < 0: held via s_ir_hold), and
- * optional finish within one TX session, draining each frame via I2S_DRAIN. step_parts >= 0
- * (held only): after the press, one step (start, then step_parts repeat parts) per hold. */
+ * optional finish within one TX session, draining each frame via I2S_DRAIN. step with parts >= 0
+ * (held only; NULL: none): after the press, one step (start, then step->parts repeat parts) per
+ * hold that comes after a step's length of silence. */
 static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t ports, int fixed_parts,
-                                int min_parts, int wait_hold, int per_hold, int step_parts, uint64_t extra_ms,
-                                int *frames_out, int *timed_out_out) {
+                                int min_parts, int wait_hold, int per_hold, const ir_step_t *step,
+                                uint64_t extra_ms, int *frames_out, int *timed_out_out) {
     ir_i2s_tx_hold(1);
     ir_i2s_part_t *start_p = NULL, *repeat_p = NULL, *finish_p = NULL;
+    ir_i2s_part_t *alt_start_p = NULL, *alt_repeat_p = NULL; /* a step with the other toggle bit */
     ir_i2s_tx_t *tx = NULL;
     int frames = 0, repeats = 0, timed_out = 0;
     unsigned seen = 0; /* holds that have had their frame */
-    if (fixed_parts >= 0) step_parts = -1;
+    int step_parts = (step && fixed_parts < 0) ? step->parts : -1;
+    uint64_t step_gap_ms = 0; /* repeatPerHold: the silence a hold needs before it steps */
     int rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_START, &start_p);
     if (rc == 0) rc = ir_i2s_tx_begin(&tx, ports);
     if (rc == 0) {
@@ -179,6 +202,20 @@ static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t po
     if (rc == 0) {
         int fin_rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_FINISH, &finish_p);
         if (fin_rc != 0 && fin_rc != -ENOENT) rc = fin_rc;
+    }
+    if (rc == 0 && step_parts >= 0) {
+        /* the length of one step, the shortest silence before the next */
+        uint64_t us = ir_i2s_part_air_us(start_p) + (uint64_t)step_parts * ir_i2s_part_air_us(repeat_p);
+        step_gap_ms = (us + 999ULL) / 1000ULL;
+        /* a code with a toggle bit: the parts of the steps that send the other bit; if they
+         * cannot be encoded, every step keeps the press's bit */
+        if (step->alt && (ir_i2s_part_encode(step->alt, step->alt_len, IR_BLOB_START, &alt_start_p) != 0 ||
+                          (step_parts > 0 &&
+                           ir_i2s_part_encode(step->alt, step->alt_len, IR_BLOB_REPEAT, &alt_repeat_p) != 0))) {
+            ir_i2s_part_free(alt_start_p);
+            ir_i2s_part_free(alt_repeat_p);
+            alt_start_p = alt_repeat_p = NULL;
+        }
     }
     if (rc == 0) rc = ir_i2s_tx_drain(tx);
 
@@ -199,30 +236,46 @@ static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t po
                 }
             }
             if (step_parts >= 0 && repeats >= min_parts) {
-                /* repeatPerHold: the press is out. Each hold that comes after it sends one step;
-                 * holds that came while a frame was on air are dropped, so a step always follows
-                 * a gap */
+                /* repeatPerHold: the press is out, its last frame has just ended. A hold that
+                 * comes once the line has been quiet for a step's length sends one step; holds
+                 * that came while a frame was on air, or sooner after it, are dropped (they still
+                 * renew the deadline), so every step follows at least a step's length of silence
+                 * whatever the remote's beat */
                 pthread_mutex_lock(&s_ir_hold.lock);
                 seen = s_ir_hold.holds;
-                uint64_t until_ms = s_ir_hold.deadline_ms + extra_ms;
-                struct timespec until = { (time_t)(until_ms / 1000ULL), (long)(until_ms % 1000ULL) * 1000000L };
-                while (!s_ir_hold.stop && s_ir_hold.holds == seen && ir_hold_now_ms() < until_ms) {
-                    pthread_cond_timedwait(&s_ir_hold.changed, &s_ir_hold.lock, &until);
+                uint64_t quiet_ms = ir_hold_now_ms() + step_gap_ms;
+                int held = 0;
+                for (;;) {
+                    uint64_t until_ms = s_ir_hold.deadline_ms + extra_ms;
+                    struct timespec until = { (time_t)(until_ms / 1000ULL), (long)(until_ms % 1000ULL) * 1000000L };
+                    while (!s_ir_hold.stop && s_ir_hold.holds == seen && ir_hold_now_ms() < until_ms) {
+                        pthread_cond_timedwait(&s_ir_hold.changed, &s_ir_hold.lock, &until);
+                    }
+                    if (s_ir_hold.holds == seen) break;
+                    seen = s_ir_hold.holds;
+                    if (s_ir_hold.hold_ms >= quiet_ms) {
+                        held = 1; /* a hold before the release still steps */
+                        break;
+                    }
                 }
-                int held = s_ir_hold.holds != seen; /* a hold before the release still steps */
                 int lost = !held && !s_ir_hold.stop;
                 pthread_mutex_unlock(&s_ir_hold.lock);
                 if (!held) {
                     timed_out = lost;
                     break;
                 }
-                rc = ir_i2s_tx_queue(tx, start_p);
+                const ir_i2s_part_t *sp = start_p, *rp = repeat_p;
+                if (alt_start_p && toggle_take_key(step->toggle_key) != step->press_bit) {
+                    sp = alt_start_p; /* a new press to the receiver: the device's next toggle bit */
+                    rp = alt_repeat_p;
+                }
+                rc = ir_i2s_tx_queue(tx, sp);
                 if (rc == 0) {
                     frames++;
                     rc = ir_i2s_tx_drain(tx);
                 }
                 for (int i = 0; rc == 0 && i < step_parts; i++) {
-                    rc = ir_i2s_tx_queue(tx, repeat_p);
+                    rc = ir_i2s_tx_queue(tx, rp);
                     if (rc == 0) {
                         frames++;
                         rc = ir_i2s_tx_drain(tx);
@@ -268,6 +321,8 @@ static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t po
     ir_i2s_part_free(start_p);
     ir_i2s_part_free(repeat_p);
     ir_i2s_part_free(finish_p);
+    ir_i2s_part_free(alt_start_p);
+    ir_i2s_part_free(alt_repeat_p);
     ir_i2s_tx_end(tx);
     ir_i2s_tx_hold(0);
     if (frames_out) *frames_out = frames;
@@ -286,15 +341,17 @@ static void *ir_hold_thread(void *arg) {
         int min_parts = s_ir_hold.min_parts;
         int wait_hold = s_ir_hold.wait_hold;
         int per_hold = s_ir_hold.per_hold;
-        int step_parts = s_ir_hold.step_parts;
+        ir_step_t step = s_ir_hold.step;
+        s_ir_hold.step.alt = NULL; /* the player's now */
         /* one frame or step per hold: one lost hold must not end the key, so it waits one hold longer */
-        uint64_t extra_ms = (per_hold || step_parts >= 0) ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
+        uint64_t extra_ms = (per_hold || step.parts >= 0) ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
         unsigned job = s_ir_hold.job;
         pthread_mutex_unlock(&s_ir_hold.lock);
 
         int frames = 0, timed_out = 0;
         int rc = ir_play_blob_session(blob, blob_len, ports, -1, min_parts, wait_hold, per_hold,
-                                      step_parts, extra_ms, &frames, &timed_out);
+                                      &step, extra_ms, &frames, &timed_out);
+        ir_free_encoded(step.alt);
 
         pthread_mutex_lock(&s_ir_hold.lock);
         if (rc != 0) {
@@ -323,10 +380,12 @@ static void ir_hold_stop_wait(void) {
 /* Starts a held key; the player frees blob. A key still playing ends first (its frame on air
  * goes out whole). min_parts: repeat parts it sends even when released at once; released: a tap,
  * the key is released already; wait_hold: its repeats wait for its first hold (pressMinRepeats
- * 0), and a blob without a repeat part then sends one frame per hold; step_parts >= 0: after the
- * press, one step per hold (repeatPerHold, see the player), -1: off. *job_out gets the key's number. -1 without a player thread: blob stays the caller's. */
+ * 0), and a blob without a repeat part then sends one frame per hold; step with parts >= 0: after
+ * the press, one step per hold (repeatPerHold, see the player); NULL: off. *job_out gets the
+ * key's number. -1 without a player thread: blob and step->alt stay the caller's; else they are
+ * the player's. */
 static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_t ports, int min_parts,
-                         int released, int wait_hold, int step_parts, unsigned *job_out) {
+                         int released, int wait_hold, const ir_step_t *step, unsigned *job_out) {
     pthread_mutex_lock(&s_ir_hold.lock);
     if (!s_ir_hold.thread_up) {
         /* timed waits on CLOCK_MONOTONIC (the player's wait for a first hold); nobody waits on
@@ -361,7 +420,13 @@ static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_
     s_ir_hold.wait_hold = wait_hold && !released && !s_ir_next_press_hold_ms;
     s_ir_hold.per_hold = s_ir_hold.wait_hold && !ir_blob_has_repeat_part(blob, blob_len);
     /* a timed hold streams: no holds come for it */
-    s_ir_hold.step_parts = (!released && !s_ir_next_press_hold_ms) ? step_parts : -1;
+    if (step && step->parts >= 0 && !released && !s_ir_next_press_hold_ms) {
+        s_ir_hold.step = *step;
+    } else {
+        if (step) ir_free_encoded(step->alt);
+        s_ir_hold.step.parts = -1;
+        s_ir_hold.step.alt = NULL;
+    }
     s_ir_hold.holds = 0;
     s_ir_next_press_hold_ms = 0;
     s_ir_hold.stop = released ? 1 : 0;
@@ -387,9 +452,11 @@ static int ir_hold_wait_job(unsigned job) {
 static void ir_hold_heartbeat(const char *key) {
     pthread_mutex_lock(&s_ir_hold.lock);
     if (s_ir_hold.active && !s_ir_hold.stop && key && strcmp(s_ir_hold.key, key) == 0) {
-        uint64_t d = ir_hold_now_ms() + HW_IR_HOLD_DEADLINE_MS;
+        uint64_t now = ir_hold_now_ms();
+        uint64_t d = now + HW_IR_HOLD_DEADLINE_MS;
         if (d > s_ir_hold.deadline_ms) s_ir_hold.deadline_ms = d;
         s_ir_hold.holds++;
+        s_ir_hold.hold_ms = now;
         pthread_cond_broadcast(&s_ir_hold.changed); /* a player waiting for the first hold */
     }
     pthread_mutex_unlock(&s_ir_hold.lock);
@@ -441,7 +508,7 @@ __thread unsigned long long g_key_trace_rx_ms = 0;
 __thread unsigned long long g_key_trace_daemon_ms = 0;
 
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
-                         const char *held_key, int wait_hold, int step_parts);
+                         const char *held_key, int wait_hold, ir_step_t *step);
 
 /* The header byte of a code given as it is: its N, or 3 when not given or 0 */
 static uint8_t given_repeats_byte(int repeats) {
@@ -471,7 +538,7 @@ int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, int repeats) {
         ir_free_encoded(bin);
         return 0;
     }
-    return ir_send_press("pronto", bin, bin_len, port_mask, parts, NULL, 0, -1);
+    return ir_send_press("pronto", bin, bin_len, port_mask, parts, NULL, 0, NULL);
 }
 
 #ifdef TEST_HARNESS
@@ -546,22 +613,36 @@ int hw_ir_cancel(uint8_t ports) {
 
 /* The parts of one press without the player thread: the start, parts repeat parts, the finish */
 static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
-    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, -1, 0, NULL, NULL);
+    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, NULL, 0, NULL, NULL);
 }
 
 /* The toggle bit, as a stock Hub keeps it (device.lua toggleByte): one per device and protocol
  * with a toggle bit (RC5 "Toggle", Microsoft 30 Bit, Thomson 12 Bit Toggle, ...), 0 after a
  * start. A press or tap sends the stored bit and then flips it, so a receiver tells a new press
  * of a key from the key held; a held key's repeats are that press's frames and keep its bit.
- * No device (a keycode sent on its own): 0. */
+ * A repeatPerHold step is a new press: it takes the bit too (the held-key player). No device (a
+ * keycode sent on its own): 0. */
 #define TOGGLE_MAX 32
 static struct { char key[128]; int bit; } s_toggles[TOGGLE_MAX];
 static pthread_mutex_t s_toggle_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int toggle_take(const char *device_id, const char *keycode) {
+/* The s_toggles key of keycode's toggle bit on device_id, "<device id>/<protocol>": 1, or 0 when
+ * it has none (no device, or a protocol without a toggle bit) */
+static int toggle_key(const char *device_id, const char *keycode, char *key, size_t key_size) {
     if (!device_id || !device_id[0] || !ir_keycode_has_toggle(keycode)) return 0;
+    snprintf(key, key_size, "%s/%.*s", device_id, (int)strcspn(keycode + 2, ":"), keycode + 2);
+    return 1;
+}
+
+static int toggle_take(const char *device_id, const char *keycode) {
     char key[sizeof(s_toggles[0].key)];
-    snprintf(key, sizeof(key), "%s/%.*s", device_id, (int)strcspn(keycode + 2, ":"), keycode + 2);
+    if (!toggle_key(device_id, keycode, key, sizeof(key))) return 0;
+    return toggle_take_key(key);
+}
+
+/* The bit to send for a press of the toggle bit key, flipped for the next one */
+static int toggle_take_key(const char *key) {
+    if (!key || !key[0]) return 0;
     int bit = 0;
     pthread_mutex_lock(&s_toggle_lock);
     for (int i = 0; i < TOGGLE_MAX; i++) {
@@ -581,17 +662,22 @@ static int toggle_take(const char *device_id, const char *keycode) {
  * start part, parts repeat parts (ir_press_repeat_parts()), the finish part. held_key NULL: a
  * tap, it returns when the press is out; else the press of that key: the send starts and goes
  * on in the player until the release, its repeats waiting for the first hold when wait_hold
- * (ir_press_waits_for_hold()), and stepping once per hold after the press when step_parts >= 0
- * (the device's repeatPerHold). name: the tap's key in the player's log. Takes bin. */
+ * (ir_press_waits_for_hold()), and stepping once per hold after the press when step is given
+ * with parts >= 0 (the device's repeatPerHold). name: the tap's key in the player's log. Takes
+ * bin and step->alt. */
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
-                         const char *held_key, int wait_hold, int step_parts) {
+                         const char *held_key, int wait_hold, ir_step_t *step) {
     unsigned job = 0;
-    if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, wait_hold, step_parts, NULL) == 0) return 0;
+    if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, wait_hold, step, NULL) == 0) return 0;
+    if (step) {
+        ir_free_encoded(step->alt); /* no steps without the player */
+        step->alt = NULL;
+    }
     if (parts > 0 || ir_blob_has_finish_part(bin, bin_len)) {
         /* the player sends the whole press, so no other send gets between its frames (also a
          * tap with no repeat parts and a finish part: the start, then the finish, as stock's
          * hal sends Microsoft 36 Bit) */
-        if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, 0, -1, &job) == 0) {
+        if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, 0, NULL, &job) == 0) {
             return ir_hold_wait_job(job);
         }
         ir_hold_stop_wait(); /* a held key ends for this send */
@@ -617,8 +703,8 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
 
     uint8_t *bin = NULL;
     size_t bin_len = 0;
-    int rc = ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, toggle_take(device_id, keycode),
-                                              &bin, &bin_len);
+    int toggle = toggle_take(device_id, keycode);
+    int rc = ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, toggle, &bin, &bin_len);
     if (rc != 0 || !bin || bin_len == 0) {
         return -2;
     }
@@ -631,10 +717,20 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
         ir_free_encoded(bin);
         return 0;
     }
-    /* a step is the code's shortest press: its press at pressMinRepeats 0 */
-    int step_parts = per_hold ? ir_press_repeat_parts(keycode, bin, bin_len, 0) : -1;
+    ir_step_t step = { -1, NULL, 0, toggle, {0} };
+    if (per_hold && held_key) {
+        /* a step is the code's shortest press: its press at pressMinRepeats 0. With a toggle bit
+         * every step is a new press: the steps that send the other bit send this encoding of it
+         * (without it they keep the press's bit) */
+        step.parts = ir_press_repeat_parts(keycode, bin, bin_len, 0);
+        if (toggle_key(device_id, keycode, step.toggle_key, sizeof(step.toggle_key)) &&
+            ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, !toggle, &step.alt, &step.alt_len) != 0) {
+            ir_free_encoded(step.alt);
+            step.alt = NULL;
+        }
+    }
     return ir_send_press(keycode, bin, bin_len, port_mask, parts, held_key,
-                         ir_press_waits_for_hold(keycode, bin, bin_len, press_min_repeats), step_parts);
+                         ir_press_waits_for_hold(keycode, bin, bin_len, press_min_repeats), &step);
 }
 
 /* A keycode given as it is (a G: or Pronto code in POST /api/ir-send, a learned code to test)

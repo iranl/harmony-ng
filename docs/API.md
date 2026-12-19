@@ -1241,14 +1241,21 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
 - `repeatPerHold` (infrared devices): `true` makes a held key step instead of stream. The press
-  goes out as usual; after it, every hold of the remote (its heartbeat while the key is down, every
-  300 ms on a touch remote) sends one step, the code's shortest press (its press at
-  `pressMinRepeats` 0: the start frame, for a code without one its repeat frame, for a Sony code
-  three frames), and nothing goes out between holds. A hold that comes while a frame is on air is
-  dropped, so every step follows a gap. A receiver that takes a frame after a gap as a new press
-  (an AV receiver's volume) then moves one step per hold instead of running its own fast
-  auto-repeat. A timed hold (`hold_secs`) still streams. `true`, `1` or `"true"` sets it; `false`
-  or any other value removes it; left out, the stored value is kept. Stored only when on.
+  goes out as usual; after it, a hold of the remote (its heartbeat while the key is down) sends
+  one step, the code's shortest press (its press at `pressMinRepeats` 0: the start frame, for a
+  code without one its repeat frame, for a Sony code three frames), and nothing goes out between
+  holds. A hold counts only once the transmitter has been quiet for at least the length of one
+  step since the last frame; a hold that comes sooner (while a frame is on air, or just after
+  it) is dropped, not kept for later, and still keeps the key held. So every step follows at
+  least a step's length of silence, whatever the remote's beat: a touch remote's holds every
+  300 ms step at each hold for a step of up to 150 ms; the 140 ms holds of a Companion or BLE
+  remote step at every other hold for a step of 70 to 140 ms, and the web UI's 180 ms holds for
+  one of 90 to 180 ms (most codes' frames are 100 to 140 ms). A receiver that takes a
+  frame after a gap as a new press (an AV receiver's volume) then moves one step per step sent
+  instead of running its own fast auto-repeat. A code with a toggle bit (RC5 "Toggle", Microsoft,
+  Thomson) flips it at every step, as at every press, and the next press of the device goes on
+  from the last step. A timed hold (`hold_secs`) still streams. `true`, `1` or `"true"` sets it;
+  `false` or any other value removes it; left out, the stored value is kept. Stored only when on.
 - `inputs` (every kind of device; design section 5 of `docs/ACTIVITY_FSM_DESIGN.md`): the
   device's inputs, a name and the command that selects it, as
   `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
