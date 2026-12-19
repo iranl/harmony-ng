@@ -535,8 +535,10 @@ void render_settings_screen(void) {
             snprintf(values[0], sizeof(values[0]), "[ %s ]", font_val);
             snprintf(values[1], sizeof(values[1]), "[ %s ]", fb_list_size_label());
             snprintf(values[2], sizeof(values[2]), "[ %s ]", fb_list_color_label());
-            snprintf(values[3], sizeof(values[3]), "[ %s ]", theme_font_family_label());
+            snprintf(values[3], sizeof(values[3]), "[ %s%s ]", theme_font_family_label(), theme_font_family_loaded() ? "" : " (USB)");
             snprintf(values[4], sizeof(values[4]), "[ %s ]", tr(g_list_text_bold ? STR_TEXT_BOLD : STR_TEXT_REGULAR));
+            if (g_list_text_bold && !fb_text_bold_available())
+                snprintf(values[4], sizeof(values[4]), "[ %s (USB) ]", tr(STR_TEXT_BOLD));
             render_settings_items(tr(STR_TEXT_APPEARANCE), 5, labels, values, NULL, NULL, g_selected_sub_item);
 
             /* A non-interactive live sample: each setting change redraws here.

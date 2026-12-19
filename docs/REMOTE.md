@@ -689,3 +689,19 @@ The Elite firmware SquashFS filesystem contains about 1,350 official UI icons (a
 python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 ```
 The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is automatically staged to `/cache/icons.tar.gz` during `deploy_hub.py`.
+Text appearance USB assets and defaults: `Auto` retains the selected theme font
+in Latin languages. In Hebrew, after USB installation of the optional faces,
+`Auto` intentionally uses DejaVu Sans; users do not need to select it manually.
+The existing regular Hebrew glyph bank is unchanged. An RF-only update does not
+install these assets. A `(USB)` suffix in the Font row means the requested family
+is unavailable and the theme font is used. `(USB)` on Bold means its
+optional Unicode bold bank is missing/invalid; regular fallback glyphs remain in
+use (ASCII bold is synthesized locally). Install the assets over USB and restart.
+Published family, theme and scaled fonts are cached for the process lifetime,
+with bounded caches and theme/base fallbacks when full. USB font-file changes
+therefore take effect after restarting the runtime. Bold assets are prepared
+when settings are applied, never from glyph lookup.
+
+The continuous marquee runs only with the screen on. Host tests do not measure
+its CPU or battery cost on a 950; a one-minute hardware measurement with a long
+label and a comparable non-scrolling screen is still required.

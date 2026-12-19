@@ -173,3 +173,18 @@ static size_t text_prev(const char *s, size_t n) {
         n--;
     return n;
 }
+
+/* Called only during startup/settings application, never from glyph lookup. */
+void fb_prepare_text_weight(void) {
+#ifdef HARMONY_EXTERNAL_TEXT
+    if (g_list_text_bold) pthread_once(&text_bold_once, text_bold_load);
+#endif
+}
+
+bool fb_text_bold_available(void) {
+#ifdef HARMONY_EXTERNAL_TEXT
+    return text_bold_bank.valid != 0;
+#else
+    return false; /* Embedded previews have the regular fallback bank only. */
+#endif
+}

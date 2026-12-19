@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_fb.h"
@@ -51,11 +52,33 @@ static void hebrew_frame(uint16_t *out) {
     fb_draw_text_aa(0,20,"אבגדהוזחטיכלמנסעפצקרשת",0xffff,&g_font_main);
     memcpy(out,g_backbuffer,FB_SIZE);
 }
+/* Simulate an RF writer after input has retained a font pointer. The input
+ * reader may finish after a swap; the old allocation must remain valid. */
+static void *swap_fonts(void *unused) {
+    (void)unused;
+    pthread_mutex_lock(&g_render_mutex);
+    for (int i=0;i<20;i++) {
+        g_language=i%2 ? REMOTE_LANG_HE : REMOTE_LANG_EN;
+        g_font_family=TEXT_FONT_AUTO;
+        theme_load(i%2 ? "classic" : "light");
+        theme_apply_font_size(i%3);
+    }
+    pthread_mutex_unlock(&g_render_mutex);
+    return NULL;
+}
+
 int main(void) {
     g_fb_mem=calloc(1,FB_SIZE);g_fb_size=FB_SIZE;g_rf_fd=-1;
     g_screen_on=true;g_key_hint_pending=false;g_current_view=VIEW_SETTINGS;
     g_settings_subview=SETTINGS_VIEW_TEXT_APPEARANCE;
     assert(g_font_family==TEXT_FONT_AUTO);
+    /* First use without USB assets must report the fallback. Later removal
+     * does not invalidate published fonts; files refresh at process restart. */
+    assert(rename("/data/remote_font_inter_main.faa", "/data/remote_font_inter_main.hidden")==0);
+    g_font_family=TEXT_FONT_INTER;theme_apply_font_size(0);
+    assert(!theme_font_family_loaded());
+    assert(rename("/data/remote_font_inter_main.hidden", "/data/remote_font_inter_main.faa")==0);
+    g_font_family=TEXT_FONT_AUTO;theme_apply_font_size(0);
     g_language=REMOTE_LANG_EN;theme_load("light");
     assert(!strcmp(g_theme.name,"light"));
     assert(g_theme.font_main==g_theme.font_main_base);
@@ -66,7 +89,13 @@ int main(void) {
     }
     g_language=REMOTE_LANG_HE;theme_apply_font_size(0);
     assert(theme_font_family_loaded() && theme_text_base()!=original);
-    for(int bold=0;bold<2;bold++){g_list_text_bold=bold;hebrew_frame(hebrew[bold]);}
+    /* Drawing a bold glyph must not load the optional bank. Applying the
+     * setting explicitly prepares it before any draw/measure call. */
+    assert(!fb_text_bold_available());
+    g_list_text_bold=1;hebrew_frame(scratch);
+    assert(!fb_text_bold_available());
+    fb_prepare_text_weight();assert(fb_text_bold_available());
+    for(int bold=0;bold<2;bold++){g_list_text_bold=bold;fb_prepare_text_weight();hebrew_frame(hebrew[bold]);}
     g_list_text_bold=0;
     g_language=REMOTE_LANG_EN;theme_apply_font_size(0);assert(g_theme.font_main==original);
     g_font_family=TEXT_FONT_CLASSIC;theme_apply_font_size(0);
@@ -78,7 +107,7 @@ int main(void) {
         memset(g_backbuffer,0,FB_SIZE);fb_draw_text_aa(0,20,"Font 123",0xffff,&g_font_main);
         assert(memcmp(previous,g_backbuffer,FB_SIZE));
         memcpy(previous,g_backbuffer,FB_SIZE);
-        for (int bold=0;bold<2;bold++) {g_list_text_bold=bold;hebrew_frame(scratch);assert(!memcmp(scratch,hebrew[bold],FB_SIZE));}
+        for (int bold=0;bold<2;bold++) {g_list_text_bold=bold;fb_prepare_text_weight();hebrew_frame(scratch);assert(!memcmp(scratch,hebrew[bold],FB_SIZE));}
         g_list_text_bold=0;
         assert(!memcmp(&palette,&g_theme.pal,sizeof(palette)));
     }
@@ -134,11 +163,22 @@ int main(void) {
     assert(g_language==REMOTE_LANG_HE && theme_font_family_loaded() && theme_text_base()!=g_theme.font_main_base);
     frame.payload[20]=REMOTE_LANG_FR;handle_hub_frame_remote(&frame);
     assert(g_language==REMOTE_LANG_FR && theme_text_base()==g_theme.font_main_base);
+    /* Keep both family and scaled pointers across worker swaps. */
+    g_font_family=TEXT_FONT_INTER;g_list_text_size=1;theme_apply_font_size(2);
+    const font_aa_t *held_base=theme_text_base(), *held_list=fb_list_font(&g_font_main);
+    int held_width=fb_text_width_aa("Retained font",held_list);
+    unsigned char held_pixel=held_base->alpha_data[0];
+    pthread_t writer;assert(pthread_create(&writer,NULL,swap_fonts,NULL)==0);
+    assert(pthread_join(writer,NULL)==0);
+    assert(held_base->alpha_data[0]==held_pixel);
+    assert(fb_text_width_aa("Retained font",held_list)==held_width);
+    g_font_family=TEXT_FONT_INTER;theme_apply_font_size(2);
+    assert(theme_text_base()==held_base && fb_list_font(&g_font_main)==held_list);
     /* A missing USB face must fall back to the theme instead of mixing roles. */
     g_font_family=TEXT_FONT_CLASSIC;theme_apply_font_size(0);
     assert(rename("/data/remote_font_inter_main.faa","/data/remote_font_inter_main.hidden")==0);
-    g_font_family=TEXT_FONT_INTER;theme_apply_font_size(0);assert(!theme_font_family_loaded());
-    assert(g_theme.font_main==g_theme.font_main_base);
+    g_font_family=TEXT_FONT_INTER;theme_apply_font_size(0);assert(theme_font_family_loaded());
+    assert(g_theme.font_main!=g_theme.font_main_base);
     assert(rename("/data/remote_font_inter_main.hidden","/data/remote_font_inter_main.faa")==0);
     g_font_family=TEXT_FONT_CLASSIC;theme_apply_font_size(0);
     g_font_family=TEXT_FONT_INTER;theme_apply_font_size(0);assert(theme_font_family_loaded());

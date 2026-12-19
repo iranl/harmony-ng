@@ -1,4 +1,5 @@
 #include "remote_theme.h"
+#include "remote_fb.h"
 #include "remote_state.h"
 #include <dirent.h>
 
@@ -36,7 +37,7 @@ const font_aa_t *theme_text_base(void) {
 
 /* Bilinear scaling supports both enlargement and shrinking. Small glyphs
  * should also be checked on the physical panel for stroke readability. */
-static font_aa_t *scale_font_aa(const font_aa_t *src, int num, int den) {
+static font_aa_t *scale_font_uncached(const font_aa_t *src, int num, int den) {
     if (!src || num <= 0 || den <= 0) return NULL;
     size_t total_px = 0;
     for (int i = 0; i < 95; i++) {
@@ -102,6 +103,28 @@ static font_aa_t *scale_font_aa(const font_aa_t *src, int num, int den) {
     return dst;
 }
 
+/* Font pointers escape into input geometry. Keep published fonts for the
+ * process lifetime, including theme and scaled fonts, so an RF language/theme
+ * swap cannot free a reader's font. Bounded caches fall back when full. Files
+ * changed by USB deployment are picked up on runtime restart. Writers run at
+ * startup or under g_render_mutex; lookup never loads or allocates. */
+static font_aa_t *scale_font_aa(const font_aa_t *base, int num, int den) {
+    static struct { const font_aa_t *base; int num, den; font_aa_t *font; } cache[96];
+    static size_t count;
+    for (size_t i = 0; i < count; i++)
+        if (cache[i].base == base && cache[i].num == num && cache[i].den == den)
+            return cache[i].font;
+    if (count == sizeof(cache) / sizeof(cache[0])) return NULL;
+    font_aa_t *font = scale_font_uncached(base, num, den);
+    if (font) {
+        cache[count].base = base;
+        cache[count].num = num;
+        cache[count].den = den;
+        cache[count++].font = font;
+    }
+    return font;
+}
+
 /* The original keypad uses large digits, independent of list font preferences.
    Cached once; it owns its storage and never borrows a replaceable theme font. */
 const font_aa_t *theme_keypad_font(void) {
@@ -111,11 +134,12 @@ const font_aa_t *theme_keypad_font(void) {
 }
 
 void theme_apply_font_size(int font_size) {
+    fb_prepare_text_weight();
     select_text_family();
     if (!g_theme.font_main_base) g_theme.font_main_base = &g_font_main_classic;
     if (!g_theme.font_title_base) g_theme.font_title_base = &g_font_title_classic;
-    free(s_scaled_main); s_scaled_main = NULL;
-    free(s_scaled_title); s_scaled_title = NULL;
+    s_scaled_main = NULL;
+    s_scaled_title = NULL;
 
     const font_aa_t *main_base = theme_text_base();
     const font_aa_t *title_base = s_family_id == TEXT_FONT_CLASSIC ? &g_font_title_classic
@@ -179,7 +203,7 @@ static char *read_file(const char *path, long *size_out) {
 /* A font in the .faa format the host renderer writes (tools/remote_render, "font"):
    "FAA1", height, ascent, data length (u32 LE), 95 glyphs of w, h, ox, oy, adv, offset (u16 LE)
    for ASCII 32..126, then the alpha data. One allocation, so free() releases it. */
-static font_aa_t *load_font(const char *path) {
+static font_aa_t *load_font_uncached(const char *path) {
     long size = 0;
     uint8_t *file = (uint8_t *)read_file(path, &size);
     const long head = 4 + 2 + 4, glyphs = 95 * 7;
@@ -215,6 +239,21 @@ static font_aa_t *load_font(const char *path) {
     return font;
 }
 
+static font_aa_t *load_font(const char *path) {
+    static struct { char path[160]; font_aa_t *font; } cache[48];
+    static size_t count;
+    for (size_t i = 0; i < count; i++)
+        if (!strcmp(cache[i].path, path)) return cache[i].font;
+    if (strlen(path) >= sizeof(cache[0].path) ||
+        count == sizeof(cache) / sizeof(cache[0])) return NULL;
+    font_aa_t *font = load_font_uncached(path);
+    if (font) {
+        snprintf(cache[count].path, sizeof(cache[count].path), "%s", path);
+        cache[count++].font = font;
+    }
+    return font;
+}
+
 /* Only called at startup or under g_render_mutex. Input/layout getters never
  * open files or allocate. The six assets are installed over USB, not in OTA. */
 static void select_text_family(void) {
@@ -222,8 +261,8 @@ static void select_text_family(void) {
     if (id < 0 || id >= TEXT_FONT_COUNT) id = TEXT_FONT_AUTO;
     if (id == TEXT_FONT_AUTO && g_language == REMOTE_LANG_HE) id = TEXT_FONT_HEBREW;
     if (id == s_family_id) return;
-    for (int i = 0; i < 3; i++) { free(s_list_fonts[i]); s_list_fonts[i] = NULL; }
-    for (int i = 0; i < 6; i++) { free(s_family_fonts[i]); s_family_fonts[i] = NULL; }
+    for (int i = 0; i < 3; i++) { s_list_fonts[i] = NULL; }
+    for (int i = 0; i < 6; i++) { s_family_fonts[i] = NULL; }
     s_family_id = id;
     if (id != TEXT_FONT_INTER && id != TEXT_FONT_HEBREW) return;
     const char *roles[] = {"main", "main_large", "main_xlarge", "title", "title_large", "title_xlarge"};
@@ -237,7 +276,7 @@ static void select_text_family(void) {
             s_family_fonts[i]->ascent > s_family_fonts[i]->height) valid = false;
     }
     if (!valid) {
-        for (int i = 0; i < 6; i++) { free(s_family_fonts[i]); s_family_fonts[i] = NULL; }
+        for (int i = 0; i < 6; i++) { s_family_fonts[i] = NULL; }
         printf("[-] Font family %d unavailable; keeping the theme font\n", id);
     }
 }
@@ -256,7 +295,6 @@ const char *theme_font_family_label(void) {
 }
 
 static void set_font(const font_aa_t **slot, const font_aa_t *classic, const cJSON *fonts, const char *role) {
-    if (*slot != classic) free((void *)*slot);
     *slot = classic;
     const cJSON *file = cJSON_GetObjectItem(fonts, role);
     if (!cJSON_IsString(file)) return;
@@ -277,7 +315,6 @@ static bool parse_colour(const char *s, uint16_t *out) {
 
 void theme_load(const char *name) {
     for (int i = 0; i < 3; i++) {
-        free(s_list_fonts[i]);
         s_list_fonts[i] = NULL;
     }
     const font_aa_t *main_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main_classic;

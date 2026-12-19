@@ -234,6 +234,7 @@ void execute_settings_action(int idx) {
             case 4:
                 pthread_mutex_lock(&g_render_mutex);
                 g_list_text_bold = !g_list_text_bold;
+                fb_prepare_text_weight();
                 pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;

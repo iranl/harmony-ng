@@ -81,7 +81,6 @@ static const glyph_aa_t *text_external_glyph(uint32_t cp, const font_aa_t **font
     if (!text_fonts_ready()) return &(*font)->glyphs['?' - 32];
     text_font_bank_t *bank = &text_regular_bank;
     if (g_list_text_bold) {
-        pthread_once(&text_bold_once, text_bold_load);
         if (text_bold_bank.valid) bank = &text_bold_bank;
     }
     unsigned h = (*font)->height;
