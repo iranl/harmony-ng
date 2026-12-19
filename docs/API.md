@@ -628,9 +628,9 @@ and sends a goodbye (TTL 0) on a clean stop.
 
 ### 1.12 Logitech protocol compatibility (port 8088, SSDP)
 With `legacy_enabled` on (capability flag `legacy`), `hub_daemon` speaks the stock Logitech Hub
-protocol on port 8088, as Home Assistant's core `harmony` integration (aioharmony 1.0.8) and other
-stock clients expect, and answers SSDP searches so the core integration discovers the Hub. Off by
-default. Port 8088 is never authenticated: the stock protocol has no authentication, so enable it
+protocol on port 8088, as Home Assistant's core `harmony` integration (aioharmony 1.0.8), Hubitat's
+community Harmony driver (docs/HUBITAT.md) and other stock clients expect, and answers SSDP
+searches so the core integration discovers the Hub. Off by default. Port 8088 is never authenticated: the stock protocol has no authentication, so enable it
 only on a trusted network. The daemon's own API on 8089 (sections 1 to 11) is unchanged; both
 integrations can be used at the same time.
 
@@ -662,10 +662,10 @@ integration is needed.
 
   | `cmd` | Reply `data` |
   | --- | --- |
-  | `vnd.logitech.harmony/vnd.logitech.harmony.engine?config` | the stock configuration object built from `devices.json` and `activities.json` on every request: `activity[]` (with the `-1` `PowerOff` entry last), `device[]` with `controlGroup[].function[].action` as a JSON-encoded string, `global.timeStampHash` `<inventory_version>;<activeRemoteId>`. Ids are the daemon's ids when numeric, else a stable CRC32-derived number (mapped back on `runactivity` and `holdAction`) |
+  | `vnd.logitech.harmony/vnd.logitech.harmony.engine?config` | the stock configuration object built from `devices.json` and `activities.json` on every request: `activity[]` (with the `-1` `PowerOff` entry last), `device[]` with `controlGroup[].function[].action` as a JSON-encoded string, `global.timeStampHash` `<inventory_version>;<activeRemoteId>`. Ids are the daemon's ids when numeric, else a stable CRC32-derived number (mapped back on `runactivity` and `holdAction`). A digit command `0` to `9` is the function `Number<digit>` with `label` and action `command` the digit, as on a stock Hub. Each activity but PowerOff has `roles`: `VolumeActivityRole` and `ChannelChangingActivityRole`, the numeric id of the device that gets its `VolumeUp` and `ChannelUp`: the device of the activity's `VolumeUp` (`ChannelUp`) device command binding in `remote_slot1_map.json` when that device has a command of that name, else the first of the activity's devices with one (never a `HomeAssistant` device); a role with no such device is left out. Hubitat's Harmony driver sends volume and channel keys to these devices (docs/HUBITAT.md) |
   | `...?getCurrentActivity` | `{"result":"<activity id>"}`, `"-1"` when idle |
   | `harmony.activityengine?runactivity` (`activityId`, `"-1"` = power off) | `{}` with `code` 200 at once (`500` "Unknown activity"), then the start sequence below. A request while a transition runs is acknowledged the same way and queued (REST 4.3); its frames follow when it starts |
-  | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error; `code` 403 for a command of a `HomeAssistant` device or an `ha` command of a Combined device (12.1), nothing sent. Same press, hold and release path as `send_command` on 8089 |
+  | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; `pressrelease`, what Hubitat's Harmony driver sends, is one tap: press and release; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error; `code` 403 for a command of a `HomeAssistant` device or an `ha` command of a Combined device (12.1), nothing sent. Same press, hold and release path as `send_command` on 8089 |
   | `harmony.engine?changeChannel` (`channel` digits) | `{}`; the digits go to the first device of the running activity with digit commands, 200 ms apart; `500` without one; `403` when a digit is an `ha` command of that device (a Combined device, 12.1), nothing sent |
   | `setup.sync?None` | `{}` |
   | `vnd.logitech.connect/vnd.logitech.statedigest?get` | the digest: `activityId`, `activityStatus` (0 idle, 1 starting, 2 running, 3 stopping), `configVersion` (changes when the inventory changes), `syncStatus` 0, `hubSwVersion`, `runningActivityList`, and the other stock fields |

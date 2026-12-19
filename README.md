@@ -350,6 +350,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── FIRST_INSTALL_REMOTE.md # First-time installation and setup guide for the remote
 │   ├── HARMONY_RF_PROTOCOL.md # Reverse-engineered CC2544 2.4GHz RF protocol
 │   ├── HOME_ASSISTANT.md   # Home Assistant: API, MQTT, MQTT discovery, Logitech protocol
+│   ├── HUBITAT.md          # Hubitat: the community Harmony driver over the Logitech protocol
 │   ├── ETHERNET_AND_NETWORK_SETUP.md # Hub Ethernet and network configuration guide
 │   ├── RNDIS_AND_NETWORK_SETUP.md # USB network (RNDIS) driver and setup guide
 │   ├── openapi.yaml        # OpenAPI 3.1 description of the HTTP API
@@ -525,6 +526,7 @@ Harmony-NG exposes an extensive local REST and WebSocket API running on port `80
 - **OpenAPI 3.1 Spec**: [`docs/openapi.yaml`](docs/openapi.yaml)
 - **HTTP & WebSocket API Specification**: [`docs/API.md`](docs/API.md)
 - **Home Assistant Integration Guide**: [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md)
+- **Hubitat Guide**: [`docs/HUBITAT.md`](docs/HUBITAT.md)
 - **Development builds over OTA (nightly, pull requests, branches)**: [`docs/DEV_BUILDS.md`](docs/DEV_BUILDS.md)
 - **Plugin Architecture & Developer Guide**: [`docs/PLUGINS.md`](docs/PLUGINS.md)
 - **Ethernet & Network Setup Guide**: [`docs/ETHERNET_AND_NETWORK_SETUP.md`](docs/ETHERNET_AND_NETWORK_SETUP.md)
