@@ -33,12 +33,14 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import ipaddress
 import os
 import pathlib
 import re
 import shutil  # noqa: F401  (install_core.setup_error looks the OpenSSH client up with it)
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -573,15 +575,73 @@ class Installer(ToolSteps):
                                                    "{status}); see its output.", status=rc))
         self.ui.step("deploy", "done", text("deploy.done", "Harmony-NG deployed"))
 
+    def _probe_moved_hub(self, candidate_ip: str, pinned_keys: list[str]) -> str | None:
+        """Verify candidate_ip matches the pinned SSH host key (strictly via a temporary
+        known_hosts file) and runs hub_daemon. Returns pidof output or None."""
+        host_col = ssh_hostkeys.entry_name(candidate_ip)
+        fd, tmp = tempfile.mkstemp(prefix=".hng_pin_")
+        pin_file = pathlib.Path(tmp)
+        try:
+            if os.name == "posix":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                for key in pinned_keys:
+                    f.write(f"{host_col} {key}\n")
+            cmd = [
+                "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR",
+                "-o", "StrictHostKeyChecking=yes", "-o", "HashKnownHosts=no",
+                "-o", f"UserKnownHostsFile={ssh_hostkeys.format_ssh_path(pin_file)}",
+                "-o", "CheckHostIP=no",
+            ]
+            if self.key:
+                cmd += ["-i", self.key]
+            try:
+                res = subprocess.run(cmd + [f"root@{candidate_ip}", "pidof hub_daemon"],
+                                     stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+            except (subprocess.TimeoutExpired, OSError):
+                return None
+            if res.returncode == 0 and res.stdout.strip():
+                return res.stdout.strip()
+            return None
+        finally:
+            try:
+                pin_file.unlink()
+            except OSError:
+                pass
+
+    def _relocate_after_deploy(self) -> str | None:
+        """When the Hub changes DHCP address after deploy_hub.py starts network_manager.sh,
+        rediscover it via mDNS and verify its pinned SSH host key strictly before updating self.ip."""
+        if not self.ip:
+            return None
+        pinned = _pinned_host_keys(self.ip)
+        if not pinned:
+            return None
+        for hub in self.find_hubs():
+            if hub.kind != hub_discovery.NG or not _same_private_slash24(self.ip, hub.address):
+                continue
+            moved_pid = self._probe_moved_hub(hub.address, pinned)
+            if moved_pid:
+                for key in pinned:
+                    ssh_hostkeys.record_host_key(hub.address, key)
+                self.ui.log("info", f"Hub moved from {self.ip} to {hub.address} after deployment.")
+                self.ip = hub.address
+                return moved_pid
+        return None
+
     def step_verify(self) -> None:
         self.ui.step("verify", "start", text("verify.checking", "Checking the services and the web UI"))
         res = self.ssh("pidof hub_daemon")
+        pid_out = res.stdout.strip()
         if res.returncode == 255:
-            raise StepFailed("verify_failed", text("error.verify_ssh", "SSH to {ip} failed: the services could not be "
-                                                   "checked.", ip=self.ip),
-                             text("hint.verify_ssh", "Wait for the Hub to come back, then open the web UI in a "
-                                  "browser."))
-        if not res.stdout.strip():
+            moved_pid = self._relocate_after_deploy()
+            if not moved_pid:
+                raise StepFailed("verify_failed", text("error.verify_ssh", "SSH to {ip} failed: the services could not be "
+                                                       "checked.", ip=self.ip),
+                                 text("hint.verify_ssh", "Wait for the Hub to come back, then open the web UI in a "
+                                      "browser."))
+            pid_out = moved_pid
+        if not pid_out:
             raise StepFailed("verify_failed", text("error.verify_daemon", "hub_daemon is not running."),
                              text("hint.verify_daemon", "Check /tmp/harmony-init.log on the Hub."))
         if not self.web_ui_answers():
@@ -590,6 +650,43 @@ class Installer(ToolSteps):
                              text("hint.verify_web", "Wait a minute and open it in a browser; check "
                                   "/tmp/harmony-init.log on the Hub."))
         self.ui.step("verify", "done", text("verify.done", "Services run and the web UI answers"))
+
+
+def _same_private_slash24(a: str, b: str) -> bool:
+    """True when a and b are distinct private non-loopback/link-local IPv4 addresses in the same /24."""
+    try:
+        ip_a = ipaddress.IPv4Address(a.strip())
+        ip_b = ipaddress.IPv4Address(b.strip())
+    except ipaddress.AddressValueError:
+        return False
+    for addr in (ip_a, ip_b):
+        if not addr.is_private or addr.is_loopback or addr.is_link_local:
+            return False
+    return ip_a != ip_b and ip_a.packed[:3] == ip_b.packed[:3]
+
+
+def _pinned_host_keys(host: str) -> list[str]:
+    """Extract unique '<type> <base64>' host keys pinned for host (or [host]:22) from its known_hosts file."""
+    path = ssh_hostkeys.known_hosts_file(host)
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    name = ssh_hostkeys.entry_name(host)
+    names = {name, f"[{name}]:22"}
+    keys: list[str] = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("@"):
+            continue
+        parts = stripped.split()
+        if len(parts) < 3:
+            continue
+        if any(pat.lower() in names or ssh_hostkeys._hashed_match(pat, name) for pat in parts[0].split(",")):
+            entry = f"{parts[1]} {parts[2]}"
+            if entry not in keys:
+                keys.append(entry)
+    return keys
 
 
 def install(ui: Ui, installer: Installer) -> int:
