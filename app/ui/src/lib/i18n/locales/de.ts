@@ -1525,7 +1525,7 @@ const de: Catalog = {
     sensitivity_high: 'Hoch',
     physical_nav: 'Navigation mit physischen Tasten',
     physical_nav_detail:
-      'Die Tasten navigieren durch den Bildschirm; der Startbildschirm ist eine Liste',
+      'Dimmer +/− bewegt, die obere Lampentaste wählt aus, die untere Steckdosentaste öffnet den nächsten Tab, die anderen zwei gehen zurück; das Steuerkreuz steuert weiter die Aktivität; der Startbildschirm ist eine Liste',
     power: 'Energie',
     gyro: 'Aufwecken bei Bewegung',
     gyro_detail: 'Aus spart Akku',
