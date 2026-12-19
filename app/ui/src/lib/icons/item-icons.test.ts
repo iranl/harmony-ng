@@ -1,7 +1,12 @@
 import appleLogo from '@phosphor-icons/core/assets/regular/apple-logo.svg?raw';
 import devices from '@phosphor-icons/core/assets/regular/devices.svg?raw';
+import fan from '@phosphor-icons/core/assets/regular/fan.svg?raw';
 import gameController from '@phosphor-icons/core/assets/regular/game-controller.svg?raw';
+import garage from '@phosphor-icons/core/assets/regular/garage.svg?raw';
 import lightbulb from '@phosphor-icons/core/assets/regular/lightbulb.svg?raw';
+import magicWand from '@phosphor-icons/core/assets/regular/magic-wand.svg?raw';
+import power from '@phosphor-icons/core/assets/regular/power.svg?raw';
+import speakerHifi from '@phosphor-icons/core/assets/regular/speaker-hifi.svg?raw';
 import television from '@phosphor-icons/core/assets/regular/television.svg?raw';
 import { describe, expect, it } from 'vitest';
 import { activityIconPaths, deviceIconPaths, ICON_KEYWORDS, iconKeyword } from './item-icons';
@@ -23,11 +28,27 @@ describe('iconKeyword', () => {
     ['Denon AVR', 'receiver'],
     ['light', 'light'],
     ['All off', 'power'],
+    ['Switch', 'switch'],
+    ['switch_small.png', 'switch'],
+    ['Nintendo Switch', 'switch'],
+    ['Switch 2', 'switch'],
+    ['Switch OLED', 'switch'],
+    ['Switch Lite', 'switch'],
+    ['Light Switch', 'light'],
   ])('reads %s as %s, as the remote does', (text, keyword) => {
     expect(iconKeyword(text)).toBe(keyword);
   });
 
-  it.each(['Apps', 'Upstairs', 'Kitchen', ''])('finds no keyword in "%s"', (text) => {
+  it.each([
+    'Apps',
+    'Upstairs',
+    'Kitchen',
+    '',
+    'HDMI Switch',
+    'Switchboard',
+    'KVM Switch',
+    'Shelly 1 Gen4 - Pedonale Switch Pedonale',
+  ])('finds no keyword in "%s"', (text) => {
     expect(iconKeyword(text)).toBeNull();
   });
 });
@@ -42,6 +63,35 @@ describe('deviceIconPaths', () => {
   it('draws from the name when no icon is stored, a generic device otherwise', () => {
     expect(deviceIconPaths({ name: 'Bedroom TV' })).toEqual(phosphorPaths(television));
     expect(deviceIconPaths({ icon: '', name: 'Kitchen' })).toEqual(phosphorPaths(devices));
+  });
+
+  const ha = (group: string, name = 'Zzz', icon?: string) =>
+    deviceIconPaths({ type: 'HomeAssistant', group, name, icon });
+
+  it.each([
+    ['light', lightbulb],
+    ['switch', power],
+    ['fan', fan],
+    ['media_player', speakerHifi],
+    ['cover', garage],
+    ['scene', magicWand],
+  ])('draws a Home Assistant device of group %s from its group', (group, svg) => {
+    expect(ha(group)).toEqual(phosphorPaths(svg));
+  });
+
+  it('draws a Home Assistant device from its group before its name', () => {
+    expect(ha('switch', 'Shelly 1 Gen4 - Pedonale Switch Pedonale')).toEqual(phosphorPaths(power));
+    expect(ha('scene', 'Scenes Living room')).toEqual(phosphorPaths(magicWand));
+    expect(ha('light', 'Living TV light')).toEqual(phosphorPaths(lightbulb));
+  });
+
+  it('keeps a stored icon, and the name rules for another group or device type', () => {
+    expect(ha('switch', 'Gate', 'tv')).toEqual(phosphorPaths(television));
+    expect(ha('climate', 'Living TV')).toEqual(phosphorPaths(television));
+    expect(ha('constructor', 'Kitchen')).toEqual(phosphorPaths(devices));
+    expect(deviceIconPaths({ type: 'IR', group: 'light', name: 'Living TV' })).toEqual(
+      phosphorPaths(television),
+    );
   });
 });
 
