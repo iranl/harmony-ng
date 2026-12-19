@@ -264,9 +264,11 @@ const nn: InstallerCatalog = {
     verify: {
       checking: 'Sjekkar tenestene og nettgrensesnittet',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
-      plugins: 'Oppdaterer {count} utvidingar for dette systemet',
+      plugins: 'Oppdaterer utvidingar for dette systemet: {count}',
       done_plugins:
         'Tenestene køyrer og nettgrensesnittet svarar. Oppdater desse utvidingane i Innstillingar, Utvidingar: {names}',
+      done_plugins_unchecked:
+        'Tenestene køyrer og nettgrensesnittet svarar. Utvidingane kunne ikkje kontrollerast: sjå i Innstillingar, Utvidingar.',
       remote_checking: 'Kontrollerer at grensesnittet på fjernkontrollen køyrer',
       remote_paired:
         'Grensesnittet på fjernkontrollen {version} køyrer; fjernkontrollen er para med ein Hub',

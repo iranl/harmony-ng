@@ -265,9 +265,11 @@ const fr: InstallerCatalog = {
     verify: {
       checking: 'Vérification des services et de l’interface web',
       done: 'Les services tournent et l’interface web répond',
-      plugins: 'Mise à jour de {count} plugins pour ce système',
+      plugins: 'Mise à jour des plugins pour ce système : {count}',
       done_plugins:
         'Les services tournent et l’interface web répond. Mettez à jour ces plugins dans Paramètres, Plugins : {names}',
+      done_plugins_unchecked:
+        'Les services tournent et l’interface web répond. Les plugins n’ont pas pu être vérifiés : regardez dans Paramètres, Plugins.',
       remote_checking: 'Vérification que l’interface de la télécommande tourne',
       remote_paired:
         'L’interface de la télécommande {version} tourne ; la télécommande est appairée avec un Hub',

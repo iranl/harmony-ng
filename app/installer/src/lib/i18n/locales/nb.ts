@@ -265,9 +265,11 @@ const nb: InstallerCatalog = {
     verify: {
       checking: 'Sjekker tjenestene og nettgrensesnittet',
       done: 'Tjenestene kjører og nettgrensesnittet svarer',
-      plugins: 'Oppdaterer {count} utvidelser for dette systemet',
+      plugins: 'Oppdaterer utvidelser for dette systemet: {count}',
       done_plugins:
         'Tjenestene kjører og nettgrensesnittet svarer. Oppdater disse utvidelsene i Innstillinger, Utvidelser: {names}',
+      done_plugins_unchecked:
+        'Tjenestene kjører og nettgrensesnittet svarer. Utvidelsene kunne ikke kontrolleres: se i Innstillinger, Utvidelser.',
       remote_checking: 'Kontrollerer at grensesnittet på fjernkontrollen kjører',
       remote_paired:
         'Grensesnittet på fjernkontrollen {version} kjører; fjernkontrollen er paret med en Hub',

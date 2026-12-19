@@ -22,6 +22,7 @@ python3 "$SCRIPT_DIR/test_python_minimum.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_restart.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_ssh_guard.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_space.py"
+python3 "$SCRIPT_DIR/test_deploy_hub_icons_version.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stock_import.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_stage_remote_ota.py"
 # build/deploy_hub.py: the files of the removed recovery access point go from older Hubs

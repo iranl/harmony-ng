@@ -267,9 +267,11 @@ const de: InstallerCatalog = {
     verify: {
       checking: 'Dienste und Weboberfläche werden geprüft',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
-      plugins: '{count} Plugins werden für dieses System aktualisiert',
+      plugins: 'Plugins werden für dieses System aktualisiert: {count}',
       done_plugins:
         'Die Dienste laufen und die Weboberfläche antwortet. Aktualisieren Sie diese Plugins unter Einstellungen, Plugins: {names}',
+      done_plugins_unchecked:
+        'Die Dienste laufen und die Weboberfläche antwortet. Die Plugins konnten nicht geprüft werden: sehen Sie unter Einstellungen, Plugins nach.',
       remote_checking: 'Es wird geprüft, ob die Oberfläche der Fernbedienung läuft',
       remote_paired:
         'Die Oberfläche der Fernbedienung {version} läuft; die Fernbedienung ist mit einem Hub gekoppelt',
