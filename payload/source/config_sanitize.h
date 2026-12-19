@@ -19,6 +19,11 @@ extern "C" {
 #define POWER_ON_DELAY_MAX_MS 120000
 #define STEP_DELAY_MAX_MS 120000
 
+/* Ordered source menu, or a list of discrete input command names. */
+int input_profile_valid(const cJSON *profile);
+int input_index(const cJSON *inputs, const char *name);
+int input_targets_valid(const cJSON *targets);
+
 /* A device's "pressMinRepeats" (the frames an infrared press sends after the first, as the
  * Logitech account's PressMinRepeats): 0..PRESS_MIN_REPEATS_MAX, a larger number is lowered.
  * Returns 1 with the value in *out for a number or a numeric text, 0 for "not set" (null, "",

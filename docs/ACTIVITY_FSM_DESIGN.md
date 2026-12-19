@@ -225,7 +225,7 @@ every entry names a Hub device:
 | `device` | Hub device id | all |
 | `available` | bool: the reporter can see the device | machine, UIs |
 | `power` | `on`, `off`, `unknown` | machine, UIs |
-| `input` | one of the device's input names (5), or null; another name is dropped (the entry is applied with input null, the answer says so) | machine, UIs |
+| `input` | one of the device's `inputs` names (3.2; order is menu order, `command` optional when `inputSwitching` is set), or null; another name is dropped (the entry is applied with input null, the answer says so) | machine, UIs |
 | `volume`, `muted`, `playing`, `app` | 0..1, bool, `playing`/`paused`/`idle`, string; each may be null | UIs only |
 | `level` | 0..1: brightness, position or speed; may be null | UIs only |
 | `session`, `seq` | reporter start id, counter per report | ordering |
@@ -289,6 +289,11 @@ command event (section 9) with the reason, so automations that follow a button o
 either way.
 
 After a step, the same state is the `verified` criterion of section 4.
+
+When an activity selects a device's input via `inputTargets` (API.md 4.6a), an entry of `inputs`
+with a `command` is sent directly, while an entry without one is reached through `inputSwitching`
+starting from the reported `input` (5.1) when available and falling back to the Hub's RAM
+estimate otherwise.
 
 ### 5.4 What the plugin protocol needs
 

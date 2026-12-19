@@ -469,6 +469,14 @@ orch_state_t orch_get_state(void) {
 
 static void cancel_locked(void);
 
+int orch_input_position(const char *id, const char *set, char current[64]) {
+    queue_lock();
+    int status = set && (g_queue_len || orch_is_sending()) ? 409 :
+                 config_sync_input(id, set, current) ? 200 : 400;
+    queue_unlock();
+    return status;
+}
+
 void orch_cancel(void) {
     queue_lock();
     cancel_locked();
@@ -746,7 +754,7 @@ static int execute_step(const orch_step_t *step) {
         if (step->device_id[0] && (step->command_id[0] || step->command_name[0]) && step->hold_ms > 0) {
             rc = hold_press(step); /* hold_service() releases it */
         } else if (step->device_id[0] && (step->command_id[0] || step->command_name[0])) {
-            rc = hw_device_command_send_ref(step->device_id, 0,
+            rc = hw_device_command_send_ref(step->device_id, step->input_revision ? 1 : 0,
                                             step->command_id[0] ? step->command_id : NULL,
                                             step->command_name[0] ? step->command_name : NULL,
                                             step->transport[0] ? step->transport : NULL,
@@ -756,9 +764,9 @@ static int execute_step(const orch_step_t *step) {
              * of that name without a code: its name is the code); never a refused Home
              * Assistant command, nor any command of a HomeAssistant device (an unknown one too)
              * or a Combined device's "ha" command whose target is gone (12.4: those never go
-             * out as infrared) */
+             * out as infrared), nor a generated input step */
             int sent_rc = rc;
-            if (rc != 0 && (hw_send_result_http(rc, NULL) == 0 || rc == HW_ERR_NO_CODE) &&
+            if (rc != 0 && !step->input_revision && (hw_send_result_http(rc, NULL) == 0 || rc == HW_ERR_NO_CODE) &&
                 (strncmp(step->command_name, "0000 ", 5) == 0 ||
                  step->command_name[0] == 'F' || step->command_name[0] == 'f') &&
                 !hw_device_command_never_ir(step->device_id, 0,
@@ -967,7 +975,21 @@ static int orch_tick_locked(void) {
             ORCH_LOG("Orch step %zu/%zu: %s (type=%d, delay=%ums)",
                    g_current_step + 1, g_queue_len, step->description, step->type, step->delay_ms);
         }
-        int step_rc = execute_step(step);
+        /* A partial menu operation (including cancel) has no known destination.
+         * A rejected arrow must never be followed by a blind OK press. */
+        int step_rc;
+        if (step->type == STEP_ACT_INPUT_UNAVAILABLE) {
+            step_rc = -1;
+        } else if (step->input_revision && !g_dry_run) {
+            step_rc = config_input_position(step->device_id, step->input_revision, -1) &&
+                      !hw_device_command_transport_off_ref(step->device_id, 1, NULL, step->command_name, NULL, NULL)
+                      ? execute_step(step) : -1;
+            if (!step_rc && step->input_end &&
+                !config_input_position(step->device_id, step->input_revision, step->input_end - 1))
+                step_rc = -1;
+        } else {
+            step_rc = execute_step(step);
+        }
         if (step_rc != 0) g_failed_steps++;
         /* a power command of a device-power job could not be sent: its device is not counted as
          * powered (a retry is not answered "running", a switch sends its power on). Only a power
@@ -998,6 +1020,11 @@ static int orch_tick_locked(void) {
         /* the job's own warm-up begins: its device is ready when the warm-up ends (the commands
          * before it may have taken longer than their gaps) */
         if (g_device_job[0] && g_current_step == g_job_warm_idx) warm_set(g_device_job, 1, get_now_ms() + g_job_warm_ms);
+        if (step_rc && step->input_revision) {
+            while (!g_queue[g_current_step].input_end && g_current_step + 1 < g_queue_len &&
+                   g_queue[g_current_step + 1].input_revision == step->input_revision)
+                g_current_step++;
+        }
         g_current_step++;
         /* a device-power job whose commands are out and whose warm-up has begun: an activity
          * switch queued behind it starts now and takes over the warm-up (design 0.8: a new
@@ -1139,7 +1166,9 @@ static cJSON *step_json(const orch_step_t *step, int switched) {
     if (step->device_id[0]) cJSON_AddStringToObject(st, "deviceId", step->device_id);
     if (step->command_name[0]) cJSON_AddStringToObject(st, "command", step->command_name);
     /* a combined device's command whose transport is off its list: the run skips it */
-    if (step_transport_off(step))
+    if (step->type == STEP_ACT_INPUT_UNAVAILABLE)
+        cJSON_AddStringToObject(st, "notSent", step->description);
+    else if (step_transport_off(step))
         cJSON_AddStringToObject(st, "notSent", "transport off");
     else if (step_ha_unconnected(step))
         cJSON_AddStringToObject(st, "notSent", HW_ERR_HA_NO_BRIDGE_TEXT);

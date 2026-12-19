@@ -22,7 +22,8 @@ typedef enum {
     STEP_ACT_DEVICE_CMD,
     STEP_ACT_BTHID,
     STEP_ACT_SWITCHED,
-    STEP_ACT_STOP_SWITCHED
+    STEP_ACT_STOP_SWITCHED,
+    STEP_ACT_INPUT_UNAVAILABLE
 } step_action_type_t;
 
 /* Who asked for a device-power job (3.13), for its Home Assistant steps (12.1, 12.4): a job is a
@@ -50,6 +51,8 @@ typedef struct {
     uint32_t delay_ms;
     uint32_t hold_ms; /* STEP_ACT_DEVICE_CMD: the key is held this long (0 = a tap), then the delay */
     char description[128];
+    unsigned input_revision; /* generated input commands only */
+    int input_end;           /* final command carries the one-based destination */
     uint8_t repair;   /* a Help step (4.11): a Home Assistant command goes out with origin repair */
     /* a device-power job's step (3.13) that is a power command of the job's direction: by name,
      * and for a HomeAssistant device by its class (cmd_is_power() in orchestrator_queue.c) */
@@ -122,6 +125,9 @@ void orch_set_progress_callback(orch_progress_cb cb, void *user_data);
 int orch_is_busy(void);
 /* Steps of the last switch or Help still to send, including background steps */
 int orch_is_sending(void);
+
+/* No command sent. Returns an HTTP status. NULL reads the estimate, "" forgets it. */
+int orch_input_position(const char *id, const char *set, char current[64]);
 
 /* Current activity ID string ("-1" = PowerOff): a per-thread copy, valid until the same
  * thread calls again */

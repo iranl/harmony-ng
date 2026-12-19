@@ -15,6 +15,8 @@ int g_dry_run = 0;
 int g_log_level = 1;
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
+int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 0; }
+int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 0; }
 /* the sending flag of the last state event, -1 before one */
 static int s_ev_sending = -1, s_ev_count = 0;
 void hub_events_emit(hub_event_type_t type, cJSON *payload) {
