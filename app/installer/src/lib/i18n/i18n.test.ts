@@ -12,6 +12,15 @@ describe('ti', () => {
     expect(ti('start.python')).toBe('Python {version} on this computer');
   });
 
+  it('supports Hebrew from the shared picker and keeps placeholders', async () => {
+    await setLocale('he');
+    expect(ti('start.title')).toBe('מה ברצונך להתקין?');
+    expect(ti('start.python', { version: '3.13' })).toBe('Python 3.13 במחשב הזה');
+    expect(document.documentElement.dir).toBe('rtl');
+    await setLocale('en');
+    expect(document.documentElement.dir).toBe('ltr');
+  });
+
   it('follows the language the web app shows', async () => {
     await setLocale('fr');
     expect(ti('start.title')).toBe('Que voulez-vous installer ?');
