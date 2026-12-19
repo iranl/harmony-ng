@@ -210,6 +210,7 @@ class FakeHub:
         self.pull_fails: set = set()     # plugin ids POST /api/plugins/pull fails for
         self.pull_late: set = set()      # plugin ids whose pull outlasts wget, then finishes on the Hub
         self.list_fails = False          # GET /api/plugins does not answer
+        self.list_fails_after_pull = False  # it answers until the first pull, then no more
         self.pulled: list = []           # (id, ssh timeout) of each pull
 
     def harmony_ng_on_usb(self, key: bool, usb_network: bool = True, wifi_ip: str = "") -> None:
@@ -297,6 +298,7 @@ class FakeInstaller(ih.Installer):
         if command.startswith("wget ") and command.endswith(f" {ih.PLUGIN_API}/pull"):
             pid = json.loads(re.search(r"--post-data '([^']*)'", command).group(1))["id"]
             h.pulled.append((pid, timeout))
+            h.list_fails = h.list_fails or h.list_fails_after_pull
             if pid not in h.pull_fails:
                 for p in h.plugins:
                     if p["id"] == pid:
@@ -733,6 +735,17 @@ class Failures(Base):
         self.run_json(answers=USB_ANSWERS)
         self.assertEqual(self.result["status"], "ok")
         self.assertEqual(self.hub.pulled, [])
+        done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
+                and e.get("status") == "done"][-1]
+        self.assertEqual(done["key"], "verify.done_plugins_unchecked")
+
+    def test_plugin_list_unreadable_after_the_pulls_says_unchecked(self):
+        """Every pull answered, but the list after them is not read: not "done" (self-review of #838)"""
+        self.hub.plugins = [{"id": "webos", "name": "LG webOS", "compatible": False}]
+        self.hub.list_fails_after_pull = True
+        self.run_json(answers=USB_ANSWERS)
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual([pid for pid, _ in self.hub.pulled], ["webos"])
         done = [e for e in self.events if e.get("type") == "step" and e.get("id") == "verify"
                 and e.get("status") == "done"][-1]
         self.assertEqual(done["key"], "verify.done_plugins_unchecked")

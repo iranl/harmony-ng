@@ -34,10 +34,10 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
-import shlex
 import os
 import pathlib
 import re
+import shlex
 import shutil  # noqa: F401  (install_core.setup_error looks the OpenSSH client up with it)
 import subprocess
 import sys
@@ -633,7 +633,6 @@ class Installer(ToolSteps):
             return []
         self.ui.step("verify", "progress", text("verify.plugins", "Updating plugins for this system: {count}",
                                                 count=len(stale)))
-        failed = set()
         for plugin in stale:
             body = shlex.quote(json.dumps({"id": plugin["id"]}))
             # The Hub answers when the whole pull is done: the catalog (up to 20 s a repository), the
@@ -641,12 +640,10 @@ class Installer(ToolSteps):
             res = self.ssh(f"wget -q -T {PLUGIN_PULL_WAIT} -O - --header 'Content-Type: application/json' "
                            f"--post-data {body} {PLUGIN_API}/pull", timeout=PLUGIN_PULL_WAIT + 30)
             if res.returncode != 0:
-                failed.add(plugin["id"])
                 self.ui.debug(self.REPLY_SOURCE, f"{plugin['id']}: the pull did not answer success")
         after = self.installed_plugins()
         if after is None:
-            names = {p["id"]: p for p in stale}
-            return [str(names[i].get("name") or i) for i in names if i in failed]
+            return None   # every wget may say yes and a plugin still not start: only the list tells
         ids = {p["id"] for p in stale}
         return [str(p.get("name") or p["id"]) for p in after
                 if p.get("id") in ids and p.get("compatible") is False]
