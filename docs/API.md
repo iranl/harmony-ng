@@ -124,7 +124,8 @@ use it to decide whether an install or update fits.
     (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `update_state` (the update fields of
     the hub object, their push 10.13d and the `update_status` action 10.6a), `sleep_timer`
     (`/api/sleep-timer` 4.4a, the snapshot's `sleep_timer` 10.14, its push 10.13e, MQTT
-    `<base>/sleep_timer`), `device_state` (the device state of section 13: `GET
+    `<base>/sleep_timer`; the `get_sleep_timer` and `sleep_timer` actions 10.6e, which an older
+    firmware answers `400` "unknown action"), `device_state` (the device state of section 13: `GET
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
@@ -1873,6 +1874,8 @@ its activity, or with another activity queued, powers nothing off.
   while a timer runs.
 - Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
   `<base>/sleep_timer/set` (8.1) starts or cancels it.
+- WebSocket and MQTT command channel: `get_sleep_timer` is `GET`, `sleep_timer` is `POST` with the
+  same fields, codes and roles (10.6e, 8.1).
 
 ### 4.4b Power One Device
 #### `POST /api/device-power`
@@ -3824,6 +3827,7 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b),
 `device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer),
 `device_power` (`device`, `power`, `dry_run`; 4.4b, 10.6d),
+`get_sleep_timer` and `sleep_timer` (`minutes`, `activity`; 4.4a, 10.6e; the reply carries the timer's state),
 `activity_key` (`slot`, `button`, `cmdAction`, 10.7f) and `favorite` (`slot`, `label`, 10.7g; both
 replies carry the key's fields and `reason`).
 
@@ -4400,6 +4404,28 @@ refused with `403` (4.4b, 12.4).
 {"type": "ack", "action": "device_power", "ok": false, "msgId": 72, "code": 409,
  "error": "Busy: device 1 is being powered", "busy": "device_power", "busyId": "1"}
 ```
+
+#### 10.6e Sleep Timer
+`get_sleep_timer` is `GET /api/sleep-timer` and `sleep_timer` is `POST /api/sleep-timer` (4.4a):
+`minutes` 1 to 240 starts the timer for the running activity or replaces the deadline of the one
+that runs, `0` cancels it; `minutes` is a whole number or a string holding one. An optional
+`activity` makes the start `409` unless the Hub is in, or going to, that activity. Open to a
+`user` token, as the REST route.
+```json
+{"action": "get_sleep_timer", "msgId": 91}
+{"action": "sleep_timer", "minutes": 30, "msgId": 92}
+{"action": "sleep_timer", "minutes": 0, "msgId": 93}
+```
+**Response**: an `ack` with the timer's state after the request, the fields of the REST reply:
+```json
+{"type": "ack", "action": "sleep_timer", "ok": true, "msgId": 92, "active": true, "activity": "1",
+ "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
+{"type": "ack", "action": "sleep_timer", "ok": true, "msgId": 93, "active": false, "activity": null,
+ "minutes": null, "endsAt": null, "remainingS": null}
+{"type": "ack", "action": "sleep_timer", "ok": false, "msgId": 94, "code": 409, "error": "no activity running"}
+```
+`400` when `minutes` is missing, not a whole number or outside 0..240; `409` as in 4.4a. A change
+is also pushed as the `sleep_timer` event (10.13e), to every client.
 
 #### 10.7 Bluetooth HID Key Simulation
 ```json
@@ -4984,8 +5010,9 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
+  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `DELETE` | `/api/sleep-timer` (4.4a) |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
   `user` may send the WebSocket `bt_key` and `bt_text` actions.
@@ -4996,7 +5023,8 @@ With authentication on, each request is checked before its route runs:
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `device_power`
   (`/api/device-power`), `bt_key`, `bt_text`, `bt_mouse`, `ir_raw`, `activity_key`
-  (`/api/activity-key`), `favorite` (`/api/favorite`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
+  (`/api/activity-key`), `favorite` (`/api/favorite`), and `get_sleep_timer` and `sleep_timer`
+  (`GET` and `POST /api/sleep-timer`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
   `activity_help`, `activity_help_answer` and `device_state` (13.4, twin `POST /api/device-state`,
   which is admin only like every route not in the `POST` row) are admin only, and so is
   `update_status`, whose twin `GET /api/update-status` is not in the `GET` row.
