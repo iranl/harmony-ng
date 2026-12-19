@@ -1824,5 +1824,46 @@ class WebUi(Case):
             self.assertFalse(inst.web_ui_answers(), "nothing listening")
 
 
+class VerifyRelocation(unittest.TestCase):
+    def test_same_private_slash24(self):
+        self.assertTrue(ih._same_private_slash24("192.168.1.127", "192.168.1.128"))
+        for a, b in (
+            ("192.168.1.127", "192.168.1.127"),
+            ("192.168.1.127", "192.168.2.128"),
+            ("127.0.0.1", "127.0.0.2"),
+            ("169.254.1.1", "169.254.1.2"),
+            ("8.8.8.8", "8.8.8.9"),
+            ("bad", "192.168.1.128"),
+        ):
+            self.assertFalse(ih._same_private_slash24(a, b), (a, b))
+
+    def test_step_verify_relocates_with_strict_pinned_key(self):
+        out = EventSink([])
+        inst = ih.Installer(ih.Ui(True, out=out, err=io.StringIO()), ih.parse_args(["--hub-ip", "192.168.1.127"]))
+        found = [ih.hub_discovery.FoundHub(ih.hub_discovery.NG, "192.168.1.128", "Pro 2400", "4.1.2")]
+        with mock.patch.object(inst, "ssh", return_value=mock.Mock(returncode=255, stdout="")), \
+             mock.patch.object(ih, "_pinned_host_keys", return_value=["ssh-ed25519 AAAA1"]), \
+             mock.patch.object(inst, "find_hubs", return_value=found), \
+             mock.patch.object(ih.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="1234\n")) as run_mock, \
+             mock.patch.object(ih.ssh_hostkeys, "record_host_key") as rec_mock, \
+             mock.patch.object(inst, "web_ui_answers", return_value=True):
+            inst.step_verify()
+        self.assertEqual(inst.ip, "192.168.1.128")
+        cmd = run_mock.call_args[0][0]
+        self.assertIn("StrictHostKeyChecking=yes", cmd)
+        self.assertNotIn("StrictHostKeyChecking=no", cmd)
+        rec_mock.assert_called_once_with("192.168.1.128", "ssh-ed25519 AAAA1")
+
+    def test_step_verify_fails_when_no_pinned_candidate_matches(self):
+        out = EventSink([])
+        inst = ih.Installer(ih.Ui(True, out=out, err=io.StringIO()), ih.parse_args(["--hub-ip", "192.168.1.127"]))
+        with mock.patch.object(inst, "ssh", return_value=mock.Mock(returncode=255, stdout="")), \
+             mock.patch.object(ih, "_pinned_host_keys", return_value=["ssh-ed25519 AAAA1"]), \
+             mock.patch.object(inst, "find_hubs", return_value=[]):
+            with self.assertRaises(ih.StepFailed) as ctx:
+                inst.step_verify()
+        self.assertEqual(ctx.exception.code, "verify_failed")
+
+
 if __name__ == "__main__":
     unittest.main()
