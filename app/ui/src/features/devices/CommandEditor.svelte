@@ -46,6 +46,7 @@
     nameTaken,
     sendsByCode,
   } from './devices';
+  import { effectiveHoldBehavior } from './hold-behavior';
   import {
     btScriptErrorMessage,
     btScriptOfCode,
@@ -329,6 +330,10 @@
     />
   {/if}
   {#if transport !== 'ha'}
+    {@const resolved = effectiveHoldBehavior(
+      device,
+      command ? { ...command, commandClass: form.commandClass } : null,
+    )}
     <div>
       <SectionLabel label={t('commands.hold_class_label')} level={3} />
       <RadioGroup
@@ -336,6 +341,19 @@
         options={holdClassOptions()}
         bind:value={form.commandClass}
       />
+      {#if resolved}
+        <p class="note">
+          {t(
+            resolved.mode === 'auto'
+              ? resolved.repeats
+                ? 'hold_ui.auto_repeats'
+                : 'hold_ui.auto_once'
+              : resolved.repeats
+                ? 'hold_ui.explicit_repeats'
+                : 'hold_ui.explicit_once',
+          )}
+        </p>
+      {/if}
     </div>
   {/if}
   {#if irAlt}
