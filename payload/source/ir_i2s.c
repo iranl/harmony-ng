@@ -344,6 +344,9 @@ struct ir_i2s_tx {
     uint32_t cur_clk;
     int clk_valid;
     int queued;
+    struct timespec start_ts;
+    uint32_t last_air_us;
+    size_t last_len;
 };
 
 /* Set while a stalled receive session is being closed in the background (see the receive
@@ -462,6 +465,12 @@ int ir_i2s_tx_drain(ir_i2s_tx_t *tx) {
         rc = -errno;
         break;
     }
+    struct timespec end_ts;
+    clock_gettime(CLOCK_MONOTONIC, &end_ts);
+    long drain_ms = (end_ts.tv_sec - tx->start_ts.tv_sec) * 1000L +
+                    (end_ts.tv_nsec - tx->start_ts.tv_nsec) / 1000000L;
+    fprintf(stderr, "[IR-DBG] tx_drain: len=%zu air_us=%u drain_ms=%ld rc=%d\n",
+            tx->last_len, tx->last_air_us, drain_ms, rc);
     tx->queued = 0;
     return rc;
 }
@@ -519,6 +528,25 @@ int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
     /* START's low word is a flag, not a length: 0 plays what was written once, anything else
      * makes ath_i2s play it again and again from where the last drain left off until the next
      * drain (the stock hal's held-key mode). */
+    {
+        char hex[49];
+        size_t n = p->bs.len < 16 ? p->bs.len : 16;
+        size_t pos = 0;
+        for (size_t i = 0; i < n; i++) pos += (size_t)snprintf(hex + pos, sizeof(hex) - pos, "%02x ", p->bs.buf[i]);
+        if (pos > 0) hex[pos - 1] = '\0'; else hex[0] = '\0';
+        fprintf(stderr, "[IR-DBG] tx_queue: clk=0x%08x port=0x%02x sel=0x%02x len=%zu descs=%zu air_us=%u first16=[%s]\n",
+                p->stereo_clk, tx->port_mask, sel, p->bs.len, (p->bs.len + 767) / 768,
+                ir_i2s_part_air_us(p), hex);
+        FILE *df = fopen("/tmp/ir_last_tx.bin", "wb");
+        if (df) {
+            size_t cap = p->bs.len < 65536 ? p->bs.len : 65536;
+            fwrite(p->bs.buf, 1, cap, df);
+            fclose(df);
+        }
+    }
+    clock_gettime(CLOCK_MONOTONIC, &tx->start_ts);
+    tx->last_air_us = ir_i2s_part_air_us(p);
+    tx->last_len = p->bs.len;
     int start_arg = (int)((sel & 0xffff) << 16);
     if (ioctl(fd, I2S_START, start_arg) < 0) {
         close(fd);

@@ -373,8 +373,7 @@ int main(void) {
     assert(hi2s_release(&ino, &tx2) == 0);
 
     /* Concurrent RX and TX: MBOX_INT_ENABLE preserves both bits under irq_lock in both directions;
-     * multi-descriptor write sets DESC_OWN on every chunk and DESC_EOM only on the last;
-     * first I2S_START writes DMA_START, second writes DMA_RESUME;
+     * multi-descriptor write sets DESC_OWN|DESC_EOM; first I2S_START writes DMA_START, second writes DMA_RESUME;
      * I2S_DRAIN propagates timeout (-ETIMEDOUT) and signal (-ERESTARTSYS). */
     struct file rx3 = { .f_mode = FMODE_READ, .private_data = reg_misc };
     struct file tx3 = { .f_mode = FMODE_WRITE, .private_data = reg_misc };
@@ -391,8 +390,8 @@ int main(void) {
     g_s->rx.desc[g_s->rx.head].ctrl &= ~DESC_OWN;
     assert(hi2s_read(&rx3, (char *)rx_buf, sizeof(rx_buf), NULL) == BUF_SIZE);
     assert((readl(g_s->mbox + MBOX_INT_ENABLE) & (INT_TX | INT_RX)) == (INT_TX | INT_RX));
-    assert((g_s->tx.desc[head0].ctrl & (DESC_OWN | DESC_EOM)) == DESC_OWN);
-    assert((g_s->tx.desc[(head0 + 1) % g_s->tx.n].ctrl & (DESC_OWN | DESC_EOM)) == DESC_OWN);
+    assert((g_s->tx.desc[head0].ctrl & (DESC_OWN | DESC_EOM)) == (DESC_OWN | DESC_EOM));
+    assert((g_s->tx.desc[(head0 + 1) % g_s->tx.n].ctrl & (DESC_OWN | DESC_EOM)) == (DESC_OWN | DESC_EOM));
     assert((g_s->tx.desc[(head0 + 2) % g_s->tx.n].ctrl & (DESC_OWN | DESC_EOM)) == (DESC_OWN | DESC_EOM));
 
     last_tx_ctrl = 0;

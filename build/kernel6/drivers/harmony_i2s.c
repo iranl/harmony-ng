@@ -96,6 +96,7 @@ struct hi2s {
 	wait_queue_head_t rx_wait;
 	struct ring tx;
 	struct ring rx;
+	u32 tx_irqs;
 	struct miscdevice misc;
 };
 
@@ -160,6 +161,7 @@ static irqreturn_t hi2s_irq(int irq, void *data)
 
 	writel(st, s->mbox + MBOX_INT_STATUS);
 	if (st & INT_TX) {
+		s->tx_irqs++;
 		wake_up_interruptible(&s->tx_wait);
 		if (s->tx.open && s->tx.started && !tx_idle(s))
 			writel(DMA_RESUME, s->mbox + MBOX_TX_CTRL);
@@ -264,7 +266,7 @@ static ssize_t hi2s_write(struct file *f, const char __user *ubuf, size_t len, l
 		if (copy_from_user(r->buf + r->head * BUF_SIZE, ubuf + done, n))
 			return done ? done : -EFAULT;
 		wmb();
-		WRITE_ONCE(d->ctrl, n | (BUF_SIZE << 12) | ((done + n >= len) ? DESC_EOM : 0) | DESC_OWN);
+		WRITE_ONCE(d->ctrl, n | (BUF_SIZE << 12) | DESC_EOM | DESC_OWN);
 		r->head = (r->head + 1) % r->n;
 		done += n;
 	}
@@ -378,12 +380,24 @@ static long hi2s_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 			mutex_unlock(&s->lock);
 			return 0;
 		}
+		WRITE_ONCE(s->tx_irqs, 0);
 		if (!s->tx.started) {
 			writel(s->tx.desc_dma, s->mbox + MBOX_TX_DESC);
 			writel(DMA_START, s->mbox + MBOX_TX_CTRL);
 			s->tx.started = true;
 		} else {
 			writel(DMA_RESUME, s->mbox + MBOX_TX_CTRL);
+		}
+		{
+			int owned = 0;
+			u32 cfg = readl(s->stereo + ST_CONFIG);
+			u32 div = readl(s->stereo + ST_CLK_DIV);
+			u32 pol = readl(s->mbox + MBOX_DMA_POLICY);
+			for (i = 0; i < s->tx.n; i++)
+				if (READ_ONCE(s->tx.desc[i].ctrl) & DESC_OWN)
+					owned++;
+			dev_info(s->dev, "IR-DBG start: arg=0x%lx cfg=0x%08x clk=0x%08x pol=%u head=%d owned=%d\n",
+				 arg, cfg, div, pol, s->tx.head, owned);
 		}
 		mutex_unlock(&s->lock);
 		return 0;
@@ -393,6 +407,8 @@ static long hi2s_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		if (!s->tx.open)
 			return 0;
 		ret = wait_event_interruptible_timeout(s->tx_wait, tx_idle(s), 10 * HZ);
+		dev_info(s->dev, "IR-DBG drain: ret=%ld tx_irqs=%u idle=%d head=%d\n",
+			 ret, READ_ONCE(s->tx_irqs), tx_idle(s), s->tx.head);
 		return ret > 0 ? 0 : (ret == 0 ? -ETIMEDOUT : ret);
 	}
 	}
