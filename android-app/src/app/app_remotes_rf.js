@@ -726,7 +726,7 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     const clean = (v) => String(v || '').replace(/^v/, '').trim();
     const tv = clean(target);
     if (!tv) return '';
-    const url = `https://github.com/iranl/harmony-ng/releases/tag/v${tv}`;
+    const url = `https://github.com/Harmony-NG/harmony-ng/releases/tag/v${tv}`;
     const rel = this.onlineRelease;
     // the page is always the project's release: release.json is not signed
     if (!/^\d+(\.\d+)*$/.test(tv)) return '';

@@ -447,7 +447,7 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
 
 
 def release_url(version: str) -> str:
-    repo = os.environ.get("GITHUB_REPOSITORY", "iranl/harmony-ng")
+    repo = os.environ.get("GITHUB_REPOSITORY", "Harmony-NG/harmony-ng")
     return f"https://github.com/{repo}/releases/tag/v{version}"
 
 
@@ -753,7 +753,7 @@ def main():
     parser = argparse.ArgumentParser(description="Package and deploy Harmony OTA assets")
     parser.add_argument("--version", "-v", help="Release version (default: from VERSION file)")
     parser.add_argument("--push", "-p", action="store_true", help="Push to git remote OTA branch")
-    parser.add_argument("--remote", "-r", default="", help="Remote git URL (e.g. git@github.com:iranl/harmony-ng.git)")
+    parser.add_argument("--remote", "-r", default="", help="Remote git URL (e.g. git@github.com:Harmony-NG/harmony-ng.git)")
     parser.add_argument("--branch", "-b", default="",
                         help="Target branch (default: ota4 for v4 and later, ota for v3; ota-beta with --channel beta; "
                              "a v4-time64 build: ota4-time64, ota-beta-time64)")

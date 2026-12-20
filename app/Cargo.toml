@@ -14,7 +14,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MIT"
-repository = "https://github.com/iranl/harmony-ng"
+repository = "https://github.com/Harmony-NG/harmony-ng"
 
 [workspace.dependencies]
 hng-core = { path = "core" }

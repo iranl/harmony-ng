@@ -111,8 +111,8 @@ class ReleaseBundles(unittest.TestCase):
     def test_pinned_links_name_files_of_the_release(self):
         # a page opens at blob/ or tree/, an image shows only from raw.githubusercontent.com
         commit = packaged_commit()
-        page = re.compile(rf"https://github\.com/iranl/harmony-ng/(?:blob|tree)/{commit}/([^)\s\"'#]+)")
-        image = re.compile(rf"https://raw\.githubusercontent\.com/iranl/harmony-ng/{commit}/([^)\s\"'#]+)")
+        page = re.compile(rf"https://github\.com/Harmony-NG/harmony-ng/(?:blob|tree)/{commit}/([^)\s\"'#]+)")
+        image = re.compile(rf"https://raw\.githubusercontent\.com/Harmony-NG/harmony-ng/{commit}/([^)\s\"'#]+)")
         for kind, top in self.bundle.items():
             readme = (top / "README.md").read_text(encoding="utf-8")
             self.assertIn("docs/API.md", page.findall(readme))
@@ -150,7 +150,7 @@ class ReleaseBundles(unittest.TestCase):
             with mock.patch.object(sys, "argv", ["pin_bundle_docs.py", "--ref", "c0ffee", tmp]):
                 self.assertEqual(pin_bundle_docs.main(), 0)
             self.assertEqual(readme.read_text(encoding="utf-8"),
-                             "[a](https://github.com/iranl/harmony-ng/blob/c0ffee/docs/API.md)")
+                             "[a](https://github.com/Harmony-NG/harmony-ng/blob/c0ffee/docs/API.md)")
         with tempfile.TemporaryDirectory() as tmp:
             (pathlib.Path(tmp) / "README.md").write_text("[a](docs/API.md)", encoding="utf-8")
             err = io.StringIO()
@@ -194,10 +194,10 @@ class PinLinks(unittest.TestCase):
 
     def test_anchor_and_title_kept(self):
         self.assertEqual(self.pin('[a](API.md#x "T")')[0],
-                         '[a](https://github.com/iranl/harmony-ng/blob/c0ffee/docs/API.md#x "T")')
+                         '[a](https://github.com/Harmony-NG/harmony-ng/blob/c0ffee/docs/API.md#x "T")')
 
     def test_folder_and_parent(self):
-        self.assertEqual(self.pin("[a](../tools/bin)")[0], "[a](https://github.com/iranl/harmony-ng/tree/c0ffee/tools/bin)")
+        self.assertEqual(self.pin("[a](../tools/bin)")[0], "[a](https://github.com/Harmony-NG/harmony-ng/tree/c0ffee/tools/bin)")
 
     def test_code_and_external_links_untouched(self):
         for text in ("`[a](API.md)`", "```sh\n[a](API.md)\n```\n", "[a](https://example.com/API.md)", "[a](#here)"):

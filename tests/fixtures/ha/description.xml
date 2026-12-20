@@ -5,7 +5,7 @@
     <deviceType>urn:myharmony-com:device:harmony:1</deviceType>
     <friendlyName>Test Hub</friendlyName>
     <manufacturer>Logitech</manufacturer>
-    <manufacturerURL>https://github.com/iranl/harmony-ng</manufacturerURL>
+    <manufacturerURL>https://github.com/Harmony-NG/harmony-ng</manufacturerURL>
     <modelDescription>Harmony Hub running harmony-ng</modelDescription>
     <modelName>Harmony Hub</modelName>
     <modelNumber>4.0.0</modelNumber>

@@ -27,10 +27,10 @@ def anchors(markdown: str) -> set[str]:
 
 class InstallBlock(unittest.TestCase):
     def setUp(self):
-        self.text = notes.generate_markdown("4.0.0", "v3.9.0", notes.categorize_commits([]), "iranl/harmony-ng")
+        self.text = notes.generate_markdown("4.0.0", "v3.9.0", notes.categorize_commits([]), "Harmony-NG/harmony-ng")
 
     def test_links_every_archive_of_the_release(self):
-        links = re.findall(r"\]\((https://github\.com/iranl/harmony-ng/releases/download/v4\.0\.0/([^)]+))\)", self.text)
+        links = re.findall(r"\]\((https://github\.com/Harmony-NG/harmony-ng/releases/download/v4\.0\.0/([^)]+))\)", self.text)
         want = [t.folder("v4.0.0") + t.archive_suffix for t in package_installer.TARGETS.values()]
         self.assertEqual([name for _, name in links], want)
         for target in package_installer.TARGETS.values():
@@ -67,9 +67,9 @@ class InstallBlock(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             linux = package_installer.TARGETS["linux-x64"]
             (pathlib.Path(tmp) / (linux.folder("v4.0.0") + linux.archive_suffix)).write_bytes(b"")
-            text = notes.generate_markdown("4.0.0", None, notes.categorize_commits([]), "iranl/harmony-ng", tmp)
+            text = notes.generate_markdown("4.0.0", None, notes.categorize_commits([]), "Harmony-NG/harmony-ng", tmp)
             self.assertEqual(re.findall(r"\| ([^|]+) \| \[harmony-ng-installer", text), ["Linux (x64)"])
-            empty = notes.generate_markdown("4.0.0", None, notes.categorize_commits([]), "iranl/harmony-ng",
+            empty = notes.generate_markdown("4.0.0", None, notes.categorize_commits([]), "Harmony-NG/harmony-ng",
                                             pathlib.Path(tmp) / "none")
             self.assertNotIn("#### Install", empty)
 
