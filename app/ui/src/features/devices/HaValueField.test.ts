@@ -158,6 +158,24 @@ describe('a step of a sequence', () => {
     expect(screen.queryByRole('combobox', { name: 'Value' })).toBeNull();
   });
 
+  it('keeps a command the device no longer has as its own entry, until another is picked', async () => {
+    const onchange = vi.fn();
+    const step = { type: 'Command', deviceId: '21', command: 'Gone', delay: 300 };
+    render(StepRow, props(step, onchange));
+    const command = screen.getByRole('combobox', { name: 'Command' }) as HTMLSelectElement;
+    expect(
+      Array.from(command.querySelectorAll('option'), (option) => option.textContent?.trim()),
+    ).toEqual(['Gone', 'Toggle', 'Brightness', 'Input']);
+    expect(command.selectedOptions[0]?.textContent?.trim()).toBe('Gone');
+
+    // Picking it again changes nothing: the step keeps its command as it is.
+    await userEvent.selectOptions(command, 'Gone');
+    expect(onchange).not.toHaveBeenCalled();
+
+    await userEvent.selectOptions(command, 'Toggle');
+    expect(onchange).toHaveBeenLastCalledWith({ ...step, command: 'Toggle' });
+  });
+
   it('picks one of two commands of one name by its transport, and offers a value only on `ha`', async () => {
     // A Combined device with Input on IR and on Home Assistant (docs/API.md 3.10).
     const tv: Device = {
