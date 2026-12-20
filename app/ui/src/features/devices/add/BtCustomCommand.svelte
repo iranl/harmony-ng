@@ -43,7 +43,8 @@
 
   let { device, choice, hub, test, add }: Props = $props();
 
-  const REFERENCE = 'https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md';
+  const REFERENCE =
+    'https://github.com/Harmony-NG/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md';
 
   let name = $state('');
   let code = $state('');

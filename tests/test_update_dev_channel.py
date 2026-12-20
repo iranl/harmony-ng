@@ -5,7 +5,7 @@ signature check.
 The sandbox of tests/test_update_apply.py (paths moved into a temporary root, a fake flash), but
 hub_util is a host build of the real one (-DTEST_HARNESS) with the test release key (seed 1..32)
 and the test development key (seed 33..64), and the manifests are signed by tools/ota_sign.c. The
-downloads come from a fake hub_fetch that serves <root>/serve/<path after iranl/harmony-ng/> and
+downloads come from a fake hub_fetch that serves <root>/serve/<path after Harmony-NG/harmony-ng/> and
 logs every URL.
 
 Checks: the build of the Hub's own channel installs, from the official development folder whatever
@@ -36,9 +36,9 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SRC = REPO_DIR / "payload" / "source"
 REL_SEED = "".join("%02x" % i for i in range(1, 33))
 DEV_SEED = "".join("%02x" % i for i in range(33, 65))
-GH = "https://raw.githubusercontent.com/iranl/harmony-ng/"
+GH = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/"
 
-# hub_fetch stand-in: --probe works; a download copies <serve>/<path after iranl/harmony-ng/>
+# hub_fetch stand-in: --probe works; a download copies <serve>/<path after Harmony-NG/harmony-ng/>
 # (the old test layout http://pkg.invalid/ota/<path> is served from <serve>/<path>)
 FAKE_FETCH = """#!/bin/sh
 [ "$1" = "--probe" ] && exit 0
@@ -54,7 +54,7 @@ done
 url="${url%%\\?*}"
 echo "$url" >> "$UPD_FETCH_LOG"
 case "$url" in
-  https://raw.githubusercontent.com/iranl/harmony-ng/*) rel="${url#https://raw.githubusercontent.com/iranl/harmony-ng/}"; f="$UPD_SERVE/gh/$rel" ;;
+  https://raw.githubusercontent.com/Harmony-NG/harmony-ng/*) rel="${url#https://raw.githubusercontent.com/Harmony-NG/harmony-ng/}"; f="$UPD_SERVE/gh/$rel" ;;
   http://pkg.invalid/ota/*) f="$UPD_SERVE/${url#http://pkg.invalid/ota/}" ;;
   *) echo "hub_fetch: $url: not found" >&2; exit 1 ;;
 esac
@@ -198,12 +198,12 @@ class DevChannel(unittest.TestCase):
                          f"version=2.9.9.58\nchannel=branch:feat-x\nsha={commit}\n")
         self.real_hub_util()
         c = self.run_cmd("check")
-        self.assertIn(f'"release_url":"https://github.com/iranl/harmony-ng/commit/{commit}"', c.stdout, c.stdout + c.stderr)
+        self.assertIn(f'"release_url":"https://github.com/Harmony-NG/harmony-ng/commit/{commit}"', c.stdout, c.stdout + c.stderr)
         # another branch's channel, or an installed version that differs: the branch list
         self.channel("branch:other")
         self.publish("gh/ota-dev/branch/other", "2.9.9.59", dev_channel="branch:other")
         c = self.run_cmd("check")
-        self.assertIn('"release_url":"https://github.com/iranl/harmony-ng/branches"', c.stdout, c.stdout + c.stderr)
+        self.assertIn('"release_url":"https://github.com/Harmony-NG/harmony-ng/branches"', c.stdout, c.stdout + c.stderr)
         self.assertNotIn("/tree/", c.stdout)
         # a release installed afterwards: the record goes
         self.real_hub_util()
@@ -370,7 +370,7 @@ class DevChannel(unittest.TestCase):
         conf = (self.data / "update_state.conf").read_text()
         self.assertIn("source=" + GH + "ota-dev/pr/317\n", conf)
         self.assertIn("channel=pr:317\n", conf)
-        self.assertIn("release_url=https://github.com/iranl/harmony-ng/pull/317\n", conf)
+        self.assertIn("release_url=https://github.com/Harmony-NG/harmony-ng/pull/317\n", conf)
         self.assertIn("available=1\n", conf)
         self.assertFalse(any("api.github.com" in u or "VERSION_V4" in u for u in self.fetched()), self.fetched())
 

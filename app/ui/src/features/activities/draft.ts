@@ -2,8 +2,10 @@ import { POWER_OFF_ID, type ActivitySaveRequest } from '../../lib/services/activ
 import { commandOf, POWER_NAMES, type PowerAction } from '../../lib/services/devices';
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
+  activityDeviceIds,
   commandMissing,
   commandStep,
+  isPowerStep,
   RAW_BT,
   readSequence,
   stepKind,
@@ -210,22 +212,66 @@ export function powerRole(device: Device): PowerRole {
   return 'none';
 }
 
+/**
+ * A power-on (`on`) or power-off step of `device`, as `cmd_is_power()` tells (orchestrator_queue.c):
+ * a Home Assistant device's by the command's class, which follows the name only when it has none
+ * (docs/API.md 12.2); any other device's by name.
+ */
+function switchesPower(step: ActivityStep, device: Device, on: boolean): boolean {
+  if (device.type === 'HomeAssistant') {
+    const command = device.commands
+      .map(commandOf)
+      .find(({ name }) => stepUsesCommand(step, device.id, [name]));
+    if (!command) return false;
+    if (command.class !== undefined) {
+      return [on ? 'power_on' : 'power_off', 'power_toggle'].includes(command.class);
+    }
+  }
+  return isPowerStep(step, device.id, on);
+}
+
+/**
+ * The devices whose own power-on (`start`) or power-off (`stop`) the Hub leaves out because a step
+ * of that sequence switches them (`in_start_seq`, `in_stop_seq` in `orch_build_steps()`); the
+ * warm-up time goes with the power-on. The Hub counts the devices the turn-on steps name as the
+ * activity's own, and Power Off has none.
+ */
+export function replacedPower(
+  draft: ActivityDraft,
+  sequence: 'start' | 'stop',
+  devices: readonly Device[],
+): Device[] {
+  if (draft.id === POWER_OFF_ID) return [];
+  const on = sequence === 'start';
+  const steps = on ? draft.startSequence : draft.stopSequence;
+  const ids = activityDeviceIds(draft, ['startSequence']);
+  return devices.filter(
+    (device) =>
+      ids.includes(device.id) &&
+      !device.isPowerAlwaysOn &&
+      steps.some((step) => switchesPower(step, device, on)),
+  );
+}
+
 /** The devices of the draft, in power-on order; ids the Hub no longer has are left out. */
 export function draftDevices(draft: ActivityDraft, devices: readonly Device[]): Device[] {
   return draft.deviceIds.flatMap((id) => devices.filter((device) => device.id === id));
 }
 
+/** The inputs filled in for the user: the input of each device, by the device's id. */
+export type ProposedInputs = ReadonlyMap<string, string>;
+
 /**
  * Fills in the input of every device of the draft that has none and can be guessed. Returns the
- * new turn-on sequence and how many inputs it set; the caller keeps the old one for its undo.
+ * new turn-on sequence and the inputs it set, which `withoutProposed()` takes back.
  */
 export function proposeInputs(
   draft: ActivityDraft,
   devices: readonly Device[],
-): { startSequence: ActivityStep[]; filled: number } {
+): { startSequence: ActivityStep[]; proposed: ProposedInputs } {
   const chosen = draftDevices(draft, devices);
   let startSequence = draft.startSequence;
-  let filled = 0;
+  const proposed = new Map<string, string>();
   for (const device of chosen) {
     if (inputStepIndex(startSequence, device) >= 0) continue;
     const input = proposedInput(
@@ -234,9 +280,24 @@ export function proposeInputs(
     );
     if (input === null) continue;
     startSequence = withDeviceInput(startSequence, device, input);
-    filled += 1;
+    proposed.set(device.id, input);
   }
-  return { startSequence, filled };
+  return { startSequence, proposed };
+}
+
+/**
+ * The turn-on sequence without the proposed inputs. Every other step stays, and so does an input
+ * the user changed since.
+ */
+export function withoutProposed(
+  draft: ActivityDraft,
+  proposed: ProposedInputs,
+  devices: readonly Device[],
+): ActivityStep[] {
+  return devices
+    .filter((device) => proposed.has(device.id))
+    .filter((device) => deviceInput(draft, device) === proposed.get(device.id))
+    .reduce((steps, device) => withDeviceInput(steps, device, null), draft.startSequence);
 }
 
 export type ProblemCode =

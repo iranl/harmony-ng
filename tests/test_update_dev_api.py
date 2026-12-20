@@ -129,7 +129,7 @@ def main():
             avail = os.path.join(hub.data_dir, "update_available.flag")
             write(latest, "3.0.0\n")
             write(avail, "")
-            write(conf, "source=https://raw.githubusercontent.com/iranl/harmony-ng/ota4\n")
+            write(conf, "source=https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4\n")
             stage_remote()
             st, r = hub.http_post("/api/update-channel", {"channel": "pr", "pr": 317}, headers=ADMIN)
             check(remote_left() == [], "a channel change removes the retained remote image, its manifest and record",
@@ -145,7 +145,7 @@ def main():
                   "the last check is dropped (version, flag, source)")
             st, r = hub.http_get("/api/update-status", headers=ADMIN)
             check(r.get("channel") == "pr" and r.get("channel_pr") == 317 and r.get("channel_branch") is None
-                  and r.get("release_url") == "https://github.com/iranl/harmony-ng/pull/317"
+                  and r.get("release_url") == "https://github.com/Harmony-NG/harmony-ng/pull/317"
                   and r.get("dev_channel_allowed") is True and r.get("dev_channel_refusal") is None, "status on pr:317", r)
             for body, why in (({"channel": "pr", "pr": 0}, "pr 0"), ({"channel": "pr", "pr": "317x"}, "pr 317x"),
                               ({"channel": "pr", "pr": 1000000}, "pr 1000000"), ({"channel": "pr"}, "pr without a number"),
@@ -162,18 +162,18 @@ def main():
             # installed build of that branch, else the branch list
             ib = os.path.join(hub.data_dir, "installed_build")
             st, r = hub.http_get("/api/update-status", headers=ADMIN)
-            check(r.get("release_url") == "https://github.com/iranl/harmony-ng/branches", "branch: the branch list", r.get("release_url"))
+            check(r.get("release_url") == "https://github.com/Harmony-NG/harmony-ng/branches", "branch: the branch list", r.get("release_url"))
             cur0 = r.get("current_version")
             write(ib, "version=%s\nchannel=branch:fix-x\nsha=%s\n" % (cur0, SHA))
             st, r = hub.http_get("/api/update-status", headers=ADMIN)
-            check(r.get("release_url") == "https://github.com/iranl/harmony-ng/commit/" + SHA,
+            check(r.get("release_url") == "https://github.com/Harmony-NG/harmony-ng/commit/" + SHA,
                   "branch: the commit of the installed build of it", r.get("release_url"))
             for text, why in (("version=%s\nchannel=branch:other\nsha=%s\n" % (cur0, SHA), "another branch"),
                               ("version=0.0.1.5\nchannel=branch:fix-x\nsha=%s\n" % SHA, "not the running version"),
                               ("version=%s\nchannel=branch:fix-x\nsha=%s'\n" % (cur0, SHA[:39]), "not a commit id")):
                 write(ib, text)
                 st, r = hub.http_get("/api/update-status", headers=ADMIN)
-                check(r.get("release_url") == "https://github.com/iranl/harmony-ng/branches", "branch, %s: the branch list" % why,
+                check(r.get("release_url") == "https://github.com/Harmony-NG/harmony-ng/branches", "branch, %s: the branch list" % why,
                       r.get("release_url"))
             os.unlink(ib)
             st, r = hub.http_post("/api/update-channel", {"channel": "nightly"}, headers=GUEST)

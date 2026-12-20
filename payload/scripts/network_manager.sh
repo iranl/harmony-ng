@@ -829,11 +829,15 @@ migrate_to_wifi() {
 
   log "Migrating active connection to Wi-Fi (ath0): IP $target_ip, GW $target_gw..."
 
-  # Stop udhcpc on ath0 if running
-  if [ -f /var/run/udhcpc.ath0.pid ] || [ "$ETH_MODE" = "static" ]; then
+  # Stop udhcpc on ath0 if running. Only a static address stops every DHCP client: in DHCP mode
+  # the Ethernet one keeps its lease (killing it too left the Hub with no client, issue #863).
+  if [ -f /var/run/udhcpc.ath0.pid ]; then
     kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || true
+    rm -f /var/run/udhcpc.ath0.pid
+  fi
+  if [ "$ETH_MODE" = "static" ] && [ -n "$ETH_IP" ]; then
     killall -9 udhcpc 2>/dev/null || true
-    rm -f /var/run/udhcpc.ath0.pid /var/run/udhcpc.*.pid
+    rm -f /var/run/udhcpc.*.pid
   fi
 
   # Flush subnet routes and clear IP from Ethernet

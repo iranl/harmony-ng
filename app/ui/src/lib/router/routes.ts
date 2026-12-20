@@ -248,6 +248,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/hubs/HubsScreen.svelte'),
   },
   {
+    name: 'settings-icons',
+    pattern: '/settings/icons',
+    tab: 'settings',
+    titleKey: 'icons.title',
+    subPage: true,
+    adminOnly: true,
+    parent: '/settings',
+    load: () => import('../../features/icons/CustomIconsSettingsPanel.svelte'),
+  },
+  {
     // The app's own preferences (theme, language), kept on this device: open to every role.
     name: 'settings-app',
     pattern: '/settings/app',

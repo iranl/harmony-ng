@@ -221,6 +221,6 @@ Native HTTP requests and WebSocket upgrades must omit `Origin`: forwarding the T
 origin is still rejected by the Hub. Validate this on the wire when integrating the adapters;
 a transport being native alone does not guarantee that it omits that header.
 
-Hubs with [firmware PR #414](https://github.com/iranl/harmony-ng/pull/414) close sockets whose
+Hubs with [firmware PR #414](https://github.com/Harmony-NG/harmony-ng/pull/414) close sockets whose
 session or token ended themselves. This app still closes its own socket on logout and account
 switches, so older Hubs behave the same; no firmware changes are included here.

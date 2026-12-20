@@ -167,6 +167,19 @@ export function buildCatalog(options: {
   return [...uploaded.sort(byLabel), ...stockIcons.sort(byLabel)];
 }
 
+/**
+ * How many icons have each label, in lower case. A plain `Map`, as the counts never change once
+ * made: a `SvelteMap` makes a signal per label, which slows down the picker's first render.
+ */
+export function countLabels(icons: readonly CatalogIcon[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const { label } of icons) {
+    const key = label.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /** The icons of a category whose name, file name or search words hold the query. */
 export function filterIcons<T extends { category: string; text: string }>(
   icons: readonly T[],

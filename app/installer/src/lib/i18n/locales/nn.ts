@@ -225,6 +225,8 @@ const nn: InstallerCatalog = {
       remote_up: 'Fjernkontrollen svarar på {ip}',
       remote_waiting: 'Ventar på USB-nettverket til fjernkontrollen',
       remote_driver: 'Windows treng USB-nettverksdrivaren til fjernkontrollen',
+      remote_address:
+        'Gir USB-nettverksadapteren til fjernkontrollen ei adresse (Windows ber om administratorrettar)',
     },
     wifi: {
       rooted: 'Huben er alt opna',
@@ -268,6 +270,7 @@ const nn: InstallerCatalog = {
     },
     verify: {
       checking: 'Sjekkar tenestene og nettgrensesnittet',
+      moved: 'Huben flytta frå {old} til {new} etter installasjonen',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
       plugins: 'Oppdaterer utvidingar for dette systemet: {count}',
       done_plugins:
@@ -354,6 +357,9 @@ const nn: InstallerCatalog = {
       remote_driver: 'USB-nettverket til fjernkontrollen har ingen drivar på denne datamaskina.',
       remote_no_ssh:
         'Fjernkontrollen svarar på SSH, men root loggar ikkje inn med nøkkelen til denne datamaskina.',
+      remote_address:
+        'USB-nettverksadapteren til fjernkontrollen har inga adresse på nettverket til fjernkontrollen.',
+      remote_ssh_silent: 'Fjernkontrollen er der på {ip}, men SSH svarar ikkje.',
       remote_no_answer:
         'USB-nettverket til fjernkontrollen er der, men fjernkontrollen svarar ikkje på {ip}.',
       remote_usb_access: '{details}',
@@ -413,6 +419,12 @@ const nn: InstallerCatalog = {
         'Installer drivaren (Windows ber om administratorrettar), og køyr så installasjonen på nytt.',
       remote_no_ssh:
         'Køyr installasjonen på datamaskina som opna denne fjernkontrollen: ho har SSH-nøkkelen.',
+      remote_address_windows:
+        'Køyr installasjonen på nytt og tillat endringa når Windows ber om administratorrettar: berre denne adapteren får ei adresse.',
+      remote_address_command:
+        'Gi han ei adresse i ein terminal, og køyr så installasjonen på nytt: {command}',
+      remote_ssh_silent:
+        'Start fjernkontrollen på nytt med USB-kabelen tilkopla, og køyr så installasjonen på nytt: med den originale kjernen startar SSH over USB berre når fjernkontrollen startar med kabelen tilkopla.',
       remote_no_answer:
         'Start fjernkontrollen på nytt med USB-kabelen tilkopla (ein fjernkontroll sett opp med ein eldre versjon gir kanskje ikkje denne datamaskina ei adresse før då), og køyr så installasjonen på nytt.',
       remote_no_answer_windows:

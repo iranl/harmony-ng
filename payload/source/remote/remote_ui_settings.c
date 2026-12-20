@@ -70,12 +70,13 @@ int get_settings_sub_count(void) {
 
 /* Five or six whole rows. Leave one pixel between neighbours and a little
  * more at the group boundaries. Theme has three pairs (choice, colours,
- * times). System groups pairing and logging above restart and reset. */
+ * times). System groups pairing, logging and the clock above restart and reset. */
 #define SETTINGS_GROUP_GAP 6
 
 static int settings_group(settings_subview_t page, int i) {
     if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_THEME_SCHEDULE) return 0;
-    return page == SETTINGS_VIEW_SYSTEM ? i / 2 : i / 3;
+    if (page == SETTINGS_VIEW_SYSTEM) return i >= SETTINGS_SYSTEM_REBOOT;
+    return i / 3;
 }
 
 static int settings_list_height(settings_subview_t page, int count) {
@@ -514,8 +515,8 @@ static void render_settings_view(settings_subview_t page, int selected) {
             snprintf(values[1], sizeof(values[1]), "%s", tr(g_theme_auto ? STR_THEME_ON : STR_THEME_OFF));
             schedule_label(values[2], g_theme_day);
             schedule_label(values[3], g_theme_night);
-            snprintf(values[4], sizeof(values[4]), "%02d:00", g_night_start_hour);
-            snprintf(values[5], sizeof(values[5]), "%02d:00", g_night_end_hour);
+            format_hour(g_night_start_hour, values[4], sizeof(values[4]));
+            format_hour(g_night_end_hour, values[5], sizeof(values[5]));
             schedule_label(values[SETTINGS_ICON_PRIORITY],
                            tr(g_prefer_theme_icons ? STR_ICON_THEME : STR_ICON_SYNCED));
             static const setting_icon_t icons[SETTINGS_THEME_COUNT] = {
@@ -652,24 +653,26 @@ static void render_settings_view(settings_subview_t page, int selected) {
         }
         case SETTINGS_VIEW_SYSTEM: {
             const char *labels[SETTINGS_SYSTEM_COUNT] = {
-                tr(STR_RF_PAIRING_LINK), tr(STR_DEBUG_LOGGING),
+                tr(STR_RF_PAIRING_LINK), tr(STR_DEBUG_LOGGING), tr(STR_CLOCK_FORMAT),
                 tr(STR_REBOOT_REMOTE), tr(STR_FACTORY_RESET)
             };
             char values[SETTINGS_SYSTEM_COUNT][32] = {{0}};
             snprintf(values[SETTINGS_SYSTEM_HUB], sizeof(values[0]), "%s", tr(g_rf_link_connected ? STR_DETAIL_LINKED : STR_DETAIL_OPEN));
             snprintf(values[SETTINGS_SYSTEM_DEBUG], sizeof(values[0]), "%s", tr(g_debug_logging ? STR_DETAIL_ON : STR_DETAIL_OFF));
+            snprintf(values[SETTINGS_SYSTEM_CLOCK], sizeof(values[0]), "%s", g_clock_format == CLOCK_FORMAT_12H ? "12h" : "24h");
             uint16_t cols[SETTINGS_SYSTEM_COUNT] = {
                 g_rf_link_connected ? RGB_TEAL : RGB_YELLOW,
-                g_debug_logging ? RGB_TEAL : RGB_TEXT_MUTED, RGB_TEAL, RGB_RED
+                g_debug_logging ? RGB_TEAL : RGB_TEXT_MUTED, RGB_TEAL, RGB_TEAL, RGB_RED
             };
             static const setting_icon_t icons[SETTINGS_SYSTEM_COUNT] = {
                 { NULL, "pairing/connectHub" },
                 { "settings/log", "header/charging" },
+                { NULL, "commands/145" },
                 { NULL, "home/power_icon" },
                 { "settings/restore", "footer/close" },
             };
             const setting_control_t controls[SETTINGS_SYSTEM_COUNT] = {
-                SUBPAGE, toggle(g_debug_logging), SUBPAGE, SUBPAGE
+                SUBPAGE, toggle(g_debug_logging), VALUE, SUBPAGE, SUBPAGE
             };
             render_settings_items(page, selected, tr(STR_CAT_SYSTEM), SETTINGS_SYSTEM_COUNT, labels, values, cols, icons, controls);
             break;

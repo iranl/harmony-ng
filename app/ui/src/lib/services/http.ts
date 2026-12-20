@@ -328,6 +328,10 @@ export class HubHttpClient {
     return this.request<T>(path, { ...options, method: 'GET' });
   }
 
+  delete<T = unknown>(path: string, options: Omit<HubRequestOptions, 'method'> = {}): Promise<T> {
+    return this.request<T>(path, { ...options, method: 'DELETE' });
+  }
+
   post<T = unknown>(
     path: string,
     body?: unknown,

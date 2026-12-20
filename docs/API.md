@@ -484,12 +484,23 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "ntp_server": "",
     "timezone": "Europe/Amsterdam",
     "led_mode": "green",
+    "led_ack": false,
     "mdns_enabled": true,
     "legacy_enabled": false,
     "update_repo": "",
-    "update_repo_default": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+    "update_repo_default": "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4",
+    "custom_icon_max_bytes": 16384,
+    "custom_icon_max_count": 128,
+    "custom_icon_max_total_bytes": 524288
   }
   ```
+  - `custom_icon_max_bytes` (default `16384`, bounds `4096..262144`), `custom_icon_max_count`
+    (default `128`, bounds `16..2048`), `custom_icon_max_total_bytes` (default `524288`, bounds
+    `131072..67108864`): custom icon upload limits (3.11 / `/api/custom-icons`). Values above the
+    internal flash defaults require active USB storage (`/cache/kernel6/usb-storage`); otherwise
+    `POST /api/settings` refuses them with `400`, and uploads fall back to the flash defaults if
+    USB storage is removed. RF remotes still enforce `RF_ICON_MAX_BYTES = 16384` (16 KB) per icon,
+    so larger icons only display in the web UI.
   - `update_repo_default`: the official stable branch of the Hub's platform: `ota4` on a v4 Hub,
     `ota4-time64` on a v4-time64 Hub (uClibc-ng 1.0.59, which refuses the `ota4` manifests). A
     client that reads the update source itself reads this branch (and `ota-beta` or
@@ -533,11 +544,13 @@ Updates global hub settings.
     "ntp_server": "pool.ntp.org",
     "timezone": "Europe/Amsterdam",
     "led_mode": "green",
+    "led_ack": false,
     "mdns_enabled": true,
     "legacy_enabled": false
   }
   ```
   *Note: `led_mode` sets the Hub's front light while it runs normally: `"green"` (default), `"amber"` (`"orange"` is read as amber), `"red"` or `"off"`. The light flashes green fast while it pairs a remote and alternates red and green slowly during an RF firmware update, then returns to this setting. A pairing that times out or a failed update flashes red slowly for 5 s first. The older values `"always_on"` (green) and `"always_off"` (off) are still accepted, and `"flashing_fast"` and `"flashing_slow"` now mean green.*
+  *Note: `led_ack` (default `false`): when `true` and `led_mode` is not `"off"`, the Hub briefly blinks the front light dark for 60 ms (at most once every 180 ms) when a command is accepted. Ignored during dry-run or while pairing/update holds `/tmp/hub_led_busy` (flags older than 5 minutes are treated as stale).*
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*
   *Note: `led_mode` is stored as sent, without a check: a value the Hub does not know shows green. Fields left out keep their stored values.*
   *Note: `hub_name` also updates the Hub's system hostname (`/etc/hostname`) and DHCP client hostname (`udhcpc -x hostname:...`). ASCII alphanumerics are kept, runs of other characters become `-`, leading/trailing `-` are stripped, and the result is capped at 63 characters (empty or `"Harmony Hub"` becomes `"HarmonyHub"`). When the resulting hostname changes, `udhcpc` is restarted in the background after a 1 s delay so the HTTP response is sent first.*
@@ -718,7 +731,7 @@ Returns running version, commit hash, build date, architecture, and whether an u
     "arch": "mips (AR9330)",
     "update_available": false,
     "ota_installable": true,
-    "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v1.0.4",
+    "release_url": "https://github.com/Harmony-NG/harmony-ng/releases/tag/v1.0.4",
     "next_major_version": "",
     "channel": "stable",
     "channel_value": "stable",
@@ -747,7 +760,7 @@ Returns running version, commit hash, build date, architecture, and whether an u
   its canonical value (`stable`, `beta`, `nightly`, `pr:317`, `branch:fix-x`), `channel_pr` the pull
   request number and `channel_branch` the branch folder name (else `null`). On a development
   channel `release_url` is the pull request page, the commits of `main`, or on a branch channel the
-  commit of the installed build of that branch (`https://github.com/iranl/harmony-ng/commit/<sha>`,
+  commit of the installed build of that branch (`https://github.com/Harmony-NG/harmony-ng/commit/<sha>`,
   from its signed manifest, which `update.sh` keeps in `/data/harmony/installed_build`), else the
   repository's branch list (the channel value is the folder name, `/` as `-`); a development build
   has no release page. `next_major_version` is `""`.
@@ -847,7 +860,7 @@ Returns running version, commit hash, build date, architecture, and whether an u
 Checks for newer release bundles (also answered as `/api/update-check-state`).
 - **Request Body** (optional, all fields optional):
   ```json
-  {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
+  {"repo": "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
   ```
   - `repo`: the update source, the base URL under which `VERSION`, `manifest.json` and the bundle
     files are published. Default: the official branch of the Hub's platform
@@ -871,7 +884,7 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
     "has_update": false,
     "update_available": false,
     "ota_installable": true,
-    "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v1.0.4",
+    "release_url": "https://github.com/Harmony-NG/harmony-ng/releases/tag/v1.0.4",
     "next_major_version": "",
     "channel": "stable"
   }
@@ -946,7 +959,7 @@ Untested builds a maintainer publishes for testing (`docs/DEV_BUILDS.md`): the n
   `-`: 1 to 64 of `A-Z a-z 0-9 . _ -`, starting with a letter or a digit, no `..`). The value is in
   `/data/harmony/update_channel`; anything that is not a valid value is the stable channel.
 - **Source**: always the build's folder on the official branch `ota-dev`
-  (`https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev/nightly`, `.../pr/317`,
+  (`https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota-dev/nightly`, `.../pr/317`,
   `.../branch/fix-x`): a request's `repo`, the `update_repo` setting and the source of the last
   check are not used, and no token is sent. Back on `stable` or `beta`, a source left in `ota-dev`
   is not used either.
@@ -1455,7 +1468,8 @@ Adds or updates a single command for a device.
     held, HTTP/TCP/MQTT/Plugin/Macro and the commands the device's `inputs` name fire once unless overridden;
     a Home Assistant command follows its own class of 12.2, docs/INPUT_MODEL.md), `"repeatable"` (repeat while held),
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
-    removes any explicit override.
+    removes any explicit override. The class is for a key kept pressed: a hold with a time of its
+    own (a step's `hold`, `hold_secs`) is held whatever the class (docs/INPUT_MODEL.md section 4).
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
     referencing commands of the same device (including across any transport on a Combined device)
     or delays:
@@ -2163,10 +2177,12 @@ Saves activity configuration with start and stop sequence steps.
   - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
     infrared key keeps repeating) and releases it when the hold is up: the key is down at least
     for the hold, and a little longer when another send waits its device gap at that moment (an
-    infrared key ends at the latest 600 ms after the hold). Its `delay` runs from the release, and
-    the next step comes after it. Each device holds one key at a time: a step that
-    holds a key of a device releases the key that device still holds, while a step after
-    `Switched` (sent in the background) can hold a key of another device at the same time. A
+    infrared key ends at the latest 600 ms after the hold). It does so whatever the command's
+    `commandClass` (3.5), so a `PowerToggle` can be held too; a command that cannot be held (HTTP,
+    TCP, MQTT, a Bluetooth broadcast, a macro) is sent once (docs/INPUT_MODEL.md section 4). Its
+    `delay` runs from the release, and the next step comes after it. Each device holds one key at
+    a time: a step that holds a key of a device releases the key that device still holds, while
+    a step after `Switched` (sent in the background) can hold a key of another device at the same time. A
     cancel, or a new transition, releases every key that is still held. Infrared has one
     transmitter: a held infrared key ends when another infrared command goes out (a background
     step to another infrared device, for example), and it is not started again for the rest of its
@@ -3841,8 +3857,9 @@ They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged command
 `command`, `num_repeats` or `numRepeats` for `repeats`, `delay_secs` or `delaySecs` for `delay`,
 `delayMs` for `delay_ms`, `hold_secs` or `holdSecs` for `hold`, and `holdMs` for `hold_ms`.
 `action` is `press`, `hold` or `release` (a tap otherwise); `hold` without a hold time holds the
-key for 0.5 s. A `HomeAssistant` device (12.3) is found by `deviceId` only: a `device` name that
-matches one is refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
+key for 0.5 s, or taps it when the command fires once (`commandClass`, 3.5). A `HomeAssistant`
+device (12.3) is found by `deviceId` only: a `device` name that matches one is
+refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
 the topics without a reply send nothing. A command of a `HomeAssistant` device (12.1) is refused
 unless the Hub logs in to the broker with a user name and a password (`mqtt.json` `username` and
 `password`): `403` on `<base>/cmd`, a log line for the topics without a reply. So is Help's
@@ -4060,7 +4077,7 @@ applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfi
   ```
 - **Response `200 OK`**: `{"ok": true, "message": "Ethernet configuration saved"}`
 - **Response `400 Bad Request`** (static mode only): an invalid address, an address a host cannot use (0.x, 127.x, 224.x and above), a netmask that is not a mask, the network or broadcast address of the subnet, a gateway outside the address's subnet or equal to the address, or a DNS entry that is not an IPv4 address (`eth_dns` may list several, separated by spaces or commas). Nothing is saved. A static address is used on Wi-Fi as well as on Ethernet.
-- `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): a static address moves to Wi-Fi when the Ethernet link is down.
+- `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): the address (static, or the DHCP lease) moves to Wi-Fi when the Ethernet link is lost (two checks in a row, 3 to 6 seconds) and a Wi-Fi network is stored. `false`: it stays on Ethernet and the Hub is offline until the link is back; a Hub that starts without an Ethernet link still uses Wi-Fi.
 - `usb_wifi_setup` (default `true`, stored as `USB_WIFI_SETUP`; left out = unchanged): Wi-Fi setup over USB ("Wi-Fi over USB" above). `false` refuses every USB request at once (status read included); the next start of the Hub services or boot then starts no `hub_usbwifi`, and the boot no longer waits for a computer on the USB port, so Ethernet over USB starts as it did before this setting existed. Turning it back on takes effect at the next start of the Hub services or boot. With it off and the Hub on no Wi-Fi network, the way back is an Ethernet adapter (when Ethernet over USB is on) or a factory reset.
 - `usb_wifi_adapter` (default `false`, stored as `USB_WIFI_ADAPTER`; left out = unchanged; Linux 6.18 system): a USB Wi-Fi 5 adapter (MediaTek MT7610U/MT7612U, Realtek RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks, and the USB port stays a USB host for that boot. Takes effect at the next boot. Unplugged at runtime, the Hub goes back to its built-in 2.4 GHz Wi-Fi on the stored networks (a 2.4 GHz network is always kept as a fallback when a network is saved, 8.2), and the USB port back to device mode when nothing else is plugged in.
 

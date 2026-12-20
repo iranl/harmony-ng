@@ -156,7 +156,7 @@ and from then on 300 s before the next one.
   `0` never, or 15, 30, 60, 120, 240 minutes), `btn_backlight`, `clean_wake`, `night_start`, `night_end`,
   `timeout`, `brightness`, `no_screen`, `log_level`, `debug_logging`, `confirm_act`, `slot`,
   `language`, `theme`, `prefer_theme_icons`, `snap_rows`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
-  `tz`), `remote_rf_config.json` (the config the Hub pushed), `remote_activity_usage.conf` (for
+  `clock_format` (`0` 24-hour, `1` 12-hour), `tz`), `remote_rf_config.json` (the config the Hub pushed), `remote_activity_usage.conf` (for
   the Most Used order), `debug_logging.conf` (exists while Debug Logging is on), `themes/<name>/`
   and `assets/custom/` (icons the Hub sent).
 - **Update package** (`remote_ui.ota.gz`, built by `build/compile_all.sh remote`): a gzipped tar
@@ -359,6 +359,8 @@ With touch enabled, these keys go to the Hub like every other button, except in 
 | **Plug Off** (bottom plug key) | `203` (`KEY_PROG4`) | Next tab (activity screen, its number pad, devices; from the gesture screen, the number pad); cancels a confirmation |
 | **Back Key** | `158` (`KEY_BACK`) | Back / Cancel / Dismiss confirmation |
 
+At the Hub these keys are `RockerUp`, `RockerDown` and `Ha1` to `Ha4` (Light 1, Light 2, Plug 1, Plug 2) of the activity's key map. The stock config migration (`tools/migrate_hub_configs.py`) binds them from the stock keys `HomeControlPlus`, `HomeControlMinus` and `HomeControl1` to `HomeControl4`, with their hold and double press.
+
 ---
 
 ## Device Browser & Physical Button Control
@@ -403,7 +405,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
   ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
   ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Home key
   ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
-  ├── 5. System        --> Hub pairing, debug log, restart, factory reset
+  ├── 5. System        --> Hub pairing, debug log, clock, restart, factory reset
   └── 6. Updates       --> Install from Hub, check for updates
 ```
 
@@ -505,6 +507,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
   - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **Debug log** enables verbose power and RF logging to `/tmp/power_debug.log`. The file lives in RAM until reboot. The Hub can set the option in a settings push. The remote omits it from its settings backup.
+- **`Clock`**: `24h` (default) or `12h`. With `12h` the status bar shows `9:30` or `11:59` (no leading zero and no AM/PM, so it fits the same slot as `00:00`), and Night starts / Night ends on the Theme page show `10 PM` / `7 AM`. A local key of the remote (`clock_format`, 0 or 1, in `/data/remote_settings.conf`): the Hub does not keep or push it, and the RF protocol is unchanged.
 - **Restart remote** opens a confirmation with Cancel selected.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.

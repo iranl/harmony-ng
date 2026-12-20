@@ -225,6 +225,8 @@ const it: InstallerCatalog = {
       remote_up: 'Il telecomando risponde a {ip}',
       remote_waiting: 'In attesa della rete USB del telecomando',
       remote_driver: 'Windows ha bisogno del driver di rete USB del telecomando',
+      remote_address:
+        'Assegnazione di un indirizzo all’adattatore di rete USB del telecomando (Windows chiede i diritti di amministratore)',
     },
     wifi: {
       rooted: 'L’Hub è già aperto',
@@ -268,6 +270,7 @@ const it: InstallerCatalog = {
     },
     verify: {
       checking: 'Verifica dei servizi e dell’interfaccia web',
+      moved: 'L’Hub è passato da {old} a {new} dopo la distribuzione',
       done: 'I servizi funzionano e l’interfaccia web risponde',
       plugins: 'Aggiornamento dei plugin per questo sistema: {count}',
       done_plugins:
@@ -355,6 +358,9 @@ const it: InstallerCatalog = {
       remote_driver: 'La rete USB del telecomando non ha un driver su questo computer.',
       remote_no_ssh:
         'Il telecomando risponde via SSH, ma root non accede con la chiave di questo computer.',
+      remote_address:
+        'L’adattatore di rete USB del telecomando non ha un indirizzo sulla rete del telecomando.',
+      remote_ssh_silent: 'Il telecomando c’è a {ip}, ma il suo SSH non risponde.',
       remote_no_answer: 'La rete USB del telecomando c’è, ma il telecomando non risponde a {ip}.',
       remote_usb_access: '{details}',
       remote_none: 'Nessun telecomando trovato su USB.',
@@ -413,6 +419,12 @@ const it: InstallerCatalog = {
         'Installa il driver (Windows chiede i diritti di amministratore), poi riesegui l’installazione.',
       remote_no_ssh:
         'Esegui l’installazione sul computer che ha aperto questo telecomando: ha la sua chiave SSH.',
+      remote_address_windows:
+        'Riesegui l’installazione e consenti la modifica quando Windows chiede i diritti di amministratore: solo questo adattatore riceve un indirizzo.',
+      remote_address_command:
+        'Assegnagliene uno in un terminale, poi riesegui l’installazione: {command}',
+      remote_ssh_silent:
+        'Riavvia il telecomando con il cavo USB collegato, poi riesegui l’installazione: con il kernel originale, SSH via USB si avvia solo quando il telecomando si avvia con il cavo collegato.',
       remote_no_answer:
         'Riavvia il telecomando con il cavo USB collegato (un telecomando configurato con una versione precedente potrebbe non dare un indirizzo a questo computer fino ad allora), poi riesegui l’installazione.',
       remote_no_answer_windows:

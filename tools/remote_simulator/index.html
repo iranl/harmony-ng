@@ -12,10 +12,14 @@
       ><strong>Remote simulator</strong><small>● &nbsp; OFFLINE LAB</small>
     </header>
     <main>
-      <aside>
+      <aside id="left">
         <h2>Workspace</h2>
         <label>Active session<select id="sessions"></select></label>
         <code id="sid"></code>
+        <div class="row compact-gap">
+          <button id="pin" title="Pin/unpin session so Prune keeps it">Pin</button>
+          <button id="prune" title="Close unpinned test sessions">Prune test</button>
+        </div>
         <details>
           <summary>New session</summary>
           <label>Build<select id="build"></select></label>
@@ -31,9 +35,7 @@
               <option value="theatre">Theatre Hub (Watch Apple TV)</option>
             </select></label
           >
-          <label
-            >Theme<select id="theme"></select></label
-          >
+          <label>Theme<select id="theme"></select></label>
           <label
             >Layout<select id="layout">
               <option value="list">List</option>
@@ -50,62 +52,181 @@
           >
           <button id="create">Start session</button>
         </details>
+        <details open>
+          <summary>Quick routes</summary>
+          <div class="route-grid" id="routes"></div>
+        </details>
+        <details>
+          <summary>Bookmarks</summary>
+          <label>Saved / starter<select id="bm-list"></select></label>
+          <div class="row compact-gap">
+            <button id="bm-restore">Restore</button>
+            <button id="bm-save">Save current</button>
+          </div>
+          <div class="row compact-gap">
+            <button id="bm-copy">Copy JSON</button>
+            <button id="bm-import">Import JSON</button>
+          </div>
+          <code id="bm-status"></code>
+        </details>
         <details>
           <summary>Compare builds</summary>
-          <label>Run Apple TV against<select id="other"></select></label>
-          <label>Checkpoint<select id="mark"></select></label>
+          <label>Other build<select id="other"></select></label>
+          <label>Source<select id="mark"></select></label>
           <button id="compare">Compare LCDs</button>
         </details>
-        <dialog id="diff">
-          <form method="dialog"><button>Close</button></form>
-          <p id="delta"></p>
-          <img id="panels" alt="Current, alternate, and changed pixels" />
-        </dialog>
         <div class="row"><button id="reset">Reset</button><button id="close">Close</button></div>
         <h2>Virtual home</h2>
         <div id="home"></div>
         <h2>Controls</h2>
         <p>Tap a row twice to start. Swipe left for the number pad. Drag up to scroll.</p>
-        <div class="row"><button id="back">← Back</button><button id="sleep">Sleep</button></div>
-        <p>
-          Esc returns one page. A and D operate the two capacitive keys. The handset’s ↶ sends a simulated RF
-          key.
-        </p>
+        <div class="row">
+          <button id="back" title="UI Back [Esc]">← Back</button>
+          <button id="sleep">Sleep</button>
+        </div>
         <details>
           <summary>Fidelity and limits</summary>
           <p>
-            Firmware LCD, gestures and transitions. Approximate CSS shells by default (or optional local
-            photos via <code>SIM_PHOTO_DIR</code>). Scripted Hub, simplified equipment, power and timing.
-            On 4.1.1+, text size, layout and theme changes stay in the session. Pairing, real updates and
-            hardware tests are unavailable.
+            Firmware LCD, gestures and transitions in built-in CSS shells (or optional local photos via
+            <code>SIM_PHOTO_DIR</code>). Overlay regions come directly from firmware hit predicates and
+            non-destructive dry taps. Scripted Hub, simplified equipment, power and timing.
           </p>
         </details>
       </aside>
       <section>
         <div id="toolbar">
-          <button data-scale="fit" class="on">Fit</button><button data-scale="native">1× LCD</button
-          ><button data-scale="zoom">2× LCD</button
-          ><button id="shell-mode" hidden>Vector shell</button
-          ><button id="save">Save LCD ↓</button>
+          <button data-scale="fit" class="on" title="Full handset fit [F]">Fit</button
+          ><button data-scale="1x" title="1x integer LCD 240x320 [1]">1× LCD</button
+          ><button data-scale="2x" title="2x integer LCD 480x640 [2]">2× LCD</button
+          ><button data-scale="3x" title="3x integer LCD 720x960 [3]">3× LCD</button
+          ><button id="shell-mode" hidden title="Toggle CSS / photo shell">Vector shell</button
+          ><button id="compact" title="Collapse sidebars for compact LCD view [Z]">Compact</button
+          ><button id="overlay-toggle" title="Firmware hit-region & coordinate overlay [O]">Overlay</button
+          ><button id="send-agent" class="primary" title="Send screen to agent inbox [S]">Send to Agent</button
+          ><button id="note-toggle" title="Toggle quick note bar [Shift+S]">✎</button
+          ><button id="copy-png" title="Copy 2x LCD PNG to clipboard [Y]">Copy PNG</button
+          ><button id="save" title="Save native 240x320 RGB565 PNG [C]">Save LCD ↓</button
+          ><button id="help-keys" title="Keyboard shortcuts [?]">? Keys</button>
         </div>
+        <div id="agent-bar" hidden>
+          <input id="agent-note" type="text" maxlength="240" placeholder="Optional note for agent (Enter to send, Alt+drag LCD to mark region)…" />
+          <span id="agent-pin">Pin: none</span>
+          <button id="agent-pin-clear" hidden title="Clear pinned region">×</button>
+          <button id="agent-send-now" class="primary">Send</button>
+          <button id="agent-clear-inbox" title="Clear pending agent inbox">Clear inbox</button>
+        </div>
+        <div id="hud" aria-live="polite">Hover LCD to inspect coordinates, RGB565 &amp; firmware target · Press S to send to agent, Alt+drag to mark region</div>
         <div id="stage">
           <div id="unit"><div id="remote"></div></div>
         </div>
         <div id="error" role="status"></div>
       </section>
-      <aside>
+      <aside id="right">
         <h2>Timeline</h2>
         <div id="clock">0.000 s</div>
         <div class="row">
-          <button id="mode" class="primary">Pause</button><button id="step">+ Frame</button
-          ><button id="settle">Settle</button>
+          <button id="mode" class="primary" title="Pause / Run clock [Space]">Pause</button
+          ><button id="step" title="Advance 1 frame [.]">+ Frame</button
+          ><button id="settle" title="Advance until idle [;]">Settle</button>
         </div>
+        <label class="strip-row">Transition strip
+          <select id="strip-action"></select>
+        </label>
+        <button id="strip-run" class="full">Capture strip</button>
         <h2>Inspector</h2>
         <div id="info"></div>
         <h2>Event log</h2>
         <div id="log"></div>
       </aside>
     </main>
+
+    <dialog id="diff">
+      <div class="dlg-head">
+        <strong id="diff-title">Build comparison</strong>
+        <form method="dialog"><button>Close</button></form>
+      </div>
+      <p id="delta"></p>
+      <div class="row dlg-tabs" id="diff-tabs">
+        <button data-dmode="triptych" class="on">A | B | Heatmap</button>
+        <button data-dmode="a">Flip A</button>
+        <button data-dmode="b">Flip B</button>
+        <button data-dmode="heatmap">Heatmap</button>
+        <button data-dmode="onion">50% Onion</button>
+        <button id="diff-zoom">2× Zoom</button>
+      </div>
+      <div id="diff-view">
+        <img id="panels" alt="Comparison output" />
+        <div id="onion-wrap" hidden>
+          <img id="onion-a" alt="Build A" />
+          <img id="onion-b" alt="Build B" />
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="strip">
+      <div class="dlg-head">
+        <strong id="strip-title">Transition frame strip</strong>
+        <div class="row">
+          <button id="strip-download">Download PNG</button>
+          <form method="dialog"><button>Close</button></form>
+        </div>
+      </div>
+      <p id="strip-meta"></p>
+      <div class="scroll-x"><img id="strip-img" alt="Timestamped transition frames" /></div>
+    </dialog>
+
+    <dialog id="bm-dialog">
+      <div class="dlg-head">
+        <strong id="bm-dialog-title">Import bookmark JSON</strong>
+        <form method="dialog"><button>Close</button></form>
+      </div>
+      <textarea id="bm-json" rows="10" spellcheck="false" placeholder='{"v":1,"model":"Ultimate",...}'></textarea>
+      <div class="row">
+        <button id="bm-apply-json" class="primary">Apply to session</button>
+        <button id="bm-new-json">Open in new session</button>
+      </div>
+    </dialog>
+
+    <dialog id="shortcuts">
+      <div class="dlg-head">
+        <strong>Keyboard shortcuts</strong>
+        <form method="dialog"><button>Close</button></form>
+      </div>
+      <div class="kbd-grid">
+        <div>
+          <h3>Remote hardware keys (hold supported)</h3>
+          <dl>
+            <dt>Arrows</dt><dd>D-pad Up / Down / Left / Right</dd>
+            <dt>Enter</dt><dd>OK (when stage/body focused)</dd>
+            <dt>Esc</dt><dd>UI Back (or close dialog)</dd>
+            <dt>Backspace</dt><dd>Physical RF Back</dd>
+            <dt>A / D</dt><dd>Activities / Devices (Star / Home)</dd>
+            <dt>M / E / I / G</dt><dd>Menu / Exit / Info / Guide</dd>
+            <dt>+ / - / U</dt><dd>Volume Up / Down / Mute</dd>
+            <dt>] / [</dt><dd>Channel Up / Down</dd>
+            <dt>P / K / X</dt><dd>Play / Pause / Stop</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Timeline &amp; inspection</h3>
+          <dl>
+            <dt>Space</dt><dd>Pause / Run simulation clock</dd>
+            <dt>.</dt><dd>+1 Frame (auto-pauses first)</dd>
+            <dt>;</dt><dd>Settle until idle</dd>
+            <dt>C</dt><dd>Save native 240×320 LCD PNG</dd>
+            <dt>S / Shift+S</dt><dd>Send screen to Agent inbox / add note</dd>
+            <dt>Y</dt><dd>Copy crisp 2× LCD PNG to clipboard</dd>
+            <dt>Alt+Drag</dt><dd>Mark LCD region callout for Agent</dd>
+            <dt>O</dt><dd>Toggle firmware hit/coord overlay</dd>
+            <dt>Z</dt><dd>Toggle Compact LCD-only workspace</dd>
+            <dt>F / 1 / 2 / 3</dt><dd>Fit / 1× / 2× / 3× integer LCD</dd>
+            <dt>?</dt><dd>Show / hide this shortcut sheet</dd>
+          </dl>
+        </div>
+      </div>
+      <p class="muted">Shortcuts pause automatically when typing in inputs, selecting options, or interacting with buttons.</p>
+    </dialog>
+
     <script type="module" src="ui.js"></script>
   </body>
 </html>

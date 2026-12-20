@@ -61,7 +61,7 @@ stateDiagram-v2
 | **BLE Remotes** (B25, etc.) | GATT notifications -> `bt_remote.c` synthesizes `hold` & `release` | Hub-side disambiguator (`bt_remote.c`) | Supports `longPress` & `doublePress` in `bt_remote_map.json`, and key layers of its own or shared with an RF slot (API.md 6.7). |
 | **HTTP REST** (`/api/ir-send`, `/ir/send`) | `action`: `tap` (default), `press`/`down`, `hold`/`repeat`, `release`/`up`, or `hold_secs` | Direct target selection or explicit `action` | `live: true` skips inter-device/inter-key gaps. |
 | **WebSocket** (`send_command`, `ir_send`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` / `num_repeats` | Same as HTTP / `hub_cmd` | Multi-command/repeated requests use `hub_mqtt_queue_commands_ref()`. |
-| **MQTT** (`<base>/cmd`, `<base>/send_command`, `<base>/command/<dev>/<cmd>`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` (`hold` defaults to `0.5 s` if `hold_secs` omitted) | Same as `hub_cmd` | Enforces `commandClass` (`fire_once` commands never repeat). |
+| **MQTT** (`<base>/cmd`, `<base>/send_command`, `<base>/command/<dev>/<cmd>`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` (`hold` defaults to `0.5 s` if `hold_secs` omitted) | Same as `hub_cmd` | Enforces `commandClass` (`fire_once` commands never repeat), except for a hold with a time of its own ("Timed holds" in section 4): `hold` without one is still a single tap there. |
 | **Activity keys** (`POST /api/activity-key`, `POST /api/favorite`, `activity_key` and `favorite` on WebSocket and MQTT `<base>/cmd`) | `action` (`cmdAction`): `tap` (default), `press`, `hold`, `release` of a remote slot's key | None: the press binding only (`longPress` and `doublePress` never run) | Looked up by `rf_keymap.c` as the slot's physical key (layer, running activity, fallback entries, `numpadDevice`); the held key is the slot's, shared with its remote. API.md 4.12, 4.13. |
 | **Logitech HBUS Shim** (`holdAction`) | `press`, `hold`, `release` | N/A (legacy protocol) | Routes through `hw_device_command_send_action()`. |
 
@@ -90,7 +90,21 @@ Every device command has an effective command class that governs how `PRESS`, `R
     command ticks while held, at most every 300 ms; any other is sent once on the press, and a
     hold or release sends nothing). An explicit `"commandClass"` still counts.
 
-Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per command in the device editor (`devices.json`).
+Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per command in the device editor (`devices.json`). Marking a **macro** `"repeatable"` re-runs the entire macro on each hold tick (every `300 ms` on touchscreen remotes), and marking an **HTTP/TCP** command `"repeatable"` queues one network request per hold tick.
+
+**Timed holds.** The class is about a key somebody keeps pressed, on a remote or in a live client. A
+hold with a time of its own (an activity or device sequence step with `hold`, a held macro step, Test
+Live, `send_command` with `hold_secs` or `hold_ms`) was asked for, so it goes out as a hold whatever
+the class, by default or set to `"fire_once"`: key down, kept down for that time, key up. A 2 s hold
+of `PowerToggle` in a sequence puts an Apple TV to sleep, while the same key held on a remote still
+fires once. The exceptions:
+- A command that cannot be held (HTTP, TCP, an MQTT pulse, a `BLE_ADV:` broadcast, a macro, a
+  Bluetooth script, `Connect` / `Disconnect`) is sent once, on the press. An explicit `"repeatable"`
+  on an HTTP or TCP command, an MQTT pulse or a macro sends it again on every beat (300 ms).
+- A Home Assistant command follows its own class (above); with an explicit `"fire_once"` it is sent
+  once.
+- `"action": "hold"` on `<base>/send_command` without a hold time: nobody asked for its 0.5 s, so the
+  class decides and a `fire_once` command is a single tap.
 
 ## 5. Output Transport Matrix
 
@@ -104,6 +118,10 @@ Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per comma
 | **MQTT Device (`mqtt`)** | Pulse `"1"` then `"0"` | Pulse `"1"` then `"0"` | No-op | No-op | Same (always one-shot) |
 | **Home Assistant (`ha`)** | One `ha_command` (waits for the result only for a REST, WebSocket or MQTT tap, 12.4) | One `ha_command` | Another `ha_command` only for a `step` command, one in flight, at most every 300 ms | Nothing sent; the held key ends | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` (only with an explicit `"commandClass"`) |
 | **Device Macro (`macro`)** | Run `macroSteps` asynchronously | Run `macroSteps` asynchronously | No-op | No-op (unless explicitly cancellable) | Same (`fire_once` by default) |
+
+The last column is for a key kept pressed. A timed hold of a `fire_once` command (section 4, "Timed
+holds") goes by the `repeatable` columns on infrared, Bluetooth HID and plugins, and by the last one
+on the other transports.
 
 A held infrared key streams its repeat frames back to back until the release. On a device with
 `repeatPerHold` (docs/API.md 3.2) it steps instead: after the press, a `REPEAT` sends one step

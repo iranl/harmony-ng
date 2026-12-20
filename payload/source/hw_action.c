@@ -23,6 +23,7 @@
 #include "cJSON.h"
 #include "ha_catalog.h"
 #include "mono_cond.h"
+#include "hub_led.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -505,6 +506,7 @@ int g_dry_run = 0;
 
 __thread int g_live_remote_key = 0;
 __thread int g_macro_step = 0;
+__thread int g_timed_hold = 0;
 __thread unsigned long long g_key_trace_rx_ms = 0;
 __thread unsigned long long g_key_trace_daemon_ms = 0;
 
@@ -570,6 +572,11 @@ cJSON *hw_test_last_raw_json(void) {
 }
 #endif
 
+/* The parts of one press without the player thread: the start, parts repeat parts, the finish */
+static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
+    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, NULL, 0, NULL, NULL);
+}
+
 int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, uint8_t ports, uint8_t repeats) {
     if (!timings_us || count == 0) return -1;
 #ifdef TEST_HARNESS
@@ -600,7 +607,8 @@ int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, u
         return 0;
     }
     ir_hold_stop_wait(); /* a held key ends for this send */
-    int ret = ir_i2s_blast_blob(bin, bin_len, port_mask);
+    int extra_repeats = (repeats > 1) ? (int)(repeats - 1) : 0;
+    int ret = ir_play_press(bin, bin_len, port_mask, extra_repeats);
 
     ir_free_encoded(bin);
     return ret;
@@ -610,11 +618,6 @@ int hw_ir_cancel(uint8_t ports) {
     (void)ports;
     ir_hold_release(NULL);
     return 0;
-}
-
-/* The parts of one press without the player thread: the start, parts repeat parts, the finish */
-static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
-    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, NULL, 0, NULL, NULL);
 }
 
 /* The toggle bit, as a stock Hub keeps it (device.lua toggleByte): one per device and protocol
@@ -1556,11 +1559,18 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     }
 
     /* Enforce command class (docs/INPUT_MODEL.md): fire_once commands execute once on press (as TAP)
-     * and ignore repeats and releases across all inputs and transports. */
-    if (target_cmd && !hw_command_is_repeatable(target_dev, target_cmd)) {
+     * and ignore repeats and releases across all inputs and transports. The class is for a key kept
+     * pressed: a timed hold (g_timed_hold) goes out as a hold wherever a key can be down. Not where
+     * each beat would send the command again (a macro, an HTTP or TCP request, an MQTT pulse), nor
+     * for a Home Assistant command: there the class still decides. */
+    int to_mqtt = is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0;
+    int no_key = is_ha || is_macro_cmd ||
+                 (!is_plugin && !ir_alt_code && (net_kind || (to_mqtt && !is_bt)));
+    int timed_hold = g_timed_hold && !no_key;
+    if (target_cmd && !timed_hold && !hw_command_is_repeatable(target_dev, target_cmd)) {
         if (action == HW_BTN_ACTION_REPEAT) return 0;
         if (action == HW_BTN_ACTION_RELEASE) {
-            if (!(is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0)) return 0;
+            if (!to_mqtt) return 0;
         } else if (action == HW_BTN_ACTION_PRESS) {
             action = HW_BTN_ACTION_TAP;
         }
@@ -1664,7 +1674,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
             s_last_press_ms = 0;
     } else if (is_macro_cmd) {
-        if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) {
+        /* hw_command_is_repeatable() already enforces auto=fire_once for macros, so REPEAT only
+         * reaches here when the command explicitly opts into commandClass: "repeatable". */
+        if (action == HW_BTN_ACTION_RELEASE) {
             pthread_mutex_unlock(&s_hw_cmd_lock);
             return 0;
         }
@@ -1675,7 +1687,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         strncpy(s_last_cmd_name, command, sizeof(s_last_cmd_name) - 1);
         s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
         pthread_mutex_unlock(&s_hw_cmd_lock);
-        return s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        int mret = s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        if (!g_dry_run && mret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+            hub_led_pulse_ack();
+        }
+        return mret;
     } else if (ir_alt_code) {
         /* repeats as a command of an IR device gets when it has none (config_sanitize.c) */
         ret = send_ir_command(target_dev, target_cmd, ir_alt_code, ir_ports, actual_dev_id, command, action, 3);
@@ -1683,10 +1699,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         const cJSON *j_cfg = device_plugin_config(target_dev, plugin_id);
         ret = hw_plugin_command_send(plugin_id, actual_dev_id, dev_name, plug_cmd, action, value, j_cfg ? j_cfg : target_dev);
     } else if (net_kind) {
-        /* One request per press, like a BLE broadcast: the remote sends a hold every 300 ms, so
-         * a repeat would send a toggle (Power) twice. Queued for the net_action worker, so a slow
-         * device never holds this lock. */
-        ret = (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ? 0 :
+        /* hw_command_is_repeatable() above already enforces auto=fire_once for HTTP/TCP devices,
+         * so HW_BTN_ACTION_REPEAT only reaches here when a command explicitly sets
+         * commandClass: "repeatable" (e.g. AVR Volume Up/Down). Queued for the net_action worker,
+         * so a slow device never holds this lock. */
+        ret = (action == HW_BTN_ACTION_RELEASE) ? 0 :
               net_action_send(target_dev, target_cmd, actual_dev_id, dev_name, command, g_live_remote_key);
         if (ret == -3) ret = HW_ERR_QUEUE_FULL; /* -3 is also an infrared sender's code */
     } else if (is_ble_adv) {
@@ -1914,6 +1931,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
     pthread_mutex_unlock(&s_hw_cmd_lock);
 
+    if (!g_dry_run && ret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+        hub_led_pulse_ack();
+    }
     return ret;
 }
 

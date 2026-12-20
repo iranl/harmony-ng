@@ -289,6 +289,7 @@ build_daemon() {
         payload/source/ir_encoder.c \
         $IR_SRC \
         payload/source/hw_action.c \
+        payload/source/hub_led_ack.c \
         payload/source/hw_hold.c \
         payload/source/hw_macro.c \
         payload/source/bt_script.c \

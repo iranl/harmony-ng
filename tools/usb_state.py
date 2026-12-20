@@ -50,8 +50,12 @@ class UsbState:
     description: str = ""
     adapter_name: Optional[str] = None
     adapter_desc: Optional[str] = None
+    adapter_guid: Optional[str] = None   # Windows: the adapter's InterfaceGuid
     ip_address: Optional[str] = None
     ip_valid: bool = False
+    # the remote's own adapter is up and has no address but a self-assigned one (169.254.x.x): a static
+    # one may be set on it
+    needs_address: bool = False
     driver_ok: bool = True
     error_code: Optional[int] = None
     error_details: Optional[str] = None
@@ -66,6 +70,11 @@ class UsbState:
 
 def _is_usb_network_ip(ip: str) -> bool:
     return ip.startswith("192.168.2.")
+
+
+def _is_link_local_ip(ip: Optional[str]) -> bool:
+    """An address the computer gave itself, when no DHCP server answered"""
+    return (ip or "").startswith("169.254.")
 
 
 def probe_tcp_route(ip: str, port: int, timeout_s: float = 0.5) -> tuple[bool, Optional[str]]:
@@ -196,6 +205,15 @@ def _match_windows_adapter(pnp_dev: Optional[dict], adapters: list[dict]) -> Opt
         if "usb" in ad_desc or "gadget" in ad_desc:
             return ad
     return None
+
+
+def _windows_needs_address(adapter: dict, adapters: list[dict], own_ips: list[dict]) -> bool:
+    """Whether a static address may be set on the adapter: it is up, its USB ids are the remote's, no other
+    adapter that is up has such ids (which one is the remote's is not known then), and it has nothing but a
+    self-assigned address."""
+    up = [ad for ad in adapters if ad.get("Status") == "Up" and _vid_pid(ad.get("PnPDeviceID", "")) in RNDIS_VID_PIDS]
+    return (up == [adapter] and bool(adapter.get("InterfaceGuid")) and bool(own_ips)
+            and all(_is_link_local_ip(e.get("IPAddress")) for e in own_ips))
 
 
 def _linux_usb_ids(if_path: pathlib.Path) -> Optional[tuple[int, int]]:
@@ -459,6 +477,7 @@ def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = T
             if matching_adapter:
                 state.adapter_name = matching_adapter.get("Name")
                 state.adapter_desc = matching_adapter.get("InterfaceDescription")
+                state.adapter_guid = matching_adapter.get("InterfaceGuid")
 
             # Windows can make a new adapter for each remote (or USB port), and the adapter of a
             # remote set up before keeps its address while hidden. Addresses held by other
@@ -468,16 +487,19 @@ def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = T
                      if e.get("InterfaceAlias") != (matching_adapter or {}).get("Name")}
 
             if matching_adapter:
-                for ip_entry in ips:
-                    if ip_entry.get("InterfaceAlias") == state.adapter_name:
-                        assigned_ip = ip_entry.get("IPAddress", "")
+                own_ips = [e for e in ips if e.get("InterfaceAlias") == state.adapter_name]
+                state.needs_address = _windows_needs_address(matching_adapter, adapters, own_ips)
+                for ip_entry in own_ips:
+                    assigned_ip = ip_entry.get("IPAddress", "")
+                    # a 192.168.2.x that is no good is the one to report and remove, not a 169.254.x.x beside it
+                    if not state.ip_address or assigned_ip.startswith("192.168.2."):
                         state.ip_address = assigned_ip
-                        # Bad when Windows marks it Duplicate or Invalid, or when another adapter
-                        # holds it and the remote does not answer. A working address is kept.
-                        if assigned_ip.startswith("192.168.2.") and assigned_ip != "192.168.2.1" and \
-                                ip_entry.get("AddressState") not in ("Duplicate", "Invalid") and \
-                                (assigned_ip not in used or state.http_reachable or state.ssh_reachable):
-                            state.ip_valid = True
+                    # Bad when Windows marks it Duplicate or Invalid, or when another adapter
+                    # holds it and the remote does not answer. A working address is kept.
+                    if assigned_ip.startswith("192.168.2.") and assigned_ip != "192.168.2.1" and \
+                            ip_entry.get("AddressState") not in ("Duplicate", "Invalid") and \
+                            (assigned_ip not in used or state.http_reachable or state.ssh_reachable):
+                        state.ip_valid = True
                         break
 
             if not state.ip_valid:
@@ -508,6 +530,8 @@ def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = T
             state.adapter_name = if_name
             state.ip_address = if_ip
             state.ip_valid = ip_ok
+            # no address at all: the service is listed while the remote is unplugged too
+            state.needs_address = _is_link_local_ip(if_ip)
             if not ip_ok:
                 state.remediation_cmd = (
                     f'sudo networksetup -setmanual "{if_name}" 192.168.2.2 255.255.255.0'
@@ -528,6 +552,7 @@ def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = T
             state.adapter_name = if_name
             state.ip_address = if_ip
             state.ip_valid = ip_ok
+            state.needs_address = not if_ip or _is_link_local_ip(if_ip)   # many systems assign themselves none
             if not ip_ok:
                 state.remediation_cmd = (
                     f"sudo ip addr add 192.168.2.2/24 dev {if_name} && sudo ip link set {if_name} up"

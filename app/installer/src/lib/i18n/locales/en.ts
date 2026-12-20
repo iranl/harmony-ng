@@ -228,6 +228,8 @@ const en = {
       remote_up: 'The remote answers at {ip}',
       remote_waiting: 'Waiting for the remote’s USB network',
       remote_driver: 'Windows needs the remote’s USB network driver',
+      remote_address:
+        'Giving the remote’s USB network adapter an address (Windows asks for administrator rights)',
     },
     wifi: {
       rooted: 'The Hub is already open',
@@ -271,6 +273,7 @@ const en = {
     },
     verify: {
       checking: 'Checking the services and the web UI',
+      moved: 'The Hub moved from {old} to {new} after deployment',
       done: 'The services run and the web UI answers',
       plugins: 'Updating plugins for this system: {count}',
       done_plugins:
@@ -352,6 +355,8 @@ const en = {
       remote_driver: 'The remote’s USB network has no driver on this computer.',
       remote_no_ssh:
         'The remote answers on SSH, but root does not log in with this computer’s key.',
+      remote_address: 'The remote’s USB network adapter has no address on the remote’s network.',
+      remote_ssh_silent: 'The remote is there at {ip}, but its SSH does not answer.',
       remote_no_answer:
         'The remote’s USB network is there, but the remote does not answer at {ip}.',
       remote_usb_access: '{details}',
@@ -405,6 +410,11 @@ const en = {
         'Install the driver (Windows asks for administrator rights), then run the install again.',
       remote_no_ssh:
         'Run the install on the computer that opened this remote: it has the remote’s SSH key.',
+      remote_address_windows:
+        'Run the install again and allow the change when Windows asks for administrator rights: only this adapter gets an address.',
+      remote_address_command: 'Give it one in a terminal, then run the install again: {command}',
+      remote_ssh_silent:
+        'Restart the remote with the USB cable plugged in, then run the install again: with the original kernel, SSH over USB starts only when the remote starts with the cable plugged in.',
       remote_no_answer:
         'Restart the remote with the USB cable plugged in (a remote set up with an older release may give this computer no address until then), then run the install again.',
       remote_no_answer_windows:

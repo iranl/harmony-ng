@@ -31,16 +31,22 @@ fn config_json(token_env: Option<&str>) -> Value {
 }
 
 fn config(enabled: bool) -> Config {
-    Config::parse(&serde_json::to_vec(&config_json(None)).unwrap(), enabled).unwrap()
+    Config::parse(
+        &serde_json::to_vec(&config_json(None)).unwrap(),
+        enabled,
+        false,
+    )
+    .unwrap()
 }
 
-fn daily_config(controls: bool) -> Config {
+fn daily_config(controls: bool, admin: bool) -> Config {
     let j = json!({"hubs":{"lab":{
         "address":"192.168.1.5",
         "unit_id":UNIT,
-        "daily_controls":true
+        "daily_controls":true,
+        "admin":true
     }}});
-    Config::parse(&serde_json::to_vec(&j).unwrap(), controls).unwrap()
+    Config::parse(&serde_json::to_vec(&j).unwrap(), controls, admin).unwrap()
 }
 
 fn fast() -> Timing {
@@ -132,19 +138,26 @@ fn controls_require_both_policy_and_startup_flag() {
 }
 
 #[test]
-fn daily_controls_and_allowed_devices_mask() {
-    let ro = daily_config(false);
+fn daily_and_admin_tiers_and_allowed_devices() {
+    let ro = daily_config(false, false);
     let ro_svc = Harmony::new(Shared::new(ro, context(1, vec![])));
     assert!(!ro_svc.has_route("harmony_send_command"));
     assert!(!ro_svc.has_route("harmony_save_activity"));
 
-    let daily = daily_config(true);
+    let daily = daily_config(true, false);
     let daily_svc = Harmony::new(Shared::new(daily, context(1, vec![])));
     assert!(daily_svc.has_route("harmony_send_command"));
     assert!(daily_svc.has_route("harmony_activity_key"));
     assert!(daily_svc.has_route("harmony_sleep_timer_set"));
     assert!(daily_svc.has_route("harmony_set_led"));
     assert!(!daily_svc.has_route("harmony_save_activity"));
+
+    let admin = daily_config(true, true);
+    let admin_svc = Harmony::new(Shared::new(admin, context(1, vec![])));
+    assert!(admin_svc.has_route("harmony_save_activity"));
+    assert!(admin_svc.has_route("harmony_save_device"));
+    assert!(admin_svc.has_route("harmony_plugin_action"));
+    assert!(admin_svc.has_route("harmony_update_check"));
 
     let restricted = json!({"hubs":{"lab":{
         "address":"192.168.1.5",
@@ -154,7 +167,7 @@ fn daily_controls_and_allowed_devices_mask() {
         "device_power":true,
         "allowed_devices":["8"]
     }}});
-    let rcfg = Config::parse(&serde_json::to_vec(&restricted).unwrap(), true).unwrap();
+    let rcfg = Config::parse(&serde_json::to_vec(&restricted).unwrap(), true, false).unwrap();
     let rhub = rcfg.hub("lab").unwrap();
     assert!(rhub.can_start_activity("99"));
     assert!(rhub.can_send_command("8"));
@@ -176,14 +189,14 @@ fn policy_rejects_unapproved_targets_and_unknown_fields() {
         let cfg = json!({"blocked_addresses":["192.168.1.5"],"hubs":{"lab":{
             "address":address, "unit_id":UNIT}}});
         assert!(
-            Config::parse(cfg.to_string().as_bytes(), true).is_err(),
+            Config::parse(cfg.to_string().as_bytes(), true, false).is_err(),
             "{address}"
         );
     }
     for unit in ["", "unknown", "a b", "x/../y", &"1".repeat(65)] {
         let cfg = json!({"hubs":{"lab":{"address":"10.0.0.2","unit_id":unit}}});
         assert!(
-            Config::parse(cfg.to_string().as_bytes(), true).is_err(),
+            Config::parse(cfg.to_string().as_bytes(), true, false).is_err(),
             "{unit:?}"
         );
     }
@@ -195,20 +208,21 @@ fn policy_rejects_unapproved_targets_and_unknown_fields() {
     ] {
         let cfg = json!({"hubs":{"lab":{"address":"10.0.0.2","unit_id":UNIT,"token_env":env}}});
         assert!(
-            Config::parse(cfg.to_string().as_bytes(), true).is_err(),
+            Config::parse(cfg.to_string().as_bytes(), true, false).is_err(),
             "{env}"
         );
     }
     let dup = json!({"hubs":{"a":{"address":"10.0.0.2","unit_id":UNIT},"b":{"address":"10.0.0.3","unit_id":UNIT.to_uppercase()}}});
-    assert!(Config::parse(dup.to_string().as_bytes(), true).is_err());
+    assert!(Config::parse(dup.to_string().as_bytes(), true, false).is_err());
     let alias = json!({"hubs":{"../x":{"address":"10.0.0.2","unit_id":UNIT}}});
-    assert!(Config::parse(alias.to_string().as_bytes(), true).is_err());
+    assert!(Config::parse(alias.to_string().as_bytes(), true, false).is_err());
     let act = json!({"hubs":{"a":{"address":"10.0.0.2","unit_id":UNIT,"activities":["1; rm"]}}});
-    assert!(Config::parse(act.to_string().as_bytes(), true).is_err());
-    assert!(Config::parse(br#"{"allow_all":true}"#, true).is_err());
+    assert!(Config::parse(act.to_string().as_bytes(), true, false).is_err());
+    assert!(Config::parse(br#"{"allow_all":true}"#, true, false).is_err());
     assert!(Config::parse(
         br#"{"hubs":{"a":{"address":"10.0.0.2","unit_id":"x","fingerprint":"y"}}}"#,
         true,
+        false
     )
     .is_err());
 }
@@ -218,6 +232,7 @@ fn config_errors_do_not_echo_values() {
     let err = Config::parse(
         br#"{"hubs":{"a":{"address":"10.0.0.2","unit_id":"SECRETVALUE","token_env":"SECRET"}}}"#,
         true,
+        false,
     )
     .unwrap_err()
     .to_string();
@@ -280,10 +295,18 @@ impl Api for Fake {
                 "id":"apple-tv","name":"Apple TV","version":"0.2.0","enabled":true,"running":true,
                 "manifest":{"x":"SECRET"},"pid":4242
             }],"storage":{"free_bytes":100,"total_bytes":1000}}),
-            "/api/plugins/marketplace" => json!({"ok":true,"marketplace":[{
-                "id":"kodi","name":"Kodi","version":"1.0.0","compatible":true,
-                "url":"https://example.com/kodi.tar.gz","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-            }]}),
+            "/api/plugins/marketplace" => json!({"ok":true,"marketplace":[
+                {"id":"kodi","name":"Kodi","version":"1.0.0","compatible":true,
+                 "download_url":"https://example.com/kodi.tar.gz","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+                {"id":"apple-tv","name":"Apple TV","version":"1.2.0","compatible":true,
+                 "download_url":"https://plugins.example/apple-tv.tar.gz","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+                {"id":"bad-compat","name":"Old","version":"1.0.0","compatible":false,
+                 "download_url":"https://plugins.example/old.tar.gz","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+                {"id":"dup-plug","name":"Dup A","version":"1.0.0","compatible":true,
+                 "download_url":"https://plugins.example/a.tar.gz","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+                {"id":"dup-plug","name":"Dup B","version":"2.0.0","compatible":true,
+                 "download_url":"https://plugins.example/b.tar.gz","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+            ]}),
             "/api/rf/status" => json!({"running":true,"rf_address":"SECRET","slots":[
                 {"slot":1,"model_name":"Harmony Elite","active":true,"has_screen":true,
                  "in_sync":true,"sync_pending":false,"sw_version":"4.1.2","last_seen_s":2,
@@ -533,7 +556,7 @@ fn commands_recheck_identity_state_and_activity_before_posting() {
 
 #[test]
 fn tier2_controls_and_dry_runs_work() {
-    let cfg = daily_config(true);
+    let cfg = daily_config(true, false);
     let hub = cfg.hub("lab").unwrap();
     let fake = Fake::new();
 
@@ -677,6 +700,183 @@ fn tier2_controls_and_dry_runs_work() {
             "POST /api/activity-cancel",
             "POST /api/rf/wake?slot=1",
             "POST /api/settings",
+        ]
+    );
+}
+
+#[test]
+fn tier3_admin_guards_secrets_and_validates_install() {
+    let cfg = daily_config(true, true);
+    let hub = cfg.hub("lab").unwrap();
+    let fake = Fake::new();
+
+    // Reject secret credential fields in harmony_save_device
+    let err = api::execute(
+        hub,
+        &fake,
+        Operation::SaveDevice {
+            payload: json!({"name":"Bad","type":"HTTP","httpPassword":"secret"}),
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Code::InvalidInput);
+    assert!(fake.calls.borrow().is_empty());
+
+    // Plugin install accepts only a unique, compatible marketplace plugin id (no caller URL/sha256).
+    for bad_id in [
+        None,
+        Some("unknown-plugin".to_string()),
+        Some("bad-compat".to_string()),
+        Some("dup-plug".to_string()),
+    ] {
+        let err = api::execute(
+            hub,
+            &fake,
+            Operation::PluginManage {
+                action: "install".into(),
+                id: bad_id,
+                dry_run: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code, Code::InvalidInput);
+    }
+    assert!(fake.calls.borrow().is_empty());
+    assert!(
+        serde_json::from_value::<crate::server::PluginActionParams>(json!({
+            "hub": "lab",
+            "action": "install",
+            "id": "apple-tv",
+            "url": "https://evil.example/p.tar.gz"
+        }))
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<crate::server::PluginActionParams>(json!({
+            "hub": "lab",
+            "action": "install",
+            "id": "apple-tv",
+            "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        }))
+        .is_err()
+    );
+    let dry = api::execute(
+        hub,
+        &fake,
+        Operation::PluginManage {
+            action: "install".into(),
+            id: Some("apple-tv".into()),
+            dry_run: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(dry["dry_run"], true);
+    assert_eq!(
+        dry["download_url"],
+        "https://plugins.example/apple-tv.tar.gz"
+    );
+    assert!(fake.calls.borrow().is_empty());
+
+    // Valid admin operations
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveActivity {
+            payload: json!({"name":"Gaming","startSequence":[]}),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::DeleteActivity {
+            activity_id: "12".into(),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveDevice {
+            payload: json!({"name":"Amp","type":"Receiver"}),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::DeleteDevice {
+            device_id: "8".into(),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveCommand {
+            payload: json!({"deviceId":"8","name":"Mute"}),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::DeleteCommand {
+            device_id: "8".into(),
+            name: "Mute".into(),
+            command_id: None,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveRemoteMapping {
+            slot: 2,
+            mapping: None,
+            copy_from_slot: Some(1),
+            copy_settings: true,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::PluginManage {
+            action: "install".into(),
+            id: Some("apple-tv".into()),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(hub, &fake, Operation::UpdateCheck { dry_run: false }).unwrap();
+
+    let paths: Vec<String> = fake
+        .calls
+        .borrow()
+        .iter()
+        .map(|(_, p, _)| p.clone())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            "/api/activity-save",
+            "/api/activity-delete",
+            "/api/device-save",
+            "/api/device-delete",
+            "/api/command-save",
+            "/api/command-delete",
+            "/api/rf-mapping-copy",
+            "/api/plugins/install",
+            "/api/update-check",
         ]
     );
 }
@@ -1022,7 +1222,7 @@ fn confirmation_is_cached_and_forgotten() {
 fn token_config(var: &str, port_hub: Option<&FakeHub>) -> (Config, Context) {
     let mut v = config_json(Some(var));
     v["hubs"]["lab"]["address"] = json!("10.255.0.5");
-    let cfg = Config::parse(v.to_string().as_bytes(), true).unwrap();
+    let cfg = Config::parse(v.to_string().as_bytes(), true, false).unwrap();
     let ctx = context(port_hub.map_or(1, |h| h.port), vec![]);
     (cfg, ctx)
 }
@@ -1092,8 +1292,8 @@ fn errors_are_structured() {
 }
 
 #[test]
-fn gap_closure_reads_controls_and_redaction() {
-    let cfg = daily_config(true);
+fn gap_closure_reads_controls_admin_and_redaction() {
+    let cfg = daily_config(true, true);
     let hub = cfg.hub("lab").unwrap();
     let fake = Fake::new();
 
@@ -1149,6 +1349,71 @@ fn gap_closure_reads_controls_and_redaction() {
         &fake,
         Operation::ActivityTestSequence {
             steps: vec![json!({"type":"Command","deviceId":"8","command":"Mute"})],
+            dry_run: false,
+        },
+    )
+    .unwrap();
+
+    // Admin: SaveRemoteConfig must merge with current config so omitted keys survive
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveRemoteConfig {
+            slot: 1,
+            settings: Some(json!({"brightness": 3})),
+            direct_buttons: Some(json!({"page1":["8"]})),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    {
+        let calls = fake.calls.borrow();
+        let merged = calls
+            .iter()
+            .find(|(_, p, _)| p == "/api/rf/remote-config?slot=1")
+            .map(|(_, _, b)| b.clone())
+            .unwrap();
+        assert_eq!(merged["brightness"], 3);
+        assert_eq!(merged["timeout"], 60);
+        assert_eq!(merged["gyroEnabled"], true);
+    }
+
+    // SaveBtRemoteMapping rejects bdaddr edits
+    let err = api::execute(
+        hub,
+        &fake,
+        Operation::SaveBtRemoteMapping {
+            mapping: json!({"remote":{"bdaddr":"AA:BB:CC:DD:EE:FF"},"activities":{}}),
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Code::InvalidInput);
+
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveBtRemoteMapping {
+            mapping: json!({"activities":{}}),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::SaveVirtualRemoteLayout {
+            layouts: json!({"8":{}}),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::CommandsBatch {
+            device_id: "8".into(),
+            commands: vec![json!({"name":"Mute","raw":"0000"})],
             dry_run: false,
         },
     )

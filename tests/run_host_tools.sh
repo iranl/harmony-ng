@@ -82,6 +82,8 @@ python3 "$SCRIPT_DIR/test_hub_discovery.py"
 python3 "$SCRIPT_DIR/test_install_hub.py"
 # tools/install_remote.py: the same against a fake remote
 python3 "$SCRIPT_DIR/test_install_remote.py"
+# tools/setup_remote_driver.ps1: a static address on the remote's adapter alone (fake Windows cmdlets, needs pwsh)
+python3 "$SCRIPT_DIR/test_setup_remote_driver.py"
 # The release bundles (release.yml packaging step, fake build outputs): tools, documents, links
 python3 "$SCRIPT_DIR/test_release_bundle_docs.py"
 

@@ -4,6 +4,7 @@ import bluetooth from '@phosphor-icons/core/assets/regular/bluetooth.svg?raw';
 import system from '@phosphor-icons/core/assets/regular/cpu.svg?raw';
 import hub from '@phosphor-icons/core/assets/regular/hard-drive.svg?raw';
 import hubs from '@phosphor-icons/core/assets/regular/hard-drives.svg?raw';
+import images from '@phosphor-icons/core/assets/regular/images.svg?raw';
 import integrations from '@phosphor-icons/core/assets/regular/plugs-connected.svg?raw';
 import plugins from '@phosphor-icons/core/assets/regular/puzzle-piece.svg?raw';
 import users from '@phosphor-icons/core/assets/regular/users.svg?raw';
@@ -27,6 +28,7 @@ export const settingsSections: readonly SettingsSection[] = [
   { id: 'integrations', titleKey: 'settings.integrations', icon: phosphorPaths(integrations) },
   { id: 'network', titleKey: 'settings.network', icon: phosphorPaths(network) },
   { id: 'plugins', titleKey: 'settings.plugins', icon: phosphorPaths(plugins) },
+  { id: 'icons', titleKey: 'icons.title', icon: phosphorPaths(images) },
   { id: 'users', titleKey: 'settings.users', icon: phosphorPaths(users) },
   { id: 'backup', titleKey: 'settings.backup', icon: phosphorPaths(backup) },
   { id: 'system', titleKey: 'settings.system', icon: phosphorPaths(system) },

@@ -779,7 +779,7 @@ c=$1; shift
 [ "$c" = wget ] || exit 1
 for u; do [ "$p" = -O ] && o=$u; p=$u; done
 echo "$u" >> '{r}/urls'
-u="${{u%%\\?*}}"; u="${{u#https://raw.githubusercontent.com/iranl/harmony-ng/}}"
+u="${{u%%\\?*}}"; u="${{u#https://raw.githubusercontent.com/Harmony-NG/harmony-ng/}}"
 case "$u" in */manifest.json.sig) echo sig > "$o"; exit 0 ;; esac
 exec cp "{r}/serve/${{u%%/*}}/${{u##*/}}" "$o" 2>/dev/null
 """)

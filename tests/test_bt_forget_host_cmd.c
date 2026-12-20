@@ -193,6 +193,36 @@ int main(void) {
     stop_host_reconnect();
     rq_clear();
 
+    printf("[-] PowerOff reconnect suppression vs explicit connect/test (#866)\n");
+    setup_hosts();
+    g_hosts[0].connected = false;
+    g_hosts[0].hid_cid = 0;
+    strcpy(s_activity, "-1");
+    start_host_reconnect(ADDR_A, MAX_HOST_RECONNECT_ATTEMPTS);
+    CHECK(!g_host_reconnect_active, "automatic reconnect is suppressed at PowerOff");
+    execute_btstack_cmd("connect_host 00:11:22:33:44:01");
+    CHECK(g_host_reconnect_active && memcmp(g_host_reconnect_target, ADDR_A, 6) == 0,
+          "explicit connect_host starts reconnect at PowerOff");
+    stop_host_reconnect();
+    rq_clear();
+    g_hosts[0].connected = false;
+    g_hosts[0].hid_cid = 0;
+    poll_bthid_fifo(); /* opens FIFO */
+    {
+        const char target_no_req[] = "TARGET 00:11:22:33:44:01\nKEY ok\n";
+        const char target_with_req[] = "TARGET 00:11:22:33:44:01 req=7\nKEY ok\n";
+        CHECK(write(g_bthid_fifo_fd, target_no_req, sizeof(target_no_req) - 1) > 0, "wrote TARGET without req=");
+        poll_bthid_fifo();
+        CHECK(!g_host_reconnect_active, "TARGET without req= stays suppressed at PowerOff");
+        CHECK(write(g_bthid_fifo_fd, target_with_req, sizeof(target_with_req) - 1) > 0, "wrote TARGET with req=");
+        poll_bthid_fifo();
+        CHECK(g_host_reconnect_active && memcmp(g_host_reconnect_target, ADDR_A, 6) == 0,
+              "TARGET with req= (Test command) starts reconnect at PowerOff");
+        stop_host_reconnect();
+        rq_clear();
+    }
+    strcpy(s_activity, "1");
+
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     if (s_fail) return 1;
     printf("[+] test_bt_forget_host_cmd: hub_btstack forgets a classic host\n");

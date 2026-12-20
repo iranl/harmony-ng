@@ -8,15 +8,18 @@ use serde::Serialize;
 use crate::error::Error;
 
 /// The repository's raw files: the release branches are folders of it.
-const OFFICIAL: &str = "https://raw.githubusercontent.com/iranl/harmony-ng";
+const OFFICIAL: &str = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng";
+
+/// The repository's former raw files location before moving to the Harmony-NG organization.
+const FORMER_OFFICIAL: &str = "https://raw.githubusercontent.com/iranl/harmony-ng";
 
 /// The source of the v3 (stock kernel) releases: a mirror setting that names
 /// it means the official source (`ota_source_normalize`).
-const V3_SOURCE: &str = "https://raw.githubusercontent.com/iranl/harmony-ng/ota";
+const V3_SOURCE: &str = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota";
 
 /// The GitHub releases, which carry each release's signed staging as the
 /// asset `ota-staging-v<version>.tar.gz`.
-const RELEASES: &str = "https://github.com/iranl/harmony-ng/releases/download";
+const RELEASES: &str = "https://github.com/Harmony-NG/harmony-ng/releases/download";
 
 /// The longest branch folder name of a development channel.
 const BRANCH_MAX: usize = 64;
@@ -300,7 +303,13 @@ fn normalize_mirror(mirror: &str) -> Result<String, Error> {
 
     let mirror = mirror.trim_end_matches('/');
     let mirror = mirror.strip_suffix("/bin/mips").unwrap_or(mirror);
-    Ok(mirror.trim_end_matches('/').to_owned())
+    let mirror = mirror.trim_end_matches('/');
+    if let Some(rest) = mirror.strip_prefix(FORMER_OFFICIAL) {
+        if rest.is_empty() || rest.starts_with('/') {
+            return Ok(format!("{OFFICIAL}{rest}"));
+        }
+    }
+    Ok(mirror.to_owned())
 }
 
 #[cfg(test)]
@@ -358,7 +367,7 @@ mod tests {
                 .expect("official source")
                 .to_string()
         };
-        let raw = "https://raw.githubusercontent.com/iranl/harmony-ng";
+        let raw = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng";
 
         assert_eq!(folder("stable", Platform::V4), format!("{raw}/ota4"));
         assert_eq!(
@@ -411,6 +420,8 @@ mod tests {
     fn the_official_and_v3_sources_as_a_mirror_mean_the_channel_branch() {
         let beta = Source::for_channel(&Channel::Beta, Platform::V4, None).expect("beta");
         for url in [
+            "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4/",
+            "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota",
             "https://raw.githubusercontent.com/iranl/harmony-ng/ota4/",
             "https://raw.githubusercontent.com/iranl/harmony-ng/ota",
         ] {
@@ -477,7 +488,7 @@ mod tests {
 
         assert_eq!(
             source.to_string(),
-            "https://github.com/iranl/harmony-ng/releases/download/v4.0.0/ota-staging-v4.0.0.tar.gz"
+            "https://github.com/Harmony-NG/harmony-ng/releases/download/v4.0.0/ota-staging-v4.0.0.tar.gz"
         );
         for version in ["", "v", "4..0", "4.0.0-beta", "../x"] {
             assert!(Source::github_release(version).is_err(), "{version}");

@@ -225,6 +225,8 @@ const es: InstallerCatalog = {
       remote_up: 'El mando responde en {ip}',
       remote_waiting: 'Esperando la red USB del mando',
       remote_driver: 'Windows necesita el controlador de red USB del mando',
+      remote_address:
+        'Asignando una dirección al adaptador de red USB del mando (Windows pide derechos de administrador)',
     },
     wifi: {
       rooted: 'El Hub ya está abierto',
@@ -268,6 +270,7 @@ const es: InstallerCatalog = {
     },
     verify: {
       checking: 'Comprobando los servicios y la interfaz web',
+      moved: 'El Hub pasó de {old} a {new} tras la instalación',
       done: 'Los servicios funcionan y la interfaz web responde',
       plugins: 'Actualizando plugins para este sistema: {count}',
       done_plugins:
@@ -355,6 +358,8 @@ const es: InstallerCatalog = {
       remote_driver: 'La red USB del mando no tiene controlador en este ordenador.',
       remote_no_ssh:
         'El mando responde por SSH, pero root no inicia sesión con la clave de este ordenador.',
+      remote_address: 'El adaptador de red USB del mando no tiene dirección en la red del mando.',
+      remote_ssh_silent: 'El mando está en {ip}, pero su SSH no responde.',
       remote_no_answer: 'La red USB del mando está, pero el mando no responde en {ip}.',
       remote_usb_access: '{details}',
       remote_none: 'No se encontró ningún mando por USB.',
@@ -411,6 +416,12 @@ const es: InstallerCatalog = {
         'Instale el controlador (Windows pide derechos de administrador) y vuelva a ejecutar la instalación.',
       remote_no_ssh:
         'Ejecute la instalación en el ordenador que abrió este mando: tiene su clave SSH.',
+      remote_address_windows:
+        'Vuelva a ejecutar la instalación y permita el cambio cuando Windows pida derechos de administrador: solo este adaptador recibe una dirección.',
+      remote_address_command:
+        'Asígnele una en un terminal y vuelva a ejecutar la instalación: {command}',
+      remote_ssh_silent:
+        'Reinicie el mando con el cable USB conectado y vuelva a ejecutar la instalación: con el kernel original, SSH por USB solo se inicia cuando el mando arranca con el cable conectado.',
       remote_no_answer:
         'Reinicie el mando con el cable USB conectado (un mando configurado con una versión anterior puede no dar dirección a este ordenador hasta entonces) y vuelva a ejecutar la instalación.',
       remote_no_answer_windows:

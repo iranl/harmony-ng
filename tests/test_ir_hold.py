@@ -29,7 +29,8 @@ Checks:
  6. a tap, a list of commands and the steps of an activity start send one start sequence
     each, as before; a tap while a key is held ends it, and holds for a key that does not play
     send nothing
- 7. hold_secs of the send_command action (WebSocket, MQTT) holds the command for that long
+ 7. hold_secs of the send_command action (WebSocket, MQTT) holds the command for that long; so does
+    the hold of a sequence step, also for PowerToggle, which fires once when a remote keeps it pressed
  8. a code without a repeat sequence repeats its whole frame at the frame's own length; an NEC
     type code ("Toshiba 32 Bit") repeats its 108 ms repeat code, and "NEC 32 Bit" its 42.4 ms
     repeat code; a Sony code sends single frames, at least three for a press
@@ -73,6 +74,7 @@ failed = 0
 # The sample TV's codes are Pronto with a start sequence (an NEC frame: 34 marks) and a repeat
 # sequence (the NEC repeat code: 2 marks, 108.9 ms with its space)
 TV = "1"
+PLAYER = "2"   # its PowerToggle fires once (cmd_class.h)
 HELD = "10"   # the TV's codes at pressMinRepeats 1: a held key repeats from the press
 STEP = "11"   # the same with repeatPerHold: a held key steps once per hold
 AMP_STEP = "91"   # the Amp's codes with repeatPerHold
@@ -440,7 +442,7 @@ def test_taps_and_sequences(hub, tx, keys, ws):
               "the tap waits only for the frame on air (starts %.0f ms after the request)" % tap_ms)
 
 
-def test_hold_secs(hub, tx, ws):
+def test_hold_secs(hub, tx, keys, ws):
     print("[*] 7. hold_secs of send_command")
     tx.mark()
     ws.drain(0.2)
@@ -455,6 +457,29 @@ def test_hold_secs(hub, tx, ws):
         last_end = (fr[-1].end - t0) / 1000.0
         check(1200 - MARGIN_MS <= last_end <= 1200 + PRONTO_REPEAT_MS + 2 * MARGIN_MS and max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS,
               "for 1.2 s, back to back (last frame ends at %.0f ms)" % last_end)
+
+    time.sleep(0.3)
+    tx.mark()
+    t0 = now_us()
+    st, r = hub.http_post("/api/activity-test-sequence", {"steps": [
+        {"type": "Command", "deviceId": PLAYER, "command": "PowerToggle", "hold": 1200}]}, timeout=10)
+    fr = tx.wait_quiet()
+    k = kinds(fr)
+    last_end = (fr[-1].end - t0) / 1000.0 if fr else 0
+    check(st == 200 and k[:1] == "S" and set(k[1:]) == {"r"} and last_end >= 1200 - MARGIN_MS
+          and max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS,
+          "a step holds PowerToggle for 1.2 s (%s, last frame ends at %.0f ms)" % (k, last_end), str(r))
+
+    time.sleep(0.3)
+    tx.mark()
+    st, _ = hub.http_post("/api/ir-send", {"deviceId": PLAYER, "command": "PowerToggle"}, timeout=10)
+    tap = kinds(tx.wait_quiet())
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "PowerToggle"), (300, "hold", "PowerToggle"), (600, "hold", "PowerToggle"),
+               (900, "release", "PowerToggle")], dev=PLAYER)
+    k = kinds(tx.wait_quiet())
+    check(st == 200 and tap and k == tap, "a remote that keeps PowerToggle pressed sends one tap (%s, a tap: %s)" % (k, tap))
 
 
 def test_repeat_formats(hub, tx, keys):
@@ -857,7 +882,7 @@ def main():
             time.sleep(0.3)
             test_taps_and_sequences(hub, tx, keys, ws)
             time.sleep(0.3)
-            test_hold_secs(hub, tx, ws)
+            test_hold_secs(hub, tx, keys, ws)
             time.sleep(0.3)
             test_repeat_formats(hub, tx, keys)
             time.sleep(0.3)

@@ -86,6 +86,7 @@ const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
             "     {\"id\":\"m_http\",\"name\":\"DimLights\",\"transport\":\"http\",\"httpMethod\":\"POST\",\"httpPath\":\"/dim\"},"
             "     {\"id\":\"m_http_rep\",\"name\":\"RampLight\",\"transport\":\"http\",\"commandClass\":\"repeatable\",\"httpMethod\":\"POST\",\"httpPath\":\"/ramp\"},"
             "     {\"id\":\"m_plug\",\"name\":\"Play\",\"transport\":\"plugin\",\"plugin\":\"roku-ecp\",\"keyCode\":\"PLUGIN:roku-ecp:Play\"},"
+            "     {\"id\":\"m_plug_pow\",\"name\":\"PowerToggle\",\"transport\":\"plugin\",\"plugin\":\"roku-ecp\",\"keyCode\":\"PLUGIN:roku-ecp:PowerToggle\"},"
             "     {\"id\":\"m_bt\",\"name\":\"Home\",\"transport\":\"bt\",\"keyCode\":\"HID:KBD:HOME\"},"
             "     {\"id\":\"m_macro\",\"name\":\"MovieMacro\",\"transport\":\"macro\",\"macroSteps\":["
             "       {\"type\":\"command\",\"commandId\":\"m_ir\",\"command\":\"VolumeUp\",\"transport\":\"ir\",\"hold\":80},"
@@ -263,6 +264,22 @@ static void test_command_class_matrix(void) {
     usleep(50 * 1000);
     assert(s_ev_count == 1);
     assert(strcmp(s_events[0].action, "tap") == 0);
+
+    /* HTTP/TCP: auto fires once on PRESS; repeatable fires on PRESS and REPEAT, ignores RELEASE */
+    s_ev_count = 0;
+    assert(hw_device_command_send_action("combo", 0, "DimLights", HW_BTN_ACTION_PRESS) == 0);
+    assert(hw_device_command_send_action("combo", 0, "DimLights", HW_BTN_ACTION_REPEAT) == 0);
+    assert(hw_device_command_send_action("combo", 0, "DimLights", HW_BTN_ACTION_RELEASE) == 0);
+    assert(s_ev_count == 1);
+    assert(strcmp(s_events[0].cmd, "DimLights") == 0);
+
+    s_ev_count = 0;
+    assert(hw_device_command_send_action("combo", 0, "RampLight", HW_BTN_ACTION_PRESS) == 0);
+    assert(hw_device_command_send_action("combo", 0, "RampLight", HW_BTN_ACTION_REPEAT) == 0);
+    assert(hw_device_command_send_action("combo", 0, "RampLight", HW_BTN_ACTION_RELEASE) == 0);
+    assert(s_ev_count == 2);
+    assert(strcmp(s_events[0].cmd, "RampLight") == 0);
+    assert(strcmp(s_events[1].cmd, "RampLight") == 0);
     printf("[+] test_command_class_matrix: auto/repeatable/fire_once enforced across protocols.\n");
 }
 
@@ -563,6 +580,83 @@ static void test_macro_skipped_sends(void) {
     printf("[+] test_macro_skipped_sends: no Bluetooth host and no broker count as not sent.\n");
 }
 
+static int s_mqtt_pulses;
+static int mqtt_count(const char *device_id, const char *dev_name, const char *command) {
+    (void)device_id; (void)dev_name; (void)command;
+    s_mqtt_pulses++;
+    return 0;
+}
+
+static int s_macro_runs;
+static int macro_count(const char *device_id, const cJSON *macro_cmd) {
+    (void)device_id; (void)macro_cmd;
+    s_macro_runs++;
+    return 0;
+}
+
+/* Runs a sequence of one step that holds its command for hold_ms */
+static void run_held_step(const char *dev, const char *step_id, int hold_ms) {
+    char json[200];
+    snprintf(json, sizeof(json), "{\"id\":\"m_h\",\"name\":\"H\",\"transport\":\"macro\",\"macroSteps\":["
+             "{\"commandId\":\"%s\",\"hold\":%d}]}", step_id, hold_ms);
+    cJSON *m = cJSON_Parse(json);
+    s_ev_count = 0;
+    assert(m && hw_macro_start(dev, m) == 0);
+    cJSON_Delete(m);
+    for (int i = 0; i < 200 && hw_macro_active_count() > 0; i++) {
+        hw_macro_tick();
+        usleep(10 * 1000);
+    }
+    assert(hw_macro_active_count() == 0);
+    usleep(120 * 1000); /* the last frame, and the duplicate filter */
+}
+
+/* A timed hold is a hold whatever the command's class where a key can be down (infrared, plugin;
+ * Bluetooth: test_bt_key_handoff.c), and one send where it cannot */
+static void test_timed_hold_and_classes(int plug) {
+    /* infrared, commandClass fire_once: frames for the 700 ms of the hold (20 ms each here) */
+    run_held_step("tv_ir", "c1", 700);
+    assert(s_ev_count >= 20 && strcmp(s_events[0].action, "press_start") == 0);
+    for (int i = 1; i < s_ev_count; i++) assert(strcmp(s_events[i].action, "repeat_frame") == 0);
+    /* the same key kept pressed on a remote, after it: still one tap */
+    s_ev_count = 0;
+    assert(hw_device_command_send_action("tv_ir", 0, "PowerToggle", HW_BTN_ACTION_PRESS) == 0);
+    assert(hw_device_command_send_action("tv_ir", 0, "PowerToggle", HW_BTN_ACTION_REPEAT) == 0);
+    assert(hw_device_command_send_action("tv_ir", 0, "PowerToggle", HW_BTN_ACTION_RELEASE) == 0);
+    usleep(120 * 1000);
+    assert(s_ev_count == 1 && strcmp(s_events[0].action, "tap") == 0);
+
+    /* a plugin gets the press, two beats and the release */
+    static const char *const want[] = { "press", "repeat", "repeat", "release" };
+    run_held_step("combo", "m_plug_pow", 700);
+    for (int i = 0; i < 4; i++) {
+        char buf[4096];
+        ssize_t n = recv(plug, buf, sizeof(buf), MSG_DONTWAIT);
+        assert(n > 0);
+        cJSON *j = cJSON_ParseWithLength(buf, (size_t)n);
+        const char *act = cJSON_GetStringValue(cJSON_GetObjectItem(j, "action"));
+        assert(act && strcmp(act, want[i]) == 0);
+        cJSON_Delete(j);
+    }
+
+    /* no key down: one request, one pulse, one run */
+    run_held_step("combo", "m_http", 700);
+    assert(s_ev_count == 1);
+    hw_set_mqtt_button_handler(mqtt_count);
+    run_held_step("nohost", "n_mqtt", 700);
+    assert(s_mqtt_pulses == 1);
+    hw_set_mqtt_button_handler(NULL);
+    /* a macro cannot be a macro's step: held as an activity step holds it */
+    hw_hold_t h = { 0 };
+    hw_set_macro_handler(macro_count);
+    assert(hw_hold_press(&h, "combo", 0, "MovieMacro", 700, 0) == 0);
+    assert(hw_hold_tick(&h, h.next_beat_ms) == 1);
+    hw_hold_release(&h);
+    hw_set_macro_handler(hw_macro_start);
+    assert(s_macro_runs == 1);
+    printf("[+] test_timed_hold_and_classes: held on infrared and plugins, sent once on HTTP, MQTT and macros.\n");
+}
+
 static void test_macro_stop_on_error(void) {
     int dry = g_dry_run;
     uint64_t took = 0;
@@ -589,6 +683,7 @@ static void test_macro_stop_on_error(void) {
     test_macro_waiting_request_freed(plug);
     test_macro_guard_after_tap(plug);
     test_macro_skipped_sends();
+    test_timed_hold_and_classes(plug);
 
     /* the plugin does not run: the send fails */
     close(plug);

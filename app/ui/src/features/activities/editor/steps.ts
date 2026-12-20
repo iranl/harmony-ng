@@ -39,12 +39,11 @@ export const STEP_TITLES: Record<
   },
 };
 
-/**
- * The wizard's five steps (docs/UI_DESIGN.md 7.4). An activity's sequences are not one of them:
- * Review opens them under Advanced. Power Off has its steps only.
- */
+/** The wizard's six steps (docs/UI_DESIGN.md 7.4); Power Off has its sequences only. */
 export function wizardSteps(powerOff: boolean): StepId[] {
-  return powerOff ? ['sequences', 'review'] : ['name', 'devices', 'inputs', 'buttons', 'review'];
+  return powerOff
+    ? ['sequences', 'review']
+    : ['name', 'devices', 'inputs', 'buttons', 'sequences', 'review'];
 }
 
 export type SequenceId = 'start' | 'stop';

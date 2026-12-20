@@ -173,12 +173,12 @@ static void add_release_notice(cJSON *st, const char *remote_ver, int has_update
      * the commit of its installed build, else the branch list (the channel value is the folder,
      * "/" as "-": not always a branch name GitHub knows) */
     char sha[41];
-    if (ch.kind == OTA_CH_PR) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/pull/%ld", ch.pr);
+    if (ch.kind == OTA_CH_PR) snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/pull/%ld", ch.pr);
     else if (ch.kind == OTA_CH_BRANCH && installed_build_sha(&ch, sha))
-        snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/commit/%s", sha);
-    else if (ch.kind == OTA_CH_BRANCH) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/branches");
-    else if (ch.kind == OTA_CH_NIGHTLY) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/commits/main");
-    else snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/releases%s%s", rv[0] ? "/tag/v" : "", rv);
+        snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/commit/%s", sha);
+    else if (ch.kind == OTA_CH_BRANCH) snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/branches");
+    else if (ch.kind == OTA_CH_NIGHTLY) snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/commits/main");
+    else snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/releases%s%s", rv[0] ? "/tag/v" : "", rv);
     cJSON_AddBoolToObject(st, "ota_installable", installable);
     cJSON_AddStringToObject(st, "release_url", url);
     cJSON_AddStringToObject(st, "next_major_version", ota_channel_is_dev(&ch) ? "" : plain_version(next));
@@ -565,7 +565,7 @@ cJSON *ota_update_check(const cJSON *params) {
     } else if (cJSON_GetObjectItem(notice, "next_major_version")->valuestring[0]) {
         const char *nv = cJSON_GetObjectItem(notice, "next_major_version")->valuestring;
         snprintf(msg, sizeof(msg), "Hub binaries and WebUI are up to date (v%s). v%s is available: install it with the "
-                 "release bundle (https://github.com/iranl/harmony-ng/releases/tag/v%s).", HARMONY_VERSION, nv, nv);
+                 "release bundle (https://github.com/Harmony-NG/harmony-ng/releases/tag/v%s).", HARMONY_VERSION, nv, nv);
     } else {
         snprintf(msg, sizeof(msg), "Hub binaries and WebUI are up to date (v%s).", HARMONY_VERSION);
     }

@@ -4,6 +4,9 @@
 #include "remote_state.h"
 #include "remote_link.h"
 
+#include <stddef.h>
+#include <time.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -105,6 +108,11 @@ static inline int ui_content_bottom(void) {
     return g_theme.footer_navigation ? STOCK_FOOTER_Y : FB_HEIGHT;
 }
 void header_layout(header_layout_t *l);
+/* The status bar clock: "21:05" on the 24-hour clock, "9:05" on the 12-hour one. No AM/PM, so it
+ * never needs more than the "00:00" slot header_layout keeps for it. */
+void format_clock(const struct tm *tm, char *out, size_t out_sz);
+/* A whole hour for the Theme page: "22:00" on the 24-hour clock, "10 PM" on the 12-hour one */
+void format_hour(int hour, char *out, size_t out_sz);
 /* The active page gets a longer stroke within a fixed, centred track. */
 #define PAGE_DOT_SIZE  4
 #define PAGE_DOT_PITCH 10
@@ -322,7 +330,7 @@ enum {
     SETTINGS_POWER_COUNT
 };
 enum {
-    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG,
+    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG, SETTINGS_SYSTEM_CLOCK,
     SETTINGS_SYSTEM_REBOOT, SETTINGS_SYSTEM_RESET, SETTINGS_SYSTEM_COUNT
 };
 

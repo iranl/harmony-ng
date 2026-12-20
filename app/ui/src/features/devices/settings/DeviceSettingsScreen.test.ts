@@ -828,7 +828,7 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
     const link = await screen.findByRole('link', { name: /Bluetooth HID codes/ });
     expect(link).toHaveAttribute(
       'href',
-      'https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md',
+      'https://github.com/Harmony-NG/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md',
     );
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));

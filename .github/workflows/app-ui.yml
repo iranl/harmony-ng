@@ -3,7 +3,7 @@ name: App UI
 # The new Svelte app (roadmap task 5.2). Runs when the app, recorded contracts, the old Setup
 # section list (its redirects are tested), the Bluetooth remote's key names (the B25 page is
 # tested against them), the Bluetooth key names (the keyboard is tested against them) or this
-# workflow change.
+# workflow change. app-release.yml calls it on a ui-v* tag and publishes the app it built.
 on:
   push:
     branches: [ main ]
@@ -23,6 +23,7 @@ on:
       - 'payload/source/hub_btstack/bt_remote.c'
       - 'payload/source/hub_btstack/bt_hid.c'
       - '.github/workflows/app-ui.yml'
+  workflow_call:
 
 jobs:
   test-app-ui:
@@ -33,11 +34,12 @@ jobs:
         working-directory: app/ui
     steps:
       - uses: actions/checkout@v7
+      # A release restores no cache (docs/DEV_BUILDS.md)
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-          cache: 'npm'
+          cache: ${{ !startsWith(github.ref, 'refs/tags/') && 'npm' || '' }}
           cache-dependency-path: 'app/ui/package-lock.json'
       - name: Install dependencies
         run: npm ci
@@ -62,3 +64,10 @@ jobs:
         run: npm run test:e2e
         env:
           E2E_BROWSER_CHANNEL: chrome
+      - name: Upload the built app for its release
+        if: startsWith(github.ref, 'refs/tags/ui-v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-ui-dist
+          path: app/ui/dist
+          if-no-files-found: error

@@ -3,6 +3,7 @@
 #include "http_server.h"
 #include "http_util.h"
 #include "cJSON.h"
+#include "config_store.h"
 #include "icon_pack.h"
 
 #include <stdio.h>
@@ -52,14 +53,41 @@ static size_t b64_decode_buffer(const char *src, size_t src_len, uint8_t *dst, s
 }
 
 /* Custom icons on flash: the remote takes at most RF_ICON_MAX_BYTES per icon (the web UIs make
- * 40 x 40 images of a few KB), and /data is small */
+ * 40 x 40 images of a few KB), and /data is small. Users with USB storage may raise these via
+ * /api/settings (clamped to safe bounds). */
 #define CUSTOM_ICON_MAX_BYTES 16384
 #define CUSTOM_ICONS_MAX_COUNT 128
 #define CUSTOM_ICONS_MAX_TOTAL (512 * 1024)
+#define CUSTOM_ICON_USB_MARKER "/cache/kernel6/usb-storage"
+
+/* Matches http_api_network.c: non-empty /cache/kernel6/usb-storage means /data is on a USB stick. */
+static int custom_icons_usb_storage_active(void) {
+    struct stat sb;
+    return stat(CUSTOM_ICON_USB_MARKER, &sb) == 0 && sb.st_size > 0;
+}
+
+static void custom_icons_get_limits(size_t *max_bytes, size_t *max_count, size_t *max_total) {
+    struct hub_settings s;
+    *max_bytes = CUSTOM_ICON_MAX_BYTES;
+    *max_count = CUSTOM_ICONS_MAX_COUNT;
+    *max_total = CUSTOM_ICONS_MAX_TOTAL;
+    if (!custom_icons_usb_storage_active()) return;
+    if (config_store_get_settings(&s) != 0) return;
+    if (s.custom_icon_max_bytes >= 4096 && s.custom_icon_max_bytes <= 262144) {
+        *max_bytes = (size_t)s.custom_icon_max_bytes;
+    }
+    if (s.custom_icon_max_count >= 16 && s.custom_icon_max_count <= 2048) {
+        *max_count = (size_t)s.custom_icon_max_count;
+    }
+    if (s.custom_icon_max_total_bytes >= 128 * 1024 &&
+        s.custom_icon_max_total_bytes <= 64 * 1024 * 1024) {
+        *max_total = (size_t)s.custom_icon_max_total_bytes;
+    }
+}
 
 /* 1 when adding a file named name of size bytes keeps /data/harmony/custom_icons within its limits
  * (a file of the same name is replaced, so it does not count) */
-static int custom_icons_room_for(const char *name, size_t size) {
+static int custom_icons_room_for(const char *name, size_t size, size_t max_count, size_t max_total) {
     DIR *d = opendir("/data/harmony/custom_icons");
     if (!d) return 1;
     size_t count = 0, total = 0;
@@ -74,7 +102,7 @@ static int custom_icons_room_for(const char *name, size_t size) {
         total += (size_t)st.st_size;
     }
     closedir(d);
-    return count + 1 <= CUSTOM_ICONS_MAX_COUNT && total + size <= CUSTOM_ICONS_MAX_TOTAL;
+    return count + 1 <= max_count && total + size <= max_total;
 }
 
 /* An icon file name the upload route can make: letters, digits, '-', '_', ending in ".png" */
@@ -387,19 +415,34 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
             snprintf(id_str, sizeof(id_str), "%s", name_str);
         }
 
+        size_t max_icon_bytes = CUSTOM_ICON_MAX_BYTES;
+        size_t max_icon_count = CUSTOM_ICONS_MAX_COUNT;
+        size_t max_icon_total = CUSTOM_ICONS_MAX_TOTAL;
+        custom_icons_get_limits(&max_icon_bytes, &max_icon_count, &max_icon_total);
+
         /* One byte more than allowed: an image that fills it is too large (it used to be saved
-         * cut at the buffer size and answered ok) */
-        uint8_t png_data[CUSTOM_ICON_MAX_BYTES + 1];
-        size_t png_len = b64_decode_buffer(j_b64->valuestring, strlen(j_b64->valuestring), png_data, sizeof(png_data));
+         * cut at the buffer size and answered ok). Allocated on the heap to support USB-mode limits. */
+        uint8_t *png_data = (uint8_t *)malloc(max_icon_bytes + 1);
+        if (!png_data) {
+            cJSON_Delete(root);
+            send_json_error(client_fd, 500, "Out of memory decoding icon");
+            close(client_fd);
+            return 1;
+        }
+        size_t png_len = b64_decode_buffer(j_b64->valuestring, strlen(j_b64->valuestring), png_data, max_icon_bytes + 1);
         cJSON_Delete(root);
 
-        if (png_len > CUSTOM_ICON_MAX_BYTES) {
-            send_json_error(client_fd, 413, "Icon image too large (16 KB at most)");
+        if (png_len > max_icon_bytes) {
+            free(png_data);
+            char msg[96];
+            snprintf(msg, sizeof(msg), "Icon image too large (%zu KB at most)", max_icon_bytes / 1024);
+            send_json_error(client_fd, 413, msg);
             close(client_fd);
             return 1;
         }
 
         if (png_len < 8) {
+            free(png_data);
             send_json_error(client_fd, 400, "Decoded image data too small");
             close(client_fd);
             return 1;
@@ -407,6 +450,7 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
 
         const uint8_t png_sig[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         if (memcmp(png_data, png_sig, 8) != 0) {
+            free(png_data);
             send_json_error(client_fd, 400, "Uploaded data is not a valid PNG image");
             close(client_fd);
             return 1;
@@ -429,8 +473,9 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
             snprintf(main_name, sizeof(main_name), "%s_%s.png", type_str, id_str);
         }
 
-        if (!custom_icons_room_for(main_name, png_len)) {
-            send_json_error(client_fd, 507, "No room for more custom icons (128 icons or 512 KB): delete some first");
+        if (!custom_icons_room_for(main_name, png_len, max_icon_count, max_icon_total)) {
+            free(png_data);
+            send_json_error(client_fd, 507, "No room for more custom icons: delete some or raise limits on USB storage");
             close(client_fd);
             return 1;
         }
@@ -441,6 +486,7 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
         snprintf(p_tmp, sizeof(p_tmp), HARMONY_TMP_WWW "/assets/icons/%s", main_name);
 
         if (write_file_atomic_sized(p_data, (const char *)png_data, png_len) != 0) {
+            free(png_data);
             send_json_error(client_fd, 500, "Failed to write custom icon to flash storage");
             close(client_fd);
             return 1;
@@ -450,6 +496,7 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
         }
         FILE *ft = fopen(p_tmp, "wb");
         if (ft) { fwrite(png_data, 1, png_len, ft); fclose(ft); }
+        free(png_data);
 
         static_cache_flush();
 

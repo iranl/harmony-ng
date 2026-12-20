@@ -25,6 +25,10 @@ extern __thread int g_live_remote_key;
  * must know that nothing went out. */
 extern __thread int g_macro_step;
 
+/* Set while hw_hold.c sends the press, a beat or the release of a hold somebody gave a length: the
+ * key goes down and stays down whatever the command's class, which is for a key kept pressed. */
+extern __thread int g_timed_hold;
+
 /* Key trace (debug logging only): when hub_rf received the key this thread is sending and when
  * hub_daemon took it from the key channel, both CLOCK_MONOTONIC in ms; 0 = not a key from a
  * remote. With debug logging on they go to hub_btstack in a "TS" line before the command;
@@ -152,6 +156,8 @@ typedef struct {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    int by_class;           /* set before the press: nobody gave the length, so a fire_once command
+                             * is still sent once (g_timed_hold) */
     uint64_t release_ms;    /* CLOCK_MONOTONIC */
     uint64_t next_beat_ms;
 } hw_hold_t;

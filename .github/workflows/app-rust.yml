@@ -2,7 +2,7 @@ name: App Rust
 
 # The Rust workspace behind the desktop app and the hng command-line tool.
 # Runs only when the workspace, one of its crates, the release keys or this
-# workflow changes.
+# workflow changes. app-release.yml calls it on an hng-core-v* tag.
 on:
   push:
     branches: [ main ]
@@ -24,6 +24,7 @@ on:
       # the release keys, which the release module's test compares with its own
       - 'payload/source/ota_keys.h'
       - '.github/workflows/app-rust.yml'
+  workflow_call:
 
 jobs:
   test-app:
@@ -48,7 +49,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # A release restores no cache (docs/DEV_BUILDS.md)
       - name: Cache Rust build
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: app
@@ -80,7 +83,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Set up Rust 1.89
         uses: dtolnay/rust-toolchain@1.89
+      # A release restores no cache (docs/DEV_BUILDS.md)
       - name: Cache Rust build
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: app

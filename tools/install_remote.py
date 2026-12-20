@@ -8,7 +8,9 @@ Runs the existing remote tools one after the other, each as it runs on its own:
            SSH (its kernel: stock 2.6.37 or the Linux 6.18 system); a Harmony Hub there instead stops
   network  the remote's USB network, when it is there but does not answer yet: on Windows without its
            driver, the driver is installed (setup_remote_driver.ps1, as administrator) when the user
-           agrees; a remote set up before #745 is restarted with the cable plugged in
+           agrees; an adapter with only a self-assigned address (169.254.x.x: the stock kernel runs no
+           DHCP server) gets a static one, on Windows by the same script, elsewhere by the command it
+           names; a remote set up before #745 is restarted with the cable plugged in
   root     remote/setup_remote.py (stock remote only): root SSH, and the backup of its original files
   backup   that backup, checked (setup_remote.py --backup when it is missing, and always for a stock
            remote opened before). Nothing more is written to the remote before this step is done
@@ -39,6 +41,7 @@ import pathlib
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -64,7 +67,10 @@ REMOTE_UI = "echo pid=$(pidof remote_ui); md5sum /data/remote_ui; [ -f /data/rem
 HUB_USB_NETWORK = "192.168.7.1"   # root_hub_usb.USB_NETWORK_HUB: a Hub on Harmony-NG over USB (not in this bundle)
 NETWORK_WAIT = 20   # seconds a remote just plugged in has to come up on USB
 DRIVER_WAIT = 25    # seconds Windows has to set up the network adapter once the driver is installed
+DHCP_WAIT = 10      # seconds the remote's network adapter has to get an address by itself
+ADDRESS_WAIT = 20   # seconds the remote has to answer once its network adapter has a static address
 VERIFY_WAIT = 90    # seconds remote_ui has to run after the deploy (which may restart the remote)
+PING_TIMEOUT = 10   # seconds ping has for its two packets
 REMOTE_BACKUP = "remote_backup"   # remote_backup_<date>.tar, from setup_remote.py
 EARLIER_BACKUPS = ("remote_backup_*.tar", "golden_remote_backup.tar")
 # where each tool is: the repository's layout (tools/, remote/), then the remote bundle's (tools/ and
@@ -108,11 +114,33 @@ def hub_on_usb() -> bool:
     return usb_state.probe_tcp(HUB_USB_NETWORK, 22)
 
 
-def driver_command(script: pathlib.PurePath) -> str:
-    """The PowerShell that runs script elevated and exits with its exit code. The argument list is a
-    single-quoted PowerShell string: a ' in the path (C:\\Users\\O'Neil) is doubled."""
-    args = f'-NoProfile -ExecutionPolicy Bypass -File "{script}" -NonInteractive'.replace("'", "''")
-    return f"$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList '{args}'; exit $p.ExitCode"
+def driver_command(script: pathlib.PurePath, *script_args: str) -> str:
+    """The PowerShell that runs script elevated and exits with its exit code (1 when the user refuses the
+    administrator rights). The argument list is a single-quoted PowerShell string: a ' in the path
+    (C:\\Users\\O'Neil) is doubled."""
+    args = " ".join(["-NoProfile -ExecutionPolicy Bypass -File", f'"{script}"', "-NonInteractive", *script_args])
+    args = args.replace("'", "''")
+    return ("$ErrorActionPreference = 'Stop'; "
+            f"$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList '{args}'; exit $p.ExitCode")
+
+
+def ping(source: str) -> bool:
+    """Whether the remote answers a ping sent from this computer's address on its USB network. On Windows an
+    "unreachable" reply exits with 0 too: only an echo reply has a TTL."""
+    if install_core.WINDOWS:
+        argv = ["ping", "-n", "2", "-w", "1000", "-S", source, REMOTE_IP]
+    else:
+        argv = ["ping", "-c", "2", "-S" if sys.platform == "darwin" else "-I", source, REMOTE_IP]
+    try:
+        res = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=PING_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return res.returncode == 0 and b"ttl=" in res.stdout.lower()
+
+
+def answers(state: usb_state.UsbState) -> bool:
+    """Whether the remote answers: in USB HID mode, or on its USB network over SSH or its stock web service"""
+    return state.mode == usb_state.UsbMode.USB_HID or state.ssh_reachable or state.http_reachable
 
 
 def release_version() -> str | None:
@@ -144,8 +172,8 @@ class Ui(install_core.Ui):
 
 
 class Installer(ToolSteps):
-    """The steps, in order. run_tool, ssh, usb_state, hub_on_usb, install_driver and remote_ui_file are the
-    only ways out (tests replace them)."""
+    """The steps, in order. run_tool, ssh, usb_state, hub_on_usb, ping, install_driver, set_address and
+    remote_ui_file are the only ways out (tests replace them)."""
 
     STEPS = STEPS
     QUESTIONS = QUESTIONS
@@ -181,14 +209,28 @@ class Installer(ToolSteps):
         self.ui.debug("usb", "a Harmony Hub is on USB" if found else "no Harmony Hub on USB")
         return found
 
+    def ping(self, source: str) -> bool:
+        self.ui.debug("usb", f"ping {REMOTE_IP} from {source}")
+        found = ping(source)
+        self.ui.debug("usb", "the remote answers the ping" if found else "no answer to the ping")
+        return found
+
     def install_driver(self) -> bool:
+        """Whether setup_remote_driver.ps1 installed the driver and set the network adapter up"""
+        return self.run_driver_script()
+
+    def set_address(self, adapter_guid: str) -> bool:
+        """Whether setup_remote_driver.ps1 gave this network adapter, and no other, a static address"""
+        return self.run_driver_script("-AdapterGuid", adapter_guid.strip("{}"))
+
+    def run_driver_script(self, *script_args: str) -> bool:
         """Whether setup_remote_driver.ps1 ran elevated and succeeded (Windows asks the user for
         administrator rights)"""
-        command = driver_command(DRIVER)
+        command = driver_command(DRIVER, *script_args)
         self.ui.debug("tool", f"$ powershell.exe -Command {command}")
         try:
             res = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
-                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
         except OSError as e:
             self.ui.debug("tool", str(e))
             return False
@@ -262,13 +304,15 @@ class Installer(ToolSteps):
     def wait_for_remote(self) -> usb_state.UsbState:
         """The USB state once the remote answers (in USB HID mode, or on its USB network over SSH or its
         stock web service), or the last one after NETWORK_WAIT: a remote just plugged in needs a moment"""
-        deadline = time.monotonic() + NETWORK_WAIT
-        while True:
-            state = self.usb_state()
-            answers = state.mode == usb_state.UsbMode.USB_HID or state.ssh_reachable or state.http_reachable
-            if answers or state.mode == usb_state.UsbMode.DRIVER_ERROR or time.monotonic() >= deadline:
-                return state
+        return self.wait_until(lambda state: answers(state) or state.mode == usb_state.UsbMode.DRIVER_ERROR,
+                               NETWORK_WAIT)
+
+    def wait_until(self, reached: Callable[[usb_state.UsbState], bool], seconds: int) -> usb_state.UsbState:
+        """The first USB state that has reached what is waited for, or the last one after seconds"""
+        deadline = time.monotonic() + seconds
+        while not reached(state := self.usb_state()) and time.monotonic() < deadline:
             time.sleep(2)
+        return state
 
     def driver(self) -> usb_state.UsbState:
         """Windows binds the remote with no network driver: install it when the user agrees, then the USB
@@ -287,12 +331,51 @@ class Installer(ToolSteps):
             raise failed
         if not self.install_driver():
             raise failed
-        deadline = time.monotonic() + DRIVER_WAIT
-        while (state := self.usb_state()).mode == usb_state.UsbMode.DRIVER_ERROR:
-            if time.monotonic() >= deadline:
-                raise failed
-            time.sleep(2)
+        state = self.wait_until(lambda state: state.mode != usb_state.UsbMode.DRIVER_ERROR, DRIVER_WAIT)
+        if state.mode == usb_state.UsbMode.DRIVER_ERROR:
+            raise failed
         return state
+
+    def address(self) -> usb_state.UsbState:
+        """The remote's network adapter has only a self-assigned address: unless DHCP still gives it one, set a
+        static one on it (Windows), then the USB state once the remote answers"""
+        state = self.wait_until(answers, DHCP_WAIT)
+        if answers(state) or not state.needs_address:
+            return state
+        error = text("error.remote_address", "The remote's USB network adapter has no address on the remote's "
+                                             "network.")
+        if not install_core.WINDOWS:
+            raise StepFailed("usb_address", error,
+                             text("hint.remote_address_command", "Give it one in a terminal, then run the install "
+                                  "again: {command}", command=state.remediation_cmd))
+        self.ui.step("network", "progress", text("network.remote_address", "Giving the remote's USB network adapter "
+                                                 "an address (Windows asks for administrator rights)"))
+        if not self.set_address(state.adapter_guid):
+            raise StepFailed("usb_address", error,
+                             text("hint.remote_address_windows", "Run the install again and allow the change when "
+                                  "Windows asks for administrator rights: only this adapter gets an address."))
+        return self.wait_until(answers, ADDRESS_WAIT)
+
+    def no_answer(self, state: usb_state.UsbState) -> StepFailed:
+        """Why the install stops: the remote's USB network is there, but neither SSH nor the web service answers"""
+        if state.ip_valid and self.ping(state.ip_address):
+            return StepFailed("no_answer", text("error.remote_ssh_silent", "The remote is there at {ip}, but its SSH "
+                                                "does not answer.", ip=REMOTE_IP),
+                              text("hint.remote_ssh_silent", "Restart the remote with the USB cable plugged in, then "
+                                   "run the install again: with the original kernel, SSH over USB starts only when "
+                                   "the remote starts with the cable plugged in."))
+        restart = "Restart the remote with the USB cable plugged in (a remote set up with an older release may " \
+                  "give this computer no address until then), "
+        return StepFailed("no_answer", text("error.remote_no_answer", "The remote's USB network is there, but the "
+                                            "remote does not answer at {ip}.", ip=REMOTE_IP),
+                          self.ui.pick(restart + f"then {self.run_again()}." + (
+                                       " On Windows, run tools/setup_remote_driver.ps1 as administrator: it gives "
+                                       "the adapter an address." if install_core.WINDOWS else ""),
+                                       text("hint.remote_no_answer_windows", restart + "then run the install again. "
+                                            "If it still does not answer, install the remote's USB network driver "
+                                            "again (tools/setup_remote_driver.ps1, as administrator): it gives the "
+                                            "adapter an address.") if install_core.WINDOWS else
+                                       text("hint.remote_no_answer", restart + "then run the install again.")))
 
     # ---- steps ----------------------------------------------------------------------------
     def answered(self, state: usb_state.UsbState) -> Text | None:
@@ -356,19 +439,12 @@ class Installer(ToolSteps):
         state = self.usb_state()
         if state.mode == usb_state.UsbMode.DRIVER_ERROR:
             state = self.driver()
-        if not self.answered(state):
-            restart = "Restart the remote with the USB cable plugged in (a remote set up with an older release may " \
-                      "give this computer no address until then), "
-            raise StepFailed("no_answer", text("error.remote_no_answer", "The remote's USB network is there, but the "
-                                               "remote does not answer at {ip}.", ip=REMOTE_IP),
-                             self.ui.pick(restart + f"then {self.run_again()}." + (
-                                          " On Windows, run tools/setup_remote_driver.ps1 as administrator: it gives "
-                                          "the adapter an address." if install_core.WINDOWS else ""),
-                                          text("hint.remote_no_answer_windows", restart + "then run the install again. "
-                                               "If it still does not answer, install the remote's USB network driver "
-                                               "again (tools/setup_remote_driver.ps1, as administrator): it gives the "
-                                               "adapter an address.") if install_core.WINDOWS else
-                                          text("hint.remote_no_answer", restart + "then run the install again.")))
+        found = self.answered(state)
+        if not found and state.needs_address:
+            state = self.address()
+            found = self.answered(state)
+        if not found:
+            raise self.no_answer(state)
         self.ui.step("network", "done", up)
 
     def step_root(self) -> None:
