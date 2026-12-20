@@ -42,6 +42,10 @@ pub enum Code {
     NotFound,
     /// mDNS could not run on this computer.
     DiscoveryUnavailable,
+    /// Invalid tool arguments or rejected secret fields.
+    InvalidInput,
+    /// The Hub refused the operation due to state conflict (HTTP 409).
+    Conflict,
 }
 
 impl Code {
@@ -64,6 +68,8 @@ impl Code {
             Code::Interrupted => "interrupted",
             Code::NotFound => "not_found",
             Code::DiscoveryUnavailable => "discovery_unavailable",
+            Code::InvalidInput => "invalid_input",
+            Code::Conflict => "conflict",
         }
     }
 

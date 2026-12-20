@@ -18,7 +18,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness  # noqa: E402
 import bt_status_seed  # noqa: E402
-from ir_rx_signal import ir_rx_bitstream, nec_timings, sirc12_timings  # noqa: E402
+from ir_rx_signal import append_rx, ir_rx_bitstream, nec_timings, sirc12_timings  # noqa: E402
 
 PORT = 8997
 g_passed = 0
@@ -333,8 +333,7 @@ def test_ir_capture(hub):
     lt = threading.Thread(target=learn)
     lt.start()
     time.sleep(0.5)   # the receiver thread arms the learn
-    with open(rx, "ab") as f:
-        f.write(ir_rx_bitstream(nec_timings(0x20DF906F), idle_before_bytes=1024, idle_after_us=250000))
+    append_rx(rx, ir_rx_bitstream(nec_timings(0x20DF906F), idle_before_bytes=1024, idle_after_us=250000))
     lt.join()
     st, r = learned.get("r", (0, {}))
     check(st == 200 and str(r.get("raw", "")).startswith("F") and r.get("frames") == 1,
@@ -346,8 +345,7 @@ def test_ir_capture(hub):
 
     # one press: an NEC frame, then the line goes quiet
     nec = nec_timings(0x20DF10EF)
-    with open(rx, "ab") as f:
-        f.write(ir_rx_bitstream(nec, idle_before_bytes=1024, idle_after_us=200000))
+    append_rx(rx, ir_rx_bitstream(nec, idle_before_bytes=1024, idle_after_us=200000))
     msg, frames = ws.wait_for("ir_received", 5)
     check(msg is not None, "ir_received arrives", str(frames)[:300])
     if msg:
@@ -377,8 +375,7 @@ def test_ir_capture(hub):
     th = threading.Thread(target=send)
     th.start()
     time.sleep(0.3)
-    with open(rx, "ab") as f:
-        f.write(ir_rx_bitstream(nec, idle_before_bytes=1024, idle_after_us=200000))   # light during the send
+    append_rx(rx, ir_rx_bitstream(nec, idle_before_bytes=1024, idle_after_us=200000))   # light during the send
     th.join()
     os.remove(tx_ms)
     st, r = res.get("r", (0, {}))
@@ -387,8 +384,7 @@ def test_ir_capture(hub):
     check(leaked == [], "light read during a send gives no event", str(leaked)[:200])
     time.sleep(0.2)   # the capture also drops 100 ms after a send
     sirc = sirc12_timings([1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0])
-    with open(rx, "ab") as f:
-        f.write(ir_rx_bitstream(sirc, idle_before_bytes=1024, idle_after_us=200000))
+    append_rx(rx, ir_rx_bitstream(sirc, idle_before_bytes=1024, idle_after_us=200000))
     msg, frames = ws.wait_for("ir_received", 5)
     check(msg is not None and signed_close(msg.get("timings", []), sirc + [40000]),
           "after the send, the next press arrives (Sony 12-bit)", str(msg)[:300])

@@ -1842,7 +1842,7 @@ export default {
     "opt_layout_carousel": "Carrousel",
     "opt_enabled_default": "Ingeschakeld (Standaard)",
     "physical_button_nav_lbl": "Navigatie met fysieke knoppen",
-    "opt_physical_nav_enabled": "Ingeschakeld (fysieke knoppen bedienen de interface; indeling vast op Lijst)",
+    "opt_physical_nav_enabled": "Ingeschakeld (dimmer +/- beweegt, bovenste lamptoets kiest, onderste stekkertoets: volgend tabblad, de andere twee: terug; pijltoetsen blijven bij de activiteit; indeling vast op Lijst)",
     "mapping_scope_lbl": "Toewijzingsbereik:",
     "device_context_lbl": "Apparaatcontext:",
     "remote_key_off": "Uit",

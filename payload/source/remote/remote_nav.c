@@ -61,24 +61,7 @@ static bool go_back(void) {
             g_selected_pair_opt = 0;
             return true;
         case VIEW_SETTINGS:
-            if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET ||
-                g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                bool was_reboot = g_settings_subview == SETTINGS_VIEW_REBOOT;
-                bool was_suspend = g_settings_subview == SETTINGS_VIEW_SUSPEND;
-                g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-            } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                g_selected_sub_item = 5;
-            } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                g_selected_category = (int)g_settings_subview - SETTINGS_VIEW_ACTIVITIES;
-                g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-            } else {
-                return previous_page();
-            }
-            g_factory_reset_stage = 0;
-            g_suspend_countdown_start_ms = 0;
-            return true;
+            return settings_go_back() || previous_page();
         default:
             return false;
     }

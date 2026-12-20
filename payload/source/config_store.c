@@ -375,6 +375,47 @@ int config_store_save_activities(cJSON *activities_json) {
                              HARMONY_ACTIVITIES_FILE, CFG_CHANGED_ACTIVITIES);
 }
 
+int config_store_widen_pro_ports(void) {
+    if (config_store_lock_for_write() != 0) return -1;
+    cJSON *root = config_store_devices_copy();
+    if (!root) {
+        config_store_unlock();
+        return -1;
+    }
+    if (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(root, "proPorts"))) {
+        cJSON_Delete(root);
+        config_store_unlock();
+        return 0;
+    }
+    int widened = 0;
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
+        cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
+        if (cJSON_IsNumber(cp) && cp->valueint == 7) {
+            cJSON_SetNumberValue(cp, 0x7f);
+            widened++;
+        }
+        cJSON *c = NULL;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+            cJSON *port = cJSON_GetObjectItemCaseSensitive(c, "port");
+            if (cJSON_IsNumber(port) && port->valueint == 7) {
+                cJSON_SetNumberValue(port, 0x7f);
+                widened++;
+            }
+        }
+    }
+    cJSON_AddNumberToObject(root, "proPorts", 1);
+    int rc = config_store_save_devices(root);
+    if (rc != 0) cJSON_Delete(root);
+    config_store_unlock();
+    if (rc != 0) {
+        fprintf(stderr, "[-] Hub Pro 2400: could not save devices.json with every output for \"All\"\n");
+        return -1;
+    }
+    printf("[+] Hub Pro 2400: %d IR port setting(s) of \"All\" (7) now take every output (127)\n", widened);
+    return 1;
+}
+
 size_t config_store_devices_bytes(void) {
     config_store_lock();
     if (!g_devices_snap.current) config_store_init();
@@ -510,7 +551,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
             }
 
             const cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-            dev->control_port = (cp && cJSON_IsNumber(cp)) ? cp->valueint : 7;
+            dev->control_port = (cp && cJSON_IsNumber(cp)) ? cp->valueint : 0x7f;
             const cJSON *tr = cJSON_GetObjectItemCaseSensitive(d, "transport");
             dev->transport = (tr && cJSON_IsNumber(tr)) ? tr->valueint : 1;
             const cJSON *idd = cJSON_GetObjectItemCaseSensitive(d, "interDeviceDelay");
@@ -833,9 +874,13 @@ int config_store_get_settings(struct hub_settings *settings) {
     settings->ntp_server[0] = '\0';
     strncpy(settings->timezone, "UTC", sizeof(settings->timezone) - 1);
     strncpy(settings->led_mode, HUB_LED_DEFAULT_MODE, sizeof(settings->led_mode) - 1);
+    settings->led_ack = 0;
     settings->mdns_enabled = 1;
     settings->legacy_enabled = 0;
     settings->update_repo[0] = '\0';
+    settings->custom_icon_max_bytes = 0;
+    settings->custom_icon_max_count = 0;
+    settings->custom_icon_max_total_bytes = 0;
 
     const char *settings_path = HARMONY_SETTINGS_FILE;
     char *raw = read_file_text(settings_path, 64 * 1024);
@@ -869,6 +914,11 @@ int config_store_get_settings(struct hub_settings *settings) {
         strncpy(settings->led_mode, item->valuestring, sizeof(settings->led_mode) - 1);
         settings->led_mode[sizeof(settings->led_mode) - 1] = '\0';
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_ack");
+    if (item) {
+        if (cJSON_IsBool(item)) settings->led_ack = cJSON_IsTrue(item) ? 1 : 0;
+        else if (cJSON_IsNumber(item)) settings->led_ack = item->valueint ? 1 : 0;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "mdns_enabled");
     if (item) {
         if (cJSON_IsBool(item)) settings->mdns_enabled = cJSON_IsTrue(item) ? 1 : 0;
@@ -886,6 +936,18 @@ int config_store_get_settings(struct hub_settings *settings) {
         ota_source_normalize(settings->update_repo);
         if (!ota_source_url_ok(settings->update_repo)) settings->update_repo[0] = '\0';
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_bytes");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_bytes = item->valueint;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_count");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_count = item->valueint;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_total_bytes");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_total_bytes = item->valueint;
+    }
 
     cJSON_Delete(root);
     return 0;
@@ -902,9 +964,19 @@ int config_store_save_settings(const struct hub_settings *settings) {
     cJSON_AddStringToObject(root, "ntp_server", settings->ntp_server);
     cJSON_AddStringToObject(root, "timezone", settings->timezone[0] ? settings->timezone : "UTC");
     cJSON_AddStringToObject(root, "led_mode", settings->led_mode[0] ? settings->led_mode : HUB_LED_DEFAULT_MODE);
+    cJSON_AddBoolToObject(root, "led_ack", settings->led_ack ? 1 : 0);
     cJSON_AddBoolToObject(root, "mdns_enabled", settings->mdns_enabled ? 1 : 0);
     cJSON_AddBoolToObject(root, "legacy_enabled", settings->legacy_enabled ? 1 : 0);
     cJSON_AddStringToObject(root, "update_repo", settings->update_repo);
+    if (settings->custom_icon_max_bytes > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_bytes", settings->custom_icon_max_bytes);
+    }
+    if (settings->custom_icon_max_count > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_count", settings->custom_icon_max_count);
+    }
+    if (settings->custom_icon_max_total_bytes > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_total_bytes", settings->custom_icon_max_total_bytes);
+    }
 
     char *out = cJSON_Print(root);
     cJSON_Delete(root);

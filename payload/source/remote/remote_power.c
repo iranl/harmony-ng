@@ -316,6 +316,9 @@ bool is_night_time(void) {
 static bool s_panel_powered_down = true;
 
 void fb_set_blank(bool blank) {
+    /* A pan must finish before panel power changes, and the first frame must
+     * see the wake fade armed. Never hold this lock over RF or battery I/O. */
+    pthread_mutex_lock(&g_render_mutex);
     if (blank) transition_reset(); /* the frame before sleep isn't one to slide away from */
     bool was_on = g_screen_on;
     bool panel_powered_up = false;
@@ -359,6 +362,7 @@ void fb_set_blank(bool blank) {
         } else {
             set_backlight_level(g_brightness_val); /* already lit: a new level, or the same again */
         }
+        pthread_mutex_unlock(&g_render_mutex);
         read_remote_battery();
         rf_wake_and_reconnect();
         g_screen_dirty = true;
@@ -370,6 +374,7 @@ void fb_set_blank(bool blank) {
                         g_battery_info.powersource, g_battery_info.charging);
     } else {
         s_last_blank_time_ms = now_ms;
+        pthread_mutex_unlock(&g_render_mutex);
         if (g_gyro_fd >= 0) {
             struct input_event ev[16];
             while (read(g_gyro_fd, ev, sizeof(ev)) > 0) {}

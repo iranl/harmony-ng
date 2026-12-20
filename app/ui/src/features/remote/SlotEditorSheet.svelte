@@ -7,6 +7,8 @@
   import { commandOf } from '../../lib/services/devices';
   import type { LayoutButton } from '../../lib/services/remote-layouts';
   import type { Device } from '../../lib/services/types';
+  import HaValueField from '../devices/HaValueField.svelte';
+  import { haValueSpec } from '../devices/ha-value';
   import { commandChoices, deviceOptions } from '../settings/remotes/command-options';
   import { holdRepeats, isRoleCommand, roleLabel, type KeyRole } from './keys';
   import {
@@ -62,6 +64,14 @@
   const commands = $derived(commandsOf(form.deviceId));
   const command = $derived(formCommand(form, inventory));
   const built = $derived(layoutButtonFromForm(form, button, inventory));
+  /** What value the picked command takes (docs/API.md 12.4): none for most commands. */
+  const valueSpec = $derived(
+    haValueSpec(
+      inventory.find((device) => device.id === form.deviceId),
+      command,
+      inventory,
+    ),
+  );
   /** What the button shows without a label of its own. */
   const caption = $derived(
     role !== undefined && (!command || isRoleCommand(role, command.name))
@@ -97,14 +107,19 @@
     label={t('remotes.target_device')}
     bind:value={form.deviceId}
     options={deviceChoices}
-    onchange={(id) => (form.commandIndex = commandsOf(id).length > 0 ? '0' : '')}
+    onchange={(id) => {
+      form.commandIndex = commandsOf(id).length > 0 ? '0' : '';
+      form.value = '';
+    }}
   />
   <SelectField
     label={t('remotes.target_command')}
     bind:value={form.commandIndex}
     options={commandChoices(commands)}
     hint={built && !shown(built) ? t('remote_edit.on_keypad') : undefined}
+    onchange={() => (form.value = '')}
   />
+  <HaValueField spec={valueSpec} bind:value={form.value} />
   <TextField
     label={t('screen_buttons.label')}
     placeholder={caption}

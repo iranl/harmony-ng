@@ -1842,7 +1842,7 @@ export default {
     "opt_layout_carousel": "Carrousel",
     "opt_enabled_default": "Activé (Par défaut)",
     "physical_button_nav_lbl": "Navigation par touches physiques",
-    "opt_physical_nav_enabled": "Activé (les touches physiques pilotent l'interface ; disposition fixée sur Liste)",
+    "opt_physical_nav_enabled": "Activé (variateur +/- : déplacer, touche ampoule du haut : sélectionner, touche prise du bas : onglet suivant, les deux autres : retour ; le pavé directionnel reste sur l'activité ; disposition fixée sur Liste)",
     "mapping_scope_lbl": "Portée du mappage :",
     "device_context_lbl": "Contexte de l'appareil :",
     "remote_key_off": "Arrêt",

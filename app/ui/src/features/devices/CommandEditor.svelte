@@ -5,7 +5,7 @@
   import FormSheet from '../../lib/components/FormSheet.svelte';
   import RadioGroup from '../../lib/components/RadioGroup.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
-  import SelectField from '../../lib/components/SelectField.svelte';
+  import IrPortsField from './IrPortsField.svelte';
   import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
   import Stepper from '../../lib/components/Stepper.svelte';
   import TextField from '../../lib/components/TextField.svelte';
@@ -46,6 +46,7 @@
     nameTaken,
     sendsByCode,
   } from './devices';
+  import { effectiveHoldBehavior } from './hold-behavior';
   import {
     btScriptErrorMessage,
     btScriptOfCode,
@@ -69,6 +70,8 @@
     snackbar?: Pick<SnackbarService, 'show'>;
     /** The socket a typed Bluetooth code goes out on; the app's Hub when not given. */
     hub?: BtHub;
+    /** The Hub's IR outputs (3, or 7 on a Hub Pro 2400); the app's Hub's when not given. */
+    irOutputs?: number;
   }
 
   let {
@@ -79,7 +82,10 @@
     inventory = appInventory(),
     snackbar = appSnackbar(),
     hub,
+    irOutputs,
   }: Props = $props();
+
+  const outputs = $derived(irOutputs ?? getHub().snapshot?.hub.ir_outputs ?? 3);
 
   const CODE_LABELS: Readonly<Record<CodeTransport, MessageKey>> = {
     ir: 'commands.code_ir',
@@ -242,7 +248,7 @@
       return;
     }
     void run(async () => {
-      await sendIrCode(http, cleanCode(form.code), testPress(device, form));
+      await sendIrCode(http, cleanCode(form.code), testPress(device, form, outputs));
       return t('commands.code_sent');
     });
   }
@@ -250,7 +256,7 @@
   /** A plugin command's infrared alternative goes out as an infrared command of the device would. */
   function testIrAlternative(code: string): void {
     void run(async () => {
-      await sendIrCode(http, code, testPress(device, form));
+      await sendIrCode(http, code, testPress(device, form, outputs));
       return t('commands.code_sent');
     });
   }
@@ -314,14 +320,20 @@
       max={COMMAND_REPEATS.max}
       bind:value={form.repeats}
     />
-    <SelectField
+    <IrPortsField
       label={t('commands.port_label')}
+      {outputs}
       options={portOptions}
-      value={String(form.port)}
-      onchange={(value) => (form.port = Number(value))}
+      useDevice={t('commands.port_0')}
+      value={form.port}
+      onchange={(value) => (form.port = value)}
     />
   {/if}
   {#if transport !== 'ha'}
+    {@const resolved = effectiveHoldBehavior(
+      device,
+      command ? { ...command, commandClass: form.commandClass } : null,
+    )}
     <div>
       <SectionLabel label={t('commands.hold_class_label')} level={3} />
       <RadioGroup
@@ -329,6 +341,19 @@
         options={holdClassOptions()}
         bind:value={form.commandClass}
       />
+      {#if resolved}
+        <p class="note">
+          {t(
+            resolved.mode === 'auto'
+              ? resolved.repeats
+                ? 'hold_ui.auto_repeats'
+                : 'hold_ui.auto_once'
+              : resolved.repeats
+                ? 'hold_ui.explicit_repeats'
+                : 'hold_ui.explicit_once',
+          )}
+        </p>
+      {/if}
     </div>
   {/if}
   {#if irAlt}

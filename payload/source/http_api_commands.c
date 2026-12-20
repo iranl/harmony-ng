@@ -38,7 +38,7 @@ static int cmd_int_field(const cJSON *j) {
 }
 
 /* Sets a command's repeats and IR port from a save. repeats: 1..20 (the sender's range), absent
- * keeps the stored value, a new command gets 3. port: 1..7 is the command's own port mask, used
+ * keeps the stored value, a new command gets 3. port: 1..0x7f is the command's own port mask, used
  * instead of the device's controlPort; 0 is "Default (Device Setting)" and removes it; absent
  * keeps the stored one. */
 static void cmd_set_ir_fields(cJSON *cmd, const cJSON *j_rep, const cJSON *j_port, int is_new) {
@@ -52,7 +52,7 @@ static void cmd_set_ir_fields(cJSON *cmd, const cJSON *j_rep, const cJSON *j_por
     int port = cmd_int_field(j_port);
     if (port == 0) {
         cJSON_DeleteItemFromObjectCaseSensitive(cmd, "port");
-    } else if (port >= 1 && port <= 7) {
+    } else if (port >= 1 && port <= 0x7f) {
         cJSON_DeleteItemFromObjectCaseSensitive(cmd, "port");
         cJSON_AddNumberToObject(cmd, "port", port);
     }

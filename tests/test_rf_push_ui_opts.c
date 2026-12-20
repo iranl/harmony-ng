@@ -148,7 +148,7 @@ int main(void) {
         "\"PrevChannel\": {\"deviceId\": \"100\", \"command\": \"PrevChannel\", \"confirm\": true}}}}";
     write_file("/data/harmony/remote_slot1_map.json", map);
     write_file("/data/harmony/remote_slot2_map.json", map);
-    write_file("/data/harmony/remote_slot1_config.json", "{\"fontSize\": \"large\", \"numpadEnabled\": false}");
+    write_file("/data/harmony/remote_slot1_config.json", "{\"theme\": \"tide\", \"fontSize\": \"large\", \"numpadEnabled\": false}");
     write_file("/data/harmony/remote_slot2_config.json", "{\"fontSize\": \"large\", \"numpadEnabled\": false}");
 
     for (int i = 0; i < 2; i++) {
@@ -245,8 +245,9 @@ int main(void) {
     CHECK(count_type(2, RF_MSG_ACT_FLAGS) == 0 && count_type(2, RF_MSG_CONFIRM_KEY) == 0 && fav2 == 0 && flags2 == 0,
           "older remote: no ACT_FLAGS, CONFIRM_KEY, favourite or layout byte");
 
-    /* settings byte 24 */
+    /* settings bytes 21 and 24 */
     const frame_t *sp = nth_type(1, RF_MSG_SETTINGS_PUSH, 0);
+    CHECK(sp && sp->p[21] == 7, "SETTINGS_PUSH byte 21 carries Tide");
     CHECK(sp && (sp->p[24] & RF_SET_UI_OPTS_VALID) && (sp->p[24] & RF_SET_FONT_MASK) == RF_FONT_LARGE &&
           (sp->p[24] & RF_SET_NUMPAD_DISABLED), "SETTINGS_PUSH byte 24: the valid bit, Large, number pad off");
 
@@ -341,6 +342,39 @@ int main(void) {
                 warm16++;
         }
         CHECK(warm16 == 1, "older remote: the Warmup step of device 16, the last device it has");
+    }
+
+
+    /* third push: 26 activities in activities.json -> Hub pushes RF_MAX_ACTIVITIES (24),
+       including RF_MSG_ACT_FLAGS for the 24th activity */
+    {
+        char acts3[4096] = "{\"activities\": [";
+        for (int a = 0; a < RF_MAX_ACTIVITIES + 2; a++) {
+            char one[128];
+            snprintf(one, sizeof(one), "%s{\"id\": \"%d\", \"name\": \"Act%d\", \"deviceIds\": []}",
+                     a ? "," : "", 1 + a, 1 + a);
+            strcat(acts3, one);
+        }
+        strcat(acts3, "]}");
+        write_file("/data/harmony/config/activities.json", acts3);
+        char map3[256];
+        snprintf(map3, sizeof(map3),
+                 "{\"activities\": {\"%d\": {\"favoritesEnabled\": true}}}", RF_MAX_ACTIVITIES);
+        write_file("/data/harmony/remote_slot1_map.json", map3);
+        write_file("/data/harmony/remote_slot2_map.json", map3);
+        g_config_version = 9;
+        run_push();
+
+        const frame_t *last_act = nth_type(1, RF_MSG_ACTIVITY_LIST_CHUNK, RF_MAX_ACTIVITIES - 1);
+        CHECK(count_type(1, RF_MSG_ACTIVITY_LIST_CHUNK) == RF_MAX_ACTIVITIES &&
+              last_act && last_act->p[0] == RF_MAX_ACTIVITIES - 1 && last_act->p[1] == RF_MAX_ACTIVITIES,
+              "hub pushes RF_MAX_ACTIVITIES (24) activities and caps extra entries");
+        char last_id[16];
+        snprintf(last_id, sizeof(last_id), "%d", RF_MAX_ACTIVITIES);
+        const frame_t *af24 = nth_type(1, RF_MSG_ACT_FLAGS, 0);
+        CHECK(af24 && strcmp((const char *)af24->p, last_id) == 0 &&
+              (af24->p[12] & RF_ACT_FLAG_FAVORITES_ENABLED),
+              "hub pushes RF_MSG_ACT_FLAGS for the 24th activity");
     }
 
     if (s_fail) {

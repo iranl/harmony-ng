@@ -1842,7 +1842,7 @@ export default {
     "opt_layout_carousel": "Carosello",
     "opt_enabled_default": "Attivato (Predefinito)",
     "physical_button_nav_lbl": "Navigazione con tasti fisici",
-    "opt_physical_nav_enabled": "Attivato (i tasti fisici controllano l'interfaccia; layout bloccato su Elenco)",
+    "opt_physical_nav_enabled": "Attivato (dimmer +/- sposta, tasto lampadina in alto seleziona, tasto presa in basso: scheda successiva, gli altri due: indietro; il pad direzionale resta sull'attività; layout bloccato su Elenco)",
     "mapping_scope_lbl": "Ambito di mappatura:",
     "device_context_lbl": "Contesto dispositivo:",
     "remote_key_off": "Spegni",

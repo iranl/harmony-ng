@@ -113,9 +113,13 @@ struct hub_settings {
     char ntp_server[128];           /* Custom NTP server hostname/IP (default: empty = use pools) */
     char timezone[64];              /* Timezone string e.g. "CET-1CEST,M3.5.0,M10.5.0/3" (default: empty) */
     char led_mode[32];              /* "green", "amber", "red", "off" (default: "green"); see hub_led.h */
+    int led_ack;                    /* Brief dark LED blink on accepted commands (default: 0) */
     int mdns_enabled;               /* mDNS responder for _harmony-ng._tcp (default: 1) */
     int legacy_enabled;             /* Logitech protocol shim on port 8088 + SSDP (default: 0) */
     char update_repo[256];          /* Update source URL (default: empty = HARMONY_OTA_DEFAULT_URL) */
+    int custom_icon_max_bytes;      /* 0 = flash default (16 KB); USB-mode override (4 KB..256 KB) */
+    int custom_icon_max_count;      /* 0 = flash default (128); USB-mode override (16..2048) */
+    int custom_icon_max_total_bytes;/* 0 = flash default (512 KB); USB-mode override (128 KB..64 MB) */
 };
 
 #ifdef __cplusplus
@@ -195,6 +199,11 @@ int config_store_save_devices_ha(cJSON *devices_json);
  * main loop never wait for the flash (docs/API.md 12.1). Do not call with the lock held. */
 int config_store_save_devices_ha_gated(cJSON *devices_json);
 int config_store_save_activities(cJSON *activities_json);
+/* Hub Pro 2400 only, once (issue #827): before the Pro's jacks 3 to 6 had bits, 7 was "every
+ * output", the default of a device and a command's "All". A controlPort or command port of 7 is
+ * made 0x7f and devices.json gets "proPorts": 1, so a 7 picked after that keeps its three
+ * outputs. Returns 1 when devices.json was changed, 0 when nothing was to do, -1 on an error. */
+int config_store_widen_pro_ports(void);
 /* The HTTP answer to a failed save (rc from config_store_save_devices/_activities, not 0):
  * 413 when the file would be too large, else 500. what: "devices" or "activities". */
 int config_store_save_http_code(int rc);

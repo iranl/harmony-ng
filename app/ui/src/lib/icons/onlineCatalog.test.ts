@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from 'vitest';
+import { HubHttpClient } from '../services/http';
+import {
+  ICON_CATALOG_MANIFEST_URL,
+  fetchIconAssetBlob,
+  listCatalogCountries,
+  loadOnlineCatalog,
+  searchOnlineIcons,
+  type OnlineIconItem,
+} from './onlineCatalog';
+
+const sampleItems: OnlineIconItem[] = [
+  {
+    source: 'simple-icons',
+    id: 'netflix',
+    name: 'Netflix',
+    url: 'https://example.com/n.svg',
+    hex: 'E50914',
+  },
+  {
+    source: 'simple-icons',
+    id: 'sony',
+    name: 'Sony',
+    url: 'https://example.com/s.svg',
+    hex: '000000',
+  },
+  {
+    source: 'tv-logos',
+    id: 'gb/bbc-one',
+    name: 'BBC One',
+    url: 'https://example.com/bbc1.png',
+    country: 'gb',
+    aliases: ['bbc1'],
+  },
+  {
+    source: 'picons',
+    id: 'hbo',
+    name: 'HBO',
+    url: 'https://example.com/hbo.png',
+    country: 'us',
+  },
+];
+
+describe('onlineCatalog', () => {
+  it('ranks exact, prefix, substring and alias matches and filters by source/country', () => {
+    expect(searchOnlineIcons(sampleItems, 'sony').map((i) => i.id)).toEqual(['sony']);
+    expect(searchOnlineIcons(sampleItems, 'bbc1').map((i) => i.id)).toEqual(['gb/bbc-one']);
+    expect(searchOnlineIcons(sampleItems, '', { source: 'tv-logos' }).map((i) => i.id)).toEqual([
+      'gb/bbc-one',
+    ]);
+    expect(searchOnlineIcons(sampleItems, '', { country: 'us' }).map((i) => i.id)).toEqual(['hbo']);
+    expect(listCatalogCountries(sampleItems)).toEqual(['gb', 'us']);
+  });
+
+  it('loads manifest and source indexes from the fixed Harmony-NG/icon-catalog URL', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === ICON_CATALOG_MANIFEST_URL) {
+        return new Response(
+          JSON.stringify({
+            version: '2026-12-20',
+            generatedAt: '2026-12-20T00:00:00Z',
+            sources: {
+              'simple-icons': {
+                count: 1,
+                indexUrl: 'simple-icons.json',
+                license: 'CC0-1.0',
+                attributionUrl: 'https://simpleicons.org',
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/simple-icons.json')) {
+        return new Response(
+          JSON.stringify([
+            { slug: 'netflix', title: 'Netflix', hex: 'E50914', url: 'https://example.com/n.svg' },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('missing', { status: 404 });
+    });
+
+    const result = await loadOnlineCatalog({
+      forceRefresh: true,
+      fetchImpl: fetchMock as typeof fetch,
+    });
+    expect(result.manifest.version).toBe('2026-12-20');
+    expect(result.items).toEqual([
+      {
+        source: 'simple-icons',
+        id: 'netflix',
+        name: 'Netflix',
+        url: 'https://example.com/n.svg',
+        hex: 'E50914',
+        country: undefined,
+        aliases: undefined,
+      },
+    ]);
+  });
+
+  it('falls back to Hub proxy only when allowed and throws clear error otherwise', async () => {
+    const corsFail = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const proxyFetch = vi.fn(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        }),
+    );
+    const http = new HubHttpClient({ fetch: proxyFetch });
+
+    await expect(
+      fetchIconAssetBlob('https://example.com/a.png', http, {
+        allowProxy: false,
+        fetchImpl: corsFail as typeof fetch,
+      }),
+    ).rejects.toThrow('CORS_BLOCKED_ADMIN_REQUIRED');
+
+    const blob = await fetchIconAssetBlob('https://example.com/a.png', http, {
+      allowProxy: true,
+      fetchImpl: corsFail as typeof fetch,
+    });
+    expect(blob.size).toBe(3);
+    expect(proxyFetch).toHaveBeenCalledTimes(1);
+  });
+});

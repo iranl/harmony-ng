@@ -12,11 +12,13 @@
     label: string;
     steps: ActivityStep[];
     devices: Device[];
+    /** Every device of the Hub, for the values of a Combined device's commands; `devices` if not given. */
+    inventory?: readonly Device[];
     /** Offers the Switched point, which only activity sequences have. */
     switched?: boolean;
   }
 
-  let { label, steps = $bindable(), devices, switched = true }: Props = $props();
+  let { label, steps = $bindable(), devices, inventory, switched = true }: Props = $props();
 
   const hasSwitched = $derived(steps.some((step) => stepKind(step) === 'switched'));
 
@@ -36,6 +38,7 @@
         position={index + 1}
         count={steps.length}
         {devices}
+        {inventory}
         {switched}
         onchange={(next) => replace(index, next)}
         onmove={(delta) => (steps = moveItem(steps, index, index + delta))}

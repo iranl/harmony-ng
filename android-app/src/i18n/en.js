@@ -1842,7 +1842,7 @@ export default {
     "opt_layout_carousel": "Carousel",
     "opt_enabled_default": "Enabled (Default)",
     "physical_button_nav_lbl": "Physical Button Navigation",
-    "opt_physical_nav_enabled": "Enabled (Physical buttons navigate UI; locks layout to List)",
+    "opt_physical_nav_enabled": "Enabled (Dimmer +/- moves, top bulb key selects, bottom plug key: next tab, other two: back; D-pad stays on the activity; layout locked to List)",
     "mapping_scope_lbl": "Mapping Scope:",
     "device_context_lbl": "Device Context:",
     "remote_key_off": "Off",

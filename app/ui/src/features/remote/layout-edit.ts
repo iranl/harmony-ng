@@ -1,6 +1,7 @@
 import { commandIndex, commandOf, commandSlot } from '../../lib/services/devices';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device, DeviceCommand } from '../../lib/services/types';
+import { formValue, haValueSpec, valueText } from '../devices/ha-value';
 import { isRoleCommand, roleLabel, type KeyBinding, type KeyBindings, type KeyRole } from './keys';
 import { DEFAULT_ON_SCREEN, EDITABLE_KEYS, KEYPAD_KEY, savedKey } from './layout';
 import { LEGACY_SLOT_ROLES, legacyCaption, legacyDefaultGrid, sameCell } from './legacy-layout';
@@ -217,6 +218,8 @@ export interface LayoutButtonForm {
   deviceId: string;
   /** The command's place among the device's: one name can be on two transports. */
   commandIndex: string;
+  /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4); empty for none. */
+  value: string;
   label: string;
   variant: ButtonVariant;
   holdRepeat: HoldRepeat;
@@ -241,9 +244,14 @@ export function layoutButtonForm(
       ? -1
       : 0;
   const variant = BUTTON_VARIANTS.find((each) => each === (button?.variant ?? '')) ?? '';
+  const device = devices.find((each) => each.id === target);
   return {
     deviceId: target,
     commandIndex: index >= 0 ? String(index) : '',
+    value:
+      button && index >= 0
+        ? valueText(haValueSpec(device, commands[index], devices), button.value)
+        : '',
     label: button?.label ?? '',
     variant,
     holdRepeat: button?.holdRepeat === undefined ? 'auto' : button.holdRepeat ? 'on' : 'off',
@@ -263,8 +271,8 @@ export function formCommand(
 const SLOT_FIELDS = ['commandId', 'transport', 'plugin'] as const;
 
 /**
- * The button the form describes, keeping what the editor does not show (a fixed value only with
- * its own command); null while it names no command. An empty label, an auto hold and the dark style are left out, as the legacy remote
+ * The button the form describes, keeping what the editor does not show; null while it names no
+ * command. A Home Assistant slider or select takes the value field's (docs/API.md 12.4). An empty label, an auto hold and the dark style are left out, as the legacy remote
  * reads them: the command's name, the command's own repeat, no style.
  */
 export function layoutButtonFromForm(
@@ -277,10 +285,15 @@ export function layoutButtonFromForm(
   const next: LayoutButton = { ...button, deviceId: form.deviceId, command: command.name };
   for (const field of SLOT_FIELDS) delete next[field];
   Object.assign(next, commandSlot(command));
-  // A fixed value (docs/API.md 12.4) stays while the button names the same command, the same one
-  // of a name on two transports: another command would get a value that is not its own.
+  // A fixed value (docs/API.md 12.4) is its command's only, the same one of a name on two
+  // transports: another command would get a value that is not its own.
   const was = button && layoutButtonForm(button, devices, '');
-  if (was?.deviceId !== form.deviceId || was.commandIndex !== form.commandIndex) delete next.value;
+  const same = was?.deviceId === form.deviceId && was.commandIndex === form.commandIndex;
+  const device = devices.find((each) => each.id === form.deviceId);
+  const spec = haValueSpec(device, command, devices);
+  delete next.value;
+  if (spec) Object.assign(next, formValue(spec, same ? button?.value : undefined, form.value));
+  else if (same && button?.value !== undefined) next.value = button.value;
   const label = form.label.trim();
   if (label) next.label = label;
   else delete next.label;

@@ -1842,7 +1842,7 @@ export default {
     "opt_layout_carousel": "Karussell",
     "opt_enabled_default": "Aktiviert (Standard)",
     "physical_button_nav_lbl": "Navigation mit physischen Tasten",
-    "opt_physical_nav_enabled": "Aktiviert (physische Tasten steuern die Oberfläche; Layout wird auf Liste festgelegt)",
+    "opt_physical_nav_enabled": "Aktiviert (Dimmer +/- bewegt, obere Lampentaste wählt aus, untere Steckdosentaste: nächster Tab, die anderen zwei: zurück; Steuerkreuz bleibt bei der Aktivität; Layout auf Liste festgelegt)",
     "mapping_scope_lbl": "Zuordnungsbereich:",
     "device_context_lbl": "Gerätekontext:",
     "remote_key_off": "Aus",

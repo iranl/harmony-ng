@@ -7,8 +7,14 @@
     type RemoteRenderer,
     type RemoteScreenView,
   } from '../../../lib/services/remote-renderer';
-  import type { Activity, Device, RemoteSlotMap } from '../../../lib/services/types';
+  import type {
+    Activity,
+    Device,
+    RemoteSlotConfig,
+    RemoteSlotMap,
+  } from '../../../lib/services/types';
   import { OFF_ID } from './binding-source';
+  import { readRemoteSettings } from './remote-config';
 
   /**
    * The touch remote's screen drawn by the remote's own code (docs/UI_INVENTORY.md 11.3.07),
@@ -28,8 +34,7 @@
     activityId: string;
     /** The device the page edits, which the device list opens on. */
     deviceId: string | null;
-    theme: string;
-    layout: string;
+    config: RemoteSlotConfig;
     load?: typeof loadRemoteRenderer;
   }
 
@@ -42,10 +47,11 @@
     remoteMap,
     activityId,
     deviceId,
-    theme,
-    layout,
+    config,
     load = loadRemoteRenderer,
   }: Props = $props();
+
+  const settings = $derived(readRemoteSettings(config));
 
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state<RemoteRenderer | null>(null);
@@ -71,7 +77,8 @@
   $effect(() => {
     if (!renderer) return;
     const { preview, module } = renderer;
-    const name = theme;
+    // Theme packages on the Hub can include names outside the built-in list.
+    const name = String(config['theme'] ?? settings.theme);
     void preview.loadTheme(module, name).then((ok) => (loadedTheme = ok ? name : 'classic'));
   });
 
@@ -88,7 +95,9 @@
       select: Math.max(index, 0),
       active: activityId === OFF_ID ? '' : preview.remoteActivityId(activityId),
       theme: loadedTheme,
-      layout,
+      layout: settings.layout,
+      fontSize: settings.fontSize,
+      language: settings.language,
       battery: 100,
       minutes: now.getHours() * 60 + now.getMinutes(),
     });

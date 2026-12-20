@@ -36,12 +36,14 @@ describe('commandForm', () => {
   });
 
   it('gives a command without them the Hub’s defaults', () => {
-    expect(commandForm({ name: 'Home', raw: 'HID:0C:0223', port: 9 })).toMatchObject({
+    expect(commandForm({ name: 'Home', raw: 'HID:0C:0223', port: 128 })).toMatchObject({
       protocol: 'raw',
       repeats: 3,
       port: 0,
       commandClass: 'auto',
     });
+    expect(commandForm({ name: 'Jack3', raw: PRONTO, port: 16 }).port).toBe(16);
+    expect(commandForm({ name: 'All7', raw: PRONTO, port: 127 }).port).toBe(127);
   });
 });
 
@@ -242,7 +244,7 @@ describe('commandFields', () => {
 });
 
 describe('testPress', () => {
-  it('sends on the command’s port, else the device’s, else all, with the device’s repeats', () => {
+  it('sends on the command’s port, else the device’s, else all for the Hub, keeping 0', () => {
     const form = commandForm({ name: 'Mute', raw: PRONTO });
 
     expect(testPress({ ...tv, controlPort: 1, pressMinRepeats: 0 }, { ...form, port: 4 })).toEqual({
@@ -251,5 +253,7 @@ describe('testPress', () => {
     });
     expect(testPress({ ...tv, controlPort: 1 }, form)).toEqual({ port: 1 });
     expect(testPress(tv, form)).toEqual({ port: 7 });
+    expect(testPress(tv, form, 7)).toEqual({ port: 127 });
+    expect(testPress({ ...tv, controlPort: 0 }, form, 7)).toEqual({ port: 0 });
   });
 });
