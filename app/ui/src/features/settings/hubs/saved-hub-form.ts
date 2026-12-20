@@ -9,6 +9,7 @@ import { checkLogin, createAppLogin, endLogin } from '../../../lib/services/app-
 import type { HubsStore, SavedHub } from '../../../lib/services/hubs.svelte';
 import { normalizeHubUrl } from '../../../lib/services/hubUrl';
 import { probeHub } from '../../../lib/services/hub-scan.svelte';
+import { nativeShell } from '../../../lib/services/platform';
 
 export interface HubFormValues {
   name: string;
@@ -65,6 +66,7 @@ export async function saveHubForm(
 ): Promise<SavedHubResult> {
   const url = normalizeHubUrl(values.address);
   if (!url) throw new Error(`Not a Hub address: ${values.address}`);
+  await nativeShell()?.allowHub(url);
   const pair = credentials(values);
   const login = pair
     ? await createAppLogin(clientFor(url), pair.username, pair.password)
@@ -94,6 +96,7 @@ export async function testHub(
   clientFor: (url: string) => AccessHttp = hubClient,
 ): Promise<HubTestResult> {
   const url = normalizeHubUrl(values.address);
+  if (url) await nativeShell()?.allowHub(url);
   const client = url ? clientFor(url) : null;
   const health = client ? await probeHub(client, { timeoutMs: 4000 }) : null;
   if (!client || !health) return { kind: 'no-hub' };

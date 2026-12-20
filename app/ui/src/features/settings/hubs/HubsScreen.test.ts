@@ -57,6 +57,14 @@ describe('HubsScreen', () => {
     expect(list).not.toHaveTextContent('Harmony Hub');
   });
 
+  it('has no network scan in a wrapped app that reaches the chosen Hubs alone', () => {
+    vi.stubGlobal('__HARMONY_NG_SHELL__', { allowHub: async () => {} });
+    renderScreen();
+
+    expect(screen.queryByRole('button', { name: 'Search the network' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Add a Hub/ })).toBeVisible();
+  });
+
   it('scans the network and adds a Hub found only once the user says so', async () => {
     const { hubs } = renderScreen();
 
