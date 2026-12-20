@@ -82,8 +82,21 @@ Before committing simulator or remote UI changes, run from `tools/remote_simulat
 
 ```sh
 node test.mjs
+node test-improvements.mjs m2 --out <OUT_DIR>
+node checks.mjs m2 --out <OUT_DIR>
+node transitions.mjs m2 swipe_left --out <OUT_DIR>
+node matrix.mjs m2 --preset all-themes --out <OUT_DIR>
 node iterate.mjs --no-hotswap --out <OUT_DIR>
+node agent-inbox.mjs --latest
 ```
+
+### Rapid Screen-to-Agent Submission Loop
+
+1. Optional: **`Alt+Drag`** (or `Shift+Drag`) on the LCD to draw a callout box around an area of interest.
+2. Optional: press **`Shift+S`** to open the inline note bar and type feedback.
+3. Press **`S`** (**Send to Agent**) to write native `240×320`, `2×` `480×640`, optional annotated PNG, `builds/agent_inbox/latest.png`, and `latest.md` (with build/state, RGB565 center pixel, overlapping firmware hit targets, and a reproducible `BookmarkV1` JSON block), copying a 1-line prompt snippet to the clipboard.
+4. Or press **`Y`** (**Copy PNG**) to copy a crisp `2×` PNG directly to the clipboard.
+5. Agents can inspect submissions using `node agent-inbox.mjs --pending`, `--latest`, `--watch`, `--ack <id|all>`, or `--clear`.
 
 ---
 
