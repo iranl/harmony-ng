@@ -2738,6 +2738,7 @@ const de: Catalog = {
     load_failed: 'Der Logitech-kompatible Modus konnte nicht gelesen werden.',
   },
   status: {
+    ram: '{size} MB RAM',
     updating: 'Wird aktualisiert',
     update_available: 'Update verfügbar',
     repair: 'Update erneut installieren',

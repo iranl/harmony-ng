@@ -2653,6 +2653,7 @@ const en = {
     load_failed: 'The Logitech-compatible mode could not be read.',
   },
   status: {
+    ram: '{size} MB RAM',
     updating: 'Updating',
     update_available: 'Update available',
     repair: 'Update to install again',

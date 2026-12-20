@@ -530,6 +530,7 @@ export interface HealthResponse {
 
 /** docs/API.md 1.2. Only the fields the UI reads are declared; the Hub also sends more. */
 export interface HubStatus {
+  mem_total_kb?: number;
   ok: boolean;
   hub_name: string;
   hub_id: string;

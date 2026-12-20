@@ -2685,6 +2685,7 @@ const nn: Catalog = {
     load_failed: 'Kunne ikkje lese Logitech-kompatibel modus.',
   },
   status: {
+    ram: '{size} MB RAM',
     updating: 'Oppdaterer',
     update_available: 'Oppdatering tilgjengeleg',
     repair: 'Oppdater for å installere på nytt',

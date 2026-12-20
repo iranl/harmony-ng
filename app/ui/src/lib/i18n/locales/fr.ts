@@ -2718,6 +2718,7 @@ const fr: Catalog = {
     load_failed: 'Le mode compatible Logitech n’a pas pu être lu.',
   },
   status: {
+    ram: '{size} Mo de RAM',
     updating: 'Mise à jour en cours',
     update_available: 'Mise à jour disponible',
     repair: 'Mise à jour à réinstaller',

@@ -2555,7 +2555,8 @@
     "system.ir_output_device_commands",
     "system.ir_pulse",
     "system.ir_pulse_sent",
-    "system.ir_pulse_failed"
+    "system.ir_pulse_failed",
+    "status.ram"
   ],
   "es": [
     "terms.activity",
@@ -5114,7 +5115,8 @@
     "system.ir_output_device_commands",
     "system.ir_pulse",
     "system.ir_pulse_sent",
-    "system.ir_pulse_failed"
+    "system.ir_pulse_failed",
+    "status.ram"
   ],
   "fr": [
     "terms.activity",
@@ -7674,7 +7676,8 @@
     "system.ir_output_device_commands",
     "system.ir_pulse",
     "system.ir_pulse_sent",
-    "system.ir_pulse_failed"
+    "system.ir_pulse_failed",
+    "status.ram"
   ],
   "it": [
     "terms.activity",
@@ -10233,7 +10236,8 @@
     "system.ir_output_device_commands",
     "system.ir_pulse",
     "system.ir_pulse_sent",
-    "system.ir_pulse_failed"
+    "system.ir_pulse_failed",
+    "status.ram"
   ],
   "nl": [
     "terms.activity",
@@ -12793,7 +12797,8 @@
     "system.ir_output_device_commands",
     "system.ir_pulse",
     "system.ir_pulse_sent",
-    "system.ir_pulse_failed"
+    "system.ir_pulse_failed",
+    "status.ram"
   ],
   "nb": [
     "terms.activity",
@@ -15450,7 +15455,8 @@
     "system.ir_output_device_commands",
     "system.ir_pulse",
     "system.ir_pulse_sent",
-    "system.ir_pulse_failed"
+    "system.ir_pulse_failed",
+    "status.ram"
   ],
   "nn": [
     "terms.activity",
@@ -18107,6 +18113,7 @@
     "system.ir_output_device_commands",
     "system.ir_pulse",
     "system.ir_pulse_sent",
-    "system.ir_pulse_failed"
+    "system.ir_pulse_failed",
+    "status.ram"
   ]
 }

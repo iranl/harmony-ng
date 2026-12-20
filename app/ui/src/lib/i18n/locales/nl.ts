@@ -2715,6 +2715,7 @@ const nl: Catalog = {
     load_failed: 'De Logitech-compatibele modus kon niet worden gelezen.',
   },
   status: {
+    ram: '{size} MB RAM',
     updating: 'Wordt bijgewerkt',
     update_available: 'Update beschikbaar',
     repair: 'Update opnieuw te installeren',
