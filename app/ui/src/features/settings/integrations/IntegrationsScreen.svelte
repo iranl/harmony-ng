@@ -12,13 +12,15 @@
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { guardUnsavedChanges } from '../../../lib/router/router.svelte';
-  import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
+  import { appHubHttp, appInventory, appSession } from '../../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import { getMqttStatus, saveMqtt } from '../../../lib/services/mqtt';
+  import type { SessionStore } from '../../../lib/services/session.svelte';
   import type { MqttStatus, MqttStatusResponse } from '../../../lib/services/types';
   import ActionBuilder from './ActionBuilder.svelte';
+  import HaBridgeSection from './HaBridgeSection.svelte';
   import HomeAssistantSection from './HomeAssistantSection.svelte';
   import { mqttChanges, mqttErrors, mqttForm, mqttStatusOf, type MqttForm } from './mqtt-form';
   import TopicsReference from './TopicsReference.svelte';
@@ -30,12 +32,18 @@
    */
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'>;
-    hub?: Pick<HubStore, 'mqttStatus' | 'sendCommand'>;
+    hub?: Pick<HubStore, 'mqttStatus' | 'haBridge' | 'sendCommand'>;
     /** The devices of the action builder. */
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
+    session?: Pick<SessionStore, 'role'>;
   }
 
-  let { http = appHubHttp, hub = getHub(), inventory = appInventory() }: Props = $props();
+  let {
+    http = appHubHttp,
+    hub = getHub(),
+    inventory = appInventory(),
+    session = appSession(),
+  }: Props = $props();
 
   let saved = $state.raw<MqttStatusResponse | null>(null);
   let form = $state<MqttForm>(mqttForm(undefined));
@@ -176,6 +184,8 @@
   </div>
 
   <TopicsReference baseTopic={savedForm.baseTopic} />
+
+  <HaBridgeSection {http} {hub} {session} />
 
   <HomeAssistantSection
     {http}

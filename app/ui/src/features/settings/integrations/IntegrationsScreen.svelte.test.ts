@@ -1,12 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { HubError } from '../../../lib/services/http';
-import type { MqttStatusEvent, MqttStatusResponse } from '../../../lib/services/types';
+import type {
+  HaBridgeEvent,
+  MqttStatusEvent,
+  MqttStatusResponse,
+} from '../../../lib/services/types';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
+import { haBridgeConnectedFixture, haBridgeStateFixture } from '../../../test/fixtures/haBridge';
 import { mqttStatusFixture, mqttStatusResponseFixture } from '../../../test/fixtures/mqttStatus';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
 import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
@@ -19,6 +24,7 @@ function fakeHub() {
   const http = mockHubHttp(
     async (path: string): Promise<unknown> => {
       if (path === '/api/mqtt-status') return structuredClone(stored);
+      if (path === '/api/ha-bridge') return { ok: true, ...haBridgeStateFixture };
       if (path === '/api/settings') return { ...settings };
       throw new HubError('http', 'not here', { status: 404 });
     },
@@ -38,12 +44,14 @@ function renderScreen(
   http: ReturnType<typeof fakeHub>['http'],
   mqttStatus: MqttStatusEvent | null = mqttStatusFixture,
   router = createRouter(),
+  haBridge: HaBridgeEvent | null = haBridgeConnectedFixture,
 ) {
-  const hub = $state({ mqttStatus, sendCommand: vi.fn() });
+  const hub = $state({ mqttStatus, haBridge, sendCommand: vi.fn() });
   const props = {
     http,
     hub,
     inventory: { devices: [], error: null, follow: vi.fn(), load: vi.fn() },
+    session: { role: 'admin' as const },
   };
   render(IntegrationsScreen, { props, context: routerContext(router) });
   return hub;
@@ -61,11 +69,12 @@ describe('IntegrationsScreen', () => {
       '192.0.2.50',
     );
     expect(screen.getByRole('textbox', { name: 'Base topic' })).toHaveValue('harmony/hub');
-    expect(screen.getByText('Connected')).toBeVisible();
+    const mqttList = screen.getByRole('list', { name: 'MQTT broker' });
+    expect(within(mqttList).getByText('Connected')).toBeVisible();
     expect(save()).toBeDisabled();
 
     hub.mqttStatus = { ...mqttStatusFixture, connected: false };
-    expect(await screen.findByText('Not connected')).toBeVisible();
+    expect(await within(mqttList).findByText('Not connected')).toBeVisible();
   });
 
   it('keeps what is typed, and its focus, while the broker’s state is pushed (UI_INVENTORY 19.04)', async () => {
@@ -247,14 +256,16 @@ describe('IntegrationsScreen', () => {
     const { http, stored } = fakeHub();
     stored.connected = false;
     renderScreen(http, null);
-    expect(await screen.findByText('Not connected')).toBeVisible();
+    const mqttList = await screen.findByRole('list', { name: 'MQTT broker' });
+    expect(within(mqttList).getByText('Not connected')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
   });
 
   it('offers to publish the entities from the stored settings until the Hub pushes its state', async () => {
     const { http } = fakeHub();
     renderScreen(http, null);
-    expect(await screen.findByText('Connected')).toBeVisible();
+    const mqttList = await screen.findByRole('list', { name: 'MQTT broker' });
+    expect(within(mqttList).getByText('Connected')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled();
   });
 
@@ -265,5 +276,14 @@ describe('IntegrationsScreen', () => {
     await userEvent.click(toggle);
     expect(http.post).toHaveBeenCalledWith('/api/settings', { legacy_enabled: true });
     await waitFor(() => expect(appSnackbar().current?.message).toBe('Logitech-compatible mode on'));
+  });
+
+  it('shows the Home Assistant bridge card alongside the Home Assistant section', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    expect(await screen.findByText('Home Assistant bridge')).toBeVisible();
+    expect(screen.getByText('Home')).toBeVisible();
+    expect(screen.getByText('12 devices')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Forget instance' })).toBeVisible();
   });
 });

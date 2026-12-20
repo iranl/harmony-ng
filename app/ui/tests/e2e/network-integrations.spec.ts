@@ -110,6 +110,15 @@ async function fakeHub(page: Page) {
       return { ok: true };
     },
     '/api/mqtt-status': mqttStatusAnswer,
+    '/api/ha-bridge': () => ({
+      ok: true,
+      connected: false,
+      instance: null,
+      name: null,
+      since: null,
+      devices: 0,
+      notExported: 0,
+    }),
     '/api/mqtt-save': (body) => {
       const { password, ...rest } = body;
       Object.assign(hub.mqtt, rest);
