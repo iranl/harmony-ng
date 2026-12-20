@@ -106,8 +106,13 @@ void render_favorites_screen(void) {
                            g_confirm_pending_btn_idx == i &&
                            now < g_confirm_pending_btn_deadline_ms);
         bool sel = (i == g_fav_sel && show_sel);
+        unsigned hold_pulse = 0;
+        bool is_held = !confirming && screen_btn_is_held(RF_CTYPE_FAVORITE, i, false, &hold_pulse);
         if (confirming) ui_confirm_key(cx, y, cw, ch);
-        else ui_cell(cx, y, cw, ch, sel, ui_pressed(cx, y, cw, ch));
+        else {
+            ui_cell(cx, y, cw, ch, sel || is_held, is_held || ui_pressed(cx, y, cw, ch));
+            if (is_held) ui_draw_hold_feedback(cx, y, cw, ch, hold_pulse);
+        }
 
         char icon_path[128] = {0};
         bool has_icon = resolve_button_icon_id(icon_id, icon_path, sizeof(icon_path)) ||
