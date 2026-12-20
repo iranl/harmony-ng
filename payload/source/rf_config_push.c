@@ -1303,8 +1303,8 @@ static void *config_push_once(void *arg) {
  * chosen slot asks for its push under its pipe's old slot, and the move to the chosen slot asks
  * again while that push runs. That request used to be dropped, and the remote kept the config of
  * its old slot (or none). Now a request that finds a push running is noted, and the running one
- * pushes once more when it ends, if the slot table (or which slots hold a remote) changed after
- * it picked its targets. Other requests, such as a remote asking again for its config every few
+ * pushes once more when it ends, if a slot then holds a remote that the push did not reach
+ * (slot_table_moved()). Other requests, such as a remote asking again for its config every few
  * seconds during a long push, are served by the push that runs. A flag and a trylock: a
  * request never waits for the running push. */
 static pthread_mutex_t s_push_gate = PTHREAD_MUTEX_INITIALIZER;
@@ -1321,10 +1321,17 @@ static void slot_table_now(uint8_t *table) {
     }
 }
 
+/* Whether a slot holds a remote now that the push did not reach: it held none or had another
+ * pipe when the push picked its targets. A slot that only lost its remote needs no push: the
+ * move fills the chosen slot before it forgets the old one, and a push that picked its targets
+ * in between already reached the chosen slot (it was pushed twice) */
 static bool slot_table_moved(const uint8_t *before) {
     uint8_t now[2 * MAX_PAIRED_REMOTES];
     slot_table_now(now);
-    return memcmp(before, now, sizeof(now)) != 0;
+    for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
+        if (now[MAX_PAIRED_REMOTES + i] && (!before[MAX_PAIRED_REMOTES + i] || before[i] != now[i])) return true;
+    }
+    return false;
 }
 
 void *config_push_worker(void *arg) {
