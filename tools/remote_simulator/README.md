@@ -20,6 +20,11 @@ Run these once per fresh checkout. Use `node build.mjs ../.. m2` to include unco
 | Share the visible runtime | Run `target/debug/hng-sim-mcp --attach INSTANCE_UUID` with the ID printed by the lab |
 | Headless acceptance | `node test.mjs` |
 | Fast UI build → hit-test → contact sheet | `node iterate.mjs [build_id] [--out DIR] [--no-hotswap]` |
+| All 10 review accelerators & agent inbox test | `node test-improvements.mjs m2 --out DIR` |
+| Hit bounds, overlaps, contrast & dryTap audit | `node checks.mjs m2 --out DIR` |
+| Transition frame strip & ghosting check | `node transitions.mjs m2 swipe_left --out DIR` |
+| Labelled matrix contact sheet | `node matrix.mjs m2 --preset all-themes --out DIR` |
+| Inspect browser-submitted agent inbox | `node agent-inbox.mjs --latest` |
 | Write evidence and compare to another built ID | `node test.mjs /path/to/evidence m2 candidate` |
 | Browser and MCP integration | `node browser-test.mjs /path/to/evidence m2` |
 | Sealed dry-run Hub exchange | `node cosim.mjs` |

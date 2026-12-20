@@ -389,6 +389,315 @@ API const char *inspect(void) {
       g_current_view==VIEW_SETTINGS ? (int)g_settings_subview : -1,g_theme.name);
     return buf;
 }
+
+static size_t json_esc(char *dst, size_t cap, const char *src) {
+    size_t o = 0;
+    if (!src) { if (cap) dst[0] = '\0'; return 0; }
+    for (size_t i = 0; src[i] && o + 2 < cap; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if (c == '"' || c == '\\') { dst[o++] = '\\'; dst[o++] = (char)c; }
+        else if (c == '\n') { dst[o++] = '\\'; dst[o++] = 'n'; }
+        else if (c == '\r') { dst[o++] = '\\'; dst[o++] = 'r'; }
+        else if (c == '\t') { dst[o++] = '\\'; dst[o++] = 't'; }
+        else if (c < 0x20) { if (o + 7 < cap) o += (size_t)snprintf(dst + o, cap - o, "\\u%04x", c); }
+        else dst[o++] = (char)c;
+    }
+    if (cap) dst[o] = '\0';
+    return o;
+}
+
+typedef struct {
+    int key;
+    const char *kind;
+    int index;
+    const char *dispatch;
+    char label[64];
+    int x0, y0, x1, y1, pixels;
+} sim_region_t;
+
+enum {
+    RG_HEADER = 1,
+    RG_FOOTER = 2,
+    RG_HEADING = 3,
+    RG_CARD_DEV = 4,
+    RG_ACTIVITY = 5,
+    RG_GESTURE = 6,
+    RG_COMMAND = 7,
+    RG_HERO_DEV = 8,
+    RG_DEV_ROW = 9,
+    RG_DEV_CMD = 10,
+    RG_NUMPAD = 11,
+    RG_FAVORITE = 12,
+    RG_SETTING = 13,
+    RG_PAIR_OPT = 14,
+    RG_PAIR_BTN = 15,
+};
+
+static int probe_pixel(int x, int y, const header_layout_t *hl, const rf_activity_t *act,
+                       int act_bottom, int cmd_count, bool footer,
+                       const char **kind_out, int *idx_out, const char **disp_out, char *label, size_t lcap) {
+    *kind_out = NULL; *idx_out = -1; *disp_out = "none"; label[0] = '\0';
+    if (y < UI_CONTENT_Y) {
+        if (!footer && x < HDR_GEAR_W) {
+            *kind_out = "header"; *idx_out = 0; *disp_out = "open_menu";
+            snprintf(label, lcap, "Menu"); return (RG_HEADER << 16) | 0;
+        }
+#ifdef SIM_HDR_BADGE
+        if (x < hl->link_x + hl->link_w + 4 ||
+            (hl->badge_x >= 0 && y >= HDR_BADGE_Y && x < hl->badge_x + hl->badge_w + 3)) {
+            *kind_out = "header"; *idx_out = 1; *disp_out = "open_link";
+            snprintf(label, lcap, "RF Link"); return (RG_HEADER << 16) | 1;
+        }
+        if (hl->update_x >= 0 && y >= HDR_STATUS_Y - 3 &&
+            x >= hl->update_x - 4 && x < hl->update_x + hl->update_w + 4) {
+            *kind_out = "header"; *idx_out = 2; *disp_out = "open_update";
+            snprintf(label, lcap, "Update"); return (RG_HEADER << 16) | 2;
+        }
+#else
+        if (x >= hl->link_x - 4 && x < hl->link_x + hl->link_w + 4) {
+            *kind_out = "header"; *idx_out = 1; *disp_out = "open_link";
+            snprintf(label, lcap, "RF Link"); return (RG_HEADER << 16) | 1;
+        }
+        if (hl->update_x >= 0 && x >= hl->update_x - 4 && x < hl->update_x + hl->update_w + 4) {
+            *kind_out = "header"; *idx_out = 2; *disp_out = "open_update";
+            snprintf(label, lcap, "Update"); return (RG_HEADER << 16) | 2;
+        }
+#endif
+        return 0;
+    }
+    if (g_theme.footer_navigation && footer && y >= ui_content_bottom()) {
+        if (footer_gesture_area(x, y)) {
+            *kind_out = "footer"; *idx_out = 1; *disp_out = "open_gestures";
+            snprintf(label, lcap, "Gestures"); return (RG_FOOTER << 16) | 1;
+        }
+        if (x < FB_WIDTH / 3) {
+            bool is_browser = (g_current_view == VIEW_DEVICE_BROWSER);
+            *kind_out = "footer"; *idx_out = 0;
+            *disp_out = is_browser ? "go_home" : "open_devices";
+            snprintf(label, lcap, "%s", is_browser ? "Home" : "Devices");
+            return (RG_FOOTER << 16) | 0;
+        }
+        *kind_out = "footer"; *idx_out = 2; *disp_out = "open_menu";
+        snprintf(label, lcap, "Menu"); return (RG_FOOTER << 16) | 2;
+    }
+#ifdef SIM_HEADING_BACK
+    if (y >= UI_CONTENT_Y && y < SETTINGS_LIST_Y &&
+        ((g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) ||
+         (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0))) {
+        *kind_out = "heading"; *idx_out = 0; *disp_out = "go_back";
+        snprintf(label, lcap, "Back"); return (RG_HEADING << 16) | 0;
+    }
+#endif
+    if (g_current_view == VIEW_ACTIVITIES) {
+        int dev = home_card_device_at(y);
+        if (dev >= 0) {
+            *kind_out = "card_device"; *idx_out = dev; *disp_out = "open_device";
+            if (dev < g_rf_device_count) snprintf(label, lcap, "%s", g_rf_devices[dev].name);
+            else snprintf(label, lcap, "Device %d", dev);
+            return (RG_CARD_DEV << 16) | dev;
+        }
+        int idx = home_activity_at(x, y);
+        if (idx >= 0) {
+            bool ready = (!g_confirm_activity || g_confirm_pending_idx == idx);
+            *kind_out = "activity"; *idx_out = idx;
+            *disp_out = ready ? "start_activity" : "confirm_activity";
+            if (idx < g_activity_count) snprintf(label, lcap, "%s", g_activities[idx].name);
+            else snprintf(label, lcap, "Activity %d", idx);
+            return (RG_ACTIVITY << 16) | idx;
+        }
+    } else if (g_current_view == VIEW_DEVICES) {
+        int row = list_item_at(x, y);
+        if (row >= 0) {
+            *kind_out = "command"; *idx_out = row; *disp_out = "send_command";
+            if (get_active_dev_cmd_item(row, label, lcap, NULL, NULL, NULL, 0, NULL) < 0)
+                snprintf(label, lcap, "Cmd %d", row);
+            return (RG_COMMAND << 16) | row;
+        }
+        if (cmd_count <= 0 && act) {
+            int dev = activity_card_device_at(act, act_bottom, y);
+            if (dev >= 0) {
+                *kind_out = "hero_device"; *idx_out = dev; *disp_out = "open_device";
+                if (dev < g_rf_device_count) snprintf(label, lcap, "%s", g_rf_devices[dev].name);
+                else snprintf(label, lcap, "Device %d", dev);
+                return (RG_HERO_DEV << 16) | dev;
+            }
+        }
+    } else if (g_current_view == VIEW_DEVICE_BROWSER) {
+        int row = list_item_at(x, y);
+        if (row >= 0) {
+            if (g_browse_dev < 0) {
+                *kind_out = "device_row"; *idx_out = row; *disp_out = "open_device";
+                if (row < g_rf_device_count) snprintf(label, lcap, "%s", g_rf_devices[row].name);
+                else snprintf(label, lcap, "Device %d", row);
+                return (RG_DEV_ROW << 16) | row;
+            }
+            *kind_out = "device_cmd"; *idx_out = row; *disp_out = "device_browser_activate";
+            snprintf(label, lcap, "Item %d", row);
+            return (RG_DEV_CMD << 16) | row;
+        }
+    } else if (g_current_view == VIEW_NUMPAD) {
+        int k = numpad_key_at(x, y);
+        if (k >= 0) {
+            static const char *const k_names[12] = {"1","2","3","4","5","6","7","8","9","-","0","Enter"};
+            *kind_out = "numpad"; *idx_out = k; *disp_out = "send_numpad";
+            snprintf(label, lcap, "%s", k < 12 ? k_names[k] : "?");
+            return (RG_NUMPAD << 16) | k;
+        }
+    } else if (g_current_view == VIEW_FAVORITES) {
+        int item = list_item_at(x, y);
+        if (item >= 0) {
+            *kind_out = "favorite"; *idx_out = item; *disp_out = "send_favorite";
+            snprintf(label, lcap, "Fav %d", item);
+            return (RG_FAVORITE << 16) | item;
+        }
+    } else if (g_current_view == VIEW_SETTINGS) {
+#ifdef SIM_SETTINGS_ITEM_XY
+        int i = settings_item_at(x, y);
+#else
+        int i = settings_item_at(y);
+#endif
+        if (i >= 0) {
+            *kind_out = "setting"; *idx_out = i; *disp_out = "settings_action";
+            snprintf(label, lcap, "Item %d", i);
+            return (RG_SETTING << 16) | i;
+        }
+    } else if (g_current_view == VIEW_PAIRING) {
+        int n = pair_opt_count();
+        for (int i = 0; i < n; i++) {
+#ifdef SIM_PAIR_OPT_Y
+            int cy = pair_opt_y(i);
+            int ch = PAIR_ACTION_H;
+#else
+            int cy = 42 + 114 + i * (40 + 10);
+            int ch = 40;
+#endif
+            if (y >= cy && y < cy + ch) {
+                *kind_out = "pairing_opt"; *idx_out = i; *disp_out = "pairing_action";
+                snprintf(label, lcap, "Pair %d", i);
+                return (RG_PAIR_OPT << 16) | i;
+            }
+        }
+    } else if (g_current_view == VIEW_NOT_PAIRED) {
+        if (y >= 190 && y <= 265 && x >= 16 && x <= FB_WIDTH - 16) {
+            *kind_out = "pair_button"; *idx_out = 0; *disp_out = "open_pairing";
+            snprintf(label, lcap, "Pair to Hub");
+            return (RG_PAIR_BTN << 16) | 0;
+        }
+    }
+    return 0;
+}
+
+API const char *probe_ui(int qx, int qy) {
+    static char buf[32768];
+    const char *views[]={"activities","commands","settings","pairing","unpaired","devices","numpad","favorites","gestures"};
+    const char *overlay = NULL;
+    if (ui_help_active()) overlay = "help";
+#ifdef SIM_HAS_NETPAIR
+    else if (ui_netpair_active()) overlay = "netpair";
+#endif
+#ifdef SIM_HAS_BTPAIR
+    else if (ui_btpair_active()) overlay = "btpair";
+#endif
+    else if (ui_sleep_active()) overlay = "sleep";
+    else if (g_menu_open) overlay = "menu";
+    else if (g_link_panel_open) overlay = "link";
+    const char *view_name = g_menu_open ? "menu" : g_link_panel_open ? "link" : views[g_current_view];
+    bool locked = !g_touch_enabled || input_locked();
+    bool pairable_heading = false;
+#ifdef SIM_HAS_PAIRABLE
+    pairable_heading = (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0 &&
+                        g_browse_dev < g_rf_device_count && g_rf_devices[g_browse_dev].pairable);
+#endif
+    int scroll_px = g_current_view == VIEW_ACTIVITIES ? home_scroll_offset() : list_scroll_offset();
+    int cmd_count = g_current_view == VIEW_DEVICES ? get_active_dev_cmd_count() : 0;
+    size_t o = 0;
+    o += (size_t)snprintf(buf + o, sizeof(buf) - o,
+        "{\"view\":\"%s\",\"screen_on\":%s,\"locked\":%s,\"overlay_active\":%s%s%s,"
+        "\"pairable_heading\":%s,\"settings_page\":%d,\"device\":%d,\"activity\":\"%s\","
+        "\"scroll_px\":%d,\"cmd_count\":%d,\"regions\":[",
+        view_name,
+        g_screen_on ? "true" : "false",
+        locked ? "true" : "false",
+        overlay ? "\"" : "", overlay ? overlay : "null", overlay ? "\"" : "",
+        pairable_heading ? "true" : "false",
+        g_current_view == VIEW_SETTINGS ? (int)g_settings_subview : -1,
+        g_browse_dev, g_active_activity_id, scroll_px, cmd_count);
+
+    static sim_region_t regions[96];
+    int nreg = 0;
+    const char *pt_kind = NULL, *pt_disp = !g_screen_on ? "wake_only" : (locked ? "locked" : "none");
+    int pt_idx = -1;
+    char pt_label[64] = "";
+
+    if (g_screen_on && !locked && !overlay) {
+        header_layout_t hl;
+        header_layout(&hl);
+        bool footer = ui_footer_visible();
+        const rf_activity_t *act = g_current_view == VIEW_DEVICES ? rf_activity_by_id(g_active_activity_id) : NULL;
+        int act_bottom = g_current_view == VIEW_DEVICES ? activity_screen_bottom() : FB_HEIGHT;
+        for (int y = 0; y < FB_HEIGHT; y++) {
+            for (int x = 0; x < FB_WIDTH; x++) {
+                const char *kind = NULL, *disp = "none";
+                int idx = -1;
+                char lab[64];
+                int rk = probe_pixel(x, y, &hl, act, act_bottom, cmd_count, footer,
+                                     &kind, &idx, &disp, lab, sizeof(lab));
+                if (x == qx && y == qy) {
+                    pt_kind = kind; pt_idx = idx; pt_disp = disp;
+                    snprintf(pt_label, sizeof(pt_label), "%s", lab);
+                }
+                if (!rk) continue;
+                int found = -1;
+                for (int i = 0; i < nreg; i++) {
+                    if (regions[i].key == rk) { found = i; break; }
+                }
+                if (found < 0 && nreg < 96) {
+                    sim_region_t *r = &regions[nreg++];
+                    r->key = rk; r->kind = kind; r->index = idx; r->dispatch = disp;
+                    snprintf(r->label, sizeof(r->label), "%s", lab);
+                    r->x0 = r->x1 = x; r->y0 = r->y1 = y; r->pixels = 1;
+                } else if (found >= 0) {
+                    sim_region_t *r = &regions[found];
+                    if (x < r->x0) r->x0 = x;
+                    if (x > r->x1) r->x1 = x;
+                    if (y < r->y0) r->y0 = y;
+                    if (y > r->y1) r->y1 = y;
+                    r->pixels++;
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < nreg && o + 240 < sizeof(buf); i++) {
+        const sim_region_t *r = &regions[i];
+        char esc[192];
+        json_esc(esc, sizeof(esc), r->label);
+        o += (size_t)snprintf(buf + o, sizeof(buf) - o,
+            "%s{\"kind\":\"%s\",\"index\":%d,\"label\":\"%s\",\"dispatch\":\"%s\","
+            "\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"pixels\":%d}",
+            i ? "," : "", r->kind, r->index, esc, r->dispatch,
+            r->x0, r->y0, r->x1 - r->x0 + 1, r->y1 - r->y0 + 1, r->pixels);
+    }
+    o += (size_t)snprintf(buf + o, sizeof(buf) - o, "]");
+
+    if (qx >= 0 && qx < FB_WIDTH && qy >= 0 && qy < FB_HEIGHT) {
+        uint16_t px = panel[qy * FB_WIDTH + qx];
+        unsigned r5 = px >> 11, g6 = (px >> 5) & 63, b5 = px & 31;
+        unsigned r8 = (r5 << 3) | (r5 >> 2);
+        unsigned g8 = (g6 << 2) | (g6 >> 4);
+        unsigned b8 = (b5 << 3) | (b5 >> 2);
+        char esc[192];
+        json_esc(esc, sizeof(esc), pt_label);
+        o += (size_t)snprintf(buf + o, sizeof(buf) - o,
+            ",\"point\":{\"x\":%d,\"y\":%d,\"rgb565\":\"0x%04X\",\"hex\":\"#%02X%02X%02X\","
+            "\"kind\":%s%s%s,\"index\":%d,\"label\":\"%s\",\"dispatch\":\"%s\"}",
+            qx, qy, (unsigned)px, r8, g8, b8,
+            pt_kind ? "\"" : "", pt_kind ? pt_kind : "null", pt_kind ? "\"" : "",
+            pt_idx, esc, pt_disp);
+    }
+    if (o + 2 < sizeof(buf)) { buf[o++] = '}'; buf[o] = '\0'; }
+    return buf;
+}
 int main(void) { return 0; }
 
 /* Test oracle for the first frame of an interrupted Back transition. */
