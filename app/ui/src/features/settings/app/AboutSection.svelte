@@ -22,7 +22,7 @@
 
   let { readLicences = fetchLicences }: Props = $props();
 
-  const REPOSITORY = 'https://github.com/iranl/harmony-ng';
+  const REPOSITORY = 'https://github.com/Harmony-NG/harmony-ng';
   /** The design the app is based on (docs/UI_DESIGN.md, credit). */
   const DESIGN_SOURCE = 'https://github.com/schlambos/harmony-hub-control';
   /** On the active Hub: the page's own when the base URL is empty. */

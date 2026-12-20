@@ -1,6 +1,6 @@
 # Harmony-NG app tools: contracts between the modules
 
-Version 0.1, draft. The contracts that `hng-core`, the `hng` command-line tool and the desktop app's install wizard share, agreed before the M1 to M5 code lands (roadmap 5.17, `docs/APP_TOOLS_DESIGN.md` sections 4, 7 and 14). Split of the work: [discussion #360](https://github.com/iranl/harmony-ng/discussions/360#discussioncomment-20388337).
+Version 0.1, draft. The contracts that `hng-core`, the `hng` command-line tool and the desktop app's install wizard share, agreed before the M1 to M5 code lands (roadmap 5.17, `docs/APP_TOOLS_DESIGN.md` sections 4, 7 and 14). Split of the work: [discussion #360](https://github.com/Harmony-NG/harmony-ng/discussions/360#discussioncomment-20388337).
 
 Two parts, written by the people who build them:
 

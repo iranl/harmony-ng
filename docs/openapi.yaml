@@ -1095,7 +1095,7 @@ paths:
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
-                update_repo_default: https://raw.githubusercontent.com/iranl/harmony-ng/ota4   # ota4-time64 on a v4-time64 Hub
+                update_repo_default: https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4   # ota4-time64 on a v4-time64 Hub
                 custom_icon_max_bytes: 16384
                 custom_icon_max_count: 128
                 custom_icon_max_total_bytes: 524288
@@ -1152,7 +1152,7 @@ paths:
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
-                update_repo_default: https://raw.githubusercontent.com/iranl/harmony-ng/ota4   # ota4-time64 on a v4-time64 Hub
+                update_repo_default: https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4   # ota4-time64 on a v4-time64 Hub
                 custom_icon_max_bytes: 16384
                 custom_icon_max_count: 128
                 custom_icon_max_total_bytes: 524288
@@ -5274,7 +5274,7 @@ paths:
                 has_update: false
                 update_available: false
                 ota_installable: true
-                release_url: "https://github.com/iranl/harmony-ng/releases/tag/v2.1.1"
+                release_url: "https://github.com/Harmony-NG/harmony-ng/releases/tag/v2.1.1"
                 next_major_version: ""
                 channel: stable
         '403':
@@ -5308,7 +5308,7 @@ paths:
                   type: string
                   description: "A version the client already knows (also accepted as version): stored as the latest version, nothing is downloaded"
             example:
-              repo: "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+              repo: "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
       responses:
         '200':
           description: Check result
@@ -5322,7 +5322,7 @@ paths:
                 has_update: false
                 update_available: false
                 ota_installable: true
-                release_url: "https://github.com/iranl/harmony-ng/releases/tag/v2.1.1"
+                release_url: "https://github.com/Harmony-NG/harmony-ng/releases/tag/v2.1.1"
                 next_major_version: ""
                 channel: stable
         '403':
@@ -5615,7 +5615,7 @@ paths:
       tags:
         - Plugins
       summary: List plugin repository URLs
-      description: "The official repository's former URL (iranl/harmony-ng-plugins) is returned as the current one, listed once."
+      description: "The official repository's former URL (Harmony-NG/harmony-ng-plugins) is returned as the current one, listed once."
       responses:
         '200':
           description: Repository URLs
@@ -5629,7 +5629,7 @@ paths:
       tags:
         - Plugins
       summary: Add or remove a plugin repository URL
-      description: "Admin role only. Refused with 403 while authentication is off: a plugin runs as root. The official repository's former URL (iranl/harmony-ng-plugins) is handled as the current one."
+      description: "Admin role only. Refused with 403 while authentication is off: a plugin runs as root. The official repository's former URL (Harmony-NG/harmony-ng-plugins) is handled as the current one."
       requestBody:
         required: true
         content:

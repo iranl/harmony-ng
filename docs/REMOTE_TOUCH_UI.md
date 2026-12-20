@@ -12,7 +12,7 @@ The LCD is 240 × 320 in RGB565. Judge a screen at arm's length on its handset. 
 | :---: | :---: | :---: | :---: |
 | <img src="images/remote_touch_aurora.png" width="170" alt="Aurora activities"> | <img src="images/remote_touch_dusk.png" width="170" alt="Dusk activities"> | <img src="images/remote_touch_tide.png" width="170" alt="Tide activities"> | <img src="images/remote_touch_colour.png" width="170" alt="Colour and automatic switching in Light"> |
 
-The three palettes adapt colours from [@taylormadearmy’s Aurora, Dusk and Tide](https://github.com/iranl/harmony-ng/pull/670) to the Colourful layout. The header, text metrics, keys, icons and swipe behaviour are shared. Each palette uses the existing unillustrated background with a tinted status area. On the remote, open **Settings → Display → Theme → Colour**.
+The three palettes adapt colours from [@taylormadearmy’s Aurora, Dusk and Tide](https://github.com/Harmony-NG/harmony-ng/pull/670) to the Colourful layout. The header, text metrics, keys, icons and swipe behaviour are shared. Each palette uses the existing unillustrated background with a tinted status area. On the remote, open **Settings → Display → Theme → Colour**.
 
 | Display | Colour | Remote update |
 | :---: | :---: | :---: |

@@ -13,7 +13,7 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "scripts"))
 import generate_release_notes as notes  # noqa: E402
 
-SLUG = "iranl/harmony-ng"
+SLUG = "Harmony-NG/harmony-ng"
 
 
 def commits(kind: str, n: int) -> list[dict]:

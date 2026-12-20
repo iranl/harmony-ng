@@ -140,7 +140,7 @@ describe('UpdateBanner', () => {
     await shown({ ...available, ota_installable: false });
     await userEvent.click(await screen.findByRole('button', { name: 'Release page' }));
     expect(open).toHaveBeenCalledWith(
-      'https://github.com/iranl/harmony-ng/releases/tag/v4.1.0',
+      'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.1.0',
       '_blank',
       'noopener',
     );

@@ -179,7 +179,7 @@ Only needed for sections 6 and 7 and for the stock steps of Appendix A. You need
 
 ![Pro 2400 J2 Pinout](images/pro2400_j2_pinout.jpg)
 ![Pro 2400 PCB Overview](images/pro2400_board.jpg)
-*(Pro 2400 PCB photos and pinout verification courtesy of `@jes1417` in [#337](https://github.com/iranl/harmony-ng/issues/337).)*
+*(Pro 2400 PCB photos and pinout verification courtesy of `@jes1417` in [#337](https://github.com/Harmony-NG/harmony-ng/issues/337).)*
 
 > [!CAUTION]
 > The Hub's UART uses **3.3V TTL logic**. Ensure your USB-UART adapter is set to **3.3V** (never 5V). Do not connect VCC; power the Hub normally through its micro-USB port (or PoE on Pro 2400).
@@ -302,7 +302,7 @@ and step 3 of section 6 do not work on it.
 
 - **Try SSH over Ethernet first.** An emergency boot (section 2) and the 6.18 base system (before
   `deploy_hub.py`, or after a hardware factory reset) ask for an address on Ethernet as well as Wi-Fi.
-  Kernels built before the fix for [#758](https://github.com/iranl/harmony-ng/issues/758) asked on Wi-Fi only,
+  Kernels built before the fix for [#758](https://github.com/Harmony-NG/harmony-ng/issues/758) asked on Wi-Fi only,
   so an Ethernet-only Pro was on no network then; update `install_kernel6.py`'s bundle first.
 - **If the Hub is still on no network** (an older kernel, or no SSH key left after a reset), connect the serial
   console (section 5), start the Hub with `harmony.serial=1` (end of section 6), and bring the Ethernet port up

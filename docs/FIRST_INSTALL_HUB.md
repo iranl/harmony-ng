@@ -4,7 +4,7 @@ This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`
 
 ## The installer app
 
-The simplest way. Each release has the installer app, one download per system on the [**Releases Page**](https://github.com/iranl/harmony-ng/releases):
+The simplest way. Each release has the installer app, one download per system on the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases):
 
 | System | Download |
 | :--- | :--- |
@@ -87,13 +87,13 @@ The sections below are the same install step by step.
 
 #### Option A: Release Bundle (Recommended — No Compilation)
 The installer app's archive ([above](#the-installer-app)) holds these files too (on macOS inside the app, in `Contents/Resources/harmony-ng`), with a Python in `python/`. For the command line:
-1. Download the latest `harmony-hub-v*.zip` (Windows) or `harmony-hub-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases).
+1. Download the latest `harmony-hub-v*.zip` (Windows) or `harmony-hub-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases).
 2. Extract the archive into a folder on your computer.
 3. Open a terminal (PowerShell or Bash) in the extracted directory. All required binaries, scripts, modules, and deployment tools are pre-packaged and ready to run.
 
 #### Option B: From Git Repository (Developers)
 ```bash
-git clone https://github.com/iranl/harmony-ng.git
+git clone https://github.com/Harmony-NG/harmony-ng.git
 cd harmony-ng
 
 # 0. Bootlin MIPS toolchain (the one the release build uses), unpacked into build/toolchains/
@@ -180,7 +180,7 @@ What `tools/root_hub_usb.py` needs, and when it stops:
 Other options of `tools/root_hub_usb.py`: `--pubkey <file.pub>` (authorize this key, an Ed25519 key only: the Hub's SSH server takes no RSA or ECDSA key; default: the newest `~/.ssh/harmony_owner_*.pub`, created as `harmony_owner_ed25519` when there is none), `--wifi-pass <password>` or the environment variable `HARMONY_WIFI_PASS` (instead of the password prompt), `--wifi-enc` (default `WPA2-PSK`; `NONE` or `OPEN` for a network without a password), `--wifi-only` (set up Wi-Fi and reboot, without SSH), `--no-reboot`, `--no-backup` and `--backup-only` (with `--hub-ip`: only the stock backup of a Hub rooted earlier).
 
 ### Step 2.3: LAN Rooting (Harmony Pro 2400, or a Standard Hub that will not enumerate on USB)
-Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundle beside `root_hub_usb.py` from the first release after v4.0.0 beta-3 on; with an older bundle, download [`root_hub_lan.py`](../tools/root_hub_lan.py) from `main` into its `tools/` folder) instead of USB HID. This is the **only** path for the Harmony Pro 2400 (no USB data port, read-only SquashFS `/`), and a working **fallback for a Standard Hub** whose Micro-USB port never enumerates on your PC (no device in Device Manager, no connect sound, and `root_hub_usb.py` reports "Harmony Hub not detected on USB" even with a known-good data cable — see [issue #458](https://github.com/iranl/harmony-ng/issues/458)).
+Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundle beside `root_hub_usb.py` from the first release after v4.0.0 beta-3 on; with an older bundle, download [`root_hub_lan.py`](../tools/root_hub_lan.py) from `main` into its `tools/` folder) instead of USB HID. This is the **only** path for the Harmony Pro 2400 (no USB data port, read-only SquashFS `/`), and a working **fallback for a Standard Hub** whose Micro-USB port never enumerates on your PC (no device in Device Manager, no connect sound, and `root_hub_usb.py` reports "Harmony Hub not detected on USB" even with a known-good data cable — see [issue #458](https://github.com/Harmony-NG/harmony-ng/issues/458)).
 
 > [!IMPORTANT]
 > **The LAN tool needs an unprovisioned Hub.** The local root path it uses is only permitted while the Hub has no cloud account bound (factory-reset state). On both models the sequence below reaches that state; do **not** complete Logitech cloud login.
@@ -210,7 +210,7 @@ Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundl
 
 #### Standard Hub over Wi-Fi (USB will not enumerate)
 
-A Standard Hub has no Ethernet, so it must first join your Wi-Fi, and the LAN tool needs it unprovisioned. Use the official Logitech Harmony app only to put the Hub on Wi-Fi, then stop before it binds a cloud account (confirmed working on a Standard Hub in [issue #458](https://github.com/iranl/harmony-ng/issues/458)):
+A Standard Hub has no Ethernet, so it must first join your Wi-Fi, and the LAN tool needs it unprovisioned. Use the official Logitech Harmony app only to put the Hub on Wi-Fi, then stop before it binds a cloud account (confirmed working on a Standard Hub in [issue #458](https://github.com/Harmony-NG/harmony-ng/issues/458)):
 
 1. **Factory reset** the Hub as in [Hardware Factory Reset](#hardware-factory-reset-zero-disassembly-method). This clears any cloud account and returns it to the unprovisioned state the LAN tool needs.
 2. **Join Wi-Fi with the Logitech Harmony app**: in the phone app, choose **Set up a new hub**. Let it discover the Hub and join it to your 2.4 GHz Wi-Fi. When the app moves on to **sign in with your Logitech account**, it will hang (the MyHarmony cloud is EOL) — **quit the app here**. Do not log in. The Hub is now on your Wi-Fi but still unprovisioned.
@@ -419,7 +419,7 @@ python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
    **App**, **About**; in the legacy web UI: **New app** in the header).
 2. Choose the language in **Settings**, **App**, **Language** (the legacy web UI has a language
    selector in its header).
-3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) to control devices and activities directly from your phone. It still has the legacy interface; the web app also works in the phone's browser.
+3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases) to control devices and activities directly from your phone. It still has the legacy interface; the web app also works in the phone's browser.
 4. If authentication is on, log in once in the app. The app does not save your password: it creates a
    personal access token named "Android app (<phone model>, <date>)" for your account and keeps only
    that token. Log out in the app deletes the token on the Hub; an admin can also delete it in the

@@ -488,7 +488,7 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "mdns_enabled": true,
     "legacy_enabled": false,
     "update_repo": "",
-    "update_repo_default": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4",
+    "update_repo_default": "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4",
     "custom_icon_max_bytes": 16384,
     "custom_icon_max_count": 128,
     "custom_icon_max_total_bytes": 524288
@@ -731,7 +731,7 @@ Returns running version, commit hash, build date, architecture, and whether an u
     "arch": "mips (AR9330)",
     "update_available": false,
     "ota_installable": true,
-    "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v1.0.4",
+    "release_url": "https://github.com/Harmony-NG/harmony-ng/releases/tag/v1.0.4",
     "next_major_version": "",
     "channel": "stable",
     "channel_value": "stable",
@@ -760,7 +760,7 @@ Returns running version, commit hash, build date, architecture, and whether an u
   its canonical value (`stable`, `beta`, `nightly`, `pr:317`, `branch:fix-x`), `channel_pr` the pull
   request number and `channel_branch` the branch folder name (else `null`). On a development
   channel `release_url` is the pull request page, the commits of `main`, or on a branch channel the
-  commit of the installed build of that branch (`https://github.com/iranl/harmony-ng/commit/<sha>`,
+  commit of the installed build of that branch (`https://github.com/Harmony-NG/harmony-ng/commit/<sha>`,
   from its signed manifest, which `update.sh` keeps in `/data/harmony/installed_build`), else the
   repository's branch list (the channel value is the folder name, `/` as `-`); a development build
   has no release page. `next_major_version` is `""`.
@@ -860,7 +860,7 @@ Returns running version, commit hash, build date, architecture, and whether an u
 Checks for newer release bundles (also answered as `/api/update-check-state`).
 - **Request Body** (optional, all fields optional):
   ```json
-  {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
+  {"repo": "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
   ```
   - `repo`: the update source, the base URL under which `VERSION`, `manifest.json` and the bundle
     files are published. Default: the official branch of the Hub's platform
@@ -884,7 +884,7 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
     "has_update": false,
     "update_available": false,
     "ota_installable": true,
-    "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v1.0.4",
+    "release_url": "https://github.com/Harmony-NG/harmony-ng/releases/tag/v1.0.4",
     "next_major_version": "",
     "channel": "stable"
   }
@@ -959,7 +959,7 @@ Untested builds a maintainer publishes for testing (`docs/DEV_BUILDS.md`): the n
   `-`: 1 to 64 of `A-Z a-z 0-9 . _ -`, starting with a letter or a digit, no `..`). The value is in
   `/data/harmony/update_channel`; anything that is not a valid value is the stable channel.
 - **Source**: always the build's folder on the official branch `ota-dev`
-  (`https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev/nightly`, `.../pr/317`,
+  (`https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota-dev/nightly`, `.../pr/317`,
   `.../branch/fix-x`): a request's `repo`, the `update_repo` setting and the source of the last
   check are not used, and no token is sent. Back on `stable` or `beta`, a source left in `ota-dev`
   is not used either.

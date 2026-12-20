@@ -73,7 +73,7 @@ export function isDevVersion(version: string | undefined): boolean {
 /** The project's release page of a version; built here because `release.json` is not signed. */
 export function releasePageUrl(version: string): string | null {
   return /^\d+(\.\d+){2}$/.test(version)
-    ? `https://github.com/iranl/harmony-ng/releases/tag/v${version}`
+    ? `https://github.com/Harmony-NG/harmony-ng/releases/tag/v${version}`
     : null;
 }
 
