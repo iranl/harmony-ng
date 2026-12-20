@@ -243,7 +243,7 @@ int hub_cmd_ir_raw(const cJSON *req, cJSON **reply) {
     }
     const cJSON *jp = cJSON_GetObjectItemCaseSensitive(req, "port");
     if (!err && jp) {
-        if (!cJSON_IsNumber(jp) || jp->valueint < 1 || jp->valueint > 7) err = "port: bitmask 1 to 7";
+        if (!cJSON_IsNumber(jp) || jp->valueint < 1 || jp->valueint > 0x7f) err = "port: bitmask 1 to 127";
         else port = jp->valueint;
     }
     const cJSON *jr = cJSON_GetObjectItemCaseSensitive(req, "repeats");

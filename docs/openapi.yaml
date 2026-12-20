@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Harmony Hub Control API
-  version: 4.0.0
+  version: 4.0.1
   description: |
     REST and WebSocket API for the open-source **Harmony Hub** firmware and **Harmony remote** RF daemon.
     
@@ -225,7 +225,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -264,7 +264,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -298,7 +298,7 @@ paths:
       tags:
         - System & Status
       summary: Linux system telemetry
-      description: Returns CPU load, memory usage, uptime, and kernel details.
+      description: Returns CPU load, memory usage, uptime, and kernel details. platform is hub on the Harmony Hub; a build for other hardware gives its own name (for example linux) and answers 501 to the routes its operating system manages.
       responses:
         '200':
           description: System info
@@ -314,6 +314,7 @@ paths:
                 version: "2.4.2"
                 commit: abc1234
                 build_time: "Nov 14 2026 18:00:00"
+                platform: hub
                 memory: "Total: 128 MB, Free: 48 MB (Avail: 72 MB)"
                 mem_total_kb: 131072
                 mem_free_kb: 49152
@@ -1327,6 +1328,7 @@ paths:
                 icon: {oneOf: [{type: string}, {type: integer}]}
                 powerOnDelay: {type: integer}
                 isPowerAlwaysOn: {type: boolean}
+                repeatPerHold: {type: boolean, description: "Infrared devices: a held key steps instead of streaming: after the press, one step (the code's press at pressMinRepeats 0) per hold of the remote that comes after at least a step's length of silence (holds that come sooner are dropped), so the silence before every step is at least a step long; a code with a toggle bit flips it at every step; a timed hold still streams. true, 1 or the text true sets it; any other value removes it; left out, the stored value is kept"}
                 hideOnRemote: {type: boolean, description: "left out of the remote's device lists at the next config push; activity buttons and keys still send its commands"}
                 hideInDevicesTab: {type: boolean, description: "left out of the Devices tab of the web UIs and of the device list on the Remote tab of app/ui; the physical remote and the device editor still list it"}
                 powerOnSequence: {type: array, items: {type: object}}
@@ -3376,7 +3378,7 @@ paths:
       tags:
         - Bluetooth HID
       summary: Save BLE remote button bindings
-      description: The body is stored as bt_remote_map.json. It may be up to 256 KB (other routes 64 KB).
+      description: 'The body is stored as bt_remote_map.json. It may be up to 256 KB (other routes 64 KB). Beside "activities" it may hold "layers", the remote''s key layers, and "layerSlot" (1 to 6), the RF slot whose layer it shares instead of keeping its own (docs/API.md 6.7).'
       requestBody:
         required: true
         content:
@@ -3414,9 +3416,11 @@ paths:
         Per slot, ota_sent is the full version the last RF update sent while the remote's
         three-field report matches its first three fields (a development build has a fourth),
         else null; ota_available is true when the Hub's remote image is offered to the remote
-        (newer, or another version when either side is a development build). needs_usb is true for
-        a remote older than 2.4.0, which is updated once over USB (remote/deploy_remote.py) before
-        RF updates work. docs/API.md 2.4, 7.1.
+        (newer, or another version when either side is a development build).         needs_usb is true for a remote older than 2.4.0, which is updated once over USB
+        (remote/deploy_remote.py) before RF updates work. needs_kernel6 is true for a touchscreen
+        remote when the Hub's remote image is v4-time64 and the remote does not report
+        RF_CAP_TIME64_KERNEL (switch over USB with tools/install_remote_kernel6.py, or if already on
+        6.18 update once with remote/deploy_remote.py). docs/API.md 2.4, 7.1.
         An address that is not known is the string "None". sync_pending_diff is a text for the
         user; it has a value also while sync_pending is false.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
@@ -3470,6 +3474,7 @@ paths:
                     ota_sent: null
                     ota_available: false
                     needs_usb: false
+                    needs_kernel6: false
                     config_version: 0
                     battery:
                       percent: 95
@@ -3506,6 +3511,7 @@ paths:
                     ota_sent: null
                     ota_available: true
                     needs_usb: false
+                    needs_kernel6: false
                     remote_id: "20141001120000-000002"
                     config_version: 3
                     battery:

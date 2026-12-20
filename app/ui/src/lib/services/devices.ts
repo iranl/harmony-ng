@@ -47,6 +47,7 @@ export interface DeviceChanges extends NetConnectionSave {
   interKeyDelay?: number;
   holdInterKeyDelay?: number;
   pressMinRepeats?: number | '';
+  repeatPerHold?: boolean;
   powerOnDelay?: number;
   isPowerAlwaysOn?: boolean;
   powerOnSequence?: ActivityStep[];
@@ -295,6 +296,7 @@ export interface NewDevice {
   manufacturer: string;
   model: string;
   icon: string;
+  controlPort?: number;
   transports?: string[];
   plugin?: string;
   config?: Record<string, unknown>;

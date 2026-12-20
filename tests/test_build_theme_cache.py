@@ -65,7 +65,7 @@ class BuildThemeCache(unittest.TestCase):
             pathlib.Path(cache).write_text("x")
             return cache, None
 
-        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text())
+        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text(encoding="utf-8"))
         builder = self.mod.Builder(cfg, str(self.work), "unused")
         themes = REPO_DIR / "remote" / "themes"
         with mock.patch.object(self.mod, "fetch", record), mock.patch.object(self.mod.subprocess, "run"):
@@ -77,16 +77,59 @@ class BuildThemeCache(unittest.TestCase):
     def test_every_theme_file_is_vendored_and_matches(self):
         vendor = REPO_DIR / "build" / "vendor" / "theme-sources"
         listed = {}
-        for line in (vendor / "SHA256SUMS").read_text().splitlines():
+        for line in (vendor / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
             digest, rel = line.split("  ", 1)
             listed[rel] = digest
         for rel, digest in listed.items():
             self.assertEqual(hashlib.sha256((vendor / rel).read_bytes()).hexdigest(), digest, f"{rel} changed")
-        present = {str(p.relative_to(vendor)) for p in vendor.rglob("*") if p.is_file()} - {"SHA256SUMS"}
+        present = {p.relative_to(vendor).as_posix() for p in vendor.rglob("*") if p.is_file()} - {"SHA256SUMS"}
         self.assertEqual(present, set(listed), "files in the vendor folder and SHA256SUMS differ")
         needed = {u.split("//", 1)[1] for u in self.theme_urls()}
         self.assertEqual(sorted(needed - present), [], "files the themes need that are not vendored")
         self.assertEqual(sorted(present - needed), [], "vendored files no theme uses")
+
+    def test_palette_variants_share_artwork_but_export_standalone(self):
+        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text(encoding="utf-8"))
+        builder = self.mod.Builder(cfg, str(self.work), "unused")
+        themes = REPO_DIR / "remote" / "themes"
+        out = self.work / "out"
+        base = json.loads((themes / "original" / "theme.json").read_text(encoding="utf-8"))
+        for name in ("original-aurora", "original-dusk", "original-tide"):
+            with self.subTest(theme=name), mock.patch.object(self.mod.subprocess, "run") as run:
+                variant = json.loads((themes / name / "theme.json").read_text(encoding="utf-8"))
+                self.mod.build(name, cfg, str(out), builder, str(themes), packages=[name, "original"])
+                run.assert_not_called()
+                pkg = out / name
+                self.assertEqual(sorted(p.name for p in pkg.iterdir()), ["theme.json", "wallpaper.png"])
+                self.assertEqual((pkg / "wallpaper.png").read_bytes(), (themes / name / "wallpaper.png").read_bytes())
+                shared = json.loads((pkg / "theme.json").read_text(encoding="utf-8"))
+                self.assertEqual(shared.pop("assets"), "original")
+                self.assertEqual(shared["name"], variant["name"])
+                for key in ("layout", "navigation", "rows", "keypad", "wallpaper"):
+                    self.assertEqual(shared[key], base[key], key)
+                expected_palette = dict(base["palette"], **variant["palette"])
+                self.assertEqual(shared["palette"], expected_palette)
+
+                self.mod.build(name, cfg, str(out), builder, str(themes), packages=[name])
+                standalone = json.loads((pkg / "theme.json").read_text(encoding="utf-8"))
+                self.assertNotIn("assets", standalone)
+                self.assertEqual(standalone, shared)
+                self.assertTrue((pkg / "LICENSES.md").is_file())
+                self.assertEqual((pkg / "wallpaper.png").read_bytes(), (themes / name / "wallpaper.png").read_bytes())
+                run.assert_called()
+                out_paths = {pathlib.Path(c.args[0][c.args[0].index("-o") + 1]) for c in run.call_args_list}
+                self.assertTrue(any(p.is_relative_to(pkg / "icons") for p in out_paths))
+                self.assertTrue(any(p.is_relative_to(pkg / "stock") for p in out_paths))
+
+    def test_palette_source_is_a_single_sibling(self):
+        themes = self.work / "src"
+        for name in ("a", "b"):
+            (themes / name).mkdir(parents=True)
+        (themes / "b" / "sources.json").write_text('{"palette_of": "a"}', encoding="utf-8")
+        for source in ("a", "b", "../b", "/b", "b\\c", "", "b" * 32):
+            with self.subTest(parent=source), self.assertRaisesRegex(SystemExit, "palette_of"):
+                (themes / "a" / "sources.json").write_text(json.dumps({"palette_of": source}), encoding="utf-8")
+                self.mod.build("a", {}, str(self.work / "out"), mock.Mock(), str(themes))
 
     def test_vendored_file_used_without_network(self):
         with mock.patch.object(self.mod.urllib.request, "urlopen", self.fake_urlopen), \

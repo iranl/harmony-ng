@@ -9,9 +9,14 @@ Android, iOS and desktop app. It covers identity, tokens, layout, every screen, 
 behaviour and platform notes, so that a screen can be built from this document without asking
 what it should look like.
 
-The direction (a phone remote first, four tabs, Material 3, sheets that do one job) is inspired
-by the Melodious apps for the stock Harmony firmware. Only the ideas are taken: palette, values,
-wording, icons and code here are Harmony-NG's own.
+**Design based on Melodious**, [github.com/schlambos/harmony-hub-control](https://github.com/schlambos/harmony-hub-control),
+the apps for the stock Harmony firmware by Matthew Gibbons. From its design system come the
+direction (a phone remote first, four tabs, Material 3, sheets that do one job), the token names
+and their roles, the layout sizes, the type scale, the rules for keys, flows and motion, and
+wording such as "Everything's off", "What do you want to do?", "Fix it" and "More keys". The
+colour values, the Light and Signature themes, the icons and the code are Harmony-NG's own. The
+Melodious design is under the MIT License, Copyright (c) 2026 Matthew Gibbons (see its
+`LICENSE`). The app's About (Settings, App) and the README carry the same credit.
 
 ## 1. Principles
 
@@ -163,6 +168,17 @@ layout with the remote scaled to the height.
   room · connected"), a link to Settings, Hubs; connecting shows only after the 2 s grace period,
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
+
+**Phone home screen** (Settings → App) defaults to Standard. On compact screens, Classic
+opens Activities with a Devices tab alongside it. Swipe between the lists or tap a tab.
+Tap an activity to start it and open its remote. The running row opens the remote again
+without restarting the activity. Its separate power button turns it off.
+
+The menu opens Settings, Hubs, the remote and the sleep timer when available. A dot on the
+menu button indicates pending sync changes, with details in Settings. Edit activities and
+Device tools open the full lists with a back arrow to return home. Each visit to `#/` uses
+the current preference and window size. Larger windows keep Standard. The choice is local
+to the app and independent of theme and control layout.
 
 ### 6.3 Where today's sections go
 
@@ -325,7 +341,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 

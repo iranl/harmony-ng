@@ -6,10 +6,12 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "remote_state.h"
 #include "remote_rf.h"
+#include "remote_rf_sync.h"
 #include "remote_ui.h"
 #include "remote_input.h"
 
@@ -38,6 +40,14 @@ static int drain_info_queries(int rfd, int *saw_own, int *saw_hub) {
         }
     }
     return total;
+}
+
+/* The CC2544's reply to the query of pipe 0x20: the paired Hub's address is in bytes 12..15 */
+static void send_hub_addr(int fd, const uint8_t addr[4]) {
+    uint8_t pkt[20] = {0x11, 0xFF, 0x83, 0xB5, 0x20};
+    memcpy(&pkt[12], addr, 4);
+    if (write(fd, pkt, sizeof(pkt)) != (ssize_t)sizeof(pkt)) perror("write");
+    usleep(100000);
 }
 
 static void *late_device(void *path) {
@@ -133,10 +143,59 @@ int main(void) {
     pair_combo_key_event(174, 0);
     pair_combo_key_event(127, 0);
 
+    /* 5. The "Remote not paired" screen offers the combo: it works there whatever the link says */
+    g_pairing_state = 0;
+    g_rf_link_connected = true;
+    g_current_view = VIEW_NOT_PAIRED;
+    t0 = get_monotonic_ms();
+    pair_combo_key_event(174, 1);
+    pair_combo_key_event(127, 1);
+    CHECK(pair_combo_check(t0 + PAIR_COMBO_HOLD_MS + 50), "Exit + Menu pairs from the not-paired screen with the link flag set");
+    rf_stop_pairing();
+    pair_combo_key_event(174, 0);
+    pair_combo_key_event(127, 0);
+
     usleep(1100000);
     g_rf_fd = -1;
     close(p[0]);
     close(p[1]);
+
+    /* 6. After an unpair the radio can go on reporting the old Hub: that is no pairing */
+    int sv[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) return 1;
+    const uint8_t old_hub[4] = {0x11, 0x22, 0x33, 0x44}, new_hub[4] = {0x55, 0x66, 0x77, 0x88};
+    g_rf_link_connected = false;
+    g_pairing_state = 0;
+    memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
+    g_rf_fd = sv[0];
+    pthread_t rx;
+    if (pthread_create(&rx, NULL, rf_rx_worker, NULL) != 0) return 1;
+    send_hub_addr(sv[1], old_hub);
+    CHECK(is_remote_paired() && memcmp(g_paired_hub_addr, old_hub, 4) == 0, "a saved pairing counts before an unpair");
+    rf_unpair();
+    CHECK(!is_remote_paired(), "unpaired after rf_unpair()");
+    send_hub_addr(sv[1], old_hub);
+    CHECK(!is_remote_paired(), "the unpaired Hub's address does not make the remote paired again");
+    send_hub_addr(sv[1], new_hub);
+    CHECK(memcmp(g_paired_hub_addr, new_hub, 4) == 0, "another Hub's address is taken");
+    memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
+    g_pairing_state = 2; /* paired with the same Hub again */
+    send_hub_addr(sv[1], old_hub);
+    CHECK(memcmp(g_paired_hub_addr, old_hub, 4) == 0, "the same Hub's address is taken once paired again");
+    /* a pairing the radio accepted forgets the unpaired Hub: a later report while unlinked still counts */
+    const uint8_t pair_ok[7] = {0x10, 0x01, 0x4A, 0x00, 0x00, 0x00, 0x00};
+    rf_handle_pairing_event(pair_ok);
+    g_rf_link_connected = false;
+    g_pairing_state = 0;
+    memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
+    send_hub_addr(sv[1], old_hub);
+    CHECK(memcmp(g_paired_hub_addr, old_hub, 4) == 0, "the same Hub's address counts after a pairing, link down or not");
+    g_running = false;
+    send_hub_addr(sv[1], old_hub); /* ends the read */
+    pthread_join(rx, NULL);
+    g_rf_fd = -1;
+    close(sv[0]);
+    close(sv[1]);
 
     if (s_fail) {
         printf("[-] test_remote_pairing_entry: FAILED\n");

@@ -279,4 +279,23 @@ describe('deviceRequest', () => {
     expect(request.plugins).toBeUndefined();
     expect(request.commands).toBeUndefined();
   });
+
+  it('includes controlPort on IR and Combined IR devices when customized', () => {
+    expect(deviceRequest(typed({ kind: 'IR', controlPort: 8 }), plugins)).toMatchObject({
+      type: 'IR',
+      controlPort: 8,
+    });
+    expect(
+      deviceRequest(
+        typed({ kind: 'Combined', transports: ['ir', 'tcp'], controlPort: 0x21 }),
+        plugins,
+      ),
+    ).toMatchObject({
+      type: 'Combined',
+      controlPort: 0x21,
+    });
+    expect(
+      deviceRequest(typed({ kind: 'Combined', transports: ['tcp'], controlPort: 8 }), plugins),
+    ).not.toHaveProperty('controlPort');
+  });
 });

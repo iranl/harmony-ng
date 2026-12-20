@@ -73,7 +73,7 @@ def main():
             ({"timings": [1000, 500.5]}, "timings"),
             ({"timings": "9000 4500"}, "timings"),
             ({"timings": NEC, "port": 0}, "port"),
-            ({"timings": NEC, "port": 8}, "port"),
+            ({"timings": NEC, "port": 128}, "port"),
             ({"timings": NEC, "repeats": 0}, "repeats"),
             ({"timings": NEC, "repeats": 11}, "repeats"),
             ({}, "timings"),
