@@ -5,7 +5,10 @@
 #include "remote/remote_rf.h"
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_theme.h"
 #include <assert.h>
+#include <errno.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,11 +26,12 @@ static char *settings(void) {
     fclose(f);
     return s;
 }
-static int boxes;
+static int boxes, empty_values;
 void __real_fb_draw_text_aa(int, int, const char *, uint16_t, const font_aa_t *);
 void __wrap_fb_draw_text_aa(int x, int y, const char *s, uint16_t c, const font_aa_t *f) {
     assert(x >= 0 && x + fb_text_width_aa(s, f) <= FB_WIDTH);
     assert(y >= 0 && y + f->height <= FB_HEIGHT);
+    if (!strcmp(s, "[  ]")) empty_values++;
     boxes++;
     __real_fb_draw_text_aa(x, y, s, c, f);
 }
@@ -155,6 +159,44 @@ int main(void) {
     load_settings_conf();
     assert(!g_theme_auto && !strcmp(g_theme_day, "light") && g_night_start_hour == 22 &&
            g_night_end_hour == 7);
+
+    /* A theme's large_text views use its own fonts; the other views keep the user's Font Size
+       (they used to fall back to the normal size whenever a theme set large_text) */
+    assert(mkdir("/data/themes/bigtext", 0755) == 0 || errno == EEXIST);
+    f = fopen("/data/themes/bigtext/theme.json", "w");
+    assert(f);
+    fputs("{\"name\":\"Big text\",\"large_text\":[\"activities\"]}", f);
+    fclose(f);
+    theme_load("bigtext");
+    theme_apply_font_size(RF_FONT_LARGE);
+    theme_select_fonts(VIEW_SETTINGS, false);
+    assert(g_theme.font_main != g_theme.font_main_base && g_theme.font_main->height > g_theme.font_main_base->height);
+    theme_select_fonts(VIEW_ACTIVITIES, false);
+    assert(g_theme.font_main == g_theme.font_main_base);   /* no fonts_large: the theme's base font */
+    theme_apply_font_size(RF_FONT_NORMAL);
+    theme_select_fonts(VIEW_SETTINGS, false);
+    assert(g_theme.font_main == g_theme.font_main_base);
+    theme_load("classic");
+
+    /* Display in every language at every Font Size, the Themes row showing a long theme name:
+       every text fits on the screen and the name is never shortened to nothing */
+    snprintf(g_theme.label, sizeof(g_theme.label), "%s", "Colourful Sharp Contrast");
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_DISPLAY;
+    for (int size = RF_FONT_NORMAL; size <= RF_FONT_XLARGE; size++) {
+        theme_apply_font_size(size);
+        for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
+            g_language = (remote_lang_t)lang;
+            for (int sel = 0; sel < get_settings_sub_count(); sel++) {
+                g_selected_sub_item = sel;
+                render_settings_screen();
+            }
+        }
+    }
+    assert(empty_values == 0);
+    g_language = (remote_lang_t)0;
+    theme_apply_font_size(RF_FONT_NORMAL);
+    theme_load("classic");
     free(g_fb_mem);
     puts("PASS: 829440 time-window cases, midnight/daytime/equal boundaries, sleep/wake, no automatic flash "
          "writes, persistence, fallback, manual override, geometry and Back navigation");

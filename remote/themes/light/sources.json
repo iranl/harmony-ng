@@ -21,7 +21,6 @@
       "footer/flip.png": ["phosphor-bold", "lightning", 20],
       "footer/footermenu_sleeptimer.png": ["phosphor-bold", "timer", 20],
       "hue/brightness.png": ["phosphor-bold", "sun", 20],
-      "hue/color.png": ["phosphor-bold", "paint-brush", 20],
       "gesture/gesturehand.png": ["phosphor-bold", "hand-tap", 96],
       "gesture/hint.png": ["phosphor-bold", "hand-pointing", 20],
       "pairing/connectHub.png": ["phosphor-bold", "plugs-connected", 20],

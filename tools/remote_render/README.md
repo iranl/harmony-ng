@@ -83,7 +83,7 @@ size. A missing base image falls back to the regular grid.
 | `grid_uppercase` | Uppercases ASCII letters in grid labels. |
 | `grid_art_outline` | Draws a dark outline around grid artwork and labels. |
 | `footer_opacity` | 0–100, default 100. How solidly Original's footer is drawn in the theme's header colour. Below 100, the theme's wallpaper shows through the footer; scrolled content never does. Under a day/night schedule, the displayed theme's value applies. |
-| `large_text` and `fonts_large` | Selects views (`activities`, `activity`, `devices`, `device`, or `settings`) for a theme's alternate `main` and `title` fonts. Themes with this option use their base fonts on the other views. |
+| `large_text` and `fonts_large` | Selects views (`activities`, `activity`, `devices`, `device`, or `settings`) for a theme's alternate `main` and `title` fonts. The listed views use those fonts whatever the Font Size setting; the other views use the theme's base fonts at the user's Font Size. |
 
 Put per-ID artwork at `activities/<id>.png` or `devices/<id>.png` inside the theme. The
 [Icon priority](../../docs/REMOTE_THEMES.md#icon-priority) setting decides which artwork wins

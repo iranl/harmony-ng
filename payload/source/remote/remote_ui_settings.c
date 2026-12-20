@@ -487,6 +487,10 @@ void render_settings_screen(void) {
             {   /* The theme in use, shortened so the word Themes always shows whole */
                 int room = FB_WIDTH - 18 - 38 - fb_text_width_aa(labels[5], &g_font_main) - 6
                          - fb_text_width_aa("[  ]", &g_font_main) - 2;
+                /* at least a letter and "...": the least today is 59 px (Hebrew, X-LARGE), but a
+                   longer translation must not leave an empty "[  ]" */
+                int least = fb_text_width_aa("M...", &g_font_main);
+                if (room < least) room = least;
                 char name[32];
                 snprintf(values[5], sizeof(values[5]), "[ %s ]",
                          fb_fit_text_aa(name, sizeof(name), g_theme.label, &g_font_main, room));

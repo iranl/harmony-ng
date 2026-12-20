@@ -43,7 +43,7 @@ The following improvements are proposed for future development.
 
 ## Selecting and personalising a theme
 
-In PR #674, open **Settings → Display** on your touchscreen remote.
+Open **Settings → Display** on your touchscreen remote.
 
 - **Themes → Manual theme** — choose any installed theme.
 - **Themes → Auto switch** — automatically switch between a **Day theme** and
@@ -64,8 +64,8 @@ For advanced customisation of theme package colours, artwork and fonts, see the
 
 ## Colour themes
 
-These previews of the four built-in themes use the firmware renderer from [PR #674](https://github.com/iranl/harmony-ng/pull/674)
-with the same sample activities, font size and status bar. Synced custom icons
+These previews of the four built-in themes use the firmware's host renderer
+([tools/remote_render](../tools/remote_render/README.md)) with the same sample activities, font size and status bar. Synced custom icons
 are excluded so each theme's own artwork is visible in both layouts.
 
 The renderer built from the 950's installed firmware source matched six live
@@ -116,7 +116,7 @@ Download `neon-portable.tar` or `neon-perspective.tar` from the release. With SS
 available over USB Ethernet, extract the archive under `/data/themes` using the
 remote's BusyBox. See the release instructions for the USB commands. Select the
 installed theme under **Manual theme**. Tile artwork and the running-activity
-overlay require the renderer support added in PR #674. Other builds can use the
+overlay need a Harmony-NG release that supports them. Older builds can use the
 theme's wallpaper, colours, and keyword icons on standard tiles.
 
 ## Icon priority

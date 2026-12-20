@@ -26,6 +26,9 @@ enum { INSIDE_DEVICE = VIEW_COUNT, FONT_VIEW_COUNT };
 static unsigned s_large_views;
 static const font_aa_t *s_screen_main;
 static const font_aa_t *s_screen_title;
+/* The base fonts at the user's Font Size: what the views without large_text use */
+static const font_aa_t *s_sized_main;
+static const font_aa_t *s_sized_title;
 
 static font_aa_t *s_scaled_main = NULL;
 static font_aa_t *s_scaled_title = NULL;
@@ -113,8 +116,8 @@ void theme_apply_font_size(int font_size) {
     const font_aa_t *main_f = g_theme.font_main_base;
     const font_aa_t *title_f = g_theme.font_title_base;
 
-    if (s_large_views) font_size = RF_FONT_NORMAL;
-
+    /* A theme's large_text views keep its own fonts (theme_select_fonts); every other view
+       follows the user's Font Size */
     if (font_size == RF_FONT_LARGE) {
         if (g_theme.font_main_large) main_f = g_theme.font_main_large;
         else { s_scaled_main = scale_font_aa(g_theme.font_main_base, 5, 4); if (s_scaled_main) main_f = s_scaled_main; }
@@ -126,8 +129,8 @@ void theme_apply_font_size(int font_size) {
         if (g_theme.font_title_xlarge) title_f = g_theme.font_title_xlarge;
         else { s_scaled_title = scale_font_aa(g_theme.font_title_base, 7, 5); if (s_scaled_title) title_f = s_scaled_title; }
     }
-    g_theme.font_main = main_f;
-    g_theme.font_title = title_f;
+    g_theme.font_main = s_sized_main = main_f;
+    g_theme.font_title = s_sized_title = title_f;
 }
 
 static const struct { const char *name; size_t offset; } PALETTE_ROLES[] = {
@@ -234,8 +237,15 @@ void theme_select_fonts(unsigned view, bool inside_device) {
     if (!s_large_views) return;
     if (view == VIEW_DEVICE_BROWSER && inside_device) view = INSIDE_DEVICE;
     bool large = view < FONT_VIEW_COUNT && (s_large_views & (1u << view));
-    g_theme.font_main = large && s_screen_main ? s_screen_main : g_theme.font_main_base;
-    g_theme.font_title = large && s_screen_title ? s_screen_title : g_theme.font_title_base;
+    const font_aa_t *sized_main = s_sized_main ? s_sized_main : g_theme.font_main_base;
+    const font_aa_t *sized_title = s_sized_title ? s_sized_title : g_theme.font_title_base;
+    if (large) {   /* the theme's own large fonts, or its base fonts when it names none */
+        g_theme.font_main = s_screen_main ? s_screen_main : g_theme.font_main_base;
+        g_theme.font_title = s_screen_title ? s_screen_title : g_theme.font_title_base;
+    } else {       /* the user's Font Size */
+        g_theme.font_main = sized_main;
+        g_theme.font_title = sized_title;
+    }
 }
 
 /* "#RRGGBB" as RGB565 */
