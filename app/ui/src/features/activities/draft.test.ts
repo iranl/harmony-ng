@@ -15,6 +15,7 @@ import {
   replacedPower,
   saveRequest,
   withDeviceInput,
+  withoutProposed,
 } from './draft';
 import { commandStep, delayStep, switchedStep } from './sequence';
 
@@ -173,10 +174,25 @@ describe('inputs', () => {
     const draft = { ...newDraft([]), deviceIds: ['3', '1', '5', '6'] };
     draft.startSequence = [commandStep('6', 'Scene')];
 
-    const { startSequence, filled } = proposeInputs(draft, devices);
+    const { startSequence, proposed } = proposeInputs(draft, devices);
 
-    expect(filled).toBe(1);
+    expect([...proposed]).toEqual([['1', 'InputGame']]);
     expect(startSequence).toEqual([commandStep('6', 'Scene'), commandStep('1', 'InputGame')]);
+  });
+
+  it('are taken back without the steps added since, nor an input changed since', () => {
+    const added = [commandStep('5', 'PowerToggle'), delayStep()];
+    const draft = { ...newDraft([]), deviceIds: ['3', '1', '5'] };
+    draft.startSequence = [commandStep('1', 'InputGame'), ...added, commandStep('3', 'InputHdmi2')];
+    const proposed = new Map([
+      ['1', 'InputGame'],
+      ['3', 'InputHdmi1'],
+    ]);
+
+    expect(withoutProposed(draft, proposed, devices)).toEqual([
+      ...added,
+      commandStep('3', 'InputHdmi2'),
+    ]);
   });
 });
 

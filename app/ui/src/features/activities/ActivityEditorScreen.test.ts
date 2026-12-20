@@ -293,6 +293,25 @@ describe('ActivityEditorScreen, a new activity', () => {
     expect(saves[0].startSequence).toEqual([]);
   });
 
+  it('keeps the steps added by hand when the proposed inputs are undone in Review', async () => {
+    const { saves } = open({});
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: 'Add Console' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Receiver' }));
+    await next();
+    await next('Next: Buttons');
+    await next('Next: Steps');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await next('Next: Review');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await next('Save activity');
+
+    expect(saves[0].startSequence).toEqual([
+      { type: 'Delay', deviceId: '0', command: '', delay: 1000 },
+    ]);
+  });
+
   it('undoes every proposal back to the steps from before the first one', async () => {
     const { saves } = open({});
     await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');

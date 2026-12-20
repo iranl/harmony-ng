@@ -258,17 +258,20 @@ export function draftDevices(draft: ActivityDraft, devices: readonly Device[]): 
   return draft.deviceIds.flatMap((id) => devices.filter((device) => device.id === id));
 }
 
+/** The inputs filled in for the user: the input of each device, by the device's id. */
+export type ProposedInputs = ReadonlyMap<string, string>;
+
 /**
  * Fills in the input of every device of the draft that has none and can be guessed. Returns the
- * new turn-on sequence and how many inputs it set; the caller keeps the old one for its undo.
+ * new turn-on sequence and the inputs it set, which `withoutProposed()` takes back.
  */
 export function proposeInputs(
   draft: ActivityDraft,
   devices: readonly Device[],
-): { startSequence: ActivityStep[]; filled: number } {
+): { startSequence: ActivityStep[]; proposed: ProposedInputs } {
   const chosen = draftDevices(draft, devices);
   let startSequence = draft.startSequence;
-  let filled = 0;
+  const proposed = new Map<string, string>();
   for (const device of chosen) {
     if (inputStepIndex(startSequence, device) >= 0) continue;
     const input = proposedInput(
@@ -277,9 +280,24 @@ export function proposeInputs(
     );
     if (input === null) continue;
     startSequence = withDeviceInput(startSequence, device, input);
-    filled += 1;
+    proposed.set(device.id, input);
   }
-  return { startSequence, filled };
+  return { startSequence, proposed };
+}
+
+/**
+ * The turn-on sequence without the proposed inputs. Every other step stays, and so does an input
+ * the user changed since.
+ */
+export function withoutProposed(
+  draft: ActivityDraft,
+  proposed: ProposedInputs,
+  devices: readonly Device[],
+): ActivityStep[] {
+  return devices
+    .filter((device) => proposed.has(device.id))
+    .filter((device) => deviceInput(draft, device) === proposed.get(device.id))
+    .reduce((steps, device) => withDeviceInput(steps, device, null), draft.startSequence);
 }
 
 export type ProblemCode =

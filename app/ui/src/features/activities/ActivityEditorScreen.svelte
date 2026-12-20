@@ -20,7 +20,7 @@
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
-  import type { Activity, ActivityStep, Device } from '../../lib/services/types';
+  import type { Activity, Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
   import {
     checkDraft,
@@ -28,7 +28,9 @@
     draftFromActivity,
     inputCount,
     proposeInputs,
+    withoutProposed,
     type ActivityDraft,
+    type ProposedInputs,
   } from './draft';
   import { ActivityButtons } from './editor/activity-buttons.svelte';
   import ButtonsStep from './editor/ButtonsStep.svelte';
@@ -85,8 +87,8 @@
   /** Why the Hub refused the save or the delete, and how the error banner says it. */
   let saveError = $state<{ reason: string; say: (reason: string) => string } | null>(null);
   let confirmingDelete = $state(false);
-  /** The turn-on steps from before inputs were proposed, for Undo; null when none were. */
-  let beforeProposal = $state<ActivityStep[] | null>(null);
+  /** The inputs proposed since the activity was opened, for Undo; null when none were. */
+  let proposed = $state.raw<ProposedInputs | null>(null);
   let proposedFor: string | null = null;
   /**
    * Counts the addresses opened, and the editor's end: a read started for an earlier one is
@@ -149,7 +151,7 @@
       opening += 1;
       // A save still running belongs to the address before: its answer leaves this one alone.
       saving = false;
-      saved = draft = beforeProposal = saveError = null;
+      saved = draft = proposed = saveError = null;
       proposedFor = null;
       buttons.reset();
       missing = failed = tried = false;
@@ -175,16 +177,16 @@
     const key = draft.deviceIds.join('\n');
     if (key === proposedFor) return;
     proposedFor = key;
-    const { startSequence, filled } = proposeInputs(draft, devices);
-    if (filled === 0) return;
-    // Undo goes back to the steps from before the first proposal, not the one before.
-    beforeProposal ??= draft.startSequence;
-    draft.startSequence = startSequence;
+    const proposal = proposeInputs(draft, devices);
+    if (proposal.proposed.size === 0) return;
+    // Undo takes back every proposal, not only the last one.
+    proposed = new Map([...(proposed ?? []), ...proposal.proposed]);
+    draft.startSequence = proposal.startSequence;
   }
 
   function undoProposal(): void {
-    if (draft && beforeProposal) draft.startSequence = beforeProposal;
-    beforeProposal = null;
+    if (draft && proposed) draft.startSequence = withoutProposed(draft, proposed, devices);
+    proposed = null;
   }
 
   function open(index: number): void {
@@ -340,7 +342,7 @@
       {/if}
     {/snippet}
 
-    {#if beforeProposal !== null && (step === 'inputs' || step === 'review')}
+    {#if proposed !== null && (step === 'inputs' || step === 'review')}
       <Banner
         message={t('activity_editor.proposed', inputCount(draft, devices))}
         action={{ label: t('activity_editor.undo'), onclick: undoProposal }}
