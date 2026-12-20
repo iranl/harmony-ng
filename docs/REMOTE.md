@@ -457,6 +457,13 @@ schedule. A full remote backup includes these local settings; restoring only the
 settings does not restore the schedule. No RF protocol change or new assets are required.
 
 ### 3. `TOUCH`
+
+- **`Touch wake only`**: off by default. When enabled, a touchscreen contact that starts
+  with the screen off wakes it without activating a control. The entire contact (including
+  a hold, drag and release) is consumed; the next tap works normally. The capacitive
+  Activities/Devices keys are unaffected. Stored locally as `touch_wake_only` in
+  `/data/remote_settings.conf`; a Hub settings push does not overwrite it.
+
 - **`Touchscreen`**: `[ ON ]` or `[ OFF ]`.
   - When `OFF`, the Synaptics Clearpad input device is ignored, and the remote operates exclusively via physical buttons; the bottom keys drive the screen.
 - **`Capacitive Buttons`**: `[ ON ]` or `[ OFF ]`: the two touch keys below the display.

@@ -311,6 +311,7 @@ extern int g_factory_reset_stage;
 extern uint64_t g_suspend_countdown_start_ms;
 extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
+extern bool g_touch_wake_only;
 extern bool g_physical_nav_enabled;
 extern bool g_cap_buttons_enabled;
 /* Local interface preference; never changes RF command mappings. */
