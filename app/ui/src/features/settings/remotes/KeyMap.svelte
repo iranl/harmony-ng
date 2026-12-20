@@ -311,6 +311,7 @@
       {gesturesMissing}
       numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
       numpadDisabled={Boolean(activityOption('numpadDisabled'))}
+      numpadFirst={Boolean(activityOption('numpadFirst'))}
       numpadDevice={String(activityOption('numpadDevice') ?? '')}
       onnumpad={(name, value) => (map = withActivityKey(map, activityId, name, value || null))}
       {http}

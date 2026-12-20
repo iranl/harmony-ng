@@ -40,8 +40,13 @@
     numpadEnabled: boolean;
     /** The edited activity's number pad options. */
     numpadDisabled: boolean;
+    /** The activity opens on its number pad instead of its commands (numpadFirst). */
+    numpadFirst: boolean;
     numpadDevice: string;
-    onnumpad: (option: 'numpadDisabled' | 'numpadDevice', value: boolean | string) => void;
+    onnumpad: (
+      option: 'numpadDisabled' | 'numpadFirst' | 'numpadDevice',
+      value: boolean | string,
+    ) => void;
     http: Pick<HubHttpClient, 'get' | 'baseUrl'>;
     activities: readonly Activity[];
     devices: readonly Device[];
@@ -61,6 +66,7 @@
     gesturesMissing,
     numpadEnabled,
     numpadDisabled,
+    numpadFirst,
     numpadDevice,
     onnumpad,
     http,
@@ -145,6 +151,13 @@
           checked={numpadEnabled && !numpadDisabled}
           disabled={!numpadEnabled}
           onchange={(on) => onnumpad('numpadDisabled', !on)}
+        />
+        <SwitchRow
+          label={t('remote_map.numpad_first')}
+          description={t('remote_map.numpad_first_hint')}
+          checked={numpadFirst}
+          disabled={!numpadEnabled || numpadDisabled}
+          onchange={(on) => onnumpad('numpadFirst', on)}
         />
         <SelectField
           label={t('remote_map.numpad_device')}

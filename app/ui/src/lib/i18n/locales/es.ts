@@ -912,6 +912,9 @@ const es: Catalog = {
     numpad_hint: 'Una página de la pantalla de la actividad: en el mando, deslice a la izquierda.',
     numpad_on: 'Teclado numérico en esta actividad',
     numpad_off_remote: 'Desactivado en los ajustes del mando, para todas las actividades.',
+    numpad_first: 'Abrir en el teclado numérico',
+    numpad_first_hint:
+      'La actividad empieza en su teclado numérico, no en sus comandos; deslice a la derecha en el teclado para verlos.',
     numpad_device: 'Las teclas numéricas van a',
     numpad_device_hint:
       'Una tecla asignada aquí tiene prioridad; las demás envían el comando del mismo nombre del dispositivo.',

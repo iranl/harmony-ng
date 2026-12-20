@@ -928,6 +928,9 @@ const fr: Catalog = {
     numpad_hint: "Une page de l'écran de l'activité : sur la télécommande, balayez vers la gauche.",
     numpad_on: 'Pavé numérique dans cette activité',
     numpad_off_remote: 'Désactivé dans les réglages de la télécommande, pour toutes les activités.',
+    numpad_first: 'Ouvrir sur le pavé numérique',
+    numpad_first_hint:
+      "L'activité commence sur son pavé numérique et non sur ses commandes ; balayez vers la droite sur le pavé pour les voir.",
     numpad_device: 'Les touches numériques vont à',
     numpad_device_hint:
       "Une touche affectée ici l'emporte ; les autres envoient la commande du même nom de l'appareil.",

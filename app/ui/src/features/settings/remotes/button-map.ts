@@ -44,6 +44,7 @@ const screenOnly = new Set([
   'favorites',
   'favoritesEnabled',
   'favoritesIconOnly',
+  'numpadFirst',
   'SwipeUp',
   'SwipeDown',
   'SwipeLeft',

@@ -912,6 +912,9 @@ const en = {
     numpad_hint: "A page of the activity's screen: on the remote, swipe left on it.",
     numpad_on: 'Number pad in this activity',
     numpad_off_remote: "Off in the remote's settings, for every activity.",
+    numpad_first: 'Open on the number pad',
+    numpad_first_hint:
+      'The activity starts on its number pad, not its commands; swipe right on the pad for them.',
     numpad_device: 'Number keys go to',
     numpad_device_hint:
       "A key bound here wins; the others send the device's command of the same name.",
