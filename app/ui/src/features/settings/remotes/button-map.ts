@@ -8,6 +8,7 @@ import type {
   RemoteKeyBinding,
   RemoteSlotMap,
 } from '../../../lib/services/types';
+import { bindingValueSpec, formValue, valueText } from '../../devices/ha-value';
 import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
 /**
@@ -248,14 +249,21 @@ export interface ActionForm {
    * can have one name on several transports (docs/API.md 3.10). Empty for none.
    */
   commandIndex: string;
+  /**
+   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4), as the value field
+   * shows it: a percentage or an option; empty for none and for any other command.
+   */
+  value: string;
   activityId: string;
   /** A number field's value; empty opens the remote's Sleep Timer screen. */
   sleepMinutes: string | number;
   layer: string;
   layerOnDevice: string;
   layerOnCommand: string;
+  layerOnValue: string;
   layerOffDevice: string;
   layerOffCommand: string;
+  layerOffValue: string;
   confirm: boolean;
   longMs: string;
   doubleMs: string;
@@ -271,10 +279,17 @@ export function formFor(
   const deviceId = target?.deviceId ?? target?.targetDevice ?? String(devices[0]?.id ?? '');
   const commands = commandsOf(deviceById(devices, deviceId) ?? devices[0]);
   const index = target?.command ? commandIndex(commands, target) : commands.length ? 0 : -1;
+  const valueOf = (
+    of: { deviceId?: string; command?: string; value?: number | string } | null | undefined,
+  ) => {
+    const device = deviceById(devices, of?.deviceId ?? '');
+    return of ? valueText(bindingValueSpec(device, of, devices), of.value) : '';
+  };
   return {
     action: actionKindOf(target),
     deviceId,
     commandIndex: index >= 0 ? String(index) : '',
+    value: target?.command ? valueOf({ ...target, deviceId }) : '',
     activityId:
       target?.activityId ??
       target?.targetActivity ??
@@ -283,8 +298,10 @@ export function formFor(
     layer: target?.layer ?? '',
     layerOnDevice: target?.on?.deviceId ?? '',
     layerOnCommand: target?.on?.command ?? '',
+    layerOnValue: valueOf(target?.on),
     layerOffDevice: target?.off?.deviceId ?? '',
     layerOffCommand: target?.off?.command ?? '',
+    layerOffValue: valueOf(target?.off),
     confirm: Boolean(draft.confirm),
     longMs: draft.longPressMs ? String(draft.longPressMs) : '',
     doubleMs: draft.doublePressMs ? String(draft.doublePressMs) : '',
@@ -323,6 +340,26 @@ export function keptValue(
   return prevDevice === deviceId && prev.command === command ? { value: prev.value } : {};
 }
 
+/**
+ * The value a binding to `target` is saved with: the form's for a Home Assistant slider or select
+ * (the stored one while the form still shows it, {@link formValue}); for any other command the
+ * stored one is kept as before, which the Hub ignores (docs/API.md 12.4). `prev` is the binding
+ * before the edit, null when it named another slot of the same name.
+ */
+export function fixedValue(
+  devices: readonly Device[],
+  target: { deviceId: string; command: string; commandId?: string; transport?: string },
+  prev:
+    | { deviceId?: string; targetDevice?: string; command?: string; value?: number | string }
+    | null
+    | undefined,
+  text: string,
+): { value?: number | string } {
+  const kept = keptValue(prev, target.deviceId, target.command);
+  const spec = bindingValueSpec(deviceById(devices, target.deviceId), target, devices);
+  return spec ? formValue(spec, kept.value, text) : kept;
+}
+
 /** The action the form describes. */
 export function buildAction(
   form: ActionForm,
@@ -348,16 +385,21 @@ export function buildAction(
       const device = deviceById(devices, form.deviceId) ?? devices[0];
       const command = form.commandIndex ? commandsOf(device)[Number(form.commandIndex)] : null;
       if (!form.deviceId || !command) return null;
+      // the same slot only: one name can be on two transports of a combined device
+      const same =
+        existing && commandIndex(commandsOf(device), existing) === Number(form.commandIndex);
       return {
         type: 'command',
         action: 'device_cmd',
         deviceId: form.deviceId,
         command: command.name,
         ...commandSlot(command),
-        // the same slot only: one name can be on two transports of a combined device
-        ...(existing && commandIndex(commandsOf(device), existing) === Number(form.commandIndex)
-          ? keptValue(existing, form.deviceId, command.name)
-          : {}),
+        ...fixedValue(
+          devices,
+          { deviceId: form.deviceId, command: command.name, ...commandSlot(command) },
+          same ? existing : null,
+          form.value,
+        ),
       };
     }
     case 'activity_start':
@@ -386,7 +428,12 @@ export function buildAction(
               on: {
                 deviceId: form.layerOnDevice,
                 command: form.layerOnCommand,
-                ...keptValue(existing?.on, form.layerOnDevice, form.layerOnCommand),
+                ...fixedValue(
+                  devices,
+                  { deviceId: form.layerOnDevice, command: form.layerOnCommand },
+                  existing?.on,
+                  form.layerOnValue,
+                ),
               },
             }
           : {}),
@@ -395,7 +442,12 @@ export function buildAction(
               off: {
                 deviceId: form.layerOffDevice,
                 command: form.layerOffCommand,
-                ...keptValue(existing?.off, form.layerOffDevice, form.layerOffCommand),
+                ...fixedValue(
+                  devices,
+                  { deviceId: form.layerOffDevice, command: form.layerOffCommand },
+                  existing?.off,
+                  form.layerOffValue,
+                ),
               },
             }
           : {}),

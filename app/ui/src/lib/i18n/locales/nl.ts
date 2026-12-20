@@ -164,6 +164,17 @@ const nl: Catalog = {
       other: '{shown} van {count} opdrachten',
     },
   },
+  ha_value: {
+    level: 'Waarde (%)',
+    level_hint: 'Van 0 tot 100, zoals een helderheid van 60 %, op een tiende nauwkeurig.',
+    option: 'Waarde',
+    none: 'Geen waarde',
+    missing: 'Nog geen waarde: de Hub verstuurt niets tot er een is ingesteld.',
+    range:
+      'Een percentage van 0 tot 100. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
+    not_an_option:
+      '{value} wordt nu niet aangeboden. De waarde blijft bewaard en de Hub verstuurt niets tot het apparaat haar weer aanbiedt.',
+  },
   device_new: {
     add: 'Apparaat toevoegen',
     steps: 'Stappen van de wizard',
