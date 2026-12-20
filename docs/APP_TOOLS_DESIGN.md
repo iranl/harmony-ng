@@ -187,7 +187,7 @@ Starting at no cost:
 
 ## 13. Where the code lives
 
-An `app/` folder in this repository, so the tools always match the firmware they install: the Rust workspace `app/Cargo.toml` with `app/core` (`hng-core`) and `app/cli` (`hng`), and the web UI in `app/ui`. The Tauri shell for the desktop and the phones has its own repository, `Harmony-NG/harmony-ng-tauri`, and builds on tagged versions of `app/ui` and `hng-core` (discussion #314). Each part has its own CI job that runs only when it changes (`app-rust.yml` today, `app-ui.yml` with the web UI), as the host tools job does.
+An `app/` folder in this repository, so the tools always match the firmware they install: the Rust workspace `app/Cargo.toml` with `app/core` (`hng-core`) and `app/cli` (`hng`), and the web UI in `app/ui`. The Tauri shell for the desktop and the phones has its own repository, `Harmony-NG/harmony-ng-tauri`, and builds on tagged versions of `app/ui` and `hng-core` (discussion #314, `docs/APP_RELEASES.md`). Each part has its own CI job that runs only when it changes (`app-rust.yml` today, `app-ui.yml` with the web UI), as the host tools job does.
 
 ## 14. Milestones
 

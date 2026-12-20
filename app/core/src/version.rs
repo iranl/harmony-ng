@@ -12,7 +12,7 @@ use crate::output::Output;
 /// The version of the `hng-core` crate, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The `git describe --tags --always --abbrev=12` value recorded at build time.
+/// The `git describe --tags --match=v* --always --abbrev=12` value recorded at build time.
 pub const GIT_DESCRIBE: &str = match option_env!("HNG_GIT_DESCRIBE") {
     Some(value) => value,
     None => "unknown",
