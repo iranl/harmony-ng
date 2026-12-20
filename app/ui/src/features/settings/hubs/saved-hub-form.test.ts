@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HubsStore } from '../../../lib/services/hubs.svelte';
 import { memoryStore } from '../../../test/memory-storage';
 import { reply, scriptedHub, sent } from '../../../test/scripted-hub';
@@ -147,4 +147,25 @@ describe('testHub', () => {
 
     expect(await testHub(form({ address: '10.0.0.9' }), () => http)).toEqual({ kind: 'no-hub' });
   });
+});
+
+describe('in a wrapped app that reaches the chosen Hubs alone', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['testHub', 'saveHubForm'])(
+    '%s tells it the address before the first request',
+    async (name) => {
+      const { deps, fetch } = hubNetwork();
+      const allowHub = vi.fn(async () => expect(fetch).not.toHaveBeenCalled());
+      vi.stubGlobal('__HARMONY_NG_SHELL__', { allowHub });
+      const values = form({ address: '10.0.0.5', username: 'bob', password: 'pw' });
+
+      await (name === 'testHub'
+        ? testHub(values, deps.clientFor)
+        : saveHubForm(values, null, deps));
+
+      expect(allowHub).toHaveBeenCalledExactlyOnceWith('http://10.0.0.5:8089');
+      expect(fetch).toHaveBeenCalled();
+    },
+  );
 });
