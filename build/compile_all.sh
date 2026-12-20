@@ -447,6 +447,7 @@ build_remote() {
         cp -R "$REPO_ROOT/build/tmp/remote-themes" "$REPO_ROOT/build/tmp/remote_ota_pkg/themes"
     fi
     tar -czf "$REPO_ROOT/remote/bin/remote_ui.ota.gz" -C "$REPO_ROOT/build/tmp/remote_ota_pkg" .
+    check_remote_ota_size "$REPO_ROOT/remote/bin/remote_ui.ota.gz"
     cp -f "$REPO_ROOT/remote/bin/remote_ui.ota.gz" "$REPO_ROOT/remote/bin/remote_ui" "$REPO_ROOT/remote/bin/remote_sync" "$REPO_ROOT/build/output/remote/"
     # the same package with the shared-library builds (build/deploy_hub.py --stage-remote-ota)
     rm -rf "$REPO_ROOT/build/output/remote/shared"
@@ -454,12 +455,27 @@ build_remote() {
     if [ -d "$REPO_ROOT/remote/bin/shared" ]; then
         cp -f "$REPO_ROOT/remote/bin/shared/remote_ui" "$REPO_ROOT/remote/bin/shared/remote_sync" "$REPO_ROOT/build/tmp/remote_ota_pkg/"
         tar -czf "$REPO_ROOT/remote/bin/remote_ui-shared.ota.gz" -C "$REPO_ROOT/build/tmp/remote_ota_pkg" .
+        check_remote_ota_size "$REPO_ROOT/remote/bin/remote_ui-shared.ota.gz"
         cp -f "$REPO_ROOT/remote/bin/remote_ui-shared.ota.gz" "$REPO_ROOT/build/output/remote/"
         cp -R "$REPO_ROOT/remote/bin/shared" "$REPO_ROOT/build/output/remote/shared"
     fi
     rm -rf "$REPO_ROOT/build/output/remote/themes"
     [ -d "$REPO_ROOT/remote/bin/themes" ] && cp -R "$REPO_ROOT/remote/bin/themes" "$REPO_ROOT/build/output/remote/themes"
     rm -rf "$REPO_ROOT/build/tmp/remote_ota_pkg"
+}
+
+# Stop-and-wait RF OTA indexes 22-byte chunks with uint16_t (RF_OTA_MAX_BYTES in rf_proto.h).
+check_remote_ota_size() {
+    local ota="$1"
+    local max_bytes=1441770
+    local bytes chunks
+    bytes=$(wc -c < "$ota" | tr -d '[:space:]')
+    chunks=$(( (bytes + 21) / 22 ))
+    echo "[-] $(basename "$ota"): $bytes bytes ($chunks / 65535 chunks @ 22 B)"
+    if [ "$bytes" -gt "$max_bytes" ]; then
+        echo "[!] $(basename "$ota") exceeds the 65535-chunk RF OTA limit ($max_bytes bytes); trim bundled assets or share theme assets via palette_of." >&2
+        exit 1
+    fi
 }
 
 
