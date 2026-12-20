@@ -48,7 +48,7 @@ fn session_tool_names(args: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn client_sees_only_read_tools_by_default() {
+fn client_sees_only_read_tools_resources_and_prompts_by_default() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hng-mcp"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -80,11 +80,13 @@ fn client_sees_only_read_tools_by_default() {
             "clientInfo":{"name":"hng-test","version":"1"}}),
         );
         assert_eq!(hello["result"]["serverInfo"]["name"], "hng-mcp");
+        assert!(hello["result"]["capabilities"]["resources"].is_object());
+        assert!(hello["result"]["capabilities"]["prompts"].is_object());
         request(0, "notifications/initialized", json!({}));
         let list = request(2, "tools/list", json!({}));
         let tools = list["result"]["tools"].as_array().unwrap();
         let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 18, "expected 18 read tools: {names:?}");
+        assert_eq!(names.len(), 19, "expected 19 read tools: {names:?}");
         assert!(tools
             .iter()
             .all(|t| t["annotations"]["readOnlyHint"] == true));
@@ -127,6 +129,37 @@ fn client_sees_only_read_tools_by_default() {
             json!({"name":"harmony_status","arguments":{"hub":"lab","url":"http://example.invalid"}}),
         );
         assert!(bad["error"].is_object() || bad["result"]["isError"] == true);
+
+        let res_list = request(13, "resources/list", json!({}));
+        assert_eq!(res_list["result"]["resources"][0]["uri"], "harmony://hubs");
+        let tpl_list = request(14, "resources/templates/list", json!({}));
+        assert_eq!(
+            tpl_list["result"]["resourceTemplates"]
+                .as_array()
+                .unwrap()
+                .len(),
+            10
+        );
+        let read_hubs = request(15, "resources/read", json!({"uri":"harmony://hubs"}));
+        assert!(read_hubs["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("\"hubs\""));
+
+        let prompts_list = request(16, "prompts/list", json!({}));
+        assert_eq!(
+            prompts_list["result"]["prompts"].as_array().unwrap().len(),
+            6
+        );
+        let get_prompt = request(
+            17,
+            "prompts/get",
+            json!({"name":"diagnose-hub","arguments":{"hub":"living"}}),
+        );
+        assert!(get_prompt["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("living"));
     }
     drop(input);
     assert!(
@@ -147,15 +180,49 @@ fn tier_flags_expose_controls_and_admin_tools() {
     .unwrap();
     let cfg_s = cfg.to_str().unwrap();
 
-    assert_eq!(session_tool_names(&["--config", cfg_s]).len(), 18);
+    assert_eq!(session_tool_names(&["--config", cfg_s]).len(), 19);
     assert_eq!(
         session_tool_names(&["--config", cfg_s, "--enable-controls"]).len(),
-        32
+        33
     );
     assert_eq!(
         session_tool_names(&["--config", cfg_s, "--enable-controls", "--enable-admin"]).len(),
-        45
+        46
     );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn init_subcommand_generates_valid_config_and_snippets() {
+    let dir = std::env::temp_dir().join(format!("hng-mcp-init-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out_path = dir.join("hng-mcp.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_hng-mcp"))
+        .args([
+            "init",
+            "--no-discover",
+            "--preset",
+            "daily",
+            "--hub",
+            "living=192.168.1.50:20140101120000-000001",
+            "--output",
+            out_path.to_str().unwrap(),
+            "--http",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("Claude Desktop"));
+    assert!(stdout.contains("Codex CLI"));
+    assert!(stdout.contains("Streamable HTTP"));
+    let cfg_text = std::fs::read_to_string(&out_path).unwrap();
+    let v: Value = serde_json::from_str(&cfg_text).unwrap();
+    assert_eq!(v["hubs"]["living"]["daily_controls"], true);
     std::fs::remove_dir_all(&dir).ok();
 }
 

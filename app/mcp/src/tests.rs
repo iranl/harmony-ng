@@ -4,8 +4,10 @@ use crate::{
     error::{Code, Reply, ToolError},
     identity::{self, Finder, Identity, Seen},
     policy::Config,
+    prompts, resources,
     server::{Harmony, Shared},
 };
+use rmcp::model::GetPromptRequestParams;
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
@@ -1418,4 +1420,102 @@ fn gap_closure_reads_controls_admin_and_redaction() {
         },
     )
     .unwrap();
+}
+
+#[test]
+fn resources_and_prompts_metadata_and_parsing() {
+    let cfg = config(false);
+    let list = resources::list_resources(&cfg);
+    // 1 harmony://hubs + 8 per hub * 2 hubs = 17
+    assert_eq!(list.resources.len(), 17);
+    assert_eq!(
+        resources::list_resource_templates()
+            .resource_templates
+            .len(),
+        10
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/backup-summary").unwrap(),
+        resources::Target::BackupSummary {
+            alias: "lab".into(),
+        }
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/events").unwrap(),
+        resources::Target::Events {
+            alias: "lab".into(),
+        }
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hubs").unwrap(),
+        resources::Target::Hubs
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/devices/8/commands").unwrap(),
+        resources::Target::DeviceCommands {
+            alias: "lab".into(),
+            device_id: "8".into(),
+        }
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/remotes/2/mapping").unwrap(),
+        resources::Target::RemoteMapping {
+            alias: "lab".into(),
+            slot: 2,
+        }
+    );
+    assert!(resources::parse_uri("harmony://hub/lab/remotes/9/mapping").is_err());
+
+    let p = prompts::list_prompts();
+    assert_eq!(p.prompts.len(), 6);
+    let req = GetPromptRequestParams::new("diagnose-hub")
+        .with_arguments(serde_json::from_value(json!({"hub":"lab"})).unwrap());
+    assert!(prompts::get_prompt(&req).is_ok());
+    let missing = GetPromptRequestParams::new("diagnose-hub");
+    assert!(prompts::get_prompt(&missing).is_err());
+}
+
+#[test]
+fn websocket_event_capture_sanitizes_frames() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: dummy\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes());
+        let ev1 =
+            json!({"type":"activity_state","activity":"12","token":"SECRET","bdaddr":"SECRET"})
+                .to_string();
+        let ev2 = json!({"type":"button","button":"VolumeUp","raw":"0000 SECRET"}).to_string();
+        for ev in [ev1, ev2] {
+            let b = ev.as_bytes();
+            let mut frame = vec![0x81u8, b.len() as u8];
+            frame.extend_from_slice(b);
+            let _ = stream.write_all(&frame);
+        }
+        let _ = stream.write_all(&[0x88, 0x00]);
+        let _ = stream.flush();
+    });
+    let raw = crate::events::read_ws_events(addr, None, Duration::from_secs(2), 10).unwrap();
+    assert_eq!(raw.len(), 2);
+    let clean: Vec<Value> = raw.iter().map(crate::events::sanitize_event).collect();
+    let store = crate::events::EventStore::new();
+    for ev in clean {
+        store.push("lab", ev);
+    }
+    let all = store.recent("lab", &[], 10);
+    assert_eq!(all.len(), 2);
+    assert!(!json!(all).to_string().contains("SECRET"));
+    let buttons = store.recent("lab", &["button".into()], 10);
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(buttons[0]["button"], "VolumeUp");
 }

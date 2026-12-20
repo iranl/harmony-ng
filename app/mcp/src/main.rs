@@ -2,9 +2,13 @@
 mod api;
 mod audit;
 mod error;
+mod events;
 mod http;
 mod identity;
+mod init;
 mod policy;
+mod prompts;
+mod resources;
 mod server;
 #[cfg(test)]
 mod tests;
@@ -17,6 +21,8 @@ use std::{ffi::OsString, net::SocketAddr, path::PathBuf};
 const USAGE: &str = "\
 Usage: hng-mcp [--config PATH] [--enable-controls] [--enable-admin] [--audit-log PATH]
                [--http [ADDR]] [--allow-lan] [--allowed-host NAME]... [--allowed-origin ORIGIN]...
+       hng-mcp init [--output PATH] [--preset read-only|daily|admin] [--hub ALIAS=IP:UNIT_ID]...
+                    [--token-env VAR] [--no-discover] [--http] [--force]
        hng-mcp --discover
        hng-mcp --version
 
@@ -119,6 +125,10 @@ fn fail(message: &str) -> ! {
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() {
     let raw_args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if raw_args.first().and_then(|a| a.to_str()) == Some("init") {
+        let init_args = init::parse_init(raw_args.into_iter().skip(1)).unwrap_or_else(|e| fail(&e));
+        std::process::exit(init::run(init_args));
+    }
     let args = parse(raw_args).unwrap_or_else(|e| fail(&e));
     if args.version {
         println!("hng-mcp {}", env!("CARGO_PKG_VERSION"));
