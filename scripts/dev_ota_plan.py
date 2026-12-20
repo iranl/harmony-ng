@@ -228,7 +228,7 @@ def main() -> int:
     ap.add_argument("--sha", default=os.environ.get("INPUT_SHA", ""))
     ap.add_argument("--force", default=os.environ.get("INPUT_FORCE", "false"))
     ap.add_argument("--run-number", type=int, default=int(os.environ.get("GITHUB_RUN_NUMBER", "0") or 0))
-    ap.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "iranl/harmony-ng"))
+    ap.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "Harmony-NG/harmony-ng"))
     args = ap.parse_args()
     remote = f"https://github.com/{args.repository}.git"
     try:

@@ -594,15 +594,67 @@ class Installer(ToolSteps):
                                                    "{status}); see its output.", status=rc))
         self.ui.step("deploy", "done", text("deploy.done", "Harmony-NG deployed"))
 
+    def _probe_moved_hub(self, candidate_ip: str, pinned_keys: list[str]) -> str | None:
+        """Verify candidate_ip matches the pinned SSH host key (strictly via a temporary
+        known_hosts file) and runs hub_daemon. Returns pidof output or None."""
+        pin_file = ssh_hostkeys.write_temp_known_hosts(candidate_ip, pinned_keys)
+        try:
+            key_file = self.key or install_kernel6.find_key(self.args.key)
+            cmd = ssh_hostkeys.pinned_probe_command(
+                candidate_ip, pin_file, key_file=key_file, command="pidof hub_daemon", timeout=5,
+            )
+            try:
+                res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+            except (subprocess.TimeoutExpired, OSError):
+                return None
+            if res.returncode == 0 and res.stdout.strip():
+                return res.stdout.strip()
+            return None
+        finally:
+            try:
+                pin_file.unlink()
+            except OSError:
+                pass
+
+    def _relocate_after_deploy(self) -> str | None:
+        """When the Hub changes DHCP address after deploy_hub.py starts network_manager.sh,
+        rediscover it via mDNS and verify its pinned SSH host key strictly before updating self.ip."""
+        if not self.ip:
+            return None
+        pinned = ssh_hostkeys.pinned_keys_for_host(self.ip)
+        if not pinned:
+            return None
+        nearby = set(ssh_hostkeys.nearby_lan_ips(self.ip))
+        if not nearby:
+            return None
+        old_ip = self.ip
+        for hub in self.find_hubs():
+            if hub.kind != hub_discovery.NG or hub.address not in nearby:
+                continue
+            moved_pid = self._probe_moved_hub(hub.address, pinned)
+            if moved_pid:
+                ssh_hostkeys.record_pinned_keys(hub.address, pinned)
+                self.ip = hub.address
+                self.ui.step("verify", "progress", text(
+                    "verify.moved", "The Hub moved from {old} to {new} after deployment",
+                    old=old_ip, new=self.ip,
+                ))
+                return moved_pid
+        return None
+
     def step_verify(self) -> None:
         self.ui.step("verify", "start", text("verify.checking", "Checking the services and the web UI"))
         res = self.ssh("pidof hub_daemon")
+        pid_out = res.stdout.strip()
         if res.returncode == 255:
-            raise StepFailed("verify_failed", text("error.verify_ssh", "SSH to {ip} failed: the services could not be "
-                                                   "checked.", ip=self.ip),
-                             text("hint.verify_ssh", "Wait for the Hub to come back, then open the web UI in a "
-                                  "browser."))
-        if not res.stdout.strip():
+            moved_pid = self._relocate_after_deploy()
+            if not moved_pid:
+                raise StepFailed("verify_failed", text("error.verify_ssh", "SSH to {ip} failed: the services could not be "
+                                                       "checked.", ip=self.ip),
+                                 text("hint.verify_ssh", "Wait for the Hub to come back, then open the web UI in a "
+                                      "browser."))
+            pid_out = moved_pid
+        if not pid_out:
             raise StepFailed("verify_failed", text("error.verify_daemon", "hub_daemon is not running."),
                              text("hint.verify_daemon", "Check /tmp/harmony-init.log on the Hub."))
         if not self.web_ui_answers():

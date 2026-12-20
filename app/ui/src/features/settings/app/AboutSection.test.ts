@@ -13,7 +13,7 @@ describe('AboutSection', () => {
 
     expect(about.getByText('Version').closest('li')).toHaveTextContent(__APP_VERSION__);
     const support = about.getByRole('link', { name: /^Support/ });
-    expect(support).toHaveAttribute('href', 'https://github.com/iranl/harmony-ng');
+    expect(support).toHaveAttribute('href', 'https://github.com/Harmony-NG/harmony-ng');
     expect(support).toHaveAttribute('target', '_blank');
   });
 

@@ -4,6 +4,7 @@
 #include "remote_config.h"
 #include "remote_link.h"
 #include "remote_ui.h"
+#include "remote_rf_ota.h"
 #include "remote_ui_scroll.h"
 
 #define KEYWORD_COUNT 17
@@ -42,6 +43,9 @@ static int clamp_activity(int sel) {
 static void set_view(const render_options_t *o) {
     const char *v = o->view ? o->view : "activities";
     g_is_syncing_config = false;
+    g_is_switching_activity = false;
+    g_is_ota_updating = false;
+    g_unpair_confirm_active = false;
     g_menu_open = false;
     g_key_hint_pending = false;
     g_link_panel_open = false;
@@ -78,8 +82,10 @@ static void set_view(const render_options_t *o) {
         g_browse_sel = 0;
     } else if (strcmp(v, "settings") == 0) {
         g_current_view = VIEW_SETTINGS;
-    } else if (strcmp(v, "pairing") == 0) {
+    } else if (strcmp(v, "pairing") == 0 || strcmp(v, "unpair") == 0) {
         g_current_view = VIEW_PAIRING;
+        g_unpair_confirm_active = strcmp(v, "unpair") == 0;
+        g_selected_pair_opt = g_unpair_confirm_active ? 1 : 0;
     } else if (strcmp(v, "not-paired") == 0) {
         g_current_view = VIEW_NOT_PAIRED;
     } else if (strncmp(v, "help-", 5) == 0) {
@@ -114,6 +120,21 @@ static void set_view(const render_options_t *o) {
         f.payload[1] = strcmp(v, "sleep-on") == 0 ? 28 : 0;
         ui_sleep_on_status(&f);
         if (o->select >= 0 && o->select <= 8) ui_sleep_preview(strcmp(v, "sleep-on") == 0, f.payload[1], o->select);
+    } else if (strcmp(v, "switching") == 0 || strcmp(v, "power-off") == 0) {
+        bool off = !strcmp(v, "power-off") || !g_activity_count;
+        int i = clamp_activity(o->select);
+        g_is_switching_activity = true;
+        snprintf(g_switching_target_id, sizeof(g_switching_target_id), "%s", off ? "-1" : g_activities[i].id);
+        snprintf(g_switching_target_name, sizeof(g_switching_target_name), "%s", off ? "PowerOff" : g_activities[i].name);
+        g_switching_start_ms = get_monotonic_ms() - 1300;
+        g_switching_total_ms = 3500;
+    } else if (strcmp(v, "ota") == 0) {
+        g_is_ota_updating = true;
+        g_ota_total_bytes = 1024 * 1024;
+        g_ota_received_bytes = 400 * 1024;
+        g_ota_total_chunks = 8192;
+        g_ota_received_chunks = 3200;
+        ota_publish_progress(OTA_RECEIVING);
     } else if (strcmp(v, "sync") == 0) {
         g_is_syncing_config = true;
         g_sync_chunk_count = o->sync_done;
@@ -135,6 +156,7 @@ void render_load(const render_options_t *o) {
     g_font_size = (o->font_size && strcmp(o->font_size, "large") == 0) ? RF_FONT_LARGE
                 : (o->font_size && strcmp(o->font_size, "xlarge") == 0) ? RF_FONT_XLARGE : RF_FONT_NORMAL;
     theme_load(o->theme);
+    snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
     g_home_layout = o->layout && strcmp(o->layout, "grid") == 0 ? HOME_LAYOUT_GRID
                   : o->layout && strcmp(o->layout, "list") == 0 ? HOME_LAYOUT_LIST
                   : o->layout && strcmp(o->layout, "carousel") == 0 ? HOME_LAYOUT_CAROUSEL : HOME_LAYOUT_THEME;
@@ -175,6 +197,8 @@ void render_load(const render_options_t *o) {
         }
     }
     set_view(o);
+    if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER)
+        settings_open_theme_picker(SETTINGS_COLOUR);
     home_scroll_set_offset(o->scroll);
     if (o->has_list_top) list_scroll_to(o->list_top);
     else list_scroll_set_drag(o->scroll);

@@ -98,7 +98,7 @@ describe('updateOffer', () => {
     ).toEqual({
       kind: 'update',
       version: '4.1.0',
-      releaseUrl: 'https://github.com/iranl/harmony-ng/releases/tag/v4.1.0',
+      releaseUrl: 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.1.0',
     });
     expect(
       updateOffer({
@@ -127,7 +127,7 @@ describe('updateOffer', () => {
     ).toEqual({
       kind: 'nextMajor',
       version: '4.0.0',
-      releaseUrl: 'https://github.com/iranl/harmony-ng/releases/tag/v4.0.0',
+      releaseUrl: 'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.0.0',
     });
     expect(updateOffer({ ...idle, next_major_version: '4.0.0' })).toBeNull();
   });
@@ -216,7 +216,9 @@ describe('channels and development builds', () => {
   });
 
   it('builds a release page for a release number only', () => {
-    expect(releasePageUrl('4.1.0')).toBe('https://github.com/iranl/harmony-ng/releases/tag/v4.1.0');
+    expect(releasePageUrl('4.1.0')).toBe(
+      'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.1.0',
+    );
     expect(releasePageUrl('4.1.0.3')).toBeNull();
     expect(releasePageUrl('4.1.0/../x')).toBeNull();
   });

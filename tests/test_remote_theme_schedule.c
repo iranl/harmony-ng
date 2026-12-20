@@ -84,14 +84,44 @@ int main(void) {
     theme_schedule_tick(at(12, 0));
     assert(!strcmp(g_theme.name, "light"));
     g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
-    execute_settings_action(1);
+    g_current_view = VIEW_SETTINGS;
+    execute_settings_action(SETTINGS_AUTO);
     assert(!g_theme_auto && !strcmp(g_theme.name, "classic"));
     theme_schedule_tick(at(23, 0));
     assert(!strcmp(g_theme.name, "classic"));
-    execute_settings_action(1);
+    execute_settings_action(SETTINGS_AUTO);
     assert(g_theme_auto);
+    strcpy(saved, settings());
+    execute_settings_action(SETTINGS_COLOUR);
+    assert(g_settings_subview == SETTINGS_VIEW_THEME_PICKER && g_theme_auto);
+    assert(get_settings_sub_count() == 3 && g_selected_sub_item == 2);
+    assert(!strcmp(settings_theme_choice(0), "dark"));
+    assert(!strcmp(settings_theme_choice(1), "light"));
+    assert(!strcmp(settings_theme_choice(2), "classic"));
+    assert(!settings_theme_choice(-1) && !settings_theme_choice(3));
+    g_selected_sub_item = 0;
+    assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE);
+    assert(g_selected_sub_item == SETTINGS_COLOUR && g_theme_auto);
+    assert(!strcmp(saved, settings()) && !strcmp(g_theme_manual, "classic"));
+
+    /* Scheduled choices only edit their own slot. Browsing never takes control. */
+    execute_settings_action(SETTINGS_DAY);
+    assert(g_selected_sub_item == 1);
+    execute_settings_action(2);
+    assert(g_theme_auto && !strcmp(g_theme_day, "classic") && !strcmp(g_theme_night, "dark"));
+    execute_settings_action(SETTINGS_DAY);
+    execute_settings_action(1);
+    execute_settings_action(SETTINGS_NIGHT);
+    assert(g_selected_sub_item == 0);
+    execute_settings_action(1);
+    assert(g_theme_auto && !strcmp(g_theme_day, "light") && !strcmp(g_theme_night, "light"));
+    execute_settings_action(SETTINGS_NIGHT);
     execute_settings_action(0);
-    assert(!g_theme_auto); // Manual choice takes control.
+    execute_settings_action(SETTINGS_COLOUR);
+    execute_settings_action(0);
+    assert(!g_theme_auto && !strcmp(g_theme_manual, "dark"));
+    assert(g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE && g_selected_sub_item == SETTINGS_COLOUR);
+    assert(!strcmp(g_theme_day, "light") && !strcmp(g_theme_night, "dark"));
     char manual[32];
     strcpy(manual, g_theme_manual);
     g_theme_auto = true;
@@ -116,15 +146,28 @@ int main(void) {
         g_language = lang;
         g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
         render_settings_screen();
-        assert(get_settings_sub_count() == 6);
+        assert(get_settings_sub_count() == SETTINGS_THEME_COUNT);
+        execute_settings_action(SETTINGS_COLOUR);
+        render_settings_screen();
+        int left = remote_lang_is_rtl() ? 1 : 0;
+        int top = SETTINGS_LIST_Y + 6;
+        for (int y = 0; y < 54; y++) {
+            assert(settings_item_at(62, top + y) == left);
+            assert(settings_item_at(178, top + y) == 1 - left);
+            assert(settings_item_at(120, top + y) == -1);
+            assert(settings_item_at(8, top + 62 + y) == 2);
+            assert(settings_item_at(231, top + 62 + y) == 2);
+        }
+        assert(settings_item_at(62, top + 54) == -1 && settings_item_at(62, top + 61) == -1);
+        assert(ui_go_back() && g_selected_sub_item == SETTINGS_COLOUR);
     }
     assert(boxes > 60);
     ui_go_back();
-    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == 5);
-    execute_settings_action(5);
+    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_THEME);
+    execute_settings_action(SETTINGS_DISPLAY_THEME);
     assert(g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE);
     ui_go_back();
-    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == 5);
+    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_THEME);
     int pipefd[2];
     assert(pipe(pipefd) == 0);
     g_rf_fd = pipefd[1];
@@ -135,6 +178,18 @@ int main(void) {
     unsigned char frame[32];
     assert(read(pipefd[0], frame, sizeof(frame)) == 32);
     assert(frame[5] == RF_MSG_REMOTE_CONFIG_BACKUP && frame[7 + 20] == rf_theme_id("classic"));
+    /* Colour choices keep the same frame shape and the first four IDs.
+       A scheduled visual switch still backs up the manual colour. */
+    const char *names[] = { "classic", "dark", "light", "colourful", "aurora", "dusk", "tide" };
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        assert(rf_theme_id(names[i]) == i + 1);
+        assert(!strcmp(rf_theme_name(i + 1), names[i]));
+        strcpy(g_theme_manual, names[i]);
+        send_remote_config_backup_rf();
+        assert(read(pipefd[0], frame, sizeof(frame)) == 32);
+        assert(frame[5] == RF_MSG_REMOTE_CONFIG_BACKUP && frame[7 + 20] == i + 1);
+    }
+    assert(!rf_theme_name(0) && !rf_theme_name(8) && !rf_theme_name(255) && !rf_theme_id("custom"));
     close(pipefd[0]);
     close(pipefd[1]);
     g_rf_fd = -1;

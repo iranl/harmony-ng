@@ -4,7 +4,7 @@ This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`
 
 ## The installer app
 
-The simplest way. Each release has the installer app, one download per system on the [**Releases Page**](https://github.com/iranl/harmony-ng/releases):
+The simplest way. Each release has the installer app, one download per system on the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases):
 
 | System | Download |
 | :--- | :--- |
@@ -87,13 +87,13 @@ The sections below are the same install step by step.
 
 #### Option A: Release Bundle (Recommended — No Compilation)
 The installer app's archive ([above](#the-installer-app)) holds these files too (on macOS inside the app, in `Contents/Resources/harmony-ng`), with a Python in `python/`. For the command line:
-1. Download the latest `harmony-hub-v*.zip` (Windows) or `harmony-hub-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases).
+1. Download the latest `harmony-hub-v*.zip` (Windows) or `harmony-hub-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases).
 2. Extract the archive into a folder on your computer.
 3. Open a terminal (PowerShell or Bash) in the extracted directory. All required binaries, scripts, modules, and deployment tools are pre-packaged and ready to run.
 
 #### Option B: From Git Repository (Developers)
 ```bash
-git clone https://github.com/iranl/harmony-ng.git
+git clone https://github.com/Harmony-NG/harmony-ng.git
 cd harmony-ng
 
 # 0. Bootlin MIPS toolchain (the one the release build uses), unpacked into build/toolchains/
@@ -180,7 +180,7 @@ What `tools/root_hub_usb.py` needs, and when it stops:
 Other options of `tools/root_hub_usb.py`: `--pubkey <file.pub>` (authorize this key, an Ed25519 key only: the Hub's SSH server takes no RSA or ECDSA key; default: the newest `~/.ssh/harmony_owner_*.pub`, created as `harmony_owner_ed25519` when there is none), `--wifi-pass <password>` or the environment variable `HARMONY_WIFI_PASS` (instead of the password prompt), `--wifi-enc` (default `WPA2-PSK`; `NONE` or `OPEN` for a network without a password), `--wifi-only` (set up Wi-Fi and reboot, without SSH), `--no-reboot`, `--no-backup` and `--backup-only` (with `--hub-ip`: only the stock backup of a Hub rooted earlier).
 
 ### Step 2.3: LAN Rooting (Harmony Pro 2400, or a Standard Hub that will not enumerate on USB)
-Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundle beside `root_hub_usb.py` from the first release after v4.0.0 beta-3 on; with an older bundle, download [`root_hub_lan.py`](../tools/root_hub_lan.py) from `main` into its `tools/` folder) instead of USB HID. This is the **only** path for the Harmony Pro 2400 (no USB data port, read-only SquashFS `/`), and a working **fallback for a Standard Hub** whose Micro-USB port never enumerates on your PC (no device in Device Manager, no connect sound, and `root_hub_usb.py` reports "Harmony Hub not detected on USB" even with a known-good data cable — see [issue #458](https://github.com/iranl/harmony-ng/issues/458)).
+Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundle beside `root_hub_usb.py` from the first release after v4.0.0 beta-3 on; with an older bundle, download [`root_hub_lan.py`](../tools/root_hub_lan.py) from `main` into its `tools/` folder) instead of USB HID. This is the **only** path for the Harmony Pro 2400 (no USB data port, read-only SquashFS `/`), and a working **fallback for a Standard Hub** whose Micro-USB port never enumerates on your PC (no device in Device Manager, no connect sound, and `root_hub_usb.py` reports "Harmony Hub not detected on USB" even with a known-good data cable — see [issue #458](https://github.com/Harmony-NG/harmony-ng/issues/458)).
 
 > [!IMPORTANT]
 > **The LAN tool needs an unprovisioned Hub.** The local root path it uses is only permitted while the Hub has no cloud account bound (factory-reset state). On both models the sequence below reaches that state; do **not** complete Logitech cloud login.
@@ -210,7 +210,7 @@ Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundl
 
 #### Standard Hub over Wi-Fi (USB will not enumerate)
 
-A Standard Hub has no Ethernet, so it must first join your Wi-Fi, and the LAN tool needs it unprovisioned. Use the official Logitech Harmony app only to put the Hub on Wi-Fi, then stop before it binds a cloud account (confirmed working on a Standard Hub in [issue #458](https://github.com/iranl/harmony-ng/issues/458)):
+A Standard Hub has no Ethernet, so it must first join your Wi-Fi, and the LAN tool needs it unprovisioned. Use the official Logitech Harmony app only to put the Hub on Wi-Fi, then stop before it binds a cloud account (confirmed working on a Standard Hub in [issue #458](https://github.com/Harmony-NG/harmony-ng/issues/458)):
 
 1. **Factory reset** the Hub as in [Hardware Factory Reset](#hardware-factory-reset-zero-disassembly-method). This clears any cloud account and returns it to the unprovisioned state the LAN tool needs.
 2. **Join Wi-Fi with the Logitech Harmony app**: in the phone app, choose **Set up a new hub**. Let it discover the Hub and join it to your 2.4 GHz Wi-Fi. When the app moves on to **sign in with your Logitech account**, it will hang (the MyHarmony cloud is EOL) — **quit the app here**. Do not log in. The Hub is now on your Wi-Fi but still unprovisioned.
@@ -320,7 +320,7 @@ On the first deploy (no `/data/harmony/config/devices.json` on the Hub yet), the
 | Inputs (`InputFeature.Inputs[]`) | Each device's `inputs` list (docs/API.md 3.2): every input named as in stock, with the command that selects it. An input of several commands (a Samsung TV's "TV" is Exit, Exit, InputTv) takes its last command, the one stock puts last to select the input; the commands before it (Exit presses that close a menu, delays) are not kept, and the migration warns for each such input. An input reached through the device's source menu (Source, DirectionDown, Select), any other input whose earlier commands do more than close a menu, an input whose command is a navigation key, and inputs with different names that end up with the same command (HDMI 1 = Source and HDMI 2 = Source, Source) are left out with a warning: the activities still send their steps |
 | Power settings (`PowerFeature`): power-on delay, discrete on/off actions | Each device's `powerOnDelay`, `powerOnSequence` and `powerOffSequence`. Toggle-only devices keep empty sequences and use their `PowerToggle` command |
 | Activities, their devices and the input each device is set to (`ActivityList.json` roles) | `activities.json`, with the input commands at the start of each activity's start sequence |
-| Remote button maps (`MapList.json`) | One map per stock remote, told apart by the remote model at the start of each map's `ButtonMapIdentifier` (`16417` a touchscreen remote, `16422` a Companion, `16414` a Smart Control), since every remote of a Hub carries the same `RemoteId`. The remote with screen buttons goes to `remote_slot1_map.json`, the others to the slots after it (`remote_slot2_map.json` to `remote_slot6_map.json`): the keys of each activity, the keys of each device (device browser), each activity's screen buttons, its number pad (the stock screen buttons of `FunctionGroupType` 2 whose command is `0` to `9`, the dash `-`, `.`, `*` or `NumberPlus`, or Enter `Enter`, `NumberEnter`, `#` or `ENT`: the names the stock remote knows, in any case) as its keys `Number0` to `Number9`, `NumberPlus` and `NumberEnter` rather than as screen buttons (a hard key of the same name wins; of two pad buttons for one key the last wins, as on the stock pad; a pad button left without a key stays a screen button), its gesture pad (the `GestureRemoteButton` entries) as its keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight` and `Tap`, the keys of the touchscreen remote's gesture screen (each gesture's own action; a gesture cleared on the remote has none), and the activity keys of its `Root` map (a Companion's or Smart Control's) as the "no activity" entry (`-1`). The pad and the gesture screen need a remote updated to this release: until then the migrated digits are only in the Device Browser, and the gestures have no screen to come from. A stock map with nothing left to import, empty or with every button skipped, gets the default keys, as a missing one does |
+| Remote button maps (`MapList.json`) | One map per stock remote, told apart by the remote model at the start of each map's `ButtonMapIdentifier` (`16417` a touchscreen remote, `16422` a Companion, `16414` a Smart Control), since every remote of a Hub carries the same `RemoteId`. The remote with screen buttons goes to `remote_slot1_map.json`, the others to the slots after it (`remote_slot2_map.json` to `remote_slot6_map.json`): the keys of each activity, the keys of each device (device browser), each activity's screen buttons, its number pad (the stock screen buttons of `FunctionGroupType` 2 whose command is `0` to `9`, the dash `-`, `.`, `*` or `NumberPlus`, or Enter `Enter`, `NumberEnter`, `#` or `ENT`: the names the stock remote knows, in any case) as its keys `Number0` to `Number9`, `NumberPlus` and `NumberEnter` rather than as screen buttons (a hard key of the same name wins; of two pad buttons for one key the last wins, as on the stock pad; a pad button left without a key stays a screen button), its home control keys (`HomeControl1` to `HomeControl4`, `HomeControlPlus` and `HomeControlMinus`) as `Ha1` to `Ha4`, `RockerUp` and `RockerDown`, its gesture pad (the `GestureRemoteButton` entries) as its keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight` and `Tap`, the keys of the touchscreen remote's gesture screen (each gesture's own action; a gesture cleared on the remote has none), and the activity keys of its `Root` map (a Companion's or Smart Control's) as the "no activity" entry (`-1`). The pad and the gesture screen need a remote updated to this release: until then the migrated digits are only in the Device Browser, and the gestures have no screen to come from. A stock map with nothing left to import, empty or with every button skipped, gets the default keys, as a missing one does |
 
 Not imported; the migration prints a warning for each:
 - Long presses and double presses, those of the gestures included: a gesture's hold (`SwipeUpHold`...) and the double tap (Harmony-NG has no equivalent yet). A gesture with only a hold gets no key.
@@ -331,6 +331,7 @@ Not imported; the migration prints a warning for each:
 - Screen buttons beyond the config push limit of 240 per remote, which is shared out between the activities.
 - Device command keys of a remote's `Root` map: the Hub uses the "no activity" entry for every key the running activity leaves unmapped, so they would be sent in every activity. Only the keys that start an activity are kept.
 - The button maps of stock remotes beyond the 6 RF slots.
+- Home automation bindings of the home control keys (light, plug and dimmer keys): a stock Hub mostly drove them through `AutomationConfig.json` (Hue lamps and plugs), not through the key maps. Only bindings in the key maps are migrated, and the migration gives no warning for this.
 
 **Bluetooth devices** (e.g. an NVIDIA Shield) have to be paired again: Harmony-NG uses its own Bluetooth stack, so the stock pairings are not carried over. A host paired by mistake, or one you no longer use, can be removed with **Forget** in the Bluetooth host list of the web UI.
 
@@ -418,7 +419,7 @@ python tools/rollback_kernel6.py <YOUR_HUB_IP> backups/<hub>-<date>
    **App**, **About**; in the legacy web UI: **New app** in the header).
 2. Choose the language in **Settings**, **App**, **Language** (the legacy web UI has a language
    selector in its header).
-3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases) to control devices and activities directly from your phone. It still has the legacy interface; the web app also works in the phone's browser.
+3. Download the Android companion app (`harmony-hub-release.apk`) from the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases) to control devices and activities directly from your phone. It still has the legacy interface; the web app also works in the phone's browser.
 4. If authentication is on, log in once in the app. The app does not save your password: it creates a
    personal access token named "Android app (<phone model>, <date>)" for your account and keeps only
    that token. Log out in the app deletes the token on the Hub; an admin can also delete it in the

@@ -271,6 +271,7 @@ const en = {
     },
     verify: {
       checking: 'Checking the services and the web UI',
+      moved: 'The Hub moved from {old} to {new} after deployment',
       done: 'The services run and the web UI answers',
       plugins: 'Updating plugins for this system: {count}',
       done_plugins:

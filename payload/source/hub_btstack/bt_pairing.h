@@ -79,6 +79,8 @@ void try_connect_host_addr(const bd_addr_t addr);
 void bt_host_sdp_done(const bd_addr_t addr);
 void try_connect_host(void);
 void start_host_reconnect(const bd_addr_t target, int max_attempts);
+/* Explicit user-initiated connect/test: bypasses the PowerOff suppression. */
+void start_host_reconnect_forced(const bd_addr_t target, int max_attempts);
 void stop_host_reconnect(void);
 /* The next host waiting for a reconnect (queued by a replaced loop, a request before the
  * controller was ready, or the restart restore) gets its turn when no loop runs */

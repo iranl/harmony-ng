@@ -15,7 +15,8 @@
       "power_off": true,
       "commands": true,
       "allowed_devices": ["8"],
-      "sleep_timer": true
+      "sleep_timer": true,
+      "admin": true
     },
     "bedroom": {
       "address": "192.168.1.52",

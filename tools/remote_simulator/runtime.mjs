@@ -259,6 +259,12 @@ class Home {
       if (!client || k.client === client) this.dispatch({ type: 'key_up', key }, client, true)
     if (cursor !== this.cursor) this.rev++
   }
+  probe(qx = -1, qy = -1) {
+    return this.f.probe ? this.f.probe(qx, qy) : { view: this.f.read().view, regions: [] }
+  }
+  dryTap(x, y) {
+    return this.f.dryTap ? this.f.dryTap(x, y) : null
+  }
   capture(surface = 'lcd') {
     const raw = this.f.raw(),
       image = png(raw, surface === 'visible' ? this.light : 1)
@@ -281,6 +287,50 @@ class Home {
 export class Runtime {
   homes = new Map()
   closed = new Set()
+  sessionMeta = new Map()
+  maxSessions = 12
+  createdSeq = 0
+  pinSession(id, pinned = true, ownerKind = null) {
+    const m = this.sessionMeta.get(id)
+    if (!m) return false
+    m.pinned = !!pinned
+    if (ownerKind) m.owner_kind = ownerKind
+    return true
+  }
+  listSessionMeta() {
+    return [...this.homes.values()].map((h) => {
+      const m = this.sessionMeta.get(h.id) ?? { owner_kind: h.owner === 'shell' ? 'shell' : 'test', pinned: false }
+      return {
+        id: h.id,
+        model: h.config.model,
+        fixture: h.config.fixture,
+        build_id: h.config.build_id,
+        view: h.f.read().view,
+        owner_kind: m.owner_kind,
+        pinned: !!m.pinned,
+      }
+    })
+  }
+  pruneSessions({ ownerOnly = false, client = null } = {}) {
+    const closed_ids = []
+    const kept_ids = []
+    for (const [id, h] of [...this.homes.entries()]) {
+      const m = this.sessionMeta.get(id) ?? { owner_kind: 'test', pinned: false }
+      const protectedSession = m.pinned || m.owner_kind === 'primary'
+      const ownerMatch = !ownerOnly || (client && h.owner === client)
+      if (!protectedSession && ownerMatch) {
+        h.release()
+        this.homes.delete(id)
+        this.sessionMeta.delete(id)
+        this.closed.add(id)
+        if (this.closed.size > 64) this.closed.delete(this.closed.values().next().value)
+        closed_ids.push(id)
+      } else {
+        kept_ids.push(id)
+      }
+    }
+    return { closed_ids, kept_ids, remaining: this.homes.size }
+  }
   async call(client, op, a) {
     if (op === 'schema') return tools
     try {
@@ -311,7 +361,21 @@ export class Runtime {
         sessions: [...this.homes.values()].map((s) => s.state()),
       }
     if (op === 'start') {
-      check(this.homes.size < 4, 'session_limit')
+      if (this.homes.size >= this.maxSessions) {
+        const oldest = [...this.homes.values()]
+          .filter((h) => {
+            const m = this.sessionMeta.get(h.id)
+            return h.owner === client && (!m || (!m.pinned && m.owner_kind !== 'primary'))
+          })
+          .sort((x, y) => (this.sessionMeta.get(x.id)?.seq ?? 0) - (this.sessionMeta.get(y.id)?.seq ?? 0))[0]
+        if (oldest) {
+          oldest.release()
+          this.homes.delete(oldest.id)
+          this.sessionMeta.delete(oldest.id)
+          this.closed.add(oldest.id)
+        }
+      }
+      check(this.homes.size < this.maxSessions, 'session_limit')
       if (!catalog.has(a.build_id)) refreshCatalog()
       check(catalog.has(a.build_id), 'missing_build')
       const config = {
@@ -323,6 +387,11 @@ export class Runtime {
       }
       const s = await new Home(config, client).init()
       this.homes.set(s.id, s)
+      this.sessionMeta.set(s.id, {
+        owner_kind: client === 'shell' ? 'shell' : 'test',
+        pinned: false,
+        seq: ++this.createdSeq,
+      })
       return { ...s.state(), build: catalog.get(a.build_id).meta, fidelity }
     }
     const s = this.homes.get(a.session_id)
@@ -332,6 +401,7 @@ export class Runtime {
     if (op === 'close') {
       s.release()
       this.homes.delete(s.id)
+      this.sessionMeta.delete(s.id)
       this.closed.add(s.id)
       if (this.closed.size > 64) this.closed.delete(this.closed.values().next().value)
       return {
@@ -410,6 +480,7 @@ export class Runtime {
       if (s.owner === client) {
         s.release()
         this.homes.delete(s.id)
+        this.sessionMeta.delete(s.id)
       } else s.release(client)
     }
   }

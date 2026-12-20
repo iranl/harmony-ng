@@ -16,10 +16,10 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
   import { t, type MessageKey } from '../i18n/index.svelte';
   import {
     buildCatalog,
+    countLabels,
     filterIcons,
     ICON_CATEGORIES,
     iconFileKey,
@@ -98,6 +98,7 @@
   let category = $state<IconCategory>('all');
   let shown = $state(BATCH);
   let deleting = $state.raw<IconChoice | null>(null);
+  let onlineSheetOpen = $state(false);
   let reads = 0;
 
   const ownKeys = $derived(new Set(choices.map((choice) => iconFileKey(choice.key))));
@@ -110,14 +111,7 @@
       revision,
     }),
   );
-  const labelCounts = $derived.by(() => {
-    const counts = new SvelteMap<string, number>();
-    for (const icon of catalog) {
-      const k = icon.label.toLowerCase();
-      counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
-    return counts;
-  });
+  const labelCounts = $derived(countLabels(catalog));
 
   const own = $derived(
     choices.map<Entry>((choice) => ({
@@ -273,6 +267,23 @@
       onuploaded={uploadedIcon}
     />
   </Disclosure>
+
+  <Button variant="tonal" onclick={() => (onlineSheetOpen = true)}>
+    {t('icons.online_enable')}
+  </Button>
+
+  {#if onlineSheetOpen}
+    {#await import('../../features/icons/IconPickerSheet.svelte') then module}
+      <module.default
+        open={onlineSheetOpen}
+        onclose={() => (onlineSheetOpen = false)}
+        onselect={(filename) => {
+          onlineSheetOpen = false;
+          uploadedIcon(filename);
+        }}
+      />
+    {/await}
+  {/if}
 
   <p class="count" aria-live="polite">{t('icon_picker.count', { count: matches.length })}</p>
   {#if matches.length === 0}

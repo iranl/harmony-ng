@@ -199,6 +199,7 @@ describe('the button form', () => {
     ).toEqual({
       deviceId: receiver.id,
       commandIndex: '3',
+      value: '',
       label: 'Quiet',
       variant: 'danger',
       holdRepeat: 'off',
@@ -219,6 +220,7 @@ describe('the button form', () => {
     expect(layoutButtonForm(null, devices, tv.id)).toEqual({
       deviceId: tv.id,
       commandIndex: '0',
+      value: '',
       label: '',
       variant: '',
       holdRepeat: 'auto',
@@ -265,7 +267,53 @@ describe('the button form', () => {
     ).not.toHaveProperty('value');
   });
 
-  it('picks one of a name on two transports by its place, and drops the other one’s reference', () => {
+  it('sets the value of a Home Assistant slider or select from the value field', () => {
+    const lounge: Device = {
+      id: '23',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } },
+        { name: 'Input', kind: 'select', options: ['TV', 'HDMI 2'], ha: { key: 'input' } },
+        { name: 'Volume', kind: 'slider', ha: { key: 'volume' } },
+      ],
+    };
+    const all = [...devices, lounge];
+    const stored: LayoutButton = { deviceId: '23', command: 'Brightness', value: 0.3333 };
+    const form = layoutButtonForm(stored, all, '');
+    expect(form.value).toBe('33.3');
+
+    // Shown as stored: the value is not rounded by an edit of something else.
+    expect(layoutButtonFromForm({ ...form, label: 'Dim' }, stored, all)?.value).toBe(0.3333);
+    expect(layoutButtonFromForm({ ...form, value: '60' }, stored, all)?.value).toBe(0.6);
+    // Out of range or emptied: saved without a value, as the field says.
+    expect(layoutButtonFromForm({ ...form, value: '140' }, stored, all)).not.toHaveProperty(
+      'value',
+    );
+    expect(layoutButtonFromForm({ ...form, value: '' }, stored, all)).not.toHaveProperty('value');
+    // Another command takes the field's value, never the old command's.
+    expect(
+      layoutButtonFromForm({ ...form, commandIndex: '1', value: 'HDMI 2' }, stored, all),
+    ).toMatchObject({ command: 'Input', value: 'HDMI 2' });
+    expect(
+      layoutButtonFromForm({ ...form, commandIndex: '1', value: '' }, stored, all),
+    ).not.toHaveProperty('value');
+    // Another slider with the same text: the field's value, not the old command's stored one.
+    expect(layoutButtonFromForm({ ...form, commandIndex: '2' }, stored, all)).toMatchObject({
+      command: 'Volume',
+      value: 0.333,
+    });
+    // A command that takes no value keeps one stored for it, and only for it.
+    const plain: LayoutButton = { deviceId: tv.id, command: 'PowerToggle', value: 5 };
+    const plainForm = layoutButtonForm(plain, all, '');
+    expect(layoutButtonFromForm({ ...plainForm, label: 'TV' }, plain, all)?.value).toBe(5);
+    const other = String(Number(plainForm.commandIndex) === 0 ? 1 : 0);
+    expect(
+      layoutButtonFromForm({ ...plainForm, commandIndex: other }, plain, all),
+    ).not.toHaveProperty('value');
+  });
+
+  it('picks one of a name on two transports, and drops the other one’s reference', () => {
     const all = [...devices, combined];
     const stored = { deviceId: combined.id, command: 'PowerOn', commandId: 'a1', transport: 'ir' };
     const form = layoutButtonForm(stored, all, '');

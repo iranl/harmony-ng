@@ -1,6 +1,6 @@
 import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
 import type { BtKeyBinding, BtRemoteMap, Device, DeviceCommand } from '../../../lib/services/types';
-import { keptValue, NOTHING } from '../remotes/button-map';
+import { fixedValue, keptValue, NOTHING } from '../remotes/button-map';
 
 /** The map's entry for no activity running: every activity falls back to it (bt_remote.c). */
 export const DEFAULT_CONTEXT = '-1';
@@ -79,19 +79,28 @@ export const boundCommand = (device: Device, binding: BtKeyBinding): number =>
  * The device's command at `index`, over `prev`, the one it replaces. One that still names the same
  * device and command keeps its fixed value (docs/API.md 12.4), as the button map's editor: on a
  * combined device the same one of a repeated name (commandIndex). Another command drops it (it was
- * that command's value). Without an `action`, as a `layer_toggle` names what it sends.
+ * that command's value). Without an `action`, as a `layer_toggle` names what it sends. With
+ * `edit`, the key sheet's value field: a Home Assistant slider or select takes the value it shows.
  */
 export function sentCommand(
   device: Device,
   index: number,
   prev: BtKeyBinding | null | undefined,
+  edit?: { text: string; devices: readonly Device[] },
 ): BtKeyBinding {
   const command = commandOf(device.commands[index]);
+  const ref = commandRef(device.id, command);
+  const same = prev && boundCommand(device, prev) === index ? prev : null;
   return {
-    ...commandRef(device.id, command),
-    ...(prev && boundCommand(device, prev) === index
-      ? keptValue(prev, device.id, command.name)
-      : {}),
+    ...ref,
+    ...(edit
+      ? fixedValue(
+          edit.devices,
+          { ...ref, command: command.name, deviceId: device.id },
+          same,
+          edit.text,
+        )
+      : keptValue(same, device.id, command.name)),
   };
 }
 
@@ -100,8 +109,9 @@ export function keyBinding(
   device: Device,
   index: number,
   prev: BtKeyBinding | null | undefined,
+  edit?: { text: string; devices: readonly Device[] },
 ): BtKeyBinding {
-  return { action: 'device_cmd', ...sentCommand(device, index, prev) };
+  return { action: 'device_cmd', ...sentCommand(device, index, prev, edit) };
 }
 
 /** The map with that key bound, or unbound for `null`; the map given is not changed. */

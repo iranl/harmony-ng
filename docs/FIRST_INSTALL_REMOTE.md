@@ -26,13 +26,13 @@ This guide covers initial USB rooting and installation of the **Harmony-NG** cus
 ### Choose Your Installation Method
 
 #### Option A: Release Bundle (Recommended — No Compilation)
-1. Download `harmony-remote-v*.zip` (Windows) or `harmony-remote-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/iranl/harmony-ng/releases).
+1. Download `harmony-remote-v*.zip` (Windows) or `harmony-remote-v*.tar.gz` (Linux/macOS) from the [**Releases Page**](https://github.com/Harmony-NG/harmony-ng/releases).
 2. Extract the archive into a folder on your PC.
 3. Open a terminal in the extracted folder. All required binaries (`remote_ui`, `dropbearmulti_musl`, `b64dec_tiny`), scripts, and deployment tools are pre-packaged and ready to run.
 
 #### Option B: From Git Repository (Developers)
 ```bash
-git clone https://github.com/iranl/harmony-ng.git
+git clone https://github.com/Harmony-NG/harmony-ng.git
 cd harmony-ng
 
 # Bootlin ARM toolchain (the one the release build uses), unpacked into build/toolchains/

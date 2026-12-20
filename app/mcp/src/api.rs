@@ -18,8 +18,10 @@ use std::{
 pub const API_PORT: u16 = 8089;
 /// `devices.json` may reach 1 MB (`configMaxBytes`); leave room for the JSON around it.
 const MAX_BODY: u64 = 4 * 1024 * 1024;
+/// Hub limit for a single remote slot mapping JSON body (`docs/API.md` 7.6).
+const MAX_MAPPING_BYTES: usize = 262_144;
 
-/// Owned description of a single Harmony-NG operation across read and control tiers.
+/// Owned description of a single Harmony-NG operation across all three tiers.
 #[derive(Debug, Clone)]
 pub enum Operation {
     // Tier 1: Read & Diagnostics
@@ -128,6 +130,68 @@ pub enum Operation {
         steps: Vec<Value>,
         dry_run: bool,
     },
+
+    // Tier 3: Authoring & Maintenance (`--enable-admin` + `hub.admin`)
+    SaveActivity {
+        payload: Value,
+        dry_run: bool,
+    },
+    DeleteActivity {
+        activity_id: String,
+        dry_run: bool,
+    },
+    SaveDevice {
+        payload: Value,
+        dry_run: bool,
+    },
+    DeleteDevice {
+        device_id: String,
+        dry_run: bool,
+    },
+    SaveCommand {
+        payload: Value,
+        dry_run: bool,
+    },
+    DeleteCommand {
+        device_id: String,
+        name: String,
+        command_id: Option<String>,
+        dry_run: bool,
+    },
+    SaveRemoteMapping {
+        slot: u8,
+        mapping: Option<Value>,
+        copy_from_slot: Option<u8>,
+        copy_settings: bool,
+        dry_run: bool,
+    },
+    PluginManage {
+        action: String,
+        id: Option<String>,
+        dry_run: bool,
+    },
+    UpdateCheck {
+        dry_run: bool,
+    },
+    SaveRemoteConfig {
+        slot: u8,
+        settings: Option<Value>,
+        direct_buttons: Option<Value>,
+        dry_run: bool,
+    },
+    SaveBtRemoteMapping {
+        mapping: Value,
+        dry_run: bool,
+    },
+    SaveVirtualRemoteLayout {
+        layouts: Value,
+        dry_run: bool,
+    },
+    CommandsBatch {
+        device_id: String,
+        commands: Vec<Value>,
+        dry_run: bool,
+    },
 }
 
 impl Operation {
@@ -162,6 +226,19 @@ impl Operation {
             | Operation::SetRfLayer { .. }
             | Operation::RemoteSleep { .. }
             | Operation::ActivityTestSequence { .. } => Some("control"),
+            Operation::SaveActivity { .. }
+            | Operation::DeleteActivity { .. }
+            | Operation::SaveDevice { .. }
+            | Operation::DeleteDevice { .. }
+            | Operation::SaveCommand { .. }
+            | Operation::DeleteCommand { .. }
+            | Operation::SaveRemoteMapping { .. }
+            | Operation::PluginManage { .. }
+            | Operation::UpdateCheck { .. }
+            | Operation::SaveRemoteConfig { .. }
+            | Operation::SaveBtRemoteMapping { .. }
+            | Operation::SaveVirtualRemoteLayout { .. }
+            | Operation::CommandsBatch { .. } => Some("admin"),
         }
     }
 }
@@ -607,6 +684,23 @@ pub(crate) fn authorize(hub: &Hub, op: &Operation) -> Result<(), ToolError> {
             Err(not_approved("sync, sleep, help, or cancel controls"))
         }
         Operation::SetLed { .. } if !hub.can_set_led() => Err(not_approved("changing the Hub LED")),
+        Operation::SaveActivity { .. }
+        | Operation::DeleteActivity { .. }
+        | Operation::SaveDevice { .. }
+        | Operation::DeleteDevice { .. }
+        | Operation::SaveCommand { .. }
+        | Operation::DeleteCommand { .. }
+        | Operation::SaveRemoteMapping { .. }
+        | Operation::PluginManage { .. }
+        | Operation::UpdateCheck { .. }
+        | Operation::SaveRemoteConfig { .. }
+        | Operation::SaveBtRemoteMapping { .. }
+        | Operation::SaveVirtualRemoteLayout { .. }
+        | Operation::CommandsBatch { .. }
+            if !hub.can_admin() =>
+        {
+            Err(not_approved("admin authoring or maintenance"))
+        }
         _ => Ok(()),
     }
 }
@@ -746,6 +840,36 @@ fn redact_line(line: &str) -> String {
         }
     }
     out
+}
+
+const FORBIDDEN_DEVICE_KEYS: &[&str] = &[
+    "httppassword",
+    "httptoken",
+    "httpuser",
+    "password",
+    "token",
+    "psk",
+    "secret",
+    "authorization",
+];
+
+fn contains_secret_key(v: &Value) -> Option<String> {
+    match v {
+        Value::Object(map) => {
+            for (k, val) in map {
+                let kl = k.to_ascii_lowercase();
+                if FORBIDDEN_DEVICE_KEYS.contains(&kl.as_str()) {
+                    return Some(k.clone());
+                }
+                if let Some(found) = contains_secret_key(val) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        Value::Array(arr) => arr.iter().find_map(contains_secret_key),
+        _ => None,
+    }
 }
 
 fn sanitize_sequence(seq: &Value) -> Vec<Value> {
@@ -1906,6 +2030,413 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
             }))
         }
 
+        // ----------------------------------------------------------- Tier 3 Admin
+        Operation::SaveActivity { payload, dry_run } => {
+            let obj = payload
+                .as_object()
+                .ok_or_else(|| invalid_input("payload must be a JSON object."))?;
+            let creating = !obj.contains_key("id") && !obj.contains_key("activityId");
+            if creating
+                && obj
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_none_or(|s| s.trim().is_empty())
+            {
+                return Err(invalid_input(
+                    "name is required when creating a new activity.",
+                ));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "creating": creating,
+                    "id": obj.get("id").or_else(|| obj.get("activityId")).and_then(id),
+                    "name": obj.get("name").and_then(text),
+                }));
+            }
+            let resp = api.post("/api/activity-save", payload)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "creating": creating,
+                "message": text(&resp["message"]),
+            }))
+        }
+        Operation::DeleteActivity {
+            activity_id,
+            dry_run,
+        } => {
+            if activity_id.is_empty() || !activity_id.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(invalid_input("activity_id must be numeric."));
+            }
+            if dry_run {
+                let list = api.get("/api/activities")?;
+                let current = id(&list["currentId"]);
+                let entry = rows(&list, "activities")?
+                    .iter()
+                    .find(|a| id(&a["id"]).as_deref() == Some(&activity_id));
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "activity_id": activity_id,
+                    "exists": entry.is_some(),
+                    "name": entry.and_then(|a| text(&a["name"])),
+                    "is_currently_running": current.as_deref() == Some(&activity_id),
+                }));
+            }
+            let resp = api.post("/api/activity-delete", json!({"id": activity_id}))?;
+            Ok(json!({
+                "deleted": resp["ok"].as_bool().unwrap_or(false),
+                "activity_id": activity_id,
+            }))
+        }
+        Operation::SaveDevice { payload, dry_run } => {
+            if !payload.is_object() {
+                return Err(invalid_input("payload must be a JSON object."));
+            }
+            if let Some(secret_key) = contains_secret_key(&payload) {
+                return Err(invalid_input(format!(
+                    "Field \"{secret_key}\" is not permitted over MCP. Configure device credentials directly in the Hub web UI."
+                )));
+            }
+            let creating = !payload.get("deviceId").is_some_and(|v| !v.is_null())
+                && !payload.get("id").is_some_and(|v| !v.is_null());
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "creating": creating,
+                    "device_id": payload.get("deviceId").or_else(|| payload.get("id")).and_then(id),
+                    "name": payload.get("name").and_then(text),
+                    "type": payload.get("type").and_then(text),
+                }));
+            }
+            let resp = api.post("/api/device-save", payload)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "device_id": id(&resp["deviceId"]).or_else(|| id(&resp["id"])),
+            }))
+        }
+        Operation::DeleteDevice { device_id, dry_run } => {
+            if !valid_device_id(&device_id) {
+                return Err(invalid_input("device_id contains invalid characters."));
+            }
+            if dry_run {
+                let inv = api.get("/api/inventory")?;
+                let entry = rows(&inv, "devices")?
+                    .iter()
+                    .find(|d| id(&d["id"]).as_deref() == Some(&device_id));
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "device_id": device_id,
+                    "exists": entry.is_some(),
+                    "name": entry.and_then(|d| text(&d["name"])),
+                }));
+            }
+            let resp = api.post("/api/device-delete", json!({"deviceId": device_id}))?;
+            Ok(json!({
+                "deleted": resp["ok"].as_bool().unwrap_or(false),
+                "device_id": device_id,
+            }))
+        }
+        Operation::SaveCommand { payload, dry_run } => {
+            let obj = payload
+                .as_object()
+                .ok_or_else(|| invalid_input("payload must be a JSON object."))?;
+            let did = obj
+                .get("deviceId")
+                .or_else(|| obj.get("id"))
+                .and_then(id)
+                .ok_or_else(|| invalid_input("deviceId is required."))?;
+            let name = obj
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| invalid_input("name is required."))?
+                .to_string();
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "device_id": did,
+                    "name": name,
+                }));
+            }
+            let resp = api.post("/api/command-save", payload)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "device_id": did,
+                "name": name,
+            }))
+        }
+        Operation::DeleteCommand {
+            device_id,
+            name,
+            command_id,
+            dry_run,
+        } => {
+            if !valid_device_id(&device_id) {
+                return Err(invalid_input("device_id contains invalid characters."));
+            }
+            if name.trim().is_empty() && command_id.as_deref().is_none_or(str::is_empty) {
+                return Err(invalid_input("Provide command name or command_id."));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "device_id": device_id,
+                    "name": name,
+                    "command_id": command_id,
+                }));
+            }
+            let mut body = json!({"deviceId": device_id, "name": name});
+            if let Some(cid) = &command_id {
+                body["commandId"] = json!(cid);
+            }
+            let resp = api.post("/api/command-delete", body)?;
+            Ok(json!({
+                "deleted": resp["ok"].as_bool().unwrap_or(false),
+                "device_id": device_id,
+                "name": name,
+            }))
+        }
+        Operation::SaveRemoteMapping {
+            slot,
+            mapping,
+            copy_from_slot,
+            copy_settings,
+            dry_run,
+        } => {
+            let slot = valid_slot(slot)?;
+            if let Some(from) = copy_from_slot {
+                let from = valid_slot(from)?;
+                if from == slot {
+                    return Err(invalid_input("copy_from_slot must differ from slot."));
+                }
+                if dry_run {
+                    return Ok(json!({
+                        "dry_run": true,
+                        "sent": false,
+                        "mode": "copy",
+                        "from": from,
+                        "to": slot,
+                        "copy_settings": copy_settings,
+                    }));
+                }
+                let resp = api.post(
+                    "/api/rf-mapping-copy",
+                    json!({
+                        "from": from,
+                        "to": slot,
+                        "copyMappings": true,
+                        "copySettings": copy_settings,
+                    }),
+                )?;
+                return Ok(json!({
+                    "saved": resp["ok"].as_bool().unwrap_or(true),
+                    "from": from,
+                    "to": slot,
+                    "copied_mappings": resp["copiedMappings"].as_bool(),
+                    "copied_settings": resp["copiedSettings"].as_bool(),
+                    "sanitized_for_screenless": resp["sanitizedForScreenless"].as_bool(),
+                }));
+            }
+            let mapping = mapping.ok_or_else(|| {
+                invalid_input("Provide either mapping JSON object or copy_from_slot.")
+            })?;
+            if !mapping.is_object() {
+                return Err(invalid_input("mapping must be a JSON object."));
+            }
+            let size = mapping.to_string().len();
+            if size >= MAX_MAPPING_BYTES {
+                return Err(invalid_input(format!(
+                    "mapping exceeds the Hub's {MAX_MAPPING_BYTES}-byte limit ({size} bytes)."
+                )));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "mode": "save",
+                    "slot": slot,
+                    "byte_size": size,
+                }));
+            }
+            let resp = api.post(&format!("/api/rf-mapping-save?slot={slot}"), mapping)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "slot": slot,
+                "byte_size": size,
+            }))
+        }
+        Operation::PluginManage {
+            action,
+            id: plugin_id,
+            dry_run,
+        } => match action.as_str() {
+            "start" | "stop" | "restart" | "enable" | "disable" => {
+                let pid = plugin_id
+                    .filter(|s| valid_device_id(s))
+                    .ok_or_else(|| invalid_input("A valid plugin id is required."))?;
+                if dry_run {
+                    return Ok(json!({
+                        "dry_run": true,
+                        "sent": false,
+                        "action": action,
+                        "id": pid,
+                    }));
+                }
+                let resp = api.post("/api/plugins/action", json!({"id": pid, "action": action}))?;
+                Ok(json!({
+                    "ok": resp["ok"].as_bool().unwrap_or(true),
+                    "id": pid,
+                    "action": action,
+                    "running": resp["running"].as_bool(),
+                }))
+            }
+            "install" => {
+                let pid = plugin_id
+                    .filter(|s| valid_device_id(s))
+                    .ok_or_else(|| {
+                        invalid_input(
+                            "Plugin install over MCP requires a plugin id from the Hub's signed marketplace catalog.",
+                        )
+                    })?;
+                let cat = api.get("/api/plugins/marketplace")?;
+                let matches: Vec<&Value> = rows(&cat, "marketplace")?
+                    .iter()
+                    .filter(|entry| entry["id"].as_str() == Some(pid.as_str()))
+                    .collect();
+                let entry = match matches.as_slice() {
+                    [] => {
+                        return Err(invalid_input(format!(
+                            "Plugin '{pid}' was not found in the Hub's signed marketplace catalog."
+                        )))
+                    }
+                    [only] => *only,
+                    _ => {
+                        return Err(invalid_input(format!(
+                        "Multiple marketplace entries matched '{pid}'; install it from the Hub UI."
+                    )))
+                    }
+                };
+                if entry["compatible"].as_bool() == Some(false) {
+                    return Err(invalid_input(format!(
+                        "Plugin '{pid}' is marked incompatible with this Hub."
+                    )));
+                }
+                let install_url = entry["download_url"]
+                    .as_str()
+                    .filter(|u| u.starts_with("https://") && u.len() <= 512 && !u.contains(' '))
+                    .ok_or_else(|| {
+                        invalid_input(format!(
+                            "Marketplace entry for '{pid}' has no valid https:// download_url."
+                        ))
+                    })?;
+                let digest = entry["sha256"]
+                    .as_str()
+                    .filter(|h| valid_sha256(h))
+                    .ok_or_else(|| {
+                        invalid_input(format!(
+                            "Marketplace entry for '{pid}' has no valid 64-character hex sha256 checksum."
+                        ))
+                    })?;
+                let version = text(&entry["version"]);
+                if dry_run {
+                    return Ok(json!({
+                        "dry_run": true,
+                        "sent": false,
+                        "action": "install",
+                        "id": pid,
+                        "version": version,
+                        "download_url": install_url,
+                        "sha256": digest,
+                    }));
+                }
+                let resp = api.post(
+                    "/api/plugins/install",
+                    json!({"url": install_url, "sha256": digest}),
+                )?;
+                Ok(json!({
+                    "ok": resp["ok"].as_bool().unwrap_or(true),
+                    "action": "install",
+                    "id": pid,
+                    "version": version,
+                    "message": text(&resp["message"]),
+                }))
+            }
+            "uninstall" => {
+                let pid = plugin_id
+                    .filter(|s| valid_device_id(s))
+                    .ok_or_else(|| invalid_input("A valid plugin id is required."))?;
+                if dry_run {
+                    return Ok(json!({
+                        "dry_run": true,
+                        "sent": false,
+                        "action": "uninstall",
+                        "id": pid,
+                    }));
+                }
+                let resp = api.post("/api/plugins/uninstall", json!({"id": pid}))?;
+                Ok(json!({
+                    "ok": resp["ok"].as_bool().unwrap_or(true),
+                    "id": pid,
+                    "action": "uninstall",
+                }))
+            }
+            "pull" => {
+                let pid = plugin_id
+                    .filter(|s| valid_device_id(s))
+                    .ok_or_else(|| invalid_input("A valid plugin id is required."))?;
+                if dry_run {
+                    return Ok(json!({
+                        "dry_run": true,
+                        "sent": false,
+                        "action": "pull",
+                        "id": pid,
+                    }));
+                }
+                let resp = api.post("/api/plugins/pull", json!({"id": pid}))?;
+                Ok(json!({
+                    "ok": resp["ok"].as_bool().unwrap_or(true),
+                    "id": pid,
+                    "action": "pull",
+                    "message": text(&resp["message"]),
+                }))
+            }
+            _ => Err(invalid_input(
+                "action must be start, stop, restart, enable, disable, install, uninstall or pull.",
+            )),
+        },
+        Operation::UpdateCheck { dry_run } => {
+            if dry_run {
+                let u = api.get("/api/update-status")?;
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "current_version": text(&u["current_version"]).or_else(|| text(&u["version"])),
+                    "latest_version": text(&u["latest_version"]).or_else(|| text(&u["remote_version"])),
+                    "update_available": u["update_available"].as_bool().or_else(|| u["has_update"].as_bool()),
+                    "channel": text(&u["channel"]),
+                    "ota_installable": u["ota_installable"].as_bool(),
+                }));
+            }
+            // No custom repo or token overrides permitted through MCP.
+            let resp = api.post("/api/update-check", json!({}))?;
+            Ok(json!({
+                "ok": resp["ok"].as_bool().unwrap_or(true),
+                "current_version": text(&resp["current_version"]),
+                "remote_version": text(&resp["remote_version"]),
+                "has_update": resp["has_update"].as_bool(),
+                "update_available": resp["update_available"].as_bool(),
+                "ota_installable": resp["ota_installable"].as_bool(),
+                "channel": text(&resp["channel"]),
+                "message": text_cap(&resp["message"], 200),
+            }))
+        }
+
         // ----------------------------------------------------------- Gap-Closure Reads
         Operation::RemoteConfig {
             slot,
@@ -2168,6 +2699,188 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 "sent": true,
                 "ok": resp["ok"].as_bool().unwrap_or(true),
                 "executed": resp["executed"].as_u64(),
+            }))
+        }
+
+        // ----------------------------------------------------------- Gap-Closure Admin
+        Operation::SaveRemoteConfig {
+            slot,
+            settings,
+            direct_buttons,
+            dry_run,
+        } => {
+            let slot = valid_slot(slot)?;
+            if settings.is_none() && direct_buttons.is_none() {
+                return Err(invalid_input(
+                    "Provide settings and/or direct_buttons to update.",
+                ));
+            }
+            let mut merged_out = None;
+            let mut changed_keys = Vec::new();
+            if let Some(patch) = settings {
+                let patch_obj = patch
+                    .as_object()
+                    .ok_or_else(|| invalid_input("settings must be a JSON object."))?;
+                // Read-merge-write so omitted settings are preserved instead of reset to defaults.
+                let current = api.get(&format!("/api/rf/remote-config?slot={slot}"))?;
+                let mut merged = serde_json::Map::new();
+                for key in [
+                    "brightness",
+                    "timeout",
+                    "touchEnabled",
+                    "capButtonsEnabled",
+                    "gyroEnabled",
+                    "btnBacklight",
+                    "nightStart",
+                    "nightEnd",
+                    "navToggleKey",
+                    "navToggleMode",
+                    "confirmActivity",
+                    "touchSensitivity",
+                    "usbEth",
+                    "noScreen",
+                    "debugLogging",
+                    "language",
+                    "theme",
+                    "layout",
+                    "physicalNavEnabled",
+                    "fontSize",
+                    "numpadEnabled",
+                    "keyAckEnabled",
+                    "longPressMs",
+                    "doublePressMs",
+                ] {
+                    if let Some(v) = current.get(key) {
+                        merged.insert(key.to_string(), v.clone());
+                    }
+                }
+                for (k, v) in patch_obj {
+                    changed_keys.push(k.clone());
+                    merged.insert(k.clone(), v.clone());
+                }
+                merged_out = Some(Value::Object(merged));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "slot": slot,
+                    "changed_settings": changed_keys,
+                    "has_direct_buttons": direct_buttons.is_some(),
+                }));
+            }
+            let mut status_out = None;
+            if let Some(merged) = merged_out {
+                let r = api.post(&format!("/api/rf/remote-config?slot={slot}"), merged)?;
+                status_out = text(&r["status"]);
+            }
+            let mut direct_saved = false;
+            if let Some(db) = direct_buttons {
+                if !db.is_object() {
+                    return Err(invalid_input("direct_buttons must be a JSON object."));
+                }
+                let r = api.post(&format!("/api/rf/remote-direct-buttons?slot={slot}"), db)?;
+                direct_saved = r["ok"].as_bool().unwrap_or(true);
+            }
+            Ok(json!({
+                "saved": true,
+                "slot": slot,
+                "changed_settings": changed_keys,
+                "status": status_out,
+                "direct_buttons_saved": direct_saved,
+            }))
+        }
+        Operation::SaveBtRemoteMapping { mapping, dry_run } => {
+            if !mapping.is_object() {
+                return Err(invalid_input("mapping must be a JSON object."));
+            }
+            if let Some(secret_key) = contains_secret_key(&mapping) {
+                return Err(invalid_input(format!(
+                    "Field \"{secret_key}\" is not permitted over MCP."
+                )));
+            }
+            if mapping.pointer("/remote/bdaddr").is_some() || mapping.get("bdaddr").is_some() {
+                return Err(invalid_input("Modifying bdaddr is not permitted over MCP."));
+            }
+            let size = mapping.to_string().len();
+            if size >= MAX_MAPPING_BYTES {
+                return Err(invalid_input(format!(
+                    "mapping exceeds the Hub's {MAX_MAPPING_BYTES}-byte limit ({size} bytes)."
+                )));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "byte_size": size,
+                }));
+            }
+            let resp = api.post("/api/remote-mapping-save", mapping)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "byte_size": size,
+            }))
+        }
+        Operation::SaveVirtualRemoteLayout { layouts, dry_run } => {
+            if !layouts.is_object() {
+                return Err(invalid_input("layouts must be a JSON object."));
+            }
+            let size = layouts.to_string().len();
+            if size >= MAX_MAPPING_BYTES {
+                return Err(invalid_input(format!(
+                    "layouts exceeds the Hub's {MAX_MAPPING_BYTES}-byte limit ({size} bytes)."
+                )));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "byte_size": size,
+                }));
+            }
+            let resp = api.post("/api/ui-remote-layout", layouts)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "byte_size": size,
+            }))
+        }
+        Operation::CommandsBatch {
+            device_id,
+            commands,
+            dry_run,
+        } => {
+            if !valid_device_id(&device_id) {
+                return Err(invalid_input("device_id contains invalid characters."));
+            }
+            if commands.is_empty() {
+                return Err(invalid_input("commands must contain at least 1 entry."));
+            }
+            if let Some(secret_key) = contains_secret_key(&Value::Array(commands.clone())) {
+                return Err(invalid_input(format!(
+                    "Field \"{secret_key}\" is not permitted over MCP."
+                )));
+            }
+            let body = json!({"deviceId": device_id, "commands": commands});
+            let size = body.to_string().len();
+            if size > 65_536 {
+                return Err(invalid_input(format!(
+                    "batch body exceeds the Hub's 64 KB limit ({size} bytes); split into smaller batches."
+                )));
+            }
+            if dry_run {
+                return Ok(json!({
+                    "dry_run": true,
+                    "sent": false,
+                    "device_id": device_id,
+                    "command_count": commands.len(),
+                    "byte_size": size,
+                }));
+            }
+            let resp = api.post("/api/commands-batch", body)?;
+            Ok(json!({
+                "saved": resp["ok"].as_bool().unwrap_or(true),
+                "device_id": device_id,
+                "count": resp["count"].as_u64(),
             }))
         }
     }

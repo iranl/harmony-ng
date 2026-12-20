@@ -63,7 +63,7 @@ const HUB_USB_NETWORK = '192.168.7.1';
 
 /** The remote guide, for what the window does not say. */
 export const REMOTE_GUIDE =
-  'https://github.com/iranl/harmony-ng/blob/main/docs/FIRST_INSTALL_REMOTE.md';
+  'https://github.com/Harmony-NG/harmony-ng/blob/main/docs/FIRST_INSTALL_REMOTE.md';
 
 /**
  * The steps that write to the device: stopping during one asks first. `root` writes the root access

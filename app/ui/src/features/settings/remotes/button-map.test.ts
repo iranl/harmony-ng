@@ -190,7 +190,7 @@ describe('button-map', () => {
   });
 
   it('keeps the fixed value of a binding that still names the same command', () => {
-    // docs/API.md 12.4: a Home Assistant slider or select carries a value no editor sets yet
+    // docs/API.md 12.4: a value on another command is kept as stored, which the Hub ignores
     const existing = {
       type: 'command',
       action: 'device_cmd',
@@ -243,6 +243,68 @@ describe('button-map', () => {
     );
     expect(built?.on).toEqual({ deviceId: '1', command: 'Mute', value: 'HDMI 1' });
     expect(built?.off).toEqual({ deviceId: '1', command: 'PowerOff' });
+  });
+
+  it('sets a Home Assistant slider or select’s value from the form', () => {
+    const lounge: Device = {
+      id: '21',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } },
+        { name: 'Input', kind: 'select', options: ['TV', 'HDMI 2'], ha: { key: 'input' } },
+      ],
+    };
+    const all = [...devices, lounge];
+    const existing = {
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '21',
+      command: 'Brightness',
+      value: 0.3333,
+    };
+    const opened = formFor(existing, 'short', all, activities);
+    expect(opened.value).toBe('33.3');
+    // untouched, the stored value is saved as it is, not rounded to the field
+    expect(buildAction(opened, { devices: all, existing })).toMatchObject({ value: 0.3333 });
+    expect(buildAction({ ...opened, value: '60' }, { devices: all, existing })).toMatchObject({
+      command: 'Brightness',
+      value: 0.6,
+    });
+    expect(buildAction({ ...opened, value: '' }, { devices: all, existing })).not.toHaveProperty(
+      'value',
+    );
+    // another command takes the field's value only
+    expect(
+      buildAction({ ...opened, commandIndex: '1', value: 'HDMI 2' }, { devices: all, existing }),
+    ).toMatchObject({ command: 'Input', value: 'HDMI 2' });
+    expect(
+      buildAction({ ...opened, commandIndex: '1', value: '' }, { devices: all, existing }),
+    ).not.toHaveProperty('value');
+    // a new key
+    expect(
+      buildAction(form({ action: 'command', deviceId: '21', commandIndex: '0', value: '25' }), {
+        devices: all,
+        existing: null,
+      }),
+    ).toMatchObject({ deviceId: '21', command: 'Brightness', value: 0.25 });
+    // the commands a layer turns on and off
+    const layer = {
+      type: 'layer_toggle',
+      on: { deviceId: '21', command: 'Input', value: 'TV' },
+      off: { deviceId: '21', command: 'Brightness', value: 0.5 },
+    };
+    const layerForm = formFor(layer, 'short', all, activities);
+    expect(layerForm).toMatchObject({ layerOnValue: 'TV', layerOffValue: '50' });
+    const built = buildAction(
+      { ...layerForm, layerOnValue: 'HDMI 2', layerOffValue: '' },
+      {
+        devices: all,
+        existing: layer,
+      },
+    );
+    expect(built?.on).toEqual({ deviceId: '21', command: 'Input', value: 'HDMI 2' });
+    expect(built?.off).toEqual({ deviceId: '21', command: 'Brightness' });
   });
 
   it('keeps the value only on the same command of a name on two transports', () => {

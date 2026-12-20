@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCatalog,
+  countLabels,
   filterIcons,
   iconFileKey,
   iconFileLabel,
@@ -108,6 +109,21 @@ describe('icon catalogue', () => {
     expect(
       Object.values(icons).every((entry) => !/[0-9a-f]{8}-[0-9a-f]{4}-/.test(entry[2] ?? '')),
     ).toBe(true);
+  });
+
+  it('counts the icons of each label, in any case', () => {
+    const catalog = buildCatalog({
+      stock: { 'play.png': ['Play'], 'button_play.png': ['PLAY'], 'tv.png': ['TV'] },
+      hubNames: [],
+      custom: [],
+      baseUrl: '',
+      revision: 0,
+    });
+
+    expect([...countLabels(catalog)].sort()).toEqual([
+      ['play', 2],
+      ['tv', 1],
+    ]);
   });
 
   it('hides raw GUID filenames and only shows readable details for custom or duplicate labels', () => {

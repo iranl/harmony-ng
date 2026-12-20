@@ -575,6 +575,7 @@ export interface HubSettings {
   ntp_server: string;
   timezone: string;
   led_mode: string;
+  led_ack?: boolean;
   mdns_enabled: boolean;
   legacy_enabled: boolean;
   update_repo: string;
@@ -640,9 +641,10 @@ export interface RemoteBindingAction {
   off?: { deviceId?: string; command?: string; value?: number | string };
   script?: string;
   /**
-   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4). No editor sets it
-   * yet; an edit keeps it while the binding names the same command (on a combined device, the
-   * same one of a name on two transports).
+   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4), set by the editors'
+   * value field (`HaValueField`). It is its command's only: a binding to another command takes
+   * the field's value, never this one (on a combined device, the same one of a name on two
+   * transports is the same command).
    */
   value?: number | string;
 }
@@ -1516,4 +1518,49 @@ export interface SignInSwitchReply {
   auth_enabled: boolean;
   /** Only when the request turned sign-in from off to on. */
   to_check?: AccessToCheck;
+}
+
+/** Limits for uploaded custom icons (flash defaults or USB-mode overrides). */
+export interface CustomIconLimits {
+  max_icon_bytes: number;
+  max_count: number;
+  max_total_bytes: number;
+}
+
+/** docs/API.md 1.8 `GET /api/custom-icons`: one uploaded icon entry. */
+export interface CustomIconEntry {
+  filename: string;
+  url: string;
+  size: number;
+  type?: 'activity' | 'device' | string;
+  id?: string;
+}
+
+/** docs/API.md 1.8 `GET /api/custom-icons`. `limits` is included by Hubs that expose configurable USB limits. */
+export interface CustomIconsResponse {
+  ok: boolean;
+  icons: CustomIconEntry[];
+  limits?: CustomIconLimits;
+}
+
+/** docs/API.md 1.8 `POST /api/custom-icons`. */
+export interface UploadCustomIconRequest {
+  type?: 'activity' | 'device' | 'custom' | string;
+  id?: string;
+  name?: string;
+  image_base64: string;
+}
+
+/** docs/API.md 1.8 `POST /api/custom-icons` response. */
+export interface UploadCustomIconResponse {
+  ok: boolean;
+  filename: string;
+  url: string;
+  size: number;
+}
+
+/** docs/API.md 1.8 `DELETE /api/custom-icons` response. */
+export interface DeleteCustomIconResponse {
+  ok: boolean;
+  deleted: string;
 }

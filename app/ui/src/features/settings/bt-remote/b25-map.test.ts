@@ -83,6 +83,30 @@ describe('bindings', () => {
     expect(keyBinding(receiver, 0, undefined)).not.toHaveProperty('value');
   });
 
+  it('takes the key sheet’s value for a Home Assistant slider or select', () => {
+    const lounge: Device = {
+      id: '21',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } },
+        { name: 'Input', kind: 'select', options: ['TV', 'HDMI 2'], ha: { key: 'input' } },
+      ],
+    };
+    const devices = [lounge];
+    const prev = { action: 'device_cmd', deviceId: '21', command: 'Brightness', value: 0.3333 };
+    expect(keyBinding(lounge, 0, prev, { text: '33.3', devices }).value).toBe(0.3333);
+    expect(keyBinding(lounge, 0, prev, { text: '50', devices }).value).toBe(0.5);
+    expect(keyBinding(lounge, 0, prev, { text: '', devices })).not.toHaveProperty('value');
+    expect(keyBinding(lounge, 1, prev, { text: 'HDMI 2', devices })).toEqual({
+      action: 'device_cmd',
+      deviceId: '21',
+      command: 'Input',
+      value: 'HDMI 2',
+    });
+    expect(keyBinding(lounge, 1, undefined, { text: '', devices })).not.toHaveProperty('value');
+  });
+
   it('finds the bound command by id first, then by name', () => {
     expect(boundCommand(receiver, { command: 'Play', commandId: 'c_00000002' })).toBe(1);
     expect(boundCommand(receiver, { command: 'Play' })).toBe(0);

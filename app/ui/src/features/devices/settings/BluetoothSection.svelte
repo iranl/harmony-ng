@@ -54,7 +54,8 @@
 
   let { device, devices, form = $bindable(), http, hub, inventory, snackbar }: Props = $props();
 
-  const HID_CODES = 'https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md';
+  const HID_CODES =
+    'https://github.com/Harmony-NG/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md';
 
   let read = $state.raw<BtStatus | null>(null);
   let reads = 0;
