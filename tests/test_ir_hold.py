@@ -63,7 +63,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
-from ir_rx_signal import ir_rx_bitstream, nec_timings  # noqa: E402
+from ir_rx_signal import append_rx, ir_rx_bitstream, nec_timings  # noqa: E402
 
 PORT = 8951
 DEADLINE_MS = 600        # HW_IR_HOLD_DEADLINE_MS
@@ -520,8 +520,7 @@ def test_capture_mode(hub, tx, keys):
         # what the receiver sees of the Hub's own blaster: light between two frames of the hold
         for at in (0.23, 0.53, 0.83):
             time.sleep(max(0.0, t_start + at - time.monotonic()))
-            with open(rx, "ab") as f:
-                f.write(light)
+            append_rx(rx, light)
 
     t_start = time.monotonic()
     th = threading.Thread(target=own_light)
@@ -534,8 +533,7 @@ def test_capture_mode(hub, tx, keys):
     check(len(fr) >= 9, "the key was held (%d frames)" % len(fr))
     check(leaked == [], "no ir_received event from the Hub's own held key", "%d event(s)" % len(leaked))
     time.sleep(0.2)   # the capture also drops 100 ms after a send
-    with open(rx, "ab") as f:
-        f.write(light)
+    append_rx(rx, light)
     msg, frames = ws.wait_for("ir_received", 5)
     check(msg is not None, "after the release the next press is received", str(frames)[:200])
     hub.http_post("/api/ir-capture", {"enabled": False})

@@ -12,6 +12,7 @@
 #include <pthread.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/ioctl.h>
@@ -795,6 +796,18 @@ ssize_t read(int fd, void *buf, size_t count) {
         }
         pthread_sigmask(SIG_SETMASK, &old, NULL);
         if (woke) return 0;
+    }
+    if (fd >= 0 && fd == g_i2s_rx_mock_fd) {
+        /* One write() is not atomic for a reader: the receiver could read the first pages of a
+         * signal, take the end of the file for its end and lose the press. A test appends a
+         * signal under an exclusive lock (tests/ir_rx_signal.py append_rx()), a read takes it
+         * shared. */
+        int locked = flock(fd, LOCK_SH) == 0;
+        ssize_t n = real_read(fd, buf, count);
+        int err = errno;
+        if (locked) flock(fd, LOCK_UN);
+        errno = err;
+        return n;
     }
     return real_read(fd, buf, count);
 }
