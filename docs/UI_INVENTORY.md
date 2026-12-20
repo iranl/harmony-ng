@@ -257,6 +257,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.15 | Delete device; "device in use" dialog lists the activities, keys, slots and B25 keys that use it | `#btnDeleteCurrentDevice`, `decision_dialogs.js` | ✅ `components/hub-decisions.js` | 7.5 | ☑ #539 |
 | 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☑ #539 |
 | 7.2.17 | Inputs: a name and the command that selects it, up to 32, add, remove, checked before the save; a Home Assistant device's list is shown, not edited (#549) | `app/device_inputs.js`, `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #648 |
+| 7.2.18 | Inputs: a command that is a sequence (a macro, `"transport": "macro"`) is marked as one in the command list ("Input FM (sequence)"), and a hint says that an input reached by several commands names a sequence made with "+ Sequence / Macro" | `app/device_inputs.js` (`macroCommandNames`), `app/app_devices_studio.js` (`#devInputsMacroHint`) | ❌ | 7.5 | ☐ |
 
 ### 7.3 Commands of a device
 

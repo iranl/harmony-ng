@@ -26,6 +26,18 @@ await t.check('rows show the name and the command chosen from the device\'s comm
   assert.match(html, /dev-input-remove" data-idx="0"/);
 });
 
+await t.check('a sequence (a macro command) is offered, marked as one: an input reached by several commands names it', () => {
+  const dev = { commands: [{ name: 'InputTuner' }, { name: 'InputFm' },
+    { name: 'Input FM', transport: 'macro', macroSteps: [{ type: 'command', command: 'InputTuner' }] }, null] };
+  assert.deepEqual(di.macroCommandNames(dev), ['Input FM']);
+  const html = di.renderInputRows([{ name: 'FM', command: 'Input FM' }], ['InputTuner', 'InputFm', 'Input FM'], false,
+    di.macroCommandNames(dev));
+  assert.match(html, /<option value="Input FM" selected>Input FM \(sequence\)<\/option>/);
+  assert.match(html, /<option value="InputTuner">InputTuner<\/option>/, 'a plain command keeps its name');
+  const esc = di.renderInputRows([{ name: 'X', command: '' }], ['<A>'], false, ['<A>']);
+  assert.match(esc, /<option value="&lt;A&gt;">&lt;A&gt; \(sequence\)<\/option>/, 'the marked name is escaped');
+});
+
 await t.check('names and commands are escaped', () => {
   const html = di.renderInputRows([{ name: '<b>"x"', command: 'A&B' }], ['A&B']);
   assert.ok(!html.includes('<b>'), 'raw markup in the row');

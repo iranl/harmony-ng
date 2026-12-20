@@ -2336,6 +2336,8 @@ export default {
     "dev_inputs_add": "+ Ingang toevoegen",
     "dev_inputs_name_ph": "Naam (bijv. HDMI 1)",
     "dev_inputs_cmd_choose": "Opdracht...",
+    "dev_inputs_cmd_macro": "{name} (reeks)",
+    "dev_inputs_hint_macro": "Een ingang die meerdere opdrachten nodig heeft (InputTuner, dan InputFM) noemt een reeks van het apparaat: maak die met {button}.",
     "dev_inputs_remove": "Ingang verwijderen",
     "dev_inputs_none": "Geen ingangen",
     "dev_inputs_err_name": "Ingang {n}: een naam is 1 tot 63 bytes, zonder stuurtekens",

@@ -18,7 +18,7 @@ import {
   safeImportName
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf, tfHtml } from '../i18n.js';
-import { deviceInputs, inputsReadOnly, renderInputRows, readInputRows, followCommandRenames } from './device_inputs.js';
+import { deviceInputs, inputsReadOnly, renderInputRows, readInputRows, followCommandRenames, macroCommandNames } from './device_inputs.js';
 import { mqttCommandTopic } from './mqtt_topic.js';
 import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginCombinedCommand, pluginPresetRequest, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
@@ -588,7 +588,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const readOnly = inputsReadOnly(dev);
     this.devInputsReadOnly = readOnly;
     this.devInputsCommands = (dev.commands || []).map(c => (c && c.name) || '').filter(Boolean);
-    list.innerHTML = renderInputRows(rows || deviceInputs(dev), this.devInputsCommands, readOnly);
+    this.devInputsMacros = macroCommandNames(dev);
+    list.innerHTML = renderInputRows(rows || deviceInputs(dev), this.devInputsCommands, readOnly, this.devInputsMacros);
     const add = document.getElementById('btnAddDevInput');
     if (add) add.style.display = readOnly ? 'none' : '';
     const hint = document.getElementById('devInputsHint');
@@ -596,6 +597,12 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       const key = readOnly ? 'dev_inputs_ha' : 'dev_inputs_hint';
       hint.setAttribute('data-i18n', key);
       hint.textContent = t(key);
+    }
+    // an input reached by several commands names a sequence of the device
+    const macroHint = document.getElementById('devInputsMacroHint');
+    if (macroHint) {
+      macroHint.textContent = tf('dev_inputs_hint_macro', { button: t('dev_macro_new_btn') });
+      macroHint.style.display = readOnly ? 'none' : '';
     }
   }
 
