@@ -14,3 +14,7 @@ sh "$SCRIPT_DIR/test_ci_changed_files.sh"
 # runs every group. CI also runs this check in its own step on every machine (a matrix that left
 # out the group with this file would leave the check out too); this run is for local full suites.
 sh "$SCRIPT_DIR/test_suite_groups.sh"
+
+# .github/workflows/app-release.yml, scripts/app_release.py: the releases of the web app and of
+# hng-core start no firmware release and are never the "latest" one the Hub's updater reads
+python3 "$SCRIPT_DIR/test_app_release.py"

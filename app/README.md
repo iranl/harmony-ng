@@ -40,7 +40,8 @@ cargo build --release --locked -p hng
 ## Version stamp
 
 `hng version` prints the crate version and the `git describe` value recorded
-when `hng-core` was built, for example `v4.0.0-38-g37c8624aa5e4`; it prints
+when `hng-core` was built, for example `v4.0.0-38-g37c8624aa5e4` (firmware tags
+only, or the commit alone in a clone without them); it prints
 `unknown` when git is unavailable. The stamp names the commit that was built,
 not the state of the working tree: uncommitted changes are not recorded. The
 build script records which git state it saw (HEAD, the refs, packed refs) and
@@ -158,7 +159,9 @@ contract.
 `../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
 build of `hng` on Linux, macOS and Windows when the workspace changes, checks
 the workspace against the declared MSRV (1.89) with `cargo check --locked`, and
-uploads the binary as an artifact.
+uploads the binary as an artifact. An `hng-core-v*` tag runs the same checks,
+then publishes a release of the library:
+[`docs/APP_RELEASES.md`](../docs/APP_RELEASES.md).
 
 See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the
 architecture, the milestones M0 to M5 and the Python tools being ported.
