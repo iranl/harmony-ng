@@ -168,6 +168,11 @@ const char *bd_addr_to_str(const bd_addr_t a) {
 }
 uint8_t hci_send_cmd_packet(uint8_t *packet, int size) { UNUSED(packet); UNUSED(size); record("hci_cmd"); return 0; }
 void gap_local_bd_addr(bd_addr_t out) { memset(out, 0, 6); }
+uint16_t hci_get_manufacturer(void) { return 0x000A; } /* CSR, as on the Hub */
+#define BLUETOOTH_COMPANY_ID_INFINEON_TECHNOLOGIES_AG 0x0009
+#define BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO 0x000A
+#define BLUETOOTH_COMPANY_ID_BROADCOM_CORPORATION 0x000F
+#define BLUETOOTH_COMPANY_ID_CYPRESS_SEMICONDUCTOR 0x0131
 void bt_adv_handle_cmd(const char *args) { record("adv %s", args); }
 void bt_listen_handle_cmd(const char *args) { record("adv_listen %s", args); }
 void forget_ble_remote(void) {}

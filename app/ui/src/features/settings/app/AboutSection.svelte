@@ -11,7 +11,8 @@
 
   /**
    * About the app (UI_DESIGN.md 7.6 App): its release, the licences of the packages it bundles,
-   * where to ask for help, and the Hub's legacy web UI, kept at /index.html while the app replaces
+   * where to ask for help, the credit for the design it is based on (Melodious, #831), and the
+   * Hub's legacy web UI, kept at /index.html while the app replaces
    * it (payload/source/http_server.c). The licences are `licenses.txt`, written next to the app by the
    * build; they are read and shown here, as a Hub serves a `.txt` file as a download.
    */
@@ -22,6 +23,8 @@
   let { readLicences = fetchLicences }: Props = $props();
 
   const REPOSITORY = 'https://github.com/iranl/harmony-ng';
+  /** The design the app is based on (docs/UI_DESIGN.md, credit). */
+  const DESIGN_SOURCE = 'https://github.com/schlambos/harmony-hub-control';
   /** On the active Hub: the page's own when the base URL is empty. */
   const legacyUrl = `${appHubHttp.baseUrl}/index.html`;
 
@@ -64,6 +67,12 @@
     title={t('app_settings.support')}
     subtitle={t('app_settings.support_hint')}
     href={REPOSITORY}
+    external
+  />
+  <ListRow
+    title={t('app_settings.design_credit')}
+    subtitle="github.com/schlambos/harmony-hub-control"
+    href={DESIGN_SOURCE}
     external
   />
   <ListRow

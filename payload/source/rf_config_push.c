@@ -54,6 +54,16 @@ static bool send_as_custom_icon(const char *name) {
     return !rf_activity_icon_match(name) && custom_icon_registry_has_file(name);
 }
 
+/* Placeholder names carry no image of their own: let the remote draw its icon from icon_type
+   rather than overriding it with the stock default.png image (index 569). */
+static bool is_placeholder_activity_icon(const char *name) {
+    if (!name || !name[0]) return false;
+    const char *base = strrchr(name, '/');
+    base = base ? base + 1 : name;
+    return strcasecmp(base, "generic.png") == 0 || strcasecmp(base, "generic") == 0 ||
+           strcasecmp(base, "default.png") == 0 || strcasecmp(base, "default") == 0;
+}
+
 /* Queue the part of an activity (kind 0) or device (kind 1) name that did not fit in its
    list chunk, 22 bytes per frame, for remotes that report RF_CAP_LONG_NAMES */
 static void queue_name_tail(push_queue_t *q, uint8_t slot, uint8_t kind, int idx, const char *name, size_t sent) {
@@ -214,7 +224,7 @@ static void *config_push_once(void *arg) {
         uint8_t icon_type;
         char dev_ids[RF_MAX_DEVICES][8];  /* deviceIds, matched to the device list in section 3a */
         int dev_id_count;
-    } acts[16];
+    } acts[RF_MAX_ACTIVITIES];
     int act_count = 0;
 
     FILE *fa = fopen("/data/harmony/config/activities.json", "r");
@@ -234,7 +244,7 @@ static void *config_push_once(void *arg) {
                     if (acts_arr && cJSON_IsArray(acts_arr)) {
                         cJSON *act_obj = NULL;
                         cJSON_ArrayForEach(act_obj, acts_arr) {
-                            if (act_count >= 16) break;
+                            if (act_count >= RF_MAX_ACTIVITIES) break;
 
                             cJSON *j_name = cJSON_GetObjectItem(act_obj, "name");
                             cJSON *j_id = cJSON_GetObjectItem(act_obj, "id");
@@ -256,17 +266,20 @@ static void *config_push_once(void *arg) {
 
                                     uint16_t icon_id = 0;
                                     char custom_name[64] = {0};
+                                    bool icon_is_keyword = (icon_str && icon_str[0] &&
+                                                            (is_placeholder_activity_icon(icon_str) ||
+                                                             rf_activity_icon_from_icon(icon_str) != 0));
                                     if (icon_str && icon_str[0] && send_as_custom_icon(icon_str)) {
                                         icon_id = custom_icon_registry_get_id(icon_str);
                                         strncpy(custom_name, icon_str, sizeof(custom_name) - 1);
-                                    } else if (icon_str && icon_str[0]) {
+                                    } else if (icon_str && icon_str[0] && !icon_is_keyword) {
                                         icon_id = lookup_stock_icon_id(icon_str);
                                     }
                                     if (icon_id == 0 && j_name->valuestring && j_name->valuestring[0]) {
                                         if (send_as_custom_icon(j_name->valuestring)) {
                                             icon_id = custom_icon_registry_get_id(j_name->valuestring);
                                             strncpy(custom_name, j_name->valuestring, sizeof(custom_name) - 1);
-                                        } else {
+                                        } else if (!icon_is_keyword && rf_activity_icon_match(j_name->valuestring) == 0) {
                                             icon_id = lookup_stock_icon_id(j_name->valuestring);
                                         }
                                     }
@@ -594,8 +607,8 @@ static void *config_push_once(void *arg) {
                 cJSON *map = get_remote_map_unlocked(target_slot);
                 int help_keys = (scaps & RF_CAP_HELP_KEY) != 0;
                 int sleep_menu = (scaps & RF_CAP_SLEEP_TIMER) != 0;
-                const char *act_ids[16];
-                for (int a = 0; a < act_count && a < 16; a++) act_ids[a] = acts[a].id;
+                const char *act_ids[RF_MAX_ACTIVITIES];
+                for (int a = 0; a < act_count && a < RF_MAX_ACTIVITIES; a++) act_ids[a] = acts[a].id;
                 n = rf_build_button_list_opts(map, entries, RF_BUTTON_LIST_MAX, help_keys, sleep_menu,
                                               act_ui_opts, act_ids, act_count);
                 pthread_mutex_unlock(&g_map_lock);
@@ -632,10 +645,10 @@ static void *config_push_once(void *arg) {
                 cJSON *map = get_remote_map_unlocked(target_slot);
                 cJSON *map_acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
                 if (!map_acts || !cJSON_IsObject(map_acts)) map_acts = map;
-                const char *ctxs[17];
+                const char *ctxs[1 + RF_MAX_ACTIVITIES];
                 int nctx = 0;
                 ctxs[nctx++] = "-1";
-                for (int a = 0; a < act_count && nctx < 17; a++) ctxs[nctx++] = acts[a].id;
+                for (int a = 0; a < act_count && nctx < 1 + RF_MAX_ACTIVITIES; a++) ctxs[nctx++] = acts[a].id;
 
                 if (act_ui_opts && map_acts && cJSON_IsObject(map_acts)) {
                     for (int ci = 0; ci < nctx; ci++) {
@@ -1303,8 +1316,8 @@ static void *config_push_once(void *arg) {
  * chosen slot asks for its push under its pipe's old slot, and the move to the chosen slot asks
  * again while that push runs. That request used to be dropped, and the remote kept the config of
  * its old slot (or none). Now a request that finds a push running is noted, and the running one
- * pushes once more when it ends, if the slot table (or which slots hold a remote) changed after
- * it picked its targets. Other requests, such as a remote asking again for its config every few
+ * pushes once more when it ends, if a slot then holds a remote that the push did not reach
+ * (slot_table_moved()). Other requests, such as a remote asking again for its config every few
  * seconds during a long push, are served by the push that runs. A flag and a trylock: a
  * request never waits for the running push. */
 static pthread_mutex_t s_push_gate = PTHREAD_MUTEX_INITIALIZER;
@@ -1321,10 +1334,17 @@ static void slot_table_now(uint8_t *table) {
     }
 }
 
+/* Whether a slot holds a remote now that the push did not reach: it held none or had another
+ * pipe when the push picked its targets. A slot that only lost its remote needs no push: the
+ * move fills the chosen slot before it forgets the old one, and a push that picked its targets
+ * in between already reached the chosen slot (it was pushed twice) */
 static bool slot_table_moved(const uint8_t *before) {
     uint8_t now[2 * MAX_PAIRED_REMOTES];
     slot_table_now(now);
-    return memcmp(before, now, sizeof(now)) != 0;
+    for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
+        if (now[MAX_PAIRED_REMOTES + i] && (!before[MAX_PAIRED_REMOTES + i] || before[i] != now[i])) return true;
+    }
+    return false;
 }
 
 void *config_push_worker(void *arg) {

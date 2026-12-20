@@ -709,7 +709,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
             const char *type_str = (p_type && cJSON_IsString(p_type)) ? p_type->valuestring : "Custom";
 
             cJSON *p_icon = cJSON_GetObjectItemCaseSensitive(params, "icon");
-            const char *icon_str = (p_icon && cJSON_IsString(p_icon)) ? p_icon->valuestring : "Default";
+            const char *icon_str = (p_icon && cJSON_IsString(p_icon)) ? p_icon->valuestring : "";
 
             cJSON *p_order = cJSON_GetObjectItemCaseSensitive(params, "order");
             /* absent (the new web UI, API clients): an activity keeps its order, a new one is

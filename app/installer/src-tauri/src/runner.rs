@@ -1,22 +1,23 @@
 //! Runs the installer and turns what it says into [`Output`]s.
 //!
 //! [`Installer`] is the boundary the app depends on: today [`ProcessInstaller`] starts
-//! `install_hub.py --json`; hng-core can take its place behind the same trait and the same
-//! events, with nothing to change in the UI.
+//! `install_hub.py --json` or `install_remote.py --json`; hng-core can take its place behind the
+//! same trait and the same events, with nothing to change in the UI.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::contract::{parse_line, Event, LineError, Reply, ReplyError, StepId, StepStatus};
+use crate::contract::{parse_line, Event, HubEvent, LineError, Reply, ReplyError, UsbEvent};
 use crate::locate::{bundle_root, bundled_ssh, hide_console, path_with, Python};
 use crate::session::Session;
+use crate::tree::{self, Tree};
 
 /// What a run tells the UI. A run ends with exactly one of: a `result` event, a [`Output::Failure`]
 /// or [`Output::Stopped`].
@@ -74,6 +75,17 @@ const REFUSED_LINE_CHARS: usize = 300;
 /// running at that moment 60 s for its own cleanup, then writes its result.
 pub const GRACE: Duration = Duration::from_secs(70);
 
+/// How long `install_hub.py --discover` may take before it is killed: it waits about 2 s for the
+/// answers, then up to 3 s for the stock Hubs' local API.
+pub const DISCOVER_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long `install_remote.py --usb-state` may take before it is killed: it opens the Hub's USB HID
+/// device and asks the Hub's USB network for 0.5 s.
+pub const USB_STATE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long the events a killed read-only run wrote before it ended are still read.
+const DISCOVER_DRAIN: Duration = Duration::from_secs(1);
+
 /// A program and its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
@@ -85,37 +97,177 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// `python -u script --json [--hub-ip address] [--start-fresh]`, run from the script's folder,
-    /// unbuffered and in UTF-8.
-    pub fn python(python: &Python, script: &Path, options: &StartOptions) -> Self {
-        let mut args = python.args.clone();
-        args.push("-u".into());
-        args.push(script.to_string_lossy().into_owned());
-        args.push("--json".into());
-        if let Some(address) = &options.hub_ip {
-            args.push("--hub-ip".into());
-            args.push(address.clone());
+    /// `python -u script --json`, with `--hub-ip address` and `--start-fresh` for the Hub, run from
+    /// the script's folder, unbuffered and in UTF-8, with the OpenSSH of `bundle` (the bundle of
+    /// install_hub.py, which holds the remote's in `remote/`).
+    pub fn python(
+        python: &Python,
+        script: &Path,
+        bundle: Option<&Path>,
+        options: &StartOptions,
+    ) -> Self {
+        let mut launch = Self::script(python, script, bundle, &["--json"]);
+        if let StartOptions::Hub {
+            hub_ip,
+            start_fresh,
+        } = options
+        {
+            if let Some(address) = hub_ip {
+                launch.args.push("--hub-ip".into());
+                launch.args.push(address.clone());
+            }
+            if *start_fresh {
+                launch.args.push("--start-fresh".into());
+            }
         }
-        if options.start_fresh {
-            args.push("--start-fresh".into());
-        }
+        launch
+    }
+
+    /// `python -u script --discover --json`: the Hubs on the network, nothing changed.
+    pub fn discover(python: &Python, script: &Path) -> Self {
+        Self::script(
+            python,
+            script,
+            bundle_root(script),
+            &["--discover", "--json"],
+        )
+    }
+
+    /// `python -u install_remote.py --usb-state --json`: whether a Hub is on USB, nothing changed.
+    pub fn usb_state(python: &Python, script: &Path, bundle: Option<&Path>) -> Self {
+        Self::script(python, script, bundle, &["--usb-state", "--json"])
+    }
+
+    fn script(python: &Python, script: &Path, bundle: Option<&Path>, args: &[&str]) -> Self {
+        let mut all = python.args.clone();
+        all.push("-u".into());
+        all.push(script.to_string_lossy().into_owned());
+        all.extend(args.iter().map(|arg| (*arg).to_owned()));
         Launch {
             program: python.program.clone(),
-            args,
+            args: all,
             dir: script.parent().map(Path::to_path_buf),
-            path_end: bundle_root(script).and_then(bundled_ssh),
+            path_end: bundle.and_then(bundled_ssh),
         }
+    }
+
+    /// The command, unbuffered and in UTF-8, from its folder, with no console window.
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command
+            .args(&self.args)
+            .env("PYTHONUNBUFFERED", "1")
+            .env("PYTHONIOENCODING", "utf-8");
+        if let Some(dir) = &self.dir {
+            command.current_dir(dir);
+        }
+        if let Some(folder) = &self.path_end {
+            command.env(
+                "PATH",
+                path_with(std::env::var_os("PATH").as_deref(), folder),
+            );
+        }
+        hide_console(&mut command);
+        command
     }
 }
 
-/// What the window starts a run with.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StartOptions {
-    /// The address an earlier result named, so the new run inspects that Hub and resumes.
-    pub hub_ip: Option<String>,
-    /// A second-hand Hub: the deploy leaves the previous owner's devices and activities out.
-    pub start_fresh: bool,
+/// The Hubs `launch` (`install_hub.py --discover --json`) names, in its order. A line that is not a
+/// `hub` event is passed over: nothing waits on it. A search still going after `timeout` is killed
+/// and the Hubs named until then are returned.
+pub fn discover(launch: &Launch, timeout: Duration) -> std::io::Result<Vec<HubEvent>> {
+    read_only(launch, timeout, |event| match event {
+        Event::Hub(hub) => Some(hub),
+        _ => None,
+    })
+}
+
+/// What `launch` (`install_remote.py --usb-state --json`) says of USB, or None when it said
+/// nothing within `timeout`.
+pub fn usb_state(launch: &Launch, timeout: Duration) -> std::io::Result<Option<UsbEvent>> {
+    let found = read_only(launch, timeout, |event| match event {
+        Event::Usb(usb) => Some(usb),
+        _ => None,
+    })?;
+    Ok(found.into_iter().next())
+}
+
+/// The events of a run that changes nothing that `pick` keeps, in order; other lines are passed
+/// over. A run still going after `timeout` is killed, and what it wrote until then is returned.
+fn read_only<T: Send + 'static>(
+    launch: &Launch,
+    timeout: Duration,
+    pick: fn(Event) -> Option<T>,
+) -> std::io::Result<Vec<T>> {
+    let mut child = launch
+        .command()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let Some(stdout) = child.stdout.take() else {
+        unreachable!("stdout is piped")
+    };
+    let (send, found) = mpsc::channel();
+    thread::spawn(move || {
+        for line in lines(stdout) {
+            let event = std::str::from_utf8(&line).ok().map(parse_line);
+            if let Some(kept) = event.and_then(Result::ok).and_then(pick) {
+                if send.send(kept).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    let deadline = Instant::now() + timeout;
+    let mut kept = Vec::new();
+    loop {
+        match found.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(event) => kept.push(event),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let _ = child.kill();
+                // What it wrote before the kill is still in the pipe: read it to the end (the pipe
+                // closes with the process), for at most DISCOVER_DRAIN should something else hold it.
+                let drained = Instant::now() + DISCOVER_DRAIN;
+                while let Ok(event) =
+                    found.recv_timeout(drained.saturating_duration_since(Instant::now()))
+                {
+                    kept.push(event);
+                }
+                break;
+            }
+        }
+    }
+    let _ = child.wait();
+    Ok(kept)
+}
+
+/// What the window starts a run with: the device it installs, and the Hub's options.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "device", rename_all = "snake_case")]
+pub enum StartOptions {
+    /// `install_hub.py`.
+    Hub {
+        /// The address an earlier result named, so the new run inspects that Hub and resumes.
+        #[serde(rename = "hubIp")]
+        hub_ip: Option<String>,
+        /// A second-hand Hub: the deploy leaves the previous owner's devices and activities out.
+        #[serde(rename = "startFresh")]
+        start_fresh: bool,
+    },
+    /// `install_remote.py`, from the bundle of install_hub.py: every remote answers at the same
+    /// address, so it needs nothing more.
+    Remote,
+}
+
+impl Default for StartOptions {
+    fn default() -> Self {
+        StartOptions::Hub {
+            hub_ip: None,
+            start_fresh: false,
+        }
+    }
 }
 
 /// Runs the installer as a child process.
@@ -136,53 +288,31 @@ impl ProcessInstaller {
 
 impl Installer for ProcessInstaller {
     fn start(&self, mut sink: Sink) -> std::io::Result<Box<dyn Run>> {
-        let mut command = Command::new(&self.launch.program);
+        let mut command = self.launch.command();
         command
-            .args(&self.launch.args)
-            .env("PYTHONUNBUFFERED", "1")
-            .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(dir) = &self.launch.dir {
-            command.current_dir(dir);
-        }
-        if let Some(folder) = &self.launch.path_end {
-            command.env(
-                "PATH",
-                path_with(std::env::var_os("PATH").as_deref(), folder),
-            );
-        }
-        // Its own process group, so SIGINT reaches its ssh commands too; with --json it starts the
-        // tools in a session of their own and forwards one SIGINT to the running one. SIGINT back
-        // to its default: a parent that ignores it (CI runners, some launchers) would pass that on,
-        // and Python then never turns SIGINT into the KeyboardInterrupt that lets it clean up.
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-            // SAFETY: runs in the child between fork and exec; signal(2) is async-signal-safe and
-            // touches no memory of the parent.
-            unsafe {
-                command.pre_exec(|| {
-                    libc::signal(libc::SIGINT, libc::SIG_DFL);
-                    Ok(())
-                });
-            }
-        }
-        hide_console(&mut command);
+        // With --json the script starts the tools in a session of their own and forwards one
+        // SIGINT to the running one.
+        tree::prepare(&mut command);
 
         let mut child = command.spawn()?;
+        let (tree, no_job) = Tree::new(&child);
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             unreachable!("stdout and stderr are piped")
         };
+        let mut session = Session::default();
+        if let Some(error) = no_job {
+            session.record_text(&format!("no job object, Cancel uses taskkill: {error}"));
+        }
         let run = Arc::new(ProcessRun {
-            pid: child.id(),
+            tree,
             stdin: Mutex::new(child.stdin.take()),
-            session: Arc::new(Mutex::new(Session::default())),
+            session: Arc::new(Mutex::new(session)),
             stopped: Arc::new(AtomicBool::new(false)),
             ended: Arc::new(AtomicBool::new(false)),
-            writing_kernel: AtomicBool::new(false),
+            uncut: AtomicBool::new(false),
             prompt_cancelled: AtomicBool::new(false),
             grace: self.grace,
         });
@@ -202,7 +332,7 @@ impl Installer for ProcessInstaller {
             if matches!(ending, Ending::Refused(_)) {
                 // Stopped as Cancel stops it. stdout stays open, so the script can still say how
                 // it stopped: those lines go to the log only, as the run has already failed.
-                reader.interrupt();
+                reader.tree.interrupt();
                 let run = Arc::clone(&reader);
                 thread::spawn(move || run.kill_after(run.grace()));
                 for line in stdout {
@@ -244,13 +374,14 @@ enum Ending {
 }
 
 struct ProcessRun {
-    pid: u32,
+    tree: Tree,
     stdin: Mutex<Option<ChildStdin>>,
     session: Arc<Mutex<Session>>,
     stopped: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
-    /// install_kernel6.py is writing the Linux 6.18 system: nothing kills the run meanwhile.
-    writing_kernel: AtomicBool,
+    /// A tool runs a part a stop must not cut (the last step event said `uncut`: a kernel write):
+    /// nothing kills the run meanwhile.
+    uncut: AtomicBool,
     /// The stop cancelled an open prompt: the script then ends by itself, Windows included.
     prompt_cancelled: AtomicBool,
     grace: Duration,
@@ -266,11 +397,7 @@ impl ProcessRun {
                 Ok(event) => {
                     lock(&self.session).record_event(&event);
                     if let Event::Step(step) = &event {
-                        if step.id == StepId::Kernel6 {
-                            let writing =
-                                matches!(step.status, StepStatus::Start | StepStatus::Progress);
-                            self.writing_kernel.store(writing, Ordering::SeqCst);
-                        }
+                        self.uncut.store(step.uncut, Ordering::SeqCst);
                     }
                     let is_result = matches!(event, Event::Result(_));
                     sink(Output::Event { event });
@@ -304,7 +431,7 @@ impl ProcessRun {
             return false;
         }
         lock(&self.session).record_text("stopped by the user");
-        self.interrupt();
+        self.tree.interrupt();
         self.end_input();
         true
     }
@@ -325,13 +452,6 @@ impl ProcessRun {
         }
     }
 
-    /// SIGINT, which install_hub.py turns into a clean stop. Windows has no such signal for a
-    /// process without a console: there a running tool is stopped by the kill.
-    fn interrupt(&self) {
-        #[cfg(unix)]
-        signal(self.pid, false);
-    }
-
     /// How long a stopped run has before it is killed (see [`grace_for`]).
     fn grace(&self) -> Duration {
         grace_for(
@@ -341,13 +461,13 @@ impl ProcessRun {
         )
     }
 
-    /// Kills the installer if it has not ended within `grace`, but never while the Linux 6.18
-    /// system is written: install_hub.py waits for install_kernel6.py to end its step, then ends.
+    /// Kills the installer's whole tree if it has not ended within `grace`, but never while a tool
+    /// runs a part a stop must not cut: the script lets it end that part, then the kill comes.
     fn kill_after(&self, grace: Duration) {
         let deadline = Instant::now() + grace;
         while !self.ended.load(Ordering::SeqCst) {
-            if Instant::now() >= deadline && !self.writing_kernel.load(Ordering::SeqCst) {
-                signal(self.pid, true);
+            if Instant::now() >= deadline && !self.uncut.load(Ordering::SeqCst) {
+                self.tree.kill();
                 return;
             }
             thread::sleep(Duration::from_millis(50));
@@ -391,11 +511,20 @@ impl Run for RunHandle {
     }
 }
 
+/// A run dropped without [`Run::shutdown`] (a panic, an app ending some other way) is killed, but
+/// not inside a part a stop must not cut: there it is only stopped, as by Cancel, and its tool ends
+/// that part on its own (on Unix the script then stops; on Windows it goes on, as it would after a
+/// crash of the app).
 impl Drop for RunHandle {
     fn drop(&mut self) {
-        if self.is_running() {
+        if !self.is_running() {
+            return;
+        }
+        if self.0.uncut.load(Ordering::SeqCst) {
+            self.0.stop();
+        } else {
             self.0.stopped.store(true, Ordering::SeqCst);
-            signal(self.0.pid, true);
+            self.0.tree.kill();
         }
     }
 }
@@ -408,7 +537,7 @@ pub enum StopMode {
     /// result (Unix).
     Graceful,
     /// Only a kill stops a running tool, so the run is killed at once, unless the stop cancels an
-    /// open prompt (Windows).
+    /// open prompt or a tool runs a part a stop must not cut (Windows).
     Kill,
 }
 
@@ -457,30 +586,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Stops the installer's process group: SIGINT first, so Python unwinds and cleans up, SIGKILL
-/// when `hard`. Windows has no such signal for a windowless child: its tree is ended at once.
-fn signal(pid: u32, hard: bool) {
-    #[cfg(unix)]
-    {
-        let Ok(group) = i32::try_from(pid) else {
-            return;
-        };
-        let signal = if hard { libc::SIGKILL } else { libc::SIGINT };
-        // SAFETY: kill(2) takes no pointers; a negative pid names the child's own process group.
-        unsafe {
-            libc::kill(-group, signal);
-        }
-    }
-    #[cfg(windows)]
-    {
-        let _ = hard;
-        let mut command = Command::new("taskkill");
-        command.args(["/PID", &pid.to_string(), "/T", "/F"]);
-        hide_console(&mut command);
-        let _ = command.output();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,6 +617,7 @@ mod tests {
             ProcessInstaller::new(Launch::python(
                 &python(),
                 Path::new("/i.py"),
+                None,
                 &StartOptions::default()
             ))
             .grace,
@@ -532,6 +638,7 @@ mod tests {
         let launch = Launch::python(
             &python(),
             Path::new("/b/tools/install_hub.py"),
+            Some(Path::new("/b")),
             &StartOptions::default(),
         );
         assert_eq!(launch.program, PathBuf::from("py"));
@@ -549,20 +656,54 @@ mod tests {
         std::fs::create_dir_all(bundle.path().join("tools")).unwrap();
         std::fs::create_dir(bundle.path().join(crate::locate::BUNDLED_SSH)).unwrap();
         let script = bundle.path().join("tools/install_hub.py");
-        let launch = Launch::python(&python(), &script, &StartOptions::default());
+        let launch = Launch::python(
+            &python(),
+            &script,
+            Some(bundle.path()),
+            &StartOptions::default(),
+        );
         assert_eq!(
             launch.path_end,
             Some(bundle.path().join(crate::locate::BUNDLED_SSH))
         );
+        // The remote's script, in the bundle's remote/: the bundle's OpenSSH all the same.
+        let remote = bundle.path().join("remote/tools/install_remote.py");
+        let launch = Launch::python(
+            &python(),
+            &remote,
+            Some(bundle.path()),
+            &StartOptions::Remote,
+        );
+        assert_eq!(
+            launch.path_end,
+            Some(bundle.path().join(crate::locate::BUNDLED_SSH))
+        );
+        assert_eq!(launch.dir, Some(bundle.path().join("remote/tools")));
+    }
+
+    #[test]
+    fn discovers_from_the_scripts_folder_in_json_mode() {
+        let launch = Launch::discover(&python(), Path::new("/b/tools/install_hub.py"));
+        assert_eq!(
+            launch.args,
+            [
+                "-3",
+                "-u",
+                "/b/tools/install_hub.py",
+                "--discover",
+                "--json"
+            ]
+        );
+        assert_eq!(launch.dir, Some(PathBuf::from("/b/tools")));
     }
 
     #[test]
     fn names_the_hub_it_found_before_and_a_fresh_start() {
-        let options = StartOptions {
+        let options = StartOptions::Hub {
             hub_ip: Some("192.0.2.10".into()),
             start_fresh: true,
         };
-        let launch = Launch::python(&python(), Path::new("install_hub.py"), &options);
+        let launch = Launch::python(&python(), Path::new("install_hub.py"), None, &options);
         assert_eq!(
             &launch.args[launch.args.len() - 3..],
             ["--hub-ip", "192.0.2.10", "--start-fresh"]
@@ -570,15 +711,30 @@ mod tests {
     }
 
     #[test]
+    fn starts_the_remote_installer_with_no_option() {
+        let script = Path::new("/b/remote/tools/install_remote.py");
+        let launch = Launch::python(&python(), script, None, &StartOptions::Remote);
+        assert_eq!(
+            launch.args,
+            ["-3", "-u", "/b/remote/tools/install_remote.py", "--json"]
+        );
+    }
+
+    #[test]
     fn reads_the_options_the_window_sends() {
         let options: StartOptions =
-            serde_json::from_str(r#"{"hubIp":null,"startFresh":true}"#).unwrap();
+            serde_json::from_str(r#"{"device":"hub","hubIp":null,"startFresh":true}"#).unwrap();
         assert_eq!(
             options,
-            StartOptions {
+            StartOptions::Hub {
                 hub_ip: None,
                 start_fresh: true
             }
+        );
+        let options: StartOptions = serde_json::from_str(r#"{"device":"remote"}"#).unwrap();
+        assert_eq!(options, StartOptions::Remote);
+        assert!(
+            serde_json::from_str::<StartOptions>(r#"{"hubIp":null,"startFresh":true}"#).is_err()
         );
     }
 }

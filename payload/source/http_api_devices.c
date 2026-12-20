@@ -62,9 +62,9 @@ static int repeats_from_text(const char *s) {
     return v > 1000 ? 1000 : (int)v;
 }
 
-/* The IR port mask of a device (its controlPort, 0..7), or all ports when it has none */
+/* The IR port mask of a device (its controlPort, 0..0x7f), or all ports when it has none */
 static uint8_t device_ir_ports(const char *dev_id) {
-    uint8_t ports = 7;
+    uint8_t ports = IR_PORT_ALL;
     if (!dev_id || !dev_id[0]) return ports;
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
@@ -78,7 +78,7 @@ static uint8_t device_ir_ports(const char *dev_id) {
         else if (jid && cJSON_IsNumber(jid)) snprintf(id, sizeof(id), "%ld", (long)jid->valuedouble);
         if (strcmp(id, dev_id) != 0) continue;
         cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= 7) ports = (uint8_t)cp->valueint;
+        if (cp && cJSON_IsNumber(cp) && cp->valueint >= 0 && cp->valueint <= IR_PORT_ALL) ports = (uint8_t)cp->valueint;
         break;
     }
     config_store_release(&snap);
@@ -236,7 +236,7 @@ static int device_key_reserved(const char *key) {
     static const char *const reserved_dev_keys[] = {
         "id", "deviceId", "name", "type", "manufacturer", "model", "icon", "plugin", "config",
         "commands", "controlPort", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay",
-        "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
+        "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "repeatPerHold", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
         "btTriggerDeviceId", "btTriggerCommandName", "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
@@ -1958,7 +1958,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_AddStringToObject(found_dev, "model", (j_model && cJSON_IsString(j_model)) ? j_model->valuestring : "");
                     int init_is_plugin = plugin_mgr_device_plugin_id(p, NULL, 0);
                     if (!init_is_plugin && !net_device_kind(p)) {
-                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 ? cp_val : 7);
+                        cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 && cp_val <= IR_PORT_ALL ? cp_val : IR_PORT_ALL);
                     }
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
                     /* before the Home Assistant devices, which stay last (API.md 12.3) */
@@ -2054,6 +2054,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     int val = 0;
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "pressMinRepeats");
                     if (press_min_repeats_value(j_pmr, &val) == 1) cJSON_AddNumberToObject(found_dev, "pressMinRepeats", val);
+                }
+
+                /* true (1, "true"): a held infrared key steps once per hold; anything else removes it */
+                cJSON *j_rph = cJSON_GetObjectItemCaseSensitive(p, "repeatPerHold");
+                if (j_rph) {
+                    int val = cJSON_IsTrue(j_rph) || (cJSON_IsNumber(j_rph) && j_rph->valuedouble > 0) || (cJSON_IsString(j_rph) && (strcmp(j_rph->valuestring, "1") == 0 || strcasecmp(j_rph->valuestring, "true") == 0));
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "repeatPerHold");
+                    if (val) cJSON_AddTrueToObject(found_dev, "repeatPerHold");
                 }
 
                 cJSON *j_pao = cJSON_GetObjectItemCaseSensitive(p, "isPowerAlwaysOn");

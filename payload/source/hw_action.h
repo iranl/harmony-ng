@@ -39,7 +39,13 @@ static inline int is_debug_log_enabled(void) {
 #define IR_PORT_INTERNAL  (1 << 0) /* 1 */
 #define IR_PORT_BLASTER1  (1 << 1) /* 2 */
 #define IR_PORT_BLASTER2  (1 << 2) /* 4 */
-#define IR_PORT_ALL       (IR_PORT_BLASTER1 | IR_PORT_BLASTER2 | IR_PORT_INTERNAL) /* 7 */
+/* Hub Pro 2400 only: jacks 3 to 6 (issue #827). A standard Hub has outputs 0 to 2. */
+#define IR_PORT_JACK3     (1 << 3) /* 8 */
+#define IR_PORT_JACK4     (1 << 4)
+#define IR_PORT_JACK5     (1 << 5)
+#define IR_PORT_JACK6     (1 << 6)
+/* Every output of the Hub: on a standard Hub the same three as 7 */
+#define IR_PORT_ALL       0x7f
 
 #ifdef __cplusplus
 extern "C" {

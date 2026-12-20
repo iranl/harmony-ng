@@ -9,6 +9,8 @@
  *     another size than it drew.
  *  3. Leaving the Suspend page (Cancel, the Back keys) returns to its own item of the Power page,
  *     not to the Debug logging item above it.
+ *  4. Turning Physical Button Nav on shows a notice with the keys that drive the screen, which fits
+ *     on the notice's one line in every language; turning it off shows none.
  *
  * Linked with -Wl,--wrap=fb_draw_text_aa,--wrap=fb_fill_rect,--wrap=execute_settings_action.
  */
@@ -206,6 +208,33 @@ int main(void) {
     } else {
         printf("[-] Suspend page: return to the Power page, item %d expected (cancel %d, back %d, bottom back %d)\n",
                SETTINGS_POWER_SUSPEND_ITEM, cancel_ok, back_ok, back2_ok);
+        s_fail = 1;
+    }
+
+    /* 4. Turning Physical Button Nav on names the keys that drive the screen; turning it off does not */
+    bool keys_fit = true;
+    for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
+        const char *keys = tr_lang(STR_NOTICE_PHYSICAL_NAV_KEYS, (remote_lang_t)lang);
+        int w = fb_text_width_aa(keys, &g_font_main);
+        if (w > FB_WIDTH - 8 || strlen(keys) >= sizeof(g_notice_msg)) {
+            printf("[-] %s: the Physical Button Nav notice is %d px, %zu bytes (%d px, %zu bytes fit)\n",
+                   remote_lang_code((remote_lang_t)lang), w, strlen(keys), FB_WIDTH - 8, sizeof(g_notice_msg) - 1);
+            keys_fit = false;
+        }
+    }
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_TOUCH;
+    g_physical_nav_enabled = false;
+    show_notice(NULL, 0);
+    __real_execute_settings_action(3);
+    bool on_ok = g_physical_nav_enabled && g_notice_until_ms > 0 && strcmp(g_notice_msg, tr(STR_NOTICE_PHYSICAL_NAV_KEYS)) == 0;
+    show_notice(NULL, 0);
+    __real_execute_settings_action(3);
+    bool off_ok = !g_physical_nav_enabled && g_notice_until_ms == 0;
+    if (keys_fit && on_ok && off_ok) {
+        printf("[+] Physical Button Nav: turning it on shows the keys that drive the screen, on one line in every language\n");
+    } else {
+        printf("[-] Physical Button Nav notice: fits %d, shown when turned on %d, none when turned off %d\n", keys_fit, on_ok, off_ok);
         s_fail = 1;
     }
 

@@ -1142,5 +1142,32 @@ done
         r = self.run_repair()
         self.assertFalse((self.data / "bin" / "hub_fetch").exists())
 
+class RunningProgramRoom(unittest.TestCase):
+    """Issue #824: replacing a running program (hub_daemon, hub_btstack) frees none of its old
+    blocks during the install, so the room check counts its new copy in full"""
+
+    def test_file_running_sees_a_running_program(self):
+        fn = re.search(r"^file_running\(\) \{.*?^\}\n", SCRIPT.read_text(), re.S | re.M).group(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            prog = pathlib.Path(tmp) / "hub_btstack"
+            prog.write_bytes(pathlib.Path("/bin/sleep").resolve().read_bytes())
+            prog.chmod(0o755)
+            other = pathlib.Path(tmp) / "hub_rf"
+            other.write_bytes(b"x")
+            proc = subprocess.Popen([str(prog), "30"])
+            try:
+                script = fn + f'file_running "{prog}" && echo running; file_running "{other}" || echo idle\n'
+                out = subprocess.run(["sh", "-c", script], capture_output=True, text=True).stdout.split()
+            finally:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(out, ["running", "idle"])
+
+    def test_room_check_counts_a_running_program_in_full(self):
+        text = SCRIPT.read_text()
+        walk = text[text.index("install_room_kb() {"):]
+        self.assertIn('file_running "$2" && _o=0', walk[:walk.index("\n}\n")])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

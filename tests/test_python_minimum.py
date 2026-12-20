@@ -19,6 +19,7 @@ TOOLS = [
     "tools/harmony_firmware.py",
     "tools/root_hub_usb.py",
     "tools/install_hub.py",
+    "tools/install_remote.py",
     "tools/migrate_hub_configs.py",
     "tools/backup_hub.py",
     "tools/factory_reset.py",

@@ -1,164 +1,105 @@
-# Harmony-NG for AI agents
+# Harmony-NG MCP Server (`hng-mcp`)
 
-`hng-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25) server for Hubs running Harmony-NG. An agent can read a Hub's status, activities, devices, plugins and remotes, and, only where the owner allows it, start an activity or power off. It speaks MCP over two transports:
+A standalone, pure-Rust [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server for local **Harmony-NG** Hubs over **stdio** or **Streamable HTTP**.
 
-- **stdio** (the default): a desktop client starts `hng-mcp` itself. No port is opened.
-- **Streamable HTTP** (`--http`): one running server for several clients, such as an agent on another computer in the house or Home Assistant. It listens on `127.0.0.1` unless the owner allows the local network.
+Let Claude Desktop, Antigravity, Cursor, Codex CLI, or your home-automation agent inspect every room, diagnose health/logs/remotes, and (when explicitly enabled) run day-to-day controls — **100% locally**, with strict allowlist policies, mDNS identity confirmation, secret redaction, `dry_run` previews, and JSONL audit logging.
 
-The server talks to a Hub only through the Hub's HTTP API on port 8089 (`docs/API.md`). It cannot install firmware, change accounts, Wi-Fi or plugins, pair or forget devices, read pairing codes, run commands on the Hub, or reach any address the owner did not configure.
+See [`hng-mcp.example.json`](hng-mcp.example.json) for a multi-Hub example showing read-only, granular per-device allowlists, and `daily_controls`.
 
-## Build
+## CLI flags
 
-With current stable Rust (1.89 or newer), from the repository root:
-
-```sh
-cargo build --locked --release --manifest-path app/mcp/Cargo.toml
-cargo test --locked --manifest-path app/mcp/Cargo.toml
+```text
+hng-mcp [--config PATH] [--enable-controls] [--audit-log PATH]
+        [--http [ADDR]] [--allow-lan] [--allowed-host NAME]... [--allowed-origin ORIGIN]...
+hng-mcp --discover
+hng-mcp --version
 ```
 
-The executable is `app/mcp/target/release/hng-mcp` (`hng-mcp.exe` on Windows).
+- `--enable-controls` — activates Tier 2 control grants defined in `hng-mcp.json` (off by default).
+- `--audit-log PATH` — appends one JSON line per Tier 2 call (timestamp, tier, tool, hub, `dry_run`, decision, outcome, error code, sanitized summary).
+- `--http [ADDR]` — serves MCP Streamable HTTP at `http://ADDR/mcp` (default `127.0.0.1:8790`).
+- `--allow-lan` — allows binding a private LAN address; requires `HNG_MCP_HTTP_TOKEN` (32+ printable ASCII chars). **Warning:** any client on the LAN with `HNG_MCP_HTTP_TOKEN` can invoke every tool enabled for this server process.
 
-## Configure
+## Tools (32 total across 2 tiers)
 
-Create a JSON file outside Git and cloud storage. It lists each Hub by an alias of your choice, with its address and unit id:
+### Tier 1 — Read & Diagnostics (18 tools, always available)
+| Tool | Description |
+| --- | --- |
+| `harmony_hubs` | Enrolled Hub aliases and effective read/control permissions (no network traffic). |
+| `harmony_discover` | mDNS visibility check for enrolled Hubs only. |
+| `harmony_overview` | Multi-Hub summary: active activity, sleep timer, firmware, and low-battery remotes. |
+| `harmony_status` | Live firmware, activity, busy/update state, sleep timer, free space, capabilities. |
+| `harmony_activities` | Activities, IDs, order, device IDs, current selection, and start approval flags. |
+| `harmony_activity_details` | Full sanitized activity definition, start/stop sequences, active keys, favorites. |
+| `harmony_devices` | Device inventory, inputs, state sources, and power flags (no credentials/IR codes). |
+| `harmony_device_commands` | Sanitized command names, IDs, transports, hold classes, and plugin ranges. |
+| `harmony_plugins` | Installed plugins, runtime state, restarts, storage, and optional marketplace catalog. |
+| `harmony_remotes` | Paired RF/BT remotes, screen capability, sync state, RF link ACK, battery. |
+| `harmony_remote_mapping` | Sanitized button map, key layers, screen buttons, favorites, active layer (slot 1..6). |
+| `harmony_sleep_timer` | Current sleep timer state and remaining seconds. |
+| `harmony_health` | Aggregated CPU/RAM/swap, `/data` & `/cache` storage, services, sanitized network/MQTT, settings, update status. |
+| `harmony_logs` | Tail of `daemon`, `btstack`, `rf`, `system`, or `network` logs with secret redaction. |
+| `harmony_remote_config` | Touchscreen remote brightness, timeout, gyro, theme, layout, press timing & optional direct buttons. |
+| `harmony_bt_remote_mapping` | Sanitized B25 Bluetooth remote key mappings (omits `bdaddr`). |
+| `harmony_virtual_remote_layout` | WebUI / Companion virtual remote keypad layout JSON. |
+| `harmony_backup_summary` | Redacted config size, flash storage, and device/activity/plugin counts (never exports secrets). |
 
-```json
-{
-  "blocked_addresses": ["192.168.1.1"],
-  "hubs": {
-    "living-room": {
-      "address": "192.168.1.50",
-      "unit_id": "20140101120000-000001"
-    }
-  }
-}
-```
+### Tier 2 — Day-to-Day Controls (14 tools, require `--enable-controls` + per-Hub grant)
+Every Tier 2 tool supports `dry_run: true` to validate and preview without executing.
 
-- `address`: the Hub's private IPv4 address. Reserve it in your router's DHCP settings.
-- `unit_id`: the Hub's own id. `hng-mcp --discover` prints it with the address of each Hub that answers on mDNS (as does `hng hub discover` in `app/cli`), and `GET /api/status` reports it as `hub_id`. Before every request the server checks that the Hub at `address` reports this id, so a device that took over the address gets no command and its answers are not returned.
-- `blocked_addresses` (optional): addresses no entry may use, as a guard against typing a router's or a NAS's address.
+| Tool | Config grant | Description |
+| --- | --- | --- |
+| `harmony_start_activity` | `activities` (`["*"]` or IDs) or `daily_controls` | Start an activity by ID or exact case-insensitive name. |
+| `harmony_power_off` | `power_off` or `daily_controls` | Power off the running activity. |
+| `harmony_send_command` | `commands` (+ optional `allowed_devices`) or `daily_controls` | Send one device command (`tap`, `press`, `hold`, `release`, optional `value`/`wait`). |
+| `harmony_activity_key` | `activity_keys` or `daily_controls` | Press a key on a remote slot's key map. |
+| `harmony_device_power` | `device_power` (+ optional `allowed_devices`) or `daily_controls` | Power one device on/off using the Hub's power sequence (native `dry_run`). |
+| `harmony_favorite` | `activity_keys` or `daily_controls` | Run a favorite channel/action button by label. |
+| `harmony_sleep_timer_set` | `sleep_timer` or `daily_controls` | Set sleep timer (1..240 min) or cancel (`0`). |
+| `harmony_activity_help` | `remote_sync` or `daily_controls` | Run Activity Help or answer a pending toggle question. |
+| `harmony_activity_cancel` | `remote_sync` or `daily_controls` | Cancel an in-progress activity transition and clear stuck queues. |
+| `harmony_remote_sync` | `remote_sync` or `daily_controls` | `push_config`, `sync`, or `wake` a remote slot. |
+| `harmony_set_led` | `led` or `daily_controls` | Set Hub front LED (`green`, `amber`, `red`, `off`). |
+| `harmony_set_rf_layer` | `activity_keys` or `daily_controls` | Turn a remote slot's key layer on/off (activity or named layer). |
+| `harmony_remote_sleep` | `remote_sync` or `daily_controls` | Put one touchscreen remote (`1..6`) or all (`0`) to sleep. |
+| `harmony_activity_test_sequence` | `commands` (+ `allowed_devices`) or `daily_controls` | Run a bounded test sequence (max 64 steps) without changing activity state. |
 
-Without `--config` no Hub is enrolled, and only `harmony_hubs` and `harmony_discover` do anything.
+## Client setup examples
 
-### Hubs with authentication on
-
-Create a personal access token for the server on the Hub (`docs/API.md` 11.3). A token with the `user` role covers the activity controls and every read tool except `harmony_plugins` and `harmony_remotes`, which need an `admin` token. Then name an environment variable for it in the Hub's entry:
-
-```json
-"living-room": {
-  "address": "192.168.1.50",
-  "unit_id": "20140101120000-000001",
-  "token_env": "HNG_MCP_TOKEN_LIVING_ROOM"
-}
-```
-
-Set that variable in the environment the client starts the server with (or the shell that runs `--http`). The name must start with `HNG_MCP_TOKEN_`. Keep tokens out of arguments, source control and chat.
-
-Before it sends a token, the server looks for the Hub's own mDNS record (`docs/API.md` 1.11) and requires the configured address under the configured unit id. A confirmation is kept for 10 minutes and dropped after any connection error. If mDNS is off on the Hub or multicast does not reach the computer, no token is sent. On such a network, with the address reserved in DHCP, the owner can set `"confirm_by_mdns": false` for that Hub; the unit id check of every request still applies, but only after the token was sent.
-
-## Connect a client
-
-### stdio
-
-Point the client at the executable and the config. For Claude Desktop (`claude_desktop_config.json`):
-
+### Claude Desktop / Antigravity / Cursor
 ```json
 {
   "mcpServers": {
     "harmony-ng": {
-      "command": "C:/Harmony/hng-mcp.exe",
-      "args": ["--config", "C:/Harmony/hng-mcp.json"],
-      "env": { "HNG_MCP_TOKEN_LIVING_ROOM": "pat_..." }
+      "command": "hng-mcp",
+      "args": ["--config", "/path/to/hng-mcp.json", "--enable-controls", "--audit-log", "hng-mcp-audit.jsonl"],
+      "env": {
+        "HNG_MCP_TOKEN_LIVING": "pat_your_token_here"
+      }
     }
   }
 }
 ```
 
-For Codex, in the project's local `.codex/config.toml`:
-
+### Codex CLI (`~/.codex/config.toml`)
 ```toml
 [mcp_servers.harmony_ng]
-command = 'C:/Harmony/hng-mcp.exe'
-args = ['--config', 'C:/Harmony/hng-mcp.json']
+command = "hng-mcp"
+args = ["--config", "/path/to/hng-mcp.json", "--enable-controls", "--audit-log", "hng-mcp-audit.jsonl"]
 ```
 
-Restart the client after a change. Closing the client ends the server.
-
-### Streamable HTTP
-
-On the same computer as the clients:
-
+### Streamable HTTP (local or LAN)
 ```sh
-hng-mcp --config hng-mcp.json --http            # http://127.0.0.1:8790/mcp
-hng-mcp --config hng-mcp.json --http 127.0.0.1:9000
+HNG_MCP_HTTP_TOKEN="$(openssl rand -hex 32)" \
+  hng-mcp --config hng-mcp.json --enable-controls --audit-log hng-mcp-audit.jsonl \
+          --http 192.168.1.10:8790 --allow-lan
 ```
+Connect clients to `http://192.168.1.10:8790/mcp` with `Authorization: Bearer $HNG_MCP_HTTP_TOKEN`.
 
-For clients on other computers, listen on this computer's LAN address. This needs `--allow-lan` and a bearer token of at least 32 characters in `HNG_MCP_HTTP_TOKEN`:
+## Security model
 
-```sh
-export HNG_MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
-hng-mcp --config hng-mcp.json --http 192.168.1.20:8790 --allow-lan
-```
-
-Clients then use `http://192.168.1.20:8790/mcp` with the header `Authorization: Bearer <token>`. If they reach the computer by a name, add it with `--allowed-host htpc.local`. Listening on every interface (`0.0.0.0`) needs at least one `--allowed-host`. Addresses outside the private and link-local ranges are refused: do not expose the server to the Internet.
-
-What the HTTP side checks on every request:
-
-- the bearer token, when one is set (always off loopback; on loopback when `HNG_MCP_HTTP_TOKEN` is set);
-- the `Host` header, against DNS rebinding: loopback names, the listening address and each `--allowed-host`;
-- the `Origin` header: a request that carries one is refused unless it is listed with `--allowed-origin` (for example `--allowed-origin http://homeassistant.local:8123`). Clients outside a browser send none.
-
-The policy, the grants and `--enable-controls` apply to HTTP sessions exactly as to stdio. An idle session ends after 30 minutes; the client opens a new one. `Ctrl+C` or `SIGTERM` stops the server and ends every session.
-
-## Tools
-
-| Question | Tool |
-| --- | --- |
-| Which Hubs and permissions are configured? | `harmony_hubs` (no network) |
-| Do my Hubs advertise themselves on this network? | `harmony_discover` (mDNS, enrolled Hubs only) |
-| What version is running, what is active, is an update running? | `harmony_status` |
-| Which activities are there, and which may be started? | `harmony_activities` |
-| Which devices are configured? | `harmony_devices` (names, types, command counts; no codes or credentials) |
-| Which plugins are installed and running? | `harmony_plugins` (admin token when authentication is on) |
-| Which remotes are paired, in sync and charged? | `harmony_remotes` (no radio or Bluetooth addresses; admin token when authentication is on; a battery that was never reported is `null`) |
-
-Every Hub tool takes the alias in `hub`, never an address or URL. Names read from the Hub are user data, cut to 96 characters without control characters; agents should treat them as data, not instructions.
-
-## Activity controls
-
-Controls are absent by default. The owner must **both** start the server with `--enable-controls` and grant permissions in the Hub's entry:
-
-```json
-"activities": ["12", "19"],
-"power_off": true
-```
-
-`harmony_start_activity` is then listed and starts only those activity ids; `harmony_power_off` ends whatever activity runs on that Hub. Check activity ids with `harmony_activities` first, and review the grants after editing activities. Remove the flag and restart the server to turn every control off.
-
-Before a command the server reads the Hub again: it sends nothing while an activity change, a queued change, a device power request or a firmware update is running, or when the activity is already the requested one. One command per Hub runs at a time; a second one is refused, not queued. A command is sent once and never retried. Keep the client's approval prompts on for these tools: the server enforces the grants but cannot tell who asked.
-
-## Errors and reconnects
-
-A failed tool call returns `isError: true` with a structured error:
-
-```json
-{"error": {"code": "hub_unreachable", "message": "...", "retryable": true}}
-```
-
-| Code | Meaning |
-| --- | --- |
-| `unknown_hub` | The alias is not in the config. |
-| `not_approved` | The owner did not grant this control. |
-| `hub_unreachable`, `hub_timeout` | No connection, or no answer in time. Retryable. |
-| `auth_required`, `forbidden`, `token_missing` | Authentication is on and the token is missing, refused, or lacks the role. The owner fixes this locally. |
-| `identity_mismatch`, `identity_unconfirmed` | The address does not belong to the configured Hub, or mDNS did not confirm it. Nothing or no token was sent. |
-| `busy` | An activity change or update is running. Retryable. |
-| `outcome_uncertain` | A command may or may not have run. Read `harmony_status` before anything else. |
-| `not_found`, `invalid_response`, `hub_error` | The Hub's firmware lacks the route, answered something unexpected, or reported an error (`detail.status`). A `hub_error` is retryable for a read, not for a command. |
-| `overloaded`, `interrupted`, `discovery_unavailable` | Local limits or a stopped worker; mDNS could not start here. |
-
-Reads are tried up to three times when a connection drops or times out (the Hub closes every API connection after its answer and restarts its services after an update). When a Hub cannot be reached or reports another identity, the server browses mDNS once: if the configured unit advertises itself at another address, the error says so in `detail.advertised_addresses`. The server never follows a new address by itself; the owner updates the config. At most three Hub requests run at once across all clients, since the Hub has eight request workers shared with its apps.
-
-## Security notes
-
-The Hub's API and mDNS are unencrypted. The unit id and mDNS checks guard against a mistaken identity on a trusted home network; they cannot authenticate a hostile device on the LAN. Use HTTPS in front of `--http` (a reverse proxy) if clients connect over a network you do not trust, and pass the proxy's host with `--allowed-host`.
+- **Enrolled Hubs only:** Private IPv4 addresses only, `blocked_addresses` support, no arbitrary URLs/hosts/IPs from tool calls, `unit_id` verified on every Hub call.
+- **mDNS identity check:** Before sending any `HNG_MCP_TOKEN_*` bearer token, `hng-mcp` verifies the Hub's mDNS record matches the configured IP and `unit_id` (configurable with `confirm_by_mdns: false` only for multicast-blocked VLANs with DHCP reservations).
+- **Field-by-field sanitization:** Tokens, passwords, Wi-Fi SSIDs/PSKs, MAC/RF/BT addresses, HTTP auth credentials, raw IR/Pronto/BT hex codes, and pairing codes are never returned. Log lines are redacted for `Bearer`, `Authorization:`, `password=`, `token=`, `psk=`, and `secret=`.
+- **Strict deny-by-default:** Tier 2 tools are hidden unless `--enable-controls` and matching per-Hub grants are present.
+- **Bounded concurrency:** At most 3 Hub requests in flight server-wide; conflicting mutating calls for the same Hub return `busy` immediately instead of queuing.

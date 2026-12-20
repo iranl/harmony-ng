@@ -168,7 +168,7 @@ fn http_requires_the_token_and_checks_host_and_origin() {
     assert_eq!(list.status, 200, "{}", list.body);
     assert_eq!(
         list.message()["result"]["tools"].as_array().unwrap().len(),
-        7
+        18
     );
     let call = post(
         port,

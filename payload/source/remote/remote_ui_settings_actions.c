@@ -193,6 +193,10 @@ void execute_settings_action(int idx) {
                 pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
+            case 9:
+                g_row_size = (g_row_size + 1) % ROW_SIZE_COUNT;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
@@ -254,6 +258,7 @@ void execute_settings_action(int idx) {
                     g_home_layout = HOME_LAYOUT_LIST;
                     g_selected_activity = 0;
                     home_select_running();
+                    show_notice(tr(STR_NOTICE_PHYSICAL_NAV_KEYS), 3000);
                 }
                 save_settings_conf();
                 break;
