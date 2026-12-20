@@ -153,6 +153,14 @@ int main(void) {
     }
     CHECK(check_text(dev, "[{\"name\":\"TV\"}]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
           strcmp(err, "inputs[0] \"TV\": command must name a command of the device") == 0, "an entry without a command");
+    {
+        cJSON *pdev = cJSON_Duplicate(dev, 1);
+        cJSON_AddItemToObject(pdev, "inputSwitching", cJSON_Parse("{\"mode\":\"cycle\",\"next\":\"InputTv\"}"));
+        CHECK(check_text(pdev, "[{\"name\":\"TV\"}]", canon, sizeof(canon), err, sizeof(err)) == 0 &&
+              strcmp(canon, "[{\"name\":\"TV\"}]") == 0,
+              "an entry without a command is accepted when inputSwitching is set");
+        cJSON_Delete(pdev);
+    }
     CHECK(check_text(dev, "[\"TV\"]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
           strcmp(err, "inputs[0]: must be an object with name and command") == 0, "an entry that is not an object");
     CHECK(check_text(dev, "{\"name\":\"TV\"}", canon, sizeof(canon), err, sizeof(err)) != 0 &&

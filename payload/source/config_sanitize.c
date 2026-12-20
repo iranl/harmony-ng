@@ -23,6 +23,58 @@
 #include <unistd.h>
 #include <stdint.h>
 
+static int input_text(const char *s) {
+    if (!s || !*s || strlen(s) >= 64 || *s == ' ' || s[strlen(s)-1] == ' ') return 0;
+    for (; *s; s++) if ((unsigned char)*s < 32 || *s == 127 || *s == '<' || *s == '>') return 0;
+    return 1;
+}
+
+int input_index(const cJSON *inputs, const char *name) {
+    const cJSON *v;
+    int i = 0;
+    if (!name || !cJSON_IsArray(inputs)) return -1;
+    cJSON_ArrayForEach(v, inputs) {
+        const char *n = cJSON_IsString(v) ? v->valuestring : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(v, "name"));
+        if (n && !strcmp(n, name)) return i;
+        i++;
+    }
+    return -1;
+}
+
+int input_profile_valid(const cJSON *p) {
+    const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "mode"));
+    const cJSON *v;
+    if (!cJSON_IsObject(p) || !mode) return 0;
+    int cycle = !strcmp(mode, "cycle");
+    if (!cycle && strcmp(mode, "fixed") && strcmp(mode, "current")) return 0;
+    if (!cJSON_HasObjectItem(p, "next")) return 0;
+    if (!cycle && !cJSON_HasObjectItem(p, "open")) return 0;
+    cJSON_ArrayForEach(v, p) {
+        const char *k = v->string;
+        if (!k || cJSON_GetObjectItemCaseSensitive(p, k) != v) return 0;
+        if (!strcmp(k, "mode")) continue;
+        if (!strcmp(k, "menuDelayMs") || !strcmp(k, "stepDelayMs")) {
+            if (!cJSON_IsNumber(v) || v->valueint != v->valuedouble || v->valueint < 100 || v->valueint > 5000) return 0;
+        } else if (!strcmp(k, "next") || (!cycle && (!strcmp(k, "open") || !strcmp(k, "confirm"))) ||
+                   (!strcmp(mode, "current") && !strcmp(k, "previous"))) {
+            if (!input_text(cJSON_GetStringValue(v))) return 0;
+        } else return 0;
+    }
+    return 1;
+}
+
+int input_targets_valid(const cJSON *targets) {
+    if (!cJSON_IsObject(targets)) return 0;
+    int count = 0;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, targets) {
+        if (++count > MAX_INPUT_TARGETS || !input_text(item->string) || strlen(item->string) >= 32 ||
+            !input_text(cJSON_GetStringValue(item)) || cJSON_GetObjectItemCaseSensitive(targets, item->string) != item)
+            return 0;
+    }
+    return 1;
+}
+
 /* Names end up in HTML (both web UIs, Home Assistant cards, other clients): keep '<', '>'
  * and control characters out of them, so a name can never become markup. Every other
  * character is kept. A name longer than out holds is cut on a UTF-8 character. Returns out. */
@@ -355,8 +407,16 @@ static const char *input_entry_check(const cJSON *e, const cJSON *dev, const cJS
         const char *on = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "name"));
         if (on && strcasecmp(on, name) == 0) return "the name is used twice (case ignored)";
     }
-    const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "command"));
-    if (!cmd || !cmd[0]) return "command must name a command of the device";
+    const cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(e, "command");
+    int has_profile = input_profile_valid(cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching"));
+    if (!jcmd || cJSON_IsNull(jcmd) || (cJSON_IsString(jcmd) && !jcmd->valuestring[0])) {
+        if (!has_profile) return "command must name a command of the device";
+        *name_out = name;
+        *cmd_out = NULL;
+        return NULL;
+    }
+    const char *cmd = cJSON_GetStringValue(jcmd);
+    if (!cmd) return "command must be a command name or null";
     const cJSON *c = device_command_matching(dev, cmd);
     if (!c) {
         char cut[64];
@@ -373,7 +433,7 @@ static cJSON *input_entry(const char *name, const char *cmd) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return NULL;
     cJSON_AddStringToObject(o, "name", name);
-    cJSON_AddStringToObject(o, "command", cmd);
+    if (cmd && cmd[0]) cJSON_AddStringToObject(o, "command", cmd);
     return o;
 }
 
@@ -438,6 +498,7 @@ static cJSON *device_inputs_clean(const cJSON *src, const cJSON *dev, const char
     if (!out) return NULL;
     int i = 0;
     const cJSON *e = NULL;
+    int has_profile = input_profile_valid(cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching"));
     cJSON_ArrayForEach(e, src) {
         char where[96];
         input_entry_where(e, i, where, sizeof(where));
@@ -446,6 +507,16 @@ static cJSON *device_inputs_clean(const cJSON *src, const cJSON *dev, const char
         const char *why = cJSON_GetArraySize(out) >= DEVICE_INPUTS_MAX
                               ? "more than 32 entries"
                               : input_entry_check(e, dev, out, &name, &cmd, msg, sizeof(msg));
+        if (why && why == msg && has_profile) {
+            /* Command was deleted on a device with a menu profile: keep the entry without a command. */
+            const char *en = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
+            if (en && en[0] && strlen(en) <= DEVICE_INPUT_NAME_MAX && utf8_text_ok(en) && en[0] != ' ' && en[strlen(en) - 1] != ' ') {
+                fprintf(stderr, "[!] Config: device %s: %s: %s, kept without command\n", dev_id, where, why);
+                name = en;
+                cmd = NULL;
+                why = NULL;
+            }
+        }
         cJSON *entry = why ? NULL : input_entry(name, cmd);
         if (entry) {
             cJSON_AddItemToArray(out, entry);
@@ -1393,6 +1464,9 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         /* Device state (13.1, 13.3): a known source name is kept as stored, also one the device
          * cannot have (the device state then runs it as assumed and logs why); "assumed" is the
          * default and not written. A stateProbe is kept in its checked form. */
+        const cJSON *profile = cJSON_GetObjectItemCaseSensitive(src_d, "inputSwitching");
+        if (input_profile_valid(profile))
+            cJSON_AddItemToObject(cdev, "inputSwitching", cJSON_Duplicate(profile, 1));
         const cJSON *jss = cJSON_GetObjectItemCaseSensitive(src_d, "stateSource");
         if (cJSON_IsString(jss) && jss->valuestring && jss->valuestring[0]) {
             int ss = state_source_from_name(jss->valuestring);

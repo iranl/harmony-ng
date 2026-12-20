@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include "orchestrator_queue.h"
 #include "config_store.h"
+#include "config_sanitize.h"
+#include "device_state.h"
 #include "step_value.h"
 /* a step's fixed value is copied whole from the stored step (12.4) */
 _Static_assert(sizeof(((struct activity_step *)0)->value) == STEP_VALUE_MAX, "activity_step value size");
@@ -220,6 +222,126 @@ static int shared_device_power_step(const struct ir_inventory *inv, const struct
         return 1;
     }
     return 0;
+}
+
+static const char *input_key(const cJSON *profile, const char *key) {
+    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(profile, key));
+}
+
+/* One contiguous group per device. Resolve every button before opening a menu.
+ * Repeated Next presses must remain separated even when the device has no send delay. */
+static int append_input(const struct ir_device *dev, const char *id, const char *name,
+                        orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
+    unsigned revision = 0;
+    int from = -1;
+    const cJSON *inputs = NULL;
+    const cJSON *p = dev ? config_input_profile(id, &revision, &from, &inputs) : NULL;
+    if (dev && !inputs) return 0; /* No inputs list on this device */
+    int to = input_index(inputs, name);
+    const char *reason = "check device input settings";
+    /* open + at most DEVICE_INPUTS_MAX - 1 moves + confirm */
+    const char *keys[DEVICE_INPUTS_MAX + 2];
+    const int keys_max = (int)(sizeof(keys) / sizeof(keys[0]));
+    int n = 0;
+    if (to < 0) goto unavailable;
+    const cJSON *entry = cJSON_GetArrayItem(inputs, to);
+    const char *direct_cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "command"));
+    const char *open = p ? input_key(p, "open") : NULL;
+    if (direct_cmd && direct_cmd[0]) {
+        keys[n++] = direct_cmd;
+    } else {
+        const char *mode = p ? input_key(p, "mode") : NULL;
+        if (!mode) goto unavailable;
+        /* A reported input from a state source (plugin, Home Assistant) comes before the estimate. */
+        cJSON *ds = device_state_entries(id);
+        if (ds) {
+            const cJSON *item;
+            cJSON_ArrayForEach(item, ds) {
+                const char *rep = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "input"));
+                int ri = rep && *rep ? input_index(inputs, rep) : -1;
+                if (ri >= 0) { from = ri; break; }
+            }
+            cJSON_Delete(ds);
+        }
+        int fixed = !strcmp(mode, "fixed");
+        if (fixed) from = 0;
+        if (from < 0) {
+            reason = "sync the current input";
+            goto unavailable;
+        }
+        if (!fixed && from == to) return 0;
+        if (open) keys[n++] = open;
+        int size = cJSON_GetArraySize(inputs);
+        /* A hand-edited or restored ir_devices.json can skip the sanitizer's limit */
+        if (size <= 0 || size > DEVICE_INPUTS_MAX || from >= size) goto unavailable;
+        int moves = (to - from + size) % size;
+        const char *direction = input_key(p, "next");
+        const char *back = input_key(p, "previous");
+        if (back && size - moves < moves) {
+            direction = back;
+            moves = size - moves;
+        }
+        const char *confirm = input_key(p, "confirm");
+        if (n + moves + (confirm ? 1 : 0) > keys_max) goto unavailable;
+        while (moves-- > 0) keys[n++] = direction;
+        if (confirm) keys[n++] = confirm;
+    }
+    if (*count + n > max) return -1;
+    const cJSON *menu = p ? cJSON_GetObjectItemCaseSensitive(p, "menuDelayMs") : NULL;
+    const cJSON *step = p ? cJSON_GetObjectItemCaseSensitive(p, "stepDelayMs") : NULL;
+    for (int i = 0; i < n; i++) {
+        int matches = 0;
+        for (int j = 0; j < dev->command_count; j++)
+            if (!strcasecmp(dev->commands[j].name, keys[i])) matches++;
+        if (matches != 1 || !strcasecmp(keys[i], "PowerToggle") || !strcasecmp(keys[i], "Power") ||
+            !strcasecmp(keys[i], "PowerOn") || !strcasecmp(keys[i], "PowerOff")) {
+            reason = "check the input command";
+            goto unavailable;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        orch_step_t *s = &steps[(*count)++];
+        memset(s, 0, sizeof(*s));
+        s->type = STEP_ACT_DEVICE_CMD;
+        snprintf(s->device_id, sizeof(s->device_id), "%s", id);
+        snprintf(s->command_name, sizeof(s->command_name), "%s", keys[i]);
+        snprintf(s->description, sizeof(s->description), "Input %.32s on %.32s: %.48s", name, dev->name, keys[i]);
+        s->delay_ms = (!direct_cmd && !i && open) ? (menu ? menu->valueint : 600) : (step ? step->valueint : 250);
+        s->input_revision = revision;
+        if (i == n-1) s->input_end = to+1;
+        *elapsed += s->delay_ms;
+    }
+    return 0;
+
+unavailable:
+    if (*count >= max) return -1;
+    orch_step_t *s = &steps[(*count)++];
+    memset(s, 0, sizeof(*s));
+    s->type = STEP_ACT_INPUT_UNAVAILABLE;
+    snprintf(s->device_id, sizeof(s->device_id), "%s", id);
+    snprintf(s->description, sizeof(s->description), "Input %.32s on %.32s: %s", name, dev ? dev->name : id, reason);
+    s->delay_ms = 50;
+    *elapsed += s->delay_ms;
+    return 0;
+}
+
+static int append_inputs(const struct activity_item *act, const struct ir_inventory *ir,
+                         orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
+    if (!act || !act->input_count) return 0;
+    int rc = 0;
+    config_store_lock();
+    for (int i = 0; i < act->input_count && !rc; i++) {
+        const char *id = act->input_targets[i].id;
+        int j = 0;
+        while (j < act->device_count && strcmp(act->device_ids[j], id)) j++;
+        if (j == act->device_count) continue;
+        const struct ir_device *dev = NULL;
+        for (j = 0; j < ir->device_count; j++)
+            if (!strcmp(ir->devices[j].id, id)) { dev = &ir->devices[j]; break; }
+        rc = append_input(dev, id, act->input_targets[i].name, steps, max, count, elapsed);
+    }
+    config_store_unlock();
+    return rc;
 }
 
 static orch_warm_t s_warm[ORCH_WARM_MAX];
@@ -628,7 +750,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     }
 
     /* 4. Start sequence of entering activity */
-    if (entering_act && entering_act->start_count > 0) {
+    if (entering_act && (entering_act->start_count > 0 || (entering_devs && entering_devs->input_count))) {
         int sw4_idx = -1;
         for (int k = 0; k < entering_act->start_count; k++) {
             if (strcasecmp(entering_act->start_steps[k].type, "Switched") == 0 ||
@@ -652,6 +774,13 @@ int orch_build_steps(const char *current_id, const char *target_id,
             append_bt_disconnect(main_steps, &main_count, max_main, deferred_bt[d], &t_sim);
         }
 
+        /* Explicit power commands in a start sequence must run before its input selection. */
+        if (append_inputs(entering_devs, ir_inv, main_steps, max_main, &main_count, &t_sim)) {
+            if (has_ir) free_ir_inventory(ir_inv);
+            free(act_inv);
+            free(ir_inv);
+            return -1;
+        }
         t_sw4 = t_sim;
         if (main_count < max_with_marker) {
             memset(&main_steps[main_count], 0, sizeof(orch_step_t));

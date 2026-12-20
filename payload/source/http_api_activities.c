@@ -662,6 +662,13 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
     /* Route: POST /api/activity-save */
     if (strcmp(clean_path, "/api/activity-save") == 0 && strcmp(method, "POST") == 0) {
         cJSON *params = parse_request_params(body);
+        const cJSON *targets = cJSON_GetObjectItemCaseSensitive(params, "inputTargets");
+        if (targets && !input_targets_valid(targets)) {
+            cJSON_Delete(params);
+            send_json_error(client_fd, 400, "inputTargets must map up to eight device IDs to input names");
+            close(client_fd);
+            return 1;
+        }
         int success = 0;
         int save_failed = 0; /* valid request, activities.json could not be written: 500, not 400 */
         if (params) {
@@ -888,6 +895,19 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                         cJSON_AddItemToArray(acts, matched);
                     }
 
+                    /* Partial edits from older clients keep targets for participating devices. */
+                    if (targets) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(matched, "inputTargets");
+                        if (targets->child) cJSON_AddItemToObject(matched, "inputTargets", cJSON_Duplicate(targets, 1));
+                    }
+                    cJSON *map = cJSON_GetObjectItemCaseSensitive(matched, "inputTargets");
+                    for (cJSON *t = map ? map->child : NULL, *next; t; t = next) {
+                        next = t->next;
+                        const cJSON *id;
+                        cJSON_ArrayForEach(id, dev_ids_arr)
+                            if (cJSON_IsString(id) && t->string && !strcmp(id->valuestring, t->string)) break;
+                        if (!id) cJSON_Delete(cJSON_DetachItemViaPointer(map, t));
+                    }
                     if ((save_failed = config_store_save_activities(root)) == 0) {
                         success = 1;
                     } else {

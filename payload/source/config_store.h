@@ -11,6 +11,7 @@
 #define MAX_IR_COMMANDS 512
 #define MAX_ACTIVITIES 24
 #define MAX_ACTIVITY_STEPS 64
+#define MAX_INPUT_TARGETS 8
 
 #define BT_TEXT_FIFO "/tmp/bthid_input"
 
@@ -93,6 +94,8 @@ struct activity_item {
     int order;
     char device_ids[MAX_IR_DEVICES][32];
     int device_count;
+    struct { char id[32], name[64]; } input_targets[MAX_INPUT_TARGETS];
+    int input_count;
     struct activity_step start_steps[MAX_ACTIVITY_STEPS];
     int start_count;
     struct activity_step stop_steps[MAX_ACTIVITY_STEPS];
@@ -134,6 +137,12 @@ int load_ir_inventory(struct ir_inventory *inv);
 void free_ir_inventory(struct ir_inventory *inv);
 
 int load_activity_inventory(struct activity_inventory *inv);
+
+/* Volatile source positions, zero-based. Caller holds the config lock for a plan
+ * or correction. A changed profile invalidates even a previously queued plan. */
+const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out);
+int config_input_position(const char *id, unsigned revision, int position);
+int config_sync_input(const char *id, const char *set, char current[64]);
 
 int run_bt_saved_script(const char *type, const char *bdaddr, const char *script,
                         int gap_ms, char *out, size_t outlen);

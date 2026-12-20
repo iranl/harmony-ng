@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -132,6 +132,7 @@ use it to decide whether an install or update fits.
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `input_switching` (an activity picks a device's input from its menu, 4.6a),
     `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
     `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
     `bt_ack` (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1,
@@ -1280,15 +1281,18 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   from the last step. A timed hold (`hold_secs`) still streams. `true`, `1` or `"true"` sets it;
   `false` or any other value removes it; left out, the stored value is kept. Stored only when on.
 - `inputs` (every kind of device; design section 5 of `docs/ACTIVITY_FSM_DESIGN.md`): the
-  device's inputs, a name and the command that selects it, as
-  `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
+  device's inputs in menu order, each a `name` and an optional `command` that selects it directly,
+  as `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV"}]`, or that
   list as JSON text (a form post, as the legacy web UI sends it). At most 32 entries. A `name` is 1
   to 63 bytes of UTF-8 text without control characters (U+0000 to U+001F, U+007F to U+009F; `<`
   and `>` are allowed, unlike in device and command names: they are text, and every client that
   shows a name escapes them), does not start or end with a space, and is unique
-  without case (ASCII letters, as command names). A `command` names a command of the device as the Hub matches command names (without
-  case) and is stored as that command's saved name. The list is checked against the device as it
-  is after the save, so it may name a command the same save adds. The `Connect` and
+  without case (ASCII letters, as command names). When `command` is given, it names a command of
+  the device as the Hub matches command names (without case) and is stored as that command's saved
+  name. An entry without `command` is reached through `inputSwitching` (4.6a); a save that leaves
+  an entry without `command` on a device with no `inputSwitching` profile is refused with `400`,
+  naming the entry. The list is checked against the device as it
+  is after the save, so it may name a command or `inputSwitching` profile the same save adds. The `Connect` and
   `Disconnect` commands the Hub adds to a Bluetooth device after the save do not count: an entry
   naming them is refused on the save that first makes the device a Bluetooth device, and taken on
   a later save. A list that breaks a rule is
@@ -1300,8 +1304,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   keeps its entries: they follow it to its new name. They follow the command's `id`, not its old
   name: a save that swaps two names, or gives the old name to another command, leaves each entry
   on its own command; an entry whose command had no `id`, or whose `id` is gone, keeps its name. A command deleted later (`command-delete`, or
-  a `commands` list without it) takes its entries with it: the Hub leaves them out at that save
-  and logs one line each. The loader does the same with a stored list (a file edited by hand or
+  a `commands` list without it) leaves the entry without a `command` on a device with `inputSwitching`,
+  and removes it on a device without one, logging one line each. The loader does the same with a stored list (a file edited by hand or
   written by older firmware): an entry it cannot store is left out with one log line, the rest of
   the file loads. Firmware older than this field (no capability `device_inputs`) keeps only the
   device fields it knows: after a downgrade the lists are lost the next time it writes the
@@ -2228,6 +2232,64 @@ Saves activity configuration with start and stop sequence steps.
   (flash full); the stored activities are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to
   1,000,000 bytes or more (3.6); the stored activities are kept.
+
+### 4.6a Activity inputs
+
+For a device whose input is picked from its `inputs` list (3.2), either by an entry's own
+`command` or by walking an on-screen menu / cycling with `inputSwitching`. Check for
+`input_switching` in the Hub capabilities.
+`POST /api/device-save` stores the device's `inputs` (3.2) and optional `inputSwitching` menu
+profile, and `POST /api/activity-save` stores `inputTargets`, mapping participating device IDs to
+entry names in `inputs`. No web UI edits them yet.
+Remove any start steps that also switch that input. The Hub runs the selection after the
+foreground start steps and before the Switched marker. Allow time for the TV
+to wake in the power settings or, for an explicit PowerOn step, in the start sequence.
+
+The order of `inputs` (3.2) is the menu order. Include every selectable entry, even sources no
+activity uses, and skip hidden entries. An entry with a `command` is selected by sending that
+command once (and keeps its place in the menu order). An entry without a `command` is reached
+through `inputSwitching`:
+
+```json
+{
+  "id": "tv",
+  "inputs": [{"name": "TV"}, {"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "HDMI 2"}, {"name": "HDMI 3"}],
+  "inputSwitching": {
+    "mode": "current",
+    "open": "Source", "next": "DirectionDown", "previous": "DirectionUp",
+    "confirm": "Select", "menuDelayMs": 600, "stepDelayMs": 250
+  }
+}
+```
+
+| Mode | Selection |
+| --- | --- |
+| `fixed` | Open the menu at the first item, press `next` as needed and optionally `confirm`. |
+| `current` | Open on the current input. Wrap with `next`, or use the optional `previous` when shorter. Optionally `confirm`. |
+| `cycle` | Each press of `next` advances one input, including the first press. No menu or confirmation command. |
+
+The example shows the default delays. Each accepts 100 to 5000 ms. Omit `inputSwitching` on
+other edits to preserve it. Send `null` to disable it (entries without a `command` must then be
+removed or given a `command`). On a normal `POST /api/activity-save`, include e.g.
+`"inputTargets": {"tv":"HDMI 2","receiver":"Game"}`. Up to eight targets are supported.
+Omitting the map preserves targets for retained devices. An empty object clears them.
+
+For `current` and `cycle`, if the device has a state source (section 13) that reports its current
+`input`, the Hub starts the walk from that reported input. Otherwise it uses its RAM estimate,
+so tell the Hub which input the TV shows before the first use when no state source reports it.
+The admin call `POST /api/input-position` takes
+`{"deviceId":"tv","input":"HDMI 1"}` and returns `{"ok":true,"input":"HDMI 1"}`.
+Omit `input` to read the estimate or send an empty string to forget it. A correction
+during a transition returns 409. Unknown devices or unlisted inputs return 400.
+
+The estimate lives in RAM and assumes the TV retains its source through standby.
+Only a completed command group advances it. A preview or simulated send never does.
+Use sync after a Hub restart, a change to the menu, a missed IR press, or a source
+change outside this feature (including CEC). The Hub cannot see the actual IR result.
+If the starting position is unknown, the Hub reports a failed step and continues the
+activity without guessing. A dry run shows the reason in `notSent`. After syncing,
+use activity Help to retry or switch activities. Check every pair of sources and a
+cold start before relying on a profile.
 
 ### 4.7 Delete Activity
 #### `POST /api/activity-delete`
@@ -4864,7 +4926,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},

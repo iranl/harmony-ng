@@ -21,6 +21,7 @@
 #include "plugin_ipc.h"
 #include "net_device.h"
 #include "device_state.h"
+#include "orchestrator.h"
 #include "net_action.h"
 #include "cJSON.h"
 #include "bt_common.h"
@@ -1046,6 +1047,28 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         cJSON_Delete(req_j);
         send_cjson_resp(client_fd, code, ans);
         cJSON_Delete(ans);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Read or correct an estimate without sending a button or rewriting flash. */
+    if (!strcmp(clean_path, "/api/input-position") && !strcmp(method, "POST")) {
+        cJSON *req = body ? cJSON_Parse(body) : NULL;
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "deviceId"));
+        const cJSON *value = cJSON_GetObjectItemCaseSensitive(req, "input");
+        char current[64];
+        int code = id && (!value || cJSON_IsString(value))
+                   ? orch_input_position(id, cJSON_GetStringValue(value), current) : 400;
+        cJSON_Delete(req);
+        if (code == 200) {
+            cJSON *answer = cJSON_CreateObject();
+            cJSON_AddTrueToObject(answer, "ok");
+            cJSON_AddStringToObject(answer, "input", current);
+            send_cjson_resp(client_fd, 200, answer);
+            cJSON_Delete(answer);
+        } else {
+            send_json_error(client_fd, code, code == 409 ? "Wait for the activity to finish" : "Unknown device or input");
+        }
         close(client_fd);
         return 1;
     }
@@ -2473,11 +2496,20 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
 
+                /* inputSwitching must be updated before inputs so entries without a command can validate against it */
+                const cJSON *profile = cJSON_GetObjectItemCaseSensitive(p, "inputSwitching");
+                if (profile && !cJSON_IsNull(profile) && !input_profile_valid(profile)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "Invalid inputSwitching mode, commands or delays");
+                } else if (profile && !bad_msg[0]) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "inputSwitching");
+                    if (!cJSON_IsNull(profile))
+                        cJSON_AddItemToObject(found_dev, "inputSwitching", cJSON_Duplicate(profile, 1));
+                }
                 /* Inputs (3.2, design 5): a list in this save replaces the stored one, checked against
                  * the commands the device has after this save (400 naming the entry); null, "" or []
                  * removes it; left out, the stored list is kept and an entry follows its command
-                 * when this save renamed it (by command id). An entry whose command this save
-                 * removed is left out by the sanitizer, with a log line. */
+                 * when this save renamed it (by command id). An entry without a command requires
+                 * inputSwitching on the device. */
                 cJSON *in_list = NULL;
                 int in_given = save_inputs_param(p, &in_list);
                 if (!in_given && j_cmds) device_inputs_follow_renames(found_dev, stored_cmds);
@@ -2490,6 +2522,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "inputs");
                         if (canon && cJSON_GetArraySize(canon) > 0) cJSON_AddItemToObject(found_dev, "inputs", canon);
                         else cJSON_Delete(canon);
+                    }
+                } else if (!in_given && profile && cJSON_IsNull(profile) && !bad_msg[0]) {
+                    const cJSON *cur_in = cJSON_GetObjectItemCaseSensitive(found_dev, "inputs");
+                    if (cur_in) {
+                        cJSON *canon = NULL;
+                        device_inputs_check(cur_in, found_dev, &canon, bad_msg, sizeof(bad_msg));
+                        cJSON_Delete(canon);
                     }
                 }
                 cJSON_Delete(in_list);
