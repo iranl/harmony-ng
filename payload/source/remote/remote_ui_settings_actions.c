@@ -196,6 +196,10 @@ void execute_settings_action(int idx) {
                 g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
                 g_selected_sub_item = 0;
                 break;
+            case SETTINGS_DISPLAY_SNAP_ROWS:  /* applies to Original's footer grid from the next scroll */
+                g_snap_rows = !g_snap_rows;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
@@ -238,6 +242,13 @@ void execute_settings_action(int idx) {
             case SETTINGS_NIGHT_END:
                 g_night_end_hour = (g_night_end_hour + 1) % 24;
                 fb_set_blank(!g_screen_on);
+                break;
+            case SETTINGS_ICON_PRIORITY:
+                pthread_mutex_lock(&g_render_mutex);
+                g_prefer_theme_icons = !g_prefer_theme_icons;
+                if (g_has_hub_config) build_activity_list();
+                else load_activities();
+                pthread_mutex_unlock(&g_render_mutex);
                 break;
             default: return;
         }

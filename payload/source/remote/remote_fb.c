@@ -547,7 +547,7 @@ static void resize_row(unsigned char *out, const unsigned char *src, int w, int 
 /* Scales an RGBA image to tw x th, recoloured when recolor is set. Shrinking averages the
    source pixels under each target pixel, weighted by alpha: picking one of them drops whole
    lines of thin line art. */
-static unsigned char *scale_rgba(const unsigned char *src, int w, int h, int tw, int th, bool recolor) {
+static unsigned char *scale_rgba(const unsigned char *src, int stride, int w, int h, int tw, int th, bool recolor) {
     unsigned char *out = malloc((size_t)tw * th * 4);
     if (!out) return NULL;
     if (tw <= FB_WIDTH && th <= FB_HEIGHT && w <= 2*tw && h <= 2*th) {
@@ -572,7 +572,7 @@ static unsigned char *scale_rgba(const unsigned char *src, int w, int h, int tw,
             uint32_t n = 0;
             for (int yy = sy; yy < sy_end; yy++) {
                 for (int xx = sx; xx < sx_end; xx++, n++) {
-                    const unsigned char *pixel = &src[(yy * w + xx) * 4];
+                    const unsigned char *pixel = &src[(yy * stride + xx) * 4];
                     uint32_t pa = pixel[3];
                     if (pa == 0) continue;
                     uint32_t pr = pixel[0], pg = pixel[1], pb = pixel[2];
@@ -634,8 +634,8 @@ static void icon_light(int x, int y, int w, int h, uint16_t tint, icon_style_t s
 
 /* Composites an RGBA image at its own size */
 static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, int h,
-                      bool recolor, icon_style_t style) {
-    if (style != ICON_PLAIN && g_theme.icon_light && !g_has_wallpaper)
+                      bool recolor, icon_style_t style, bool silhouette) {
+    if (!silhouette && style != ICON_PLAIN && g_theme.icon_light && !g_has_wallpaper)
         icon_light(dst_x, dst_y, w, h, icon_tint(data, w, h), style);
     for (int y = 0; y < h; y++) {
         int py = dst_y + y;
@@ -647,7 +647,8 @@ static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, in
             uint32_t a = pixel[3];
             if (a == 0) continue;
             uint32_t r = pixel[0], g = pixel[1], b = pixel[2];
-            if (recolor) recolor_pixel(&r, &g, &b, a);
+            if (silhouette) r = g = b = 24;
+            else if (recolor) recolor_pixel(&r, &g, &b, a);
 
             if (a == 255) {
                 g_backbuffer[py * FB_WIDTH + px] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
@@ -669,11 +670,24 @@ static void blit_rgba(int dst_x, int dst_y, const unsigned char *data, int w, in
 
 typedef struct {
     uint8_t *pixels;
+    int w, h;
     bool recolor;
     bool owned;
 } icon_image_t;
 
-static bool fetch_icon(icon_image_t *image, int target_w, int target_h, const char *filepath) {
+static void paint_png(int x, int y, const unsigned char *data, int w, int h,
+                      bool recolor, icon_style_t style, bool outline) {
+    if (outline) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx || dy) blit_rgba(x + dx, y + dy, data, w, h, false, ICON_PLAIN, true);
+            }
+        }
+    }
+    blit_rgba(x, y, data, w, h, recolor, style, false);
+}
+
+static bool fetch_icon_fit(icon_image_t *image, int target_w, int target_h, const char *filepath, bool fit_logo) {
     if (!filepath || !filepath[0] || target_w <= 0 || target_h <= 0 ||
         target_w > FB_WIDTH || target_h > FB_HEIGHT) return false;
     char themed[160];
@@ -684,14 +698,14 @@ static bool fetch_icon(icon_image_t *image, int target_w, int target_h, const ch
     char scaled_key[160];
     /* A recoloured copy depends on the theme's line art colour */
     if (recolor) {
-        snprintf(scaled_key, sizeof(scaled_key), "%s@%dx%d#%02x%02x%02x", filepath, target_w, target_h,
-                 g_theme.line_art[0], g_theme.line_art[1], g_theme.line_art[2]);
+        snprintf(scaled_key, sizeof(scaled_key), "%s@%dx%d#%02x%02x%02x%s", filepath, target_w, target_h,
+                 g_theme.line_art[0], g_theme.line_art[1], g_theme.line_art[2], fit_logo ? ":fit" : "");
     } else {
-        snprintf(scaled_key, sizeof(scaled_key), "%s@%dx%d", filepath, target_w, target_h);
+        snprintf(scaled_key, sizeof(scaled_key), "%s@%dx%d%s", filepath, target_w, target_h, fit_logo ? ":fit" : "");
     }
     cached_png_t *c = png_cache_find(scaled_key);
     if (c) {
-        *image = (icon_image_t){ c->rgba, false, false };
+        *image = (icon_image_t){ c->rgba, c->w, c->h, false, false };
         return true;
     }
 
@@ -712,22 +726,56 @@ static bool fetch_icon(icon_image_t *image, int target_w, int target_h, const ch
         data_cached = png_cache_add(filepath, w, h, data);
     }
 
+    if (fit_logo) {
+        int left = w, top = h, right = -1, bottom = -1;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                if (data[(y * w + x) * 4 + 3] <= 24) continue;
+                if (x < left) left = x;
+                if (x > right) right = x;
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+        }
+        if (right >= left && bottom >= top) {
+            int ink_w = right - left + 1, ink_h = bottom - top + 1;
+            int out_w = target_w, out_h = ink_h * out_w / ink_w;
+            if (out_h > target_h) {
+                out_h = target_h;
+                out_w = ink_w * out_h / ink_h;
+            }
+            if (out_w < 1) out_w = 1;
+            if (out_h < 1) out_h = 1;
+            unsigned char *scaled = scale_rgba(data + (top * w + left) * 4, w, ink_w, ink_h, out_w, out_h, recolor);
+            if (!data_cached) stbi_image_free(data);
+            if (!scaled) return false;
+            g_png_scales++;
+            *image = (icon_image_t){ scaled, out_w, out_h, false, !png_cache_add(scaled_key, out_w, out_h, scaled) };
+            return true;
+        }
+        if (!data_cached) stbi_image_free(data);
+        return false;
+    }
     if (w == target_w && h == target_h) {
-        *image = (icon_image_t){ data, recolor, !data_cached };
+        *image = (icon_image_t){ data, w, h, recolor, !data_cached };
         return true;
     }
-    unsigned char *scaled = scale_rgba(data, w, h, target_w, target_h, recolor);
+    unsigned char *scaled = scale_rgba(data, w, w, h, target_w, target_h, recolor);
     if (!data_cached) stbi_image_free(data);
     if (!scaled) return false;
     g_png_scales++;
-    *image = (icon_image_t){ scaled, false, !png_cache_add(scaled_key, target_w, target_h, scaled) };
+    *image = (icon_image_t){ scaled, target_w, target_h, false, !png_cache_add(scaled_key, target_w, target_h, scaled) };
     return true;
+}
+
+static bool fetch_icon(icon_image_t *image, int target_w, int target_h, const char *filepath) {
+    return fetch_icon_fit(image, target_w, target_h, filepath, false);
 }
 
 static bool blit_icon(int x, int y, int w, int h, const char *path, icon_style_t style) {
     icon_image_t image;
     if (!fetch_icon(&image, w, h, path)) return false;
-    blit_rgba(x, y, image.pixels, w, h, image.recolor, style);
+    blit_rgba(x, y, image.pixels, image.w, image.h, image.recolor, style, false);
     if (image.owned) free(image.pixels);
     return true;
 }
@@ -753,7 +801,7 @@ uint8_t *fb_copy_icon(int size, const char *path) {
 void fb_draw_icon_copy(int cx, int cy, int size, const uint8_t *rgba, int source_size) {
     if (!rgba || size < 1 || size > source_size || source_size > 70) return;
     if (size == source_size) {
-        blit_rgba(cx-size/2, cy-size/2, rgba, size, size, false, ICON_HERO);
+        blit_rgba(cx-size/2, cy-size/2, rgba, size, size, false, ICON_HERO, false);
         return;
     }
     /* One scanline of scratch. Never allocate or add cache entries on a tick. */
@@ -764,7 +812,7 @@ void fb_draw_icon_copy(int cx, int cy, int size, const uint8_t *rgba, int source
     for (int x = 0; x < size; x++) xs[x] = sample_at(x, source_size, size);
     for (int y = 0; y < size; y++) {
         resize_row(row, rgba, source_size, source_size, xs, size, sample_at(y, source_size, size), false);
-        blit_rgba(cx-size/2, cy-size/2+y, row, size, 1, false, ICON_PLAIN);
+        blit_rgba(cx-size/2, cy-size/2+y, row, size, 1, false, ICON_PLAIN, false);
     }
 }
 
@@ -776,6 +824,16 @@ bool fb_activity_icon(int x, int y, int size, const char *path, bool hero) {
     return blit_icon(x, y, size, size, path, hero ? ICON_HERO : ICON_LIST);
 }
 
+bool blit_png_logo(int x, int y, int w, int h, const char *path, bool fit, bool outline) {
+    icon_image_t image;
+    if (!fetch_icon_fit(&image, w, h, path, fit)) return false;
+    int dx = fit ? x + (w - image.w) / 2 : x;
+    int dy = fit ? y + (h - image.h) / 2 : y;
+    paint_png(dx, dy, image.pixels, image.w, image.h, image.recolor, ICON_PLAIN, outline);
+    if (image.owned) free(image.pixels);
+    return true;
+}
+
 /* A cached contrasting version of category line art for the light device page. */
 bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16_t colour) {
     if (!path || !path[0] || tw <= 0 || th <= 0) return false;
@@ -783,14 +841,14 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
     path = theme_stock_path(path, themed, sizeof(themed));
     snprintf(key, sizeof(key), "%s@%dx%d!%04x", path, tw, th, colour);
     cached_png_t *cached = png_cache_find(key);
-    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false, ICON_PLAIN); return true; }
+    if (cached) { blit_rgba(x, y, cached->rgba, cached->w, cached->h, false, ICON_PLAIN, false); return true; }
     int w = 0, h = 0, comp = 0;
     cached_png_t *original = png_cache_find(path);
     unsigned char *raw = original ? original->rgba : stbi_load(remote_fs_path(path, fs_path, sizeof(fs_path)), &w, &h, &comp, 4);
     if (!raw) return false;
     if (original) { w = original->w; h = original->h; }
     else g_png_decodes++;
-    unsigned char *scaled = scale_rgba(raw, w, h, tw, th, false);
+    unsigned char *scaled = scale_rgba(raw, w, w, h, tw, th, false);
     g_png_scales++;
     if (!original && !png_cache_add(path, w, h, raw)) stbi_image_free(raw);
     if (!scaled) return false;
@@ -805,7 +863,7 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
         scaled[n * 4 + 1] = ((colour >> 5) & 63) * 255 / 63;
         scaled[n * 4 + 2] = (colour & 31) * 255 / 31;
     }
-    blit_rgba(x, y, scaled, tw, th, false, ICON_PLAIN);
+    blit_rgba(x, y, scaled, tw, th, false, ICON_PLAIN, false);
     if (!png_cache_add(key, tw, th, scaled)) free(scaled);
     return true;
 }

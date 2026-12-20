@@ -74,8 +74,9 @@ int get_settings_sub_count(void) {
 #define SETTINGS_GROUP_GAP 6
 
 static int settings_group(settings_subview_t page, int i) {
+    if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_THEME_SCHEDULE) return 0;
     if (page == SETTINGS_VIEW_SYSTEM) return i >= SETTINGS_SYSTEM_REBOOT;
-    return page == SETTINGS_VIEW_THEME_SCHEDULE ? i / 2 : i / 3;
+    return i / 3;
 }
 
 static int settings_list_height(settings_subview_t page, int count) {
@@ -507,31 +508,35 @@ static void render_settings_view(settings_subview_t page, int selected) {
             break;
         case SETTINGS_VIEW_THEME_SCHEDULE: {
             const char *labels[] = { tr(STR_THEME_MANUAL), tr(STR_THEME_AUTO),
-                tr(STR_THEME_DAY), tr(STR_THEME_NIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END) };
-            char values[6][32] = {{0}};
-            schedule_label(values[0], g_theme_manual);
+                tr(STR_THEME_DAY), tr(STR_THEME_NIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END),
+                tr(STR_ICON_PRIORITY) };
+            char values[SETTINGS_THEME_COUNT][32] = {{0}};
+            schedule_label(values[SETTINGS_COLOUR], g_theme_manual);
             snprintf(values[1], sizeof(values[1]), "%s", tr(g_theme_auto ? STR_THEME_ON : STR_THEME_OFF));
             schedule_label(values[2], g_theme_day);
             schedule_label(values[3], g_theme_night);
             format_hour(g_night_start_hour, values[4], sizeof(values[4]));
             format_hour(g_night_end_hour, values[5], sizeof(values[5]));
-            static const setting_icon_t icons[6] = {
+            schedule_label(values[SETTINGS_ICON_PRIORITY],
+                           tr(g_prefer_theme_icons ? STR_ICON_THEME : STR_ICON_SYNCED));
+            static const setting_icon_t icons[SETTINGS_THEME_COUNT] = {
                 { "settings/theme", "hue/color" }, { "settings/sync", "footer/settings" },
                 { NULL, "hue/brightness" }, { NULL, "clock_small" },
-                { "settings/lights", "juniperHomeAutomation/lamp_on" }, { "settings/sunrise", "clock_small" }
+                { "settings/lights", "juniperHomeAutomation/lamp_on" }, { "settings/sunrise", "clock_small" },
+                { NULL, "footer/menu" }
             };
             const setting_control_t controls[SETTINGS_THEME_COUNT] = {
                 [SETTINGS_COLOUR] = SUBPAGE, [SETTINGS_AUTO] = toggle(g_theme_auto),
                 [SETTINGS_DAY] = SUBPAGE, [SETTINGS_NIGHT] = SUBPAGE
             };
-            render_settings_items(page, selected, tr(STR_DISPLAY_THEME), 6, labels, values, NULL,
+            render_settings_items(page, selected, tr(STR_DISPLAY_THEME), SETTINGS_THEME_COUNT, labels, values, NULL,
                                   g_theme.glass_controls ? icons : NULL, controls);
             break;
         }
         case SETTINGS_VIEW_DISPLAY: {
             const char *labels[SETTINGS_DISPLAY_COUNT] = {
                 tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT),
-                tr(STR_FONT_SIZE), tr(STR_HOME_LAYOUT), tr(STR_DISPLAY_THEME)
+                tr(STR_FONT_SIZE), tr(STR_HOME_LAYOUT), tr(STR_DISPLAY_THEME), tr(STR_SNAP_ROWS)
             };
             const char *const layouts[HOME_LAYOUT_COUNT] = {
                 tr(STR_DETAIL_THEME), tr(STR_DETAIL_LIST), tr(STR_DETAIL_GRID), tr(STR_DETAIL_CAROUSEL)
@@ -547,10 +552,13 @@ static void render_settings_view(settings_subview_t page, int selected) {
             snprintf(values[SETTINGS_DISPLAY_LAYOUT], sizeof(values[0]), "%s",
                      g_physical_nav_enabled ? tr(STR_DETAIL_LIST) : layouts[g_home_layout]);
             snprintf(values[SETTINGS_DISPLAY_THEME], sizeof(values[0]), "%s", g_theme.label);
+            snprintf(values[SETTINGS_DISPLAY_SNAP_ROWS], sizeof(values[0]), "%s",
+                     g_snap_rows ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             uint16_t cols[SETTINGS_DISPLAY_COUNT] = {
                 RGB_TEAL, RGB_TEAL, g_btn_backlight_mode == 0 ? RGB_TEXT_MUTED :
                     (g_btn_backlight_mode == 1 ? RGB_TEAL : RGB_YELLOW),
-                RGB_TEAL, RGB_TEAL, RGB_TEAL
+                RGB_TEAL, RGB_TEAL, RGB_TEAL,
+                g_snap_rows ? RGB_GREEN : RGB_TEAL
             };
             static const setting_icon_t icons[SETTINGS_DISPLAY_COUNT] = {
                 { NULL, "hue/brightness" },
@@ -559,9 +567,11 @@ static void render_settings_view(settings_subview_t page, int selected) {
                 { "settings/type", "footer/settings" },
                 { NULL, "footer/menu" },
                 { "settings/theme", "hue/color" },
+                { NULL, "footer/menu" },
             };
             const setting_control_t controls[SETTINGS_DISPLAY_COUNT] = {
-                [SETTINGS_DISPLAY_BRIGHTNESS] = BRIGHTNESS, [SETTINGS_DISPLAY_THEME] = SUBPAGE
+                [SETTINGS_DISPLAY_BRIGHTNESS] = BRIGHTNESS, [SETTINGS_DISPLAY_THEME] = SUBPAGE,
+                [SETTINGS_DISPLAY_SNAP_ROWS] = toggle(g_snap_rows)
             };
             render_settings_items(page, selected, tr(STR_CAT_DISPLAY), SETTINGS_DISPLAY_COUNT, labels, values, cols, icons, controls);
             break;

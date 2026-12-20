@@ -5,7 +5,9 @@
 #include "remote/remote_rf.h"
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_theme.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,11 +26,12 @@ static char *settings(void) {
     fclose(f);
     return s;
 }
-static int boxes;
+static int boxes, empty_values;
 void __real_fb_draw_text_aa(int, int, const char *, uint16_t, const font_aa_t *);
 void __wrap_fb_draw_text_aa(int x, int y, const char *s, uint16_t c, const font_aa_t *f) {
     assert(x >= 0 && x + fb_text_width_aa(s, f) <= FB_WIDTH);
     assert(y >= 0 && y + f->height <= FB_HEIGHT);
+    if (!strcmp(s, "[  ]")) empty_values++;
     boxes++;
     __real_fb_draw_text_aa(x, y, s, c, f);
 }
@@ -47,7 +50,7 @@ int main(void) {
     fputs("theme=classic\nlanguage=de\nfont_size=2\n", f);
     fclose(f);
     load_settings_conf();
-    assert(!g_theme_auto);
+    assert(!g_theme_auto && !g_prefer_theme_icons);
     assert(!strcmp(g_theme_manual, "classic"));
     assert(theme_available("light") && theme_available("dark"));
     g_screen_on = true;
@@ -91,6 +94,18 @@ int main(void) {
     assert(!strcmp(g_theme.name, "classic"));
     execute_settings_action(SETTINGS_AUTO);
     assert(g_theme_auto);
+    g_home_layout = HOME_LAYOUT_GRID;
+    execute_settings_action(SETTINGS_ICON_PRIORITY);
+    assert(g_prefer_theme_icons && g_theme_auto && g_home_layout == HOME_LAYOUT_GRID);
+    assert(strstr(settings(), "prefer_theme_icons=1\n"));
+    g_prefer_theme_icons = false;
+    load_settings_conf();
+    assert(g_prefer_theme_icons && g_theme_auto && g_home_layout == HOME_LAYOUT_GRID);
+    theme_schedule_tick(at(2, 0));
+    assert(!strcmp(g_theme.name, "dark") && g_prefer_theme_icons && g_home_layout == HOME_LAYOUT_GRID);
+    execute_settings_action(SETTINGS_ICON_PRIORITY);
+    assert(!g_prefer_theme_icons && strstr(settings(), "prefer_theme_icons=0\n"));
+
     strcpy(saved, settings());
     execute_settings_action(SETTINGS_COLOUR);
     assert(g_settings_subview == SETTINGS_VIEW_THEME_PICKER && g_theme_auto);
@@ -200,6 +215,45 @@ int main(void) {
     load_settings_conf();
     assert(!g_theme_auto && !strcmp(g_theme_day, "light") && g_night_start_hour == 22 &&
            g_night_end_hour == 7);
+
+    /* A theme's large_text views use its own fonts; the other views keep the user's Font Size
+       (they used to fall back to the normal size whenever a theme set large_text) */
+    assert(mkdir("/data/themes/bigtext", 0755) == 0 || errno == EEXIST);
+    f = fopen("/data/themes/bigtext/theme.json", "w");
+    assert(f);
+    fputs("{\"name\":\"Big text\",\"large_text\":[\"activities\"]}", f);
+    fclose(f);
+    theme_load("bigtext");
+    theme_apply_font_size(RF_FONT_LARGE);
+    theme_select_fonts(VIEW_SETTINGS, false);
+    assert(g_theme.font_main != g_theme.font_main_base && g_theme.font_main->height > g_theme.font_main_base->height);
+    theme_select_fonts(VIEW_ACTIVITIES, false);
+    assert(g_theme.font_main == g_theme.font_main_base);   /* no fonts_large: the theme's base font */
+    theme_apply_font_size(RF_FONT_NORMAL);
+    theme_select_fonts(VIEW_SETTINGS, false);
+    assert(g_theme.font_main == g_theme.font_main_base);
+    theme_load("classic");
+
+    /* Display in every language at every Font Size, the Themes row showing a long theme name:
+       every text fits on the screen and the name is never shortened to nothing */
+    snprintf(g_theme.label, sizeof(g_theme.label), "%s", "Colourful Sharp Contrast");
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_DISPLAY;
+    for (int size = RF_FONT_NORMAL; size <= RF_FONT_XLARGE; size++) {
+        theme_apply_font_size(size);
+        for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
+            g_language = (remote_lang_t)lang;
+            for (int sel = 0; sel < get_settings_sub_count(); sel++) {
+                g_selected_sub_item = sel;
+                render_settings_screen();
+            }
+        }
+    }
+    assert(empty_values == 0);
+    g_language = (remote_lang_t)0;
+    theme_apply_font_size(RF_FONT_NORMAL);
+    theme_load("classic");
+
     /* Shared palette assets and per-variant wallpaper preservation. */
     assert(mkdir("/data/themes/orig", 0755) == 0);
     assert(mkdir("/data/themes/orig/icons", 0755) == 0);

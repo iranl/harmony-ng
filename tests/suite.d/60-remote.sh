@@ -54,6 +54,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$SCRIPT_DIR/test_remote_theme_font.c" "${THEME_FONT_SRCS[@]}" -lpthread -lm
 "$BUILD_DIR/test_remote_theme_font"
 
+# Textured activities use synthetic PNGs to check alpha blending, state and icon placement.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_textured_grid" \
+    "$SCRIPT_DIR/test_remote_textured_grid.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+"$BUILD_DIR/test_remote_textured_grid"
+
 # The Vibration setting: a pulse on the capacitive keys and command buttons, none on menus, swipes and hard keys
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_haptic" \
     "$SCRIPT_DIR/test_remote_haptic.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm

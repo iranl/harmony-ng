@@ -61,16 +61,27 @@ typedef struct {
     bool icon_light;          /* subtle light sampled from the activity icon */
     bool glass_controls;      /* flat field, polished keys and status strip */
     theme_layout_t layout;
+    bool textured_grid;
+    bool grid_active_overlay;
+    bool grid_art_outline;
+    bool grid_uppercase;
+    int grid_icon_offset_y;
+    char grid_wide_icons[16][32];
+    struct { char id[32], label[48]; } grid_labels[16];
     /* Navigation geometry stays stable across automatic colour changes. */
     bool footer_navigation;
     bool telephone_keypad;
     bool flat_rows;
+    /* Percent of the header colour Original's footer is drawn with over the wallpaper
+       (theme.json "footer_opacity", 0-100): 100 is solid; below it the wallpaper shows through */
+    uint8_t footer_opacity;
     char wallpaper[96];        /* remote path of the wallpaper; empty: Classic's; "none": pal.bg */
     uint8_t line_art[3];       /* RGB the dark pixels of stock line art are drawn in: near-white on
                                   dark themes, dark on light ones (theme.json "line_art") */
 } theme_t;
 
 extern theme_t g_theme;
+const char *theme_grid_label(const char *activity_id, const char *fallback);
 
 /* Loads THEME_DIR/<name>/theme.json over Classic; Classic for "classic", an empty name, or a
    theme that can't be read. Reload the config and wallpaper afterwards, since icon paths and
@@ -81,6 +92,13 @@ void theme_load(const char *name);
 const font_aa_t *theme_keypad_font(void);
 void theme_apply_font_size(int font_size);
 
+/* Selects theme-supplied scoped fonts before drawing the current view. */
+void theme_select_fonts(unsigned view, bool inside_device);
+
+/* The name of the theme after the current one: Classic, then the themes in THEME_DIR in
+   name order */
+void theme_next_name(char *out, size_t len);
+void theme_next_after(const char *current, char *out, size_t len);
 bool theme_available(const char *name);
 
 /* Read palette metadata on entry to the picker. No fonts or images are
@@ -95,8 +113,10 @@ int theme_list_previews(theme_preview_t **out);
    version beside it as <keyword>.png. False when the theme has none (Classic draws it). */
 bool theme_keyword_icon(const char *keyword, char *out, size_t len);
 
-/* The theme's replacement for a stock asset (<dir>/stock/<path under the stock asset
-   directory>), or path itself when the theme doesn't replace it */
+/* Optional theme artwork keyed by the Hub's activity or device ID. */
+bool theme_item_icon(const char *directory, const char *id, char *out, size_t len);
+
+/* The theme replacement under stock/ or custom/, or the original path when absent. */
 const char *theme_stock_path(const char *path, char *buf, size_t len);
 
 #ifdef __cplusplus

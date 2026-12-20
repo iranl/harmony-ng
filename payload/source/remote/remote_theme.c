@@ -2,6 +2,7 @@
 #include "remote_state.h"
 #include <dirent.h>
 
+#define CUSTOM_ASSET_PREFIX "/data/assets/custom/"
 #define STOCK_ASSET_PREFIX "/opt/luadraws/appscommon/asset/"
 
 /* A macro, so g_theme's static initializer can use it too */
@@ -20,6 +21,14 @@ theme_t g_theme = {
     .font_main_base = &g_font_main_classic, .font_title_base = &g_font_title_classic,
     .line_art = { 245, 245, 250 },
 };
+
+enum { INSIDE_DEVICE = VIEW_COUNT, FONT_VIEW_COUNT };
+static unsigned s_large_views;
+static const font_aa_t *s_screen_main;
+static const font_aa_t *s_screen_title;
+/* The base fonts at the user's Font Size: what the views without large_text use */
+static const font_aa_t *s_sized_main;
+static const font_aa_t *s_sized_title;
 
 static font_aa_t *s_scaled_main = NULL;
 static font_aa_t *s_scaled_title = NULL;
@@ -107,6 +116,8 @@ void theme_apply_font_size(int font_size) {
     const font_aa_t *main_f = g_theme.font_main_base;
     const font_aa_t *title_f = g_theme.font_title_base;
 
+    /* A theme's large_text views keep its own fonts (theme_select_fonts); every other view
+       follows the user's Font Size */
     if (font_size == RF_FONT_LARGE) {
         if (g_theme.font_main_large) main_f = g_theme.font_main_large;
         else { s_scaled_main = scale_font_aa(g_theme.font_main_base, 5, 4); if (s_scaled_main) main_f = s_scaled_main; }
@@ -118,8 +129,8 @@ void theme_apply_font_size(int font_size) {
         if (g_theme.font_title_xlarge) title_f = g_theme.font_title_xlarge;
         else { s_scaled_title = scale_font_aa(g_theme.font_title_base, 7, 5); if (s_scaled_title) title_f = s_scaled_title; }
     }
-    g_theme.font_main = main_f;
-    g_theme.font_title = title_f;
+    g_theme.font_main = s_sized_main = main_f;
+    g_theme.font_title = s_sized_title = title_f;
 }
 
 static const struct { const char *name; size_t offset; } PALETTE_ROLES[] = {
@@ -203,6 +214,38 @@ static void set_font(const font_aa_t **slot, const font_aa_t *classic, const cJS
     font_aa_t *font = load_font(path);
     if (font) *slot = font;
     else printf("[-] Theme %s: can't load font %s\n", g_theme.name, path);
+}
+
+static unsigned read_large_views(const cJSON *root) {
+    static const char *const views[FONT_VIEW_COUNT] = {
+        [VIEW_ACTIVITIES] = "activities", [VIEW_DEVICES] = "activity",
+        [VIEW_DEVICE_BROWSER] = "devices", [VIEW_SETTINGS] = "settings",
+        [INSIDE_DEVICE] = "device",
+    };
+    unsigned mask = 0;
+    const cJSON *view;
+    cJSON_ArrayForEach(view, cJSON_GetObjectItem(root, "large_text")) {
+        if (!cJSON_IsString(view)) continue;
+        for (unsigned i = 0; i < FONT_VIEW_COUNT; i++) {
+            if (views[i] && strcmp(views[i], view->valuestring) == 0) mask |= 1u << i;
+        }
+    }
+    return mask;
+}
+
+void theme_select_fonts(unsigned view, bool inside_device) {
+    if (!s_large_views) return;
+    if (view == VIEW_DEVICE_BROWSER && inside_device) view = INSIDE_DEVICE;
+    bool large = view < FONT_VIEW_COUNT && (s_large_views & (1u << view));
+    const font_aa_t *sized_main = s_sized_main ? s_sized_main : g_theme.font_main_base;
+    const font_aa_t *sized_title = s_sized_title ? s_sized_title : g_theme.font_title_base;
+    if (large) {   /* the theme's own large fonts, or its base fonts when it names none */
+        g_theme.font_main = s_screen_main ? s_screen_main : g_theme.font_main_base;
+        g_theme.font_title = s_screen_title ? s_screen_title : g_theme.font_title_base;
+    } else {       /* the user's Font Size */
+        g_theme.font_main = sized_main;
+        g_theme.font_title = sized_title;
+    }
 }
 
 /* "#RRGGBB" as RGB565 */
@@ -341,15 +384,66 @@ void theme_load(const char *name) {
     g_theme.font_main = g_theme.font_main_base;
     g_theme.font_title = g_theme.font_title_base;
     g_theme.icon_light = cJSON_IsTrue(cJSON_GetObjectItem(root, "icon_light"));
+    s_large_views = read_large_views(root);
+    const cJSON *screen_fonts = s_large_views ? cJSON_GetObjectItem(root, "fonts_large") : NULL;
+    set_font(&s_screen_main, NULL, screen_fonts, "main");
+    set_font(&s_screen_title, NULL, screen_fonts, "title");
     const cJSON *rows = cJSON_GetObjectItemCaseSensitive(root, "rows");
     g_theme.flat_rows = cJSON_IsString(rows) && !strcmp(rows->valuestring, "flat");
     const cJSON *pad = cJSON_GetObjectItemCaseSensitive(root, "keypad");
     g_theme.telephone_keypad = cJSON_IsString(pad) && !strcmp(pad->valuestring, "telephone");
     const cJSON *nav = cJSON_GetObjectItemCaseSensitive(root, "navigation");
     g_theme.footer_navigation = cJSON_IsString(nav) && !strcmp(nav->valuestring, "footer");
+    const cJSON *footer_opacity = cJSON_GetObjectItemCaseSensitive(root, "footer_opacity");
+    g_theme.footer_opacity = 100;
+    if (cJSON_IsNumber(footer_opacity) && footer_opacity->valuedouble >= 0 && footer_opacity->valuedouble <= 100)
+        g_theme.footer_opacity = (uint8_t)footer_opacity->valuedouble;
     const cJSON *layout = cJSON_GetObjectItem(root, "layout");
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "grid") == 0) g_theme.layout = THEME_LAYOUT_GRID;
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "carousel") == 0) g_theme.layout = THEME_LAYOUT_CAROUSEL;
+    const cJSON *grid_style = cJSON_GetObjectItem(root, "grid_style");
+    g_theme.textured_grid = cJSON_IsString(grid_style) && strcmp(grid_style->valuestring, "textured") == 0;
+    g_theme.grid_active_overlay = false;
+    g_theme.grid_icon_offset_y = 0;
+    if (g_theme.textured_grid) {
+        char path[96];
+        snprintf(path, sizeof(path), "%s/grid/tile_active_overlay.png", g_theme.dir);
+        g_theme.grid_active_overlay = readable(path);
+    }
+    g_theme.grid_art_outline = g_theme.textured_grid && cJSON_IsTrue(cJSON_GetObjectItem(root, "grid_art_outline"));
+    const cJSON *icon_offset = cJSON_GetObjectItem(root, "grid_icon_offset_y");
+    if (g_theme.textured_grid && cJSON_IsNumber(icon_offset) &&
+        icon_offset->valuedouble == icon_offset->valueint &&
+        icon_offset->valueint >= 0 && icon_offset->valueint <= 12) {
+        g_theme.grid_icon_offset_y = icon_offset->valueint;
+    }
+    g_theme.grid_uppercase = g_theme.textured_grid && cJSON_IsTrue(cJSON_GetObjectItem(root, "grid_uppercase"));
+    memset(g_theme.grid_labels, 0, sizeof(g_theme.grid_labels));
+    const cJSON *labels = cJSON_GetObjectItem(root, "grid_labels");
+    if (g_theme.textured_grid && cJSON_IsObject(labels)) {
+        size_t i = 0;
+        const cJSON *label;
+        cJSON_ArrayForEach(label, labels) {
+            if (i == sizeof(g_theme.grid_labels) / sizeof(g_theme.grid_labels[0])) break;
+            if (!cJSON_IsString(label) || !label->string || !label->string[0] || !label->valuestring[0] ||
+                strlen(label->string) >= sizeof(g_theme.grid_labels[0].id) ||
+                strlen(label->valuestring) >= sizeof(g_theme.grid_labels[0].label)) continue;
+            strcpy(g_theme.grid_labels[i].id, label->string);
+            strcpy(g_theme.grid_labels[i++].label, label->valuestring);
+        }
+    }
+    memset(g_theme.grid_wide_icons, 0, sizeof(g_theme.grid_wide_icons));
+    const cJSON *wide_icons = cJSON_GetObjectItem(root, "grid_wide_icons");
+    if (g_theme.textured_grid && cJSON_IsArray(wide_icons)) {
+        size_t i = 0;
+        const cJSON *id;
+        cJSON_ArrayForEach(id, wide_icons) {
+            if (i == sizeof(g_theme.grid_wide_icons) / sizeof(g_theme.grid_wide_icons[0])) break;
+            if (!cJSON_IsString(id) || !id->valuestring[0] ||
+                strlen(id->valuestring) >= sizeof(g_theme.grid_wide_icons[0])) continue;
+            snprintf(g_theme.grid_wide_icons[i++], sizeof(g_theme.grid_wide_icons[0]), "%s", id->valuestring);
+        }
+    }
     const cJSON *wallpaper = cJSON_GetObjectItem(root, "wallpaper");
     if (cJSON_IsString(wallpaper) && strcmp(wallpaper->valuestring, "none") == 0) {
         snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "none");
@@ -380,6 +474,37 @@ bool theme_available(const char *name) {
     return valid;
 }
 
+void theme_next_name(char *out, size_t len) {
+    theme_next_after(g_theme.name, out, len);
+}
+
+void theme_next_after(const char *current, char *out, size_t len) {
+    /* The next name after the current one in sort order; Classic sorts before every theme */
+    char next[32] = "", buf[256];
+    bool is_classic = strcmp(current, "classic") == 0;
+    DIR *d = opendir(remote_fs_path(THEME_DIR, buf, sizeof(buf)));
+    struct dirent *e;
+    while (d && (e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof(next) || strcmp(e->d_name, "classic") == 0) continue;
+        char json[160];
+        snprintf(json, sizeof(json), THEME_DIR "/%s/theme.json", e->d_name);
+        if (!readable(json)) continue;
+        if ((is_classic || strcmp(e->d_name, current) > 0) && (!next[0] || strcmp(e->d_name, next) < 0)) {
+            snprintf(next, sizeof(next), "%s", e->d_name);
+        }
+    }
+    if (d) closedir(d);
+    snprintf(out, len, "%s", next[0] ? next : "classic");
+}
+
+const char *theme_grid_label(const char *activity_id, const char *fallback) {
+    for (size_t i = 0; i < sizeof(g_theme.grid_labels) / sizeof(g_theme.grid_labels[0]); ++i) {
+        if (!g_theme.grid_labels[i].id[0]) break;
+        if (strcmp(g_theme.grid_labels[i].id, activity_id) == 0) return g_theme.grid_labels[i].label;
+    }
+    return fallback;
+}
+
 bool theme_keyword_icon(const char *keyword, char *out, size_t len) {
     if (!g_theme.dir[0] || !keyword || !keyword[0]) return false;
     char path[160];
@@ -389,9 +514,26 @@ bool theme_keyword_icon(const char *keyword, char *out, size_t len) {
     return true;
 }
 
+bool theme_item_icon(const char *directory, const char *id, char *out, size_t len) {
+    if (!g_theme.dir[0] || !id || !id[0] ||
+        id[strspn(id, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-")]) return false;
+    char path[160];
+    int n = snprintf(path, sizeof(path), "%s/%s/%s.png", g_theme.dir, directory, id);
+    if (n < 0 || (size_t)n >= sizeof(path) || (size_t)n >= len || !readable(path)) return false;
+    memcpy(out, path, (size_t)n + 1);
+    return true;
+}
+
 const char *theme_stock_path(const char *path, char *buf, size_t len) {
-    size_t n = strlen(STOCK_ASSET_PREFIX);
-    if (!g_theme.dir[0] || !path || strncmp(path, STOCK_ASSET_PREFIX, n) != 0) return path;
-    snprintf(buf, len, "%s/stock/%s", g_theme.dir, path + n);
-    return readable(buf) ? buf : path;
+    if (!g_theme.dir[0] || !path) return path;
+    int n;
+    if (strncmp(path, STOCK_ASSET_PREFIX, sizeof(STOCK_ASSET_PREFIX) - 1) == 0) {
+        n = snprintf(buf, len, "%s/stock/%s", g_theme.dir, path + sizeof(STOCK_ASSET_PREFIX) - 1);
+    } else if (strncmp(path, CUSTOM_ASSET_PREFIX, sizeof(CUSTOM_ASSET_PREFIX) - 1) == 0) {
+        if (!g_prefer_theme_icons && readable(path)) return path;
+        const char *name = path + sizeof(CUSTOM_ASSET_PREFIX) - 1;
+        if (!name[0] || strchr(name, '/') || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return path;
+        n = snprintf(buf, len, "%s/custom/%s", g_theme.dir, name);
+    } else return path;
+    return n >= 0 && (size_t)n < len && readable(buf) ? buf : path;
 }

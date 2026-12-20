@@ -169,7 +169,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_NIGHT_END */
     { "Night ends", "Nacht endet", "Fin nuit", "Nacht eindigt", "Fin noche", "Fine notte", "סיום הלילה" },
     /* STR_DISPLAY_THEME */
-    { "Theme", "Design", "Theme", "Thema", "Tema", "Tema", "ערכת נושא" },
+    { "Themes", "Designs", "Themes", "Thema's", "Temas", "Temi", "ערכות נושא" },
     /* STR_HOME_LAYOUT */
     { "Home layout", "Startseite", "Accueil", "Startscherm", "Inicio", "Home", "פריסת הבית" },
     /* STR_CLEAN_WAKE */
@@ -490,6 +490,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_SYNC_CONTENTS */
     { "%d activities   %d devices   %d keys", "%d Aktionen   %d Geraete   %d Tasten", "%d activites   %d appareils   %d touches", "%d activiteiten   %d apparaten   %d toetsen", "%d actividades   %d equipos   %d teclas", "%d attivita   %d dispositivi   %d tasti", "%d פעילויות   %d מכשירים   %d מקשים" },
 
+    /* STR_ICON_PRIORITY */
+    { "Icon priority", "Symbolvorrang", "Priorite icones", "Pictogramkeuze", "Prioridad iconos", "Priorita icone", "עדיפות סמלים" },
+    /* STR_ICON_SYNCED */
+    { "Synced", "Synchron", "Synchronisees", "Gesynct", "Sincronizados", "Sincronizzate", "מסונכרנים" },
+    /* STR_ICON_THEME */
+    { "Theme", "Design", "Theme", "Thema", "Tema", "Tema", "ערכה" },
     /* STR_OTA_CHECKING */
     { "Checking update", "Update pruefen", "Verification", "Update controleren", "Verificando", "Verifica in corso", "בדיקת העדכון" },
     /* STR_OTA_INSTALLING */
@@ -514,6 +520,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "No gestures configured", "Keine Gesten konfiguriert", "Aucun geste configure", "Geen gebaren ingesteld", "Sin gestos configurados", "Nessun gesto configurato", "לא הוגדרו מחוות" },
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
+    /* STR_SNAP_ROWS */
+    { "Snap to rows", "Zeilen einrasten", "Aligner sur lignes", "Uitlijnen op rijen", "Ajustar a filas", "Allinea alle righe", "הצמדה לשורות" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

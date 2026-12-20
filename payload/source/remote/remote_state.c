@@ -122,6 +122,8 @@ int g_battery_display = BATTERY_DISPLAY_ICON;
 int g_clock_format = CLOCK_FORMAT_24H;
 bool g_clean_wake = false;     /* keeps the panel powered while the screen is off (see fb_set_blank) */
 bool g_theme_auto = false;
+bool g_prefer_theme_icons = false;
+bool g_snap_rows = false;
 char g_theme_day[32] = "light", g_theme_night[32] = "dark", g_theme_manual[32] = "colourful";
 int g_night_start_hour = 22;   /* 10 PM */
 int g_night_end_hour = 7;      /* 7 AM */

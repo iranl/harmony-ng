@@ -377,6 +377,7 @@ void stock_go_home(void) {
     ui_menu_close();
     g_current_view=VIEW_ACTIVITIES;
     home_scroll_cancel(); list_scroll_cancel(); list_scroll_to(0);
+    home_select_running();
 }
 
 bool ui_footer_visible(void) {
@@ -387,7 +388,20 @@ bool ui_footer_visible(void) {
 
 void render_stock_footer(void) {
     if (!ui_footer_visible()) return;
-    fb_fill_rect(0,STOCK_FOOTER_Y,240,28,g_theme.pal.header);
+    if (g_theme.footer_opacity >= 100) {
+        fb_fill_rect(0, STOCK_FOOTER_Y, FB_WIDTH, FB_HEIGHT - STOCK_FOOTER_Y, g_theme.pal.header);
+    } else {
+        /* The header colour over the wallpaper alone, never over content scrolled beneath */
+        const uint16_t c = g_theme.pal.header;
+        const int a = g_theme.footer_opacity * 256 / 100;
+        for (int i = STOCK_FOOTER_Y * FB_WIDTH; i < FB_WIDTH * FB_HEIGHT; i++) {
+            const uint16_t b = g_has_wallpaper ? g_bg_wallpaper[i] : g_theme.pal.bg;
+            const int r = (((c >> 11) & 31) * a + ((b >> 11) & 31) * (256 - a)) >> 8;
+            const int g = (((c >> 5) & 63) * a + ((b >> 5) & 63) * (256 - a)) >> 8;
+            const int bl = ((c & 31) * a + (b & 31) * (256 - a)) >> 8;
+            g_backbuffer[i] = (uint16_t)((r << 11) | (g << 5) | bl);
+        }
+    }
     if(!blit_png_file(14,294,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
         fb_draw_rect(19,297,12,18,RGB_WHITE);
     if (!blit_png_file(110,300,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
@@ -1051,6 +1065,7 @@ void render_adjacent_page(ui_view_t page) {
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
+    theme_select_fonts(g_current_view, g_browse_dev >= 0);
     s_press_drawn = false;
     s_heading = (ui_heading_t){0};
     fb_clip_reset();

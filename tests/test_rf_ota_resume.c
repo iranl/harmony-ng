@@ -67,6 +67,10 @@ uint32_t g_icon_rx_tot_bytes = 0;
 uint16_t g_icon_rx_chunks = 0;
 uint8_t g_icon_rx_type = 0;
 char g_icon_rx_id[32] = {0};
+bool g_has_hub_config;
+pthread_mutex_t g_render_mutex = PTHREAD_MUTEX_INITIALIZER;
+void build_activity_list(void) {}
+void load_activities(void) {}
 activity_item_t g_activities[MAX_ACTIVITIES];
 rf_activity_t g_rf_activities[MAX_ACTIVITIES];
 int g_activity_count = 0;

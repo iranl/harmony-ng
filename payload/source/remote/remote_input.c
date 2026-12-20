@@ -354,6 +354,8 @@ static void tile_off(bool from_ok) {
 }
 
 static bool stock_power_hit(int idx, int x, int y) {
+    /* Only the footer List draws the running row's power icon; Grid and Carousel tiles have none. */
+    if (!home_scrolls_continuously() || home_layout_is_grid()) return false;
     int top = UI_CONTENT_Y + idx * STOCK_ROW_PITCH - list_scroll_offset() + STOCK_ICON_TOP;
     return x >= STOCK_ICON_X && x < STOCK_ICON_X + STOCK_ICON_SIZE &&
            y >= UI_CONTENT_Y && y < STOCK_FOOTER_Y && y >= top && y < top + STOCK_ICON_SIZE;
@@ -741,7 +743,7 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity > 0) ? g_selected_activity - 1 : count - 1;
-                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
+                if (home_scrolls_continuously()) list_scroll_reveal(get_monotonic_ms());
                 else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(-1);
@@ -775,7 +777,7 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity < count - 1) ? g_selected_activity + 1 : 0;
-                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
+                if (home_scrolls_continuously()) list_scroll_reveal(get_monotonic_ms());
                 else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(1);

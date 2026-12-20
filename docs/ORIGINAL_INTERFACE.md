@@ -1,6 +1,6 @@
 # Original theme
 
-Install the Original theme package and choose **Settings → Display → Theme → Manual → original**.
+Install the Original theme package and choose **Settings → Display → Themes → Manual theme → original**.
 The **original-aurora**, **original-dusk** and **original-tide** variants in the same menu use the same navigation, rows and keypad with different wallpapers and palettes.
 Choose **classic** to return to standard navigation. Existing themes keep their defaults.
 
@@ -22,7 +22,7 @@ option. No theme name is special.
 | Field | Value | Effect |
 | --- | --- | --- |
 | `rows` | `flat` | Use separators for list rows, trailing icons on full-width commands and a light device browser. Grid tiles and confirmation prompts keep their frames. |
-| `navigation` | `footer` | Reserve a fixed footer, use continuous activity scrolling, a compact header and a sliding menu, and end the swipe sequence at the last activity page. This navigation uses a list even when the saved layout is a grid or carousel. |
+| `navigation` | `footer` | Reserve a fixed footer, use continuous activity scrolling, a compact header and a sliding menu, and end the swipe sequence at the last activity page. The saved Home layout still applies: list rows and grid tiles scroll continuously above the footer, and the carousel pages sideways with its card and page dots above it. |
 | `keypad` | `telephone` | Display digits with letter groups and a centred zero. The two empty cells are skipped for both touch and key navigation. |
 
 For example, add only `"rows": "flat"` to change row styling while keeping
@@ -44,6 +44,10 @@ and run the host renderer with `render --root ROOT --theme original --view activ
 ## Original navigation
 
 - Activities scroll continuously, with flat rows, left-hand icons and wrapped names.
+  Choosing Grid or Carousel in **Settings → Display → Home layout** keeps the footer;
+  textured grid themes scheduled for day or night keep their tile artwork. Grid tiles
+  above the footer are 112 × 82, so three whole rows fit, and **Settings → Display →
+  Snap to rows** makes the grid come to rest on whole rows.
 - A fixed footer toggles Devices/Activities, opens existing gestures, and opens Menu.
 - Activities → active activity commands → numeric keypad form the horizontal sequence.
 - Home returns to Activities. Reopening an active activity shows its commands from

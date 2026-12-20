@@ -85,6 +85,28 @@ In `sources.json`, `glyphs.controls` and `glyphs.settings` opt in to the local c
 
 Light also opts into `glyphs.categories` for multi-colour 28 px symbols, and `keywords.colors` for icon-specific colours. Its `glass_controls` setting applies to the controls on a flat field with `wallpaper` set to `none`.
 
+Custom theme packages can add `"grid_style": "textured"` to `theme.json`. The remote draws
+`grid/tile.png` over the current wallpaper or background in the activity grid, then composites
+`grid/tile_active_overlay.png`, if present, for the running activity. Both images may use PNG
+alpha. The native tile is 112 × 86 pixels. Above [Original](../../docs/ORIGINAL_INTERFACE.md)'s
+footer the tiles are 112 × 82, so three whole rows fit, and the same images are scaled to that
+size. A missing base image falls back to the regular grid.
+
+| Optional field | Effect |
+|---|---|
+| `grid_icon_offset_y` | Moves the logo down by 0–12 pixels, default 0. The renderer reserves space for the label. |
+| `grid_wide_icons` | Activity IDs whose artwork fits a wider box with its aspect ratio preserved. |
+| `grid_labels` | Maps activity IDs to display labels on the textured grid. |
+| `grid_uppercase` | Uppercases ASCII letters in grid labels. |
+| `grid_art_outline` | Draws a dark outline around grid artwork and labels. |
+| `footer_opacity` | 0–100, default 100. How solidly Original's footer is drawn in the theme's header colour. Below 100, the theme's wallpaper shows through the footer; scrolled content never does. Under a day/night schedule, the displayed theme's value applies. |
+| `large_text` and `fonts_large` | Selects views (`activities`, `activity`, `devices`, `device`, or `settings`) for a theme's alternate `main` and `title` fonts. The listed views use those fonts whatever the Font Size setting; the other views use the theme's base fonts at the user's Font Size. |
+
+Put per-ID artwork at `activities/<id>.png` or `devices/<id>.png` inside the theme. The
+[Icon priority](../../docs/REMOTE_THEMES.md#icon-priority) setting decides which artwork wins
+when a synced custom icon also exists. Theme packages can provide a filename-based override
+in `custom/` for users who select **Theme**.
+
 To add a colour variant, see `remote/themes/original-aurora/`. Set `palette_of` in `sources.json` to the ID of a full sibling theme, and supply only `name` and the `palette` roles that change in `theme.json` (plus an optional `wallpaper.png` of its own). The builder merges the variant manifest with the parent theme. Building both together sets `"assets"` to the parent so fonts, icons, and stock glyphs are shared instead of duplicated (while a variant's own `wallpaper.png` is preserved and preferred at runtime); the web preview fetches the shared package once. Building only the variant (for example `python3 tools/remote_render/build_theme.py original-aurora`) omits `"assets"` and bundles all fonts, icons, stock glyphs, and licences for a standalone export.
 
 The icon sets and fonts the themes use:

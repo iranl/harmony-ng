@@ -140,7 +140,7 @@ int activity_list_count(void) {
 }
 
 int home_layout(void) {
-    if (g_theme.footer_navigation || g_physical_nav_enabled) return HOME_LAYOUT_LIST;
+    if (g_physical_nav_enabled) return HOME_LAYOUT_LIST;
     if (g_home_layout != HOME_LAYOUT_THEME) return g_home_layout;
     return g_theme.layout == THEME_LAYOUT_GRID ? HOME_LAYOUT_GRID
          : g_theme.layout == THEME_LAYOUT_CAROUSEL ? HOME_LAYOUT_CAROUSEL : HOME_LAYOUT_LIST;
@@ -157,6 +157,18 @@ bool home_layout_is_grid(void) {
 
 bool home_layout_is_carousel(void) {
     return home_layout() == HOME_LAYOUT_CAROUSEL;
+}
+
+bool home_scrolls_continuously(void) {
+    return g_theme.footer_navigation && !home_layout_is_carousel();
+}
+
+int home_row_items(void) {
+    return home_layout_is_grid() ? ACT_GRID_COLS : 1;
+}
+
+int home_page_bottom(void) {
+    return g_theme.footer_navigation ? STOCK_FOOTER_Y - HOME_FOOTER_DOTS_H : UI_CONTENT_Y + HOME_PAGE_PITCH;
 }
 
 int activity_page_size(void) {
@@ -196,8 +208,21 @@ void activity_slot_rect(int slot, int *x, int *y, int *w, int *h) {
     }
 }
 
+/* A tap on the continuous home: the row from the scroll position, then the tile in it */
+static int continuous_activity_at(int x, int y) {
+    int row = list_item_at(x, y);
+    if (row < 0) return -1;
+    for (int c = 0; c < home_row_items(); c++) {
+        int idx = row * home_row_items() + c, cx, cy, cw, ch;
+        activity_slot_rect(c, &cx, &cy, &cw, &ch);
+        if (idx < activity_list_count() && (!home_layout_is_grid() || (x >= cx && x < cx + cw + ACT_CARD_GAP)))
+            return idx;
+    }
+    return -1;
+}
+
 int home_activity_at(int x, int y) {
-    if(g_theme.footer_navigation) return list_item_at(x,y);
+    if (home_scrolls_continuously()) return continuous_activity_at(x, y);
     int page_size = activity_page_size();
     int page_start = (g_selected_activity / page_size) * page_size;
     for (int i = 0; i < page_size && (page_start + i) < activity_list_count(); i++) {
@@ -214,7 +239,7 @@ int home_card_device_at(int y) {
     if (!home_layout_is_carousel() || g_selected_activity >= activity_list_count() ||
         strcmp(g_activities[g_selected_activity].id, g_active_activity_id) != 0) return -1;
     const rf_activity_t *act = rf_activity_by_id(g_active_activity_id);
-    return act ? activity_card_device_at(act, UI_CONTENT_Y + HOME_PAGE_PITCH, y) : -1;
+    return act ? activity_card_device_at(act, home_page_bottom(), y) : -1;
 }
 
 enum { LIST_MARK = 40, GRID_MARK = 32, LIST_MARK_X = 32, GRID_MARK_Y = 6 };
@@ -246,6 +271,140 @@ static void draw_activity_icon(int idx, int x, int y, int size) {
     fb_fill_rect(x + size/2 - 6, y + size - 4, 12, 1, RGB_TEXT_MUTED);
 }
 
+static void draw_textured_tile_label(int x, int w, int y, const char *text, uint16_t color, bool outline) {
+    char fit[sizeof(g_activities[0].name)];
+    fb_fit_text_aa(fit, sizeof(fit), text, &g_font_main, w - 8);
+    int tx = x + (w - fb_text_width_aa(fit, &g_font_main)) / 2;
+    /* Keep the label legible over the tile artwork. */
+    if (outline) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx || dy) fb_draw_text_aa(tx + dx, y + dy, fit, 0x18c3, &g_font_main);
+            }
+        }
+    } else fb_draw_text_aa(tx + 1, y + 1, fit, 0x0000, &g_font_main);
+    fb_draw_text_aa(tx, y, fit, color, &g_font_main);
+}
+
+/* Align icons and wrapped labels across each row. Textured tiles use a tighter icon inset and
+   a text shadow for contrast over the artwork. */
+static void render_grid_tile_content(int idx, int x, int y, int w, int h, bool confirm) {
+    const activity_item_t *act = &g_activities[idx];
+    bool outline = g_theme.grid_art_outline;
+    int down = outline ? 3 : 0;
+    int text_top = y + h - 2 * g_font_main.height - 7;
+    int icon_room = text_top - y - 7;
+
+    char label[sizeof(g_activities[0].name)];
+    char full_label[sizeof(label)];
+    const char *name = theme_grid_label(act->id, act->name);
+    snprintf(full_label, sizeof(full_label), "%s", name);
+    if (g_theme.grid_uppercase) {
+        for (char *p = full_label; *p; ++p) {
+            if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
+        }
+    }
+    snprintf(label, sizeof(label), "%s", full_label);
+    const char *second_line = confirm ? tr(STR_CONFIRM_PRESS_OK) : NULL;
+    if (!confirm && fb_text_width_aa(label, &g_font_main) > w - 8) {
+        for (char *space = strrchr(label, ' '); space && space != label; space = strrchr(label, ' ')) {
+            *space = '\0';
+            if (fb_text_width_aa(label, &g_font_main) <= w - 8) {
+                const char *tail = full_label + (space - label) + 1;
+                if (*tail) second_line = tail;
+                break;
+            }
+        }
+        if (!second_line) snprintf(label, sizeof(label), "%s", full_label);
+    }
+    text_top += down;
+    if (!second_line) text_top += g_font_main.height / 2;
+
+    int icon_top = y + down + 4;
+    if (g_theme.grid_icon_offset_y) {
+        icon_top += g_theme.grid_icon_offset_y;
+        int available = text_top - icon_top - 2;
+        if (available < icon_room) icon_room = available;
+    }
+    int icon_size = icon_room > 44 ? 44 : icon_room;
+    if (icon_size >= 16) {
+        int ix = x + (w - icon_size) / 2;
+        int iy = icon_top + (icon_room - icon_size) / 2;
+        bool drawn = false;
+        for (size_t i = 0; i < sizeof(g_theme.grid_wide_icons) / sizeof(g_theme.grid_wide_icons[0]); ++i) {
+            if (!g_theme.grid_wide_icons[i][0]) break;
+            if (strcmp(act->id, g_theme.grid_wide_icons[i]) != 0) continue;
+            int logo_width = 58;
+            drawn = blit_png_logo(x + (w - logo_width) / 2, icon_top,
+                                  logo_width, icon_room, act->icon_path, true, outline);
+            break;
+        }
+        if (!drawn && outline) drawn = blit_png_logo(ix, iy, icon_size, icon_size, act->icon_path, false, true);
+        if (!drawn && !blit_png_file(ix, iy, icon_size, icon_size, act->icon_path)) {
+            fb_draw_rect(ix + 4, iy + 4, icon_size - 8, icon_size - 8, g_theme.pal.icon_outline);
+        }
+    }
+
+    draw_textured_tile_label(x, w, text_top, label, RGB_WHITE, outline);
+    if (second_line) {
+        draw_textured_tile_label(x, w, text_top + g_font_main.height, second_line, confirm ? RGB_YELLOW : RGB_WHITE, outline);
+    }
+}
+
+static void draw_tile_outline(int x, int y, int w, int h, uint16_t colour) {
+    fb_draw_rect(x, y, w, h, colour);
+    fb_draw_rect(x + 1, y + 1, w - 2, h - 2, colour);
+}
+
+/* Compose directly over the current background so transparent corners work while scrolling. */
+static bool render_textured_grid_activity(int idx, int x, int y, int w, int h,
+                                          bool active, bool selected, bool confirm) {
+    char tile_path[96];
+    snprintf(tile_path, sizeof(tile_path), "%s/grid/tile.png", g_theme.dir);
+    if (!blit_png_file(x, y, w, h, tile_path)) return false;
+
+    bool drew_overlay = false;
+    if (g_theme.grid_active_overlay && active && !confirm) {
+        snprintf(tile_path, sizeof(tile_path), "%s/grid/tile_active_overlay.png", g_theme.dir);
+        drew_overlay = blit_png_file(x, y, w, h, tile_path);
+    }
+    if (confirm || (active && !drew_overlay)) {
+        draw_tile_outline(x, y, w, h, confirm ? RGB_YELLOW : RGB_GREEN);
+    } else if (selected && !active) {
+        draw_tile_outline(x - 2, y - 2, w + 4, h + 4, RGB_TEAL);
+    }
+    render_grid_tile_content(idx, x, y, w, h, confirm);
+    return true;
+}
+
+/* Draw a single activity tile in the grid (textured theme tile or standard #742 cell). */
+static void render_grid_tile(int idx, int x, int y, int w, int h, const font_aa_t *detail) {
+    bool focused = ui_key_focus() && idx == g_selected_activity;
+    bool pressed = ui_pressed(x, y, w + ACT_CARD_GAP, h + ACT_CARD_GAP);
+    bool active = !strcmp(g_activities[idx].id, g_active_activity_id);
+    bool confirm = g_confirm_pending_idx == idx;
+    if (g_theme.textured_grid &&
+        render_textured_grid_activity(idx, x, y, w, h, active,
+                                      idx == g_selected_activity && (g_physical_nav_enabled || !g_touch_enabled),
+                                      confirm)) return;
+    const char *name = g_activities[idx].name;
+    const char *status = confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM)
+                                : active ? tr(STR_ACTIVE) : NULL;
+    uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
+    if (confirm) ui_confirm_key(x, y, w, h);
+    else ui_cell(x, y, w, h, focused, pressed);
+    int room = w - 10;
+    int size = GRID_MARK;
+    int iy = y + GRID_MARK_Y;
+    draw_activity_icon(idx, x + (w - size) / 2, iy, size);
+    int label_y = iy + size + 2;
+    int label_h = y + h - 4 - label_y - (status ? detail->height : 0);
+    ui_label(x + 5, label_y, room, label_h, name, &g_font_main, RGB_WHITE, true);
+    if (status) ui_label(x + 4, label_y + label_h, w - 8, detail->height,
+                         confirm ? tr(STR_CONFIRM_QUESTION) : status, detail, tint, true);
+}
+
+/* One page of activities, page_start first, drawn y_off pixels below its place */
 static void render_activity_page(int page_start, int y_off) {
     int page_size = activity_page_size();
     int total = activity_list_count();
@@ -257,27 +416,17 @@ static void render_activity_page(int page_start, int y_off) {
         activity_slot_rect(i, &x, &y, &w, &h);
         y += y_off;
         if (y + h <= UI_CONTENT_Y || y >= UI_CONTENT_Y + HOME_PAGE_PITCH) continue;
-        bool focused = ui_key_focus() && idx == g_selected_activity;
-        bool pressed = ui_pressed(grid ? x : 0, y, grid ? w + ACT_CARD_GAP : FB_WIDTH, h + ACT_CARD_GAP);
-        bool active = !strcmp(g_activities[idx].id, g_active_activity_id);
-        bool confirm = g_confirm_pending_idx == idx;
-        const char *name = g_activities[idx].name;
-        const char *status = confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM)
-                                    : active ? tr(STR_ACTIVE) : NULL;
-        uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
         if (grid) {
-            if (confirm) ui_confirm_key(x, y, w, h);
-            else ui_cell(x, y, w, h, focused, pressed);
-            int room = w - 10;
-            int size = GRID_MARK;
-            int iy = y + GRID_MARK_Y;
-            draw_activity_icon(idx, x + (w - size) / 2, iy, size);
-            int label_y = iy + size + 2;
-            int label_h = y + h - 4 - label_y - (status ? detail->height : 0);
-            ui_label(x + 5, label_y, room, label_h, name, &g_font_main, RGB_WHITE, true);
-            if (status) ui_label(x + 4, label_y + label_h, w - 8, detail->height,
-                                 confirm ? tr(STR_CONFIRM_QUESTION) : status, detail, tint, true);
+            render_grid_tile(idx, x, y, w, h, detail);
         } else {
+            bool focused = ui_key_focus() && idx == g_selected_activity;
+            bool pressed = ui_pressed(0, y, FB_WIDTH, h + ACT_CARD_GAP);
+            bool active = !strcmp(g_activities[idx].id, g_active_activity_id);
+            bool confirm = g_confirm_pending_idx == idx;
+            const char *name = g_activities[idx].name;
+            const char *status = confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM)
+                                        : active ? tr(STR_ACTIVE) : NULL;
+            uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
             bool more = i + 1 < page_size && idx + 1 < total;
             if (g_has_wallpaper) fb_fill_rect(0, y, FB_WIDTH, h, RGB_CARD);
             if (status || focused || pressed) {
@@ -313,6 +462,20 @@ static void render_activity_page(int page_start, int y_off) {
     }
 }
 
+/* Grid tiles scrolled offset pixels, clipped above the footer. Tile artwork scales to the
+   shorter tile, so themes need no separate images. */
+static void render_continuous_grid(int offset) {
+    const font_aa_t *detail = g_theme.font_main_base;
+    for (int i = 0; i < activity_list_count(); i++) {
+        int x, y, w, h;
+        activity_slot_rect(i % ACT_GRID_COLS, &x, &y, &w, &h);
+        h = ACT_FOOTER_TILE_H;
+        y += (i / ACT_GRID_COLS) * ACT_FOOTER_GRID_PITCH - offset;
+        if (y + h + 2 <= UI_CONTENT_Y || y - 2 >= STOCK_FOOTER_Y) continue;
+        render_grid_tile(i, x, y, w, h, detail);
+    }
+}
+
 /* The activity at idx as a card filling the content area, x_off pixels right of its place */
 static void render_carousel_page(int idx, int x_off) {
     rf_activity_t fallback = {0};
@@ -326,7 +489,7 @@ static void render_carousel_page(int idx, int x_off) {
     }
     bool active = strcmp(g_activities[idx].id, g_active_activity_id) == 0;
     bool confirm = g_confirm_pending_idx == idx;
-    draw_activity_card(act, x_off, UI_CONTENT_Y + HOME_PAGE_PITCH,
+    draw_activity_card(act, x_off, home_page_bottom(),
                        confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM) : active ? tr(STR_ACTIVE) : NULL,
                        confirm ? RGB_YELLOW : RGB_GREEN);
 }
@@ -344,14 +507,18 @@ static void render_page_dots(int page, int pages) {
     if (travel < 0) travel = 0;
     if (travel > (shown - 1) * FB_WIDTH) travel = (shown - 1) * FB_WIDTH;
     int position = (travel * 256 + FB_WIDTH/2) / FB_WIDTH;
-    ui_page_marks(left, UI_CONTENT_Y + HOME_PAGE_PITCH + 4, shown, PAGE_DOT_PITCH,
+    ui_page_marks(left, home_page_bottom() + 4, shown, PAGE_DOT_PITCH,
                   position, first != 0, first + shown < pages);
 }
 
 void render_activities_screen(void) {
-    if(g_theme.footer_navigation && activity_list_count()>0) {
+    if (home_scrolls_continuously() && activity_list_count() > 0) {
         int offset=list_scroll_offset();
         fb_clip_rows(UI_CONTENT_Y,STOCK_FOOTER_Y);
+        if (home_layout_is_grid()) {
+            render_continuous_grid(offset);
+            fb_clip_reset(); return;
+        }
         for(int i=0;i<activity_list_count();i++) {
             int y=UI_CONTENT_Y+i*STOCK_ROW_PITCH-offset;
             if(y+STOCK_ROW_PITCH<=UI_CONTENT_Y || y>=STOCK_FOOTER_Y)continue;
@@ -400,7 +567,7 @@ void render_activities_screen(void) {
     if (home_layout_is_carousel()) {
         /* One activity per page; a drag slides the page sideways and its neighbour in */
         int off = home_scroll_offset();
-        fb_clip_rows(UI_CONTENT_Y, UI_CONTENT_Y + HOME_PAGE_PITCH);
+        fb_clip_rows(UI_CONTENT_Y, home_page_bottom());
         render_carousel_page(page, off);
         if (off > 0 && page > 0) render_carousel_page(page - 1, off - FB_WIDTH);
         if (off < 0 && page + 1 < total) render_carousel_page(page + 1, off + FB_WIDTH);
