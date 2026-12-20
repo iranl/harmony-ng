@@ -620,28 +620,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         cJSON *resp = NULL;
         if (strcmp(method, "POST") == 0) {
             cJSON *req_j = body ? cJSON_Parse(body) : NULL;
-            const cJSON *jm = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "minutes") : NULL;
-            const cJSON *ja = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "activity") : NULL;
-            char want_act[32] = "";
-            if (cJSON_IsString(ja)) snprintf(want_act, sizeof(want_act), "%s", ja->valuestring);
-            int minutes = -1;
-            if (cJSON_IsNumber(jm) && jm->valuedouble >= 0 && jm->valuedouble <= 100000 &&
-                jm->valuedouble == (double)(int)jm->valuedouble) {
-                minutes = (int)jm->valuedouble;
-            } else if (cJSON_IsString(jm) && jm->valuestring[0]) {
-                char *end = NULL;
-                long v = strtol(jm->valuestring, &end, 10);
-                if (end && *end == '\0' && v >= 0 && v <= 100000) minutes = (int)v;
-            }
+            code = sleep_timer_request(req_j, &resp);
             cJSON_Delete(req_j);
-            if (minutes == 0) {
-                sleep_timer_cancel();
-                resp = sleep_timer_status();
-            } else if (minutes < 0) {
-                code = 400;
-            } else {
-                code = sleep_timer_start_for(minutes, want_act, &resp);
-            }
         } else if (strcmp(method, "DELETE") == 0) {
             sleep_timer_cancel();
             resp = sleep_timer_status();
@@ -653,7 +633,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         } else {
             const cJSON *je = resp ? cJSON_GetObjectItemCaseSensitive(resp, "error") : NULL;
             send_json_error(client_fd, code == 200 ? 500 : code,
-                            cJSON_IsString(je) ? je->valuestring : "minutes must be 1 to 240, or 0 to cancel");
+                            cJSON_IsString(je) ? je->valuestring : SLEEP_TIMER_ERR_MINUTES);
         }
         cJSON_Delete(resp);
         close(client_fd);
@@ -736,7 +716,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
             const char *type_str = (p_type && cJSON_IsString(p_type)) ? p_type->valuestring : "Custom";
 
             cJSON *p_icon = cJSON_GetObjectItemCaseSensitive(params, "icon");
-            const char *icon_str = (p_icon && cJSON_IsString(p_icon)) ? p_icon->valuestring : "Default";
+            const char *icon_str = (p_icon && cJSON_IsString(p_icon)) ? p_icon->valuestring : "";
 
             cJSON *p_order = cJSON_GetObjectItemCaseSensitive(params, "order");
             /* absent (the new web UI, API clients): an activity keeps its order, a new one is
@@ -821,8 +801,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
              * editors write none, nor does the text form) and sends nothing at its turn */
             char vwhy[256];
             const char *vprob = NULL;
-            if (hw_steps_value_check(enter_steps, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
-                hw_steps_value_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
+            if (hw_steps_value_check(enter_steps, NULL, "startSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_value_check(leave_steps, NULL, "stopSequence", 1, vwhy, sizeof(vwhy)) != 0)
                 vprob = vwhy;
             /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
             hw_steps_drop_unused_values(enter_steps, NULL);
@@ -1006,10 +986,11 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 close(client_fd);
                 return 1;
             }
-            /* the values of Home Assistant steps, as a save checks them: nothing runs */
+            /* the values of Home Assistant steps, as a send checks them (a select option among the
+             * current catalog's, not only one it could offer as a save takes it): nothing runs */
             char vwhy[256];
             const char *vprob = (step_arr && cJSON_IsArray(step_arr) &&
-                                 hw_steps_value_check(step_arr, NULL, "steps", vwhy, sizeof(vwhy)) != 0)
+                                 hw_steps_value_check(step_arr, NULL, "steps", 0, vwhy, sizeof(vwhy)) != 0)
                                     ? vwhy : NULL;
             if (vprob) {
                 if (step_arr != p_steps) cJSON_Delete(step_arr);

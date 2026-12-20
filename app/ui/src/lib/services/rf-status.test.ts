@@ -120,6 +120,9 @@ describe('rf-status', () => {
     expect(updateOffer(ultimate)).toBe('none');
     expect(updateOffer({ ...ultimate, ota_available: true })).toBe('available');
     expect(updateOffer({ ...ultimate, ota_available: false, needs_usb: true })).toBe('usb');
+    expect(
+      updateOffer({ ...ultimate, ota_available: false, needs_usb: true, needs_kernel6: true }),
+    ).toBe('kernel6');
     expect(updateOffer({ ...companion, ota_available: true })).toBe('none');
   });
 

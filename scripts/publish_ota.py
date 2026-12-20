@@ -9,7 +9,9 @@ Features:
      ota4 for v4 and later (the Linux 6.18 system; --v4-pointer-branch ota also writes VERSION_V4 for v3
      Hubs), ota for v3, ota-beta for pre-releases. This tree builds v4 only: it pushes no 3.x release.
      A v4-time64 build goes to ota4-time64 or ota-beta-time64, and writes VERSION_TIME64 onto ota4 or
-     ota-beta, where v4 Hubs find it (update.sh follow_time64).
+     ota-beta, where v4 Hubs find it (update.sh follow_time64), only with --crossing: without it the
+     pointer is removed there, and v4 Hubs move with the release bundle.
+     A stable one also writes VERSION_V4 onto ota with --v4-pointer-branch ota.
 """
 
 import io
@@ -178,7 +180,8 @@ def kernel6_packages(k6_src: Path) -> list[Path]:
     return files
 
 
-def package_ota(output_dir: Path, version: str, ota_installable: bool = True, channel: str = "stable"):
+def package_ota(output_dir: Path, version: str, ota_installable: bool = True, channel: str = "stable",
+                crossing=None):
     print(f"[*] Packaging OTA release v{version} to {output_dir}...")
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -439,7 +442,7 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     if major >= 4:
         manifest["platform"] = build_platform()
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    write_release_info(output_dir, version, ota_installable, channel)
+    write_release_info(output_dir, version, ota_installable, channel, crossing)
     print(f"[+] Packaged {len(manifest_files)} artifacts into {output_dir}")
 
 
@@ -448,26 +451,33 @@ def release_url(version: str) -> str:
     return f"https://github.com/{repo}/releases/tag/v{version}"
 
 
-def write_release_info(output_dir: Path, version: str, ota_installable: bool, channel: str):
+def write_release_info(output_dir: Path, version: str, ota_installable: bool, channel: str,
+                       crossing=None):
     """release.json next to VERSION (and in v2/): what the update check and the web UI show.
     Not signed and not in the manifest: it only words the notice; update.sh apply decides on the
-    signed manifest."""
+    signed manifest. "crossing" (true or false) for a v4-time64 release only (None: no key): true
+    (--crossing) writes VERSION_TIME64 onto its v4 branch, false removes it (publish_pointers),
+    and a promotion of the staging keeps that choice (promote_staging)."""
     info = {
         "version": version,
         "ota_installable": ota_installable,
         "channel": channel,
         "release_url": release_url(version),
     }
+    if crossing is not None:
+        info["crossing"] = bool(crossing)
     text = json.dumps(info, indent=2) + "\n"
     (output_dir / "release.json").write_text(text, encoding="utf-8")
     if (output_dir / "v2").is_dir():
         (output_dir / "v2" / "release.json").write_text(text, encoding="utf-8")
 
 
-def promote_staging(tarball: Path, output_dir: Path) -> str:
+def promote_staging(tarball: Path, output_dir: Path, crossing: bool = False) -> tuple:
     """A pre-release's OTA staging (release asset ota-staging-v<version>.tar.gz, signed) as the
-    stable release: unpacked, release.json set to the stable channel. The signed manifest is
-    unchanged. Returns the version."""
+    stable release: unpacked, release.json set to the stable channel, its "crossing" choice kept
+    (only "crossing": true counts; crossing, the command line's --crossing, turns it on too). The
+    signed manifest is unchanged. Returns the version and whether v4 Hubs are pointed at it
+    (VERSION_TIME64)."""
     import tarfile
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -477,8 +487,17 @@ def promote_staging(tarball: Path, output_dir: Path) -> str:
     manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
     version = manifest["version"]
     check_staging(output_dir, manifest)
-    write_release_info(output_dir, version, manifest.get("ota_installable", True) is not False, "stable")
-    return version
+    staged = output_dir / "release.json"
+    if staged.is_file():
+        try:
+            crossing = json.loads(staged.read_text(encoding="utf-8")).get("crossing") is True or crossing
+        except (ValueError, AttributeError):
+            raise SystemExit("[-] Staging release.json does not parse: not published.")
+    time64 = manifest.get("platform") == "v4-time64"
+    crossing = bool(crossing) and time64
+    write_release_info(output_dir, version, manifest.get("ota_installable", True) is not False, "stable",
+                       crossing if time64 else None)
+    return version, crossing
 
 
 def check_staging(output_dir: Path, manifest: dict):
@@ -603,18 +622,33 @@ def push_to_ota_branch(staging_dir: Path, version: str, remote_url: str = None, 
             print(f"[+] Single-commit git repository created locally in staging for branch '{branch}'.")
             print("    To push to GitHub, run with --remote <url> or git push -f.")
 
+# The stable branches of v4 and later whose releases v3 Hubs are pointed at (VERSION_V4 on ota):
+# ota4 (platform v4) and ota4-time64 (v4-time64, from the final 4.0.0 on).
+V4_POINTER_SOURCES = ("ota4", "ota4-time64")
+
+
 def publish_v4_pointer(version: str, remote_url: str, branch: str = "ota"):
     """Write VERSION_V4 and v4/VERSION onto the v3 branch, keeping everything else on it: v3 Hubs
-    install only the v3 release there and show the v4 banner from these files."""
-    publish_pointer(version, remote_url, branch, ("VERSION_V4", "v4/VERSION"))
+    install only the v3 release there and show the v4 banner from these files. Two branches feed
+    it (V4_POINTER_SOURCES), so it never goes back to an older release."""
+    publish_pointer(version, remote_url, branch, ("VERSION_V4", "v4/VERSION"), newer_only=True)
 
 
-def publish_pointer(version: str, remote_url: str, branch: str, names: tuple):
-    """Write version into the files `names` on the remote's branch, keeping everything else on it."""
+def publish_pointer(version: str, remote_url: str, branch: str, names: tuple, newer_only: bool = False):
+    """Write version into the files `names` on the remote's branch, keeping everything else on it.
+    newer_only: leave the branch as it is when names[0] holds a newer release already."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp_git:
         tmp_path = Path(tmp_git)
         subprocess.run(["git", "clone", "--depth", "1", "--branch", branch, remote_url, str(tmp_path)], check=True)
+        if newer_only and (tmp_path / names[0]).is_file():
+            held = (tmp_path / names[0]).read_text(encoding="utf-8").strip()
+            try:
+                if version_tuple(held) > version_tuple(version):
+                    print(f"[*] {branch}: {names[0]} names v{held}, newer than v{version}: left as it is.")
+                    return
+            except ValueError:
+                pass  # not a version: written over
         for name in names:
             (tmp_path / name).parent.mkdir(exist_ok=True)
             (tmp_path / name).write_text(version + "\n", encoding="utf-8")
@@ -635,9 +669,40 @@ TIME64_POINTER = {"ota4-time64": "ota4", "ota-beta-time64": "ota-beta"}
 
 
 def publish_time64_pointer(version: str, remote_url: str, branch: str):
-    """After a v4-time64 release reached `branch`: VERSION_TIME64 onto its v4 branch."""
+    """After a v4-time64 release reached `branch`: VERSION_TIME64 onto its v4 branch. Not
+    newer-only, unlike VERSION_V4: it must name the release its time64 branch holds, as it is
+    written only right after that branch was pushed (or on a re-run of the same version).
+    update.sh check offers the pointer's version, and on the beta channel follows the branch
+    whose pointer is newer: a pointer left above a lowered branch would offer a release that is
+    not there, or lead a Hub past a newer one on the other branch."""
     if branch in TIME64_POINTER:
         publish_pointer(version, remote_url, TIME64_POINTER[branch], ("VERSION_TIME64",))
+
+
+def remove_time64_pointer(version: str, remote_url: str, branch: str):
+    """A v4-time64 release without the crossing (no --crossing): VERSION_TIME64 off its v4 branch.
+    Leaving an older pointer is not enough: follow_time64 compares it with the release the v4
+    branch holds, not with the Hub's own, and ota4 holds 3.1.0, older than every 4.0.0 beta. So on
+    the stable channel a pointer to 4.0.0 still moves a beta Hub's source to ota4-time64, where
+    `update.sh apply` (it follows too) would install this release; with no pointer the Hub stays on
+    its own branch (on beta, ota-beta holds 4.0.0 and the Hub stays anyway)."""
+    if branch not in TIME64_POINTER:
+        return
+    v4_branch = TIME64_POINTER[branch]
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp_git:
+        tmp_path = Path(tmp_git)
+        subprocess.run(["git", "clone", "--depth", "1", "--branch", v4_branch, remote_url, str(tmp_path)], check=True)
+        if not (tmp_path / "VERSION_TIME64").exists():
+            print(f"[*] No crossing: {v4_branch} has no VERSION_TIME64.")
+            return
+        subprocess.run(["git", "rm", "-q", "VERSION_TIME64"], cwd=tmp_path, check=True)
+        subprocess.run(["git", "-c", "user.name=github-actions[bot]",
+                        "-c", "user.email=github-actions[bot]@users.noreply.github.com",
+                        "commit", "-m", f"VERSION_TIME64: removed, v{version} without the crossing"],
+                       cwd=tmp_path, check=True)
+        subprocess.run(["git", "push", "origin", v4_branch], cwd=tmp_path, check=True)
+        print(f"[+] No crossing: VERSION_TIME64 removed from {v4_branch}.")
 
 
 def major_of(version: str) -> int:
@@ -670,6 +735,20 @@ def check_ota_branch(version: str, branch: str, platform: str = "v4") -> None:
         raise SystemExit(f"[-] v{version} is no v4 release: not on ota4.")
 
 
+def publish_pointers(args, ver: str, crossing: bool, removed: bool = False):
+    """After the release reached args.branch (or is there already, a re-run): VERSION_TIME64 onto
+    the v4 branch for a v4-time64 release, or off it when crossing is off (removed: main() did
+    that before the release push already; a re-run does it here), then VERSION_V4 onto the v3
+    branch for a stable v4 release (--v4-pointer-branch). A failed VERSION_V4 push leaves the
+    crossing as chosen."""
+    if crossing:
+        publish_time64_pointer(ver, args.remote, args.branch)
+    elif not removed:
+        remove_time64_pointer(ver, args.remote, args.branch)
+    if args.v4_pointer_branch and major_of(ver) >= 4 and args.branch in V4_POINTER_SOURCES:
+        publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Package and deploy Harmony OTA assets")
     parser.add_argument("--version", "-v", help="Release version (default: from VERSION file)")
@@ -686,6 +765,11 @@ def main():
     parser.add_argument("--channel", choices=("stable", "beta"), default="stable",
                         help="stable (branch ota4, v3: ota) or beta (pre-releases and drafts, branch ota-beta): "
                              "written to release.json")
+    parser.add_argument("--crossing", action="store_true",
+                        help="v4-time64 release: write VERSION_TIME64 onto ota4 or ota-beta, so Hubs on the v4 "
+                             "platform (the 4.0.0 betas) are offered it online and cross with update.sh apply. "
+                             "Without it the pointer is removed there: they neither are offered it nor install it, "
+                             "and move with the release bundle. Kept in release.json for --promote")
     parser.add_argument("--install-tool-only", action="store_true",
                         help="Hubs show this release but install it only with the release bundle "
                              "(signed manifest ota_installable: false)")
@@ -696,7 +780,8 @@ def main():
     args = parser.parse_args()
 
     if args.promote:
-        ver = promote_staging(args.promote, STAGING_DIR)
+        # --crossing on the command line counts too (a staging made without the choice)
+        ver, crossing = promote_staging(args.promote, STAGING_DIR, crossing=args.crossing)
         platform = json.loads((STAGING_DIR / "manifest.json").read_text(encoding="utf-8")).get("platform", "v4")
         args.branch = args.branch or ota_branch(ver, platform=platform)
         check_ota_branch(ver, args.branch, platform)
@@ -710,9 +795,7 @@ def main():
             print(f"[*] {args.branch} holds v{current}: v{ver} is not newer, not promoted.")
             # a re-run after the pointer push failed: the release is there, the pointer may not be
             if version_tuple(ver) == version_tuple(current):
-                if args.v4_pointer_branch and major_of(ver) >= 4 and args.branch == "ota4":
-                    publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
-                publish_time64_pointer(ver, args.remote, args.branch)
+                publish_pointers(args, ver, crossing)
             return
     else:
         ver = (args.version or (VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "1.3.0")).lstrip("v")
@@ -724,7 +807,13 @@ def main():
             # them loses hub_daemon (v3 releases come from a v3 tree)
             raise SystemExit(f"[-] v{ver}: this tree builds the Linux 6.18 system (v4 and later) only. Nothing was "
                              "packaged or pushed.")
-        package_ota(STAGING_DIR, ver, ota_installable=not args.install_tool_only, channel=args.channel)
+        # only a v4-time64 release has a crossing (VERSION_TIME64): on another build the option is ignored
+        time64 = platform == "v4-time64"
+        crossing = args.crossing and time64
+        if args.crossing and not time64:
+            print(f"[*] --crossing ignored: a {platform} build has no crossing.")
+        package_ota(STAGING_DIR, ver, ota_installable=not args.install_tool_only, channel=args.channel,
+                    crossing=crossing if time64 else None)
         if not sign_manifest(STAGING_DIR, args.require_signature):
             sys.exit(1)
         if args.staging_tarball:
@@ -735,11 +824,13 @@ def main():
             print(f"[+] Signed staging written to {args.staging_tarball}")
 
     if args.push or args.remote:
+        if args.remote and not crossing:
+            # before the release: a failure after its push (VERSION_V4, the network) must not leave
+            # the old pointer naming a branch that holds this release (follow_time64, apply)
+            remove_time64_pointer(ver, args.remote, args.branch)
         push_to_ota_branch(STAGING_DIR, ver, remote_url=args.remote or None, branch=args.branch)
-        if args.v4_pointer_branch and args.remote and major_of(ver) >= 4 and args.branch == "ota4":
-            publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
         if args.remote:
-            publish_time64_pointer(ver, args.remote, args.branch)
+            publish_pointers(args, ver, crossing, removed=not crossing)
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,47 @@
+Harmony Hub Pro 2400: false 1 s "lan0: Link is Down" (issue #863). ar9331 writes the upper half
+of MDIO_CTRL, which holds the BUSY trigger, before the lower half, so a PHY read can complete
+and be overwritten with zeros (regression from d1a58c013a58). Sent upstream as
+"[PATCH net] net: dsa: qca: ar9331: write MDIO_CTRL lower half first":
+https://lore.kernel.org/r/20261219-ar9331-mdio-ctrl-v1-1-e0de10fdace7@gmail.com
+Drop this patch once the 6.18 stable kernel used here has it.
+
+--- a/drivers/net/dsa/qca/ar9331.c
++++ b/drivers/net/dsa/qca/ar9331.c
+@@ -236,6 +236,8 @@
+ };
+ 
+ struct ar9331_sw_priv {
++	/* last value written to AR9331_SW_REG_PAGE, under sbus->mdio_lock */
++	u32 page;
+ 	struct device *dev;
+ 	struct dsa_switch ds;
+ 	struct dsa_switch_ops ops;
+@@ -908,6 +910,28 @@
+ 		if (ret < 0)
+ 			goto error;
+ 
++		priv->page = val;
++		mutex_unlock(&sbus->mdio_lock);
++
++		return 0;
++	}
++
++	/* Unlike the registers described below, MDIO_CTRL (offset 0x98 of
++	 * page 0) has its trigger bit, BUSY, in the upper half. Write its
++	 * lower half first, or the PHY access starts before the lower half is
++	 * written and a read result is overwritten by it.
++	 */
++	if (priv->page == 0 && reg == AR9331_SW_REG_MDIO_CTRL) {
++		ret = __ar9331_mdio_write(sbus, AR9331_SW_MDIO_PHY_MODE_REG,
++					  reg, val);
++		if (ret < 0)
++			goto error;
++
++		ret = __ar9331_mdio_write(sbus, AR9331_SW_MDIO_PHY_MODE_REG,
++					  reg + 2, val >> 16);
++		if (ret < 0)
++			goto error;
++
+ 		mutex_unlock(&sbus->mdio_lock);
+ 
+ 		return 0;

@@ -1842,7 +1842,7 @@ export default {
     "opt_layout_carousel": "Karusell",
     "opt_enabled_default": "På (standard)",
     "physical_button_nav_lbl": "Navigasjon med fysiske knapper",
-    "opt_physical_nav_enabled": "På (de fysiske knappene navigerer i grensesnittet; låser oppsettet til Liste)",
+    "opt_physical_nav_enabled": "På (dimmer +/- flytter, øverste lyspæreknapp velger, nederste stikkontaktknapp: neste fane, de to andre: tilbake; styrekrysset blir på aktiviteten; oppsettet låst til Liste)",
     "mapping_scope_lbl": "Omfang for tilordning:",
     "device_context_lbl": "Enhet:",
     "remote_key_off": "Av",

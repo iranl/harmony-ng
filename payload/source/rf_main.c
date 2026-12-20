@@ -528,6 +528,11 @@ int main(int argc, char **argv) {
 
     printf("[+] Starting Harmony Hub RF Daemon (hub_rf)...\n");
 
+    /* The key layers are in memory only: every one is off now, also for hub_btstack. Before the
+     * chip is opened: a hub_rf that died with a layer on and cannot come back (the exit below)
+     * must not leave that layer in the file, where no toggle could turn it off. */
+    rf_keymap_layer_file_init();
+
     /* Open SPI driver */
     if (rf_spi_open() < 0) {
         int open_err = errno;
@@ -696,6 +701,8 @@ int main(int argc, char **argv) {
      * again either way; after SIGTERM, init.sh stop sends SIGKILL 3 s later anyway. */
     alarm(5);
     printf("[+] Shutting down hub_rf...\n");
+    /* no layer is kept from here on: hub_btstack's Bluetooth remote uses the activity's keys */
+    rf_keymap_layer_file_remove();
     rf_spi_close();
     /* The close is what can hang; the state move below only writes files. Those writes can take
      * seconds on the Hub's flash (JFFS2 garbage collection) but they finish, and a SIGALRM in the

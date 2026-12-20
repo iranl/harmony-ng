@@ -30,7 +30,9 @@
     "main_xlarge": "fonts/main_xlarge.faa",
     "title": "fonts/title.faa",
     "title_large": "fonts/title_large.faa",
-    "title_xlarge": "fonts/title_xlarge.faa"
+    "title_xlarge": "fonts/title_xlarge.faa",
+    "display": "fonts/display.faa",
+    "progress": "fonts/progress.faa"
   },
   "layout": "list",
   "wallpaper": "none"

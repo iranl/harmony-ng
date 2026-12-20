@@ -89,17 +89,16 @@ Screenless remotes (Harmony Companion and Smart Control) communicate directly vi
 
 #### 1. HID Keyboard / Keypad Reports (Sub-ID `0x01`)
 ```
-+--------+---------------+--------+-----------+----------+-----------+-----+
-| Byte 0 |    Byte 1     | Byte 2 |  Byte 3   |  Byte 4  |  Byte 5   | ... |
-|  0x20  | 0x20 | PipeId |  0x01  | Modifiers | Reserved | Keycode 1 | ... |
-+--------+---------------+--------+-----------+----------+-----------+-----+
++--------+---------------+--------+-----------+---------------+-----+---------------+
+| Byte 0 |    Byte 1     | Byte 2 |  Byte 3   |    Byte 4     | ... |    Byte 9     |
+|  0x20  | 0x20 | PipeId |  0x01  | Modifiers | Keycode slot1 | ... | Keycode slot6 |
++--------+---------------+--------+-----------+---------------+-----+---------------+
 ```
 - **Byte 0 (`0x20`)**: Vendor Report ID.
 - **Byte 1**: `0x20 | (pipe & 0x0F)` (`0x21` for Slot 1, `0x22` for Slot 2).
 - **Byte 2 (`0x01`)**: Sub-ID discriminator for standard HID Keyboard reports.
 - **Byte 3**: Modifier bitmask (Ctrl, Shift, Alt, GUI).
-- **Byte 4**: Reserved (0x00).
-- **Byte 5..10**: Up to 6 simultaneous HID keycodes (e.g. `0x1E` KEY_1..`0x27` KEY_0, `0x28` KEY_ENTER, `0x76` KEY_MENU). All zeros indicate button release.
+- **Bytes 4..9**: Up to 6 simultaneous HID keycodes (e.g. `0x04` KeyA..`0x1D` KeyZ, `0x1E` KEY_1..`0x27` KEY_0, `0x28` KEY_ENTER, `0x76` KEY_MENU). Harmony Smart Keyboard fills this array right-to-left from Byte 9 down to Byte 4, so a single key press appears in Byte 9 with Bytes 4..8 set to `0x00`. All zeros indicate button release.
 
 #### 2. HID Consumer Control Reports (Sub-ID `0x03`)
 ```
@@ -501,7 +500,7 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[18]`: Capacitive Buttons (`1` enabled, `2` disabled)
 - `payload[19]`: Debug Logging (`1` on, `2` off)
 - `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it, `6` he)
-- `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful; `0` keeps the remote's choice)
+- `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful, `5` aurora, `6` dusk, `7` tide). Zero and unknown IDs keep the remote's choice.
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Physical Button Nav (`1` on, `0` off)
 - `payload[24]`: Font Size (bits 0..1: `0` Normal, `1` Large, `2` Extra Large), Number Pad off
@@ -622,7 +621,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - Both radios go back to `RF_PM_ACTIVE` at the end. The Hub does this when the remote has every
     frame or the push fails; the remote does it 3 s after the last stream frame. Until then it still
     answers a resend after its last ACK was lost.
-- Limits of a push: 16 activities, 16 devices, 16 devices per activity, 255 commands per device, 255 button entries (`RF_BUTTON_LIST_MAX`), 64 steps. A device ID longer than 4 characters is cut to 4 in the device list, so the remote's device pages cannot address that device.
+- Limits of a push: 24 activities (`RF_MAX_ACTIVITIES`; an older remote keeps the first 16), 32 devices (`RF_MAX_DEVICES`; 16 to a remote without `RF_CAP_ACT_UI_OPTS`), 15 start/stop and Help keys plus 24 Sleep Timer keys (`RF_BUTTON_TRIGGERS_MAX`, `RF_SLEEP_TRIGGERS_MAX`; an older remote keeps only 15 of these keys, so it drops the Sleep Timer keys first), 16 devices per activity, 255 commands per device, 255 button entries (`RF_BUTTON_LIST_MAX`), 64 steps. A device ID longer than 4 characters is cut to 4 in the device list, so the remote's device pages cannot address that device.
 - A chunk frame that arrives without a clear opens a sync by itself (with no total, so the 30 s limit below applies) and is stored and ACKed like any other. A complete that arrives outside a sync is ACKed only when it carries the version the remote already holds (a resend after a lost ACK); with another version it is ignored and not ACKed. The remote applies the config and adopts the version on complete.
 - If no frame arrives for 15 s (30 s when the clear carried no total), the remote abandons the push and restores its last complete config. It then waits 10 s (3 s when it has no config yet) before requesting a full sync on its own again.
 

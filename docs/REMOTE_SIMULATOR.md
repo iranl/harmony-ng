@@ -1,6 +1,6 @@
 # Harmony-NG Simulator
 
-Project brief for the standalone device and remote simulator. The proposed interface below is a design contract. See the [simulator operator guide](../tools/remote_simulator/README.md) for the working subset, offline build, stdio server, tests and fidelity limits.
+Project brief for the standalone device and remote simulator. The proposed interface below is a design contract. See the [simulator operator guide](../tools/remote_simulator/README.md) for the working subset, offline build, stdio server, tests and fidelity limits, and the [high-speed UI iteration loop](FIRMWARE_UI_ITERATION_LOOP.md) for `iterate.mjs`, strict theme caching, `fixture-theatre.json`, and live hot-swap.
 
 ## The experience to deliver
 

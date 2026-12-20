@@ -25,12 +25,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import pathlib
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -45,6 +48,10 @@ PYTHON_URL = ("https://github.com/astral-sh/python-build-standalone/releases/dow
               "{release}/cpython-{version}%2B{release}-{triple}-install_only_stripped.tar.gz")
 # The folder of the macOS app that holds the bundle (MACOS_BUNDLE in locate.rs)
 MACOS_BUNDLE = "harmony-ng"
+# A download cut by the network (a refused or dropped connection, a timeout, a 5xx or 429) is tried
+# again FETCH_TRIES times in all, FETCH_PAUSE s apart, then doubled; any other HTTP error at once
+FETCH_TRIES = 4
+FETCH_PAUSE = 5.0
 
 
 @dataclass(frozen=True)
@@ -187,8 +194,18 @@ def fetch(download: Download, cache: pathlib.Path) -> pathlib.Path:
     if not path.is_file():
         cache.mkdir(parents=True, exist_ok=True)
         part = path.with_name(path.name + ".part")
-        with urllib.request.urlopen(download.url, timeout=120) as response, part.open("wb") as f:
-            shutil.copyfileobj(response, f)
+        for attempt in range(1, FETCH_TRIES + 1):
+            try:
+                with urllib.request.urlopen(download.url, timeout=120) as response, part.open("wb") as f:
+                    shutil.copyfileobj(response, f)
+                break
+            except (OSError, http.client.HTTPException) as e:   # URLError and HTTPError are OSErrors
+                refused = isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+                if refused or attempt == FETCH_TRIES:
+                    raise
+                pause = FETCH_PAUSE * 2 ** (attempt - 1)
+                print(f"[!] {download.url}: {e}; trying again in {pause:g} s", file=sys.stderr)
+                time.sleep(pause)
         part.replace(path)
     verify(path, download.sha256)
     return path
@@ -339,6 +356,11 @@ def bundled_python(bundle: pathlib.Path, target: Target) -> pathlib.Path:
 LATE_IMPORTS = "import ssl, ctypes, hashlib, tarfile, zipfile, urllib.request, xml.etree.ElementTree, concurrent.futures"
 
 
+# The scripts the check starts, each the first of its places that exists: the remote installer is in
+# remote/tools/ of a release, in tools/ when a pull request packs the repository (installer-app.yml)
+STARTED = (("tools/install_hub.py",), ("remote/tools/install_remote.py", "tools/install_remote.py"),
+           ("remote/deploy_remote.py",))
+
 # The backups folder of a Hub tool and of a remote tool, as each computes it from where it is
 BACKUP_PROBE = "import sys; sys.path.insert(0, sys.argv[1]); print(__import__(sys.argv[2]).backup_folder())"
 BACKUP_TOOLS = ("tools/root_hub_usb.py", "remote/tools/setup_remote.py", "remote/setup_remote.py")
@@ -397,8 +419,8 @@ def check_system_files(target: Target, bundle: pathlib.Path) -> None:
 
 
 def check(archive: pathlib.Path, target: Target) -> None:
-    """Unpack archive and start both scripts with its Python: they find their files there, and keep
-    their backups elsewhere."""
+    """Unpack archive and start the installers and the remote deploy with its Python: they find their
+    files there, and keep their backups elsewhere."""
     with tempfile.TemporaryDirectory() as tmp:
         top = unpack(archive, target, pathlib.Path(tmp))
         apps = list(top.glob("*.app")) if target.macos else [top / target.app_name]
@@ -407,7 +429,8 @@ def check(archive: pathlib.Path, target: Target) -> None:
         bundle = bundle_dir(top, target, apps[0])
         python = bundled_python(bundle, target)
         run(python, ["-c", LATE_IMPORTS], bundle, "importing the modules the tools use")
-        for script in ("tools/install_hub.py", "remote/deploy_remote.py"):
+        for candidates in STARTED:
+            script = next((name for name in candidates if (bundle / name).is_file()), candidates[0])
             if "usage:" not in run(python, [str(bundle / script), "--help"], bundle, f"{script} --help"):
                 raise SystemExit(f"Error: {script} --help printed no usage")
             print(f"[+] {script} starts with {python.relative_to(top)}")

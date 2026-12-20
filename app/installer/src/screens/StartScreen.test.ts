@@ -3,7 +3,6 @@ import { setLocale } from '@ui/lib/i18n/index.svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { Install } from '../lib/install.svelte';
-import { Remotes } from '../lib/remotes.svelte';
 import { fakeBackend, READY } from '../test/fake-backend';
 import type { Setup } from '../lib/backend';
 import StartScreen from './StartScreen.svelte';
@@ -12,10 +11,9 @@ async function show(setup: Setup = READY) {
   const backend = fakeBackend(setup);
   const install = new Install(backend);
   await install.load();
-  const remotes = new Remotes(backend, () => install.script);
-  render(StartScreen, { install, remotes });
+  render(StartScreen, { install });
   await tick();
-  return { backend, install, remotes };
+  return { backend, install };
 }
 
 describe('StartScreen', () => {
@@ -27,10 +25,10 @@ describe('StartScreen', () => {
   it('says what the install needs and starts it', async () => {
     const { backend } = await show();
     expect(
-      screen.getByRole('heading', { name: 'Install Harmony-NG on a Hub' }),
+      screen.getByRole('heading', { name: 'What do you want to install?' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'What you need' })).toBeInTheDocument();
-    const needs = screen.getByRole('list', { name: 'What you need' });
+    expect(screen.getByRole('heading', { name: 'A Hub over USB' })).toBeInTheDocument();
+    const needs = screen.getByRole('list', { name: 'A Hub over USB' });
     expect(needs).toHaveTextContent('A USB data cable');
     expect(needs).toHaveTextContent('Wi-Fi network');
     expect(needs).toHaveTextContent('Python 3.13 on this computer');
@@ -48,14 +46,14 @@ describe('StartScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
     await userEvent.click(fresh);
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: true },
+      { device: 'hub', hubIp: null, startFresh: true },
       expect.any(Function),
     );
   });
@@ -73,7 +71,7 @@ describe('StartScreen', () => {
 
   it("does not list the archive's own Python as something to have", async () => {
     await show({ ...READY, python: { status: 'found', version: '3.13', bundled: true } });
-    const needs = screen.getByRole('list', { name: 'What you need' });
+    const needs = screen.getByRole('list', { name: 'A Hub over USB' });
     expect(needs).toHaveTextContent('A USB data cable');
     expect(needs).not.toHaveTextContent('Python');
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
@@ -117,7 +115,7 @@ describe('StartScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(backend.start).toHaveBeenLastCalledWith(
       READY.script,
-      { hubIp: null, startFresh: false },
+      { device: 'hub', hubIp: null, startFresh: false },
       expect.any(Function),
     );
   });
@@ -164,8 +162,8 @@ describe('StartScreen', () => {
   });
 
   it('opens the remote screen for a Hub already done', async () => {
-    const { remotes } = await show();
+    const { install } = await show();
     await userEvent.click(screen.getByRole('button', { name: 'Install a remote' }));
-    expect(remotes.shown).toBe(true);
+    expect([install.screen, install.device]).toEqual(['remote', 'remote']);
   });
 });

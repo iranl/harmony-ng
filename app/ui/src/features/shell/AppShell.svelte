@@ -13,6 +13,7 @@
   import Snackbar from '../../lib/components/Snackbar.svelte';
   import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
   import TopBar from '../../lib/components/TopBar.svelte';
+  import { homeLayout } from '../../lib/design/home-layout.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { tabIcons } from '../../lib/icons/tab-icons';
@@ -23,6 +24,8 @@
     setActivityControl,
     type ActivityHub,
   } from '../../lib/services/activity-control.svelte';
+  import { redirects } from '../../lib/router/routes';
+  import { pendingPushTarget } from '../../lib/services/rf-status';
   import { appHubHttp, appHubs, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { HubsStore } from '../../lib/services/hubs.svelte';
@@ -33,6 +36,7 @@
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
   import ActivityBanner from './ActivityBanner.svelte';
+  import ClassicHome from './ClassicHome.svelte';
   import ConnectionBanner from './ConnectionBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
@@ -79,7 +83,18 @@
     update?: HubUpdate;
   } = $props();
 
-  const router = createRouter();
+  const windowSize = createWindowSize();
+  const router = createRouter({
+    redirects: redirects.map((rule) => {
+      if (rule.from !== '/') return rule;
+      return {
+        ...rule,
+        get to() {
+          return homeLayout.classic && windowSize.current === 'compact' ? '/activities' : rule.to;
+        },
+      };
+    }),
+  });
   // Screens read their parameters from props and reach navigate() and back() through context.
   setRouterContext(router);
   // The control is the shell's for its whole life: a later prop value is not handed down.
@@ -87,7 +102,7 @@
   setActivityControl(activities);
   const topBar = new TopBarSlot();
   setTopBarContext(topBar);
-  const windowSize = createWindowSize();
+
   let shellElement = $state<HTMLElement | null>(null);
   let frameElement = $state<HTMLElement | null>(null);
   // The main column is the shell minus the rail or the bottom bar: the difference keeps the
@@ -111,15 +126,24 @@
   // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
   const needsHub = $derived(wrapped && hubs.active === null);
   // The Hub and its connection under the top-level screen titles, a link to the Hubs page.
-  setScreenStatus(() =>
-    needsHub
-      ? null
-      : hubStatus(
-          hub.connection,
-          hub.connectingVisible,
-          hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
-        ),
-  );
+  setScreenStatus(() => {
+    if (needsHub) return null;
+    const status = hubStatus(
+      hub.connection,
+      hub.connectingVisible,
+      hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
+    );
+    if (homeLayout.classic && compact && managing === router.navigation.id) {
+      return {
+        ...status,
+        onback: () => {
+          managing = null;
+          window.scrollTo(0, 0);
+        },
+      };
+    }
+    return status;
+  });
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
     !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
@@ -142,7 +166,17 @@
   const title = $derived(
     topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
   );
-  const showBottomBar = $derived(!needsHub && !(compact && subPage));
+  // Opening management lasts for this visit only. A deep link always keeps its own screen.
+  let managing = $state<number | null>(null);
+  const classicHome = $derived(
+    homeLayout.classic &&
+      compact &&
+      !needsHub &&
+      !signInNeeded &&
+      (router.route?.name === 'activities' || router.route?.name === 'devices') &&
+      managing !== router.navigation.id,
+  );
+  const showBottomBar = $derived(!needsHub && !classicHome && !(compact && subPage));
   const backTarget = $derived(
     router.route?.parent === undefined
       ? undefined
@@ -269,10 +303,16 @@
           onturnedoff={() =>
             shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
         />
-        <RfBanners {hub} canPush={session.role === 'admin'} unsaved={router.pushHeld} />
+        <RfBanners
+          hidePending={classicHome}
+          {hub}
+          canPush={session.role === 'admin'}
+          unsaved={router.pushHeld}
+        />
         <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
         {#if !signInNeeded}
           <ActivityBanner
+            hideSwitcher={classicHome}
             control={activities}
             canRepair={session.role === 'admin'}
             details={activeTab !== 'remote'}
@@ -338,6 +378,17 @@
       <ScreenTitle title={t('nav.route_error')} />
       <Button onclick={() => void router.retry()}>{t('actions.retry')}</Button>
     </div>
+  {:else if classicHome}
+    <ClassicHome
+      name={hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub')}
+      pending={hub.connection === 'connected' && pendingPushTarget(hub.rfStatus) !== null}
+      devices={activeTab === 'devices'}
+      canEdit={session.role !== 'user'}
+      manage={() => {
+        managing = router.navigation.id;
+        window.scrollTo(0, 0);
+      }}
+    />
   {:else if router.component && !adminOnlyWaiting}
     {@const Screen = router.component}
     <Screen params={router.params} />

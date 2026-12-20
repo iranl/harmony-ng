@@ -4,14 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { ti } from '../lib/i18n/index.svelte';
 import { Install } from '../lib/install.svelte';
-import { fakeBackend, READY, step } from '../test/fake-backend';
+import { fakeBackend, READY, step, uncutStep } from '../test/fake-backend';
 import RunScreen from './RunScreen.svelte';
 
-async function running(setup = READY) {
+async function running(setup = READY, remote = false) {
   const backend = fakeBackend(setup);
   const install = new Install(backend);
   await install.load();
-  await install.start();
+  await (remote ? install.startRemote() : install.start());
   render(RunScreen, { install });
   return { backend, install };
 }
@@ -39,6 +39,18 @@ describe('RunScreen', () => {
     expect(screen.getByRole('button', { name: /Cancel/ })).toBeDisabled();
     install.stopping = 'quit';
     expect(await screen.findByText(/then the app closes/)).toBeInTheDocument();
+  });
+
+  it('says that writing the system is never cut short, and that a stop waits for it', async () => {
+    const { backend, install } = await running({ ...READY, stop_mode: 'kill' }, true);
+    backend.emit(uncutStep('kernel6'));
+    expect(
+      await screen.findByText(/keep the remote on its USB cable\. This part is never cut short/),
+    ).toBeInTheDocument();
+    install.stopping = 'cancel';
+    expect(
+      await screen.findByText(/^Stopping once the Linux 6\.18 system is written/),
+    ).toBeInTheDocument();
   });
 
   it('says on Windows that the running step ends at once', async () => {
@@ -100,6 +112,19 @@ describe('RunScreen', () => {
     await tick();
     expect(
       await screen.findByText('The Hub is being written: keep it plugged in.'),
+    ).toBeInTheDocument();
+  });
+
+  it('names the remote’s steps and warns while the remote is being written', async () => {
+    const { backend } = await running(READY, true);
+    expect(
+      within(screen.getByRole('list', { name: ti('steps.label') })).getAllByRole('listitem'),
+    ).toHaveLength(7);
+    expect(row('Check the remote')).toBeInTheDocument();
+    expect(row('USB network')).toBeInTheDocument();
+    backend.emit(step('deploy', 'start'));
+    expect(
+      await screen.findByText('The remote is being written: keep it on its USB cable.'),
     ).toBeInTheDocument();
   });
 

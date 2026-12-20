@@ -8,6 +8,7 @@ export const hubSettingsFixture = {
   ntp_server: '',
   timezone: 'Europe/Amsterdam',
   led_mode: 'green',
+  led_ack: false,
   mdns_enabled: true,
   legacy_enabled: false,
   update_repo: '',
