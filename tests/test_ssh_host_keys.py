@@ -741,7 +741,8 @@ class RealOpenSsh(unittest.TestCase):
                                      stderr=subprocess.PIPE, text=True)
         import socket
         import time
-        for _ in range(50):
+        deadline = time.monotonic() + 20   # a loaded machine: a skip here would test nothing
+        while time.monotonic() < deadline:
             # Our sshd first: a listener of someone else must not be taken for it
             if self.proc.poll() is not None:
                 self.skipTest(f"sshd does not start here: {self.proc.stderr.read()[:200]}")

@@ -46,6 +46,7 @@ void bt_listen_remote_ready(void) {}
 #include "../payload/source/hub_btstack/bt_remote.c"
 
 #include <pthread.h>
+#include "wait_until.h"
 
 static int s_fail;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("[-] FAIL: " __VA_ARGS__); printf("\n"); s_fail = 1; } else { printf("  ok  " __VA_ARGS__); printf("\n"); } } while (0)
@@ -75,11 +76,20 @@ static void *listener(void *arg) {
     }
 }
 
-/* The button events hub_daemon got since the last call, as "press:up hold:up release:up" */
+static int req_count(void) {
+    pthread_mutex_lock(&s_req_lock);
+    int n = s_req_count;
+    pthread_mutex_unlock(&s_req_lock);
+    return n;
+}
+
+/* The button events hub_daemon got since the last call, as "press:up hold:up release:up".
+ * Each event is written to the socket before dispatch returns, and the listener thread stores
+ * it when it has read it: wait for the want events (3 s), then 100 ms for one too many. */
 static int s_seen;
-static void events(char *out, size_t len) {
-    /* each event is written to the socket before dispatch returns: wait for the reader */
-    usleep(50000);
+static void events(char *out, size_t len, int want) {
+    WAIT_UNTIL(req_count() >= s_seen + want, 3000);
+    WAIT_STABLE(req_count(), 100, 1000);
     out[0] = '\0';
     pthread_mutex_lock(&s_req_lock);
     for (; s_seen < s_req_count; s_seen++) {
@@ -151,71 +161,75 @@ int main(void) {
 
     printf("-- a Consumer key, read by the HIDS client and the listener\n");
     big_report(up_down, sizeof(up_down));
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "press:up") == 0, "one press and no hold: %s", ev);
     CHECK(g_remote_hold_timer.armed && g_remote_hold_timer.timeout == REMOTE_HOLD_FIRST_MS,
           "the hold timer waits %d ms", REMOTE_HOLD_FIRST_MS);
     big_report(cc_up, sizeof(cc_up));
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "release:up") == 0, "one release: %s", ev);
     CHECK(!g_remote_hold_timer.armed && !g_remote_hold_timer_active, "no hold timer after the release");
 
     printf("-- a key held on a remote that sends only the press and the release\n");
     big_report(volup_down, sizeof(volup_down));
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "press:vol_up") == 0, "the press: %s", ev);
     fire(&g_remote_hold_timer);
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "hold:vol_up") == 0, "a hold when the timer fires: %s", ev);
     CHECK(g_remote_hold_timer.armed && g_remote_hold_timer.timeout == REMOTE_HOLD_EVERY_MS,
           "the next hold in %d ms", REMOTE_HOLD_EVERY_MS);
     fire(&g_remote_hold_timer);
     fire(&g_remote_hold_timer);
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 2);
     CHECK(strcmp(ev, "hold:vol_up hold:vol_up") == 0, "a hold each time: %s", ev);
     big_report(kb_up, sizeof(kb_up));
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "release:vol_up") == 0, "the release: %s", ev);
     CHECK(!g_remote_hold_timer.armed, "no hold timer after the release");
 
     printf("-- a remote that repeats its report while the key is down\n");
+    long long t0 = wait_until_now_ms();
     hids_event(GATTSERVICE_SUBEVENT_HID_REPORT, 0, right_down, sizeof(right_down));
     hids_event(GATTSERVICE_SUBEVENT_HID_REPORT, 0, right_down, sizeof(right_down));
-    events(ev, sizeof(ev));
-    CHECK(strcmp(ev, "press:right") == 0, "a repeat at once is no new press and no hold yet: %s", ev);
+    /* the repeat is a hold if it came REMOTE_HOLD_FIRST_MS after the press (this thread held up) */
+    int late = wait_until_now_ms() - t0 >= REMOTE_HOLD_FIRST_MS;
+    events(ev, sizeof(ev), late ? 2 : 1);
+    CHECK(strcmp(ev, "press:right") == 0 || (late && strcmp(ev, "press:right hold:right") == 0),
+          "a repeat at once is no new press and no hold yet: %s%s", ev, late ? " (the repeat came late)" : "");
     CHECK(!g_remote_hold_timer.armed && g_remote_btn_repeats, "its repeats give the holds: no hold timer");
     usleep((REMOTE_HOLD_FIRST_MS + 50) * 1000);
     hids_event(GATTSERVICE_SUBEVENT_HID_REPORT, 0, right_down, sizeof(right_down));
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "hold:right") == 0, "a repeat after %d ms is a hold: %s", REMOTE_HOLD_FIRST_MS, ev);
     hids_event(GATTSERVICE_SUBEVENT_HID_REPORT, 0, cc_up, sizeof(cc_up));
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "release:right") == 0, "the release: %s", ev);
 
     printf("-- the remote went to sleep and reconnected with its bond: the listener reads it\n");
     bt_remote_on_disconnect();
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 0);
     CHECK(!g_remote_hids_connected && g_remote_wake_grace_active, "after the link is gone: no HIDS client, wake grace");
     app_state = APP_READY; /* re-encryption complete */
     notify(volup_down + 1, 8, 8);
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "press:vol_up") == 0, "a keyboard report without its ID: %s", ev);
     CHECK(!g_remote_hold_timer.armed, "a woken remote's first press is a tap: no hold timer");
     notify(kb_up + 1, 8, 8);
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "release:vol_up") == 0 && !g_remote_wake_grace_active, "its release ends the wake grace: %s", ev);
     notify(up_down + 1, 4, 4);
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 1);
     CHECK(strcmp(ev, "press:up") == 0 && g_remote_hold_timer.armed, "a Consumer report: press, hold timer: %s", ev);
     fire(&g_remote_hold_timer);
     notify(cc_up + 1, 4, 4);
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 2);
     CHECK(strcmp(ev, "hold:up release:up") == 0, "a hold, then the release: %s", ev);
 
     printf("-- a key down when the link goes\n");
     notify(right_down + 1, 4, 4);
     bt_remote_on_disconnect();
-    events(ev, sizeof(ev));
+    events(ev, sizeof(ev), 2);
     CHECK(strcmp(ev, "press:right release:right") == 0 && !g_remote_hold_timer.armed && !g_remote_watchdog_active,
           "released, no timers: %s", ev);
 
