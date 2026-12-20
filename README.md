@@ -538,6 +538,25 @@ Issues and pull requests are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) 
 
 ---
 
+## Organization & Maintainers
+
+Harmony-NG is created by [@iranl](https://github.com/iranl) and maintained under the [Harmony-NG](https://github.com/Harmony-NG) GitHub organization.
+
+- **Creator**: [@iranl](https://github.com/iranl)
+- **Organization Admins**: [@iranl](https://github.com/iranl), [@alexdelprete](https://github.com/alexdelprete)
+
+| Repository | Scope | Maintainers |
+|---|---|---|
+| [`Harmony-NG/harmony-ng`](https://github.com/Harmony-NG/harmony-ng) | Hub & remote firmware (`C`, Linux 6.18) | [@iranl](https://github.com/iranl), [@alexdelprete](https://github.com/alexdelprete) |
+| [`Harmony-NG/harmony-ng`](https://github.com/Harmony-NG/harmony-ng) | Install & device tools (`hng-core`, `hng`, Rust) | [@alexdelprete](https://github.com/alexdelprete), [@Triskae](https://github.com/Triskae), [@iranl](https://github.com/iranl) |
+| [`Harmony-NG/harmony-ng`](https://github.com/Harmony-NG/harmony-ng) | Hub WebUI (`app/ui`, Svelte 5) | [@Triskae](https://github.com/Triskae), [@iranl](https://github.com/iranl), [@alexdelprete](https://github.com/alexdelprete) |
+| [`Harmony-NG/harmony-ng-plugins`](https://github.com/Harmony-NG/harmony-ng-plugins) | Community plugins & device templates | [@iranl](https://github.com/iranl) |
+| [`Harmony-NG/ha-harmony-ng`](https://github.com/Harmony-NG/ha-harmony-ng) | Home Assistant integration (Python) | [@alexdelprete](https://github.com/alexdelprete) |
+| [`Harmony-NG/harmony-ng-tauri`](https://github.com/Harmony-NG/harmony-ng-tauri) | App for Android, Windows, Linux & macOS (Svelte 5 + Tauri 2) | [@alexdelprete](https://github.com/alexdelprete), [@iranl](https://github.com/iranl), [@Triskae](https://github.com/Triskae) |
+| [`Harmony-NG/harmony-ng-apps`](https://github.com/Harmony-NG/harmony-ng-apps) | Client apps for Apple platforms, desktop, Android & Pebble (GPUI / SwiftUI) | [@avias8](https://github.com/avias8), [@Triskae](https://github.com/Triskae) |
+
+---
+
 ## License & Legal Information
 
 This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for complete terms.
