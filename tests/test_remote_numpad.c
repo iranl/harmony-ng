@@ -404,6 +404,101 @@ int main(void) {
     g_confirm_key_count = 0;
     init_act_triggers();
 
+    /* An activity that opens on its number pad (numpadFirst in the remote map, the Hub sends
+     * RF_ACT_FLAG_NUMPAD_FIRST): a switch to it, the Hub reporting it, or a tap on it in the
+     * activity list lands on the pad; a left-to-right swipe still reaches the commands, and a
+     * later report of the same activity leaves them up. Without the flag nothing changes. */
+    int saved_rf_acts = g_rf_activity_count;
+    g_rf_activity_count = 2;
+    snprintf(g_rf_activities[0].id, sizeof(g_rf_activities[0].id), "%s", "40001");
+    g_rf_activities[0].ui_flags = 0;
+    snprintf(g_rf_activities[1].id, sizeof(g_rf_activities[1].id), "%s", "40002");
+    g_rf_activities[1].ui_flags = 0;
+    {
+        /* the flag as the Hub sends it in a config push */
+        uint8_t ap[25] = {0};
+        memcpy(ap, "40002", 5);
+        ap[12] = RF_ACT_FLAG_NUMPAD_FIRST;
+        rf_frame_t rf;
+        rf_build_frame(&rf, 1, RF_MSG_ACT_FLAGS, 200, RF_FLAG_ACK_REQ, ap, 13);
+        handle_hub_frame_remote(&rf);
+        g_is_syncing_config = false; /* the frame opened the sync screen: the push is over */
+    }
+    CHECK(g_rf_activities[1].ui_flags == RF_ACT_FLAG_NUMPAD_FIRST && g_rf_activities[0].ui_flags == 0,
+          "RF_MSG_ACT_FLAGS sets the number pad first flag of its activity");
+    drain(kf, 16);
+    g_physical_nav_enabled = false;
+    g_is_switching_activity = false;
+
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    snprintf(g_switching_target_id, sizeof(g_switching_target_id), "%s", "40001");
+    g_current_view = VIEW_ACTIVITIES;
+    CHECK(!activity_opens_on_numpad(), "an activity without the flag does not open on the pad");
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "a switch to an activity without the flag ends on its commands");
+
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    snprintf(g_switching_target_id, sizeof(g_switching_target_id), "%s", "40002");
+    CHECK(activity_opens_on_numpad(), "the flag of the running activity is read");
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_NUMPAD && numpad_is_for("40002"), "a switch to a flagged activity ends on its pad");
+    touch(60, 150, 200, 150);
+    CHECK(g_current_view == VIEW_DEVICES, "a left-to-right swipe on that pad reaches the commands");
+    remote_follow_hub_activity("40002");
+    CHECK(g_current_view == VIEW_DEVICES, "a later report of the same activity keeps the commands");
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view == VIEW_NUMPAD, "a right-to-left swipe from the commands opens the pad again");
+
+    /* The Hub switching from another activity's screen (a catch-up or a live report) */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_DEVICES;
+    remote_follow_hub_activity("40001");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    remote_follow_hub_activity("40002");
+    CHECK(g_current_view == VIEW_NUMPAD && numpad_is_for("40002"), "the Hub reporting a flagged activity lands on its pad");
+    remote_follow_hub_activity("-1");
+    CHECK(g_current_view == VIEW_ACTIVITIES, "a stop still goes home");
+
+    /* A switch the progress bar ended before the Hub reported it: the pad would act in the old
+       activity, so the commands */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    snprintf(g_switching_target_id, sizeof(g_switching_target_id), "%s", "40002");
+    remote_show_switch_target();
+    CHECK(g_current_view == VIEW_DEVICES, "a switch not yet reported by the Hub ends on the commands");
+
+    /* The pad turned off (the activity's numpadDisabled or the remote's Number Pad setting) */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    g_rf_activities[1].ui_flags = RF_ACT_FLAG_NUMPAD_FIRST | RF_ACT_FLAG_NUMPAD_DISABLED;
+    remote_show_switch_target();
+    CHECK(!activity_opens_on_numpad() && g_current_view == VIEW_DEVICES, "with the activity's pad off: its commands");
+    g_rf_activities[1].ui_flags = RF_ACT_FLAG_NUMPAD_FIRST;
+    g_numpad_enabled = false;
+    remote_show_switch_target();
+    CHECK(!activity_opens_on_numpad() && g_current_view == VIEW_DEVICES, "with Number Pad off on the remote: its commands");
+    g_numpad_enabled = true;
+
+    /* A tap on the running activity in the activity list opens its first page too */
+    int saved_list = g_activity_count;
+    g_activity_count = 2;
+    snprintf(g_activities[0].id, sizeof(g_activities[0].id), "%s", "40001");
+    snprintf(g_activities[1].id, sizeof(g_activities[1].id), "%s", "40002");
+    g_current_view = VIEW_ACTIVITIES;
+    request_activity_switch_with_confirm(1);
+    CHECK(g_current_view == VIEW_NUMPAD && !g_is_switching_activity, "a tap on the running flagged activity opens its pad");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_ACTIVITIES;
+    request_activity_switch_with_confirm(0);
+    CHECK(g_current_view == VIEW_DEVICES, "a tap on a running activity without the flag opens its commands");
+    /* A right-to-left swipe on home still goes to the commands, the next page */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40002");
+    g_current_view = VIEW_ACTIVITIES;
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view == VIEW_DEVICES, "a right-to-left swipe on home opens the commands, as before");
+    g_activity_count = saved_list;
+    g_rf_activity_count = saved_rf_acts;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_DEVICES;
+
     /* The page dots in the status bar: shown on all primary pages (commands, number pad,
      * optional favorites, devices, settings), hidden when Help or Sleep covers the page */
     int cur = -1;
