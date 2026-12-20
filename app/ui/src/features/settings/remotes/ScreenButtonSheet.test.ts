@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import type { Device } from '../../../lib/services/types';
+import type { Names } from './button-map';
 import type { ScreenButton } from './screen-buttons';
 import ScreenButtonSheet from './ScreenButtonSheet.svelte';
 
@@ -56,5 +57,40 @@ describe('ScreenButtonSheet: a Home Assistant value (docs/API.md 12.4)', () => {
     expect(onsave).toHaveBeenCalledWith(
       expect.objectContaining({ label: 'Low', command: 'Brightness', value: 0.3333 }),
     );
+  });
+});
+
+const names: Names = {
+  devices: [
+    {
+      id: '2001',
+      name: 'Receiver',
+      type: 'IR',
+      commands: [{ name: 'VolumeUp' }],
+    },
+  ],
+  activities: [],
+};
+
+describe('ScreenButtonSheet', () => {
+  it('calls onmultipress when clicking the multi-press button on an existing command', async () => {
+    const user = userEvent.setup();
+    const onmultipress = vi.fn();
+    render(ScreenButtonSheet, {
+      props: {
+        button: { label: 'Vol +', deviceId: '2001', command: 'VolumeUp' },
+        isNew: false,
+        at: { scope: 'activity', activityId: '1001' },
+        names,
+        deviceId: '2001',
+        error: null,
+        onsave: vi.fn(),
+        onclose: vi.fn(),
+        onmultipress,
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: /Long|Double|Multi/i }));
+    expect(onmultipress).toHaveBeenCalledTimes(1);
   });
 });

@@ -18,14 +18,19 @@ const lounge: Device = {
 };
 
 function open(binding: BtKeyBinding, onapply = vi.fn()) {
+  // context is also a Svelte option: the props go under `props`.
   render(B25KeySheet, {
-    keyName: 'Up',
-    contextName: 'Watch TV',
-    binding,
-    devices: [lounge],
-    activities: [],
-    onapply,
-    onclose: vi.fn(),
+    props: {
+      keyName: 'Up',
+      context: 'Watch TV',
+      inLayer: false,
+      layerNames: [],
+      binding,
+      devices: [lounge],
+      activities: [],
+      onapply,
+      onclose: vi.fn(),
+    },
   });
   return onapply;
 }
@@ -63,6 +68,23 @@ describe('B25KeySheet: a Home Assistant value (docs/API.md 12.4)', () => {
       action: 'device_cmd',
       deviceId: '21',
       command: 'Brightness',
+    });
+  });
+
+  it('shows and keeps the value a layer toggle sends as the layer turns on', async () => {
+    const binding = {
+      action: 'layer_toggle',
+      on: { deviceId: '21', command: 'Brightness', value: 0.4 },
+    };
+    const onapply = open(binding);
+    expect(screen.getByRole('spinbutton', { name: 'Value (%)' })).toHaveValue(40);
+    await userEvent.clear(screen.getByRole('spinbutton', { name: 'Value (%)' }));
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '75');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(onapply).toHaveBeenCalledWith({
+      action: 'layer_toggle',
+      on: { deviceId: '21', command: 'Brightness', value: 0.75 },
     });
   });
 });

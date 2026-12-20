@@ -9,12 +9,16 @@ after the local path, and the Windows scp sends the whole path, so the Hub got
 config/devices.json goes last and the first failed copy ends the upload (a Hub without
 devices.json imports again on the next deploy). A failed copy, a failed pull of /data/resources
 and a failed conversion each fail the deploy: none of them ends as "uploaded successfully".
+The migration's warnings are shown, and its report/ (the stock commands it left out) is kept in
+the local backups folder with a line that says where.
 """
 
 from __future__ import annotations
 
 import contextlib
 import io
+import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -31,12 +35,15 @@ CONFIGS = ("activities.json", "devices.json", "settings.json")
 MAPS = ("remote_slot1_map.json", "remote_slot2_map.json")
 
 
-def write_migration_output(out_dir: pathlib.Path) -> None:
+def write_migration_output(out_dir: pathlib.Path, dropped: list[dict] | None = None) -> None:
     (out_dir / "config").mkdir(parents=True, exist_ok=True)
     for name in CONFIGS:
         (out_dir / "config" / name).write_text("{}")
     for name in MAPS:
         (out_dir / name).write_text("{}")
+    if dropped is not None:  # migrate_hub_configs.py DROPPED_COMMANDS_FILE
+        (out_dir / "report").mkdir()
+        (out_dir / "report" / "migration_dropped.json").write_text(json.dumps({"commands": dropped}))
 
 
 class PushMigratedConfig(unittest.TestCase):
@@ -119,7 +126,8 @@ class StockImportInDeploy(unittest.TestCase):
     success line; a good import ends in a successful deploy"""
 
     def run_deploy(self, push_ok: bool = True, pull_ok: bool = True, convert_ok: bool = True,
-                   script: bool = True) -> tuple[object, str]:
+                   script: bool = True, dropped: list[dict] | None = None,
+                   mig_stdout: str = "") -> tuple[object, str]:
         d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", ui_choice="legacy", no_backup=True)
         d.www_dir = REPO_DIR / "nonexistent_www"
         restarted = [False]
@@ -161,8 +169,8 @@ class StockImportInDeploy(unittest.TestCase):
             if cmd and cmd[0] == sys.executable and "--dest" in cmd:
                 if not convert_ok:
                     return subprocess.CompletedProcess(cmd, 1, "", "[-] Migration failed: ValueError: bad input")
-                write_migration_output(pathlib.Path(cmd[cmd.index("--dest") + 1]))
-                return subprocess.CompletedProcess(cmd, 0, "", "")
+                write_migration_output(pathlib.Path(cmd[cmd.index("--dest") + 1]), dropped)
+                return subprocess.CompletedProcess(cmd, 0, mig_stdout, "")
             if cmd and cmd[0] == "scp" and str(cmd[-2]).endswith(":/data/resources"):
                 return subprocess.CompletedProcess(cmd, 0 if pull_ok else 1, "", "" if pull_ok else "scp: /data/resources: I/O error")
             if cmd and cmd[0] == "scp" and str(cmd[-1]).startswith("root@hub.invalid:/data/harmony/") \
@@ -183,9 +191,13 @@ class StockImportInDeploy(unittest.TestCase):
         def is_file(path: pathlib.Path) -> bool:
             return (script or path.name != "migrate_hub_configs.py") and real_is_file(path)
 
+        backups = tempfile.TemporaryDirectory()
+        self.addCleanup(backups.cleanup)
+        self.backups = pathlib.Path(backups.name)
         out = io.StringIO()
         result: object = None
         with mock.patch.object(deploy_hub.subprocess, "run", side_effect=fake_run), \
+             mock.patch.dict(os.environ, {"HNG_BACKUP_DIR": str(self.backups)}), \
              mock.patch.object(pathlib.Path, "is_file", is_file), \
              mock.patch.object(deploy_hub.shutil, "which", return_value=None), \
              mock.patch.object(deploy_hub.time, "sleep", sleep), \
@@ -209,6 +221,33 @@ class StockImportInDeploy(unittest.TestCase):
         self.assertIn("root@hub.invalid:/data/harmony/config/devices.json.new", self.pushed)
         self.assertEqual(self.pushed[-1], "root@hub.invalid:/data/harmony/config/devices.json.new")
         self.assertIs(result, True, out)
+
+    def test_report_kept_and_warnings_shown(self):
+        """report/ of the migration is copied into the backups folder before the temporary folder
+        goes, the count of left out commands says where the list is, and the migration's warnings
+        are shown on a good import too"""
+        dropped = [{"device": "Speaker", "command": "VolumeUp", "transportType": 64, "keyCode": "sonos:VolumeUp",
+                    "reason": "no Harmony-NG plugin for this device"}]
+        result, out = self.run_deploy(dropped=dropped, mig_stdout=(
+            "[+] Migration complete -> /tmp/x/out\n    Devices: 1\n"
+            "[!] device 'Speaker': unsupported stock transport 64\n"
+            "[!] device 'Stick': 2 network commands migrated for the roku-ecp plugin\n"))
+        self.assertIs(result, True, out)
+        kept = list(self.backups.glob("migration_report_hub.invalid_*/migration_dropped.json"))
+        self.assertEqual(len(kept), 1, out)
+        self.assertEqual(json.loads(kept[0].read_text())["commands"], dropped)
+        self.assertIn(f"[!] Stock commands left out: 1, listed in {kept[0]}\n", out)
+        self.assertIn("[!] The migration of the stock configuration gave 2 warnings:\n"
+                      "    - device 'Speaker': unsupported stock transport 64\n"
+                      "    - device 'Stick': 2 network commands migrated for the roku-ecp plugin\n", out)
+        self.assertNotIn("Migration complete", out, "only the warnings of the tool's output are shown")
+        self.assertFalse([p for p in self.pushed if "migration_dropped" in p], "the report is not uploaded")
+
+    def test_nothing_left_out_keeps_no_report(self):
+        result, out = self.run_deploy()
+        self.assertIs(result, True, out)
+        self.assertEqual(list(self.backups.iterdir()), [])
+        self.assertNotIn("Stock commands left out", out)
 
     def test_failed_import_is_not_success(self):
         result, out = self.run_deploy(push_ok=False)

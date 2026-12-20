@@ -20,11 +20,12 @@ void mark_remote_slot_active(uint8_t slot) { (void)slot; }
 bool is_companion_slot(uint8_t slot) { (void)slot; return false; }
 /* a paired screen remote: the map stays cached until the test invalidates it */
 bool rf_slot_keeps_pushed_map(uint8_t slot) { (void)slot; return true; }
-bool is_smart_keyboard_slot(uint8_t slot) { (void)slot; return false; }
+bool is_smart_keyboard_slot(uint8_t slot) { return slot == 2; }
 void rf_note_slot_family(uint8_t slot, remote_model_t family) { (void)slot; (void)family; }
 
 static pthread_mutex_t s_log_lock = PTHREAD_MUTEX_INITIALIZER;
 static char s_actions[256][16];
+static char s_buttons[256][32];
 static int s_action_count = 0;
 
 int http_post_local(int port, const char *path, const char *body) {
@@ -33,12 +34,22 @@ int http_post_local(int port, const char *path, const char *body) {
     const char *a = strstr(body, "\"action\":\"");
     if (!a) return 200;
     a += strlen("\"action\":\"");
+    const char *b = strstr(body, "\"button\":\"");
+    if (b) b += strlen("\"button\":\"");
     pthread_mutex_lock(&s_log_lock);
     if (s_action_count < 256) {
         size_t n = strcspn(a, "\"");
         if (n >= sizeof(s_actions[0])) n = sizeof(s_actions[0]) - 1;
         memcpy(s_actions[s_action_count], a, n);
         s_actions[s_action_count][n] = '\0';
+        if (b) {
+            size_t bn = strcspn(b, "\"");
+            if (bn >= sizeof(s_buttons[0])) bn = sizeof(s_buttons[0]) - 1;
+            memcpy(s_buttons[s_action_count], b, bn);
+            s_buttons[s_action_count][bn] = '\0';
+        } else {
+            s_buttons[s_action_count][0] = '\0';
+        }
         s_action_count++;
     }
     pthread_mutex_unlock(&s_log_lock);
@@ -138,6 +149,105 @@ int main(void) {
     for (size_t i = 0; i < sizeof(sk_keys) / sizeof(sk_keys[0]); i++) {
         const char *got = map_smart_keyboard_code(sk_keys[i].sub, sk_keys[i].mod, sk_keys[i].code);
         CHECK(got != NULL && strcmp(got, sk_keys[i].want) == 0, "Smart Keyboard key mapping");
+    }
+
+    /* Smart Keyboard 6KRO reports filled right-to-left (pkt[9] down to pkt[4]) */
+    pthread_mutex_lock(&s_log_lock);
+    s_action_count = 0;
+    pthread_mutex_unlock(&s_log_lock);
+    s_now_ms = t0 + 100000;
+    g_running = true;
+    pthread_create(&th, NULL, dispatch_worker, NULL);
+
+    /* Single key 'A' in pkt[9] */
+    const uint8_t sk_a_down[10]   = {0x20, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04};
+    const uint8_t sk_all_up[10]   = {0x20, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    /* Rollover: S held in pkt[9], then A added in pkt[8], then A released while S stays */
+    const uint8_t sk_s_down[10]   = {0x20, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16};
+    const uint8_t sk_sa_down[10]  = {0x20, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x16};
+    /* ErrorRollOver report should not release held key */
+    const uint8_t sk_rollerr[10]  = {0x20, 0x02, 0x01, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01};
+    /* Left-to-right report in pkt[4] with modifier (Dvr) */
+    const uint8_t sk_dvr_down[10] = {0x20, 0x02, 0x01, 0x01, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00};
+
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));
+    handle_companion_packet(sk_all_up, sizeof(sk_all_up));
+    handle_companion_packet(sk_s_down, sizeof(sk_s_down));
+    handle_companion_packet(sk_rollerr, sizeof(sk_rollerr));
+    handle_companion_packet(sk_sa_down, sizeof(sk_sa_down));
+    handle_companion_packet(sk_s_down, sizeof(sk_s_down));
+    handle_companion_packet(sk_all_up, sizeof(sk_all_up));
+    handle_companion_packet(sk_dvr_down, sizeof(sk_dvr_down));
+    handle_companion_packet(sk_all_up, sizeof(sk_all_up));
+    advance_to(t0 + 100000, 8);
+    g_running = false;
+    pthread_join(th, NULL);
+
+    static const struct { const char *act; const char *btn; } want[] = {
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+        { "press", "KeyS" },
+        { "release", "KeyS" },
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+        { "press", "Dvr" },
+        { "release", "Dvr" },
+    };
+    CHECK(s_action_count == 8, "Smart Keyboard 6KRO event count");
+    for (int i = 0; i < s_action_count && i < 8; i++) {
+        if (strcmp(s_actions[i], want[i].act) != 0 || strcmp(s_buttons[i], want[i].btn) != 0) {
+            printf("  [FAIL] event[%d]: got %s/%s, want %s/%s\n",
+                   i, s_actions[i], s_buttons[i], want[i].act, want[i].btn);
+            s_failures++;
+        }
+    }
+
+    /* A keyboard key whose key-up is lost, and one a consumer key takes over, must not
+     * swallow the next press of the same key (prev_kb_keys is cleared). */
+    pthread_mutex_lock(&s_log_lock);
+    s_action_count = 0;
+    pthread_mutex_unlock(&s_log_lock);
+    const uint64_t t1 = t0 + 200000;
+    s_now_ms = t1;
+    g_running = true;
+    pthread_create(&th, NULL, dispatch_worker, NULL);
+
+    const uint8_t sk_media_down[5] = {0x20, 0x02, 0x03, 0x83, 0x01};
+    const uint8_t sk_media_up[5]   = {0x20, 0x02, 0x03, 0x00, 0x00};
+
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));   /* key-up never arrives */
+    advance_to(t1, 1);
+    advance_to(t1 + 30020, 2);                               /* safety timeout release */
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));   /* same key again */
+    handle_companion_packet(sk_all_up, sizeof(sk_all_up));
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));
+    handle_companion_packet(sk_media_down, sizeof(sk_media_down)); /* consumer key takes over */
+    handle_companion_packet(sk_media_up, sizeof(sk_media_up));
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));   /* same keyboard key again */
+    handle_companion_packet(sk_all_up, sizeof(sk_all_up));
+    advance_to(t1 + 30020, 10);
+    g_running = false;
+    pthread_join(th, NULL);
+
+    static const struct { const char *act; const char *btn; } want2[] = {
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+        { "press", "Media" },
+        { "release", "Media" },
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+    };
+    CHECK(s_action_count == 10, "same key pressed after a timeout or consumer takeover counts");
+    for (int i = 0; i < s_action_count && i < 10; i++) {
+        if (strcmp(s_actions[i], want2[i].act) != 0 || strcmp(s_buttons[i], want2[i].btn) != 0) {
+            printf("  [FAIL] event[%d]: got %s/%s, want %s/%s\n",
+                   i, s_actions[i], s_buttons[i], want2[i].act, want2[i].btn);
+            s_failures++;
+        }
     }
 
     if (s_failures) {

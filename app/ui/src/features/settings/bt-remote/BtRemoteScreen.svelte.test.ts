@@ -3,9 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
-import type { BtRemoteMap, BtRemoteStatus, ButtonEvent, Device } from '../../../lib/services/types';
+import type {
+  BtRemoteMap,
+  BtRemoteStatus,
+  ButtonEvent,
+  Device,
+  RfStatus,
+} from '../../../lib/services/types';
 import { activitiesFixture } from '../../../test/fixtures/activities';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
+import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
 import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import BtRemoteScreen from './BtRemoteScreen.svelte';
 
@@ -30,19 +37,30 @@ const paired: BtRemoteStatus = {
 interface Hub {
   status: BtRemoteStatus;
   map: BtRemoteMap;
+  rf: RfStatus;
+  /** The RF slots' maps by slot, as `hub_rf` stores them; a slot without one answers no mappings. */
+  slotMaps?: Record<number, unknown>;
 }
 
+/** A Hub whose `hub_rf` has no remote paired. */
+const noRf = { running: false, slots: [] } as unknown as RfStatus;
+
 function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
-  const hub: Hub = { status: paired, map: storedMap, ...start };
+  const hub: Hub = { status: paired, map: storedMap, rf: noRf, ...start };
   const http = mockHubHttp(
     async (path: string) => {
       if (path === '/api/remote-status') return hub.status;
+      if (path === '/api/rf/status') return hub.rf;
+      const slot = /^\/api\/rf-mapping\?slot=(\d)$/.exec(path)?.[1];
+      if (slot) return hub.slotMaps?.[Number(slot)] ?? { ok: true, mappings: [] };
       if (fail) throw new Error(fail);
       return path === '/api/activities' ? activitiesFixture : hub.map;
     },
     async (path: string, body?: unknown) => {
       if (path === failPost) throw new Error('HTTP 500');
       if (path === '/api/remote-mapping-save') hub.map = body as BtRemoteMap;
+      const slot = /^\/api\/rf-mapping-save\?slot=(\d)$/.exec(path)?.[1];
+      if (slot) hub.slotMaps = { ...hub.slotMaps, [Number(slot)]: body };
       return { ok: true };
     },
   );
@@ -54,6 +72,8 @@ function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
     inventory: { devices, follow: () => {} },
     snackbar,
     pollMs: 60_000,
+    hubUrl: 'http://192.168.1.1:8089',
+    session: { status: 'signed-in' as const },
   };
   const router = createRouter();
   render(BtRemoteScreen, { props, context: routerContext(router) });
@@ -397,6 +417,318 @@ describe('BtRemoteScreen', () => {
     );
     await userEvent.selectOptions(screen.getByLabelText('Activity'), '1001');
     expect(key('Volume up: not mapped')).toBeInTheDocument();
+  });
+
+  describe('key layers', () => {
+    const press = (command: string) => ({ action: 'device_cmd', deviceId: '2002', command });
+    /** Chooses the activity, and asks for its layers when the map has none to show yet. */
+    const openLayers = async (activity = '1001') => {
+      await waitFor(() => expect(key(/^Power/)).toBeInTheDocument());
+      await userEvent.selectOptions(screen.getByLabelText('Activity'), activity);
+      const ask = screen.queryByRole('button', { name: 'Key layers' });
+      if (ask) await userEvent.click(ask);
+    };
+    const layerList = () => screen.getByLabelText('Key layer');
+    const BASE = 'Default';
+    const sheetOf = (name: string) => within(screen.getByRole('dialog', { name: `Key: ${name}` }));
+    /** The lines of "Turned on by" under the layer shown. */
+    const turnedOnBy = () =>
+      within(screen.getByRole('list', { name: 'Turned on by' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.trim());
+    const toggle = (layer?: string) => ({
+      action: 'layer_toggle',
+      ...(layer ? { layer } : {}),
+      on: { deviceId: '2002', command: 'KEY_ENTER' },
+    });
+    /** The Companion in slot 2 of the fixture, alone. */
+    const oneRemote = {
+      ...rfStatusFixture,
+      slots: [rfStatusFixture.slots[1]],
+    } as unknown as RfStatus;
+    const companionMap = {
+      activities: { '1001': { Guide: toggle(), Red: toggle('tv') } },
+      layers: { '1001': { DirectionUp: press('Up') }, tv: { Menu: press('Menu') } },
+    };
+
+    it('shows no layers to a map without them until they are asked for', async () => {
+      setup();
+      await waitFor(() => expect(key(/^Power/)).toBeInTheDocument());
+      // No activity: no layer comes on, so nothing mentions them.
+      expect(screen.queryByRole('button', { name: 'Key layers' })).not.toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText('Activity'), '1001');
+      expect(screen.queryByLabelText('Key layer')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'New layer' })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Key layers' }));
+      expect(layerList()).toHaveDisplayValue(BASE);
+      // Off: the picture is the activity's, as before.
+      expect(screen.queryByText('In this layer')).not.toBeInTheDocument();
+      await userEvent.selectOptions(layerList(), 'Activity layer');
+      expect(screen.getByText('In this layer')).toBeInTheDocument();
+      // Another activity opens on its Default, its own keys.
+      await userEvent.selectOptions(screen.getByLabelText('Activity'), '1002');
+      expect(layerList()).toHaveDisplayValue(BASE);
+      expect(screen.queryByText('In this layer')).not.toBeInTheDocument();
+    });
+
+    it("binds keys in an activity's own layer, and one to turn it on with", async () => {
+      const { http } = setup();
+      await openLayers();
+      // Every activity has one to bind, though the map has no layer yet.
+      await userEvent.selectOptions(layerList(), 'Activity layer');
+      expect(screen.queryByRole('button', { name: 'Delete layer' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Share layers with')).not.toBeInTheDocument();
+      expect(key('Power: as in the activity')).toBeInTheDocument();
+      // No Harmony remote: only a key of this remote turns the layer on, and none does yet.
+      expect(turnedOnBy()).toEqual([
+        'A key on this remote, once you set it to “Toggle key layer” in Default',
+      ]);
+
+      await userEvent.click(key(/^Up/));
+      let sheet = sheetOf('Up');
+      expect(sheet.getByText('Key layer: Activity layer (Watch TV)')).toBeInTheDocument();
+      expect(sheet.getByLabelText('Action')).toHaveDisplayValue('As in the activity');
+      await userEvent.selectOptions(sheet.getByLabelText('Action'), 'device_cmd');
+      await userEvent.selectOptions(sheet.getByLabelText('Device'), '2002');
+      await userEvent.selectOptions(sheet.getByLabelText('Command'), 'PowerToggle');
+      await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+      expect(key('Up: PowerToggle on Media Player')).toBeInTheDocument();
+
+      await userEvent.click(key(/^Red/));
+      await userEvent.selectOptions(sheetOf('Red').getByLabelText('Action'), 'Nothing');
+      await userEvent.click(sheetOf('Red').getByRole('button', { name: 'Apply' }));
+      expect(key('Red: Nothing')).toBeInTheDocument();
+
+      // The toggle is the activity's, with a command as the layer comes on.
+      await userEvent.selectOptions(layerList(), BASE);
+      await userEvent.click(key(/^Settings/));
+      sheet = sheetOf('Settings');
+      await userEvent.selectOptions(sheet.getByLabelText('Action'), 'Toggle key layer');
+      await userEvent.selectOptions(sheet.getByLabelText(/when turned on/), '2002');
+      await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+      expect(sheet.getByText('Choose a command.')).toBeInTheDocument();
+      await userEvent.selectOptions(sheet.getByLabelText('Command'), 'KEY_ENTER');
+      await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+      expect(key('Settings: Toggle key layer')).toBeInTheDocument();
+      await userEvent.selectOptions(layerList(), 'Activity layer');
+      expect(turnedOnBy()).toEqual(['Settings on this remote']);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() => expect(http.post).toHaveBeenCalled());
+      expect(http.post.mock.calls[0]).toEqual([
+        '/api/remote-mapping-save',
+        {
+          ...storedMap,
+          activities: {
+            ...storedMap.activities,
+            '1001': {
+              ...storedMap.activities!['1001'],
+              settings: {
+                action: 'layer_toggle',
+                on: { deviceId: '2002', command: 'KEY_ENTER' },
+              },
+            },
+          },
+          layers: {
+            '1001': { up: press('PowerToggle'), red: { type: 'none', action: 'none' } },
+          },
+        },
+      ]);
+    });
+
+    it('creates, renames and deletes a named layer, the keys that toggle it following', async () => {
+      const { http } = setup();
+      await openLayers();
+      const create = async (name: string) => {
+        await userEvent.type(screen.getByLabelText('New layer'), name);
+        await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+      };
+      await create('42');
+      expect(screen.getByRole('alert')).toHaveTextContent(/^A layer name is 1 to 23 letters/);
+      await userEvent.clear(screen.getByLabelText('New layer'));
+      await create('kodi');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(layerList()).toHaveDisplayValue('kodi');
+
+      await userEvent.selectOptions(layerList(), BASE);
+      await userEvent.click(key(/^Blue/));
+      await userEvent.selectOptions(sheetOf('Blue').getByLabelText('Action'), 'Toggle key layer');
+      await userEvent.selectOptions(sheetOf('Blue').getByLabelText('Target layer'), 'kodi');
+      await userEvent.click(sheetOf('Blue').getByRole('button', { name: 'Apply' }));
+      expect(key('Blue: Toggle key layer kodi')).toBeInTheDocument();
+
+      await userEvent.selectOptions(layerList(), 'kodi');
+      await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+      const rename = within(screen.getByRole('dialog', { name: 'Rename the layer kodi' }));
+      await userEvent.clear(rename.getByLabelText('Layer name'));
+      await userEvent.type(rename.getByLabelText('Layer name'), 'media');
+      await userEvent.click(rename.getByRole('button', { name: 'Rename' }));
+      expect(layerList()).toHaveDisplayValue('media');
+
+      await create('spare');
+      await userEvent.click(screen.getByRole('button', { name: 'Delete layer' }));
+      expect(layerList()).toHaveDisplayValue(BASE);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() => expect(http.post).toHaveBeenCalled());
+      const saved = http.post.mock.calls[0][1] as BtRemoteMap;
+      expect(saved.layers).toEqual({ media: {} });
+      expect(saved.activities?.['1001'].blue).toEqual({ action: 'layer_toggle', layer: 'media' });
+    });
+
+    it('shares the layers of the one Harmony remote, whose map gets the layers made here', async () => {
+      const { hub, http } = setup({ rf: oneRemote, slotMaps: { 2: companionMap } });
+      await openLayers();
+      // Nothing to choose with one Harmony remote: its layers are this remote's.
+      expect(screen.queryByLabelText('Share layers with')).not.toBeInTheDocument();
+      await userEvent.selectOptions(layerList(), 'Activity layer');
+      expect(turnedOnBy()).toEqual([
+        'A key on this remote, once you set it to “Toggle key layer” in Default',
+        'Guide on Harmony Companion',
+        'An app or Home Assistant, asking for the activity layer',
+      ]);
+      // Its named layer is offered, though this map has no keys in it yet.
+      await userEvent.selectOptions(layerList(), 'tv');
+      expect(screen.queryByRole('button', { name: 'Delete layer' })).not.toBeInTheDocument();
+      expect(turnedOnBy()).toEqual([
+        'A key on this remote, once you set it to “Toggle key layer” in Default',
+        'Red on Harmony Companion, in Watch TV',
+        'An app or Home Assistant, using the name tv',
+      ]);
+      // The call to copy, for this Hub, slot and layer.
+      await userEvent.click(screen.getByRole('button', { name: 'How an app turns it on' }));
+      const calls = within(screen.getByRole('dialog', { name: 'Turn the layer on from an app' }));
+      expect(calls.getByLabelText('Turn it on')).toHaveTextContent(
+        'curl -X POST -H "Authorization: Bearer YOUR_TOKEN" "http://192.168.1.1:8089/api/rf/layer?slot=2&on=1&name=tv"',
+      );
+      expect(calls.getByLabelText('Home Assistant (configuration.yaml)')).toHaveTextContent(
+        'rest_command: harmony_layer_tv_on:',
+      );
+      expect(calls.getByRole('link', { name: 'Make an access token' })).toHaveAttribute(
+        'href',
+        '#/settings/users',
+      );
+      await userEvent.click(calls.getByRole('button', { name: 'Close' }));
+      await userEvent.click(key(/^Up/));
+      await userEvent.selectOptions(sheetOf('Up').getByLabelText('Action'), 'Nothing');
+      await userEvent.click(sheetOf('Up').getByRole('button', { name: 'Apply' }));
+
+      await userEvent.type(screen.getByLabelText('New layer'), 'kodi');
+      await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+      expect(turnedOnBy()).toEqual([
+        'A key on this remote, once you set it to “Toggle key layer” in Default',
+        'An app or Home Assistant, using the name kodi',
+      ]);
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() => expect(http.post).toHaveBeenCalledTimes(2));
+      // The Companion's map first, with the new layer and no keys in it: hub_rf turns on only
+      // a layer its map has.
+      expect(http.post.mock.calls[0]).toEqual([
+        '/api/rf-mapping-save?slot=2',
+        { ...companionMap, devices: {}, layers: { ...companionMap.layers, kodi: {} } },
+      ]);
+      expect(http.post.mock.calls[1]).toEqual([
+        '/api/remote-mapping-save',
+        {
+          ...storedMap,
+          layers: { tv: { up: { type: 'none', action: 'none' } }, kodi: {} },
+          layerSlot: 2,
+        },
+      ]);
+      expect(hub.map.layerSlot).toBe(2);
+    });
+
+    it('shares with the Harmony remote chosen when there are two, the map’s at first', async () => {
+      const { http } = setup({
+        rf: rfStatusFixture as unknown as RfStatus,
+        map: { ...storedMap, layerSlot: 2, layers: { '1001': {} } },
+        slotMaps: { 1: { activities: { '1001': {} } }, 2: companionMap },
+      });
+      await openLayers();
+      const share = await screen.findByLabelText('Share layers with');
+      expect(share).toHaveValue('2');
+      expect(
+        within(share)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Slot 1 · Harmony Ultimate', 'Slot 2 · Harmony Companion']);
+      await userEvent.selectOptions(share, '1');
+      await userEvent.selectOptions(layerList(), 'Activity layer');
+      await waitFor(() =>
+        expect(turnedOnBy()).toEqual([
+          'A key on this remote, once you set it to “Toggle key layer” in Default',
+          'An app or Home Assistant, asking for the activity layer',
+        ]),
+      );
+      expect(within(layerList()).queryByRole('option', { name: 'tv' })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+      expect(http.post.mock.calls[0][1]).toEqual({
+        ...storedMap,
+        layers: { '1001': {} },
+        layerSlot: 1,
+      });
+    });
+
+    it('moves the layers to the Harmony remote paired when the map’s is gone', async () => {
+      const { http } = setup({
+        rf: oneRemote,
+        map: { ...storedMap, layerSlot: 5, layers: { amp: {} } },
+        slotMaps: { 2: companionMap },
+      });
+      await openLayers();
+      await userEvent.selectOptions(layerList(), 'amp');
+      expect(turnedOnBy()).toEqual([
+        'A key on this remote, once you set it to “Toggle key layer” in Default',
+        'An app or Home Assistant, using the name amp',
+      ]);
+      await userEvent.click(key(/^Up/));
+      await userEvent.selectOptions(sheetOf('Up').getByLabelText('Action'), 'Nothing');
+      await userEvent.click(sheetOf('Up').getByRole('button', { name: 'Apply' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() => expect(http.post).toHaveBeenCalledTimes(2));
+      expect(http.post.mock.calls[0][0]).toBe('/api/rf-mapping-save?slot=2');
+      expect(http.post.mock.calls[1][1]).toMatchObject({ layerSlot: 2 });
+    });
+
+    it('gives no map to a Harmony remote that has none', async () => {
+      const { http } = setup({ rf: oneRemote, map: { ...storedMap, layers: { amp: {} } } });
+      await openLayers();
+      await userEvent.selectOptions(layerList(), 'amp');
+      await userEvent.click(key(/^Up/));
+      await userEvent.selectOptions(sheetOf('Up').getByLabelText('Action'), 'Nothing');
+      await userEvent.click(sheetOf('Up').getByRole('button', { name: 'Apply' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+      expect(http.post.mock.calls[0][0]).toBe('/api/remote-mapping-save');
+    });
+
+    it('keeps the slot of a map while hub_rf does not answer, and a toggle it does not change', async () => {
+      const gone = {
+        action: 'layer_toggle',
+        layer: 'gone',
+        on: { deviceId: '9999', command: 'Green' },
+        off: { deviceId: '2002', command: 'KEY_ENTER', value: 2 },
+      };
+      const { http } = setup({
+        map: { ...storedMap, layerSlot: 5, activities: { '-1': { blue: gone, red: gone } } },
+      });
+      await openLayers();
+      expect(screen.queryByLabelText('Share layers with')).not.toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText('Activity'), '-1');
+      await userEvent.click(key(/^Blue/));
+      expect(sheetOf('Blue').getByLabelText('Target layer')).toHaveDisplayValue('gone (deleted)');
+      await userEvent.click(sheetOf('Blue').getByRole('button', { name: 'Apply' }));
+      await userEvent.click(key(/^Red/));
+      await userEvent.click(sheetOf('Red').getByRole('button', { name: 'Clear key' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+      await waitFor(() => expect(http.post).toHaveBeenCalled());
+      expect(http.post.mock.calls[0][1]).toEqual({
+        ...storedMap,
+        layerSlot: 5,
+        activities: { '-1': { blue: gone } },
+      });
+    });
   });
 
   it('offers Retry when the map cannot be read', async () => {

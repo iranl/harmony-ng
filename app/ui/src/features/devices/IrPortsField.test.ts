@@ -33,6 +33,12 @@ describe('IrPortsField', () => {
 
     await user.click(screen.getByRole('button', { name: 'Blaster 5' }));
     expect(onchange).toHaveBeenLastCalledWith(0b0100101);
+
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(onchange).toHaveBeenLastCalledWith(0x7f);
+
+    await user.click(screen.getByRole('button', { name: 'None' }));
+    expect(onchange).toHaveBeenLastCalledWith(0);
   });
 
   it('sends a command on the device port until the switch is off', async () => {

@@ -275,6 +275,45 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
   ]);
 });
 
+test('gives the Bluetooth remote a key layer and a key that turns it on', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings/remotes/b25');
+
+  // The film activity's own layer, asked for as the map has none: the arrows go to the
+  // amplifier's menu.
+  await page.getByLabel('Activity', { exact: true }).selectOption('4001');
+  await page.getByRole('button', { name: 'Key layers' }).click();
+  const layer = page.getByLabel('Key layer', { exact: true });
+  await expect(layer).toHaveValue('');
+  await layer.selectOption({ label: 'Activity layer' });
+  const keys = page.getByRole('group', { name: 'Keys of the Homatics B25' });
+  await keys.getByRole('button', { name: 'Up: as in the activity', exact: true }).click();
+  let sheet = page.getByRole('dialog', { name: 'Key: Up' });
+  await sheet.getByLabel('Action').selectOption('device_cmd');
+  await sheet.getByLabel('Device').selectOption('3002');
+  await sheet.getByLabel('Command').selectOption('VolumeUp');
+  await sheet.getByRole('button', { name: 'Apply' }).click();
+  await expect(keys.getByRole('button', { name: /^Up: VolumeUp on/ })).toBeVisible();
+
+  // The key that turns it over, in the activity's own keys.
+  await layer.selectOption({ label: 'Default' });
+  await keys.getByRole('button', { name: /^Settings/ }).click();
+  sheet = page.getByRole('dialog', { name: 'Key: Settings' });
+  await sheet.getByLabel('Action').selectOption('layer_toggle');
+  await sheet.getByRole('button', { name: 'Apply' }).click();
+  await expect(keys.getByRole('button', { name: 'Settings: Toggle key layer' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(page.getByText('Mappings saved on the Hub.')).toBeVisible();
+  expect(hub.posts.map(({ path }) => path)).toEqual(['/api/remote-mapping-save']);
+  expect(hub.posts[0].body).toMatchObject({
+    activities: { '4001': { settings: { action: 'layer_toggle' } } },
+    layers: {
+      '4001': { up: { action: 'device_cmd', deviceId: '3002', command: 'VolumeUp' } },
+    },
+  });
+});
+
 test('sums up the Bluetooth remote and the keyboard on the Settings list', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/settings');

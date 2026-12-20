@@ -22,13 +22,19 @@ function setup(
   hub: Partial<StatusHub> = {},
   offer: UpdateOffer | null = null,
   plugins?: PluginList,
+  memTotalKb: number | null = 59964,
 ) {
   const http = mockHubHttp(
     async (path: string): Promise<unknown> => {
       if (path === '/api/plugins' && plugins) return plugins;
       switch (path) {
         case '/api/status':
-          return { uptime_sec: 2 * 86_400 + 3 * 3_600, free_kb: 3072, cache_free_kb: 1024 };
+          return {
+            ...(memTotalKb !== null && { mem_total_kb: memTotalKb }),
+            uptime_sec: 2 * 86_400 + 3 * 3_600,
+            free_kb: 3072,
+            cache_free_kb: 1024,
+          };
         case '/api/network-status':
           return { ok: true, mode: 'ethernet', ip: '192.0.2.10' };
         default:
@@ -63,7 +69,7 @@ describe('SettingsStatus', () => {
     flushSync();
     expect(http.get).toHaveBeenCalledWith('/api/plugins');
     expect(status.lines).toMatchObject({
-      hub: 'Test Hub · 2.4.2',
+      hub: 'Test Hub · 2.4.2 · 64 MB RAM',
       remotes: 'Harmony Ultimate · 87% · in sync · Bluetooth remote connected',
       bluetooth: '1 host connected · keyboard ready',
       integrations: 'MQTT connected · 192.0.2.50 · Home Assistant',
@@ -83,6 +89,17 @@ describe('SettingsStatus', () => {
     const { status } = setup({}, null, plugins);
     status.load();
     await vi.waitFor(() => expect(status.lines.plugins).toBe(line));
+  });
+
+  it.each([
+    [27648, 'Test Hub · 2.4.2 · 32 MB RAM'],
+    [131072, 'Test Hub · 2.4.2'],
+    [null, 'Test Hub · 2.4.2'],
+  ])('shows RAM class only for the 32 and 64 MB bands (%s)', async (memTotalKb, expected) => {
+    const { status } = setup({}, null, undefined, memTotalKb);
+    status.load();
+    await vi.waitFor(() => expect(status.lines.system).toBe('Up 2 d 3 h · 4.0 MB free'));
+    expect(status.lines.hub).toBe(expected);
   });
 
   it('says what is off, and an update to install', () => {

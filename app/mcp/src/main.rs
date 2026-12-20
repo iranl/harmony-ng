@@ -1,5 +1,6 @@
 //! Local MCP server for Harmony-NG Hubs, over stdio or Streamable HTTP.
 mod api;
+mod audit;
 mod error;
 mod http;
 mod identity;
@@ -8,17 +9,20 @@ mod server;
 #[cfg(test)]
 mod tests;
 
+use audit::AuditLog;
 use policy::Config;
 use rmcp::ServiceExt;
-use std::{ffi::OsString, net::SocketAddr};
+use std::{ffi::OsString, net::SocketAddr, path::PathBuf};
 
 const USAGE: &str = "\
-Usage: hng-mcp [--config PATH] [--enable-controls] [--http [ADDR]] [--allow-lan]
-               [--allowed-host NAME]... [--allowed-origin ORIGIN]...
+Usage: hng-mcp [--config PATH] [--enable-controls] [--audit-log PATH]
+               [--http [ADDR]] [--allow-lan] [--allowed-host NAME]... [--allowed-origin ORIGIN]...
        hng-mcp --discover
+       hng-mcp --version
 
   --config PATH          Owner policy (JSON): Hubs, addresses, unit ids and grants.
-  --enable-controls      Allow the activity grants in the config. Off by default.
+  --enable-controls      Enable Tier 2 day-to-day control grants in the config. Off by default.
+  --audit-log PATH       Append JSONL audit records for every control tool call.
   --http [ADDR]          Serve MCP Streamable HTTP at http://ADDR/mcp instead of stdio
                          (default 127.0.0.1:8790).
   --allow-lan            Allow a non-loopback ADDR. Requires HNG_MCP_HTTP_TOKEN.
@@ -26,13 +30,16 @@ Usage: hng-mcp [--config PATH] [--enable-controls] [--http [ADDR]] [--allow-lan]
   --allowed-origin URL   Browser origin allowed to call the server (scheme://host:port).
   --discover             Print the unit id and address of each Harmony-NG Hub that answers
                          on mDNS, for the config, and exit.
+  --version, -V          Print the version and exit.
 ";
 
 #[derive(Debug, Default)]
 struct Args {
     config: Option<OsString>,
     controls: bool,
+    audit_log: Option<PathBuf>,
     discover: bool,
+    version: bool,
     http: Option<http::Options>,
 }
 
@@ -51,7 +58,12 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.config = Some(args.next().ok_or("--config needs a path")?);
             }
             Some("--enable-controls") => out.controls = true,
+            Some("--audit-log") if out.audit_log.is_none() => {
+                let p = text(args.next().ok_or("--audit-log needs a path")?)?;
+                out.audit_log = Some(PathBuf::from(p));
+            }
             Some("--discover") => out.discover = true,
+            Some("--version" | "-V") => out.version = true,
             Some("--http") => {
                 want_http = true;
                 if let Some(next) = args.peek().and_then(|a| a.to_str()) {
@@ -80,7 +92,9 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
     if http_only && !want_http {
         return Err("--allow-lan, --allowed-host and --allowed-origin need --http".into());
     }
-    if out.discover && (want_http || out.config.is_some() || out.controls) {
+    if out.discover
+        && (want_http || out.config.is_some() || out.controls || out.audit_log.is_some())
+    {
         return Err("--discover takes no other option".into());
     }
     out.http = want_http.then_some(http);
@@ -97,12 +111,24 @@ fn fail(message: &str) -> ! {
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() {
-    let args = parse(std::env::args_os().skip(1)).unwrap_or_else(|e| fail(&e));
+    let raw_args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let args = parse(raw_args).unwrap_or_else(|e| fail(&e));
+    if args.version {
+        println!("hng-mcp {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if args.discover {
         std::process::exit(discover());
     }
+    let audit = match &args.audit_log {
+        None => AuditLog::disabled(),
+        Some(path) => AuditLog::open(path).unwrap_or_else(|e| {
+            eprintln!("hng-mcp: {e}");
+            std::process::exit(1)
+        }),
+    };
     let cfg = match &args.config {
-        None => Config::default(),
+        None => Config::parse(b"{}", args.controls).expect("empty config valid"),
         Some(path) => {
             let bytes = std::fs::read(path).unwrap_or_else(|e| {
                 eprintln!("hng-mcp: cannot read the config: {e}");
@@ -114,7 +140,7 @@ async fn main() {
             })
         }
     };
-    let shared = server::Shared::production(cfg);
+    let shared = server::Shared::production(cfg, audit);
     let result = match args.http {
         Some(opts) => {
             let plan = opts
@@ -177,7 +203,7 @@ mod arg_tests {
     }
 
     #[test]
-    fn http_flags() {
+    fn http_and_tier_flags() {
         assert!(p(&[]).unwrap().http.is_none());
         let a = p(&["--http"]).unwrap();
         assert!(a.http.unwrap().bind.is_none());
@@ -186,16 +212,20 @@ mod arg_tests {
             "192.168.1.4:9000",
             "--allow-lan",
             "--enable-controls",
+            "--audit-log",
+            "audit.jsonl",
         ])
         .unwrap();
         let h = a.http.unwrap();
         assert_eq!(h.bind, Some("192.168.1.4:9000".parse().unwrap()));
         assert!(h.allow_lan && a.controls);
+        assert_eq!(a.audit_log, Some(PathBuf::from("audit.jsonl")));
         assert!(p(&["--allow-lan"]).is_err());
         assert!(p(&["--http", "nonsense"]).is_err());
         assert!(p(&["--config", "a", "--config", "b"]).is_err());
         assert!(p(&["--fingerprint-usb"]).is_err());
         assert!(p(&["--discover"]).unwrap().discover);
         assert!(p(&["--discover", "--http"]).is_err());
+        assert!(p(&["--version"]).unwrap().version);
     }
 }

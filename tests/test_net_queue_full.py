@@ -6,7 +6,7 @@ never answers (timeout 4 s; MID is the same server with a 3 s timeout), so it ho
 
 - a live key (the key channel of hub_rf) that finds the queue full takes the place of the
   oldest live key that is over 1 s old, and goes out: the measured case, a new key at 2.0 s
-  when the oldest queued key is 1.9 s old (before, a key made room only behind one over 2 s
+  when the oldest queued key is 1.95 s old (before, a key made room only behind one over 2 s
   old, and before that it was refused; the late ones were dropped a moment later);
 - POST /api/ir-send answers 503 "send queue full" (it said 500 "IR transmit failed", the text
   of an infrared failure);
@@ -25,19 +25,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness  # noqa: E402
+from wait_helpers import wait_for  # noqa: E402
 
 PORT = 9680
 FAST_PORT = 9681
 MUTE_PORT = 9682
 GOT = []   # (seconds since the case began, path) of every request FAST got
-T0 = [time.time()]
+T0 = [time.monotonic()]
 
 
 class Fast(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
-        GOT.append((round(time.time() - T0[0], 2), self.path))
+        GOT.append((round(time.monotonic() - T0[0], 2), self.path))
         self.send_response(200)
         self.send_header("Content-Length", "2")
         self.end_headers()
@@ -109,31 +110,42 @@ def main():
                                                   "netPort": port, "netTimeoutMs": tmo, "isPowerAlwaysOn": True,
                                                   "commands": [{"name": c, "httpPath": "/" + c.lower()} for c in cmds]})
                 check(st == 200, "device %s saved" % name, (st, r))
-            for _ in range(50):
-                if os.path.exists(sock):
-                    break
-                time.sleep(0.1)
+            check(wait_for(lambda: os.path.exists(sock), timeout=10), "key socket bound")
 
             def log_since(mark):
                 with open(log, errors="replace") as f:
                     return f.read()[mark:]
 
-            # 1. Live keys: MID holds the worker for 3 s; 16 FAST keys (0.1 to 0.85 s) fill the
-            # queue; at 2.0 s the oldest of them is 1.9 s old, and a new key for FAST takes its
-            # place. At 3 s the 15 left are over 2 s old (dropped) and the new one is 1 s old (sent).
+            # 1. Live keys: MID holds the worker for 3 s; 16 FAST keys (0.05 to 0.40 s) fill the
+            # queue; at 2.0 s the oldest of them is 1.95 s old, and a new key for FAST takes its
+            # place. At 3 s the 15 left are 2.6 s old or more (dropped past 2 s) and the new one
+            # is 1 s old (sent). A run whose keys went out late (the last fill key after 0.6 s,
+            # the new one after 2.3 s) or that the Hub read late (a key skipped as over 1 s old)
+            # proves nothing either way and is run again.
             def at(t):
-                time.sleep(max(0.0, T0[0] + t - time.time()))
-            mark = os.path.getsize(log)
-            del GOT[:]
-            T0[0] = time.time()
-            tap(sock, "65", "VolUp")
-            for i in range(16):
-                at(0.1 + 0.05 * i)
-                tap(sock, "63", cmds[i % 6])
-            at(2.0)
-            tap(sock, "63", "Down")
-            time.sleep(4.5)
-            text = log_since(mark)
+                time.sleep(max(0.0, T0[0] + t - time.monotonic()))
+            for attempt in range(3):
+                mark = os.path.getsize(log)
+                del GOT[:]
+                T0[0] = time.monotonic()
+                tap(sock, "65", "VolUp")
+                for i in range(16):
+                    at(0.05 + 0.35 * i / 15)
+                    tap(sock, "63", cmds[i % 6])
+                last_fill = time.monotonic() - T0[0]
+                at(2.0)
+                tap(sock, "63", "Down")
+                new_key = time.monotonic() - T0[0]
+                # the worker is free at 3 s; the queue goes in order, so nothing comes after Down
+                wait_for(lambda: any(p == "/down" for _, p in GOT), timeout=8)
+                time.sleep(0.3)
+                text = log_since(mark)
+                stale = "ms old" in text
+                if last_fill <= 0.6 and new_key <= 2.3 and not stale:
+                    break
+                print("  (keys went out late: last fill key at %.2f s, new key at %.2f s, skipped as old: %s; again)"
+                      % (last_fill, new_key, stale))
+                time.sleep(1)
             check("waited too long in the queue (queue full)" in text, "a late key made room", text[-600:])
             check("Fast (63) Down: send queue full" not in text, "the new key was not refused")
             check(any(p == "/down" for _, p in GOT), "the new key reached the device", GOT)

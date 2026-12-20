@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -132,21 +133,51 @@ class Builder:
             if not text:
                 raise SystemExit(f"[-] {url}: {err}")
             lines += [f"## {title} ({licence})", "", open(text, encoding="utf-8").read().strip(), ""]
-        with open(out, "w") as f:
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines))
 
 
-def build(name, cfg, out_root, builder, themes=THEMES):
+def build(name, cfg, out_root, builder, themes=THEMES, packages=()):
     src_dir = os.path.join(themes, name)
-    sources = json.load(open(os.path.join(src_dir, "sources.json")))
+    with open(os.path.join(src_dir, "sources.json"), encoding="utf-8") as src:
+        sources = json.load(src)
     out = os.path.join(out_root, name)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
-    shutil.copy(os.path.join(src_dir, "theme.json"), out)
     wallpaper = os.path.join(src_dir, "wallpaper.png")
     if os.path.isfile(wallpaper):
         shutil.copy(wallpaper, out)
     builder.used = set()
+    parent = sources.get("palette_of")
+    if parent is None:
+        shutil.copy(os.path.join(src_dir, "theme.json"), out)
+    else:
+        # A colour variant inherits layout, fonts, icons and stock glyphs from a full sibling.
+        # Any wallpaper.png inside the variant's folder is kept above and preferred at runtime.
+        if not isinstance(parent, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,31}", parent) or parent == name:
+            raise SystemExit(f"[-] {name}: invalid palette_of")
+        base = os.path.join(themes, parent)
+        with open(os.path.join(base, "sources.json"), encoding="utf-8") as src:
+            sources = json.load(src)
+        if "palette_of" in sources:
+            raise SystemExit(f"[-] {name}: palette_of must name a full theme")
+        with open(os.path.join(base, "theme.json"), encoding="utf-8") as src:
+            manifest = json.load(src)
+        with open(os.path.join(src_dir, "theme.json"), encoding="utf-8") as src:
+            variant = json.load(src)
+        if set(variant) != {"name", "palette"}:
+            raise SystemExit(f"[-] {name}: a palette can only set name and palette")
+        manifest["name"] = variant["name"]
+        manifest.setdefault("palette", {}).update(variant["palette"])
+        if parent in packages:
+            manifest["assets"] = parent
+        with open(os.path.join(out, "theme.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(manifest, f, indent=2)
+            f.write("\n")
+        if parent in packages:
+            print(out)
+            return
+        # A single-package export must work without its parent installed.
 
     for role, f in sources.get("fonts", {}).items():
         ttf, _ = builder.download(f["source"], role)
@@ -197,7 +228,8 @@ def main():
     ap.add_argument("--themes", default=THEMES, help="directory of theme sources (default: remote/themes)")
     args = ap.parse_args()
 
-    cfg = json.load(open(os.path.join(HERE, "icon_sets.json")))
+    with open(os.path.join(HERE, "icon_sets.json"), encoding="utf-8") as src:
+        cfg = json.load(src)
     renderer = os.path.join(args.work, "remote_render")
     if subprocess.run([os.path.join(HERE, "build.sh"), renderer], stdout=subprocess.DEVNULL).returncode != 0:
         raise SystemExit("[-] Cannot build the host renderer (needs a C compiler)")
@@ -206,7 +238,7 @@ def main():
     if not args.names:
         remove_stale_packages(args.out, names)
     for name in names:
-        build(name, cfg, args.out, builder, args.themes)
+        build(name, cfg, args.out, builder, args.themes, names)
     if args.tar:
         os.makedirs(args.tar, exist_ok=True)
         index = [{"id": "classic", "name": "Classic"}]
@@ -214,8 +246,9 @@ def main():
             with tarfile.open(os.path.join(args.tar, f"{name}.tar"), "w", format=tarfile.USTAR_FORMAT) as t:
                 for entry in sorted(os.listdir(os.path.join(args.out, name))):
                     t.add(os.path.join(args.out, name, entry), arcname=entry)
-            index.append({"id": name, "name": json.load(open(os.path.join(args.out, name, "theme.json"))).get("name", name)})
-        with open(os.path.join(args.tar, "index.json"), "w") as f:
+            with open(os.path.join(args.out, name, "theme.json"), encoding="utf-8") as src:
+                index.append({"id": name, "name": json.load(src).get("name", name)})
+        with open(os.path.join(args.tar, "index.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(index, f)
 
 
