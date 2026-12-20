@@ -60,6 +60,16 @@ CAFE = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\
 CANDIDATE = 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="FarAway"\n\tpsk="unreachable1"\n}\n'
 
 
+class WifiHub(HubHarness):
+    """A Wi-Fi test, save or country change answers once it is over: it polls the link for
+    HARMONY_WIFI_TEST_WAIT seconds and runs wpa_cli at every step, and it holds the Wi-Fi lock
+    until then. The default 3 s cut a 2 s rollback short on a busy machine, and the next case
+    then found the lock taken. Waiting for the answer is waiting for the lock."""
+
+    def http_post(self, path, payload, headers=None, timeout=30.0, raw=None):
+        return super().http_post(path, payload, headers=headers, timeout=timeout, raw=raw)
+
+
 def make_root(base: pathlib.Path) -> pathlib.Path:
     for d in ("etc", "tmp", "usr/sbin", "var/run"):
         (base / d).mkdir(parents=True, exist_ok=True)
@@ -93,7 +103,7 @@ def main():
         dead.wait()
         (root / "tmp" / "harmony_wifi_test.lock").write_text(f"{dead.pid}\n")
         env = {"HARMONY_WIFI_ROOT": str(root), "HARMONY_WIFI_TEST_WAIT": "2"}
-        with HubHarness(port=PORT, env=env) as hub:
+        with WifiHub(port=PORT, env=env) as hub:
             check(conf.read_text() == OLD_CONF and ath0.read_text() == OLD_CONF,
                   "hub_daemon start puts the previous Wi-Fi files back", conf.read_text())
             check(not any("pretest" in p.name for p in etc.iterdir()), "copies and mark removed")
@@ -393,7 +403,7 @@ esac
         env = {"HARMONY_WIFI_ROOT": str(root), "HARMONY_WIFI_TEST_WAIT": "2",
                "LD_PRELOAD": (asan + ":" if asan else "") + MOCK_LIB,
                "ASAN_OPTIONS": "detect_leaks=0:log_path=" + os.path.join(d, "asan")}
-        with HubHarness(port=ASAN_PORT, hub_bin=ASAN_BIN, env=env) as hub:
+        with WifiHub(port=ASAN_PORT, hub_bin=ASAN_BIN, env=env) as hub:
             answers = [hub.http_post("/api/wifi-forget", body)[0]
                        for body in ({"ssid": "Nowhere"}, {"ssid": ""}, {}, {"ssid": "Nowhere"})]
             alive = hub.proc.poll() is None

@@ -9,8 +9,18 @@ cp -r /src/themes remote/
 cp -r /src/theme-sources build/vendor/
 chmod +x tools/remote_render/build.sh
 export TZ=UTC
-python3 tools/remote_render/build_theme.py -o /out/data/themes
+mkdir -p /out/data
+if [[ "${USE_THEME_CACHE:-}" = "1" && -d /theme-cache ]]; then
+  rm -rf /out/data/themes
+  cp -r /theme-cache /out/data/themes
+  tools/remote_render/build.sh
+else
+  python3 tools/remote_render/build_theme.py -o /out/data/themes
+fi
 cp /sim/fixture.json /out/data/remote_rf_config.json
+if [[ -f /sim/fixture-theatre.json ]]; then
+  cp /sim/fixture-theatre.json /out/data/fixture-theatre.json
+fi
 build/tmp/remote-render/remote_render render --root /out --theme dark --layout list --font-size large --time 15:30 --battery 82 -o /out/reference.png
 R=payload/source/remote
 H=tools/remote_render
@@ -49,6 +59,9 @@ if grep -q 'settings_open_theme_picker(' "$R/remote_ui.h"; then
     settings=(-Dexecute_settings_action=sim_apply_setting -Dsave_settings_conf=sim_no_save)
     emcc "${flags[@]}" "${settings[@]}" -Dtime=sim_time -c "$R/remote_ui_settings_actions.c" -o settings.o
     sources+=(settings.o)
+fi
+if grep -q 'ui_settings_caller(' "$R/remote_ui.h"; then
+    flags+=(-DSIM_SETTINGS_CALLER)
 fi
 options=(-sMODULARIZE=1 -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=524288 -sEXPORTED_RUNTIME_METHODS=ccall,FS,HEAPU8 -sEXPORTED_FUNCTIONS=_main,_malloc,_free -sSINGLE_FILE=1)
 emcc --version > /out/compiler.txt

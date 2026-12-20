@@ -363,6 +363,8 @@ API void tick(unsigned t,int refresh) {
         repeat_at=ms+KEY_HOLD_INTERVAL_MS;
     }
     if(g_confirm_pending_idx>=0 && now>=g_confirm_pending_deadline_ms) ui_clear_activity_confirm();
+    /* No simulated Hub reply for Help. Run firmware retries and timeout. */
+    if(ui_help_active()) ui_help_tick(now);
     if(g_notice_until_ms && now>=g_notice_until_ms) show_notice(NULL,0);
     if(g_touch_is_down) screen_btn_touch_tick(now);
     if(refresh) {

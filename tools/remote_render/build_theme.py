@@ -156,8 +156,8 @@ def build(name, cfg, out_root, builder, themes=THEMES, packages=()):
     if parent is None:
         shutil.copy(os.path.join(src_dir, "theme.json"), out)
     else:
-        # A colour choice inherits the exact same sizes, glyphs and layout.
-        # Merge here so the handset only parses one small file at selection.
+        # A colour variant inherits layout, fonts, icons and stock glyphs from a full sibling.
+        # Any wallpaper.png inside the variant's folder is kept above and preferred at runtime.
         if not isinstance(parent, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,31}", parent) or parent == name:
             raise SystemExit(f"[-] {name}: invalid palette_of")
         base = os.path.join(themes, parent)
@@ -267,7 +267,7 @@ def main():
                     t.add(os.path.join(args.out, name, entry), arcname=entry)
             with open(os.path.join(args.out, name, "theme.json"), encoding="utf-8") as src:
                 index.append({"id": name, "name": json.load(src).get("name", name)})
-        with open(os.path.join(args.tar, "index.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(args.tar, "index.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(index, f)
 
 

@@ -187,6 +187,7 @@ class FakeHub:
         self.backup_empty = False        # the backups the tools write have no entries
         self.kernel6_rc = 0
         self.kernel6_nothing = False
+        self.kernel6_relocated: str | None = None
         self.deploy_rc = 0
         self.deploy_starts_daemon = True
         self.ssh_after_root = True
@@ -196,6 +197,7 @@ class FakeHub:
         self.mtd = ""                    # /proc/mtd
         self.key_dir: pathlib.Path | None = None   # the root tool makes its owner key there
         self.ssh_down_after_deploy = False
+        self.deploy_output = ""
         self.ssh_keys: list = []         # the key of each ssh call
         self.reachable = {IP}            # where SSH reaches the Hub from this computer
         self.usb: dict[str, str] = {"connect_status": "connected", "ip_address": IP}   # its Wi-Fi status over USB
@@ -270,13 +272,16 @@ class FakeInstaller(ih.Installer):
             if h.kernel6_rc:
                 return h.kernel6_rc, ""
             h.rel = K6_REL
-            return 0, "nothing to write\n" if h.kernel6_nothing else "=== Done ===\n"
+            out = "nothing to write\n" if h.kernel6_nothing else "=== Done ===\n"
+            if h.kernel6_relocated:
+                out += f"HUB_RELOCATED_IP={h.kernel6_relocated}\n"
+            return 0, out
         if name == "deploy_hub.py":
             if h.deploy_rc:
                 return h.deploy_rc, ""
             h.daemon = h.deploy_starts_daemon
             h.rooted = not h.ssh_down_after_deploy
-            return 0, ""
+            return 0, h.deploy_output
         raise AssertionError(name)
 
     def ssh(self, command, timeout=30):
@@ -427,6 +432,15 @@ class HappyPaths(Base):
         self.assertEqual(self.inst.calls[2][1], [IP, "--skip-kernel-check", "--key", "/k/id", "--password-stdin"],
                          "kernel6 compared the system already; same key; no console for a password")
         self.assertIn("--password-stdin", self.inst.calls[0][1])
+
+    def test_stock_commands_left_out_is_a_warning(self):
+        """The deploy's line on the stock commands the import left out, and where their list is
+        kept, becomes a warning of its own: with --json the deploy's output is only debug lines"""
+        kept = "/b/migration_report_hub_20261220_120000/migration_dropped.json"
+        self.hub.deploy_output = f"[+] Stock configurations converted\n[!] Stock commands left out: 3, listed in {kept}\n"
+        self.assertEqual(self.run_json(answers=USB_ANSWERS), 0)
+        warns = [e["message"] for e in self.events if e["type"] == "log" and e["level"] == "warn"]
+        self.assertIn(f"Stock commands left out: 3, listed in {kept}", warns)
 
     def test_start_fresh_goes_to_the_deploy(self):
         self.run_json("--start-fresh", answers=USB_ANSWERS)
@@ -583,6 +597,22 @@ class Resume(Base):
         self.assertEqual(self.result["backup"], str(earlier))
         self.assertTrue(any(e["type"] == "log" and e["level"] == "warn" and str(earlier) in e["message"]
                             for e in self.events), "the warning names the archive kept")
+
+    def test_kernel6_relocation_logs_moved_and_updates_ip(self):
+        moved_ip = "10.0.0.99"
+        self.hub.rooted = True
+        self.hub.write_backup()
+        self.hub.kernel6_relocated = moved_ip
+        self.hub.reachable.add(moved_ip)
+        self.run_json("--hub-ip", IP, answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.result["status"], "ok")
+        self.assertEqual(self.result["hub"]["address"], moved_ip)
+        self.assertTrue(any(e["type"] == "log" and e["level"] == "info"
+                            and f"moved from {IP} to {moved_ip}" in e["message"]
+                            for e in self.events))
+        deploy_calls = [c for c in self.inst.calls if c[0] == "deploy_hub.py"]
+        self.assertEqual(len(deploy_calls), 1)
+        self.assertIn(moved_ip, deploy_calls[0][1])
 
     def test_harmony_ng_3_on_the_stock_kernel_upgrades(self):
         self.hub.rooted, self.hub.ng_data = True, True
@@ -1922,6 +1952,13 @@ class WebUi(Case):
         srv.server_close()
         with mock.patch.object(ih, "WEB_UI_PORT", srv.server_port):
             self.assertFalse(inst.web_ui_answers(), "nothing listening")
+
+    def test_relocated_ip_helper_validates_private_ipv4(self):
+        self.assertEqual(ih._relocated_ip("done\nHUB_RELOCATED_IP=192.168.1.127\n"), "192.168.1.127")
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=8.8.8.8\n"))
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=127.0.0.1\n"))
+        self.assertIsNone(ih._relocated_ip("HUB_RELOCATED_IP=not-an-ip\n"))
+        self.assertIsNone(ih._relocated_ip("no marker here\n"))
 
 
 if __name__ == "__main__":

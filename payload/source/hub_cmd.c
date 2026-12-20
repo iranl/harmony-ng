@@ -811,7 +811,11 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "activity_help_answer") == 0) rest_path = "/api/activity/help/answer";
         else if (strcmp(action, "device_state") == 0) rest_path = "/api/device-state"; /* admin only */
         else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
+        else if (strcmp(action, "sleep_timer") == 0) rest_path = "/api/sleep-timer";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
+            return ack(req, action, 0, 403, "Forbidden: Admin access required");
+        }
+        if (strcmp(action, "get_sleep_timer") == 0 && !http_auth_is_user_role_permitted("GET", "/api/sleep-timer")) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
         if (strcmp(action, "update_status") == 0 && !http_auth_is_user_role_permitted("GET", "/api/update-status")) {
@@ -1304,6 +1308,18 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
             if (cJSON_IsString(bi)) cJSON_AddStringToObject(r, "busyId", bi->valuestring);
         }
         cJSON_Delete(rest);
+        return r;
+    }
+    /* The sleep timer (4.4a): get_sleep_timer is GET /api/sleep-timer, sleep_timer is its POST
+     * ("minutes" 0..240, 0 cancels; optional "activity"). The ack carries the timer's state. */
+    if (strcmp(action, "get_sleep_timer") == 0 || strcmp(action, "sleep_timer") == 0) {
+        cJSON *st = NULL;
+        int code = 200;
+        if (strcmp(action, "sleep_timer") == 0) code = sleep_timer_request(req, &st);
+        else st = sleep_timer_status();
+        if (code == 200 && !st) return ack(req, action, 0, 500, "out of memory");
+        cJSON *r = ack_with(req, action, code, st);
+        cJSON_Delete(st);
         return r;
     }
     /* The Home Assistant bridge's catalog (API.md 12.2): WebSocket only, never MQTT. Applied on

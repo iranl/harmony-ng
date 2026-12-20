@@ -85,7 +85,7 @@ In `sources.json`, `glyphs.controls` and `glyphs.settings` opt in to the local c
 
 Light also opts into `glyphs.categories` for multi-colour 28 px symbols, and `keywords.colors` for icon-specific colours. Its `glass_controls` setting applies to the controls on a flat field with `wallpaper` set to `none`.
 
-To add a colour variant, see `remote/themes/aurora/`. Set `palette_of` in `sources.json` to the ID of a full sibling theme. In `theme.json` supply only `name` and the `palette` roles that change. The builder merges those roles with the base theme. Building both together produces a small manifest with an `assets` field that names the directory containing the shared artwork and fonts. Install both packages together. The web preview fetches the shared package once. Building just the variant, for example `python3 tools/remote_render/build_theme.py aurora`, includes all its assets and licences for a standalone export.
+To add a colour variant, see `remote/themes/original-aurora/`. Set `palette_of` in `sources.json` to the ID of a full sibling theme, and supply only `name` and the `palette` roles that change in `theme.json` (plus an optional `wallpaper.png` of its own). The builder merges the variant manifest with the parent theme. Building both together sets `"assets"` to the parent so fonts, icons, and stock glyphs are shared instead of duplicated (while a variant's own `wallpaper.png` is preserved and preferred at runtime); the web preview fetches the shared package once. Building only the variant (for example `python3 tools/remote_render/build_theme.py original-aurora`) omits `"assets"` and bundles all fonts, icons, stock glyphs, and licences for a standalone export.
 
 The icon sets and fonts the themes use:
 

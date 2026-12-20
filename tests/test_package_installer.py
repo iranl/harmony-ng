@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import fnmatch
+import hashlib
 import io
 import os
 import pathlib
@@ -23,6 +24,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from unittest import mock
 
@@ -143,6 +145,47 @@ class PinnedPython(Case):
         (cache / download.file_name).write_bytes(b"tampered")
         with self.assertRaises(SystemExit):
             pi.fetch(download, cache)
+
+
+class Fetch(Case):
+    """A download cut by the network is tried again; a refusal by the server is not"""
+
+    def fetch(self, answers: list) -> tuple[list[float], pathlib.Path | BaseException]:
+        """fetch() against urlopen answering each try with the next of answers (an exception, or the
+        bytes it sends); the pauses it made, and what it returned or raised"""
+        pauses = []
+        download = pi.Download("https://example.invalid/a.tar.gz", hashlib.sha256(b"the archive").hexdigest())
+
+        def urlopen(url, timeout):
+            answer = answers.pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            return io.BytesIO(answer)
+
+        with mock.patch.object(pi.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(pi.time, "sleep", pauses.append), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return pauses, pi.fetch(download, self.tmp / "cache")
+            except BaseException as e:   # noqa: BLE001 - what it raised is checked
+                return pauses, e
+
+    def test_a_refused_connection_is_tried_again(self):
+        pauses, got = self.fetch([urllib.error.URLError(ConnectionRefusedError(10061, "refused")),
+                                  TimeoutError("timed out"), b"the archive"])
+        self.assertEqual(pauses, [pi.FETCH_PAUSE, 2 * pi.FETCH_PAUSE])
+        self.assertEqual(got.read_bytes(), b"the archive")
+
+    def test_a_server_error_is_tried_again_up_to_the_limit(self):
+        errors = [urllib.error.HTTPError("u", 502, "Bad Gateway", {}, None) for _ in range(pi.FETCH_TRIES)]
+        pauses, got = self.fetch(errors)
+        self.assertEqual(len(pauses), pi.FETCH_TRIES - 1)
+        self.assertIsInstance(got, urllib.error.HTTPError)
+        self.assertFalse((self.tmp / "cache" / "a.tar.gz").exists())
+
+    def test_a_missing_file_stops_at_once(self):
+        pauses, got = self.fetch([urllib.error.HTTPError("u", 404, "Not Found", {}, None), b"never asked"])
+        self.assertEqual(pauses, [])
+        self.assertEqual(getattr(got, "code", None), 404)
 
 
 class Layout(Case):

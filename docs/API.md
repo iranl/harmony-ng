@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -144,7 +144,9 @@ use it to decide whether an install or update fits.
     `GET /api/favorites`, `POST /api/favorite`, the `favorite` action 10.7g),
     `ha_bridge` (the Home Assistant bridge of section 12, 12.1 to 12.6: the bridge, the catalog,
     the exported devices, the commands with the fixed values of bindings, their state, the bridge
-    status and forget).
+    status and forget), `sleep_timer_actions` (the `get_sleep_timer` and `sleep_timer` actions of the
+    WebSocket and the MQTT `<base>/cmd`, 10.6e and 8.1; a firmware with `sleep_timer` but without this
+    flag answers both `400` "unknown action").
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1874,16 +1876,20 @@ started, by anyone, as soon as that switch begins. A timer that runs out while t
 its activity, or with another activity queued, powers nothing off.
 - `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
   `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
-  role (11), as 4.4. An optional `"activity": "1"` names the activity the caller showed (a remote's
-  Sleep Timer screen sends it): the start is refused with `409` unless the Hub is in, or going to,
-  that activity, so a screen opened before someone switched activities never times another one.
+  role (11), as 4.4. An optional `"activity": "1"`, a string (the activity id as 4.1 gives it),
+  names the activity the caller showed (a remote's Sleep Timer screen sends it): the start is
+  refused with `409` unless the Hub is in, or going to, that activity, so a screen opened before
+  someone switched activities never times another one. An `activity` of any other type (a number,
+  `null`) is refused with `400`, also with `minutes` 0.
 - **Response `200 OK`** (also the answer of `GET`), the state after the change:
   ```json
   {"active": true, "activity": "1", "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
   ```
   While no timer runs: `{"active": false, "activity": null, "minutes": null, "endsAt": null,
   "remainingS": null}`. `endsAt` is a Unix time in seconds.
-- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
+- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240 (`"minutes must be 1 to
+  240, or 0 to cancel"`, or `"minutes must be 1 to 240"` for a whole number above 240); or
+  `activity` present but not a string (`"activity must be a string"`).
 - **Error `409`**: no activity runs, or the running one is being stopped; or, with `activity`, the
   Hub is no longer in that activity (`"that activity is no longer running"`).
 - On a remote (7.6), a key or an activity's screen button or favourite bound to `{"action": "sleep_timer"}`
@@ -1897,6 +1903,8 @@ its activity, or with another activity queued, powers nothing off.
   while a timer runs.
 - Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
   `<base>/sleep_timer/set` (8.1) starts or cancels it.
+- WebSocket and MQTT command channel: `get_sleep_timer` is `GET`, `sleep_timer` is `POST` with the
+  same fields, codes and roles (10.6e, 8.1).
 
 ### 4.4b Power One Device
 #### `POST /api/device-power`
@@ -2663,7 +2671,9 @@ older `hub_daemon`): `{"button": <key name>, "action", "source": "remote_rf", "s
 `deviceId` and `command` when the key was mapped to a device command; other callers may keep
 posting the key as `command`. Only a request with a `slot` gives an event with a slot: the
 Bluetooth remote's keys (`source` `"bt_remote"`, posted by `hub_btstack`) and other calls without
-one go to `<base>/button`.
+one go to `<base>/button`. `hub_btstack` posts the key as it goes down and as it comes up, with the
+`deviceId` and `command` it sent, when it sent one: a key with a long or double press has sent
+none yet when it goes down, and its release names the one it sent.
 
 **Key channel from `hub_rf`.** One UNIX datagram per press, hold and release on
 `/tmp/hub_daemon_keys.sock`, read in order by one thread of `hub_daemon` (no HTTP worker, no
@@ -3013,6 +3023,49 @@ A stored map of 262144 bytes or more answers `500` with `{"ok": false, "error": 
 #### `POST /api/remote-mapping-save`
 Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A binding without a value is saved.
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
+
+#### The map
+`activities` holds each activity's keys by activity id, with `-1` for no activity running: a key an
+activity does not bind is looked up there.
+
+**Key layers.** The map may hold `layers` beside `activities`, with the bindings and the rules of an
+RF slot's mapping (7.6): `layers` → `<activity id>` is the activity's own layer, `layers` →
+`<name>` a named one, and a key bound as `layer_toggle` turns a layer on and off. `"layer"` in the
+toggle names a layer; without it the key turns off whichever is on, or the activity's own on. A key
+bound to `{}`, `null` or `{"action": "none"}` in a layer sends nothing.
+- Without `layerSlot` the layer is the remote's own. `hub_btstack` keeps it in memory, so it needs
+  neither an RF remote nor `hub_rf`. It goes off when an activity switch begins, does not come on
+  during one, and is off after `hub_btstack` restarts. No API call sets it.
+- `"layerSlot": 1` to `6` shares the layer of that RF slot, which `hub_rf` keeps: a toggle on either
+  remote, or `POST /api/rf/layer` (7.6), turns it over for both, and each remote has its own keys in
+  it. A named layer must also be in the slot's mapping, as `hub_rf` turns on no other. A key reads
+  the layer from `/tmp/rf_layers`, which `hub_rf` writes when it starts and at every change (7.6),
+  and makes no request: only a toggle asks `hub_rf`, to turn the layer over. While `hub_rf` has
+  written no file, the keys are the activity's and a toggle sends nothing; a toggle also sends
+  nothing when `hub_rf` does not answer. `hub_rf` removes the file when it stops; when it died with a
+  layer on in the file, the first toggle finds it gone and the keys are the activity's from then on,
+  until `hub_rf` writes again. When `hub_rf` is busy and answers after more than 400 ms,
+  the toggle's `on` or `off` is sent once the file shows the layer turned (as one tap, up to 5 s
+  later), and not when `hub_rf` then refuses.
+- The app's Bluetooth remote page shares by itself: on a save it sets `layerSlot` to a paired RF
+  remote's slot (the one chosen when there are more, else the first) and adds to that slot's mapping,
+  with no keys, the named layers this map has and it lacks. With no RF remote paired it leaves
+  `layerSlot` out.
+```json
+{
+  "remote": {"name": "Homatics B25", "bdaddr": "11:22:33:44:55:66"},
+  "layerSlot": 2,
+  "activities": {
+    "1": {
+      "up": {"action": "device_cmd", "deviceId": "2", "command": "DirectionUp"},
+      "settings": {"action": "layer_toggle", "on": {"deviceId": "3", "command": "Green"}, "off": {"deviceId": "3", "command": "Blue"}}
+    }
+  },
+  "layers": {
+    "1": {"up": {"action": "device_cmd", "deviceId": "3", "command": "DirectionUp"}, "red": {}}
+  }
+}
+```
 
 ### 6.8 Bluetooth Mouse
 #### `POST /api/bt-mouse` or `POST /api/v1/bt/mouse`
@@ -3567,6 +3620,11 @@ not one of them, as `"devices"` is not.
   `layer_toggle` key then sends nothing, unless a layer is still on, which it turns off. A Help re-send of the running
   activity is no switch: a layer comes on during it, and one that is on stays. It is kept in memory only, so it is off
   after `hub_rf` restarts.
+- `hub_rf` also writes the layers to `/tmp/rf_layers`, when it starts (every layer off) and whenever one is turned on
+  or off, and removes the file when it stops: one line `<slot> <switches> <activity>[ <name>]` per slot whose layer was turned on, with the count of
+  `/tmp/activity_switches` by then. `hub_btstack` reads it for a Bluetooth remote that shares a slot's layer (6.7),
+  with the same rule: the layer is on only while that activity runs and that count stands. The file is internal to
+  the Hub; clients use `GET /api/rf/layer`.
 ```json
 {
   "activities": {
@@ -3849,6 +3907,7 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b),
 `device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer),
 `device_power` (`device`, `power`, `dry_run`; 4.4b, 10.6d),
+`get_sleep_timer` and `sleep_timer` (`minutes`, `activity`; 4.4a, 10.6e; the reply carries the timer's state),
 `activity_key` (`slot`, `button`, `cmdAction`, 10.7f) and `favorite` (`slot`, `label`, 10.7g; both
 replies carry the key's fields and `reason`).
 
@@ -4426,6 +4485,30 @@ refused with `403` (4.4b, 12.4).
  "error": "Busy: device 1 is being powered", "busy": "device_power", "busyId": "1"}
 ```
 
+#### 10.6e Sleep Timer
+`get_sleep_timer` is `GET /api/sleep-timer` and `sleep_timer` is `POST /api/sleep-timer` (4.4a):
+`minutes` 1 to 240 starts the timer for the running activity or replaces the deadline of the one
+that runs, `0` cancels it; `minutes` is a whole number or a string holding one. An optional
+`activity`, a string (`"1"`, not `1`), makes the start `409` unless the Hub is in, or going to,
+that activity. Open to a `user` token, as the REST route. Capability `sleep_timer_actions` (1.2);
+a firmware without it answers both actions `400` "unknown action".
+```json
+{"action": "get_sleep_timer", "msgId": 91}
+{"action": "sleep_timer", "minutes": 30, "msgId": 92}
+{"action": "sleep_timer", "minutes": 0, "msgId": 93}
+```
+**Response**: an `ack` with the timer's state after the request, the fields of the REST reply:
+```json
+{"type": "ack", "action": "sleep_timer", "ok": true, "msgId": 92, "active": true, "activity": "1",
+ "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
+{"type": "ack", "action": "sleep_timer", "ok": true, "msgId": 93, "active": false, "activity": null,
+ "minutes": null, "endsAt": null, "remainingS": null}
+{"type": "ack", "action": "sleep_timer", "ok": false, "msgId": 94, "code": 409, "error": "no activity running"}
+```
+`400` when `minutes` is missing, not a whole number or outside 0..240, or when `activity` is not a
+string, with the texts of 4.4a; `409` as in 4.4a. A change is also pushed as the `sleep_timer` event
+(10.13e), to every client.
+
 #### 10.7 Bluetooth HID Key Simulation
 ```json
 {
@@ -4730,6 +4813,8 @@ update the MQTT page's badge from it.
 The first frame a client receives after the upgrade, and the reply to `get_snapshot` (10.8a).
 `activity_state`, `bt_status`, `rf_status` and `mqtt_status` are the last payloads pushed for those types
 (`null` before the first one; `activity_state` is built from the orchestrator if needed).
+`sleep_timer` is the sleep timer's state as it is now (the answer of `GET /api/sleep-timer`, 4.4a:
+`active` false when none runs; no `type`, `seq`, `ts` or `reason`).
 `ha_bridge` is the Home Assistant bridge's status as it is now (12.6: `connected`, `instance`,
 `name`, `since`, `devices`, `notExported`, without `type`, `seq` and `ts`).
 `device_state` holds every device state entry (13.5), read from the Hub's list (`[]` when no
@@ -4744,12 +4829,13 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
   "bt_status": {"type": "bt_status", "seq": 20, "ts": 1762387200, "...": "..."},
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},
+  "sleep_timer": {"active": false, "activity": null, "minutes": null, "endsAt": null, "remainingS": null},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
   "ha_bridge": {"connected": false, "instance": null, "name": null, "since": null, "devices": 0, "notExported": 0},
   "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
@@ -5009,8 +5095,9 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
+  | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `DELETE` | `/api/auth/tokens` (11.6, own tokens only), `/api/sleep-timer` (4.4a) |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
   `user` may send the WebSocket `bt_key` and `bt_text` actions.
@@ -5021,7 +5108,8 @@ With authentication on, each request is checked before its route runs:
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `device_power`
   (`/api/device-power`), `bt_key`, `bt_text`, `bt_mouse`, `ir_raw`, `activity_key`
-  (`/api/activity-key`), `favorite` (`/api/favorite`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
+  (`/api/activity-key`), `favorite` (`/api/favorite`), and `get_sleep_timer` and `sleep_timer`
+  (`GET` and `POST /api/sleep-timer`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
   `activity_help`, `activity_help_answer` and `device_state` (13.4, twin `POST /api/device-state`,
   which is admin only like every route not in the `POST` row) are admin only, and so is
   `update_status`, whose twin `GET /api/update-status` is not in the `GET` row.
@@ -5870,8 +5958,9 @@ role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key
 
 A Hub that accepts reports announces `device_state_reports`. Until a device's reporter sends a
 report, a device with `ha` or `plugin` is listed as `unknown`, not `available`, with its display
-fields null; a `plugin` device stays so until the plugin protocol has a state datagram (roadmap
-1.5).
+fields null. A `plugin` device's reporter is its plugin, which sends the report as a state
+datagram to `HARMONY_HUB_SOCKET` (capability `plugin_state`, `docs/PLUGINS.md`); a plugin that
+sends none leaves its devices `unknown`.
 
 A reporter sends the state of every device it reports in one object:
 
@@ -6072,7 +6161,8 @@ source), 8.1 (`<base>/device_state`), 9.2 (the loader's checks after an import),
 `device_state_reports`), 8.1 (`<base>/device_state/report`, and `device_state` on `<base>/cmd`),
 10.7e (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket
 bullet: the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id
-`ha`). The plugin state datagram will change `docs/PLUGINS.md` again once it exists.
+`ha`). The plugin state datagram (capability `plugin_state`) changed 1.2 and 10.14 (the
+capability) and `docs/PLUGINS.md` (the state datagram to `HARMONY_HUB_SOCKET` and its rules).
 
 ## 14. Device commands (proposed, roadmap 3.7)
 

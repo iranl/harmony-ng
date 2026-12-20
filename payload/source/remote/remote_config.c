@@ -117,18 +117,18 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
             return;
         }
     } else if (icon_id > 0 && icon_id < 0x8000) {
-        /* The Hub also sends a keyword's own stock image as an index; a theme draws its icon
-           for the keyword instead, and only other stock images are drawn as they are */
-        /* Older Hub configs may use the file alias "switch.png" (the
-         * notification sliders) for the console keyword. Keep other explicit
-         * stock choices and per-activity uploads intact. */
-        bool console_alias = image_key && strcmp(image_key, "switch") == 0 &&
-                             icon_id == lookup_stock_icon_id("switch.png");
-        if (image_key && (lookup_stock_icon_id(image_key) == icon_id || console_alias) &&
-            theme_keyword_icon(rf_activity_icon_keyword(rf_activity_icon_match(image_key)), out_path, max_len)) {
+        /* Older Hubs also send a keyword's own stock image, alias or placeholder (e.g.
+           default.png, dvd.png, switch.png, or a stock GUID) as an index; a theme draws its icon
+           for the keyword instead, and only other stock images are drawn as they are. */
+        uint8_t key_type = image_key ? rf_activity_icon_match(image_key) : 0;
+        const char *stock = get_stock_icon_path(icon_id);
+        if (key_type && stock &&
+            (lookup_stock_icon_id(image_key) == icon_id ||
+             icon_id == lookup_stock_icon_id("default.png") ||
+             rf_activity_icon_from_icon(stock) == key_type) &&
+            theme_keyword_icon(rf_activity_icon_keyword(key_type), out_path, max_len)) {
             return;
         }
-        const char *stock = get_stock_icon_path(icon_id);
         if (stock && stock[0]) {
             strncpy(out_path, stock, max_len - 1);
             out_path[max_len - 1] = '\0';
@@ -362,35 +362,6 @@ bool resolve_button_icon_id(uint16_t icon_id, char *out_path, size_t max_len) {
     return true;
 }
 
-/* Use the theme's transport symbols for exact command names. A label like
- * "Input Media Player" must never acquire a play triangle by substring. */
-static bool control_icon(const char *label, char *out, size_t len) {
-    if (!g_theme.dir[0]) return false;
-    char key[16];
-    size_t n = 0;
-    for (; *label; label++) {
-        if (*label == ' ' || *label == '_') continue;
-        if (n == sizeof(key) - 1) return false;
-        key[n++] = *label;
-    }
-    key[n] = 0;
-    static const struct { const char *alias, *icon; } aliases[] = {
-        {"ff", "fastforward"}, {"fwd", "fastforward"}, {"rew", "rewind"},
-        {"prev", "previous"}, {"skipback", "previous"}, {"skipforward", "next"},
-        {"vol+", "volumeup"}, {"volup", "volumeup"},
-        {"vol-", "volumedown"}, {"voldn", "volumedown"}, {"play/pause", "playpause"}
-    };
-    const char *stem = key;
-    for (size_t i = 0; i < sizeof(aliases)/sizeof(aliases[0]); i++)
-        if (!strcmp(key, aliases[i].alias)) { stem = aliases[i].icon; break; }
-    if (!stem[0] || strspn(stem, "abcdefghijklmnopqrstuvwxyz") != strlen(stem)) return false;
-    char path[128];
-    snprintf(path, sizeof(path), "%s/controls/%s.png", g_theme.dir, stem);
-    if (!fs_readable(path)) return false;
-    snprintf(out, len, "%s", path);
-    return true;
-}
-
 bool resolve_button_icon(const char *icon_key, const char *label, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
@@ -428,23 +399,22 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         }
         if (is_num && low[0]) {
             snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/%s.png", low);
-            if (fs_readable(out_path)) return true;
+            if (access(out_path, R_OK) == 0) return true;
             out_path[0] = '\0';
         }
     }
 
-    if (control_icon(low, out_path, max_len)) return true;
     if (strstr(low, "power") || strstr(low, "pwr") || strstr(low, "standby")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/116.png");
     } else if (strstr(low, "playpause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/playpause.png");
-    } else if (strstr(low, "play") && !strstr(low, "player") && !strstr(low, "display")) {
+    } else if (strstr(low, "play")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/113.png");
     } else if (strstr(low, "pause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/106.png");
     } else if (strstr(low, "stop")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/footer/close.png");
-    } else if (rf_has_word(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+    } else if (strstr(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");
@@ -498,13 +468,13 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/numpad.png");
     } else if (strstr(low, "seq") || strstr(low, "macro")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/sequence.png");
-    } else if (rf_has_word(low, "red")) {
+    } else if (strstr(low, "red")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/127.png");
-    } else if (rf_has_word(low, "green")) {
+    } else if (strstr(low, "green")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/83.png");
-    } else if (rf_has_word(low, "yellow")) {
+    } else if (strstr(low, "yellow")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/172.png");
-    } else if (rf_has_word(low, "blue")) {
+    } else if (strstr(low, "blue")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/40.png");
     } else {
         return false;

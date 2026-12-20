@@ -308,8 +308,8 @@ void theme_load(const char *name) {
         free(json);
         if (root) {
             snprintf(g_theme.name, sizeof(g_theme.name), "%s", name);
-            /* A bundled palette only changes colour roles. Resolve all artwork
-               and fonts from the same sibling, keeping its own settings ID. */
+            /* A palette variant only overrides colour roles (and optionally its own
+               wallpaper.png). Resolve shared fonts, icons and stock glyphs from its sibling. */
             const cJSON *assets = cJSON_GetObjectItem(root, "assets");
             const char *dir = cJSON_IsString(assets) ? assets->valuestring : "";
             if (!*dir || strlen(dir) >= sizeof(g_theme.name) ||
@@ -356,8 +356,10 @@ void theme_load(const char *name) {
     } else if (cJSON_IsString(wallpaper) && wallpaper->valuestring[0]) {
         char own[sizeof(g_theme.wallpaper)];
         int n = snprintf(own, sizeof(own), THEME_DIR "/%s/%s", g_theme.name, wallpaper->valuestring);
-        if (n > 0 && (size_t)n < sizeof(own) && readable(own)) snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s", own);
-        else snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
+        if (n > 0 && (size_t)n < sizeof(own) && readable(own))
+            memcpy(g_theme.wallpaper, own, (size_t)n + 1);
+        else
+            snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
     }
     g_theme.glass_controls = !strcmp(g_theme.wallpaper, "none") &&
                              cJSON_IsTrue(cJSON_GetObjectItem(root, "glass_controls"));

@@ -255,6 +255,7 @@ const en = {
     },
     kernel6: {
       kept: 'The Hub keeps its Linux 6.18 system',
+      moved: 'The Hub runs the Linux 6.18 system (moved from {old} to {new})',
       switching: 'Switching to the Linux 6.18 system',
       updating: 'Updating the Linux 6.18 system',
       unchanged: 'The Hub already has this kernel and root file system',

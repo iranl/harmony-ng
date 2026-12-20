@@ -1,10 +1,5 @@
 {
   "name": "Original Tide",
-  "layout": "list",
-  "navigation": "footer",
-  "rows": "flat",
-  "keypad": "telephone",
-  "wallpaper": "wallpaper.png",
   "palette": {
     "status_bg": "#081525",
     "header": "#081525",

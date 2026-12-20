@@ -474,9 +474,8 @@ static inline uint8_t rf_activity_icon_match(const char *s) {
     return 0;
 }
 
-/* Icon type for an activity. Accepts keywords and the stock Logitech image names that
-   older web UIs stored; falls back to the activity name, then its type, then TV. */
-static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, const char *type) {
+/* Match only an icon string itself (stock Logitech GUID or keyword); 0 when it names neither. */
+static inline uint8_t rf_activity_icon_from_icon(const char *icon) {
     static const struct { const char *guid; uint8_t type; } stock[] = {
         { "3bf99e7b-9904-4afa-8d3d-7337cd8e9bfd", 1 },
         { "bab09c4a-e61d-4284-b1f3-84135f562217", 2 },
@@ -488,18 +487,22 @@ static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, 
         { "5f5e0c9d-1d5a-4f6f-9dd4-243afccd8285", 11 },
         { "468668ab-2587-4662-9e89-cf66bd70f314", 12 },
     };
-    if (icon && icon[0]) {
-        const char *base = strrchr(icon, '/');
-        base = base ? base + 1 : icon;
-        char low[40] = {0};
-        for (int k = 0; base[k] && k < 36; k++) low[k] = (char)tolower((unsigned char)base[k]);
-        for (size_t i = 0; i < sizeof(stock) / sizeof(stock[0]); i++) {
-            if (strcmp(low, stock[i].guid) == 0) return stock[i].type;
-        }
-        uint8_t t = rf_activity_icon_match(base);
-        if (t) return t;
+    if (!icon || !icon[0]) return 0;
+    const char *base = strrchr(icon, '/');
+    base = base ? base + 1 : icon;
+    char low[40] = {0};
+    for (int k = 0; base[k] && k < 36; k++) low[k] = (char)tolower((unsigned char)base[k]);
+    for (size_t i = 0; i < sizeof(stock) / sizeof(stock[0]); i++) {
+        if (strcmp(low, stock[i].guid) == 0) return stock[i].type;
     }
-    uint8_t t = rf_activity_icon_match(name);
+    return rf_activity_icon_match(base);
+}
+
+/* Icon type for an activity. Accepts keywords and the stock Logitech image names that
+   older web UIs stored; falls back to the activity name, then its type, then TV. */
+static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, const char *type) {
+    uint8_t t = rf_activity_icon_from_icon(icon);
+    if (!t) t = rf_activity_icon_match(name);
     if (!t) t = rf_activity_icon_match(type);
     return t ? t : 1;
 }

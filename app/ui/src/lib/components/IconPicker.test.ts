@@ -113,6 +113,8 @@ describe('IconPicker', () => {
     // The uploaded icons come right after the app's own.
     expect(tiles()[2]).toHaveAccessibleName('Activity 12 activity_12.png');
     expect(tiles()[3]).toHaveAccessibleName('Kodi custom_kodi.png');
+    // GUID filenames are never rendered in tile captions.
+    expect(screen.queryByText(/3AEBFA09-DE9A-46F5-86FB-AC5E585295FB/i)).toBeNull();
   });
 
   it('selects an icon stored with `.png` on the same icon without it, offered once', async () => {
@@ -129,10 +131,10 @@ describe('IconPicker', () => {
     open('212.png');
     await loaded();
 
-    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds /);
+    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds/);
     expect(tiles()[0]).toBeChecked();
     await category('Commands');
-    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds /);
+    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds/);
   });
 
   it('keeps a stored icon found nowhere as the current icon, drawn as the app draws it', async () => {

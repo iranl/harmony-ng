@@ -741,7 +741,8 @@ class RealOpenSsh(unittest.TestCase):
                                      stderr=subprocess.PIPE, text=True)
         import socket
         import time
-        for _ in range(50):
+        deadline = time.monotonic() + 20   # a loaded machine: a skip here would test nothing
+        while time.monotonic() < deadline:
             # Our sshd first: a listener of someone else must not be taken for it
             if self.proc.poll() is not None:
                 self.skipTest(f"sshd does not start here: {self.proc.stderr.read()[:200]}")
@@ -1072,6 +1073,43 @@ class RunWithInputAndStageBusybox(unittest.TestCase):
                  self.assertRaises(subprocess.TimeoutExpired):
                 ssh_hostkeys.stage_busybox(["ssh", "root@192.168.2.1"], bb)
             self.assertEqual(cleanups[-1], ["ssh", "root@192.168.2.1", "rm -f /tmp/busybox"])
+
+
+class PinnedKeysAndRelocation(unittest.TestCase):
+    def test_pinned_keys_include_sibling_and_ignore_markers(self):
+        with tempfile.TemporaryDirectory() as d:
+            hng = pathlib.Path(d) / "harmony_ng_known_hosts"
+            ssh = pathlib.Path(d) / "known_hosts"
+            hng.write_text(
+                "# comment\n"
+                "@revoked 192.168.1.128 ssh-ed25519 AAAAREVOKED\n"
+                "@cert-authority 192.168.1.128 ssh-ed25519 AAAACA\n"
+                "192.168.1.128 ssh-ed25519 AAAAPRIMARY comment\n"
+                "192.168.1.50 ssh-ed25519 AAAAOTHER\n",
+                encoding="utf-8",
+            )
+            ssh.write_text(
+                "[192.168.1.128]:22 ssh-rsa AAAASIBLING\n"
+                "192.168.1.128 ssh-ed25519 AAAAPRIMARY dup\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                ssh_hostkeys.pinned_keys_for_host("192.168.1.128", path=hng),
+                ["ssh-ed25519 AAAAPRIMARY", "ssh-rsa AAAASIBLING"],
+            )
+            pin = ssh_hostkeys.write_temp_known_hosts("192.168.1.127", ["ssh-ed25519 AAAAPRIMARY"])
+            try:
+                self.assertEqual(pin.read_text(encoding="utf-8"), "192.168.1.127 ssh-ed25519 AAAAPRIMARY\n")
+            finally:
+                pin.unlink()
+
+    def test_nearby_lan_ips_order_and_guard(self):
+        ips = ssh_hostkeys.nearby_lan_ips("192.168.1.128")
+        self.assertEqual(ips[:4], ["192.168.1.127", "192.168.1.129", "192.168.1.126", "192.168.1.130"])
+        self.assertNotIn("192.168.1.128", ips)
+        self.assertEqual(len(ips), 253)
+        for bad in ("127.0.0.1", "169.254.1.1", "8.8.8.8", "hub.local"):
+            self.assertEqual(ssh_hostkeys.nearby_lan_ips(bad), [], bad)
 
 
 if __name__ == "__main__":
