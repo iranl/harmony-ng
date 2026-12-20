@@ -12,6 +12,7 @@ Harmony-NG config path, sanitize_devices_json()).
 """
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -182,6 +183,19 @@ class MultiTransportMigrationTest(unittest.TestCase):
         for c in stick["commands"]:
             self.assertNotIn("transport", c)
             self.assertNotIn("port", c)
+
+    def test_plugin_devices_without_address_in_summary(self):
+        """The roku-ecp devices, migrated without an address, are named in the tool's summary as
+        well as in the per-device warnings"""
+        self.assertEqual(self.stats["plugin_without_address"], {"roku-ecp": ["Roku TV", "Streamer", "Stick"]})
+        self.assertNotIn("plugin_without_address", self.stats2, "only the stock path leaves the address out")
+        with tempfile.TemporaryDirectory() as out:
+            res = subprocess.run([sys.executable, str(REPO_ROOT / "tools" / "migrate_hub_configs.py"),
+                                  "--src", str(Path(self.tmp.name) / "src"), "--dest", out],
+                                 capture_output=True, text=True, check=True)
+        self.assertIn("    roku-ecp devices without an address: 3 (Roku TV, Streamer, Stick), "
+                      "set it in the plugin settings\n", res.stdout)
+        self.assertIn("    Stock commands left out: 2, listed in ", res.stdout)
 
     def test_left_out_commands_listed(self):
         """Network commands of a maker without a plugin and classic Bluetooth commands are left out,

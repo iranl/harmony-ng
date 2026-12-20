@@ -1910,6 +1910,11 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
     # Write devices.json and activities.json
     if devices_from_stock and devices_obj:
         pin_duplicate_command_transports(devices_obj, activities_obj)
+        # plugin devices the stock config gives no address for (STOCK_IP_PLUGINS): their commands
+        # fail until the user sets it, so the summary names them as well as the warnings
+        for d in devices_obj.get("devices", []):
+            if d.get("plugin") and not d.get("config"):
+                stats.setdefault("plugin_without_address", {}).setdefault(d["plugin"], []).append(d.get("name", ""))
     if devices_obj:
         out_path = os.path.join(dest_harmony, "config", "devices.json")
         with open(out_path, "w", encoding="utf-8") as f:
@@ -2167,6 +2172,9 @@ def main() -> None:
     print(f"    MQTT: {stats.get('mqtt')}")
     if "bt_keys" in stats:
         print(f"    Bluetooth link keys: {stats.get('bt_keys')}")
+    for plugin, names in sorted((stats.get("plugin_without_address") or {}).items()):
+        print(f"    {plugin} devices without an address: {len(names)} ({', '.join(names)}), "
+              "set it in the plugin settings")
     if stats.get("dropped_commands"):
         print(f"    Stock commands left out: {stats['dropped_commands']}, listed in "
               f"{os.path.join(args.dest, DROPPED_COMMANDS_FILE)}")
