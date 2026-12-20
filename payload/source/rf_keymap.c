@@ -38,6 +38,46 @@ static char s_layer_act[MAX_PAIRED_REMOTES + 1][32];
 static char s_layer_name[MAX_PAIRED_REMOTES + 1][24];
 static unsigned long s_layer_switches[MAX_PAIRED_REMOTES + 1];
 
+/* Where the layers are written for hub_btstack (remote_slots.h). Tests point it at their own file. */
+const char *g_rf_layer_file = RF_LAYER_FILE;
+/* hub_rf is on its way out (rf_keymap_layer_file_remove()): the file is gone and stays so */
+static bool s_layer_file_closed = false;
+
+/* Writes every slot's layer there, under g_map_lock, after each change: hub_btstack reads the
+ * file at a key of its Bluetooth remote and never asks. A file that cannot be written is removed:
+ * a reader with no state uses the activity's keys, one with an old state the wrong layer's. */
+static void layer_file_write_unlocked(void) {
+    char tmp[160];
+    if (s_layer_file_closed) return;
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", g_rf_layer_file) >= (int)sizeof(tmp)) return;
+    FILE *f = fopen(tmp, "w");
+    int ok = f != NULL;
+    for (int s = 1; ok && s <= MAX_PAIRED_REMOTES; s++) {
+        if (!s_layer_act[s][0]) continue;
+        ok = fprintf(f, "%d %lu %s%s%s\n", s, s_layer_switches[s], s_layer_act[s],
+                     s_layer_name[s][0] ? " " : "", s_layer_name[s]) > 0;
+    }
+    if (f && fclose(f) != 0) ok = 0;
+    if (ok && rename(tmp, g_rf_layer_file) == 0) return;
+    printf("[-] RF key layers: cannot write %s\n", g_rf_layer_file);
+    unlink(tmp);
+    unlink(g_rf_layer_file);
+}
+
+void rf_keymap_layer_file_init(void) {
+    pthread_mutex_lock(&g_map_lock);
+    s_layer_file_closed = false;
+    layer_file_write_unlocked();
+    pthread_mutex_unlock(&g_map_lock);
+}
+
+void rf_keymap_layer_file_remove(void) {
+    pthread_mutex_lock(&g_map_lock);
+    s_layer_file_closed = true;
+    unlink(g_rf_layer_file);
+    pthread_mutex_unlock(&g_map_lock);
+}
+
 /* The device command a key's press resolved to, per slot and key, under g_map_lock: the key's
  * holds and its release send that same command, whatever the layer or the activity is by
  * then (a release to another device would leave the first one's key held). A press that sent
@@ -219,10 +259,15 @@ static void stop_activity(void) {
     int st = http_post_local(DAEMON_PORT, "/api/poweroff", "{}");
     if (st < 200 || st >= 300) return;
     pthread_mutex_lock(&g_map_lock);
+    int turned = 0;
     for (int s = 1; s <= MAX_PAIRED_REMOTES; s++) {
-        if (s_layer_act[s][0]) printf("[*] RF key layer of slot %d off: the activity is stopped\n", s);
+        if (s_layer_act[s][0]) {
+            printf("[*] RF key layer of slot %d off: the activity is stopped\n", s);
+            turned = 1;
+        }
         s_layer_act[s][0] = s_layer_name[s][0] = '\0';
     }
+    if (turned) layer_file_write_unlocked();
     pthread_mutex_unlock(&g_map_lock);
 }
 
@@ -236,6 +281,7 @@ static int layer_on_unlocked(uint8_t slot, const char *act_id, unsigned long swi
     }
     printf("[*] RF key layer of slot %u off: the activity was switched (now %s)\n", slot, act_id ? act_id : "-1");
     s_layer_act[slot][0] = s_layer_name[slot][0] = '\0';
+    layer_file_write_unlocked();
     return 0;
 }
 
@@ -752,6 +798,7 @@ int rf_keymap_layer_set(uint8_t slot, int on, const char *name) {
     }
     printf("[*] RF key layer of slot %u %s%s%s (API)\n", slot, s_layer_act[slot][0] ? "on" : "off",
            s_layer_name[slot][0] ? ": " : "", s_layer_name[slot]);
+    layer_file_write_unlocked();
     pthread_mutex_unlock(&g_map_lock);
     return 0;
 }
@@ -1092,6 +1139,7 @@ static int apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char 
     printf("[*] RF key layer of slot %u %s%s%s in activity %s\n", slot,
            s_layer_act[slot][0] ? "on" : "off",
            s_layer_name[slot][0] ? ": " : "", s_layer_name[slot], act_id);
+    layer_file_write_unlocked();
     return 1;
 }
 

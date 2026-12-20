@@ -1,10 +1,5 @@
 {
   "name": "Original Aurora",
-  "layout": "list",
-  "navigation": "footer",
-  "rows": "flat",
-  "keypad": "telephone",
-  "wallpaper": "wallpaper.png",
   "palette": {
     "status_bg": "#081819",
     "header": "#081819",

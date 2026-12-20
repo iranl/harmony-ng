@@ -660,6 +660,7 @@ int main(int argc, char **argv) {
         }
 
         struct timeval tv;
+        bool in_deep = false;
         if (g_screen_on && (ui_scroll_settling() || g_screen_dirty)) {
             tv.tv_sec = 0;
             tv.tv_usec = 0; /* draw now; settle frames are paced by fb_present() */
@@ -672,7 +673,7 @@ int main(int argc, char **argv) {
                 if (wait_ms < 100) tv.tv_usec = (suseconds_t)(wait_ms * 1000);
             }
         } else {
-            bool in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
+            in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
             tv.tv_sec = (!is_docked && in_deep) ? 30 : 2;
             tv.tv_usec = 0;
         }
@@ -687,9 +688,14 @@ int main(int argc, char **argv) {
         /* the saved pairing too: after a boot the Hub's address is only learned over the link,
          * so requiring it left the remote one sync attempt to find the Hub */
         bool has_paired_hub = is_remote_paired();
-        if (g_screen_on && g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating && (now_ms - last_sync_query_ms >= 800)) {
-            rf_send_sync_query();
-            last_sync_query_ms = now_ms;
+        if (g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating) {
+            /* Keep the screen dark during background polls so docked/standby remotes sync silently.
+             * Off the dock, poll every 60 s in light standby to preserve Elite battery life. */
+            uint64_t sync_interval_ms = g_screen_on ? 800 : (is_docked ? 10000 : (!in_deep ? 60000 : 0));
+            if (sync_interval_ms > 0 && now_ms - last_sync_query_ms >= sync_interval_ms) {
+                rf_send_sync_query();
+                last_sync_query_ms = now_ms;
+            }
         }
 
         static uint64_t last_reconnect_pulse_ms = 0;

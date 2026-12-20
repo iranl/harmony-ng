@@ -42,7 +42,13 @@ time_t sim_time(time_t *out) {
     return t;
 }
 int sim_no_device(const char *p, int flags, ...) { return -1; }
-bool fb_can_animate(void) { return flip; }
+bool fb_can_animate(void) {
+#ifdef SIM_TRACK_SWIPE
+    return true; /* newer firmware paces a mapped page even after a failed pan */
+#else
+    return flip;
+#endif
+}
 #ifdef SIM_BLOCKING_TRANSITIONS
 /* Older firmware runs the entire animation inside transition_play(). Run that
  * loop against a private refresh clock, then present its frames on host ticks.
@@ -80,7 +86,12 @@ bool fb_present(const uint16_t *frame, bool wait) {
 #ifdef SIM_BLOCKING_TRANSITIONS
     frame_count = next_frame = 0;
 #endif
-    if (wait && fail_pan) { flip = fail_pan = false; return false; }
+    if (wait && fail_pan) {
+        flip = fail_pan = false;
+#ifndef SIM_TRACK_SWIPE
+        return false;
+#endif
+    }
     memcpy(panel, frame, sizeof(panel));
     serial++;
     return flip;
@@ -130,11 +141,26 @@ void rf_stop_pairing(void) {}
 void rf_unpair(void) {}
 void send_remote_config_backup_rf(void) {}
 void send_version_report_rf(void) {}
+#ifdef SIM_THEME_PICKER
+void sim_apply_setting(int i);
+void sim_no_save(void) {} /* Settings are private to the in-memory session. */
+#endif
 void execute_settings_action(int i) {
+#ifdef SIM_THEME_PICKER
+    /* Never invoke update, pairing, reset, suspend or any other device action. */
+    if (g_settings_subview == SETTINGS_VIEW_CATEGORIES ||
+        (g_settings_subview == SETTINGS_VIEW_DISPLAY &&
+         (i == SETTINGS_DISPLAY_THEME || i == SETTINGS_DISPLAY_FONT || i == SETTINGS_DISPLAY_LAYOUT)) ||
+        g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE ||
+        g_settings_subview == SETTINGS_VIEW_THEME_PICKER) {
+        sim_apply_setting(i);
+    } else show_notice("Simulator: unavailable",1200);
+#else
     if(g_settings_subview==SETTINGS_VIEW_CATEGORIES && i>=0 && i<6) {
         g_settings_subview=SETTINGS_VIEW_ACTIVITIES+i;
         g_selected_sub_item=0;
     } else show_notice("Simulator: unavailable",1200);
+#endif
     g_screen_dirty=true;
 }
 
@@ -244,11 +270,17 @@ API void key(int code,int down,int cancel) {
     if(g_screen_dirty) render_screen();
 }
 API void touch(int phase,int x,int y) {
+#ifdef SIM_PAGE_DRAG
+    static bool page_drag;
+#endif
     uint64_t now=get_monotonic_ms();
     g_touch_cur_x=x; g_touch_cur_y=y;
     if(!phase) {
         swallow=input_locked();
         if(swallow) return;
+#ifdef SIM_PAGE_DRAG
+        page_drag=false;
+#endif
         g_touch_is_down=true;
         g_touch_down_x=x; g_touch_down_y=y; g_touch_down_ms=now;
         ui_press_begin();
@@ -262,18 +294,39 @@ API void touch(int phase,int x,int y) {
         if(gestures_touch_active()) gestures_touch_move(x,y);
         else {
             if(abs(g_touch_down_x-x)>touch_tap_slop() || abs(g_touch_down_y-y)>touch_tap_slop()) ui_press_cancel();
-            screen_btn_touch_move(x,y);
-            if(home_scroll_touch_move(x,y,now)) g_screen_dirty=true;
-            if(list_scroll_touch_move(x,y,now)) g_screen_dirty=true;
+#ifdef SIM_TRACK_SWIPE
+            if(!page_drag)
+#endif
+            {
+                screen_btn_touch_move(x,y);
+                if(home_scroll_touch_move(x,y,now)) g_screen_dirty=true;
+                if(list_scroll_touch_move(x,y,now)) g_screen_dirty=true;
+            }
+#ifdef SIM_TRACK_SWIPE
+            page_drag=transition_track_swipe(page_drag);
+#elif defined(SIM_PAGE_DRAG)
+            /* The same horizontal preview gate as the input loop in remote_main.c. */
+            int dx=x-g_touch_down_x, dy=y-g_touch_down_y, slop=touch_tap_slop();
+            bool across=g_touch_down_y>=UI_CONTENT_Y && abs(dx)>slop && abs(dx)>=abs(dy)*3/2 &&
+                        !screen_btn_held() && !ui_scroll_active();
+            if((across || page_drag) && transition_drag(across ? dx+(dx>0 ? -slop : slop) : 0))
+                page_drag=true;
+#endif
         }
     } else {
         ui_press_cancel();
         g_touch_is_down=false;
+        bool returned=false;
+#ifdef SIM_PAGE_DRAG
+        returned=page_drag && abs(x-g_touch_down_x)<=touch_tap_slop() && abs(y-g_touch_down_y)<=touch_tap_slop();
+        page_drag=false;
+        transition_drag(0);
+#endif
         if(phase==3) {
             screen_btn_touch_up();
             home_scroll_cancel(); list_scroll_cancel(); gestures_screen_off_lift();
         } else if(!screen_btn_touch_up() && !gestures_touch_up(x,y) &&
-                  !home_scroll_touch_up(x,y,now) && !list_scroll_touch_up(x,y,now))
+                  !home_scroll_touch_up(x,y,now) && !list_scroll_touch_up(x,y,now) && !returned)
             handle_screen_touch_tap(x,y);
     }
     if(g_screen_dirty) render_screen();
@@ -310,6 +363,8 @@ API void tick(unsigned t,int refresh) {
         repeat_at=ms+KEY_HOLD_INTERVAL_MS;
     }
     if(g_confirm_pending_idx>=0 && now>=g_confirm_pending_deadline_ms) ui_clear_activity_confirm();
+    /* No simulated Hub reply for Help. Run firmware retries and timeout. */
+    if(ui_help_active()) ui_help_tick(now);
     if(g_notice_until_ms && now>=g_notice_until_ms) show_notice(NULL,0);
     if(g_touch_is_down) screen_btn_touch_tick(now);
     if(refresh) {
@@ -324,12 +379,14 @@ API const char *inspect(void) {
     const char *views[]={"activities","commands","settings","pairing","unpaired","devices","numpad","favorites","gestures"};
     snprintf(buf,sizeof(buf),"{\"view\":\"%s\",\"activity\":\"%s\",\"selected\":%d,\"confirm\":%d,"
       "\"device\":%d,\"scroll_px\":%d,\"transition\":%d,\"scrolling\":%d,\"frame\":%u,\"flipping\":%d,"
-      "\"switching\":%d,\"connected\":%d,\"battery\":%d,\"docked\":%d,\"held_rf\":%u,\"dirty\":%d}",
+      "\"switching\":%d,\"connected\":%d,\"battery\":%d,\"docked\":%d,\"held_rf\":%u,\"dirty\":%d,"
+      "\"settings_page\":%d,\"theme\":\"%s\"}",
       g_menu_open?"menu":g_link_panel_open?"link":views[g_current_view],g_active_activity_id,
       g_current_view==VIEW_DEVICE_BROWSER?g_browse_sel:g_current_view==VIEW_DEVICES?g_selected_device_cmd:g_selected_activity,
       g_confirm_pending_idx,g_browse_dev,g_current_view==VIEW_ACTIVITIES?home_scroll_offset():list_scroll_offset(),
       transition_active(),ui_scroll_active(),serial,flip,g_is_switching_activity,g_rf_link_connected,
-      g_battery_info.percent,g_battery_info.charging,g_held_rf_code,g_screen_dirty);
+      g_battery_info.percent,g_battery_info.charging,g_held_rf_code,g_screen_dirty,
+      g_current_view==VIEW_SETTINGS ? (int)g_settings_subview : -1,g_theme.name);
     return buf;
 }
 int main(void) { return 0; }
@@ -342,5 +399,12 @@ API int matches_pop(const uint16_t *from,const uint16_t *to) {
 #else
     transition_compose(TRANSITION_POP,from,to,expected,transition_progress(TRANSITION_POP,12));
 #endif
+#ifdef SIM_PAGE_DRAG
+    /* The firmware blends the moving title and marker after transition_compose.
+     * Check every pixel of the slide here. The settled test checks the full LCD. */
+    size_t start = UI_CONTENT_Y * FB_WIDTH;
+    return !memcmp(panel+start,expected+start,sizeof(panel)-start*sizeof(*panel));
+#else
     return !memcmp(panel,expected,sizeof(panel));
+#endif
 }

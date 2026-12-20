@@ -5,8 +5,18 @@ starts the daemon in dry-run mode on a temporary mock root (HARMONY_MOCK_DIR) wi
 configuration from tests/fixtures/ha/sample_config, and gives the tests a plain-stdlib
 WebSocket client and HTTP helpers.
 
-Used by test_ws_events.py, test_ws_auth.py, test_ws_keepalive.py, test_ir_raw.py,
-test_status.py and record_fixtures.py. Pure stdlib.
+Used by most daemon tests and record_fixtures.py. Pure stdlib.
+
+Timing (every deadline on time.monotonic()):
+- start(): waits up to HARMONY_TEST_START_S seconds (default 20, or start_timeout=) for
+  GET /health, 1 s per probe; a daemon that does not come up raises with the end of its log.
+- http_get()/http_post(): default timeout HARMONY_TEST_HTTP_TIMEOUT seconds (default 10); a
+  test whose check is a time bound passes its own timeout=.
+- stop(): SIGKILL to the daemon and to every process it started (plugins, scripts), then waits
+  for it; raises when it is not reaped within 10 s (a port still bound would fail the next test).
+- WsClient.recv_frame() keeps a frame that arrived in part across a timeout (the daemon sends
+  the rest of a frame on a later main-loop pass); WsClient.drain() first waits for the answer
+  to a ping of its own, so it returns only after the daemon handled everything sent before.
 """
 
 import base64
@@ -34,6 +44,11 @@ PLUGIN_RUN_DIR = "/tmp/hhp-%s" % hashlib.sha1(BUILD_DIR.encode()).hexdigest()[:8
 # the folder an unpacked icon archive goes to (HARMONY_TMP_WWW): not the host's /tmp/www
 TMP_WWW = "/tmp/hhw-%s" % hashlib.sha1(BUILD_DIR.encode()).hexdigest()[:8]
 SAMPLE_CONFIG = os.path.join(TESTS_DIR, "fixtures", "ha", "sample_config")
+
+# How long start() waits for GET /health (a daemon under ASan or TSan on a loaded runner starts
+# several times slower), and the default timeout of http_get()/http_post()
+START_TIMEOUT_S = float(os.environ.get("HARMONY_TEST_START_S", "20"))
+HTTP_TIMEOUT_S = float(os.environ.get("HARMONY_TEST_HTTP_TIMEOUT", "10"))
 
 # Sources of the host build of hub_daemon (keep in sync with build/compile_all.sh;
 # tests/run_tests.sh builds through build_hub_daemon_test)
@@ -156,8 +171,9 @@ class HubHarness:
 
     def __init__(self, port=8997, hub_bin=None, env=None, args=None, config_dir=SAMPLE_CONFIG,
                  log_path=None, host="127.0.0.1", extra_config_files=None, extra_data_files=None,
-                 extra_root_files=None, dry_run=True):
+                 extra_root_files=None, dry_run=True, start_timeout=None):
         self.port = port
+        self.start_timeout = START_TIMEOUT_S if start_timeout is None else float(start_timeout)
         # 127.0.0.2 is not trusted as loopback by http_auth, so auth tests use it
         self.host = host
         self.extra_config_files = dict(extra_config_files or {})
@@ -186,8 +202,12 @@ class HubHarness:
         self.start()
         return self
 
-    def __exit__(self, *exc):
-        self.stop()
+    def __exit__(self, exc_type, *exc):
+        try:
+            self.stop()
+        except RuntimeError:
+            if exc_type is None:
+                raise  # not over the test's own error
         return False
 
     def start(self):
@@ -240,25 +260,53 @@ class HubHarness:
             cmd.append("--dry-run")
         cmd.extend(["--port", str(self.port)] + self.extra_args)
         self.proc = subprocess.Popen(cmd, env=env, stdout=out, stderr=subprocess.STDOUT)
-        for _ in range(50):
-            time.sleep(0.1)
-            if self.proc.poll() is not None:
+        deadline = time.monotonic() + self.start_timeout
+        while self.proc.poll() is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 break
-            st, _ = self.http_get("/health")
+            # 1 s per probe: a probe sent while the daemon still initialises waits in the
+            # listen backlog until the main loop runs, and must not eat the whole budget
+            st, _ = self.http_get("/health", timeout=max(0.05, min(1.0, remaining)))
             if st == 200:
                 if self.proc.poll() is not None:
                     break  # the answer came from another process
                 return
-        self.stop()
-        raise RuntimeError("hub_daemon_test did not come up on port %d" % self.port)
+            time.sleep(0.05)
+        code = self.proc.poll()
+        tail = self._log_tail()
+        try:
+            self.stop()
+        except RuntimeError:
+            pass
+        raise RuntimeError("hub_daemon_test did not come up on port %d within %.0f s (%s)%s" % (
+            self.port, self.start_timeout, "exit status %s" % code if code is not None else "still running",
+            "\n--- end of its log ---\n" + tail if tail else ""))
+
+    def _log_tail(self, nbytes=2048):
+        """The last bytes of the daemon log (log_path), for error messages"""
+        if not self.log_path:
+            return ""
+        try:
+            if self.log_file:
+                self.log_file.flush()
+            with open(self.log_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - nbytes))
+                return f.read().decode("utf-8", "replace")
+        except (OSError, ValueError):
+            return ""
 
     def stop(self):
+        """Kills the daemon and everything it started, removes the mock root. Raises
+        RuntimeError when the daemon is not reaped within 10 s (after the rest is cleaned up)."""
+        stuck = None
         if self.proc:
+            kill_process_tree(self.proc.pid)
             try:
-                self.proc.send_signal(signal.SIGKILL)
-                self.proc.wait(timeout=5)
-            except Exception:
-                pass
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                stuck = self.proc.pid
             self.proc = None
         if self.log_file:
             self.log_file.close()
@@ -266,11 +314,19 @@ class HubHarness:
         if self.mock_dir and os.path.isdir(self.mock_dir):
             shutil.rmtree(self.mock_dir, ignore_errors=True)
         self.mock_dir = None
+        if stuck is not None:
+            raise RuntimeError("hub_daemon_test (pid %d) not reaped 10 s after SIGKILL" % stuck)
 
-    def http_get(self, path, headers=None, timeout=3.0):
-        return _http(self.host, self.port, "GET", path, None, headers or {}, timeout)
+    def http_get(self, path, headers=None, timeout=None):
+        """(status, parsed JSON or text); status 0 on a connection error or a timeout.
+        timeout: seconds, HTTP_TIMEOUT_S (10) when None."""
+        return _http(self.host, self.port, "GET", path, None, headers or {},
+                     HTTP_TIMEOUT_S if timeout is None else timeout)
 
-    def http_post(self, path, payload, headers=None, timeout=3.0, raw=None):
+    def http_post(self, path, payload, headers=None, timeout=None, raw=None):
+        """As http_get; payload is sent as JSON, or raw (bytes) as it is."""
+        if timeout is None:
+            timeout = HTTP_TIMEOUT_S
         data = raw if raw is not None else json.dumps(payload).encode("utf-8")
         hdrs = {"Content-Type": "application/json"}
         hdrs.update(headers or {})
@@ -278,6 +334,58 @@ class HubHarness:
 
     def ws(self, path="/ws", headers=None, timeout=5.0):
         return WsClient(self.host, self.port, path, headers=headers, timeout=timeout)
+
+
+def _proc_children():
+    """{ppid: [pid, ...]} of every process in /proc"""
+    kids = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % name, "rb") as f:
+                stat = f.read()
+        except OSError:
+            continue
+        # "pid (comm) state ppid ...": comm may hold spaces and parentheses
+        fields = stat[stat.rfind(b")") + 2:].split()
+        if len(fields) > 1:
+            kids.setdefault(int(fields[1]), []).append(int(name))
+    return kids
+
+
+def kill_process_tree(pid):
+    """SIGKILL to pid and every live descendant (plugins call setsid(), so a process group kill
+    misses them; system() and popen() children too). The tree is stopped (SIGSTOP) first so
+    nothing forks while it is collected. Does not wait for pid."""
+    try:
+        os.kill(pid, signal.SIGSTOP)
+    except OSError:
+        return  # gone already (its children, if any, belong to init now)
+    tree = [pid]
+    for _ in range(5):  # a child forked just before its parent stopped: look again
+        kids = _proc_children()
+        found = [pid]
+        i = 0
+        while i < len(found):
+            for k in kids.get(found[i], []):
+                if k not in found:
+                    found.append(k)
+            i += 1
+        new = [p for p in found if p not in tree]
+        for p in new:
+            try:
+                os.kill(p, signal.SIGSTOP)
+            except OSError:
+                pass
+        tree += new
+        if not new:
+            break
+    for p in tree:
+        try:
+            os.kill(p, signal.SIGKILL)
+        except OSError:
+            pass
 
 
 def _port_answers(host, port):
@@ -319,13 +427,26 @@ class WsHandshakeError(Exception):
         self.headers = headers
 
 
+# msgId of the pings drain() sends (above any id a test uses; cJSON keeps it as an int)
+DRAIN_MSGID_BASE = 2000000000
+
+
 class WsClient:
-    """Minimal RFC 6455 client: text frames, ping/pong, close. Client frames are masked."""
+    """Minimal RFC 6455 client: text frames, ping/pong, close. Client frames are masked.
+
+    Every wait has a deadline on time.monotonic(). A frame that arrived in part stays in
+    self.buf across a timeout and is completed by the next read."""
 
     def __init__(self, host, port, path="/ws", headers=None, timeout=5.0):
         self.sock = socket.create_connection((host, port), timeout=timeout, source_address=source_address_for(host))
         self.timeout = timeout
+        self.path = path
         self.buf = b""
+        # drain() sends its ping only on hub_daemon's /ws (the legacy HBUS port speaks another
+        # protocol); its answers that come after drain() gave up are dropped by recv_json()
+        self.drain_sentinel = path.startswith("/ws")
+        self._drain_n = 0
+        self._drain_ids = set()
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         req = ("GET %s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n" % (path, host, port, key))
@@ -352,9 +473,11 @@ class WsClient:
             raise WsHandshakeError(self.status, self.headers)
         self.buf = rest
 
-    def _read_exact(self, n, deadline):
+    def _fill(self, n, deadline):
+        """Reads until self.buf holds at least n bytes; raises socket.timeout at the deadline
+        with what came so far kept in self.buf."""
         while len(self.buf) < n:
-            remaining = deadline - time.time()
+            remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise socket.timeout()
             self.sock.settimeout(remaining)
@@ -362,34 +485,45 @@ class WsClient:
             if not chunk:
                 raise ConnectionError("socket closed")
             self.buf += chunk
+
+    def _read_exact(self, n, deadline):
+        """n bytes taken from the stream (kept for callers of the old API; recv_frame() does not
+        use it, since a timeout between two calls loses the bytes already taken)."""
+        self._fill(n, deadline)
         out, self.buf = self.buf[:n], self.buf[n:]
         return out
 
     def recv_frame(self, timeout=None):
-        """Returns (opcode, payload bytes) or None on timeout."""
-        deadline = time.time() + (self.timeout if timeout is None else timeout)
+        """Returns (opcode, payload bytes) or None on timeout. Nothing is taken from the
+        buffer before the whole frame is there, so a timeout in the middle of a frame leaves
+        it for the next call."""
+        deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
         try:
-            hdr = self._read_exact(2, deadline)
-            opcode = hdr[0] & 0x0F
-            masked = hdr[1] & 0x80
-            ln = hdr[1] & 0x7F
+            self._fill(2, deadline)
+            b0, b1 = self.buf[0], self.buf[1]
+            opcode = b0 & 0x0F
+            masked = b1 & 0x80
+            ln = b1 & 0x7F
+            hlen = 2 + (2 if ln == 126 else 8 if ln == 127 else 0) + (4 if masked else 0)
+            self._fill(hlen, deadline)
             if ln == 126:
-                ln = struct.unpack("!H", self._read_exact(2, deadline))[0]
+                ln = struct.unpack("!H", self.buf[2:4])[0]
             elif ln == 127:
-                ln = struct.unpack("!Q", self._read_exact(8, deadline))[0]
-            mask = self._read_exact(4, deadline) if masked else None
-            data = self._read_exact(ln, deadline)
-            if mask:
-                data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
-            return opcode, data
+                ln = struct.unpack("!Q", self.buf[2:10])[0]
+            mask = self.buf[hlen - 4:hlen] if masked else None
+            self._fill(hlen + ln, deadline)
         except socket.timeout:
             return None
+        data, self.buf = self.buf[hlen:hlen + ln], self.buf[hlen + ln:]
+        if mask:
+            data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+        return opcode, data
 
-    def recv_json(self, timeout=None):
-        """Next text frame parsed as JSON (pings are answered, pongs skipped); None on timeout."""
-        deadline = time.time() + (self.timeout if timeout is None else timeout)
+    def _recv_json(self, timeout):
+        """Next text frame as JSON, late drain() pongs included"""
+        deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
         while True:
-            remaining = deadline - time.time()
+            remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
             fr = self.recv_frame(remaining)
@@ -406,13 +540,30 @@ class WsClient:
             if op == 0x8:
                 raise ConnectionError("close frame")
 
+    def _is_drain_reply(self, msg):
+        return (isinstance(msg, dict) and msg.get("type") == "pong"
+                and msg.get("msgId") in self._drain_ids)
+
+    def recv_json(self, timeout=None):
+        """Next text frame parsed as JSON (pings are answered, pongs skipped); None on timeout.
+        The answer to a ping drain() sent is never returned."""
+        deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
+        while True:
+            msg = self._recv_json(max(0.0, deadline - time.monotonic()))
+            if msg is None:
+                return None
+            if self._is_drain_reply(msg):
+                self._drain_ids.discard(msg.get("msgId"))
+                continue
+            return msg
+
     def wait_for(self, msg_type, timeout=5.0, where=None):
         """Collects frames until one with type == msg_type (and where(msg) true); returns
         (match, all frames seen including it), match None on timeout."""
         seen = []
-        deadline = time.time() + timeout
+        deadline = time.monotonic() + timeout
         while True:
-            remaining = deadline - time.time()
+            remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None, seen
             msg = self.recv_json(remaining)
@@ -422,9 +573,41 @@ class WsClient:
             if msg.get("type") == msg_type and (where is None or where(msg)):
                 return msg, seen
 
-    def drain(self, quiet=0.3):
-        """Reads frames until none arrives for `quiet` seconds."""
+    def drain(self, quiet=0.3, sentinel=None, sentinel_timeout=5.0):
+        """Reads and returns every frame up to now: first until the answer to a ping of its own
+        (the daemon answers in order, so whatever it queued for this client before it read the
+        ping comes before; up to sentinel_timeout seconds), then until no frame arrives for
+        `quiet` seconds (events that other threads raise a bit later).
+
+        Before, only the quiet gap ended it: a runner paused for longer than `quiet` ended the
+        drain early and the previous step's events landed in the next wait. sentinel=False
+        gives the old behaviour; the default (None) sends the ping on /ws connections only.
+        The ping's answer is never returned, here or later."""
         seen = []
+        use = self.drain_sentinel if sentinel is None else sentinel
+        if use:
+            self._drain_n += 1
+            mid = DRAIN_MSGID_BASE + self._drain_n
+            try:
+                self.send_json({"action": "ping", "msgId": mid})
+                self._drain_ids.add(mid)
+            except OSError:
+                use = False  # the reads below report the closed connection as before
+        if use:
+            deadline = time.monotonic() + max(sentinel_timeout, quiet)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                msg = self._recv_json(remaining)
+                if msg is None:
+                    break
+                if self._is_drain_reply(msg):
+                    self._drain_ids.discard(msg.get("msgId"))
+                    if msg.get("msgId") == mid:
+                        break
+                    continue
+                seen.append(msg)
         while True:
             msg = self.recv_json(quiet)
             if msg is None:

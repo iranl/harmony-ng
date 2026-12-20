@@ -5,8 +5,50 @@ use std::{
     process::{Command, Stdio},
 };
 
+fn session_tool_names(args: &[&str]) -> Vec<String> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hng-mcp"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut request = |id: u64, method: &str, params: Value| -> Value {
+        let mut msg = json!({"jsonrpc":"2.0","method":method,"params":params});
+        if id != 0 {
+            msg["id"] = json!(id);
+        }
+        writeln!(input, "{msg}").unwrap();
+        input.flush().unwrap();
+        if id == 0 {
+            return Value::Null;
+        }
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+    request(
+        1,
+        "initialize",
+        json!({"protocolVersion":"2025-11-25","capabilities":{},
+        "clientInfo":{"name":"hng-test","version":"1"}}),
+    );
+    request(0, "notifications/initialized", json!({}));
+    let list = request(2, "tools/list", json!({}));
+    let names = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    names
+}
+
 #[test]
-fn client_sees_only_read_tools_and_cannot_call_hidden_routes() {
+fn client_sees_only_read_tools_by_default() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hng-mcp"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -42,19 +84,14 @@ fn client_sees_only_read_tools_and_cannot_call_hidden_routes() {
         let list = request(2, "tools/list", json!({}));
         let tools = list["result"]["tools"].as_array().unwrap();
         let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(
-            names.len(),
-            7,
-            "harmony_hubs, discover, status, activities, devices, plugins, remotes: {names:?}"
-        );
+        assert_eq!(names.len(), 18, "expected 18 read tools: {names:?}");
         assert!(tools
             .iter()
             .all(|t| t["annotations"]["readOnlyHint"] == true));
         for (index, name) in [
             "harmony_start_activity",
             "harmony_power_off",
-            "harmony_install",
-            "harmony_update_plugin",
+            "harmony_send_command",
         ]
         .iter()
         .enumerate()
@@ -67,13 +104,13 @@ fn client_sees_only_read_tools_and_cannot_call_hidden_routes() {
             assert_eq!(r["error"]["code"], -32602);
         }
         let hubs = request(
-            7,
+            10,
             "tools/call",
             json!({"name":"harmony_hubs","arguments":{}}),
         );
         assert_eq!(hubs["result"]["structuredContent"]["hubs"], json!([]));
         let unknown = request(
-            8,
+            11,
             "tools/call",
             json!({"name":"harmony_status","arguments":{"hub":"lab"}}),
         );
@@ -83,7 +120,7 @@ fn client_sees_only_read_tools_and_cannot_call_hidden_routes() {
             "unknown_hub"
         );
         let bad = request(
-            9,
+            12,
             "tools/call",
             json!({"name":"harmony_status","arguments":{"hub":"lab","url":"http://example.invalid"}}),
         );
@@ -94,6 +131,26 @@ fn client_sees_only_read_tools_and_cannot_call_hidden_routes() {
         child.wait().unwrap().success(),
         "closing stdin is a clean exit"
     );
+}
+
+#[test]
+fn control_flags_expose_control_tools() {
+    let dir = std::env::temp_dir().join(format!("hng-mcp-tiers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("cfg.json");
+    std::fs::write(
+        &cfg,
+        r#"{"hubs":{"lab":{"address":"192.168.1.50","unit_id":"20140101120000-000001","daily_controls":true}}}"#,
+    )
+    .unwrap();
+    let cfg_s = cfg.to_str().unwrap();
+
+    assert_eq!(session_tool_names(&["--config", cfg_s]).len(), 18);
+    assert_eq!(
+        session_tool_names(&["--config", cfg_s, "--enable-controls"]).len(),
+        32
+    );
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

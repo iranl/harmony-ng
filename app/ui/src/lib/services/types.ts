@@ -219,17 +219,26 @@ export interface BtKeyBinding {
   targetActivity?: string;
   /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4). */
   value?: number | string;
+  /** The layer a `layer_toggle` turns over; none for the activity's own. */
+  layer?: string;
+  /** The command a `layer_toggle` sends when its layer comes on, and when it goes off. */
+  on?: BtKeyBinding;
+  off?: BtKeyBinding;
   [key: string]: unknown;
 }
 
 /**
  * `GET /api/remote-mapping` (docs/API.md 6.7): each activity's keys by activity id, `-1` for no
- * activity running (the default of every activity). `POST /api/remote-mapping-save` stores the
- * object as it is, so fields this app does not edit are sent back unchanged.
+ * activity running (the default of every activity). `layers` are its key layers, by name or by
+ * activity id for an activity's own; `layerSlot` the RF slot whose layer it shares instead of
+ * keeping its own. `POST /api/remote-mapping-save` stores the object as it is, so fields this app
+ * does not edit are sent back unchanged.
  */
 export interface BtRemoteMap {
   remote?: { name?: string; bdaddr?: string; [key: string]: unknown };
   activities?: Record<string, Record<string, BtKeyBinding>>;
+  layers?: Record<string, Record<string, BtKeyBinding | null>>;
+  layerSlot?: number;
   [key: string]: unknown;
 }
 
