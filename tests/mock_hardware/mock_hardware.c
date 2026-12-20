@@ -10,6 +10,8 @@
 #include <time.h>
 #include <stdarg.h>
 #include <pthread.h>
+#include <poll.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/ioctl.h>
@@ -780,10 +782,19 @@ static int i2s_rx_stalled(void) {
 ssize_t read(int fd, void *buf, size_t count) {
     init_real_functions();
     if (fd >= 0 && fd == g_i2s_rx_mock_fd && i2s_rx_stalled()) {
+        /* As the driver's interruptible sleep, a signal that comes at any time ends the read:
+         * signals stay blocked between the waits and ppoll() takes one that came meanwhile
+         * (a signal handled between two nanosleep() calls was lost, and the read slept on) */
         struct timespec ts = { 0, 50 * 1000 * 1000 };
-        while (i2s_rx_stalled()) {
-            if (nanosleep(&ts, NULL) != 0 && errno == EINTR) return 0;
+        sigset_t all, old;
+        sigfillset(&all);
+        pthread_sigmask(SIG_BLOCK, &all, &old);
+        int woke = 0;
+        while (!woke && i2s_rx_stalled()) {
+            if (ppoll(NULL, 0, &ts, &old) < 0 && errno == EINTR) woke = 1;
         }
+        pthread_sigmask(SIG_SETMASK, &old, NULL);
+        if (woke) return 0;
     }
     return real_read(fd, buf, count);
 }
