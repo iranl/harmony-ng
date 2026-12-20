@@ -375,8 +375,12 @@ def test_shim_hold(tx):
         time.sleep(max(0.0, t0 + 1.0 - time.monotonic()))
         hbus_hold(ws, "release", "22")
         fr = tx.wait_quiet()
+        # back to back: the median gap within the host's slack (a loaded test host can hold the
+        # daemon up between two frames once, 62 ms seen on CI); a frame per message gives 5
+        # frames, each after a gap of about 90 ms
         gaps = [round((b.start - a.end) / 1000.0) for a, b in zip(fr[1:], fr[2:])]
-        check(len(fr) >= 6 and set(kinds(fr)) == {"S"} and all(g <= MARGIN_MS for g in gaps),
+        median = sorted(gaps)[len(gaps) // 2] if gaps else None
+        check(len(fr) >= 6 and set(kinds(fr)) == {"S"} and median is not None and median <= MARGIN_MS,
               "press, hold every 200 ms, release at 1 s (pressMinRepeats 0): one held key, repeats back to back "
               "from the first hold (%s, gaps %s ms)" % (kinds(fr), gaps))
         time.sleep(0.3)
