@@ -267,23 +267,28 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode,
                                    const char *transport, const char *plugin_id,
                                    char *cls, size_t cls_len);
 /* The fixed value of a binding or step that names a Home Assistant slider or select (12.4
- * "Fixed values in bindings"), checked as a save checks it: 0 (also for any other command, one not
- * found, or no value given: such a binding saves and sends nothing at a press), or
- * HW_ERR_VALUE_RANGE for a value the command does not take. */
+ * "Fixed values in bindings"): 0 (also for any other command, one not found, or no value given:
+ * such a binding saves and sends nothing at a press), or HW_ERR_VALUE_RANGE for a value the
+ * command does not take. at_save: checked as a save checks it, where a select option need only be
+ * one a catalog could offer (1 to HA_OPTION_MAX bytes, no '<', '>' or control characters), not one
+ * of the current catalog's: an option a later catalog drops stays saved, and its press sends
+ * nothing until a catalog offers it again. 0: as a send checks it (Test Live). */
 int hw_device_command_value_check_ref(const char *target, int match_mode,
                                       const char *command_id, const char *command,
                                       const char *transport, const char *plugin_id_filter,
-                                      const cJSON *value);
+                                      const cJSON *value, int at_save);
 /* Every step of a sequence (JSON steps): the first refusal, or 0. own_device: a power sequence,
  * whose steps are all that device's commands (its deviceIds are not read); NULL for an activity's.
  * seq names the sequence in the refusal text written to why ("value out of range: seq[2] (device
- * 4, command Input)"). */
-int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len);
+ * 4, command Input)"). at_save as for hw_device_command_value_check_ref(): 1 for a save, 0 for
+ * steps about to run (Test Live). */
+int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, int at_save, char *why,
+                         size_t why_len);
 /* Every binding at any depth of a key map, Bluetooth remote map or screen layout (keys, screen
  * buttons, favourites, longPress / doublePress, layer bindings): an object with a command and a
  * deviceId (or targetDevice), or, under "devices.<id>", one without them (the device comes from
  * the section key, as hub_rf reads a device page). The first refusal (text with the binding's
- * path in why), or 0. */
+ * path in why), or 0. Checked as a save checks them (at_save). */
 int hw_bindings_value_check(const cJSON *j, char *why, size_t why_len);
 /* Removes the "value" of every step whose command is found and takes none (a command other than a
  * Home Assistant slider or select, a delay): a save stores a value only where it is used. A step
