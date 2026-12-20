@@ -92,8 +92,8 @@ describe('bindings', () => {
       ],
     };
     const devices = [lounge];
-    const prev = { action: 'device_cmd', deviceId: '21', command: 'Brightness', value: 0.333 };
-    expect(keyBinding(lounge, 0, prev, { text: '33.3', devices }).value).toBe(0.333);
+    const prev = { action: 'device_cmd', deviceId: '21', command: 'Brightness', value: 0.3333 };
+    expect(keyBinding(lounge, 0, prev, { text: '33.3', devices }).value).toBe(0.3333);
     expect(keyBinding(lounge, 0, prev, { text: '50', devices }).value).toBe(0.5);
     expect(keyBinding(lounge, 0, prev, { text: '', devices })).not.toHaveProperty('value');
     expect(keyBinding(lounge, 1, prev, { text: 'HDMI 2', devices })).toEqual({

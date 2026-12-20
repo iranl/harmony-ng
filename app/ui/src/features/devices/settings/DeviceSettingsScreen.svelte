@@ -201,7 +201,7 @@
         onconvert={() => (converting = true)}
       />
 
-      <PowerSection device={base} bind:form />
+      <PowerSection device={base} bind:form inventory={inventory.devices ?? []} />
 
       <section aria-labelledby="ds-timing">
         <SectionLabel label={t('device_settings.timing')} id="ds-timing" />

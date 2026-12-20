@@ -37,6 +37,11 @@
     count: number;
     /** The devices a command step can use, the activity's first. */
     devices: Device[];
+    /**
+     * Every device of the Hub, for the value a Combined device's `ha` command takes from the
+     * Home Assistant device it points at (3.10); `devices` when not given.
+     */
+    inventory?: readonly Device[];
     /** Offers the Switched point, which only activity sequences have. */
     switched?: boolean;
     onchange: (step: ActivityStep) => void;
@@ -49,6 +54,7 @@
     position,
     count,
     devices,
+    inventory,
     switched = true,
     onchange,
     onmove,
@@ -67,7 +73,9 @@
   const canHold = $derived(kind === 'command' && step.type !== 'BTCommand');
   const held = $derived((step.hold ?? 0) > 0);
   /** What value the step's command takes (docs/API.md 12.4): none for most commands. */
-  const valueSpec = $derived(kind === 'command' ? bindingValueSpec(device, step, devices) : null);
+  const valueSpec = $derived(
+    kind === 'command' ? bindingValueSpec(device, step, inventory ?? devices) : null,
+  );
   // The field's own text while it is typed in: a step keeps a number, and "6" on the way to "60"
   // or an emptied field must not be put back from it. It holds only for the step it made: the
   // rows are kept by place, so a moved step comes with its own value.

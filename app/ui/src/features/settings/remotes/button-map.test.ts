@@ -261,12 +261,12 @@ describe('button-map', () => {
       action: 'device_cmd',
       deviceId: '21',
       command: 'Brightness',
-      value: 0.333,
+      value: 0.3333,
     };
     const opened = formFor(existing, 'short', all, activities);
     expect(opened.value).toBe('33.3');
     // untouched, the stored value is saved as it is, not rounded to the field
-    expect(buildAction(opened, { devices: all, existing })).toMatchObject({ value: 0.333 });
+    expect(buildAction(opened, { devices: all, existing })).toMatchObject({ value: 0.3333 });
     expect(buildAction({ ...opened, value: '60' }, { devices: all, existing })).toMatchObject({
       command: 'Brightness',
       value: 0.6,

@@ -160,12 +160,13 @@ const es: Catalog = {
   },
   ha_value: {
     level: 'Valor (%)',
-    level_hint: 'De 0 a 100: lo que ajusta la tecla, como un brillo del 60 %.',
+    level_hint: 'De 0 a 100, como un brillo del 60 %, con una décima de precisión.',
     option: 'Valor',
-    choose: 'Elige un valor',
+    none: 'Sin valor',
     missing: 'Aún sin valor: el Hub no envía nada hasta que se fije uno.',
-    range: 'Un porcentaje de 0 a 100.',
-    not_an_option: '{value} ya no se ofrece: el Hub no envía nada hasta que se elija otro valor.',
+    range: 'Un porcentaje de 0 a 100. Mientras tanto se guarda sin valor y el Hub no envía nada.',
+    not_an_option:
+      '{value} no se ofrece ahora. Sigue guardado y el Hub no envía nada hasta que el dispositivo lo vuelva a ofrecer.',
   },
   device_new: {
     add: 'Añadir dispositivo',

@@ -2491,7 +2491,7 @@
     "ha_value.level",
     "ha_value.level_hint",
     "ha_value.option",
-    "ha_value.choose",
+    "ha_value.none",
     "ha_value.missing",
     "ha_value.range",
     "ha_value.not_an_option"
@@ -4989,7 +4989,7 @@
     "ha_value.level",
     "ha_value.level_hint",
     "ha_value.option",
-    "ha_value.choose",
+    "ha_value.none",
     "ha_value.missing",
     "ha_value.range",
     "ha_value.not_an_option"
@@ -7488,7 +7488,7 @@
     "ha_value.level",
     "ha_value.level_hint",
     "ha_value.option",
-    "ha_value.choose",
+    "ha_value.none",
     "ha_value.missing",
     "ha_value.range",
     "ha_value.not_an_option"
@@ -9986,7 +9986,7 @@
     "ha_value.level",
     "ha_value.level_hint",
     "ha_value.option",
-    "ha_value.choose",
+    "ha_value.none",
     "ha_value.missing",
     "ha_value.range",
     "ha_value.not_an_option"
@@ -12485,7 +12485,7 @@
     "ha_value.level",
     "ha_value.level_hint",
     "ha_value.option",
-    "ha_value.choose",
+    "ha_value.none",
     "ha_value.missing",
     "ha_value.range",
     "ha_value.not_an_option"
@@ -15081,7 +15081,7 @@
     "ha_value.level",
     "ha_value.level_hint",
     "ha_value.option",
-    "ha_value.choose",
+    "ha_value.none",
     "ha_value.missing",
     "ha_value.range",
     "ha_value.not_an_option"
@@ -17677,7 +17677,7 @@
     "ha_value.level",
     "ha_value.level_hint",
     "ha_value.option",
-    "ha_value.choose",
+    "ha_value.none",
     "ha_value.missing",
     "ha_value.range",
     "ha_value.not_an_option"

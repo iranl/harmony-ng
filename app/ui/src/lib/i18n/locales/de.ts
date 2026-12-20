@@ -162,13 +162,14 @@ const de: Catalog = {
   },
   ha_value: {
     level: 'Wert (%)',
-    level_hint: 'Von 0 bis 100: was die Taste einstellt, etwa eine Helligkeit von 60 %.',
+    level_hint: 'Von 0 bis 100, etwa eine Helligkeit von 60 %, auf ein Zehntel genau.',
     option: 'Wert',
-    choose: 'Wert wählen',
+    none: 'Kein Wert',
     missing: 'Noch kein Wert: Der Hub sendet nichts, bis einer gesetzt ist.',
-    range: 'Ein Prozentwert von 0 bis 100.',
+    range:
+      'Ein Prozentwert von 0 bis 100. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
     not_an_option:
-      '{value} wird nicht mehr angeboten: Der Hub sendet nichts, bis ein anderer Wert gewählt ist.',
+      '{value} wird gerade nicht angeboten. Der Wert bleibt gespeichert, und der Hub sendet nichts, bis das Gerät ihn wieder anbietet.',
   },
   device_new: {
     add: 'Gerät hinzufügen',

@@ -7,8 +7,8 @@
   /**
    * The fixed value of a Home Assistant slider or select in a binding or a step (docs/API.md
    * 12.4): a percentage for a slider, one of the options for a select. Nothing for any other
-   * command. A binding without a value is saved, and the Hub sends nothing for it: the field says
-   * so rather than refusing the save.
+   * command. A binding without a value, or with an option the catalog does not offer right now,
+   * is saved, and the Hub sends nothing for it: the field says so rather than refusing the save.
    */
   interface Props {
     spec: HaValueSpec | null;
@@ -32,13 +32,11 @@
   );
   const options = $derived.by<SelectOption[]>(() => {
     if (spec?.kind !== 'select') return [];
-    // No value yet, or one the catalog no longer offers: shown, until an option is picked.
-    const first =
-      text === ''
-        ? [{ value: '', label: t('ha_value.choose') }]
-        : spec.options.includes(text)
-          ? []
-          : [{ value: text, label: text }];
+    // "No value" first, so that a value can be cleared; then a stored one the catalog does not
+    // offer right now, kept until another is picked (a source list can change while a media
+    // player is off).
+    const first = [{ value: '', label: t('ha_value.none') }];
+    if (text !== '' && !spec.options.includes(text)) first.push({ value: text, label: text });
     return [...first, ...spec.options.map((option) => ({ value: option, label: option }))];
   });
 </script>
@@ -50,7 +48,7 @@
     hint={t('ha_value.level_hint')}
     min={0}
     max={100}
-    step="any"
+    step="0.1"
     bind:value
     {error}
     oninput={(event: Event & { currentTarget: HTMLInputElement }) =>

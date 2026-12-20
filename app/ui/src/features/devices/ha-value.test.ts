@@ -22,6 +22,12 @@ const lounge: Device = {
     { name: 'Scene', ha: { key: 'scene' } },
     { name: 'Odd', kind: 'select', options: [], ha: { key: 'odd' } },
     { name: 'Dial', kind: 'dial', ha: { key: 'dial' } },
+    {
+      name: 'Mode',
+      kind: 'select',
+      options: ['', 'Eco', 3 as unknown as string],
+      ha: { key: 'mode' },
+    },
   ],
 };
 // A Combined device's `ha` command takes the value of the command it points at (3.10).
@@ -41,12 +47,14 @@ const select: HaValueSpec = { kind: 'select', options: ['TV', 'HDMI 2'] };
 
 describe('haValueSpec', () => {
   it('gives a slider and a select their value, and nothing to any other command', () => {
-    const [toggle, brightness, input, scene, odd, dial] = lounge.commands.map(commandOf);
+    const [toggle, brightness, input, scene, odd, dial, mode] = lounge.commands.map(commandOf);
     expect(haValueSpec(lounge, brightness, devices)).toEqual(slider);
     expect(haValueSpec(lounge, input, devices)).toEqual(select);
     for (const command of [toggle, scene, odd, dial]) {
       expect(haValueSpec(lounge, command, devices)).toBeNull();
     }
+    // An empty option or one that is not text is no option.
+    expect(haValueSpec(lounge, mode, devices)).toEqual({ kind: 'select', options: ['Eco'] });
     expect(haValueSpec(tv, commandOf(tv.commands[0]), devices)).toBeNull();
     expect(haValueSpec(null, brightness, devices)).toBeNull();
     expect(haValueSpec(lounge, null, devices)).toBeNull();
@@ -88,6 +96,9 @@ describe('the value field', () => {
     expect(valueFromText(slider, 12.5)).toBe(0.125);
     expect(valueFromText(slider, ' 0 ')).toBe(0);
     expect(valueFromText(slider, '100')).toBe(1);
+    // Kept to a tenth of a percent, as the field shows it.
+    expect(valueFromText(slider, '33.33')).toBe(0.333);
+    expect(valueFromText(slider, '0.04')).toBe(0);
     for (const text of ['', null, undefined, '-1', '100.5', 'abc', 'Infinity']) {
       expect(valueFromText(slider, text)).toBeUndefined();
     }
@@ -97,11 +108,15 @@ describe('the value field', () => {
   });
 
   it('keeps the stored value while the field still shows it', () => {
-    expect(formValue(slider, 0.333, '33.3')).toEqual({ value: 0.333 });
-    expect(formValue(slider, 0.333, '40')).toEqual({ value: 0.4 });
-    expect(formValue(slider, 0.333, '')).toEqual({});
+    // 0.3333 shows as 33.3, which would be saved as 0.333: kept as stored while unchanged.
+    expect(formValue(slider, 0.3333, '33.3')).toEqual({ value: 0.3333 });
+    expect(formValue(slider, 0.12345, '12.3')).toEqual({ value: 0.12345 });
+    expect(formValue(slider, 0.3333, '40')).toEqual({ value: 0.4 });
+    expect(formValue(slider, 0.3333, '')).toEqual({});
     expect(formValue(slider, undefined, '50')).toEqual({ value: 0.5 });
+    // An option the catalog does not offer right now is kept: it may come back.
     expect(formValue(select, 'Old', 'Old')).toEqual({ value: 'Old' });
+    expect(formValue(select, 'Old', '')).toEqual({});
     expect(formValue(select, 'Old', 'TV')).toEqual({ value: 'TV' });
     expect(formValue(null, 0.5, '50')).toEqual({});
   });

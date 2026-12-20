@@ -161,13 +161,14 @@ const it: Catalog = {
   },
   ha_value: {
     level: 'Valore (%)',
-    level_hint: 'Da 0 a 100: ciò che il tasto imposta, ad esempio una luminosità del 60 %.',
+    level_hint: 'Da 0 a 100, ad esempio una luminosità del 60 %, al decimo.',
     option: 'Valore',
-    choose: 'Scegli un valore',
+    none: 'Nessun valore',
     missing: 'Ancora nessun valore: l’Hub non invia nulla finché non ne viene impostato uno.',
-    range: 'Una percentuale da 0 a 100.',
+    range:
+      'Una percentuale da 0 a 100. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
     not_an_option:
-      '{value} non è più disponibile: l’Hub non invia nulla finché non si sceglie un altro valore.',
+      '{value} non è disponibile al momento. Resta salvato e l’Hub non invia nulla finché il dispositivo non lo offre di nuovo.',
   },
   device_new: {
     add: 'Aggiungi dispositivo',

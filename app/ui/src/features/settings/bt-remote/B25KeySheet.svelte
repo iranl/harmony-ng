@@ -157,7 +157,8 @@
   closeLabel={t('actions.close')}
   {onclose}
 >
-  <form class="form" onsubmit={apply}>
+  <!-- The app checks the fields, as FormSheet does: a value out of range is saved as none (12.4). -->
+  <form class="form" onsubmit={apply} novalidate>
     <p class="context">{t('b25.sheet_context', { activity: contextName })}</p>
     <SelectField
       label={t('b25.action')}

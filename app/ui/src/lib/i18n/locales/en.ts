@@ -171,13 +171,14 @@ const en = {
   },
   ha_value: {
     level: 'Value (%)',
-    level_hint: 'From 0 to 100: what the key sets, such as a brightness of 60 %.',
+    level_hint: 'From 0 to 100, such as a brightness of 60 %, kept to a tenth.',
     option: 'Value',
-    choose: 'Choose a value',
+    none: 'No value',
     missing: 'No value yet: the Hub sends nothing until one is set.',
-    range: 'A percentage from 0 to 100.',
+    range:
+      'A percentage from 0 to 100. Until then it is saved without a value, and the Hub sends nothing.',
     not_an_option:
-      '{value} is no longer offered: the Hub sends nothing until another value is chosen.',
+      '{value} is not offered right now. It stays saved, and the Hub sends nothing until the device offers it again.',
   },
   device_new: {
     add: 'Add device',

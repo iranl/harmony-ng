@@ -170,12 +170,15 @@ describe('the button editor', () => {
       label: 'Dim',
       deviceId: '21',
       command: 'Brightness',
-      value: 0.4,
+      value: 0.4444,
     };
     const form = screenButtonForm(stored, all, '');
-    expect(form.value).toBe('40');
+    expect(form.value).toBe('44.4');
 
-    expect(screenButtonFromForm({ ...form, label: 'Low' }, stored, all, 'Sleep')?.value).toBe(0.4);
+    // Shown as stored: kept, not rounded to the field.
+    expect(screenButtonFromForm({ ...form, label: 'Low' }, stored, all, 'Sleep')?.value).toBe(
+      0.4444,
+    );
     expect(screenButtonFromForm({ ...form, value: '75' }, stored, all, 'Sleep')?.value).toBe(0.75);
     expect(screenButtonFromForm({ ...form, value: '' }, stored, all, 'Sleep')).not.toHaveProperty(
       'value',

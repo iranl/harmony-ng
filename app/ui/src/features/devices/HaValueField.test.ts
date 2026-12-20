@@ -28,7 +28,9 @@ describe('HaValueField', () => {
 
     await userEvent.type(field, '140');
     expect(onchange).toHaveBeenLastCalledWith('140');
-    expect(field).toHaveAccessibleDescription('A percentage from 0 to 100.');
+    expect(field).toHaveAccessibleDescription(
+      'A percentage from 0 to 100. Until then it is saved without a value, and the Hub sends nothing.',
+    );
 
     await userEvent.clear(field);
     await userEvent.type(field, '60');
@@ -36,20 +38,38 @@ describe('HaValueField', () => {
     expect(field).toHaveAccessibleDescription(/From 0 to 100/);
   });
 
-  it('offers a select’s options, and shows a value the catalog no longer has', async () => {
+  it('offers a select’s options, and shows a value the catalog does not offer now', async () => {
     const onchange = vi.fn();
     render(HaValueField, { spec: select, value: 'Radio', onchange });
     const field = screen.getByRole('combobox', { name: 'Value' });
     expect(field).toHaveValue('Radio');
     expect(field).toHaveAccessibleDescription(
-      'Radio is no longer offered: the Hub sends nothing until another value is chosen.',
+      'Radio is not offered right now. It stays saved, and the Hub sends nothing until the device offers it again.',
     );
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'No value',
+      'Radio',
+      'TV',
+      'HDMI 2',
+    ]);
 
     await userEvent.selectOptions(field, 'HDMI 2');
     expect(onchange).toHaveBeenCalledWith('HDMI 2');
     expect(field).toHaveValue('HDMI 2');
     expect(field).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByRole('option', { name: 'Radio' })).toBeNull();
+  });
+
+  it('clears a select’s value with No value', async () => {
+    const onchange = vi.fn();
+    render(HaValueField, { spec: select, value: 'TV', onchange });
+    const field = screen.getByRole('combobox', { name: 'Value' });
+    await userEvent.selectOptions(field, 'No value');
+    expect(onchange).toHaveBeenLastCalledWith('');
+    expect(field).toHaveValue('');
+    expect(field).toHaveAccessibleDescription(
+      'No value yet: the Hub sends nothing until one is set.',
+    );
   });
 });
 
@@ -86,13 +106,37 @@ describe('a step of a sequence', () => {
 
   it('keeps a stored value it shows, and drops it with the field emptied', async () => {
     const onchange = vi.fn();
-    const step = { type: 'Command', deviceId: '21', command: 'Input', value: 'TV' };
+    // 33.3 % in the field, 0.3333 stored: typed back to what it showed, it is kept as stored.
+    const step = { type: 'Command', deviceId: '21', command: 'Brightness', value: 0.3333 };
+    const { rerender } = render(StepRow, props(step, onchange));
+    const field = screen.getByRole('spinbutton', { name: 'Value (%)' });
+    expect(field).toHaveValue(33.3);
+    await userEvent.type(field, '{Backspace}3');
+    expect(onchange).toHaveBeenLastCalledWith({ ...step, value: 0.3333 });
+
+    await userEvent.clear(field);
+    const emptied = { ...step } as ActivityStep;
+    delete emptied.value;
+    expect(onchange).toHaveBeenLastCalledWith(emptied);
+    await rerender(props(emptied, onchange));
+    expect(field).toHaveAccessibleDescription(
+      'No value yet: the Hub sends nothing until one is set.',
+    );
+  });
+
+  it('keeps an option the catalog does not offer now, and clears it with No value', async () => {
+    const onchange = vi.fn();
+    const step = { type: 'Command', deviceId: '21', command: 'Input', value: 'Radio' };
     render(StepRow, props(step, onchange));
     const field = screen.getByRole('combobox', { name: 'Value' });
-    expect(field).toHaveValue('TV');
+    expect(field).toHaveValue('Radio');
 
     await userEvent.selectOptions(field, 'HDMI 2');
     expect(onchange).toHaveBeenLastCalledWith({ ...step, value: 'HDMI 2' });
+    await userEvent.selectOptions(field, 'No value');
+    const cleared = { ...step } as ActivityStep;
+    delete cleared.value;
+    expect(onchange).toHaveBeenLastCalledWith(cleared);
   });
 
   it('shows the value of the step it is given, also after a move', async () => {
