@@ -1,0 +1,27 @@
+{
+  "hubs": {
+    "living": {
+      "address": "192.168.1.50",
+      "unit_id": "20140101120000-000001",
+      "token_env": "HNG_MCP_TOKEN_LIVING",
+      "confirm_by_mdns": true,
+      "daily_controls": true
+    },
+    "theatre": {
+      "address": "192.168.1.51",
+      "unit_id": "20140101120000-000002",
+      "confirm_by_mdns": true,
+      "activities": ["12"],
+      "power_off": true,
+      "commands": true,
+      "allowed_devices": ["8"],
+      "sleep_timer": true
+    },
+    "bedroom": {
+      "address": "192.168.1.52",
+      "unit_id": "20140101120000-000003",
+      "confirm_by_mdns": true
+    }
+  },
+  "blocked_addresses": ["192.168.1.1"]
+}

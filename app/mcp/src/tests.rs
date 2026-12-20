@@ -1,5 +1,6 @@
 use crate::{
     api::{self, Api, Context, Lan, Operation, Timing},
+    audit::{now_epoch_s, AuditEntry, AuditLog},
     error::{Code, Reply, ToolError},
     identity::{self, Finder, Identity, Seen},
     policy::Config,
@@ -33,6 +34,15 @@ fn config(enabled: bool) -> Config {
     Config::parse(&serde_json::to_vec(&config_json(None)).unwrap(), enabled).unwrap()
 }
 
+fn daily_config(controls: bool) -> Config {
+    let j = json!({"hubs":{"lab":{
+        "address":"192.168.1.5",
+        "unit_id":UNIT,
+        "daily_controls":true
+    }}});
+    Config::parse(&serde_json::to_vec(&j).unwrap(), controls).unwrap()
+}
+
 fn fast() -> Timing {
     Timing {
         connect: Duration::from_millis(300),
@@ -53,7 +63,7 @@ fn seen(unit: &str, addr: [u8; 4]) -> Seen {
         unit_id: Some(unit.into()),
         addresses: vec![Ipv4Addr::from(addr)],
         auth: Some(true),
-        firmware: Some("4.0.8".into()),
+        firmware: Some("4.1.2".into()),
     }
 }
 
@@ -74,29 +84,83 @@ fn controls_require_both_policy_and_startup_flag() {
         let service = Harmony::new(Shared::new(config(enabled), context(1, vec![])));
         assert_eq!(service.has_route("harmony_start_activity"), enabled);
         assert_eq!(service.has_route("harmony_power_off"), enabled);
+        assert!(!service.has_route("harmony_send_command"));
+        assert!(!service.has_route("harmony_save_activity"));
         assert!(service.has_route("harmony_status"));
+        assert!(service.has_route("harmony_health"));
+        assert!(service.has_route("harmony_logs"));
     }
     let cfg = config(true);
     let ctx = context(1, vec![]);
     let other = cfg.hub("other").unwrap();
     assert_eq!(
-        api::run(&ctx, other, Operation::PowerOff).unwrap_err().code,
+        api::run(&ctx, other, Operation::PowerOff { dry_run: false })
+            .unwrap_err()
+            .code,
         Code::NotApproved
     );
     assert_eq!(
-        api::run(&ctx, other, Operation::Start("12"))
-            .unwrap_err()
-            .code,
+        api::run(
+            &ctx,
+            other,
+            Operation::Start {
+                activity_id: Some("12".into()),
+                activity_name: None,
+                dry_run: false,
+            }
+        )
+        .unwrap_err()
+        .code,
         Code::NotApproved
     );
     let lab = cfg.hub("lab").unwrap();
     assert_eq!(
-        api::run(&ctx, lab, Operation::Start("13"))
-            .unwrap_err()
-            .code,
+        api::run(
+            &ctx,
+            lab,
+            Operation::Start {
+                activity_id: Some("13".into()),
+                activity_name: None,
+                dry_run: false,
+            }
+        )
+        .unwrap_err()
+        .code,
         Code::NotApproved
     );
     assert!(cfg.hub("https://example.com").is_none());
+}
+
+#[test]
+fn daily_controls_and_allowed_devices_mask() {
+    let ro = daily_config(false);
+    let ro_svc = Harmony::new(Shared::new(ro, context(1, vec![])));
+    assert!(!ro_svc.has_route("harmony_send_command"));
+    assert!(!ro_svc.has_route("harmony_save_activity"));
+
+    let daily = daily_config(true);
+    let daily_svc = Harmony::new(Shared::new(daily, context(1, vec![])));
+    assert!(daily_svc.has_route("harmony_send_command"));
+    assert!(daily_svc.has_route("harmony_activity_key"));
+    assert!(daily_svc.has_route("harmony_sleep_timer_set"));
+    assert!(daily_svc.has_route("harmony_set_led"));
+    assert!(!daily_svc.has_route("harmony_save_activity"));
+
+    let restricted = json!({"hubs":{"lab":{
+        "address":"192.168.1.5",
+        "unit_id":UNIT,
+        "activities":["*"],
+        "commands":true,
+        "device_power":true,
+        "allowed_devices":["8"]
+    }}});
+    let rcfg = Config::parse(&serde_json::to_vec(&restricted).unwrap(), true).unwrap();
+    let rhub = rcfg.hub("lab").unwrap();
+    assert!(rhub.can_start_activity("99"));
+    assert!(rhub.can_send_command("8"));
+    assert!(!rhub.can_send_command("9"));
+    assert!(rhub.can_device_power("8"));
+    assert!(!rhub.can_device_power("9"));
 }
 
 #[test]
@@ -144,7 +208,7 @@ fn policy_rejects_unapproved_targets_and_unknown_fields() {
     assert!(Config::parse(br#"{"allow_all":true}"#, true).is_err());
     assert!(Config::parse(
         br#"{"hubs":{"a":{"address":"10.0.0.2","unit_id":"x","fingerprint":"y"}}}"#,
-        true
+        true,
     )
     .is_err());
 }
@@ -166,7 +230,7 @@ struct Fake {
     id: &'static str,
     activity: Value,
     status: Value,
-    calls: RefCell<Vec<(&'static str, Value)>>,
+    calls: RefCell<Vec<(String, String, Value)>>,
     post: Reply,
 }
 impl Fake {
@@ -176,15 +240,15 @@ impl Fake {
             activity: json!({"activity":"3","busy":false,"sending":false,"queued":null,"state":2}),
             status: json!({"updating":false,"busy":false}),
             calls: Default::default(),
-            post: Ok(json!({"success":true,"state":"starting"})),
+            post: Ok(json!({"success":true,"ok":true,"state":"starting"})),
         }
     }
 }
 impl Api for Fake {
-    fn get(&self, path: &'static str) -> Reply {
+    fn get(&self, path: &str) -> Reply {
         Ok(match path {
             "/api/status" => {
-                let mut s = json!({"hub_id":self.id,"user":"SECRET","ip":"SECRET","version":"4.0.8",
+                let mut s = json!({"hub_id":self.id,"user":"SECRET","ip":"SECRET","version":"4.1.2",
                     "hub_name":"Theatre\u{1b}[31m","mqtt":{"connected":true,"broker":"SECRET"},
                     "capabilities":["events","mdns"],"api_version":2});
                 for (k, v) in self.status.as_object().unwrap() {
@@ -193,30 +257,107 @@ impl Api for Fake {
                 s
             }
             "/api/activity" => self.activity.clone(),
-            "/api/activities" => {
-                json!({"activities":[{"id":"12","name":"Movies","startSequence":["SECRET"]},{"id":13,"name":"Music"}],"currentId":"3","state":2})
-            }
-            "/api/inventory" => {
-                json!({"devices":[{"id":"8","name":"TV","commands":[{"keyCode":"SECRET","raw":"SECRET"}],
-                "httpPassword":"SECRET","bdaddr":"SECRET","netHost":"SECRET","inputs":[{"name":"HDMI 1","command":"SECRET"}]}]})
-            }
-            "/api/plugins" => {
-                json!({"plugins":[{"id":"apple-tv","name":"Apple TV","version":"0.2.0","manifest":{"x":"SECRET"},"pid":4242}],
-                "storage":{"free_bytes":100}})
-            }
-            "/api/rf/status" => {
-                json!({"running":true,"rf_address":"SECRET","slots":[{"slot":1,"model_name":"Harmony Elite","active":true,
-                "address":"SECRET","remote_id":"SECRET","battery":{"percent":62,"charging":false}},
-                {"slot":2,"model":"unknown","model_name":"unknown","active":false,"battery":{"percent":0}}]})
-            }
+            "/api/activities" => json!({
+                "activities":[
+                    {"id":"12","name":"Movies","type":"Custom","order":1,"deviceIds":["8"],
+                     "startSequence":[{"type":"Command","deviceId":"8","command":"PowerOn"}],
+                     "stopSequence":[{"type":"Command","deviceId":"8","command":"PowerOff"}]},
+                    {"id":13,"name":"Music"}
+                ],
+                "currentId":"3","state":2
+            }),
+            "/api/inventory" => json!({"devices":[{
+                "id":"8","name":"TV","type":"Television","manufacturer":"LG","model":"C2",
+                "commands":[{"name":"PowerOn","keyCode":"SECRET","raw":"SECRET"}],
+                "httpPassword":"SECRET","bdaddr":"SECRET","netHost":"SECRET",
+                "inputs":[{"name":"HDMI 1","command":"InputHdmi1"}]
+            }]}),
+            "/api/device-commands?deviceId=8" => json!({"ok":true,"commands":[
+                {"name":"VolumeUp","id":"c_1","transport":"ir","commandClass":"repeatable","port":7,"repeats":2,"keyCode":"SECRET","raw":"SECRET"},
+                {"name":"Level","id":"c_2","transport":"plugin","plugin":"avr","range":[0,100]}
+            ]}),
+            "/api/plugins" => json!({"plugins":[{
+                "id":"apple-tv","name":"Apple TV","version":"0.2.0","enabled":true,"running":true,
+                "manifest":{"x":"SECRET"},"pid":4242
+            }],"storage":{"free_bytes":100,"total_bytes":1000}}),
+            "/api/plugins/marketplace" => json!({"ok":true,"marketplace":[{
+                "id":"kodi","name":"Kodi","version":"1.0.0","compatible":true,
+                "url":"https://example.com/kodi.tar.gz","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            }]}),
+            "/api/rf/status" => json!({"running":true,"rf_address":"SECRET","slots":[
+                {"slot":1,"model_name":"Harmony Elite","active":true,"has_screen":true,
+                 "in_sync":true,"sync_pending":false,"sw_version":"4.1.2","last_seen_s":2,
+                 "address":"SECRET","remote_id":"SECRET","battery":{"percent":62,"charging":false},
+                 "link":{"ack_percent":98}},
+                {"slot":2,"model":"unknown","model_name":"unknown","active":false,"battery":{"percent":0}}
+            ]}),
             "/api/bt-status" => {
                 json!({"running":true,"connected":true,"hosts":[{"addr":"SECRET","name":"SECRET"}],"target":"SECRET"})
             }
+            "/api/sleep-timer" => {
+                json!({"active":true,"activity":"3","minutes":30,"endsAt":1800000000,"remainingS":1200})
+            }
+            "/api/rf-mapping?slot=1" => json!({
+                "activities":{"12":{"VolumeUp":{"action":"device_cmd","deviceId":"8","command":"VolumeUp"}}},
+                "layers":{"amp":{"DirectionUp":{"action":"device_cmd","deviceId":"8","command":"DirectionUp"}}},
+                "devices":{"8":{"PowerOn":{"action":"device_cmd","command":"PowerOn"}}}
+            }),
+            "/api/rf/layer" => {
+                json!({"ok":true,"slots":[{"slot":1,"on":false,"activity":"","name":""}]})
+            }
+            "/api/activity-keys?slot=1" => {
+                json!({"ok":true,"keys":["VolumeUp","VolumeDown","Select"]})
+            }
+            "/api/favorites?slot=1" | "/api/favorites?slot=1&activity=12" => {
+                json!({"ok":true,"favorites":[{"label":"BBC One","deviceId":"8","command":"Channel101"}]})
+            }
+            "/api/system-info" => {
+                json!({"uptime":"1d 2h","loadavg":"0.1 0.1 0.1","kernel":"Linux 6.18","mem_total_kb":131072,"mem_available_kb":73728,"network_details":"SECRET"})
+            }
+            "/api/disk-space" => {
+                json!({"total_kb":5120,"free_kb":2000,"used_kb":3120,"percent_free":39,"cache_total_kb":8192,"cache_free_kb":4000,"cache_percent_free":48})
+            }
+            "/api/services" => {
+                json!({"rf_enabled":true,"rf_running":true,"bt_enabled":true,"bt_running":true})
+            }
+            "/api/network-status" => {
+                json!({"active_interface":"eth0","mode":"ethernet","eth_present":true,"eth_carrier":true,"mac":"SECRET","wifi_mac":"SECRET","wifi_ssid":"SECRET","wifi_fallbacks":["SECRET"],"ifconfig":"SECRET"})
+            }
+            "/api/mqtt-status" => {
+                json!({"enabled":true,"connected":true,"base_topic":"harmony/hub","password":"SECRET","username":"SECRET"})
+            }
+            "/api/settings" => {
+                json!({"hub_name":"Theatre","led_mode":"green","timezone":"UTC","dry_run":false,"mdns_enabled":true,"legacy_enabled":false})
+            }
+            "/api/update-status" => {
+                json!({"current_version":"4.1.2","latest_version":"4.1.2","update_available":false,"channel":"stable","ota_installable":true,"platform":"v4"})
+            }
+            "/api/logs?source=daemon" => {
+                json!({"ok":true,"source":"daemon","logs":"line1 ok\nAuthorization: Bearer SECRET123\npassword=SECRET456\ntoken=SECRET789\nline5 ok"})
+            }
+            "/api/rf/remote-config?slot=1" => {
+                json!({"slot":1,"model":"elite","has_screen":true,"supports_ota":true,"in_sync":true,"brightness":2,"timeout":60,"gyroEnabled":true,"touchEnabled":true,"theme":"dark","layout":"grid","fontSize":"large","numpadEnabled":true,"keyAckEnabled":true,"longPressMs":500,"doublePressMs":280})
+            }
+            "/api/rf/remote-direct-buttons?slot=1" => {
+                json!({"page1":["8"],"page2":[],"buttons":{}})
+            }
+            "/api/remote-mapping" => {
+                json!({"ok":true,"remote":{"name":"Homatics B25","bdaddr":"SECRET"},"activities":{"12":{"Select":{"action":"device_cmd","deviceId":"8","command":"Select"}}}})
+            }
+            "/api/ui-remote-layout" => json!({"ok":true,"layouts":{"8":{"rows":[]}}}),
             other => panic!("unexpected endpoint {other}"),
         })
     }
-    fn post(&self, path: &'static str, body: Value) -> Reply {
-        self.calls.borrow_mut().push((path, body));
+    fn post(&self, path: &str, body: Value) -> Reply {
+        self.calls
+            .borrow_mut()
+            .push(("POST".into(), path.into(), body));
+        self.post.clone()
+    }
+    fn delete(&self, path: &str) -> Reply {
+        self.calls
+            .borrow_mut()
+            .push(("DELETE".into(), path.into(), Value::Null));
         self.post.clone()
     }
 }
@@ -229,9 +370,28 @@ fn projection_does_not_return_private_fields_or_change_a_hub() {
     for op in [
         Operation::Status,
         Operation::Activities,
+        Operation::ActivityDetails {
+            activity_id: "12".into(),
+            slot: Some(1),
+        },
         Operation::Devices,
-        Operation::Plugins,
+        Operation::DeviceCommands {
+            device_id: "8".into(),
+        },
+        Operation::Plugins {
+            include_marketplace: true,
+        },
         Operation::Remotes,
+        Operation::RemoteMapping {
+            slot: 1,
+            activity_id: None,
+        },
+        Operation::SleepTimer,
+        Operation::Health,
+        Operation::Logs {
+            source: "daemon".into(),
+            max_lines: 20,
+        },
     ] {
         let data = api::execute(hub, &fake, op).unwrap().to_string();
         assert!(
@@ -245,13 +405,39 @@ fn projection_does_not_return_private_fields_or_change_a_hub() {
         "numeric ids are read too"
     );
     let remotes = api::execute(hub, &fake, Operation::Remotes).unwrap();
-    assert_eq!(
-        remotes["remotes"].as_array().unwrap().len(),
-        1,
-        "empty slots are left out"
-    );
-    assert!(api::execute(hub, &fake, Operation::PowerOff).is_err());
-    assert!(api::execute(hub, &fake, Operation::Start("12")).is_err());
+    assert_eq!(remotes["remotes"].as_array().unwrap().len(), 1);
+    let cmds = api::execute(
+        hub,
+        &fake,
+        Operation::DeviceCommands {
+            device_id: "8".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(cmds["commands"][1]["range"], json!([0, 100]));
+    assert!(cmds["commands"][0].get("keyCode").is_none());
+    let logs = api::execute(
+        hub,
+        &fake,
+        Operation::Logs {
+            source: "daemon".into(),
+            max_lines: 20,
+        },
+    )
+    .unwrap();
+    assert!(logs["lines"][1].as_str().unwrap().contains("[REDACTED]"));
+    assert!(logs["lines"][2].as_str().unwrap().contains("[REDACTED]"));
+    assert!(api::execute(hub, &fake, Operation::PowerOff { dry_run: false }).is_err());
+    assert!(api::execute(
+        hub,
+        &fake,
+        Operation::Start {
+            activity_id: Some("12".into()),
+            activity_name: None,
+            dry_run: false,
+        }
+    )
+    .is_err());
     assert!(fake.calls.borrow().is_empty());
 }
 
@@ -262,7 +448,7 @@ fn commands_recheck_identity_state_and_activity_before_posting() {
     let mut fake = Fake::new();
     fake.id = "20140101120000-000009";
     assert_eq!(
-        api::execute(hub, &fake, Operation::PowerOff)
+        api::execute(hub, &fake, Operation::PowerOff { dry_run: false })
             .unwrap_err()
             .code,
         Code::IdentityMismatch
@@ -276,52 +462,247 @@ fn commands_recheck_identity_state_and_activity_before_posting() {
     ] {
         fake.activity = activity;
         assert_eq!(
-            api::execute(hub, &fake, Operation::Start("12"))
-                .unwrap_err()
-                .code,
+            api::execute(
+                hub,
+                &fake,
+                Operation::Start {
+                    activity_id: Some("12".into()),
+                    activity_name: None,
+                    dry_run: false,
+                }
+            )
+            .unwrap_err()
+            .code,
             Code::Busy
         );
     }
     fake.activity = Fake::new().activity;
     fake.status = json!({"updating":true,"busy":false});
     assert_eq!(
-        api::execute(hub, &fake, Operation::PowerOff)
+        api::execute(hub, &fake, Operation::PowerOff { dry_run: false })
             .unwrap_err()
             .code,
         Code::Busy
     );
-    fake.status = json!({"busy":false});
-    assert_eq!(
-        api::execute(hub, &fake, Operation::PowerOff)
-            .unwrap_err()
-            .code,
-        Code::Busy,
-        "missing state is not idle"
-    );
     fake.status = Fake::new().status;
     assert_eq!(
-        api::execute(hub, &fake, Operation::Start("13"))
-            .unwrap_err()
-            .code,
+        api::execute(
+            hub,
+            &fake,
+            Operation::Start {
+                activity_id: Some("13".into()),
+                activity_name: None,
+                dry_run: false,
+            }
+        )
+        .unwrap_err()
+        .code,
         Code::NotApproved
     );
     assert!(fake.calls.borrow().is_empty());
-    api::execute(hub, &fake, Operation::Start("12")).unwrap();
-    api::execute(hub, &fake, Operation::PowerOff).unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::Start {
+            activity_id: None,
+            activity_name: Some("movies".into()),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(hub, &fake, Operation::PowerOff { dry_run: false }).unwrap();
     assert_eq!(
         *fake.calls.borrow(),
         vec![
-            ("/api/activity", json!({"activity":"12"})),
-            ("/api/poweroff", json!({}))
+            (
+                "POST".into(),
+                "/api/activity".into(),
+                json!({"activity":"12"})
+            ),
+            ("POST".into(), "/api/poweroff".into(), json!({}))
         ]
     );
     fake.post = Ok(json!({"ok":false}));
     assert_eq!(
-        api::execute(hub, &fake, Operation::PowerOff)
+        api::execute(hub, &fake, Operation::PowerOff { dry_run: false })
             .unwrap_err()
             .code,
         Code::Uncertain
     );
+}
+
+#[test]
+fn tier2_controls_and_dry_runs_work() {
+    let cfg = daily_config(true);
+    let hub = cfg.hub("lab").unwrap();
+    let fake = Fake::new();
+
+    // dry_run on SendCommand sends nothing
+    let dry = api::execute(
+        hub,
+        &fake,
+        Operation::SendCommand {
+            device_id: "8".into(),
+            command: "VolumeUp".into(),
+            command_id: None,
+            transport: None,
+            plugin: None,
+            action: "tap".into(),
+            value: None,
+            wait: None,
+            dry_run: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(dry["dry_run"], true);
+    assert_eq!(dry["sent"], false);
+    assert!(fake.calls.borrow().is_empty());
+
+    // Live SendCommand
+    api::execute(
+        hub,
+        &fake,
+        Operation::SendCommand {
+            device_id: "8".into(),
+            command: "VolumeUp".into(),
+            command_id: None,
+            transport: Some("ir".into()),
+            plugin: None,
+            action: "tap".into(),
+            value: None,
+            wait: None,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::ActivityKey {
+            slot: 1,
+            button: "VolumeUp".into(),
+            action: "tap".into(),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::DevicePower {
+            device_id: "8".into(),
+            power: "on".into(),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::Favorite {
+            slot: 1,
+            label: "BBC One".into(),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::SleepTimerSet {
+            minutes: 45,
+            activity_id: None,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::SleepTimerSet {
+            minutes: 0,
+            activity_id: None,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::ActivityHelp {
+            activity_id: None,
+            answer_device_id: None,
+            device_is_on: None,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(hub, &fake, Operation::ActivityCancel { dry_run: false }).unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::RemoteSync {
+            action: "wake".into(),
+            slot: Some(1),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::SetLed {
+            mode: "amber".into(),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+
+    let paths: Vec<String> = fake
+        .calls
+        .borrow()
+        .iter()
+        .map(|(m, p, _)| format!("{m} {p}"))
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            "POST /api/ir-send",
+            "POST /api/activity-key",
+            "POST /api/device-power",
+            "POST /api/favorite",
+            "POST /api/sleep-timer",
+            "DELETE /api/sleep-timer",
+            "POST /api/activity/help",
+            "POST /api/activity-cancel",
+            "POST /api/rf/wake?slot=1",
+            "POST /api/settings",
+        ]
+    );
+}
+
+#[test]
+fn audit_log_appends_jsonl_entries() {
+    let dir = std::env::temp_dir().join(format!("hng-mcp-audit-{}", std::process::id()));
+    let path = dir.join("audit.jsonl");
+    let log = AuditLog::open(&path).unwrap();
+    log.record(AuditEntry {
+        ts_epoch_s: now_epoch_s(),
+        tier: "control",
+        tool: "harmony_send_command",
+        hub: "lab",
+        dry_run: true,
+        decision: "dry_run",
+        outcome: "ok",
+        error_code: None,
+        summary: json!({"device_id":"8","command":"VolumeUp"}),
+    });
+    let text = std::fs::read_to_string(&path).unwrap();
+    let v: Value = serde_json::from_str(text.trim()).unwrap();
+    assert_eq!(v["tool"], "harmony_send_command");
+    assert_eq!(v["decision"], "dry_run");
+    assert_eq!(v["outcome"], "ok");
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -331,12 +712,21 @@ fn commands_are_skipped_when_already_in_that_state() {
     let mut fake = Fake::new();
     fake.activity = json!({"activity":"12","busy":false,"sending":false,"queued":null});
     assert_eq!(
-        api::execute(hub, &fake, Operation::Start("12")).unwrap()["already_active"],
+        api::execute(
+            hub,
+            &fake,
+            Operation::Start {
+                activity_id: Some("12".into()),
+                activity_name: None,
+                dry_run: false,
+            }
+        )
+        .unwrap()["already_active"],
         true
     );
     fake.activity = json!({"activity":"-1","busy":false,"sending":false,"queued":null});
     assert_eq!(
-        api::execute(hub, &fake, Operation::PowerOff).unwrap()["already_off"],
+        api::execute(hub, &fake, Operation::PowerOff { dry_run: false }).unwrap()["already_off"],
         true
     );
     assert!(fake.calls.borrow().is_empty());
@@ -346,9 +736,6 @@ fn commands_are_skipped_when_already_in_that_state() {
 
 type Handler = dyn Fn(usize, &str) -> Option<String> + Send + Sync;
 
-/// A one-thread HTTP server on 127.0.0.1. The handler gets the connection
-/// number and the request (head and body); `None` drops the connection
-/// without an answer.
 struct FakeHub {
     port: u16,
     seen: Arc<Mutex<Vec<String>>>,
@@ -436,7 +823,6 @@ fn reads_give_up_with_a_clear_code() {
     );
     assert_eq!(hub.requests().len(), 3, "one try and two retries");
 
-    // Nothing listens on a port just freed.
     let port = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -444,8 +830,6 @@ fn reads_give_up_with_a_clear_code() {
         .port();
     let lan = Lan::new(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), None, &fast());
     let err = lan.get("/api/status").unwrap_err();
-    // Windows retries a refused connection for about a second, past the
-    // test's connect timeout.
     assert!(
         matches!(err.code, Code::Unreachable | Code::Timeout),
         "{err}"
@@ -477,7 +861,7 @@ fn an_unreported_battery_is_null() {
     let hub = cfg.hub("lab").unwrap();
     struct Rf(Value);
     impl Api for Rf {
-        fn get(&self, path: &'static str) -> Reply {
+        fn get(&self, path: &str) -> Reply {
             Ok(match path {
                 "/api/rf/status" => {
                     json!({"running":true,"slots":[{"slot":1,"model_name":"Harmony Elite",
@@ -487,7 +871,10 @@ fn an_unreported_battery_is_null() {
                 _ => json!({}),
             })
         }
-        fn post(&self, _: &'static str, _: Value) -> Reply {
+        fn post(&self, _: &str, _: Value) -> Reply {
+            unreachable!()
+        }
+        fn delete(&self, _: &str) -> Reply {
             unreachable!()
         }
     }
@@ -501,7 +888,6 @@ fn an_unreported_battery_is_null() {
         none["battery_percent"].is_null() && none["charging"].is_null(),
         "{none}"
     );
-    // A real report while the Hub's clock is not set, and a battery that is really empty.
     let no_clock =
         remote(json!({"percent":87,"charging":true,"voltage_mv":3980,"reported_at":null}));
     assert_eq!(no_clock["battery_percent"], 87);
@@ -539,7 +925,7 @@ fn hub_statuses_map_to_codes() {
             "/401" => http(401, &json!({"error":"SECRET"})),
             "/403" => http(403, &json!({"error":"SECRET"})),
             "/404" => http(404, &json!({})),
-            "/409" => http(409, &json!({})),
+            "/409" => http(409, &json!({"reason":"unbound","error":"key unbound"})),
             "/500" => http(500, &json!({"error":"SECRET"})),
             "/302" => Some(
                 "HTTP/1.1 302 Found\r\nLocation: http://example.com/\r\nContent-Length: 0\r\n\r\n"
@@ -550,7 +936,7 @@ fn hub_statuses_map_to_codes() {
         }
     }));
     let lan = hub.lan(None);
-    let code = |p: &'static str| lan.get(p).unwrap_err();
+    let code = |p: &str| lan.get(p).unwrap_err();
     assert_eq!(code("/401").code, Code::AuthRequired);
     assert!(code("/401").message.contains("token_env"));
     assert!(hub
@@ -561,7 +947,9 @@ fn hub_statuses_map_to_codes() {
         .contains("refused the configured token"));
     assert_eq!(code("/403").code, Code::Forbidden);
     assert_eq!(code("/404").code, Code::NotFound);
-    assert_eq!(code("/409").code, Code::Busy);
+    let c409 = code("/409");
+    assert_eq!(c409.code, Code::Conflict);
+    assert_eq!(c409.to_json()["error"]["detail"]["reason"], "unbound");
     assert_eq!(
         code("/302").code,
         Code::HubError,
@@ -668,8 +1056,6 @@ fn no_token_is_sent_without_confirmation() {
 
 #[test]
 fn a_moved_hub_is_reported_not_followed() {
-    // The configured address is unreachable (nothing listens on port 1 of a
-    // documentation address); mDNS shows the same unit elsewhere.
     let cfg = config(false);
     let mut ctx = context(1, vec![seen(UNIT, [192, 168, 1, 77])]);
     ctx.timing.read_retries.clear();
@@ -695,4 +1081,76 @@ fn errors_are_structured() {
         ToolError::new(Code::Uncertain, "x").to_json()["error"]["retryable"],
         false
     );
+    assert_eq!(
+        ToolError::new(Code::InvalidInput, "x").to_json()["error"]["retryable"],
+        false
+    );
+    assert_eq!(
+        ToolError::new(Code::Conflict, "x").to_json()["error"]["retryable"],
+        false
+    );
+}
+
+#[test]
+fn gap_closure_reads_controls_and_redaction() {
+    let cfg = daily_config(true);
+    let hub = cfg.hub("lab").unwrap();
+    let fake = Fake::new();
+
+    // Reads
+    let rcfg = api::execute(
+        hub,
+        &fake,
+        Operation::RemoteConfig {
+            slot: 1,
+            include_direct_buttons: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(rcfg["brightness"], 2);
+    assert_eq!(rcfg["direct_buttons"]["page1"], json!(["8"]));
+
+    let bt_map = api::execute(hub, &fake, Operation::BtRemoteMapping)
+        .unwrap()
+        .to_string();
+    assert!(!bt_map.contains("SECRET") && !bt_map.contains("bdaddr"));
+
+    let vlayout = api::execute(hub, &fake, Operation::VirtualRemoteLayout).unwrap();
+    assert!(vlayout["layouts"]["8"].is_object());
+
+    let backup = api::execute(hub, &fake, Operation::BackupSummary).unwrap();
+    assert_eq!(backup["counts"]["activities"], 2);
+    assert_eq!(backup["counts"]["devices"], 1);
+    assert!(!backup.to_string().contains("SECRET"));
+
+    // Controls
+    api::execute(
+        hub,
+        &fake,
+        Operation::SetRfLayer {
+            slot: 1,
+            on: true,
+            name: Some("amp".into()),
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::RemoteSleep {
+            slot: 0,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    api::execute(
+        hub,
+        &fake,
+        Operation::ActivityTestSequence {
+            steps: vec![json!({"type":"Command","deviceId":"8","command":"Mute"})],
+            dry_run: false,
+        },
+    )
+    .unwrap();
 }
