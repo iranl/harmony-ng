@@ -7,6 +7,9 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import { commandIndex } from '../../../lib/services/devices';
+  import HaValueField from '../../devices/HaValueField.svelte';
+  import { haValueSpec } from '../../devices/ha-value';
   import type { Activity, Device, RemoteKeyBinding } from '../../../lib/services/types';
   import {
     buildAction,
@@ -165,6 +168,19 @@
   const commandOptions = (deviceId: string): SelectOption[] =>
     commandsOf(deviceById(devices, deviceId)).map((c) => ({ value: c.name, label: c.name }));
   const commandsShown = $derived(commandChoices(commands));
+  /** What value the picked command takes (docs/API.md 12.4): none for most commands. */
+  const valueSpec = $derived(
+    haValueSpec(
+      deviceById(devices, form.deviceId),
+      form.commandIndex === '' ? null : commands[Number(form.commandIndex)],
+      devices,
+    ),
+  );
+  const layerValueSpec = (deviceId: string, command: string) => {
+    const device = deviceById(devices, deviceId);
+    const all = commandsOf(device);
+    return haValueSpec(device, all[commandIndex(all, { command })], devices);
+  };
   const selectedDevice = $derived(deviceById(devices, form.deviceId) ?? devices[0] ?? null);
   const selectedCommand = $derived(
     form.action === 'command' && form.commandIndex !== ''
@@ -187,13 +203,21 @@
     {label}
     bind:value={form[`layer${which}Device`]}
     options={[{ value: '', label: t('remotes.action_none') }, ...devicesShown]}
-    onchange={(device) => (form[`layer${which}Command`] = firstCommand(device))}
+    onchange={(device) => {
+      form[`layer${which}Command`] = firstCommand(device);
+      form[`layer${which}Value`] = '';
+    }}
   />
   {#if form[`layer${which}Device`]}
     <SelectField
       label={t('remotes.target_command')}
       bind:value={form[`layer${which}Command`]}
       options={commandOptions(form[`layer${which}Device`])}
+      onchange={() => (form[`layer${which}Value`] = '')}
+    />
+    <HaValueField
+      spec={layerValueSpec(form[`layer${which}Device`], form[`layer${which}Command`])}
+      bind:value={form[`layer${which}Value`]}
     />
   {/if}
 {/snippet}
@@ -218,7 +242,10 @@
         label={t('remotes.target_device')}
         bind:value={form.deviceId}
         options={devicesShown}
-        onchange={(device) => (form.commandIndex = firstCommand(device) ? '0' : '')}
+        onchange={(device) => {
+          form.commandIndex = firstCommand(device) ? '0' : '';
+          form.value = '';
+        }}
       />
     {/if}
     {#if form.action === 'command'}
@@ -226,7 +253,9 @@
         label={t('remotes.target_command')}
         bind:value={form.commandIndex}
         options={commandsShown}
+        onchange={() => (form.value = '')}
       />
+      <HaValueField spec={valueSpec} bind:value={form.value} />
       {#if selectedCommand && holdInfo}
         <p class="hold-hint">
           {t(

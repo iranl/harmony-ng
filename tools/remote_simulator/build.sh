@@ -60,6 +60,9 @@ if grep -q 'settings_open_theme_picker(' "$R/remote_ui.h"; then
     emcc "${flags[@]}" "${settings[@]}" -Dtime=sim_time -c "$R/remote_ui_settings_actions.c" -o settings.o
     sources+=(settings.o)
 fi
+if grep -q 'ui_settings_caller(' "$R/remote_ui.h"; then
+    flags+=(-DSIM_SETTINGS_CALLER)
+fi
 options=(-sMODULARIZE=1 -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=524288 -sEXPORTED_RUNTIME_METHODS=ccall,FS,HEAPU8 -sEXPORTED_FUNCTIONS=_main,_malloc,_free -sSINGLE_FILE=1)
 emcc --version > /out/compiler.txt
 printf '%s\n' "${flags[@]}" 'remote_transition.c:' "${motion[@]}" 'remote_state.c: -Dclock_gettime=sim_clock_gettime' 'remote_input.c: -Dopen=sim_no_device' 'remote_rf.c:' "${rf[@]}" 'settings:' "${settings[@]}" '-Dtime=sim_time' "${sources[@]}" "${options[@]}" > /out/flags.txt

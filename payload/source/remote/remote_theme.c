@@ -256,6 +256,77 @@ static bool parse_colour(const char *s, uint16_t *out) {
     return true;
 }
 
+static void read_palette(const cJSON *root, theme_palette_t *pal) {
+    const cJSON *palette = cJSON_GetObjectItem(root, "palette");
+    for (size_t i = 0; i < sizeof(PALETTE_ROLES) / sizeof(PALETTE_ROLES[0]); i++) {
+        const cJSON *c = cJSON_GetObjectItem(palette, PALETTE_ROLES[i].name);
+        if (cJSON_IsString(c)) parse_colour(c->valuestring, (uint16_t *)((char *)pal + PALETTE_ROLES[i].offset));
+    }
+}
+
+/* The active theme and the picker must use the same label. Leave complete
+ * UTF-8 characters at the end of a long custom name. */
+static void theme_label(const cJSON *root, const char *name, char *out, size_t size) {
+    const cJSON *label = cJSON_GetObjectItem(root, "name");
+    const char *text = cJSON_IsString(label) && label->valuestring[0] ? label->valuestring : name;
+    size_t n = strlen(text);
+    if (n >= size) {
+        n = size - 1;
+        while (n && (text[n] & 0xc0) == 0x80) n--;
+    }
+    memcpy(out, text, n);
+    out[n] = 0;
+}
+
+static int preview_order(const void *a, const void *b) {
+    const theme_preview_t *left = a, *right = b;
+    /* Pair Dark with Light. Keep Classic after the six bundled themes,
+     * followed by user-installed themes in name order. */
+    int l = rf_theme_id(left->name), r = rf_theme_id(right->name);
+    if (l <= 1) l = l ? 256 : 257;
+    if (r <= 1) r = r ? 256 : 257;
+    return l == r ? strcmp(left->name, right->name) : l - r;
+}
+
+int theme_list_previews(theme_preview_t **out) {
+    char buf[256];
+    int count = 1, capacity = 8;
+    theme_preview_t *items = malloc(capacity * sizeof(*items));
+    *out = NULL;
+    if (!items) return 0;
+    items[0] = (theme_preview_t){ "classic", "Classic", CLASSIC_PALETTE };
+    DIR *dir = opendir(remote_fs_path(THEME_DIR, buf, sizeof(buf)));
+    struct dirent *e;
+    while (dir && (e = readdir(dir)) != NULL) {
+        char name[sizeof(items->name)];
+        size_t len = strlen(e->d_name);
+        if (e->d_name[0] == '.' || len >= sizeof(name) || !strcmp(e->d_name, "classic")) continue;
+        memcpy(name, e->d_name, len + 1);
+        char path[160];
+        snprintf(path, sizeof(path), THEME_DIR "/%s/theme.json", name);
+        char *json = read_file(path, NULL);
+        cJSON *root = json ? cJSON_Parse(json) : NULL;
+        free(json);
+        if (!cJSON_IsObject(root)) { cJSON_Delete(root); continue; }
+        if (count == capacity) {
+            theme_preview_t *more = realloc(items, 2 * capacity * sizeof(*items));
+            if (!more) { cJSON_Delete(root); break; }
+            items = more;
+            capacity *= 2;
+        }
+        theme_preview_t *item = &items[count++];
+        memcpy(item->name, name, len + 1);
+        theme_label(root, name, item->label, sizeof(item->label));
+        item->pal = CLASSIC_PALETTE;
+        read_palette(root, &item->pal);
+        cJSON_Delete(root);
+    }
+    if (dir) closedir(dir);
+    qsort(items, count, sizeof(*items), preview_order);
+    *out = items;
+    return count;
+}
+
 void theme_load(const char *name) {
     const font_aa_t *main_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main_classic;
     const font_aa_t *title_font = g_theme.font_title_base ? g_theme.font_title_base : &g_font_title_classic;
@@ -288,18 +359,13 @@ void theme_load(const char *name) {
                 dir[strspn(dir, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")])
                 dir = name;
             snprintf(g_theme.dir, sizeof(g_theme.dir), THEME_DIR "/%s", dir);
-            const cJSON *label = cJSON_GetObjectItem(root, "name");
-            snprintf(g_theme.label, sizeof(g_theme.label), "%s", cJSON_IsString(label) ? label->valuestring : name);
+            theme_label(root, name, g_theme.label, sizeof(g_theme.label));
         } else {
             printf("[-] Theme %s: can't read %s, using Classic\n", name, path);
         }
     }
 
-    const cJSON *palette = cJSON_GetObjectItem(root, "palette");
-    for (size_t i = 0; i < sizeof(PALETTE_ROLES) / sizeof(PALETTE_ROLES[0]); i++) {
-        const cJSON *c = cJSON_GetObjectItem(palette, PALETTE_ROLES[i].name);
-        if (cJSON_IsString(c)) parse_colour(c->valuestring, (uint16_t *)((char *)&g_theme.pal + PALETTE_ROLES[i].offset));
-    }
+    read_palette(root, &g_theme.pal);
     const cJSON *line_art = cJSON_GetObjectItem(root, "line_art");
     unsigned int lr, lg, lb;
     if (cJSON_IsString(line_art) && strlen(line_art->valuestring) == 7 &&
@@ -313,8 +379,11 @@ void theme_load(const char *name) {
     set_font(&g_theme.font_main_xlarge, NULL, fonts, "main_xlarge");
     set_font(&g_theme.font_title_large, NULL, fonts, "title_large");
     set_font(&g_theme.font_title_xlarge, NULL, fonts, "title_xlarge");
+    set_font(&g_theme.font_display, NULL, fonts, "display");
+    set_font(&g_theme.font_progress, NULL, fonts, "progress");
     g_theme.font_main = g_theme.font_main_base;
     g_theme.font_title = g_theme.font_title_base;
+    g_theme.icon_light = cJSON_IsTrue(cJSON_GetObjectItem(root, "icon_light"));
     s_large_views = read_large_views(root);
     const cJSON *screen_fonts = s_large_views ? cJSON_GetObjectItem(root, "fonts_large") : NULL;
     set_font(&s_screen_main, NULL, screen_fonts, "main");
@@ -386,6 +455,8 @@ void theme_load(const char *name) {
         else
             snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
     }
+    g_theme.glass_controls = !strcmp(g_theme.wallpaper, "none") &&
+                             cJSON_IsTrue(cJSON_GetObjectItem(root, "glass_controls"));
     cJSON_Delete(root);
     theme_apply_font_size(g_font_size);
 }

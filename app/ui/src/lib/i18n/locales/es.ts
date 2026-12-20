@@ -163,6 +163,16 @@ const es: Catalog = {
       other: '{shown} de {count} comandos',
     },
   },
+  ha_value: {
+    level: 'Valor (%)',
+    level_hint: 'De 0 a 100, como un brillo del 60 %, con una décima de precisión.',
+    option: 'Valor',
+    none: 'Sin valor',
+    missing: 'Aún sin valor: el Hub no envía nada hasta que se fije uno.',
+    range: 'Un porcentaje de 0 a 100. Mientras tanto se guarda sin valor y el Hub no envía nada.',
+    not_an_option:
+      '{value} no se ofrece ahora. Sigue guardado y el Hub no envía nada hasta que el dispositivo lo vuelva a ofrecer.',
+  },
   device_new: {
     add: 'Añadir dispositivo',
     steps: 'Pasos del asistente',
@@ -1480,6 +1490,9 @@ const es: Catalog = {
     theme_dark: 'Oscuro',
     theme_light: 'Claro',
     theme_colourful: 'Colorido',
+    theme_aurora: 'Aurora',
+    theme_dusk: 'Dusk',
+    theme_tide: 'Tide',
     layout: 'Diseño de inicio',
     layout_theme: 'El del tema',
     layout_list: 'Lista',

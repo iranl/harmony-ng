@@ -54,7 +54,10 @@ EMSCRIPTEN_KEEPALIVE
 const char *er_hit(int x, int y) {
     static char hit[48];
     hit[0] = '\0';
-    if (g_menu_open || g_key_hint_pending || g_link_panel_open || ui_help_active() || ui_sleep_active() || g_is_syncing_config) return hit;
+    if (x < 0 || x >= FB_WIDTH || y < 0 || y >= FB_HEIGHT ||
+        g_menu_open || g_key_hint_pending || g_link_panel_open || ui_help_active() || ui_sleep_active() ||
+        g_is_syncing_config || g_is_switching_activity || g_is_ota_updating || ui_charging_page_active())
+        return hit;
     int dev = -1;
     if (g_current_view == VIEW_ACTIVITIES) {
         dev = home_card_device_at(y);
@@ -62,7 +65,7 @@ const char *er_hit(int x, int y) {
         if (idx >= 0) snprintf(hit, sizeof(hit), "activity %s", g_activities[idx].id);
     } else if (g_current_view == VIEW_DEVICES && get_active_dev_cmd_count() <= 0) {
         const rf_activity_t *act = rf_activity_by_id(g_active_activity_id);
-        if (act) dev = activity_card_device_at(act, FB_HEIGHT, y);
+        if (act) dev = activity_card_device_at(act, activity_screen_bottom(), y);
     } else if (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev < 0) {
         dev = list_row_at(y);
     }

@@ -640,9 +640,10 @@ export interface RemoteBindingAction {
   off?: { deviceId?: string; command?: string; value?: number | string };
   script?: string;
   /**
-   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4). No editor sets it
-   * yet; an edit keeps it while the binding names the same command (on a combined device, the
-   * same one of a name on two transports).
+   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4), set by the editors'
+   * value field (`HaValueField`). It is its command's only: a binding to another command takes
+   * the field's value, never this one (on a combined device, the same one of a name on two
+   * transports is the same command).
    */
   value?: number | string;
 }

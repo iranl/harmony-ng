@@ -7,6 +7,8 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import HaValueField from '../../devices/HaValueField.svelte';
+  import { haValueSpec } from '../../devices/ha-value';
   import { iconFileLabel } from '../../../lib/icons/icon-catalog';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import {
@@ -122,6 +124,15 @@
         : (commands[Number(form.commandIndex)]?.name ?? ''),
   );
 
+  /** What value the picked command takes (docs/API.md 12.4): none for most commands. */
+  const valueSpec = $derived(
+    haValueSpec(
+      deviceById(devices, form.deviceId),
+      form.commandIndex === '' ? null : commands[Number(form.commandIndex)],
+      devices,
+    ),
+  );
+
   function submit(): void {
     const built = screenButtonFromForm(
       form,
@@ -168,15 +179,19 @@
         label={t('remotes.target_device')}
         bind:value={form.deviceId}
         options={deviceOptions(devices)}
-        onchange={(device) =>
-          (form.commandIndex = commandsOf(deviceById(devices, device))[0] ? '0' : '')}
+        onchange={(device) => {
+          form.commandIndex = commandsOf(deviceById(devices, device))[0] ? '0' : '';
+          form.value = '';
+        }}
       />
     {/if}
     <SelectField
       label={t('remotes.target_command')}
       bind:value={form.commandIndex}
       options={commandChoices(commands)}
+      onchange={() => (form.value = '')}
     />
+    <HaValueField spec={valueSpec} bind:value={form.value} />
   {/if}
   <div class="icon">
     <span>

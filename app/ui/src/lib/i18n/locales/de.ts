@@ -165,6 +165,17 @@ const de: Catalog = {
       other: '{shown} von {count} Befehlen',
     },
   },
+  ha_value: {
+    level: 'Wert (%)',
+    level_hint: 'Von 0 bis 100, etwa eine Helligkeit von 60 %, auf ein Zehntel genau.',
+    option: 'Wert',
+    none: 'Kein Wert',
+    missing: 'Noch kein Wert: Der Hub sendet nichts, bis einer gesetzt ist.',
+    range:
+      'Ein Prozentwert von 0 bis 100. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
+    not_an_option:
+      '{value} wird gerade nicht angeboten. Der Wert bleibt gespeichert, und der Hub sendet nichts, bis das Gerät ihn wieder anbietet.',
+  },
   device_new: {
     add: 'Gerät hinzufügen',
     steps: 'Schritte des Assistenten',
@@ -1510,6 +1521,9 @@ const de: Catalog = {
     theme_dark: 'Dunkel',
     theme_light: 'Hell',
     theme_colourful: 'Bunt',
+    theme_aurora: 'Aurora',
+    theme_dusk: 'Dusk',
+    theme_tide: 'Tide',
     layout: 'Startbildschirm-Layout',
     layout_theme: 'Das des Designs',
     layout_list: 'Liste',

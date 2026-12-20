@@ -5,7 +5,9 @@ Fixed values in bindings (docs/API.md 12.4 "Fixed values in bindings") and the a
 
 Covers: the saves that refuse a binding or step on a slider or select without a value the
 command takes (key map, screen layout and Bluetooth remote map saves at any depth, activity
-saves in JSON and text form, power sequences of device-save, Test Live), the value a stored
+saves in JSON and text form, power sequences of device-save, Test Live; a save takes a select
+option the current catalog does not offer when a catalog could offer it, Test Live does not),
+the value a stored
 activity step or power step sends, Test Live's value, a remote key's value through the key
 channel, the MQTT alias topic's payload as the value of a slider or select (a text payload to
 another command is no value), and an activity started from port 8088 (runactivity) or MQTT
@@ -126,7 +128,12 @@ def main():
             return {"activities": {"-1": act}}
 
         b_none = {"action": "device_cmd", "deviceId": tv, "command": "Source"}
-        b_bad = dict(b_none, value="HDMI 3")
+        # an option the catalog does not offer now (a media player's source list changes, often while
+        # it is off): a save keeps it, its press sends nothing until a catalog offers it again
+        b_gone = dict(b_none, value="HDMI 3")
+        # a value no catalog could offer as an option (ha_catalog.c: 1 to 31 bytes, no <, > or
+        # control characters): a save refuses it
+        b_bad = dict(b_none, value="HDMI <3>")
         b_ok = dict(b_none, value="HDMI 2")
         # no value: today's editors write none, so the save takes it (the press sends nothing)
         for where in ("key", "long", "screen", "favorite"):
@@ -135,9 +142,13 @@ def main():
         paths = {"key": "activities.-1.VolumeUp", "long": "activities.-1.VolumeUp.longPress",
                  "screen": "activities.-1.screen_buttons[0]", "favorite": "activities.-1.favorites[0]"}
         for where in ("key", "long", "screen", "favorite"):
+            st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(b_gone, where), session)
+            check(st == 200, "key map save, %s: an option the catalog does not offer now is saved" % where,
+                  "%s %s" % (st, r))
+        for where in ("key", "long", "screen", "favorite"):
             st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(b_bad, where), session)
             check(refused(st, r, paths[where]) and "device %s, command Source" % tv in r.get("error", ""),
-                  "key map save, %s: an option the select has not is refused, the binding named" % where,
+                  "key map save, %s: a value no catalog could offer is refused, the binding named" % where,
                   "%s %s" % (st, r))
         st, r = call("POST", "/api/rf-mapping-save?slot=1",
                      kmap({"action": "device_cmd", "deviceId": light, "command": "Brightness", "value": 1.5}), session)
@@ -152,7 +163,7 @@ def main():
         check(st == 200, "key map save: a value on a command that takes none is let through", "%s %s" % (st, r))
         # a device page: its bindings take the device from the section key, as hub_rf reads them
         st, r = call("POST", "/api/rf-mapping-save?slot=1",
-                     {"activities": {}, "devices": {tv: {"OK": {"command": "Source", "value": "HDMI 9"}}}}, session)
+                     {"activities": {}, "devices": {tv: {"OK": {"command": "Source", "value": ""}}}}, session)
         check(refused(st, r, "devices.%s.OK" % tv), "key map save: a device page key's value is checked",
               "%s %s" % (st, r))
         st, r = call("POST", "/api/rf-mapping-save?slot=1",
@@ -169,16 +180,22 @@ def main():
                      {"remote": {"bdaddr": ""}, "activities": {"-1": {"Up": b_none}}}, session)
         check(st == 200, "Bluetooth remote map save: a select without a value is saved", "%s %s" % (st, r))
         st, r = call("POST", "/api/remote-mapping-save",
+                     {"remote": {"bdaddr": ""}, "activities": {"-1": {"Up": b_gone}}}, session)
+        check(st == 200, "Bluetooth remote map save: an option the catalog does not offer now is saved",
+              "%s %s" % (st, r))
+        st, r = call("POST", "/api/remote-mapping-save",
                      {"remote": {"bdaddr": ""}, "activities": {"-1": {"Up": {"action": "device_cmd", "targetDevice": tv,
-                                                                            "command": "Source", "value": "HDMI 9"}}}},
+                                                                            "command": "Source", "value": "H" * 32}}}},
                      session)
         check(refused(st, r, "activities.-1.Up"),
               "Bluetooth remote map save: a binding that names its device targetDevice only is checked",
               "%s %s" % (st, r))
         st, r = call("POST", "/api/ui-remote-layout", {"buttons": [dict(b_none, label="TV")]}, session)
         check(st == 200, "screen layout save: a select without a value is saved", "%s %s" % (st, r))
+        st, r = call("POST", "/api/ui-remote-layout", {"buttons": [dict(b_gone, label="TV")]}, session)
+        check(st == 200, "screen layout save: an option the catalog does not offer now is saved", "%s %s" % (st, r))
         st, r = call("POST", "/api/ui-remote-layout", {"buttons": [dict(b_bad, label="TV")]}, session)
-        check(refused(st, r, "buttons[0]"), "screen layout save: an option the select has not is refused",
+        check(refused(st, r, "buttons[0]"), "screen layout save: a value no catalog could offer is refused",
               "%s %s" % (st, r))
 
         # ---- activity saves: JSON steps and the text form
@@ -198,13 +215,16 @@ def main():
         check(refused(st, r, "startSequence[1]") and "command Brightness" in r.get("error", ""),
               "activity save: a value of the wrong type is out of range, the step named", "%s %s" % (st, r))
         body = act_body([])
-        body["stopSequence"] = [{"type": "Command", "deviceId": tv, "command": "Source", "value": "HDMI 9"}]
+        body["stopSequence"] = [{"type": "Command", "deviceId": tv, "command": "Source", "value": "HDMI\t9"}]
         st, r = call("POST", "/api/activity-save", body, session)
         check(refused(st, r, "stopSequence[0]"), "activity save: a stop step's value is checked too", "%s %s" % (st, r))
         st, r = call("POST", "/api/activity-save",
                      act_body([{"type": "Command", "deviceId": tv, "command": "Source", "value": "H" * 40}]), session)
         check(refused(st, r, "startSequence[0]"),
               "activity save: a value longer than a stored step holds is refused, not cut", "%s %s" % (st, r))
+        st, r = call("POST", "/api/activity-save",
+                     act_body([{"type": "Command", "deviceId": tv, "command": "Source", "value": "HDMI 9"}]), session)
+        check(st == 200, "activity save: an option the catalog does not offer now is saved", "%s %s" % (st, r))
         steps = [{"type": "Command", "deviceId": tv, "command": "Source", "value": "HDMI 2"},
                  {"type": "Command", "deviceId": light, "command": "Brightness", "value": 0.123456789123},
                  {"type": "Command", "deviceId": "1", "command": "VolumeUp", "value": {"x": "y" * 4000}},
@@ -242,14 +262,18 @@ def main():
         dev = {"deviceId": combo, "powerOnSequence": [{"type": "Command", "command": "Input"}]}
         st, r = call("POST", "/api/device-save", dev, session)
         check(st == 200, "device-save: a power step on the select without a value is saved", "%s %s" % (st, r))
-        dev["powerOnSequence"] = [{"type": "Command", "deviceId": "999", "command": "Input", "value": "HDMI 3"}]
+        dev["powerOnSequence"] = [{"type": "Command", "deviceId": "999", "command": "Input", "value": "HDMI <3>"}]
         st, r = call("POST", "/api/device-save", dev, session)
         check(refused(st, r, "powerOnSequence[0]"),
               "device-save: the device's own command is checked, whatever deviceId the step names", "%s %s" % (st, r))
         dev["powerOnSequence"] = [{"type": "Command", "command": "Input", "value": "HDMI 1"}]
-        dev["powerOffSequence"] = [{"type": "Command", "command": "Input", "value": "HDMI 9"}]
+        dev["powerOffSequence"] = [{"type": "Command", "command": "Input", "value": 9}]
         st, r = call("POST", "/api/device-save", dev, session)
         check(refused(st, r, "powerOffSequence[0]"), "device-save: a power-off step's value is checked too",
+              "%s %s" % (st, r))
+        dev["powerOffSequence"] = [{"type": "Command", "command": "Input", "value": "HDMI 9"}]
+        st, r = call("POST", "/api/device-save", dev, session)
+        check(st == 200, "device-save: a power step on an option the catalog does not offer now is saved",
               "%s %s" % (st, r))
         dev["powerOffSequence"] = [{"type": "Command", "command": "Input", "value": "HDMI 2"}]
         st, r = call("POST", "/api/device-save", dev, session)
@@ -319,6 +343,16 @@ def main():
         delta = T.log_text(log)[lt0:]
         check(not br.since(m) and "value out of range" in delta,
               "a remote key with a value the slider does not take: nothing sent, logged", delta[-300:])
+        # a key saved on an option the catalog does not offer now: its press is checked against the
+        # catalog of that moment, sends nothing and is logged
+        lt0 = len(T.log_text(log))
+        m = br.mark()
+        key(1, "press", tv, "Source", "HDMI 9", button="Input")
+        key(1, "release", tv, "Source", "HDMI 9", button="Input")
+        time.sleep(0.5)
+        delta = T.log_text(log)[lt0:]
+        check(not br.since(m) and "value out of range" in delta,
+              "a remote key on an option the catalog does not offer now: nothing sent, logged", delta[-300:])
         # a binding saved without a value (decision 2a): its press sends nothing and is logged once
         lt0 = len(T.log_text(log))
         m = br.mark()

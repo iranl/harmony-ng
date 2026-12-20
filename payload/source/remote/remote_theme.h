@@ -56,6 +56,10 @@ typedef struct {
     const font_aa_t *font_main_xlarge;
     const font_aa_t *font_title_large;
     const font_aa_t *font_title_xlarge;
+    const font_aa_t *font_display;
+    const font_aa_t *font_progress; /* Only 0-9 and %, optional on older packages. */
+    bool icon_light;          /* subtle light sampled from the activity icon */
+    bool glass_controls;      /* flat field, polished keys and status strip */
     theme_layout_t layout;
     bool textured_grid;
     bool grid_active_overlay;
@@ -96,6 +100,14 @@ void theme_select_fonts(unsigned view, bool inside_device);
 void theme_next_name(char *out, size_t len);
 void theme_next_after(const char *current, char *out, size_t len);
 bool theme_available(const char *name);
+
+/* Read palette metadata on entry to the picker. No fonts or images are
+ * loaded, and no change is made to the active theme. Caller frees *out. */
+typedef struct {
+    char name[32], label[24];
+    theme_palette_t pal;
+} theme_preview_t;
+int theme_list_previews(theme_preview_t **out);
 
 /* The theme's icon for an activity keyword: <dir>/icons/<keyword>_small.png, with a large
    version beside it as <keyword>.png. False when the theme has none (Classic draws it). */

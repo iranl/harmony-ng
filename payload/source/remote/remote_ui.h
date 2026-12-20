@@ -25,7 +25,12 @@ extern "C" {
 #define LIST_ROW_GAP      5
 #define SETTINGS_HEADING_Y 42 /* heading of a Settings page, below the status bar */
 #define SETTINGS_LIST_Y   66
+#define SETTINGS_ACTION_H      49
+#define SETTINGS_ACTION_GAP    10
+#define SETTINGS_BOTTOM_Y      (FB_HEIGHT - SETTINGS_ACTION_H - 8)
 #define HDR_GEAR_W        34  /* touch width of the gear at the left of the status bar */
+#define HDR_BADGE_Y       18  /* warnings and the hit region below the signal */
+#define HDR_STATUS_Y      19  /* lower row of USB / timer / update icons */
 #define ACT_KEY_LONG_MS   800 /* Activities key held this long opens the menu */
 #define NAV_HOLD_REPEAT_MS 150 /* a held rocker moves the selection again this often */
 
@@ -33,12 +38,49 @@ extern "C" {
 typedef struct {
     int update_x, update_w;
     int nav_x, nav_w;
-    int link_x, link_w;
-    int sleep_x;          /* the sleep timer icon while a timer runs, else -1 */
+    int link_x, link_w;   /* signal or disconnected mark, beside the gear */
+    int badge_x, badge_w; /* translated warning below the signal, else -1 and 0 */
+    int battery_x, usb_x, sleep_x;
+    int clock_y;          /* lift clock and battery when secondary icons are present */
     link_quality_t link;
 } header_layout_t;
 
 void show_notice(const char *msg, int duration_ms);
+/* Visual feedback only: actual hit testing and activation stay in remote_input. */
+bool ui_key_focus(void);
+void ui_scrim(void);
+void ui_local_key_used(void);
+bool ui_local_focus(void);
+void ui_clear_panel(void);
+void ui_empty(const char *title, const char *hint, const char *detail);
+void ui_press_begin(void);
+void ui_press_cancel(void);
+bool ui_press_was_drawn(void);
+bool ui_pressed(int x, int y, int w, int h);
+/* Overlay renderers already hold their own locks, so skip modal checks. */
+bool ui_panel_pressed(int x, int y, int w, int h);
+void ui_panel_heading(const char *title);
+/* The detail heading is also a way back, leaving all command rows available. */
+void ui_back_heading(const char *title, int width);
+/* Edge-lit surface for a single active target on an otherwise flat list. */
+void ui_highlight(int x, int y, int w, int h, uint16_t tint, bool pressed);
+void ui_confirm_key(int x, int y, int w, int h);
+void ui_key(int x, int y, int w, int h, bool focused, bool pressed);
+void ui_cell(int x, int y, int w, int h, bool focused, bool pressed);
+void ui_row(int x, int y, int w, int h, bool focused, bool pressed, bool divider);
+const font_aa_t *ui_display_font(void);
+const font_aa_t *ui_device_font(void);
+void ui_label(int x, int y, int w, int h, const char *text, const font_aa_t *font,
+              uint16_t color, bool center);
+/* Coordinates of the status title and the moving page marker. */
+typedef struct {
+    int right, bottom; /* title fade area, mirrored about the LCD centre */
+    int x, y, pitch, pages;
+    int position;  /* 256 units per page, including a partially completed drag */
+} ui_heading_t;
+ui_heading_t ui_heading(void);
+void ui_blend_heading(const uint16_t *from, const uint16_t *to, ui_heading_t a, ui_heading_t b, int progress);
+void render_adjacent_page(ui_view_t page);
 void render_frame(void);
 void render_screen(void);
 void render_header(void);
@@ -63,28 +105,35 @@ static inline int ui_content_bottom(void) {
     return g_theme.footer_navigation ? STOCK_FOOTER_Y : FB_HEIGHT;
 }
 void header_layout(header_layout_t *l);
-/* Page dots in the middle of the status bar: the pages of the running activity a swipe moves
- * between (its commands, then its number pad), as the carousel home's dots */
-#define PAGE_DOT_SIZE  6
+/* The active page gets a longer stroke within a fixed, centred track. */
+#define PAGE_DOT_SIZE  4
 #define PAGE_DOT_PITCH 10
-/* How many such pages there are (0 on any other screen, over Help or the Sleep Timer, or with no
- * activity running) and, in *current, the one shown (0 the commands, 1 the number pad) */
+#define PAGE_MARK_W    18
+#define PAGE_MARK_H    4
+void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_left, bool more_right);
+/* Number of reachable primary pages and the current zero-based stop.
+ * Overlays such as Help and the Sleep Timer suppress the track. */
 int activity_pages(int *current);
 int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
 int ui_screen_btn_row_h(void);
 int ui_list_row_h(void);
 int ui_list_row_pitch(void);
 int ui_list_page_size(void);
-/* Where the first dot goes, -1 when the status bar has no room left for them */
+/* Start of the centred track, or -1 if there is no room. */
 int page_dots_x(const header_layout_t *l, int pages);
-void render_activity_page_dots(const header_layout_t *l);
+/* The name of the page shown, for the middle of the status bar like the stock "ACTIVITIES" and
+ * "DEVICES" headers: NULL on screens without one and over Help or the Sleep Timer */
+const char *ui_page_title(void);
+/* Top row of the page dots: below the page title when there is one, else in the status bar's middle */
+int page_dots_y(bool titled);
+#define PAGE_TITLE_Y 3
 void render_key_hint(void);
 void render_charging_page(void);
 void render_link_panel(void);
 bool ui_link_panel_dismiss(void);
 void render_page_indicator(int page, int pages);
-/* The scrollbar of the list on screen (remote_ui_scroll.h), when it has more rows than fit */
-void render_list_scrollbar(void);
+/* The first page of the browser can be drawn without opening it. */
+void render_device_list(bool preview);
 /* The home layout: the Settings choice, or the theme's when it is "theme". Drawing
    and touch handling place activities with these. */
 bool home_layout_is_grid(void);
@@ -102,12 +151,17 @@ int home_page_bottom(void);
 /* Shows the running activity's page in the carousel */
 void home_select_running(void);
 int activity_page_size(void);
+/* Position of a visible home mark in framebuffer coordinates. */
+bool home_icon_origin(const char *id, int *cx, int *cy, int *size);
 void activity_slot_rect(int slot, int *x, int *y, int *w, int *h);
 /* The activity on the current home page under (x, y), or -1 */
 int home_activity_at(int x, int y);
 /* On the running activity's carousel card, the device row at y (an index into g_rf_devices), or -1 */
 int home_card_device_at(int y);
 void render_sync_overlay(void);
+void ui_status_title(const char *title);
+void ui_progress(int y, int percent, uint16_t color);
+enum { SWITCH_ICON_Y = 46, SWITCH_ICON_SIZE = 70, SWITCH_LABEL_Y = 114, SWITCH_LABEL_H = 58 };
 void render_switching_view(void);
 
 void render_activities_screen(void);
@@ -117,6 +171,7 @@ void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
 bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
 void screen_btn_touch_down(int x, int y, uint64_t now_ms);
 void screen_btn_touch_move(int x, int y);
+bool screen_btn_held(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
 void render_favorites_screen(void);
@@ -129,6 +184,8 @@ bool render_activity_hero(void);
 const rf_activity_t *rf_activity_by_id(const char *id);
 /* An activity's large icon, name, state line and devices, x pixels from the left, with its
    device rows ending at bottom */
+bool ui_activity_mark(int cx, int y, int size, const char *icon);
+void ui_playing_mark(int x, int cy, uint16_t tint);
 void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char *state, uint16_t state_color);
 /* The device (an index into g_rf_devices) on the card's row at screen y, or -1 */
 int activity_card_device_at(const rf_activity_t *act, int bottom, int y);
@@ -191,6 +248,9 @@ void gestures_touch_woke(void);
 void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);
+void render_settings_categories(void);
+settings_subview_t settings_parent(int *row);
+void render_settings_parent(void);
 void ui_open_pairing_screen(void);
 void render_pairing_screen(void);
 void render_not_paired_screen(void);
@@ -199,11 +259,13 @@ int activity_list_count(void);
 int browser_item_count(void);
 const rf_dev_cmd_t *browser_cmd(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */
+int browser_row_height(void);
 int browser_page_size(void);
 int browser_list_y(void);
 void open_device_browser(void);
 /* Opens a device's commands from an activity card; Back returns to the card */
 void open_device_from_card(int dev);
+ui_view_t device_browser_parent(void);
 void device_browser_back(void);
 /* One screen back, for the Back key and a left-to-right swipe; false when there is nowhere to go */
 bool ui_go_back(void);
@@ -230,15 +292,39 @@ void ui_clear_activity_confirm(void);
 bool ui_open_running_activity(void);
 void execute_active_dev_cmd(int idx);
 void execute_settings_action(int idx);
+bool settings_go_back(void);
+#define PAIR_ACTION_H SETTINGS_ACTION_H
+int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
 int get_settings_sub_count(void);
-/* The item of the current Settings page drawn at screen row y, -1 = none. The drawing and the
+/* The item of the current Settings page at (x,y), -1 = none. The drawing and the
  * touch handling share the row geometry, so a tap selects the row it lands on. */
-int settings_item_at(int y);
-/* The Power page item that opens the Suspend page: Cancel, Back and the end of the countdown
- * return to it */
-#define SETTINGS_POWER_SUSPEND_ITEM 4
+int settings_item_at(int x, int y);
+void settings_open_theme_picker(int row);
+int settings_theme_picker_row(void);
+const char *settings_theme_choice(int idx);
+#define SETTINGS_PICKER_PAGE 8
+/* Keep the drawn order, actions and return focus in agreement. */
+enum {
+    SETTINGS_DISPLAY_BRIGHTNESS, SETTINGS_DISPLAY_TIMEOUT, SETTINGS_DISPLAY_KEYS,
+    SETTINGS_DISPLAY_FONT, SETTINGS_DISPLAY_LAYOUT, SETTINGS_DISPLAY_THEME,
+    SETTINGS_DISPLAY_SNAP_ROWS, SETTINGS_DISPLAY_COUNT
+};
+enum {
+    SETTINGS_COLOUR, SETTINGS_AUTO, SETTINGS_DAY, SETTINGS_NIGHT,
+    SETTINGS_NIGHT_START, SETTINGS_NIGHT_END, SETTINGS_ICON_PRIORITY,
+    SETTINGS_THEME_COUNT
+};
+enum {
+    SETTINGS_POWER_TILT, SETTINGS_POWER_CLEAN_WAKE, SETTINGS_POWER_STANDBY,
+    SETTINGS_POWER_BATTERY, SETTINGS_POWER_BATTERY_DISPLAY, SETTINGS_POWER_SUSPEND_ITEM,
+    SETTINGS_POWER_COUNT
+};
+enum {
+    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_DEBUG,
+    SETTINGS_SYSTEM_REBOOT, SETTINGS_SYSTEM_RESET, SETTINGS_SYSTEM_COUNT
+};
 
 /* Status bar menu (remote_ui_menu.c): opened from the gear or a long press of the Activities key */
 int ui_menu_item_count(void);

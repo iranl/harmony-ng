@@ -4,6 +4,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_ui.h"
+#include "remote_transition.h"
 #include "remote_ui_scroll.h"
 
 #include <stdio.h>
@@ -374,7 +375,7 @@ void handle_screen_touch_tap(int x, int y) {
 
     int h_thresh = (g_touch_sensitivity == 1) ? 48 : ((g_touch_sensitivity == 3) ? 28 : 38);
     int v_thresh = (g_touch_sensitivity == 1) ? 36 : ((g_touch_sensitivity == 3) ? 22 : 28);
-    int tap_slop = (g_touch_sensitivity == 1) ? 16 : ((g_touch_sensitivity == 3) ? 25 : 20);
+    int tap_slop = touch_tap_slop();
 
     int dx = x - g_touch_down_x;
     int dy = y - g_touch_down_y;
@@ -409,10 +410,11 @@ void handle_screen_touch_tap(int x, int y) {
         if (!ui_footer_visible() && x < HDR_GEAR_W) {
             ui_menu_open();
             render_screen();
-        } else if (x >= l.link_x - 4 && x < l.link_x + l.link_w + 4) {
+        } else if (x < l.link_x + l.link_w + 4 ||
+                   (l.badge_x >= 0 && y >= HDR_BADGE_Y && x < l.badge_x + l.badge_w + 3)) {
             g_link_panel_open = true;
             render_screen();
-        } else if (l.update_x >= 0 && x >= l.update_x - 4 && x < l.update_x + l.update_w + 4) {
+        } else if (l.update_x >= 0 && y >= HDR_STATUS_Y - 3 && x >= l.update_x - 4 && x < l.update_x + l.update_w + 4) {
             printf("[*] Touch tap on update badge -> jump to UPDATE & SYNC\n");
             g_current_view = VIEW_SETTINGS;
             g_settings_subview = SETTINGS_VIEW_UPDATE;
@@ -457,12 +459,24 @@ void handle_screen_touch_tap(int x, int y) {
                 g_selected_sub_item = 0;
                 changed = true;
             }
-            if (changed) render_screen();
+            if (changed) {
+                transition_hint_forward();
+                render_screen();
+            }
         }
         return;
     }
 
     if (!is_tap && abs(dy) >= v_thresh && abs(dy) >= (abs(dx) * 3 / 2)) {
+        if (g_current_view == VIEW_SETTINGS) ui_local_key_used();
+        if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER) {
+            int first = (g_selected_sub_item / SETTINGS_PICKER_PAGE + (dy < 0 ? 1 : -1)) * SETTINGS_PICKER_PAGE;
+            if (first >= 0 && first < get_settings_sub_count()) {
+                g_selected_sub_item = first;
+                render_screen();
+            }
+            return;
+        }
         if (dy < 0) {
             printf("[*] Swipe Up (dy=%d) -> next page\n", dy);
             if (g_current_view == VIEW_ACTIVITIES) {
@@ -530,6 +544,16 @@ void handle_screen_touch_tap(int x, int y) {
 
     if (!is_tap) return;
 
+    /* A finger rolling off the gear or first command must not go Back. */
+    if (y >= UI_CONTENT_Y && y < SETTINGS_LIST_Y &&
+        ((g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) ||
+         (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0))) {
+        if (g_touch_down_y < UI_CONTENT_Y || g_touch_down_y >= SETTINGS_LIST_Y) return;
+        if (ui_go_back())
+            render_screen();
+        return;
+    }
+
     if (g_current_view == VIEW_ACTIVITIES) {
         /* On the running activity's carousel card, a device row opens that device's commands */
         int dev = home_card_device_at(y);
@@ -555,7 +579,7 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
-        int row = list_row_at(y);
+        int row = list_item_at(x, y);
         if (row >= 0) {
             device_browser_activate(row);
             render_screen();
@@ -596,7 +620,7 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     } else if (g_current_view == VIEW_SETTINGS) {
         /* The rows as the page draws them (settings_item_at) */
-        int i = settings_item_at(y);
+        int i = settings_item_at(x, y);
         if (i >= 0) {
             if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) g_selected_category = i;
             else g_selected_sub_item = i;
@@ -605,10 +629,9 @@ void handle_screen_touch_tap(int x, int y) {
             return;
         }
     } else if (g_current_view == VIEW_PAIRING) {
-        int opt_y = 42 + 114, opt_h = 40, spacing = 10;
         for (int i = 0; i < pair_opt_count(); i++) {
-            int cy = opt_y + i * (opt_h + spacing);
-            if (y >= cy && y < cy + opt_h) {
+            int cy = pair_opt_y(i);
+            if (y >= cy && y < cy + PAIR_ACTION_H) {
                 g_selected_pair_opt = i;
                 execute_pairing_menu_opt(i);
                 return;
@@ -662,6 +685,7 @@ void handle_navigation_key(int code, int value) {
             g_confirm_pending_btn_ctype = 0;
             g_confirm_pending_btn_idx = -1;
             g_confirm_pending_btn_deadline_ms = 0;
+            if (g_unpair_confirm_active) g_selected_pair_opt = 0;
             g_unpair_confirm_active = false;
             show_notice(NULL, 0);
             render_screen();
@@ -709,6 +733,7 @@ void handle_navigation_key(int code, int value) {
         return;
     }
 
+    ui_local_key_used();
     switch (code) {
         case 78:  /* KEY_KPPLUS (RockerUp) */
             if (g_current_view == VIEW_DEVICES) {
@@ -789,20 +814,8 @@ void handle_navigation_key(int code, int value) {
                     g_settings_subview = SETTINGS_VIEW_SYSTEM;
                     g_selected_sub_item = 0;
                 } else if (g_current_view == VIEW_SETTINGS) {
-                    if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET || g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                        bool was_reboot = (g_settings_subview == SETTINGS_VIEW_REBOOT);
-                        bool was_suspend = (g_settings_subview == SETTINGS_VIEW_SUSPEND);
-                        g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                        g_factory_reset_stage = 0;
-                        g_suspend_countdown_start_ms = 0;
-                        g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                    } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                        g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                        g_selected_sub_item = 5;
-                    } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-                        g_factory_reset_stage = 0;
-                        g_suspend_countdown_start_ms = 0;
+                    if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
+                        ui_go_back();
                     } else {
                         g_current_view = VIEW_NOT_PAIRED;
                     }
@@ -832,20 +845,8 @@ void handle_navigation_key(int code, int value) {
                 g_settings_subview = SETTINGS_VIEW_SYSTEM;
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_SETTINGS) {
-                if (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET || g_settings_subview == SETTINGS_VIEW_SUSPEND) {
-                    bool was_reboot = (g_settings_subview == SETTINGS_VIEW_REBOOT);
-                    bool was_suspend = (g_settings_subview == SETTINGS_VIEW_SUSPEND);
-                    g_settings_subview = was_suspend ? SETTINGS_VIEW_POWER : SETTINGS_VIEW_SYSTEM;
-                    g_factory_reset_stage = 0;
-                    g_suspend_countdown_start_ms = 0;
-                    g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
-                } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
-                    g_settings_subview = SETTINGS_VIEW_DISPLAY;
-                    g_selected_sub_item = 5;
-                } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-                    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-                    g_factory_reset_stage = 0;
-                    g_suspend_countdown_start_ms = 0;
+                if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
+                    ui_go_back();
                 } else {
                     open_device_browser();
                 }

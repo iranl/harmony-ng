@@ -174,6 +174,17 @@ const en = {
       other: '{shown} of {count} commands',
     },
   },
+  ha_value: {
+    level: 'Value (%)',
+    level_hint: 'From 0 to 100, such as a brightness of 60 %, kept to a tenth.',
+    option: 'Value',
+    none: 'No value',
+    missing: 'No value yet: the Hub sends nothing until one is set.',
+    range:
+      'A percentage from 0 to 100. Until then it is saved without a value, and the Hub sends nothing.',
+    not_an_option:
+      '{value} is not offered right now. It stays saved, and the Hub sends nothing until the device offers it again.',
+  },
   device_new: {
     add: 'Add device',
     steps: 'Wizard steps',
@@ -1466,6 +1477,9 @@ const en = {
     theme_dark: 'Dark',
     theme_light: 'Light',
     theme_colourful: 'Colourful',
+    theme_aurora: 'Aurora',
+    theme_dusk: 'Dusk',
+    theme_tide: 'Tide',
     layout: 'Home layout',
     layout_theme: 'The theme’s',
     layout_list: 'List',

@@ -164,6 +164,17 @@ const it: Catalog = {
       other: '{shown} di {count} comandi',
     },
   },
+  ha_value: {
+    level: 'Valore (%)',
+    level_hint: 'Da 0 a 100, ad esempio una luminosità del 60 %, al decimo.',
+    option: 'Valore',
+    none: 'Nessun valore',
+    missing: 'Ancora nessun valore: l’Hub non invia nulla finché non ne viene impostato uno.',
+    range:
+      'Una percentuale da 0 a 100. Fino ad allora viene salvato senza valore e l’Hub non invia nulla.',
+    not_an_option:
+      '{value} non è disponibile al momento. Resta salvato e l’Hub non invia nulla finché il dispositivo non lo offre di nuovo.',
+  },
   device_new: {
     add: 'Aggiungi dispositivo',
     steps: 'Passaggi della procedura',
@@ -1484,6 +1495,9 @@ const it: Catalog = {
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
     theme_colourful: 'Colorato',
+    theme_aurora: 'Aurora',
+    theme_dusk: 'Dusk',
+    theme_tide: 'Tide',
     layout: 'Layout della home',
     layout_theme: 'Quello del tema',
     layout_list: 'Elenco',

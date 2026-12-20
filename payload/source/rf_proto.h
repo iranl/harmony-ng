@@ -390,11 +390,11 @@ static inline const char *rf_activity_icon_keyword(uint8_t type) {
     return (type >= 1 && type <= RF_ACTIVITY_ICON_COUNT) ? names[type - 1] : names[0];
 }
 
-/* The built-in themes the Hub can choose in the settings push (payload[21], 1..4). 0 keeps the
-   remote's own choice; other theme packages are chosen on the remote. */
+/* Settings push payload[21]. Append IDs so a previous build keeps its own
+   theme for an unknown choice. Zero always means leave unchanged. */
 static inline const char *rf_theme_name(uint8_t id) {
-    static const char *const names[] = { "classic", "dark", "light", "colourful" };
-    return (id >= 1 && id <= 4) ? names[id - 1] : NULL;
+    static const char *const names[] = { "classic", "dark", "light", "colourful", "aurora", "dusk", "tide" };
+    return (id >= 1 && id <= sizeof(names) / sizeof(names[0])) ? names[id - 1] : NULL;
 }
 
 static inline uint8_t rf_theme_id(const char *name) {

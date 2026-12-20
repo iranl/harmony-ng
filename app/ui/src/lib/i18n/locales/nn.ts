@@ -164,6 +164,17 @@ const nn: Catalog = {
       other: '{shown} av {count} kommandoar',
     },
   },
+  ha_value: {
+    level: 'Verdi (%)',
+    level_hint: 'Frå 0 til 100, til dømes ei lysstyrke på 60 %, med éin desimal.',
+    option: 'Verdi',
+    none: 'Ingen verdi',
+    missing: 'Ingen verdi enno: Huben sender ingenting før ein er sett.',
+    range:
+      'Ein prosent frå 0 til 100. Til då blir han lagra utan verdi, og Huben sender ingenting.',
+    not_an_option:
+      '{value} er ikkje tilboden no. Verdien blir lagra, og Huben sender ingenting før eininga tilbyr han igjen.',
+  },
   device_new: {
     add: 'Legg til eining',
     steps: 'Steg i vegvisaren',
@@ -1484,6 +1495,9 @@ const nn: Catalog = {
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
     theme_colourful: 'Fargerikt',
+    theme_aurora: 'Aurora',
+    theme_dusk: 'Dusk',
+    theme_tide: 'Tide',
     layout: 'Oppsett for startskjermen',
     layout_theme: 'Temaet sitt',
     layout_list: 'Liste',
