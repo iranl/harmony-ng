@@ -436,6 +436,35 @@ class StockMigrationTest(unittest.TestCase):
         self.assertIn("activity 10: not supported by hub_rf, dropped: 2 gestures", warnings)
         self.assertFalse(any("has no hub_rf button name" in w for w in warnings))
 
+    def test_home_control_keys(self):
+        """The stock home control keys of an Elite or Companion (HomeControl1..4, HomeControlPlus,
+        HomeControlMinus) are bound to the keys hub_rf names Ha1..Ha4, RockerUp and RockerDown, with
+        their hold, in activity and device maps; none is skipped as a key without a hub_rf name"""
+        cmds = ("Mode1", "Mode2", "Mode3", "Mode4", "LevelUp", "LevelDown", "Dim")
+        devices = {"devices": [{"id": "1", "name": "Receiver", "commands": [{"name": n} for n in cmds]}]}
+        stock_keys = ("HomeControl1", "HomeControl2", "HomeControl3", "HomeControl4", "HomeControlPlus",
+                      "HomeControlMinus")
+        buttons = [hard(k, TV, c) for k, c in zip(stock_keys, cmds)]
+        buttons[4]["ButtonLongPressAction"] = {"__type": "ButtonCommandAction", "DeviceId-": TV, "CommandName": "Dim"}
+        stock = {"ButtonMaps": [
+            {"ButtonMapIdentifier": f"16417Activity{WATCH}", "RemoteId-": 1, "Buttons": buttons},
+            {"ButtonMapIdentifier": f"16422Device{TV}", "RemoteId-": 1, "Buttons": [hard("homecontrolminus", TV, "Dim")]},
+        ]}
+        warnings = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "MapList.json"
+            path.write_text(json.dumps(stock))
+            maps = {m["remote"]: m for m in mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"},
+                                                                           {str(WATCH): "10"}, warnings)}
+        act = maps["Stock remote 16417"]["activities"]["10"]
+        self.assertEqual({k: (v["deviceId"], v["command"]) for k, v in act.items()},
+                         {"Ha1": ("1", "Mode1"), "Ha2": ("1", "Mode2"), "Ha3": ("1", "Mode3"), "Ha4": ("1", "Mode4"),
+                          "RockerUp": ("1", "LevelUp"), "RockerDown": ("1", "LevelDown")})
+        self.assertEqual(act["RockerUp"]["longPress"],
+                         {"type": "command", "action": "device_cmd", "deviceId": "1", "command": "Dim"})
+        self.assertEqual(maps["Stock remote 16422"]["devices"]["1"]["RockerDown"]["command"], "Dim")
+        self.assertFalse(any("has no hub_rf button name" in w for w in warnings), warnings)
+
     def test_stock_device_map(self):
         self.assertEqual(self.slot1["devices"]["1"]["Back"]["command"], "Return")
         self.assertEqual(self.slot1["devices"]["1"]["VolumeMute"]["command"], "Mute")

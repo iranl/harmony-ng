@@ -357,6 +357,8 @@ With touch enabled, these keys go to the Hub like every other button, except in 
 | **Plug Off** (bottom plug key) | `203` (`KEY_PROG4`) | Next tab (activity screen, its number pad, devices; from the gesture screen, the number pad); cancels a confirmation |
 | **Back Key** | `158` (`KEY_BACK`) | Back / Cancel / Dismiss confirmation |
 
+At the Hub these keys are `RockerUp`, `RockerDown` and `Ha1` to `Ha4` (Light 1, Light 2, Plug 1, Plug 2) of the activity's key map. The stock config migration (`tools/migrate_hub_configs.py`) binds them from the stock keys `HomeControlPlus`, `HomeControlMinus` and `HomeControl1` to `HomeControl4`, with their hold and double press.
+
 ---
 
 ## Device Browser & Physical Button Control
