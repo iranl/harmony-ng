@@ -23,6 +23,7 @@
 #include "cJSON.h"
 #include "ha_catalog.h"
 #include "mono_cond.h"
+#include "hub_led.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1664,7 +1665,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
             s_last_press_ms = 0;
     } else if (is_macro_cmd) {
-        if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) {
+        /* hw_command_is_repeatable() already enforces auto=fire_once for macros, so REPEAT only
+         * reaches here when the command explicitly opts into commandClass: "repeatable". */
+        if (action == HW_BTN_ACTION_RELEASE) {
             pthread_mutex_unlock(&s_hw_cmd_lock);
             return 0;
         }
@@ -1675,7 +1678,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         strncpy(s_last_cmd_name, command, sizeof(s_last_cmd_name) - 1);
         s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
         pthread_mutex_unlock(&s_hw_cmd_lock);
-        return s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        int mret = s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        if (!g_dry_run && mret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+            hub_led_pulse_ack();
+        }
+        return mret;
     } else if (ir_alt_code) {
         /* repeats as a command of an IR device gets when it has none (config_sanitize.c) */
         ret = send_ir_command(target_dev, target_cmd, ir_alt_code, ir_ports, actual_dev_id, command, action, 3);
@@ -1683,10 +1690,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         const cJSON *j_cfg = device_plugin_config(target_dev, plugin_id);
         ret = hw_plugin_command_send(plugin_id, actual_dev_id, dev_name, plug_cmd, action, value, j_cfg ? j_cfg : target_dev);
     } else if (net_kind) {
-        /* One request per press, like a BLE broadcast: the remote sends a hold every 300 ms, so
-         * a repeat would send a toggle (Power) twice. Queued for the net_action worker, so a slow
-         * device never holds this lock. */
-        ret = (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ? 0 :
+        /* hw_command_is_repeatable() above already enforces auto=fire_once for HTTP/TCP devices,
+         * so HW_BTN_ACTION_REPEAT only reaches here when a command explicitly sets
+         * commandClass: "repeatable" (e.g. AVR Volume Up/Down). Queued for the net_action worker,
+         * so a slow device never holds this lock. */
+        ret = (action == HW_BTN_ACTION_RELEASE) ? 0 :
               net_action_send(target_dev, target_cmd, actual_dev_id, dev_name, command, g_live_remote_key);
         if (ret == -3) ret = HW_ERR_QUEUE_FULL; /* -3 is also an infrared sender's code */
     } else if (is_ble_adv) {
@@ -1914,6 +1922,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
     pthread_mutex_unlock(&s_hw_cmd_lock);
 
+    if (!g_dry_run && ret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+        hub_led_pulse_ack();
+    }
     return ret;
 }
 

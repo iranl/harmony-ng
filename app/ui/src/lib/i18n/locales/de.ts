@@ -2300,6 +2300,9 @@ const de: Catalog = {
     led_amber: 'Gelb',
     led_red: 'Rot',
     led_off: 'Aus',
+    led_ack: 'Bei Befehl blinken',
+    led_ack_hint:
+      'Blinkt die Front-LED bei jedem angenommenen Befehl kurz dunkel (aus, wenn die LED aus ist).',
     source: 'Update-Quelle',
     source_address: 'Adresse',
     source_hint:

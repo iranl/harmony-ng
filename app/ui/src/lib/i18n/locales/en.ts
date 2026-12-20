@@ -2235,6 +2235,9 @@ const en = {
     led_amber: 'Amber',
     led_red: 'Red',
     led_off: 'Off',
+    led_ack: 'Blink on command',
+    led_ack_hint:
+      'Briefly blinks the front light dark when a command is accepted (inactive when the light is off).',
     source: 'Update source',
     source_address: 'Address',
     source_hint: 'Empty: the official source. A mirror is an http:// or https:// address.',

@@ -1091,6 +1091,7 @@ paths:
                 ntp_server: pool.ntp.org
                 timezone: Europe/Amsterdam
                 led_mode: green
+                led_ack: false
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
@@ -1116,6 +1117,7 @@ paths:
                 led_mode:
                   type: string
                   description: "Front light colour while the Hub runs normally: green, amber (also orange), red or off. The older values always_on (green) and always_off (off) are still accepted. Stored as sent without a check; a value the Hub does not know shows green."
+                led_ack: {type: boolean, default: false, description: "When true and led_mode is not off, briefly blink the front light dark (60 ms, rate-limited to 180 ms) when a command is accepted"}
                 mdns_enabled: {type: boolean, default: true, description: "mDNS responder for _harmony-ng._tcp; takes effect at once"}
                 legacy_enabled: {type: boolean, default: false, description: "Logitech protocol shim on port 8088 (never authenticated) and its SSDP responder; takes effect at once, off closes every 8088 client"}
                 update_repo: {type: string, default: "", description: "Update source for update-check, update-apply, the remote OTA and Ethernet driver downloads: an http(s):// URL with only letters, digits and - _ . / : @ ~. Empty means the official source (update_repo_default in the reply). A request's own repo parameter still wins."}
@@ -1125,6 +1127,7 @@ paths:
               ntp_server: pool.ntp.org
               timezone: Europe/Amsterdam
               led_mode: green
+              led_ack: false
               mdns_enabled: true
               legacy_enabled: false
       responses:
@@ -1139,6 +1142,7 @@ paths:
                 ntp_server: ""
                 timezone: Europe/Amsterdam
                 led_mode: green
+                led_ack: false
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""

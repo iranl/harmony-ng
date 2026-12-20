@@ -2288,6 +2288,9 @@ const fr: Catalog = {
     led_amber: 'Orange',
     led_red: 'Rouge',
     led_off: 'Éteint',
+    led_ack: 'Clignoter à chaque commande',
+    led_ack_hint:
+      "Éteint brièvement le voyant avant lorsqu'une commande est acceptée (inactif si le voyant est éteint).",
     source: 'Source des mises à jour',
     source_address: 'Adresse',
     source_hint: 'Vide : la source officielle. Un miroir est une adresse http:// ou https://.',
