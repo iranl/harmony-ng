@@ -1226,6 +1226,7 @@ const de: Catalog = {
       'Schalten Sie das Gerät ein und prüfen Sie, dass es im selben Netzwerk wie der Hub ist.',
     pair_host: 'Geräteadresse',
     pair_host_needed: 'Geben Sie die Adresse des Geräts ein.',
+    pair_port_invalid: 'Geben Sie einen Port von 1 bis 65535 ein oder lassen Sie das Feld leer.',
     pair_start: 'Kopplung starten',
     pair_prompt: 'Geben Sie den Code ein, den das Gerät anzeigt.',
     pair_code: 'Code',

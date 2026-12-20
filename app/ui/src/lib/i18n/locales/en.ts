@@ -1201,6 +1201,7 @@ const en = {
     pair_instructions: 'Turn the device on and make sure it is on the same network as the Hub.',
     pair_host: 'Device address',
     pair_host_needed: 'Enter the address of the device.',
+    pair_port_invalid: 'Enter a port from 1 to 65535, or leave it empty.',
     pair_start: 'Start pairing',
     pair_prompt: 'Enter the code the device shows.',
     pair_code: 'Code',

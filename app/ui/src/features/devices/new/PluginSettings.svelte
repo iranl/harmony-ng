@@ -62,7 +62,9 @@
     name={pluginTypeName(plugin)}
     {pairing}
     initialHost={typeof values.host === 'string' ? values.host.trim() : ''}
-    initialPort={typeof values.port === 'string' ? values.port : ''}
+    initialPort={typeof values.port === 'string' || typeof values.port === 'number'
+      ? values.port
+      : ''}
     portLabel={portField?.label}
     onpaired={paired}
     onclose={() => (pairingOpen = false)}

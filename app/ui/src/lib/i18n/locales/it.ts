@@ -1209,6 +1209,7 @@ const it: Catalog = {
     pair_instructions: 'Accendi il dispositivo e assicurati che sia sulla stessa rete dell’Hub.',
     pair_host: 'Indirizzo del dispositivo',
     pair_host_needed: 'Inserisci l’indirizzo del dispositivo.',
+    pair_port_invalid: 'Inserisci una porta da 1 a 65535 o lascia il campo vuoto.',
     pair_start: 'Avvia l’associazione',
     pair_prompt: 'Inserisci il codice mostrato dal dispositivo.',
     pair_code: 'Codice',

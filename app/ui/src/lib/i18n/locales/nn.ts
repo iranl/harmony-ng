@@ -1214,6 +1214,7 @@ const nn: Catalog = {
     pair_instructions: 'Slå på eininga og sjå til at ho er på same nettverk som huben.',
     pair_host: 'Einingsadresse',
     pair_host_needed: 'Skriv inn adressa til eininga.',
+    pair_port_invalid: 'Skriv inn ein port frå 1 til 65535, eller la feltet stå tomt.',
     pair_start: 'Start paring',
     pair_prompt: 'Skriv inn koden eininga viser.',
     pair_code: 'Kode',

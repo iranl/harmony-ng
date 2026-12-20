@@ -109,8 +109,12 @@
       error = t('plugins.pair_host_needed');
       return;
     }
-    const current = ++run;
     const portNumber = parsePort(port);
+    if (portLabel && port.trim() && portNumber === undefined) {
+      error = t('plugins.pair_port_invalid');
+      return;
+    }
+    const current = ++run;
     const reply = await ask({
       action: 'start',
       ...(needsHost ? { host: host.trim() } : {}),

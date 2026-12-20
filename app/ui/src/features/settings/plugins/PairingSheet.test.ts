@@ -118,15 +118,53 @@ describe('PairingSheet', () => {
     ]);
   });
 
-  it('omits port when it is blank, zero, or out of range', async () => {
-    for (const initialPort of ['', '0', '70000', 'abc']) {
+  it('refuses a typed port that is zero, out of range, or not a number', async () => {
+    for (const initialPort of ['0', '70000', 'abc']) {
+      const http = renderSheet(
+        { supported: true, type: 'confirm' },
+        [{ ok: true, stage: 'confirm_on_device' }],
+        { initialHost: '192.0.2.40', initialPort, portLabel: 'Companion port' },
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+      expect(
+        await screen.findByText('Enter a port from 1 to 65535, or leave it empty.'),
+      ).toBeInTheDocument();
+      expect(http.post).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it('takes a numeric port from the device settings', async () => {
+    const http = renderSheet(
+      { supported: true, type: 'confirm' },
+      [
+        { ok: true, stage: 'confirm_on_device' },
+        { ok: true, stage: 'done' },
+      ],
+      { initialHost: '192.0.2.40', initialPort: 49153, portLabel: 'Companion port' },
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(http.post.mock.calls[0][1]).toEqual({
+      id: 'demo-tv',
+      action: 'start',
+      host: '192.0.2.40',
+      port: 49153,
+    });
+  });
+
+  it('omits port when it is blank, or invalid without a visible port field', async () => {
+    for (const [initialPort, portLabel] of [
+      ['', 'Companion port'],
+      ['70000', undefined],
+    ] as const) {
       const http = renderSheet(
         { supported: true, type: 'confirm' },
         [
           { ok: true, stage: 'confirm_on_device' },
           { ok: true, stage: 'done' },
         ],
-        { initialHost: '192.0.2.40', initialPort, portLabel: 'Companion port' },
+        { initialHost: '192.0.2.40', initialPort, portLabel },
       );
       await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
       expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
