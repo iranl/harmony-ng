@@ -330,6 +330,7 @@ Not imported; the migration prints a warning for each:
 - Screen buttons beyond the config push limit of 240 per remote, which is shared out between the activities.
 - Device command keys of a remote's `Root` map: the Hub uses the "no activity" entry for every key the running activity leaves unmapped, so they would be sent in every activity. Only the keys that start an activity are kept.
 - The button maps of stock remotes beyond the 6 RF slots.
+- Home automation bindings of the home control keys (light, plug and dimmer keys): a stock Hub mostly drove them through `AutomationConfig.json` (Hue lamps and plugs), not through the key maps. Only bindings in the key maps are migrated, and the migration gives no warning for this.
 
 **Bluetooth devices** (e.g. an NVIDIA Shield) have to be paired again: Harmony-NG uses its own Bluetooth stack, so the stock pairings are not carried over. A host paired by mistake, or one you no longer use, can be removed with **Forget** in the Bluetooth host list of the web UI.
 
