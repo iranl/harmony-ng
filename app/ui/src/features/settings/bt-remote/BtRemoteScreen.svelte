@@ -71,8 +71,7 @@
   import { remoteName as rfRemoteName, slotLabel } from '../remotes/slot-summary';
   import { layerSources, type LayerSource } from './layer-sources';
   import LayerApiSheet from './LayerApiSheet.svelte';
-  import B25Picture from './B25Picture.svelte';
-  import BtOtherKeys from './BtOtherKeys.svelte';
+  import BtKeyLayout from './BtKeyLayout.svelte';
 
   /**
    * Settings, Remotes, Bluetooth remote (docs/UI_INVENTORY.md 10): the Homatics B25's status and
@@ -595,13 +594,8 @@
         {t('remote_map.live_hint')}
       {/if}
     </p>
-    <B25Picture
-      {describe}
+    <BtKeyLayout
       {inLayer}
-      pressed={live.pressed}
-      onpick={(key) => (picked = context ? key : null)}
-    />
-    <BtOtherKeys
       {describe}
       pressed={live.pressed}
       onpick={(key) => (picked = context ? key : null)}

@@ -10,6 +10,7 @@
    * or not at all, and opens its mapping. A key down on the remote now is lit.
    */
   interface Props {
+    showPicture: boolean;
     /** What the key does in the context, for its name: null when it is not mapped. */
     describe: (key: B25Key) => { state: KeyState; action: string | null };
     /** The context is a key layer. */
@@ -19,7 +20,7 @@
     pressed?: string | null;
   }
 
-  let { describe, inLayer = false, onpick, pressed = null }: Props = $props();
+  let { showPicture, describe, inLayer = false, onpick, pressed = null }: Props = $props();
 
   function label(key: B25Key): string {
     const { state, action } = describe(key);
@@ -38,32 +39,35 @@
   {/if}
 </ul>
 
-<div class="remote" role="group" aria-label={t('b25.picture')}>
-  {#each B25_KEYS as key (key.id)}
-    {@const [left, top, width, height] = key.box}
-    <button
-      type="button"
-      class="key {key.shape} {describe(key).state}"
-      class:pressed={pressed === key.id}
-      data-key={key.id}
-      style:left="{left}%"
-      style:top="{top}%"
-      style:width="{width}%"
-      style:height="{height}%"
-      style:--colour={key.colour ? `var(--key-${key.colour})` : undefined}
-      aria-label={label(key)}
-      onclick={() => onpick(key)}
-    >
-      {#if key.icon}
-        <Icon paths={key.icon} size={20} />
-      {:else if key.shape === 'ok'}
-        <span aria-hidden="true">{keyName(key)}</span>
-      {:else if key.text}
-        <span aria-hidden="true">{key.text}</span>
-      {/if}
-    </button>
-  {/each}
-</div>
+{#if showPicture}
+  <div class="remote" role="group" aria-label={t('b25.picture')}>
+    {#each B25_KEYS as key (key.id)}
+      {@const [left, top, width, height] = key.box}
+      <button
+        type="button"
+        class="key {key.shape} {describe(key).state}"
+        class:pressed={pressed === key.id}
+        data-key={key.id}
+        style:left="{left}%"
+        style:top="{top}%"
+        style:width="{width}%"
+        style:height="{height}%"
+        style:--colour={key.colour ? `var(--key-${key.colour})` : undefined}
+        aria-label={label(key)}
+        title={label(key)}
+        onclick={() => onpick(key)}
+      >
+        {#if key.icon}
+          <Icon paths={key.icon} size={20} />
+        {:else if key.shape === 'ok'}
+          <span aria-hidden="true">{keyName(key)}</span>
+        {:else if key.text}
+          <span aria-hidden="true">{key.text}</span>
+        {/if}
+      </button>
+    {/each}
+  </div>
+{/if}
 
 <style>
   .remote {

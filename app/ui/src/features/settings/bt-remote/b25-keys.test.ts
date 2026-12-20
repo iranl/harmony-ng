@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { B25_KEYS, BT_KEYS, OTHER_KEYS } from './b25-keys';
+import { groups, pictures, pictureLayout } from './bt-layouts';
 
 describe('B25_KEYS', () => {
   it('has the 38 keys of the remote, each once', () => {
@@ -33,5 +34,19 @@ describe('B25_KEYS', () => {
       expect(left + width, id).toBeLessThanOrEqual(100);
       expect(top + height, id).toBeLessThanOrEqual(100);
     }
+  });
+});
+
+describe('Bluetooth key layouts', () => {
+  const expected = BT_KEYS.map((k) => k.id).sort();
+  it.each([...pictures.map((p) => p.value), 'plain'])('offers each key once for %s', (model) => {
+    const { keys, remaining } = pictureLayout(model);
+    expect([...keys, ...remaining].map((k) => k.id).sort()).toEqual(expected);
+    if (model === 'plain') expect(keys).toHaveLength(0);
+    if (model === 'buzz') expect(keys.map((k) => k.id)).toContain('faves');
+    if (model === 'onn') expect(keys.map((k) => k.id)).toContain('profile');
+  });
+  it('offers each key once across the groups', () => {
+    expect(groups.flatMap((g) => g.keys.map((k) => k.id)).sort()).toEqual(expected);
   });
 });
