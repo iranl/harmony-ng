@@ -202,6 +202,54 @@ int main(void) {
         }
     }
 
+    /* A keyboard key whose key-up is lost, and one a consumer key takes over, must not
+     * swallow the next press of the same key (prev_kb_keys is cleared). */
+    pthread_mutex_lock(&s_log_lock);
+    s_action_count = 0;
+    pthread_mutex_unlock(&s_log_lock);
+    const uint64_t t1 = t0 + 200000;
+    s_now_ms = t1;
+    g_running = true;
+    pthread_create(&th, NULL, dispatch_worker, NULL);
+
+    const uint8_t sk_media_down[5] = {0x20, 0x02, 0x03, 0x83, 0x01};
+    const uint8_t sk_media_up[5]   = {0x20, 0x02, 0x03, 0x00, 0x00};
+
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));   /* key-up never arrives */
+    advance_to(t1, 1);
+    advance_to(t1 + 30020, 2);                               /* safety timeout release */
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));   /* same key again */
+    handle_companion_packet(sk_all_up, sizeof(sk_all_up));
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));
+    handle_companion_packet(sk_media_down, sizeof(sk_media_down)); /* consumer key takes over */
+    handle_companion_packet(sk_media_up, sizeof(sk_media_up));
+    handle_companion_packet(sk_a_down, sizeof(sk_a_down));   /* same keyboard key again */
+    handle_companion_packet(sk_all_up, sizeof(sk_all_up));
+    advance_to(t1 + 30020, 10);
+    g_running = false;
+    pthread_join(th, NULL);
+
+    static const struct { const char *act; const char *btn; } want2[] = {
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+        { "press", "Media" },
+        { "release", "Media" },
+        { "press", "KeyA" },
+        { "release", "KeyA" },
+    };
+    CHECK(s_action_count == 10, "same key pressed after a timeout or consumer takeover counts");
+    for (int i = 0; i < s_action_count && i < 10; i++) {
+        if (strcmp(s_actions[i], want2[i].act) != 0 || strcmp(s_buttons[i], want2[i].btn) != 0) {
+            printf("  [FAIL] event[%d]: got %s/%s, want %s/%s\n",
+                   i, s_actions[i], s_buttons[i], want2[i].act, want2[i].btn);
+            s_failures++;
+        }
+    }
+
     if (s_failures) {
         printf("[-] test_rf_companion_timeout: %d check(s) failed\n", s_failures);
         return 1;

@@ -2024,6 +2024,8 @@ void check_companion_timeouts(void) {
                 s_companion_state[s].current_is_kb = false;
                 s_companion_state[s].current_name[0] = '\0';
                 s_companion_state[s].hold_sent = false;
+                /* the lost key-up left the key in the last report: the next press must count */
+                memset(s_companion_state[s].prev_kb_keys, 0, sizeof(s_companion_state[s].prev_kb_keys));
             }
             /* Trigger continuous HOLD repeat pulses (initial hold >= 350ms, then every 140ms) */
             else if (held_ms >= 350) {
@@ -2053,7 +2055,7 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     if (sub_id == 0x01) {
         /* Keyboard: pkt[3] = HID modifier mask, pkt[4..9] = up to 6 simultaneous HID keycodes.
          * Some keyboards (e.g. Harmony Smart Keyboard) fill pkt[4..9] from pkt[9] down. */
-        uint8_t mod = pkt[3];
+        mod = pkt[3];
         uint8_t cur_keys[6] = {0};
         size_t nonzero = 0, rollover = 0;
         for (size_t i = 4; i < len && i < 10; i++) {
@@ -2187,6 +2189,8 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
         }
         s_companion_state[sidx].current_key = key_code;
         s_companion_state[sidx].current_is_kb = false;
+        /* a consumer key took over: a keyboard key pressed next is a new press */
+        memset(s_companion_state[sidx].prev_kb_keys, 0, sizeof(s_companion_state[sidx].prev_kb_keys));
         strncpy(s_companion_state[sidx].current_name, name, sizeof(s_companion_state[sidx].current_name) - 1);
         s_companion_state[sidx].current_name[sizeof(s_companion_state[sidx].current_name) - 1] = '\0';
         s_companion_state[sidx].press_start_ms = now_ms;
