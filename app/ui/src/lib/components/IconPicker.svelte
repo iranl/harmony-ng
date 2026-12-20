@@ -16,10 +16,10 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
   import { t, type MessageKey } from '../i18n/index.svelte';
   import {
     buildCatalog,
+    countLabels,
     filterIcons,
     ICON_CATEGORIES,
     iconFileKey,
@@ -111,14 +111,7 @@
       revision,
     }),
   );
-  const labelCounts = $derived.by(() => {
-    const counts = new SvelteMap<string, number>();
-    for (const icon of catalog) {
-      const k = icon.label.toLowerCase();
-      counts.set(k, (counts.get(k) ?? 0) + 1);
-    }
-    return counts;
-  });
+  const labelCounts = $derived(countLabels(catalog));
 
   const own = $derived(
     choices.map<Entry>((choice) => ({
