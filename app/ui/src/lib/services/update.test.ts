@@ -216,7 +216,9 @@ describe('channels and development builds', () => {
   });
 
   it('builds a release page for a release number only', () => {
-    expect(releasePageUrl('4.1.0')).toBe('https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.1.0');
+    expect(releasePageUrl('4.1.0')).toBe(
+      'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.1.0',
+    );
     expect(releasePageUrl('4.1.0.3')).toBeNull();
     expect(releasePageUrl('4.1.0/../x')).toBeNull();
   });
