@@ -42,6 +42,17 @@ int sleep_timer_start(int minutes, cJSON **resp);
 int sleep_timer_start_for(int minutes, const char *activity, cJSON **resp);
 #define SLEEP_TIMER_ERR_OTHER_ACTIVITY "that activity is no longer running"
 
+/* A request as POST /api/sleep-timer takes it, also the WebSocket and MQTT command channel's
+ * sleep_timer action: "minutes" a whole number 0..240 or a string holding one, 0 cancels; an
+ * optional "activity", a string as for sleep_timer_start_for(). Returns 200 (*resp: the state;
+ * NULL when out of memory), 400 (minutes missing or not a whole number, or an "activity" that is
+ * not a string) or a code of sleep_timer_start_for(); *resp then holds
+ * {"error": "..."}. The caller frees *resp. */
+int sleep_timer_request(const cJSON *req, cJSON **resp);
+#define SLEEP_TIMER_ERR_MINUTES "minutes must be 1 to 240, or 0 to cancel"
+#define SLEEP_TIMER_ERR_RANGE "minutes must be 1 to 240"
+#define SLEEP_TIMER_ERR_ACTIVITY "activity must be a string"
+
 /* Cancels the timer. Returns 1 when one was running, 0 when none was. */
 int sleep_timer_cancel(void);
 

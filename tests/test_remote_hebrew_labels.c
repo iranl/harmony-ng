@@ -24,6 +24,7 @@ int __wrap_blit_png_file(int x,int y,int w,int h,const char *path){
 }
 int main(void){
     g_fb_size=FB_SIZE;g_fb_mem=calloc(1,FB_SIZE);assert(g_fb_mem);
+    g_physical_nav_enabled=true; /* directional marker only during key navigation */
     g_has_hub_config=true;g_rf_button_count=3;g_current_view=VIEW_DEVICES;g_selected_device_cmd=1;
     strcpy(g_active_activity_id,"1");
     const char *names[]={"Toggle Leds","מצב סרט סאונד","כפתור עם כיתוב ארוך מאוד לבדיקת תצוגה"};

@@ -11,7 +11,8 @@ Activity requests while a transition runs are queued, not refused (orchestrator)
   still starting, queued "-1"), none before, queued null again from the event of the queued stop on
 - the starting event says sending true, the last event of a transition says sending false (also in
   the snapshot), and a queued request that cannot start (deleted meanwhile) is dropped with an event
-The daemon runs with --dry-run; the start sequence of the test activity has a 1.5 s delay.
+The daemon runs with --dry-run; the test activity has a 4 s delay in its start and 1.5 s in its
+stop, so the requests "during the start" or "during the power off" have seconds of room.
 """
 
 import json
@@ -34,10 +35,11 @@ def config_dir():
         "id": "12", "name": "Slow", "type": "Custom", "order": 3,
         "startSequence": [
             {"type": "Command", "deviceId": "1", "command": "PowerOn"},
-            {"type": "Delay", "delay": 1500},
+            {"type": "Delay", "delay": 4000},
             {"type": "Command", "deviceId": "1", "command": "InputHdmi1"},
         ],
-        "stopSequence": [{"type": "Command", "deviceId": "1", "command": "PowerOff"}],
+        "stopSequence": [{"type": "Delay", "delay": 1500},
+                         {"type": "Command", "deviceId": "1", "command": "PowerOff"}],
     })
     json.dump(acts, open(os.path.join(d, "activities.json"), "w"))
     for name in ("devices.json", "settings.json", "remote_slot1_map.json"):
@@ -52,9 +54,9 @@ def state_of(hub):
     return body if isinstance(body, dict) else {}
 
 
-def wait_for(hub, pred, timeout=10.0):
-    end = time.time() + timeout
-    while time.time() < end:
+def wait_for(hub, pred, timeout=15.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
         s = state_of(hub)
         if pred(s):
             return s
@@ -138,8 +140,7 @@ def main():
             ws.send_json({"action": "power_off", "msgId": 7})
             m, _ = ws.wait_for("ack", 5)
             check(m is not None and m.get("ok") is True and m.get("state") == "stopping" and m.get("action") == "power_off",
-                  "power_off while 10 runs: stopping, ack names the action", str(m))
-            time.sleep(0.2)
+                  "power_off while 12 runs: stopping, ack names the action", str(m))
             ws.send_json({"action": "start_activity", "activity": "10", "msgId": 8})
             m, _ = ws.wait_for("ack", 5)
             check(m is not None and m.get("ok") is True and m.get("state") == "queued", "start_activity during the power off: ok, queued", str(m))
@@ -151,7 +152,7 @@ def main():
             ev = hub.ws()
             ev.recv_json(5)  # snapshot
             st, r = hub.http_post("/api/activity", {"activity": "12"})
-            m, seen = ev.wait_for("activity_state", 8, lambda m: m.get("stateName") == "running" and m.get("activity") == "12"
+            m, seen = ev.wait_for("activity_state", 15, lambda m: m.get("stateName") == "running" and m.get("activity") == "12"
                                   and m.get("sending") is False)
             states = [(x.get("stateName"), x.get("activity"), x.get("sending")) for x in seen if x.get("type") == "activity_state"]
             check(m is not None, "an event 'running, sending false' ends the start of 12", str(states))

@@ -35,6 +35,7 @@ describe('deviceForm', () => {
     const form = deviceForm(player);
 
     expect(form.pressMinRepeats).toBe(3);
+    expect(form.repeatPerHold).toBe(false);
     expect(form.btReconnectDelaySec).toBe(2);
     expect(form.btReconnectDurationSec).toBe(60);
     expect(form.btAutoReconnect).toBe(true);
@@ -114,6 +115,7 @@ describe('formChanges', () => {
         form.interKeyDelay = 150;
         form.holdInterKeyDelay = 0;
         form.pressMinRepeats = 0;
+        form.repeatPerHold = true;
         form.controlPort = 2;
         form.hideOnRemote = true;
       }),
@@ -122,6 +124,7 @@ describe('formChanges', () => {
       interKeyDelay: 150,
       holdInterKeyDelay: 0,
       pressMinRepeats: 0,
+      repeatPerHold: true,
       controlPort: 2,
       hideOnRemote: true,
     });
@@ -132,6 +135,7 @@ describe('formChanges', () => {
       edited(player, (form) => {
         form.controlPort = 2;
         form.pressMinRepeats = 5;
+        form.repeatPerHold = true;
       }),
     ).toEqual({});
     // A Home Assistant device takes none of its catalog fields (docs/API.md 3.2).

@@ -116,7 +116,8 @@ typedef enum {
     SETTINGS_VIEW_FACTORY_RESET,
     SETTINGS_VIEW_REBOOT,
     SETTINGS_VIEW_SUSPEND,
-    SETTINGS_VIEW_THEME_SCHEDULE
+    SETTINGS_VIEW_THEME_SCHEDULE,
+    SETTINGS_VIEW_THEME_PICKER
 } settings_subview_t;
 
 
@@ -128,12 +129,13 @@ typedef struct {
     char icon_path[128];
 } activity_item_t;
 
-#define MAX_ACTIVITIES 16
-#define MAX_RF_ACTIVITIES 16
+#define MAX_ACTIVITIES    RF_MAX_ACTIVITIES
+#define MAX_RF_ACTIVITIES RF_MAX_ACTIVITIES
 #define MAX_RF_DEVICES    RF_MAX_DEVICES
 #define MAX_RF_BUTTONS    RF_BUTTON_LIST_MAX   /* rf_proto.h: the most a push can carry */
 #define MAX_RF_STEPS      64
-#define MAX_ACT_TRIGGERS  16
+/* PwrOff, the Hub's start/stop and Help keys (RF_BUTTON_TRIGGERS_MAX, 15), then its Sleep Timer keys */
+#define MAX_ACT_TRIGGERS  (1 + 15 + RF_SLEEP_TRIGGERS_MAX)
 #define MAX_CONFIRM_KEYS  RF_CONFIRM_KEYS_MAX /* rf_proto.h: the Hub sends no more */
 
 typedef struct {
@@ -344,6 +346,8 @@ extern bool g_confirm_activity;
 extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user's choice */
 extern int g_activity_order;         /* ACTIVITY_ORDER_*: the web UI's order, or most used first */
 extern int g_font_size;              /* RF_FONT_NORMAL / _LARGE / _XLARGE */
+enum { ROW_SIZE_NORMAL, ROW_SIZE_LARGE, ROW_SIZE_XLARGE, ROW_SIZE_COUNT };
+extern int g_row_size;               /* ROW_SIZE_*: height added to list rows and screen buttons */
 extern bool g_numpad_enabled;        /* global RF remote number pad enable */
 extern bool g_key_ack_enabled;       /* Task 2.13: ACK + 1 retry on RF_MSG_BUTTON_PRESS */
 extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */

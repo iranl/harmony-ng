@@ -197,8 +197,10 @@ class SetupRemoteOptions(unittest.TestCase):
         key = ssh_dir / "harmony_owner_test"
         key.write_text("private\n")
         (ssh_dir / "harmony_owner_test.pub").write_text("ssh-ed25519 AAAAtest user@test\n")
-        kh = ssh_dir / "harmony_ng_known_hosts"
-        with mock.patch.dict(os.environ, {"HARMONY_KNOWN_HOSTS": str(kh)}), \
+        main_kh = ssh_dir / "harmony_ng_known_hosts"
+        # The remote's address has its own file next to the main one (tools/ssh_hostkeys.py)
+        kh = ssh_dir / "harmony_ng_known_hosts_remotes"
+        with mock.patch.dict(os.environ, {"HARMONY_KNOWN_HOSTS": str(main_kh)}), \
              mock.patch.object(self.mod.pathlib.Path, "home", lambda: home):
             self.mod.update_ssh_config(key, write=True)
         cfg_path = ssh_dir / "config"

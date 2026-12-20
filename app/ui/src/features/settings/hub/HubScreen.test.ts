@@ -94,12 +94,14 @@ describe('HubScreen', () => {
     await userEvent.clear(name);
     await userEvent.type(name, '  Living room  ');
     await userEvent.click(screen.getByRole('radio', { name: 'Amber' }));
+    await userEvent.click(screen.getByRole('switch', { name: /Blink on command/ }));
     expect(save()).toBeEnabled();
     await userEvent.click(save());
 
     expect(http.post).toHaveBeenCalledWith('/api/settings', {
       hub_name: 'Living room',
       led_mode: 'amber',
+      led_ack: true,
     });
     expect(stored.hub_name).toBe('Living room');
     await waitFor(() => expect(name).toHaveValue('Living room'));

@@ -65,7 +65,8 @@ const pad = (x: number, y: number, w: number, h: number, r = 12) =>
 
 /**
  * The touchscreen remotes (Elite, Ultimate), traced at 4x from a 160x515 front photo. Ha1..Ha4
- * run left to right, then top to bottom: lights left, plugs right.
+ * (KEY_PROG1..4) run top to bottom, then left to right: Ha1, Ha2 the lights on the left, Ha3, Ha4
+ * the plugs on the right, as the Companion sends them too.
  */
 export const TOUCH_REMOTE: RemoteDrawing = {
   view: [30, 0, 580, 1900],
@@ -225,8 +226,8 @@ export const TOUCH_REMOTE: RemoteDrawing = {
     { id: 'Blue', ...pad(450, 1618, 85, 44), colour: 'blue' },
     { id: 'Ha1', ...pad(97, 1690, 145, 52), glyph: 'bulb' },
     { id: 'RockerUp', ...pad(276, 1690, 80, 66, 10), text: '+', size: 30 },
-    { id: 'Ha2', ...pad(392, 1690, 143, 52), glyph: 'plug' },
-    { id: 'Ha3', ...pad(97, 1772, 145, 52), glyph: 'bulb' },
+    { id: 'Ha3', ...pad(392, 1690, 143, 52), glyph: 'plug' },
+    { id: 'Ha2', ...pad(97, 1772, 145, 52), glyph: 'bulb' },
     { id: 'RockerDown', ...pad(276, 1760, 80, 66, 10), text: '−', size: 30 },
     { id: 'Ha4', ...pad(392, 1772, 143, 52), glyph: 'plug' },
   ],
@@ -264,13 +265,13 @@ const homeRows = (y: number): KeyShape[] => [
     y,
     46,
     [{ glyph: 'bulb' }, { text: '+', size: 26 }, { glyph: 'plug' }],
-    ['Ha1', 'RockerUp', 'Ha2'],
+    ['Ha1', 'RockerUp', 'Ha3'],
   ),
   ...trio(
     y + 56,
     46,
     [{ glyph: 'bulb' }, { text: '−', size: 26 }, { glyph: 'plug' }],
-    ['Ha3', 'RockerDown', 'Ha4'],
+    ['Ha2', 'RockerDown', 'Ha4'],
   ),
 ];
 
@@ -564,8 +565,8 @@ const NAMES: Record<string, MessageKey> = {
   Yellow: 'remote_keys.yellow',
   Blue: 'remote_keys.blue',
   Ha1: 'remote_keys.light_1',
-  Ha2: 'remote_keys.plug_1',
-  Ha3: 'remote_keys.light_2',
+  Ha2: 'remote_keys.light_2',
+  Ha3: 'remote_keys.plug_1',
   Ha4: 'remote_keys.plug_2',
   RockerUp: 'remote_keys.dimmer_up',
   RockerDown: 'remote_keys.dimmer_down',

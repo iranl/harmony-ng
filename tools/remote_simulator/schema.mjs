@@ -66,8 +66,21 @@ const input = oneOf(
 const identifier = { type: 'string', maxLength: 40, minLength: 1 }
 const session = { session_id: identifier }
 const write = { ...session, expected_revision: integer() }
+export const themes = [
+  'dark',
+  'light',
+  'colourful',
+  'original',
+  'original-aurora',
+  'original-dusk',
+  'original-tide',
+  'aurora',
+  'dusk',
+  'tide',
+  'classic',
+]
 const options = object({
-  theme: choice('dark', 'colourful', 'light'),
+  theme: choice(...themes),
   font: choice('normal', 'large', 'xlarge'),
   layout: choice('list', 'grid', 'carousel'),
   language: choice('en', 'de', 'fr', 'nl', 'es', 'it', 'he'),
@@ -78,7 +91,7 @@ const options = object({
   icons: choice('normal', 'missing', 'corrupt'),
   content: choice('normal', 'mixed', 'empty_commands', 'partial'),
 })
-const fixture = choice('five'),
+const fixture = choice('five', 'theatre'),
   seed = integer(),
   clock_mode = choice('manual', 'realtime')
 export const faults = ['connected', 'lose_ack', 'fail_pan', 'battery', 'screen', 'docked', 'latency_ms']
@@ -167,7 +180,10 @@ const definitions = {
       'session_id',
     ]),
   ],
-  reset: ['Recreate this instance with fresh memory', object({ ...write, fixture, seed }, ['session_id'])],
+  reset: [
+    'Recreate this instance with fresh memory',
+    object({ ...write, build_id: identifier, fixture, seed, options }, ['session_id']),
+  ],
   close: ['Release inputs and dispose of a home', object(write, ['session_id'])],
 }
 export const tools = Object.entries(definitions).map(([op, [description, inputSchema]]) => ({

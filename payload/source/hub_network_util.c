@@ -1,4 +1,5 @@
 #include "hub_network_util.h"
+#include "platform.h"
 #include "http_util.h"
 #include "config_store.h"
 #include "wpa_conf.h"
@@ -233,7 +234,9 @@ void net_get_wifi_ssid(char *ssid_out, size_t ssid_len) {
         ssid_out[ssid_len - 1] = '\0';
         return;
     }
-    FILE *f = popen("/usr/sbin/wpa_cli -i ath0 status 2>/dev/null", "r");
+    char wifi_if[32], cmd[96];
+    snprintf(cmd, sizeof(cmd), "/usr/sbin/wpa_cli -i %s status 2>/dev/null", platform_wifi_iface(wifi_if, sizeof(wifi_if)));
+    FILE *f = popen(cmd, "r");
     if (f) {
         char line[128];
         while (fgets(line, sizeof(line), f)) {

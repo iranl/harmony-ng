@@ -23,12 +23,12 @@ import os
 import re
 import sys
 import tempfile
-import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
+from wait_helpers import LogFollower  # noqa: E402
 
 PORT = 9267
 BASE = "harmony/seqtest"
@@ -44,44 +44,6 @@ def check(cond, name, detail=""):
     else:
         failed += 1
         print("  FAIL %s %s" % (name, detail))
-
-
-class LogFollower(threading.Thread):
-    """Reads the daemon log as it grows and keeps (arrival time, line) pairs."""
-
-    def __init__(self, path):
-        threading.Thread.__init__(self, daemon=True)
-        self.path = path
-        self.lines = []
-        self.lock = threading.Lock()
-        self.stop_flag = False
-
-    def run(self):
-        pos, part = 0, b""
-        while not self.stop_flag:
-            try:
-                with open(self.path, "rb") as f:
-                    f.seek(pos)
-                    data = f.read()
-                    pos = f.tell()
-            except OSError:
-                data = b""
-            if data:
-                now = time.monotonic()
-                part += data
-                *full, part = part.split(b"\n")
-                with self.lock:
-                    for ln in full:
-                        self.lines.append((now, ln.decode("utf-8", "replace")))
-            time.sleep(0.01)
-
-    def mark(self):
-        with self.lock:
-            return len(self.lines)
-
-    def since(self, mark):
-        with self.lock:
-            return list(self.lines[mark:])
 
 
 def events(lines):

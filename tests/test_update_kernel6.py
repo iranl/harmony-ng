@@ -1146,7 +1146,7 @@ class RoomMeasurement(unittest.TestCase):
                 setup_fn(root)
             funcs = "".join(function_text(n) for n in (
                 "file_md5", "flash_bytes", "www_room_bytes", "install_room_kb", "room_need_kb",
-                "install_room_check", "drop_icons", "icons_dest", "pkg_dropbear", "link_kept"))
+                "install_room_check", "drop_icons", "icons_dest", "pkg_dropbear", "link_kept", "file_running"))
             funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
             script = funcs + """
 df() { echo header; echo 'flash 1000 935 65'; }
@@ -1307,7 +1307,7 @@ class InstallRoomKb(unittest.TestCase):
         text = SCRIPT.read_text()
         bins = re.search(r"^BUNDLE_BINS=.*$", text, re.M).group(0)
         funcs = "".join(function_text(n) for n in ("file_md5", "pkg_dropbear", "has_ed25519_user_key",
-                                                  "icons_dest", "www_room_bytes", "link_kept", "flash_bytes",
+                                                  "icons_dest", "www_room_bytes", "link_kept", "flash_bytes", "file_running",
                                                   "install_room_kb"))
         body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
         (r / "f.sh").write_text(body + '\ninstall_room_kb "$1" && echo "$_irk_kb"\n')

@@ -12,7 +12,7 @@ import {
   type IrProtocol,
 } from './command-codes';
 import { commandPlugin, devicePlugins, holdClassOf } from './devices';
-import { CONTROL_PORTS } from './settings/device-form';
+import { CONTROL_PORTS, IR_PORTS_ALL } from './settings/device-form';
 
 /**
  * The Hub's bounds (docs/API.md 3.5): the legacy editor stops at 10 but keeps a higher value, so
@@ -50,7 +50,7 @@ export function commandForm(command: DeviceCommand): CommandForm {
     protocol: irProtocol(code) ?? 'raw',
     code,
     repeats: Math.min(COMMAND_REPEATS.max, Number(command.repeats) || COMMAND_REPEATS.hubDefault),
-    port: (COMMAND_PORTS as readonly number[]).includes(port) ? port : 0,
+    port: Number.isInteger(port) && port >= 0 && port <= IR_PORTS_ALL ? port : 0,
     commandClass: holdClassOf(command),
   };
 }
@@ -182,11 +182,15 @@ export function commandFields(
 
 /**
  * How Test sends the code typed: as a tap of the saved command would, on the command's port,
- * else the device's (7 when it has none), with the device's press repeats (docs/API.md 5.1).
+ * else the device's (all outputs of the Hub when it has none; 0 stays 0), with the device's
+ * press repeats (docs/API.md 5.1).
  */
-export function testPress(device: Device, form: CommandForm): CodePress {
+export function testPress(device: Device, form: CommandForm, outputs = 3): CodePress {
+  const all = outputs >= 7 ? IR_PORTS_ALL : 7;
+  const port =
+    form.port > 0 ? form.port : device.controlPort === 0 ? 0 : Number(device.controlPort) || all;
   return {
-    port: form.port || Number(device.controlPort) || 7,
+    port,
     ...(typeof device.pressMinRepeats === 'number' && { repeats: device.pressMinRepeats }),
   };
 }

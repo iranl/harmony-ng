@@ -64,6 +64,36 @@ static int file_exists(const char *path) {
     return stat(path, &st) == 0;
 }
 
+static void text_fit(void) {
+    char line[64], next[64];
+    const font_aa_t *f = &g_font_main;
+    int w = fb_text_width_aa("AVR-X1800H", f);
+    assert(fb_split_text(line, next, sizeof(line), "Denon AVR-X1800H", f, w, false) == 2);
+    assert(!strcmp(line, "Denon") && !strcmp(next, "AVR-X1800H"));
+    assert(fb_split_text(line, next, sizeof(line), "Audio/Video", f, fb_text_width_aa("Audio/", f), false) == 2);
+    assert(!strcmp(line, "Audio/") && !strcmp(next, "Video"));
+    assert(fb_split_text(line, next, sizeof(line), "HDMI2", f, w, false) == 1);
+    assert(!strcmp(line, "HDMI2"));
+    /* A label ending in real dots is still a complete label. */
+    w = fb_text_width_aa("Joining...", f);
+    assert(fb_split_text(line, next, sizeof(line), "WiFi Joining...", f, w, false) == 2);
+    assert(!strcmp(next, "Joining..."));
+    const char *raw = "\xd7\x91\xd7\x91\xd7\x91\xd7\x91";
+    w = fb_text_width_aa("\xd7\x91\xd7\x91", f);
+    assert(fb_split_text(line, next, sizeof(line), raw, f, w, true) == 2);
+    assert(strlen(line) == 4 && !strcmp(next, raw + 4));
+    /* Small buffers, a missing UTF-8 continuation and a width below one glyph. */
+    for (size_t n = 1; n <= sizeof(line); n++) {
+        for (int i = 0; i < 80; i++) {
+            const char *text = i % 2 ? "Subtitles" : "TV / \xd7\x91\xd7";
+            fb_split_text(line, next, n, text, f, i, true);
+            assert(strlen(line) < n && strlen(next) < n);
+            assert(fb_text_width_aa(line, f) <= i && fb_text_width_aa(next, f) <= i);
+        }
+    }
+    puts("[+] Remote labels: intact models, punctuation, dots, RTL and small buffers");
+}
+
 int main(void) {
     printf("[*] Running Headless Remote UI Engine Mock Test...\n");
 
@@ -86,6 +116,17 @@ int main(void) {
     fb_fill_rect(0, 2, -1, 1, 0xffff);
     assert(g_backbuffer[2 * FB_WIDTH] == 0x1234);
     assert(g_backbuffer[2 * FB_WIDTH + 3] == 0);
+    fb_clip_reset();
+
+    text_fit();
+    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+    fb_clip_rows(31, 35);
+    fb_light(20, 32, 80, 40, 0xffff, 32);
+    fb_light(INT_MIN, INT_MAX, 640, 640, 0xffff, 32);
+    fb_light(0, 0, 0, INT_MAX, 0xffff, 32);
+    assert(g_backbuffer[32 * FB_WIDTH + 20] == 0xffff);
+    for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++)
+        if (i / FB_WIDTH < 31 || i / FB_WIDTH >= 35) assert(!g_backbuffer[i]);
     fb_clip_reset();
 
     /* Compare the optimized fill to a per-pixel coverage reference. */
@@ -156,6 +197,22 @@ int main(void) {
     header_layout_t hl;
     header_layout(&hl);
     assert(hl.nav_x < 0);
+    assert(hl.link_x >= HDR_GEAR_W && hl.link_x + hl.link_w < FB_WIDTH / 2);
+    tap(hl.link_x + 7, 12);
+    assert(g_link_panel_open && !g_menu_open);
+    tap(120, 160);
+    assert(!g_link_panel_open);
+    bool old_update = g_update_config_available;
+    g_update_config_available = true;
+    header_layout(&hl);
+    assert(hl.update_x >= hl.battery_x - 4);
+    tap(hl.update_x + 7, 8); /* clock */
+    assert(g_current_view == VIEW_ACTIVITIES);
+    tap(hl.update_x + 7, 26);
+    assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_UPDATE);
+    g_current_view = VIEW_ACTIVITIES;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    g_update_config_available = old_update;
     g_selected_activity = 0;
     handle_navigation_key(74, 1); /* rocker down */
     assert(g_selected_activity == 0);
@@ -401,11 +458,19 @@ int main(void) {
     g_rf_link_connected = false;
     link_quality(T, &lq);
     assert(lq.state == LINK_NO_HUB);
+    g_is_syncing_config = false; /* the device list chunk above started a sync */
+    header_layout(&hl);
+    assert(hl.badge_w > 0 && hl.badge_x + hl.badge_w < FB_WIDTH / 2);
+    tap(FB_WIDTH / 2, 26);
+    assert(!g_link_panel_open);
+    tap(hl.badge_x + hl.badge_w - 1, 26);
+    assert(g_link_panel_open);
+    tap(120, 160);
+    assert(!g_link_panel_open);
     printf("[+] Link quality: bars from the weaker measure, late replies ignored, silent Hub detected\n");
 
     /* 11. Help: listed in the menu only while an activity runs; follows the Hub's
        status frames, ignores repeats and frames after it closed */
-    g_is_syncing_config = false; /* the device list chunk above started a sync */
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
     g_current_view = VIEW_ACTIVITIES;
     ui_menu_open();
@@ -506,7 +571,7 @@ int main(void) {
     handle_hub_frame_remote(&rf);
     assert(!ui_sleep_active() && ui_sleep_timer_running());
     header_layout(&shl);
-    assert(shl.sleep_x > HDR_GEAR_W && shl.sleep_x < shl.link_x);
+    assert(shl.sleep_x >= shl.battery_x - 4 && shl.sleep_x > shl.link_x);
     SLEEP_ST(RF_SLEEP_OFF, 0, -1, 13);
     handle_hub_frame_remote(&rf);
     assert(!ui_sleep_timer_running());
@@ -765,16 +830,16 @@ int main(void) {
         assert(transition_between(home, screen_place()) == TRANSITION_NONE);
         g_link_panel_open = false;
 
-        /* A slide halfway: the old screen's right half, then the new screen's left half;
+        /* A slide halfway: the page underneath travels one third as far as the new page;
            the status bar is the new screen's */
         static uint16_t from[FB_WIDTH * FB_HEIGHT], to[FB_WIDTH * FB_HEIGHT], out[FB_WIDTH * FB_HEIGHT];
         for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) { from[i] = (uint16_t)(i % FB_WIDTH); to[i] = (uint16_t)(0x8000 | (i % FB_WIDTH)); }
         transition_compose(TRANSITION_PUSH, from, to, out, 128);
         assert(out[10 * FB_WIDTH + 5] == to[10 * FB_WIDTH + 5]);
-        assert(out[200 * FB_WIDTH + 0] == from[200 * FB_WIDTH + 120]);
+        assert(out[200 * FB_WIDTH + 0] == from[200 * FB_WIDTH + 40]);
         assert(out[200 * FB_WIDTH + 120] == to[200 * FB_WIDTH + 0]);
         transition_compose(TRANSITION_POP, from, to, out, 128);
-        assert(out[200 * FB_WIDTH + 0] == to[200 * FB_WIDTH + 120]);
+        assert(out[200 * FB_WIDTH + 0] == to[200 * FB_WIDTH + 40]);
         assert(out[200 * FB_WIDTH + 120] == from[200 * FB_WIDTH + 0]);
         for (int i = 0; i < FB_WIDTH * FB_HEIGHT; i++) { from[i] = 0x0000; to[i] = 0xFFFF; }
         transition_compose(TRANSITION_FADE, from, to, out, 256);
@@ -791,23 +856,48 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 9);
-        /* Clean Wake is row 7: off by default, one tap turns it on, one more off */
+        assert(get_settings_sub_count() == 6);
+        int old_size = g_font_size;
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        assert(g_font_size == (old_size + 1) % 3);
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        assert(g_font_size == old_size);
+        /* Row Height is row 5 of Activities: each tap makes list rows and screen buttons taller, then back */
+        g_settings_subview = SETTINGS_VIEW_ACTIVITIES;
+        assert(get_settings_sub_count() == 6);
+        {
+            int list_h = ui_list_row_h(), btn_h = ui_screen_btn_row_h();
+            assert(g_row_size == ROW_SIZE_NORMAL);
+            execute_settings_action(5);
+            assert(g_row_size == ROW_SIZE_LARGE && ui_list_row_h() == list_h + 8 && ui_screen_btn_row_h() == btn_h + 8);
+            execute_settings_action(5);
+            assert(g_row_size == ROW_SIZE_XLARGE && ui_list_row_h() == list_h + 16 && ui_screen_btn_row_h() == btn_h + 16);
+            assert(ui_list_page_size() >= 3);
+            execute_settings_action(5);
+            assert(g_row_size == ROW_SIZE_NORMAL && ui_list_row_h() == list_h);
+        }
+        /* Clean Wake now lives with the other wake controls. */
+        g_settings_subview = SETTINGS_VIEW_POWER;
         assert(!g_clean_wake);
-        execute_settings_action(7);
+        execute_settings_action(SETTINGS_POWER_CLEAN_WAKE);
         assert(g_clean_wake);
-        execute_settings_action(7);
+        execute_settings_action(SETTINGS_POWER_CLEAN_WAKE);
         assert(!g_clean_wake);
-        /* night start and end are two rows, one hour per tap, wrapping at midnight */
+        /* The theme schedule is the one editor for the shared night hours. */
+        g_settings_subview = SETTINGS_VIEW_DISPLAY;
+        execute_settings_action(SETTINGS_DISPLAY_THEME);
+        assert(g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE);
         g_night_start_hour = 23; g_night_end_hour = 8;
-        execute_settings_action(3);
+        execute_settings_action(SETTINGS_NIGHT_START);
         assert(g_night_start_hour == 0 && g_night_end_hour == 8);
-        execute_settings_action(4);
+        execute_settings_action(SETTINGS_NIGHT_END);
         assert(g_night_start_hour == 0 && g_night_end_hour == 9);
         g_night_end_hour = 23;
-        execute_settings_action(4);
+        execute_settings_action(SETTINGS_NIGHT_END);
         assert(g_night_end_hour == 0);
         g_night_start_hour = 21; g_night_end_hour = 8;
+        assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == SETTINGS_DISPLAY_THEME);
         assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_CATEGORIES && g_selected_category == 1);
         assert(ui_go_back() && g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1);
         g_current_view = VIEW_ACTIVITIES;
@@ -822,7 +912,15 @@ int main(void) {
         device_browser_activate(0);
         assert(g_browse_dev == 0 && g_browse_sel == 0 && browser_item_count() == 2 && browser_cmd(0) == &g_rf_dev_cmds[0]);
         assert(ui_go_back() && g_browse_dev == -1);
-        printf("[+] Back: one level up by swipe or key, no Back rows, device name as a heading\n");
+        device_browser_activate(0);
+        tap(21, UI_CONTENT_Y + 14);
+        assert(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1);
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = SETTINGS_VIEW_DISPLAY;
+        tap(90, UI_CONTENT_Y + 14);
+        assert(g_settings_subview == SETTINGS_VIEW_CATEGORIES && g_selected_category == 1);
+        open_device_browser();
+        printf("[+] Back: one level up by swipe, heading or key, no Back rows\n");
     }
 
     /* 15. Free-scrolling lists and device rows on the running activity's card */
@@ -837,6 +935,7 @@ int main(void) {
         list_geom_t g;
         assert(list_geometry(&g) && g.rows == 7 && g.count == MAX_RF_DEVICES && list_scroll_offset() == 0);
         int max = (MAX_RF_DEVICES - 7) * LIST_ROW_PITCH;
+        assert(g.row_pitch == LIST_ROW_PITCH && g.total_h - g.view_h == max);
 
         /* A slow drag moves the list with the finger and comes to rest with a row at the top */
         list_scroll_touch_down(120, 250, ms);
@@ -916,9 +1015,13 @@ int main(void) {
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
         g_current_view = VIEW_DEVICES;
         assert(get_active_dev_cmd_count() == 0);
-        int ry = FB_HEIGHT - 8 - 2 * 30;
+        int ry = FB_HEIGHT - 8 - 2 * 40;
         assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry - 1) == -1);
-        tap(120, ry + 30 + 5);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry) == 2);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 39) == 2);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 40) == 1);
+        assert(activity_card_device_at(&g_rf_activities[0], FB_HEIGHT, ry + 80) == -1);
+        tap(120, ry + 40 + 5);
         assert(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == 1);
         assert(ui_go_back() && g_current_view == VIEW_DEVICES && g_browse_dev == -1);
 
@@ -934,7 +1037,7 @@ int main(void) {
         g_home_layout = HOME_LAYOUT_CAROUSEL;
         snprintf(g_activities[0].id, sizeof(g_activities[0].id), "40001");
         g_selected_activity = 0;
-        int cry = UI_CONTENT_Y + HOME_PAGE_PITCH - 8 - 2 * 30;
+        int cry = UI_CONTENT_Y + HOME_PAGE_PITCH - 8 - 2 * 40;
         assert(home_card_device_at(cry + 5) == 2 && home_card_device_at(cry - 5) == -1);
         assert(home_activity_at(120, cry - 5) == 0);
         g_selected_activity = 1; /* not the running activity: its card has no device taps */
@@ -1201,6 +1304,26 @@ int main(void) {
         assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
         printf("[+] Activity-specific icons and fallbacks survive a theme reload\n");
 
+        /* Classic draws the stock Switch art for the console only, not for a device or an
+           activity named "... Switch ..." (#809), and the name is kept rather than read as the
+           keyword */
+        char console[128], other[128], kw[32];
+        assert(resolve_device_icon(0, NULL, "Switch", NULL, console, sizeof(console)));
+        assert(strstr(console, "switch.png") || strstr(console, "9D24EB35"));
+        assert(resolve_device_icon(0, NULL, "Nintendo Switch", NULL, other, sizeof(other)));
+        assert(strcmp(other, console) == 0);
+        assert(resolve_device_icon(0, NULL, "HDMI Switch", NULL, other, sizeof(other)));
+        assert(strcmp(other, console) != 0);
+        resolve_activity_icon(0, NULL, "Switch", console, sizeof(console));
+        assert(strstr(console, "switch.png") || strstr(console, "9D24EB35"));
+        resolve_activity_icon(0, NULL, "HDMI Switch", other, sizeof(other));
+        assert(strcmp(other, console) != 0);
+        map_icon_type_to_str(0, "HDMI Switch", kw, sizeof(kw));
+        assert(strcmp(kw, "HDMI Switch") == 0);
+        map_icon_type_to_str(0, "Nintendo Switch", kw, sizeof(kw));
+        assert(strcmp(kw, "switch") == 0);
+        printf("[+] Only the console gets the Switch art\n");
+
         FILE *bad_icon = fopen("/data/assets/custom/activity_broken.png", "wb");
         assert(bad_icon);
         fputs("not a PNG", bad_icon);
@@ -1331,8 +1454,31 @@ int main(void) {
         header_layout_t header;
         header_layout(&header);
         assert(header.link.state == LINK_NO_HUB);
-        assert(g_backbuffer[10 * FB_WIDTH + header.link_x + 1] == RGB_RED);
+        uint16_t lost_ink = (RGB_HEADER & 0x07e0) < 0x0400 ? fb_mix(RGB_RED, RGB_WHITE, 9) : RGB_RED;
+        bool saw_lost = false;
+        for (int y = 3; y < 16 && !saw_lost; y++) {
+            for (int x = header.link_x; x < header.link_x + header.link_w; x++) {
+                if (g_backbuffer[y * FB_WIDTH + x] == lost_ink) { saw_lost = true; break; }
+            }
+        }
+        assert(saw_lost);
+        link_reset();
         g_rf_link_connected = true;
+        uint64_t link_now = get_monotonic_ms();
+        for (int q = 0; q < 8; q++) {
+            link_note_query((uint8_t)q, link_now - 2000 - (uint64_t)q * 800);
+        }
+        render_header();
+        header_layout(&header);
+        assert(header.link.state == LINK_HUB_SILENT);
+        bool saw_silent = false;
+        for (int y = 3; y < 16 && !saw_silent; y++) {
+            for (int x = header.link_x; x < header.link_x + header.link_w; x++) {
+                if (g_backbuffer[y * FB_WIDTH + x] == RGB_YELLOW) { saw_silent = true; break; }
+            }
+        }
+        assert(saw_silent);
+        link_reset();
         bool physical = g_physical_nav_enabled;
         g_physical_nav_enabled = true;
         render_activities_screen();
@@ -1595,6 +1741,25 @@ int main(void) {
     load_settings_conf(); /* The row itself must have saved the explicit zero. */
     assert(!g_home_key_activities);
     printf("[+] Home destination preference, both input paths, disabled keys and persistence passed\n");
+
+    /* Cancelling does not touch RF state. Two taps or two OK presses
+     * at the original position must never accept a destructive prompt. */
+    g_current_view = VIEW_PAIRING;
+    g_screen_on = g_touch_enabled = true;
+    g_pairing_state = 2;
+    g_unpair_confirm_active = false;
+    g_selected_pair_opt = 0;
+    int cy = pair_opt_y(0) + PAIR_ACTION_H / 2;
+    tap(120, cy);
+    assert(g_unpair_confirm_active && g_selected_pair_opt == 1);
+    assert(pair_opt_y(0) + PAIR_ACTION_H <= cy && pair_opt_y(1) + PAIR_ACTION_H / 2 == cy);
+    tap(120, cy);
+    assert(!g_unpair_confirm_active && g_selected_pair_opt == 0 && g_pairing_state == 2);
+    handle_navigation_key(148, 1);
+    assert(g_unpair_confirm_active && g_selected_pair_opt == 1);
+    handle_navigation_key(148, 1);
+    assert(!g_unpair_confirm_active && g_selected_pair_opt == 0 && g_pairing_state == 2);
+    puts("[+] Unpair defaults to Cancel on touch and hardware OK");
 
     free(g_fb_mem);
     printf("\n[+] ALL HEADLESS REMOTE UI CHECKS PASSED!\n");
