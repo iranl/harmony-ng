@@ -1818,6 +1818,7 @@ typedef struct {
     char tr[16];
     char plug[64];
     char value[RF_VALUE_MAX]; /* a screen button's fixed value (RF_EV_DEVICE_CMD), "" for none */
+    char action[12]; /* RF_EV_DEVICE_CMD action: "tap", "press", "hold", "release" */
     int btn_idx;
     int is_fav;
     uint64_t ts_ms; /* when the key or the screen button came in (RF_EV_BUTTON, RF_EV_DEVICE_CMD) */
@@ -1932,15 +1933,29 @@ void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const ch
     enqueue_remote_device_cmd_slot(1, dev_id, cmd, cmd_id, tr, plug, NULL);
 }
 
-void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
-                                    const char *tr, const char *plug, const char *value) {
+void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
+                                      const char *tr, const char *plug, const char *value, const char *action) {
     if (!dev_id || !cmd) return;
+    const char *act = (action && action[0]) ? action : "tap";
     pthread_mutex_lock(&g_rf_q_mutex);
+    if (strcmp(act, "release") == 0) {
+        int i = g_rf_q_tail;
+        while (i != g_rf_q_head) {
+            if (g_rf_queue[i].kind == RF_EV_DEVICE_CMD && g_rf_queue[i].slot == slot &&
+                strcmp(g_rf_queue[i].action, "hold") == 0 &&
+                strcmp(g_rf_queue[i].param1, dev_id) == 0 &&
+                strcmp(g_rf_queue[i].param2, cmd) == 0) {
+                g_rf_queue[i].kind = RF_EV_NONE;
+            }
+            i = (i + 1) % RF_QUEUE_SIZE;
+        }
+    }
     int next = (g_rf_q_head + 1) % RF_QUEUE_SIZE;
     if (next != g_rf_q_tail) {
         g_rf_queue[g_rf_q_head].kind = RF_EV_DEVICE_CMD;
         g_rf_queue[g_rf_q_head].slot = slot;
         snprintf(g_rf_queue[g_rf_q_head].value, sizeof(g_rf_queue[0].value), "%s", value ? value : "");
+        snprintf(g_rf_queue[g_rf_q_head].action, sizeof(g_rf_queue[0].action), "%s", act);
         strncpy(g_rf_queue[g_rf_q_head].param1, dev_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
         strncpy(g_rf_queue[g_rf_q_head].param2, cmd, sizeof(g_rf_queue[0].param2) - 1);
@@ -1957,6 +1972,11 @@ void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char
         printf("[-] Warning: RF dispatch queue overflow on dev_cmd!\n");
     }
     pthread_mutex_unlock(&g_rf_q_mutex);
+}
+
+void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
+                                    const char *tr, const char *plug, const char *value) {
+    enqueue_remote_device_cmd_action(slot, dev_id, cmd, cmd_id, tr, plug, value, "tap");
 }
 
 void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const char *cmd_id) {
@@ -2254,7 +2274,8 @@ void *dispatch_worker(void *arg) {
              * (one tap on the key channel, with the time it came in), so hub_daemon drops it when
              * it is late instead of sending it late. Without a key channel, the same as a live
              * POST /api/ir-send. */
-            if (send_key_event(ev.slot, ev.param2, "tap", ev.param1, ev.param2, ev.param3,
+            const char *dev_act = ev.action[0] ? ev.action : "tap";
+            if (send_key_event(ev.slot, ev.param2, dev_act, ev.param1, ev.param2, ev.param3,
                                ev.tr, ev.plug, ev.value, ev.ts_ms) == 0) continue;
             char body[896], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
             snprintf(body, sizeof(body),

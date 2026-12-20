@@ -181,6 +181,12 @@
 #define RF_CMD_FLAG_PRESS          0x04
 #define RF_CMD_FLAG_HOLD           0x08
 #define RF_CMD_FLAG_RELEASE        0x10
+
+/* RF_MSG_DEVICE_CMD_INDEX f->flags action bits (0 = single tap, backward compatible with older
+ * remotes/Hubs). Avoids 0x01 (RF_FLAG_ACK_REQ), 0x02 (RF_FLAG_IS_ACK), 0x04 (RF_FLAG_STREAM). */
+#define RF_DEV_CMD_FLAG_PRESS      0x08
+#define RF_DEV_CMD_FLAG_HOLD       0x10
+#define RF_DEV_CMD_FLAG_RELEASE    0x20
 #define RF_SLEEP_QUERY             0xFFFF
 #define RF_SLEEP_OFF               0x00  /* no timer runs */
 #define RF_SLEEP_ON                0x01  /* a timer runs: [1..2] minutes left */

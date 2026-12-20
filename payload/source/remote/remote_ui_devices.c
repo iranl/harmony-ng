@@ -145,11 +145,17 @@ bool execute_confirmable_btn(uint8_t ctype, int filtered_idx) {
     return true;
 }
 
+const rf_dev_cmd_t *browser_cmd(int n);
+static void device_browser_send_cmd(int n, uint8_t dev_flags);
+
 static struct {
     bool pending;
     bool hold_sent;
+    bool is_browser;
     uint8_t ctype;
     uint8_t btn_idx;
+    int ui_idx;
+    unsigned pulse;
     char label[RF_BUTTON_LABEL_SIZE];
     int down_x;
     int down_y;
@@ -157,11 +163,55 @@ static struct {
     uint64_t last_repeat_ms;
 } s_touch_btn;
 
+void ui_draw_hold_dots(int right_x, int cy, unsigned pulse) {
+    int active = (int)(pulse % 3);
+    for (int i = 0; i < 3; i++) {
+        int dx = right_x - (2 - i) * 8;
+        if (i == active) {
+            fb_fill_rect(dx - 2, cy - 2, 4, 4, RGB_TEAL);
+        } else {
+            fb_fill_rect(dx - 1, cy - 1, 3, 3, fb_mix(RGB_BG, RGB_TEAL, 45));
+        }
+    }
+}
+
+void ui_draw_hold_feedback(int x, int y, int w, int h, unsigned pulse) {
+    fb_draw_rect(x, y, w, h, RGB_TEAL);
+    if (w > 4 && h > 4) fb_draw_rect(x + 1, y + 1, w - 2, h - 2, RGB_TEAL);
+    fb_fill_rect(x, y, 3, h, RGB_TEAL);
+    if (w >= 48) {
+        int dy = (w >= 120) ? (y + h / 2) : (y + 8);
+        ui_draw_hold_dots(x + w - 8, dy, pulse);
+    }
+}
+
 void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
     s_touch_btn.pending = false;
     s_touch_btn.hold_sent = false;
+    s_touch_btn.is_browser = false;
+    s_touch_btn.ui_idx = -1;
+    s_touch_btn.pulse = 0;
     if (g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open ||
         g_key_hint_pending || g_charging_page_until_ms || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
+    if (g_current_view == VIEW_DEVICE_BROWSER) {
+        if (g_browse_dev < 0) return;
+        int idx = list_item_at(x, y);
+        if (idx < 0) return;
+        const rf_dev_cmd_t *c = browser_cmd(idx);
+        if (!c) return;
+        s_touch_btn.pending = true;
+        s_touch_btn.hold_sent = false;
+        s_touch_btn.is_browser = true;
+        s_touch_btn.ui_idx = idx;
+        s_touch_btn.btn_idx = (uint8_t)idx;
+        s_touch_btn.pulse = 0;
+        rf_label_copy(s_touch_btn.label, sizeof(s_touch_btn.label), c->name);
+        s_touch_btn.down_x = x;
+        s_touch_btn.down_y = y;
+        s_touch_btn.down_ms = now_ms;
+        s_touch_btn.last_repeat_ms = now_ms;
+        return;
+    }
     if (g_current_view != VIEW_DEVICES && g_current_view != VIEW_FAVORITES) return;
     int idx = list_item_at(x, y);
     if (idx < 0) return;
@@ -173,8 +223,11 @@ void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
     if (atype != 1 || confirm) return;
     s_touch_btn.pending = true;
     s_touch_btn.hold_sent = false;
+    s_touch_btn.is_browser = false;
     s_touch_btn.ctype = ctype;
+    s_touch_btn.ui_idx = idx;
     s_touch_btn.btn_idx = btn_idx;
+    s_touch_btn.pulse = 0;
     rf_label_copy(s_touch_btn.label, sizeof(s_touch_btn.label), label);
     s_touch_btn.down_x = x;
     s_touch_btn.down_y = y;
@@ -184,6 +237,15 @@ void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
 
 bool screen_btn_held(void) {
     return s_touch_btn.pending && s_touch_btn.hold_sent;
+}
+
+bool screen_btn_is_held(uint8_t ctype, int idx, bool is_browser, unsigned *pulse_out) {
+    if (!s_touch_btn.pending || !s_touch_btn.hold_sent) return false;
+    if (s_touch_btn.is_browser != is_browser) return false;
+    if (!is_browser && s_touch_btn.ctype != ctype) return false;
+    if (s_touch_btn.ui_idx != idx) return false;
+    if (pulse_out) *pulse_out = s_touch_btn.pulse;
+    return true;
 }
 
 void screen_btn_touch_move(int x, int y) {
@@ -200,25 +262,46 @@ void screen_btn_touch_tick(uint64_t now_ms) {
         if (now_ms >= s_touch_btn.down_ms + 150) {
             s_touch_btn.hold_sent = true;
             s_touch_btn.last_repeat_ms = now_ms;
+            s_touch_btn.pulse = 0;
             remote_haptic_tap();
-            rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
-                                         s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_PRESS);
+            if (s_touch_btn.is_browser) {
+                device_browser_send_cmd(s_touch_btn.ui_idx, RF_DEV_CMD_FLAG_PRESS);
+            } else {
+                rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                             s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_PRESS);
+            }
+            g_screen_dirty = true;
         }
     } else if (now_ms >= s_touch_btn.last_repeat_ms + KEY_HOLD_INTERVAL_MS) {
         s_touch_btn.last_repeat_ms = now_ms;
-        rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
-                                     s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_HOLD);
+        s_touch_btn.pulse++;
+        if (s_touch_btn.is_browser) {
+            device_browser_send_cmd(s_touch_btn.ui_idx, RF_DEV_CMD_FLAG_HOLD);
+        } else {
+            rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                         s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_HOLD);
+        }
+        g_screen_dirty = true;
     }
 }
 
 bool screen_btn_touch_up(void) {
     if (!s_touch_btn.pending) return false;
     bool was_held = s_touch_btn.hold_sent;
+    bool was_browser = s_touch_btn.is_browser;
+    int ui_idx = s_touch_btn.ui_idx;
     s_touch_btn.pending = false;
     s_touch_btn.hold_sent = false;
+    s_touch_btn.is_browser = false;
+    s_touch_btn.ui_idx = -1;
     if (was_held) {
-        rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
-                                     s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_RELEASE);
+        if (was_browser) {
+            device_browser_send_cmd(ui_idx, RF_DEV_CMD_FLAG_RELEASE);
+        } else {
+            rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                         s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_RELEASE);
+        }
+        g_screen_dirty = true;
         return true;
     }
     return false;
@@ -270,8 +353,14 @@ void render_devices_screen(void) {
                             icon_key, sizeof(icon_key), &icon_id, &w_enum, &icon_only, &confirm);
         (void)bidx; (void)atype; (void)confirm;
 
-        if (confirming) ui_confirm_key(x, y, w, h);
-        else ui_cell(x, y, w, h, is_sel, ui_pressed(x, y, w, h));
+        unsigned hold_pulse = 0;
+        bool is_held = !confirming && screen_btn_is_held(RF_CTYPE_SCREEN_BTN, idx, false, &hold_pulse);
+        if (confirming) {
+            ui_confirm_key(x, y, w, h);
+        } else {
+            ui_cell(x, y, w, h, is_sel || is_held, is_held || ui_pressed(x, y, w, h));
+            if (is_held) ui_draw_hold_feedback(x, y, w, h, hold_pulse);
+        }
 
         char btn_icon_path[128] = {0};
         bool has_btn_icon = resolve_button_icon_id(icon_id, btn_icon_path, sizeof(btn_icon_path)) ||
@@ -454,6 +543,21 @@ void device_browser_move(int delta) {
     if (n > 0) g_browse_sel = ((g_browse_sel + delta) % n + n) % n;
 }
 
+static void device_browser_send_cmd(int n, uint8_t dev_flags) {
+    if (g_browse_dev < 0 || g_browse_dev >= g_rf_device_count) return;
+    const rf_dev_cmd_t *c = browser_cmd(n);
+    if (!c || g_rf_fd < 0) return;
+    uint8_t payload[25] = {0};
+    memcpy(payload, g_rf_devices[g_browse_dev].id, strnlen(g_rf_devices[g_browse_dev].id, 4));
+    payload[4] = c->cmd_idx;
+    memcpy(&payload[5], c->name, strnlen(c->name, 20));
+    rf_frame_t f;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_INDEX, ++g_tx_seq, dev_flags, payload, sizeof(payload));
+    rf_send_frame(&f);
+    printf("[*] RF TX DEVICE_CMD_INDEX: dev=%s idx=%d flags=0x%02X cmd=%s\n",
+           g_rf_devices[g_browse_dev].id, c->cmd_idx, dev_flags, c->name);
+}
+
 /* Open a device from the list, or send the chosen command to the Hub */
 void device_browser_activate(int n) {
     if (n < 0 || n >= browser_item_count()) return;
@@ -464,16 +568,7 @@ void device_browser_activate(int n) {
         g_browse_sel = 0;
         return;
     }
-    const rf_dev_cmd_t *c = browser_cmd(n);
-    if (!c || g_rf_fd < 0) return;
-    uint8_t payload[25] = {0};
-    memcpy(payload, g_rf_devices[g_browse_dev].id, strnlen(g_rf_devices[g_browse_dev].id, 4));
-    payload[4] = c->cmd_idx;
-    memcpy(&payload[5], c->name, strnlen(c->name, 20));
-    rf_frame_t f;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_INDEX, ++g_tx_seq, 0, payload, sizeof(payload));
-    rf_send_frame(&f);
-    printf("[*] RF TX DEVICE_CMD_INDEX: dev=%s idx=%d cmd=%s\n", g_rf_devices[g_browse_dev].id, c->cmd_idx, c->name);
+    device_browser_send_cmd(n, 0);
 }
 
 /* Both opening the browser and swiping towards it use this geometry.
@@ -532,7 +627,9 @@ void render_device_browser_view(void) {
         int y = g.y + idx * pitch - scroll;
         if (y >= g.y + g.view_h) break;
         bool is_sel = ui_key_focus() && idx == g_browse_sel;
-        bool pressed = ui_pressed(BROWSER_X, y, width, card_h);
+        unsigned hold_pulse = 0;
+        bool is_held = screen_btn_is_held(0, idx, true, &hold_pulse);
+        bool pressed = is_held || ui_pressed(BROWSER_X, y, width, card_h);
         const rf_dev_cmd_t *c = browser_cmd(idx);
         char command_label[23] = {0};
         char label[RF_NAME_SIZE + 16] = {0};
@@ -541,7 +638,8 @@ void render_device_browser_view(void) {
             browser_label(command_label, label, sizeof(label));
         }
         char dev_icon_path[128] = {0};
-        ui_cell(BROWSER_X, y, width, card_h, is_sel, pressed);
+        ui_cell(BROWSER_X, y, width, card_h, is_sel || is_held, pressed);
+        if (is_held) ui_draw_hold_feedback(BROWSER_X, y, width, card_h, hold_pulse);
         /* An icon must never displace a command name. */
         int icon_size = 20;
         int tw = fb_text_width_aa(label, &g_font_main);

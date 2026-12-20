@@ -182,6 +182,11 @@ void screen_btn_touch_move(int x, int y);
 bool screen_btn_held(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
+/* Returns true if the given button/row is currently held down, writing the repeat pulse count. */
+bool screen_btn_is_held(uint8_t ctype, int idx, bool is_browser, unsigned *pulse_out);
+/* Draws a crisp held-state border and pulsing repeat dots inside a button/row rectangle. */
+void ui_draw_hold_feedback(int x, int y, int w, int h, unsigned pulse);
+void ui_draw_hold_dots(int right_x, int cy, unsigned pulse);
 void render_favorites_screen(void);
 bool favorites_open(void);
 bool favorites_is_for(const char *act_id);

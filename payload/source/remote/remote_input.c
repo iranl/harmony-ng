@@ -19,8 +19,29 @@
 #include <linux/input.h>
 
 uint16_t g_held_rf_code = 0;
+static uint64_t s_held_rf_since_ms = 0;
+static unsigned s_held_rf_ticks = 0;
 pthread_mutex_t g_repeat_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t g_repeat_cond = PTHREAD_COND_INITIALIZER;
+
+bool remote_held_key_info(uint16_t *code_out, uint64_t *held_ms_out, unsigned *ticks_out) {
+    uint16_t code;
+    uint64_t since;
+    unsigned ticks;
+    pthread_mutex_lock(&g_repeat_mutex);
+    code = g_held_rf_code;
+    since = s_held_rf_since_ms;
+    ticks = s_held_rf_ticks;
+    pthread_mutex_unlock(&g_repeat_mutex);
+    if (code == 0) return false;
+    if (code_out) *code_out = code;
+    if (held_ms_out) {
+        uint64_t now = get_monotonic_ms();
+        *held_ms_out = (since && now >= since) ? (now - since) : 0;
+    }
+    if (ticks_out) *ticks_out = ticks;
+    return true;
+}
 
 uint16_t linux_to_harmony_rf_key(int code) {
     switch (code) {
@@ -83,10 +104,15 @@ bool remote_release_held_rf_key(int code) {
     pthread_mutex_lock(&g_repeat_mutex);
     if (g_held_rf_code == rf_code) {
         g_held_rf_code = 0; /* stops the hold repeats */
+        s_held_rf_since_ms = 0;
+        s_held_rf_ticks = 0;
         held = true;
     }
     pthread_mutex_unlock(&g_repeat_mutex);
-    if (held) rf_send_button_event(rf_code, 0);
+    if (held) {
+        rf_send_button_event(rf_code, 0);
+        g_screen_dirty = true;
+    }
     return held;
 }
 
@@ -166,6 +192,8 @@ bool remote_key_down(uint16_t rf_code) {
     rf_send_button_event(rf_code, 1);
     pthread_mutex_lock(&g_repeat_mutex);
     g_held_rf_code = rf_code;
+    s_held_rf_since_ms = get_monotonic_ms();
+    s_held_rf_ticks = 0;
     pthread_cond_signal(&g_repeat_cond);
     pthread_mutex_unlock(&g_repeat_mutex);
     return true;
@@ -177,9 +205,14 @@ void remote_key_up(uint16_t rf_code) {
         return;
     }
     pthread_mutex_lock(&g_repeat_mutex);
-    if (g_held_rf_code == rf_code) g_held_rf_code = 0;
+    if (g_held_rf_code == rf_code) {
+        g_held_rf_code = 0;
+        s_held_rf_since_ms = 0;
+        s_held_rf_ticks = 0;
+    }
     pthread_mutex_unlock(&g_repeat_mutex);
     rf_send_button_event(rf_code, 0);
+    g_screen_dirty = true;
 }
 
 void remote_key_tap(uint16_t rf_code) {
@@ -274,6 +307,10 @@ void *key_repeat_thread(void *arg) {
                 }
                 break;
             }
+            pthread_mutex_lock(&g_repeat_mutex);
+            if (g_held_rf_code == key) s_held_rf_ticks++;
+            pthread_mutex_unlock(&g_repeat_mutex);
+            g_screen_dirty = true;
             rf_send_button_event(key, 2);
             usleep(KEY_HOLD_INTERVAL_MS * 1000);
         }

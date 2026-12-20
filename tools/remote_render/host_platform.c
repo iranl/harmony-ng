@@ -23,6 +23,10 @@ void trigger_manual_suspend_to_ram(void) {}
 void remote_hardware_cleanup(void) {}
 void init_gyro_interrupt(void) {}
 void remote_haptic_tap(void) {}
+bool remote_held_key_info(uint16_t *code_out, uint64_t *held_ms_out, unsigned *ticks_out) {
+    (void)code_out; (void)held_ms_out; (void)ticks_out;
+    return false;
+}
 
 int build_combined_activity_sequence(const char *from_id, const char *to_id, rf_act_step_t *out_steps,
                                      int max_steps, uint32_t *out_total_ms) {
