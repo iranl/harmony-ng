@@ -587,6 +587,13 @@ static int mqtt_count(const char *device_id, const char *dev_name, const char *c
     return 0;
 }
 
+static int s_macro_runs;
+static int macro_count(const char *device_id, const cJSON *macro_cmd) {
+    (void)device_id; (void)macro_cmd;
+    s_macro_runs++;
+    return 0;
+}
+
 /* Runs a sequence of one step that holds its command for hold_ms */
 static void run_held_step(const char *dev, const char *step_id, int hold_ms) {
     char json[200];
@@ -632,14 +639,22 @@ static void test_timed_hold_and_classes(int plug) {
         cJSON_Delete(j);
     }
 
-    /* no key down: one request, one pulse */
+    /* no key down: one request, one pulse, one run */
     run_held_step("combo", "m_http", 700);
     assert(s_ev_count == 1);
     hw_set_mqtt_button_handler(mqtt_count);
     run_held_step("nohost", "n_mqtt", 700);
     assert(s_mqtt_pulses == 1);
     hw_set_mqtt_button_handler(NULL);
-    printf("[+] test_timed_hold_and_classes: held on infrared and plugins, sent once on HTTP and MQTT.\n");
+    /* a macro cannot be a macro's step: held as an activity step holds it */
+    hw_hold_t h = { 0 };
+    hw_set_macro_handler(macro_count);
+    assert(hw_hold_press(&h, "combo", 0, "MovieMacro", 700, 0) == 0);
+    assert(hw_hold_tick(&h, h.next_beat_ms) == 1);
+    hw_hold_release(&h);
+    hw_set_macro_handler(hw_macro_start);
+    assert(s_macro_runs == 1);
+    printf("[+] test_timed_hold_and_classes: held on infrared and plugins, sent once on HTTP, MQTT and macros.\n");
 }
 
 static void test_macro_stop_on_error(void) {

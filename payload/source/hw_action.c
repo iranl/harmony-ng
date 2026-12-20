@@ -1559,12 +1559,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
 
     /* Enforce command class (docs/INPUT_MODEL.md): fire_once commands execute once on press (as TAP)
      * and ignore repeats and releases across all inputs and transports. The class is for a key kept
-     * pressed: a timed hold (g_timed_hold) goes out as a hold wherever a key can be down. Not an
-     * MQTT pulse, which each beat would send again, nor a Home Assistant command; the other
-     * one-shot transports send once per press below. */
+     * pressed: a timed hold (g_timed_hold) goes out as a hold wherever a key can be down. Not where
+     * each beat would send the command again (a macro, an HTTP or TCP request, an MQTT pulse), nor
+     * for a Home Assistant command: there the class still decides. */
     int to_mqtt = is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0;
-    int is_pulse = to_mqtt && !is_bt && !is_plugin && !ir_alt_code;
-    int timed_hold = g_timed_hold && !is_ha && !is_pulse;
+    int no_key = is_ha || is_macro_cmd ||
+                 (!is_plugin && !ir_alt_code && (net_kind || (to_mqtt && !is_bt)));
+    int timed_hold = g_timed_hold && !no_key;
     if (target_cmd && !timed_hold && !hw_command_is_repeatable(target_dev, target_cmd)) {
         if (action == HW_BTN_ACTION_REPEAT) return 0;
         if (action == HW_BTN_ACTION_RELEASE) {

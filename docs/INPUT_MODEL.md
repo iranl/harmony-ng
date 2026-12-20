@@ -100,7 +100,7 @@ of `PowerToggle` in a sequence puts an Apple TV to sleep, while the same key hel
 fires once. The exceptions:
 - A command that cannot be held (HTTP, TCP, an MQTT pulse, a `BLE_ADV:` broadcast, a macro, a
   Bluetooth script, `Connect` / `Disconnect`) is sent once, on the press. An explicit `"repeatable"`
-  on an MQTT pulse keeps sending one per beat.
+  on an HTTP or TCP command, an MQTT pulse or a macro sends it again on every beat (300 ms).
 - A Home Assistant command follows its own class (above); with an explicit `"fire_once"` it is sent
   once.
 - `"action": "hold"` on `<base>/send_command` without a hold time: nobody asked for its 0.5 s, so the
