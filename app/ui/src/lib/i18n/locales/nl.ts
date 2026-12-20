@@ -3004,6 +3004,10 @@ const nl: Catalog = {
     key_vod: 'VOD',
     key_series: 'Tv-series',
     key_pvr: 'PVR',
+    model: 'Indeling afstandsbediening',
+    plain: 'Zonder afbeelding',
+    colours: 'Kleuren',
+    apps: 'Apps',
     other_keys: 'Andere toetsen',
     other_keys_hint:
       'Toetsen van andere afstandsbedieningen, zoals de BuzzTV BT-350 en de Homatics BIG.',

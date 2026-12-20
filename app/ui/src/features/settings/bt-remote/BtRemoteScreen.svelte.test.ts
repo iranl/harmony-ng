@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { appStorage } from '../../../lib/services/storage';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import type {
@@ -76,8 +77,8 @@ function setup(start: Partial<Hub> = {}, fail?: string, failPost?: string) {
     session: { status: 'signed-in' as const },
   };
   const router = createRouter();
-  render(BtRemoteScreen, { props, context: routerContext(router) });
-  return { hub, events, http, router, snackbar };
+  const { unmount } = render(BtRemoteScreen, { props, context: routerContext(router) });
+  return { hub, events, http, router, snackbar, unmount };
 }
 
 let seq = 0;
@@ -450,6 +451,82 @@ describe('BtRemoteScreen', () => {
       activities: { '1001': { Guide: toggle(), Red: toggle('tv') } },
       layers: { '1001': { DirectionUp: press('Up') }, tv: { Menu: press('Menu') } },
     };
+
+    it.each(['buzz', 'plain', 'grouped'])(
+      'maps clicks and live presses in %s and keeps drafts across looks',
+      async (layout) => {
+        vi.stubEnv('VITE_BT_PREVIEW', '1');
+        const root = document.documentElement;
+        const preference = 'bt-remote-layout';
+        onTestFinished(() => {
+          delete root.dataset.mtLook;
+          appStorage().remove(preference);
+          vi.unstubAllEnvs();
+        });
+        const { events, hub, unmount } = setup();
+        await openLayers();
+        const model = () => screen.getByLabelText('Remote layout');
+        await userEvent.selectOptions(model(), layout === 'plain' ? 'plain' : 'buzz');
+        if (layout === 'grouped') root.dataset.mtLook = 'B';
+        const group =
+          layout === 'grouped' ? 'Navigation' : layout === 'plain' ? 'No picture' : 'BuzzTV BT-350';
+        const remote = within(await screen.findByRole('group', { name: group }));
+        expect(remote.getByRole('button', { name: /^Up:/ })).toBeInTheDocument();
+        if (layout === 'buzz') {
+          for (const colour of ['Red', 'Green', 'Yellow', 'Blue']) {
+            expect(remote.getByText(colour)).toBeVisible();
+          }
+        }
+        const keys = [
+          ['up', 'Up'],
+          ['faves', 'Favourites'],
+          ['profile', 'Profile'],
+        ] as const;
+        for (const [id, name] of keys) {
+          await userEvent.click(screen.getByRole('button', { name: name + ': not mapped' }));
+          const sheet = sheetOf(name);
+          await userEvent.selectOptions(sheet.getByLabelText('Action'), 'activity_stop');
+          await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+          expect(document.querySelector(`[data-key="${id}"]`)).toHaveAccessibleName(
+            name + ': Turn off',
+          );
+        }
+        await userEvent.selectOptions(layerList(), 'Activity layer');
+        for (const [id, name] of keys) {
+          events.lastButton = btPress(id);
+          await waitFor(() =>
+            expect(document.querySelector(`[data-key="${id}"]`)).toHaveClass('pressed'),
+          );
+          const sheet = sheetOf(name);
+          await userEvent.selectOptions(sheet.getByLabelText('Action'), 'device_cmd');
+          await userEvent.selectOptions(sheet.getByLabelText('Device'), '2002');
+          await userEvent.selectOptions(sheet.getByLabelText('Command'), 'PowerToggle');
+          await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+        }
+        root.dataset.mtLook = layout === 'grouped' ? 'A' : 'B';
+        await screen.findByRole('group', {
+          name: layout === 'grouped' ? 'BuzzTV BT-350' : 'Navigation',
+        });
+        expect(layerList()).toHaveDisplayValue('Activity layer');
+        for (const [, name] of keys) {
+          expect(
+            screen.getByRole('button', { name: name + ': PowerToggle on Media Player' }),
+          ).toBeInTheDocument();
+        }
+        await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+        await waitFor(() => expect(hub.map.layers?.['1001']).toBeDefined());
+        for (const [id] of keys) {
+          expect(hub.map.activities?.['1001'][id]).toMatchObject({ action: 'activity_stop' });
+          expect(hub.map.layers?.['1001'][id]).toMatchObject(press('PowerToggle'));
+        }
+        unmount();
+        root.dataset.mtLook = 'A';
+        setup();
+        expect(await screen.findByLabelText('Remote layout')).toHaveValue(
+          layout === 'plain' ? 'plain' : 'buzz',
+        );
+      },
+    );
 
     it('shows no layers to a map without them until they are asked for', async () => {
       setup();
