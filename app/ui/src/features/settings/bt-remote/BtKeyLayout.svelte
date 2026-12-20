@@ -65,6 +65,7 @@
       <Icon paths={icon} size={20} />
     {:else if face?.colour}
       <span class="stripe" style:background="var(--key-{face.colour})"></span>
+      {keyName(key)}
     {:else}
       {keyName(key)}
     {/if}
@@ -158,7 +159,8 @@
   .keys.grid .key {
     padding: var(--space-1);
     overflow-wrap: anywhere;
-    min-width: 0;
+    min-width: 56px;
+    min-height: 56px;
   }
   .row .key {
     border-radius: var(--radius-full);
