@@ -264,7 +264,7 @@ static ssize_t hi2s_write(struct file *f, const char __user *ubuf, size_t len, l
 		if (copy_from_user(r->buf + r->head * BUF_SIZE, ubuf + done, n))
 			return done ? done : -EFAULT;
 		wmb();
-		WRITE_ONCE(d->ctrl, n | (BUF_SIZE << 12) | DESC_EOM | DESC_OWN);
+		WRITE_ONCE(d->ctrl, n | (BUF_SIZE << 12) | ((done + n >= len) ? DESC_EOM : 0) | DESC_OWN);
 		r->head = (r->head + 1) % r->n;
 		done += n;
 	}
