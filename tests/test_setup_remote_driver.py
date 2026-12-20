@@ -39,7 +39,7 @@ function New-NetIPAddress {
     Write-Host "CHANGE add $IPAddress/$PrefixLength on $InterfaceIndex gateway=$DefaultGateway"
 }
 function Remove-NetIPAddress { Write-Host "CHANGE remove $args" }
-function Remove-NetRoute { Write-Host "CHANGE route $args" }
+function Remove-NetRoute { process { Write-Host "CHANGE route $_" } }   # as the cmdlet: once per route piped in
 function Get-PnpDevice { Write-Host "CHANGE device" }
 function pnputil.exe { Write-Host "CHANGE driver" }
 """
