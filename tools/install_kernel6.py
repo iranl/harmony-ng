@@ -226,6 +226,12 @@ def find_key(explicit: str | None) -> str | None:
     return str(owners[0]) if owners else None   # else ssh's own choice
 
 
+BACKUP_STREAM_TIMEOUT = 900
+BACKUP_BLOCK_BYTES = 1024 * 1024
+BACKUP_BLOCK_TIMEOUT = 120
+BACKUP_PROGRESS_STEP = 2 * 1024 * 1024
+
+
 class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
 
@@ -264,12 +270,59 @@ class Hub:
             raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
     def pull(self, remote: str, local: pathlib.Path) -> None:
-        with open(local, "wb") as f:
-            r = subprocess.run(self._cmd(f"cat '{remote}'"), stdout=f, stderr=subprocess.PIPE, timeout=900)
-        if r.returncode != 0:
-            raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
-        if self.run(f"md5sum '{remote}'").split()[0] != md5_file(local):
-            raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
+        # Never let a short final transfer make an incomplete set look complete.
+        part = local.with_suffix(local.suffix + ".partial")
+        f = part.open("xb")
+        try:
+            try:
+                r = subprocess.run(self._cmd(f"cat '{remote}'"), stdout=f, stderr=subprocess.PIPE,
+                                   stdin=subprocess.DEVNULL, timeout=BACKUP_STREAM_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                if not re.fullmatch(r"/dev/mtd[0-9]+", remote):
+                    raise
+                if BACKUP_BLOCK_BYTES >= 1024 * 1024 and BACKUP_BLOCK_BYTES % (1024 * 1024) == 0:
+                    block_label = f"{BACKUP_BLOCK_BYTES // (1024 * 1024)} MiB"
+                else:
+                    block_label = f"{BACKUP_BLOCK_BYTES // 1024} KiB"
+                print(f"Reading {remote} timed out. Retrying in {block_label} blocks.", flush=True)
+                f.seek(0)
+                f.truncate()
+                self._pull_blocks(remote, f)
+            else:
+                if r.returncode != 0:
+                    raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
+            f.close()
+            checksum = self.run(f"md5sum '{remote}'").split()
+            if not part.stat().st_size or not checksum or checksum[0] != md5_file(part):
+                raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
+            if os.name == 'nt':
+                part.rename(local)  # Windows refuses an existing destination
+            else:
+                os.link(part, local)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"Error: reading {remote} timed out. Backup incomplete. Check the connection and retry.") from None
+        finally:
+            f.close()
+            part.unlink(missing_ok=True)
+
+    def _pull_blocks(self, remote, out):
+        device = remote.removeprefix("/dev/")
+        sizes = [int(row[1], 16) for line in self.run("cat /proc/mtd").splitlines()
+                 if len(row := line.split()) >= 2 and row[0] == device + ":" and re.fullmatch("[0-9a-fA-F]{1,8}", row[1])]
+        if len(sizes) != 1 or not 0 < sizes[0] <= 128 * 1024 * 1024 or sizes[0] % 4096:
+            raise SystemExit(f"Error: cannot verify the size of {remote}")
+        last_printed = 0
+        for start in range(0, sizes[0], BACKUP_BLOCK_BYTES):
+            length = min(BACKUP_BLOCK_BYTES, sizes[0] - start)
+            cmd = f"dd if={remote} bs=4096 skip={start // 4096} count={length // 4096}"
+            r = subprocess.run(self._cmd(cmd), stdin=subprocess.DEVNULL, capture_output=True, timeout=BACKUP_BLOCK_TIMEOUT)
+            if r.returncode or len(r.stdout) != length:
+                raise SystemExit(f"Error: incomplete read of {remote} at byte {start}")
+            out.write(r.stdout)
+            done = start + length
+            if sizes[0] > BACKUP_BLOCK_BYTES and (done == sizes[0] or done - last_printed >= BACKUP_PROGRESS_STEP):
+                print(f"  {done / (1024 * 1024):.1f} / {sizes[0] / (1024 * 1024):.1f} MiB", flush=True)
+                last_printed = done
 
     def mtd(self, name: str) -> str:
         n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
