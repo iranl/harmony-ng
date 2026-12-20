@@ -3199,7 +3199,8 @@ const it: Catalog = {
     limits_title: 'Limiti di archiviazione',
     limits_flash_note:
       'La memoria interna usa limiti fissi sicuri (16 KB per icona, 128 icone, 512 KB totali). Attiva lo spazio USB per modificarli.',
-    limits_rf_note: "Le icone oltre 16 KB funzionano nell’app web, ma i telecomandi RF accettano solo icone fino a 16 KB.",
+    limits_rf_note:
+      'Le icone oltre 16 KB funzionano nell’app web, ma i telecomandi RF accettano solo icone fino a 16 KB.',
     limits_usb_free: 'Spazio USB libero: {freeMb} MB',
     limits_max_icon_kb: 'Dimensione max icona (KB)',
     limits_max_count: 'Numero max icone',
