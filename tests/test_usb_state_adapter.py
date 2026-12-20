@@ -114,6 +114,13 @@ class WindowsAdapter(unittest.TestCase):
         self.assertFalse(state.ip_valid)
         self.assertIn("-IPAddress 192.168.2.2 -Confirm", state.remediation_cmd)
 
+    def test_duplicate_after_a_self_assigned_address(self):
+        duplicate = {"InterfaceAlias": "Ethernet 3", "IPAddress": "192.168.2.2", "AddressState": "Duplicate"}
+        state = self._state("169.254.12.34", "Preferred", set(), extra_ips=[duplicate])
+        self.assertEqual((state.ip_address, state.ip_valid, state.needs_address), ("192.168.2.2", False, False))
+        self.assertIn("Remove-NetIPAddress -InterfaceAlias \"Ethernet 3\" -IPAddress 192.168.2.2 ",
+                      state.remediation_cmd)
+
     def test_remote_address_is_not_a_host_address(self):
         state = self._state("192.168.2.1", "Preferred", set(), reachable=True)
         self.assertFalse(state.ip_valid)

@@ -491,13 +491,15 @@ def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = T
                 state.needs_address = _windows_needs_address(matching_adapter, adapters, own_ips)
                 for ip_entry in own_ips:
                     assigned_ip = ip_entry.get("IPAddress", "")
-                    state.ip_address = state.ip_address or assigned_ip
+                    # a 192.168.2.x that is no good is the one to report and remove, not a 169.254.x.x beside it
+                    if not state.ip_address or assigned_ip.startswith("192.168.2."):
+                        state.ip_address = assigned_ip
                     # Bad when Windows marks it Duplicate or Invalid, or when another adapter
                     # holds it and the remote does not answer. A working address is kept.
                     if assigned_ip.startswith("192.168.2.") and assigned_ip != "192.168.2.1" and \
                             ip_entry.get("AddressState") not in ("Duplicate", "Invalid") and \
                             (assigned_ip not in used or state.http_reachable or state.ssh_reachable):
-                        state.ip_address, state.ip_valid = assigned_ip, True
+                        state.ip_valid = True
                         break
 
             if not state.ip_valid:
