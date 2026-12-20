@@ -5713,8 +5713,9 @@ always the whole catalog: what it does not list is no longer exported.
     standard name where one fits (`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`,
     `VolumeDown`, `Mute`, `PlayPause`, ...), else the label at export time.
   - `label`: what the UIs show (1 to 63 bytes); refreshed at every catalog. The remotes show it
-    from step 2 of the roadmap on (it needs a change of the RF config push, which today sends
-    command names cut at 22 bytes).
+    from step 2 of the roadmap on: the RF config push sends it to a remote that reports
+    `RF_CAP_HA_DEVICES` (docs/HARMONY_RF_PROTOCOL.md 5.3, not implemented yet); today it sends
+    command names cut at 22 bytes.
   - `kind`: the control the UIs and remotes draw (roadmap 4.10): `button` (a press), `switch`
     (on/off with state), `slider` (a value from 0 to 1), `select` (one of `options`). Another
     `kind` is refused (`400`). A remote or UI that does not know a kind shows the command and
@@ -5902,8 +5903,9 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   `ha` command the device already has keeps pointing at its command after that command leaves
   the export; it is one of the references that keep it (above). `command-delete` removes it.
   It is sent through that device, with its rules.
-- **Remotes.** A remote without the Home Assistant capability (a bit of version report byte 5,
-  allocated in step 2) gets no `HomeAssistant` devices in its Devices list and in activity device
+- **Remotes.** A remote without the Home Assistant capability (`RF_CAP_HA_DEVICES`, bit `0x04`
+  of the version report's third capability byte, docs/HARMONY_RF_PROTOCOL.md 5.3, not
+  implemented yet) gets no `HomeAssistant` devices in its Devices list and in activity device
   lists. Keys and screen buttons bound to them work on every remote, because the Hub sends the
   command. A change that touches only `HomeAssistant` devices starts no sync for those remotes.
 - `config_changed` (10.10) is emitted after a catalog that changed something.
