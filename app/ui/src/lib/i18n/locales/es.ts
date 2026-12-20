@@ -2125,8 +2125,6 @@ const es: Catalog = {
     proposed:
       'Hemos rellenado estos valores según los dispositivos elegidos. {set} de {total} definidas.',
     undo: 'Deshacer',
-    advanced: 'Avanzado',
-    back_to_review: 'Volver al resumen',
     no_input: 'Sin cambio de entrada',
     no_inputs_at_all: 'Ninguno de estos dispositivos tiene entradas.',
     without_inputs: 'Sin entradas: {names}',
@@ -2142,6 +2140,10 @@ const es: Catalog = {
       'Estos pasos se ejecutan una vez cuando inicias cualquier actividad desde Power Off, antes de que el Hub encienda sus dispositivos y envíe sus propios pasos. Úsalos para alimentar lo que necesita cada actividad, como un enchufe inteligente, la TV o el receptor.',
     turn_on_help: 'Enviados después de que el Hub encienda los dispositivos.',
     turn_off_help: 'Enviados antes de que el Hub apague los dispositivos.',
+    replaced_on:
+      '{device}: un paso de aquí lo enciende, así que no se usan sus propios pasos de encendido ni su tiempo de calentamiento.',
+    replaced_off:
+      '{device}: un paso de aquí lo apaga, así que no se usan sus propios pasos de apagado.',
     test_live: 'Probar en vivo',
     testing: 'Probando…',
     test_waiting: 'Esperando al Hub…',

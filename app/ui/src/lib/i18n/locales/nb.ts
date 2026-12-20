@@ -2121,8 +2121,6 @@ const nb: Catalog = {
     role_none: 'Ingen strømkommando: slås ikke av og på',
     proposed: 'Vi fylte inn disse ut fra enhetene du valgte. {set} av {total} angitt.',
     undo: 'Angre',
-    advanced: 'Avansert',
-    back_to_review: 'Tilbake til gjennomgangen',
     no_input: 'Ingen inngangsendring',
     no_inputs_at_all: 'Ingen av disse enhetene har innganger.',
     without_inputs: 'Ingen innganger: {names}',
@@ -2138,6 +2136,10 @@ const nb: Catalog = {
       'Disse trinnene kjøres én gang når du starter en aktivitet fra «Slå av», før huben slår på enhetene til aktiviteten og sender dens egne trinn. Bruk dem til å slå på det alle aktiviteter trenger, som en smartplugg, TV-en eller receiveren.',
     turn_on_help: 'Sendes etter at huben har slått på enhetene.',
     turn_off_help: 'Sendes før huben slår av enhetene.',
+    replaced_on:
+      '{device}: et trinn her slår den på, så dens egne trinn for å slå på og oppvarmingstiden brukes ikke.',
+    replaced_off:
+      '{device}: et trinn her slår den av, så dens egne trinn for å slå av brukes ikke.',
     test_live: 'Test direkte',
     testing: 'Tester …',
     test_waiting: 'Venter på huben…',

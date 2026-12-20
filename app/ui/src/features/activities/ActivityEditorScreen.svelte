@@ -45,9 +45,8 @@
    * The activity editor (docs/UI_DESIGN.md 7.4 and 10.2, docs/UI_INVENTORY.md 6.07 to 6.10,
    * 6.14, 6.15): a wizard for a new activity (`/activities/new`), a copy
    * (`/activities/new/:from`) or an existing one (`/activities/:id/edit`, every step open). The
-   * turn-on and turn-off steps follow from the devices and inputs; Review's "Advanced" entry
-   * opens them in the sequence editor. The Power Off entry (`/activities/-1/edit`) has its steps
-   * only.
+   * turn-on and turn-off steps follow from the devices and inputs; the Steps step adds to them.
+   * The Power Off entry (`/activities/-1/edit`) has its steps only.
    */
   interface Props extends ScreenProps {
     http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
@@ -86,8 +85,6 @@
   /** Why the Hub refused the save or the delete, and how the error banner says it. */
   let saveError = $state<{ reason: string; say: (reason: string) => string } | null>(null);
   let confirmingDelete = $state(false);
-  /** The sequence editor, opened from Review: not one of the wizard's steps. */
-  let advanced = $state(false);
   /** The turn-on steps from before inputs were proposed, for Undo; null when none were. */
   let beforeProposal = $state<ActivityStep[] | null>(null);
   let proposedFor: string | null = null;
@@ -97,7 +94,7 @@
    */
   let opening = 0;
 
-  const step = $derived<StepId>(advanced ? 'sequences' : steps[current]);
+  const step = $derived<StepId>(steps[current]);
   const changed = $derived(
     draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
   );
@@ -155,7 +152,7 @@
       saved = draft = beforeProposal = saveError = null;
       proposedFor = null;
       buttons.reset();
-      missing = failed = tried = advanced = false;
+      missing = failed = tried = false;
       current = reached = 0;
       void load().catch(() => undefined);
     });
@@ -191,7 +188,6 @@
   }
 
   function open(index: number): void {
-    advanced = false;
     if (steps[index] === 'inputs') proposeOnce();
     current = index;
     reached = Math.max(reached, index);
@@ -286,7 +282,7 @@
     );
   }
 
-  // Past the last step there is none to name: the button saves (and Advanced shows none).
+  // Past the last step there is none to name: the button saves.
   const nextStep = $derived<StepId | undefined>(steps[current + 1]);
   const nextLabel = $derived(
     nextStep
@@ -368,7 +364,7 @@
         {problems}
         {powerOff}
         {buttons}
-        onopen={(id) => (steps.includes(id) ? open(steps.indexOf(id)) : (advanced = true))}
+        onopen={(id) => open(steps.indexOf(id))}
       />
     {/if}
 
@@ -384,18 +380,14 @@
       {/if}
     {/snippet}
     {#snippet actions()}
-      {#if advanced}
-        <Button onclick={() => (advanced = false)}>{t('activity_editor.back_to_review')}</Button>
-      {:else}
-        {#if current > 0}
-          <Button variant="outlined" disabled={saving} onclick={() => open(current - 1)}>
-            {t('actions.back')}
-          </Button>
-        {/if}
-        <Button loading={saving} disabled={step === 'review' && blocked} onclick={next}>
-          {nextLabel}
+      {#if current > 0}
+        <Button variant="outlined" disabled={saving} onclick={() => open(current - 1)}>
+          {t('actions.back')}
         </Button>
       {/if}
+      <Button loading={saving} disabled={step === 'review' && blocked} onclick={next}>
+        {nextLabel}
+      </Button>
     {/snippet}
   </WizardFrame>
 {/if}

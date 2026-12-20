@@ -2144,8 +2144,6 @@ const nl: Catalog = {
     proposed:
       'We hebben deze ingevuld op basis van de gekozen apparaten. {set} van {total} ingesteld.',
     undo: 'Ongedaan maken',
-    advanced: 'Geavanceerd',
-    back_to_review: 'Terug naar overzicht',
     no_input: 'Geen ingangswissel',
     no_inputs_at_all: 'Geen van deze apparaten heeft ingangen.',
     without_inputs: 'Zonder ingangen: {names}',
@@ -2161,6 +2159,10 @@ const nl: Catalog = {
       'Deze stappen lopen één keer als je een activiteit vanuit Power Off start, voordat de Hub de apparaten ervan aanzet en de eigen stappen verstuurt. Gebruik ze om aan te zetten wat elke activiteit nodig heeft, zoals een slimme stekker, de tv of de receiver.',
     turn_on_help: 'Verstuurd nadat de Hub de apparaten heeft aangezet.',
     turn_off_help: 'Verstuurd voordat de Hub de apparaten uitschakelt.',
+    replaced_on:
+      '{device}: een stap hier zet het aan, dus zijn eigen inschakelstappen en opwarmtijd worden niet gebruikt.',
+    replaced_off:
+      '{device}: een stap hier zet het uit, dus zijn eigen uitschakelstappen worden niet gebruikt.',
     test_live: 'Live testen',
     testing: 'Bezig met testen…',
     test_waiting: 'Wachten op de Hub…',

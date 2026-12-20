@@ -2,8 +2,10 @@ import { POWER_OFF_ID, type ActivitySaveRequest } from '../../lib/services/activ
 import { commandOf, POWER_NAMES, type PowerAction } from '../../lib/services/devices';
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
+  activityDeviceIds,
   commandMissing,
   commandStep,
+  isPowerStep,
   RAW_BT,
   readSequence,
   stepKind,
@@ -208,6 +210,47 @@ export function powerRole(device: Device): PowerRole {
   if (has('on')) return 'discrete';
   if (has('toggle')) return 'toggle';
   return 'none';
+}
+
+/**
+ * A power-on (`on`) or power-off step of `device`, as `cmd_is_power()` tells (orchestrator_queue.c):
+ * a Home Assistant device's by the command's class, which follows the name only when it has none
+ * (docs/API.md 12.2); any other device's by name.
+ */
+function switchesPower(step: ActivityStep, device: Device, on: boolean): boolean {
+  if (device.type === 'HomeAssistant') {
+    const command = device.commands
+      .map(commandOf)
+      .find(({ name }) => stepUsesCommand(step, device.id, [name]));
+    if (!command) return false;
+    if (command.class !== undefined) {
+      return [on ? 'power_on' : 'power_off', 'power_toggle'].includes(command.class);
+    }
+  }
+  return isPowerStep(step, device.id, on);
+}
+
+/**
+ * The devices whose own power-on (`start`) or power-off (`stop`) the Hub leaves out because a step
+ * of that sequence switches them (`in_start_seq`, `in_stop_seq` in `orch_build_steps()`); the
+ * warm-up time goes with the power-on. The Hub counts the devices the turn-on steps name as the
+ * activity's own, and Power Off has none.
+ */
+export function replacedPower(
+  draft: ActivityDraft,
+  sequence: 'start' | 'stop',
+  devices: readonly Device[],
+): Device[] {
+  if (draft.id === POWER_OFF_ID) return [];
+  const on = sequence === 'start';
+  const steps = on ? draft.startSequence : draft.stopSequence;
+  const ids = activityDeviceIds(draft, ['startSequence']);
+  return devices.filter(
+    (device) =>
+      ids.includes(device.id) &&
+      !device.isPowerAlwaysOn &&
+      steps.some((step) => switchesPower(step, device, on)),
+  );
 }
 
 /** The devices of the draft, in power-on order; ids the Hub no longer has are left out. */

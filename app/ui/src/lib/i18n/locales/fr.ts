@@ -2148,8 +2148,6 @@ const fr: Catalog = {
     proposed:
       'Nous avons rempli ces valeurs d’après les appareils choisis. {set} sur {total} renseignées.',
     undo: 'Annuler',
-    advanced: 'Avancé',
-    back_to_review: 'Retour au récapitulatif',
     no_input: 'Pas de changement d’entrée',
     no_inputs_at_all: 'Aucun de ces appareils n’a d’entrées.',
     without_inputs: 'Sans entrées : {names}',
@@ -2165,6 +2163,10 @@ const fr: Catalog = {
       'Ces étapes s’exécutent une fois quand vous démarrez une activité depuis Power Off, avant que le Hub allume ses appareils et envoie ses propres étapes. Servez-vous-en pour alimenter ce dont toutes les activités ont besoin, comme une prise connectée, la TV ou l’ampli.',
     turn_on_help: 'Envoyées après que le Hub a allumé les appareils.',
     turn_off_help: 'Envoyées avant que le Hub éteigne les appareils.',
+    replaced_on:
+      '{device} : une étape d’ici l’allume, donc ses propres étapes d’allumage et son temps de chauffe ne sont pas utilisés.',
+    replaced_off:
+      '{device} : une étape d’ici l’éteint, donc ses propres étapes d’extinction ne sont pas utilisées.',
     test_live: 'Tester en direct',
     testing: 'Test en cours…',
     test_waiting: 'En attente du Hub…',

@@ -2100,8 +2100,6 @@ const en = {
     role_none: 'No power command: not switched',
     proposed: 'We filled these in from the devices you picked. {set} of {total} set.',
     undo: 'Undo',
-    advanced: 'Advanced',
-    back_to_review: 'Back to review',
     no_input: 'No input change',
     no_inputs_at_all: 'None of these devices has inputs.',
     without_inputs: 'No inputs: {names}',
@@ -2117,6 +2115,9 @@ const en = {
       'These steps run once when you start any activity from Power Off, before the Hub turns that activity’s devices on and sends its own steps. Use them to power what every activity needs, such as a smart plug, the TV or the receiver.',
     turn_on_help: 'Sent after the Hub turned the devices on.',
     turn_off_help: 'Sent before the Hub turns the devices off.',
+    replaced_on:
+      '{device}: a step here turns it on, so its own turn-on steps and warm-up time are not used.',
+    replaced_off: '{device}: a step here turns it off, so its own turn-off steps are not used.',
     test_live: 'Test live',
     testing: 'Testing…',
     test_waiting: 'Waiting for the Hub…',
