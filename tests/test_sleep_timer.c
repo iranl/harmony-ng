@@ -332,17 +332,21 @@ int main(void) {
 
     /* sleep_timer_request(): the request of POST /api/sleep-timer and of the sleep_timer action */
     reset();
-    struct { const char *body; int code; } reqs[] = {
-        { "{}", 400 },                         /* no minutes */
-        { "{\"minutes\": null}", 400 },
-        { "{\"minutes\": -1}", 400 },
-        { "{\"minutes\": 1.5}", 400 },
-        { "{\"minutes\": \"abc\"}", 400 },
-        { "{\"minutes\": \"\"}", 400 },
-        { "{\"minutes\": 241}", 400 },          /* a whole number, out of range */
-        { "{\"minutes\": \"30\"}", 200 },       /* text holding a whole number */
-        { "{\"minutes\": 45, \"activity\": \"1\"}", 200 },
-        { "{\"minutes\": 45, \"activity\": \"2\"}", 409 },
+    struct { const char *body; int code; const char *error; } reqs[] = {
+        { "{}", 400, SLEEP_TIMER_ERR_MINUTES },                         /* no minutes */
+        { "{\"minutes\": null}", 400, SLEEP_TIMER_ERR_MINUTES },
+        { "{\"minutes\": -1}", 400, SLEEP_TIMER_ERR_MINUTES },
+        { "{\"minutes\": 1.5}", 400, SLEEP_TIMER_ERR_MINUTES },
+        { "{\"minutes\": \"abc\"}", 400, SLEEP_TIMER_ERR_MINUTES },
+        { "{\"minutes\": \"\"}", 400, SLEEP_TIMER_ERR_MINUTES },
+        { "{\"minutes\": \"-1\"}", 400, SLEEP_TIMER_ERR_MINUTES },
+        { "{\"minutes\": 241}", 400, SLEEP_TIMER_ERR_RANGE },          /* a whole number, out of range */
+        { "{\"minutes\": 30, \"activity\": 1}", 400, SLEEP_TIMER_ERR_ACTIVITY }, /* not a string */
+        { "{\"minutes\": 30, \"activity\": null}", 400, SLEEP_TIMER_ERR_ACTIVITY },
+        { "{\"minutes\": 0, \"activity\": 1}", 400, SLEEP_TIMER_ERR_ACTIVITY },  /* also on a cancel */
+        { "{\"minutes\": \"30\"}", 200, NULL },       /* text holding a whole number */
+        { "{\"minutes\": 45, \"activity\": \"1\"}", 200, NULL },
+        { "{\"minutes\": 45, \"activity\": \"2\"}", 409, SLEEP_TIMER_ERR_OTHER_ACTIVITY },
     };
     for (size_t i = 0; i < sizeof(reqs) / sizeof(reqs[0]); i++) {
         cJSON *rq = cJSON_Parse(reqs[i].body);
@@ -352,13 +356,19 @@ int main(void) {
         if (code == 200) {
             CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "active")), "request %s: the state, active", reqs[i].body);
         } else {
-            CHECK(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(resp, "error")), "request %s: an error text", reqs[i].body);
+            const cJSON *je = cJSON_GetObjectItemCaseSensitive(resp, "error");
+            CHECK(cJSON_IsString(je) && strcmp(je->valuestring, reqs[i].error) == 0, "request %s: the error \"%s\", got \"%s\"",
+                  reqs[i].body, reqs[i].error, cJSON_IsString(je) ? je->valuestring : "(none)");
         }
         cJSON_Delete(resp);
         cJSON_Delete(rq);
     }
     resp = NULL;
     CHECK(sleep_timer_request(NULL, &resp) == 400, "no request object: 400");
+    {
+        const cJSON *je = resp ? cJSON_GetObjectItemCaseSensitive(resp, "error") : NULL;
+        CHECK(cJSON_IsString(je) && strcmp(je->valuestring, SLEEP_TIMER_ERR_MINUTES) == 0, "no request object: the minutes error");
+    }
     cJSON_Delete(resp);
     CHECK(active() && remaining() == 45 * 60, "the last start that was taken runs: 45 minutes");
     {

@@ -5,9 +5,11 @@ The sleep timer's WebSocket actions (docs/API.md 4.4a, 10.6e) on hub_daemon:
 0. The capability sleep_timer_actions in GET /api/status and in the snapshot's hub.capabilities.
 1. get_sleep_timer: the state of GET /api/sleep-timer in the ack, with msgId and id.
 2. sleep_timer: the request of POST /api/sleep-timer. 409 while no activity runs, 400 without
-   whole minutes, then a start for the running activity (also minutes as text), a new start that
-   replaces the deadline, 409 for an activity that does not run, minutes 0 to cancel; the ack
-   carries the timer's state, and every change is a sleep_timer event.
+   whole minutes or with an activity that is not a string (the error texts of API.md 4.4a, also
+   on the REST route), then a start for the running activity (also minutes as text), a new start
+   that replaces the deadline, 409 for an activity that does not run, minutes 0 to cancel; the ack
+   carries the timer's state, and every change is a sleep_timer event, on the client that made it
+   and on a second one.
 3. Roles: a user token may send both, as it may use the REST route.
 The daemon runs with --dry-run on a private mock root (port 9655).
 """
@@ -21,6 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, WsClient, _http  # noqa: E402
 
 PORT = 9655
+ERR_MINUTES = "minutes must be 1 to 240, or 0 to cancel"  # SLEEP_TIMER_ERR_MINUTES
+ERR_RANGE = "minutes must be 1 to 240"  # SLEEP_TIMER_ERR_RANGE
+ERR_ACTIVITY = "activity must be a string"  # SLEEP_TIMER_ERR_ACTIVITY
 HOST = "127.0.0.2"  # not trusted as loopback: roles apply
 USERS = {
     "auth_enabled": True,
@@ -102,6 +107,10 @@ def main():
               "and in the snapshot's hub.capabilities", str(snap.get("hub")))
         ws.events = []
         ws.drain(0.5)
+        # a second client (the admin's) sees every change as well (API.md 10.6e: to every client)
+        other = WsClient(HOST, PORT, "/ws?token=%s" % adm, timeout=5.0)
+        other.events = []
+        other.drain(0.5)
 
         print("[-] 1 get_sleep_timer")
         ws.send_json({"action": "get_sleep_timer", "msgId": 1, "id": "q1"})
@@ -116,19 +125,36 @@ def main():
         r = ws_ack(ws, 2) or {}
         check(r.get("ok") is False and r.get("code") == 409 and "activity" in (r.get("error") or ""),
               "no activity running: 409", str(r))
-        for i, bad in enumerate([None, "abc", 1.5, -1, 241]):
+        for i, (bad, err) in enumerate([(None, ERR_MINUTES), ("abc", ERR_MINUTES), (1.5, ERR_MINUTES),
+                                        (-1, ERR_MINUTES), (241, ERR_RANGE)]):
             req = {"action": "sleep_timer", "msgId": 10 + i}
             if bad is not None:
                 req["minutes"] = bad
             ws.send_json(req)
             r = ws_ack(ws, 10 + i) or {}
-            check(r.get("ok") is False and r.get("code") == 400 and r.get("error"),
-                  "minutes %r: 400" % (bad,), str(r))
+            check(r.get("ok") is False and r.get("code") == 400 and r.get("error") == err,
+                  "minutes %r: 400 %r" % (bad, err), str(r))
         check(events(ws) == [], "a refusal changes nothing: no event")
 
         st, r = call("POST", "/api/activity", {"activity": "10"}, adm)
         check(st == 200 and wait_activity(adm, "10"), "activity 10 runs", str((st, r)))
         ws.drain(0.5)
+        other.drain(0.5)
+
+        # an activity that is not a string is refused, not ignored (it would time activity 10)
+        for i, (minutes, act) in enumerate([(20, 11), (20, 10), (20, None), (0, 11)]):
+            ws.send_json({"action": "sleep_timer", "minutes": minutes, "activity": act, "msgId": 20 + i})
+            r = ws_ack(ws, 20 + i) or {}
+            check(r.get("ok") is False and r.get("code") == 400 and r.get("error") == ERR_ACTIVITY,
+                  "minutes %d, activity %r: 400 %r" % (minutes, act, ERR_ACTIVITY), str(r))
+        st, r = call("POST", "/api/sleep-timer", {"minutes": 20, "activity": 10}, usr)
+        check(st == 400 and isinstance(r, dict) and r.get("error") == ERR_ACTIVITY,
+              "and on POST /api/sleep-timer", str((st, r)))
+        st, r = call("POST", "/api/sleep-timer", {"minutes": "abc"}, usr)
+        check(st == 400 and isinstance(r, dict) and r.get("error") == ERR_MINUTES,
+              "POST /api/sleep-timer, minutes \"abc\": the same text", str((st, r)))
+        st, g = call("GET", "/api/sleep-timer", None, usr)
+        check(st == 200 and g.get("active") is False and events(ws) == [], "no timer started", str((st, g)))
 
         ws.send_json({"action": "sleep_timer", "minutes": 30, "msgId": 3})
         r = ws_ack(ws, 3) or {}
@@ -137,6 +163,7 @@ def main():
               and 1790 <= (r.get("remainingS") or 0) <= 1800,
               "30 minutes: started for the running activity, the state in the ack", str(r))
         check(events(ws) == ["started"], "a sleep_timer event, reason started")
+        check(events(other) == ["started"], "the second client gets it too")
         st, g = call("GET", "/api/sleep-timer", None, usr)
         check(st == 200 and g.get("active") is True and g.get("minutes") == 30, "GET /api/sleep-timer agrees", str((st, g)))
 
@@ -158,6 +185,9 @@ def main():
         check(r.get("ok") is True and r.get("active") is False and r.get("minutes") is None,
               "minutes 0: cancelled, the state in the ack", str(r))
         check(events(ws) == ["cancelled"], "a sleep_timer event, reason cancelled")
+        ev = events(other)
+        check(ev == ["started", "cancelled"], "the second client: the replaced deadline and the cancel", str(ev))
+        other.close()
 
         print("[-] 3 roles")
         ws.close()
