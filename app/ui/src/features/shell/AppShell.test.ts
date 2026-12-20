@@ -108,7 +108,7 @@ function renderShell(
     refresh: vi.fn(),
   },
   settingsHttp = fakeSettingsHttp(false),
-  hubs: { wrapped: boolean; hubs: Pick<HubsStore, 'active'> } = {
+  hubs: { wrapped: boolean; canChoose?: boolean; hubs: Pick<HubsStore, 'active'> } = {
     wrapped: false,
     hubs: { active: null },
   },
@@ -432,6 +432,30 @@ describe('AppShell', () => {
     expect(container.querySelectorAll('.banner')).toHaveLength(0);
     expect(screen.getByText('Sign-in required on this Hub')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Remote' })).toBeNull();
+  });
+
+  it('leaves the Hubs page open without a sign-in, to choose another Hub', async () => {
+    renderShell(createHub('unauthorized'));
+
+    await userEvent.click(await screen.findByRole('link', { name: 'Hubs' }));
+
+    expect(await screen.findByRole('list', { name: 'Hubs' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull();
+
+    setHash('#/settings');
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+  });
+
+  it('asks for the sign-in on the Hubs page too when the app has only this Hub', async () => {
+    setHash('#/settings/hubs');
+    renderShell(createHub('unauthorized'), undefined, undefined, {
+      wrapped: false,
+      canChoose: false,
+      hubs: { active: null },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Hubs' })).toBeNull();
   });
 
   it.each([

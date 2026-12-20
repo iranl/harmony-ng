@@ -28,7 +28,7 @@
   import { pendingPushTarget } from '../../lib/services/rf-status';
   import { appHubHttp, appHubs, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
-  import type { HubsStore } from '../../lib/services/hubs.svelte';
+  import { canChooseHub, type HubsStore } from '../../lib/services/hubs.svelte';
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
@@ -71,6 +71,7 @@
     activities = new ActivityControl(hub, appHubHttp),
     hubs = appHubs(),
     wrapped = !servedByHub(),
+    canChoose = canChooseHub(),
     update = appHubUpdate(),
   }: {
     hub?: ShellHub;
@@ -80,6 +81,8 @@
     hubs?: Pick<HubsStore, 'active'>;
     /** A wrapped app: no Hub served the page, so the user picks one first. */
     wrapped?: boolean;
+    /** Whether this app can talk to another Hub: the Hubs page then needs no sign-in. */
+    canChoose?: boolean;
     update?: HubUpdate;
   } = $props();
 
@@ -147,6 +150,10 @@
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
     !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
+  );
+  // The way out of a Hub one cannot sign in to: the Hubs page asks nothing of the active Hub.
+  const signInShown = $derived(
+    signInNeeded && !(canChoose && router.route?.name === 'settings-hubs'),
   );
 
   // The user role gets "Admin only" instead of a page whose calls the Hub would refuse
@@ -225,11 +232,11 @@
 
   // The sign-in card replacing the screen (signed out, or the session ran out), and the screen
   // coming back once signed in, move the focus to the new heading, as a route change does.
-  let signInShown: boolean | undefined;
+  let signInWasShown: boolean | undefined;
   $effect(() => {
-    const shown = signInNeeded;
-    const changed = signInShown !== undefined && shown !== signInShown;
-    signInShown = shown;
+    const shown = signInShown;
+    const changed = signInWasShown !== undefined && shown !== signInWasShown;
+    signInWasShown = shown;
     if (changed) frameElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
   });
 
@@ -366,8 +373,8 @@
     {#await import('../settings/hubs/ConnectScreen.svelte') then { default: ConnectScreen }}
       <ConnectScreen />
     {/await}
-  {:else if signInNeeded}
-    <SignInCard {session} />
+  {:else if signInShown}
+    <SignInCard {session} hubsHref={canChoose ? '#/settings/hubs' : undefined} />
   {:else if adminOnlyRefused}
     <!-- No button: admin pages are sub-pages, whose top bar has Back. -->
     <EmptyState message={t('access.admin_only_page')}>

@@ -355,7 +355,8 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - **Web, served by the Hub:** no connect screen. If sign-in is required, a sign-in card on the
   canvas (user, password, "Sign in"); a wrong password is an inline error, not a dialog.
 - **Wrapped apps:** a connect screen: Hubs found on the network as cards, "Enter address"
-  below. The chosen Hub is remembered.
+  below. The chosen Hub is remembered. The sign-in card links to the Hubs page, which opens
+  without a sign-in, so that another Hub can be chosen.
 - **Empty Hub:** the Remote tab offers "Add your first device", then "Create an activity".
 
 ## 8. Components
