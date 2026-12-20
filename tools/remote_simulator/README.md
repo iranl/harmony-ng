@@ -19,9 +19,12 @@ Run these once per fresh checkout. Use `node build.mjs ../.. m2` to include unco
 | Start a private stdio server | `cargo run --offline --locked --quiet` |
 | Share the visible runtime | Run `target/debug/hng-sim-mcp --attach INSTANCE_UUID` with the ID printed by the lab |
 | Headless acceptance | `node test.mjs` |
+| Fast UI build → hit-test → contact sheet | `node iterate.mjs [build_id] [--out DIR] [--no-hotswap]` |
 | Write evidence and compare to another built ID | `node test.mjs /path/to/evidence m2 candidate` |
 | Browser and MCP integration | `node browser-test.mjs /path/to/evidence m2` |
 | Sealed dry-run Hub exchange | `node cosim.mjs` |
+
+See the [high-speed UI iteration loop guide](../../docs/FIRMWARE_UI_ITERATION_LOOP.md) for strict theme caching, `fixture-theatre.json`, non-secret `builds/server.json` hot-swap, and optional local handset photos (`SIM_PHOTO_DIR`).
 
 Writing validation evidence needs `pngjs` to decode the independent CLI PNG. The browser test also needs `playwright` and a local Chrome installation (or set `SIM_BROWSER=msedge`). Use existing local modules via NODE_PATH. For a private MCP client use [the example](mcp.example.json) with the absolute path to your compiled executable. For shared access replace its empty args with `["--attach","INSTANCE_UUID"]`. No global config is needed.
 

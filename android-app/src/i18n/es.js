@@ -1842,7 +1842,7 @@ export default {
     "opt_layout_carousel": "Carrusel",
     "opt_enabled_default": "Activado (Predeterminado)",
     "physical_button_nav_lbl": "Navegación con botones físicos",
-    "opt_physical_nav_enabled": "Activado (los botones físicos manejan la interfaz; el diseño queda fijo en Lista)",
+    "opt_physical_nav_enabled": "Activado (regulador +/- mueve, tecla de bombilla superior selecciona, tecla de enchufe inferior: pestaña siguiente, las otras dos: atrás; la cruceta sigue en la actividad; diseño fijo en Lista)",
     "mapping_scope_lbl": "Ámbito de asignación:",
     "device_context_lbl": "Contexto del dispositivo:",
     "remote_key_off": "Apagar",

@@ -474,7 +474,7 @@ def main() -> None:
             if len(parts) >= 2:
                 remote_hashes[parts[1].strip()] = parts[0].strip().lower()
 
-    scp_opts = ["-O"] + ssh_opts
+    scp_opts = [*ssh_hostkeys.scp_legacy_options(), *ssh_opts]
     theme_archives: dict[pathlib.Path, bytes] = {}
     if not ready_to_go(target, ssh_opts, scp_opts, remote_hashes, theme_archives):
         sys.exit(1)

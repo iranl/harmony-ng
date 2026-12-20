@@ -219,17 +219,26 @@ export interface BtKeyBinding {
   targetActivity?: string;
   /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4). */
   value?: number | string;
+  /** The layer a `layer_toggle` turns over; none for the activity's own. */
+  layer?: string;
+  /** The command a `layer_toggle` sends when its layer comes on, and when it goes off. */
+  on?: BtKeyBinding;
+  off?: BtKeyBinding;
   [key: string]: unknown;
 }
 
 /**
  * `GET /api/remote-mapping` (docs/API.md 6.7): each activity's keys by activity id, `-1` for no
- * activity running (the default of every activity). `POST /api/remote-mapping-save` stores the
- * object as it is, so fields this app does not edit are sent back unchanged.
+ * activity running (the default of every activity). `layers` are its key layers, by name or by
+ * activity id for an activity's own; `layerSlot` the RF slot whose layer it shares instead of
+ * keeping its own. `POST /api/remote-mapping-save` stores the object as it is, so fields this app
+ * does not edit are sent back unchanged.
  */
 export interface BtRemoteMap {
   remote?: { name?: string; bdaddr?: string; [key: string]: unknown };
   activities?: Record<string, Record<string, BtKeyBinding>>;
+  layers?: Record<string, Record<string, BtKeyBinding | null>>;
+  layerSlot?: number;
   [key: string]: unknown;
 }
 
@@ -297,6 +306,9 @@ export interface RfSlot {
   ota_sent?: string | null;
   /** Older than 2.4.0: updated once over USB, never offered an RF update. */
   needs_usb?: boolean;
+  /** The Hub's remote image needs the Linux 6.18 system and this remote runs its original kernel:
+   *  switched over USB first, never offered an RF update. */
+  needs_kernel6?: boolean;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
@@ -458,6 +470,8 @@ export interface SnapshotHub {
   version: string;
   api_version: number;
   capabilities: string[];
+  /** The Hub's IR outputs: 3, or 7 on a Hub Pro 2400 (docs/API.md 1.2); left out by older firmware. */
+  ir_outputs?: number;
   legacy_enabled: boolean;
   mdns_enabled: boolean;
   /** `null` while the Hub clock is not set yet. */
@@ -516,6 +530,7 @@ export interface HealthResponse {
 
 /** docs/API.md 1.2. Only the fields the UI reads are declared; the Hub also sends more. */
 export interface HubStatus {
+  mem_total_kb?: number;
   ok: boolean;
   hub_name: string;
   hub_id: string;
@@ -524,6 +539,7 @@ export interface HubStatus {
   commit?: string;
   api_version: number;
   capabilities: string[];
+  ir_outputs?: number;
   legacy_enabled: boolean;
   mdns_enabled: boolean;
   boot_time: number | null;
@@ -747,6 +763,8 @@ export interface Device {
   defaultInterDeviceDelay?: number;
   powerOnDelay?: number;
   pressMinRepeats?: number;
+  /** A held infrared key steps once per hold of the remote instead of streaming (docs/API.md 3.2). */
+  repeatPerHold?: boolean;
   isPowerAlwaysOn?: boolean;
   hideOnRemote?: boolean;
   hideInDevicesTab?: boolean;
@@ -784,6 +802,8 @@ export interface Device {
   plugins?: Record<string, Record<string, unknown>>;
   stateSource?: StateSource;
   stateProbe?: StateProbe;
+  /** A Home Assistant device's group, such as `light` or `cover` (docs/API.md 12.3). */
+  group?: string;
   [key: string]: unknown;
 }
 

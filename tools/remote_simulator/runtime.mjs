@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { catalog, firmware } from './firmware.mjs'
+import { catalog, firmware, refreshCatalog } from './firmware.mjs'
 import { common, models, faults, tools, valid, marks } from './schema.mjs'
 import { scenario, compare } from './scenario.mjs'
 import { sha, png } from './frame.mjs'
@@ -15,7 +15,7 @@ const fidelity = {
   equipment: 'modeled subset',
   power: 'modeled',
   shell: 'approximate, capacitive mapping provisional',
-  unavailable: ['hardware', 'real RF', 'setup changes', 'OTA', 'handset PNG', 'physical timing'],
+  unavailable: ['hardware', 'real RF', 'persistent setup changes', 'OTA', 'handset PNG', 'physical timing'],
 }
 const check = (v, code = 'invalid_arguments') => {
   if (!v) throw Error(code)
@@ -64,7 +64,7 @@ class Home {
     this.equipment = equipment()
   }
   async init() {
-    this.f = await firmware(this.config.build_id, this.config.options, (e) => this.receive(e))
+    this.f = await firmware(this.config.build_id, this.config.options, (e) => this.receive(e), this.config.fixture)
     this.frame = this.f.read().frame
     this.emit({ kind: 'ready', frame: this.frame })
     return this
@@ -293,16 +293,18 @@ export class Runtime {
     }
   }
   async run(client, op, a) {
-    if (op === 'catalog')
+    if (op === 'catalog') {
+      refreshCatalog()
       return {
         builds: [...catalog.values()].map((b) => b.meta),
         models,
         common,
         fidelity,
-        fixtures: ['five'],
+        fixtures: ['five', 'theatre'],
         frame_ms: FRAME,
         scenarios: { 'apple-v1': marks },
       }
+    }
     if (op === 'sessions')
       return {
         policy: 'This process and explicitly attached clients only',
@@ -310,6 +312,7 @@ export class Runtime {
       }
     if (op === 'start') {
       check(this.homes.size < 4, 'session_limit')
+      if (!catalog.has(a.build_id)) refreshCatalog()
       check(catalog.has(a.build_id), 'missing_build')
       const config = {
         fixture: 'five',
@@ -366,7 +369,17 @@ export class Runtime {
       }
     }
     if (op === 'reset') {
-      const next = await new Home({ ...s.config, seed: a.seed ?? s.config.seed }, s.owner, s.id).init()
+      const nextBuild = a.build_id ?? s.config.build_id
+      if (!catalog.has(nextBuild)) refreshCatalog()
+      check(catalog.has(nextBuild), 'missing_build')
+      const nextCfg = {
+        ...s.config,
+        build_id: nextBuild,
+        fixture: a.fixture ?? s.config.fixture,
+        seed: a.seed ?? s.config.seed,
+        options: a.options ? { ...s.config.options, ...a.options } : s.config.options,
+      }
+      const next = await new Home(nextCfg, s.owner, s.id).init()
       s.release()
       next.rev = s.rev + 1
       this.homes.set(s.id, next)

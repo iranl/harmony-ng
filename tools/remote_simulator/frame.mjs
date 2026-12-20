@@ -9,13 +9,13 @@ function chunk(type, data) {
   c.writeUInt32BE(crc32(c.subarray(4, -4)), c.length - 4)
   return c
 }
-export function png(raw, light = 1, width = 240) {
+export function png(raw, light = 1, width = 240, height = 320) {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width)
-  header.writeUInt32BE(320, 4)
+  header.writeUInt32BE(height, 4)
   header[8] = 8
   header[9] = 2
-  const rgb = Buffer.alloc((width * 3 + 1) * 320)
+  const rgb = Buffer.alloc((width * 3 + 1) * height)
   for (let i = 0, j = 0; i < raw.length; i += 2) {
     if (i % (width * 2) === 0) j++
     const p = raw.readUInt16LE(i),

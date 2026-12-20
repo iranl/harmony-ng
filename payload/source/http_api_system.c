@@ -1,4 +1,5 @@
 #include "http_api_system.h"
+#include "platform.h"
 #include "ota_source.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
@@ -90,6 +91,7 @@ static void apply_hub_hostname(const char *hub_name) {
     (void)hub_name;
 #else
     if (g_dry_run) return;
+    if (PLATFORM_OS_MANAGED) return; /* the operating system's hostname */
     char host[64];
     net_sanitize_hostname(hub_name, host, sizeof(host));
     char cur[64];
@@ -432,6 +434,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(st, "firmware", fw_str);
         cJSON_AddStringToObject(st, "version", HARMONY_VERSION);
         cJSON_AddStringToObject(st, "commit", HARMONY_COMMIT);
+        cJSON_AddStringToObject(st, "platform", PLATFORM_NAME); /* platform.h */
         cJSON_AddStringToObject(st, "build_time", __DATE__ " " __TIME__);
         cJSON_AddStringToObject(st, "memory", mem_str);
         cJSON_AddNumberToObject(st, "mem_total_kb", total);
@@ -661,6 +664,13 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
 #else
                 printf("[*] reboot (test build, not run)\n"); /* never reboot the test host */
 #endif
+                return 1;
+            } else if (p_act && cJSON_IsString(p_act) && strcmp(p_act->valuestring, "factory_reset") == 0 &&
+                       PLATFORM_OS_MANAGED) {
+                /* factory_reset.sh writes the Hub's stock firmware back: not where the OS is someone else's */
+                cJSON_Delete(params);
+                send_json_error(client_fd, 501, "Not available on this platform: the operating system manages it");
+                close(client_fd);
                 return 1;
             } else if (p_act && cJSON_IsString(p_act) && strcmp(p_act->valuestring, "factory_reset") == 0) {
                 cJSON *p_conf = cJSON_GetObjectItemCaseSensitive(params, "confirm");

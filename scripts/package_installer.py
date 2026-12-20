@@ -25,12 +25,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import pathlib
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -45,6 +48,10 @@ PYTHON_URL = ("https://github.com/astral-sh/python-build-standalone/releases/dow
               "{release}/cpython-{version}%2B{release}-{triple}-install_only_stripped.tar.gz")
 # The folder of the macOS app that holds the bundle (MACOS_BUNDLE in locate.rs)
 MACOS_BUNDLE = "harmony-ng"
+# A download cut by the network (a refused or dropped connection, a timeout, a 5xx or 429) is tried
+# again FETCH_TRIES times in all, FETCH_PAUSE s apart, then doubled; any other HTTP error at once
+FETCH_TRIES = 4
+FETCH_PAUSE = 5.0
 
 
 @dataclass(frozen=True)
@@ -187,8 +194,18 @@ def fetch(download: Download, cache: pathlib.Path) -> pathlib.Path:
     if not path.is_file():
         cache.mkdir(parents=True, exist_ok=True)
         part = path.with_name(path.name + ".part")
-        with urllib.request.urlopen(download.url, timeout=120) as response, part.open("wb") as f:
-            shutil.copyfileobj(response, f)
+        for attempt in range(1, FETCH_TRIES + 1):
+            try:
+                with urllib.request.urlopen(download.url, timeout=120) as response, part.open("wb") as f:
+                    shutil.copyfileobj(response, f)
+                break
+            except (OSError, http.client.HTTPException) as e:   # URLError and HTTPError are OSErrors
+                refused = isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+                if refused or attempt == FETCH_TRIES:
+                    raise
+                pause = FETCH_PAUSE * 2 ** (attempt - 1)
+                print(f"[!] {download.url}: {e}; trying again in {pause:g} s", file=sys.stderr)
+                time.sleep(pause)
         part.replace(path)
     verify(path, download.sha256)
     return path

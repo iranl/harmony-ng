@@ -52,8 +52,11 @@ describe('route table', () => {
     ]);
   });
 
-  it('widens the Remote tab alone, for More keys beside the keypad', () => {
-    expect(routes.filter((route) => route.wide).map((route) => route.name)).toEqual(['remote']);
+  it('widens the activity Remote and the device control panel', () => {
+    expect(routes.filter((route) => route.wide).map((route) => route.name)).toEqual([
+      'remote',
+      'device-controls',
+    ]);
   });
 
   it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
@@ -239,12 +242,16 @@ describe('lazy loading', () => {
     expect(module.default).toBeTruthy();
   });
 
-  it('opens a device on either of its tabs with one screen, Back going to the list', async () => {
-    const [device, commands] = await Promise.all(
-      ['device', 'device-commands'].map(async (name) => (await routeNamed(name).load()).default),
+  it('opens a device on all three tabs with one screen, Back going to the list', async () => {
+    const [device, commands, controls] = await Promise.all(
+      ['device', 'device-commands', 'device-controls'].map(
+        async (name) => (await routeNamed(name).load()).default,
+      ),
     );
 
     expect(commands).toBe(device);
+    expect(controls).toBe(device);
+    expect(routeNamed('device-controls').parent).toBe('/devices');
     expect(routeNamed('device-commands').parent).toBe('/devices');
   });
 

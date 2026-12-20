@@ -353,7 +353,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'More icons' }));
     const sheet = screen.getByRole('dialog', { name: 'Icon' });
     await userEvent.type(within(sheet).getByRole('searchbox', { name: 'Search icons' }), '212.png');
-    await userEvent.click(await within(sheet).findByRole('radio', { name: /^Window Blinds / }));
+    await userEvent.click(await within(sheet).findByRole('radio', { name: /^Window Blinds/ }));
     expect(screen.queryByRole('dialog', { name: 'Icon' })).toBeNull();
     // Not one of the list's 28: the list shows it as the current icon.
     expect(screen.getByRole('radio', { name: 'Current icon' })).toBeChecked();

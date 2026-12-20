@@ -410,7 +410,7 @@ static const char *input_entry_check(const cJSON *e, const cJSON *dev, const cJS
     const cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(e, "command");
     int has_profile = input_profile_valid(cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching"));
     if (!jcmd || cJSON_IsNull(jcmd) || (cJSON_IsString(jcmd) && !jcmd->valuestring[0])) {
-        if (!has_profile) return "command must name a command of the device (or set inputSwitching on the device)";
+        if (!has_profile) return "command must name a command of the device";
         *name_out = name;
         *cmd_out = NULL;
         return NULL;
@@ -1403,8 +1403,9 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
 
         if (has_ir) {
             cJSON *jcp = cJSON_GetObjectItemCaseSensitive(src_d, "controlPort");
-            int cp_val = (jcp && cJSON_IsNumber(jcp)) ? jcp->valueint : 7;
-            cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 7) ? cp_val : 7);
+            /* 0x7f: every output (on a Pro jacks 3 to 6 too, issue #827); 1 to 7 keep their outputs */
+            int cp_val = (jcp && cJSON_IsNumber(jcp)) ? jcp->valueint : 0x7f;
+            cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 0x7f) ? cp_val : 0x7f);
         }
 
         /* Timings */
@@ -1448,6 +1449,12 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         int pmr = 0;
         if (press_min_repeats_value(cJSON_GetObjectItemCaseSensitive(src_d, "pressMinRepeats"), &pmr) == 1)
             cJSON_AddNumberToObject(cdev, "pressMinRepeats", pmr);
+
+        /* A held infrared key steps once per hold of the remote instead of streaming
+         * (hw_action.c): kept only when on */
+        cJSON *jrph = cJSON_GetObjectItemCaseSensitive(src_d, "repeatPerHold");
+        if (cJSON_IsTrue(jrph) || (cJSON_IsNumber(jrph) && jrph->valuedouble > 0))
+            cJSON_AddTrueToObject(cdev, "repeatPerHold");
 
         /* Left out of the web UIs' Devices tab only (not the remote) */
         cJSON *jhtab = cJSON_GetObjectItemCaseSensitive(src_d, "hideInDevicesTab");
@@ -1731,10 +1738,10 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                 }
 
                 if (ir_alt || cmd_ir) {
-                    /* a command's own port mask 1..7 (Emitter Port); none: the device's controlPort */
+                    /* a command's own port mask 1..0x7f (Emitter Port); none: the device's controlPort */
                     cJSON *cp_item = cJSON_GetObjectItemCaseSensitive(c, "port");
-                    int port_val = (own_ports && cp_item && cJSON_IsNumber(cp_item)) ? json_number_int(cp_item, -1, 8, 0) : 0;
-                    if (port_val >= 1 && port_val <= 7) cJSON_AddNumberToObject(ccmd, "port", port_val);
+                    int port_val = (own_ports && cp_item && cJSON_IsNumber(cp_item)) ? json_number_int(cp_item, -1, 0x80, 0) : 0;
+                    if (port_val >= 1 && port_val <= 0x7f) cJSON_AddNumberToObject(ccmd, "port", port_val);
 
                     cJSON *crep = cJSON_GetObjectItemCaseSensitive(c, "repeats");
                     int rep_val = (crep && cJSON_IsNumber(crep)) ? json_number_int(crep, -1, 256, 3) : 3;

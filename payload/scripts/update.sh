@@ -627,6 +627,14 @@ flash_bytes() {
   if [ "$_fb_est" -lt "$_fb_bytes" ]; then _fb_bytes=$_fb_est; fi
 }
 
+# file_running PATH: 0 when a running process executes PATH (/proc/<pid>/exe)
+file_running() {
+  for _frp in /proc/[0-9]*; do
+    [ "$(readlink "$_frp/exe" 2>/dev/null)" = "$1" ] && return 0
+  done
+  return 1
+}
+
 # install_room_kb PKG sets _irk_kb to the KB the package install needs on flash beyond what is there, walking
 # the files in the order install_bundle writes them, with install_file's own rules: a file that is
 # already installed (same MD5, not a link) is skipped and needs nothing, and so is a link that
@@ -662,6 +670,9 @@ install_room_kb() {
       [ -n "$_irk_old" ] && [ "$_irk_old" = "$(file_md5 "$1")" ] && return 0
       flash_bytes "$2" || { _irk_failed=1; return 1; }
       _o=$_fb_bytes
+      # a running program keeps its old file's blocks until it exits (hub_daemon, hub_btstack,
+      # hub_rf, the SSH server): replacing it frees nothing during the install (issue #824)
+      file_running "$2" && _o=0
     fi
     flash_bytes "$1" || { _irk_failed=1; return 1; }
     _n=$_fb_bytes

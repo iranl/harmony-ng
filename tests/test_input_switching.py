@@ -123,8 +123,9 @@ def main():
         position(input="HDMI 2")
         assert commands("act0") == ["Source", "Source"]
         # Reported input from a state source takes precedence over the Hub's estimate.
-        post("device-save", id="tv", stateSource="plugin")
-        post("device-state", device="tv", source="plugin", available=True, power="on", input="HDMI 3")
+        post("device-save", id="tv", stateSource="ha")
+        post("device-state", reporter="ha", session=1, seq=1,
+             states=[{"device": "tv", "available": True, "power": "on", "input": "HDMI 3"}])
         assert commands("act0") == ["Source"]
         post("device-save", id="tv", stateSource="assumed")
         # Mixed list: entry with command sends it directly; without command walks the menu.
@@ -138,7 +139,7 @@ def main():
         assert commands("act1") == ["Source", "Down", "Select"]
         profile(dict(MENU, next="Missing"), inputs=None)
         position(input="TV")
-        assert "command" in plan("act2")[0]["notSent"] and commands("act2") == []
+        assert "command" in plan("act1")[0]["notSent"] and commands("act1") == []
         profile(None, inputs=None, expected=400)
         profile(None, inputs=[{"name": "HDMI 2", "command": "HDMI2"}])
         assert commands("act2") == ["HDMI2"]

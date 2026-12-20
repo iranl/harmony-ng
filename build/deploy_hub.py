@@ -41,6 +41,8 @@ import ssh_hostkeys  # noqa: E402
 APP_WWW = "app"
 # The web root on the Hub, and the folder the web UI is unpacked in before its files are moved
 # there: on the same file system (/cache), so each move is a rename, and outside the served folder
+# The MD5 of an empty file: an icon archive of 0 bytes is no archive
+EMPTY_MD5 = "d41d8cd98f00b204e9800998ecf8427e"
 WWW_ROOT = "/cache/www"
 WWW_STAGE = "/cache/.www-stage"
 # The web UI's folders on the Hub, under /cache/www: their files' hashes are read before the upload
@@ -241,6 +243,16 @@ RECOVERY_AP_CLEANUP = (
 
 
 class HubDeployer:
+    # remote_ui.version and an earlier install's /etc/harmony_version follow /data/harmony/VERSION.
+    # /etc/harmony_version is rewritten only when it is there, as update.sh's stage_drop() does
+    # (get_local_version() reads VERSION first; issue #805)
+    VERSION_SYNC_CMD = (
+        "cmp -s /data/harmony/VERSION /data/harmony/remote_ui.version || "
+        "cp -f /data/harmony/VERSION /data/harmony/remote_ui.version 2>/dev/null; "
+        "if [ -f /etc/harmony_version ] && [ -s /data/harmony/VERSION ]; then "
+        "cmp -s /data/harmony/VERSION /etc/harmony_version || "
+        "cat /data/harmony/VERSION > /etc/harmony_version; fi 2>/dev/null; true")
+
     def __init__(
         self,
         hub_host: str,
@@ -388,6 +400,79 @@ class HubDeployer:
 
     def run_ssh(self, cmd_str: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(self.get_ssh_cmd(cmd_str), capture_output=True, text=True)
+
+    def deploy_icon_archive(self) -> None:
+        """The icon archive: the bundle's, repacked for reading from flash; without one the Hub's
+        stays, or one is built when the Hub has none (asked)"""
+        if not self.icons_tar.is_file() and self.hub_has_icons():
+            # A release bundle has no icon archive: the Hub's own stays (building one would replace
+            # it with icons from a remote backup or Logitech's firmware, issue #805)
+            print(f"[*] {self.icons_tar.name} not found on host; the Hub has its icon archive: left as it is")
+        elif not self.icons_tar.is_file() and self.dry_run:
+            print(f"    [dry-run] {self.icons_tar.name} not found: deployment would offer to build it; Hub icons left as-is")
+        elif not self.icons_tar.is_file() and self.fw_tool.is_file():
+            print(f"\n[?] {self.icons_tar.name} not found on host.")
+            question = (f"Build {self.icons_tar.name} now (about 1,350 device and activity icons: from a "
+                        "remote backup on this computer when there is one, else from Logitech's remote "
+                        "firmware)? [Y/n] ")
+            try:
+                reply = input(question)
+            except EOFError:
+                reply = "y"
+            if not reply.strip() or reply.strip().lower().startswith("y"):
+                print(f"[*] Building {self.icons_tar.name}...")
+                subprocess.run([sys.executable, str(self.fw_tool), "extract-icons", "--archive", str(self.icons_tar)])
+
+            if not self.icons_tar.is_file():
+                print("[!] No icon archive: Hub icons left as-is. Harmony-NG works without them (the web "
+                      "UI shows plain icons). To add them later, put a remote .hfw2 bundle in firmware/ or "
+                      "keep a rooted remote's backup in backups/remote/, then deploy again: only the "
+                      "icons are uploaded.")
+
+        if self.icons_tar.is_file():
+            # The Hub reads single icons from a packed archive (tools/icon_pack.py) instead of
+            # unpacking about 6 MB of them into RAM; it is still a plain tar.gz for every reader
+            try:
+                import icon_pack
+            except ImportError as e:
+                # a bundle put together by hand, or an older tools/ folder: deploy as it is
+                icon_pack = None
+                print(f"    [!] tools/icon_pack.py not found ({e}): {self.icons_tar.name} deployed as it is, "
+                      "the Hub unpacks it into RAM as before")
+            icons_src = self.icons_tar
+            packed_tmp = None
+            if icon_pack and not icon_pack.is_packed(self.icons_tar):
+                try:
+                    if self.dry_run:
+                        # pack into a temporary folder, under the archive's own name (the dry run
+                        # prints it): its md5 is what the real run would upload
+                        packed_tmp = tempfile.mkdtemp(prefix="icon_pack.")
+                        packed_path = pathlib.Path(packed_tmp) / self.icons_tar.name
+                        icon_pack.pack(self.icons_tar, packed_path)
+                        icons_src = packed_path
+                        print(f"    [dry-run] would repack {self.icons_tar.name} so the Hub reads icons from flash")
+                    else:
+                        print(f"[*] Repacking {self.icons_tar.name} so the Hub reads icons from flash (not RAM)...")
+                        icon_pack.pack(self.icons_tar, self.icons_tar)
+                except (OSError, ValueError, tarfile.TarError) as e:
+                    print(f"    [!] Could not repack {self.icons_tar.name} ({e}): deployed as it is, "
+                          "the Hub unpacks it into RAM as before")
+            try:
+                self.deploy_file_if_changed(icons_src, "/cache/icons.tar.gz", "644")
+            finally:
+                if packed_tmp:
+                    shutil.rmtree(packed_tmp, ignore_errors=True)
+            if not self.dry_run:
+                self.run_ssh(
+                    "if [ -f /data/harmony/icons.tar.gz ] && [ ! -L /data/harmony/icons.tar.gz ]; then rm -f /data/harmony/icons.tar.gz 2>/dev/null; fi; "
+                    "[ -L /data/harmony/icons.tar.gz ] || ln -sf /cache/icons.tar.gz /data/harmony/icons.tar.gz 2>/dev/null"
+                )
+
+    def hub_has_icons(self) -> bool:
+        """The Hub holds an icon archive (/cache/icons.tar.gz, not empty): from the MD5s the deploy
+        read from the Hub (query_remote_hashes), in the dry run too"""
+        md5 = self.remote_hashes.get("/cache/icons.tar.gz")
+        return bool(md5) and md5 != EMPTY_MD5
 
     def kernel_incomplete(self) -> bool:
         """The Hub's last update left the kernel partition without a bootable kernel (update.sh)"""
@@ -598,7 +683,7 @@ class HubDeployer:
             with tempfile.TemporaryDirectory() as tmp_dir:
                 tmp_p = pathlib.Path(tmp_dir)
                 # Pull /data/resources
-                scp_pull = ["scp", "-O", "-q", "-r", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
+                scp_pull = ["scp", *ssh_hostkeys.scp_legacy_options(), "-q", "-r", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
                 if self.ssh_key and os.path.isfile(self.ssh_key):
                     scp_pull.extend(["-i", self.ssh_key])
                 scp_pull.extend([f"{self.hub_user}@{self.hub_host}:/data/resources", str(tmp_p / "resources")])
@@ -613,6 +698,7 @@ class HubDeployer:
                 else:
                     mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
                     if (out_dir / "config" / "devices.json").is_file():
+                        self.keep_migration_report(out_dir, mig_res.stdout or "")
                         if self.push_migrated_config(out_dir):
                             print("[+] Stock configurations converted and uploaded successfully.")
                             self.run_ssh(f"rm -f {STOCK_LEFT_OUT_MARK}")
@@ -620,6 +706,40 @@ class HubDeployer:
                         print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
                               f"{self._stock_retry_hint()}", file=sys.stderr)
                         self.deploy_failures.append(self._stock_import_failure())
+
+    def keep_migration_report(self, out_dir: pathlib.Path, mig_stdout: str) -> None:
+        """Show the migration's warnings and keep its report/ folder (the stock commands it left out,
+        for a recovery by hand) in the local backups folder, next to the stock backup: out_dir is a
+        temporary folder that goes when the import ends, and report/ is not uploaded to the Hub."""
+        warnings = [ln[4:] for ln in mig_stdout.splitlines() if ln.startswith("[!] ")]
+        if warnings:
+            print(f"[!] The migration of the stock configuration gave {len(warnings)} warnings:")
+            for w in warnings:
+                print(f"    - {w}")
+        report = out_dir / "report"
+        if not report.is_dir():
+            return
+        import backup_hub  # tools/, found with ssh_hostkeys: where the pre-deploy backup went
+        import backup_location
+        dropped_file = report / "migration_dropped.json"
+        try:
+            dropped = len(json.loads(dropped_file.read_text(encoding="utf-8")).get("commands", []))
+        except (OSError, ValueError, AttributeError):
+            dropped = None
+        tag = backup_hub.hub_mac(self.run_ssh) or re.sub(r"[^A-Za-z0-9.-]", "_", self.hub_host) or "hub"
+        kept = backup_hub.default_backup_dir() / f"migration_report_{tag}_{time.strftime('%Y%m%d_%H%M%S')}"
+        try:
+            backup_location.mkdir(kept.parent)
+            shutil.copytree(report, kept)
+        except OSError as e:
+            print(f"[!] The migration report could not be kept in {kept}: {e}", file=sys.stderr)
+            if dropped:
+                print(f"[!] Stock commands left out: {dropped} (the list is lost with the temporary folder)")
+            return
+        if dropped is not None:
+            print(f"[!] Stock commands left out: {dropped}, listed in {kept / dropped_file.name}")
+        else:
+            print(f"[*] Migration report kept in {kept}")
 
     def dry_skip(self, msg: str) -> bool:
         if self.dry_run:
@@ -980,15 +1100,19 @@ class HubDeployer:
             return False
 
         # SCP upload
-        scp_cmd = ["scp", "-O", "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
+        scp_cmd = ["scp", *ssh_hostkeys.scp_legacy_options(), "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
         if self.ssh_key and os.path.isfile(self.ssh_key):
             scp_cmd.extend(["-i", self.ssh_key])
         scp_cmd.extend([str(src), f"{self.hub_user}@{self.hub_host}:{stage}"])
 
-        upload_res = subprocess.run(scp_cmd, capture_output=True, text=True)
+        upload_res = subprocess.run(scp_cmd, capture_output=True, text=True, errors="replace")
         if upload_res.returncode != 0:
             self.run_ssh(f"rm -f '{stage}' 2>/dev/null")
-            print(f"    [-] {fname}: upload failed; Hub keeps old copy.", file=sys.stderr)
+            detail = upload_res.stderr.strip()
+            # Remote diagnostics are untrusted: escape control characters and bound the log line.
+            reason = ascii(detail[:500]) if detail else f"scp exit {upload_res.returncode}"
+            print(f"    [-] {fname}: upload failed ({reason}); "
+                  "Hub keeps old copy.", file=sys.stderr)
             self.deploy_failures.append(f"{dst} (upload failed)")
             return False
 
@@ -1144,7 +1268,10 @@ class HubDeployer:
             )
             self.services_stopped = False
             self.run_ssh(reboot_cmd)
-            print(f"=== Deployment to {self.hub_host} Complete! Hub is rebooting safely. ===")
+            if self.deploy_failures:
+                print(f"[-] Deployment to {self.hub_host} incomplete; Hub is rebooting safely.", file=sys.stderr)
+            else:
+                print(f"=== Deployment to {self.hub_host} Complete! Hub is rebooting safely. ===")
         else:
             print("[5/5] Flushing NOR flash buffers and hot-restarting services (no reboot)...")
             old = frozenset(self.service_pids())
@@ -1152,7 +1279,10 @@ class HubDeployer:
             self.run_ssh(self.RESTART_CMD)
             procs = self.wait_for_services(old)
             if procs:
-                print(f"=== Deployment to {self.hub_host} Complete! Hub services running (PIDs: {procs}). ===")
+                if self.deploy_failures:
+                    print(f"[-] Deployment to {self.hub_host} incomplete; Hub services running (PIDs: {procs}).", file=sys.stderr)
+                else:
+                    print(f"=== Deployment to {self.hub_host} Complete! Hub services running (PIDs: {procs}). ===")
             else:
                 print(f"[-] Deployment to {self.hub_host}: files copied, but {self.services_not_back()}", file=sys.stderr)
                 return False
@@ -1593,11 +1723,10 @@ class HubDeployer:
             # Remote OTA: Do not deploy remote_ui.ota.gz to flash storage on Hub.
             # Only record remote version metadata and clean up any legacy flash OTA binaries.
             print("[*] Recording remote version metadata and cleaning flash OTA cache...")
-            if not self.dry_skip("clean flash OTA images and sync remote_ui.version"):
+            if not self.dry_skip("clean flash OTA images, sync remote_ui.version and /etc/harmony_version"):
                 self.run_ssh("rm -f /data/harmony/remote_ui.ota.gz /cache/remote_ui.ota.gz "
                              "/data/harmony/elite_ui.ota.gz /cache/elite_ui.ota.gz /data/harmony/elite_ui.version 2>/dev/null || true; "
-                             "cmp -s /data/harmony/VERSION /data/harmony/remote_ui.version || "
-                             "cp -f /data/harmony/VERSION /data/harmony/remote_ui.version 2>/dev/null || true")
+                             + self.VERSION_SYNC_CMD)
 
             self.stage_remote_ota_images()
 
@@ -1649,66 +1778,7 @@ class HubDeployer:
         else:
             self.deploy_webui_files()
 
-        # Icon archive
-        if not self.icons_tar.is_file() and self.dry_run:
-            print(f"    [dry-run] {self.icons_tar.name} not found: deployment would offer to build it; Hub icons left as-is")
-        elif not self.icons_tar.is_file() and self.fw_tool.is_file():
-            print(f"\n[?] {self.icons_tar.name} not found on host.")
-            question = (f"Build {self.icons_tar.name} now (about 1,350 device and activity icons: from a "
-                        "remote backup on this computer when there is one, else from Logitech's remote "
-                        "firmware)? [Y/n] ")
-            try:
-                reply = input(question)
-            except EOFError:
-                reply = "y"
-            if not reply.strip() or reply.strip().lower().startswith("y"):
-                print(f"[*] Building {self.icons_tar.name}...")
-                subprocess.run([sys.executable, str(self.fw_tool), "extract-icons", "--archive", str(self.icons_tar)])
-
-            if not self.icons_tar.is_file():
-                print("[!] No icon archive: Hub icons left as-is. Harmony-NG works without them (the web "
-                      "UI shows plain icons). To add them later, put a remote .hfw2 bundle in firmware/ or "
-                      "keep a rooted remote's backup in backups/remote/, then deploy again: only the "
-                      "icons are uploaded.")
-
-        if self.icons_tar.is_file():
-            # The Hub reads single icons from a packed archive (tools/icon_pack.py) instead of
-            # unpacking about 6 MB of them into RAM; it is still a plain tar.gz for every reader
-            try:
-                import icon_pack
-            except ImportError as e:
-                # a bundle put together by hand, or an older tools/ folder: deploy as it is
-                icon_pack = None
-                print(f"    [!] tools/icon_pack.py not found ({e}): {self.icons_tar.name} deployed as it is, "
-                      "the Hub unpacks it into RAM as before")
-            icons_src = self.icons_tar
-            packed_tmp = None
-            if icon_pack and not icon_pack.is_packed(self.icons_tar):
-                try:
-                    if self.dry_run:
-                        # pack into a temporary folder, under the archive's own name (the dry run
-                        # prints it): its md5 is what the real run would upload
-                        packed_tmp = tempfile.mkdtemp(prefix="icon_pack.")
-                        packed_path = pathlib.Path(packed_tmp) / self.icons_tar.name
-                        icon_pack.pack(self.icons_tar, packed_path)
-                        icons_src = packed_path
-                        print(f"    [dry-run] would repack {self.icons_tar.name} so the Hub reads icons from flash")
-                    else:
-                        print(f"[*] Repacking {self.icons_tar.name} so the Hub reads icons from flash (not RAM)...")
-                        icon_pack.pack(self.icons_tar, self.icons_tar)
-                except (OSError, ValueError, tarfile.TarError) as e:
-                    print(f"    [!] Could not repack {self.icons_tar.name} ({e}): deployed as it is, "
-                          "the Hub unpacks it into RAM as before")
-            try:
-                self.deploy_file_if_changed(icons_src, "/cache/icons.tar.gz", "644")
-            finally:
-                if packed_tmp:
-                    shutil.rmtree(packed_tmp, ignore_errors=True)
-            if not self.dry_run:
-                self.run_ssh(
-                    "if [ -f /data/harmony/icons.tar.gz ] && [ ! -L /data/harmony/icons.tar.gz ]; then rm -f /data/harmony/icons.tar.gz 2>/dev/null; fi; "
-                    "[ -L /data/harmony/icons.tar.gz ] || ln -sf /cache/icons.tar.gz /data/harmony/icons.tar.gz 2>/dev/null"
-                )
+        self.deploy_icon_archive()
 
         if not self.dry_run:
             self.run_ssh(f"chmod 755 {www_dir_paths()} 2>/dev/null || true")

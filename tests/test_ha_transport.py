@@ -994,10 +994,13 @@ def main():
         check(st == 200, "an activity naming the fan's action PowerOn", "%s %s" % (st, r))
         st, r = call("POST", "/api/activity-save", {"id": "34", "name": "Heat", "deviceIds": [heater],
                                                     "startSequence": [], "stopSequence": []}, session)
+        # the power off can be queued behind Help's re-send of activity 32 (its 1.5 s warm-up): off
+        # only once it ran. Between the two the Hub is neither busy nor sending, only queued.
         deadline = time.time() + 8
         while time.time() < deadline:
             st2, r2 = call("GET", "/api/activity", None, session)
-            if not (r2 or {}).get("busy") and not (r2 or {}).get("sending"):
+            a = r2 if isinstance(r2, dict) else {}
+            if a.get("activity") == "-1" and not a.get("busy") and not a.get("sending") and not a.get("queued"):
                 break
             time.sleep(0.2)
         st2, r2 = call("POST", "/api/activity", {"activity": "34", "dry_run": True}, session)

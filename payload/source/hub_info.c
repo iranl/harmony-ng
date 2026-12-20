@@ -1,4 +1,5 @@
 #include "hub_info.h"
+#include "platform.h"
 #include "mfg_id.h"
 #include "hub_network_util.h"
 #include "harmony_version.h"
@@ -21,6 +22,10 @@ uint32_t hub_info_mem_total_kb(void) { return g_mem_total_kb; }
 unsigned hub_info_ram_mb(void) { return g_ram_mb; }
 
 static char g_hub_id[MFG_UNITID_MAX] = "unknown";
+/* IR outputs: 7 on a Hub Pro 2400 (skin 115: built-in emitters and jacks 1 to 6, issue #827), else 3 */
+static int g_ir_outputs = 3;
+
+int hub_info_ir_outputs(void) { return g_ir_outputs; }
 static int g_hub_id_fallback = 1;
 
 /* Flags added by each item of the spec as it lands (2.2) */
@@ -52,12 +57,19 @@ static const char *const k_capabilities[] = {
      * remote capability filter (12.3 "Remotes") follows in step 2, and until then the remotes get
      * no HomeAssistant devices in their lists. */
     "ha_bridge",
+    "sleep_timer_actions", /* the get_sleep_timer and sleep_timer actions, WebSocket and MQTT (10.6e) */
     NULL
 };
 
 static int mac_fallback(char *out, size_t out_len) {
-    char ip[32] = {0}, mask[32] = {0}, mac[32] = {0};
-    net_get_iface_ip_mask_mac("ath0", ip, sizeof(ip), mask, sizeof(mask), mac, sizeof(mac));
+    char ip[32] = {0}, mask[32] = {0}, mac[32] = {0}, ifname[32];
+    net_get_iface_ip_mask_mac(platform_wifi_iface(ifname, sizeof(ifname)), ip, sizeof(ip), mask, sizeof(mask),
+                              mac, sizeof(mac));
+    if (PLATFORM_OS_MANAGED && !mac[0]) {
+        /* a system without Wi-Fi: the interface of the default route */
+        char gw[64], dmask[64], dif[32];
+        net_get_network_details(dif, sizeof(dif), gw, sizeof(gw), dmask, sizeof(dmask), mac, sizeof(mac));
+    }
     size_t n = 0;
     for (const char *p = mac; *p && n + 1 < out_len; p++) {
         if (isxdigit((unsigned char)*p)) out[n++] = (char)tolower((unsigned char)*p);
@@ -76,6 +88,8 @@ void hub_info_init(const char *mfg_path) {
     g_ram_mb = hub_ram_class(g_mem_total_kb);
 
     const char *path = (mfg_path && mfg_path[0]) ? mfg_path : getenv("HARMONY_MFG_FILE");
+    uint8_t skin = 0;
+    if (mfg_read_skin(path, &skin) == 0 && skin == 115) g_ir_outputs = 7;
     if (mfg_read_unitid(path, g_hub_id, sizeof(g_hub_id)) == 0) {
         g_hub_id_fallback = 0;
         printf("[+] Hub id %s (mfg partition)\n", g_hub_id);
@@ -83,10 +97,11 @@ void hub_info_init(const char *mfg_path) {
     }
     g_hub_id_fallback = 1;
     if (mac_fallback(g_hub_id, sizeof(g_hub_id)) == 0) {
-        fprintf(stderr, "[!] No unit id in the mfg partition: hub_id falls back to the ath0 MAC %s\n", g_hub_id);
+        fprintf(stderr, "[!] No unit id in the mfg partition: hub_id falls back to the %s MAC %s\n",
+                PLATFORM_OS_MANAGED ? "network adapter's" : "ath0", g_hub_id);
     } else {
         snprintf(g_hub_id, sizeof(g_hub_id), "unknown");
-        fprintf(stderr, "[!] No unit id in the mfg partition and no ath0 MAC: hub_id is \"unknown\"\n");
+        fprintf(stderr, "[!] No unit id in the mfg partition and no Wi-Fi MAC: hub_id is \"unknown\"\n");
     }
 }
 
@@ -139,6 +154,7 @@ void hub_info_add_status_fields(cJSON *obj, const struct hub_settings *settings)
     cJSON_AddNumberToObject(obj, "api_version", HUB_API_VERSION);
     cJSON *caps = hub_info_capabilities();
     if (caps) cJSON_AddItemToObject(obj, "capabilities", caps);
+    cJSON_AddNumberToObject(obj, "ir_outputs", g_ir_outputs);
     cJSON_AddBoolToObject(obj, "legacy_enabled", settings ? (settings->legacy_enabled ? 1 : 0) : 0);
     cJSON_AddBoolToObject(obj, "mdns_enabled", settings ? (settings->mdns_enabled ? 1 : 0) : 1);
     long boot = hub_info_boot_time();

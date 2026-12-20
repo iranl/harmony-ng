@@ -33,9 +33,12 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import ipaddress
+import json
 import os
 import pathlib
 import re
+import shlex
 import shutil  # noqa: F401  (install_core.setup_error looks the OpenSSH client up with it)
 import subprocess
 import sys
@@ -60,6 +63,10 @@ import install_core  # noqa: E402
 
 STEPS = ("detect", "wifi", "root", "backup", "kernel6", "deploy", "verify")
 WEB_UI_PORT = 8089
+# The Hub's plugin API on its loopback, where root's requests need no token (http_auth.c)
+PLUGIN_API = "http://127.0.0.1:8089/api/plugins"
+# How long the installer waits for one plugin update on the Hub (s)
+PLUGIN_PULL_WAIT = 300
 USB_NETWORK_WAIT = 20   # seconds this computer has to set up the Hub's USB network (the Hub's DHCP answer)
 # the kernel, Harmony-NG on the stock kernel (root_hub_usb's check) and the partitions, in one call
 PROBE = root_hub_usb.HUB_STOCK_CHECK + "; cat /proc/mtd"
@@ -99,6 +106,8 @@ class Ui(install_core.Ui):
                     lambda: f"Harmony-NG is installed. Web UI: {hub['web_ui']}")
 
 
+# deploy_hub.py keep_migration_report(): the stock commands the import left out
+STOCK_LEFT_OUT_LINE = "[!] Stock commands left out: "
 STOCK_BACKUP = "stock_hub_backup"   # stock_hub_backup_<date>.tar, from the root tools
 # a stock backup taken before (the one restore_stock.py takes first)
 EARLIER_BACKUPS = ("stock_hub_backup_latest.tar", "stock_hub_backup_*.tar", "golden_hub_backup*.tar")
@@ -110,7 +119,6 @@ class Installer(ToolSteps):
 
     STEPS = STEPS
     QUESTIONS = QUESTIONS
-    UNCUT = "install_kernel6.py"
     REPLY_SOURCE = "hub"
 
     def __init__(self, ui: Ui, args: argparse.Namespace):
@@ -550,10 +558,18 @@ class Installer(ToolSteps):
         if rc != 0:
             raise StepFailed("kernel6_failed", text("error.kernel6_failed", "install_kernel6.py stopped (exit status "
                                                     "{status}); see its output.", status=rc))
+        relocated = _relocated_ip(out)
+        old_ip = self.ip
+        if relocated:
+            self.ui.log("info", f"Hub moved from {old_ip} to {relocated} after the Linux 6.18 reboot.")
+            self.ip = relocated
         self.mode = install_kernel6.CURRENT
         if "nothing to write" in out:
             self.ui.step("kernel6", "skipped", text("kernel6.unchanged", "The Hub already holds this kernel and root "
                                                     "file system"))
+        elif relocated:
+            self.ui.step("kernel6", "done", text("kernel6.moved", "The Hub runs the Linux 6.18 system (moved from "
+                                                 "{old} to {new})", old=old_ip, new=relocated))
         else:
             self.ui.step("kernel6", "done", text("kernel6.done", "The Hub runs the Linux 6.18 system"))
 
@@ -566,8 +582,13 @@ class Installer(ToolSteps):
                              self.ui.pick(f"Run {self.command()} from the release bundle or the repository.",
                                           text("hint.deploy_missing", "Use the installer of a complete release "
                                                "bundle.")))
-        rc, _ = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else []),
-                                     *(["--start-fresh"] if self.args.start_fresh else []), *self.password_stdin()])
+        rc, out = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else []),
+                                       *(["--start-fresh"] if self.args.start_fresh else []), *self.password_stdin()])
+        # the stock commands the import left out, and where the deploy kept their list: a warning
+        # of its own, not only a line of the deploy's output (a debug line with --json)
+        for line in out.splitlines():
+            if line.startswith(STOCK_LEFT_OUT_LINE):
+                self.ui.log("warn", line.removeprefix("[!] "))
         if rc != 0:
             raise StepFailed("deploy_failed", text("error.deploy_failed", "deploy_hub.py stopped (exit status "
                                                    "{status}); see its output.", status=rc))
@@ -589,7 +610,75 @@ class Installer(ToolSteps):
                                                    ip=self.ip, port=WEB_UI_PORT),
                              text("hint.verify_web", "Wait a minute and open it in a browser; check "
                                   "/tmp/harmony-init.log on the Hub."))
+        left = self.update_plugins()
+        if left is None:
+            self.ui.step("verify", "done", text("verify.done_plugins_unchecked", "Services run and the web UI "
+                                                "answers. The plugins could not be checked: look in Settings, "
+                                                "Plugins."))
+            return
+        if left:
+            self.ui.step("verify", "done", text("verify.done_plugins", "Services run and the web UI answers. Update "
+                                                "these plugins in Settings, Plugins: {names}", names=", ".join(left)))
+            return
         self.ui.step("verify", "done", text("verify.done", "Services run and the web UI answers"))
+
+    def installed_plugins(self) -> list[dict] | None:
+        """GET /api/plugins on the Hub's loopback: its plugins, or None when the list could not be read"""
+        res = self.ssh(f"wget -q -T 10 -O - {PLUGIN_API}")
+        if res.returncode != 0:
+            return None
+        try:
+            plugins = json.loads(res.stdout).get("plugins")
+        except (ValueError, AttributeError):
+            return None
+        return [p for p in plugins if isinstance(p, dict)] if isinstance(plugins, list) else None
+
+    def update_plugins(self) -> list[str] | None:
+        """Updates the plugins the Hub does not start (compatible false in GET /api/plugins): a 4.0.0
+        beta Hub's plugins are built for platform v4, and after the switch to v4-time64 none starts
+        (issue #805). Each is updated in place from where it came from (POST /api/plugins/pull, as the
+        web UI's Update does), which keeps its data in /data/harmony/plugin-data: never uninstalled.
+        The Hub's loopback is trusted, so no token is needed. Returns the names of those the Hub
+        still does not start, read from its list again after the pulls (a pull that outlasts wget may
+        still finish on the Hub), or None when the list could not be read."""
+        plugins = self.installed_plugins()
+        if plugins is None:
+            return None
+        stale = [p for p in plugins if p.get("compatible") is False and isinstance(p.get("id"), str) and p["id"]]
+        if not stale:
+            return []
+        self.ui.step("verify", "progress", text("verify.plugins", "Updating plugins for this system: {count}",
+                                                count=len(stale)))
+        for plugin in stale:
+            body = shlex.quote(json.dumps({"id": plugin["id"]}))
+            # The Hub answers when the whole pull is done: the catalog (up to 20 s a repository), the
+            # archive (up to 120 s), the copy to flash and the plugin's restart
+            res = self.ssh(f"wget -q -T {PLUGIN_PULL_WAIT} -O - --header 'Content-Type: application/json' "
+                           f"--post-data {body} {PLUGIN_API}/pull", timeout=PLUGIN_PULL_WAIT + 30)
+            if res.returncode != 0:
+                self.ui.debug(self.REPLY_SOURCE, f"{plugin['id']}: the pull did not answer success")
+        after = self.installed_plugins()
+        if after is None:
+            return None   # every wget may say yes and a plugin still not start: only the list tells
+        ids = {p["id"] for p in stale}
+        return [str(p.get("name") or p["id"]) for p in after
+                if p.get("id") in ids and p.get("compatible") is False]
+
+
+def _relocated_ip(output: str) -> str | None:
+    """Return a validated private IPv4 address from a HUB_RELOCATED_IP= line, or None."""
+    for line in reversed(output.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("HUB_RELOCATED_IP="):
+            raw = stripped.split("=", 1)[1].strip()
+            try:
+                addr = ipaddress.IPv4Address(raw)
+            except ipaddress.AddressValueError:
+                return None
+            if addr.is_private and not addr.is_loopback and not addr.is_link_local:
+                return str(addr)
+            return None
+    return None
 
 
 def install(ui: Ui, installer: Installer) -> int:

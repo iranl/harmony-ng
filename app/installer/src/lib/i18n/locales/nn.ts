@@ -28,6 +28,10 @@ const nn: InstallerCatalog = {
     searching: 'Ser etter huber på nettverket ditt…',
     none_found: 'Ingen Hub svara på nettverket ditt.',
     search_again: 'Søk igjen',
+    address: 'Er ikkje huben på lista? IP-adressa hans',
+    address_hint: 'For ein hub på eit anna nettverk eller VLAN, som søket ikkje når.',
+    address_use: 'Bruk denne adressa',
+    address_invalid: 'Skriv inn ei IP-adresse som 192.168.1.20, eller eit vertsnamn.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Opphavleg fastvare · {address}',
@@ -80,6 +84,12 @@ const nn: InstallerCatalog = {
     stopping_quit_kill:
       'Stoppar, så blir appen lukka. På Windows blir steget som køyrer, avslutta med ein gong, utan å rydde opp; skrivinga av Linux 6.18-systemet blir aldri avbroten.',
     writing_remote: 'Det blir skrive til fjernkontrollen: la han vere kopla til USB-kabelen.',
+    uncut:
+      'Linux 6.18-systemet vert skrive: lat huben vere tilkopla. Denne delen vert aldri avbroten.',
+    uncut_remote:
+      'Linux 6.18-systemet vert skrive: lat fjernkontrollen vere på USB-kabelen. Denne delen vert aldri avbroten.',
+    stopping_uncut:
+      'Stoppar så snart Linux 6.18-systemet er skrive: lat eininga vere tilkopla til då.',
   },
   prompt: {
     submit: 'Hald fram',
@@ -99,6 +109,11 @@ const nn: InstallerCatalog = {
       'Det blir skrive til fjernkontrollen. Å stoppe no kan la han vere halvvegs installert: start på nytt for å fullføre. Tryggingskopien av dei opphavlege filene blir halden på.',
     message_kill_remote:
       'Det blir skrive til fjernkontrollen. På Windows avsluttar stopp det pågåande steget med ein gong, utan å rydde opp: fjernkontrollen kan bli ståande halvvegs installert til du startar på nytt. Skrivinga av Linux 6.18-systemet blir aldri avbroten. Tryggingskopien av dei opphavlege filene blir halden på.',
+    message_uncut:
+      'Linux 6.18-systemet vert skrive. Avbrote kan det hindre huben i å starte, så installasjonen stoppar først når denne delen er ferdig, innan nokre minutt. Lat huben vere tilkopla til då.',
+    message_uncut_remote:
+      'Linux 6.18-systemet vert skrive. Avbrote kan det hindre fjernkontrollen i å starte, så installasjonen stoppar først når denne delen er ferdig, innan nokre minutt. Lat fjernkontrollen vere på USB-kabelen til då.',
+    confirm_uncut: 'Stopp etter denne delen',
   },
   done: {
     title: 'Harmony-NG er installert',
@@ -237,6 +252,7 @@ const nn: InstallerCatalog = {
     },
     kernel6: {
       kept: 'Huben held på Linux 6.18-systemet sitt',
+      moved: 'Huben køyrer Linux 6.18-systemet (flytta frå {old} til {new})',
       switching: 'Byter til Linux 6.18-systemet',
       updating: 'Oppdaterer Linux 6.18-systemet',
       unchanged: 'Huben har alt denne kjernen og dette rotfilsystemet',
@@ -244,6 +260,7 @@ const nn: InstallerCatalog = {
       remote_kept: 'Fjernkontrollen held på Linux 6.18-systemet sitt',
       remote_preparing: 'Installerer det bytet treng på den opphavlege kjernen',
       remote_done: 'Fjernkontrollen køyrer Linux 6.18-systemet',
+      remote_unchanged: 'Fjernkontrollen har alt denne kjernen og dette rotfilsystemet',
     },
     deploy: {
       deploying: 'Installerer Harmony-NG',
@@ -252,6 +269,11 @@ const nn: InstallerCatalog = {
     verify: {
       checking: 'Sjekkar tenestene og nettgrensesnittet',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
+      plugins: 'Oppdaterer utvidingar for dette systemet: {count}',
+      done_plugins:
+        'Tenestene køyrer og nettgrensesnittet svarar. Oppdater desse utvidingane i Innstillingar, Utvidingar: {names}',
+      done_plugins_unchecked:
+        'Tenestene køyrer og nettgrensesnittet svarar. Utvidingane kunne ikkje kontrollerast: sjå i Innstillingar, Utvidingar.',
       remote_checking: 'Kontrollerer at grensesnittet på fjernkontrollen køyrer',
       remote_paired:
         'Grensesnittet på fjernkontrollen {version} køyrer; fjernkontrollen er para med ein Hub',
@@ -418,6 +440,8 @@ const nn: InstallerCatalog = {
         '{tool} avslutta ikkje steget sitt innan {seconds} s og vart avslutta: fjernkontrollen kan vere halvvegs installert',
       remote_killed_half:
         '{tool} vart avslutta midt i steget sitt: fjernkontrollen kan vere halvvegs installert',
+      uncut: 'Ikkje kopla frå: denne delen vert aldri avbroten, ein stopp ventar til han er ferdig',
+      uncut_ended: 'Delen som aldri vert avbroten, er ferdig',
     },
   },
 };

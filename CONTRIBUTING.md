@@ -69,7 +69,7 @@ Maintainers set these to show who acts next:
 - **Tests:** add a test that fails without your change, where that is practical. The firmware tests are
   in `tests/`, and CI runs them on every pull request that needs them.
 
-Building and running the tests is described in the [README](README.md#building-from-source).
+Building and running the tests is described in the [README](README.md#building-from-source). For touchscreen remote UI changes, use the offline [firmware UI iteration loop](docs/FIRMWARE_UI_ITERATION_LOOP.md) (`tools/remote_simulator/iterate.mjs`).
 
 ## AI-assisted contributions
 

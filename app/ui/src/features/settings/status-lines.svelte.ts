@@ -87,6 +87,13 @@ export class SettingsStatus {
     ),
   }));
 
+  private ram(): string | undefined {
+    const kb = this.status?.mem_total_kb;
+    if (!kb || !Number.isInteger(kb)) return;
+    if (kb >= 24576 && kb <= 32768) return t('status.ram', { size: 32 });
+    if (kb >= 57344 && kb <= 65536) return t('status.ram', { size: 64 });
+  }
+
   private hubLine(): string | undefined {
     const hub = this.hub.snapshot?.hub;
     if (!hub) return undefined;
@@ -94,6 +101,7 @@ export class SettingsStatus {
     return line(
       hub.hub_name,
       hub.version,
+      this.ram(),
       this.update.following
         ? t('status.updating')
         : offer && t(offer.kind === 'repair' ? 'status.repair' : 'status.update_available'),

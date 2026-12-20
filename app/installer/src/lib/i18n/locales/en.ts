@@ -31,6 +31,10 @@ const en = {
     searching: 'Looking for Hubs on your network…',
     none_found: 'No Hub answered on your network.',
     search_again: 'Search again',
+    address: 'Hub not in the list? Its IP address',
+    address_hint: 'For a Hub on another network or VLAN, which the search does not reach.',
+    address_use: 'Use this address',
+    address_invalid: 'Enter an IP address such as 192.168.1.20, or a host name.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Original firmware · {address}',
@@ -83,6 +87,12 @@ const en = {
     stopping_quit_kill:
       'Stopping, then the app closes. On Windows the running step is ended at once, without cleaning up; writing the Linux 6.18 system is never cut short.',
     writing_remote: 'The remote is being written: keep it on its USB cable.',
+    uncut:
+      'The Linux 6.18 system is being written: keep the Hub plugged in. This part is never cut short.',
+    uncut_remote:
+      'The Linux 6.18 system is being written: keep the remote on its USB cable. This part is never cut short.',
+    stopping_uncut:
+      'Stopping once the Linux 6.18 system is written: keep the device plugged in until then.',
   },
   prompt: {
     submit: 'Continue',
@@ -102,6 +112,11 @@ const en = {
       'The remote is being written. Stopping now can leave it half installed: start again to finish. The backup of its original files is kept.',
     message_kill_remote:
       'The remote is being written. On Windows, stopping ends the running step at once, without cleaning up: the remote can be left half installed until you start again. Writing the Linux 6.18 system is never cut short. The backup of its original files is kept.',
+    message_uncut:
+      'The Linux 6.18 system is being written. Cut short, it could leave the Hub unable to start, so the install stops only once this part has ended, within a few minutes. Keep the Hub plugged in until then.',
+    message_uncut_remote:
+      'The Linux 6.18 system is being written. Cut short, it could leave the remote unable to start, so the install stops only once this part has ended, within a few minutes. Keep the remote on its USB cable until then.',
+    confirm_uncut: 'Stop after this part',
   },
   done: {
     title: 'Harmony-NG is installed',
@@ -240,6 +255,7 @@ const en = {
     },
     kernel6: {
       kept: 'The Hub keeps its Linux 6.18 system',
+      moved: 'The Hub runs the Linux 6.18 system (moved from {old} to {new})',
       switching: 'Switching to the Linux 6.18 system',
       updating: 'Updating the Linux 6.18 system',
       unchanged: 'The Hub already has this kernel and root file system',
@@ -247,6 +263,7 @@ const en = {
       remote_kept: 'The remote keeps its Linux 6.18 system',
       remote_preparing: 'Installing what the switch needs on the original kernel',
       remote_done: 'The remote runs the Linux 6.18 system',
+      remote_unchanged: 'The remote already has this kernel and root file system',
     },
     deploy: {
       deploying: 'Installing Harmony-NG',
@@ -255,6 +272,11 @@ const en = {
     verify: {
       checking: 'Checking the services and the web UI',
       done: 'The services run and the web UI answers',
+      plugins: 'Updating plugins for this system: {count}',
+      done_plugins:
+        'The services run and the web UI answers. Update these plugins in Settings, Plugins: {names}',
+      done_plugins_unchecked:
+        'The services run and the web UI answers. The plugins could not be checked: look in Settings, Plugins.',
       remote_checking: 'Checking that the remote’s interface runs',
       remote_paired: 'The remote’s interface {version} runs; the remote is paired with a Hub',
       remote_unpaired:
@@ -410,6 +432,8 @@ const en = {
         '{tool} did not end its step within {seconds} s and was ended: the remote may be half installed',
       remote_killed_half:
         '{tool} was ended in the middle of its step: the remote may be half installed',
+      uncut: 'Do not unplug: this part is never cut short, a stop waits for its end',
+      uncut_ended: 'The part that is never cut short has ended',
     },
   },
 };

@@ -56,7 +56,7 @@ describe('ActivityIconPicker', () => {
   it('gives back a stock icon by its file', async () => {
     const { onchange } = open('music.png');
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search icons' }), '212.png');
-    await userEvent.click(await screen.findByRole('radio', { name: /^Window Blinds / }));
+    await userEvent.click(await screen.findByRole('radio', { name: /^Window Blinds/ }));
 
     expect(onchange).toHaveBeenCalledWith('212.png');
   });

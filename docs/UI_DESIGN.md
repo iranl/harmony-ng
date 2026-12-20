@@ -9,9 +9,14 @@ Android, iOS and desktop app. It covers identity, tokens, layout, every screen, 
 behaviour and platform notes, so that a screen can be built from this document without asking
 what it should look like.
 
-The direction (a phone remote first, four tabs, Material 3, sheets that do one job) is inspired
-by the Melodious apps for the stock Harmony firmware. Only the ideas are taken: palette, values,
-wording, icons and code here are Harmony-NG's own.
+**Design based on Melodious**, [github.com/schlambos/harmony-hub-control](https://github.com/schlambos/harmony-hub-control),
+the apps for the stock Harmony firmware by Matthew Gibbons. From its design system come the
+direction (a phone remote first, four tabs, Material 3, sheets that do one job), the token names
+and their roles, the layout sizes, the type scale, the rules for keys, flows and motion, and
+wording such as "Everything's off", "What do you want to do?", "Fix it" and "More keys". The
+colour values, the Light and Signature themes, the icons and the code are Harmony-NG's own. The
+Melodious design is under the MIT License, Copyright (c) 2026 Matthew Gibbons (see its
+`LICENSE`). The app's About (Settings, App) and the README carry the same credit.
 
 ## 1. Principles
 
@@ -164,6 +169,17 @@ layout with the remote scaled to the height.
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
 
+**Phone home screen** (Settings → App) defaults to Standard. On compact screens, Classic
+opens Activities with a Devices tab alongside it. Swipe between the lists or tap a tab.
+Tap an activity to start it and open its remote. The running row opens the remote again
+without restarting the activity. Its separate power button turns it off.
+
+The menu opens Settings, Hubs, the remote and the sleep timer when available. A dot on the
+menu button indicates pending sync changes, with details in Settings. Edit activities and
+Device tools open the full lists with a back arrow to return home. Each visit to `#/` uses
+the current preference and window size. Larger windows keep Standard. The choice is local
+to the app and independent of theme and control layout.
+
 ### 6.3 Where today's sections go
 
 | Today (Setup) | New place |
@@ -215,6 +231,8 @@ Top to bottom:
    them. The D-pad takes the spare height.
 5. **Status line:** what the last key did, "OK → Shield · Select"; on desktop it previews the
    key under the pointer.
+6. **Devices strip:** below the keypad, shortcuts to each visible device in the running activity,
+   opening its device page (`/devices/<id>`).
 
 **Which device a key sends to.** Each key of the keypad and More keys looks in this order, and
 the first answer wins, key by key:
@@ -298,9 +316,11 @@ usable.
   state the subtitle starts with it ("On · HDMI 1").
 - **Device page:** top bar with name, settings and power; a Device field to open another device
   on the same tab, with a line under it saying how the device is controlled, its maker and its
-  model; state strip; tabs "Remote" (the same keypad, sending straight to the device, outside
-  any activity) and "Commands (N)" (searchable list, tap to send, menu per command: rename,
-  edit code, class, delete). Actions: Learn a command, Import codes, Send all.
+  model; state strip; tabs "Remote" (default, the same keypad, sending straight to the device,
+  outside any activity), "Controls" (`/devices/<id>/controls`, shown for devices with infrared
+  commands, grouping IR controls into adaptive sections) and "Commands (N)" (searchable list,
+  tap to send, menu per command: rename, edit code, class, delete). Actions: Learn a command,
+  Import codes, Send all.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
   plugin's manifest), Home Assistant (when the integration offers devices).
@@ -315,7 +335,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 
 | Row | Status line | Page |
 |---|---|---|
-| Hub | name, version, "connected" | name, time zone, update, dry-run switch, restart |
+| Hub | name, version, RAM class, "connected" | name, time zone, update, dry-run switch, restart |
 | Remotes | "Harmony Elite · 87% · in sync" | one card per slot: model, battery and charging, voltage, firmware, last seen, sync state; actions Wake, Sleep, Sync now, Update, Unpair; pairing window; remote settings (brightness, timeout, night window, theme, language, standby); button maps |
 | Bluetooth | "2 hosts connected" | hosts with state, connect, disconnect, pair, forget; default host |
 | Integrations | "MQTT connected · Home Assistant" | MQTT broker and discovery; Logitech-compatible mode; API tokens for integrations |
@@ -325,7 +345,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 
