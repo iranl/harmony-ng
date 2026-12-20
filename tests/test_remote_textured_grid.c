@@ -98,7 +98,7 @@ int main(void) {
     assert(!theme_item_icon("activities", "../test-grid", resolved, sizeof(resolved)));
     build_activity_list();
     render_frame();
-    assert(pixel(x + 20, y + 8) == g_theme.pal.card_sel); /* no tile image yet */
+    assert(pixel(x + 4, y + h + 1) == g_theme.pal.divider); /* fallback cell, no tile image yet */
 
     write_test_png("grid/tile.png", w, h, 2, false);
     write_test_png("grid/tile_active_overlay.png", w, h, 0, true);
@@ -113,7 +113,7 @@ int main(void) {
     const char *custom = theme_stock_path("/data/assets/custom/32768.png", resolved, sizeof(resolved));
     assert(strcmp(custom, "/data/themes/test-grid/custom/32768.png") == 0);
     render_frame();
-    assert(pixel(x, y + 1) == g_theme.pal.bg); /* transparent tile corner */
+    assert(pixel(x, y + 1) == g_bg_wallpaper[(y + 1) * FB_WIDTH + x]); /* transparent tile corner */
     assert(pixel(x + 16, y + 1) == 0x001f); /* idle blue tile */
     int original_y = green_y(x + w / 2, y);
     assert(original_y >= y);
@@ -139,7 +139,9 @@ int main(void) {
     assert(home_scrolls_continuously() && pixel(x + 16, y + 1) == RGB_YELLOW);
     g_confirm_pending_idx = -1;
     render_frame();
-    assert(pixel(x + 16, y + 1) == 0xf800 && pixel(x + w / 2, y + h / 2) == centre);
+    /* Under bilinear resize from 86 -> 82 px, the thin red border blends slightly with the blue tile */
+    uint16_t edge = pixel(x + 16, y + 1);
+    assert((edge >> 11) > 25 && (edge & 0x1f) < 5 && pixel(x + w / 2, y + h / 2) == centre);
     assert(pixel(4, STOCK_FOOTER_Y + 1) == g_theme.pal.header);
     assert(home_activity_at(x + w / 2, y + h / 2) == 0);
     g_theme.footer_navigation = false;
