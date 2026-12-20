@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { getScreenStatus } from './screen-status';
+  import { t } from '../i18n/index.svelte';
+  import TopBar from './TopBar.svelte';
   import StatusDot from './StatusDot.svelte';
 
   export type ScreenTitleStatus = 'live' | 'attention' | 'inactive';
@@ -20,32 +22,36 @@
   const shared = $derived(subtitle || statusLabel ? null : readShared());
 </script>
 
-<header class="screen-title">
-  <div class="titles">
-    <h1 class="title" tabindex="-1">{title}</h1>
+{#if shared?.onback}
+  <TopBar {title} backLabel={t('actions.back')} onback={shared.onback} menu={action} />
+{:else}
+  <header class="screen-title">
+    <div class="titles">
+      <h1 class="title" tabindex="-1">{title}</h1>
 
-    {#if shared}
-      <p class="subtitle">
-        <a class="status-link" href={shared.href}>
-          <StatusDot label={shared.label} tone={shared.tone} />
-        </a>
-      </p>
-    {:else if subtitle || statusLabel}
-      <p class="subtitle">
-        {#if statusLabel}
-          <StatusDot label={statusLabel} tone={status} />
-        {/if}
-        {#if subtitle}
-          <span class="subtitle-text">{subtitle}</span>
-        {/if}
-      </p>
+      {#if shared}
+        <p class="subtitle">
+          <a class="status-link" href={shared.href}>
+            <StatusDot label={shared.label} tone={shared.tone} />
+          </a>
+        </p>
+      {:else if subtitle || statusLabel}
+        <p class="subtitle">
+          {#if statusLabel}
+            <StatusDot label={statusLabel} tone={status} />
+          {/if}
+          {#if subtitle}
+            <span class="subtitle-text">{subtitle}</span>
+          {/if}
+        </p>
+      {/if}
+    </div>
+
+    {#if action}
+      <div class="action">{@render action()}</div>
     {/if}
-  </div>
-
-  {#if action}
-    <div class="action">{@render action()}</div>
-  {/if}
-</header>
+  </header>
+{/if}
 
 <style>
   .screen-title {

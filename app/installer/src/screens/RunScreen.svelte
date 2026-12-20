@@ -20,13 +20,15 @@
   /** The step under way, else the last one that moved. */
   const current = $derived(running ?? install.steps.findLast((step) => step.state !== 'waiting'));
   const stoppingKey = $derived(
-    install.stopping === 'quit'
-      ? install.stoppingAtOnce
-        ? 'run.stopping_quit_kill'
-        : 'run.stopping_quit'
-      : install.stoppingAtOnce
-        ? 'run.stopping_kill'
-        : 'run.stopping',
+    install.uncut
+      ? 'run.stopping_uncut'
+      : install.stopping === 'quit'
+        ? install.stoppingAtOnce
+          ? 'run.stopping_quit_kill'
+          : 'run.stopping_quit'
+        : install.stoppingAtOnce
+          ? 'run.stopping_kill'
+          : 'run.stopping',
   );
   /** What a screen reader hears when a step moves. */
   const announcement = $derived(
@@ -46,6 +48,11 @@
 {#if install.stopping}
   <!-- A stop can take a minute or more: say why the window has not moved on yet. -->
   <Banner message={ti(stoppingKey)} />
+{:else if install.uncut}
+  <Banner
+    tone="warning"
+    message={ti(install.device === 'remote' ? 'run.uncut_remote' : 'run.uncut')}
+  />
 {:else if install.writingHub}
   <Banner
     tone="warning"

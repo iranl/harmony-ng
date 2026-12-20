@@ -122,6 +122,41 @@ def hashed_name(name: str, salt: bytes = b"0123456789abcdefghij") -> str:
     return f"|1|{base64.b64encode(salt).decode()}|{base64.b64encode(mac).decode()}"
 
 
+class ScpLegacyOptionsTests(unittest.TestCase):
+    def setUp(self):
+        ssh_hostkeys.scp_legacy_options.cache_clear()
+        self.addCleanup(ssh_hostkeys.scp_legacy_options.cache_clear)
+
+    def test_old_apple_openssh(self):
+        result = subprocess.CompletedProcess(["scp", "-O"], 1, "",
+            "/usr/bin/scp: illegal option -- O\nusage: scp [-346ABCpqrTv]\n")
+        with mock.patch.object(ssh_hostkeys.subprocess, "run", return_value=result) as run:
+            self.assertEqual(ssh_hostkeys.scp_legacy_options(), ())
+            self.assertEqual(ssh_hostkeys.scp_legacy_options(), ())
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], ["scp", "-O"])
+        self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(run.call_args.kwargs["env"]["LC_ALL"], "C")
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
+        self.assertFalse(run.call_args.kwargs.get("shell", False))
+
+    def test_modern_and_unrelated_errors_keep_legacy_flag(self):
+        for message in ("usage: scp [-346ABCOpqRrsTv]", "unrecognized option -- other",
+                        "scp: illegal option -- o", "Permission denied", ""):
+            with self.subTest(message=message):
+                ssh_hostkeys.scp_legacy_options.cache_clear()
+                result = subprocess.CompletedProcess(["scp", "-O"], 1, "", message)
+                with mock.patch.object(ssh_hostkeys.subprocess, "run", return_value=result):
+                    self.assertEqual(ssh_hostkeys.scp_legacy_options(), ("-O",))
+
+    def test_probe_failure_keeps_legacy_flag(self):
+        for error in (FileNotFoundError(), subprocess.TimeoutExpired(["scp", "-O"], 5)):
+            with self.subTest(error=error):
+                ssh_hostkeys.scp_legacy_options.cache_clear()
+                with mock.patch.object(ssh_hostkeys.subprocess, "run", side_effect=error):
+                    self.assertEqual(ssh_hostkeys.scp_legacy_options(), ("-O",))
+
+
 class HelperTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

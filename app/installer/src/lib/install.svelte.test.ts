@@ -1,5 +1,5 @@
 import type { FoundHub } from './backend';
-import { fakeBackend, LIVING_ROOM, READY, STOCK_HUB, step } from '../test/fake-backend';
+import { fakeBackend, LIVING_ROOM, READY, STOCK_HUB, step, uncutStep } from '../test/fake-backend';
 import { Install, LOG_LINES } from './install.svelte';
 
 async function started(backend = fakeBackend()): Promise<Install> {
@@ -122,6 +122,7 @@ describe('Install', () => {
       state: 'running',
       text: message,
       percent: 40,
+      uncut: false,
     });
     backend.emit(step('backup', 'done'));
     backend.emit(step('wifi', 'skipped'));
@@ -149,6 +150,25 @@ describe('Install', () => {
     expect(install.writingHub).toBe(true);
     backend.emit(step('kernel6', 'skipped'));
     expect(install.writingHub).toBe(false);
+  });
+
+  it('knows when a part a stop must not cut runs, and asks before a stop then', async () => {
+    const backend = fakeBackend();
+    const install = await started(backend);
+    backend.emit(step('kernel6', 'start'));
+    expect(install.uncut).toBe(false);
+    backend.emit(uncutStep('kernel6'));
+    expect(install.uncut).toBe(true);
+    install.requestStop();
+    expect(install.confirmingStop).toBe(true);
+    expect(backend.cancel).not.toHaveBeenCalled();
+    install.keepInstalling();
+    // The step's next event ends the part.
+    backend.emit(step('kernel6', 'progress'));
+    expect(install.uncut).toBe(false);
+    backend.emit(uncutStep('kernel6'));
+    backend.emit(step('kernel6', 'done'));
+    expect(install.uncut).toBe(false);
   });
 
   it('cancels at once unless the Hub is being written', async () => {

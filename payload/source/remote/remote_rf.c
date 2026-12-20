@@ -217,6 +217,23 @@ void rf_stop_pairing(void) {
     render_screen();
 }
 
+/* The Hub address this remote was last unpaired from. The CC2544 does not always take the zeroed
+ * pipe entries (cc2544_clear_bonding()): it then goes on reporting the old Hub, and the pairing
+ * screen took that for a pairing and offered "Unpair" in place of "Start pairing". */
+static uint8_t s_unpaired_hub_addr[4];
+
+bool rf_hub_addr_is_stale(const uint8_t addr[4]) {
+    static const uint8_t none[4];
+    if (memcmp(s_unpaired_hub_addr, none, 4) == 0) return false;
+    /* paired again, possibly with the same Hub: the address is the live one */
+    if (g_rf_link_connected || g_pairing_state == 2) return false;
+    return memcmp(s_unpaired_hub_addr, addr, 4) == 0;
+}
+
+void rf_forget_unpaired_hub(void) {
+    memset(s_unpaired_hub_addr, 0, sizeof(s_unpaired_hub_addr));
+}
+
 void cc2544_clear_bonding(void) {
     if (g_rf_fd < 0) return;
     printf("[*] Entering test mode and clearing CC2544 stored device pipes...\n");
@@ -274,6 +291,8 @@ void rf_perform_unpair_cleanup(bool notify_hub) {
     memset(g_rf_activities, 0, sizeof(g_rf_activities));
     memset(g_rf_devices, 0, sizeof(g_rf_devices));
     memset(g_rf_buttons, 0, sizeof(g_rf_buttons));
+    if (g_paired_hub_addr[0] || g_paired_hub_addr[1] || g_paired_hub_addr[2] || g_paired_hub_addr[3])
+        memcpy(s_unpaired_hub_addr, g_paired_hub_addr, sizeof(s_unpaired_hub_addr));
     memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
     g_active_activity_id[0] = '\0';
     g_active_activity_name[0] = '\0';

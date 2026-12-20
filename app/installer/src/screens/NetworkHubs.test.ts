@@ -113,6 +113,36 @@ describe('NetworkHubs', () => {
     ).toBeDisabled();
   });
 
+  it('starts at an address typed in, for a Hub the search does not reach (#803)', async () => {
+    const { backend } = await show([]);
+    const field = screen.getByLabelText('Hub not in the list? Its IP address');
+    const use = screen.getByRole('button', { name: 'Use this address' });
+    expect(use).toBeDisabled();
+
+    await userEvent.type(field, '10.0.20.5 bad');
+    await userEvent.click(use);
+    expect(screen.getByText(/Enter an IP address such as/)).toBeInTheDocument();
+    expect(backend.start).not.toHaveBeenCalled();
+    await userEvent.type(field, '{Backspace}');
+    expect(screen.queryByText(/Enter an IP address such as/)).not.toBeInTheDocument();
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'hub.example.lan.{Enter}');
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      { device: 'hub', hubIp: 'hub.example.lan.', startFresh: false },
+      expect.any(Function),
+    );
+
+    await userEvent.clear(field);
+    await userEvent.type(field, ' 10.0.20.5 {Enter}');
+    expect(backend.start).toHaveBeenLastCalledWith(
+      READY.script,
+      { device: 'hub', hubIp: '10.0.20.5', startFresh: false },
+      expect.any(Function),
+    );
+  });
+
   it('speaks the window’s language', async () => {
     await setLocale('fr');
     await show([LIVING_ROOM]);

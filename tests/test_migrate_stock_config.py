@@ -467,6 +467,26 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(code, "HID:07:001E")
         self.assertTrue(lost)
 
+    def test_convert_hid_code_stock_middle_byte(self):
+        """Issue #724: stock codes carry the modifier byte in the middle of the eight-digit usage,
+        PP MM UUUU (codes from a real stock DeviceList.json)."""
+        check = mig.convert_hid_code_checked
+        self.assertEqual(check("G:HID 16 Bit:()(0708001E)():1"), ("win+1", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(07080022)():1"), ("win+5", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(07550026)():1"), ("ctrl+alt+9", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(07330004)():1"), ("ctrl+shift+a", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(07440058)():1"), ("alt+enter", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(0722002B)():1"), ("shift+tab", ""))
+        # a modifier alone: its own usage, sent as a key
+        self.assertEqual(check("G:HID 16 Bit:()(07080000)():1"), ("HID:07:00E3", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(070000E2)():1"), ("HID:07:00E2", ""))
+        # Logitech's own "Win+Alt+Enter" holds 0x52: its bits are kept as they are
+        self.assertEqual(check("G:HID 16 Bit:()(07520058)():1"), ("ctrl+shift+alt+enter", ""))
+        # a modifier on a key without a name (Print Screen) is still reported, not dropped silently
+        code, lost = check("G:HID 16 Bit:()(07040046)():1")
+        self.assertEqual(code, "HID:07:0046")
+        self.assertIn("alt", lost)
+
     def test_dropped_modifier_warns(self):
         """A Bluetooth command whose modifier cannot be kept is named in a warning."""
         warnings = []

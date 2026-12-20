@@ -57,7 +57,7 @@ void map_icon_type_to_str(uint8_t type, const char *name, char *out, size_t out_
     } else if (name && name[0]) {
         char low[64] = {0};
         for (int k = 0; name[k] && k < 63; k++) low[k] = tolower((unsigned char)name[k]);
-        if (strstr(low, "switch") || strstr(low, "nintendo")) strncpy(out, "switch", out_len - 1);
+        if (rf_names_switch_console(low)) strncpy(out, "switch", out_len - 1);
         else strncpy(out, name, out_len - 1);
     } else {
         strncpy(out, "watchtv", out_len - 1);
@@ -193,7 +193,7 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/juniperactivity/3BF99E7B-9904-4AFA-8D3D-7337CD8E9BFD_small.png");
     } else if (strstr(low, "movie") || strstr(low, "cinema") || strstr(low, "stream") || strstr(low, "netflix") || strstr(low, "plex")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/juniperactivity/BAB09C4A-E61D-4284-B1F3-84135F562217_small.png");
-    } else if (strstr(low, "switch") || strstr(low, "nintendo") || strstr(low, "game") || strstr(low, "console")) {
+    } else if (rf_names_switch_console(low) || strstr(low, "game") || strstr(low, "console")) {
         if (fs_readable("/data/assets/switch.png")) {
             snprintf(out_path, max_len, "/data/assets/switch.png");
         } else if (fs_readable("/opt/luadraws/appscommon/asset/hopsactivity/9D24EB35-468B-4148-A6A2-BB764AA9609C_small.png")) {
@@ -318,7 +318,7 @@ bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/juniperactivity/0F40F257-68C8-4F24-9561-3CB3441DA395_small.png");
     } else if (strstr(low, "roku")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/juniperactivity/6EBD03B8-C815-48BE-ADBB-D36E06CAAC5E_small.png");
-    } else if (strstr(low, "switch") || strstr(low, "nintendo")) {
+    } else if (rf_names_switch_console(low)) {
         if (fs_readable("/data/assets/switch.png")) {
             snprintf(out_path, max_len, "/data/assets/switch.png");
         } else if (fs_readable("/opt/luadraws/appscommon/asset/hopsactivity/9D24EB35-468B-4148-A6A2-BB764AA9609C_small.png")) {
@@ -1165,6 +1165,11 @@ void load_settings_conf(void) {
                 else if (strcmp(sval, "xlarge") == 0 || val == RF_FONT_XLARGE) g_font_size = RF_FONT_XLARGE;
                 else g_font_size = RF_FONT_NORMAL;
             }
+            else if (strcmp(key, "row_size") == 0) {
+                if (strcmp(sval, "large") == 0 || val == ROW_SIZE_LARGE) g_row_size = ROW_SIZE_LARGE;
+                else if (strcmp(sval, "xlarge") == 0 || val == ROW_SIZE_XLARGE) g_row_size = ROW_SIZE_XLARGE;
+                else g_row_size = ROW_SIZE_NORMAL;
+            }
             else if (strcmp(key, "numpad_enabled") == 0) {
                 g_numpad_enabled = (val != 0);
             }
@@ -1236,6 +1241,7 @@ void save_settings_conf(void) {
         "layout=%s\n"
         "order=%s\n"
         "font_size=%d\n"
+        "row_size=%d\n"
         "numpad_enabled=%d\n"
         "key_ack_enabled=%d\n"
         "tz=%s\n",
@@ -1273,6 +1279,7 @@ void save_settings_conf(void) {
                                  : g_home_layout == HOME_LAYOUT_CAROUSEL ? "carousel" : "theme",
         g_activity_order == ACTIVITY_ORDER_MOST_USED ? "used" : "yours",
         g_font_size,
+        g_row_size,
         g_numpad_enabled ? 1 : 0,
         g_key_ack_enabled ? 1 : 0,
         g_timezone_str);

@@ -9,7 +9,9 @@ import filmSlate from '@phosphor-icons/core/assets/regular/film-slate.svg?raw';
 import filmStrip from '@phosphor-icons/core/assets/regular/film-strip.svg?raw';
 import fire from '@phosphor-icons/core/assets/regular/fire.svg?raw';
 import gameController from '@phosphor-icons/core/assets/regular/game-controller.svg?raw';
+import garage from '@phosphor-icons/core/assets/regular/garage.svg?raw';
 import lightbulb from '@phosphor-icons/core/assets/regular/lightbulb.svg?raw';
+import magicWand from '@phosphor-icons/core/assets/regular/magic-wand.svg?raw';
 import monitorPlay from '@phosphor-icons/core/assets/regular/monitor-play.svg?raw';
 import moonStars from '@phosphor-icons/core/assets/regular/moon-stars.svg?raw';
 import musicNotes from '@phosphor-icons/core/assets/regular/music-notes.svg?raw';
@@ -21,6 +23,7 @@ import sunHorizon from '@phosphor-icons/core/assets/regular/sun-horizon.svg?raw'
 import televisionSimple from '@phosphor-icons/core/assets/regular/television-simple.svg?raw';
 import television from '@phosphor-icons/core/assets/regular/television.svg?raw';
 import vinylRecord from '@phosphor-icons/core/assets/regular/vinyl-record.svg?raw';
+import type { Device } from '../services/types';
 import { phosphorPaths } from './phosphor';
 
 /**
@@ -94,7 +97,9 @@ const RULES: readonly (readonly [IconKeyword, (text: string) => boolean])[] = [
   ['bluray', either(has('dvd', 'blu'), word('disc'))],
   ['game', has('game', 'console')],
   ['ps', either(has('playstation'), word('ps'))],
-  ['switch', has('switch', 'nintendo')],
+  // "switch" as the first word ("Switch OLED"), not after another ("HDMI Switch"), as
+  // `rf_names_switch_console` reads it.
+  ['switch', either(has('nintendo'), (text) => /^switch($|[^a-z])/.test(text))],
   ['pc', either(has('computer', 'laptop'), word('pc'))],
   ['sonos', has('sonos')],
   ['receiver', either(has('receiver', 'heos', 'denon'), word('avr', 'amp'))],
@@ -163,11 +168,32 @@ const KEYWORD_PATHS: Readonly<Record<IconKeyword, readonly string[]>> = {
 const devicePaths = icon(devices);
 
 /**
- * A device's icon, found as the remote finds it (payload/source/remote/remote_config.c,
- * `resolve_device_icon`): from its stored icon, or from its name when it has none.
+ * The icon of a Home Assistant device's `group` (docs/API.md 12.3). Its name is Home Assistant's,
+ * not written for the AV rules: "Gate Switch" is a relay. Not keywords: the remotes draw no
+ * Home Assistant device yet (payload/source/rf_config_push.c), and need this rule once they do.
  */
-export function deviceIconPaths(device: { icon?: string; name: string }): readonly string[] {
-  const keyword = iconKeyword(device.icon || device.name);
+const HA_GROUP_PATHS: Readonly<Record<string, readonly string[]>> = {
+  light: KEYWORD_PATHS.light,
+  switch: KEYWORD_PATHS.power,
+  fan: KEYWORD_PATHS.fan,
+  media_player: speakerPaths,
+  cover: icon(garage),
+  scene: icon(magicWand),
+};
+
+/**
+ * A device's icon, found as the remote finds it (payload/source/remote/remote_config.c,
+ * `resolve_device_icon`): from its stored icon, or from its name when it has none. A Home
+ * Assistant device without a stored icon takes its group's first.
+ */
+export function deviceIconPaths(
+  device: Pick<Device, 'icon' | 'name'> & Partial<Pick<Device, 'type' | 'group'>>,
+): readonly string[] {
+  const { icon, name, type, group } = device;
+  if (!icon && type === 'HomeAssistant' && group && Object.hasOwn(HA_GROUP_PATHS, group)) {
+    return HA_GROUP_PATHS[group];
+  }
+  const keyword = iconKeyword(icon || name);
   return keyword ? KEYWORD_PATHS[keyword] : devicePaths;
 }
 

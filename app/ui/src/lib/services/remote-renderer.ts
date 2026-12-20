@@ -32,6 +32,8 @@ export interface RemotePreviewModule {
       active: string;
       theme: string;
       layout: string;
+      fontSize: string;
+      language: string;
       battery: number;
       minutes: number;
     },

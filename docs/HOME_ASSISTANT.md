@@ -88,9 +88,14 @@ sends each command back to Home Assistant, which runs it as a service call. From
   device, with the commands it supports: on, off and toggle, steps such as Brightness + or
   Volume +, a level for brightness, fan speed, cover position or volume, and a media player's
   sources as one Input command.
-- The scenes, scripts and buttons of a Home Assistant area become one Hub device together.
-- Names and areas follow Home Assistant. A command keeps its first name on the Hub, so key bindings
-  survive a rename.
+- The scenes, scripts and buttons of a Home Assistant area become one Hub device together, named
+  "Actions" and the area ("Actions Living room"), or "Actions" for those without an area.
+- Names and areas follow Home Assistant. A Hub device takes the name set on the entity alone: a
+  switch named "Gate" on the device "Shelly 1 Gen4" is "Gate" on the Hub. An entity without a name
+  of its own keeps its full name, the device's name followed by the entity's. A name another Hub
+  device already has gets the area, then a number. A command keeps its first name on the Hub, so
+  key bindings survive a rename. (Integration 1.0.0; older releases send the full name always, and
+  "Scenes" for "Actions".)
 - Exported entities report their state (1.2): the web app shows whether they are on, their input
   and volume.
 
@@ -99,20 +104,24 @@ sends each command back to Home Assistant, which runs it as a service call. From
    Admin made there ("Make an access token"). While sign-in is off, the Hub refuses every command to
    a Home Assistant device, whatever sends it.
 2. The integration 0.1.17 or newer with that Admin token on the Hub's entry (Reconfigure, if the
-   Hub was added without one).
+   Hub was added without one); 1.0.0 or newer for the names above and the preview.
 
 **Configure.** In Home Assistant: Settings, Devices and services, Harmony-NG, the Hub's entry,
-Configure, **Export to Harmony-NG**, and pick the entities. They appear on the Hub as devices,
-ready for the button map and for activities. Exported entities get no Harmony-NG device or entity
-in Home Assistant. To stop exporting one, remove it from that step.
+Configure, **Export to Harmony-NG**, and pick the entities. A preview then shows what the Hub will
+get: each device with its area, kind, commands and whether it reports its state, the changes
+against what the Hub holds (new, renamed and leaving devices), what is left out and why, and what
+the remotes show. Nothing reaches the Hub before **Save**; **Change the selection** goes back. The
+devices then appear on the Hub, ready for the button map and for activities. Exported entities get
+no Harmony-NG device or entity in Home Assistant. To stop exporting one, remove it from that step.
 
 **Limits.**
 - One Home Assistant instance per Hub. To move a Hub to another instance, the Hub forgets the
   current one first: `POST /api/ha-bridge/forget` with an admin token
   ([API.md 12.6](API.md#126-bridge-status-and-forgetting-the-instance)); a Forget button in the web
   app comes in a later release.
-- Up to 64 exported devices, and up to 24 scenes, scripts and buttons per area. The integration
-  says so before the Hub refuses.
+- Up to 64 exported devices, and up to 24 scenes, scripts and buttons per area. What does not fit
+  is left out and named in the preview, and the rest is exported (older releases refuse the whole
+  export).
 - The remotes' device lists do not show Home Assistant devices yet; keys and screen buttons bound
   to them work.
 - Port 8088 (section 3) cannot send to them, nor can the Hub's MQTT (section 2) unless the Hub logs

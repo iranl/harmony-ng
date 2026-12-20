@@ -16,6 +16,11 @@ const nn: Catalog = {
     loading: 'Lastar inn…',
   },
   nav: {
+    standard: 'Standard',
+    phone_home: 'Startskjerm på telefonen',
+    classic: 'Klassisk',
+    edit_activities: 'Rediger aktivitetar',
+    device_tools: 'Einingsverktøy',
     remote: 'Fjernkontroll',
     activities: 'Aktivitetar',
     devices: 'Einingar',
@@ -1498,7 +1503,8 @@ const nn: Catalog = {
     sensitivity_normal: 'Normal',
     sensitivity_high: 'Høg',
     physical_nav: 'Navigering med fysiske knappar',
-    physical_nav_detail: 'Knappane navigerer på skjermen; oppsettet for startskjermen er ei liste',
+    physical_nav_detail:
+      'Dimmar +/− flyttar, den øvste lyspæreknappen vel, den nedste stikkontaktknappen opnar neste fane, dei to andre går tilbake; styrekrossen styrer framleis aktiviteten; oppsettet for startskjermen er ei liste',
     power: 'Power',
     gyro: 'Vekk ved rørsle',
     gyro_detail: 'Av sparar batteri',
@@ -1886,6 +1892,9 @@ const nn: Catalog = {
     press_repeats: 'Rammer etter den første',
     press_repeats_hint:
       'Kor mange ekstra infraraude rammer eit trykk sender. 3 viss ikkje oppgitt.',
+    repeat_per_hold: 'Eitt steg per hald',
+    repeat_per_hold_detail:
+      'Ein tast som blir halden inne, sender kommandoen på nytt ved kvart slag frå fjernkontrollen, med ein pause imellom, i staden for eit samanhengande signal. For lydstyrke som stig for fort når tasten blir halden inne.',
     less: 'Mindre',
     more: 'Meir',
     state: 'Tilstand',
@@ -1929,6 +1938,8 @@ const nn: Catalog = {
     port_3: 'Huben og sendar 1',
     port_5: 'Huben og sendar 2',
     port_6: 'Sendar 1 og 2',
+    output_hub: 'Hub',
+    output_jack: 'Sendar {n}',
     bluetooth: 'Bluetooth',
     bt_host: 'Bluetooth-vert',
     bt_no_host: 'Ingen vert kopla til: tastane går til den sist para verten.',
@@ -3052,6 +3063,7 @@ const nn: Catalog = {
     licences_failed: 'Kunne ikkje laste inn lisensane: {error}',
     support: 'Støtte',
     support_hint: 'Spørsmål og feilrapportar, på GitHub',
+    design_credit: 'Design basert på Melodious',
     legacy_ui: 'Gammalt nettgrensesnitt',
     legacy_ui_hint:
       'Det tidlegare grensesnittet til huben, halde på medan denne appen erstattar det',

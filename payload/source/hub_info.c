@@ -22,6 +22,10 @@ uint32_t hub_info_mem_total_kb(void) { return g_mem_total_kb; }
 unsigned hub_info_ram_mb(void) { return g_ram_mb; }
 
 static char g_hub_id[MFG_UNITID_MAX] = "unknown";
+/* IR outputs: 7 on a Hub Pro 2400 (skin 115: built-in emitters and jacks 1 to 6, issue #827), else 3 */
+static int g_ir_outputs = 3;
+
+int hub_info_ir_outputs(void) { return g_ir_outputs; }
 static int g_hub_id_fallback = 1;
 
 /* Flags added by each item of the spec as it lands (2.2) */
@@ -82,6 +86,8 @@ void hub_info_init(const char *mfg_path) {
     g_ram_mb = hub_ram_class(g_mem_total_kb);
 
     const char *path = (mfg_path && mfg_path[0]) ? mfg_path : getenv("HARMONY_MFG_FILE");
+    uint8_t skin = 0;
+    if (mfg_read_skin(path, &skin) == 0 && skin == 115) g_ir_outputs = 7;
     if (mfg_read_unitid(path, g_hub_id, sizeof(g_hub_id)) == 0) {
         g_hub_id_fallback = 0;
         printf("[+] Hub id %s (mfg partition)\n", g_hub_id);
@@ -146,6 +152,7 @@ void hub_info_add_status_fields(cJSON *obj, const struct hub_settings *settings)
     cJSON_AddNumberToObject(obj, "api_version", HUB_API_VERSION);
     cJSON *caps = hub_info_capabilities();
     if (caps) cJSON_AddItemToObject(obj, "capabilities", caps);
+    cJSON_AddNumberToObject(obj, "ir_outputs", g_ir_outputs);
     cJSON_AddBoolToObject(obj, "legacy_enabled", settings ? (settings->legacy_enabled ? 1 : 0) : 0);
     cJSON_AddBoolToObject(obj, "mdns_enabled", settings ? (settings->mdns_enabled ? 1 : 0) : 1);
     long boot = hub_info_boot_time();

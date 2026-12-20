@@ -54,6 +54,7 @@ use it to decide whether an install or update fits.
     "commit": "abc1234",
     "api_version": 2,
     "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge"],
+    "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -118,6 +119,9 @@ use it to decide whether an install or update fits.
     an older copy of the object gives a wrong boot time. The same two fields are in the snapshot's
     `hub` object (10.14) and the retained MQTT `<base>/hub` (8.1), which is published again once the
     clock is set.
+  - `ir_outputs`: the Hub's IR outputs, `3` (internal emitter and jacks 1 and 2: port mask bits 0
+    to 2) or `7` on a Hub Pro 2400 (also jacks 3 to 6: bits 3 to 6), see `controlPort` in 3.1. Also
+    in the snapshot's `hub` object (10.14). Left out by older firmware: then 3.
   - `capabilities`: flags of the features compiled into this firmware, independent of settings:
     `events` (event bus, pushed WebSocket messages 10.8 to 10.13), `snapshot` (10.14), `ws_auth`
     (11.4), `ws_keepalive` (10.15), `ir_raw` (5.4), `ir_capture` (5.5), `mdns` (1.11), `legacy`
@@ -1117,9 +1121,13 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
   ```
   The object is `devices.json` as the Hub stores it. Every device has the fields above, and `icon`
   when one was set. By kind of device:
-  - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 7:
-    bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2),
-    `pressMinRepeats` when set (3.2), and `repeats` in each command. A command has `port` (1 to 7) only when it has its own Emitter
+  - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 127:
+    bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2, and on a
+    Hub Pro 2400 bits 3 to 6 are jacks 3 to 6; `127` is every output of the Hub, the same as `7` on a
+    standard Hub; `ir_outputs` in 1.2 says how many the Hub has. On a Hub Pro 2400 a `controlPort` or command
+    `port` of `7`, the old "All", is made `127` once at start, and `devices.json` gets `"proPorts": 1` so a
+    `7` picked after that keeps its three outputs; a send fails when the Pro's IR port controller is missing),
+    `pressMinRepeats` when set and `repeatPerHold` when on (3.2), and `repeats` in each command. A command has `port` (1 to 127) only when it has its own Emitter
     Port, which a send uses instead of `controlPort`. `"commandPorts": 1` at the top marks a file
     whose command ports were set that way: in a file without it, every command's `port` is a copy
     of its device's port that no send used, and the Hub drops those once at load;
@@ -1169,7 +1177,7 @@ Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/devi
 Without `deviceId` (also accepted as `id`) the Hub creates a device and gives it the lowest free
 number as id, skipping the ids of removed Home Assistant devices (`haRetiredIds`, 12.2); the
 answer carries it. A `deviceId` given for a new device that is one of `haRetiredIds` is refused
-(`400`): such an id names no other device (12.2). A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `7`, without `type`
+(`400`): such an id names no other device (12.2). A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `127` (every output), without `type`
 gets `"Generic"`, and without `name` is named after its id. `powerOnDelay` is 0 to 120000 ms
 (default 1500; a larger value is lowered to 120000).
 
@@ -1189,7 +1197,7 @@ the stored one; `"plugin": ""` makes the device a non-plugin device again. A com
 device may carry `irKeyCode` (an infrared code, as an IR device's `keyCode`) and `irWhen` (the key of
 a boolean `config` field, letters, digits, `_` or `-`, at most 63): while `config[irWhen]` is on
 (`true`, a number other than 0, `"true"` or `"1"`) the command is sent as infrared, as a command of
-an IR device (its `port` 1 to 7, else all blasters; `repeats`, 3 when missing), instead of going to
+an IR device (its `port` 1 to 127, else all blasters; `repeats`, 3 when missing), instead of going to
 the plugin (docs/PLUGINS.md). An invalid `irKeyCode` or `irWhen` is left out. In a `commands` list,
 each of the two keys a command leaves out keeps the value the device's command of that name had
 (so a save that changes only `irKeyCode` keeps `irWhen`), `null` or `""` removes it, and a command the device did not have gets those of the plugin manifest's
@@ -1240,6 +1248,22 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- `repeatPerHold` (infrared devices): `true` makes a held key step instead of stream. The press
+  goes out as usual; after it, a hold of the remote (its heartbeat while the key is down) sends
+  one step, the code's shortest press (its press at `pressMinRepeats` 0: the start frame, for a
+  code without one its repeat frame, for a Sony code three frames), and nothing goes out between
+  holds. A hold counts only once the transmitter has been quiet for at least the length of one
+  step since the last frame; a hold that comes sooner (while a frame is on air, or just after
+  it) is dropped, not kept for later, and still keeps the key held. So every step follows at
+  least a step's length of silence, whatever the remote's beat: a touch remote's holds every
+  300 ms step at each hold for a step of up to 150 ms; the 140 ms holds of a Companion or BLE
+  remote step at every other hold for a step of 70 to 140 ms, and the web UI's 180 ms holds for
+  one of 90 to 180 ms (most codes' frames are 100 to 140 ms). A receiver that takes a
+  frame after a gap as a new press (an AV receiver's volume) then moves one step per step sent
+  instead of running its own fast auto-repeat. A code with a toggle bit (RC5 "Toggle", Microsoft,
+  Thomson) flips it at every step, as at every press, and the next press of the device goes on
+  from the last step. A timed hold (`hold_secs`) still streams. `true`, `1` or `"true"` sets it;
+  `false` or any other value removes it; left out, the stored value is kept. Stored only when on.
 - `inputs` (every kind of device; design section 5 of `docs/ACTIVITY_FSM_DESIGN.md`): the
   device's inputs, a name and the command that selects it, as
   `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
@@ -1455,7 +1479,7 @@ Adds or updates a single command for a device.
     `repeats` left out keeps the stored value (3 for a new command). It is stored and kept for
     clients, but it does not set how many frames a press sends: the device's `pressMinRepeats`
     does (3.2, 5.1), as on a stock Hub, where the trailing `:3` of a keycode is not read either.
-  - `port`: the command's own IR port mask, 1 to 7, used by a send instead of the device's
+  - `port`: the command's own IR port mask, 1 to 127 (3.1), used by a send instead of the device's
     `controlPort`, also when that is `0` (No Blasters). `0` (Default (Device Setting)) removes it, so the device's port applies; left
     out, the stored one is kept. For a Bluetooth or MQTT device, and for a Bluetooth (`HID:`,
     `G:HID`) or MQTT (`G:MQTT`) code, `port` and `repeats` are not stored. 3.6 treats both fields
@@ -5176,7 +5200,7 @@ always the whole catalog: what it does not list is no longer exported.
         "class": "step"},
        {"key": "brightness", "name": "Brightness", "label": "Brightness", "kind": "slider",
         "class": "action", "stateField": "level"}]},
-    {"key": "area:living_room:run", "name": "Scenes Living room", "group": "scene",
+    {"key": "area:living_room:run", "name": "Actions Living room", "group": "scene",
      "area": "Living room", "state": false,
      "commands": [
        {"key": "9c1e0d7a5b3f4e2a8d6c4b2a0f9e8d7c", "name": "Movie", "label": "Movie",
@@ -5674,11 +5698,12 @@ MQTT the retained topic `<base>/ha_bridge`:
 - Every role sees this object and the exported devices in the inventory (the registry ids in
   `ha.key`, `area`, `group`, the instance id and name). None of it is secret.
 
-`POST /api/ha-bridge/forget` (admin; also a button in the web UI): forgets the stored instance,
-closes the bridge's connection if there is one, and treats every `HomeAssistant` device as an
-entry that left the export (12.3): those nothing refers to are removed at once, the others stay
-with `exported: false` until their references are gone. When none is kept, it also clears
-`haRetiredIds` (12.2); `haNextId` stays. The next instance to send a catalog takes the place.
+`POST /api/ha-bridge/forget` (admin; a button in the web app comes with the bridge card):
+forgets the stored instance, closes the bridge's connection if there is one, and treats every
+`HomeAssistant` device as an entry that left the export (12.3): those nothing refers to are
+removed at once, the others stay with `exported: false` until their references are gone. When
+none is kept, it also clears `haRetiredIds` (12.2); `haNextId` stays. The next instance to send
+a catalog takes the place.
 Answer: `{"ok": true, "removed": 9, "kept": 3}`.
 
 An instance refused because another one was stored (`409`, `"reason": "instance"`) learns that

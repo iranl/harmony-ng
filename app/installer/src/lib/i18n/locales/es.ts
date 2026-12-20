@@ -28,6 +28,10 @@ const es: InstallerCatalog = {
     searching: 'Buscando Hubs en su red…',
     none_found: 'Ningún Hub respondió en su red.',
     search_again: 'Buscar de nuevo',
+    address: '¿El Hub no está en la lista? Su dirección IP',
+    address_hint: 'Para un Hub en otra red o VLAN, que la búsqueda no alcanza.',
+    address_use: 'Usar esta dirección',
+    address_invalid: 'Introduzca una dirección IP como 192.168.1.20, o un nombre de host.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Firmware original · {address}',
@@ -80,6 +84,12 @@ const es: InstallerCatalog = {
     stopping_quit_kill:
       'Deteniendo; después la aplicación se cierra. En Windows, el paso en curso se termina de inmediato, sin limpiar; la escritura del sistema Linux 6.18 nunca se interrumpe.',
     writing_remote: 'Se está escribiendo en el mando: déjelo conectado al cable USB.',
+    uncut:
+      'Se está escribiendo el sistema Linux 6.18: mantén el Hub enchufado. Esta parte nunca se interrumpe.',
+    uncut_remote:
+      'Se está escribiendo el sistema Linux 6.18: mantén el mando en su cable USB. Esta parte nunca se interrumpe.',
+    stopping_uncut:
+      'Se detendrá en cuanto el sistema Linux 6.18 esté escrito: mantén el dispositivo enchufado hasta entonces.',
   },
   prompt: {
     submit: 'Continuar',
@@ -99,6 +109,11 @@ const es: InstallerCatalog = {
       'Se está escribiendo en el mando. Detenerlo ahora puede dejarlo a medio instalar: vuelva a empezar para terminar. La copia de sus archivos originales se conserva.',
     message_kill_remote:
       'Se está escribiendo en el mando. En Windows, detenerlo termina el paso en curso de inmediato, sin limpiar: el mando puede quedar a medio instalar hasta que vuelva a empezar. La escritura del sistema Linux 6.18 nunca se interrumpe. La copia de sus archivos originales se conserva.',
+    message_uncut:
+      'Se está escribiendo el sistema Linux 6.18. Si se interrumpe, el Hub podría no arrancar, así que la instalación solo se detiene al terminar esta parte, en unos minutos. Mantén el Hub enchufado hasta entonces.',
+    message_uncut_remote:
+      'Se está escribiendo el sistema Linux 6.18. Si se interrumpe, el mando podría no arrancar, así que la instalación solo se detiene al terminar esta parte, en unos minutos. Mantén el mando en su cable USB hasta entonces.',
+    confirm_uncut: 'Detener tras esta parte',
   },
   done: {
     title: 'Harmony-NG está instalado',
@@ -244,6 +259,7 @@ const es: InstallerCatalog = {
       remote_kept: 'El mando conserva su sistema Linux 6.18',
       remote_preparing: 'Instalando lo que el cambio necesita en el kernel original',
       remote_done: 'El mando funciona con el sistema Linux 6.18',
+      remote_unchanged: 'El mando ya tiene este núcleo y este sistema de archivos raíz',
     },
     deploy: {
       deploying: 'Instalando Harmony-NG',
@@ -252,6 +268,11 @@ const es: InstallerCatalog = {
     verify: {
       checking: 'Comprobando los servicios y la interfaz web',
       done: 'Los servicios funcionan y la interfaz web responde',
+      plugins: 'Actualizando plugins para este sistema: {count}',
+      done_plugins:
+        'Los servicios funcionan y la interfaz web responde. Actualice estos plugins en Ajustes, Plugins: {names}',
+      done_plugins_unchecked:
+        'Los servicios funcionan y la interfaz web responde. No se pudieron comprobar los plugins: mire en Ajustes, Plugins.',
       remote_checking: 'Comprobando que la interfaz del mando funciona',
       remote_paired:
         'La interfaz del mando {version} funciona; el mando está emparejado con un Hub',
@@ -417,6 +438,8 @@ const es: InstallerCatalog = {
         '{tool} no terminó su paso en {seconds} s y se cerró: el mando puede quedar a medio instalar',
       remote_killed_half:
         '{tool} se cerró a mitad de su paso: el mando puede quedar a medio instalar',
+      uncut: 'No desconectes: esta parte nunca se interrumpe, una detención espera a que termine',
+      uncut_ended: 'Ha terminado la parte que nunca se interrumpe',
     },
   },
 };

@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -79,8 +80,9 @@ def check_event(obj: dict) -> None:
     assert obj.get("v") == 1, obj
     t, have = obj.get("type"), set(obj) - {"v", "type"}
     if t == "step":
-        assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params"}, obj
+        assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params", "uncut"}, obj
         assert obj["id"] in ir.STEPS and obj["status"] in {"start", "progress", "done", "skipped", "failed"}, obj
+        assert obj.get("uncut", True) is True and ("uncut" not in obj or obj["status"] == "progress"), obj
         check_keyed(obj)
     elif t == "prompt":
         assert {"id", "kind", "label"} <= have <= {"id", "kind", "label", "key", "params", "default"}, obj
@@ -118,6 +120,7 @@ class FakeRemote:
         self.ui_md5 = REMOTE_UI_MD5
         self.ssh_down = False            # SSH fails from the verify on
         self.root_rc = self.prepare_rc = self.kernel6_rc = self.deploy_rc = 0
+        self.kernel6_out = ""            # what install_remote_kernel6.py prints
         self.root_backup = True          # setup_remote.py takes the backup
         self.backup_works = True         # setup_remote.py --backup
         self.ssh_after_root = True
@@ -201,7 +204,7 @@ class FakeInstaller(ir.Installer):
         if name == "install_remote_kernel6.py":
             if not r.kernel6_rc:
                 r.rel = K6_REL
-            return r.kernel6_rc, ""
+            return r.kernel6_rc, r.kernel6_out
         raise AssertionError(name)
 
     def ssh(self, command):
@@ -334,6 +337,26 @@ class Kinds(Base):
         st = self.final_status()
         self.assertEqual((st["root"], st["backup"], st["kernel6"]), ("skipped", "skipped", "done"))
         self.assertNotIn("backup", self.result, "no backup of this run")
+
+    def test_a_remote_on_this_system_is_not_written_again(self):
+        """Issue #805, section 9: install_remote_kernel6.py finds the release's system on the remote, writes
+        nothing and does not restart it: the step says so; the deploy still runs"""
+        self.remote.opened(K6_REL)
+        self.remote.kernel6_out = f"  {ir.install_remote_kernel6.SYSTEM_CURRENT}: no kernel write and no restart\n"
+        self.assertEqual(self.run_json(), 0)
+        self.assertEqual(self.tools(), ["install_remote_kernel6.py", "deploy_remote.py"])
+        kernel6 = [e for e in self.events if e["type"] == "step" and e["id"] == "kernel6"]
+        self.assertEqual((kernel6[-1]["status"], kernel6[-1]["key"]), ("skipped", "kernel6.remote_unchanged"))
+
+    def test_force_writes_the_system_again(self):
+        self.remote.opened(K6_REL)
+        self.run_json("--force")
+        self.assertEqual(self.inst.calls[0], ("install_remote_kernel6.py", [IP, "--key", "/k/id", "--force"]))
+
+    def test_the_switch_takes_no_force(self):
+        """A stock remote's switch writes the kernel whatever is on the remote: no --force for the tool"""
+        self.run_json("--force", answers=SWITCH)
+        self.assertNotIn("--force", dict(self.inst.calls)["install_remote_kernel6.py"])
 
     def test_6_18_remote_without_a_backup_warns(self):
         self.remote.opened(K6_REL)
@@ -621,6 +644,12 @@ class Detect(Base):
         self.assertEqual(self.final_status()["network"], "done")
 
 
+# A tool that writes the kernel in a part a stop must not cut, and would restart the remote after it
+UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
+              "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
+              "time.sleep(1)\nprint('restarting', flush=True)\n")
+
+
 class Stops(Base):
     """A stopped tool: the remote's own texts; install_remote_kernel6.py ends its step"""
 
@@ -635,7 +664,6 @@ class Stops(Base):
     def installer(self) -> ir.Installer:
         return ir.Installer(ir.Ui(True, out=EventSink([]), err=io.StringIO()), ir.parse_args([]))
 
-    @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_a_tool_that_does_not_end_is_killed(self):
         proc = self.started("import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\ntime.sleep(30)\n")
         inst = self.installer()
@@ -659,14 +687,50 @@ class Stops(Base):
             inst.stop_tool(proc, pathlib.Path("deploy_remote.py"), [], interrupted=True)
         self.assertEqual(inst.tool_stop.key, "stop.remote_killed_half")
 
-    def test_the_kernel_tool_ends_its_step(self):
-        proc = self.started("import time\ntry:\n    time.sleep(1)\n    print('kernel written')\n"
-                            "except KeyboardInterrupt:\n    print('interrupted')\n")
-        chunks: list[bytes] = []
-        with mock.patch.object(ir.Installer, "stop_wait", 0.2):
-            self.installer().stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False)
-        self.assertIn(b"kernel written", b"".join(chunks))
-        self.assertEqual(proc.returncode, 0)
+    def stopped_in_its_uncut_part(self, windows: bool, read: bool = True) -> tuple[ir.Installer, bytes]:
+        """A tool stopped in the middle of a part a stop must not cut (tools/uncut.py), as Cancel stops it;
+        the line that starts the part read before the stop (as run_tool reads it), or still in the pipe"""
+        proc = self.started(UNCUT_TOOL)
+        inst, chunks = self.installer(), []
+        inst.current = "kernel6"
+        if read:
+            inst.track(proc.stdout.readline().rstrip(b"\n"))
+        else:
+            time.sleep(0.3)
+        with mock.patch.object(ir.Installer, "stop_wait", 0.2), mock.patch.object(ir.Installer, "windows", windows):
+            inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False)
+        return inst, b"".join(chunks)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_the_kernel_write_ends_then_the_tool_stops(self):
+        """Its SIGINT waits for the end of the write, past stop_wait; then it stops there, its restart not
+        reached"""
+        inst, out = self.stopped_in_its_uncut_part(windows=False)
+        self.assertIn(b"kernel written", out)
+        self.assertNotIn(b"restarting", out)
+        self.assertEqual(inst.tool_stop.key, "stop.ended")
+        uncut = [e.get("uncut", False) for e in inst.ui.out.events if e["type"] == "step"]
+        self.assertEqual(uncut, [True, False], "the window is told where the part starts and ends")
+
+    def test_windows_kills_once_the_kernel_write_has_ended(self):
+        """No SIGINT on Windows: the tool is killed, but not before its write has ended"""
+        inst, out = self.stopped_in_its_uncut_part(windows=True)
+        self.assertIn(b"kernel written", out)
+        self.assertNotIn(b"restarting", out, "killed at the end of the part")
+        self.assertEqual(inst.tool_stop.key, "stop.killed")
+
+    def test_windows_sees_a_part_started_just_before_the_stop(self):
+        """Its line still unread when the kill would come: the write ends all the same"""
+        inst, out = self.stopped_in_its_uncut_part(windows=True, read=False)
+        self.assertIn(b"kernel written", out)
+        self.assertEqual(inst.tool_stop.key, "stop.killed")
+
+    def test_a_tool_outside_its_uncut_part_is_killed_at_once_on_windows(self):
+        proc = self.started("import time\ntime.sleep(30)\n")
+        inst = self.installer()
+        with mock.patch.object(ir.Installer, "windows", True):
+            inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), [], interrupted=False)
+        self.assertEqual(inst.tool_stop.key, "stop.killed")
 
 
 class ToolQuestions(unittest.TestCase):

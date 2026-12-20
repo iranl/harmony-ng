@@ -41,6 +41,14 @@ Checks:
     the first waits starts at once
 11. transmit errors stop held keys cleanly without extra frames: drain errors and I2S_START
     queue errors on start, repeat, and finish parts each log exact queued frame counts
+12. repeatPerHold: a held key sends its press, then one step (the code's shortest press) per hold
+    that comes once the line has been quiet for a step's length, nothing between holds; a hold
+    while a frame is on air, or sooner after it, is dropped but keeps the key alive; a release
+    before any hold sends the press alone; a lost release stops it; a Sony code steps three frames
+    at a time; the beats of Companion and BLE remotes (350 ms, then every 140 ms) and of the web
+    UI (180 ms) step every other beat, a step's length of silence before each, and the key ends at
+    the release; an RC5 "Toggle" code flips its toggle bit at every step, and the next press goes
+    on from the last step; a timed hold still streams
 """
 
 import errno
@@ -66,6 +74,8 @@ failed = 0
 # sequence (the NEC repeat code: 2 marks, 108.9 ms with its space)
 TV = "1"
 HELD = "10"   # the TV's codes at pressMinRepeats 1: a held key repeats from the press
+STEP = "11"   # the same with repeatPerHold: a held key steps once per hold
+AMP_STEP = "91"   # the Amp's codes with repeatPerHold
 PRONTO_REPEAT_MS = (0x0157 + 0x0056 + 0x0016 + 0x0E6C) * 0x6D * 0.241246 / 1000.0
 # A code without a repeat sequence: the whole frame repeats, 9 ms header + 32 bits + end mark
 # + the encoder's 45 ms gap
@@ -73,6 +83,10 @@ WHOLE_CODE = 0xE0E0E01F
 WHOLE_MS = (4500 + 4500 + sum(560 + (1690 if (WHOLE_CODE >> i) & 1 else 560) for i in range(32)) + 560 + 45000) / 1000.0
 NEC_REPEAT_MS = (8990 + 2230 + 568 + 96077) / 1000.0
 NEC32_REPEAT_MS = (8993 + 2230 + 582 + 30643) / 1000.0
+# An RC5 code with a toggle bit (hw_action.c, toggle_take()); tests/test_ir_press_frames.py check 7
+RC5_VALUE = 0x140D
+RC5_TOGGLE_CODE = "G:Philips RC5 13 Bit Toggle:()(0x%04X)():3" % RC5_VALUE
+RC5_TOGGLE_BIT = 0x0800   # bit 11 of the 13 in the code
 
 
 def check(cond, name, detail=""):
@@ -96,6 +110,7 @@ def devices():
             {"name": "Nec32", "keyCode": "G:NEC 32 Bit:(0x7A851AE5)(Repeat)():1", "repeats": 1},
             {"name": "Sony", "keyCode": "G:Sony 12 Bit:()(0x481)():3", "repeats": 3},
             {"name": "Finish", "keyCode": "G:Microsoft 36 Bit:()(0x414003D04)(1x400000000):3", "repeats": 1},
+            {"name": "Rc5", "keyCode": RC5_TOGGLE_CODE, "repeats": 1},
         ],
     })
     for dev in d["devices"]:
@@ -104,6 +119,12 @@ def devices():
     held = json.loads(json.dumps(next(dev for dev in d["devices"] if dev["id"] == TV)))
     held.update({"id": HELD, "name": "TV held", "pressMinRepeats": 1})
     d["devices"].append(held)
+    step = json.loads(json.dumps(held))
+    step.update({"id": STEP, "name": "TV step", "repeatPerHold": True})
+    d["devices"].append(step)
+    amp = json.loads(json.dumps(next(dev for dev in d["devices"] if dev["id"] == "9")))
+    amp.update({"id": AMP_STEP, "name": "Amp step", "repeatPerHold": True})
+    d["devices"].append(amp)
     return d
 
 
@@ -218,6 +239,27 @@ class Keys:
 
 def kinds(frames):
     return "".join("S" if len(f.marks) == 34 else ("r" if len(f.marks) == 2 else "?") for f in frames)
+
+
+def rc5_value(frame):
+    """The 13 bits of an RC5 frame as the keycode has them (None: no RC5 frame). On the wire it
+    is 14 bits of two 889 us halves each, a 0 a mark then a space, a 1 a space then a mark; the
+    first bit is the start bit 1, whose space half is the idle line before the frame."""
+    halves = [0]
+    for i, mark in enumerate(frame.marks):
+        halves += [1] * int(round(len(mark) * frame.us_per_bit / 889.0))
+        if i < len(frame.spaces):
+            halves += [0] * int(round(len(frame.spaces[i]) * frame.us_per_bit / 889.0))
+    if len(halves) == 27:
+        halves.append(0)   # a last bit 0 ends on a space, which the frame reader drops
+    if len(halves) != 28:
+        return None
+    v = 0
+    for first, second in zip(halves[0::2], halves[1::2]):
+        if first == second:
+            return None
+        v = (v << 1) | second
+    return v & 0x1FFF if v & 0x2000 else None
 
 
 def max_start_gap_ms(frames):
@@ -614,6 +656,183 @@ def test_drain_error_stops_hold(hub, tx, keys, log_path):
               new_log.strip())
 
 
+def log_text(log_path):
+    with open(log_path, "rb") as f:
+        return f.read().decode("utf-8", "replace")
+
+
+def silences_ms(frames):
+    """The silence before each frame after the first: its start minus the end of the one before"""
+    return [(b.start - a.end) / 1000.0 for a, b in zip(frames, frames[1:])]
+
+
+def check_beat(tx, keys, label, dev, command, press_frames, step_frames, first, beat, until=1400):
+    """Holds at `first`, then every `beat` ms, until `until`; the release 60 ms after the last.
+    Every step must start at a hold, after at least a step's length of silence, and nothing may
+    start after the release."""
+    holds = list(range(first, until, beat))
+    release = holds[-1] + 60
+    tx.mark()
+    t0 = keys.play([(0, "press", command, dev)] + [(h, "hold", command, dev) for h in holds]
+                   + [(release, "release", command, dev)])
+    fr = tx.wait_quiet()
+    hold_sent, release_sent = keys.sent_ms[1:-1], keys.sent_ms[-1]
+    steps = fr[press_frames:]
+    groups = [steps[i:i + step_frames] for i in range(0, len(steps), step_frames)]
+    if len(fr) < press_frames + step_frames or len(steps) % step_frames:
+        check(False, "%s: the press, then whole steps (%d frames)" % (label, len(fr)))
+        return []
+    step_ms = sum(f.dur for f in fr[:step_frames]) / 1000.0   # the press starts with one step
+    starts = [(g[0].start - t0) / 1000.0 for g in groups]
+    # the silence before each step: from the end of the frame before it
+    before = [(g[0].start - p.end) / 1000.0 for g, p in zip(groups, [fr[press_frames - 1]] + [g[-1] for g in groups[:-1]])]
+    at_hold = all(any(h - 5 <= at <= h + MARGIN_MS for h in hold_sent) for at in starts)
+    check(len(groups) >= 3, "%s: %d steps of %d frame(s) after a press of %d (%d frames)"
+          % (label, len(groups), step_frames, press_frames, len(fr)))
+    check(at_hold, "%s: each step starts at a hold (%s ms; holds at %s)"
+          % (label, ["%.0f" % a for a in starts], ["%.0f" % h for h in hold_sent]))
+    check(min(before) >= step_ms - 1, "%s: at least a step's length (%.0f ms) of silence before every step (%s ms)"
+          % (label, step_ms, ["%.0f" % b for b in before]))
+    late = [(f.start - t0) / 1000.0 for f in fr if (f.start - t0) / 1000.0 > release_sent + 5]
+    check(not late, "%s: nothing starts after the release at %.0f ms (%s)" % (label, release_sent, late))
+    return starts
+
+
+def test_repeat_per_hold(hub, tx, keys, ws, log_path):
+    print("[*] 12. repeatPerHold: one step per hold instead of a stream")
+    # the TV's press at pressMinRepeats 1 is the start sequence and one repeat (about 220 ms); a
+    # step is its shortest press, the start sequence alone (about 110 ms). The hold at 300 comes
+    # about 80 ms after the press: too soon, dropped; the holds at 600 and 900 step.
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "hold", "VolumeUp"),
+                    (900, "hold", "VolumeUp"), (1000, "release", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet()
+    k = kinds(fr)
+    check(k == "SrSS", "held: the press, then one start sequence per hold after a step's length of silence (%s)" % k)
+    if k == "SrSS":
+        ok = True
+        for f, hold_ms in zip(fr[2:], keys.sent_ms[2:4]):
+            at = (f.start - t0) / 1000.0
+            ok = ok and hold_ms - 5 <= at <= hold_ms + MARGIN_MS
+        check(ok, "each step goes out at its hold (%s ms, holds at %s)"
+              % (["%.0f" % ((f.start - t0) / 1000.0) for f in fr[2:]], ["%.0f" % h for h in keys.sent_ms[2:4]]))
+        gaps = silences_ms(fr[1:])
+        check(min(gaps) >= fr[0].dur / 1000.0 - 1,
+              "a step's length (%.0f ms) of silence before every step (%s ms)"
+              % (fr[0].dur / 1000.0, ["%.0f" % g for g in gaps]))
+
+    # a hold while the press is on air is dropped: the first step waits for the next hold
+    time.sleep(0.3)
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (100, "hold", "VolumeUp"), (400, "hold", "VolumeUp"),
+                    (500, "release", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet()
+    k = kinds(fr)
+    at = (fr[2].start - t0) / 1000.0 if len(fr) == 3 else -1
+    check(k == "SrS" and keys.sent_ms[2] - 5 <= at <= keys.sent_ms[2] + MARGIN_MS,
+          "a hold during the press is dropped (%s, the step at %.0f ms, second hold at %.0f)" % (k, at, keys.sent_ms[2]))
+
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "VolumeUp"), (150, "release", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet()
+    check(kinds(fr) == "Sr", "released before any hold: the press alone (%s)" % kinds(fr))
+
+    time.sleep(0.3)
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (400, "hold", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet(quiet=(DEADLINE_MS + 300) / 1000.0 + 0.3)
+    check(kinds(fr) == "SrS" and "no hold or release for %d ms, stopped after 3 frame(s)" % (DEADLINE_MS + 300) in log_text(log_path),
+          "a lost release: the step of its last hold, then it stops, logged (%s)" % kinds(fr))
+
+    # a dropped hold still keeps the key alive: without it the key would end 900 ms after the
+    # press (600 + 300), before the hold at 1000
+    time.sleep(0.3)
+    log_mark = len(log_text(log_path))
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (260, "hold", "VolumeUp"), (1000, "hold", "VolumeUp"),
+                    (1100, "release", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet()
+    at = (fr[-1].start - t0) / 1000.0 if fr else -1
+    check(kinds(fr) == "SrS" and keys.sent_ms[2] - 5 <= at <= keys.sent_ms[2] + MARGIN_MS
+          and "no hold or release" not in log_text(log_path)[log_mark:],
+          "a hold too soon after the press is dropped and still keeps the key alive (%s, the step at %.0f ms, hold at %.0f)"
+          % (kinds(fr), at, keys.sent_ms[2]))
+
+    # Sony: a press is three frames at least, and so is every step
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "Sony", AMP_STEP), (300, "hold", "Sony", AMP_STEP), (600, "hold", "Sony", AMP_STEP),
+               (700, "release", "Sony", AMP_STEP)])
+    fr = tx.wait_quiet()
+    starts = [(f.start - fr[0].start) / 1000.0 for f in fr] if fr else []
+    groups = len([1 for a, b in zip(starts, starts[1:]) if b - a > 45 + MARGIN_MS]) + 1 if starts else 0
+    check(len(fr) == 9 and groups == 3, "Sony: the press and two steps of three frames each (%d frames, %d groups)"
+          % (len(fr), groups))
+
+    # the field: kept by the loader, set and removed by device-save
+    def inv():
+        st, r = hub.http_get("/api/inventory")
+        return {str(d.get("id")): d for d in (r.get("devices") or [])} if st == 200 else {}
+    check(inv().get(STEP, {}).get("repeatPerHold") is True and "repeatPerHold" not in inv().get(HELD, {}),
+          "the loader keeps repeatPerHold and adds none")
+    st, _ = hub.http_post("/api/device-save", {"deviceId": HELD, "repeatPerHold": True})
+    check(st == 200 and inv().get(HELD, {}).get("repeatPerHold") is True, "device-save sets it", str(st))
+    st, _ = hub.http_post("/api/device-save", {"deviceId": HELD, "name": "TV held"})
+    check(st == 200 and inv().get(HELD, {}).get("repeatPerHold") is True, "a save without it keeps it", str(st))
+    st, _ = hub.http_post("/api/device-save", {"deviceId": HELD, "repeatPerHold": False})
+    check(st == 200 and "repeatPerHold" not in inv().get(HELD, {}), "false removes it", str(st))
+
+    # a timed hold (send_command with hold_secs) gets no holds: it streams as before
+    time.sleep(0.3)
+    tx.mark()
+    ws.drain(0.2)
+    ws.send_json({"action": "send_command", "deviceId": STEP, "command": "VolumeUp", "hold_secs": 1, "msgId": 121})
+    ack, _ = ws.wait_for("ack", 5, lambda m: m.get("msgId") == 121)
+    fr = tx.wait_quiet()
+    check(ack is not None and ack.get("ok") is True and len(fr) >= 8 and max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS,
+          "a timed hold streams (%d frames, max start-to-start %.1f ms)" % (len(fr), max_start_gap_ms(fr)), str(ack))
+
+
+def test_repeat_per_hold_beats(hub, tx, keys):
+    """Check 12, continued (kept apart from the WebSocket checks: their client answers the Hub's
+    keepalive pings only while it reads)"""
+    print("[*] 12. repeatPerHold at the beats of other remotes, and a code with a toggle bit")
+    # the beats of Companion and BLE remotes (rf_keymap.c, bt_remote.c: 350 ms, then every 140 ms)
+    # and of the web UI (180 ms): a hold that comes just after a step is dropped, the next steps
+    starts = check_beat(tx, keys, "140 ms beat", STEP, "VolumeUp", 2, 1, 350, 140)
+    check(len(starts) >= 2 and all(250 <= b - a <= 310 for a, b in zip(starts, starts[1:])),
+          "140 ms beat: a step every other hold (%s ms apart)" % ["%.0f" % (b - a) for a, b in zip(starts, starts[1:])])
+    time.sleep(0.3)
+    starts = check_beat(tx, keys, "180 ms beat", STEP, "VolumeUp", 2, 1, 180, 180)
+    check(len(starts) >= 2 and all(330 <= b - a <= 390 for a, b in zip(starts, starts[1:])),
+          "180 ms beat: a step every other hold (%s ms apart)" % ["%.0f" % (b - a) for a, b in zip(starts, starts[1:])])
+    time.sleep(0.3)
+    check_beat(tx, keys, "Sony, 140 ms beat", AMP_STEP, "Sony", 3, 3, 350, 140)
+
+    # an RC5 "Toggle" code: every step is a new press, with the device's next toggle bit, and the
+    # next press goes on from the last step
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "Rc5", AMP_STEP), (300, "hold", "Rc5", AMP_STEP), (600, "hold", "Rc5", AMP_STEP),
+               (900, "hold", "Rc5", AMP_STEP), (1000, "release", "Rc5", AMP_STEP)])
+    fr = tx.wait_quiet()
+    time.sleep(0.3)
+    tx.mark()
+    st, _ = hub.http_post("/api/ir-send", {"deviceId": AMP_STEP, "command": "Rc5"}, timeout=10)
+    tap = tx.wait_quiet()
+    vals = [rc5_value(f) for f in fr]
+    hexes = ["None" if v is None else "0x%04X" % v for v in vals]
+    press, steps = vals[:3], vals[3:]
+    check(len(fr) >= 5 and None not in vals and len(set(press)) == 1,
+          "RC5 Toggle: the press (three frames, one bit), then steps (%s)" % hexes)
+    if len(fr) >= 5 and None not in vals:
+        seq = [press[0]] + steps + [rc5_value(tap[0]) if tap else None]
+        check(st == 200 and all(b == a ^ RC5_TOGGLE_BIT for a, b in zip(seq, seq[1:])),
+              "RC5 Toggle: the bit flips at every step, and the tap after the hold flips it again (%s)"
+              % ["None" if v is None else "0x%04X" % v for v in seq])
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="irhold_", dir="/tmp" if os.path.isdir("/tmp") else None) as tmp:
         sock_path = os.path.join(tmp, "keys.sock")
@@ -649,7 +868,11 @@ def main():
             test_wait_for_hold(hub, tx, keys, log_path)
             time.sleep(0.3)
             test_drain_error_stops_hold(hub, tx, keys, log_path)
+            time.sleep(0.3)
+            test_repeat_per_hold(hub, tx, keys, ws, log_path)
             ws.close()
+            time.sleep(0.3)
+            test_repeat_per_hold_beats(hub, tx, keys)
     if failed:
         print("[-] test_ir_hold: %d check(s) failed" % failed)
         sys.exit(1)

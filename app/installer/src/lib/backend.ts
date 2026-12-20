@@ -55,6 +55,8 @@ export interface StepEvent extends ScriptText {
   id: StepId;
   status: StepStatus;
   percent?: number;
+  /** Only with `progress`: a part a stop must not cut (a kernel write) runs until the step's next event. */
+  uncut?: boolean;
 }
 
 export interface Choice {

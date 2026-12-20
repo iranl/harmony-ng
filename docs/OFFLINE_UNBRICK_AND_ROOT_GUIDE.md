@@ -318,11 +318,110 @@ and step 3 of section 6 do not work on it.
   Then run `deploy_hub.py` against the address `udhcpc` prints (`deploy_hub.py` requires key-based
   SSH and does not prompt for a password).
 - **The kernel does not start**: the recovery image only has the USB network, so it gives a Pro 2400 a serial
-  shell but no way to run `install_kernel6.py`. There is no documented way back yet; ask on
-  [Discord](https://discord.gg/jRBYkZa4sG) or in an issue before you try anything else.
+  shell but no way to run `install_kernel6.py`. When only the kernel partition is damaged (a kernel write that
+  was cut off) and the rest of the system is intact, load the normal kernel into RAM instead: see
+  [Pro 2400: Recover a kernel that does not start](#pro-2400-recover-a-kernel-that-does-not-start) below.
 
 > [!NOTE]
 > The serial steps above were confirmed on a Pro 2400 (10.0.152, Ethernet only) in #758.
+
+### Pro 2400: Recover a kernel that does not start
+
+**When to use this.** The Pro never comes back on your network, typically after the power went while a tool or
+an update was writing the kernel (the first part of the system the Hub loads). A factory reset does not repair it.
+
+Section 6's recovery kernel only talks over USB, which the Pro does not have. Instead, you load the **normal**
+kernel into the Pro's memory (RAM). The Pro then starts as usual and reconnects to your network over Ethernet,
+so a tool can write the kernel to flash again.
+
+**What you need**
+
+- The serial console of [section 5](#5-serial-console-opening-and-wiring-the-hub) (the case has to be opened).
+- The Pro on your network by Ethernet, and a computer on the same network.
+- `kernel6/harmony-hub-flash.uImage` from the Hub release bundle (**not** `harmony-hub-recovery.uImage`), from
+  the bundle of the **same Harmony-NG version** the Pro was running. The Ethernet driver is a module on the Pro's
+  root file system, and it only loads with the kernel it was built with: with a kernel from another version, the
+  Pro starts but never comes back on Ethernet. If you don't know the version, try the latest bundle first, then
+  the one before.
+
+#### Step 1: Load the kernel into RAM
+
+There are two ways to do this. Option A, over the serial console, is automatic and should be your first choice.
+Option B, over Ethernet with TFTP, needs more setup: use it if option A keeps failing, for example over an
+unreliable serial connection.
+
+**Option A: Over the serial console**
+
+This uses the same tool as step 1 of section 6.
+
+1. **Leave the Pro unplugged** and start the tool:
+
+   ```bash
+   # Windows (replace COM6 with your port)
+   python tools/uboot_mm_load.py COM6 kernel6/harmony-hub-flash.uImage --catch --boot
+
+   # Linux, macOS
+   python tools/uboot_mm_load.py /dev/ttyUSB0 kernel6/harmony-hub-flash.uImage --catch --boot
+   ```
+
+2. **Plug the Pro in** when the tool says `Power the Hub on now`. Typing the kernel in takes **about 15 minutes**
+   (about 9 minutes per MB): the tool is not stuck, do not unplug anything while it runs. If it never catches
+   U-Boot (the boot loader), check the 1 ms latency setting of section 5.
+
+**Option B: Over Ethernet with TFTP**
+
+The Pro's boot loader can download the image from your computer with TFTP, a simple file transfer protocol.
+
+1. **Set up a TFTP server** on your computer. Any TFTP server works: most Linux distributions package one, and
+   free ones exist for Windows and macOS. Put `harmony-hub-flash.uImage` in the server's folder, and allow
+   incoming UDP port 69 through your computer's firewall.
+2. **Stop the boot loader:** run `python tools/uboot_catch.py <port>` (`COM6` on Windows, `/dev/ttyUSB0` on
+   Linux, for example), plug the Pro in, close the tool at the `ar7240>` prompt, and open a serial terminal
+   (115200 8N1) on the same port.
+3. **Choose an address for the Pro.** The boot loader cannot get one from your router (it has no DHCP), so
+   pick an unused address in your computer's range: for example `192.168.1.250` when the computer is
+   `192.168.1.20`. Then type these commands, with both addresses filled in:
+
+   ```text
+   setenv ipaddr <a free address on your network>
+   setenv serverip <your computer's address>
+   setenv ethact eth1
+   tftpboot 0x81000000 harmony-hub-flash.uImage
+   bootm 0x81000000
+   ```
+
+   - `eth0 link down` and `FAIL` are normal: it then uses `eth1`, the Ethernet port.
+   - A good download ends with `Bytes transferred = ...`; `T T T` (timeouts) means check the addresses, the
+     cable and the firewall.
+4. **Afterwards**, stop the TFTP server and remove the firewall exception.
+
+#### Step 2: Wait for the Pro to start
+
+The boot loader first checks the image (`Verifying Checksum ... OK`) and
+refuses a damaged one. The Pro is back on your network after a minute or two. The front light stays steady and
+shows no progress, so look for the Pro in your router's device list. If it does not come back:
+
+1. **Check the bundle first.** A kernel from another Harmony-NG version than the Pro's starts but cannot load
+   the Ethernet driver. Try again with the kernel of the matching bundle (see "What you need").
+2. If the matching kernel doesn't bring it back either, more than the kernel is damaged: ask on
+   [Discord](https://discord.gg/jRBYkZa4sG) or in an issue before you try anything else.
+
+#### Step 3: Write the kernel back to flash
+
+Keep the power connected until the tool is done:
+
+```bash
+python tools/install_kernel6.py <HUB_IP>
+```
+
+The tool writes the kernel and restarts the Pro from flash on its own (it prints `back:` with the version once
+the Pro is up), then runs the deploy (`build/deploy_hub.py`). When the deploy is done, the Pro is on your network
+and its web UI comes back. Your configuration is kept when the `data` partition was intact.
+
+> [!NOTE]
+> Starting `harmony-hub-flash.uImage` from RAM was confirmed on a working Pro 2400 (10.0.152) over TFTP and over
+> serial with `uboot_mm_load.py` (#759); the Pro came up on Ethernet with Harmony-NG running. Rewriting an actually
+> damaged kernel partition has not been tried on a Pro yet.
 
 ---
 
