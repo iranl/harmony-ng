@@ -26,10 +26,19 @@
             </select></label
           >
           <label
-            >Theme<select id="theme">
-              <option>dark</option>
-              <option>light</option>
-              <option>colourful</option>
+            >Fixture<select id="fixture">
+              <option value="five">Sample Five Activities</option>
+              <option value="theatre">Theatre Hub (Watch Apple TV)</option>
+            </select></label
+          >
+          <label
+            >Theme<select id="theme"></select></label
+          >
+          <label
+            >Layout<select id="layout">
+              <option value="list">List</option>
+              <option value="grid">Grid</option>
+              <option value="carousel">Carousel</option>
             </select></label
           >
           <label
@@ -65,16 +74,19 @@
         <details>
           <summary>Fidelity and limits</summary>
           <p>
-            Firmware LCD, gestures and transitions. Approximate shells and key positions. Scripted Hub,
-            simplified equipment, power and timing. Settings changes, pairing, OTA and hardware tests
-            unavailable.
+            Firmware LCD, gestures and transitions. Approximate CSS shells by default (or optional local
+            photos via <code>SIM_PHOTO_DIR</code>). Scripted Hub, simplified equipment, power and timing.
+            On 4.1.1+, text size, layout and theme changes stay in the session. Pairing, real updates and
+            hardware tests are unavailable.
           </p>
         </details>
       </aside>
       <section>
         <div id="toolbar">
           <button data-scale="fit" class="on">Fit</button><button data-scale="native">1× LCD</button
-          ><button data-scale="zoom">2× LCD</button><button id="save">Save LCD ↓</button>
+          ><button data-scale="zoom">2× LCD</button
+          ><button id="shell-mode" hidden>Vector shell</button
+          ><button id="save">Save LCD ↓</button>
         </div>
         <div id="stage">
           <div id="unit"><div id="remote"></div></div>
