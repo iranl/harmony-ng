@@ -449,19 +449,19 @@ def test_plugin_report_input():
         devs = (r or {}).get("devices", [])
         return devs[0] if devs else {}
 
-    def report(hub, inp):
+    def report(hub, inp, done):
+        """Sends the datagram and waits until the entry shows it (done): the Hub reads datagrams on
+        its main loop, so a read right after the send can still see the entry from before"""
         seq[0] += 1
         out.sendto(json.dumps({"reporter": PLUG, "session": 1, "seq": seq[0], "states": [
             {"device": "5", "available": True, "power": "on", "input": inp}]}).encode("utf-8"), hub_sock)
         deadline = time.time() + 5
-        while time.time() < deadline:
-            e = entry(hub)
-            if e.get("power") != "on" or e.get("input") != last[0]:
-                return e
+        e = entry(hub)
+        while time.time() < deadline and not done(e):
             time.sleep(0.05)
-        return entry(hub)
+            e = entry(hub)
+        return e
 
-    last = [None]
     log_dir = tempfile.mkdtemp(prefix="inputs_plug_log_")
     log_path = os.path.join(log_dir, "hub.log")
     try:
@@ -470,12 +470,11 @@ def test_plugin_report_input():
             deadline = time.time() + 5
             while time.time() < deadline and not os.path.exists(hub_sock):
                 time.sleep(0.05)
-            e = report(hub, "tv")
-            last[0] = e.get("input")
+            e = report(hub, "tv", lambda e: e.get("power") == "on")
             check(e.get("source") == "plugin" and e.get("power") == "on" and e.get("input") == "TV",
                   "a name equal without case is taken and stored as the list spells it", str(e))
             time.sleep(0.1)
-            e = report(hub, "HDMI 9")
+            e = report(hub, "HDMI 9", lambda e: e.get("input") != "TV")
             check(e.get("available") is True and e.get("power") == "on" and e.get("input") is None,
                   "a name not in the list is dropped: the entry is taken with input null", str(e))
             deadline = time.time() + 3

@@ -177,9 +177,9 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                query answered mid-switch says the same (a remote that woke or restarted). */
             if (sync_state == RF_ACT_SYNC_STARTING || sync_state == RF_ACT_SYNC_QUERY_SWITCHING) {
                 s_hub_sends_start = true;
-                /* A query sent on a wake with the screen off (alarm wake): no switch state, it
-                   would block the suspend, and no queries go out to end it. The first query with
-                   the screen on shows the switch. */
+                /* A query sent while the screen is off (background poll or alarm wake): no switch
+                   state, it would block the suspend, and no queries go out to end it. The first
+                   query with the screen on shows the switch. */
                 if (sync_state == RF_ACT_SYNC_QUERY_SWITCHING && !g_screen_on) break;
                 g_switch_hub_heard_ms = now_ms;
                 if (g_is_switching_activity && strcmp(act_id, g_switching_target_id) == 0) {
@@ -676,8 +676,8 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             if (g_no_screen_mode) {
                 set_backlight_level(0);
                 g_screen_on = false;
-            } else {
-                g_screen_on = true;
+            } else if (g_screen_on) {
+                /* Keep screen state during silent background syncs; new brightness applies on wake. */
                 set_backlight_level(g_brightness_val);
             }
             save_settings_conf();

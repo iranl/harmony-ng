@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1151,9 +1151,9 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Mute'));
     const editor = await screen.findByRole('dialog', { name: /Mute/ });
     await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
-    const threshold = within(editor).getByLabelText('Long press threshold (ms)');
-    await userEvent.clear(threshold);
-    await userEvent.type(threshold, '900');
+    const threshold = within(editor).getByRole('spinbutton', { name: 'Long press threshold (ms)' });
+    fireEvent.input(threshold, { target: { value: '900' } });
+    fireEvent.blur(threshold);
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     await userEvent.click(save());
     expect(posts[0]!.body).toMatchObject({

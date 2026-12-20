@@ -396,7 +396,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
     ├── migrate_hub_configs.py # Migrate stock configurations to current devices/activities
     ├── ota_sign.c          # Ed25519 key and signature tool for OTA manifests
     ├── remote_render/      # Draws remote screens on a PC with firmware code (PNG)
-    ├── remote_simulator/   # Runs the remote firmware's screens on a PC, in a browser or over MCP
+    ├── remote_simulator/   # Runs the remote firmware's screens on a PC, in a browser or over MCP (see docs/FIRMWARE_UI_ITERATION_LOOP.md)
     ├── restore_stock.py    # All-in-one stock restore and configuration recovery tool
     ├── rf_debug/           # rf_query and rf_sniff: CC2544 radio debug tools
     ├── root_hub_usb.py     # USB HID root unlock tool with auto stock backup (.tar)

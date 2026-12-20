@@ -117,13 +117,18 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
             return;
         }
     } else if (icon_id > 0 && icon_id < 0x8000) {
-        /* The Hub also sends a keyword's own stock image as an index; a theme draws its icon
-           for the keyword instead, and only other stock images are drawn as they are */
-        if (image_key && lookup_stock_icon_id(image_key) == icon_id &&
-            theme_keyword_icon(rf_activity_icon_keyword(rf_activity_icon_match(image_key)), out_path, max_len)) {
+        /* Older Hubs also send a keyword's own stock image, alias or placeholder (e.g.
+           default.png, dvd.png, switch.png, or a stock GUID) as an index; a theme draws its icon
+           for the keyword instead, and only other stock images are drawn as they are. */
+        uint8_t key_type = image_key ? rf_activity_icon_match(image_key) : 0;
+        const char *stock = get_stock_icon_path(icon_id);
+        if (key_type && stock &&
+            (lookup_stock_icon_id(image_key) == icon_id ||
+             icon_id == lookup_stock_icon_id("default.png") ||
+             rf_activity_icon_from_icon(stock) == key_type) &&
+            theme_keyword_icon(rf_activity_icon_keyword(key_type), out_path, max_len)) {
             return;
         }
-        const char *stock = get_stock_icon_path(icon_id);
         if (stock && stock[0]) {
             strncpy(out_path, stock, max_len - 1);
             out_path[max_len - 1] = '\0';

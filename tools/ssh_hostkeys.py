@@ -43,6 +43,7 @@ import argparse
 import base64
 import hashlib
 import hmac
+import ipaddress
 import os
 import pathlib
 import stat
@@ -337,6 +338,131 @@ def forget_host(host: str, port: int = 22, path: pathlib.Path | None = None) -> 
             os.unlink(tmp)
             raise
     return removed
+
+
+def _pinned_keys_in_file(host: str, port: int, path: pathlib.Path) -> list[str]:
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    name = entry_name(host)
+    names = {name, f"[{name}]:{port}"}
+    keys: list[str] = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("@"):
+            continue
+        parts = stripped.split()
+        if len(parts) < 3:
+            continue
+        matched = any(
+            pat.lower() in names or any(_hashed_match(pat, n) for n in names)
+            for pat in parts[0].split(",")
+        )
+        if matched:
+            entry = f"{parts[1]} {parts[2]}"
+            if entry not in keys:
+                keys.append(entry)
+    return keys
+
+
+def sibling_known_hosts(path: pathlib.Path) -> pathlib.Path | None:
+    """Return the regular, non-symlink, non-empty sibling OpenSSH trust file beside path
+    (harmony_ng_known_hosts <-> known_hosts), or None."""
+    if path.name == "harmony_ng_known_hosts":
+        other = path.with_name("known_hosts")
+    elif path.name == "known_hosts":
+        other = path.with_name("harmony_ng_known_hosts")
+    else:
+        return None
+    try:
+        st = os.lstat(other)
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size == 0:
+        return None
+    return other
+
+
+def pinned_keys_for_host(host: str, port: int = 22, path: pathlib.Path | None = None) -> list[str]:
+    """Extract unique '<key_type> <key_data>' host keys pinned for host (or [host]:port) from path
+    (default known_hosts_file(host)) and, when regular/non-empty, its sibling OpenSSH file."""
+    primary = path or known_hosts_file(host)
+    keys = _pinned_keys_in_file(host, port, primary)
+    sibling = sibling_known_hosts(primary)
+    if sibling is not None:
+        for entry in _pinned_keys_in_file(host, port, sibling):
+            if entry not in keys:
+                keys.append(entry)
+    return keys
+
+
+def nearby_lan_ips(orig_ip: str) -> list[str]:
+    """Return other host IPv4 addresses in the same private /24 subnet as orig_ip, ordered closest
+    first (e.g. .127, .129, .126, .130 for .128). Returns [] for non-private/loopback/link-local."""
+    try:
+        addr = ipaddress.IPv4Address(orig_ip.strip())
+    except ipaddress.AddressValueError:
+        return []
+    if not addr.is_private or addr.is_loopback or addr.is_link_local:
+        return []
+    octets = addr.packed
+    prefix = f"{octets[0]}.{octets[1]}.{octets[2]}."
+    orig = octets[3]
+    hosts = [i for i in range(1, 255) if i != orig]
+    hosts.sort(key=lambda i: (abs(i - orig), i))
+    return [f"{prefix}{i}" for i in hosts]
+
+
+def write_temp_known_hosts(ip: str, keys: list[str], port: int = 22) -> pathlib.Path:
+    """Write a private temporary known_hosts file pinning keys to ip without modifying user files."""
+    host_col = entry_name(ip) if port == 22 else f"[{entry_name(ip)}]:{port}"
+    fd, tmp = tempfile.mkstemp(prefix=".hng_pin_")
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            for key in keys:
+                f.write(f"{host_col} {key}\n")
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return pathlib.Path(tmp)
+
+
+def pinned_probe_command(
+    host: str,
+    known_hosts: pathlib.Path,
+    key_file: str | None = None,
+    command: str = "true",
+    port: int = 22,
+    timeout: int = 4,
+) -> list[str]:
+    """Build an ssh command pinned strictly to a private temporary known_hosts file."""
+    cmd = [
+        "ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}", "-o", "LogLevel=ERROR",
+        "-o", "StrictHostKeyChecking=yes", "-o", "HashKnownHosts=no",
+        "-o", f"UserKnownHostsFile={format_ssh_path(known_hosts)}",
+        "-o", "CheckHostIP=no",
+    ]
+    if port != 22:
+        cmd += ["-p", str(port)]
+    if key_file:
+        cmd += ["-i", key_file]
+    cmd += [f"root@{entry_name(host)}", command]
+    return cmd
+
+
+def record_pinned_keys(host: str, keys: list[str], path: pathlib.Path | None = None) -> bool:
+    """Record already-verified host keys for host without replacing any existing key of that type."""
+    added = False
+    for key in keys:
+        if record_host_key(host, key, path=path):
+            added = True
+    return added
 
 
 def record_host_key(host: str, key_line: str, path: pathlib.Path | None = None) -> bool:

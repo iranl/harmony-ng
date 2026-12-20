@@ -5,10 +5,90 @@ let state,
   id,
   stamp,
   scale = 'fit',
+  usePhoto = true,
+  photos = { Elite: false, Ultimate: false },
+  knownBuilds = [],
+  lastBuilds = '',
   busy = false,
   lastList = '',
   queue = Promise.resolve(),
   pointer
+
+// Measured button rectangles [key, x0, y0, x1, y1] for optional local handset photos (SIM_PHOTO_DIR).
+const ELITE_SIZE = [160, 515]
+const ELITE_BUTTONS = [
+  ['Power', 30, 19, 56, 32],
+  ['Activities', 25, 210, 64, 225],
+  ['Devices', 93, 210, 131, 225],
+  ['Rewind', 24, 237, 60, 253],
+  ['Play', 68, 237, 90, 255],
+  ['Forward', 97, 237, 133, 253],
+  ['Record', 24, 257, 60, 273],
+  ['Pause', 68, 256, 90, 273],
+  ['Stop', 97, 257, 133, 273],
+  ['Exit', 24, 279, 71, 294],
+  ['Menu', 86, 279, 133, 294],
+  ['VolumeUp', 23, 299, 46, 326],
+  ['VolumeDown', 23, 327, 46, 355],
+  ['ChannelUp', 111, 299, 134, 326],
+  ['ChannelDown', 111, 327, 134, 355],
+  ['Up', 61, 296, 97, 313],
+  ['Left', 47, 313, 65, 341],
+  ['OK', 65, 313, 93, 341],
+  ['Right', 93, 313, 111, 341],
+  ['Down', 61, 341, 97, 358],
+  ['Mute', 24, 359, 71, 374],
+  ['BackRF', 86, 359, 133, 374],
+  ['DVR', 24, 382, 59, 397],
+  ['Guide', 61, 382, 96, 397],
+  ['Info', 98, 382, 133, 397],
+  ['Red', 25, 404, 46, 416],
+  ['Green', 53, 404, 74, 416],
+  ['Yellow', 82, 404, 103, 416],
+  ['Blue', 111, 404, 132, 416],
+  ['Light', 24, 421, 60, 437],
+  ['RockerUp', 68, 421, 90, 439],
+  ['Plug', 97, 421, 133, 437],
+  ['LightOff', 24, 442, 60, 458],
+  ['RockerDown', 68, 440, 90, 458],
+  ['PlugOff', 97, 442, 133, 458],
+]
+const ULTIMATE_SIZE = [152, 503]
+const ULTIMATE_BUTTONS = [
+  ['Power', 26, 39, 52, 53],
+  ['Rewind', 20, 60, 56, 76],
+  ['Play', 64, 60, 87, 78],
+  ['Forward', 95, 60, 131, 76],
+  ['Record', 20, 81, 56, 97],
+  ['Pause', 64, 79, 87, 97],
+  ['Stop', 95, 81, 131, 97],
+  ['Star', 32, 109, 60, 124],
+  ['Home', 92, 109, 120, 124],
+  ['Exit', 20, 289, 69, 304],
+  ['Menu', 83, 289, 131, 304],
+  ['VolumeUp', 20, 309, 42, 338],
+  ['VolumeDown', 20, 339, 42, 367],
+  ['ChannelUp', 109, 309, 131, 338],
+  ['ChannelDown', 109, 339, 131, 367],
+  ['Up', 58, 305, 94, 323],
+  ['Left', 42, 323, 61, 353],
+  ['OK', 61, 323, 90, 353],
+  ['Right', 90, 323, 109, 353],
+  ['Down', 58, 353, 94, 370],
+  ['Mute', 20, 372, 68, 387],
+  ['BackRF', 83, 372, 131, 387],
+  ['DVR', 20, 396, 55, 412],
+  ['Guide', 57, 396, 94, 412],
+  ['Info', 96, 396, 131, 412],
+  ['Red', 21, 420, 43, 433],
+  ['Green', 50, 420, 72, 433],
+  ['Yellow', 79, 420, 102, 433],
+  ['Blue', 109, 420, 130, 433],
+]
+const ACTIVITY_NAMES = {
+  five: { 1: 'Apple TV', 2: 'Shield TV', 3: 'DVR', 4: 'Sonos Lounge', 5: 'DAB Radio', '-1': 'Power Off' },
+  theatre: { 2: 'Watch Apple TV', 9: 'Cinema 4-Device', 4: 'Custom Controls', '-1': 'Power Off' },
+}
 async function api(op, args = {}) {
   const r = await fetch('/api', {
     method: 'POST',
@@ -49,8 +129,49 @@ const row = (keys, cls = '') =>
   '">' +
   keys.map((k) => (Array.isArray(k) ? button(...k) : button(k))).join('') +
   '</div>'
+function hitButton(def, [w, h]) {
+  const [k, x0, y0, x1, y1] = def
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'hit'
+  b.dataset.key = k
+  b.title = k
+  b.setAttribute('aria-label', k)
+  b.style.left = ((x0 / w) * 100).toFixed(3) + '%'
+  b.style.top = ((y0 / h) * 100).toFixed(3) + '%'
+  b.style.width = (((x1 - x0) / w) * 100).toFixed(3) + '%'
+  b.style.height = (((y1 - y0) / h) * 100).toFixed(3) + '%'
+  if (k === 'OK') b.style.borderRadius = '50%'
+  return b
+}
 function shell(model) {
   const elite = model === 'Elite'
+  const r = $('remote')
+  const showPhoto = usePhoto && !!photos[model]
+  $('shell-mode').hidden = !photos[model]
+  $('shell-mode').textContent = showPhoto ? 'Vector shell' : 'Photo shell'
+  if (showPhoto) {
+    r.className = model + ' photo'
+    const img = document.createElement('img')
+    img.className = 'chassis'
+    img.src = elite ? '/elite.png' : '/ultimate.png'
+    img.alt = 'Harmony ' + model
+    img.draggable = false
+    const wrap = document.createElement('div')
+    wrap.className = 'lcd-wrap'
+    const lcd = document.createElement('canvas')
+    lcd.width = 240
+    lcd.height = 320
+    lcd.id = 'lcd'
+    lcd.setAttribute('aria-label', 'Remote touchscreen')
+    wrap.append(lcd)
+    const defs = elite ? ELITE_BUTTONS : ULTIMATE_BUTTONS
+    const size = elite ? ELITE_SIZE : ULTIMATE_SIZE
+    r.replaceChildren(img, wrap, ...defs.map((d) => hitButton(d, size)))
+    stamp = null
+    resize()
+    return
+  }
   const media =
     row([
       ['Rewind', '◀◀'],
@@ -71,8 +192,9 @@ function shell(model) {
         ],
     'cap',
   )
-  const lcd = '<canvas width="240" height="320" id="lcd" aria-label="Remote touchscreen"></canvas>'
-  $('remote').className = model
+  const lcd =
+    '<div class="lcd-wrap"><canvas width="240" height="320" id="lcd" aria-label="Remote touchscreen"></canvas></div>'
+  r.className = model
   $('remote').innerHTML =
     '<div class="row top">' +
     button('Power', 'OFF') +
@@ -113,17 +235,19 @@ function shell(model) {
           ['PlugOff', 'Off'],
         ])
       : '')
+  stamp = null
   resize()
 }
 function resize() {
   const r = $('remote')
   r.classList.toggle('zoom', scale === 'zoom')
+  r.classList.toggle('native', scale === 'native')
   const ratio =
     scale === 'fit'
       ? Math.min(
           1,
-          ($('stage').clientHeight - 52) / r.offsetHeight,
-          ($('stage').clientWidth - 24) / r.offsetWidth,
+          ($('stage').clientHeight - 52) / (r.offsetHeight || 1),
+          ($('stage').clientWidth - 24) / (r.offsetWidth || 1),
         )
       : 1
   r.style.transform = 'scale(' + ratio + ')'
@@ -201,7 +325,7 @@ function display(s, events) {
   fields('info', {
     Build: s.build_id,
     View: s.view,
-    Activity: ['None', 'Apple TV', 'Shield TV', 'DVR', 'Sonos Lounge', 'DAB Radio'][s.activity] ?? 'None',
+    Activity: ACTIVITY_NAMES[s.fixture]?.[s.activity] ?? (s.activity || 'None'),
     'Frame / revision': s.frame + ' / ' + s.revision,
     Motion: s.transition ? 'Slide · ' + s.motion_ms + ' ms' : s.scrolling ? 'Scroll' : 'Still',
     'Scroll offset': s.scroll_px + ' px',
@@ -241,6 +365,25 @@ async function watch() {
     const wanted = id
     const r = await api('watch', { session_id: id, stamp })
     if (wanted !== id) return
+    if (r.photos) photos = r.photos
+    if (r.builds) {
+      const bj = JSON.stringify(r.builds)
+      if (bj !== lastBuilds) {
+        lastBuilds = bj
+        knownBuilds = r.builds
+        const curBuild = $('build').value
+        const curOther = $('other').value
+        $('build').replaceChildren(
+          ...r.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
+        )
+        $('other').replaceChildren(
+          ...r.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
+        )
+        if (r.builds.some((b) => b.id === curBuild)) $('build').value = curBuild
+        if (r.builds.some((b) => b.id === curOther)) $('other').value = curOther
+        if (typeof listThemes === 'function') listThemes()
+      }
+    }
     if (JSON.stringify(r.sessions) !== lastList) {
       lastList = JSON.stringify(r.sessions)
       $('sessions').replaceChildren(
@@ -257,7 +400,7 @@ async function watch() {
     }
     id = s.session_id
     $('sessions').value = id
-    if (s.model !== state?.model) shell(s.model)
+    if (s.model !== state?.model || !$('lcd')) shell(s.model)
     state = s
     display(s, r.events)
     if (r.png) {
@@ -281,11 +424,16 @@ $('create').onclick = () =>
     {
       build_id: $('build').value,
       model: $('model').value,
+      fixture: $('fixture').value,
       clock_mode: 'realtime',
-      options: { theme: $('theme').value, font: $('font').value },
+      options: { theme: $('theme').value, font: $('font').value, layout: $('layout').value },
     },
     (s) => select(s.session_id),
   )
+$('shell-mode').onclick = () => {
+  usePhoto = !usePhoto
+  if (state) shell(state.model)
+}
 $('mode').onclick = () =>
   action('inject', { change: { clock_mode: state.clock_mode === 'manual' ? 'realtime' : 'manual' } })
 $('sleep').onclick = () => action('inject', { change: { screen: !state.light } })
@@ -310,11 +458,22 @@ for (const b of document.querySelectorAll('[data-scale]'))
   }
 window.onresize = resize
 const catalog = await api('catalog')
+knownBuilds = catalog.builds
 $('build').replaceChildren(
   ...catalog.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
 )
 await watch()
 $('build').value = state?.build_id ?? catalog.builds.at(-1).id
+function listThemes() {
+  const current = $('theme').value
+  const entry = knownBuilds.find((b) => b.id === $('build').value) ?? catalog.builds.find((b) => b.id === $('build').value)
+  if (!entry) return
+  const themes = entry.themes ?? ['dark', 'light', 'colourful']
+  $('theme').replaceChildren(...themes.map((name) => new Option(name[0].toUpperCase() + name.slice(1), name)))
+  if (themes.includes(current)) $('theme').value = current
+}
+$('build').addEventListener('change', listThemes)
+listThemes()
 $('other').replaceChildren(
   ...catalog.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
 )

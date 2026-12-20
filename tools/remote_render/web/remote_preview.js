@@ -218,15 +218,39 @@ export function stockIconId(module, icon, name) {
 // Loads a theme package (assets/themes/<name>.tar, built by tools/remote_render/build_theme.py)
 // into the module, where the remote has its themes; resolves to false when there is none.
 // Classic is built in.
-const themes = new Map();
-export function loadTheme(module, name) {
-  if (!name || name === 'classic') return Promise.resolve(true);
+const themePackages = new WeakMap();
+function loadPackage(module, name) {
+  let themes = themePackages.get(module);
+  if (!themes) {
+    themes = new Map();
+    themePackages.set(module, themes);
+  }
   if (!themes.has(name)) {
     themes.set(name, fetchTar(new URL(`themes/${name}.tar${VERSION}`, import.meta.url).href)
-      .then((tar) => { writeTar(module, tar, `/data/themes/${name}`); return true; })
-      .catch((e) => { console.warn(`Remote preview: no theme ${name}`, e); return false; }));
+      .then((tar) => {
+        const dir = `/data/themes/${name}`;
+        writeTar(module, tar, dir);
+        return JSON.parse(module.FS.readFile(`${ROOT}${dir}/theme.json`, { encoding: 'utf8' }));
+      })
+      .catch((e) => { themes.delete(name); throw e; }));
   }
   return themes.get(name);
+}
+
+export async function loadTheme(module, name) {
+  if (!name || name === 'classic') return true;
+  try {
+    const { assets } = await loadPackage(module, name);
+    // Joint builds share one set of fonts and icons across colour palettes.
+    if (assets !== undefined) {
+      if (typeof assets !== 'string' || !/^[A-Za-z0-9_-]{1,31}$/.test(assets)) return false;
+      await loadPackage(module, assets);
+    }
+    return true;
+  } catch (e) {
+    console.warn(`Remote preview: no theme ${name}`, e);
+    return false;
+  }
 }
 
 // The themes built into assets/themes ([{ id, name }]), Classic first

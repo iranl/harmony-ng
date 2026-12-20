@@ -3376,7 +3376,7 @@ paths:
       tags:
         - Bluetooth HID
       summary: Save BLE remote button bindings
-      description: The body is stored as bt_remote_map.json. It may be up to 256 KB (other routes 64 KB).
+      description: 'The body is stored as bt_remote_map.json. It may be up to 256 KB (other routes 64 KB). Beside "activities" it may hold "layers", the remote''s key layers, and "layerSlot" (1 to 6), the RF slot whose layer it shares instead of keeping its own (docs/API.md 6.7).'
       requestBody:
         required: true
         content:

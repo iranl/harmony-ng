@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import ipaddress
 import json
 import os
 import pathlib
@@ -555,10 +556,18 @@ class Installer(ToolSteps):
         if rc != 0:
             raise StepFailed("kernel6_failed", text("error.kernel6_failed", "install_kernel6.py stopped (exit status "
                                                     "{status}); see its output.", status=rc))
+        relocated = _relocated_ip(out)
+        old_ip = self.ip
+        if relocated:
+            self.ui.log("info", f"Hub moved from {old_ip} to {relocated} after the Linux 6.18 reboot.")
+            self.ip = relocated
         self.mode = install_kernel6.CURRENT
         if "nothing to write" in out:
             self.ui.step("kernel6", "skipped", text("kernel6.unchanged", "The Hub already holds this kernel and root "
                                                     "file system"))
+        elif relocated:
+            self.ui.step("kernel6", "done", text("kernel6.moved", "The Hub runs the Linux 6.18 system (moved from "
+                                                 "{old} to {new})", old=old_ip, new=relocated))
         else:
             self.ui.step("kernel6", "done", text("kernel6.done", "The Hub runs the Linux 6.18 system"))
 
@@ -647,6 +656,22 @@ class Installer(ToolSteps):
         ids = {p["id"] for p in stale}
         return [str(p.get("name") or p["id"]) for p in after
                 if p.get("id") in ids and p.get("compatible") is False]
+
+
+def _relocated_ip(output: str) -> str | None:
+    """Return a validated private IPv4 address from a HUB_RELOCATED_IP= line, or None."""
+    for line in reversed(output.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("HUB_RELOCATED_IP="):
+            raw = stripped.split("=", 1)[1].strip()
+            try:
+                addr = ipaddress.IPv4Address(raw)
+            except ipaddress.AddressValueError:
+                return None
+            if addr.is_private and not addr.is_loopback and not addr.is_link_local:
+                return str(addr)
+            return None
+    return None
 
 
 def install(ui: Ui, installer: Installer) -> int:

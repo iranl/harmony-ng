@@ -253,6 +253,13 @@
     {deviceId}
     {iconHttp}
     error={changed ? t('screen_buttons.changed') : null}
+    onmultipress={editing.index !== null && onmultipress
+      ? () => {
+          const idx = editing!.index!;
+          editing = null;
+          onmultipress(idx);
+        }
+      : undefined}
     onsave={save}
     onclose={() => (editing = null)}
   />
