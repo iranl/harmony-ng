@@ -3187,6 +3187,7 @@ const nl: Catalog = {
     test_double: 'Dubbele druk gedetecteerd',
     test_long: 'Lang indrukken geactiveerd',
     test_long_repeat: 'Herhaalt ×{count}',
+  },
   icons: {
     title: 'Eigen pictogrammen',
     picker_title: 'Pictogram kiezen',

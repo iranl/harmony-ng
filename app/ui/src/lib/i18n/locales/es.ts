@@ -3165,6 +3165,7 @@ const es: Catalog = {
     test_double: 'Doble pulsación detectada',
     test_long: 'Pulsación larga activada',
     test_long_repeat: 'Repitiendo ×{count}',
+  },
   icons: {
     title: 'Iconos personalizados',
     picker_title: 'Elegir icono',

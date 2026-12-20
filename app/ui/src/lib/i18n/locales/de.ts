@@ -3210,6 +3210,7 @@ const de: Catalog = {
     test_double: 'Doppeldruck erkannt',
     test_long: 'Langer Druck ausgelöst',
     test_long_repeat: 'Wiederholung ×{count}',
+  },
   icons: {
     title: 'Eigene Symbole',
     picker_title: 'Symbol wählen',

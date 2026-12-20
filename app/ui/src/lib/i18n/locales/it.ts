@@ -3164,6 +3164,7 @@ const it: Catalog = {
     test_double: 'Doppio tocco rilevato',
     test_long: 'Pressione lunga attivata',
     test_long_repeat: 'Ripetizione ×{count}',
+  },
   icons: {
     title: 'Icone personalizzate',
     picker_title: 'Scegli icona',

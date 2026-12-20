@@ -3190,6 +3190,7 @@ const fr: Catalog = {
     test_double: 'Double appui détecté',
     test_long: 'Appui long déclenché',
     test_long_repeat: 'Répétition ×{count}',
+  },
   icons: {
     title: 'Icônes personnalisées',
     picker_title: 'Choisir une icône',

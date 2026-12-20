@@ -3155,6 +3155,7 @@ const nn: Catalog = {
     test_double: 'Dobbelttrykk registrert',
     test_long: 'Langt trykk utløyst',
     test_long_repeat: 'Gjentek ×{count}',
+  },
   icons: {
     title: 'Eigendefinerte ikon',
     picker_title: 'Vel ikon',

@@ -3151,6 +3151,7 @@ const nb: Catalog = {
     test_double: 'Dobbelttrykk registrert',
     test_long: 'Langt trykk utløst',
     test_long_repeat: 'Gjentar ×{count}',
+  },
   icons: {
     title: 'Egendefinerte ikoner',
     picker_title: 'Velg ikon',

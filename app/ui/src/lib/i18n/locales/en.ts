@@ -3115,6 +3115,7 @@ const en = {
     test_double: 'Double press detected',
     test_long: 'Long press fired',
     test_long_repeat: 'Repeating ×{count}',
+  },
   icons: {
     title: 'Custom icons',
     picker_title: 'Choose icon',
