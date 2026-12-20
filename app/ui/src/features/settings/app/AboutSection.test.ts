@@ -17,6 +17,14 @@ describe('AboutSection', () => {
     expect(support).toHaveAttribute('target', '_blank');
   });
 
+  it('credits the design the app is based on, with a link to its repository', () => {
+    render(AboutSection, { readLicences: vi.fn(async () => LICENCES) });
+    const credit = screen.getByRole('link', { name: /^Design based on Melodious/ });
+    expect(credit).toHaveTextContent('github.com/schlambos/harmony-hub-control');
+    expect(credit).toHaveAttribute('href', 'https://github.com/schlambos/harmony-hub-control');
+    expect(credit).toHaveAttribute('target', '_blank');
+  });
+
   it('links to the legacy web UI of the active Hub, the page’s own by default', () => {
     const { unmount } = render(AboutSection, { readLicences: vi.fn(async () => LICENCES) });
     const legacy = screen.getByRole('link', { name: /^Legacy web UI/ });

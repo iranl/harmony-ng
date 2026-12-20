@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { ti } from '../lib/i18n/index.svelte';
 import { Install } from '../lib/install.svelte';
-import { fakeBackend, READY, step } from '../test/fake-backend';
+import { fakeBackend, READY, step, uncutStep } from '../test/fake-backend';
 import RunScreen from './RunScreen.svelte';
 
 async function running(setup = READY, remote = false) {
@@ -39,6 +39,18 @@ describe('RunScreen', () => {
     expect(screen.getByRole('button', { name: /Cancel/ })).toBeDisabled();
     install.stopping = 'quit';
     expect(await screen.findByText(/then the app closes/)).toBeInTheDocument();
+  });
+
+  it('says that writing the system is never cut short, and that a stop waits for it', async () => {
+    const { backend, install } = await running({ ...READY, stop_mode: 'kill' }, true);
+    backend.emit(uncutStep('kernel6'));
+    expect(
+      await screen.findByText(/keep the remote on its USB cable\. This part is never cut short/),
+    ).toBeInTheDocument();
+    install.stopping = 'cancel';
+    expect(
+      await screen.findByText(/^Stopping once the Linux 6\.18 system is written/),
+    ).toBeInTheDocument();
   });
 
   it('says on Windows that the running step ends at once', async () => {

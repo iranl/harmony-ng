@@ -493,10 +493,15 @@ void render_header(void) {
     draw_header(g_current_view, true);
 }
 
+/* Pixels the Row Height setting adds to every list row and screen button */
+static int ui_row_size_extra(void) {
+    return g_row_size == ROW_SIZE_XLARGE ? 16 : (g_row_size == ROW_SIZE_LARGE ? 8 : 0);
+}
+
 int ui_screen_btn_row_h(void) {
     if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;
-    return h < 40 ? 40 : h;
+    return (h < 40 ? 40 : h) + ui_row_size_extra();
 }
 
 int ui_list_row_h(void) {
@@ -504,9 +509,8 @@ int ui_list_row_h(void) {
     /* At Large and XL leave room for a second line and keep a whole
      * number of device rows on screen. Normal retains seven rows. */
     int h = g_font_main.height * 2 + 3;
-    if (h <= LIST_ROW_H) return LIST_ROW_H;
-    if (h <= 41) return 41;
-    return h < 49 ? 49 : h;
+    int base = h <= LIST_ROW_H ? LIST_ROW_H : (h <= 41 ? 41 : (h < 49 ? 49 : h));
+    return base + ui_row_size_extra();
 }
 
 int ui_list_row_pitch(void) {

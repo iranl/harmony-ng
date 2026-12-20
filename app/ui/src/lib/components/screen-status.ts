@@ -9,6 +9,7 @@ export interface ScreenStatus {
   label: string;
   tone: StatusTone;
   href: string;
+  onback?: () => void;
 }
 
 const SCREEN_STATUS_CONTEXT = Symbol('screen-status');

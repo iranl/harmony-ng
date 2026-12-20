@@ -177,6 +177,9 @@ _KEY_NAMES: Dict[int, str] = {
     **{0x3A + i: f"f{i + 1}" for i in range(12)},
     0x49: "insert", 0x4A: "keyboardhome", 0x4B: "pageup", 0x4C: "delete", 0x4D: "end",
     0x4E: "pagedown", 0x4F: "right", 0x50: "left", 0x51: "down", 0x52: "up",
+    # Keypad Enter: the key of stock Alt+Enter (07440058). hub_btstack has no name for it; with a
+    # modifier, the main Enter does the same on a PC
+    0x58: "enter",
 }
 # A HID modifier byte's bits (left and right) as the key-name prefix hub_btstack reads, in the
 # order it is written
@@ -186,9 +189,11 @@ _MODIFIER_PREFIXES = (("ctrl", 0x11), ("shift", 0x22), ("alt", 0x44), ("win", 0x
 def _hid_code_parts(code: str) -> Tuple[Optional[Tuple[int, int]], int, bool, int]:
     """The key, the modifier byte, whether something was left unread, and the modifier bits read
     from a short bracket (an unverified form, issue #724) in a stock
-    `G:HID 16 Bit:(..)(..)(..):N` code. Each bracket holds usages of eight (PP00UUUU) or six
-    (PPUUUU) hex digits; a keyboard usage E0 to E7 is a modifier, the first other usage the key. A
-    bracket of one or two hex digits is a modifier byte."""
+    `G:HID 16 Bit:(..)(..)(..):N` code. Each bracket holds usages of eight (PPMMUUUU) or six
+    (PPUUUU) hex digits. In the eight-digit form MM is the modifier byte (stock Win+1 is
+    `0708001E`, Ctrl+Alt+9 `07550026`); a keyboard usage E0 to E7 is a modifier too, the first
+    other usage the key. A usage of 0 is no key (stock Win alone is `07080000`). A bracket of one or
+    two hex digits is a modifier byte."""
     key: Optional[Tuple[int, int]] = None
     mods = 0
     unread = False
@@ -211,6 +216,10 @@ def _hid_code_parts(code: str) -> Tuple[Optional[Tuple[int, int]], int, bool, in
         for i in range(0, len(digits), size):
             chunk = digits[i:i + size]
             page, usage = int(chunk[:2], 16), int(chunk[-4:], 16)
+            if size == 8:
+                mods |= int(chunk[2:4], 16)
+            if usage == 0:
+                continue
             if page == 0x07 and 0xE0 <= usage <= 0xE7:
                 mods |= 1 << (usage - 0xE0)
             elif key is None:
@@ -242,6 +251,10 @@ def convert_hid_code_checked(code: str) -> Tuple[str, str]:
     # e.g. G:HID 16 Bit:()(07000027)():1 or (070027)
     key, mods, unread, guessed = _hid_code_parts(code)
     if key is None:
+        if mods and not mods & (mods - 1) and not unread:
+            # One modifier alone (stock "Windows" 07080000, "Alt" 070000E2): its own keyboard
+            # usage, E0 (left Ctrl) to E7 (right GUI), which the Hub sends as a key
+            return f"HID:07:{0xE0 + mods.bit_length() - 1:04X}", ""
         return code, ("its modifier (no key found)" if mods else "")
     page, usage = key
     hid = f"HID:{page:02X}:{usage:04X}"

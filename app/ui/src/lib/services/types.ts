@@ -297,6 +297,9 @@ export interface RfSlot {
   ota_sent?: string | null;
   /** Older than 2.4.0: updated once over USB, never offered an RF update. */
   needs_usb?: boolean;
+  /** The Hub's remote image needs the Linux 6.18 system and this remote runs its original kernel:
+   *  switched over USB first, never offered an RF update. */
+  needs_kernel6?: boolean;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
@@ -458,6 +461,8 @@ export interface SnapshotHub {
   version: string;
   api_version: number;
   capabilities: string[];
+  /** The Hub's IR outputs: 3, or 7 on a Hub Pro 2400 (docs/API.md 1.2); left out by older firmware. */
+  ir_outputs?: number;
   legacy_enabled: boolean;
   mdns_enabled: boolean;
   /** `null` while the Hub clock is not set yet. */
@@ -524,6 +529,7 @@ export interface HubStatus {
   commit?: string;
   api_version: number;
   capabilities: string[];
+  ir_outputs?: number;
   legacy_enabled: boolean;
   mdns_enabled: boolean;
   boot_time: number | null;
@@ -747,6 +753,8 @@ export interface Device {
   defaultInterDeviceDelay?: number;
   powerOnDelay?: number;
   pressMinRepeats?: number;
+  /** A held infrared key steps once per hold of the remote instead of streaming (docs/API.md 3.2). */
+  repeatPerHold?: boolean;
   isPowerAlwaysOn?: boolean;
   hideOnRemote?: boolean;
   hideInDevicesTab?: boolean;
@@ -784,6 +792,8 @@ export interface Device {
   plugins?: Record<string, Record<string, unknown>>;
   stateSource?: StateSource;
   stateProbe?: StateProbe;
+  /** A Home Assistant device's group, such as `light` or `cover` (docs/API.md 12.3). */
+  group?: string;
   [key: string]: unknown;
 }
 

@@ -88,6 +88,7 @@ struct ir_i2s_part { int part; };
 struct ir_i2s_tx { int dummy; };
 int ir_i2s_part_encode(const uint8_t *b, size_t l, int p, ir_i2s_part_t **o) { (void)b; (void)l; (void)p; (void)o; return -ENOENT; }
 void ir_i2s_part_free(ir_i2s_part_t *p) { free(p); }
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) { (void)p; return 0; }
 int ir_i2s_tx_begin(ir_i2s_tx_t **o, uint8_t m) { (void)m; *o = NULL; return -2; }
 int ir_i2s_tx_queue(ir_i2s_tx_t *t, const ir_i2s_part_t *p) { (void)t; (void)p; return -1; }
 int ir_i2s_tx_drain(ir_i2s_tx_t *t) { (void)t; return 0; }

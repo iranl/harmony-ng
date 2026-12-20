@@ -4,6 +4,7 @@
 #include "remote_rf.h"
 #include "remote_input.h"
 #include "remote_ui_scroll.h"
+#include "remote_command_text.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -533,8 +534,12 @@ void render_device_browser_view(void) {
         bool is_sel = ui_key_focus() && idx == g_browse_sel;
         bool pressed = ui_pressed(BROWSER_X, y, width, card_h);
         const rf_dev_cmd_t *c = browser_cmd(idx);
-        char label[RF_NAME_SIZE + 8] = {0};
-        if (c) browser_label(c->name, label, sizeof(label));
+        char command_label[23] = {0};
+        char label[RF_NAME_SIZE + 16] = {0};
+        if (c) {
+            remote_command_display_copy(command_label, sizeof(command_label), c->name);
+            browser_label(command_label, label, sizeof(label));
+        }
         char dev_icon_path[128] = {0};
         ui_cell(BROWSER_X, y, width, card_h, is_sel, pressed);
         /* An icon must never displace a command name. */
@@ -542,9 +547,10 @@ void render_device_browser_view(void) {
         int tw = fb_text_width_aa(label, &g_font_main);
         int block = tw + icon_size + 6;
         int bx = BROWSER_X + (width - block) / 2;
+        bool rtl = label_is_rtl(label);
         if (block <= width - 12 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
-            blit_png_file(bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            fb_draw_text_aa(bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, RGB_WHITE, &g_font_main);
+            blit_png_file(rtl ? bx + tw + 6 : bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
+            fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, RGB_WHITE, &g_font_main);
         } else {
             ui_label(BROWSER_X + 6, y, width - 12, card_h, label, &g_font_main, RGB_WHITE, true);
         }

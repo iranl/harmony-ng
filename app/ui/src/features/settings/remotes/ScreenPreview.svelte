@@ -52,6 +52,7 @@
   }: Props = $props();
 
   const settings = $derived(readRemoteSettings(config));
+
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state<RemoteRenderer | null>(null);
   let unavailable = $state(false);

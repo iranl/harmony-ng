@@ -121,6 +121,7 @@ typedef enum {
     STR_FONT_NORMAL,
     STR_FONT_LARGE,
     STR_FONT_XLARGE,
+    STR_ROW_SIZE,
     STR_NUMPAD_ENABLE,
     STR_ACTIVITY_ORDER,
 
@@ -170,6 +171,7 @@ typedef enum {
     STR_NOTICE_RESTARTING,
     STR_NOTICE_RESTORING,
     STR_NOTICE_LANG_CHANGED,
+    STR_NOTICE_PHYSICAL_NAV_KEYS,
 
     /* One-time key hint after the dock was removed */
     STR_KEY_HINT_TITLE,

@@ -45,6 +45,7 @@
 #define CURRENT_ACT_FILE TEST_DIR "/current_activity"
 #define TARGET_FILE TEST_DIR "/bt_remote_target"
 #define TLV_DB_PATH TEST_DIR "/btstack_keys.tlv"
+#define BT_BD_ADDR_FILE TEST_DIR "/bt_bd_addr.conf"
 #define DEBUG_LOG_CONFIG TEST_DIR "/debug_logging.conf"
 #define BT_DEBUG_FLAG TEST_DIR "/bt_remote_debug"
 #define CMD_FILE TEST_DIR "/hub_btstack_cmd"
@@ -251,9 +252,29 @@ void gap_discoverable_control(uint8_t on) { UNUSED(on); }
 void gap_connectable_control(uint8_t on) { UNUSED(on); }
 void gap_set_local_name(const char *name) { UNUSED(name); }
 void gap_set_class_of_device(uint32_t cod) { UNUSED(cod); }
-/* bt_page (raw HCI paging) and the BLE broadcast command */
-uint8_t hci_send_cmd_packet(uint8_t *packet, int size) { UNUSED(packet); UNUSED(size); return 0; }
-void gap_local_bd_addr(bd_addr_t out) { memset(out, 0, 6); }
+/* bt_page (raw HCI paging) and the BLE broadcast command. The last commands sent are kept; a test
+ * may set the controller's manufacturer, its address and the send result. */
+#define BLUETOOTH_COMPANY_ID_INFINEON_TECHNOLOGIES_AG 0x0009
+#define BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO 0x000A
+#define BLUETOOTH_COMPANY_ID_BROADCOM_CORPORATION 0x000F
+#define BLUETOOTH_COMPANY_ID_CYPRESS_SEMICONDUCTOR 0x0131
+static uint16_t s_fake_manufacturer = BLUETOOTH_COMPANY_ID_CAMBRIDGE_SILICON_RADIO;
+uint16_t hci_get_manufacturer(void) { return s_fake_manufacturer; }
+#define FAKE_HCI_MAX 16
+static uint8_t s_hci_pkts[FAKE_HCI_MAX][64];
+static int s_hci_lens[FAKE_HCI_MAX];
+static int s_hci_n;
+static uint8_t s_hci_send_result;
+uint8_t hci_send_cmd_packet(uint8_t *packet, int size) {
+    if (s_hci_send_result) return s_hci_send_result;
+    if (s_hci_n < FAKE_HCI_MAX && size > 0 && size <= 64) {
+        memcpy(s_hci_pkts[s_hci_n], packet, (size_t)size);
+        s_hci_lens[s_hci_n++] = size;
+    }
+    return 0;
+}
+static bd_addr_t s_fake_local_addr;
+void gap_local_bd_addr(bd_addr_t out) { memcpy(out, s_fake_local_addr, 6); }
 /* A test that builds the real bt_adv.c and bt_listen.c defines BT_FAKE_REAL_LISTEN_ADV */
 #ifndef BT_FAKE_REAL_LISTEN_ADV
 void bt_adv_handle_cmd(const char *args) { UNUSED(args); }

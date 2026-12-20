@@ -11,6 +11,13 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
     && "$BUILD_DIR/test_bt_device_id_cache"
+# the BLE remote: one press, its holds and one release per key, from the HIDS client or the
+# notification listener; holds for a remote that sends no repeats; the Homatics BIG's keys
+build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -pthread -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
+    -o "$BUILD_DIR/test_bt_remote_hold" "$SCRIPT_DIR/test_bt_remote_hold.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
+    && "$BUILD_DIR/test_bt_remote_hold"
 # the test plays bt_main.c and bt_remote.c: every place there that makes the remote ready tells
 # bt_listen.c (the next line calls bt_listen_remote_ready())
 awk '/app_state = APP_READY;/ { want = FILENAME ":" FNR; next }

@@ -863,6 +863,20 @@ int main(void) {
         execute_settings_action(SETTINGS_DISPLAY_FONT);
         execute_settings_action(SETTINGS_DISPLAY_FONT);
         assert(g_font_size == old_size);
+        /* Row Height is row 5 of Activities: each tap makes list rows and screen buttons taller, then back */
+        g_settings_subview = SETTINGS_VIEW_ACTIVITIES;
+        assert(get_settings_sub_count() == 6);
+        {
+            int list_h = ui_list_row_h(), btn_h = ui_screen_btn_row_h();
+            assert(g_row_size == ROW_SIZE_NORMAL);
+            execute_settings_action(5);
+            assert(g_row_size == ROW_SIZE_LARGE && ui_list_row_h() == list_h + 8 && ui_screen_btn_row_h() == btn_h + 8);
+            execute_settings_action(5);
+            assert(g_row_size == ROW_SIZE_XLARGE && ui_list_row_h() == list_h + 16 && ui_screen_btn_row_h() == btn_h + 16);
+            assert(ui_list_page_size() >= 3);
+            execute_settings_action(5);
+            assert(g_row_size == ROW_SIZE_NORMAL && ui_list_row_h() == list_h);
+        }
         /* Clean Wake now lives with the other wake controls. */
         g_settings_subview = SETTINGS_VIEW_POWER;
         assert(!g_clean_wake);
@@ -1289,6 +1303,26 @@ int main(void) {
         resolve_activity_icon_for_id("42", 0, "watchtv", "TV", one, sizeof(one));
         assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
         printf("[+] Activity-specific icons and fallbacks survive a theme reload\n");
+
+        /* Classic draws the stock Switch art for the console only, not for a device or an
+           activity named "... Switch ..." (#809), and the name is kept rather than read as the
+           keyword */
+        char console[128], other[128], kw[32];
+        assert(resolve_device_icon(0, NULL, "Switch", NULL, console, sizeof(console)));
+        assert(strstr(console, "switch.png") || strstr(console, "9D24EB35"));
+        assert(resolve_device_icon(0, NULL, "Nintendo Switch", NULL, other, sizeof(other)));
+        assert(strcmp(other, console) == 0);
+        assert(resolve_device_icon(0, NULL, "HDMI Switch", NULL, other, sizeof(other)));
+        assert(strcmp(other, console) != 0);
+        resolve_activity_icon(0, NULL, "Switch", console, sizeof(console));
+        assert(strstr(console, "switch.png") || strstr(console, "9D24EB35"));
+        resolve_activity_icon(0, NULL, "HDMI Switch", other, sizeof(other));
+        assert(strcmp(other, console) != 0);
+        map_icon_type_to_str(0, "HDMI Switch", kw, sizeof(kw));
+        assert(strcmp(kw, "HDMI Switch") == 0);
+        map_icon_type_to_str(0, "Nintendo Switch", kw, sizeof(kw));
+        assert(strcmp(kw, "switch") == 0);
+        printf("[+] Only the console gets the Switch art\n");
 
         FILE *bad_icon = fopen("/data/assets/custom/activity_broken.png", "wb");
         assert(bad_icon);

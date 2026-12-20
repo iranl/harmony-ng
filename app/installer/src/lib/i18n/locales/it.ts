@@ -28,6 +28,10 @@ const it: InstallerCatalog = {
     searching: 'Ricerca degli Hub sulla tua rete…',
     none_found: 'Nessun Hub ha risposto sulla tua rete.',
     search_again: 'Cerca di nuovo',
+    address: 'L’Hub non è nell’elenco? Il suo indirizzo IP',
+    address_hint: 'Per un Hub su un’altra rete o VLAN, che la ricerca non raggiunge.',
+    address_use: 'Usa questo indirizzo',
+    address_invalid: 'Inserisci un indirizzo IP come 192.168.1.20, o un nome host.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Firmware originale · {address}',
@@ -80,6 +84,12 @@ const it: InstallerCatalog = {
     stopping_quit_kill:
       'Interruzione in corso, poi l’app si chiude. Su Windows il passaggio in corso viene terminato subito, senza pulizia; la scrittura del sistema Linux 6.18 non viene mai interrotta.',
     writing_remote: 'Il telecomando è in fase di scrittura: lascialo collegato al cavo USB.',
+    uncut:
+      'Il sistema Linux 6.18 è in scrittura: tieni l’Hub collegato. Questa parte non viene mai interrotta.',
+    uncut_remote:
+      'Il sistema Linux 6.18 è in scrittura: tieni il telecomando sul cavo USB. Questa parte non viene mai interrotta.',
+    stopping_uncut:
+      'Arresto appena il sistema Linux 6.18 è scritto: tieni il dispositivo collegato fino ad allora.',
   },
   prompt: {
     submit: 'Continua',
@@ -99,6 +109,11 @@ const it: InstallerCatalog = {
       'Il telecomando è in fase di scrittura. Interrompere ora può lasciarlo installato a metà: ricomincia per finire. Il backup dei suoi file originali viene conservato.',
     message_kill_remote:
       'Il telecomando è in fase di scrittura. Su Windows, interrompere termina subito il passaggio in corso, senza pulizia: il telecomando può restare installato a metà finché non ricominci. La scrittura del sistema Linux 6.18 non viene mai interrotta. Il backup dei suoi file originali viene conservato.',
+    message_uncut:
+      'Il sistema Linux 6.18 è in scrittura. Interromperla potrebbe impedire all’Hub di avviarsi, quindi l’installazione si ferma solo alla fine di questa parte, entro pochi minuti. Tieni l’Hub collegato fino ad allora.',
+    message_uncut_remote:
+      'Il sistema Linux 6.18 è in scrittura. Interromperla potrebbe impedire al telecomando di avviarsi, quindi l’installazione si ferma solo alla fine di questa parte, entro pochi minuti. Tieni il telecomando sul cavo USB fino ad allora.',
+    confirm_uncut: 'Ferma dopo questa parte',
   },
   done: {
     title: 'Harmony-NG è installato',
@@ -244,6 +259,7 @@ const it: InstallerCatalog = {
       remote_kept: 'Il telecomando mantiene il suo sistema Linux 6.18',
       remote_preparing: 'Installazione di ciò che serve al passaggio sul kernel originale',
       remote_done: 'Il telecomando usa il sistema Linux 6.18',
+      remote_unchanged: 'Il telecomando ha già questo kernel e questo file system root',
     },
     deploy: {
       deploying: 'Installazione di Harmony-NG',
@@ -252,6 +268,11 @@ const it: InstallerCatalog = {
     verify: {
       checking: 'Verifica dei servizi e dell’interfaccia web',
       done: 'I servizi funzionano e l’interfaccia web risponde',
+      plugins: 'Aggiornamento dei plugin per questo sistema: {count}',
+      done_plugins:
+        'I servizi funzionano e l’interfaccia web risponde. Aggiorna questi plugin in Impostazioni, Plugin: {names}',
+      done_plugins_unchecked:
+        'I servizi funzionano e l’interfaccia web risponde. Non è stato possibile controllare i plugin: guarda in Impostazioni, Plugin.',
       remote_checking: 'Verifica che l’interfaccia del telecomando sia in funzione',
       remote_paired:
         'L’interfaccia del telecomando {version} è in funzione; il telecomando è associato a un Hub',
@@ -419,6 +440,9 @@ const it: InstallerCatalog = {
         '{tool} non ha finito il suo passaggio entro {seconds} s ed è stato terminato: il telecomando potrebbe essere installato a metà',
       remote_killed_half:
         '{tool} è stato terminato a metà del suo passaggio: il telecomando potrebbe essere installato a metà',
+      uncut:
+        'Non scollegare: questa parte non viene mai interrotta, un arresto attende la sua fine',
+      uncut_ended: 'La parte che non viene mai interrotta è terminata',
     },
   },
 };
