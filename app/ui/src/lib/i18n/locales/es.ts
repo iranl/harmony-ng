@@ -1938,6 +1938,7 @@ const es: Catalog = {
     port_6: 'Emisores 1 y 2',
     output_hub: 'Hub',
     output_jack: 'Emisor {n}',
+    port_all: 'Todos',
     bluetooth: 'Bluetooth',
     bt_host: 'Host Bluetooth',
     bt_no_host: 'Ningún host enlazado: sus teclas van al último host emparejado.',
@@ -2354,6 +2355,14 @@ const es: Catalog = {
     zram_off: 'No disponible',
     zram_on: 'Disponible',
     zram_use: '{used} usados de {total} ({percent})',
+    ir_outputs: 'Salidas IR',
+    ir_outputs_intro:
+      'Envíe un pulso a un emisor individual para identificar su cable (visible con la cámara del teléfono) y ver qué dispositivos lo usan.',
+    ir_output_unused: 'Sin dispositivos asignados',
+    ir_output_device_commands: '{name} ({commands})',
+    ir_pulse: 'Pulso',
+    ir_pulse_sent: 'Pulso de prueba enviado a {output}.',
+    ir_pulse_failed: 'Falló el pulso de prueba: {error}',
     load_failed: 'El Hub no respondió: actualiza para volver a intentarlo.',
   },
   services: {

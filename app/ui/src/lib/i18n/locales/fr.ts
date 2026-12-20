@@ -1961,6 +1961,7 @@ const fr: Catalog = {
     port_6: 'Émetteurs 1 et 2',
     output_hub: 'Hub',
     output_jack: 'Émetteur {n}',
+    port_all: 'Tous',
     bluetooth: 'Bluetooth',
     bt_host: 'Hôte Bluetooth',
     bt_no_host: 'Aucun hôte lié : ses touches vont au dernier hôte appairé.',
@@ -2380,6 +2381,14 @@ const fr: Catalog = {
     zram_off: 'Non disponible',
     zram_on: 'Disponible',
     zram_use: '{used} utilisés sur {total} ({percent})',
+    ir_outputs: 'Sorties IR',
+    ir_outputs_intro:
+      'Envoyez une impulsion sur un émetteur individuel pour repérer son câble (visible avec un appareil photo de téléphone) et voir quels appareils l’utilisent.',
+    ir_output_unused: 'Aucun appareil affecté',
+    ir_output_device_commands: '{name} ({commands})',
+    ir_pulse: 'Impulsion',
+    ir_pulse_sent: 'Impulsion de test envoyée sur {output}.',
+    ir_pulse_failed: 'Échec de l’impulsion de test : {error}',
     load_failed: 'Le Hub n’a pas répondu : actualisez pour réessayer.',
   },
   services: {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../../lib/components/Button.svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import SelectField from '../../lib/components/SelectField.svelte';
   import SwitchRow from '../../lib/components/SwitchRow.svelte';
@@ -52,7 +53,24 @@
   />
 {:else}
   <div class="ports" role="group" aria-labelledby="{uid}-label">
-    <span id="{uid}-label" class="label">{label}</span>
+    <div class="head">
+      <span id="{uid}-label" class="label">{label}</span>
+      <div class="quick">
+        <Button
+          variant="text"
+          size="small"
+          disabled={(value & all) === all}
+          onclick={() => onchange(all)}
+        >
+          {t('device_settings.port_all')}
+        </Button>
+        {#if !useDevice}
+          <Button variant="text" size="small" disabled={value === 0} onclick={() => onchange(0)}>
+            {t('device_settings.port_0')}
+          </Button>
+        {/if}
+      </div>
+    </div>
     {#if useDevice}
       <SwitchRow
         label={useDevice}
@@ -86,6 +104,19 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .quick {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
   }
 
   .label {

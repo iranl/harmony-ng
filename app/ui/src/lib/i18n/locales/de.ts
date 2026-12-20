@@ -1971,6 +1971,7 @@ const de: Catalog = {
     port_6: 'Sender 1 und 2',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
+    port_all: 'Alle',
     bluetooth: 'Bluetooth',
     bt_host: 'Bluetooth-Host',
     bt_no_host: 'Kein Host verknüpft: Seine Tasten gehen an den zuletzt gekoppelten Host.',
@@ -2395,6 +2396,14 @@ const de: Catalog = {
     zram_off: 'Nicht verfügbar',
     zram_on: 'Verfügbar',
     zram_use: '{used} von {total} belegt ({percent})',
+    ir_outputs: 'IR-Ausgänge',
+    ir_outputs_intro:
+      'Senden Sie einen Impuls auf einem einzelnen Sender, um das Kabel zu prüfen (sichtbar mit einer Handykamera), und sehen Sie, welche Geräte ihn nutzen.',
+    ir_output_unused: 'Keine Geräte zugewiesen',
+    ir_output_device_commands: '{name} ({commands})',
+    ir_pulse: 'Impuls',
+    ir_pulse_sent: 'Testimpuls an {output} gesendet.',
+    ir_pulse_failed: 'Testimpuls fehlgeschlagen: {error}',
     load_failed: 'Der Hub hat nicht geantwortet: Aktualisieren Sie, um es erneut zu versuchen.',
   },
   services: {
