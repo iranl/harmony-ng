@@ -256,6 +256,7 @@ const de: InstallerCatalog = {
     },
     kernel6: {
       kept: 'Der Hub behält sein Linux-6.18-System',
+      moved: 'Auf dem Hub läuft das Linux-6.18-System (von {old} nach {new} gewechselt)',
       switching: 'Wechsel zum Linux-6.18-System',
       updating: 'Das Linux-6.18-System wird aktualisiert',
       unchanged: 'Der Hub hat diesen Kernel und dieses Root-Dateisystem bereits',
