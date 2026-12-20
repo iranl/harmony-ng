@@ -571,6 +571,11 @@ cJSON *hw_test_last_raw_json(void) {
 }
 #endif
 
+/* The parts of one press without the player thread: the start, parts repeat parts, the finish */
+static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
+    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, NULL, 0, NULL, NULL);
+}
+
 int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, uint8_t ports, uint8_t repeats) {
     if (!timings_us || count == 0) return -1;
 #ifdef TEST_HARNESS
@@ -601,7 +606,8 @@ int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, u
         return 0;
     }
     ir_hold_stop_wait(); /* a held key ends for this send */
-    int ret = ir_i2s_blast_blob(bin, bin_len, port_mask);
+    int extra_repeats = (repeats > 1) ? (int)(repeats - 1) : 0;
+    int ret = ir_play_press(bin, bin_len, port_mask, extra_repeats);
 
     ir_free_encoded(bin);
     return ret;
@@ -611,11 +617,6 @@ int hw_ir_cancel(uint8_t ports) {
     (void)ports;
     ir_hold_release(NULL);
     return 0;
-}
-
-/* The parts of one press without the player thread: the start, parts repeat parts, the finish */
-static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
-    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, NULL, 0, NULL, NULL);
 }
 
 /* The toggle bit, as a stock Hub keeps it (device.lua toggleByte): one per device and protocol
