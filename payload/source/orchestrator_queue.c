@@ -66,6 +66,21 @@ void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_s
     (*count)++;
 }
 
+/* True when the entering activity's main start sequence has a step targeting dev_id. */
+static int entering_targets_device(const struct activity_item *entering_act, const char *dev_id) {
+    if (!entering_act || !dev_id || !dev_id[0]) return 0;
+    for (int k = 0; k < entering_act->start_count; k++) {
+        const struct activity_step *st = &entering_act->start_steps[k];
+        if (strcasecmp(st->type, "Switched") == 0 ||
+            strcasecmp(st->type, "ActivitySwitched") == 0 ||
+            strcasecmp(st->command, "Switched") == 0) {
+            break;
+        }
+        if (strcmp(st->device_id, dev_id) == 0) return 1;
+    }
+    return 0;
+}
+
 /* The step that closes a departing device's Bluetooth link (see section 2 below) */
 static void append_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, const struct ir_device *dev,
                                  uint32_t *t_sim) {
@@ -360,6 +375,11 @@ int orch_build_steps(const char *current_id, const char *target_id,
         }
     }
 
+    /* Departing Bluetooth devices referenced by the entering activity's start sequence (e.g.
+     * PowerOff's Stop/Sleep steps) must stay connected until those steps finish. */
+    const struct ir_device *deferred_bt[32];
+    size_t deferred_bt_n = 0;
+
     /* 2. Power OFF departing devices (in leaving_act, but not in entering_act) */
     if (has_ir && leaving_devs) {
         for (int i = 0; i < leaving_act->device_count && main_count < max_main; i++) {
@@ -386,8 +406,11 @@ int orch_build_steps(const char *current_id, const char *target_id,
                  * asleep swallows the next start's power-on key. */
                 char bt_host[32];
                 int bt_disconnect = hw_device_bt_host(dev->id, bt_host, sizeof(bt_host));
+                int defer_bt = bt_disconnect && entering_targets_device(entering_act, dev->id) &&
+                               deferred_bt_n < (sizeof(deferred_bt) / sizeof(deferred_bt[0]));
                 if (dev->is_power_always_on) {
-                    if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
+                    if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
+                    else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
                 }
 
@@ -402,12 +425,14 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 /* powered off by the device-power job this switch takes over: not sent again (a
                  * toggle would switch it on); the link is still closed, as after a stop sequence's */
                 if (in_stop_seq || hint_entry(dev_id, 1)) {
-                    if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
+                    if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
+                    else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
                 }
 
                 append_device_power(main_steps, &main_count, max_main, dev, 0, &t_sim);
-                if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
+                if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
+                else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
             }
         }
     }
@@ -488,6 +513,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                                : cold_power_off_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k]))) continue;
             append_orch_step(main_steps, &main_count, &entering_act->start_steps[k], pfx);
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
+        }
+        for (size_t d = 0; d < deferred_bt_n && main_count < max_main; d++) {
+            append_bt_disconnect(main_steps, &main_count, max_main, deferred_bt[d], &t_sim);
         }
 
         t_sw4 = t_sim;
