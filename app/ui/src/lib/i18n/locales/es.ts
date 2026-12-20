@@ -1208,6 +1208,7 @@ const es: Catalog = {
       'Enciende el dispositivo y asegúrate de que está en la misma red que el Hub.',
     pair_host: 'Dirección del dispositivo',
     pair_host_needed: 'Introduce la dirección del dispositivo.',
+    pair_port_invalid: 'Introduce un puerto de 1 a 65535 o déjalo vacío.',
     pair_start: 'Iniciar emparejamiento',
     pair_prompt: 'Introduce el código que muestra el dispositivo.',
     pair_code: 'Código',

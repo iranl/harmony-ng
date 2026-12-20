@@ -17,10 +17,13 @@ Within a group the files run in name order. A file must not need anything anothe
 writes: which files share a machine changes whenever a time does.
 
 To refresh `times.txt` (when one group gets much longer than the others): take a green CI run on
-main, `gh run view <run id> --log > ci.log`, and in each "Firmware Tests" job's step "Run Firmware
-Test Suite" read the timestamps of the `[-] Test group <name>` lines. A file's seconds run from
-its line to the next one in the same job (the last file: to the end of the step). Round to whole
-seconds, and write the commit and the run id in the comment at the top.
+main that ran the firmware tests (a docs-only push skips them), `gh run view <run id> --log >
+ci.log`, and read the timestamps of the `[-] Test group <name>` lines of each "Firmware Tests"
+job. A file's seconds run from its line to the next one in the same job (the last file: to the
+job's `GROUP <g> OF 6` line). Round to whole seconds, and write the commit and the run id in the
+comment at the top. A file's time also depends on the files that ran before it on the same
+machine (`tests/hub_harness.py` builds the Hub test binary once and later files reuse it), so
+about a minute between the groups is normal.
 
 Files named `*host-tools*.sh` test the tools that run on the user's computer: `tests/run_host_tools.sh`
 sources them instead, and `tests/run_mock_suite.sh` skips them. There they can use `SCRIPT_DIR`,

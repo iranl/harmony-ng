@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -144,7 +144,9 @@ use it to decide whether an install or update fits.
     `GET /api/favorites`, `POST /api/favorite`, the `favorite` action 10.7g),
     `ha_bridge` (the Home Assistant bridge of section 12, 12.1 to 12.6: the bridge, the catalog,
     the exported devices, the commands with the fixed values of bindings, their state, the bridge
-    status and forget).
+    status and forget), `sleep_timer_actions` (the `get_sleep_timer` and `sleep_timer` actions of the
+    WebSocket and the MQTT `<base>/cmd`, 10.6e and 8.1; a firmware with `sleep_timer` but without this
+    flag answers both `400` "unknown action").
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1884,16 +1886,20 @@ started, by anyone, as soon as that switch begins. A timer that runs out while t
 its activity, or with another activity queued, powers nothing off.
 - `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
   `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
-  role (11), as 4.4. An optional `"activity": "1"` names the activity the caller showed (a remote's
-  Sleep Timer screen sends it): the start is refused with `409` unless the Hub is in, or going to,
-  that activity, so a screen opened before someone switched activities never times another one.
+  role (11), as 4.4. An optional `"activity": "1"`, a string (the activity id as 4.1 gives it),
+  names the activity the caller showed (a remote's Sleep Timer screen sends it): the start is
+  refused with `409` unless the Hub is in, or going to, that activity, so a screen opened before
+  someone switched activities never times another one. An `activity` of any other type (a number,
+  `null`) is refused with `400`, also with `minutes` 0.
 - **Response `200 OK`** (also the answer of `GET`), the state after the change:
   ```json
   {"active": true, "activity": "1", "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
   ```
   While no timer runs: `{"active": false, "activity": null, "minutes": null, "endsAt": null,
   "remainingS": null}`. `endsAt` is a Unix time in seconds.
-- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
+- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240 (`"minutes must be 1 to
+  240, or 0 to cancel"`, or `"minutes must be 1 to 240"` for a whole number above 240); or
+  `activity` present but not a string (`"activity must be a string"`).
 - **Error `409`**: no activity runs, or the running one is being stopped; or, with `activity`, the
   Hub is no longer in that activity (`"that activity is no longer running"`).
 - On a remote (7.6), a key or an activity's screen button or favourite bound to `{"action": "sleep_timer"}`
@@ -1907,6 +1913,8 @@ its activity, or with another activity queued, powers nothing off.
   while a timer runs.
 - Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
   `<base>/sleep_timer/set` (8.1) starts or cancels it.
+- WebSocket and MQTT command channel: `get_sleep_timer` is `GET`, `sleep_timer` is `POST` with the
+  same fields, codes and roles (10.6e, 8.1).
 
 ### 4.4b Power One Device
 #### `POST /api/device-power`
@@ -2153,9 +2161,11 @@ Saves activity configuration with start and stop sequence steps.
     120000). A step without a command and without a delay is dropped. A `Command` step that names a
     Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in
     bindings"): a step that gives a value the command does not take is refused (`400` "value out
-    of range: startSequence[2] (device 23, command Input)", naming the step), as by `POST
-    /api/activity-test-sequence` (4.8) and a device's power sequences (3.2). A step without a
-    value is saved and sends nothing at its turn. A value is stored only on a step whose command is
+    of range: startSequence[2] (device 23, command Input)", naming the step), as by a device's
+    power sequences (3.2). A `select` option the current catalog does not offer is saved when a
+    catalog could offer it (1 to 31 bytes without `<`, `>` or control characters): at its turn
+    it is checked against the catalog of that moment, as `POST /api/activity-test-sequence` (4.8)
+    checks it at once. A step without a value is saved and sends nothing at its turn. A value is stored only on a step whose command is
     a Home Assistant slider or select, and only a number or a text of 1 to 31 bytes (anything else
     is refused as out of range).
   - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay|hold`
@@ -3023,7 +3033,7 @@ the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "a
 A stored map of 262144 bytes or more answers `500` with `{"ok": false, "error": "..."}`, not that empty map: `hub_btstack` does not load it either, and an editor must not save over it.
 
 #### `POST /api/remote-mapping-save`
-Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A binding without a value is saved.
+Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A `select` option the current catalog does not offer is saved when a catalog could offer it (12.4). A binding without a value is saved.
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
 
 #### The map
@@ -3584,7 +3594,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
-Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. A device page's bindings (`devices.<id>.<key>`, `devices.<id>.screen_buttons[]`) take the device from the section key when they name none, as `hub_rf` reads them. A value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.100.screen_buttons[2]`); a binding without a value is saved.
+Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. A device page's bindings (`devices.<id>.<key>`, `devices.<id>.screen_buttons[]`) take the device from the section key when they name none, as `hub_rf` reads them. A value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.100.screen_buttons[2]`); a `select` option the current catalog does not offer is saved when a catalog could offer it (12.4); a binding without a value is saved.
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 
 #### Key layers: other keys within one activity
@@ -3908,6 +3918,7 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b),
 `device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer),
 `device_power` (`device`, `power`, `dry_run`; 4.4b, 10.6d),
+`get_sleep_timer` and `sleep_timer` (`minutes`, `activity`; 4.4a, 10.6e; the reply carries the timer's state),
 `activity_key` (`slot`, `button`, `cmdAction`, 10.7f) and `favorite` (`slot`, `label`, 10.7g; both
 replies carry the key's fields and `reason`).
 
@@ -4485,6 +4496,30 @@ refused with `403` (4.4b, 12.4).
  "error": "Busy: device 1 is being powered", "busy": "device_power", "busyId": "1"}
 ```
 
+#### 10.6e Sleep Timer
+`get_sleep_timer` is `GET /api/sleep-timer` and `sleep_timer` is `POST /api/sleep-timer` (4.4a):
+`minutes` 1 to 240 starts the timer for the running activity or replaces the deadline of the one
+that runs, `0` cancels it; `minutes` is a whole number or a string holding one. An optional
+`activity`, a string (`"1"`, not `1`), makes the start `409` unless the Hub is in, or going to,
+that activity. Open to a `user` token, as the REST route. Capability `sleep_timer_actions` (1.2);
+a firmware without it answers both actions `400` "unknown action".
+```json
+{"action": "get_sleep_timer", "msgId": 91}
+{"action": "sleep_timer", "minutes": 30, "msgId": 92}
+{"action": "sleep_timer", "minutes": 0, "msgId": 93}
+```
+**Response**: an `ack` with the timer's state after the request, the fields of the REST reply:
+```json
+{"type": "ack", "action": "sleep_timer", "ok": true, "msgId": 92, "active": true, "activity": "1",
+ "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
+{"type": "ack", "action": "sleep_timer", "ok": true, "msgId": 93, "active": false, "activity": null,
+ "minutes": null, "endsAt": null, "remainingS": null}
+{"type": "ack", "action": "sleep_timer", "ok": false, "msgId": 94, "code": 409, "error": "no activity running"}
+```
+`400` when `minutes` is missing, not a whole number or outside 0..240, or when `activity` is not a
+string, with the texts of 4.4a; `409` as in 4.4a. A change is also pushed as the `sleep_timer` event
+(10.13e), to every client.
+
 #### 10.7 Bluetooth HID Key Simulation
 ```json
 {
@@ -4789,6 +4824,8 @@ update the MQTT page's badge from it.
 The first frame a client receives after the upgrade, and the reply to `get_snapshot` (10.8a).
 `activity_state`, `bt_status`, `rf_status` and `mqtt_status` are the last payloads pushed for those types
 (`null` before the first one; `activity_state` is built from the orchestrator if needed).
+`sleep_timer` is the sleep timer's state as it is now (the answer of `GET /api/sleep-timer`, 4.4a:
+`active` false when none runs; no `type`, `seq`, `ts` or `reason`).
 `ha_bridge` is the Home Assistant bridge's status as it is now (12.6: `connected`, `instance`,
 `name`, `since`, `devices`, `notExported`, without `type`, `seq` and `ts`).
 `device_state` holds every device state entry (13.5), read from the Hub's list (`[]` when no
@@ -4803,12 +4840,13 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
   "bt_status": {"type": "bt_status", "seq": 20, "ts": 1762387200, "...": "..."},
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},
+  "sleep_timer": {"active": false, "activity": null, "minutes": null, "endsAt": null, "remainingS": null},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
   "ha_bridge": {"connected": false, "instance": null, "name": null, "since": null, "devices": 0, "notExported": 0},
   "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
@@ -5068,8 +5106,9 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
+  | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `DELETE` | `/api/auth/tokens` (11.6, own tokens only), `/api/sleep-timer` (4.4a) |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
   `user` may send the WebSocket `bt_key` and `bt_text` actions.
@@ -5080,7 +5119,8 @@ With authentication on, each request is checked before its route runs:
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `device_power`
   (`/api/device-power`), `bt_key`, `bt_text`, `bt_mouse`, `ir_raw`, `activity_key`
-  (`/api/activity-key`), `favorite` (`/api/favorite`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
+  (`/api/activity-key`), `favorite` (`/api/favorite`), and `get_sleep_timer` and `sleep_timer`
+  (`GET` and `POST /api/sleep-timer`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
   `activity_help`, `activity_help_answer` and `device_state` (13.4, twin `POST /api/device-state`,
   which is admin only like every route not in the `POST` row) are admin only, and so is
   `update_status`, whose twin `GET /api/update-status` is not in the `GET` row.
@@ -5615,6 +5655,15 @@ on the main loop blocks at all:
   input step: the activity engine sends the input command with the activity's chosen option as the
   value. The integration may still export each input as its own `button` with class `input`
   instead.
+- **Select options a later catalog drops.** A save takes a `select` value that a catalog could
+  offer as an option, whether the current catalog offers it or not: a slider value of the wrong
+  type or outside 0 to 1, or a `select` value that is not a text of 1 to 31 bytes without `<`,
+  `>` or control characters, is what a save refuses as "value out of range". A media player's
+  source list changes (often while it is off), and an option a catalog drops may come back with
+  the next one, so the binding keeps it: at a press it is checked against the catalog of that
+  moment, sends nothing and is logged "value out of range" while that catalog does not offer
+  it. Test Live (4.8) sends at once, so it checks a `select` option against the current
+  catalog: one it does not offer is refused (`400`).
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
   `step` command, at most every 300 ms, and only when the previous `ha_command` of that held key
   has its result (or its 2 s are over; "still running" and "device busy" are results): a hold
@@ -5929,8 +5978,9 @@ role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key
 
 A Hub that accepts reports announces `device_state_reports`. Until a device's reporter sends a
 report, a device with `ha` or `plugin` is listed as `unknown`, not `available`, with its display
-fields null; a `plugin` device stays so until the plugin protocol has a state datagram (roadmap
-1.5).
+fields null. A `plugin` device's reporter is its plugin, which sends the report as a state
+datagram to `HARMONY_HUB_SOCKET` (capability `plugin_state`, `docs/PLUGINS.md`); a plugin that
+sends none leaves its devices `unknown`.
 
 A reporter sends the state of every device it reports in one object:
 
@@ -6131,7 +6181,8 @@ source), 8.1 (`<base>/device_state`), 9.2 (the loader's checks after an import),
 `device_state_reports`), 8.1 (`<base>/device_state/report`, and `device_state` on `<base>/cmd`),
 10.7e (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket
 bullet: the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id
-`ha`). The plugin state datagram will change `docs/PLUGINS.md` again once it exists.
+`ha`). The plugin state datagram (capability `plugin_state`) changed 1.2 and 10.14 (the
+capability) and `docs/PLUGINS.md` (the state datagram to `HARMONY_HUB_SOCKET` and its rules).
 
 ## 14. Device commands (proposed, roadmap 3.7)
 

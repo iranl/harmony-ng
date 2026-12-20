@@ -698,6 +698,7 @@ class HubDeployer:
                 else:
                     mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
                     if (out_dir / "config" / "devices.json").is_file():
+                        self.keep_migration_report(out_dir, mig_res.stdout or "")
                         if self.push_migrated_config(out_dir):
                             print("[+] Stock configurations converted and uploaded successfully.")
                             self.run_ssh(f"rm -f {STOCK_LEFT_OUT_MARK}")
@@ -705,6 +706,40 @@ class HubDeployer:
                         print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
                               f"{self._stock_retry_hint()}", file=sys.stderr)
                         self.deploy_failures.append(self._stock_import_failure())
+
+    def keep_migration_report(self, out_dir: pathlib.Path, mig_stdout: str) -> None:
+        """Show the migration's warnings and keep its report/ folder (the stock commands it left out,
+        for a recovery by hand) in the local backups folder, next to the stock backup: out_dir is a
+        temporary folder that goes when the import ends, and report/ is not uploaded to the Hub."""
+        warnings = [ln[4:] for ln in mig_stdout.splitlines() if ln.startswith("[!] ")]
+        if warnings:
+            print(f"[!] The migration of the stock configuration gave {len(warnings)} warnings:")
+            for w in warnings:
+                print(f"    - {w}")
+        report = out_dir / "report"
+        if not report.is_dir():
+            return
+        import backup_hub  # tools/, found with ssh_hostkeys: where the pre-deploy backup went
+        import backup_location
+        dropped_file = report / "migration_dropped.json"
+        try:
+            dropped = len(json.loads(dropped_file.read_text(encoding="utf-8")).get("commands", []))
+        except (OSError, ValueError, AttributeError):
+            dropped = None
+        tag = backup_hub.hub_mac(self.run_ssh) or re.sub(r"[^A-Za-z0-9.-]", "_", self.hub_host) or "hub"
+        kept = backup_hub.default_backup_dir() / f"migration_report_{tag}_{time.strftime('%Y%m%d_%H%M%S')}"
+        try:
+            backup_location.mkdir(kept.parent)
+            shutil.copytree(report, kept)
+        except OSError as e:
+            print(f"[!] The migration report could not be kept in {kept}: {e}", file=sys.stderr)
+            if dropped:
+                print(f"[!] Stock commands left out: {dropped} (the list is lost with the temporary folder)")
+            return
+        if dropped is not None:
+            print(f"[!] Stock commands left out: {dropped}, listed in {kept / dropped_file.name}")
+        else:
+            print(f"[*] Migration report kept in {kept}")
 
     def dry_skip(self, msg: str) -> bool:
         if self.dry_run:

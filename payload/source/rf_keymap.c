@@ -1988,11 +1988,20 @@ void enqueue_remote_activity(const char *act_id) {
 
 static struct {
     uint16_t current_key;
+    bool current_is_kb;
     char current_name[32];
     uint64_t press_start_ms;
     uint64_t last_repeat_ms;
     bool hold_sent;
+    uint8_t prev_kb_keys[6];
 } s_companion_state[MAX_PAIRED_REMOTES];
+
+static bool kb_report_contains(const uint8_t *keys, size_t count, uint8_t code) {
+    for (size_t i = 0; i < count; i++) {
+        if (keys[i] == code) return true;
+    }
+    return false;
+}
 /* s_companion_state is written by the RF receive thread (handle_companion_packet) and read
  * by the dispatch worker (check_companion_timeouts): every access holds this lock, so the
  * worker never sees a new key with the start time of the previous one. Taken before
@@ -2012,8 +2021,11 @@ void check_companion_timeouts(void) {
                        s + 1, s_companion_state[s].current_name);
                 enqueue_remote_button(s + 1, s_companion_state[s].current_name, "release", NULL);
                 s_companion_state[s].current_key = 0;
+                s_companion_state[s].current_is_kb = false;
                 s_companion_state[s].current_name[0] = '\0';
                 s_companion_state[s].hold_sent = false;
+                /* the lost key-up left the key in the last report: the next press must count */
+                memset(s_companion_state[s].prev_kb_keys, 0, sizeof(s_companion_state[s].prev_kb_keys));
             }
             /* Trigger continuous HOLD repeat pulses (initial hold >= 350ms, then every 140ms) */
             else if (held_ms >= 350) {
@@ -2040,13 +2052,102 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     uint16_t key_code = 0;
     uint8_t mod = 0;
 
+    if (sub_id == 0x01) {
+        /* Keyboard: pkt[3] = HID modifier mask, pkt[4..9] = up to 6 simultaneous HID keycodes.
+         * Some keyboards (e.g. Harmony Smart Keyboard) fill pkt[4..9] from pkt[9] down. */
+        mod = pkt[3];
+        uint8_t cur_keys[6] = {0};
+        size_t nonzero = 0, rollover = 0;
+        for (size_t i = 4; i < len && i < 10; i++) {
+            cur_keys[i - 4] = pkt[i];
+            if (pkt[i] != 0) {
+                nonzero++;
+                if (pkt[i] == 0x01) rollover++;
+            }
+        }
+        int sidx = slot - 1;
+        pthread_mutex_lock(&s_companion_lock);
+        uint64_t now_ms = get_monotonic_ms();
+
+        RF_LOG(LOG_LEVEL_DEBUG,
+               "[*] Companion RX (slot=%d sub=0x01): raw=[%02X %02X %02X %02X %02X %02X %02X %02X %02X %02X] mod=0x%02X\n",
+               slot, pkt[0], pkt[1], pkt[2], pkt[3],
+               cur_keys[0], cur_keys[1], cur_keys[2], cur_keys[3], cur_keys[4], cur_keys[5], mod);
+
+        /* HID ErrorRollOver (all non-zero slots are 0x01): keep current pressed state. */
+        if (nonzero > 0 && rollover == nonzero) {
+            pthread_mutex_unlock(&s_companion_lock);
+            return;
+        }
+
+        /* Release the tracked key if it left the report (or if the report is all zeros). */
+        if (s_companion_state[sidx].current_key != 0 && s_companion_state[sidx].current_is_kb) {
+            uint8_t held = (uint8_t)(s_companion_state[sidx].current_key & 0xFF);
+            if (!kb_report_contains(cur_keys, 6, held)) {
+                uint64_t held_ms = now_ms - s_companion_state[sidx].press_start_ms;
+                RF_LOG(LOG_LEVEL_DEV, "[*] Companion button RELEASE: slot=%d name=%s (held %llums, hold_sent=%d)\n",
+                       slot, s_companion_state[sidx].current_name, (unsigned long long)held_ms,
+                       s_companion_state[sidx].hold_sent);
+                enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
+                s_companion_state[sidx].current_key = 0;
+                s_companion_state[sidx].current_is_kb = false;
+                s_companion_state[sidx].current_name[0] = '\0';
+                s_companion_state[sidx].hold_sent = false;
+            }
+        }
+
+        /* Diff against previous report so releasing a newer key never re-presses an older one. */
+        bool pressed_any = false;
+        for (size_t i = 0; i < 6; i++) {
+            uint8_t code = cur_keys[i];
+            if (code == 0) continue;
+            if (kb_report_contains(cur_keys, i, code)) continue;
+            if (kb_report_contains(s_companion_state[sidx].prev_kb_keys, 6, code)) continue;
+
+            const char *name = is_smart_keyboard_slot(slot)
+                ? map_smart_keyboard_code(0x01, mod, code)
+                : map_button_code(0, code);
+            if (!name) name = "Unknown";
+
+            if (s_companion_state[sidx].current_key != 0) {
+                enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
+            }
+            s_companion_state[sidx].current_key = code;
+            s_companion_state[sidx].current_is_kb = true;
+            strncpy(s_companion_state[sidx].current_name, name, sizeof(s_companion_state[sidx].current_name) - 1);
+            s_companion_state[sidx].current_name[sizeof(s_companion_state[sidx].current_name) - 1] = '\0';
+            s_companion_state[sidx].press_start_ms = now_ms;
+            s_companion_state[sidx].last_repeat_ms = now_ms;
+            s_companion_state[sidx].hold_sent = false;
+
+            if (mod != 0) {
+                RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X mod=0x%02X name=%s\n",
+                       slot, code, mod, name);
+            } else {
+                RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, code, name);
+            }
+            enqueue_remote_button(slot, name, "press", NULL);
+            pressed_any = true;
+        }
+
+        if (!pressed_any && s_companion_state[sidx].current_key != 0 && s_companion_state[sidx].current_is_kb) {
+            if (now_ms - s_companion_state[sidx].press_start_ms >= 350) {
+                if (now_ms - s_companion_state[sidx].last_repeat_ms >= 140) {
+                    s_companion_state[sidx].last_repeat_ms = now_ms;
+                    s_companion_state[sidx].hold_sent = true;
+                    enqueue_remote_button(slot, s_companion_state[sidx].current_name, "hold", NULL);
+                }
+            }
+        }
+
+        memcpy(s_companion_state[sidx].prev_kb_keys, cur_keys, sizeof(cur_keys));
+        pthread_mutex_unlock(&s_companion_lock);
+        return;
+    }
+
     if (sub_id == 0x03) {
         /* Consumer Control / Media / Activity */
         key_code = ((uint16_t)pkt[4] << 8) | pkt[3];
-    } else if (sub_id == 0x01) {
-        /* Keyboard: pkt[3] = HID modifier mask, pkt[4] = primary keycode */
-        mod = pkt[3];
-        key_code = pkt[4];
     } else {
         printf("[*] Companion RX (slot=%d sub=0x%02X unknown): len=%zu\n", slot, sub_id, len);
         return;
@@ -2074,6 +2175,7 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
                    slot, s_companion_state[sidx].current_name, (unsigned long long)held_ms, s_companion_state[sidx].hold_sent);
             enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
             s_companion_state[sidx].current_key = 0;
+            s_companion_state[sidx].current_is_kb = false;
             s_companion_state[sidx].current_name[0] = '\0';
             s_companion_state[sidx].hold_sent = false;
         }
@@ -2081,11 +2183,14 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
         return;
     }
 
-    if (s_companion_state[sidx].current_key != key_code) {
+    if (s_companion_state[sidx].current_key != key_code || s_companion_state[sidx].current_is_kb) {
         if (s_companion_state[sidx].current_key != 0) {
             enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
         }
         s_companion_state[sidx].current_key = key_code;
+        s_companion_state[sidx].current_is_kb = false;
+        /* a consumer key took over: a keyboard key pressed next is a new press */
+        memset(s_companion_state[sidx].prev_kb_keys, 0, sizeof(s_companion_state[sidx].prev_kb_keys));
         strncpy(s_companion_state[sidx].current_name, name, sizeof(s_companion_state[sidx].current_name) - 1);
         s_companion_state[sidx].current_name[sizeof(s_companion_state[sidx].current_name) - 1] = '\0';
         s_companion_state[sidx].press_start_ms = now_ms;

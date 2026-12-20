@@ -67,7 +67,8 @@ The `error.code` values: `no_ssh_client` (no `ssh`, `scp` or `ssh-keygen` in the
 The steps run the existing tools, whose own output is shown on stderr and sent as `debug` lines of
 source `tool`; the script's own lines (its warnings) have no `source`; the script's SSH commands and HTTP requests are sent with sources `ssh`, `http` and
 `hub`. The tools' own USB and SSH traffic is not split into `usb` and `ssh` lines yet: it is in their
-output.
+output. The deploy's line on the stock commands its import left out (`Stock commands left out: N, listed in
+<path>`, the list kept in the backups folder) is also sent as a `warn` line of the script's own.
 
 ## Finding the Hubs
 

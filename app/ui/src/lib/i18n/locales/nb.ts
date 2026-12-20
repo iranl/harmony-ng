@@ -1210,6 +1210,7 @@ const nb: Catalog = {
     pair_instructions: 'Slå på enheten og sørg for at den er på samme nettverk som huben.',
     pair_host: 'Enhetsadresse',
     pair_host_needed: 'Skriv inn adressen til enheten.',
+    pair_port_invalid: 'Skriv inn en port fra 1 til 65535, eller la feltet stå tomt.',
     pair_start: 'Start paring',
     pair_prompt: 'Skriv inn koden enheten viser.',
     pair_code: 'Kode',

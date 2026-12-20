@@ -10,13 +10,15 @@
 # - push: the list runs from <before>, the commit main was on before the push, so every commit of
 #   the push counts, whatever its CI run did.
 # - --docs: on a push, <previous> is how the CI run of <before> ended ("success", "failure",
-#   "in_progress", ... or empty when unknown). Only after a "success" is there a list: a push on a
-#   main that is red, or not checked yet, runs the tests, so a docs-only push never turns a red
-#   main green. The kernel check does not need this: whether a push touched the kernel is in its
-#   own commits.
-# Prints nothing when there is no list (no <before>, a <before> that cannot be fetched, git diff
-# failing): the checks then run everything. Renames count with their old and new path, so moving
-# a file a test reads, or a kernel file, is still seen. Always exits 0: the reason goes to stderr.
+#   "in_progress", ... or empty when unknown; .github/scripts/previous_run.sh). Only after a
+#   "success" is there a list: a push on a main that is red, or not checked yet, runs the tests,
+#   so a docs-only push never turns failed tests or builds on main green. The kernel check does
+#   not wait for this: whether a push touched the kernel is in its own commits (so a failed
+#   kernel build shows on its own commit only, as it did before).
+# Prints nothing when there is no list (no <before>, a <before> that is not a commit id or cannot
+# be fetched, git diff failing): the checks then run everything. Renames count with their old and
+# new path, so moving a file a test reads, or a kernel file, is still seen. Always exits 0: the
+# reason goes to stderr.
 docs=false
 if [ "${1:-}" = "--docs" ]; then
     docs=true
@@ -32,6 +34,11 @@ else
     case "$before" in
         ""|0000000000000000000000000000000000000000)
             echo "no commit before the push: no list, everything runs" >&2
+            exit 0
+            ;;
+        *[!0-9a-f]*)
+            # never handed to git: a value that starts with "-" would be read as an option
+            echo "the commit before the push is not a commit id: no list, everything runs" >&2
             exit 0
             ;;
     esac

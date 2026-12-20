@@ -1215,6 +1215,7 @@ const nl: Catalog = {
     pair_instructions: 'Zet het apparaat aan en zorg dat het op hetzelfde netwerk zit als de Hub.',
     pair_host: 'Apparaatadres',
     pair_host_needed: 'Voer het adres van het apparaat in.',
+    pair_port_invalid: 'Voer een poort van 1 tot 65535 in, of laat het leeg.',
     pair_start: 'Koppelen starten',
     pair_prompt: 'Voer de code in die het apparaat toont.',
     pair_code: 'Code',

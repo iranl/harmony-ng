@@ -1222,6 +1222,7 @@ const fr: Catalog = {
     pair_instructions: 'Allumez l’appareil et vérifiez qu’il est sur le même réseau que le Hub.',
     pair_host: 'Adresse de l’appareil',
     pair_host_needed: 'Saisissez l’adresse de l’appareil.',
+    pair_port_invalid: 'Saisissez un port de 1 à 65535, ou laissez le champ vide.',
     pair_start: 'Lancer l’appairage',
     pair_prompt: 'Saisissez le code affiché par l’appareil.',
     pair_code: 'Code',
