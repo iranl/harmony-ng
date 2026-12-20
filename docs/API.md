@@ -2151,9 +2151,11 @@ Saves activity configuration with start and stop sequence steps.
     120000). A step without a command and without a delay is dropped. A `Command` step that names a
     Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in
     bindings"): a step that gives a value the command does not take is refused (`400` "value out
-    of range: startSequence[2] (device 23, command Input)", naming the step), as by `POST
-    /api/activity-test-sequence` (4.8) and a device's power sequences (3.2). A step without a
-    value is saved and sends nothing at its turn. A value is stored only on a step whose command is
+    of range: startSequence[2] (device 23, command Input)", naming the step), as by a device's
+    power sequences (3.2). A `select` option the current catalog does not offer is saved when a
+    catalog could offer it (1 to 31 bytes without `<`, `>` or control characters): at its turn
+    it is checked against the catalog of that moment, as `POST /api/activity-test-sequence` (4.8)
+    checks it at once. A step without a value is saved and sends nothing at its turn. A value is stored only on a step whose command is
     a Home Assistant slider or select, and only a number or a text of 1 to 31 bytes (anything else
     is refused as out of range).
   - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay|hold`
@@ -3021,7 +3023,7 @@ the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "a
 A stored map of 262144 bytes or more answers `500` with `{"ok": false, "error": "..."}`, not that empty map: `hub_btstack` does not load it either, and an editor must not save over it.
 
 #### `POST /api/remote-mapping-save`
-Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A binding without a value is saved.
+Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A `select` option the current catalog does not offer is saved when a catalog could offer it (12.4). A binding without a value is saved.
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
 
 #### The map
@@ -3582,7 +3584,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
-Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. A device page's bindings (`devices.<id>.<key>`, `devices.<id>.screen_buttons[]`) take the device from the section key when they name none, as `hub_rf` reads them. A value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.100.screen_buttons[2]`); a binding without a value is saved.
+Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. A device page's bindings (`devices.<id>.<key>`, `devices.<id>.screen_buttons[]`) take the device from the section key when they name none, as `hub_rf` reads them. A value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.100.screen_buttons[2]`); a `select` option the current catalog does not offer is saved when a catalog could offer it (12.4); a binding without a value is saved.
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 
 #### Key layers: other keys within one activity
@@ -5643,6 +5645,15 @@ on the main loop blocks at all:
   input step: the activity engine sends the input command with the activity's chosen option as the
   value. The integration may still export each input as its own `button` with class `input`
   instead.
+- **Select options a later catalog drops.** A save takes a `select` value that a catalog could
+  offer as an option, whether the current catalog offers it or not: a slider value of the wrong
+  type or outside 0 to 1, or a `select` value that is not a text of 1 to 31 bytes without `<`,
+  `>` or control characters, is what a save refuses as "value out of range". A media player's
+  source list changes (often while it is off), and an option a catalog drops may come back with
+  the next one, so the binding keeps it: at a press it is checked against the catalog of that
+  moment, sends nothing and is logged "value out of range" while that catalog does not offer
+  it. Test Live (4.8) sends at once, so it checks a `select` option against the current
+  catalog: one it does not offer is refused (`400`).
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
   `step` command, at most every 300 ms, and only when the previous `ha_command` of that held key
   has its result (or its 2 s are over; "still running" and "device busy" are results): a hold

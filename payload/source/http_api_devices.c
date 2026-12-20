@@ -1818,9 +1818,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             char vwhy[256];
             const char *vprob = NULL;
             if (hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
-                                     "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                                     "powerOnSequence", 1, vwhy, sizeof(vwhy)) != 0 ||
                 hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL,
-                                     "powerOffSequence", vwhy, sizeof(vwhy)) != 0)
+                                     "powerOffSequence", 1, vwhy, sizeof(vwhy)) != 0)
                 vprob = vwhy;
             /* a value is stored only where it is used: a power step on a command that takes none
              * drops it (a command this save adds is not found and keeps it) */
