@@ -268,6 +268,7 @@ const es: InstallerCatalog = {
     },
     verify: {
       checking: 'Comprobando los servicios y la interfaz web',
+      moved: 'El Hub pasó de {old} a {new} tras la instalación',
       done: 'Los servicios funcionan y la interfaz web responde',
       plugins: 'Actualizando plugins para este sistema: {count}',
       done_plugins:

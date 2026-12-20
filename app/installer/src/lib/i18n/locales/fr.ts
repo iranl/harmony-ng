@@ -269,6 +269,7 @@ const fr: InstallerCatalog = {
     },
     verify: {
       checking: 'Vérification des services et de l’interface web',
+      moved: 'Le Hub est passé de {old} à {new} après le déploiement',
       done: 'Les services tournent et l’interface web répond',
       plugins: 'Mise à jour des plugins pour ce système : {count}',
       done_plugins:

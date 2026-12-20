@@ -270,6 +270,7 @@ const nl: InstallerCatalog = {
     },
     verify: {
       checking: 'De diensten en de webinterface worden gecontroleerd',
+      moved: 'De Hub is na de installatie verplaatst van {old} naar {new}',
       done: 'De diensten draaien en de webinterface antwoordt',
       plugins: 'Plug-ins worden bijgewerkt voor dit systeem: {count}',
       done_plugins:

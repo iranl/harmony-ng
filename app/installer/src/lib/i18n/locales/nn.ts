@@ -268,6 +268,7 @@ const nn: InstallerCatalog = {
     },
     verify: {
       checking: 'Sjekkar tenestene og nettgrensesnittet',
+      moved: 'Huben flytta frå {old} til {new} etter installasjonen',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
       plugins: 'Oppdaterer utvidingar for dette systemet: {count}',
       done_plugins:
