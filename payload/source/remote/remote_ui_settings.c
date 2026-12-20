@@ -74,7 +74,8 @@ int get_settings_sub_count(void) {
 #define SETTINGS_GROUP_GAP 6
 
 static int settings_group(settings_subview_t page, int i) {
-    return page == SETTINGS_VIEW_THEME_SCHEDULE || page == SETTINGS_VIEW_SYSTEM ? i / 2 : i / 3;
+    if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_THEME_SCHEDULE) return 0;
+    return page == SETTINGS_VIEW_SYSTEM ? i / 2 : i / 3;
 }
 
 static int settings_list_height(settings_subview_t page, int count) {
