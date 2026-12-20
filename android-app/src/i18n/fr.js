@@ -2311,6 +2311,7 @@ export default {
     "font_size_xlarge": "Très grand",
     "numpad_controls_device_lbl": "Contrôle l'appareil :",
     "numpad_disabled_hint": "Le pavé numérique est désactivé pour cette activité ou télécommande.",
+    "numpad_first_lbl": "Ouvrir l'activité sur son pavé numérique, pas sur ses commandes",
     "numpad_device_auto_opt": "-- Mappage par touche --",
     "favorites_section_title": "Grille de favoris (3×4)",
     "favorites_section_help": "Grille 3×4 personnalisable pour cette activité (défile si >12 boutons).",

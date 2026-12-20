@@ -2311,6 +2311,7 @@ export default {
     "font_size_xlarge": "Extra-Large",
     "numpad_controls_device_lbl": "Controls Device:",
     "numpad_disabled_hint": "Number pad is disabled for this activity or remote.",
+    "numpad_first_lbl": "Open the activity on its number pad, not its commands",
     "numpad_device_auto_opt": "-- Per-key mapping --",
     "favorites_section_title": "Favorites Grid (3×4)",
     "favorites_section_help": "Customizable 3×4 favorites grid for this activity (scrolls if more than 12 buttons).",

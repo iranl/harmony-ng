@@ -2311,6 +2311,7 @@ export default {
     "font_size_xlarge": "Extra grande",
     "numpad_controls_device_lbl": "Controla dispositivo:",
     "numpad_disabled_hint": "El teclado numérico está desactivado para esta actividad o mando.",
+    "numpad_first_lbl": "Abrir la actividad en su teclado numérico, no en sus comandos",
     "numpad_device_auto_opt": "-- Mapeo por tecla --",
     "favorites_section_title": "Cuadrícula de favoritos (3×4)",
     "favorites_section_help": "Cuadrícula 3×4 personalizable para esta actividad (con desplazamiento si >12 botones).",

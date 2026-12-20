@@ -2311,6 +2311,7 @@ export default {
     "font_size_xlarge": "Ekstra stor",
     "numpad_controls_device_lbl": "Styrer eining:",
     "numpad_disabled_hint": "Taltastaturet er slått av for denne aktiviteten eller fjernkontrollen.",
+    "numpad_first_lbl": "Opne aktiviteten på taltastaturet, ikkje på kommandoane",
     "numpad_device_auto_opt": "-- Tilordning per tast --",
     "favorites_section_title": "Favorittrutenett (3×4)",
     "favorites_section_help": "Tilpassbart favorittrutenett på 3×4 for denne aktiviteten (kan rullast ved meir enn 12 knappar).",

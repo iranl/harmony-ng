@@ -2311,6 +2311,7 @@ export default {
     "font_size_xlarge": "Molto grande",
     "numpad_controls_device_lbl": "Controlla dispositivo:",
     "numpad_disabled_hint": "Il tastierino è disabilitato per questa attività o telecomando.",
+    "numpad_first_lbl": "Apri l'attività sul tastierino numerico, non sui comandi",
     "numpad_device_auto_opt": "-- Mappatura per tasto --",
     "favorites_section_title": "Griglia preferiti (3×4)",
     "favorites_section_help": "Griglia preferiti 3×4 personalizzabile per questa attività (scorrevole con >12 pulsanti).",

@@ -2311,6 +2311,7 @@ export default {
     "font_size_xlarge": "Extra groot",
     "numpad_controls_device_lbl": "Bedient apparaat:",
     "numpad_disabled_hint": "Numeriek blok is uitgeschakeld voor deze activiteit of afstandsbediening.",
+    "numpad_first_lbl": "De activiteit openen op het numerieke toetsenblok, niet op de opdrachten",
     "numpad_device_auto_opt": "-- Per-toets toewijzing --",
     "favorites_section_title": "Favorietenraster (3×4)",
     "favorites_section_help": "Aanpasbaar 3×4-favorietenraster voor deze activiteit (scrolt bij >12 knoppen).",

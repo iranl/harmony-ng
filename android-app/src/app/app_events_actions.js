@@ -419,6 +419,13 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       else this.remoteMapData.activities[actId].numpadDisabled = true;
       this.updateRemoteButtonStates();
     });
+    document.getElementById('remoteActNumpadFirst')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      if (e.target.checked) this.remoteMapData.activities[actId].numpadFirst = true;
+      else delete this.remoteMapData.activities[actId].numpadFirst;
+    });
     document.getElementById('remoteActNumpadDevice')?.addEventListener('change', (e) => {
       const actId = this.remoteSelectedActivityId || '-1';
       if (!this.remoteMapData.activities) this.remoteMapData.activities = {};

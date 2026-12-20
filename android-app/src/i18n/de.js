@@ -2311,6 +2311,7 @@ export default {
     "font_size_xlarge": "Sehr groß",
     "numpad_controls_device_lbl": "Steuert Gerät:",
     "numpad_disabled_hint": "Ziffernblock ist für diese Aktivität oder Fernbedienung deaktiviert.",
+    "numpad_first_lbl": "Die Aktivität mit dem Zahlenblock öffnen, nicht mit ihren Befehlen",
     "numpad_device_auto_opt": "-- Tastenbelegung nutzen --",
     "favorites_section_title": "Favoriten-Raster (3×4)",
     "favorites_section_help": "Anpassbares 3×4-Favoritenraster für diese Aktivität (scrollt ab >12 Tasten).",

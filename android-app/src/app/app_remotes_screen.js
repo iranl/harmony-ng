@@ -1131,6 +1131,12 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       npChk.checked = globalNumpadEnabled && !actNumpadDisabled;
       npChk.disabled = !globalNumpadEnabled;
     }
+    // numpadFirst: the remote opens the activity on this pad; a pad that is off cannot be first
+    const npFirst = document.getElementById('remoteActNumpadFirst');
+    if (npFirst) {
+      npFirst.checked = Boolean(actMap.numpadFirst);
+      npFirst.disabled = !globalNumpadEnabled || actNumpadDisabled;
+    }
     const npDisHint = document.getElementById('remoteNumpadDisabledHint');
     if (npDisHint) npDisHint.style.display = (numpadShown && (!globalNumpadEnabled || actNumpadDisabled)) ? 'block' : 'none';
     const npGrid = numpad?.querySelector('.remote-numpad-grid');
