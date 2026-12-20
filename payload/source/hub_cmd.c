@@ -312,9 +312,8 @@ int hub_cmd_ir_raw(const cJSON *req, cJSON **reply) {
     cJSON_AddBoolToObject(*reply, "ok", 1);
     cJSON_AddNumberToObject(*reply, "count", (double)count);
     cJSON_AddNumberToObject(*reply, "frequency", (double)freq);
-    /* What went out: the IR player sends a frame once (repeats are written into the code but
-     * not played), so the duration of one frame, not "repeats" of them */
-    cJSON_AddNumberToObject(*reply, "duration_ms", (double)((sum_us + 999) / 1000));
+    /* hw_ir_send_raw() plays the start frame plus (repeats - 1) repeat frames. */
+    cJSON_AddNumberToObject(*reply, "duration_ms", (double)((sum_us * (uint64_t)repeats + 999) / 1000));
     return 200;
 }
 
