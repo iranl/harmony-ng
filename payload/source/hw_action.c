@@ -1659,7 +1659,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
         pthread_mutex_unlock(&s_hw_cmd_lock);
         int mret = s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
-        if (mret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+        if (!g_dry_run && mret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
             hub_led_pulse_ack();
         }
         return mret;

@@ -47,11 +47,19 @@ static void led_restore_locked(void) {
     unlink(HUB_LED_BUSY_FILE);
 }
 
+/* Marks the LED busy and refreshes st_mtime even if a stale flag file already exists. */
+static void touch_led_busy_file(void) {
+    int fd = open(HUB_LED_BUSY_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        if (write(fd, "1\n", 2) < 0) {}
+        close(fd);
+    }
+}
+
 void hub_led_show(int value) {
     pthread_mutex_lock(&s_led_lock);
     ++s_led_changes;
-    int fd = open(HUB_LED_BUSY_FILE, O_WRONLY | O_CREAT, 0644);
-    if (fd >= 0) close(fd);
+    touch_led_busy_file();
     hub_led_write(value);
     pthread_mutex_unlock(&s_led_lock);
 }
@@ -79,8 +87,7 @@ static void *failure_restore_worker(void *arg) {
 void hub_led_show_failure(void) {
     pthread_mutex_lock(&s_led_lock);
     unsigned shown = ++s_led_changes;
-    int fd = open(HUB_LED_BUSY_FILE, O_WRONLY | O_CREAT, 0644);
-    if (fd >= 0) close(fd);
+    touch_led_busy_file();
     hub_led_write(HUB_LED_RED_SLOW);
     pthread_mutex_unlock(&s_led_lock);
     pthread_t th;
