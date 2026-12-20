@@ -6,6 +6,7 @@ import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { HubError } from '../../../lib/services/http';
 import type {
   HaBridgeEvent,
+  HubSnapshot,
   MqttStatusEvent,
   MqttStatusResponse,
 } from '../../../lib/services/types';
@@ -14,6 +15,7 @@ import { createRouter } from '../../../lib/router/router.svelte';
 import { haBridgeConnectedFixture, haBridgeStateFixture } from '../../../test/fixtures/haBridge';
 import { mqttStatusFixture, mqttStatusResponseFixture } from '../../../test/fixtures/mqttStatus';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
+import { snapshotFixture } from '../../../test/fixtures/snapshot';
 import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import IntegrationsScreen from './IntegrationsScreen.svelte';
 
@@ -45,8 +47,9 @@ function renderScreen(
   mqttStatus: MqttStatusEvent | null = mqttStatusFixture,
   router = createRouter(),
   haBridge: HaBridgeEvent | null = haBridgeConnectedFixture,
+  snapshot: HubSnapshot | null = snapshotFixture,
 ) {
-  const hub = $state({ mqttStatus, haBridge, sendCommand: vi.fn() });
+  const hub = $state({ mqttStatus, haBridge, snapshot, sendCommand: vi.fn() });
   const props = {
     http,
     hub,
@@ -285,5 +288,21 @@ describe('IntegrationsScreen', () => {
     expect(screen.getByText('Home')).toBeVisible();
     expect(screen.getByText('12 devices')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Forget instance' })).toBeVisible();
+  });
+
+  it('hides the bridge card and skips GET /api/ha-bridge on a Hub without ha_bridge', async () => {
+    const { http } = fakeHub();
+    const withoutBridge: HubSnapshot = {
+      ...snapshotFixture,
+      hub: {
+        ...snapshotFixture.hub,
+        capabilities: snapshotFixture.hub.capabilities.filter((cap) => cap !== 'ha_bridge'),
+      },
+    };
+    renderScreen(http, mqttStatusFixture, createRouter(), null, withoutBridge);
+
+    expect(await screen.findByText('Home Assistant')).toBeVisible();
+    expect(screen.queryByText('Home Assistant bridge')).not.toBeInTheDocument();
+    expect(http.get).not.toHaveBeenCalledWith('/api/ha-bridge');
   });
 });

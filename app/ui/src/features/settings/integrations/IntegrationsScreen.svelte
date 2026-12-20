@@ -32,7 +32,7 @@
    */
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'>;
-    hub?: Pick<HubStore, 'mqttStatus' | 'haBridge' | 'sendCommand'>;
+    hub?: Pick<HubStore, 'mqttStatus' | 'haBridge' | 'snapshot' | 'sendCommand'>;
     /** The devices of the action builder. */
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
     session?: Pick<SessionStore, 'role'>;
@@ -64,6 +64,8 @@
   );
   // Rediscovery goes through the broker with the topic the Hub uses now, not one being typed.
   const baseTopic = $derived(live?.baseTopic || savedForm.baseTopic);
+  // Older firmware without the bridge does not announce `ha_bridge` and answers 404 (docs/API.md 1.2).
+  const hasHaBridge = $derived(hub.snapshot?.hub.capabilities.includes('ha_bridge') ?? false);
 
   function show(status: MqttStatusResponse): void {
     saved = status;
@@ -185,7 +187,9 @@
 
   <TopicsReference baseTopic={savedForm.baseTopic} />
 
-  <HaBridgeSection {http} {hub} {session} />
+  {#if hasHaBridge}
+    <HaBridgeSection {http} {hub} {session} />
+  {/if}
 
   <HomeAssistantSection
     {http}

@@ -69,11 +69,16 @@ describe('HaBridgeSection', () => {
 
     expect(http.get).not.toHaveBeenCalled();
     expect(screen.getByText('Connected')).toBeVisible();
+    expect(screen.getByText('Connected').closest('[data-tone]')).toHaveAttribute(
+      'data-tone',
+      'live',
+    );
     expect(screen.getByText(`Connected since ${expectedTime}`)).toBeVisible();
     expect(screen.getByText('Home')).toBeVisible();
     expect(screen.getByText(haBridgeConnectedFixture.instance)).toBeVisible();
     expect(screen.getByText('12 devices')).toBeVisible();
     expect(screen.getByText('1 no longer exported')).toBeVisible();
+    expect(screen.queryByText(/No Home Assistant instance is linked/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Forget instance' })).toBeVisible();
   });
 
@@ -85,9 +90,14 @@ describe('HaBridgeSection', () => {
     });
 
     expect(screen.getByText('Not connected')).toBeVisible();
+    expect(screen.getByText('Not connected').closest('[data-tone]')).toHaveAttribute(
+      'data-tone',
+      'attention',
+    );
     expect(screen.getByText(`Left at ${expectedTime}`)).toBeVisible();
     expect(screen.getByText('Home')).toBeVisible();
     expect(screen.getByText(haBridgeLeftFixture.instance)).toBeVisible();
+    expect(screen.queryByText(/No Home Assistant instance is linked/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Forget instance' })).toBeVisible();
   });
 
@@ -95,6 +105,10 @@ describe('HaBridgeSection', () => {
     renderSection({ haBridge: haBridgeEmptyFixture });
 
     expect(screen.getByText('Not connected')).toBeVisible();
+    expect(screen.getByText('Not connected').closest('[data-tone]')).toHaveAttribute(
+      'data-tone',
+      'inactive',
+    );
     expect(screen.getByText('None linked')).toBeVisible();
     expect(screen.getByText(/No Home Assistant instance is linked/)).toBeVisible();
     expect(screen.getByText(/Admin token/)).toBeVisible();
@@ -140,6 +154,23 @@ describe('HaBridgeSection', () => {
     expect(await screen.findByText('Home')).toBeVisible();
     expect(http.get).toHaveBeenCalledTimes(1);
     expect(http.get).toHaveBeenCalledWith('/api/ha-bridge');
+  });
+
+  it('replaces the GET value once a live ha_bridge event arrives', async () => {
+    const { http, hub } = renderSection({ haBridge: null });
+
+    expect(await screen.findByText('12 devices')).toBeVisible();
+    expect(screen.getByText('Connected')).toBeVisible();
+    expect(http.get).toHaveBeenCalledTimes(1);
+
+    hub.haBridge = { ...haBridgeLeftFixture, devices: 5, notExported: 2 };
+    flushSync();
+
+    expect(screen.getByText('Not connected')).toBeVisible();
+    expect(screen.getByText('5 devices')).toBeVisible();
+    expect(screen.getByText('2 no longer exported')).toBeVisible();
+    expect(screen.queryByText('12 devices')).not.toBeInTheDocument();
+    expect(http.get).toHaveBeenCalledTimes(1);
   });
 
   it('shows a retry banner when the initial GET fails', async () => {

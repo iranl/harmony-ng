@@ -30,6 +30,7 @@ export const snapshotFixture = {
       'mqtt_v2',
       'rf_wake',
       'update_state',
+      'ha_bridge',
     ],
     legacy_enabled: false,
     mdns_enabled: true,
