@@ -2,6 +2,7 @@
 """
 The sleep timer's WebSocket actions (docs/API.md 4.4a, 10.6e) on hub_daemon:
 
+0. The capability sleep_timer_actions in GET /api/status and in the snapshot's hub.capabilities.
 1. get_sleep_timer: the state of GET /api/sleep-timer in the ack, with msgId and id.
 2. sleep_timer: the request of POST /api/sleep-timer. 409 while no activity runs, 400 without
    whole minutes, then a start for the running activity (also minutes as text), a new start that
@@ -92,7 +93,13 @@ def main():
         adm = login("admin", "secret123")
         usr = login("guest", "guestpass")
         check(adm and usr, "admin and user log in")
+        st, s = call("GET", "/api/status", None, usr)
+        check(st == 200 and "sleep_timer_actions" in (s or {}).get("capabilities", []),
+              "capability sleep_timer_actions in GET /api/status", str((st, s)))
         ws = WsClient(HOST, PORT, "/ws?token=%s" % usr, timeout=5.0)
+        snap = ws.recv_json(5.0) or {}
+        check("sleep_timer_actions" in ((snap.get("hub") or {}).get("capabilities") or []),
+              "and in the snapshot's hub.capabilities", str(snap.get("hub")))
         ws.events = []
         ws.drain(0.5)
 
