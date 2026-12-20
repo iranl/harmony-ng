@@ -335,6 +335,8 @@ extern int g_deep_standby_min;
 extern int g_btn_backlight_mode;
 enum { BATTERY_DISPLAY_ICON, BATTERY_DISPLAY_PERCENT, BATTERY_DISPLAY_COUNT };
 extern int g_battery_display;
+enum { CLOCK_FORMAT_24H, CLOCK_FORMAT_12H, CLOCK_FORMAT_COUNT };
+extern int g_clock_format;
 extern bool g_clean_wake;
 extern bool g_theme_auto;
 extern char g_theme_day[32], g_theme_night[32], g_theme_manual[32];

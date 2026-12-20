@@ -154,3 +154,13 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     -o "$BUILD_DIR/test_remote_motion" "$SCRIPT_DIR/test_remote_motion.c" \
     "${REMOTE_TEST_SRCS[@]}" -Wl,--wrap=get_monotonic_ms,--wrap=fb_can_animate,--wrap=fb_present -lpthread -lm
 "$BUILD_DIR/test_remote_motion"
+
+# 12- or 24-hour clock: status bar (every minute, each theme/font, inside the 00:00 slot), System row, night hours, persistence.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_clock_format" \
+    "$SCRIPT_DIR/test_remote_clock_format.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=read_remote_battery,--wrap=link_quality,--wrap=fb_draw_text_aa,--wrap=ui_wall_time -lpthread -lm
+CLOCK_FORMAT_DIR="$(mktemp -d /tmp/hng_clock_format.XXXXXX)"
+mkdir -p "$CLOCK_FORMAT_DIR/data/themes"
+cp -R "$REPO_ROOT/remote/themes/." "$CLOCK_FORMAT_DIR/data/themes/"
+HARMONY_MOCK_DIR="$CLOCK_FORMAT_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_clock_format"
+rm -rf "$CLOCK_FORMAT_DIR"

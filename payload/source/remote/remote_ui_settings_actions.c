@@ -349,6 +349,11 @@ void execute_settings_action(int idx) {
                     show_notice("Debug Log: ENABLED", 2000);
                 }
                 break;
+            case SETTINGS_SYSTEM_CLOCK:   /* the status bar clock and the night hours on the Theme page */
+                g_clock_format = (g_clock_format + 1) % CLOCK_FORMAT_COUNT;
+                save_settings_conf();
+                g_screen_dirty = true;
+                break;
             case SETTINGS_SYSTEM_REBOOT:
                 g_settings_subview = SETTINGS_VIEW_REBOOT;
                 g_selected_sub_item = 0;

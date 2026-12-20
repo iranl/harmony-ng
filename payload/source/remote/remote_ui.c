@@ -258,6 +258,22 @@ _Static_assert(sizeof(status_lost) == STATUS_W * STATUS_H + 1 &&
                sizeof(status_usb) == sizeof(status_lost) && sizeof(status_update) == sizeof(status_lost),
                "status masks must match the native icon slot");
 
+void format_clock(const struct tm *tm, char *out, size_t out_sz) {
+    if (g_clock_format == CLOCK_FORMAT_12H) {
+        int h = tm->tm_hour % 12;
+        snprintf(out, out_sz, "%d:%02d", h ? h : 12, tm->tm_min);
+    } else {
+        snprintf(out, out_sz, "%02d:%02d", tm->tm_hour, tm->tm_min);
+    }
+}
+
+void format_hour(int hour, char *out, size_t out_sz) {
+    if (g_clock_format == CLOCK_FORMAT_12H)
+        snprintf(out, out_sz, "%d %s", hour % 12 ? hour % 12 : 12, hour < 12 ? "AM" : "PM");
+    else
+        snprintf(out, out_sz, "%02d:00", hour);
+}
+
 static const char *link_badge(const link_quality_t *q) {
     return q->state == LINK_NO_HUB ? tr(STR_NO_HUB) : q->state == LINK_HUB_SILENT ? tr(STR_HUB_SILENT) : NULL;
 }
@@ -482,7 +498,7 @@ static void draw_header(ui_view_t page, bool sample) {
     time_t now = ui_wall_time();
     struct tm *tm_info = localtime(&now);
     char time_str[16] = "12:00";
-    if (tm_info) strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
+    if (tm_info) format_clock(tm_info, time_str, sizeof(time_str));
     fb_draw_text_aa(FB_WIDTH - 5 - fb_text_width_aa(time_str, hdr_font), l.clock_y, time_str, RGB_WHITE, hdr_font);
 
     if (ui_footer_visible()) render_footer_title(&l);
