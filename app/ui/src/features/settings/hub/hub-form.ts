@@ -14,6 +14,7 @@ export interface HubForm {
   timezone: string;
   ntp_server: string;
   led_mode: LedMode;
+  led_ack: boolean;
   /** Empty: the official source of the Hub's platform. */
   update_repo: string;
 }
@@ -56,6 +57,7 @@ export function hubForm(settings: HubSettings): HubForm {
     timezone: settings.timezone,
     ntp_server: settings.ntp_server,
     led_mode: ledMode(settings.led_mode),
+    led_ack: Boolean(settings.led_ack),
     update_repo: normalizeSource(settings.update_repo, settings.update_repo_default),
   };
 }

@@ -405,7 +405,7 @@ class PublishOta(unittest.TestCase):
                 for item in staging.iterdir():
                     tar.add(item, arcname=item.name)
             out = t / "promoted"
-            self.assertEqual(publish_ota.promote_staging(tarball, out), "3.6.0")
+            self.assertEqual(publish_ota.promote_staging(tarball, out), ("3.6.0", False))
             self.assertEqual(json.loads((out / "release.json").read_text())["channel"], "stable")
             # the signed files are the pre-release's
             self.assertEqual((out / "manifest.json").read_text(), (staging / "manifest.json").read_text())

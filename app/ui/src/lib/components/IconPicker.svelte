@@ -16,15 +16,18 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import { t, type MessageKey } from '../i18n/index.svelte';
   import {
     buildCatalog,
     filterIcons,
     ICON_CATEGORIES,
     iconFileKey,
+    iconTileDetail,
     loadStockIcons,
     type CatalogIcon,
     type IconCategory,
+    type StockIcons,
   } from '../icons/icon-catalog';
   import { appHubHttp } from '../services/app-hub';
   import {
@@ -86,16 +89,36 @@
     text: string;
   }
 
-  let catalog = $state.raw<CatalogIcon[]>([]);
+  let stockData = $state.raw<StockIcons>({});
   /** The Hub's lists as last read; `custom` stays `null` until the uploaded icons are read. */
-  let hubNames: string[] = [];
+  let hubNames = $state.raw<string[]>([]);
   let custom = $state.raw<CustomIcon[] | null>(null);
   let failed = $state('');
   let query = $state('');
   let category = $state<IconCategory>('all');
   let shown = $state(BATCH);
   let deleting = $state.raw<IconChoice | null>(null);
+  let onlineSheetOpen = $state(false);
   let reads = 0;
+
+  const ownKeys = $derived(new Set(choices.map((choice) => iconFileKey(choice.key))));
+  const catalog = $derived(
+    buildCatalog({
+      stock: stockData,
+      hubNames,
+      custom: custom ?? [],
+      baseUrl: http.baseUrl,
+      revision,
+    }),
+  );
+  const labelCounts = $derived.by(() => {
+    const counts = new SvelteMap<string, number>();
+    for (const icon of catalog) {
+      const k = icon.label.toLowerCase();
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return counts;
+  });
 
   const own = $derived(
     choices.map<Entry>((choice) => ({
@@ -104,7 +127,6 @@
       text: `${choice.label} ${choice.key}`.toLowerCase(),
     })),
   );
-  const ownKeys = $derived(new Set(choices.map((choice) => iconFileKey(choice.key))));
   const entries = $derived([
     ...own,
     ...catalog
@@ -113,7 +135,11 @@
         choice: {
           key: icon.key,
           label: icon.label,
-          detail: icon.key,
+          detail: iconTileDetail({
+            key: icon.key,
+            isCustom: icon.category === 'custom',
+            duplicateLabel: (labelCounts.get(icon.label.toLowerCase()) ?? 0) > 1,
+          }),
           paths: draw(icon.key),
           image: icon.image,
           deletable: icon.category === 'custom',
@@ -127,15 +153,18 @@
     entries.find((entry) => entry.choice.key === value) ??
       entries.find((entry) => iconFileKey(entry.choice.key) === iconFileKey(value)),
   );
-  const current = $derived<Entry | null>(
-    value && !selected
-      ? {
-          choice: { key: value, label: t('activity_icons.current'), paths: draw(value) },
-          category: choicesCategory,
-          text: value.toLowerCase(),
-        }
-      : null,
-  );
+  const current = $derived.by<Entry | null>(() => {
+    if (!value || selected) return null;
+    return {
+      choice: {
+        key: value,
+        label: t('activity_icons.current'),
+        paths: draw(value),
+      },
+      category: choicesCategory,
+      text: value.toLowerCase(),
+    };
+  });
   /** The stored icon's tile comes first, so the icon set shows without scrolling. */
   const pinned = $derived(current ?? selected);
   const matches = $derived(
@@ -169,13 +198,7 @@
       if (uploaded.status === 'fulfilled') custom = uploaded.value;
       const error = [names, uploaded].find((read) => read.status === 'rejected');
       if (error) failed = errorMessage(error.reason);
-      catalog = buildCatalog({
-        stock,
-        hubNames,
-        custom: custom ?? [],
-        baseUrl: http.baseUrl,
-        revision,
-      });
+      stockData = stock;
     } catch (error) {
       // The stock set is a file of the app: a page offline after an update cannot load it.
       if (run === reads) failed = errorMessage(error);
@@ -251,6 +274,23 @@
       onuploaded={uploadedIcon}
     />
   </Disclosure>
+
+  <Button variant="tonal" onclick={() => (onlineSheetOpen = true)}>
+    {t('icons.online_enable')}
+  </Button>
+
+  {#if onlineSheetOpen}
+    {#await import('../../features/icons/IconPickerSheet.svelte') then module}
+      <module.default
+        open={onlineSheetOpen}
+        onclose={() => (onlineSheetOpen = false)}
+        onselect={(filename) => {
+          onlineSheetOpen = false;
+          uploadedIcon(filename);
+        }}
+      />
+    {/await}
+  {/if}
 
   <p class="count" aria-live="polite">{t('icon_picker.count', { count: matches.length })}</p>
   {#if matches.length === 0}

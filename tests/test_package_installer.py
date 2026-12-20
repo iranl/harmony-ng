@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import fnmatch
+import hashlib
 import io
 import os
 import pathlib
@@ -23,6 +24,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from unittest import mock
 
@@ -82,7 +84,7 @@ class Case(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
         self.payload = self.tmp / "payload"
-        for name in ("tools/install_hub.py", "remote/deploy_remote.py"):
+        for name in ("tools/install_hub.py", "remote/tools/install_remote.py", "remote/deploy_remote.py"):
             (self.payload / name).parent.mkdir(parents=True, exist_ok=True)
             (self.payload / name).write_text(f"import sys\nprint('usage: {name}')\n", encoding="utf-8")
         # backup_folder() as the tools have it: in the archive unless FAKE_BACKUPS names another folder
@@ -143,6 +145,47 @@ class PinnedPython(Case):
         (cache / download.file_name).write_bytes(b"tampered")
         with self.assertRaises(SystemExit):
             pi.fetch(download, cache)
+
+
+class Fetch(Case):
+    """A download cut by the network is tried again; a refusal by the server is not"""
+
+    def fetch(self, answers: list) -> tuple[list[float], pathlib.Path | BaseException]:
+        """fetch() against urlopen answering each try with the next of answers (an exception, or the
+        bytes it sends); the pauses it made, and what it returned or raised"""
+        pauses = []
+        download = pi.Download("https://example.invalid/a.tar.gz", hashlib.sha256(b"the archive").hexdigest())
+
+        def urlopen(url, timeout):
+            answer = answers.pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            return io.BytesIO(answer)
+
+        with mock.patch.object(pi.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(pi.time, "sleep", pauses.append), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return pauses, pi.fetch(download, self.tmp / "cache")
+            except BaseException as e:   # noqa: BLE001 - what it raised is checked
+                return pauses, e
+
+    def test_a_refused_connection_is_tried_again(self):
+        pauses, got = self.fetch([urllib.error.URLError(ConnectionRefusedError(10061, "refused")),
+                                  TimeoutError("timed out"), b"the archive"])
+        self.assertEqual(pauses, [pi.FETCH_PAUSE, 2 * pi.FETCH_PAUSE])
+        self.assertEqual(got.read_bytes(), b"the archive")
+
+    def test_a_server_error_is_tried_again_up_to_the_limit(self):
+        errors = [urllib.error.HTTPError("u", 502, "Bad Gateway", {}, None) for _ in range(pi.FETCH_TRIES)]
+        pauses, got = self.fetch(errors)
+        self.assertEqual(len(pauses), pi.FETCH_TRIES - 1)
+        self.assertIsInstance(got, urllib.error.HTTPError)
+        self.assertFalse((self.tmp / "cache" / "a.tar.gz").exists())
+
+    def test_a_missing_file_stops_at_once(self):
+        pauses, got = self.fetch([urllib.error.HTTPError("u", 404, "Not Found", {}, None), b"never asked"])
+        self.assertEqual(pauses, [])
+        self.assertEqual(getattr(got, "code", None), 404)
 
 
 class Layout(Case):
@@ -267,6 +310,18 @@ class PackAndCheck(Case):
              contextlib.redirect_stdout(io.StringIO()) as out:
             pi.check(archive, LINUX)
         self.assertIn("remote/deploy_remote.py starts with python/bin/python3", out.getvalue())
+        self.assertIn("remote/tools/install_remote.py starts with python/bin/python3", out.getvalue())
+
+    def test_check_starts_the_remote_installer_of_the_repository_layout(self):
+        """A pull request packs the repository: install_remote.py is in tools/, beside install_hub.py"""
+        (self.payload / "remote" / "tools" / "install_remote.py").rename(self.payload / "tools" / "install_remote.py")
+        archive = pi.pack(self.bundle_with_real_python(LINUX), LINUX)
+        home = self.tmp / "home" / ".local" / "state" / "harmony-ng" / "backups"
+        with mock.patch.dict(os.environ, {"FAKE_BACKUPS": str(home)}), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            pi.check(archive, LINUX)
+        self.assertIn("tools/install_remote.py starts with python/bin/python3", out.getvalue())
+        self.assertNotIn("remote/tools/install_remote.py", out.getvalue())
         self.assertIn(f"remote/tools/setup_remote.py keeps its backups in {home}", out.getvalue())
 
     def test_check_fails_when_backups_stay_in_the_archive(self):

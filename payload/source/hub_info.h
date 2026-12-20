@@ -30,6 +30,8 @@ const char *hub_info_id(void);
 int hub_info_id_is_fallback(void);
 /* New JSON array of the capability flags of this firmware */
 cJSON *hub_info_capabilities(void);
+/* The Hub's IR outputs: 7 on a Hub Pro 2400 (port mask bits 0 to 6), else 3 (bits 0 to 2) */
+int hub_info_ir_outputs(void);
 /* Adds hub_id, version, commit, api_version, capabilities, legacy_enabled and mdns_enabled
  * (from the settings; NULL = defaults) */
 void hub_info_add_status_fields(cJSON *obj, const struct hub_settings *settings);

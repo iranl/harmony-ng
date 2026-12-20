@@ -4,13 +4,13 @@
  *  1. Every Settings page is drawn in every language; each text box (fb_draw_text_aa, wrapped)
  *     must stay on the screen and must not run into another text on the same rows. Labels used
  *     to be drawn at full width under the right-aligned value or badge.
- *  2. Every row of every page is tapped (handle_screen_touch_tap); a tap must select the card it
- *     lands on (fb_fill_rect and execute_settings_action wrapped). The Update page used rows of
- *     another size than it drew.
- *  3. Leaving the Suspend page (Cancel, the Back keys) returns to its own item of the Power page,
- *     not to the Debug logging item above it.
+ *  2. Rows have room for a finger. Each pixel of the list must select the row drawn there,
+ *     and tapping a gap must never activate a neighbouring item.
+ *  3. Back and Cancel return focus to the row that opened the child page.
+ *  4. Turning Physical Button Nav on shows a notice with the keys that drive the screen, which fits
+ *     on the notice's one line in every language; turning it off shows none.
  *
- * Linked with -Wl,--wrap=fb_draw_text_aa,--wrap=fb_fill_rect,--wrap=execute_settings_action.
+ * Linked with --wrap for text, row and key drawing and settings actions.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -19,6 +19,7 @@
 
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_rf_ota.h"
 #include "remote/remote_fb.h"
 #include "remote/remote_input.h"
 #include "remote/remote_i18n.h"
@@ -48,14 +49,22 @@ void __wrap_fb_draw_text_aa(int x, int y, const char *text, uint16_t fg, const f
 static struct { int y, h; } s_card[MAX_CARDS];
 static int s_cards;
 
-void __real_fb_fill_rect(int x, int y, int w, int h, uint16_t color);
-void __wrap_fb_fill_rect(int x, int y, int w, int h, uint16_t color) {
+static void record_target(int x, int y, int w, int h) {
     if (x == 8 && w == FB_WIDTH - 16 && s_cards < MAX_CARDS) {
         s_card[s_cards].y = y;
         s_card[s_cards].h = h;
         s_cards++;
     }
-    __real_fb_fill_rect(x, y, w, h, color);
+}
+void __real_ui_key(int x, int y, int w, int h, bool focus, bool press);
+void __wrap_ui_key(int x, int y, int w, int h, bool focus, bool press) {
+    record_target(x, y, w, h);
+    __real_ui_key(x, y, w, h, focus, press);
+}
+void __real_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule);
+void __wrap_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule) {
+    record_target(x, y, w, h);
+    __real_ui_row(x, y, w, h, focus, press, rule);
 }
 
 static int s_action = -2;
@@ -67,8 +76,9 @@ void __wrap_execute_settings_action(int idx) {
 }
 
 static const char *page_name(int v) {
+    if (v == -1) return "OTA";
     static const char *names[] = { "categories", "config", "display", "touch", "power", "system", "update",
-                                   "factory reset", "reboot", "suspend" };
+                                   "factory reset", "reboot", "suspend", "schedule", "theme picker" };
     return v >= 0 && v < (int)(sizeof(names) / sizeof(names[0])) ? names[v] : "?";
 }
 
@@ -85,6 +95,15 @@ static void draw_page(int page) {
 
 static void check_text(int page, remote_lang_t lang) {
     for (int a = 0; a < s_boxes; a++) {
+        if (s_box[a].y < (page == -1 ? 0 : UI_CONTENT_Y) || s_box[a].y + s_box[a].h > FB_HEIGHT) {
+            printf("[-] %s, %s: \"%s\" y %d..%d is off the page\n", remote_lang_code(lang), page_name(page),
+                   s_box[a].text, s_box[a].y, s_box[a].y + s_box[a].h);
+            s_fail = 1;
+        }
+        if (page >= SETTINGS_VIEW_FACTORY_RESET && page <= SETTINGS_VIEW_SUSPEND && strstr(s_box[a].text, "...")) {
+            printf("[-] %s, %s: incomplete warning \"%s\"\n", remote_lang_code(lang), page_name(page), s_box[a].text);
+            s_fail = 1;
+        }
         if (s_box[a].x < 0 || s_box[a].x + s_box[a].w > FB_WIDTH) {
             printf("[-] %s, %s: \"%s\" x %d..%d is off the screen\n", remote_lang_code(lang), page_name(page),
                    s_box[a].text, s_box[a].x, s_box[a].x + s_box[a].w);
@@ -106,29 +125,57 @@ static void check_text(int page, remote_lang_t lang) {
 static void expect_text(const char *expected) {
     for (int i = 0; i < s_boxes; i++)
         if (strcmp(s_box[i].text, expected) == 0) return;
-    printf("[-] Missing Home text in %s: %s\n", remote_lang_code(g_language), expected);
+    printf("[-] Missing UI text in %s: %s\n", remote_lang_code(g_language), expected);
     s_fail = 1;
 }
 
-int main(void) {
-    g_fb_size = FB_SIZE;
-    g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
-    if (!g_fb_mem) return 1;
-    g_screen_on = true;
-    g_touch_enabled = true;
-    g_rf_fd = -1;
-    snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "battery");
+static void check_update_overlay(void) {
+    const remote_str_id_t captions[] = {
+        STR_RECEIVING_OVER_RF, STR_OTA_CHECKING, STR_OTA_INSTALLING, STR_OTA_INSTALLED
+    };
+    g_is_ota_updating = true;
+    g_ota_total_bytes = 4096;
+    g_ota_received_bytes = 1024;
+    for (int i = OTA_RECEIVING; i <= OTA_RESTARTING; ++i) {
+        g_ota_last_packet_ms = get_monotonic_ms();
+        ota_publish_progress((ota_stage_t)i);
+        s_boxes = 0;
+        render_frame();
+        check_text(-1, g_language);
+        if (g_language == REMOTE_LANG_EN) {
+            expect_text(tr(captions[i]));
+            expect_text(tr(STR_DO_NOT_POWER_OFF));
+            if (i == OTA_RECEIVING) {
+                expect_text("25%");
+                expect_text("1 / 4 KB");
+            }
+        }
+    }
+    g_is_ota_updating = false;
+}
 
+static void check_settings_layout(void) {
     /* 1. Text fits, with every badge shown */
     g_update_config_available = true;
     g_update_ota_available = true;
     snprintf(g_hub_ota_version, sizeof(g_hub_ota_version), "%s", "99.0.0");
     for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
         g_language = (remote_lang_t)lang;
-        for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_UPDATE; page++) {
-            draw_page(page);
-            check_text(page, (remote_lang_t)lang);
+        for (int size = RF_FONT_NORMAL; size <= RF_FONT_XLARGE; size++) {
+            g_font_size = size;
+            theme_apply_font_size(size);
+            for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_THEME_SCHEDULE; page++) {
+                draw_page(page);
+                check_text(page, g_language);
+            }
+            check_update_overlay();
+            g_factory_reset_stage = 1;
+            draw_page(SETTINGS_VIEW_FACTORY_RESET);
+            check_text(SETTINGS_VIEW_FACTORY_RESET, g_language);
+            g_factory_reset_stage = 0;
         }
+        g_font_size = RF_FONT_NORMAL;
+        theme_apply_font_size(g_font_size);
         for (int original = 0; original <= 1; original++) {
             g_theme.footer_navigation = original;
             for (int activities = 0; activities <= 1; activities++) {
@@ -136,9 +183,7 @@ int main(void) {
                 g_original_home_activities = original ? activities : !activities;
                 draw_page(SETTINGS_VIEW_TOUCH);
                 check_text(SETTINGS_VIEW_TOUCH, g_language);
-                char value[64];
-                snprintf(value, sizeof(value), "[ %s ]", tr(activities ? STR_ACTIVITIES : STR_DEVICES));
-                expect_text(value);
+                expect_text(tr(activities ? STR_ACTIVITIES : STR_DEVICES));
                 s_boxes = 0;
                 render_key_hint();
                 expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
@@ -147,8 +192,6 @@ int main(void) {
         g_theme.footer_navigation = false;
         g_original_home_activities = true;
         g_home_key_activities = false;
-        draw_page(SETTINGS_VIEW_THEME_SCHEDULE);
-        check_text(SETTINGS_VIEW_THEME_SCHEDULE, (remote_lang_t)lang);
     }
     if (!s_fail) printf("[+] Settings pages: every text fits beside its value or badge, in every language\n");
     g_language = (remote_lang_t)0;
@@ -158,16 +201,26 @@ int main(void) {
     for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_THEME_SCHEDULE; page++) {
         draw_page(page);
         int n = page == SETTINGS_VIEW_CATEGORIES ? 6 : get_settings_sub_count();
-        if (s_cards < n) {
+        if (s_cards != n || n > 6) {
             printf("[-] %s: %d cards drawn for %d items\n", page_name(page), s_cards, n);
             tap_fail = 1;
             continue;
         }
-        int first = s_cards - n; /* the item cards are the last ones drawn (the Update page has an info card first) */
+        int bottom = UI_CONTENT_Y;
+        for (int i = 0; i < n; i++) {
+            int y = s_card[i].y, h = s_card[i].h;
+            int min_gap = n == 2 ? 10 : 1;
+            if (h < 38 || y < bottom + (i ? min_gap : 0) || y + h > FB_HEIGHT - 5) {
+                printf("[-] %s: cramped row %d at y=%d, height %d, previous bottom %d\n",
+                       page_name(page), i, y, h, bottom);
+                tap_fail = 1;
+            }
+            bottom = y + h;
+        }
         for (int y = UI_CONTENT_Y; y < FB_HEIGHT; y++) {
             int want = -1;
             for (int i = 0; i < n; i++) {
-                if (y >= s_card[first + i].y && y < s_card[first + i].y + s_card[first + i].h) want = i;
+                if (y >= s_card[i].y && y < s_card[i].y + s_card[i].h) want = i;
             }
             g_settings_subview = (settings_subview_t)page;
             g_current_view = VIEW_SETTINGS;
@@ -185,27 +238,108 @@ int main(void) {
     }
     if (!tap_fail) printf("[+] Settings pages: every tap selects the card it lands on\n");
     s_fail |= tap_fail;
+}
 
-    /* 3. Leaving the Suspend page */
+static void check_return(settings_subview_t parent, int item, settings_subview_t child) {
+    const int keys[] = { 0, 158, 149, 202 }; /* Cancel or heading, Back, both previous-tab keys */
+    for (size_t i = 0; i < sizeof(keys)/sizeof(keys[0]); i++) {
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = parent;
+        g_selected_sub_item = item;
+        __real_execute_settings_action(item);
+        int expected = 0;
+        if (child == SETTINGS_VIEW_THEME_PICKER) {
+            const char *selected = item == SETTINGS_DAY ? g_theme_day :
+                                   item == SETTINGS_NIGHT ? g_theme_night : g_theme_manual;
+            for (int j = 0; j < get_settings_sub_count(); j++)
+                if (settings_theme_choice(j) && !strcmp(settings_theme_choice(j), selected)) expected = j;
+        }
+        int row = -1;
+        s_cards = s_boxes = 0;
+        render_settings_parent();
+        if (settings_parent(&row) != parent || row != item) {
+            printf("[-] %s swipe preview went to the wrong parent or row\n", page_name(child));
+            s_fail = 1;
+        }
+        if (g_settings_subview != child || g_selected_sub_item != expected) {
+            printf("[-] %s item %d did not open %s with safe initial focus\n",
+                   page_name(parent), item, page_name(child));
+            s_fail = 1;
+            return;
+        }
+        if (child == SETTINGS_VIEW_FACTORY_RESET) {
+            __real_execute_settings_action(1); /* First warning only. Never confirm the reset. */
+            if (g_factory_reset_stage != 1 || g_selected_sub_item != 0) s_fail = 1;
+        }
+        if (keys[i]) handle_navigation_key(keys[i], 1);
+        else if (child == SETTINGS_VIEW_THEME_SCHEDULE || child == SETTINGS_VIEW_THEME_PICKER) ui_go_back();
+        else __real_execute_settings_action(0);
+        if (g_current_view != VIEW_SETTINGS || g_settings_subview != parent ||
+            g_selected_sub_item != item || g_factory_reset_stage || g_suspend_countdown_start_ms) {
+            printf("[-] Back from %s (key %d): expected %s row %d\n",
+                   page_name(child), keys[i], page_name(parent), item);
+            s_fail = 1;
+        }
+    }
+}
+
+int main(void) {
+    g_fb_size = FB_SIZE;
+    g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
+    if (!g_fb_mem) return 1;
+    g_screen_on = true;
+    g_touch_enabled = true;
+    g_key_hint_pending = false; /* First-use instructions have already been dismissed in Settings. */
+    g_rf_fd = -1;
+    snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "battery");
+
+    /* Exercise both control styles in the asset-free mock too. */
+    bool original = g_theme.glass_controls;
+    for (int glass = 0; glass <= 1; glass++) {
+        g_theme.glass_controls = glass;
+        check_settings_layout();
+    }
+    g_theme.glass_controls = original;
+
     s_pass_actions = true;
     snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", "usb");
+    for (int paired = 0; paired <= 1; paired++) {
+        g_pairing_state = paired ? 2 : 0;
+        check_return(SETTINGS_VIEW_POWER, SETTINGS_POWER_SUSPEND_ITEM, SETTINGS_VIEW_SUSPEND);
+        check_return(SETTINGS_VIEW_DISPLAY, SETTINGS_DISPLAY_THEME, SETTINGS_VIEW_THEME_SCHEDULE);
+        /* Back restores the source row for each entry into the picker. */
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_COLOUR, SETTINGS_VIEW_THEME_PICKER);
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_DAY, SETTINGS_VIEW_THEME_PICKER);
+        check_return(SETTINGS_VIEW_THEME_SCHEDULE, SETTINGS_NIGHT, SETTINGS_VIEW_THEME_PICKER);
+        check_return(SETTINGS_VIEW_SYSTEM, SETTINGS_SYSTEM_REBOOT, SETTINGS_VIEW_REBOOT);
+        check_return(SETTINGS_VIEW_SYSTEM, SETTINGS_SYSTEM_RESET, SETTINGS_VIEW_FACTORY_RESET);
+    }
+    if (!s_fail) printf("[+] Settings pages: Cancel and Back restore focus and clear pending actions\n");
+
+    /* 4. Turning Physical Button Nav on names the keys that drive the screen; turning it off does not */
+    bool keys_fit = true;
+    for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
+        const char *keys = tr_lang(STR_NOTICE_PHYSICAL_NAV_KEYS, (remote_lang_t)lang);
+        int w = fb_text_width_aa(keys, &g_font_main);
+        if (w > FB_WIDTH - 8 || strlen(keys) >= sizeof(g_notice_msg)) {
+            printf("[-] %s: the Physical Button Nav notice is %d px, %zu bytes (%d px, %zu bytes fit)\n",
+                   remote_lang_code((remote_lang_t)lang), w, strlen(keys), FB_WIDTH - 8, sizeof(g_notice_msg) - 1);
+            keys_fit = false;
+        }
+    }
     g_current_view = VIEW_SETTINGS;
-    g_settings_subview = SETTINGS_VIEW_POWER;
-    __real_execute_settings_action(SETTINGS_POWER_SUSPEND_ITEM);
-    bool opened = g_settings_subview == SETTINGS_VIEW_SUSPEND;
-    __real_execute_settings_action(0); /* Cancel */
-    bool cancel_ok = opened && g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    g_settings_subview = SETTINGS_VIEW_SUSPEND;
-    handle_navigation_key(158, 1); /* KEY_BACK */
-    bool back_ok = g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    g_settings_subview = SETTINGS_VIEW_SUSPEND;
-    handle_navigation_key(149, 1); /* the bottom Back key */
-    bool back2_ok = g_settings_subview == SETTINGS_VIEW_POWER && g_selected_sub_item == SETTINGS_POWER_SUSPEND_ITEM;
-    if (cancel_ok && back_ok && back2_ok) {
-        printf("[+] Suspend page: Cancel and the Back keys return to its own Power item\n");
+    g_settings_subview = SETTINGS_VIEW_TOUCH;
+    g_physical_nav_enabled = false;
+    show_notice(NULL, 0);
+    __real_execute_settings_action(3);
+    bool on_ok = g_physical_nav_enabled && g_notice_until_ms > 0 && strcmp(g_notice_msg, tr(STR_NOTICE_PHYSICAL_NAV_KEYS)) == 0;
+    show_notice(NULL, 0);
+    __real_execute_settings_action(3);
+    bool off_ok = !g_physical_nav_enabled && g_notice_until_ms == 0;
+    if (keys_fit && on_ok && off_ok) {
+        printf("[+] Physical Button Nav: turning it on shows the keys that drive the screen, on one line in every language\n");
     } else {
-        printf("[-] Suspend page: return to the Power page, item %d expected (cancel %d, back %d, bottom back %d)\n",
-               SETTINGS_POWER_SUSPEND_ITEM, cancel_ok, back_ok, back2_ok);
+        printf("[-] Physical Button Nav notice: fits %d, shown when turned on %d, none when turned off %d\n", keys_fit, on_ok, off_ok);
         s_fail = 1;
     }
 

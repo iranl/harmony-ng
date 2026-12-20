@@ -148,6 +148,18 @@ int main(void) {
     write_mock("remote_settings.conf", "brightness=2\n");
     load_settings_conf();
     CHECK(strcmp(g_theme.name, "colourful") == 0, "settings without a theme load Colourful");
+    snprintf(theme_dir, sizeof(theme_dir), "%s/data/themes/aurora", s_mock);
+    mkdir(theme_dir, 0755);
+    write_mock("themes/aurora/theme.json",
+               "{\"name\":\"Aurora\",\"assets\":\"colourful\",\"palette\":{\"accent\":\"#00FF00\"}}");
+    write_mock("remote_settings.conf", "theme=aurora\n");
+    load_settings_conf();
+    CHECK(!strcmp(g_theme.name, "aurora") && !strcmp(g_theme.label, "Aurora") &&
+          !strcmp(g_theme_manual, "aurora") && g_theme.pal.accent == 0x07e0 &&
+          !strcmp(g_theme.dir, THEME_DIR "/colourful"), "a palette keeps its own identity and shares artwork");
+    write_mock("themes/aurora/theme.json", "{\"assets\":\"../other\"}");
+    theme_load("aurora");
+    CHECK(!strcmp(g_theme.dir, THEME_DIR "/aurora"), "shared artwork must come from a sibling theme");
     write_mock("remote_settings.conf", "theme=classic\n");
     load_settings_conf();
     CHECK(strcmp(g_theme.name, "classic") == 0, "a theme named in the settings is kept");
@@ -162,6 +174,14 @@ int main(void) {
     g_no_screen_mode = false;
     handle_hub_frame_remote(&f);
     CHECK(g_timeout_seconds == 30, "a settings push with the old accelerometer rate byte is still applied");
+    write_mock("themes/aurora/theme.json", "{\"name\":\"Aurora\",\"assets\":\"colourful\"}");
+    f.payload[21] = 5;
+    handle_hub_frame_remote(&f);
+    CHECK(!strcmp(g_theme.name, "aurora") && !strcmp(g_theme.dir, THEME_DIR "/colourful"),
+          "a settings push selects Aurora and shares the Colourful assets");
+    f.payload[21] = 255;
+    handle_hub_frame_remote(&f);
+    CHECK(!strcmp(g_theme.name, "aurora"), "an unknown theme ID keeps the previous choice");
 
     if (s_fail) {
         printf("[-] test_remote_settings_files: FAILED\n");

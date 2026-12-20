@@ -187,6 +187,14 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case BTSTACK_EVENT_STATE:
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 log_msg("BTstack HCI state: WORKING");
+                {
+                    bd_addr_t local;
+                    char amsg[96];
+                    gap_local_bd_addr(local);
+                    snprintf(amsg, sizeof(amsg), "Controller BD_ADDR %s (manufacturer 0x%04x)",
+                             bd_addr_to_str(local), hci_get_manufacturer());
+                    log_msg(amsg);
+                }
                 s_iac_pending = true;
 
                 // Classic GAP configuration: the served records' name and class (keyboard +
@@ -1041,7 +1049,20 @@ int main(int argc, const char *argv[]) {
     signal(SIGTERM, sig_handler);
     signal(SIGINT, sig_handler);
 
-    // 12. Power on
+    // 12. Power on, with the controller's own address from BT_BD_ADDR_FILE if a board gives one:
+    // BTstack sends it (bt_bd_addr_set_command) after reading the local version, before it reads
+    // BD_ADDR, so the stack and its link keys see the new address from the start
+    {
+        static bd_addr_t conf_addr;
+        static const btstack_chipset_t bd_addr_chipset = {
+            .name = "hub (BD_ADDR only)",
+            .set_bd_addr_command = bt_bd_addr_set_command,
+        };
+        if (bt_bd_addr_conf_read(conf_addr)) {
+            hci_set_chipset(&bd_addr_chipset);
+            hci_set_bd_addr(conf_addr);
+        }
+    }
     app_state = APP_W4_WORKING;
     int pwr_err = hci_power_control(HCI_POWER_ON);
     if (pwr_err != 0) {

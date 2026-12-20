@@ -5,13 +5,17 @@
     "main_xlarge": { "source": "inter-medium", "px": 18, "height": 22, "baseline": 17 },
     "title": { "source": "inter-semibold", "px": 14, "height": 19, "baseline": 15 },
     "title_large": { "source": "inter-semibold", "px": 17, "height": 22, "baseline": 18 },
-    "title_xlarge": { "source": "inter-semibold", "px": 20, "height": 26, "baseline": 21 }
+    "title_xlarge": { "source": "inter-semibold", "px": 20, "height": 26, "baseline": 21 },
+    "display": { "source": "inter-semibold", "px": 23, "height": 29, "baseline": 23 },
+    "progress": { "source": "inter-semibold", "px": 37, "height": 45, "baseline": 36, "chars": "0123456789%" }
   },
   "keywords": {
     "set": "phosphor-regular", "map": "phosphor", "color": "#F2F4F8",
     "brands": { "sonos": ["custom", "sonos-regular"], "roku": ["custom", "roku-regular"] }
   },
   "glyphs": {
+    "controls": true,
+    "settings": true,
     "color": "#F2F4F8",
     "icons": {
       "footer/settings.png": ["phosphor-regular", "gear-six", 22],
@@ -23,7 +27,7 @@
       "hue/brightness.png": ["phosphor-regular", "sun", 20],
       "gesture/gesturehand.png": ["phosphor-regular", "hand-tap", 96],
       "gesture/hint.png": ["phosphor-regular", "hand-pointing", 20],
-      "pairing/connectHub.png": ["phosphor-regular", "plugs-connected", 20],
+      "pairing/connectHub.png": ["phosphor-regular", "plugs-connected", 42],
       "settings/checkmark.png": ["phosphor-regular", "check-circle", 20],
       "juniperHomeAutomation/lamp_on.png": ["phosphor-regular", "lamp", 20],
       "commands/145.png": ["phosphor-regular", "clock-countdown", 20],

@@ -15,6 +15,7 @@
 #endif
 #include "bt_ack.h"
 #include "bt_reply.h"
+#include "wait_until.h"
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -47,7 +48,25 @@ static const bt_ack_link_t *link_of(const char *addr) {
     return NULL;
 }
 
-static void settle(void) { usleep(150000); }
+/* bt_ack's reader thread handles each line: wait for what it must have done (ASan build, a loaded
+ * runner can hold that thread for a while), with a deadline */
+#define SETTLE_MS 3000
+#define WAIT_LOCKED(cond) WAIT_UNTIL(__extension__({ pthread_mutex_lock(&lk); int wl_ = !!(cond); pthread_mutex_unlock(&lk); wl_; }), SETTLE_MS)
+
+static int calls_now(void) {
+    pthread_mutex_lock(&lk);
+    int c = g_calls;
+    pthread_mutex_unlock(&lk);
+    return c;
+}
+
+/* the next datagram on the command socket, up to ms */
+static void recv_line(int fd, char *buf, size_t size, int ms) {
+    buf[0] = '\0';
+    ssize_t n = -1;
+    WAIT_UNTIL((n = recv(fd, buf, size - 1, MSG_DONTWAIT)) > 0, ms);
+    buf[n > 0 ? n : 0] = '\0';
+}
 
 /* hub_btstack's command socket, played by the test (link_sync arrives here) */
 static int bind_cmd(void) {
@@ -92,16 +111,14 @@ int main(void) {
         printf("bt_ack_start failed\n");
         return 2;
     }
-    settle();
     char buf[64] = "";
-    ssize_t n = recv(cmd, buf, sizeof(buf) - 1, MSG_DONTWAIT);
-    if (n > 0) buf[n] = 0;
+    recv_line(cmd, buf, sizeof(buf), SETTLE_MS);
     CHECK(strcmp(buf, "link_sync") == 0, "hub_daemon's first word on the command socket is link_sync ('%s')", buf);
     CHECK(!bt_ack_active(), "no HELLO yet: not active");
 
     printf("[-] HELLO at start\n");
     bt_reply_init();
-    settle();
+    WAIT_LOCKED(g_alive == 1 && bt_ack_active());
     CHECK(bt_ack_active() && g_alive == 1 && g_n == 0, "bt_reply_init's HELLO is read: active, no hosts (n %d)", g_n);
 
     printf("[-] link events\n");
@@ -111,7 +128,7 @@ int main(void) {
     strcpy(l[1].addr, "00:11:22:33:44:02"); l[1].connected = false; l[1].end = 1; l[1].ms = 5000;
     strcpy(l[2].addr, "00:11:22:33:44:03"); l[2].connected = false; l[2].end = 0; l[2].ms = 0;
     bt_reply_links(l, 3);
-    settle();
+    WAIT_LOCKED(g_n == 3 && link_of(l[0].addr) && link_of(l[1].addr) && link_of(l[2].addr));
     pthread_mutex_lock(&lk);
     const bt_ack_link_t *a = link_of(l[0].addr), *b = link_of(l[1].addr), *c = link_of(l[2].addr);
     CHECK(g_n == 3 && a && b && c, "three hosts arrive (n %d)", g_n);
@@ -126,22 +143,22 @@ int main(void) {
         l[1].end = (uint8_t)e;
         l[1].ms += 1000;
         bt_reply_links(l, 3);
-        settle();
+        WAIT_LOCKED((b = link_of(l[1].addr)) && b->end == want[e - 2]);
         pthread_mutex_lock(&lk);
         b = link_of(l[1].addr);
         CHECK(b && b->end == want[e - 2], "end %d of hub_btstack arrives as BT_ACK_END %d", e, b ? b->end : -1);
         pthread_mutex_unlock(&lk);
     }
     bt_reply_links(l, 2);
-    settle();
+    WAIT_LOCKED(g_n == 2);
     pthread_mutex_lock(&lk);
     CHECK(g_n == 2 && !link_of(l[2].addr), "LINK_GONE: the third host left (n %d)", g_n);
     pthread_mutex_unlock(&lk);
 
     printf("[-] link_sync answered by a HELLO with the hosts\n");
-    int calls = g_calls;
+    int calls = calls_now();
     bt_reply_hello();
-    settle();
+    WAIT_LOCKED(g_calls > calls);
     pthread_mutex_lock(&lk);
     a = link_of(l[0].addr);
     b = link_of(l[1].addr);
@@ -205,23 +222,21 @@ int main(void) {
     close(cmd);
     unlink(E2E_CMD_SOCK); /* hub_btstack's command socket not there (or full) for a moment */
     raw_line("LINK_UP 00:11:22:33:44:01 1000 999999"); /* a sequence gap: a lost event */
-    usleep(1300000);
+    usleep(1300000); /* the first try finds no socket */
     cmd = bind_cmd();
-    usleep(1300000);
-    buf[0] = '\0';
-    n = recv(cmd, buf, sizeof(buf) - 1, MSG_DONTWAIT);
-    if (n > 0) buf[n] = 0;
+    /* tried again at most once a second, when the reader's 1 s receive timeout ends */
+    recv_line(cmd, buf, sizeof(buf), 5000);
     CHECK(strcmp(buf, "link_sync") == 0, "the gap's link_sync arrives once the socket is back ('%s')", buf);
 
     printf("[-] a reply from a new hub_btstack for a request its HELLO marked gone\n");
     id = request();
     raw_line("HELLO 1 1 7 0"); /* another process (pid 1 runs) said HELLO: the open requests end */
-    settle();
+    WAIT_UNTIL(bt_ack_peek(id, &res) == BT_ACK_GONE, SETTLE_MS);
     CHECK(bt_ack_peek(id, &res) == BT_ACK_GONE, "the HELLO of another process: gone (state %d)", res.state);
     bt_req_take(id); /* the new process got the key before its HELLO was read, and sent it */
     bt_req_begin();
     bt_req_end_command();
-    settle();
+    WAIT_UNTIL(bt_ack_peek(id, &res) == BT_ACK_ACKED, SETTLE_MS);
     CHECK(bt_ack_peek(id, &res) == BT_ACK_ACKED, "its ACK still counts for the kept request (state %d)", res.state);
     bt_ack_release(id);
 

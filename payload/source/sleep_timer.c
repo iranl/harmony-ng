@@ -4,6 +4,7 @@
 
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -108,7 +109,7 @@ int sleep_timer_start(int minutes, cJSON **resp) {
 int sleep_timer_start_for(int minutes, const char *activity, cJSON **resp) {
     if (resp) *resp = NULL;
     if (minutes < SLEEP_TIMER_MIN_MINUTES || minutes > SLEEP_TIMER_MAX_MINUTES) {
-        if (resp) *resp = error_obj("minutes must be 1 to 240");
+        if (resp) *resp = error_obj(SLEEP_TIMER_ERR_RANGE);
         return 400;
     }
     orch_status_t st;
@@ -134,6 +135,38 @@ int sleep_timer_start_for(int minutes, const char *activity, cJSON **resp) {
     pthread_mutex_unlock(&g_lock);
     printf("[*] Sleep timer: %d min for activity %s\n", minutes, where);
     return 200;
+}
+
+int sleep_timer_request(const cJSON *req, cJSON **resp) {
+    if (resp) *resp = NULL;
+    const cJSON *jm = cJSON_IsObject(req) ? cJSON_GetObjectItemCaseSensitive(req, "minutes") : NULL;
+    const cJSON *ja = cJSON_IsObject(req) ? cJSON_GetObjectItemCaseSensitive(req, "activity") : NULL;
+    int minutes = -1;
+    if (cJSON_IsNumber(jm) && jm->valuedouble >= 0 && jm->valuedouble <= 100000 &&
+        jm->valuedouble == (double)(int)jm->valuedouble) {
+        minutes = (int)jm->valuedouble;
+    } else if (cJSON_IsString(jm) && jm->valuestring[0]) {
+        char *end = NULL;
+        long v = strtol(jm->valuestring, &end, 10);
+        if (end && *end == '\0' && v >= 0 && v <= 100000) minutes = (int)v;
+    }
+    if (minutes < 0) {
+        if (resp) *resp = error_obj(SLEEP_TIMER_ERR_MINUTES);
+        return 400;
+    }
+    if (ja && !cJSON_IsString(ja)) {
+        /* a number would be ignored and time whatever runs: refused, also on a cancel */
+        if (resp) *resp = error_obj(SLEEP_TIMER_ERR_ACTIVITY);
+        return 400;
+    }
+    if (minutes == 0) {
+        sleep_timer_cancel();
+        if (resp) *resp = sleep_timer_status();
+        return 200;
+    }
+    char want[32] = "";
+    if (cJSON_IsString(ja)) snprintf(want, sizeof(want), "%s", ja->valuestring);
+    return sleep_timer_start_for(minutes, want, resp);
 }
 
 /* Turns the running timer off and emits the reason; g_lock held, g_active set */

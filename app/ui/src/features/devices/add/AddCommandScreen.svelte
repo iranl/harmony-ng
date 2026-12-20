@@ -76,7 +76,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: BtHub & Pick<HubStore, 'mqttStatus'>;
+    hub?: BtHub & Pick<HubStore, 'mqttStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     /** The Harmony IR archive, read on the Internet when asked. */
     archive?: Pick<Archive, 'manufacturers' | 'models' | 'device' | 'codeset'>;
@@ -314,7 +314,11 @@
 
   /** Sends a code once as the device's infrared commands go out: its port and repeats. */
   async function blast(on: Device, code: string): Promise<string> {
-    await sendIrCode(http, code, testPress(on, commandForm({ name: '' })));
+    await sendIrCode(
+      http,
+      code,
+      testPress(on, commandForm({ name: '' }), hub.snapshot?.hub.ir_outputs ?? 3),
+    );
     return t('commands.code_sent');
   }
 
