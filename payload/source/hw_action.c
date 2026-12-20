@@ -21,7 +21,9 @@
 #include "net_device.h"
 #include "net_action.h"
 #include "cJSON.h"
+#include "ha_catalog.h"
 #include "mono_cond.h"
+#include "hub_led.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1228,17 +1230,36 @@ static int ha_resolve(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_
     return (ha_unexported(dev) || ha_unexported(cmd)) ? HW_ERR_HA_NOT_EXPORTED : 0;
 }
 
+/* A select value a catalog could offer as an option (ha_catalog.c check_cmd_fields): 1 to
+ * HA_OPTION_MAX bytes without '<', '>' or control characters */
+static int ha_option_text_ok(const cJSON *v) {
+    if (!cJSON_IsString(v) || !v->valuestring) return 0;
+    size_t n = strlen(v->valuestring);
+    if (n < 1 || n > HA_OPTION_MAX) return 0;
+    for (const unsigned char *p = (const unsigned char *)v->valuestring; *p; p++) {
+        if (*p < 0x20 || *p == 0x7f || *p == '<' || *p == '>') return 0;
+    }
+    return 1;
+}
+
 /* The value of a Home Assistant slider or select (12.4 "Values"), the one check every sender and
  * every save uses: 0 (a command of another kind takes none, whatever is given), or
  * HW_ERR_HA_VALUE_REQUIRED, HW_ERR_VALUE_RANGE. hc is the command ha_resolve() found; on 0 for a
- * slider or select it gets the value (num or str, has_value). */
-static int ha_value_check(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cmd_t *hc, const cJSON *v) {
+ * slider or select it gets the value (num or str, has_value). at_save: a binding or step being
+ * saved, whose select option need not be among the current catalog's options: a media player's
+ * source list changes (often while it is off), and an option it drops may come back. Such a
+ * binding is saved; its press is checked against the catalog of that moment (12.4). */
+static int ha_value_check(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cmd_t *hc, const cJSON *v,
+                          int at_save) {
     int slider = strcmp(hc->kind, "slider") == 0, select = strcmp(hc->kind, "select") == 0;
     if (!slider && !select) return 0;
     if (!v || cJSON_IsNull(v)) return HW_ERR_HA_VALUE_REQUIRED;
     if (slider) {
         if (!cJSON_IsNumber(v) || !(v->valuedouble >= 0.0 && v->valuedouble <= 1.0)) return HW_ERR_VALUE_RANGE;
         hc->num = v->valuedouble;
+    } else if (at_save) {
+        if (!ha_option_text_ok(v)) return HW_ERR_VALUE_RANGE;
+        snprintf(hc->str, sizeof(hc->str), "%s", v->valuestring);
     } else {
         /* the options of the command the send lands on (a Combined device's "ha" command
          * points at it) */
@@ -1287,7 +1308,7 @@ static int ha_gates(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cm
      * command steps on a hold, ha_command.c): the press carried the value */
     if (action == HW_BTN_ACTION_RELEASE) return 0;
     if (action != HW_BTN_ACTION_REPEAT) {
-        int vrc = ha_value_check(devs, dev, cmd, hc, ctx ? ctx->value : NULL);
+        int vrc = ha_value_check(devs, dev, cmd, hc, ctx ? ctx->value : NULL, 0);
         if (vrc != 0) return vrc;
     }
     if (!s_ha_hooks.connected || !s_ha_hooks.connected()) return HW_ERR_HA_NO_BRIDGE;
@@ -1651,7 +1672,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
             s_last_press_ms = 0;
     } else if (is_macro_cmd) {
-        if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) {
+        /* hw_command_is_repeatable() already enforces auto=fire_once for macros, so REPEAT only
+         * reaches here when the command explicitly opts into commandClass: "repeatable". */
+        if (action == HW_BTN_ACTION_RELEASE) {
             pthread_mutex_unlock(&s_hw_cmd_lock);
             return 0;
         }
@@ -1662,7 +1685,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         strncpy(s_last_cmd_name, command, sizeof(s_last_cmd_name) - 1);
         s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
         pthread_mutex_unlock(&s_hw_cmd_lock);
-        return s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        int mret = s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        if (!g_dry_run && mret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+            hub_led_pulse_ack();
+        }
+        return mret;
     } else if (ir_alt_code) {
         /* repeats as a command of an IR device gets when it has none (config_sanitize.c) */
         ret = send_ir_command(target_dev, target_cmd, ir_alt_code, ir_ports, actual_dev_id, command, action, 3);
@@ -1670,10 +1697,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         const cJSON *j_cfg = device_plugin_config(target_dev, plugin_id);
         ret = hw_plugin_command_send(plugin_id, actual_dev_id, dev_name, plug_cmd, action, value, j_cfg ? j_cfg : target_dev);
     } else if (net_kind) {
-        /* One request per press, like a BLE broadcast: the remote sends a hold every 300 ms, so
-         * a repeat would send a toggle (Power) twice. Queued for the net_action worker, so a slow
-         * device never holds this lock. */
-        ret = (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ? 0 :
+        /* hw_command_is_repeatable() above already enforces auto=fire_once for HTTP/TCP devices,
+         * so HW_BTN_ACTION_REPEAT only reaches here when a command explicitly sets
+         * commandClass: "repeatable" (e.g. AVR Volume Up/Down). Queued for the net_action worker,
+         * so a slow device never holds this lock. */
+        ret = (action == HW_BTN_ACTION_RELEASE) ? 0 :
               net_action_send(target_dev, target_cmd, actual_dev_id, dev_name, command, g_live_remote_key);
         if (ret == -3) ret = HW_ERR_QUEUE_FULL; /* -3 is also an infrared sender's code */
     } else if (is_ble_adv) {
@@ -1901,6 +1929,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
     pthread_mutex_unlock(&s_hw_cmd_lock);
 
+    if (!g_dry_run && ret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+        hub_led_pulse_ack();
+    }
     return ret;
 }
 
@@ -2032,7 +2063,7 @@ int hw_device_command_never_ir(const char *target, int match_mode,
 int hw_device_command_value_check_ref(const char *target, int match_mode,
                                       const char *command_id, const char *command,
                                       const char *transport, const char *plugin_id_filter,
-                                      const cJSON *value) {
+                                      const cJSON *value, int at_save) {
     if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
     /* no value: the editors of today write none; such a binding saves, and at a press it sends
      * nothing and is logged "value required" (12.4) */
@@ -2048,8 +2079,9 @@ int hw_device_command_value_check_ref(const char *target, int match_mode,
     if (c && routes_to_ha(dev, c)) {
         ha_cmd_t hc;
         int r = ha_resolve(devs, dev, c, &hc);
-        /* a command that is not exported is checked too: its value is saved with the binding */
-        if (r == 0 || r == HW_ERR_HA_NOT_EXPORTED) rc = ha_value_check(devs, dev, c, &hc, value);
+        /* a command that is not exported is checked too: its value is saved with the binding. A
+         * save takes a select option a catalog could offer (at_save) */
+        if (r == 0 || r == HW_ERR_HA_NOT_EXPORTED) rc = ha_value_check(devs, dev, c, &hc, value, at_save);
     }
     release_device_list(&snap);
     return rc;
@@ -2066,7 +2098,7 @@ static void value_refusal_why(int rc, const char *where, const char *dev, const 
 /* One step object of a sequence: 0, or the refusal of its value. With own_device (a power
  * sequence) every step is that device's command, as parse_steps() stores it: its deviceId is not
  * read. */
-static int step_value_problem(const cJSON *st, const char *own_device, char *dev, size_t dev_len) {
+static int step_value_problem(const cJSON *st, const char *own_device, int at_save, char *dev, size_t dev_len) {
     if (!cJSON_IsObject(st)) return 0;
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
     if (type && (strcasecmp(type, "Delay") == 0 || strcasecmp(type, "Switched") == 0 ||
@@ -2082,16 +2114,17 @@ static int step_value_problem(const cJSON *st, const char *own_device, char *dev
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")),
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "transport")),
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "plugin")),
-        cJSON_GetObjectItemCaseSensitive(st, "value"));
+        cJSON_GetObjectItemCaseSensitive(st, "value"), at_save);
 }
 
-int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len) {
+int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, int at_save, char *why,
+                         size_t why_len) {
     const cJSON *st;
     if (!cJSON_IsArray(steps)) return 0;
     int i = 0;
     cJSON_ArrayForEach(st, steps) {
         char dev[32];
-        int rc = step_value_problem(st, own_device, dev, sizeof(dev));
+        int rc = step_value_problem(st, own_device, at_save, dev, sizeof(dev));
         if (rc != 0) {
             char where[64];
             snprintf(where, sizeof(where), "%s[%d]", seq ? seq : "steps", i);
@@ -2184,7 +2217,7 @@ static int bindings_check_rec(const cJSON *j, char *path, size_t plen, const cha
             int rc = hw_device_command_value_check_ref(
                 dev, 0, cid, cmd, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "transport")),
                 cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "plugin")),
-                cJSON_GetObjectItemCaseSensitive(j, "value"));
+                cJSON_GetObjectItemCaseSensitive(j, "value"), 1);
             if (rc != 0) {
                 value_refusal_why(rc, path, dev, cmd ? cmd : cid, why, why_len);
                 return rc;

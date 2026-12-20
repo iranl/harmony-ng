@@ -500,7 +500,7 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[18]`: Capacitive Buttons (`1` enabled, `2` disabled)
 - `payload[19]`: Debug Logging (`1` on, `2` off)
 - `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it, `6` he)
-- `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful; `0` keeps the remote's choice)
+- `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful, `5` aurora, `6` dusk, `7` tide). Zero and unknown IDs keep the remote's choice.
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Physical Button Nav (`1` on, `0` off)
 - `payload[24]`: Font Size (bits 0..1: `0` Normal, `1` Large, `2` Extra Large), Number Pad off

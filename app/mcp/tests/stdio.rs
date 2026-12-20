@@ -92,6 +92,8 @@ fn client_sees_only_read_tools_by_default() {
             "harmony_start_activity",
             "harmony_power_off",
             "harmony_send_command",
+            "harmony_save_activity",
+            "harmony_update_check",
         ]
         .iter()
         .enumerate()
@@ -134,13 +136,13 @@ fn client_sees_only_read_tools_by_default() {
 }
 
 #[test]
-fn control_flags_expose_control_tools() {
+fn tier_flags_expose_controls_and_admin_tools() {
     let dir = std::env::temp_dir().join(format!("hng-mcp-tiers-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cfg = dir.join("cfg.json");
     std::fs::write(
         &cfg,
-        r#"{"hubs":{"lab":{"address":"192.168.1.50","unit_id":"20140101120000-000001","daily_controls":true}}}"#,
+        r#"{"hubs":{"lab":{"address":"192.168.1.50","unit_id":"20140101120000-000001","daily_controls":true,"admin":true}}}"#,
     )
     .unwrap();
     let cfg_s = cfg.to_str().unwrap();
@@ -149,6 +151,10 @@ fn control_flags_expose_control_tools() {
     assert_eq!(
         session_tool_names(&["--config", cfg_s, "--enable-controls"]).len(),
         32
+    );
+    assert_eq!(
+        session_tool_names(&["--config", cfg_s, "--enable-controls", "--enable-admin"]).len(),
+        45
     );
     std::fs::remove_dir_all(&dir).ok();
 }

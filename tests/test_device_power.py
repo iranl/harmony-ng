@@ -1715,10 +1715,50 @@ def ha_checks():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def deferred_bt_checks():
+    print("[-] deferred Bluetooth link disconnect past entering/PowerOff steps")
+    d = tempfile.mkdtemp(prefix="deferred_bt_")
+    log_path = os.path.join(d, "hub.log")
+    acts = {"activities": [
+        {"id": "30", "name": "Listen", "type": "Custom", "order": 1, "deviceIds": ["4"],
+         "startSequence": [], "stopSequence": []},
+        {"id": "31", "name": "Watch", "type": "Custom", "order": 2, "deviceIds": ["1"],
+         "startSequence": [{"type": "Command", "deviceId": "1", "command": "InputHdmi1"}], "stopSequence": []},
+        {"id": "-1", "name": "PowerOff", "type": "PowerOff", "order": 99, "deviceIds": [],
+         "startSequence": [{"type": "Command", "deviceId": "4", "command": "PowerToggle"}], "stopSequence": []},
+    ]}
+    json.dump(devices(0), open(os.path.join(d, "devices.json"), "w"))
+    json.dump(acts, open(os.path.join(d, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
+    try:
+        with HubHarness(port=PORT + 4, config_dir=d, log_path=log_path,
+                        env={"HARMONY_DEVICE_STATE_POLL_MS": "60000"}) as hub:
+            # Enter activity 30 (uses always-on BT device 4)
+            st, r = hub.http_post("/api/activity", {"activity": "30"})
+            check(st == 200, "started activity 30 (always-on BT device 4)", r)
+            wait_quiet(hub)
+            # PowerOff targets device 4 in startSequence: disconnect must be deferred after it
+            st, r = hub.http_post("/api/activity", {"activity": "-1", "dry_run": True})
+            steps = descs(r)
+            toggle_i = next((i for i, s in enumerate(steps) if "PowerToggle" in s), -1)
+            disc_i = next((i for i, s in enumerate(steps) if "close the Bluetooth link" in s), -1)
+            check(st == 200 and toggle_i >= 0 and disc_i > toggle_i,
+                  "30 -> PowerOff defers BT disconnect past PowerOff startSequence step", steps)
+            # Activity 31 does NOT target device 4: disconnect must stay before 31's startSequence
+            st, r = hub.http_post("/api/activity", {"activity": "31", "dry_run": True})
+            steps = descs(r)
+            disc_i = next((i for i, s in enumerate(steps) if "close the Bluetooth link" in s), -1)
+            hdmi_i = next((i for i, s in enumerate(steps) if "InputHdmi1" in s), -1)
+            check(st == 200 and disc_i >= 0 and hdmi_i > disc_i,
+                  "30 -> 31 keeps BT disconnect before entering startSequence", steps)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
-    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,ha,roles runs only those parts (for quick
-    # reruns); default: all
-    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,ha,roles").split(",") if x]
+    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,ha,roles,deferred_bt runs only those parts
+    # (for quick reruns); default: all
+    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,ha,roles,deferred_bt").split(",") if x]
     if "main" in parts:
         main_checks()
     if "rules" in parts:
@@ -1733,6 +1773,8 @@ def main():
         ha_checks()
     if "roles" in parts:
         role_checks()
+    if "deferred_bt" in parts:
+        deferred_bt_checks()
     if failures:
         print("device power: %d FAILED" % len(failures))
         for f in failures:

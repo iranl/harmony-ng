@@ -1301,16 +1301,18 @@ static void host_reconnect_timer_handler(btstack_timer_source_t *ts) {
     btstack_run_loop_add_timer(&g_host_reconnect_timer);
 }
 
-void start_host_reconnect(const bd_addr_t target, int max_attempts) {
+static void start_host_reconnect_impl(const bd_addr_t target, int max_attempts, bool allow_poweroff) {
     (void)max_attempts;
-    char cur_act[64] = "-1";
-    read_current_activity(cur_act, sizeof(cur_act));
-    if (!g_host_pairing && (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0)) {
-        log_msg("Host reconnect: Suppressed while Activity is PowerOff");
-        /* No key waits for a connection while the Hub is off: a kept key (e.g. a power-off key
-         * that came after the link closed) went out at the next start in place of its own key */
-        wake_key_drop(NULL);
-        return;
+    if (!allow_poweroff) {
+        char cur_act[64] = "-1";
+        read_current_activity(cur_act, sizeof(cur_act));
+        if (!g_host_pairing && (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0)) {
+            log_msg("Host reconnect: Suppressed while Activity is PowerOff");
+            /* No key waits for a connection while the Hub is off: a kept key (e.g. a power-off key
+             * that came after the link closed) went out at the next start in place of its own key */
+            wake_key_drop(NULL);
+            return;
+        }
     }
 
     set_host_manual_disconnect(target, false);
@@ -1373,6 +1375,14 @@ void start_host_reconnect(const bd_addr_t target, int max_attempts) {
     btstack_run_loop_set_timer(&g_host_reconnect_timer, 1000);
     btstack_run_loop_set_timer_handler(&g_host_reconnect_timer, host_reconnect_timer_handler);
     btstack_run_loop_add_timer(&g_host_reconnect_timer);
+}
+
+void start_host_reconnect(const bd_addr_t target, int max_attempts) {
+    start_host_reconnect_impl(target, max_attempts, false);
+}
+
+void start_host_reconnect_forced(const bd_addr_t target, int max_attempts) {
+    start_host_reconnect_impl(target, max_attempts, true);
 }
 
 void stop_host_reconnect(void) {

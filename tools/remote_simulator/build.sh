@@ -37,6 +37,27 @@ fi
 if grep -q 'bool transition_track_swipe(' "$R/remote_transition.h"; then
     flags+=(-DSIM_TRACK_SWIPE)
 fi
+if grep -q 'badge_x' "$R/remote_ui.h"; then
+    flags+=(-DSIM_HDR_BADGE)
+fi
+if grep -q 'pair_opt_y(' "$R/remote_ui.h"; then
+    flags+=(-DSIM_PAIR_OPT_Y)
+fi
+if grep -q 'ui_netpair_active(' "$R/remote_ui.h"; then
+    flags+=(-DSIM_HAS_NETPAIR)
+fi
+if grep -q 'ui_btpair_active(' "$R/remote_ui.h"; then
+    flags+=(-DSIM_HAS_BTPAIR)
+fi
+if grep -q 'pairable' "$R/remote_state.h"; then
+    flags+=(-DSIM_HAS_PAIRABLE)
+fi
+if grep -q 'settings_item_at(int x' "$R/remote_ui.h"; then
+    flags+=(-DSIM_SETTINGS_ITEM_XY)
+fi
+if grep -q 'y >= UI_CONTENT_Y && y < SETTINGS_LIST_Y' "$R/remote_input.c"; then
+    flags+=(-DSIM_HEADING_BACK)
+fi
 emcc "${flags[@]}" "${motion[@]}" -c "$R/remote_transition.c" -o motion.o
 emcc "${flags[@]}" -Dclock_gettime=sim_clock_gettime -c "$R/remote_state.c" -o state.o
 emcc "${flags[@]}" -Dopen=sim_no_device -c "$R/remote_input.c" -o input.o
@@ -59,6 +80,9 @@ if grep -q 'settings_open_theme_picker(' "$R/remote_ui.h"; then
     settings=(-Dexecute_settings_action=sim_apply_setting -Dsave_settings_conf=sim_no_save)
     emcc "${flags[@]}" "${settings[@]}" -Dtime=sim_time -c "$R/remote_ui_settings_actions.c" -o settings.o
     sources+=(settings.o)
+fi
+if grep -q 'ui_settings_caller(' "$R/remote_ui.h"; then
+    flags+=(-DSIM_SETTINGS_CALLER)
 fi
 options=(-sMODULARIZE=1 -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=524288 -sEXPORTED_RUNTIME_METHODS=ccall,FS,HEAPU8 -sEXPORTED_FUNCTIONS=_main,_malloc,_free -sSINGLE_FILE=1)
 emcc --version > /out/compiler.txt

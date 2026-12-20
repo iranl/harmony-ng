@@ -82,6 +82,7 @@ async function trace(model, pages) {
   s = await input(tap(120, 64))
   assert.equal(s.emitted.filter((e) => e.kind === 'start').length, 1)
   await snap('switch')
+  // A 4.1.1 activity can still be arriving 900 ms after the second tap.
   s = await op('advance', { until: 'idle', budget_ms: 2000 })
   assert.equal(s.transition, 0)
   assert.equal(s.activity, '1')
@@ -309,6 +310,27 @@ try {
   k = await press('RockerDown')
   assert.equal(reports(k).length, 0)
   assert.notEqual((await op('capture')).raw_sha256, settings)
+  if (a.build.flags.includes('-DSIM_THEME_PICKER')) {
+    // Browse and select via the same coordinates as the remote. No device commands.
+    const choose = async (x, y, page) => {
+      const result = await op('input', { events: tap(x, y) })
+      assert.equal(result.settings_page, page)
+      assert.equal(reports(result).length, 0)
+      return op('advance', { ms: 300 })
+    }
+    await choose(120, 100, 2)
+    await choose(120, 294, 10)
+    const picker = await choose(120, 89, 11)
+    assert.equal(picker.theme, 'dark')
+    save('picker.png', Buffer.from((await op('capture')).png, 'base64'))
+    assert.equal((await choose(120, 99, 11)).theme, 'dark') // gap between swatches
+    assert.equal((await press('BackRF')).settings_page, 10)
+    await choose(120, 89, 11)
+    assert.equal((await choose(179, 99, 10)).theme, 'light')
+    assert.equal((await call('state', { session_id: b.session_id })).theme, 'dark')
+    for (const page of [2, 0]) assert.equal((await press('BackRF')).settings_page, page)
+    console.log('PASS settings and picker through MCP, no RF reports, second session unchanged')
+  }
   k = await press('BackRF')
   assert.equal(k.view, 'devices')
   assert.equal(presses(k), 0)
@@ -370,8 +392,22 @@ if (out) {
   console.log('PASS native parity 76800 pixels', sha(native))
 }
 h.input([tap(120, 64), tap(120, 64)], 'test')
-h.advance({ ms: 900 })
+h.advance({ until: 'idle', budget_ms: 2000 })
 const commands = h.f.raw()
+if (s.build.flags.includes('-DSIM_PAGE_DRAG')) {
+  const finger = (type, x) => h.input({ type, x, y: 150 }, 'test')
+  const heldView = h.f.read().view
+  finger('down', 190)
+  finger('move', 86)
+  h.advance({ frames: 1 })
+  assert.notDeepEqual(h.f.raw(), commands)
+  finger('move', 190)
+  finger('up', 190)
+  h.advance({ until: 'idle', budget_ms: 1000 })
+  assert.equal(h.f.read().view, heldView)
+  assert.equal(sha(h.f.raw()), sha(commands))
+  console.log('PASS drag previews its neighbour and returns to the same command page')
+}
 h.input(swipe, 'test')
 h.advance({ frames: 3 })
 const mid = h.f.raw()
@@ -381,7 +417,7 @@ assert(!h.f.matchesPop(commands, commands))
 console.log('PASS interruption starts from presented pixels')
 
 // A gear shortcut has a caller, whereas a horizontal swipe follows the page order.
-if (s.build.flags.includes('-DSIM_THEME_PICKER')) {
+if (s.build.flags.includes('-DSIM_SETTINGS_CALLER')) {
   for (const model of ['Ultimate', 'Elite']) {
     const { session_id } = await runtime.run('routes', 'start', {
       ...config,

@@ -1961,5 +1961,51 @@ class WebUi(Case):
         self.assertIsNone(ih._relocated_ip("no marker here\n"))
 
 
+class VerifyRelocation(unittest.TestCase):
+    def test_step_verify_relocates_with_strict_pinned_key(self):
+        sink = EventSink([])
+        ui = ih.Ui(True, out=sink, err=io.StringIO())
+        inst = ih.Installer(ui, ih.parse_args(["--hub-ip", "192.168.1.127"]))
+        inst.key = None
+        found = [
+            ih.hub_discovery.FoundHub(ih.hub_discovery.NG, "192.168.2.99", "Other", "4.1.2"),
+            ih.hub_discovery.FoundHub(ih.hub_discovery.NG, "192.168.1.128", "Pro 2400", "4.1.2"),
+        ]
+        with mock.patch.object(inst, "ssh", return_value=mock.Mock(returncode=255, stdout="")), \
+             mock.patch.object(ih.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+             mock.patch.object(ih.install_kernel6, "find_key", return_value="/tmp/owner_key"), \
+             mock.patch.object(inst, "find_hubs", return_value=found), \
+             mock.patch.object(ih.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="1234\n")) as run_mock, \
+             mock.patch.object(ih.ssh_hostkeys, "record_pinned_keys") as rec_mock, \
+             mock.patch.object(inst, "web_ui_answers", return_value=True), \
+             mock.patch.object(inst, "update_plugins", return_value=[]), \
+             mock.patch.object(inst, "run", side_effect=inst.step_verify):
+            rc = ih.install(ui, inst)
+        self.assertEqual(rc, 0)
+        self.assertEqual(inst.ip, "192.168.1.128")
+        cmd = run_mock.call_args[0][0]
+        self.assertIn("StrictHostKeyChecking=yes", cmd)
+        self.assertNotIn("StrictHostKeyChecking=no", cmd)
+        self.assertIn("-i", cmd)
+        self.assertEqual(cmd[cmd.index("-i") + 1], "/tmp/owner_key")
+        rec_mock.assert_called_once_with("192.168.1.128", ["ssh-ed25519 AAAA1"])
+        moved = [e for e in sink.events if e.get("key") == "verify.moved"]
+        self.assertEqual(len(moved), 1)
+        self.assertEqual(moved[0].get("params"), {"old": "192.168.1.127", "new": "192.168.1.128"})
+        result = [e for e in sink.events if e.get("type") == "result"][-1]
+        self.assertEqual(result["hub"]["address"], "192.168.1.128")
+        self.assertEqual(result["hub"]["web_ui"], "http://192.168.1.128:8089/app/")
+
+    def test_step_verify_fails_when_no_pinned_candidate_matches(self):
+        out = EventSink([])
+        inst = ih.Installer(ih.Ui(True, out=out, err=io.StringIO()), ih.parse_args(["--hub-ip", "192.168.1.127"]))
+        with mock.patch.object(inst, "ssh", return_value=mock.Mock(returncode=255, stdout="")), \
+             mock.patch.object(ih.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+             mock.patch.object(inst, "find_hubs", return_value=[]):
+            with self.assertRaises(ih.StepFailed) as ctx:
+                inst.step_verify()
+        self.assertEqual(ctx.exception.code, "verify_failed")
+
+
 if __name__ == "__main__":
     unittest.main()

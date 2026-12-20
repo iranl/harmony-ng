@@ -264,6 +264,22 @@ static void test_command_class_matrix(void) {
     usleep(50 * 1000);
     assert(s_ev_count == 1);
     assert(strcmp(s_events[0].action, "tap") == 0);
+
+    /* HTTP/TCP: auto fires once on PRESS; repeatable fires on PRESS and REPEAT, ignores RELEASE */
+    s_ev_count = 0;
+    assert(hw_device_command_send_action("combo", 0, "DimLights", HW_BTN_ACTION_PRESS) == 0);
+    assert(hw_device_command_send_action("combo", 0, "DimLights", HW_BTN_ACTION_REPEAT) == 0);
+    assert(hw_device_command_send_action("combo", 0, "DimLights", HW_BTN_ACTION_RELEASE) == 0);
+    assert(s_ev_count == 1);
+    assert(strcmp(s_events[0].cmd, "DimLights") == 0);
+
+    s_ev_count = 0;
+    assert(hw_device_command_send_action("combo", 0, "RampLight", HW_BTN_ACTION_PRESS) == 0);
+    assert(hw_device_command_send_action("combo", 0, "RampLight", HW_BTN_ACTION_REPEAT) == 0);
+    assert(hw_device_command_send_action("combo", 0, "RampLight", HW_BTN_ACTION_RELEASE) == 0);
+    assert(s_ev_count == 2);
+    assert(strcmp(s_events[0].cmd, "RampLight") == 0);
+    assert(strcmp(s_events[1].cmd, "RampLight") == 0);
     printf("[+] test_command_class_matrix: auto/repeatable/fire_once enforced across protocols.\n");
 }
 

@@ -7,12 +7,27 @@ let state,
   scale = 'fit',
   usePhoto = true,
   photos = { Elite: false, Ultimate: false },
-  knownBuilds = [],
-  lastBuilds = '',
+  compact = false,
+  overlayOn = false,
+  overlayData = null,
+  overlayStamp = null,
+  hoverPt = null,
   busy = false,
   lastList = '',
+  lastBuilds = '',
+  knownBuilds = [],
+  knownSessions = [],
+  bookmarks = [],
+  diffData = null,
+  diffMode = 'triptych',
+  diffZoom = false,
+  stripPngB64 = null,
+  agentPin = null,
+  pinDrag = null,
+  inboxPending = 0,
   queue = Promise.resolve(),
   pointer
+const heldKeys = new Map()
 
 // Measured button rectangles [key, x0, y0, x1, y1] for optional local handset photos (SIM_PHOTO_DIR).
 const ELITE_SIZE = [160, 515]
@@ -89,6 +104,25 @@ const ACTIVITY_NAMES = {
   five: { 1: 'Apple TV', 2: 'Shield TV', 3: 'DVR', 4: 'Sonos Lounge', 5: 'DAB Radio', '-1': 'Power Off' },
   theatre: { 2: 'Watch Apple TV', 9: 'Cinema 4-Device', 4: 'Custom Controls', '-1': 'Power Off' },
 }
+const REGION_COLORS = {
+  header: '#4ecdc4',
+  footer: '#4ecdc4',
+  heading: '#ffd166',
+  activity: '#85e0ce',
+  hero_device: '#f7b267',
+  card_device: '#f7b267',
+  command: '#74c0fc',
+  device_row: '#b197fc',
+  device_cmd: '#74c0fc',
+  numpad: '#69db7c',
+  favorite: '#ffa8a8',
+  setting: '#ffd43b',
+  pair_action: '#ff6b6b',
+  menu: '#66d9e8',
+  help: '#66d9e8',
+  sleep: '#66d9e8',
+}
+
 async function api(op, args = {}) {
   const r = await fetch('/api', {
     method: 'POST',
@@ -102,33 +136,30 @@ async function api(op, args = {}) {
   return data
 }
 const message = (e) => {
-  $('error').textContent = e.message
+  $('error').textContent = e.message ?? String(e)
 }
 function action(op, args = {}, after) {
   const session_id = id
   queue = queue
     .then(async () => {
       $('error').textContent = ''
-      const data = await api(op, op === 'start' || op === 'release' ? args : { session_id, ...args })
+      const data = await api(op, op === 'start' || op === 'release' || op === 'prune_sessions' ? args : { session_id, ...args })
       after?.(data)
     })
     .catch(message)
 }
 const input = (events) => action('input', { events })
-const key = (key) => input({ type: 'key', key })
+const key = (k) => input({ type: 'key', key: k })
 function select(next) {
+  releaseAllKeys()
   action('release')
   pointer = null
   id = next
   stamp = null
+  overlayStamp = null
+  overlayData = null
 }
-const button = (k, label = k) => '<button title="' + k + '" data-key="' + k + '">' + label + '</button>'
-const row = (keys, cls = '') =>
-  '<div class="row ' +
-  cls +
-  '">' +
-  keys.map((k) => (Array.isArray(k) ? button(...k) : button(k))).join('') +
-  '</div>'
+
 function hitButton(def, [w, h]) {
   const [k, x0, y0, x1, y1] = def
   const b = document.createElement('button')
@@ -144,6 +175,14 @@ function hitButton(def, [w, h]) {
   if (k === 'OK') b.style.borderRadius = '50%'
   return b
 }
+const button = (k, label = k) => '<button title="' + k + '" data-key="' + k + '">' + label + '</button>'
+const row = (keys, cls = '') =>
+  '<div class="row ' +
+  cls +
+  '">' +
+  keys.map((k) => (Array.isArray(k) ? button(...k) : button(k))).join('') +
+  '</div>'
+
 function shell(model) {
   const elite = model === 'Elite'
   const r = $('remote')
@@ -164,7 +203,11 @@ function shell(model) {
     lcd.height = 320
     lcd.id = 'lcd'
     lcd.setAttribute('aria-label', 'Remote touchscreen')
-    wrap.append(lcd)
+    const overlay = document.createElement('canvas')
+    overlay.width = 240
+    overlay.height = 320
+    overlay.id = 'overlay'
+    wrap.append(lcd, overlay)
     const defs = elite ? ELITE_BUTTONS : ULTIMATE_BUTTONS
     const size = elite ? ELITE_SIZE : ULTIMATE_SIZE
     r.replaceChildren(img, wrap, ...defs.map((d) => hitButton(d, size)))
@@ -193,9 +236,9 @@ function shell(model) {
     'cap',
   )
   const lcd =
-    '<div class="lcd-wrap"><canvas width="240" height="320" id="lcd" aria-label="Remote touchscreen"></canvas></div>'
+    '<div class="lcd-wrap"><canvas width="240" height="320" id="lcd" aria-label="Remote touchscreen"></canvas><canvas width="240" height="320" id="overlay"></canvas></div>'
   r.className = model
-  $('remote').innerHTML =
+  r.innerHTML =
     '<div class="row top">' +
     button('Power', 'OFF') +
     'HARMONY</div>' +
@@ -238,22 +281,47 @@ function shell(model) {
   stamp = null
   resize()
 }
+
+function setScale(next) {
+  scale = next
+  for (const b of document.querySelectorAll('[data-scale]')) {
+    b.classList.toggle('on', b.dataset.scale === scale)
+  }
+  resize()
+}
+
 function resize() {
   const r = $('remote')
-  r.classList.toggle('zoom', scale === 'zoom')
-  r.classList.toggle('native', scale === 'native')
-  const ratio =
-    scale === 'fit'
-      ? Math.min(
-          1,
-          ($('stage').clientHeight - 52) / (r.offsetHeight || 1),
-          ($('stage').clientWidth - 24) / (r.offsetWidth || 1),
-        )
-      : 1
-  r.style.transform = 'scale(' + ratio + ')'
-  $('unit').style.width = r.offsetWidth * ratio + 'px'
-  $('unit').style.height = r.offsetHeight * ratio + 'px'
+  if (!r) return
+  const lcdOnly = scale === '1x' || scale === '2x' || scale === '3x'
+  r.classList.toggle('lcd-only', lcdOnly)
+  r.classList.remove('scale-1', 'scale-2', 'scale-3')
+  let ratio = 1
+  if (lcdOnly) {
+    r.classList.add('scale-' + scale[0])
+    r.style.transform = 'none'
+    $('unit').style.width = r.offsetWidth + 'px'
+    $('unit').style.height = r.offsetHeight + 'px'
+  } else {
+    ratio = Math.min(
+      1,
+      Math.max(0.2, ($('stage').clientHeight - 28) / (r.offsetHeight || 1)),
+      Math.max(0.2, ($('stage').clientWidth - 24) / (r.offsetWidth || 1)),
+    )
+    r.style.transform = 'scale(' + ratio + ')'
+    $('unit').style.width = Math.round(r.offsetWidth * ratio) + 'px'
+    $('unit').style.height = Math.round(r.offsetHeight * ratio) + 'px'
+  }
 }
+
+function toggleCompact() {
+  compact = !compact
+  document.body.classList.toggle('compact', compact)
+  $('compact').classList.toggle('on', compact)
+  if (compact && scale === 'fit') setScale(window.innerHeight >= 740 && window.innerWidth >= 520 ? '2x' : '1x')
+  else resize()
+}
+
 function point(e) {
   const b = $('lcd').getBoundingClientRect()
   return {
@@ -261,8 +329,156 @@ function point(e) {
     y: Math.max(0, Math.min(319, Math.floor(((e.clientY - b.top) * 320) / b.height))),
   }
 }
+
+function drawOverlay() {
+  const cv = $('overlay')
+  if (!cv) return
+  const ctx = cv.getContext('2d')
+  ctx.clearRect(0, 0, 240, 320)
+  if (overlayOn && overlayData) {
+    ctx.font = '8px ui-monospace, Consolas, monospace'
+    ctx.textBaseline = 'top'
+    for (const r of overlayData.regions ?? []) {
+      const hovered =
+        hoverPt && hoverPt.x >= r.x && hoverPt.x < r.x + r.w && hoverPt.y >= r.y && hoverPt.y < r.y + r.h
+      const color = REGION_COLORS[r.kind] ?? '#85e0ce'
+      ctx.strokeStyle = color
+      ctx.lineWidth = hovered ? 2 : 1
+      ctx.fillStyle = hovered ? color + '44' : color + '1a'
+      ctx.fillRect(r.x, r.y, r.w, r.h)
+      ctx.strokeRect(r.x + 0.5, r.y + 0.5, Math.max(0, r.w - 1), Math.max(0, r.h - 1))
+      if (r.h >= 14 && r.w >= 26) {
+        const tag = `${r.kind}#${r.index}`
+        const tw = Math.min(r.w - 2, ctx.measureText(tag).width + 4)
+        ctx.fillStyle = 'rgba(10,14,20,0.78)'
+        ctx.fillRect(r.x + 1, r.y + 1, tw, 9)
+        ctx.fillStyle = color
+        ctx.fillText(tag, r.x + 2, r.y + 1)
+      }
+    }
+    if (hoverPt) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(hoverPt.x + 0.5, 0)
+      ctx.lineTo(hoverPt.x + 0.5, 320)
+      ctx.moveTo(0, hoverPt.y + 0.5)
+      ctx.lineTo(240, hoverPt.y + 0.5)
+      ctx.stroke()
+    }
+  }
+  const activeBox = pinDrag
+    ? {
+        x: Math.min(pinDrag.x0, pinDrag.x1),
+        y: Math.min(pinDrag.y0, pinDrag.y1),
+        w: Math.max(1, Math.abs(pinDrag.x1 - pinDrag.x0) + 1),
+        h: Math.max(1, Math.abs(pinDrag.y1 - pinDrag.y0) + 1),
+      }
+    : agentPin
+  if (activeBox) {
+    ctx.strokeStyle = '#ffb703'
+    ctx.fillStyle = 'rgba(255, 183, 3, 0.16)'
+    ctx.lineWidth = 1.5
+    ctx.fillRect(activeBox.x, activeBox.y, activeBox.w, activeBox.h)
+    ctx.strokeRect(activeBox.x + 0.5, activeBox.y + 0.5, Math.max(1, activeBox.w - 1), Math.max(1, activeBox.h - 1))
+  }
+}
+
+function updatePinBadge() {
+  if (!agentPin) {
+    $('agent-pin').textContent = 'Pin: none'
+    $('agent-pin-clear').hidden = true
+  } else {
+    $('agent-pin').textContent = `Pin: (${agentPin.x},${agentPin.y} ${agentPin.w}×${agentPin.h})`
+    $('agent-pin-clear').hidden = false
+  }
+  drawOverlay()
+}
+
+function submitToAgent() {
+  if (!id) return
+  const note = $('agent-note').value.trim()
+  action(
+    'submit_agent',
+    { note, selection: agentPin, include_overlay: overlayOn },
+    async (r) => {
+      inboxPending = r.pending_count ?? inboxPending + 1
+      $('send-agent').textContent = inboxPending > 0 ? `Send to Agent · ${inboxPending}` : 'Send to Agent'
+      let copied = false
+      try {
+        await navigator.clipboard.writeText(r.prompt_snippet)
+        copied = true
+      } catch {}
+      $('hud').textContent = `✓ Sent ${r.id} → builds/agent_inbox/latest.png${copied ? ' (prompt copied)' : ''}`
+      $('agent-note').value = ''
+    },
+  )
+}
+
+async function copyLcdPng() {
+  const lcd = $('lcd')
+  if (!lcd) return
+  const off = document.createElement('canvas')
+  off.width = 480
+  off.height = 640
+  const ctx = off.getContext('2d')
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(lcd, 0, 0, 480, 640)
+  if ((overlayOn || agentPin) && $('overlay')) ctx.drawImage($('overlay'), 0, 0, 480, 640)
+  try {
+    const blob = await new Promise((res) => off.toBlob(res, 'image/png'))
+    if (navigator.clipboard?.write && window.ClipboardItem && blob) {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      $('hud').textContent = '✓ Copied 2× LCD PNG to clipboard (paste into agent chat)'
+      return
+    }
+  } catch {}
+  const link = document.createElement('a')
+  link.download = 'lcd-2x-' + (state?.frame ?? 0) + '.png'
+  link.href = off.toDataURL('image/png')
+  link.click()
+  $('hud').textContent = 'Downloaded 2× LCD PNG (clipboard image blocked in this context)'
+}
+
+function updateHud(pt) {
+  if (!pt || !$('lcd')) {
+    $('hud').textContent = 'Hover LCD to inspect coordinates, RGB565 & firmware target'
+    return
+  }
+  const lcdCtx = $('lcd').getContext('2d')
+  const [r, g, b] = lcdCtx.getImageData(pt.x, pt.y, 1, 1).data
+  const rgb565 = ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3)
+  const hex565 = '0x' + rgb565.toString(16).padStart(4, '0').toUpperCase()
+  const hex8 = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()
+  const hit = overlayData?.regions?.find((rg) => pt.x >= rg.x && pt.x < rg.x + rg.w && pt.y >= rg.y && pt.y < rg.y + rg.h)
+  const target = hit
+    ? `${hit.kind}#${hit.index} "${hit.label}" → ${hit.dispatch} [${hit.x},${hit.y} ${hit.w}×${hit.h}]`
+    : overlayData?.screen_on === false
+      ? 'wake_only'
+      : 'Dead zone → none'
+  $('hud').textContent = `LCD (${pt.x},${pt.y}) · ${hex565} (${hex8}) · ${target}`
+}
+
+async function refreshOverlay() {
+  if (!overlayOn || !id || !stamp || overlayStamp === stamp) return
+  try {
+    overlayStamp = stamp
+    overlayData = await api('probe', { session_id: id })
+    drawOverlay()
+    if (hoverPt) updateHud(hoverPt)
+  } catch {}
+}
+
 $('remote').onpointerdown = (e) => {
   if (pointer || e.button !== 0) return
+  if (e.target === $('lcd') && (e.altKey || e.shiftKey)) {
+    e.preventDefault()
+    const pt = point(e)
+    pinDrag = { id: e.pointerId, x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y }
+    $('remote').setPointerCapture(e.pointerId)
+    drawOverlay()
+    return
+  }
   const k = e.target.closest('button')?.dataset.key
   if (!k && e.target !== $('lcd')) return
   e.preventDefault()
@@ -271,37 +487,186 @@ $('remote').onpointerdown = (e) => {
   input(k ? { type: 'key_down', key: k } : { type: 'down', ...point(e) })
 }
 $('remote').onpointermove = (e) => {
+  if (pinDrag?.id === e.pointerId) {
+    const pt = point(e)
+    pinDrag.x1 = pt.x
+    pinDrag.y1 = pt.y
+    drawOverlay()
+    return
+  }
+  if (e.target === $('lcd') || (pointer?.id === e.pointerId && !pointer.key)) {
+    const pt = point(e)
+    hoverPt = pt
+    if (!overlayData && id && overlayOn) refreshOverlay()
+    updateHud(pt)
+    if (overlayOn) drawOverlay()
+  }
   if (pointer?.id === e.pointerId && !pointer.key) input({ type: 'move', ...point(e) })
 }
+$('remote').onpointerleave = () => {
+  hoverPt = null
+  if (overlayOn || agentPin) drawOverlay()
+}
 $('remote').onpointerup = (e) => {
+  if (pinDrag?.id === e.pointerId) {
+    agentPin = {
+      x: Math.min(pinDrag.x0, pinDrag.x1),
+      y: Math.min(pinDrag.y0, pinDrag.y1),
+      w: Math.max(1, Math.abs(pinDrag.x1 - pinDrag.x0) + 1),
+      h: Math.max(1, Math.abs(pinDrag.y1 - pinDrag.y0) + 1),
+    }
+    pinDrag = null
+    $('agent-bar').hidden = false
+    updatePinBadge()
+    $('hud').textContent = `Pinned (${agentPin.x},${agentPin.y} ${agentPin.w}×${agentPin.h}) · Press S or Enter to send to agent`
+    return
+  }
   if (pointer?.id !== e.pointerId) return
   input(pointer.key ? { type: 'key_up', key: pointer.key } : { type: 'up', ...point(e) })
   pointer = null
 }
+function releaseAllKeys() {
+  for (const [, rk] of heldKeys) input({ type: 'key_up', key: rk })
+  heldKeys.clear()
+}
 function release() {
   pointer = null
+  releaseAllKeys()
   action('release')
 }
 $('remote').onpointercancel = release
 window.onblur = release
 window.onpagehide = () => api('release').catch(() => {})
-window.onkeydown = (e) => {
-  if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || !state || e.target.tagName === 'SELECT') return
-  const elite = state.model === 'Elite'
-  const k = {
-    Escape: 'Back',
+
+// Focus-safe keyboard shortcuts.
+function isEditableFocus(e) {
+  const el = e.target
+  if (!el || !el.tagName) return false
+  const tag = el.tagName.toUpperCase()
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true
+  const openDialog = document.querySelector('dialog[open]')
+  if (openDialog && openDialog.id !== 'shortcuts') return true
+  return false
+}
+function isButtonFocus(e) {
+  const tag = e.target?.tagName?.toUpperCase()
+  return tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'A'
+}
+function hwKeyFor(e, elite) {
+  if (e.key === 'ArrowUp') return 'Up'
+  if (e.key === 'ArrowDown') return 'Down'
+  if (e.key === 'ArrowLeft') return 'Left'
+  if (e.key === 'ArrowRight') return 'Right'
+  if (e.key === 'Enter' && !isButtonFocus(e)) return 'OK'
+  if (e.key === 'Backspace') return 'BackRF'
+  const lower = e.key.toLowerCase()
+  const map = {
     a: elite ? 'Activities' : 'Star',
     d: elite ? 'Devices' : 'Home',
-    ArrowUp: 'Up',
-    ArrowLeft: 'Left',
-    ArrowRight: 'Right',
-    ArrowDown: 'Down',
-  }[e.key]
-  if (k) {
-    e.preventDefault()
-    key(k)
+    m: 'Menu',
+    e: 'Exit',
+    i: 'Info',
+    g: 'Guide',
+    '=': 'VolumeUp',
+    '+': 'VolumeUp',
+    '-': 'VolumeDown',
+    u: 'Mute',
+    ']': 'ChannelUp',
+    '[': 'ChannelDown',
+    p: 'Play',
+    k: 'Pause',
+    x: 'Stop',
   }
+  return map[lower] ?? null
 }
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const dlg = document.querySelector('dialog[open]')
+    if (dlg) {
+      dlg.close()
+      e.preventDefault()
+      return
+    }
+    if (state) {
+      e.preventDefault()
+      key('Back')
+    }
+    return
+  }
+  if (e.altKey || e.ctrlKey || e.metaKey || isEditableFocus(e)) return
+  if (e.key === '?') {
+    e.preventDefault()
+    if ($('shortcuts').open) $('shortcuts').close()
+    else $('shortcuts').showModal()
+    return
+  }
+  if (e.repeat || !state) return
+  const lower = e.key.toLowerCase()
+  if (e.key === ' ' && !isButtonFocus(e)) {
+    e.preventDefault()
+    $('mode').click()
+    return
+  }
+  if (e.key === '.') {
+    e.preventDefault()
+    if (state.clock_mode !== 'manual') {
+      action('inject', { change: { clock_mode: 'manual' } }, () => action('advance', { frames: 1 }))
+    } else action('advance', { frames: 1 })
+    return
+  }
+  if (e.key === ';') {
+    e.preventDefault()
+    action('advance', { until: 'idle', budget_ms: 5000 })
+    return
+  }
+  if (lower === 'c') {
+    e.preventDefault()
+    $('save').click()
+    return
+  }
+  if (lower === 's') {
+    e.preventDefault()
+    if (e.shiftKey) {
+      $('agent-bar').hidden = false
+      $('agent-note').focus()
+    } else submitToAgent()
+    return
+  }
+  if (lower === 'y') {
+    e.preventDefault()
+    copyLcdPng()
+    return
+  }
+  if (lower === 'o') {
+    e.preventDefault()
+    $('overlay-toggle').click()
+    return
+  }
+  if (lower === 'z') {
+    e.preventDefault()
+    toggleCompact()
+    return
+  }
+  if (lower === 'f' || e.key === '1' || e.key === '2' || e.key === '3') {
+    e.preventDefault()
+    setScale(lower === 'f' ? 'fit' : e.key + 'x')
+    return
+  }
+  const rk = hwKeyFor(e, state.model === 'Elite')
+  if (rk) {
+    e.preventDefault()
+    heldKeys.set(e.code, rk)
+    input({ type: 'key_down', key: rk })
+  }
+})
+window.addEventListener('keyup', (e) => {
+  const rk = heldKeys.get(e.code)
+  if (!rk) return
+  heldKeys.delete(e.code)
+  input({ type: 'key_up', key: rk })
+})
+
 function fields(el, items) {
   $(el).replaceChildren(
     ...Object.entries(items).map(([k, v]) => {
@@ -320,12 +685,17 @@ function display(s, events) {
   $('mode').textContent = paused ? '▶ Run' : 'Ⅱ Pause'
   $('step').disabled = $('settle').disabled = !paused
   $('sleep').textContent = s.light ? 'Sleep' : 'Wake'
+  const meta = knownSessions.find((x) => x.id === s.session_id)
+  $('pin').textContent = meta?.pinned ? 'Unpin' : 'Pin'
   for (const b of document.querySelectorAll('[data-key]'))
     b.classList.toggle('active', s.keys.includes(b.dataset.key))
+  const names = ACTIVITY_NAMES[s.fixture] ?? ACTIVITY_NAMES.five
   fields('info', {
     Build: s.build_id,
+    Fixture: s.fixture ?? 'five',
+    Theme: s.theme ?? '—',
     View: s.view,
-    Activity: ACTIVITY_NAMES[s.fixture]?.[s.activity] ?? (s.activity || 'None'),
+    Activity: names[s.activity] ?? (s.activity || 'None'),
     'Frame / revision': s.frame + ' / ' + s.revision,
     Motion: s.transition ? 'Slide · ' + s.motion_ms + ' ms' : s.scrolling ? 'Scroll' : 'Still',
     'Scroll offset': s.scroll_px + ' px',
@@ -336,6 +706,7 @@ function display(s, events) {
   const home = { 'Scripted Hub': s.connected ? 'Connected' : 'Offline' }
   for (const [i, name] of ['Denon AVR-X1800H', 'Studio receiver', 'Cinema display', 'Apple TV'].entries()) {
     const u = s.equipment[i + 101]
+    if (!u) continue
     home[name] =
       (u.power ? 'On' : 'Off') +
       ' · ' +
@@ -358,6 +729,59 @@ function display(s, events) {
     }),
   )
 }
+function syncBuilds(builds) {
+  if (!builds) return
+  const k = JSON.stringify(builds.map((b) => b.id))
+  if (k === lastBuilds) return
+  lastBuilds = k
+  knownBuilds = builds
+  const prevBuild = $('build').value
+  const prevOther = $('other').value
+  $('build').replaceChildren(...builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)))
+  $('other').replaceChildren(...builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)))
+  if (builds.some((b) => b.id === prevBuild)) $('build').value = prevBuild
+  else if (state && builds.some((b) => b.id === state.build_id)) $('build').value = state.build_id
+  if (builds.some((b) => b.id === prevOther)) $('other').value = prevOther
+  listThemes()
+}
+function listThemes() {
+  const current = $('theme').value
+  const entry = knownBuilds.find((b) => b.id === $('build').value) ?? knownBuilds[0]
+  if (!entry) return
+  const themes = entry.themes
+  $('theme').replaceChildren(...themes.map((name) => new Option(name[0].toUpperCase() + name.slice(1), name)))
+  if (themes.includes(current)) $('theme').value = current
+}
+function renderBookmarks() {
+  const prev = $('bm-list').value
+  $('bm-list').replaceChildren(...bookmarks.map((b, i) => new Option(b.name, String(i))))
+  if (prev && bookmarks[Number(prev)]) $('bm-list').value = prev
+}
+function loadLocalBookmarks(starters) {
+  let saved = []
+  try {
+    saved = JSON.parse(localStorage.getItem('hng_sim_bookmarks_v1') || '[]')
+    if (!Array.isArray(saved)) saved = []
+  } catch {}
+  bookmarks = [...(starters ?? []), ...saved]
+  renderBookmarks()
+}
+function saveLocalBookmark(bm) {
+  let saved = []
+  try {
+    saved = JSON.parse(localStorage.getItem('hng_sim_bookmarks_v1') || '[]')
+    if (!Array.isArray(saved)) saved = []
+  } catch {}
+  saved.unshift(bm)
+  saved = saved.slice(0, 20)
+  try {
+    localStorage.setItem('hng_sim_bookmarks_v1', JSON.stringify(saved))
+  } catch {}
+  bookmarks.push(bm)
+  renderBookmarks()
+  $('bm-list').value = String(bookmarks.length - 1)
+}
+
 async function watch() {
   if (busy) return
   busy = true
@@ -366,28 +790,21 @@ async function watch() {
     const r = await api('watch', { session_id: id, stamp })
     if (wanted !== id) return
     if (r.photos) photos = r.photos
-    if (r.builds) {
-      const bj = JSON.stringify(r.builds)
-      if (bj !== lastBuilds) {
-        lastBuilds = bj
-        knownBuilds = r.builds
-        const curBuild = $('build').value
-        const curOther = $('other').value
-        $('build').replaceChildren(
-          ...r.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
-        )
-        $('other').replaceChildren(
-          ...r.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
-        )
-        if (r.builds.some((b) => b.id === curBuild)) $('build').value = curBuild
-        if (r.builds.some((b) => b.id === curOther)) $('other').value = curOther
-        if (typeof listThemes === 'function') listThemes()
-      }
+    syncBuilds(r.builds)
+    if (typeof r.inbox_pending === 'number' && r.inbox_pending !== inboxPending) {
+      inboxPending = r.inbox_pending
+      $('send-agent').textContent = inboxPending > 0 ? `Send to Agent · ${inboxPending}` : 'Send to Agent'
     }
-    if (JSON.stringify(r.sessions) !== lastList) {
-      lastList = JSON.stringify(r.sessions)
+    knownSessions = r.sessions ?? []
+    const sig = JSON.stringify(knownSessions)
+    if (sig !== lastList) {
+      lastList = sig
       $('sessions').replaceChildren(
-        ...r.sessions.map((x) => new Option(x.model + ' · ' + x.id.slice(0, 8), x.id)),
+        ...knownSessions.map((x) => {
+          const pin = x.pinned ? '[PIN] ' : x.owner_kind === 'test' ? '[Test] ' : ''
+          const tag = x.fixture === 'theatre' ? 'Theatre' : 'Five'
+          return new Option(`${pin}${x.model} · ${tag} · ${x.build_id ?? ''} · ${x.id.slice(0, 6)}`, x.id)
+        }),
       )
     }
     const s = r.state
@@ -410,6 +827,7 @@ async function watch() {
       $('lcd').getContext('2d').drawImage(img, 0, 0)
       stamp = r.stamp
       $('lcd').dataset.stamp = stamp
+      if (overlayOn) refreshOverlay()
     }
   } catch (e) {
     message(e)
@@ -417,7 +835,42 @@ async function watch() {
     busy = false
   }
 }
+
+function renderDiffView() {
+  if (!diffData) return
+  for (const b of document.querySelectorAll('[data-dmode]')) b.classList.toggle('on', b.dataset.dmode === diffMode)
+  $('diff-view').classList.toggle('zoomed', diffZoom)
+  $('diff-zoom').classList.toggle('on', diffZoom)
+  const isOnion = diffMode === 'onion'
+  $('panels').hidden = isOnion
+  $('onion-wrap').hidden = !isOnion
+  if (isOnion) {
+    $('onion-a').src = 'data:image/png;base64,' + diffData.a_png
+    $('onion-b').src = 'data:image/png;base64,' + diffData.b_png
+  } else {
+    const src =
+      diffMode === 'a'
+        ? diffData.a_png
+        : diffMode === 'b'
+          ? diffData.b_png
+          : diffMode === 'heatmap'
+            ? diffData.heatmap_png
+            : diffData.png
+    $('panels').src = 'data:image/png;base64,' + src
+    const baseW = diffMode === 'triptych' ? 720 : 240
+    $('panels').style.width = (diffZoom ? baseW * 2 : baseW) + 'px'
+  }
+}
+
 $('sessions').onchange = (e) => select(e.target.value)
+$('pin').onclick = () => {
+  const cur = knownSessions.find((x) => x.id === id)
+  action('pin_session', { pinned: !cur?.pinned })
+}
+$('prune').onclick = () =>
+  action('prune_sessions', { owner_only: false }, (r) => {
+    $('bm-status').textContent = `Pruned ${r.closed_ids.length} test session(s), kept ${r.kept_ids.length}.`
+  })
 $('create').onclick = () =>
   action(
     'start',
@@ -440,8 +893,43 @@ $('sleep').onclick = () => action('inject', { change: { screen: !state.light } }
 $('step').onclick = () => action('advance', { frames: 1 })
 $('settle').onclick = () => action('advance', { until: 'idle', budget_ms: 5000 })
 $('back').onclick = () => key('Back')
-$('reset').onclick = () => action('reset', {}, () => (stamp = null))
+$('reset').onclick = () => action('reset', {}, () => (stamp = overlayStamp = null))
 $('close').onclick = () => action('close')
+$('compact').onclick = toggleCompact
+$('overlay-toggle').onclick = () => {
+  overlayOn = !overlayOn
+  $('overlay-toggle').classList.toggle('on', overlayOn)
+  if (overlayOn) {
+    overlayStamp = null
+    refreshOverlay()
+  } else {
+    drawOverlay()
+  }
+}
+$('help-keys').onclick = () => $('shortcuts').showModal()
+$('send-agent').onclick = submitToAgent
+$('agent-send-now').onclick = submitToAgent
+$('copy-png').onclick = copyLcdPng
+$('note-toggle').onclick = () => {
+  $('agent-bar').hidden = !$('agent-bar').hidden
+  if (!$('agent-bar').hidden) $('agent-note').focus()
+}
+$('agent-note').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    submitToAgent()
+  }
+})
+$('agent-pin-clear').onclick = () => {
+  agentPin = null
+  updatePinBadge()
+}
+$('agent-clear-inbox').onclick = () =>
+  action('agent_inbox', { action: 'clear' }, () => {
+    inboxPending = 0
+    $('send-agent').textContent = 'Send to Agent'
+    $('hud').textContent = 'Agent inbox cleared.'
+  })
 $('save').onclick = () =>
   action('capture', {}, (s) => {
     const link = document.createElement('a')
@@ -449,51 +937,127 @@ $('save').onclick = () =>
     link.href = 'data:image/png;base64,' + s.png
     link.click()
   })
-for (const b of document.querySelectorAll('[data-scale]'))
-  b.onclick = () => {
-    document.querySelector('.on').classList.remove('on')
-    b.classList.add('on')
-    scale = b.dataset.scale
-    resize()
-  }
+for (const b of document.querySelectorAll('[data-scale]')) b.onclick = () => setScale(b.dataset.scale)
 window.onresize = resize
-const catalog = await api('catalog')
-knownBuilds = catalog.builds
-$('build').replaceChildren(
-  ...catalog.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
-)
-await watch()
-$('build').value = state?.build_id ?? catalog.builds.at(-1).id
-function listThemes() {
-  const current = $('theme').value
-  const entry = knownBuilds.find((b) => b.id === $('build').value) ?? catalog.builds.find((b) => b.id === $('build').value)
-  if (!entry) return
-  const themes = entry.themes ?? ['dark', 'light', 'colourful']
-  $('theme').replaceChildren(...themes.map((name) => new Option(name[0].toUpperCase() + name.slice(1), name)))
-  if (themes.includes(current)) $('theme').value = current
+
+$('bm-save').onclick = () =>
+  action('bookmark_capture', {}, (r) => {
+    saveLocalBookmark(r.bookmark)
+    $('bm-status').textContent = 'Saved: ' + r.bookmark.name
+  })
+$('bm-restore').onclick = () => {
+  const bm = bookmarks[Number($('bm-list').value)]
+  if (!bm) return
+  action('bookmark_apply', { bookmark: bm }, () => {
+    stamp = overlayStamp = null
+    $('bm-status').textContent = 'Restored: ' + bm.name
+  })
 }
-$('build').addEventListener('change', listThemes)
-listThemes()
-$('other').replaceChildren(
-  ...catalog.builds.map((b) => new Option(b.id + ' · ' + b.commit.slice(0, 8), b.id)),
-)
-$('mark').replaceChildren(...catalog.scenarios['apple-v1'].map((k) => new Option(k, k)))
-$('compare').onclick = () =>
-  action(
-    'compare',
-    { scenario_id: 'apple-v1', other_build_id: $('other').value, checkpoints: [$('mark').value] },
-    (r) => {
-      const c = r.checkpoints[0]
-      $('delta').textContent =
-        state.build_id +
-        '  /  ' +
-        $('other').value +
-        '  /  ' +
-        c.changed_pixels +
-        ' changed pixels · ' +
-        (c.first_event_difference ? 'Events differ' : 'Events match')
-      $('panels').src = 'data:image/png;base64,' + r.png
-      $('diff').showModal()
-    },
+$('bm-copy').onclick = () =>
+  action('bookmark_capture', {}, async (r) => {
+    const text = JSON.stringify(r.bookmark, null, 2)
+    try {
+      await navigator.clipboard.writeText(text)
+      $('bm-status').textContent = 'Copied BookmarkV1 JSON.'
+    } catch {
+      $('bm-json').value = text
+      $('bm-dialog').showModal()
+    }
+  })
+$('bm-import').onclick = () => {
+  $('bm-json').value = ''
+  $('bm-dialog').showModal()
+}
+function applyImported(newSession) {
+  try {
+    const bm = JSON.parse($('bm-json').value)
+    action('bookmark_apply', { bookmark: bm, new_session: newSession }, (r) => {
+      $('bm-dialog').close()
+      if (newSession && r.state?.session_id) select(r.state.session_id)
+      stamp = overlayStamp = null
+      $('bm-status').textContent = 'Applied: ' + r.bookmark.name
+    })
+  } catch (e) {
+    message(e)
+  }
+}
+$('bm-apply-json').onclick = () => applyImported(false)
+$('bm-new-json').onclick = () => applyImported(true)
+
+for (const b of document.querySelectorAll('[data-dmode]')) {
+  b.onclick = () => {
+    diffMode = b.dataset.dmode
+    renderDiffView()
+  }
+}
+$('diff-zoom').onclick = () => {
+  diffZoom = !diffZoom
+  renderDiffView()
+}
+$('strip-run').onclick = () =>
+  action('transition_strip', { action: $('strip-action').value }, (r) => {
+    stripPngB64 = r.png
+    $('strip-title').textContent = `Transition strip · ${r.action} (${r.build_id})`
+    $('strip-meta').textContent = `${r.frame_count} frames · ${r.duration_ms} ms · transient ghost: ${r.total_ghost_pixels} px`
+    $('strip-img').src = 'data:image/png;base64,' + r.png
+    $('strip').showModal()
+  })
+$('strip-download').onclick = () => {
+  if (!stripPngB64) return
+  const link = document.createElement('a')
+  link.download = `transition-${$('strip-action').value}.png`
+  link.href = 'data:image/png;base64,' + stripPngB64
+  link.click()
+}
+
+const catalog = await api('catalog')
+syncBuilds(catalog.builds)
+const firstWatch = await api('watch', { session_id: null, stamp: null })
+if (firstWatch.routes) {
+  $('routes').replaceChildren(
+    ...firstWatch.routes.map((rt) => {
+      const btn = document.createElement('button')
+      btn.textContent = rt.label
+      btn.title = 'Navigate via real firmware inputs to ' + rt.label
+      btn.onclick = () => action('route', { route: rt.id }, () => (stamp = overlayStamp = null))
+      return btn
+    }),
   )
+}
+if (firstWatch.transition_actions) {
+  $('strip-action').replaceChildren(...firstWatch.transition_actions.map((a) => new Option(a, a)))
+}
+loadLocalBookmarks(firstWatch.starters)
+await watch()
+if (state) $('build').value = state.build_id
+listThemes()
+$('build').addEventListener('change', listThemes)
+$('mark').replaceChildren(
+  new Option('Current live view', '__live__'),
+  ...catalog.scenarios['apple-v1'].map((k) => new Option('apple-v1 · ' + k, k)),
+)
+$('compare').onclick = () => {
+  const src = $('mark').value
+  const other = $('other').value
+  if (src === '__live__') {
+    action('compare_live', { other_build_id: other }, (r) => {
+      diffData = r
+      diffMode = 'triptych'
+      $('diff-title').textContent = `Live compare: ${r.build_a} vs ${r.build_b}`
+      $('delta').textContent = `${r.changed_pixels} changed (${r.pct_changed}%) · band-only: ${r.band_only_pixels} · structural: ${r.structural_pixels} · max Δ: ${r.max_delta}`
+      renderDiffView()
+      $('diff').showModal()
+    })
+  } else {
+    action('compare', { scenario_id: 'apple-v1', other_build_id: other, checkpoints: [src] }, (r) => {
+      const c = r.checkpoints[0]
+      diffData = { png: r.png, a_png: r.png, b_png: r.png, heatmap_png: r.png }
+      diffMode = 'triptych'
+      $('diff-title').textContent = `apple-v1 (${src}): ${state.build_id} vs ${other}`
+      $('delta').textContent = `${c.changed_pixels} changed pixels · ${c.first_event_difference ? 'Events differ' : 'Events match'}`
+      renderDiffView()
+      $('diff').showModal()
+    })
+  }
+}
 setInterval(watch, 32)

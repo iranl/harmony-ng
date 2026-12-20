@@ -90,7 +90,7 @@ Every device command has an effective command class that governs how `PRESS`, `R
     command ticks while held, at most every 300 ms; any other is sent once on the press, and a
     hold or release sends nothing). An explicit `"commandClass"` still counts.
 
-Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per command in the device editor (`devices.json`).
+Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per command in the device editor (`devices.json`). Marking a **macro** `"repeatable"` re-runs the entire macro on each hold tick (every `300 ms` on touchscreen remotes), and marking an **HTTP/TCP** command `"repeatable"` queues one network request per hold tick.
 
 **Timed holds.** The class is about a key somebody keeps pressed, on a remote or in a live client. A
 hold with a time of its own (an activity or device sequence step with `hold`, a held macro step, Test

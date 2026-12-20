@@ -21,6 +21,8 @@ pub struct Config {
     pub blocked_addresses: BTreeSet<Ipv4Addr>,
     #[serde(skip)]
     pub controls_enabled: bool,
+    #[serde(skip)]
+    pub admin_enabled: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +71,9 @@ pub struct Hub {
     /// Allow `harmony_set_led`.
     #[serde(default)]
     pub led: bool,
+    /// Allow Tier 3 authoring & maintenance tools when `--enable-admin` is active.
+    #[serde(default)]
+    pub admin: bool,
 }
 
 fn yes() -> bool {
@@ -90,13 +95,18 @@ fn bad(alias: &str, why: &str) -> ConfigError {
 }
 
 impl Config {
-    pub fn parse(bytes: &[u8], controls_enabled: bool) -> Result<Self, ConfigError> {
+    pub fn parse(
+        bytes: &[u8],
+        controls_enabled: bool,
+        admin_enabled: bool,
+    ) -> Result<Self, ConfigError> {
         let mut cfg: Self = serde_json::from_slice(bytes).map_err(|e| {
             // serde reports the line and column and the unknown or missing
             // field, never the value, so it is safe to show.
             ConfigError(format!("Invalid Harmony MCP configuration: {e}"))
         })?;
         cfg.controls_enabled = controls_enabled;
+        cfg.admin_enabled = admin_enabled;
         let mut addresses = cfg.blocked_addresses.clone();
         let mut identities = BTreeSet::new();
         for (alias, hub) in &mut cfg.hubs {
@@ -157,6 +167,9 @@ impl Config {
                 hub.remote_sync = false;
                 hub.led = false;
             }
+            if !admin_enabled {
+                hub.admin = false;
+            }
         }
         Ok(cfg)
     }
@@ -186,6 +199,10 @@ impl Config {
             remote_sync: on && self.hubs.values().any(Hub::can_remote_sync),
             led: on && self.hubs.values().any(Hub::can_set_led),
         }
+    }
+
+    pub fn admin_routes(&self) -> bool {
+        self.admin_enabled && self.hubs.values().any(Hub::can_admin)
     }
 }
 
@@ -279,7 +296,16 @@ impl Hub {
         self.led || self.daily_controls
     }
 
-    pub fn grants_summary(&self, alias: &str, controls_enabled: bool) -> Value {
+    pub fn can_admin(&self) -> bool {
+        self.admin
+    }
+
+    pub fn grants_summary(
+        &self,
+        alias: &str,
+        controls_enabled: bool,
+        admin_enabled: bool,
+    ) -> Value {
         let activities: Vec<&str> = if controls_enabled {
             if self.daily_controls || self.activities.contains("*") {
                 vec!["*"]
@@ -308,6 +334,7 @@ impl Hub {
             "sleep_timer": controls_enabled && self.can_sleep_timer(),
             "remote_sync": controls_enabled && self.can_remote_sync(),
             "led": controls_enabled && self.can_set_led(),
+            "admin": admin_enabled && self.can_admin(),
         })
     }
 

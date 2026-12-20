@@ -4,6 +4,8 @@
   import SelectField, { type SelectOption } from '../../../lib/components/SelectField.svelte';
   import Sheet from '../../../lib/components/Sheet.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import HaValueField from '../../devices/HaValueField.svelte';
+  import { haValueSpec, valueText } from '../../devices/ha-value';
   import { commandOf } from '../../../lib/services/devices';
   import type { Activity, BtKeyBinding, Device } from '../../../lib/services/types';
   import { NOTHING } from '../remotes/button-map';
@@ -56,25 +58,40 @@
     deviceId: string;
     /** The command's index in the device's list: a combined device can repeat a name (3.10). */
     command: string;
+    /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4), as the field shows it. */
+    value: string;
     prev?: BtKeyBinding;
   }
 
   let kind = $state<BindingKind>('unmapped');
   /** What the key sends, and what a layer toggle sends as it turns the layer on and off. */
-  let sends = $state<Choice>({ deviceId: '', command: '' });
-  let on = $state<Choice>({ deviceId: '', command: '' });
-  let off = $state<Choice>({ deviceId: '', command: '' });
+  let sends = $state<Choice>({ deviceId: '', command: '', value: '' });
+  let on = $state<Choice>({ deviceId: '', command: '', value: '' });
+  let off = $state<Choice>({ deviceId: '', command: '', value: '' });
   let activityId = $state('');
   let layer = $state('');
   let tried = $state(false);
 
   const deviceOf = (choice: Choice) => devices.find((each) => each.id === choice.deviceId);
 
+  /** What value the chosen command takes: none for most commands. */
+  const valueSpecOf = (device: Device | undefined, command: string) =>
+    haValueSpec(
+      device,
+      device && command ? commandOf(device.commands[Number(command)]) : null,
+      devices,
+    );
+
+  /** The value field, as the key sheet's edit of a command (keyBinding, sentCommand). */
+  const edited = (choice: Choice) => ({ text: choice.value, devices });
+
   function choiceOf(prev: BtKeyBinding | undefined): Choice {
     const deviceId = bindingDevice(prev) ?? '';
     const device = devices.find((each) => each.id === deviceId);
     const index = device && prev ? boundCommand(device, prev) : -1;
-    return { deviceId, command: index >= 0 ? String(index) : '', prev };
+    const command = index >= 0 ? String(index) : '';
+    const value = command ? valueText(valueSpecOf(device, command), prev?.value) : '';
+    return { deviceId, command, value, prev };
   }
 
   // Each opening starts from the key's binding; a device list read meanwhile changes nothing.
@@ -165,7 +182,7 @@
     // A deleted device's command stays as it was stored.
     if (!device) return choice.prev ? { [name]: choice.prev } : {};
     return choice.command
-      ? { [name]: sentCommand(device, Number(choice.command), choice.prev) }
+      ? { [name]: sentCommand(device, Number(choice.command), choice.prev, edited(choice)) }
       : null;
   }
 
@@ -180,7 +197,8 @@
       case 'device_cmd': {
         // the key's binding it replaces: the same command keeps its fixed value (12.4)
         const device = deviceOf(sends);
-        if (device && sends.command) onapply(keyBinding(device, Number(sends.command), binding));
+        if (device && sends.command)
+          onapply(keyBinding(device, Number(sends.command), binding, edited(sends)));
         return;
       }
       case 'activity_start':
@@ -208,7 +226,10 @@
     options={deviceOptions(choice, none)}
     bind:value={choice.deviceId}
     error={tried && required && !device ? t('b25.pick_device') : undefined}
-    onchange={() => (choice.command = '')}
+    onchange={() => {
+      choice.command = '';
+      choice.value = '';
+    }}
   />
   {#if device}
     <SelectField
@@ -217,7 +238,9 @@
       bind:value={choice.command}
       error={tried && !choice.command ? t('b25.pick_command') : undefined}
       hint={device.commands.length ? undefined : t('b25.no_commands')}
+      onchange={() => (choice.value = '')}
     />
+    <HaValueField spec={valueSpecOf(device, choice.command)} bind:value={choice.value} />
   {/if}
 {/snippet}
 
@@ -227,7 +250,8 @@
   closeLabel={t('actions.close')}
   {onclose}
 >
-  <form class="form" onsubmit={apply}>
+  <!-- The app checks the fields, as FormSheet does: a value out of range is saved as none (12.4). -->
+  <form class="form" onsubmit={apply} novalidate>
     <p class="context">{context}</p>
     <SelectField
       label={t('b25.action')}
