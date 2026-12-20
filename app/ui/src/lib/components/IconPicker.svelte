@@ -98,6 +98,7 @@
   let category = $state<IconCategory>('all');
   let shown = $state(BATCH);
   let deleting = $state.raw<IconChoice | null>(null);
+  let onlineSheetOpen = $state(false);
   let reads = 0;
 
   const ownKeys = $derived(new Set(choices.map((choice) => iconFileKey(choice.key))));
@@ -273,6 +274,23 @@
       onuploaded={uploadedIcon}
     />
   </Disclosure>
+
+  <Button variant="tonal" onclick={() => (onlineSheetOpen = true)}>
+    {t('icons.online_enable')}
+  </Button>
+
+  {#if onlineSheetOpen}
+    {#await import('../../features/icons/IconPickerSheet.svelte') then module}
+      <module.default
+        open={onlineSheetOpen}
+        onclose={() => (onlineSheetOpen = false)}
+        onselect={(filename) => {
+          onlineSheetOpen = false;
+          uploadedIcon(filename);
+        }}
+      />
+    {/await}
+  {/if}
 
   <p class="count" aria-live="polite">{t('icon_picker.count', { count: matches.length })}</p>
   {#if matches.length === 0}

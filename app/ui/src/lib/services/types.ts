@@ -1518,21 +1518,6 @@ export interface SignInSwitchReply {
   to_check?: AccessToCheck;
 }
 
-/** docs/API.md 1.5 `GET /api/usb-storage`: data and cache storage mode. */
-export interface UsbStorageStatus {
-  ok: boolean;
-  mode: 'flash' | 'usb' | 'usb-missing';
-  device?: string;
-  total_kb?: number;
-  free_kb?: number;
-  package?: 'installed' | 'missing' | 'builtin';
-  update_required?: boolean;
-  disks?: Array<{ device: string; size_kb: number }>;
-  busy: boolean;
-  failed?: boolean;
-  message: string;
-}
-
 /** Limits for uploaded custom icons (flash defaults or USB-mode overrides). */
 export interface CustomIconLimits {
   max_icon_bytes: number;
