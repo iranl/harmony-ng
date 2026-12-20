@@ -593,28 +593,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         cJSON *resp = NULL;
         if (strcmp(method, "POST") == 0) {
             cJSON *req_j = body ? cJSON_Parse(body) : NULL;
-            const cJSON *jm = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "minutes") : NULL;
-            const cJSON *ja = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "activity") : NULL;
-            char want_act[32] = "";
-            if (cJSON_IsString(ja)) snprintf(want_act, sizeof(want_act), "%s", ja->valuestring);
-            int minutes = -1;
-            if (cJSON_IsNumber(jm) && jm->valuedouble >= 0 && jm->valuedouble <= 100000 &&
-                jm->valuedouble == (double)(int)jm->valuedouble) {
-                minutes = (int)jm->valuedouble;
-            } else if (cJSON_IsString(jm) && jm->valuestring[0]) {
-                char *end = NULL;
-                long v = strtol(jm->valuestring, &end, 10);
-                if (end && *end == '\0' && v >= 0 && v <= 100000) minutes = (int)v;
-            }
+            code = sleep_timer_request(req_j, &resp);
             cJSON_Delete(req_j);
-            if (minutes == 0) {
-                sleep_timer_cancel();
-                resp = sleep_timer_status();
-            } else if (minutes < 0) {
-                code = 400;
-            } else {
-                code = sleep_timer_start_for(minutes, want_act, &resp);
-            }
         } else if (strcmp(method, "DELETE") == 0) {
             sleep_timer_cancel();
             resp = sleep_timer_status();
@@ -626,7 +606,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         } else {
             const cJSON *je = resp ? cJSON_GetObjectItemCaseSensitive(resp, "error") : NULL;
             send_json_error(client_fd, code == 200 ? 500 : code,
-                            cJSON_IsString(je) ? je->valuestring : "minutes must be 1 to 240, or 0 to cancel");
+                            cJSON_IsString(je) ? je->valuestring : SLEEP_TIMER_ERR_MINUTES);
         }
         cJSON_Delete(resp);
         close(client_fd);

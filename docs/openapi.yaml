@@ -185,6 +185,8 @@ paths:
           update_channel: {reply: ack, fields: [channel, pr, branch], description: "As POST /api/update-channel (admin; development channels refused while authentication is off)"}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
+          get_sleep_timer: {reply: ack, description: "As GET /api/sleep-timer: the ack carries the timer's state (docs/API.md 10.6e)"}
+          sleep_timer: {reply: ack, fields: [minutes, activity], description: "As POST /api/sleep-timer (minutes 1 to 240 start or replace the timer, 0 cancels it; same codes and role). The ack carries the timer's state"}
           activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
           favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
           device_power: {reply: ack, fields: [device, power, dry_run], description: "As POST /api/device-power (docs/API.md 10.6d); a 409 also carries busy and busyId"}
@@ -233,7 +235,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge, sleep_timer_actions], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -274,7 +276,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge, sleep_timer_actions]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -2344,14 +2346,14 @@ paths:
                   description: 1 to 240 starts the timer, 0 cancels it
                 activity:
                   type: string
-                  description: Optional. The activity the caller showed (a remote's Sleep Timer screen); the start is refused with 409 unless the Hub is in, or going to, that activity
+                  description: Optional, a string (an activity id such as "1"; any other type is refused with 400). The activity the caller showed (a remote's Sleep Timer screen); the start is refused with 409 unless the Hub is in, or going to, that activity
             example:
               minutes: 30
       responses:
         '200':
           description: The timer's state after the change (as GET)
         '400':
-          description: minutes missing, not a whole number, or outside 0..240
+          description: minutes missing, not a whole number, or outside 0..240 ("minutes must be 1 to 240, or 0 to cancel"; "minutes must be 1 to 240" for a whole number above 240), or an `activity` that is not a string ("activity must be a string")
         '409':
           description: No activity running, the running one is being stopped, or (with `activity`) the Hub is no longer in that activity ("that activity is no longer running")
           content:
