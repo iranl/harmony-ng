@@ -6,6 +6,8 @@
 - every line of --json against docs/INSTALL_HUB_EVENTS.md (the remote's events), result last;
 - detect: no remote, no USB access, a USB network that does not answer (the restart hint), a remote
   plugged in late, the Windows driver (asked, installed, refused, still missing), a key that does not log in;
+- the remote's network adapter with only a 169.254.x.x address (a static one set, refused, the command on
+  Linux and macOS), and a remote that answers a ping but not SSH;
 - prompts (the switch, --yes), the tools' own questions (their source read), stops (the remote's texts);
 - the message keys: each made by a test, one English per key across install_hub.py and install_core.py.
 """
@@ -35,6 +37,7 @@ import install_remote as ir  # noqa: E402
 UsbMode = ir.usb_state.UsbMode
 IP = ir.REMOTE_IP
 STOCK_REL, K6_REL = "2.6.37-ge384483", "6.18.2-harmony"
+GUID = "{4D36E972-E325-11CE-BFC1-08002BE10318}"
 REMOTE_UI = b"remote_ui of this release"
 REMOTE_UI_MD5 = hashlib.md5(REMOTE_UI).hexdigest()
 SCRIPT_KEY = re.compile(r"(?:detect|network|wifi|root|backup|kernel6|deploy|verify|prompt|error|hint|stop)\.[a-z0-9_]+")
@@ -126,6 +129,9 @@ class FakeRemote:
         self.ssh_after_root = True
         self.driver_works = True
         self.driver_fixes = True         # the driver brings the USB network up
+        self.address_allowed = True      # the user accepts Windows' administrator request
+        self.after_address: list[ir.usb_state.UsbState] = []   # the USB states once the address is set
+        self.pings = False               # the remote answers a ping
         self.interrupt_in: str | None = None
         self.checks = 0
         self.hub = False                 # a Harmony Hub is on USB
@@ -144,6 +150,13 @@ class FakeRemote:
         self.rel, self.rooted = rel, True
         self.states = [self.usb(UsbMode.USB_ETHERNET, ssh=True)]
 
+    def no_address(self, **fields) -> ir.usb_state.UsbState:
+        return self.usb(UsbMode.USB_ETHERNET, adapter_guid=GUID, ip_address="169.254.12.34", needs_address=True,
+                        **fields)
+
+    def with_address(self, **answers) -> ir.usb_state.UsbState:
+        return self.usb(UsbMode.USB_ETHERNET, adapter_guid=GUID, ip_address="192.168.2.2", ip_valid=True, **answers)
+
     def write_backup(self) -> None:
         self.backups.mkdir(parents=True, exist_ok=True)
         path = self.backups / f"remote_backup_{len(list(self.backups.glob('*.tar'))):04d}.tar"
@@ -159,6 +172,8 @@ class FakeInstaller(ir.Installer):
         self.remote, self.timeline, self.tmp = remote, timeline, tmp
         self.calls: list[tuple[str, list[str]]] = []
         self.driver_runs = 0
+        self.addressed: list[str] = []   # the adapters given a static address
+        self.pinged_from: list[str] = []
 
     def usb_state(self):
         r = self.remote
@@ -173,6 +188,16 @@ class FakeInstaller(ir.Installer):
         if self.remote.driver_fixes:
             self.remote.states = [self.remote.usb(UsbMode.USB_ETHERNET, http=True)]
         return self.remote.driver_works
+
+    def set_address(self, adapter_guid):
+        self.addressed.append(adapter_guid)
+        if self.remote.address_allowed:
+            self.remote.states = self.remote.after_address
+        return self.remote.address_allowed
+
+    def ping(self, source):
+        self.pinged_from.append(source)
+        return self.remote.pings
 
     def remote_ui_file(self):
         local = self.tmp / "remote_ui"
@@ -592,6 +617,63 @@ class Detect(Base):
                 rc, out = self.run_text()
                 self.assertEqual("setup_remote_driver.ps1" in out, windows)
 
+    def run_without_address(self, *after_address, windows=True, **kwargs) -> int:
+        self.remote.states = [self.remote.no_address(remediation_cmd="sudo give-an-address")]
+        self.remote.after_address = list(after_address)
+        with mock.patch.object(install_core, "WINDOWS", windows):
+            return self.run_json(**kwargs)
+
+    def test_adapter_without_an_address_gets_one(self):
+        self.assertEqual(self.run_without_address(self.remote.with_address(), self.remote.with_address(http=True),
+                                                  answers=SWITCH), 0)
+        self.assertEqual(self.inst.addressed, [GUID], "once, on the remote's own adapter")
+        network = [(e["status"], e["key"]) for e in self.events if e["type"] == "step" and e["id"] == "network"]
+        self.assertEqual(network, [("start", "network.remote_waiting"), ("progress", "network.remote_address"),
+                                   ("done", "network.remote_up")])
+        self.assertEqual(self.prompts(), ["switch"], "Windows asks, the script does not ask too")
+        self.assertGreaterEqual(self.clock[0], ir.NETWORK_WAIT + ir.DHCP_WAIT, "DHCP had its time first")
+
+    def test_address_from_dhcp_after_all(self):
+        self.remote.states = [self.remote.no_address()] * 13 + [self.remote.with_address(http=True)]
+        with mock.patch.object(install_core, "WINDOWS", True):
+            self.assertEqual(self.run_json(answers=SWITCH), 0)
+        self.assertEqual(self.inst.addressed, [])
+
+    def test_usable_address_is_left_alone(self):
+        self.remote.states = [self.remote.with_address()]
+        with mock.patch.object(install_core, "WINDOWS", True):
+            self.run_json()
+        self.assertEqual((self.error(), self.inst.addressed), (("no_answer", "network"), []))
+        self.assertEqual(self.result["error"]["hint_key"], "hint.remote_no_answer_windows")
+
+    def test_administrator_rights_refused(self):
+        self.remote.address_allowed = False
+        self.run_without_address()
+        self.assertEqual((self.error(), self.result["error"]["hint_key"]),
+                         (("usb_address", "network"), "hint.remote_address_windows"))
+        self.assertEqual(len(self.inst.addressed), 1, "asked once")
+
+    def test_address_set_but_the_remote_stays_silent(self):
+        self.run_without_address(self.remote.with_address())
+        self.assertEqual((self.error(), self.result["error"]["key"]),
+                         (("no_answer", "network"), "error.remote_no_answer"))
+        self.assertEqual((len(self.inst.addressed), self.inst.pinged_from), (1, ["192.168.2.2"]))
+
+    def test_linux_and_macos_name_the_command(self):
+        self.run_without_address(windows=False)
+        self.assertEqual((self.error(), self.inst.addressed), (("usb_address", "network"), []))
+        self.assertEqual((self.result["error"]["hint_key"], self.result["error"]["hint_params"]),
+                         ("hint.remote_address_command", {"command": "sudo give-an-address"}))
+
+    def test_ping_answers_but_ssh_does_not(self):
+        self.remote.pings = True
+        self.remote.states = [self.remote.with_address()]
+        for windows in (False, True):
+            with self.subTest(windows=windows), mock.patch.object(install_core, "WINDOWS", windows):
+                self.run_json()
+                self.assertEqual((self.error(), self.result["error"]["key"], self.result["error"]["hint_key"]),
+                                 (("no_answer", "network"), "error.remote_ssh_silent", "hint.remote_ssh_silent"))
+
     def test_ssh_that_does_not_let_root_in(self):
         self.remote.states = [self.remote.usb(UsbMode.USB_ETHERNET, ssh=True)]
         self.run_json()
@@ -866,9 +948,16 @@ class Packaging(unittest.TestCase):
 class Driver(unittest.TestCase):
     def test_runs_elevated_and_exits_with_the_script_s_code(self):
         command = ir.driver_command(pathlib.PureWindowsPath(r"C:\Users\O'Neil\hng\tools\setup_remote_driver.ps1"))
-        self.assertEqual(command, "$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "
+        self.assertEqual(command, "$ErrorActionPreference = 'Stop'; $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "
                                   "'-NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\O''Neil\\hng\\tools\\"
                                   "setup_remote_driver.ps1\" -NonInteractive'; exit $p.ExitCode")
+
+    def test_the_address_goes_to_one_adapter(self):
+        inst = ir.Installer(ir.Ui(True, out=io.StringIO(), err=io.StringIO()), ir.parse_args([]))
+        with mock.patch.object(ir.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            self.assertTrue(inst.set_address(GUID))
+        self.assertIn(f"-NonInteractive -AdapterGuid {GUID.strip('{}')}'; exit", run.call_args.args[0][3])
 
     def test_a_failed_install_is_reported(self):
         inst = ir.Installer(ir.Ui(True, out=io.StringIO(), err=io.StringIO()), ir.parse_args([]))
@@ -879,6 +968,29 @@ class Driver(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][:3], ["powershell.exe", "-NoProfile", "-Command"])
         with mock.patch.object(ir.subprocess, "run", side_effect=FileNotFoundError("powershell.exe")):
             self.assertFalse(inst.install_driver())
+
+
+class Ping(unittest.TestCase):
+    def ping(self, platform: str, rc: int, out: bytes) -> tuple[bool, list[str]]:
+        with mock.patch.object(ir.sys, "platform", platform), \
+                mock.patch.object(install_core, "WINDOWS", platform == "win32"), \
+                mock.patch.object(ir.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess([], rc, out, b"")) as run:
+            return ir.ping("192.168.2.2"), run.call_args.args[0]
+
+    def test_from_the_usb_address_on_each_system(self):
+        reply = b"64 bytes from 192.168.2.1: icmp_seq=0 ttl=64 time=0.9 ms"
+        for platform, option in (("win32", "-S"), ("darwin", "-S"), ("linux", "-I")):
+            found, argv = self.ping(platform, 0, reply)
+            self.assertTrue(found)
+            self.assertEqual(argv[argv.index(option):], [option, "192.168.2.2", IP])
+
+    def test_no_reply(self):
+        self.assertFalse(self.ping("linux", 1, b"")[0])
+        self.assertFalse(self.ping("win32", 0, b"Antwort von 192.168.2.2: Zielhost nicht erreichbar. \x81")[0],
+                         "this computer's own answer")
+        with mock.patch.object(ir.subprocess, "run", side_effect=subprocess.TimeoutExpired("ping", 10)):
+            self.assertFalse(ir.ping("192.168.2.2"))
 
 
 class UsbState(unittest.TestCase):
