@@ -88,7 +88,87 @@ class BuildThemeCache(unittest.TestCase):
         self.assertEqual(sorted(needed - present), [], "files the themes need that are not vendored")
         self.assertEqual(sorted(present - needed), [], "vendored files no theme uses")
 
+    def test_display_fonts_and_symbols_reach_the_packaged_paths(self):
+        """Check the paths consumed by the remote, including each theme's own tint."""
+        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text(encoding="utf-8"))
+        builder = self.mod.Builder(cfg, str(self.work), "unused")
+        themes = REPO_DIR / "remote" / "themes"
+        out = self.work / "out"
+        for name in ("colourful", "dark", "light"):
+            with self.subTest(theme=name), mock.patch.object(self.mod.subprocess, "run") as run:
+                self.mod.build(name, cfg, str(out), builder, str(themes))
+                commands = [call.args[0] for call in run.call_args_list]
+                by_path = {pathlib.Path(cmd[cmd.index("-o") + 1]): cmd for cmd in commands}
+                package = out / name
+                manifest = json.loads((package / "theme.json").read_text(encoding="utf-8"))
+                for role in ("title_large", "title_xlarge", "display", "progress"):
+                    cmd = by_path[package / manifest["fonts"][role]]
+                    self.assertEqual(cmd[1], "font")
+                    if role == "progress":
+                        self.assertEqual(cmd[cmd.index("--chars") + 1], "0123456789%")
+                sources = json.loads((themes / name / "sources.json").read_text(encoding="utf-8"))
+                tint = sources["glyphs"]["color"]
+                categories = {p.stem for p in by_path if p.parent == package / "categories"}
+                self.assertEqual(bool(manifest.get("glass_controls")), name == "light")
+                if name == "light":
+                    self.assertEqual(categories, {"preferences", "display", "controls", "power", "system", "updates"})
+                    for icon in categories:
+                        cmd = by_path[package / "categories" / (icon + ".png")]
+                        self.assertEqual(cmd[cmd.index("--size") + 1], "28")
+                        self.assertNotIn("--color", cmd)  # preserve the original multi-colour artwork
+                    overrides = sources["keywords"]["colors"]
+                    self.assertLessEqual(overrides.keys(), set(cfg["keywords"]))
+                    for keyword in cfg["keywords"]:
+                        expected = overrides.get(keyword, sources["keywords"]["color"])
+                        for suffix in ("", "_small"):
+                            cmd = by_path[package / "icons" / f"{keyword}{suffix}.png"]
+                            self.assertEqual(cmd[cmd.index("--color") + 1], expected)
+                else:
+                    self.assertFalse(categories)
+                for group, size, example in (("controls", "40", "play"), ("settings", "20", "language")):
+                    icons = themes / "icons" / group
+                    self.assertTrue((icons / (example + ".svg")).is_file())
+                    for src in icons.glob("*.svg"):
+                        cmd = by_path[package / group / (src.stem + ".png")]
+                        self.assertEqual(pathlib.Path(cmd[cmd.index("--svg") + 1]), src)
+                        self.assertEqual(cmd[cmd.index("--size") + 1], size)
+                        self.assertEqual(cmd[cmd.index("--color") + 1], tint)
+
     def test_palette_variants_share_artwork_but_export_standalone(self):
+        cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text(encoding="utf-8"))
+        builder = self.mod.Builder(cfg, str(self.work), "unused")
+        themes = REPO_DIR / "remote" / "themes"
+        out = self.work / "out"
+        base = json.loads((themes / "colourful" / "theme.json").read_text(encoding="utf-8"))
+        accents = {base["palette"]["accent"]}
+        for name in ("aurora", "dusk", "tide"):
+            with self.subTest(theme=name), mock.patch.object(self.mod.subprocess, "run") as run:
+                self.mod.build(name, cfg, str(out), builder, packages=[name, "colourful"])
+                run.assert_not_called()
+                self.assertEqual([p.name for p in (out / name).iterdir()], ["theme.json"])
+                path = out / name / "theme.json"
+                shared = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(shared.pop("assets"), "colourful")
+                self.assertEqual(shared["name"], name.title())
+                for key, value in base.items():
+                    if key not in ("name", "palette"):
+                        self.assertEqual(shared[key], value, key)
+                self.assertEqual(shared["palette"].keys(), base["palette"].keys())
+                for colour in shared["palette"].values():
+                    self.assertRegex(colour, "^#[0-9a-fA-F]{6}$")
+                accents.add(shared["palette"]["accent"])
+
+                self.mod.build(name, cfg, str(out), builder, packages=[name])
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), shared)
+                self.assertTrue((out / name / "LICENSES.md").is_file())
+                commands = [c.args[0] for c in run.call_args_list]
+                paths = {pathlib.Path(cmd[cmd.index("-o") + 1]) for cmd in commands}
+                self.assertIn(out / name / shared["fonts"]["display"], paths)
+                self.assertIn(out / name / "controls" / "play.png", paths)
+        self.assertEqual(len(accents), 4)
+
+    def test_original_palette_variants_share_artwork_and_wallpaper(self):
+        """Verify upstream original-* palette variants share artwork and keep own wallpaper."""
         cfg = json.loads((REPO_DIR / "tools" / "remote_render" / "icon_sets.json").read_text(encoding="utf-8"))
         builder = self.mod.Builder(cfg, str(self.work), "unused")
         themes = REPO_DIR / "remote" / "themes"

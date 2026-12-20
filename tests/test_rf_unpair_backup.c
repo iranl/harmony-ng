@@ -177,7 +177,7 @@ int main(void) {
         fclose(cf);
     }
     static const uint8_t backup[25] = { 0x03, 0x14, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x0C, 0x02, 0x00, 0x01,
-                                        0x32, 0x02, 0x16, 0x07, 0x00, 0x01, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00 };
+                                        0x32, 0x02, 0x16, 0x07, 0x00, 0x01, 0x00, 0x00, 0x06, 0x01, 0x00, 0x00, 0x00 };
     frame(1, RF_MSG_REMOTE_CONFIG_BACKUP, backup, sizeof(backup));
     char txt[4096] = {0};
     cf = fopen("/data/harmony/remote_slot1_config.json", "r");
@@ -185,6 +185,8 @@ int main(void) {
     cJSON *o = cJSON_Parse(txt);
     CHECK(o && cJSON_IsTrue(cJSON_GetObjectItem(o, "noScreen")), "noScreen lost after the backup: %s", txt);
     CHECK(o && cJSON_IsTrue(cJSON_GetObjectItem(o, "powerDebug")), "powerDebug lost after the backup: %s", txt);
+    cJSON *theme = o ? cJSON_GetObjectItem(o, "theme") : NULL;
+    CHECK(cJSON_IsString(theme) && !strcmp(theme->valuestring, "dusk"), "Dusk lost after the backup: %s", txt);
     cJSON *t = o ? cJSON_GetObjectItem(o, "timeout") : NULL;
     CHECK(t && t->valueint == 20, "control: the backup's own values are stored (timeout %d)", t ? t->valueint : -1);
     cJSON_Delete(o);

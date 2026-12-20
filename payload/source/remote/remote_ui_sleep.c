@@ -202,25 +202,14 @@ static int cell_x(int i) { return 12 + (i % 2) * (SLEEP_CELL_W + SLEEP_CELL_GAP)
 static int cell_y(int i) { return SLEEP_GRID_Y + (i / 2) * (SLEEP_CELL_H + SLEEP_CELL_GAP); }
 
 static void draw_cell(int x, int y, int w, const char *label, bool sel, bool enabled, uint16_t text) {
-    fb_fill_rect(x, y, w, SLEEP_CELL_H, sel ? RGB_CARD_SEL : RGB_CARD);
-    fb_draw_rect(x, y, w, SLEEP_CELL_H, sel ? RGB_TEAL : RGB_CARD_BORDER);
-    char fit[32];
-    fb_fit_text_aa(fit, sizeof(fit), label, &g_font_title, w - 8);
-    int tw = fb_text_width_aa(fit, &g_font_title);
-    fb_draw_text_aa(x + (w - tw) / 2, y + 9, fit, enabled ? (sel ? RGB_WHITE : text) : RGB_TEXT_MUTED, &g_font_title);
+    ui_cell(x, y, w, SLEEP_CELL_H, sel, enabled && ui_panel_pressed(x, y, w, SLEEP_CELL_H));
+    ui_label(x + 4, y, w - 8, SLEEP_CELL_H, label, &g_font_title, enabled ? text : RGB_TEXT_MUTED, true);
 }
 
 void render_sleep(void) {
     pthread_mutex_lock(&s_sleep_lock);
     int y = UI_CONTENT_Y;
-    fb_fill_rect(0, y - 3, FB_WIDTH, FB_HEIGHT - y + 3, RGB_BG);
-    /* Back: a "<" in a box at the left of the title */
-    int by = y + 2, bh = 30, cx = SLEEP_BACK_X + SLEEP_BACK_W / 2 - 3, cy = by + bh / 2;
-    fb_fill_rect(SLEEP_BACK_X, by, SLEEP_BACK_W, bh, RGB_CARD);
-    fb_draw_rect(SLEEP_BACK_X, by, SLEEP_BACK_W, bh, RGB_CARD_BORDER);
-    for (int k = -7; k <= 7; k++) fb_fill_rect(cx - 3 + (k < 0 ? -k : k) * 6 / 7, cy + k, 3, 1, RGB_WHITE);
-    fb_draw_text_aa(SLEEP_BACK_X + SLEEP_BACK_W + 10, y + 8, tr(STR_SLEEP_TIMER), RGB_WHITE, &g_font_title);
-
+    ui_panel_heading(tr(STR_SLEEP_TIMER));
     char buf[64];
     uint16_t color = RGB_TEXT_MUTED;
     switch (s_sleep.state) {
@@ -242,8 +231,7 @@ void render_sleep(void) {
             }
             break;
     }
-    char fit[64];
-    fb_draw_text_aa(12, y + 36, fb_fit_text_aa(fit, sizeof(fit), buf, &g_font_main, FB_WIDTH - 24), color, &g_font_main);
+    ui_label(12, y + 34, 216, 25, buf, &g_font_main, color, false);
     fb_fill_rect(12, y + 60, FB_WIDTH - 24, 1, RGB_DIVIDER);
 
     bool enabled = s_sleep.state == SLEEP_READY || s_sleep.state == SLEEP_ERROR;

@@ -44,6 +44,7 @@ static void wait_for_paced_refresh(void) {
 void fb_present_init(void) {
     s_pages = 1;
     s_shown = 0;
+    s_last_paced_us = 0;
     if (g_fb_fd < 0 || !g_fb_mem) return;
     if (ioctl(g_fb_fd, FBIOGET_VSCREENINFO, &s_vinfo) != 0) return;
     int pages = (int)(g_fb_size / FB_SIZE);
@@ -57,7 +58,9 @@ void fb_present_init(void) {
 }
 
 bool fb_can_animate(void) {
-    return s_pages >= 2;
+    /* A single mapped page can still follow a finger. The presentation
+     * path below also paces copies, even when vsync is unavailable. */
+    return g_fb_fd >= 0 && g_fb_mem && g_fb_size >= FB_SIZE;
 }
 
 static void copy_to_every_page(const uint16_t *frame) {
@@ -68,6 +71,7 @@ static void copy_to_every_page(const uint16_t *frame) {
 
 static bool present_frame(const uint16_t *frame, bool wait_vsync) {
     if (s_pages < 2) {
+        if (wait_vsync) wait_for_paced_refresh();
         copy_to_every_page(frame);
         return false;
     }

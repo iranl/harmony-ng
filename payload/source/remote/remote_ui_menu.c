@@ -13,8 +13,8 @@ typedef enum { MENU_HELP, MENU_SETTINGS, MENU_DEVICES, MENU_EDIT, MENU_SLEEP, ME
 
 #define MENU_X     4
 #define MENU_Y     36
-#define MENU_W     150
-#define MENU_ROW_H 34
+#define MENU_W     178
+#define MENU_ROW_H 44
 #define MENU_MAX   6
 
 static int menu_items(menu_item_t *out) {
@@ -101,12 +101,13 @@ void render_menu(void) {
         fb_clip_reset();return;
     }
     int h = n * MENU_ROW_H + 4;
-    fb_fill_rect(MENU_X, MENU_Y, MENU_W, h, RGB_CARD);
-    fb_draw_rect(MENU_X, MENU_Y, MENU_W, h, RGB_TEAL);
+    ui_scrim();
+    ui_key(MENU_X, MENU_Y, MENU_W, h, false, false);
     for (int i = 0; i < n; i++) {
         int y = MENU_Y + 2 + i * MENU_ROW_H;
-        bool sel = (i == g_menu_sel);
-        if (sel) fb_fill_rect(MENU_X + 2, y, MENU_W - 4, MENU_ROW_H, RGB_CARD_SEL);
+        bool sel = i == g_menu_sel && ui_local_focus();
+        bool down = ui_panel_pressed(MENU_X, y, MENU_W, MENU_ROW_H);
+        ui_row(MENU_X + 2, y, MENU_W - 4, MENU_ROW_H, sel, down, i + 1 < n);
         const char *icon = NULL, *label = "";
         switch (items[i]) {
             case MENU_HELP:
@@ -119,11 +120,11 @@ void render_menu(void) {
                 break;
             default: break;
         }
-        if (!blit_png_file(MENU_X + 8, y + 6, 22, 22, icon)) {
-            if (items[i] == MENU_SETTINGS) fb_draw_cog(MENU_X + 19, y + 17, RGB_WHITE);
+        if (!blit_png_file(MENU_X + 10, y + 11, 22, 22, icon)) {
+            if (items[i] == MENU_SETTINGS) fb_draw_cog(MENU_X + 21, y + 22, RGB_WHITE);
             else fb_draw_text_aa(MENU_X + 15, y + 8, "?", RGB_WHITE, &g_font_title);
         }
-        fb_draw_text_aa(MENU_X + 38, y + 9, label, sel ? RGB_WHITE : RGB_TEXT_MUTED, &g_font_main);
+        ui_label(MENU_X + 42, y, MENU_W - 51, MENU_ROW_H, label, &g_font_title, RGB_WHITE, false);
     }
 }
 
@@ -131,6 +132,7 @@ void render_menu(void) {
 bool ui_menu_handle_key(int code) {
     menu_item_t items[MENU_MAX];
     int n = menu_items(items);
+    ui_local_key_used();
     switch (code) {
         case 103: case 78:  /* KEY_UP, rocker up */
             g_menu_sel = (g_menu_sel + n - 1) % n;
@@ -186,14 +188,14 @@ void render_link_panel(void) {
     link_quality(now, &q);
 
     const char *msg = q.state == LINK_NO_HUB ? tr(STR_LINK_LOST) : q.state == LINK_HUB_SILENT ? tr(STR_LINK_HUB_SILENT) : NULL;
-    int y = UI_CONTENT_Y - 4, h = msg ? 124 : 104;
-    fb_fill_rect(0, y, FB_WIDTH, h, RGB_CARD);
-    fb_fill_rect(0, y + h - 1, FB_WIDTH, 1, RGB_DIVIDER);
-    fb_draw_text_aa(8, y + 8, tr(STR_LINK_TITLE), RGB_WHITE, &g_font_title);
-    int ry = y + 34;
+    int y = UI_CONTENT_Y + 3, h = msg ? 173 : 136;
+    ui_scrim();
+    ui_key(6, y, FB_WIDTH - 12, h, false, false);
+    ui_label(16, y+5, FB_WIDTH-32, 33, tr(STR_LINK_TITLE), &g_font_title, RGB_WHITE, false);
+    int ry = y + 40;
     if (msg) {
-        fb_draw_text_aa(8, ry, msg, RGB_RED, &g_font_main);
-        ry += 20;
+        ui_label(16, ry, FB_WIDTH-32, 36, msg, &g_font_main, RGB_RED, false);
+        ry += 37;
     }
 
     char pct_up[8], pct_rep[8], age[16];
@@ -207,9 +209,10 @@ void render_link_panel(void) {
 
     const char *labels[3] = { tr(STR_LINK_UP), tr(STR_LINK_REPLIES), tr(STR_LINK_LAST_FRAME) };
     const char *values[3] = { pct_up, pct_rep, age };
-    for (int i = 0; i < 3; i++, ry += 20) {
-        fb_draw_text_aa(8, ry, labels[i], RGB_TEXT_MUTED, &g_font_main);
-        fb_draw_text_aa(FB_WIDTH - 8 - fb_text_width_aa(values[i], &g_font_main), ry, values[i], RGB_WHITE, &g_font_main);
+    for (int i = 0; i < 3; i++, ry += 29) {
+        int vw = fb_text_width_aa(values[i], &g_font_main);
+        ui_label(16, ry, FB_WIDTH - 40 - vw, 29, labels[i], &g_font_main, RGB_TEXT_MUTED, false);
+        fb_draw_text_aa(FB_WIDTH - 16 - vw, ry + (29 - g_font_main.height) / 2, values[i], RGB_WHITE, &g_font_main);
     }
 }
 
