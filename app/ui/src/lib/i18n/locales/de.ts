@@ -518,6 +518,7 @@ const de: Catalog = {
     title: 'In diesem Netzwerk',
     start: 'Netzwerk durchsuchen',
     again: 'Erneut suchen',
+    searching: 'Netzwerk wird durchsucht…',
     progress_label: 'Fortschritt der Suche',
     progress: {
       one: '{checked} von {total} Adressen geprüft · {count} Hub gefunden',

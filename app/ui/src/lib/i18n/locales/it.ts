@@ -515,6 +515,7 @@ const it: Catalog = {
     title: 'Su questa rete',
     start: 'Cerca nella rete',
     again: 'Cerca di nuovo',
+    searching: 'Ricerca nella rete…',
     progress_label: 'Avanzamento della ricerca',
     progress: {
       one: '{checked} indirizzi su {total} controllati · {count} Hub trovato',

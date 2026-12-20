@@ -1,11 +1,13 @@
 /**
  * The network scan of docs/UI_INVENTORY.md 17.02: every address of the local /24 subnets is
- * asked for `/health` on port 8089, a few at a time, with progress and cancel. A Hub found is
- * only listed: nothing is saved until the user adds it.
+ * asked for `/health` on port 8089, a few at a time, with progress and cancel. A wrapped app that
+ * finds the Hubs itself (`NativeShell.findHubs`) lists those instead. A Hub found is only listed:
+ * nothing is saved until the user adds it.
  */
 import { hubClient } from './app-hub';
 import { HUB_PORT } from './hubUrl';
 import type { HubHttpClient } from './http';
+import { nativeShell } from './platform';
 import { getHubStatus } from './system';
 import type { HealthResponse } from './types';
 
@@ -59,13 +61,17 @@ export interface HubScanOptions {
   concurrency?: number;
   /** How long one address may take; an address with nothing on it often never answers. */
   timeoutMs?: number;
+  /** Finds the Hubs instead of the subnet scan; the wrapped app's `findHubs` by default. */
+  find?: ((signal: AbortSignal) => Promise<FoundHub[]>) | null;
 }
 
 export class HubScan {
   running = $state(false);
-  /** Addresses asked so far, of {@link total}. */
+  /** Addresses asked so far, of {@link total}; both stay 0 while the wrapped app finds the Hubs. */
   checked = $state(0);
   total = $state(0);
+  /** A search was started, and is under way or over. */
+  started = $state(false);
   found = $state<readonly FoundHub[]>([]);
   /** The last scan was stopped before it asked every address. */
   cancelled = $state(false);
@@ -73,11 +79,14 @@ export class HubScan {
   private readonly clientFor: (url: string) => ScanClient;
   private readonly concurrency: number;
   private readonly timeoutMs: number;
+  private readonly find: ((signal: AbortSignal) => Promise<FoundHub[]>) | null;
 
   constructor(options: HubScanOptions = {}) {
     this.clientFor = options.clientFor ?? hubClient;
     this.concurrency = options.concurrency ?? 32;
     this.timeoutMs = options.timeoutMs ?? 1500;
+    const shell = nativeShell();
+    this.find = options.find === undefined ? (shell?.findHubs?.bind(shell) ?? null) : options.find;
   }
 
   /** Scans the subnets of `hosts` ({@link scanSubnets}); resolves when done or cancelled. */
@@ -85,6 +94,11 @@ export class HubScan {
     if (this.running) return;
     const controller = new AbortController();
     this.controller = controller;
+    this.started = true;
+    if (this.find) {
+      await this.findNatively(this.find, controller);
+      return;
+    }
     const addresses = scanSubnets(hosts).flatMap((subnet) =>
       Array.from({ length: 254 }, (_, index) => `${subnet}.${index + 1}`),
     );
@@ -109,6 +123,22 @@ export class HubScan {
       this.controller = null;
       this.running = false;
     }
+  }
+
+  private async findNatively(
+    find: (signal: AbortSignal) => Promise<FoundHub[]>,
+    controller: AbortController,
+  ): Promise<void> {
+    this.running = true;
+    this.found = [];
+    this.cancelled = false;
+    this.checked = 0;
+    this.total = 0;
+    const found = await find(controller.signal).catch(() => []);
+    if (this.controller !== controller) return;
+    this.found = found;
+    this.controller = null;
+    this.running = false;
   }
 
   /** Stops at once: the requests under way are aborted, the Hubs found so far stay listed. */

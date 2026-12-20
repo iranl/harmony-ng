@@ -512,6 +512,7 @@ const nb: Catalog = {
     title: 'På dette nettverket',
     start: 'Søk i nettverket',
     again: 'Søk igjen',
+    searching: 'Søker i nettverket…',
     progress_label: 'Søkefremdrift',
     progress: {
       one: '{checked} av {total} adresser sjekket · {count} hub funnet',

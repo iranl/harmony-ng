@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { nativeShell, servedByHub } from './platform';
+import { canSearchHubs, nativeShell, servedByHub } from './platform';
 
 describe('servedByHub', () => {
   afterEach(() => {
@@ -21,5 +21,17 @@ describe('nativeShell', () => {
     const shell = { allowHub: async () => {} };
     vi.stubGlobal('__HARMONY_NG_SHELL__', shell);
     expect(nativeShell()).toBe(shell);
+  });
+});
+
+describe('canSearchHubs', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is false only in a wrapped app that reaches the chosen Hubs and does not find them', () => {
+    expect(canSearchHubs()).toBe(true);
+    vi.stubGlobal('__HARMONY_NG_SHELL__', { allowHub: async () => {} });
+    expect(canSearchHubs()).toBe(false);
+    vi.stubGlobal('__HARMONY_NG_SHELL__', { allowHub: async () => {}, findHubs: async () => [] });
+    expect(canSearchHubs()).toBe(true);
   });
 });
