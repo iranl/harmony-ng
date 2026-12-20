@@ -1020,6 +1020,12 @@ static bool s_pair_menu_down = false;
 static uint64_t s_pair_combo_down_ms = 0;
 static bool s_pair_combo_fired = false;
 
+/* The "Remote not paired" screen names the combo, so there it always works: is_remote_paired() can
+ * still say yes (a radio event that looks like a link). Elsewhere only an unpaired remote pairs. */
+static bool pair_combo_allowed(void) {
+    return g_pairing_state != 1 && (g_current_view == VIEW_NOT_PAIRED || !is_remote_paired());
+}
+
 void pair_combo_key_event(int code, int value) {
     if (code == 174) {
         s_pair_exit_down = (value != 0);
@@ -1037,7 +1043,7 @@ void pair_combo_key_event(int code, int value) {
         return;
     }
 
-    if (value == 1 && !s_pair_combo_fired && !is_remote_paired() && g_pairing_state != 1) {
+    if (value == 1 && !s_pair_combo_fired && pair_combo_allowed()) {
         s_pair_combo_down_ms = get_monotonic_ms();
     }
 }
@@ -1048,7 +1054,7 @@ bool pair_combo_active(void) {
 
 bool pair_combo_check(uint64_t now_ms) {
     if (s_pair_combo_down_ms == 0 || s_pair_combo_fired) return false;
-    if (is_remote_paired() || g_pairing_state == 1) {
+    if (!pair_combo_allowed()) {
         s_pair_combo_down_ms = 0;
         return false;
     }

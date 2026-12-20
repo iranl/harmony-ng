@@ -62,7 +62,8 @@ class ReleaseBundles(unittest.TestCase):
         for name in ("LICENSE", "README.md", "build", "docs", "drivers", "payload", "remote", "scripts", "tools"):
             (work / name).symlink_to(REPO_DIR / name)
         for name in ("hub-binaries/hub_daemon", "hub-binaries/hub_daemon.gz", "remote-binaries/remote_ui",
-                     "remote-binaries/remote_ui.gz", "stock-tools/dropbearmulti_mips"):
+                     "remote-binaries/remote_ui.gz", "stock-tools/dropbearmulti_mips",
+                     "kernel6-remote-images/harmony-remote.uImage"):
             path = work / "artifacts" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"fake")
@@ -117,8 +118,8 @@ class ReleaseBundles(unittest.TestCase):
             self.assertIn("docs/API.md", page.findall(readme))
             images = image.findall(readme)
             self.assertIn("docs/images/webapp_device.png", images)
-            # srcset of the <picture> with the icon for a dark page
-            self.assertIn("docs/images/icon_dark.png", images)
+            # srcset of the <picture> with the logo for a dark page
+            self.assertIn("docs/images/logo_dark.png", images)
             for doc in [top / "README.md", *(top / "docs").glob("*.md")]:
                 text = doc.read_text(encoding="utf-8")
                 for path in page.findall(text) + image.findall(text):

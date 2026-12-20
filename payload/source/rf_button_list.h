@@ -10,7 +10,9 @@
 extern "C" {
 #endif
 
-/* start/stop keys a push carries (the remote keeps MAX_ACT_TRIGGERS = 16 of them) */
+/* start/stop and Help keys a push carries; Sleep Timer keys come after them, at most
+ * RF_SLEEP_TRIGGERS_MAX (rf_proto.h). The remote keeps MAX_ACT_TRIGGERS = 1 + 15 + 24 of them (its own
+ * PwrOff first); one older than that keeps 16, so the Sleep Timer keys are the ones it drops. */
 #define RF_BUTTON_TRIGGERS_MAX 15
 
 /* One RF_MSG_BUTTON_LIST_CHUNK entry of the config push */
@@ -50,7 +52,7 @@ typedef struct {
  * binding the name otherwise. On a touch remote this is moot for PwrOff, which it always plays as a
  * stop itself (remote_config.c init_act_triggers(), remote_input.c remote_key_down()), so a
  * layer's PwrOff binding is never reached from it. The list starts with these keys (at
- * most RF_BUTTON_TRIGGERS_MAX, the remote keeps 16) and a PwrOff stop key when no activity maps
+ * most RF_BUTTON_TRIGGERS_MAX) and a PwrOff stop key when no activity maps
  * PwrOff, then the on-screen buttons of every activity; at most max entries. A limit therefore only
  * ever cuts on-screen buttons, also on a remote with an older firmware that keeps 48 entries.
  * help_keys (the remote reports RF_CAP_HELP_KEY) adds the hard keys mapped to Help, with the
@@ -61,7 +63,7 @@ typedef struct {
  * "sleep_timer"} without minutes, a hard key or an on-screen button, with the action type
  * RF_ATYPE_SLEEP_MENU: the remote opens its Sleep Timer screen. Without it such a hard key stays
  * on the Hub and such an on-screen button is a plain one (the Hub does nothing for it). Such hard
- * keys come after the start/stop and Help keys and only take the room those leave, so they can
+ * keys come after the start/stop and Help keys, at most RF_SLEEP_TRIGGERS_MAX of them, so they can
  * never push one out.
  */
 int rf_build_button_list(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu);

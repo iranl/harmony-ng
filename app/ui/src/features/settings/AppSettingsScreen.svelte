@@ -1,5 +1,6 @@
 <script lang="ts">
   import SelectField from '../../lib/components/SelectField.svelte';
+  import { homeLayout } from '../../lib/design/home-layout.svelte';
   import { initRemoteLayout, isRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import AboutSection from './app/AboutSection.svelte';
@@ -13,6 +14,15 @@
 <div class="app-settings">
   <ThemeField />
   <LanguageField />
+  <SelectField
+    label={t('nav.phone_home')}
+    value={homeLayout.classic ? 'classic' : 'standard'}
+    options={[
+      { value: 'standard', label: t('nav.standard') },
+      { value: 'classic', label: t('nav.classic') },
+    ]}
+    onchange={homeLayout.select}
+  />
   <SelectField
     label={t('remote.control_layout')}
     value={layout.preference}

@@ -21,6 +21,8 @@
 #define RF_MSG_DEVICE_LIST_CHUNK   0x0C  /* One device entry (ACK'd) */
 #define RF_MSG_BUTTON_LIST_CHUNK   0x0D  /* One button entry (ACK'd) */
 #define RF_BUTTON_LIST_MAX         255   /* button entries per push: the entry index is one byte */
+#define RF_MAX_ACTIVITIES          24    /* max activities synced to RF remotes (matches Hub MAX_ACTIVITIES) */
+#define RF_SLEEP_TRIGGERS_MAX      RF_MAX_ACTIVITIES /* Sleep Timer hard-key entries a push carries after the start/stop and Help keys: a key of the fallback layout takes one per activity */
 #define RF_MAX_DEVICES             32    /* max devices synced to RF remotes (RF_CAP_ACT_UI_OPTS) */
 #define RF_LEGACY_MAX_DEVICES      16    /* to a remote without RF_CAP_ACT_UI_OPTS */
 #define RF_CONFIRM_KEYS_MAX        64    /* RF_MSG_CONFIRM_KEY entries a remote keeps (MAX_CONFIRM_KEYS): the Hub sends no more */
@@ -426,6 +428,13 @@ static inline int rf_has_word(const char *s, const char *word) {
     return 0;
 }
 
+/* True if a lower-case name or icon file names the Nintendo Switch: "nintendo" anywhere, or
+   "switch" as the first word ("Switch 2", "Switch OLED", "switch.png", "switch_small.png"). After
+   another word ("HDMI Switch", "Light Switch") it is a switch, not the console. */
+static inline int rf_names_switch_console(const char *low) {
+    return strstr(low, "nintendo") || (strncmp(low, "switch", 6) == 0 && !isalpha((unsigned char)low[6]));
+}
+
 /* Icon type for a keyword, activity name or Logitech activity type; 0 when nothing matches. */
 static inline uint8_t rf_activity_icon_match(const char *s) {
     char low[64] = {0};
@@ -452,7 +461,7 @@ static inline uint8_t rf_activity_icon_match(const char *s) {
     if (strstr(low, "dvd") || strstr(low, "blu") || rf_has_word(low, "disc")) return 19;
     if (strstr(low, "game") || strstr(low, "console")) return 4;
     if (rf_has_word(low, "ps") || strstr(low, "playstation")) return 5;
-    if (strstr(low, "switch") || strstr(low, "nintendo")) return 7;
+    if (rf_names_switch_console(low)) return 7;
     if (rf_has_word(low, "pc") || strstr(low, "computer") || strstr(low, "laptop")) return 12;
     if (strstr(low, "sonos")) return 14;
     if (strstr(low, "receiver") || rf_has_word(low, "avr") || rf_has_word(low, "amp") ||
@@ -465,9 +474,8 @@ static inline uint8_t rf_activity_icon_match(const char *s) {
     return 0;
 }
 
-/* Icon type for an activity. Accepts keywords and the stock Logitech image names that
-   older web UIs stored; falls back to the activity name, then its type, then TV. */
-static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, const char *type) {
+/* Match only an icon string itself (stock Logitech GUID or keyword); 0 when it names neither. */
+static inline uint8_t rf_activity_icon_from_icon(const char *icon) {
     static const struct { const char *guid; uint8_t type; } stock[] = {
         { "3bf99e7b-9904-4afa-8d3d-7337cd8e9bfd", 1 },
         { "bab09c4a-e61d-4284-b1f3-84135f562217", 2 },
@@ -479,18 +487,22 @@ static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, 
         { "5f5e0c9d-1d5a-4f6f-9dd4-243afccd8285", 11 },
         { "468668ab-2587-4662-9e89-cf66bd70f314", 12 },
     };
-    if (icon && icon[0]) {
-        const char *base = strrchr(icon, '/');
-        base = base ? base + 1 : icon;
-        char low[40] = {0};
-        for (int k = 0; base[k] && k < 36; k++) low[k] = (char)tolower((unsigned char)base[k]);
-        for (size_t i = 0; i < sizeof(stock) / sizeof(stock[0]); i++) {
-            if (strcmp(low, stock[i].guid) == 0) return stock[i].type;
-        }
-        uint8_t t = rf_activity_icon_match(base);
-        if (t) return t;
+    if (!icon || !icon[0]) return 0;
+    const char *base = strrchr(icon, '/');
+    base = base ? base + 1 : icon;
+    char low[40] = {0};
+    for (int k = 0; base[k] && k < 36; k++) low[k] = (char)tolower((unsigned char)base[k]);
+    for (size_t i = 0; i < sizeof(stock) / sizeof(stock[0]); i++) {
+        if (strcmp(low, stock[i].guid) == 0) return stock[i].type;
     }
-    uint8_t t = rf_activity_icon_match(name);
+    return rf_activity_icon_match(base);
+}
+
+/* Icon type for an activity. Accepts keywords and the stock Logitech image names that
+   older web UIs stored; falls back to the activity name, then its type, then TV. */
+static inline uint8_t rf_activity_icon_type(const char *icon, const char *name, const char *type) {
+    uint8_t t = rf_activity_icon_from_icon(icon);
+    if (!t) t = rf_activity_icon_match(name);
     if (!t) t = rf_activity_icon_match(type);
     return t ? t : 1;
 }

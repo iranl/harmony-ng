@@ -29,12 +29,32 @@ if (rev) {
 }
 const inputs = () => [
   hash(src, Object.values(mounts)),
-  hash(here, ['build.sh', 'compat', 'host.c', 'fixture.json']),
+  hash(here, ['build.sh', 'compat', 'host.c', 'fixture.json', 'fixture-theatre.json']),
 ]
 const before = inputs()
+const themeHash = hash(src, ['remote/themes', 'build/vendor/theme-sources'])
+const buildsDir = join(here, 'builds')
+let themeCache = null
+if (fs.existsSync(buildsDir)) {
+  for (const name of fs.readdirSync(buildsDir)) {
+    const candidate = join(buildsDir, name)
+    const manifestPath = join(candidate, 'manifest.json')
+    const cachedThemes = join(candidate, 'data', 'themes')
+    if (!fs.existsSync(manifestPath) || !fs.existsSync(cachedThemes)) continue
+    try {
+      const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+      if (m.themes_source === themeHash) {
+        themeCache = cachedThemes
+        break
+      }
+    } catch {}
+  }
+}
 const image = 'emscripten/emsdk:6.0.13'
 // On Linux the build output belongs to the caller, not to root.
 const user = process.getuid ? ['--user', process.getuid() + ':' + process.getgid(), '-e', 'HOME=/tmp'] : []
+const cacheArgs = themeCache ? ['-v', themeCache + ':/theme-cache:ro', '-e', 'USE_THEME_CACHE=1'] : []
+if (themeCache) console.log('Reusing cached themes from', themeCache)
 execFileSync(
   'docker',
   [
@@ -43,6 +63,7 @@ execFileSync(
     '--pull=never',
     '--network=none',
     ...user,
+    ...cacheArgs,
     ...Object.entries(mounts).flatMap(([name, path]) => ['-v', join(src, path) + ':/src/' + name + ':ro']),
     '-v',
     here + ':/sim:ro',
@@ -63,6 +84,7 @@ const meta = {
   rf_reports: true,
   source: before[0],
   adapter: before[1],
+  themes_source: themeHash,
   assets: hash(dir, ['data']),
   firmware: hash(dir, ['firmware.js']),
   compiler: fs.readFileSync(join(dir, 'compiler.txt'), 'utf8').split('\n')[0],

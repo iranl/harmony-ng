@@ -4,7 +4,6 @@
   import Progress from '@ui/lib/components/Progress.svelte';
   import ScreenTitle from '@ui/lib/components/ScreenTitle.svelte';
   import { t } from '@ui/lib/i18n/index.svelte';
-  import { STEP_IDS } from '../lib/backend';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
   import { actionErrorText, messageText, stepLabel } from '../lib/messages';
@@ -21,18 +20,20 @@
   /** The step under way, else the last one that moved. */
   const current = $derived(running ?? install.steps.findLast((step) => step.state !== 'waiting'));
   const stoppingKey = $derived(
-    install.stopping === 'quit'
-      ? install.stoppingAtOnce
-        ? 'run.stopping_quit_kill'
-        : 'run.stopping_quit'
-      : install.stoppingAtOnce
-        ? 'run.stopping_kill'
-        : 'run.stopping',
+    install.uncut
+      ? 'run.stopping_uncut'
+      : install.stopping === 'quit'
+        ? install.stoppingAtOnce
+          ? 'run.stopping_quit_kill'
+          : 'run.stopping_quit'
+        : install.stoppingAtOnce
+          ? 'run.stopping_kill'
+          : 'run.stopping',
   );
   /** What a screen reader hears when a step moves. */
   const announcement = $derived(
     current
-      ? `${stepLabel(current.id)}: ${(current.text && messageText(current.text)) || ti(`status.${current.state}` as const)}`
+      ? `${stepLabel(current.id, install.device)}: ${(current.text && messageText(current.text)) || ti(`status.${current.state}` as const)}`
       : '',
   );
 </script>
@@ -41,17 +42,25 @@
 <Progress
   variant="stepped"
   value={install.finishedSteps}
-  max={STEP_IDS.length}
+  max={install.steps.length}
   label={ti('steps.label')}
 />
 {#if install.stopping}
   <!-- A stop can take a minute or more: say why the window has not moved on yet. -->
   <Banner message={ti(stoppingKey)} />
+{:else if install.uncut}
+  <Banner
+    tone="warning"
+    message={ti(install.device === 'remote' ? 'run.uncut_remote' : 'run.uncut')}
+  />
 {:else if install.writingHub}
-  <Banner tone="warning" message={ti('run.writing')} />
+  <Banner
+    tone="warning"
+    message={ti(install.device === 'remote' ? 'run.writing_remote' : 'run.writing')}
+  />
 {/if}
 
-<StepList steps={install.steps} />
+<StepList steps={install.steps} device={install.device} />
 
 <div class="actions">
   <Button
@@ -69,7 +78,7 @@
 {#if install.prompt}
   <PromptSheet
     prompt={install.prompt}
-    title={running ? stepLabel(running.id) : ti('run.title')}
+    title={running ? stepLabel(running.id, install.device) : ti('run.title')}
     error={install.promptError ? actionErrorText(install.promptError) : null}
     onreply={(reply) => void install.reply(reply)}
   />

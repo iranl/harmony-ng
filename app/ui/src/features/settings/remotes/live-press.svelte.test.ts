@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ButtonEvent } from '../../../lib/services/types';
-import { LivePress, physicalKey, PRESS_TIMEOUT_MS, RELEASE_HOLD_MS } from './live-press.svelte';
+import {
+  BT_REMOTE,
+  LivePress,
+  physicalKey,
+  PRESS_TIMEOUT_MS,
+  RELEASE_HOLD_MS,
+} from './live-press.svelte';
 
 let seq = 0;
 function rf(
@@ -40,6 +46,24 @@ describe('physicalKey', () => {
     const noSlot = { ...rf('VolumeUp', 'press'), slot: undefined };
     expect(physicalKey(noSlot, undefined, ids)).toBeNull();
     expect(physicalKey(null, 1, ids)).toBeNull();
+  });
+});
+
+describe('physicalKey for the Bluetooth remote', () => {
+  // hub_btstack posts its keys with source bt_remote and no slot (docs/API.md 5.3).
+  const bt = (button: string, action: ButtonEvent['action'], source = BT_REMOTE): ButtonEvent => ({
+    ...rf(button, action, 1, source),
+    slot: undefined,
+  });
+
+  it('names its key, whatever the case', () => {
+    expect(physicalKey(bt('PROFILE', 'press'), BT_REMOTE, ['profile', 'faves'])).toBe('profile');
+  });
+
+  it("ignores an RF slot's keys and the commands clients send", () => {
+    expect(physicalKey(rf('profile', 'press'), BT_REMOTE, ['profile'])).toBeNull();
+    expect(physicalKey(bt('profile', 'press', 'api'), BT_REMOTE, ['profile'])).toBeNull();
+    expect(physicalKey(bt('VolumeUp', 'press'), 1, ids)).toBeNull();
   });
 });
 

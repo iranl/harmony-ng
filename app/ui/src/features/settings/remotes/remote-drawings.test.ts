@@ -4,6 +4,7 @@ import type { RfSlot } from '../../../lib/services/types';
 import {
   COMPANION,
   GESTURE_PAD,
+  type Glyph,
   KEYBOARD,
   keyName,
   NUMBER_PAD,
@@ -12,6 +13,7 @@ import {
   SMART_CONTROL,
   SMART_KEYBOARD,
   TOUCH_REMOTE,
+  type KeyShape,
 } from './remote-drawings';
 
 // Shows which message a text comes from, for the test that every key has one.
@@ -81,6 +83,25 @@ describe('remote-drawings', () => {
     expect(ids(COMPANION.keys)).toEqual(expect.arrayContaining(['Ha1', 'RockerUp', 'Number0']));
     expect(ids(SMART_CONTROL.keys)).not.toContain('Ha1');
     expect(ids(SMART_CONTROL.keys)).toEqual(expect.arrayContaining(['Play', 'Number0']));
+  });
+
+  it('draws the home keys where the remote sends them: Ha1, Ha2 the lights, Ha3, Ha4 the plugs', () => {
+    // The Companion sends Light 2 as Ha2 (0x0FF3) and Plug 1 as Ha3 (0x0FF4), as the touch
+    // remotes send KEY_PROG2 and KEY_PROG3 (remote_input.c, docs/REMOTE.md).
+    const top = (key: KeyShape) => key.rect?.[1] ?? 0;
+    for (const drawing of [TOUCH_REMOTE, COMPANION]) {
+      const column = (glyph: Glyph) =>
+        ids(drawing.keys.filter((key) => key.glyph === glyph).sort((a, b) => top(a) - top(b)));
+      expect(column('bulb')).toEqual(['Ha1', 'Ha2']);
+      expect(column('plug')).toEqual(['Ha3', 'Ha4']);
+    }
+    messages.shown = true;
+    expect(['Ha1', 'Ha2', 'Ha3', 'Ha4'].map(keyName)).toEqual([
+      '<remote_keys.light_1>',
+      '<remote_keys.light_2>',
+      '<remote_keys.plug_1>',
+      '<remote_keys.plug_2>',
+    ]);
   });
 
   it("draws the Smart Keyboard's keys once each, under names hub_rf gives them", () => {

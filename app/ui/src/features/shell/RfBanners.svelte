@@ -24,6 +24,7 @@
     canPush: boolean;
     /** The current screen has unsaved changes for the remotes: a push now would leave them out. */
     unsaved?: boolean;
+    hidePending?: boolean;
     http?: RfHttp;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
@@ -31,6 +32,7 @@
   let {
     hub,
     canPush,
+    hidePending = false,
     unsaved = false,
     http = appHubHttp,
     snackbar = appSnackbar(),
@@ -78,7 +80,7 @@
 {/if}
 
 <!-- The Hub refuses a push during an update: the update banner says why there is none. -->
-{#if pending !== null && !updating}
+{#if pending !== null && !updating && !hidePending}
   <div class="pending">
     <Banner
       tone="warning"

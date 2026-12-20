@@ -1,6 +1,8 @@
+import magicWand from '@phosphor-icons/core/assets/regular/magic-wand.svg?raw';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { phosphorPaths } from '../../../lib/icons/phosphor';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
@@ -415,6 +417,18 @@ describe('DeviceSettingsScreen', () => {
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Convert to combined device' })).toBeNull();
     expect(screen.queryByRole('spinbutton', { name: 'Between repeats (ms)' })).toBeNull();
+  });
+
+  it('draws a Home Assistant device without an icon from its group', async () => {
+    setup('2005', undefined, (device) => ({
+      ...device,
+      icon: undefined,
+      name: 'Scenes Living room',
+      group: 'scene',
+    }));
+
+    const row = await screen.findByRole('button', { name: /^Icon/ });
+    expect(row.querySelector('svg path')?.getAttribute('d')).toBe(phosphorPaths(magicWand)[0]);
   });
 
   describe('inputs', () => {

@@ -18,13 +18,13 @@ const save = (name, data) => {
 const json = (data) => JSON.stringify(data, null, 2)
 assert.equal(
   sha(JSON.stringify(tools)),
-  'ae308f6ac79ccee6d877cbc4aaa7bcc6b5f7b82c29a120c65eb9242f577dd8be',
+  'c83fee4aa03ce1dd76f3c198f19b71cf07f21b15a55bbeddc1d92d3daa6d2ffa',
   'Review schema changes before updating v1',
 )
 save('tools.json', json(tools))
 const tap = (x, y) => ({ type: 'tap', x, y }),
   key = (key) => ({ type: 'key', key })
-const swipe = { type: 'swipe', x: 208, y: 150, to_x: 31, to_y: 150, duration_ms: 128 }
+const swipe = { type: 'swipe', x: 190, y: 150, to_x: 80, to_y: 150, duration_ms: 128 }
 const config = {
   build_id,
   model: 'Elite',
@@ -52,6 +52,7 @@ const { call, request, send, end } = await client()
 async function trace(model, pages) {
   const start = await call('start', { ...config, model, options: { ...config.options, pages } })
   const { session_id } = start
+  const animated = pages || start.build.flags.includes('-DSIM_TRACK_SWIPE')
   const grouped = start.build.flags.some((arg) => arg.endsWith('/remote_layouts.c'))
   const checkpoints = [],
     steps = []
@@ -81,7 +82,8 @@ async function trace(model, pages) {
   s = await input(tap(120, 64))
   assert.equal(s.emitted.filter((e) => e.kind === 'start').length, 1)
   await snap('switch')
-  s = await advance(900)
+  s = await op('advance', { until: 'idle', budget_ms: 2000 })
+  assert.equal(s.transition, 0)
   assert.equal(s.activity, '1')
   assert.equal(s.view, 'commands')
   assert.equal(s.equipment['101'].input, 'Media Player')
@@ -89,15 +91,15 @@ async function trace(model, pages) {
   const commands = await snap('commands')
   s = await input(swipe)
   assert.equal(s.view, 'numpad')
-  assert.equal(s.transition, +pages)
+  assert.equal(s.transition, +animated)
   assert.equal(s.accepted.length, 10)
   const first = await snap('swipe')
   for (let i = 0; i < 3; i++) await op('advance', { frames: 1 })
   const middle = await snap('mid')
-  assert.equal(middle !== first, pages)
+  assert.equal(middle !== first, animated)
   s = await input(key('Back'))
   assert.equal(s.view, 'commands')
-  assert.equal(s.transition, +pages)
+  assert.equal(s.transition, +animated)
   await snap('interrupted')
   await advance(300)
   assert.equal(await snap('returned'), commands)
@@ -111,15 +113,24 @@ async function trace(model, pages) {
   s = await advance(300)
   assert.equal(s.device, 0)
   await snap('denon')
-  // The flat browser shows PowerOn where the grouped layout has a heading.
-  assert.equal((await input(tap(120, grouped ? 82 : 54))).emitted.length, 0)
+  // On a flat list the device heading doubles as Back. A grouped
+  // browser instead has a non-interactive group label below the heading.
+  const flatBack = !grouped && start.build.flags.includes('-DSIM_PAGE_DRAG')
+  s = await input(tap(120, grouped ? 82 : 54))
+  assert.equal(s.emitted.length, 0)
+  if (flatBack) {
+    assert.equal(s.device, -1)
+    await advance(300)
+    await input(tap(120, 61))
+    assert.equal((await advance(300)).device, 0)
+  }
   s = await input({ type: 'swipe', x: 120, y: 240, to_x: 120, to_y: 68, duration_ms: 600 })
   assert.equal(s.emitted.length, 0)
   s = await advance(1500)
   assert(s.scroll_px > 0)
   await snap('scrolled')
   // Use the scrolled row's native fixture coordinate.
-  s = await input(tap(120, (grouped ? 462 : 429) - s.scroll_px))
+  s = await input(tap(120, (grouped ? 462 : flatBack ? 489 : 429) - s.scroll_px))
   assert.deepEqual(
     s.emitted.map((e) => [e.kind, e.id, e.index, e.label]),
     [['device', '101', 8, 'Input Media Player']],
@@ -272,7 +283,7 @@ try {
     assert.equal(s.view, 'menu')
   }
   await op('input', { events: [tap(120, 64), tap(120, 64)] }) // Help and Settings need an activity
-  await op('advance', { ms: 900 })
+  await op('advance', { until: 'idle', budget_ms: 2000 })
   await menu()
   const opened = (await op('capture')).raw_sha256
   k = await press('Down')
@@ -369,18 +380,53 @@ assert(h.f.matchesPop(mid, commands))
 assert(!h.f.matchesPop(commands, commands))
 console.log('PASS interruption starts from presented pixels')
 
-// A 21-case covering array. Each pair of language, theme, font and layout occurs.
+// A gear shortcut has a caller, whereas a horizontal swipe follows the page order.
+if (s.build.flags.includes('-DSIM_THEME_PICKER')) {
+  for (const model of ['Ultimate', 'Elite']) {
+    const { session_id } = await runtime.run('routes', 'start', {
+      ...config,
+      model,
+      fixture: 'theatre',
+      options: { layout: 'list', theme: 'dark', font: 'large', confirm: false, physical_nav: model === 'Elite' },
+    })
+    try {
+      const step = async (events, local = true) => {
+        const result = await runtime.run('routes', 'input', { session_id, events })
+        if (local) assert.deepEqual(result.emitted, [])
+        return runtime.run('routes', 'advance', { session_id, until: 'idle', budget_ms: 2500 })
+      }
+      assert.equal((await step(tap(120, 172), false)).activity, '4')
+      assert.equal((await step(swipe)).view, 'numpad')
+      for (const event of [tap(14, 15), tap(70, 105), tap(120, 100), tap(120, 294), tap(120, 89)])
+        await step(event)
+      assert.equal((await step(tap(179, 99))).theme, 'light')
+      for (const page of [2, 0]) assert.equal((await step(key('BackRF'))).settings_page, page)
+      const exit = model === 'Elite' ? { ...swipe, x: 40, to_x: 200 } : key('BackRF')
+      assert.equal((await step(exit)).view, 'numpad')
+      assert.equal((await step(key('Back'))).view, 'commands')
+      await step(key(model === 'Elite' ? 'Devices' : 'Home'))
+      assert.equal((await step(swipe)).view, 'settings')
+      assert.equal((await step(key('BackRF'))).view, 'devices')
+    } finally {
+      await runtime.run('routes', 'close', { session_id })
+    }
+  }
+  console.log('PASS Settings caller after theme change and sequential Devices return on both shells')
+}
+
+// Cover every pair of language, installed theme, font and layout.
 const matrix = []
 for (const [l, language] of ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'].entries()) {
-  for (let t = 0; t < 3; t++) {
+  for (const [t, theme] of s.build.themes.entries()) {
     const options = {
       language,
-      theme: ['dark', 'light', 'colourful'][t],
+      theme,
       font: ['normal', 'large', 'xlarge'][(l + t) % 3],
       layout: ['list', 'grid', 'carousel'][(l + 2 * t) % 3],
     }
     const a = await runtime.run('matrix', 'start', { ...config, options })
     const session_id = a.session_id
+    if (a.theme !== undefined) assert.equal(a.theme, theme)
     const frame = await runtime.run('matrix', 'capture', { session_id })
     assert.equal(a.frame, 1)
     assert.equal(frame.raw_sha256, (await runtime.run('matrix', 'capture', { session_id })).raw_sha256)

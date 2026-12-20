@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 static time_t at(int hour, int minute) {
     struct tm t = {
         .tm_year = 126, .tm_mon = 11, .tm_mday = 13, .tm_hour = hour, .tm_min = minute, .tm_isdst = -1};
@@ -144,7 +145,33 @@ int main(void) {
     load_settings_conf();
     assert(!g_theme_auto && !strcmp(g_theme_day, "light") && g_night_start_hour == 22 &&
            g_night_end_hour == 7);
+    /* Shared palette assets and per-variant wallpaper preservation. */
+    assert(mkdir("/data/themes/orig", 0755) == 0);
+    assert(mkdir("/data/themes/orig/icons", 0755) == 0);
+    assert(mkdir("/data/themes/orig-own", 0755) == 0);
+    assert(mkdir("/data/themes/orig-inherit", 0755) == 0);
+    assert(mkdir("/data/themes/orig-bad", 0755) == 0);
+    f = fopen("/data/themes/orig/wallpaper.png", "wb"); assert(f); fputs("orig", f); fclose(f);
+    f = fopen("/data/themes/orig/icons/tv_small.png", "wb"); assert(f); fputs("tv", f); fclose(f);
+    f = fopen("/data/themes/orig-own/wallpaper.png", "wb"); assert(f); fputs("own", f); fclose(f);
+    f = fopen("/data/themes/orig-own/theme.json", "w"); assert(f);
+    fputs("{\"name\":\"Own\",\"assets\":\"orig\",\"wallpaper\":\"wallpaper.png\"}", f); fclose(f);
+    f = fopen("/data/themes/orig-inherit/theme.json", "w"); assert(f);
+    fputs("{\"name\":\"Inherit\",\"assets\":\"orig\",\"wallpaper\":\"wallpaper.png\"}", f); fclose(f);
+    f = fopen("/data/themes/orig-bad/theme.json", "w"); assert(f);
+    fputs("{\"name\":\"Bad\",\"assets\":\"../orig\"}", f); fclose(f);
+    char icon[160];
+    theme_load("orig-own");
+    assert(!strcmp(g_theme.dir, "/data/themes/orig"));
+    assert(theme_keyword_icon("tv", icon, sizeof(icon)) &&
+           !strcmp(icon, "/data/themes/orig/icons/tv_small.png"));
+    assert(!strcmp(g_theme.wallpaper, "/data/themes/orig-own/wallpaper.png"));
+    theme_load("orig-inherit");
+    assert(!strcmp(g_theme.dir, "/data/themes/orig"));
+    assert(!strcmp(g_theme.wallpaper, "/data/themes/orig/wallpaper.png"));
+    theme_load("orig-bad");
+    assert(!strcmp(g_theme.dir, "/data/themes/orig-bad"));
     free(g_fb_mem);
     puts("PASS: 829440 time-window cases, midnight/daytime/equal boundaries, sleep/wake, no automatic flash "
-         "writes, persistence, fallback, manual override, geometry and Back navigation");
+         "writes, persistence, fallback, manual override, geometry, Back navigation, palette assets/wallpaper");
 }

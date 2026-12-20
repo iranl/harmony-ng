@@ -43,7 +43,7 @@
   const options = $derived(
     (prompt.choices ?? []).map((choice) => ({
       value: choice.value,
-      label: scriptText(choice.label, choice.key),
+      label: scriptText(choice.label, choice.key, choice.params),
     })),
   );
 

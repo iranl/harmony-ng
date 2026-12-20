@@ -5,21 +5,33 @@ export const RELEASE_HOLD_MS = 320;
 /** A press whose release never came (the Hub sends none for a held key's repeats) goes dark. */
 export const PRESS_TIMEOUT_MS = 10_000;
 
+/** The Bluetooth remote, in place of an RF slot: its keys' events have this `source` and no slot. */
+export const BT_REMOTE = 'bt_remote';
+
+/** Whose keys: an RF slot's, or the Bluetooth remote's. */
+export type KeySource = number | typeof BT_REMOTE;
+
 /**
  * The key a Hub `button` event (docs/API.md 10.13) names, when it is a physical key of this RF
- * slot: the Hub also sends one for `POST /api/button-press` and for a command to an MQTT device
- * (`source` `api`), and those must not light the picture. The name is matched to one of the
- * picture's key ids without regard to case; a name no shown picture draws gives null, as a held
- * on-screen button sends its command's name here (one that is also a key's name lights that key:
- * the event does not tell them apart).
+ * slot or of the Bluetooth remote: the Hub also sends one for `POST /api/button-press` and for a
+ * command to an MQTT device (`source` `api`), and those must not light the picture. The name is
+ * matched to one of the picture's key ids without regard to case; a name no shown picture draws
+ * gives null, as a held on-screen button sends its command's name here (one that is also a key's
+ * name lights that key: the event does not tell them apart).
  */
 export function physicalKey(
   event: ButtonEvent | null | undefined,
-  slot: number | undefined,
+  slot: KeySource | undefined,
   ids: Iterable<string>,
 ): string | null {
   if (!event || event.type !== 'button' || slot === undefined) return null;
-  if (event.source !== 'remote_rf' || event.slot !== slot) return null;
+  if (
+    slot === BT_REMOTE
+      ? event.source !== BT_REMOTE
+      : event.source !== 'remote_rf' || event.slot !== slot
+  ) {
+    return null;
+  }
   if (typeof event.button !== 'string' || event.button === '') return null;
   const wanted = event.button.toLowerCase();
   for (const id of ids) if (id.toLowerCase() === wanted) return id;
@@ -27,8 +39,8 @@ export function physicalKey(
 }
 
 /**
- * The physical key of one RF slot that is down now, from the Hub's button events. `take` is given
- * each new event; it answers the key of a new press.
+ * The physical key of one RF slot, or of the Bluetooth remote, that is down now, from the Hub's
+ * button events. `take` is given each new event; it answers the key of a new press.
  */
 export class LivePress {
   /** The key lit in the picture. */
@@ -44,7 +56,7 @@ export class LivePress {
 
   take(
     event: ButtonEvent | null | undefined,
-    slot: number | undefined,
+    slot: KeySource | undefined,
     ids: Iterable<string>,
   ): string | null {
     if (!event || event === this.#seen) return null;

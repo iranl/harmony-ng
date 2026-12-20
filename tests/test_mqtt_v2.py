@@ -17,7 +17,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, WsClient  # noqa: E402
-from ir_rx_signal import ir_rx_bitstream, nec_timings  # noqa: E402
+from ir_rx_signal import append_rx, ir_rx_bitstream, nec_timings  # noqa: E402
 import bt_status_seed  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
 
@@ -377,8 +377,7 @@ def main():
             check(mh is not None and (retained_json(broker, BASE + "/hub") or {}).get("ir_capture") is True,
                   "hub object republished (retained) with ir_capture true", str(mh))
             nec = nec_timings(0x20DF10EF)
-            with open(rx, "ab") as f:
-                f.write(ir_rx_bitstream(nec, idle_before_bytes=1024, idle_after_us=200000))
+            append_rx(rx, ir_rx_bitstream(nec, idle_before_bytes=1024, idle_after_us=200000))
             mi = sub.wait_for(BASE + "/ir/received", 5)
             p = jload(mi[1]) if mi else {}
             t = p.get("timings", [])
