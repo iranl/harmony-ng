@@ -638,7 +638,7 @@ static void *config_push_once(void *arg) {
             }
             free(entries);
 
-            /* 4b. Per-activity UI flags (numpadDisabled, favoritesEnabled, favoritesIconOnly) &
+            /* 4b. Per-activity UI flags (numpadDisabled, numpadFirst, favoritesEnabled, favoritesIconOnly) &
              * per-key confirm rules */
             if (act_ui_opts || btn_layout) {
                 pthread_mutex_lock(&g_map_lock);
@@ -656,9 +656,12 @@ static void *config_push_once(void *arg) {
                         if (!aobj || !cJSON_IsObject(aobj)) continue;
                         uint8_t aflags = 0;
                         cJSON *jnd = cJSON_GetObjectItemCaseSensitive(aobj, "numpadDisabled");
+                        cJSON *jnf = cJSON_GetObjectItemCaseSensitive(aobj, "numpadFirst");
                         cJSON *jfe = cJSON_GetObjectItemCaseSensitive(aobj, "favoritesEnabled");
                         cJSON *jfi = cJSON_GetObjectItemCaseSensitive(aobj, "favoritesIconOnly");
                         if (jnd && cJSON_IsTrue(jnd)) aflags |= RF_ACT_FLAG_NUMPAD_DISABLED;
+                        /* a remote without the bit ignores it and opens the commands, as before */
+                        if (jnf && cJSON_IsTrue(jnf)) aflags |= RF_ACT_FLAG_NUMPAD_FIRST;
                         if (jfe && cJSON_IsTrue(jfe)) aflags |= RF_ACT_FLAG_FAVORITES_ENABLED;
                         if (jfi && cJSON_IsTrue(jfi)) aflags |= RF_ACT_FLAG_FAVORITES_ICON_ONLY;
                         if (aflags) {

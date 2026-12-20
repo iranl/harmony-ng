@@ -359,7 +359,10 @@ the button list; only to remotes that report `RF_CAP_ACT_UI_OPTS`:
 - `payload[0..11]`: Activity id, NUL-padded
 - `payload[12]`: `0x01` number pad off (`numpadDisabled` of the activity in the remote map),
   `0x02` favourites on (`favoritesEnabled`), `0x04` favourites drawn as icons only
-  (`favoritesIconOnly`)
+  (`favoritesIconOnly`), `0x08` the activity opens on its number pad (`numpadFirst`,
+  `RF_ACT_FLAG_NUMPAD_FIRST`). A remote reads only the bits it knows: an older one ignores
+  `0x08` and opens the activity's commands, so the Hub sends it to every remote with
+  `RF_CAP_ACT_UI_OPTS`, with no capability bit of its own
 
 #### `RF_MSG_CONFIRM_KEY` (`0x36`)
 Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that report

@@ -3,7 +3,7 @@
  * - 26 devices in one activity: the new remote gets all 26 and the activity's list in two
  *   RF_MSG_ACT_DEVICES_CHUNK frames (22, then the append bit and 4); the older one gets the first
  *   16 devices and one frame of at most 16 indexes, all below 16 (it reads no append bit).
- * - RF_MSG_ACT_FLAGS, RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes, sent as the
+ * - RF_MSG_ACT_FLAGS (numpadDisabled, numpadFirst, favoritesEnabled), RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes, sent as the
  *   fallback "-1" since the map's only activity is the Hub's key fallback; a device page's confirm
  *   as context "d:<id>", Back and PrevChannel there share 0x0224 and send it once), the favourites (RF_CTYPE_FAVORITE) and the layout byte of
  *   RF_MSG_BUTTON_ICON: new remote only.
@@ -140,7 +140,7 @@ int main(void) {
     const char *map =
         "{\"activities\": {\"1\": {"
         "\"Back\": {\"deviceId\": \"100\", \"command\": \"Back\", \"confirm\": true},"
-        "\"numpadDisabled\": true, \"favoritesEnabled\": true,"
+        "\"numpadDisabled\": true, \"numpadFirst\": true, \"favoritesEnabled\": true,"
         "\"screen_buttons\": [{\"label\": \"Careful\", \"deviceId\": \"100\", \"command\": \"PowerToggle\", \"confirm\": true}],"
         "\"favorites\": [{\"label\": \"Fav\", \"deviceId\": \"100\", \"command\": \"PowerToggle\"}]"
         "}}, \"devices\": {\"100\": {\"Play\": {\"deviceId\": \"100\", \"command\": \"Play\", \"confirm\": true},"
@@ -203,8 +203,8 @@ int main(void) {
     /* activity flags, confirm keys, favourites, layout byte */
     const frame_t *af = nth_type(1, RF_MSG_ACT_FLAGS, 0);
     CHECK(af && strcmp((const char *)af->p, "1") == 0 &&
-          af->p[12] == (RF_ACT_FLAG_NUMPAD_DISABLED | RF_ACT_FLAG_FAVORITES_ENABLED),
-          "new remote: RF_MSG_ACT_FLAGS with number pad off and favourites on");
+          af->p[12] == (RF_ACT_FLAG_NUMPAD_DISABLED | RF_ACT_FLAG_NUMPAD_FIRST | RF_ACT_FLAG_FAVORITES_ENABLED),
+          "new remote: RF_MSG_ACT_FLAGS with number pad off, number pad first and favourites on");
     /* the map has one activity and neither "-1" nor "default": the Hub's key lookup falls back to
        that activity (rf_keymap.c fallback_activity_obj()), so its confirm keys go as the fallback */
     CHECK(confirm_key_sent(1, "-1", 0x0225) && confirm_key_sent(1, "-1", 0x0224) && confirm_key_sent(1, "-1", 0x0046) &&
