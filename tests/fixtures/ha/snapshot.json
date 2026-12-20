@@ -26,7 +26,8 @@
       "device_inputs",
       "device_power",
       "activity_keys",
-      "favorites"
+      "favorites",
+      "ha_bridge"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,

@@ -93,6 +93,14 @@ void rf_keymap_invalidate_map(uint8_t slot);
  * it; a touchscreen remote stops the activity itself and never sends Off as a key. */
 int rf_keymap_layer_active(uint8_t slot, char *act_out, size_t act_len, char *name_out, size_t name_len);
 int rf_keymap_layer_set(uint8_t slot, int on, const char *name);
+/* The layers are also written to RF_LAYER_FILE (remote_slots.h) at every change, for hub_btstack's
+ * Bluetooth remote that shares a slot's. rf_keymap_layer_file_init() writes it at hub_rf's start,
+ * with every layer off: a file from before a restart would name layers that are gone.
+ * rf_keymap_layer_file_remove() removes it when hub_rf stops, and no later change writes it again:
+ * a layer left on in it could not be turned off, with no hub_rf to ask. */
+extern const char *g_rf_layer_file;
+void rf_keymap_layer_file_init(void);
+void rf_keymap_layer_file_remove(void);
 /* The activity switches the daemon has begun (orchestrator.c), 0 when it has written none */
 unsigned long get_activity_switches(void);
 

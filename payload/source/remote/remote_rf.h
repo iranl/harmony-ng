@@ -31,6 +31,11 @@ void rf_retry_device_info(uint64_t now_ms);
 void rf_start_pairing(void);
 void rf_stop_pairing(void);
 void cc2544_clear_bonding(void);
+/* The radio reports the Hub this remote was last unpaired from, and nothing paired it since */
+bool rf_hub_addr_is_stale(const uint8_t addr[4]);
+/* A pairing was accepted or a Hub frame came in: no address is stale any more. Not on a link
+ * status alone, which a radio that kept the old pipes can still report. */
+void rf_forget_unpaired_hub(void);
 void rf_perform_unpair_cleanup(bool notify_hub);
 void rf_unpair(void);
 void send_battery_status_rf(void);

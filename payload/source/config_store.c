@@ -375,6 +375,47 @@ int config_store_save_activities(cJSON *activities_json) {
                              HARMONY_ACTIVITIES_FILE, CFG_CHANGED_ACTIVITIES);
 }
 
+int config_store_widen_pro_ports(void) {
+    if (config_store_lock_for_write() != 0) return -1;
+    cJSON *root = config_store_devices_copy();
+    if (!root) {
+        config_store_unlock();
+        return -1;
+    }
+    if (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(root, "proPorts"))) {
+        cJSON_Delete(root);
+        config_store_unlock();
+        return 0;
+    }
+    int widened = 0;
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
+        cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
+        if (cJSON_IsNumber(cp) && cp->valueint == 7) {
+            cJSON_SetNumberValue(cp, 0x7f);
+            widened++;
+        }
+        cJSON *c = NULL;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+            cJSON *port = cJSON_GetObjectItemCaseSensitive(c, "port");
+            if (cJSON_IsNumber(port) && port->valueint == 7) {
+                cJSON_SetNumberValue(port, 0x7f);
+                widened++;
+            }
+        }
+    }
+    cJSON_AddNumberToObject(root, "proPorts", 1);
+    int rc = config_store_save_devices(root);
+    if (rc != 0) cJSON_Delete(root);
+    config_store_unlock();
+    if (rc != 0) {
+        fprintf(stderr, "[-] Hub Pro 2400: could not save devices.json with every output for \"All\"\n");
+        return -1;
+    }
+    printf("[+] Hub Pro 2400: %d IR port setting(s) of \"All\" (7) now take every output (127)\n", widened);
+    return 1;
+}
+
 size_t config_store_devices_bytes(void) {
     config_store_lock();
     if (!g_devices_snap.current) config_store_init();
@@ -510,7 +551,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
             }
 
             const cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-            dev->control_port = (cp && cJSON_IsNumber(cp)) ? cp->valueint : 7;
+            dev->control_port = (cp && cJSON_IsNumber(cp)) ? cp->valueint : 0x7f;
             const cJSON *tr = cJSON_GetObjectItemCaseSensitive(d, "transport");
             dev->transport = (tr && cJSON_IsNumber(tr)) ? tr->valueint : 1;
             const cJSON *idd = cJSON_GetObjectItemCaseSensitive(d, "interDeviceDelay");

@@ -31,10 +31,8 @@
   import { errorMessage } from '../../../lib/util/errors';
   import {
     changedSettings,
-    DOUBLE_PRESS_MS,
     FONT_SIZES,
     HOME_LAYOUTS,
-    LONG_PRESS_MS,
     readRemoteSettings,
     REMOTE_LANGUAGES,
     REMOTE_THEMES,
@@ -45,6 +43,7 @@
     type TouchSensitivity,
   } from './remote-config';
   import { RF_SLOT_COUNT, rfActionsLocked } from '../../../lib/services/rf-status';
+  import HoldBehaviorCard from './HoldBehaviorCard.svelte';
 
   /**
    * The settings of the touchscreen remote in one slot (docs/UI_DESIGN.md 7.6 and 10.2, Settings
@@ -393,26 +392,9 @@
         </li>
 
         <li class="field">
-          <Stepper
-            label={t('remotes.long_press_ms')}
-            decrementLabel={t('remote_settings.long_press_shorter')}
-            incrementLabel={t('remote_settings.long_press_longer')}
-            min={LONG_PRESS_MS.min}
-            max={LONG_PRESS_MS.max}
-            step={50}
-            bind:value={edited.longPressMs}
-          />
-        </li>
-
-        <li class="field">
-          <Stepper
-            label={t('remotes.double_press_ms')}
-            decrementLabel={t('remote_settings.double_press_shorter')}
-            incrementLabel={t('remote_settings.double_press_longer')}
-            min={DOUBLE_PRESS_MS.min}
-            max={DOUBLE_PRESS_MS.max}
-            step={10}
-            bind:value={edited.doublePressMs}
+          <HoldBehaviorCard
+            bind:longPressMs={edited.longPressMs}
+            bind:doublePressMs={edited.doublePressMs}
           />
         </li>
       </ListGroup>

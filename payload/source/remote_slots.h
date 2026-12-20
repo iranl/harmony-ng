@@ -6,6 +6,21 @@
  * 1 to 6. Used by hub_rf and hub_daemon. */
 #define REMOTE_SLOT_MAX 6
 
+/* The key layers of the RF remote slots (rf_keymap.h), for hub_btstack: a Bluetooth remote whose
+ * map has "layerSlot" shares one (docs/API.md 6.7) and reads it here at every key, with no
+ * request to hub_rf. hub_rf writes the file when it starts and whenever a layer is turned on or
+ * off (a new file, renamed into place). One line per slot whose layer was turned on:
+ *
+ *   <slot> <switches> <activity>[ <name>]
+ *
+ * the activity it was turned on in, the count of activity switches (/tmp/activity_switches) by
+ * then, and the name of a named layer. The layer is on only while that activity runs and that
+ * count stands: the reader checks both, as hub_rf does at every key. An empty file: every layer
+ * is off. No file: hub_rf has not run since the Hub started, and no state is known. */
+#ifndef RF_LAYER_FILE
+#define RF_LAYER_FILE "/tmp/rf_layers"
+#endif
+
 /* A remote's button map (remote_slotN_map.json, bt_remote_map.json) and the web remote layouts
  * (web_remote_layouts.json): the saves refuse a body of this size or more (also the HTTP body
  * limit of their routes, http_server.c), and so does a restore; hub_rf, hub_btstack and the GET

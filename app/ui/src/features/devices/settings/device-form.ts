@@ -1,4 +1,4 @@
-import type { MessageKey } from '../../../lib/i18n/index.svelte';
+import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
 import {
   commandOf,
   deviceTransports,
@@ -49,6 +49,18 @@ export const BT_DELAY_S = { min: 0, max: 60, hubDefault: 2 } as const;
 /** The blasters a port mask drives (docs/API.md 3.1), in the legacy list's order. */
 export const CONTROL_PORTS = [0, 7, 1, 2, 4, 3, 5, 6] as const;
 
+/** Every output of the Hub (docs/API.md 3.1): on a three-output Hub the same as 7. */
+export const IR_PORTS_ALL = 0x7f;
+
+/** The name of each IR output, by mask bit: the Hub's emitters, then its jacks (a Hub Pro 2400 has 6). */
+export function irPortLabels(outputs: number): string[] {
+  const jacks = Math.max(0, Math.min(outputs, 7) - 1);
+  return [
+    t('device_settings.output_hub'),
+    ...Array.from({ length: jacks }, (_, i) => t('device_settings.output_jack', { n: i + 1 })),
+  ];
+}
+
 /**
  * How the Hub turns the device on and off when an activity needs it (orchestrator_queue.c):
  * `auto` with no steps of its own (PowerOn / PowerOff, else the toggle), the device's discrete
@@ -73,6 +85,8 @@ export interface DeviceForm {
   interKeyDelay: number;
   holdInterKeyDelay: number;
   pressMinRepeats: number;
+  /** A held infrared key steps once per hold of the remote instead of streaming. */
+  repeatPerHold: boolean;
   powerOnDelay: number;
   isPowerAlwaysOn: boolean;
   powerMode: PowerMode;
@@ -262,6 +276,7 @@ export function deviceForm(device: Device): DeviceForm {
     interKeyDelay: device.interKeyDelay ?? HUB_DELAYS_MS.interKeyDelay,
     holdInterKeyDelay: device.holdInterKeyDelay ?? HUB_DELAYS_MS.holdInterKeyDelay,
     pressMinRepeats: device.pressMinRepeats ?? PRESS_REPEATS.hubDefault,
+    repeatPerHold: device.repeatPerHold === true,
     powerOnDelay: device.powerOnDelay ?? HUB_DELAYS_MS.powerOnDelay,
     isPowerAlwaysOn: device.isPowerAlwaysOn === true,
     powerMode: powerMode(device, powerOnSequence, powerOffSequence),
@@ -342,6 +357,7 @@ export function formChanges(device: Device, form: DeviceForm): DeviceChanges {
   if (kinds.ir) {
     if (changed('controlPort')) changes.controlPort = form.controlPort;
     if (changed('pressMinRepeats')) changes.pressMinRepeats = form.pressMinRepeats;
+    if (changed('repeatPerHold')) changes.repeatPerHold = form.repeatPerHold;
   }
 
   const sequences = powerSequences(device, form);

@@ -6,7 +6,8 @@ tools/install_kernel6.py made at the switch (Windows, macOS, Linux; Python 3 and
 
 The backup's kernel + kernel2, root, data and cache partitions are written back byte for byte:
 the Hub is as it was at the switch (stock firmware, the Harmony-NG and settings of that day;
-what changed since is lost). The images go to the Hub's RAM (/tmp) first; the static rescue
+what changed since is lost). The images go to the Hub's RAM (/tmp) first (on a 32 MB Hub with
+too little /tmp, kernels and root go to /data/rb, deleting redeployable files only when needed); the static rescue
 hub_util (TOOLCHAIN_VER=2017.05 LINK=static sh build/compile_all.sh util) checks them, makes every flash file system
 read-only, writes them and restarts the Hub (hub_util restore). Do not cut the power until the
 Hub is back on the stock firmware: a cut write leaves a Hub that needs the serial console.
@@ -45,6 +46,93 @@ def datacache_image(bk: pathlib.Path, factory_fresh: bool) -> bytes:
         raise SystemExit(f"Error: {bk} has no data.bin/cache.bin (a backup of the old shell tool). "
                          "--factory-fresh erases the data instead: the stock firmware then starts like a new Hub.")
     return b"\xff" * (2 * STOCK_PART)
+
+
+def free_kb(hub, path: str) -> int:
+    """Free space in KiB on the filesystem holding path, or -1 if unknown."""
+    out = hub.run(f"df -k '{path}' 2>/dev/null | awk 'NR == 2 {{ print $4 }}'", check=False).strip()
+    return int(out) if out.isdigit() else -1
+
+
+# Redeployable (build/deploy_hub.py) or disposable files that may go for room on /data, least
+# needed first. Never the fallback boot's rescue BusyBox or the kernel module packages under
+# /cache/kernel6: the Hub needs them if the rollback stops halfway.
+REDEPLOYABLE = ("/data/harmony/crashlogs", "/data/harmony/www", "/data/harmony/icons.tar.gz",
+                "/data/harmony/remote_ui.ota.gz", "/data/harmony/plugins", "/data/harmony/bin")
+
+
+def stage_layout(hub_util_size: int, kernels: int, root: int, datacache: int, tmp_free: int,
+                 data_free: int) -> tuple[str, str] | None:
+    """Where kernels.bin and root.bin go ("/tmp/rb" or "/data/rb"; hub_util and datacache.bin
+    always go to /tmp/rb), or None when nothing fits. A free size of -1 (unknown) counts as
+    enough: the copy itself then says when it is not."""
+    if tmp_free < 0 or tmp_free >= (hub_util_size + kernels + root + datacache) // 1024 + 1024:
+        return "/tmp/rb", "/tmp/rb"
+    tmp_left = tmp_free - ((hub_util_size + datacache) // 1024 + 256)
+    if tmp_left < 0:
+        return None   # hub_util and datacache.bin alone do not fit: no room on /data helps
+    if data_free < 0 or data_free >= (kernels + root) // 1024 + 512:
+        return "/data/rb", "/data/rb"
+    if tmp_left >= kernels // 1024 + 256 and data_free >= root // 1024 + 256:
+        return "/tmp/rb", "/data/rb"
+    return None
+
+
+def stage_images(hub, hub_util: pathlib.Path, kernels: bytes, root: bytes, datacache: bytes,
+                 deleted: list[str] | None = None) -> str:
+    """Stage hub_util and the stock images. All in /tmp/rb (RAM) when /tmp has room; on 32 MB
+    Hubs (/tmp ~14 MB) kernels.bin and root.bin go on /data/rb (flash, the "data" JFFS2: hub_util
+    restore writes them before it overwrites that partition), or kernels.bin in /tmp/rb and
+    root.bin on /data/rb. Only when none of these fits are REDEPLOYABLE files deleted, one at a
+    time; each deleted path is appended to deleted."""
+    sizes = (hub_util.stat().st_size, len(kernels), len(root), len(datacache))
+    tmp_free = free_kb(hub, "/tmp")
+    data_free = free_kb(hub, "/data")
+    layout = stage_layout(*sizes, tmp_free, data_free)
+    need_tmp_kb = (sizes[0] + sizes[3]) // 1024 + 256
+    if layout is None and 0 <= tmp_free < need_tmp_kb:
+        # deleting files on /data cannot help: datacache.bin always goes to RAM
+        raise SystemExit(f"Error: /tmp has {tmp_free} KB free, too little for hub_util + datacache.bin "
+                         f"({need_tmp_kb} KB). Restart the Hub and try again.")
+    for p in REDEPLOYABLE:
+        if layout:
+            break
+        print(f"  removing {p} for room on /data")
+        hub.run(f"rm -rf '{p}'", check=False)
+        if deleted is not None:
+            deleted.append(p)
+        data_free = free_kb(hub, "/data")
+        layout = stage_layout(*sizes, tmp_free, data_free)
+    if layout is None:
+        raise SystemExit(
+            f"Error: /tmp has {tmp_free} KB free and /data {data_free} KB: too little for the stock images "
+            f"({(len(kernels) + len(root)) // 1024} KB of kernels.bin + root.bin). Free space under /data and "
+            "try again."
+        )
+
+    kdir, rdir = layout
+    where = {("/tmp/rb", "/tmp/rb"): "the Hub's RAM",
+             ("/data/rb", "/data/rb"): "RAM, kernels and root to /data/rb",
+             ("/tmp/rb", "/data/rb"): "RAM, root to /data/rb"}[layout]
+    print(f"=== Copying the stock images to {where} ===")
+    if "/data/rb" in layout:
+        hub.run("mkdir -p /data/rb")
+    hub.push(datacache, "/tmp/rb/datacache.bin")
+    hub.push(hub_util, "/tmp/rb/hub_util")
+    hub.push(kernels, f"{kdir}/kernels.bin")
+    hub.push(root, f"{rdir}/root.bin")
+    return f"{kdir}/kernels.bin {rdir}/root.bin /tmp/rb/datacache.bin"
+
+
+def abort_message(deleted: list[str]) -> str:
+    """What the Hub is left with when the rollback stops before the write: services off, maybe
+    files deleted for room."""
+    msg = ("Nothing was written to the flash, but Harmony-NG's services are stopped: restart the Hub "
+           "(unplug it and plug it in again) to start them.")
+    if deleted:
+        msg += (f" Removed for room on /data: {', '.join(deleted)}; build/deploy_hub.py puts Harmony-NG's "
+                "files back (reinstall removed plugins).")
+    return msg
 
 
 def main() -> None:
@@ -86,23 +174,34 @@ def main() -> None:
         if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
             raise SystemExit("Nothing changed.")
 
-    print("=== Copying the stock images to the Hub's RAM ===")
-    hub.run("rm -rf /tmp/rb && mkdir -p /tmp/rb")
-    hub.push(a.hub_util, "/tmp/rb/hub_util")
-    hub.push((bk / "kernel.bin").read_bytes() + (bk / "kernel2.bin").read_bytes(), "/tmp/rb/kernels.bin")
-    hub.push(root, "/tmp/rb/root.bin")
-    hub.push(datacache, "/tmp/rb/datacache.bin")
-    imgs = "/tmp/rb/kernels.bin /tmp/rb/root.bin /tmp/rb/datacache.bin"
-    hub.run(f"chmod 755 /tmp/rb/hub_util && /tmp/rb/hub_util restore --dry-run {imgs}")
+    kernels = (bk / "kernel.bin").read_bytes() + (bk / "kernel2.bin").read_bytes()
+
+    print("=== Stopping Harmony-NG services ===")
+    # services off before copying images to RAM (/tmp) and before flash writes (CC2544 shares
+    # the SPI bus with the flash)
+    hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); do kill -9 $p; done; "
+            "killall -15 hub_rf 2>/dev/null; sleep 1; killall -9 hub_rf hub_btstack hub_daemon 2>/dev/null; sleep 2; "
+            "rm -rf /tmp/rb /data/rb && mkdir -p /tmp/rb; "
+            "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true")
+
+    deleted: list[str] = []
+    try:
+        imgs = stage_images(hub, a.hub_util, kernels, root, datacache, deleted)
+        hub.run(f"chmod 755 /tmp/rb/hub_util && /tmp/rb/hub_util restore --dry-run {imgs}")
+    except BaseException:   # also a copy that times out (subprocess.TimeoutExpired)
+        try:
+            hub.run("rm -rf /tmp/rb /data/rb", check=False, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        print(abort_message(deleted), file=sys.stderr)
+        raise
+    alt_hubs = [Hub(ip, hub.key) for ip in hub_ips(hub)]
 
     print("=== Writing the stock system ===")
-    # services off (the CC2544 shares the SPI bus with the flash); hub_util restore runs on in
-    # its own session: the SSH server dies once its root file system is overwritten. Its pid (the
-    # shell writes its own, then becomes hub_util) and the boot id let the wait ask the kernel
-    # whether it still runs, with shell builtins only.
-    out = hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); do kill -9 $p; done; "
-                  "killall -15 hub_rf 2>/dev/null; sleep 1; killall -9 hub_rf hub_btstack hub_daemon 2>/dev/null; sleep 2; "
-                  f"setsid sh -c 'echo $$ > /tmp/rb/pid; exec /tmp/rb/hub_util restore {imgs}' > /tmp/rb/log 2>&1 < /dev/null & "
+    # hub_util restore runs on in its own session: the SSH server dies once its root file system
+    # is overwritten. Its pid (the shell writes its own, then becomes hub_util) and the boot id
+    # let the wait ask the kernel whether it still runs, with shell builtins only.
+    out = hub.run(f"setsid sh -c 'echo $$ > /tmp/rb/pid; exec /tmp/rb/hub_util restore {imgs}' > /tmp/rb/log 2>&1 < /dev/null & "
                   "sleep 5; echo \"pid=$(cat /tmp/rb/pid 2>/dev/null)\"; "
                   "echo \"boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\"; cat /tmp/rb/log",
                   check=False, timeout=60)
@@ -110,7 +209,24 @@ def main() -> None:
     print("\n".join(ln for ln in out.splitlines() if not ln.startswith(("pid=", "boot="))))
 
     print("=== Waiting for the stock firmware ===")
-    wait_restore(hub, kv.get("pid", ""), kv.get("boot", ""))
+    wait_restore(hub, kv.get("pid", ""), kv.get("boot", ""), alt_hubs=alt_hubs)
+
+
+def hub_ips(hub) -> list[str]:
+    """Other non-loopback IPv4 addresses on the Hub (e.g. Wi-Fi when connected over USB)."""
+    # ip when there is one, else ifconfig (a "||" after the pipe would test awk, not ip)
+    out = hub.run(
+        "if command -v ip >/dev/null 2>&1; then "
+        "ip -4 -o addr show scope global 2>/dev/null | awk '{sub(/\\/.*/, \"\", $4); print $4}'; "
+        "else ifconfig 2>/dev/null | awk '/inet addr:/{sub(/addr:/, \"\", $2); print $2}'; fi",
+        check=False,
+    )
+    ips: list[str] = []
+    for ln in out.splitlines():
+        ip = ln.strip()
+        if ip and ip != "127.0.0.1" and ip != getattr(hub, "host", "") and ip not in ips:
+            ips.append(ip)
+    return ips
 
 
 def keyvals(out: str) -> dict:
@@ -168,24 +284,26 @@ def restore_state(out: str) -> tuple[str, str]:
     return "not_started", last
 
 
-def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time) -> None:
+def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time, alt_hubs: list | None = None) -> None:
     # The 6.18 system answers until the write ends: 16 MB of NOR take about 15 minutes (test Hub,
     # 2026-11-28).
     sleep(60)
     end = now() + 600
     state = ""
     while now() < end:
-        if not hub.reachable():
+        target = hub if hub.reachable() else next((h for h in (alt_hubs or ()) if h.reachable()), None)
+        if target is None:
             state = ""   # an earlier "restarting" no longer holds: the Hub may be booting
         else:
             try:
-                out = hub.run(poll_cmd(pid, boot), check=False, timeout=60)
+                out = target.run(poll_cmd(pid, boot), check=False, timeout=60)
             except subprocess.TimeoutExpired:
                 state = ""
                 continue   # the restart cut the session: ask again
             state, info = restore_state(out)
             if state == "done":
-                print(f"Done: the Hub runs the stock kernel {info}.")
+                where = f" (at {target.host})" if target is not hub else ""
+                print(f"Done: the Hub runs the stock kernel {info}{where}.")
                 return
             if state == "writing":
                 print(f"  still writing: {info}")
@@ -207,9 +325,12 @@ def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time) -> N
     if state == "restarting":
         raise SystemExit("Error: the stock firmware is written, but the Hub did not restart: unplug it and plug "
                          "it in again.")
-    print("The Hub does not answer over SSH: the write may still be running (do not cut the power), or the "
-          "stock firmware of the backup does not run SSH on this network. Check its light; the serial "
-          "console shows the boot.")
+    tried = ", ".join(h.host for h in [hub, *(alt_hubs or ())] if getattr(h, "host", ""))
+    tried = f" (tried {tried})" if tried else ""
+    print(f"The Hub does not answer over SSH{tried}: the write may still be running (do not cut the "
+          "power), or the stock firmware of the backup does not run SSH on this network. ssh also refuses an "
+          "address where the stock firmware shows another host key than the 6.18 system did: try "
+          "ssh root@<address>. Check its light; the serial console shows the boot.")
 
 
 if __name__ == "__main__":

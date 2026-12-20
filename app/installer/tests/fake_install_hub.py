@@ -6,8 +6,10 @@ answers on stdin) with the script's own prompt ids, value types and message keys
 nothing: the installer app's tests and screenshots run against it, never against a Hub.
 
     fake_install_hub.py --json [--scenario NAME] [--hub-ip ADDRESS] [--start-fresh]
+    fake_install_hub.py --discover --json [--discovery NAME]
 
-The scenario can also come from FAKE_INSTALL_HUB_SCENARIO; FAKE_INSTALL_HUB_DELAY waits that many
+The scenario can also come from FAKE_INSTALL_HUB_SCENARIO, the Hubs --discover names from
+FAKE_INSTALL_HUB_DISCOVERY (DISCOVERIES; none by default); FAKE_INSTALL_HUB_DELAY waits that many
 seconds between events, for screenshots. Like install_hub.py, a SIGINT ends the run with a
 `cancelled` result of code `interrupted`.
 """
@@ -40,9 +42,24 @@ SCENARIOS = (
     "kernel6_slow_stop",
     "deploy_slow_stop",
     "prompt_misses_sigint",
+    "network_choice",
+    "ng_no_ssh",
 )
-# How long a stopped tool takes to end its step: install_kernel6.py past the tests' grace period,
-# deploy_hub.py within it.
+# The Hubs on the network, as --discover names them: Harmony-NG first, then by name.
+LIVING_ROOM = {"kind": "ng", "address": "192.0.2.10", "name": "Living Room", "version": "4.1.0"}
+BEDROOM = {"kind": "ng", "address": "192.0.2.11", "name": "Bedroom", "version": "4.0.0"}
+STOCK = {"kind": "stock", "address": "192.0.2.20", "name": "Harmony Hub", "version": "4.15.600"}
+DISCOVERIES = {
+    "none": [],
+    "ng": [LIVING_ROOM],
+    "stock": [STOCK],
+    "several": [BEDROOM, LIVING_ROOM, STOCK],
+    "no_version": [{**LIVING_ROOM, "version": None}, {**STOCK, "version": None}],
+    "bad_lines": [LIVING_ROOM],   # after lines that are not hub events
+    "hang": [LIVING_ROOM],        # then never ends
+}
+# How long a stopped tool takes to end its step: install_kernel6.py's kernel write past the tests'
+# grace period, deploy_hub.py within it.
 KERNEL_STOP_SECONDS = 4
 DEPLOY_STOP_SECONDS = 1
 # What the script keeps of a long Hub reply, then " … (+N bytes)".
@@ -156,22 +173,27 @@ def skip_done(steps):
         step(step_id, "skipped", *SKIPPED[step_id])
 
 
+METHODS = [
+    {"value": "usb", "label": "USB cable (Harmony Hub)", "key": "prompt.method_usb"},
+    {"value": "lan", "label": "Network only (Harmony Pro 2400, or a Hub USB does not see)", "key": "prompt.method_lan"},
+]
+
+
+def hub_choice(hub):
+    """A Hub found on the network as install_hub.py offers it at the method prompt"""
+    params = {"name": hub["name"], "address": hub["address"]}
+    if hub["kind"] == "ng":
+        label, key = f"Update {hub['name']} at {hub['address']} over the network (Harmony-NG)", "prompt.method_update"
+    else:
+        label, key = f"Install on {hub['name']} at {hub['address']} (stock firmware)", "prompt.method_install"
+    return {"value": f"hub:{hub['address']}", "label": label, "key": key, "params": params}
+
+
 def detect():
     step("detect", "start", "Looking for the Hub", "detect.looking")
     debug("usb", "HID 046d:c129 → GET_REPORT 0x01")
     reply("0x01 0x10 harmony hub 4.15.250")
-    method = ask(
-        "method",
-        "choice",
-        "How is the Hub connected?",
-        "prompt.method",
-        default="usb",
-        choices=[
-            {"value": "usb", "label": "USB cable (Harmony Hub)", "key": "prompt.method_usb"},
-            {"value": "lan", "label": "Network only (Harmony Pro 2400, or a Hub USB does not see)",
-             "key": "prompt.method_lan"},
-        ],
-    )
+    method = ask("method", "choice", "How is the Hub connected?", "prompt.method", default="usb", choices=METHODS)
     if method == "lan":
         know(HUB)
         step("detect", "done", f"Hub on the network at {HUB} (not rooted yet)", "detect.lan", {"ip": HUB})
@@ -280,6 +302,29 @@ def play(scenario, hub_ip):
         step("detect", "done", where)
         skip_done(["wifi", "root", "backup"])
         kernel6_deploy_verify()
+    elif scenario == "network_choice":
+        # No address: the Hubs on the network come first; a stock Hub there too keeps USB offered
+        step("detect", "start", "Looking for the Hub", "detect.looking")
+        step("detect", "progress", "Looking for Hubs on the network", "detect.searching")
+        debug("lan", "mDNS _harmony-ng._tcp.local, SSDP urn:myharmony-com:device:harmony:1")
+        reply(f"Living Room at {LIVING_ROOM['address']} (Harmony-NG 4.1.0)")
+        method = ask("method", "choice", "How is the Hub connected?", "prompt.method",
+                     default="usb",
+                     choices=[hub_choice(LIVING_ROOM), hub_choice(STOCK), *METHODS])
+        address = method.removeprefix("hub:") if method.startswith("hub:") else HUB
+        know(address)
+        step("detect", "done", f"Hub at {address} answers over SSH (Linux 6.18 system)", "detect.ssh_system",
+             {"ip": address})
+        skip_done(["wifi", "root", "backup"])
+        kernel6_deploy_verify()
+    elif scenario == "ng_no_ssh":
+        step("detect", "start", "Looking for the Hub", "detect.looking")
+        debug("ssh", "$ uname -r")
+        reply("Permission denied (publickey).")
+        raise Failed(error("ng_no_ssh", f"Living Room at {hub_ip} runs Harmony-NG, but root does not log in over SSH "
+                           "from this computer.", "error.ng_no_ssh",
+                           "Run the install on the computer that installed Harmony-NG on this Hub: it has the Hub's "
+                           "SSH key. If the Hub has just restarted, wait a minute and try again.", "hint.ng_no_ssh", {"name": "Living Room", "ip": hub_ip}))
     elif scenario == "kernel6_required":
         know(HUB)
         step("detect", "done", f"Hub at {HUB} answers over SSH (stock system, rooted)", "detect.ssh_rooted",
@@ -323,13 +368,17 @@ def play(scenario, hub_ip):
         step("kernel6", "start", "Switching to the Linux 6.18 system")
         idle(60)
     elif scenario == "kernel6_slow_stop":
-        # As install_hub.py: install_kernel6.py gets no SIGINT and is waited for until it ends its
-        # step, however long that takes.
+        # As install_hub.py while install_kernel6.py writes the kernel (a part a stop must not cut):
+        # the part ends however long it takes, then the stop ends the run (on Windows, the kill).
         stop = catch_sigint()
         skip_done(["wifi", "root", "backup"])
         step("kernel6", "start", "Switching to the Linux 6.18 system")
-        step("kernel6", "progress", "Switching to the Linux 6.18 system", percent=40)
-        slow_stop(stop, "install_kernel6.py: finishing the kernel write", KERNEL_STOP_SECONDS, "done")
+        step("kernel6", "progress", "Do not unplug: this part is never cut short, a stop waits for its end",
+             "stop.uncut", uncut=True)
+        idle(KERNEL_STOP_SECONDS)
+        debug("tool", "install_kernel6.py: kernel written")
+        step("kernel6", "progress", "Switching to the Linux 6.18 system")
+        slow_stop(stop, "install_kernel6.py: ending its step", 0, "done")
     elif scenario == "deploy_slow_stop":
         # As install_hub.py: the deploy gets one SIGINT and a moment to start the services again.
         stop = catch_sigint()
@@ -397,9 +446,25 @@ def named():
     return {"hub": {"address": known}} if known else {}
 
 
+def discover(name):
+    """--discover: a hub event per Hub, no result; bad_lines sends other lines first, hang never ends"""
+    if name == "bad_lines":
+        debug("lan", "mDNS _harmony-ng._tcp.local")
+        print("not JSON", flush=True)
+        send("hub", kind="pro", address="192.0.2.30", name="Unknown kind")
+    for hub in DISCOVERIES[name]:
+        send("hub", **{k: v for k, v in hub.items() if v is not None})
+    if name == "hang":
+        idle(3600)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--json", action="store_true", required=True)
+    parser.add_argument("--discover", action="store_true")
+    parser.add_argument("--discovery", choices=DISCOVERIES,
+                        default=os.environ.get("FAKE_INSTALL_HUB_DISCOVERY", "none"))
     parser.add_argument(
         "--scenario",
         choices=SCENARIOS,
@@ -408,6 +473,8 @@ def main():
     parser.add_argument("--hub-ip")
     parser.add_argument("--start-fresh", action="store_true")
     args = parser.parse_args()
+    if args.discover:
+        return discover(args.discovery)
     print(f"fake install_hub: scenario {args.scenario}, hub-ip {args.hub_ip}, start-fresh {args.start_fresh}",
           file=sys.stderr)
     try:

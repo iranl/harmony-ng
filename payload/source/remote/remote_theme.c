@@ -237,7 +237,14 @@ void theme_load(const char *name) {
         free(json);
         if (root) {
             snprintf(g_theme.name, sizeof(g_theme.name), "%s", name);
-            snprintf(g_theme.dir, sizeof(g_theme.dir), THEME_DIR "/%s", name);
+            /* A palette variant only overrides colour roles (and optionally its own
+               wallpaper.png). Resolve shared fonts, icons and stock glyphs from its sibling. */
+            const cJSON *assets = cJSON_GetObjectItem(root, "assets");
+            const char *dir = cJSON_IsString(assets) ? assets->valuestring : "";
+            if (!*dir || strlen(dir) >= sizeof(g_theme.name) ||
+                dir[strspn(dir, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")])
+                dir = name;
+            snprintf(g_theme.dir, sizeof(g_theme.dir), THEME_DIR "/%s", dir);
             const cJSON *label = cJSON_GetObjectItem(root, "name");
             snprintf(g_theme.label, sizeof(g_theme.label), "%s", cJSON_IsString(label) ? label->valuestring : name);
         } else {
@@ -278,7 +285,12 @@ void theme_load(const char *name) {
     if (cJSON_IsString(wallpaper) && strcmp(wallpaper->valuestring, "none") == 0) {
         snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "none");
     } else if (cJSON_IsString(wallpaper) && wallpaper->valuestring[0]) {
-        snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
+        char own[sizeof(g_theme.wallpaper)];
+        int n = snprintf(own, sizeof(own), THEME_DIR "/%s/%s", g_theme.name, wallpaper->valuestring);
+        if (n > 0 && (size_t)n < sizeof(own) && readable(own))
+            memcpy(g_theme.wallpaper, own, (size_t)n + 1);
+        else
+            snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
     }
     cJSON_Delete(root);
     theme_apply_font_size(g_font_size);

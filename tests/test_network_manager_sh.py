@@ -507,7 +507,8 @@ class NetworkManagerScript(unittest.TestCase):
             "sleep() { :; }\n"
             "udhcpc() { echo \"UDHCPC:$*\" >> \"$LOG\"; }\n"
             "ensure_wifi || true\n"
-            "command sleep 0.1\n"
+            # udhcpc runs in the background (start_udhcpc_wifi): wait for its line in the log
+            "wait\n"
         )
         self.run_sh(stubs)
         self.assertIn("-x hostname:Living-Room-Hub", self.netlog())
@@ -528,7 +529,7 @@ class NetworkManagerScript(unittest.TestCase):
             "kill() { echo \"KILL:$*\"; return 0; }\n"
             "udhcpc() { echo \"UDHCPC:$*\" >> \"$LOG\"; }\n"
             "do_renew_dhcp\n"
-            "command sleep 0.1\n"
+            "wait\n"
         )
         out = self.run_sh(stubs)
         self.assertIn("HOSTNAME:Bedroom-Hub", out)

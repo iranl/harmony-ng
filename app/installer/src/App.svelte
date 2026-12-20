@@ -7,7 +7,6 @@
   import { tauriBackend, type Backend } from './lib/backend';
   import { ti } from './lib/i18n/index.svelte';
   import { Install } from './lib/install.svelte';
-  import { Remotes } from './lib/remotes.svelte';
   import DebugLog from './screens/DebugLog.svelte';
   import DoneScreen from './screens/DoneScreen.svelte';
   import FailedScreen from './screens/FailedScreen.svelte';
@@ -26,12 +25,11 @@
 
   // svelte-ignore state_referenced_locally
   const install = new Install(backend);
-  // svelte-ignore state_referenced_locally
-  const remotes = new Remotes(backend, () => install.script);
-  // The remote screen opens from the start and done screens, where no run is going on.
-  const shown = $derived(remotes.shown ? 'remote' : install.screen);
   let screenArea = $state<HTMLElement>();
-  const showLog = $derived(install.screen !== 'start' || install.log.length > 0);
+  // From the first run on: the screens a run starts from show no empty log before it.
+  const showLog = $derived(
+    (install.screen !== 'start' && install.screen !== 'remote') || install.log.length > 0,
+  );
 
   onMount(() => {
     void install.load();
@@ -41,10 +39,10 @@
 
   // A new screen moves the focus to its title, so a screen reader reads where it is. The first
   // screen keeps the focus where the window starts it.
-  let shownScreen = untrack(() => shown);
+  let shownScreen = untrack(() => install.screen);
   $effect(() => {
-    if (shown === shownScreen) return;
-    shownScreen = shown;
+    if (install.screen === shownScreen) return;
+    shownScreen = install.screen;
     void tick().then(() => screenArea?.querySelector<HTMLElement>('h1')?.focus());
   });
 </script>
@@ -55,14 +53,14 @@
       <img src={theme.resolved === 'dark' ? markDark : mark} alt="" width="56" height="56" />
       <ThemeChoice {theme} />
     </header>
-    {#if shown === 'remote'}
-      <RemoteScreen {remotes} />
-    {:else if shown === 'start'}
-      <StartScreen {install} {remotes} />
+    {#if install.screen === 'remote'}
+      <RemoteScreen {install} />
+    {:else if install.screen === 'start'}
+      <StartScreen {install} />
     {:else if install.screen === 'run'}
       <RunScreen {install} />
     {:else if install.screen === 'done'}
-      <DoneScreen {install} {remotes} />
+      <DoneScreen {install} />
     {:else}
       <FailedScreen {install} />
     {/if}
@@ -80,8 +78,20 @@
   open={install.confirmingStop}
   destructive
   title={ti('stop.title')}
-  message={ti(install.stopKills ? 'stop.message_kill' : 'stop.message')}
-  confirmLabel={ti('stop.confirm')}
+  message={ti(
+    install.uncut
+      ? install.device === 'remote'
+        ? 'stop.message_uncut_remote'
+        : 'stop.message_uncut'
+      : install.device === 'remote'
+        ? install.stopKills
+          ? 'stop.message_kill_remote'
+          : 'stop.message_remote'
+        : install.stopKills
+          ? 'stop.message_kill'
+          : 'stop.message',
+  )}
+  confirmLabel={ti(install.uncut ? 'stop.confirm_uncut' : 'stop.confirm')}
   cancelLabel={ti('stop.keep')}
   onconfirm={() => void install.stop()}
   oncancel={() => install.keepInstalling()}
