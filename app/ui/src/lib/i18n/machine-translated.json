@@ -2590,7 +2590,8 @@
     "equipment.presets",
     "equipment.tools",
     "equipment.power",
-    "equipment.zone"
+    "equipment.zone",
+    "icons.limits_rf_note"
   ],
   "es": [
     "terms.activity",
@@ -5184,7 +5185,8 @@
     "equipment.presets",
     "equipment.tools",
     "equipment.power",
-    "equipment.zone"
+    "equipment.zone",
+    "icons.limits_rf_note"
   ],
   "fr": [
     "terms.activity",
@@ -7779,7 +7781,8 @@
     "equipment.presets",
     "equipment.tools",
     "equipment.power",
-    "equipment.zone"
+    "equipment.zone",
+    "icons.limits_rf_note"
   ],
   "it": [
     "terms.activity",
@@ -10373,7 +10376,8 @@
     "equipment.presets",
     "equipment.tools",
     "equipment.power",
-    "equipment.zone"
+    "equipment.zone",
+    "icons.limits_rf_note"
   ],
   "nl": [
     "terms.activity",
@@ -12968,7 +12972,8 @@
     "equipment.presets",
     "equipment.tools",
     "equipment.power",
-    "equipment.zone"
+    "equipment.zone",
+    "icons.limits_rf_note"
   ],
   "nb": [
     "terms.activity",
@@ -15660,7 +15665,8 @@
     "equipment.presets",
     "equipment.tools",
     "equipment.power",
-    "equipment.zone"
+    "equipment.zone",
+    "icons.limits_rf_note"
   ],
   "nn": [
     "terms.activity",
@@ -18352,6 +18358,7 @@
     "equipment.presets",
     "equipment.tools",
     "equipment.power",
-    "equipment.zone"
+    "equipment.zone",
+    "icons.limits_rf_note"
   ]
 }

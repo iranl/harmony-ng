@@ -878,6 +878,9 @@ int config_store_get_settings(struct hub_settings *settings) {
     settings->mdns_enabled = 1;
     settings->legacy_enabled = 0;
     settings->update_repo[0] = '\0';
+    settings->custom_icon_max_bytes = 0;
+    settings->custom_icon_max_count = 0;
+    settings->custom_icon_max_total_bytes = 0;
 
     const char *settings_path = HARMONY_SETTINGS_FILE;
     char *raw = read_file_text(settings_path, 64 * 1024);
@@ -933,6 +936,18 @@ int config_store_get_settings(struct hub_settings *settings) {
         ota_source_normalize(settings->update_repo);
         if (!ota_source_url_ok(settings->update_repo)) settings->update_repo[0] = '\0';
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_bytes");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_bytes = item->valueint;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_count");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_count = item->valueint;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_total_bytes");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_total_bytes = item->valueint;
+    }
 
     cJSON_Delete(root);
     return 0;
@@ -953,6 +968,15 @@ int config_store_save_settings(const struct hub_settings *settings) {
     cJSON_AddBoolToObject(root, "mdns_enabled", settings->mdns_enabled ? 1 : 0);
     cJSON_AddBoolToObject(root, "legacy_enabled", settings->legacy_enabled ? 1 : 0);
     cJSON_AddStringToObject(root, "update_repo", settings->update_repo);
+    if (settings->custom_icon_max_bytes > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_bytes", settings->custom_icon_max_bytes);
+    }
+    if (settings->custom_icon_max_count > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_count", settings->custom_icon_max_count);
+    }
+    if (settings->custom_icon_max_total_bytes > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_total_bytes", settings->custom_icon_max_total_bytes);
+    }
 
     char *out = cJSON_Print(root);
     cJSON_Delete(root);
