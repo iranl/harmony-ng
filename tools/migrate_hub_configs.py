@@ -32,9 +32,25 @@ import sys
 import tarfile
 from typing import Any, Dict, List, Optional, Tuple
 
-# Logitech "Transport" is a bitmask: 1 = IR, 32 = Bluetooth (33 = both, e.g. a TV with a BT keyboard)
+# Logitech "Transport" is a bitmask, of a device (every transport it has) and of each command (its
+# own, "TransportType"): 1 = IR, 2 = HID over an RF dongle, 8 = classic Bluetooth (PS3, Wii),
+# 32 = the Hub as a Bluetooth keyboard (33 = IR + Bluetooth, e.g. a TV with a BT keyboard),
+# 64 = network (the stock Lua plugins roku, sonos, heos; 65 = network + IR)
 TRANSPORT_IR = 1
+TRANSPORT_RF_DONGLE = 2
+TRANSPORT_BT_CLASSIC = 8
 TRANSPORT_BT = 32
+TRANSPORT_IP = 64
+
+# Stock network (64) devices whose commands a Harmony-NG plugin sends, by a word of the device's
+# manufacturer or model (lower case): plugin id. The plugin maps the stock command names
+# (roku-ecp's map_roku_key passes an unknown name through as the key). Its address is not in the
+# stock config (stock found the device by SSDP), so the user sets it in the plugin settings.
+STOCK_IP_PLUGINS = {"roku": "roku-ecp"}
+
+# Where the stock commands that the migration leaves out are listed (under the destination folder,
+# outside the files the deploy uploads)
+DROPPED_COMMANDS_FILE = os.path.join("report", "migration_dropped.json")
 
 # The Hub's RF remote slots (payload/source/remote_slots.h REMOTE_SLOT_MAX)
 REMOTE_SLOT_MAX = 6
@@ -469,9 +485,53 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
     return out
 
 
+def _stock_ip_plugin(manufacturer: str, model: str) -> Optional[str]:
+    """The Harmony-NG plugin that sends a stock network device's commands, or None."""
+    words = f"{manufacturer} {model}".lower()
+    return next((pid for word, pid in STOCK_IP_PLUGINS.items() if word in words), None)
+
+
+def _stock_command_transport(bits: int, plugin_id: Optional[str]) -> Optional[str]:
+    """The Harmony-NG transport of a stock TransportType bitmask (IR first, then Bluetooth, then a
+    plugin), or None when this firmware has none for it."""
+    if bits & TRANSPORT_IR:
+        return "ir"
+    if bits & TRANSPORT_BT:
+        return "bt"
+    if bits & TRANSPORT_IP and plugin_id:
+        return "plugin"
+    return None
+
+
+def _stock_transport_label(bits: int) -> str:
+    if bits & TRANSPORT_IR:
+        return "IR"
+    if bits & TRANSPORT_BT:
+        return "Bluetooth"
+    if bits & TRANSPORT_IP:
+        return "network"
+    if bits & TRANSPORT_BT_CLASSIC:
+        return "classic Bluetooth"
+    if bits & TRANSPORT_RF_DONGLE:
+        return "RF dongle"
+    return f"transport {bits}"
+
+
+def _dropped_reason(bits: int, plugin_id: Optional[str]) -> str:
+    if bits & TRANSPORT_IP and not plugin_id:
+        return "no Harmony-NG plugin for this device"
+    if bits & (TRANSPORT_IR | TRANSPORT_BT | TRANSPORT_IP):
+        return "transport not migrated for this device"
+    return "transport not supported"
+
+
 def migrate_stock_devices(device_list_path: str, function_list_path: Optional[str] = None,
-                          warnings: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Convert stock Logitech DeviceList.json to canonical devices.json."""
+                          warnings: Optional[List[str]] = None,
+                          dropped: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Convert stock Logitech DeviceList.json to canonical devices.json.
+
+    The stock commands left out (a transport Harmony-NG has no equivalent for) are appended to
+    dropped, when given, with their device, name, TransportType and stock KeyCode."""
     if warnings is None:
         warnings = []
     with open(device_list_path, "r", encoding="utf-8") as f:
@@ -506,18 +566,53 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         mdl = d.get("Model") or ""
         disp_type = d.get("DeviceTypeDisplayName") or d.get("Type") or ""
         transport = _int(d.get("Transport"), TRANSPORT_IR)
-
-        # Transport is a bitmask. A device with IR stays IR (e.g. 33 = IR + Bluetooth keyboard);
-        # only a Bluetooth-only device becomes BT.
         is_mqtt = "mqtt" in disp_type.lower()
-        if transport & (TRANSPORT_IR | TRANSPORT_BT):
-            is_bt = not (transport & TRANSPORT_IR)
-        else:
+        plugin_id = _stock_ip_plugin(mfg, mdl)
+        # (index in the stock list, command): the index is the id of a command without one
+        raw_cmds = [(i, c) for i, c in enumerate(item.get("Commands") or []) if isinstance(c, dict) and c.get("Name")]
+
+        # Each command goes over the transport of its own TransportType (the device's when it has
+        # none). A device left with more than one transport becomes a Combined device
+        # (docs/API.md 3.10) with IR first, so steps and keys that name no transport stay on IR;
+        # commands of a transport Harmony-NG has no equivalent for are left out and listed.
+        default_tr = _stock_command_transport(transport, plugin_id)
+        cmd_trs: List[Optional[str]] = []
+        for _, c in raw_cmds:
+            ctt = c.get("TransportType")
+            if is_mqtt:
+                cmd_trs.append("mqtt")
+            elif isinstance(ctt, int) and not isinstance(ctt, bool) and ctt:
+                cmd_trs.append(_stock_command_transport(ctt, plugin_id))
+            else:
+                cmd_trs.append(default_tr)
+        used = {t for t in cmd_trs if t}
+        if not used and default_tr:
+            used = {default_tr}
+        transports = [t for t in ("ir", "bt", "plugin") if t in used]
+        if is_mqtt:
+            transports = []
+        elif not transports:
+            # nothing this firmware can send: keep the old guess, so the device and its settings
+            # are there to fill in
             is_bt = "bluetooth" in disp_type.lower()
-            if not is_mqtt:
-                warnings.append(f"device '{name}': unsupported stock transport {transport}, migrated as {'BT' if is_bt else 'IR'}")
-        clean_type = "BT" if is_bt else ("MQTT" if is_mqtt else "IR")
-        cmd_transport = TRANSPORT_BT if is_bt else TRANSPORT_IR
+            transports = ["bt" if is_bt else "ir"]
+            warnings.append(f"device '{name}': unsupported stock transport {transport}, migrated as {'BT' if is_bt else 'IR'}")
+            # a command without its own TransportType follows the device
+            cmd_trs = [t if t or _int(c.get("TransportType"), 0) else transports[0]
+                       for t, (_, c) in zip(cmd_trs, raw_cmds)]
+        combined = len(transports) > 1
+        is_bt = transports == ["bt"]
+        is_plugin = transports == ["plugin"]
+        if combined:
+            clean_type = "Combined"
+        elif is_mqtt:
+            clean_type = "MQTT"
+        elif is_bt:
+            clean_type = "BT"
+        elif is_plugin:
+            clean_type = f"plugin:{plugin_id}"
+        else:
+            clean_type = "IR"
 
         cp = d.get("ControlPort")
         control_port = _int(cp, 7, keep_zero=True)
@@ -532,55 +627,68 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         bdaddr = d.get("BTAddress") or ""
 
         # Commands
-        raw_cmds = item.get("Commands", [])
         clean_cmds = []
         has_connect, has_disconnect = False, False
-        skipped_cmds: List[str] = []
+        skipped: Dict[int, List[str]] = {}
         lost_parts: List[str] = []
+        plugin_cmds = 0
 
-        for idx, c in enumerate(raw_cmds):
+        for (idx, c), ctr in zip(raw_cmds, cmd_trs):
             cname = c.get("Name") or ""
-            if not cname:
-                continue
-            # A harmony-ng device has one transport: drop commands of the other one
-            # (e.g. the Bluetooth HID commands of an IR + Bluetooth TV)
-            ctt = c.get("TransportType")
-            if isinstance(ctt, int) and ctt and not (ctt & cmd_transport) and not is_mqtt:
-                skipped_cmds.append(cname)
+            if not is_mqtt and (ctr is None or ctr not in transports):
+                # e.g. the Bluetooth commands of a PS3 (classic Bluetooth), or the network commands
+                # of a device no plugin sends to
+                ctt = _int(c.get("TransportType"), transport)
+                skipped.setdefault(ctt, []).append(cname)
+                if dropped is not None:
+                    dropped.append({"device": name, "command": cname, "transportType": ctt,
+                                    "keyCode": c.get("KeyCode") or "", "reason": _dropped_reason(ctt, plugin_id)})
                 continue
             if cname.lower() == "connect":
                 has_connect = True
             if cname.lower() == "disconnect":
                 has_disconnect = True
 
-            key_code, key_lost = convert_hid_code_checked(c.get("KeyCode") or "")
-            raw_str, raw_lost = convert_hid_code_checked(c.get("Raw") or "")
-            if key_lost or raw_lost:
-                lost_parts.append(f"{cname} ({key_lost or raw_lost})")
-
-            cmd_obj: Dict[str, Any] = {
-                "name": cname,
-                "id": c.get("Id") or c.get("Id-") or idx,
-                "keyCode": key_code,
-                "raw": raw_str
-            }
+            cmd_obj: Dict[str, Any] = {"name": cname, "id": c.get("Id") or c.get("Id-") or idx}
+            if ctr == "plugin":
+                # the plugin takes the stock command name as its key
+                cmd_obj["keyCode"] = cmd_obj["raw"] = f"PLUGIN:{plugin_id}:{cname}"
+                plugin_cmds += 1
+            else:
+                key_code, key_lost = convert_hid_code_checked(c.get("KeyCode") or "")
+                raw_str, raw_lost = convert_hid_code_checked(c.get("Raw") or "")
+                if key_lost or raw_lost:
+                    lost_parts.append(f"{cname} ({key_lost or raw_lost})")
+                cmd_obj["keyCode"] = key_code
+                cmd_obj["raw"] = raw_str
+            if combined:
+                cmd_obj["transport"] = ctr
+                if ctr == "plugin":
+                    cmd_obj["plugin"] = plugin_id
             # No "repeats": stock keeps the count of a press per device (PressMinRepeats, written
             # to the device's "pressMinRepeats" below), not per command, and a held key repeats
             # on the Hub by itself.
-            if not is_bt and not is_mqtt:
+            if ctr == "ir":
                 cmd_obj["port"] = control_port
 
             clean_cmds.append(cmd_obj)
 
+        # A Combined device gets Connect and Disconnect from the Hub while "bt" is listed
         if is_bt:
             if not has_connect:
                 clean_cmds.append({"name": "Connect", "id": 9001, "keyCode": "CONNECT", "raw": "CONNECT"})
             if not has_disconnect:
                 clean_cmds.append({"name": "Disconnect", "id": 9002, "keyCode": "DISCONNECT", "raw": "DISCONNECT"})
 
-        if skipped_cmds:
-            warnings.append(f"device '{name}': {len(skipped_cmds)} {'IR' if is_bt else 'Bluetooth'} commands not migrated "
-                            f"(device migrated as {clean_type}): {', '.join(skipped_cmds)}")
+        for ctt, names in sorted(skipped.items()):
+            warnings.append(f"device '{name}': {len(names)} {_stock_transport_label(ctt)} commands not migrated "
+                            f"({_dropped_reason(ctt, plugin_id)}; listed in {DROPPED_COMMANDS_FILE}): {', '.join(names)}")
+        if combined:
+            warnings.append(f"device '{name}': stock transport {transport}, migrated as a Combined device "
+                            f"({', '.join(transports)})")
+        if plugin_cmds:
+            warnings.append(f"device '{name}': {plugin_cmds} network commands migrated for the {plugin_id} plugin: "
+                            f"install it and set the device's address in its plugin settings")
         if lost_parts:
             warnings.append(f"device '{name}': {len(lost_parts)} commands to check, their stock code was not "
                             f"fully kept or partly guessed: {', '.join(lost_parts)}")
@@ -620,11 +728,16 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
             "powerOffSequence": p_off,
             "commands": clean_cmds
         }
+        if combined:
+            dev_obj["transports"] = transports
+        if "plugin" in transports:
+            dev_obj["plugin"] = plugin_id
+            dev_obj["config"] = {}
 
         # Frames a press sends after the first, from the account: kept only when the account has
         # a value (stock uses 3 without one, and so does the Hub without the field)
         press_min = d.get("PressMinRepeats")
-        if isinstance(press_min, int) and not isinstance(press_min, bool) and press_min >= 0 and not is_bt:
+        if isinstance(press_min, int) and not isinstance(press_min, bool) and press_min >= 0 and ("ir" in transports or is_mqtt):
             dev_obj["pressMinRepeats"] = min(press_min, PRESS_MIN_REPEATS_MAX)
 
         if is_mqtt:
@@ -1367,6 +1480,45 @@ def check_step_commands(devices_obj: Dict[str, Any], activities_obj: Optional[Di
         check(f"activity '{a.get('name')}' stop", "", a.get("stopSequence"))
 
 
+def pin_duplicate_command_transports(devices_obj: Dict[str, Any], *objs: Any) -> None:
+    """On a Combined device two commands may share a name on different transports (stock 65:
+    the same command over the network and IR). A step or key that names one of them without a
+    transport would send whichever the Hub finds first: give it the device's first transport (IR
+    when the device has it, as stock devices without that pair are migrated). Covers the device's
+    own power sequences and every {"deviceId", "command"} entry in objs (activities, remote maps)."""
+    pins: Dict[str, Tuple[str, set]] = {}
+    for d in (devices_obj or {}).get("devices", []):
+        trs = d.get("transports")
+        if d.get("type") != "Combined" or not isinstance(trs, list) or not trs:
+            continue
+        seen: Dict[str, set] = {}
+        for c in d.get("commands") or []:
+            if isinstance(c, dict) and c.get("name"):
+                seen.setdefault(str(c["name"]).lower(), set()).add(c.get("transport") or trs[0])
+        dups = {n for n, t in seen.items() if len(t) > 1}
+        if dups:
+            pins[str(d.get("id"))] = (trs[0], dups)
+            for st in (d.get("powerOnSequence") or []) + (d.get("powerOffSequence") or []):
+                if isinstance(st, dict) and str(st.get("command") or "").lower() in dups:
+                    st.setdefault("transport", trs[0])
+    if not pins:
+        return
+
+    def walk(obj: Any) -> None:
+        if isinstance(obj, dict):
+            pin = pins.get(str(obj.get("deviceId")))
+            if pin and isinstance(obj.get("command"), str) and obj["command"].lower() in pin[1]:
+                obj.setdefault("transport", pin[0])
+            for v in obj.values():
+                walk(v)
+        elif isinstance(obj, list):
+            for v in obj:
+                walk(v)
+
+    for o in objs:
+        walk(o)
+
+
 def _complete_remote_map(map_obj: Dict[str, Any], activities_obj: Dict[str, Any], devices_obj: Dict[str, Any],
                          remote_name: str, roles: Dict[str, Dict[str, str]]) -> Dict[str, Any]:
     """Add default maps for activities the stock MapList has no ButtonMap for."""
@@ -1377,6 +1529,23 @@ def _complete_remote_map(map_obj: Dict[str, Any], activities_obj: Dict[str, Any]
         map_obj.setdefault("activities", {}).update(defaults["activities"])
     map_obj["remote"] = remote_name
     return map_obj
+
+
+# Device fields of a Combined or plugin device (docs/API.md 3.10) that sanitize_devices_json()
+# keeps as they are: the Hub's config_sanitize.c checks them at load
+DEVICE_KEPT_FIELDS = ("transports", "http", "tcp", "plugin", "plugins", "config", "stateSource", "stateProbe")
+# Command fields kept as they are; on a Combined device every field of a command is kept (its
+# transport decides which ones the Hub reads), only IR fields go from a command of another transport
+COMMAND_KEPT_FIELDS = ("transport", "commandClass", "macroSteps")
+IR_COMMAND_FIELDS = ("port", "repeats")
+# Step fields that pick one command of a pair on a Combined device (docs/API.md 3.10)
+STEP_KEPT_FIELDS = ("commandId", "transport", "plugin")
+
+
+def _is_macro_command(c: Any) -> bool:
+    """A device command sequence, as the Hub's device_command_is_macro() (net_device.h) tells it."""
+    return isinstance(c, dict) and (str(c.get("transport") or "").lower() == "macro"
+                                    or isinstance(c.get("macroSteps"), list))
 
 
 def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
@@ -1422,6 +1591,11 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
         }
         if transport is not None:
             clean_dev["transport"] = transport
+        combined = str(dtype).lower() == "combined"
+        transports = d.get("transports") if isinstance(d.get("transports"), list) else []
+        for key in DEVICE_KEPT_FIELDS:
+            if d.get(key) is not None:
+                clean_dev[key] = d[key]
         press_min = _press_min_repeats(d.get("pressMinRepeats"))
         if press_min is not None:
             clean_dev["pressMinRepeats"] = press_min
@@ -1443,7 +1617,23 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
                 "keyCode": kcode,
                 "raw": raw
             }
-            if clean_dev["type"] == "IR" and not is_bt:
+            if isinstance(c, dict):
+                if combined:
+                    cobj = {**c, **cobj}
+                for key in COMMAND_KEPT_FIELDS:
+                    if c.get(key) is not None:
+                        cobj[key] = c[key]
+            if _is_macro_command(c):
+                for key in IR_COMMAND_FIELDS:
+                    cobj.pop(key, None)
+            elif combined:
+                # a command without a transport goes over the device's first one
+                if (cobj.get("transport") or (transports[0] if transports else "ir")) == "ir":
+                    cobj["port"] = _int(cobj.get("port"), clean_dev["controlPort"], keep_zero=True)
+                else:
+                    for key in IR_COMMAND_FIELDS:
+                        cobj.pop(key, None)
+            elif clean_dev["type"] == "IR" and not is_bt:
                 cobj["repeats"] = _int(c.get("repeats"), 3) if isinstance(c, dict) else 3
                 cobj["port"] = _int(c.get("port"), clean_dev["controlPort"]) if isinstance(c, dict) else clean_dev["controlPort"]
             if isinstance(c, dict) and c.get("isMacro") is True:
@@ -1548,7 +1738,8 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
                 "deviceId": str(s.get("deviceId") or s.get("DeviceId-") or s.get("DeviceId") or "0"),
                 "command": "Switched" if is_sw else cname,
                 "delay": del_val,
-                "order": _int(s.get("order"), idx, keep_zero=True)
+                "order": _int(s.get("order"), idx, keep_zero=True),
+                **{k: s[k] for k in STEP_KEPT_FIELDS if s.get(k) is not None}
             })
 
         # Normalize stopSequence
@@ -1569,7 +1760,8 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
                 "deviceId": str(s.get("deviceId") or s.get("DeviceId-") or s.get("DeviceId") or "0"),
                 "command": "Switched" if is_sw else cname,
                 "delay": del_val,
-                "order": _int(s.get("order"), idx, keep_zero=True)
+                "order": _int(s.get("order"), idx, keep_zero=True),
+                **{k: s[k] for k in STEP_KEPT_FIELDS if s.get(k) is not None}
             })
 
         clean_acts.append({
@@ -1662,8 +1854,16 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
     if (not devices_obj or not devices_obj.get("devices")) and res_dir:
         dev_list = os.path.join(res_dir, "DeviceList.json")
         fn_list = os.path.join(res_dir, "FunctionList.json")
-        devices_obj = migrate_stock_devices(dev_list, fn_list, warnings)
+        dropped_cmds: List[Dict[str, Any]] = []
+        devices_obj = migrate_stock_devices(dev_list, fn_list, warnings, dropped_cmds)
         devices_from_stock = True
+        if dropped_cmds:
+            # the stock commands left out, for a recovery by hand (not uploaded to the Hub)
+            report = os.path.join(dest_harmony, DROPPED_COMMANDS_FILE)
+            os.makedirs(os.path.dirname(report), exist_ok=True)
+            with open(report, "w", encoding="utf-8") as f:
+                json.dump({"commands": dropped_cmds}, f, indent=2)
+            stats["dropped_commands"] = len(dropped_cmds)
 
     activities_from_stock = False
     act_list = os.path.join(res_dir, "ActivityList.json") if res_dir else ""
@@ -1708,6 +1908,13 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
                 generate_stock_remote_maps(map_list, devices_obj, dev_map, id_map, warnings), warnings)
 
     # Write devices.json and activities.json
+    if devices_from_stock and devices_obj:
+        pin_duplicate_command_transports(devices_obj, activities_obj)
+        # plugin devices the stock config gives no address for (STOCK_IP_PLUGINS): their commands
+        # fail until the user sets it, so the summary names them as well as the warnings
+        for d in devices_obj.get("devices", []):
+            if d.get("plugin") and not d.get("config"):
+                stats.setdefault("plugin_without_address", {}).setdefault(d["plugin"], []).append(d.get("name", ""))
     if devices_obj:
         out_path = os.path.join(dest_harmony, "config", "devices.json")
         with open(out_path, "w", encoding="utf-8") as f:
@@ -1764,6 +1971,8 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
         elif activities_obj and devices_obj and (slot == 1 or (slot == 2 and res_dir)):
             slot_obj = generate_default_remote_map(activities_obj, devices_obj, product, roles)
 
+        if slot_obj and devices_from_stock:
+            pin_duplicate_command_transports(devices_obj, slot_obj)
         if slot_obj:
             stats[f"slot{slot}_map"] = write_remote_map(os.path.join(dest_harmony, f"remote_slot{slot}_map.json"),
                                                         slot_obj, warnings)
@@ -1963,6 +2172,12 @@ def main() -> None:
     print(f"    MQTT: {stats.get('mqtt')}")
     if "bt_keys" in stats:
         print(f"    Bluetooth link keys: {stats.get('bt_keys')}")
+    for plugin, names in sorted((stats.get("plugin_without_address") or {}).items()):
+        print(f"    {plugin} devices without an address: {len(names)} ({', '.join(names)}), "
+              "set it in the plugin settings")
+    if stats.get("dropped_commands"):
+        print(f"    Stock commands left out: {stats['dropped_commands']}, listed in "
+              f"{os.path.join(args.dest, DROPPED_COMMANDS_FILE)}")
     print("    The output can hold the Wi-Fi passphrase, MQTT password and Bluetooth link keys:")
     print("    those files are readable by you only; delete the folder once it is on the Hub.")
     for w in stats.get("warnings") or []:
