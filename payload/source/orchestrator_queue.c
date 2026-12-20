@@ -223,7 +223,9 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
     if (dev && !inputs) return 0; /* No inputs list on this device */
     int to = input_index(inputs, name);
     const char *reason = "check device input settings";
-    const char *keys[34];
+    /* open + at most DEVICE_INPUTS_MAX - 1 moves + confirm */
+    const char *keys[DEVICE_INPUTS_MAX + 2];
+    const int keys_max = (int)(sizeof(keys) / sizeof(keys[0]));
     int n = 0;
     if (to < 0) goto unavailable;
     const cJSON *entry = cJSON_GetArrayItem(inputs, to);
@@ -254,6 +256,8 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
         if (!fixed && from == to) return 0;
         if (open) keys[n++] = open;
         int size = cJSON_GetArraySize(inputs);
+        /* A hand-edited or restored ir_devices.json can skip the sanitizer's limit */
+        if (size <= 0 || size > DEVICE_INPUTS_MAX || from >= size) goto unavailable;
         int moves = (to - from + size) % size;
         const char *direction = input_key(p, "next");
         const char *back = input_key(p, "previous");
@@ -261,8 +265,9 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
             direction = back;
             moves = size - moves;
         }
-        while (moves-- > 0) keys[n++] = direction;
         const char *confirm = input_key(p, "confirm");
+        if (n + moves + (confirm ? 1 : 0) > keys_max) goto unavailable;
+        while (moves-- > 0) keys[n++] = direction;
         if (confirm) keys[n++] = confirm;
     }
     if (*count + n > max) return -1;
