@@ -253,6 +253,7 @@ const fr: InstallerCatalog = {
     },
     kernel6: {
       kept: 'Le Hub garde son système Linux 6.18',
+      moved: 'Le Hub exécute le système Linux 6.18 (déplacé de {old} vers {new})',
       switching: 'Passage au système Linux 6.18',
       updating: 'Mise à jour du système Linux 6.18',
       unchanged: 'Le Hub a déjà ce noyau et ce système de fichiers racine',

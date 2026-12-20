@@ -253,6 +253,7 @@ const nb: InstallerCatalog = {
     },
     kernel6: {
       kept: 'Huben beholder Linux 6.18-systemet sitt',
+      moved: 'Huben kjører Linux 6.18-systemet (flyttet fra {old} til {new})',
       switching: 'Bytter til Linux 6.18-systemet',
       updating: 'Oppdaterer Linux 6.18-systemet',
       unchanged: 'Huben har allerede denne kjernen og dette rotfilsystemet',

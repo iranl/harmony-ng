@@ -252,6 +252,7 @@ const es: InstallerCatalog = {
     },
     kernel6: {
       kept: 'El Hub conserva su sistema Linux 6.18',
+      moved: 'El Hub ejecuta el sistema Linux 6.18 (cambiado de {old} a {new})',
       switching: 'Cambiando al sistema Linux 6.18',
       updating: 'Actualizando el sistema Linux 6.18',
       unchanged: 'El Hub ya tiene este kernel y este sistema de archivos raíz',
