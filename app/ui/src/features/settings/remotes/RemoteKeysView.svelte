@@ -5,7 +5,12 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { loadRemoteRenderer, RemoteScreenView } from '../../../lib/services/remote-renderer';
-  import type { Activity, Device, RemoteSlotMap } from '../../../lib/services/types';
+  import type {
+    Activity,
+    Device,
+    RemoteSlotConfig,
+    RemoteSlotMap,
+  } from '../../../lib/services/types';
   import { OFF_ID } from './binding-source';
   import type { MapContext } from './button-map';
   import RemotePicture, { type KeyState } from './RemotePicture.svelte';
@@ -41,8 +46,7 @@
     activities: readonly Activity[];
     devices: readonly Device[];
     remoteMap: RemoteSlotMap;
-    theme: string;
-    layout: string;
+    config: RemoteSlotConfig;
     loadRenderer?: typeof loadRemoteRenderer;
   }
 
@@ -63,8 +67,7 @@
     activities,
     devices,
     remoteMap,
-    theme,
-    layout,
+    config,
     loadRenderer,
   }: Props = $props();
 
@@ -107,8 +110,7 @@
           {remoteMap}
           activityId={at.scope === 'activity' ? at.activityId : OFF_ID}
           deviceId={at.scope === 'device' ? at.deviceId : null}
-          {theme}
-          {layout}
+          {config}
           load={loadRenderer}
         />
       {:else}

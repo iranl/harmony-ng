@@ -164,6 +164,7 @@ int ir_i2s_part_encode(const uint8_t *blob, size_t len, int part, ir_i2s_part_t 
     return 0;
 }
 void ir_i2s_part_free(ir_i2s_part_t *p) { free(p); }
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) { (void)p; return 0; }
 int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) {
     (void)port_mask;
     *out = (ir_i2s_tx_t *)calloc(1, sizeof(**out));
@@ -508,11 +509,20 @@ static void test_macro_guard_after_tap(int plug) {
     assert(hw_device_command_send("combo", "Play") == 0);
     assert(recv(plug, buf, sizeof(buf), MSG_DONTWAIT) > 0);
     assert(run_stop_macro(plug, 0, 0, 0, 1, &took) == 0);
-    /* the filter still works for other callers */
-    assert(hw_device_command_send("combo", "Play") == 0 && hw_device_command_send("combo", "Play") == 0);
-    assert(recv(plug, buf, sizeof(buf), MSG_DONTWAIT) > 0);
-    assert(recv(plug, buf, sizeof(buf), MSG_DONTWAIT) < 0);
-    usleep(120 * 1000);
+    /* the filter still works for other callers: a second send within 90 ms goes nowhere. Both
+     * arrivals lie between t0 and the end of the second send, so a pair that took 90 ms or more
+     * (a busy machine) proves nothing: both may go out, and it is tried again */
+    int checked = 0;
+    for (int i = 0; i < 20 && !checked; i++) {
+        uint64_t t0 = hw_hold_now_ms();
+        assert(hw_device_command_send("combo", "Play") == 0 && hw_device_command_send("combo", "Play") == 0);
+        checked = hw_hold_now_ms() - t0 < 90;
+        int got = 0;
+        while (recv(plug, buf, sizeof(buf), MSG_DONTWAIT) > 0) got++;
+        assert(got == 1 || (!checked && got == 2));
+        usleep(120 * 1000);
+    }
+    assert(checked);
 }
 
 static int s_mqtt_rc;

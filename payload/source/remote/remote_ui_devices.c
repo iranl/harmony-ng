@@ -4,6 +4,7 @@
 #include "remote_rf.h"
 #include "remote_input.h"
 #include "remote_ui_scroll.h"
+#include "remote_command_text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -472,7 +473,9 @@ void render_device_browser_view(void) {
         if (y >= g.y + g.view_h + LIST_ROW_GAP) break;
         bool is_sel = (idx == g_browse_sel);
         const rf_dev_cmd_t *c = (g_browse_dev >= 0) ? browser_cmd(idx) : NULL;
-        const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? c->name : "");
+        char command_label[23];
+        remote_command_display_copy(command_label, sizeof(command_label), c ? c->name : "");
+        const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : command_label;
 
         if(g_theme.flat_rows)fb_fill_rect(8,y+card_h-1,224,1,0xbdf7);
         else fb_fill_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_CARD_SEL : RGB_CARD);
@@ -498,7 +501,14 @@ void render_device_browser_view(void) {
         int text_x = has_icon ? 14 + icon_size + 6 : 16;
         char fit[RF_NAME_SIZE];
         fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, FB_WIDTH - 30 - text_x);
-        if(g_theme.flat_rows)stock_label(text_x,y,FB_WIDTH-30-text_x,card_h,label,0x18e3);
+        if (g_browse_dev >= 0 && label_is_rtl(label)) {
+            const font_aa_t *font = g_theme.flat_rows ? &g_font_title : &g_font_main;
+            fb_fit_text_aa(fit, sizeof(fit), label, font, FB_WIDTH - 30 - text_x);
+            fb_draw_text_aa(FB_WIDTH - 30 - fb_text_width_aa(fit, font),
+                           y + (card_h - font->height) / 2, fit,
+                           g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_WHITE : RGB_CYAN), font);
+        }
+        else if(g_theme.flat_rows)stock_label(text_x,y,FB_WIDTH-30-text_x,card_h,label,0x18e3);
         else fb_draw_text_aa(text_x, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
         if (g_browse_dev < 0) {
             fb_draw_text_aa(FB_WIDTH - 24, y + (card_h - g_font_title.height) / 2, ">", g_theme.flat_rows ? 0x18e3 : (is_sel ? RGB_CYAN : RGB_TEXT_MUTED), &g_font_title);

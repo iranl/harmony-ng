@@ -28,6 +28,11 @@ const de: InstallerCatalog = {
     searching: 'Hubs in Ihrem Netzwerk werden gesucht…',
     none_found: 'Kein Hub hat in Ihrem Netzwerk geantwortet.',
     search_again: 'Erneut suchen',
+    address: 'Hub nicht in der Liste? Seine IP-Adresse',
+    address_hint:
+      'Für einen Hub in einem anderen Netzwerk oder VLAN, das die Suche nicht erreicht.',
+    address_use: 'Diese Adresse verwenden',
+    address_invalid: 'Geben Sie eine IP-Adresse wie 192.168.1.20 oder einen Hostnamen ein.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Original-Firmware · {address}',
@@ -80,6 +85,12 @@ const de: InstallerCatalog = {
     stopping_quit_kill:
       'Wird angehalten, dann schließt sich die App. Unter Windows wird der laufende Schritt sofort beendet, ohne aufzuräumen; das Schreiben des Linux-6.18-Systems wird nie abgebrochen.',
     writing_remote: 'Die Fernbedienung wird beschrieben: Lassen Sie sie am USB-Kabel.',
+    uncut:
+      'Das Linux-6.18-System wird geschrieben: Lassen Sie den Hub eingesteckt. Dieser Teil wird nie abgebrochen.',
+    uncut_remote:
+      'Das Linux-6.18-System wird geschrieben: Lassen Sie die Fernbedienung am USB-Kabel. Dieser Teil wird nie abgebrochen.',
+    stopping_uncut:
+      'Wird beendet, sobald das Linux-6.18-System geschrieben ist: Lassen Sie das Gerät bis dahin eingesteckt.',
   },
   prompt: {
     submit: 'Weiter',
@@ -99,6 +110,11 @@ const de: InstallerCatalog = {
       'Die Fernbedienung wird beschrieben. Ein Abbruch jetzt kann sie halb installiert lassen: Starten Sie erneut, um fertig zu werden. Die Sicherung ihrer Originaldateien bleibt erhalten.',
     message_kill_remote:
       'Die Fernbedienung wird beschrieben. Unter Windows beendet ein Abbruch den laufenden Schritt sofort, ohne aufzuräumen: Die Fernbedienung kann halb installiert bleiben, bis Sie erneut starten. Das Schreiben des Linux-6.18-Systems wird nie abgebrochen. Die Sicherung ihrer Originaldateien bleibt erhalten.',
+    message_uncut:
+      'Das Linux-6.18-System wird geschrieben. Ein Abbruch könnte den Hub am Starten hindern, daher endet die Installation erst nach diesem Teil, in wenigen Minuten. Lassen Sie den Hub bis dahin eingesteckt.',
+    message_uncut_remote:
+      'Das Linux-6.18-System wird geschrieben. Ein Abbruch könnte die Fernbedienung am Starten hindern, daher endet die Installation erst nach diesem Teil, in wenigen Minuten. Lassen Sie die Fernbedienung bis dahin am USB-Kabel.',
+    confirm_uncut: 'Nach diesem Teil beenden',
   },
   done: {
     title: 'Harmony-NG ist installiert',
@@ -247,6 +263,7 @@ const de: InstallerCatalog = {
       remote_kept: 'Die Fernbedienung behält ihr Linux-6.18-System',
       remote_preparing: 'Was der Wechsel braucht, wird auf dem Original-Kernel installiert',
       remote_done: 'Auf der Fernbedienung läuft das Linux-6.18-System',
+      remote_unchanged: 'Die Fernbedienung hat diesen Kernel und dieses Root-Dateisystem bereits',
     },
     deploy: {
       deploying: 'Harmony-NG wird installiert',
@@ -255,6 +272,11 @@ const de: InstallerCatalog = {
     verify: {
       checking: 'Dienste und Weboberfläche werden geprüft',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
+      plugins: 'Plugins werden für dieses System aktualisiert: {count}',
+      done_plugins:
+        'Die Dienste laufen und die Weboberfläche antwortet. Aktualisieren Sie diese Plugins unter Einstellungen, Plugins: {names}',
+      done_plugins_unchecked:
+        'Die Dienste laufen und die Weboberfläche antwortet. Die Plugins konnten nicht geprüft werden: sehen Sie unter Einstellungen, Plugins nach.',
       remote_checking: 'Es wird geprüft, ob die Oberfläche der Fernbedienung läuft',
       remote_paired:
         'Die Oberfläche der Fernbedienung {version} läuft; die Fernbedienung ist mit einem Hub gekoppelt',
@@ -428,6 +450,8 @@ const de: InstallerCatalog = {
         '{tool} hat seinen Schritt nicht innerhalb von {seconds} s beendet und wurde beendet: Die Fernbedienung ist eventuell halb installiert',
       remote_killed_half:
         '{tool} wurde mitten in seinem Schritt beendet: Die Fernbedienung ist eventuell halb installiert',
+      uncut: 'Nicht ausstecken: Dieser Teil wird nie abgebrochen, ein Abbruch wartet auf sein Ende',
+      uncut_ended: 'Der Teil, der nie abgebrochen wird, ist beendet',
     },
   },
 };

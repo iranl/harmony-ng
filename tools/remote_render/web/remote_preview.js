@@ -295,16 +295,19 @@ function iconUrl(module, path, theme) {
 
 // state: { view: 'activities'|'commands'|'devices'|'device'|'settings'|'sync', select (the
 // row, or the device for 'device'), active (remote activity ID), theme (loaded with
-// loadTheme()), layout ('theme', 'list', 'grid' or 'carousel'), icons, battery, usb, charging, noHub, minutes }
+// loadTheme()), layout ('theme', 'list', 'grid' or 'carousel'),
+// fontSize ('normal', 'large' or 'xlarge'), language (e.g. 'de'), icons, battery, usb, charging, noHub, minutes }
 // Draws a screen. state.listTop scrolls the list on it that many pixels down (clamped to its
 // ends); without it a list opens on the page holding its selection. Returns where the list
 // ended up ({ listTop }, 0 without a list) and the home layout's page size ({ homePageSize }).
 export function render(module, canvas, state = {}) {
   const ptr = module.ccall('er_render', 'number',
-    ['string', 'string', 'number', 'string', 'string', 'number', 'number', 'number', 'number', 'number', 'string', 'string', 'number'],
+    ['string', 'string', 'number', 'string', 'string', 'number', 'number', 'number', 'number', 'number',
+     'string', 'string', 'number', 'string', 'string'],
     [ROOT, state.view || 'activities', state.select || 0, state.active || '', state.icons || 'classic',
      state.battery ?? 80, state.usb ? 1 : 0, state.charging ? 1 : 0, state.noHub ? 1 : 0, state.minutes ?? 21 * 60 + 30,
-     state.theme || 'classic', state.layout || 'theme', state.listTop ?? -1]);
+     state.theme || 'classic', state.layout || 'theme', state.listTop ?? -1,
+     state.fontSize || 'normal', state.language || 'en']);
   const pixels = new ImageData(new Uint8ClampedArray(module.HEAPU8.buffer, ptr, 240 * 320 * 4).slice(), 240, 320);
   canvas.getContext('2d').putImageData(pixels, 0, 0);
   module.screenDrawn = true;

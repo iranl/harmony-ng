@@ -28,6 +28,10 @@ const fr: InstallerCatalog = {
     searching: 'Recherche des Hubs sur votre réseau…',
     none_found: 'Aucun Hub n’a répondu sur votre réseau.',
     search_again: 'Chercher à nouveau',
+    address: 'Le Hub n’est pas dans la liste ? Son adresse IP',
+    address_hint: 'Pour un Hub sur un autre réseau ou VLAN, que la recherche n’atteint pas.',
+    address_use: 'Utiliser cette adresse',
+    address_invalid: 'Saisissez une adresse IP comme 192.168.1.20, ou un nom d’hôte.',
     hub_ng: 'Harmony-NG · {address}',
     hub_ng_version: 'Harmony-NG {version} · {address}',
     hub_stock: 'Firmware d’origine · {address}',
@@ -80,6 +84,12 @@ const fr: InstallerCatalog = {
     stopping_quit_kill:
       'Arrêt en cours, puis l’application se ferme. Sous Windows, l’étape en cours est arrêtée tout de suite, sans faire le ménage ; l’écriture du système Linux 6.18 n’est jamais interrompue.',
     writing_remote: 'La télécommande est en cours d’écriture : laissez-la sur son câble USB.',
+    uncut:
+      'Le système Linux 6.18 est en cours d’écriture : laissez le Hub branché. Cette partie n’est jamais interrompue.',
+    uncut_remote:
+      'Le système Linux 6.18 est en cours d’écriture : laissez la télécommande sur son câble USB. Cette partie n’est jamais interrompue.',
+    stopping_uncut:
+      'Arrêt dès que le système Linux 6.18 est écrit : laissez l’appareil branché d’ici là.',
   },
   prompt: {
     submit: 'Continuer',
@@ -99,6 +109,11 @@ const fr: InstallerCatalog = {
       'La télécommande est en cours d’écriture. Arrêter maintenant peut la laisser à moitié installée : recommencez pour terminer. La sauvegarde de ses fichiers d’origine est conservée.',
     message_kill_remote:
       'La télécommande est en cours d’écriture. Sous Windows, arrêter termine l’étape en cours immédiatement, sans nettoyage : la télécommande peut rester à moitié installée jusqu’à ce que vous recommenciez. L’écriture du système Linux 6.18 n’est jamais interrompue. La sauvegarde de ses fichiers d’origine est conservée.',
+    message_uncut:
+      'Le système Linux 6.18 est en cours d’écriture. Interrompue, cette écriture pourrait empêcher le Hub de démarrer : l’installation ne s’arrête donc qu’à la fin de cette partie, d’ici quelques minutes. Laissez le Hub branché jusque-là.',
+    message_uncut_remote:
+      'Le système Linux 6.18 est en cours d’écriture. Interrompue, cette écriture pourrait empêcher la télécommande de démarrer : l’installation ne s’arrête donc qu’à la fin de cette partie, d’ici quelques minutes. Laissez la télécommande sur son câble USB jusque-là.',
+    confirm_uncut: 'Arrêter après cette partie',
   },
   done: {
     title: 'Harmony-NG est installé',
@@ -245,6 +260,7 @@ const fr: InstallerCatalog = {
       remote_kept: 'La télécommande garde son système Linux 6.18',
       remote_preparing: 'Installation de ce dont le passage a besoin sur le noyau d’origine',
       remote_done: 'La télécommande tourne sous le système Linux 6.18',
+      remote_unchanged: 'La télécommande a déjà ce noyau et ce système de fichiers racine',
     },
     deploy: {
       deploying: 'Installation de Harmony-NG',
@@ -253,6 +269,11 @@ const fr: InstallerCatalog = {
     verify: {
       checking: 'Vérification des services et de l’interface web',
       done: 'Les services tournent et l’interface web répond',
+      plugins: 'Mise à jour des plugins pour ce système : {count}',
+      done_plugins:
+        'Les services tournent et l’interface web répond. Mettez à jour ces plugins dans Paramètres, Plugins : {names}',
+      done_plugins_unchecked:
+        'Les services tournent et l’interface web répond. Les plugins n’ont pas pu être vérifiés : regardez dans Paramètres, Plugins.',
       remote_checking: 'Vérification que l’interface de la télécommande tourne',
       remote_paired:
         'L’interface de la télécommande {version} tourne ; la télécommande est appairée avec un Hub',
@@ -423,6 +444,8 @@ const fr: InstallerCatalog = {
         '{tool} n’a pas terminé son étape en {seconds} s et a été arrêté : la télécommande peut être à moitié installée',
       remote_killed_half:
         '{tool} a été arrêté au milieu de son étape : la télécommande peut être à moitié installée',
+      uncut: 'Ne débranchez pas : cette partie n’est jamais interrompue, un arrêt attend sa fin',
+      uncut_ended: 'La partie jamais interrompue est terminée',
     },
   },
 };

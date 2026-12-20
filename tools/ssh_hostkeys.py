@@ -51,6 +51,7 @@ import sys
 import tempfile
 import threading
 import time
+from functools import cache
 
 KNOWN_HOSTS_ENV = "HARMONY_KNOWN_HOSTS"
 RESET_OPTION = "--reset-host-key"
@@ -68,6 +69,31 @@ _FAILURE_TEXTS = (
     "REMOTE HOST IDENTIFICATION HAS CHANGED",
     "Host key verification failed",
 )
+
+
+@cache
+def scp_legacy_options() -> tuple[str, ...]:
+    """Force legacy SCP on clients that support -O (the embedded server needs it).
+
+    Older OpenSSH clients already use SCP and reject -O. Probe the actual scp
+    executable without operands, so no connection or file transfer is attempted.
+    Only omit the flag for an explicit unsupported-option error.
+    """
+    try:
+        result = subprocess.run(
+            ["scp", "-O"], capture_output=True, text=True, errors="replace",
+            stdin=subprocess.DEVNULL, timeout=5, env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ("-O",)
+    output = result.stdout + "\n" + result.stderr
+    if result.returncode and any(line.strip().endswith(message)
+                                 for line in output.splitlines() for message in (
+        "illegal option -- O", "unknown option -- O", "invalid option -- O",
+        "unrecognized option '-O'", "unknown option -O", "invalid option -O",
+    )):
+        return ()
+    return ("-O",)
 
 
 def is_remote_usb_address(host: str) -> bool:

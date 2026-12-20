@@ -20,6 +20,8 @@ webui_node_test test_webui_combined_device.mjs
 webui_node_test test_webui_device_templates.mjs
 # RF remote page: auto-map wiring and aliases, no device scope for a remote without a screen
 webui_node_test test_webui_remote_slots.mjs
+# Both UIs draw the home control keys where the remote sends them: Light 2 is Ha2 (#825)
+webui_node_test test_webui_home_keys.mjs
 # Legacy UI: a key binding keeps the command slot it names (commandId, transport, plugin)
 webui_node_test test_webui_binding_slots.mjs
 # Legacy UI: RF button fallback display and explicit none override (#387)

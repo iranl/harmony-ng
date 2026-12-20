@@ -58,6 +58,10 @@ pub struct StepEvent {
     /// 0 to 100, only with `progress`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
+    /// Only with `progress`: the step's tool runs a part a stop must not cut (a kernel write), until
+    /// the step's next event. Nothing ends the run meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncut: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +272,9 @@ fn check(event: &Event) -> Result<(), &'static str> {
                 Err("\"percent\" is only sent with \"progress\"")
             }
             Some(percent) if percent > 100 => Err("\"percent\" is over 100"),
+            _ if step.uncut && step.status != StepStatus::Progress => {
+                Err("\"uncut\" is only sent with \"progress\"")
+            }
             _ => Ok(()),
         },
         Event::Prompt(prompt) if prompt.kind == PromptKind::Choice && prompt.choices.is_empty() => {
@@ -418,8 +425,14 @@ mod tests {
                 key: None,
                 params: None,
                 percent: Some(40),
+                uncut: false,
             })
         );
+        let uncut = parse_line(
+            r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","uncut":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(uncut, Event::Step(StepEvent { uncut: true, .. })));
         let prompt = parse_line(
             r#"{"v":1,"type":"prompt","id":"link","kind":"choice","label":"How?","choices":[{"value":"usb","label":"USB"}],"default":"usb"}"#,
         )
@@ -522,6 +535,9 @@ mod tests {
             r#"{"v":1,"type":"step","id":"root","status":"start"}"#,
             r#"{"v":1,"type":"step","id":"root","status":"start","message":"m","percent":5}"#,
             r#"{"v":1,"type":"step","id":"root","status":"progress","message":"m","percent":101}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"start","message":"m","uncut":true}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"done","message":"m","uncut":true}"#,
+            r#"{"v":1,"type":"step","id":"kernel6","status":"progress","message":"m","uncut":1}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"confirm","label":"l","default":"true"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"text","label":"l","default":false}"#,

@@ -21,6 +21,8 @@
 #define RF_MSG_DEVICE_LIST_CHUNK   0x0C  /* One device entry (ACK'd) */
 #define RF_MSG_BUTTON_LIST_CHUNK   0x0D  /* One button entry (ACK'd) */
 #define RF_BUTTON_LIST_MAX         255   /* button entries per push: the entry index is one byte */
+#define RF_MAX_ACTIVITIES          24    /* max activities synced to RF remotes (matches Hub MAX_ACTIVITIES) */
+#define RF_SLEEP_TRIGGERS_MAX      RF_MAX_ACTIVITIES /* Sleep Timer hard-key entries a push carries after the start/stop and Help keys: a key of the fallback layout takes one per activity */
 #define RF_MAX_DEVICES             32    /* max devices synced to RF remotes (RF_CAP_ACT_UI_OPTS) */
 #define RF_LEGACY_MAX_DEVICES      16    /* to a remote without RF_CAP_ACT_UI_OPTS */
 #define RF_CONFIRM_KEYS_MAX        64    /* RF_MSG_CONFIRM_KEY entries a remote keeps (MAX_CONFIRM_KEYS): the Hub sends no more */
@@ -426,6 +428,13 @@ static inline int rf_has_word(const char *s, const char *word) {
     return 0;
 }
 
+/* True if a lower-case name or icon file names the Nintendo Switch: "nintendo" anywhere, or
+   "switch" as the first word ("Switch 2", "Switch OLED", "switch.png", "switch_small.png"). After
+   another word ("HDMI Switch", "Light Switch") it is a switch, not the console. */
+static inline int rf_names_switch_console(const char *low) {
+    return strstr(low, "nintendo") || (strncmp(low, "switch", 6) == 0 && !isalpha((unsigned char)low[6]));
+}
+
 /* Icon type for a keyword, activity name or Logitech activity type; 0 when nothing matches. */
 static inline uint8_t rf_activity_icon_match(const char *s) {
     char low[64] = {0};
@@ -452,7 +461,7 @@ static inline uint8_t rf_activity_icon_match(const char *s) {
     if (strstr(low, "dvd") || strstr(low, "blu") || rf_has_word(low, "disc")) return 19;
     if (strstr(low, "game") || strstr(low, "console")) return 4;
     if (rf_has_word(low, "ps") || strstr(low, "playstation")) return 5;
-    if (strstr(low, "switch") || strstr(low, "nintendo")) return 7;
+    if (rf_names_switch_console(low)) return 7;
     if (rf_has_word(low, "pc") || strstr(low, "computer") || strstr(low, "laptop")) return 12;
     if (strstr(low, "sonos")) return 14;
     if (strstr(low, "receiver") || rf_has_word(low, "avr") || rf_has_word(low, "amp") ||

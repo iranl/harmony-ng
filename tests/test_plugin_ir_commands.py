@@ -175,7 +175,7 @@ def main():
             check(save_config(hub, True), "device saved with hdmi_via_ir true")
             st, log = send(hub, log_path, "HDMI 2")
             check(st == 200 and went_ir(log, IR_HDMI2), "switch true: HDMI 2 goes out as infrared", log)
-            check("port_mask 0x07" in log, "infrared on all blasters", log)
+            check("port_mask 0x7f" in log, "infrared on every output", log)
             st, log = send(hub, log_path, "Home")
             check(st == 200 and went_plugin(log, "KEY_HOME"), "a plain command still goes to the plugin", log)
             st, log = send(hub, log_path, "Source")

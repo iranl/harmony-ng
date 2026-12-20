@@ -56,3 +56,11 @@ export function step(id: StepEvent['id'], status: StepEvent['status'], percent?:
     event: { type: 'step', id, status, message: `${id} ${status}`, percent },
   };
 }
+
+/** A step's progress while its tool runs a part a stop must not cut (a kernel write). */
+export function uncutStep(id: StepEvent['id']): Output {
+  return {
+    kind: 'event',
+    event: { type: 'step', id, status: 'progress', message: `${id} uncut`, uncut: true },
+  };
+}

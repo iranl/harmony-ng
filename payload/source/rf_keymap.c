@@ -537,6 +537,9 @@ bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx,
 
 bool rf_label_matches_prefix(const char *label, const char *prefix) {
     if (!label || !prefix) return false;
+    /* New remotes preserve the raw UTF-8 prefix, even when byte 20 cuts a
+     * character. Keep the ASCII-blanked comparison for older remotes too. */
+    if (strncmp(label, prefix, 20) == 0) return true;
     char san[21];
     size_t i = 0;
     for (; i < 20 && label[i] != '\0'; i++) {
