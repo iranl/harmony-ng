@@ -33,6 +33,8 @@
   import CommandEditor from './CommandEditor.svelte';
   import CommandList from './CommandList.svelte';
   import MacroEditor from './MacroEditor.svelte';
+  import EquipmentPanel from './EquipmentPanel.svelte';
+  import { panelFor, equipmentPath } from './equipment-panel';
   import DeviceRemote from './DeviceRemote.svelte';
   import {
     choiceKey,
@@ -84,8 +86,9 @@
   // svelte-ignore state_referenced_locally
   inventory.follow();
 
-  type View = 'remote' | 'commands';
+  type View = 'controls' | 'remote' | 'commands';
   const VIEW_PATHS: Record<View, string> = {
+    controls: '/devices/:id/controls',
     remote: '/devices/:id',
     commands: '/devices/:id/commands',
   };
@@ -99,7 +102,14 @@
   const id = $derived(params['id'] ?? '');
   const device = $derived(inventory.device(id));
   const unreachable = $derived(hub.connection === 'unreachable');
-  const view = $derived<View>(router.route?.name === 'device-commands' ? 'commands' : 'remote');
+  const panel = $derived(device ? panelFor(device) : null);
+  const view = $derived<View>(
+    router.route?.name === 'device-commands'
+      ? 'commands'
+      : router.route?.name === 'device-controls' && panel
+        ? 'controls'
+        : 'remote',
+  );
   const power = $derived(device ? powerCommands(device) : {});
   const powerItems = $derived<MenuItem[]>(
     (Object.keys(power) as PowerAction[]).map((action) => ({
@@ -191,7 +201,13 @@
    */
   function switchTo(next: string): void {
     if (next !== id) {
-      void router.navigate(fillPattern(VIEW_PATHS[view], { id: next }), { keepFocus: true });
+      const target = inventory.device(next);
+      void router.navigate(
+        view === 'controls' && target
+          ? equipmentPath(target)
+          : fillPattern(VIEW_PATHS[view], { id: next }),
+        { keepFocus: true },
+      );
     }
   }
 
@@ -242,46 +258,52 @@
 {#snippet page(device: Device)}
   {@const state = shownState(hub, device.id)}
   {@const power = powerState(state)}
-  <div class="identity">
-    <SelectField
-      label={t('terms.device')}
-      options={switchableDevices(inventory.devices ?? [device], device).map((each) => ({
-        value: each.id,
-        label: each.name,
-      }))}
-      value={device.id}
-      onchange={switchTo}
+  <div class="selector" class:controls={view === 'controls'}>
+    <div class="identity">
+      <SelectField
+        label={t('terms.device')}
+        options={switchableDevices(inventory.devices ?? [device], device).map((each) => ({
+          value: each.id,
+          label: each.name,
+        }))}
+        value={device.id}
+        onchange={switchTo}
+      />
+      <p class="properties">{deviceProperties(device)}</p>
+    </div>
+    {#if power}
+      <ul class="state-strip" aria-label={t('devices.state')}>
+        <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
+        {#each stateDetails(state, true) as detail, index (index)}
+          <li><Chip label={detail} /></li>
+        {/each}
+      </ul>
+    {/if}
+
+    <SegmentedTabs
+      id="device-view"
+      label={t('devices.views')}
+      segments={[
+        { id: 'remote', label: t('terms.remote') },
+        ...(panel ? [{ id: 'controls', label: t('equipment.controls') }] : []),
+        { id: 'commands', label: t('devices.commands_tab', { count: commands.length }) },
+      ]}
+      selected={view}
+      onselect={(segment) => void show(segment as View)}
+      panelId={(id) => `device-view-${id}`}
     />
-    <p class="properties">{deviceProperties(device)}</p>
   </div>
-  {#if power}
-    <ul class="state-strip" aria-label={t('devices.state')}>
-      <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
-      {#each stateDetails(state, true) as detail, index (index)}
-        <li><Chip label={detail} /></li>
-      {/each}
-    </ul>
-  {/if}
-
-  <SegmentedTabs
-    id="device-view"
-    label={t('devices.views')}
-    segments={[
-      { id: 'remote', label: t('terms.remote') },
-      { id: 'commands', label: t('devices.commands_tab', { count: commands.length }) },
-    ]}
-    selected={view}
-    onselect={(segment) => void show(segment as View)}
-    panelId={(id) => `device-view-${id}`}
-  />
-
   <div
     class="panel"
     role="tabpanel"
     id={`device-view-${view}`}
     aria-labelledby={segmentTabId('device-view', view)}
   >
-    {#if view === 'remote'}
+    {#if view === 'controls' && panel}
+      {#key device.id}
+        <EquipmentPanel {device} {panel} {sender} disabled={unreachable} />
+      {/key}
+    {:else if view === 'remote'}
       <!-- The remote of another device starts afresh: its modes, its layout. -->
       {#key device.id}
         <DeviceRemote {device} {http} {sender} />
@@ -387,6 +409,31 @@
 {/snippet}
 
 <style>
+  .controls {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .controls .identity {
+    flex: 1 1 16rem;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .controls :global(.segmented-tabs) {
+    flex: 1 1 auto;
+  }
+  .controls :global(.segment) {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+    overflow-wrap: anywhere;
+  }
+  .controls .state-strip {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0;
+  }
   .identity {
     display: flex;
     flex-direction: column;

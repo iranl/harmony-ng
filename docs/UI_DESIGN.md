@@ -231,6 +231,8 @@ Top to bottom:
    them. The D-pad takes the spare height.
 5. **Status line:** what the last key did, "OK → Shield · Select"; on desktop it previews the
    key under the pointer.
+6. **Devices strip:** below the keypad, shortcuts to each visible device in the running activity,
+   opening its device page (`/devices/<id>`).
 
 **Which device a key sends to.** Each key of the keypad and More keys looks in this order, and
 the first answer wins, key by key:
@@ -314,9 +316,11 @@ usable.
   state the subtitle starts with it ("On · HDMI 1").
 - **Device page:** top bar with name, settings and power; a Device field to open another device
   on the same tab, with a line under it saying how the device is controlled, its maker and its
-  model; state strip; tabs "Remote" (the same keypad, sending straight to the device, outside
-  any activity) and "Commands (N)" (searchable list, tap to send, menu per command: rename,
-  edit code, class, delete). Actions: Learn a command, Import codes, Send all.
+  model; state strip; tabs "Remote" (default, the same keypad, sending straight to the device,
+  outside any activity), "Controls" (`/devices/<id>/controls`, shown for devices with infrared
+  commands, grouping IR controls into adaptive sections) and "Commands (N)" (searchable list,
+  tap to send, menu per command: rename, edit code, class, delete). Actions: Learn a command,
+  Import codes, Send all.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
   plugin's manifest), Home Assistant (when the integration offers devices).
