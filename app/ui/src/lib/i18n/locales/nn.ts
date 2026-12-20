@@ -2140,8 +2140,6 @@ const nn: Catalog = {
     role_none: 'Ingen straumkommando: blir ikkje slått av og på',
     proposed: 'Vi fylte inn desse ut frå einingane du valde. {set} av {total} sette.',
     undo: 'Angre',
-    advanced: 'Avansert',
-    back_to_review: 'Tilbake til gjennomgangen',
     no_input: 'Inga inngangsendring',
     no_inputs_at_all: 'Ingen av desse einingane har inngangar.',
     without_inputs: 'Ingen inngangar: {names}',
@@ -2157,6 +2155,10 @@ const nn: Catalog = {
       'Desse stega blir køyrde éin gong når du startar ein aktivitet frå «Slå av», før huben slår på einingane til aktiviteten og sender dei eigne stega hennar. Bruk dei til å slå på det alle aktivitetar treng, som ein smartplugg, TV-en eller receivaren.',
     turn_on_help: 'Blir sende etter at huben har slått på einingane.',
     turn_off_help: 'Blir sende før huben slår av einingane.',
+    replaced_on:
+      '{device}: eit steg her slår ho på, så dei eigne stega hennar for å slå på og oppvarmingstida blir ikkje brukte.',
+    replaced_off:
+      '{device}: eit steg her slår ho av, så dei eigne stega hennar for å slå av blir ikkje brukte.',
     test_live: 'Test direkte',
     testing: 'Testar …',
     test_waiting: 'Ventar på huben…',

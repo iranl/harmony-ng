@@ -15,7 +15,7 @@
   } from '../draft';
   import { activityIconName } from '../icons';
   import type { ActivityButtons } from './activity-buttons.svelte';
-  import { sequenceTexts } from './steps';
+  import { sequenceTexts, type StepId } from './steps';
 
   /**
    * What will be saved, each part a way back to its step, and what the checks found before the
@@ -28,7 +28,7 @@
     powerOff: boolean;
     /** The Buttons step's choice, of the draft's devices. */
     buttons: Pick<ActivityButtons, 'summary'>;
-    onopen: (step: 'name' | 'devices' | 'inputs' | 'buttons' | 'sequences') => void;
+    onopen: (step: StepId) => void;
   }
 
   let { draft, devices, problems, powerOff, buttons, onopen }: Props = $props();
@@ -113,8 +113,8 @@
       />
     {/if}
     <ListRow
-      title={t(powerOff ? 'activity_editor.power_off_steps' : 'activity_editor.advanced')}
-      subtitle={powerOff ? stepCount : `${t('activity_editor.sequences')} · ${stepCount}`}
+      title={t(powerOff ? 'activity_editor.power_off_steps' : 'activity_editor.step_sequences')}
+      subtitle={stepCount}
       chevron
       onclick={() => onopen('sequences')}
     />

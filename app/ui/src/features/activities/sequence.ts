@@ -1,3 +1,4 @@
+import { POWER_NAMES } from '../../lib/services/devices';
 import type { Activity, ActivityStep, StoredSequence } from '../../lib/services/types';
 
 /**
@@ -107,6 +108,14 @@ export function stepUsesCommand(step: ActivityStep, deviceId: string, names: str
     step.deviceId === deviceId &&
     names.some((name) => same(step.command, name))
   );
+}
+
+const ON_NAMES = [...POWER_NAMES.on, ...POWER_NAMES.toggle];
+const OFF_NAMES = [...POWER_NAMES.off, ...POWER_NAMES.toggle];
+
+/** A power-on (`on`) or power-off step of that device, by its command's name (`cmd_is_power()`). */
+export function isPowerStep(step: ActivityStep, deviceId: string, on: boolean): boolean {
+  return stepUsesCommand(step, deviceId, on ? ON_NAMES : OFF_NAMES);
 }
 
 /** A raw Bluetooth code, which the Hub sends as a `BTCommand` step whatever its type says. */

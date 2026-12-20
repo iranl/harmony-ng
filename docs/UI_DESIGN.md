@@ -298,12 +298,15 @@ usable.
 - "Start something else": one row per activity with icon tile, name, devices or a warning ("No
   buttons set up"), a round start button and a menu: Edit, Buttons, Try the buttons, Sequence,
   Move up, Move down, Duplicate, Delete.
-- **Editor** (five steps, section 10.1): Name and icon, Devices and roles, Inputs, Buttons,
-  Review. Buttons picks the device of each control role (volume, navigation, playback,
+- **Editor** (six steps, section 10.2): Name and icon, Devices and roles, Inputs, Buttons,
+  Steps, Review. Buttons picks the device of each control role (volume, navigation, playback,
   channels, numbers) for the paired Harmony remotes; the web remote's keypad follows the same
-  choice, under a key changed in the on-screen buttons editor (section 7.3). An "Advanced" entry opens the full sequence editor: steps with device, command,
-  completion rule (sent, confirmed, verified, timed) and what to do on failure, plus the dry
-  run preview.
+  choice, under a key changed in the on-screen buttons editor (section 7.3). Steps, which can
+  be left empty, is the full sequence editor of the turn-on and turn-off steps: steps with
+  device, command, completion rule (sent, confirmed, verified, timed) and what to do on
+  failure, plus the dry run preview. It says when a step turns a device on or off itself,
+  since the Hub then leaves out that device's own power steps and, on a start, its warm-up
+  time. Review is an overview: each of its lines leads to its step.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").
@@ -542,7 +545,7 @@ need USB or SSH and exist only in the desktop app.
 2. Navigation: four tabs, routes, sub-page top bar; today's sections moved as in 6.3 without
    changing what they do.
 3. Remote tab (7.1 to 7.3) with the state strip, More keys, Switch activity, Fix it.
-4. Activities tab and the five-step editor; buttons editor.
+4. Activities tab and the six-step editor; buttons editor.
 5. Devices tab: list with badges, device page, add device, device settings, tools.
 6. Settings pages, one by one, to the list and Save-bar pattern; Remotes first.
 7. Light theme, accessibility pass, language pass.

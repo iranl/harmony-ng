@@ -2173,8 +2173,6 @@ const de: Catalog = {
     proposed:
       'Diese Werte haben wir anhand der gewählten Geräte ausgefüllt. {set} von {total} gesetzt.',
     undo: 'Rückgängig',
-    advanced: 'Erweitert',
-    back_to_review: 'Zurück zur Übersicht',
     no_input: 'Kein Eingangswechsel',
     no_inputs_at_all: 'Keines dieser Geräte hat Eingänge.',
     without_inputs: 'Ohne Eingänge: {names}',
@@ -2190,6 +2188,10 @@ const de: Catalog = {
       'Diese Schritte laufen einmal, wenn Sie eine Aktivität aus Power Off starten, bevor der Hub deren Geräte einschaltet und ihre eigenen Schritte sendet. Nutzen Sie sie, um einzuschalten, was jede Aktivität braucht, etwa eine smarte Steckdose, den Fernseher oder den Receiver.',
     turn_on_help: 'Gesendet, nachdem der Hub die Geräte eingeschaltet hat.',
     turn_off_help: 'Gesendet, bevor der Hub die Geräte ausschaltet.',
+    replaced_on:
+      '{device}: Ein Schritt hier schaltet es ein, daher entfallen seine eigenen Einschaltschritte und die Aufwärmzeit.',
+    replaced_off:
+      '{device}: Ein Schritt hier schaltet es aus, daher entfallen seine eigenen Ausschaltschritte.',
     test_live: 'Live testen',
     testing: 'Test läuft…',
     test_waiting: 'Warte auf den Hub…',

@@ -158,16 +158,16 @@ afterEach(() => {
 });
 
 describe('ActivityEditorScreen, a new activity', () => {
-  it('walks the five steps and saves what was chosen, read back from the Hub', async () => {
+  it('walks the six steps and saves what was chosen, read back from the Hub', async () => {
     const { saves, mapSaves, back, snackbar } = open({});
 
-    expect(await screen.findByText('Step 1 of 5')).toBeInTheDocument();
+    expect(await screen.findByText('Step 1 of 6')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Inputs' })).toBeDisabled();
 
     // A name is needed before going on.
     await next('Next: Devices and roles');
     expect(screen.getByText('Give the activity a name.')).toBeInTheDocument();
-    expect(screen.getByText('Step 1 of 5')).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Play');
     await userEvent.click(screen.getByRole('radio', { name: 'Game' }));
     await next('Next: Devices and roles');
@@ -205,17 +205,19 @@ describe('ActivityEditorScreen, a new activity', () => {
     expect(screen.getByRole('combobox', { name: 'Number keys' })).toHaveValue('');
     expect(screen.getByText('Keys: Volume up, Volume down, Mute')).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Playback' }), '');
+    await next('Next: Steps');
     await next('Next: Review');
     expect(
       screen.getByText('Volume: Receiver · Navigation and menus: Console · Channels: TV'),
     ).toBeInTheDocument();
 
-    // The turn-on steps came from the inputs, announced as such; Advanced opens them.
+    // The turn-on steps came from the inputs, announced as such; their line opens them.
     expect(
       await screen.findByText('We filled these in from the devices you picked. 2 of 2 set.'),
     ).toBeInTheDocument();
     expect(screen.getByText('3 devices')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Steps Steps: 2 on, 0 off/ }));
+    expect(screen.getByText('Step 5 of 6')).toBeInTheDocument();
 
     // A held key and a delay after the inputs.
     await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
@@ -224,8 +226,8 @@ describe('ActivityEditorScreen, a new activity', () => {
     await userEvent.selectOptions(within(added).getByRole('combobox', { name: 'Command' }), 'Home');
     await userEvent.selectOptions(within(added).getByRole('combobox', { name: 'Press' }), 'hold');
     await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Back to review' }));
-    expect(screen.getByText('Turn-on and turn-off steps · Steps: 4 on, 0 off')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(screen.getByText('Steps: 4 on, 0 off')).toBeInTheDocument();
     await next('Save activity');
 
     expect(saves).toEqual([
@@ -284,10 +286,30 @@ describe('ActivityEditorScreen, a new activity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     await next('Next: Buttons');
+    await next('Next: Steps');
     await next('Next: Review');
     await next('Save activity');
 
     expect(saves[0].startSequence).toEqual([]);
+  });
+
+  it('keeps the steps added by hand when the proposed inputs are undone in Review', async () => {
+    const { saves } = open({});
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: 'Add Console' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Receiver' }));
+    await next();
+    await next('Next: Buttons');
+    await next('Next: Steps');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await next('Next: Review');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await next('Save activity');
+
+    expect(saves[0].startSequence).toEqual([
+      { type: 'Delay', deviceId: '0', command: '', delay: 1000 },
+    ]);
   });
 
   it('undoes every proposal back to the steps from before the first one', async () => {
@@ -306,6 +328,7 @@ describe('ActivityEditorScreen, a new activity', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await next('Next: Buttons');
+    await next('Next: Steps');
     await next('Next: Review');
     await next('Save activity');
 
@@ -333,7 +356,7 @@ describe('ActivityEditorScreen, a new activity', () => {
   it('does not close when the Hub did not store the activity', async () => {
     const { back } = open({}, fakeHub([], { forget: true }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');
-    for (let i = 0; i < 4; i++) await next();
+    for (let i = 0; i < 5; i++) await next();
     await next('Save activity');
 
     expect(
@@ -368,7 +391,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     expect(await screen.findByDisplayValue('Music')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    expect(screen.getByText('Turn-on and turn-off steps · Steps: 3 on, 1 off')).toBeInTheDocument();
+    expect(screen.getByText('Steps: 3 on, 1 off')).toBeInTheDocument();
     await next('Save activity');
 
     expect(saves).toEqual([
@@ -403,14 +426,13 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Power on Receiver later' }));
     expect(screen.getByText('1. TV')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
     expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Delete step 3' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add the Switched point' }));
     // One Switched point a sequence: it is offered no more.
     expect(screen.queryByRole('button', { name: 'Add the Switched point' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Back to review' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     await next('Save activity');
 
     expect(saves[0]).toMatchObject({ order: 4, deviceIds: ['3', '1'] });
@@ -421,11 +443,66 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
+  it('has the steps before Review, whose line opens them', async () => {
+    open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+
+    const tabs = within(screen.getByRole('navigation', { name: 'Editor steps' }));
+    expect(tabs.getAllByRole('button').map((tab) => tab.textContent?.trim())).toEqual([
+      'Name and icon',
+      'Devices and roles',
+      'Inputs',
+      'Buttons',
+      'Steps',
+      'Review',
+    ]);
+    await userEvent.click(tabs.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Steps Steps: 3 on, 1 off/ }));
+
+    expect(tabs.getByRole('button', { name: 'Steps' })).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByRole('heading', { name: 'What else should happen?' })).toBeInTheDocument();
+    await next('Next: Review');
+    expect(screen.getByRole('button', { name: 'Save activity' })).toBeEnabled();
+  });
+
+  it('says when a step replaces a device’s own power steps, and still saves', async () => {
+    const toggle = { type: 'Command', deviceId: '5', command: 'PowerToggle' };
+    const game: Activity = {
+      ...music,
+      deviceIds: ['5'],
+      startSequence: [],
+      stopSequence: [toggle],
+    };
+    const { saves } = open({ id: '2' }, fakeHub([game]));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    expect(screen.queryByText(/^Console: a step here/)).toBeNull();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(
+      await screen.findByText(
+        'Console: a step here turns it off, so its own turn-off steps are not used.',
+      ),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn on' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'PowerToggle');
+    expect(
+      await screen.findByText(
+        'Console: a step here turns it on, so its own turn-on steps and warm-up time are not used.',
+      ),
+    ).toBeInTheDocument();
+
+    await next('Next: Review');
+    await next('Save activity');
+    expect(saves[0]).toMatchObject({ startSequence: [toggle], stopSequence: [toggle] });
+  });
+
   it('edits a step: tap or hold, hold time, wait, move and delete', async () => {
     const { saves } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Move step 3 up' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete step 3' }));
@@ -433,7 +510,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
     await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
     await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[1]);
-    await userEvent.click(screen.getByRole('button', { name: 'Back to review' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     await next('Save activity');
 
     expect(saves[0].startSequence).toEqual([
@@ -448,8 +525,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
   it('tests the turn-off steps live as edited, without saving them', async () => {
     const { http, saves, snackbar } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
 
     await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
     const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
@@ -475,8 +551,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     const liveTest = new LiveTest(hub.http as unknown as HubHttpClient, new SnackbarService());
     const openSequences = async () => {
       await screen.findByDisplayValue('Music');
-      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-      await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
     };
     const { unmount } = open({ id: '2' }, hub, { liveTest });
     await openSequences();
@@ -504,8 +579,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
       .mockImplementation(() => new Promise((done) => (answer = done)));
     const openSequences = async () => {
       await screen.findByDisplayValue('Music');
-      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-      await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
     };
     const { unmount } = open({ id: '2' }, fakeHub([music]), { liveTest: 'app' });
     await openSequences();
@@ -550,8 +624,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
   it('offers no test for a sequence without steps', async () => {
     open({ id: '2' }, fakeHub([{ ...music, stopSequence: [] }]));
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
 
     expect(screen.getByRole('button', { name: 'Test live' })).toBeEnabled();
     await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
@@ -563,8 +636,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
       liveTest: { running: true, waiting: true, run: vi.fn() },
     });
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
 
     expect(screen.getByRole('button', { name: 'Waiting for the Hub…' })).toBeDisabled();
   });
@@ -572,8 +644,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
   it('offers no test while a step has no command, which the Hub would skip', async () => {
     open({ id: '2' });
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
     expect(
       screen.getByText('Sends these steps to the devices now, without saving them.'),
     ).toBeVisible();
@@ -620,7 +691,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     const { saves } = open({ from: '2' });
 
     expect(await screen.findByDisplayValue('Music (copy)')).toBeInTheDocument();
-    for (let i = 0; i < 4; i++) await next();
+    for (let i = 0; i < 5; i++) await next();
     await next('Save activity');
 
     expect(saves[0].id).toBeUndefined();
@@ -704,8 +775,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(await screen.findByDisplayValue('Watch TV')).toBeInTheDocument();
     await rerender({ params: { from: '2' } });
     expect(await screen.findByDisplayValue('Music (copy)')).toBeInTheDocument();
-    expect(screen.getByText('Step 1 of 5')).toBeInTheDocument();
-    for (let i = 0; i < 4; i++) await next();
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
+    for (let i = 0; i < 5; i++) await next();
     await next('Save activity');
 
     expect(saves[0]).toMatchObject({ name: 'Music (copy)', deviceIds: ['1'] });
@@ -903,8 +974,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     const blank = { ...music, startSequence: [{ type: 'Command', deviceId: '', command: 'Home' }] };
     open({ id: '2' }, fakeHub([blank]));
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
 
     const step = within(screen.getByRole('list', { name: 'Turn on' })).getByRole('listitem');
     const device = within(step).getByRole('combobox', { name: 'Device' });
@@ -1034,6 +1104,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
 
     expect(screen.getByText(/^No Harmony remote is paired\./)).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Volume' })).toBeNull();
+    await next('Next: Steps');
     await next('Next: Review');
     // Nothing is proposed for remotes that are not there.
     expect(screen.getByText('No Harmony remote is paired')).toBeInTheDocument();

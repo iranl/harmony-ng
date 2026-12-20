@@ -2144,8 +2144,6 @@ const it: Catalog = {
     proposed:
       'Abbiamo compilato questi valori in base ai dispositivi scelti. {set} di {total} impostati.',
     undo: 'Annulla',
-    advanced: 'Avanzate',
-    back_to_review: 'Torna al riepilogo',
     no_input: 'Nessun cambio di ingresso',
     no_inputs_at_all: 'Nessuno di questi dispositivi ha ingressi.',
     without_inputs: 'Senza ingressi: {names}',
@@ -2161,6 +2159,10 @@ const it: Catalog = {
       'Questi passi vengono eseguiti una volta quando avvii un’attività da Power Off, prima che l’Hub ne accenda i dispositivi e invii i suoi passi. Usali per alimentare ciò che serve a ogni attività, come una presa smart, la TV o il ricevitore.',
     turn_on_help: 'Inviati dopo che l’Hub ha acceso i dispositivi.',
     turn_off_help: 'Inviati prima che l’Hub spenga i dispositivi.',
+    replaced_on:
+      '{device}: un passo qui lo accende, quindi i suoi passi di accensione e il tempo di riscaldamento non vengono usati.',
+    replaced_off:
+      '{device}: un passo qui lo spegne, quindi i suoi passi di spegnimento non vengono usati.',
     test_live: 'Prova dal vivo',
     testing: 'Prova in corso…',
     test_waiting: 'In attesa dell’Hub…',

@@ -123,12 +123,12 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
   return hub;
 }
 
-test('creates an activity in five steps and finds it in the list', async ({ page }) => {
+test('creates an activity in six steps and finds it in the list', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');
 
   await page.getByRole('button', { name: 'New activity' }).click();
-  await expect(page.getByText('Step 1 of 5')).toBeVisible();
+  await expect(page.getByText('Step 1 of 6')).toBeVisible();
   await page.getByRole('textbox', { name: 'Name' }).fill('Play');
   await page.getByText('Game', { exact: true }).click();
   await page.getByRole('button', { name: 'Next: Devices and roles' }).click();
@@ -141,10 +141,9 @@ test('creates an activity in five steps and finds it in the list', async ({ page
   ).toBeVisible();
   await page.getByRole('button', { name: 'Next: Buttons' }).click();
   await expect(page.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
-  await page.getByRole('button', { name: 'Next: Review' }).click();
-  await page.getByRole('button', { name: /^Advanced/ }).click();
+  await page.getByRole('button', { name: 'Next: Steps' }).click();
   await page.getByRole('button', { name: 'Add a delay' }).click();
-  await page.getByRole('button', { name: 'Back to review' }).click();
+  await page.getByRole('button', { name: 'Next: Review' }).click();
   await page.getByRole('button', { name: 'Save activity' }).click();
 
   await expect(page).toHaveURL(/#\/activities$/);
@@ -208,8 +207,7 @@ test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => 
   const hub = await fakeHub(page);
   await page.goto('/#/activities/2/edit');
 
-  await page.getByRole('button', { name: 'Review' }).click();
-  await page.getByRole('button', { name: /^Advanced/ }).click();
+  await page.getByRole('button', { name: 'Steps' }).click();
   await page.getByRole('button', { name: 'Delete step 2' }).click();
   await page.getByRole('button', { name: 'Test live' }).click();
 
