@@ -1485,6 +1485,9 @@ Adds or updates a single command for a device.
       without it.
     - Wait step: `{"type": "delay", "delay": 500}` (`delay` `1..120000` ms).
     - Macros cannot reference themselves or other macros (returns `400`).
+    - In an activity's sequences, a device's power sequence, its power command and Help, a macro's
+      steps go out in the macro's place, and the next step waits for them (4.3). Sent any other
+      way (a key, `POST /api/ir-send`, a command list) the macro runs on its own, as before.
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
     replaces `raw`. Sending the command runs it on the device's host, once per press, without
     waiting for its end (errors: 5.1, [Scripts](BLUETOOTH_HID_CODES.md#scripts)). `cancel_commands`
@@ -1850,6 +1853,22 @@ Switches to or starts the target activity sequence.
     "backgroundSteps": []
   }
   ```
+- **A device macro in a sequence** (a step whose command has `"transport": "macro"`, 3.2) goes out
+  as the macro's own steps, in its place: each command as a step for the macro's device, each wait
+  as a delay. Between two commands of the macro the gap is the device's `interKeyDelay` (the gap
+  the macro's commands get when sent alone); after the last one comes the gap of the step the
+  macro replaces. So the next step waits for the whole macro, and with one infrared transmitter
+  the commands of two devices never mix (a receiver's `InputTuner`, a wait, `InputFM`, then the
+  TV's input). The dry run lists the macro's steps as
+  `"<the step's description>: <command>"` and `"<the step's description>: Delay <n>ms"`, and
+  `switchedDurationMs` and `trueEndMs` count them; after the `Switched` step each of them is a
+  background step with its own `relativeOffsetMs`, and the steps after the macro move by its
+  length. A cancel (4.5) stops them as any other step. A command step of the macro with
+  `stopOnError` that cannot be sent counts in `failedSteps` and the rest of that macro is not sent
+  (logged); the sequence goes on with its next step. A plugin's `"ok": false` reply is not waited
+  for here. The rules that look at a step's name (devices both activities use, the power steps a
+  device-power job took over) look at the macro's own name; Help (4.11) leaves out a power toggle
+  inside a macro, as any other, and asks about it.
   A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
@@ -2107,17 +2126,14 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   a host that is not connected is dropped. The answer is still `200` with `state` `started`: it
   comes before the key goes out, and the job's steps do not wait for `hub_btstack`'s reply (6.9),
   so the dropped key shows only in the log. In an activity it works as the activity's keys do.
-- **Limit: a power command that is a macro** (a command with `"transport": "macro"`, 3.2). The
-  step hands the macro to the macro runner, which sends its steps on its own, and the job goes on
-  at once, as an activity's power step does today:
-  - the rule above looks at the step's own name, not at the commands inside the macro: a macro
-    named `PowerOn` is left out when the state shows the device on, but a macro under another
-    name in a power sequence is sent whatever the state says, a toggle inside it included;
-  - `durationMs`, `sending` and the `409` rules cover the step and its gap only, not the macro's
-    commands and waits: they can go out after the job has ended, and between the steps of a later
-    job or activity switch;
-  - a cancel stops the macro only from the `cancel_activity` and `cancel_commands` actions
-    (WebSocket 10.6, MQTT 8.1), not from `POST /api/activity-cancel` (4.5).
+- **A power command that is a macro** (a command with `"transport": "macro"`, 3.2) goes out as
+  the macro's steps, as in an activity (4.3): they are the job's steps (named
+  `"Power on <device>: <command>"`), `durationMs`, `sending` and the `409` rules cover them, and
+  the warm-up comes after the last one. The rule above looks at the macro's own name, not at the
+  commands inside it: a macro named `PowerOn` is left out when the state shows the device on, but
+  a macro under another name in a power sequence is sent whatever the state says, a toggle inside
+  it included. When a command of a power macro cannot be sent, the job does not count its device
+  as powered.
 - WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
 
 ### 4.5 Reset Interlock / Cancel Activity
@@ -5714,7 +5730,8 @@ on the main loop blocks at all:
   read again at each step), not `activity`, and a request whose Home Assistant step a direct
   command from there could not send (authentication off, MQTT without a broker login) is
   refused with `403` before anything is sent.
-- A macro (3.10) sends its steps later, from the main loop, with the way it was started: its
+- A macro (3.10) sent by itself (not as a step of a sequence, whose steps are the sequence's,
+  4.3) sends its steps later, from the main loop, with the way it was started: its
   route, broker login (read again at each step), `origin` and `slot`. So an `ha` step of a macro
   started from port 8088, or over MQTT without a broker login, is refused as the command itself
   would be (logged, nothing sent), and one started by a remote key goes out with origin `remote`

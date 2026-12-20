@@ -736,6 +736,8 @@ static int execute_step(const orch_step_t *step) {
     cJSON *step_val = step_value_load(step->value);
     hctx.value = step_val;
     ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+    /* a step of a macro sent inline goes out as the macro runner sends its steps (hw_action.h) */
+    g_macro_step = step->macro_group ? 1 : 0;
     switch (step->type) {
     case STEP_ACT_IR_PRONTO:
         if (step->pronto_hex[0]) {
@@ -814,6 +816,7 @@ static int execute_step(const orch_step_t *step) {
     default:
         break;
     }
+    g_macro_step = 0;
     if (rc == HW_ERR_QUEUE_FULL) {
         /* called from orch_tick under the queue lock, which every write of g_target_act holds */
         HUB_LOG_WARN("Orch: activity '%s' step '%s' lost: the HTTP/TCP send queue is full (device '%s', command '%s')",
@@ -859,6 +862,19 @@ static void bg_shift_after(size_t pos, uint32_t ms) {
     pthread_mutex_unlock(&g_bg_lock);
 }
 
+/* A stopOnError step of a macro sent inline could not be sent: the rest of its macro is not sent,
+ * as the macro runner stops (hw_macro.c) */
+static void bg_end_macro(uint16_t group) {
+    pthread_mutex_lock(&g_bg_lock);
+    for (size_t b = 0; b < g_bg_len; b++) {
+        if (!g_bg_queue[b].executed && g_bg_queue[b].step.macro_group == group) {
+            g_bg_queue[b].executed = 1;
+            HUB_LOG_WARN("Orch: step '%s' not sent: its macro stopped at an earlier step", g_bg_queue[b].step.description);
+        }
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+}
+
 static int orch_tick_locked(void) {
     uint64_t now = get_now_ms();
     int holding = hold_service(now);
@@ -891,6 +907,7 @@ static int orch_tick_locked(void) {
             ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
             int due_rc = execute_step(&due);
+            if (due_rc != 0 && due.macro_stop && due.macro_group) bg_end_macro(due.macro_group);
             /* A held step's key goes down later than planned by how late the loop reached the step
              * (another send waited its gap in this loop) and by the gap its own press waited, and
              * hw_hold.c counts the hold from key down: the steps planned after it move by both, or
@@ -986,6 +1003,19 @@ static int orch_tick_locked(void) {
          * and counting from before it shortened the gap to the next step (two equal commands
          * then fell under the dispatcher's same-button filter and the second was dropped). */
         uint32_t delay = step->delay_ms ? step->delay_ms : 50;
+        /* a stopOnError step of a macro sent inline could not be sent: the rest of the macro is
+         * not sent (the macro runner stops there too), and the gap after the macro follows */
+        if (step_rc != 0 && step->macro_stop && step->macro_group) {
+            size_t end = g_current_step + 1;
+            while (end < g_queue_len && g_queue[end].macro_group == step->macro_group) {
+                HUB_LOG_WARN("Orch: step '%s' not sent: its macro stopped at an earlier step", g_queue[end].description);
+                end++;
+            }
+            if (end > g_current_step + 1) {
+                delay = g_queue[end - 1].delay_ms ? g_queue[end - 1].delay_ms : 50;
+                g_current_step = end - 1;
+            }
+        }
         /* a held key: the delay runs from its release */
         if (step_rc == 0 && step->type == STEP_ACT_DEVICE_CMD && step->hold_ms > 0)
             delay += hw_hold_clamp_ms((long)step->hold_ms);

@@ -1498,7 +1498,7 @@ paths:
                 macroSteps:
                   type: array
                   maxItems: 32
-                  description: "Required when transport is 'macro': sequence of same-device commands (including holds) and delays (cannot reference macros)"
+                  description: "Required when transport is 'macro': sequence of same-device commands (including holds) and delays (cannot reference macros). In an activity's sequences, a power sequence, a power command and Help, its steps go out in the macro's place and the next step waits for them (API.md 4.3)"
                   items:
                     type: object
                     properties:
@@ -2229,7 +2229,8 @@ paths:
         off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
         already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
         steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
-        them. The activity does not change; no activity_progress frames.
+        them. A power command that is a device macro goes out as the macro's steps, which are the
+        job's steps. The activity does not change; no activity_progress frames.
         Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
         another device's commands go out. The running job's own device asked the same way answers 200
         with state running and that job's jobId, and sends nothing. During a job's warm-up (after a power
