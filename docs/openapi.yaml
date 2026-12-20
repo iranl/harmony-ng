@@ -187,6 +187,10 @@ paths:
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
           activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
           favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
+          device_power: {reply: ack, fields: [device, power, dry_run], description: "As POST /api/device-power (docs/API.md 10.6d); a 409 also carries busy and busyId"}
+          device_state: {reply: ack, fields: [reporter, session, seq, states], description: "A device state report, as POST /api/device-state (admin; docs/API.md 10.7e, 13.4). The ack carries every field of the answer, a refusal's too"}
+          ha_catalog: {reply: ack, description: "The Home Assistant bridge's catalog (docs/API.md 12.2): WebSocket only, admin token"}
+          ha_command_result: {description: "The bridge's answer to an ha_command (docs/API.md 12.4); never acked"}
         pushed:
           activity_state:
             example: {type: activity_state, seq: 17, ts: 1762387200, activity: "123456", state: 2, stateName: running, busy: false, sending: true, queued: null}
@@ -219,6 +223,12 @@ paths:
           device_state:
             description: The device state of docs/API.md section 13 changed. devices holds the entries that changed, each whole (as GET /api/device-state), at most one event per device per second, and {device, removed true} once for a device that left the list.
             example: {type: device_state, seq: 91, ts: 1764770004, devices: [{device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764770004, age: 0}, {device: "7", removed: true}]}
+          sleep_timer:
+            description: The sleep timer changed (docs/API.md 10.13e). The state of GET /api/sleep-timer and a reason (started, cancelled, activity_changed, warning or expired)
+            example: {type: sleep_timer, seq: 70, ts: 1796029200, active: true, activity: "1", minutes: 30, endsAt: 1796031000, remainingS: 1800, reason: started}
+          ha_bridge:
+            description: The Home Assistant bridge's status changed (docs/API.md 12.6), the object of GET /api/ha-bridge
+            example: {type: ha_bridge, seq: 88, ts: 1764770000, connected: true, instance: 8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f, name: Home, since: 1764769000, devices: 12, notExported: 1}
           snapshot:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
@@ -227,6 +237,8 @@ paths:
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
+              sleep_timer: {active: false, activity: null, minutes: null, endsAt: null, remainingS: null}
+              ha_bridge: {connected: false, instance: null, name: null, since: null, devices: 0, notExported: 0}
               mqtt_status: {type: mqtt_status, seq: 2, ts: 1762387100, enabled: false, connected: false, broker: "", port: 1883, baseTopic: harmony/hub, haDiscovery: true}
               config: {files: {devices: 1762387000, activities: 1762387000, settings: 1762380000, remote_map: 1762387000}}
               device_state: [{device: "5", source: bt_link, available: true, power: "on", input: null, since: 1762387000, age: 200}]
