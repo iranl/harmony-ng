@@ -197,6 +197,7 @@ class FakeHub:
         self.mtd = ""                    # /proc/mtd
         self.key_dir: pathlib.Path | None = None   # the root tool makes its owner key there
         self.ssh_down_after_deploy = False
+        self.deploy_output = ""
         self.ssh_keys: list = []         # the key of each ssh call
         self.reachable = {IP}            # where SSH reaches the Hub from this computer
         self.usb: dict[str, str] = {"connect_status": "connected", "ip_address": IP}   # its Wi-Fi status over USB
@@ -280,7 +281,7 @@ class FakeInstaller(ih.Installer):
                 return h.deploy_rc, ""
             h.daemon = h.deploy_starts_daemon
             h.rooted = not h.ssh_down_after_deploy
-            return 0, ""
+            return 0, h.deploy_output
         raise AssertionError(name)
 
     def ssh(self, command, timeout=30):
@@ -431,6 +432,15 @@ class HappyPaths(Base):
         self.assertEqual(self.inst.calls[2][1], [IP, "--skip-kernel-check", "--key", "/k/id", "--password-stdin"],
                          "kernel6 compared the system already; same key; no console for a password")
         self.assertIn("--password-stdin", self.inst.calls[0][1])
+
+    def test_stock_commands_left_out_is_a_warning(self):
+        """The deploy's line on the stock commands the import left out, and where their list is
+        kept, becomes a warning of its own: with --json the deploy's output is only debug lines"""
+        kept = "/b/migration_report_hub_20261220_120000/migration_dropped.json"
+        self.hub.deploy_output = f"[+] Stock configurations converted\n[!] Stock commands left out: 3, listed in {kept}\n"
+        self.assertEqual(self.run_json(answers=USB_ANSWERS), 0)
+        warns = [e["message"] for e in self.events if e["type"] == "log" and e["level"] == "warn"]
+        self.assertIn(f"Stock commands left out: 3, listed in {kept}", warns)
 
     def test_start_fresh_goes_to_the_deploy(self):
         self.run_json("--start-fresh", answers=USB_ANSWERS)
