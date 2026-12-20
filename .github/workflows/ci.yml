@@ -158,8 +158,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install kernel build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools
+          # a failing source of the runner image (packages.microsoft.com 403, 2026-12-13) does not stop
+          # the step: the packages come from Ubuntu, and one that apt could not list stops the install
+          sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
+          sudo apt-get -o Acquire::Retries=3 install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools
       - name: Cache kernel source
         id: cache-kernel-src
         uses: actions/cache@v5

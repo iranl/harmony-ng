@@ -6,8 +6,9 @@
 
   /**
    * The keys `hub_btstack` names that the B25 has not (other remotes': the Homatics BIG's, the
-   * BuzzTV BT-350's), under its picture. Each shows its mapping in the context as the picture's
-   * keys do, lights while it is down on the remote, and opens its mapping.
+   * BuzzTV BT-350's), under its picture. Each shows its mapping in the context (in a key layer,
+   * whether the layer maps it) as the picture's keys do, lights while it is down on the remote,
+   * and opens its mapping.
    */
   interface Props {
     /** What the key does in the context, for its name: null when it is not mapped. */
@@ -91,7 +92,8 @@
     color: var(--on-primary-container);
   }
 
-  .inherited {
+  .inherited,
+  .activity {
     border-style: dashed;
     border-color: var(--outline);
   }

@@ -46,7 +46,7 @@ typedef enum { THEME_LAYOUT_LIST = 0, THEME_LAYOUT_GRID, THEME_LAYOUT_CAROUSEL }
 typedef struct {
     char name[32];             /* "classic", or the directory name under THEME_DIR */
     char label[24];            /* theme.json "name", shown in Settings */
-    char dir[64];              /* THEME_DIR "/<name>"; empty for Classic */
+    char dir[64];              /* asset directory, shared by palettes, empty for Classic */
     theme_palette_t pal;
     const font_aa_t *font_main;
     const font_aa_t *font_title;

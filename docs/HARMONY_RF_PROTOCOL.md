@@ -89,17 +89,16 @@ Screenless remotes (Harmony Companion and Smart Control) communicate directly vi
 
 #### 1. HID Keyboard / Keypad Reports (Sub-ID `0x01`)
 ```
-+--------+---------------+--------+-----------+----------+-----------+-----+
-| Byte 0 |    Byte 1     | Byte 2 |  Byte 3   |  Byte 4  |  Byte 5   | ... |
-|  0x20  | 0x20 | PipeId |  0x01  | Modifiers | Reserved | Keycode 1 | ... |
-+--------+---------------+--------+-----------+----------+-----------+-----+
++--------+---------------+--------+-----------+---------------+-----+---------------+
+| Byte 0 |    Byte 1     | Byte 2 |  Byte 3   |    Byte 4     | ... |    Byte 9     |
+|  0x20  | 0x20 | PipeId |  0x01  | Modifiers | Keycode slot1 | ... | Keycode slot6 |
++--------+---------------+--------+-----------+---------------+-----+---------------+
 ```
 - **Byte 0 (`0x20`)**: Vendor Report ID.
 - **Byte 1**: `0x20 | (pipe & 0x0F)` (`0x21` for Slot 1, `0x22` for Slot 2).
 - **Byte 2 (`0x01`)**: Sub-ID discriminator for standard HID Keyboard reports.
 - **Byte 3**: Modifier bitmask (Ctrl, Shift, Alt, GUI).
-- **Byte 4**: Reserved (0x00).
-- **Byte 5..10**: Up to 6 simultaneous HID keycodes (e.g. `0x1E` KEY_1..`0x27` KEY_0, `0x28` KEY_ENTER, `0x76` KEY_MENU). All zeros indicate button release.
+- **Bytes 4..9**: Up to 6 simultaneous HID keycodes (e.g. `0x04` KeyA..`0x1D` KeyZ, `0x1E` KEY_1..`0x27` KEY_0, `0x28` KEY_ENTER, `0x76` KEY_MENU). Harmony Smart Keyboard fills this array right-to-left from Byte 9 down to Byte 4, so a single key press appears in Byte 9 with Bytes 4..8 set to `0x00`. All zeros indicate button release.
 
 #### 2. HID Consumer Control Reports (Sub-ID `0x03`)
 ```

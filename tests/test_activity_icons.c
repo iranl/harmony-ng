@@ -92,6 +92,17 @@ int main(void) {
     expect("switches.png", "Zzz", "", "watchtv");
     expect(NULL, "Light Switch", "", "light");
 
+    /* rf_activity_icon_from_icon distinguishes explicit icon strings from fallback (#847) */
+    if (rf_activity_icon_from_icon("generic.png") != 0 ||
+        rf_activity_icon_from_icon("Default") != 0 ||
+        rf_activity_icon_from_icon("dvd.png") != 19 ||
+        rf_activity_icon_from_icon("switch.png") != 7 ||
+        rf_activity_icon_from_icon("3BF99E7B-9904-4AFA-8D3D-7337CD8E9BFD_small.png") != 1 ||
+        rf_activity_icon_from_icon("A1164C5F-1D7A-4B7F-BBEC-E9F5ACF303B7_small.png") != 0) {
+        printf("FAIL rf_activity_icon_from_icon checks\n");
+        failures++;
+    }
+
     if (failures) return 1;
     printf("ALL ICON MAPPING TESTS PASSED!\n");
     return 0;

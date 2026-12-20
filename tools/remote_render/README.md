@@ -90,6 +90,8 @@ Put per-ID artwork at `activities/<id>.png` or `devices/<id>.png` inside the the
 when a synced custom icon also exists. Theme packages can provide a filename-based override
 in `custom/` for users who select **Theme**.
 
+To add a colour variant, see `remote/themes/original-aurora/`. Set `palette_of` in `sources.json` to the ID of a full sibling theme, and supply only `name` and the `palette` roles that change in `theme.json` (plus an optional `wallpaper.png` of its own). The builder merges the variant manifest with the parent theme. Building both together sets `"assets"` to the parent so fonts, icons, and stock glyphs are shared instead of duplicated (while a variant's own `wallpaper.png` is preserved and preferred at runtime); the web preview fetches the shared package once. Building only the variant (for example `python3 tools/remote_render/build_theme.py original-aurora`) omits `"assets"` and bundles all fonts, icons, stock glyphs, and licences for a standalone export.
+
 The icon sets and fonts the themes use:
 
 | Source | Licence |

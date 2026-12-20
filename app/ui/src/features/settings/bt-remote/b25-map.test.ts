@@ -9,7 +9,9 @@ import {
   deviceBinding,
   keyBinding,
   keyState,
+  sentCommand,
   withBinding,
+  withLayerSlot,
   withoutBindings,
 } from './b25-map';
 
@@ -105,6 +107,78 @@ describe('bindings', () => {
 
   it('clears every context and keeps the remote', () => {
     expect(withoutBindings(map)).toEqual({ remote: map.remote, activities: {}, version: 2 });
+  });
+});
+
+describe('key layers', () => {
+  const layered: BtRemoteMap = {
+    ...map,
+    layers: {
+      '10': { up: { action: 'device_cmd', deviceId: '2001', command: 'Up' }, red: {}, blue: null },
+      kodi: { power: { type: 'none', action: 'none' } },
+    },
+  };
+
+  it('reads a key of a layer, {} and null included: they do nothing there', () => {
+    expect(bindingKind(bindingOf(layered, '10', 'up', 'layers'))).toBe('device_cmd');
+    expect(bindingKind(bindingOf(layered, '10', 'red', 'layers'))).toBe('none');
+    expect(bindingKind(bindingOf(layered, '10', 'blue', 'layers'))).toBe('none');
+    expect(bindingKind(bindingOf(layered, 'kodi', 'power', 'layers'))).toBe('none');
+    expect(bindingOf(layered, '10', 'vol_up', 'layers')).toBeUndefined();
+    expect(bindingKind({ action: 'layer_toggle', layer: 'kodi' })).toBe('layer_toggle');
+  });
+
+  it("leaves a key its layer does not bind to the activity, not to the default's entry", () => {
+    expect(keyState(layered, '10', 'blue', 'layers')).toBe('mapped');
+    expect(keyState(layered, '10', 'power', 'layers')).toBe('activity');
+    expect(keyState(layered, 'gone', 'power', 'layers')).toBe('activity');
+  });
+
+  it("binds a layer's key without touching the activity of the same id", () => {
+    const bound = withBinding(layered, '12', 'up', { action: 'activity_stop' }, 'layers');
+    expect(bound.layers).toEqual({ ...layered.layers, '12': { up: { action: 'activity_stop' } } });
+    expect(bound.activities).toBe(layered.activities);
+    expect(withBinding(bound, '12', 'up', null, 'layers').layers?.['12']).toEqual({});
+  });
+
+  it('names the command a toggle sends without an action, its fixed value kept', () => {
+    const prev = { deviceId: '2004', command: 'Play', commandId: 'c_00000002', value: 3 };
+    expect(sentCommand(receiver, 1, prev)).toEqual({
+      deviceId: '2004',
+      command: 'Play',
+      commandId: 'c_00000002',
+      transport: 'ir',
+      value: 3,
+    });
+  });
+
+  it('shares the layer of an RF slot, or keeps its own', () => {
+    expect(withLayerSlot(layered, 2).layerSlot).toBe(2);
+    expect(withLayerSlot({ ...layered, layerSlot: 2 }, null)).toEqual(layered);
+  });
+
+  it('clears the layers with the activities', () => {
+    expect(withoutBindings({ ...layered, layerSlot: 2 })).toEqual({
+      remote: map.remote,
+      activities: {},
+      layers: {},
+      layerSlot: 2,
+      version: 2,
+    });
+  });
+
+  it('auto-maps a device in a layer', () => {
+    const { map: mapped, count } = autoMap(
+      layered,
+      'kodi',
+      { ...tv, commands: ['PowerOff'] },
+      'layers',
+    );
+    expect(count).toBe(1);
+    expect(mapped.layers?.['kodi']).toEqual({
+      power: { action: 'device_cmd', deviceId: '2001', command: 'PowerOff' },
+    });
+    expect(mapped.activities).toBe(layered.activities);
   });
 });
 

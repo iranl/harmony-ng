@@ -32,7 +32,8 @@ SERVICE = hd.SERVICE
 INSTANCE = f"Living Room.{SERVICE}"
 HOST = "harmony-ng-20140101120000-000001.local"
 TXT = {"id": "20140101120000-000001", "ver": "4.1.0", "api": "2", "auth": "0", "name": "Living Room"}
-WAIT = 0.4
+WAIT = 0.4         # no answer expected: the whole wait passes
+FOUND_WAIT = 2.0   # an answer expected: a loaded machine may schedule the responder thread late
 
 
 def record(name: str, rtype: int, rdata: bytes) -> bytes:
@@ -175,7 +176,8 @@ class Search(unittest.TestCase):
             self.identified.append(address)
             return hd.FoundHub(hd.STOCK, address, "Annex", "4.15.600") if address in (stock or ()) else None
 
-        return hd.discover(WAIT, mdns_to=self.mdns.address, ssdp_to=self.ssdp.address, sources=[None],
+        wait = FOUND_WAIT if mdns or ssdp else WAIT
+        return hd.discover(wait, mdns_to=self.mdns.address, ssdp_to=self.ssdp.address, sources=[None],
                            identify=identify, **kwargs)
 
     def test_no_answer_finds_nothing_after_the_wait(self):
@@ -216,7 +218,7 @@ class Search(unittest.TestCase):
 
     def test_one_protocol_alone(self):
         self.mdns = Responder(self, lambda _: [answer()])
-        found = hd.discover(WAIT, mdns_to=self.mdns.address, ssdp_to=None, sources=[None])
+        found = hd.discover(FOUND_WAIT, mdns_to=self.mdns.address, ssdp_to=None, sources=[None])
         self.assertEqual([hub.address for hub in found], ["192.0.2.10"])
 
     def test_the_sockets_are_closed(self):
@@ -230,7 +232,7 @@ class Search(unittest.TestCase):
 class NgHubAt(unittest.TestCase):
     def ask(self, replies):
         responder = Responder(self, lambda _: replies)
-        return hd.ng_hub_at("127.0.0.1", WAIT, port=responder.address[1]), responder
+        return hd.ng_hub_at("127.0.0.1", FOUND_WAIT if replies else WAIT, port=responder.address[1]), responder
 
     def test_the_hub_at_that_address(self):
         hub, responder = self.ask([answer(address="127.0.0.1")])
@@ -245,7 +247,7 @@ class NgHubAt(unittest.TestCase):
 
     def test_a_host_name_is_asked_at_its_address(self):
         responder = Responder(self, lambda _: [answer(address="127.0.0.1")])
-        hub = hd.ng_hub_at("localhost", WAIT, port=responder.address[1])
+        hub = hd.ng_hub_at("localhost", FOUND_WAIT, port=responder.address[1])
         self.assertEqual(hub, hd.FoundHub(hd.NG, "127.0.0.1", "Living Room", "4.1.0"))
 
     def test_a_name_that_does_not_resolve_asks_nothing(self):
