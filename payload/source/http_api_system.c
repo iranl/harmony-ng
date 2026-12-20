@@ -954,6 +954,12 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
         cJSON_AddStringToObject(resp, "update_repo_default", HARMONY_OTA_DEFAULT_URL);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_bytes",
+                                s.custom_icon_max_bytes > 0 ? s.custom_icon_max_bytes : 16384);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_count",
+                                s.custom_icon_max_count > 0 ? s.custom_icon_max_count : 128);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_total_bytes",
+                                s.custom_icon_max_total_bytes > 0 ? s.custom_icon_max_total_bytes : 512 * 1024);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
@@ -1023,6 +1029,30 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 }
                 snprintf(s.update_repo, sizeof(s.update_repo), "%s", repo);
             }
+            item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_bytes");
+            if (item && cJSON_IsNumber(item)) {
+                int v = (int)item->valuedouble;
+                if (v <= 0) s.custom_icon_max_bytes = 0;
+                else if (v < 4096) s.custom_icon_max_bytes = 4096;
+                else if (v > 262144) s.custom_icon_max_bytes = 262144;
+                else s.custom_icon_max_bytes = v;
+            }
+            item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_count");
+            if (item && cJSON_IsNumber(item)) {
+                int v = (int)item->valuedouble;
+                if (v <= 0) s.custom_icon_max_count = 0;
+                else if (v < 16) s.custom_icon_max_count = 16;
+                else if (v > 2048) s.custom_icon_max_count = 2048;
+                else s.custom_icon_max_count = v;
+            }
+            item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_total_bytes");
+            if (item && cJSON_IsNumber(item)) {
+                int v = (int)item->valuedouble;
+                if (v <= 0) s.custom_icon_max_total_bytes = 0;
+                else if (v < 128 * 1024) s.custom_icon_max_total_bytes = 128 * 1024;
+                else if (v > 64 * 1024 * 1024) s.custom_icon_max_total_bytes = 64 * 1024 * 1024;
+                else s.custom_icon_max_total_bytes = v;
+            }
             int save_rc = config_store_save_settings(&s);
             cJSON_Delete(p);
             if (save_rc != 0) {
@@ -1043,6 +1073,12 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
         cJSON_AddStringToObject(resp, "update_repo_default", HARMONY_OTA_DEFAULT_URL);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_bytes",
+                                s.custom_icon_max_bytes > 0 ? s.custom_icon_max_bytes : 16384);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_count",
+                                s.custom_icon_max_count > 0 ? s.custom_icon_max_count : 128);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_total_bytes",
+                                s.custom_icon_max_total_bytes > 0 ? s.custom_icon_max_total_bytes : 512 * 1024);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);

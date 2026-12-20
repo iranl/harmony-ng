@@ -1517,3 +1517,63 @@ export interface SignInSwitchReply {
   /** Only when the request turned sign-in from off to on. */
   to_check?: AccessToCheck;
 }
+
+/** docs/API.md 1.5 `GET /api/usb-storage`: data and cache storage mode. */
+export interface UsbStorageStatus {
+  ok: boolean;
+  mode: 'flash' | 'usb' | 'usb-missing';
+  device?: string;
+  total_kb?: number;
+  free_kb?: number;
+  package?: 'installed' | 'missing' | 'builtin';
+  update_required?: boolean;
+  disks?: Array<{ device: string; size_kb: number }>;
+  busy: boolean;
+  failed?: boolean;
+  message: string;
+}
+
+/** Limits for uploaded custom icons (flash defaults or USB-mode overrides). */
+export interface CustomIconLimits {
+  max_icon_bytes: number;
+  max_count: number;
+  max_total_bytes: number;
+}
+
+/** docs/API.md 1.8 `GET /api/custom-icons`: one uploaded icon entry. */
+export interface CustomIconEntry {
+  filename: string;
+  url: string;
+  size: number;
+  type?: 'activity' | 'device' | string;
+  id?: string;
+}
+
+/** docs/API.md 1.8 `GET /api/custom-icons`. `limits` is included by Hubs that expose configurable USB limits. */
+export interface CustomIconsResponse {
+  ok: boolean;
+  icons: CustomIconEntry[];
+  limits?: CustomIconLimits;
+}
+
+/** docs/API.md 1.8 `POST /api/custom-icons`. */
+export interface UploadCustomIconRequest {
+  type?: 'activity' | 'device' | 'custom' | string;
+  id?: string;
+  name?: string;
+  image_base64: string;
+}
+
+/** docs/API.md 1.8 `POST /api/custom-icons` response. */
+export interface UploadCustomIconResponse {
+  ok: boolean;
+  filename: string;
+  url: string;
+  size: number;
+}
+
+/** docs/API.md 1.8 `DELETE /api/custom-icons` response. */
+export interface DeleteCustomIconResponse {
+  ok: boolean;
+  deleted: string;
+}

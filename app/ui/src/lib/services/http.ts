@@ -328,12 +328,95 @@ export class HubHttpClient {
     return this.request<T>(path, { ...options, method: 'GET' });
   }
 
+  delete<T = unknown>(path: string, options: Omit<HubRequestOptions, 'method'> = {}): Promise<T> {
+    return this.request<T>(path, { ...options, method: 'DELETE' });
+  }
+
   post<T = unknown>(
     path: string,
     body?: unknown,
     options: Omit<HubRequestOptions, 'method' | 'body'> = {},
   ): Promise<T> {
     return this.request<T>(path, { ...options, method: 'POST', body });
+  }
+
+  /**
+   * Sends a GET request and resolves with a binary {@link Blob}, preserving base URL, bearer auth,
+   * timeout, caller cancellation and 401 unauthorized handling.
+   */
+  async getBlob(
+    path: string,
+    options: Omit<HubRequestOptions, 'method' | 'body'> = {},
+  ): Promise<Blob> {
+    const contextVersion = this.contextVersion;
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    const caller = options.signal;
+
+    if (caller?.aborted) {
+      throw new HubError('network', 'Request cancelled', {
+        cancelled: true,
+        cause: caller.reason,
+      });
+    }
+
+    const headers = new Headers(options.headers);
+    if (options.auth !== false && this.bearerToken) {
+      headers.set('Authorization', this.bearerToken);
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const forwardAbort = () => controller.abort(caller?.reason);
+    caller?.addEventListener('abort', forwardAbort, { once: true });
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(joinUrl(this.base, path), {
+        method: 'GET',
+        headers,
+        signal: controller.signal,
+      });
+      if (response.status === 401) {
+        if (contextVersion === this.contextVersion) this.notifyUnauthorized();
+        throw new HubError('unauthorized', `HTTP 401`, { status: 401 });
+      }
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        const bodyData = this.parseJson(text);
+        throw new HubError('http', errorMessage(bodyData, text, response.status), {
+          status: response.status,
+          data: bodyData,
+        });
+      }
+      return await response.blob();
+    } catch (error) {
+      if (error instanceof HubError) throw error;
+      if (timedOut) {
+        throw new HubError('timeout', `The Hub did not answer within ${timeoutMs} ms`, {
+          cause: error,
+        });
+      }
+      if (caller?.aborted) {
+        throw new HubError('network', 'Request cancelled', { cancelled: true, cause: error });
+      }
+      if (isAbortError(error)) {
+        throw new HubError('timeout', `The Hub did not answer within ${timeoutMs} ms`, {
+          cause: error,
+        });
+      }
+      throw new HubError('network', 'Cannot reach the Hub', { cause: error });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      caller?.removeEventListener('abort', forwardAbort);
+    }
   }
 
   /**
