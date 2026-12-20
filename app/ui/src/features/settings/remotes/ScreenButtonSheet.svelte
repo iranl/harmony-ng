@@ -17,6 +17,7 @@
     type Names,
   } from './button-map';
   import { commandChoices, deviceOptions } from './command-options';
+  import { effectiveHoldBehavior } from '../../devices/hold-behavior';
   import {
     MAX_LABEL_LENGTH,
     screenButtonForm,
@@ -43,11 +44,24 @@
     error: string | null;
     onsave: (button: ScreenButton) => void;
     onclose: () => void;
+    /** Optional callback to jump straight into the Long/Double press editor for this button. */
+    onmultipress?: () => void;
     /** Where the icon picker reads the Hub's icons; the app's client by default. */
     iconHttp?: IconPickerHttp;
   }
 
-  let { button, isNew, at, names, deviceId, error, onsave, onclose, iconHttp }: Props = $props();
+  let {
+    button,
+    isNew,
+    at,
+    names,
+    deviceId,
+    error,
+    onsave,
+    onclose,
+    onmultipress,
+    iconHttp,
+  }: Props = $props();
 
   const devices = $derived(names.devices);
 
@@ -93,6 +107,13 @@
     ...(onActivity ? [{ value: 'sleep_timer', label: t('remotes.action_sleep_timer') }] : []),
   ]);
   const commands = $derived(commandsOf(deviceById(devices, form.deviceId)));
+  const selectedDevice = $derived(deviceById(devices, form.deviceId));
+  const selectedCommand = $derived(
+    form.action === 'command' && form.commandIndex !== ''
+      ? (commands[Number(form.commandIndex)] ?? null)
+      : null,
+  );
+  const holdInfo = $derived(effectiveHoldBehavior(selectedDevice, selectedCommand));
   const placeholder = $derived(
     form.action === 'sleep_timer'
       ? t('remotes.action_sleep_timer')
@@ -207,9 +228,57 @@
     {/if}
     <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
   {/if}
+  {#if form.action === 'command' && selectedCommand && holdInfo}
+    <div class="hold-summary">
+      <div class="hold-summary-text">
+        <strong>{t('hold_ui.section_title')}</strong>
+        <span>
+          {t(
+            holdInfo.mode === 'auto'
+              ? holdInfo.repeats
+                ? 'hold_ui.auto_repeats'
+                : 'hold_ui.auto_once'
+              : holdInfo.repeats
+                ? 'hold_ui.explicit_repeats'
+                : 'hold_ui.explicit_once',
+          )}
+        </span>
+      </div>
+      {#if !isNew && onmultipress}
+        <Button variant="outlined" size="small" onclick={onmultipress}>
+          {t('screen_buttons.multi_press')}
+        </Button>
+      {/if}
+    </div>
+  {/if}
 </FormSheet>
 
 <style>
+  .hold-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--divider);
+    border-radius: var(--radius-key);
+    background: var(--card);
+  }
+
+  .hold-summary-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    font-size: var(--size-caption);
+    color: var(--text-variant);
+  }
+
+  .hold-summary-text strong {
+    color: var(--text);
+    font-size: var(--size-subtitle);
+  }
+
   .icon {
     display: flex;
     flex-wrap: wrap;
