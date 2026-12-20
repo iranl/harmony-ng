@@ -240,6 +240,9 @@
             bind:value={maxTotalKb}
           />
         </div>
+        {#if Number(maxIconKb) > 16}
+          <p class="muted">{t('icons.limits_rf_note')}</p>
+        {/if}
         <div class="actions-end">
           <Button variant="tonal" loading={savingLimits} onclick={handleSaveLimits}>
             {t('actions.save')}

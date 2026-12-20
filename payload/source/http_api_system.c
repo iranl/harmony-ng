@@ -1029,6 +1029,8 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 }
                 snprintf(s.update_repo, sizeof(s.update_repo), "%s", repo);
             }
+            struct stat usb_sb;
+            int usb_active = stat("/cache/kernel6/usb-storage", &usb_sb) == 0 && usb_sb.st_size > 0;
             item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_bytes");
             if (item && cJSON_IsNumber(item)) {
                 int v = (int)item->valuedouble;
@@ -1036,6 +1038,12 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 else if (v < 4096) s.custom_icon_max_bytes = 4096;
                 else if (v > 262144) s.custom_icon_max_bytes = 262144;
                 else s.custom_icon_max_bytes = v;
+                if (!usb_active && s.custom_icon_max_bytes > 16384) {
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
+                    close(client_fd);
+                    return 1;
+                }
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_count");
             if (item && cJSON_IsNumber(item)) {
@@ -1044,6 +1052,12 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 else if (v < 16) s.custom_icon_max_count = 16;
                 else if (v > 2048) s.custom_icon_max_count = 2048;
                 else s.custom_icon_max_count = v;
+                if (!usb_active && s.custom_icon_max_count > 128) {
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
+                    close(client_fd);
+                    return 1;
+                }
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_total_bytes");
             if (item && cJSON_IsNumber(item)) {
@@ -1052,6 +1066,12 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 else if (v < 128 * 1024) s.custom_icon_max_total_bytes = 128 * 1024;
                 else if (v > 64 * 1024 * 1024) s.custom_icon_max_total_bytes = 64 * 1024 * 1024;
                 else s.custom_icon_max_total_bytes = v;
+                if (!usb_active && s.custom_icon_max_total_bytes > 512 * 1024) {
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
+                    close(client_fd);
+                    return 1;
+                }
             }
             int save_rc = config_store_save_settings(&s);
             cJSON_Delete(p);

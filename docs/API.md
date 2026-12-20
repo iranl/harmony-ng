@@ -485,9 +485,19 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "mdns_enabled": true,
     "legacy_enabled": false,
     "update_repo": "",
-    "update_repo_default": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+    "update_repo_default": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4",
+    "custom_icon_max_bytes": 16384,
+    "custom_icon_max_count": 128,
+    "custom_icon_max_total_bytes": 524288
   }
   ```
+  - `custom_icon_max_bytes` (default `16384`, bounds `4096..262144`), `custom_icon_max_count`
+    (default `128`, bounds `16..2048`), `custom_icon_max_total_bytes` (default `524288`, bounds
+    `131072..67108864`): custom icon upload limits (3.11 / `/api/custom-icons`). Values above the
+    internal flash defaults require active USB storage (`/cache/kernel6/usb-storage`); otherwise
+    `POST /api/settings` refuses them with `400`, and uploads fall back to the flash defaults if
+    USB storage is removed. RF remotes still enforce `RF_ICON_MAX_BYTES = 16384` (16 KB) per icon,
+    so larger icons only display in the web UI.
   - `update_repo_default`: the official stable branch of the Hub's platform: `ota4` on a v4 Hub,
     `ota4-time64` on a v4-time64 Hub (uClibc-ng 1.0.59, which refuses the `ota4` manifests). A
     client that reads the update source itself reads this branch (and `ota-beta` or
