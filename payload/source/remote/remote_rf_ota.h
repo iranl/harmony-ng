@@ -27,6 +27,7 @@ typedef struct {
     uint64_t last_packet_ms;
 } ota_progress_t;
 #define OTA_FRAME_MS 100
+#define OTA_TRANSFER_REDRAW_MS 500
 void ota_publish_progress(ota_stage_t stage);
 ota_progress_t ota_progress(void);
 /* Install helpers (exposed for tests). ota_stage_file copies src to dst, a new file on the

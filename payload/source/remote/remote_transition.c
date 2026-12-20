@@ -173,16 +173,16 @@ static bool same_page(screen_place_t a, screen_place_t b) {
 transition_t transition_between(screen_place_t from, screen_place_t to) {
     if (from.overlay || to.overlay || same_page(from, to)) return TRANSITION_NONE;
     if (from.switching != to.switching) return to.switching ? TRANSITION_REVEAL : TRANSITION_ARRIVE;
+    if (g_theme.footer_navigation && from.section != to.section) {
+        if (to.section == SECTION_MENU) return TRANSITION_MENU_UP;
+        if (from.section == SECTION_MENU) return TRANSITION_MENU_DOWN;
+    }
     if (from.menu != to.menu) return TRANSITION_FADE;
     if (from.section == SECTION_HOME && to.section == SECTION_DEVICES && to.depth > 0)
         return TRANSITION_PUSH; /* commands opened from the activity */
     if (from.section == SECTION_HOME && to.section == SECTION_HOME) {
         if (to.id == VIEW_GESTURES) return TRANSITION_RISE;
         if (from.id == VIEW_GESTURES) return TRANSITION_LOWER;
-    }
-    if (g_theme.footer_navigation && from.section != to.section) {
-        if (to.section == SECTION_MENU) return TRANSITION_MENU_UP;
-        if (from.section == SECTION_MENU) return TRANSITION_MENU_DOWN;
     }
     if (from.section != to.section || from.depth == to.depth) return TRANSITION_FADE;
     return to.depth > from.depth ? TRANSITION_PUSH : TRANSITION_POP;
@@ -353,6 +353,17 @@ void transition_compose(transition_t t, const uint16_t *from, const uint16_t *to
     const int top = FB_WIDTH * TRANSITION_TOP;
     if (progress >= 256 || t == TRANSITION_NONE) {
         memcpy(out, to, FB_SIZE);
+        return;
+    }
+    if (t == TRANSITION_MENU_UP || t == TRANSITION_MENU_DOWN) {
+        if (progress < 0) progress = 0;
+        int shift = FB_HEIGHT * progress / 256;
+        for (int y = 0; y < FB_HEIGHT; y++) {
+            const uint16_t *src = t == TRANSITION_MENU_UP
+                ? (y < FB_HEIGHT - shift ? from + y * FB_WIDTH : to + (y - (FB_HEIGHT - shift)) * FB_WIDTH)
+                : (y < shift ? to + y * FB_WIDTH : from + (y - shift) * FB_WIDTH);
+            memcpy(out + y * FB_WIDTH, src, FB_WIDTH * sizeof(uint16_t));
+        }
         return;
     }
     if (t == TRANSITION_REVEAL || t == TRANSITION_ARRIVE) {

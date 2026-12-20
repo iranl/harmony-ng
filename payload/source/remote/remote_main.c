@@ -879,22 +879,58 @@ int main(int argc, char **argv) {
         }
 
         static uint64_t last_ota_stall_sync_ms = 0;
+        static uint64_t last_ota_draw_ms = 0;
+        static bool ota_draw_valid = false;
+        static ota_stage_t last_ota_stage = OTA_RECEIVING;
+        static uint32_t last_ota_kb = 0;
+        static uint32_t last_ota_pct = 0;
+        static bool last_ota_waiting = false;
         if (g_is_ota_updating) {
             /* The receiver thread stamps each chunk; a chunk that arrived after now_ms was read
              * is newer than now_ms, and an unsigned now_ms - stamp wrapped to a "timeout" that
              * dropped the remote out of OTA mode mid-transfer */
-            static uint64_t last_ota_draw_ms;
-            if (g_screen_on && ms_since(now_ms, last_ota_draw_ms) >= OTA_FRAME_MS) {
-                last_ota_draw_ms = now_ms;
-                g_screen_dirty = true;
-            }
             ota_progress_t progress = ota_progress();
             uint64_t ota_quiet_ms = progress.stage == OTA_RECEIVING ? ms_since(now_ms, progress.last_packet_ms) : 0;
+            bool waiting = progress.stage == OTA_RECEIVING && progress.last_packet_ms != 0 && ota_quiet_ms > 4000;
+            if (g_screen_on) {
+                bool redraw = false;
+                if (progress.stage == OTA_RECEIVING && progress.total > 0) {
+                    uint32_t kb = progress.received / 1024;
+                    uint32_t pct = (uint32_t)((uint64_t)progress.received * 100 / progress.total);
+                    if (!ota_draw_valid || progress.stage != last_ota_stage || waiting != last_ota_waiting) {
+                        redraw = true;
+                    } else if ((kb != last_ota_kb || pct != last_ota_pct) &&
+                               ms_since(now_ms, last_ota_draw_ms) >= OTA_TRANSFER_REDRAW_MS) {
+                        redraw = true;
+                    }
+                    if (redraw) {
+                        last_ota_kb = kb;
+                        last_ota_pct = pct;
+                    }
+                } else if (progress.stage == OTA_CHECKING || progress.stage == OTA_INSTALLING ||
+                           (progress.stage == OTA_RECEIVING && progress.total == 0)) {
+                    if (!ota_draw_valid || progress.stage != last_ota_stage ||
+                        ms_since(now_ms, last_ota_draw_ms) >= OTA_FRAME_MS) {
+                        redraw = true;
+                    }
+                } else if (!ota_draw_valid || progress.stage != last_ota_stage) {
+                    redraw = true;
+                }
+                if (redraw) {
+                    last_ota_draw_ms = now_ms;
+                    last_ota_stage = progress.stage;
+                    last_ota_waiting = waiting;
+                    ota_draw_valid = true;
+                    g_screen_dirty = true;
+                }
+            }
             if (ota_quiet_ms >= 5000 && now_ms - last_ota_stall_sync_ms >= 10000) {
                 last_ota_stall_sync_ms = now_ms;
                 rf_wake_and_reconnect();
             }
             if (ota_quiet_ms >= 60000) ota_check_timeout();
+        } else {
+            ota_draw_valid = false;
         }
 
         /* Redraw once when the charging page times out */

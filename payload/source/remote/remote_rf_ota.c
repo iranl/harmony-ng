@@ -199,12 +199,12 @@ static void ota_send_chunk_ack(uint8_t seq) {
 }
 
 /* The radio can deliver hundreds of frames a second. Sample at most once
- * per display tick. The main loop also ticks when the Hub falls silent. */
+ * per transfer redraw interval. The main loop also ticks when the Hub falls silent. */
+static uint64_t s_last_progress_ms = 0;
 static void ota_sample_progress(void) {
-    static uint64_t last_ms;
     uint64_t now = g_ota_last_packet_ms;
-    if (ms_since(now, last_ms) >= OTA_FRAME_MS || g_ota_received_bytes >= g_ota_total_bytes) {
-        last_ms = now;
+    if (ms_since(now, s_last_progress_ms) >= OTA_TRANSFER_REDRAW_MS || g_ota_received_bytes >= g_ota_total_bytes) {
+        s_last_progress_ms = now;
         ota_publish_progress(OTA_RECEIVING);
     }
 }
@@ -732,6 +732,7 @@ bool handle_ota_frame(const rf_frame_t *f) {
             g_ota_total_chunks = tot_c;
             g_ota_received_chunks = resume_chunk;
             g_ota_received_bytes = (uint32_t)resume_chunk * (can_resume ? s_chunk_bytes : 0);
+            s_last_progress_ms = 0;
             ota_publish_progress(OTA_RECEIVING);
             ota_set_updating(true);
             g_last_activity_time = time(NULL);

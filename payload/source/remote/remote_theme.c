@@ -354,7 +354,10 @@ void theme_load(const char *name) {
     if (cJSON_IsString(wallpaper) && strcmp(wallpaper->valuestring, "none") == 0) {
         snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "none");
     } else if (cJSON_IsString(wallpaper) && wallpaper->valuestring[0]) {
-        snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
+        char own[sizeof(g_theme.wallpaper)];
+        int n = snprintf(own, sizeof(own), THEME_DIR "/%s/%s", g_theme.name, wallpaper->valuestring);
+        if (n > 0 && (size_t)n < sizeof(own) && readable(own)) snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s", own);
+        else snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
     }
     g_theme.glass_controls = !strcmp(g_theme.wallpaper, "none") &&
                              cJSON_IsTrue(cJSON_GetObjectItem(root, "glass_controls"));

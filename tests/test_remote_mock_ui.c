@@ -1454,8 +1454,31 @@ int main(void) {
         header_layout_t header;
         header_layout(&header);
         assert(header.link.state == LINK_NO_HUB);
-        assert(g_backbuffer[10 * FB_WIDTH + header.link_x + 1] == RGB_RED);
+        uint16_t lost_ink = (RGB_HEADER & 0x07e0) < 0x0400 ? fb_mix(RGB_RED, RGB_WHITE, 9) : RGB_RED;
+        bool saw_lost = false;
+        for (int y = 3; y < 16 && !saw_lost; y++) {
+            for (int x = header.link_x; x < header.link_x + header.link_w; x++) {
+                if (g_backbuffer[y * FB_WIDTH + x] == lost_ink) { saw_lost = true; break; }
+            }
+        }
+        assert(saw_lost);
+        link_reset();
         g_rf_link_connected = true;
+        uint64_t link_now = get_monotonic_ms();
+        for (int q = 0; q < 8; q++) {
+            link_note_query((uint8_t)q, link_now - 2000 - (uint64_t)q * 800);
+        }
+        render_header();
+        header_layout(&header);
+        assert(header.link.state == LINK_HUB_SILENT);
+        bool saw_silent = false;
+        for (int y = 3; y < 16 && !saw_silent; y++) {
+            for (int x = header.link_x; x < header.link_x + header.link_w; x++) {
+                if (g_backbuffer[y * FB_WIDTH + x] == RGB_YELLOW) { saw_silent = true; break; }
+            }
+        }
+        assert(saw_silent);
+        link_reset();
         bool physical = g_physical_nav_enabled;
         g_physical_nav_enabled = true;
         render_activities_screen();
