@@ -226,8 +226,8 @@ export function pluginPairing(plugin: InstalledPlugin): PluginPairing | null {
 }
 
 export type PairRequest =
-  | { action: 'start'; host?: string }
-  | { action: 'pin'; host?: string; pin: string }
+  | { action: 'start'; host?: string; port?: number }
+  | { action: 'pin'; host?: string; port?: number; pin: string }
   | { action: 'status' };
 
 /**
