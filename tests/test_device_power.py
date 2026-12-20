@@ -317,10 +317,10 @@ def main_checks():
             pipe.clear()
             st, r = power(hub, "3", "off")
             wait_quiet(hub)
-            keys = [(c["target"], c["command"]) for c in pipe.wait(1)]
-            check(keys[:1] == [(STREAMER, "CONSUMER 32")] and
+            keys = [(c["target"], c["command"]) for c in pipe.wait(2)]
+            check(keys[:2] == [(STREAMER, "CONSUMER_DOWN 32"), (STREAMER, "CONSUMER_UP")] and
                   "Orch: device 3 powered off, 0 step(s) not sent" in log_since(log_path, mark),
-                  "the held Sleep key went to the streamer's host, every step sent",
+                  "the Sleep key went down and up on the streamer's host, every step sent",
                   [keys, [ln for ln in log_since(log_path, mark).splitlines() if "not sent" in ln]])
             lines = log_since(log_path, mark).splitlines()
             sleep_i = next((i for i, ln in enumerate(lines) if "Orch step" in ln and "Power off Streamer: Sleep" in ln), -1)

@@ -1034,7 +1034,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         int live_single = is_live && cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0;
         /* the job keeps the origin of this context (api or mqtt) for its sends */
         int rc = hub_mqtt_queue_commands_ref(dev_buf, 0, cmd_list, cmd_count, req_cmd_id, req_tr, req_plug,
-                                             num_repeats, btn_action, delay_secs, hold_secs, live_single);
+                                             num_repeats, btn_action, delay_secs, hold_secs, 0, live_single);
         ha_ctx_pop(hprev);
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");

@@ -1468,7 +1468,8 @@ Adds or updates a single command for a device.
     held, HTTP/TCP/MQTT/Plugin/Macro and the commands the device's `inputs` name fire once unless overridden;
     a Home Assistant command follows its own class of 12.2, docs/INPUT_MODEL.md), `"repeatable"` (repeat while held),
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
-    removes any explicit override.
+    removes any explicit override. The class is for a key kept pressed: a hold with a time of its
+    own (a step's `hold`, `hold_secs`) is held whatever the class (docs/INPUT_MODEL.md section 4).
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
     referencing commands of the same device (including across any transport on a Combined device)
     or delays:
@@ -2176,10 +2177,12 @@ Saves activity configuration with start and stop sequence steps.
   - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
     infrared key keeps repeating) and releases it when the hold is up: the key is down at least
     for the hold, and a little longer when another send waits its device gap at that moment (an
-    infrared key ends at the latest 600 ms after the hold). Its `delay` runs from the release, and
-    the next step comes after it. Each device holds one key at a time: a step that
-    holds a key of a device releases the key that device still holds, while a step after
-    `Switched` (sent in the background) can hold a key of another device at the same time. A
+    infrared key ends at the latest 600 ms after the hold). It does so whatever the command's
+    `commandClass` (3.5), so a `PowerToggle` can be held too; a command that cannot be held (HTTP,
+    TCP, MQTT, a Bluetooth broadcast, a macro) is sent once (docs/INPUT_MODEL.md section 4). Its
+    `delay` runs from the release, and the next step comes after it. Each device holds one key at
+    a time: a step that holds a key of a device releases the key that device still holds, while
+    a step after `Switched` (sent in the background) can hold a key of another device at the same time. A
     cancel, or a new transition, releases every key that is still held. Infrared has one
     transmitter: a held infrared key ends when another infrared command goes out (a background
     step to another infrared device, for example), and it is not started again for the rest of its
@@ -3854,8 +3857,9 @@ They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged command
 `command`, `num_repeats` or `numRepeats` for `repeats`, `delay_secs` or `delaySecs` for `delay`,
 `delayMs` for `delay_ms`, `hold_secs` or `holdSecs` for `hold`, and `holdMs` for `hold_ms`.
 `action` is `press`, `hold` or `release` (a tap otherwise); `hold` without a hold time holds the
-key for 0.5 s. A `HomeAssistant` device (12.3) is found by `deviceId` only: a `device` name that
-matches one is refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
+key for 0.5 s, or taps it when the command fires once (`commandClass`, 3.5). A `HomeAssistant`
+device (12.3) is found by `deviceId` only: a `device` name that matches one is
+refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
 the topics without a reply send nothing. A command of a `HomeAssistant` device (12.1) is refused
 unless the Hub logs in to the broker with a user name and a password (`mqtt.json` `username` and
 `password`): `403` on `<base>/cmd`, a log line for the topics without a reply. So is Help's

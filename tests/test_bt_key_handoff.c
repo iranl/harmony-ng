@@ -6,7 +6,9 @@
  *   - the target line and the command go in ONE write. They were two writes: another writer's
  *     command could land between the two, and a full pipe could take the target and lose the key.
  *   - a write the pipe refuses is reported (return value, log line). The result of both writes
- *     was ignored and the key counted as sent. */
+ *     was ignored and the key counted as sent.
+ *   - a timed hold (hw_hold.c: a sequence step with "hold") of a fire_once command keeps its key
+ *     down for the hold; the same key pressed on a remote is still one tap. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -45,6 +47,8 @@ static cJSON *device_list_new(void) {
                        "\"btAutoReconnect\":0,\"interDeviceDelay\":0,\"interKeyDelay\":0,\"holdInterKeyDelay\":0,"
                        "\"commands\":[{\"name\":\"DirectionRight\",\"keyCode\":\"HID:07:4F\"},"
                        "{\"name\":\"Home\",\"keyCode\":\"HID:0C:223\"},"
+                       "{\"name\":\"PowerToggle\",\"keyCode\":\"HID:0C:0030\"},"
+                       "{\"name\":\"Once\",\"keyCode\":\"HID:07:4F\",\"commandClass\":\"fire_once\"},"
                        "{\"name\":\"Seek Backward\",\"keyCode\":\"comma\"},"
                        "{\"name\":\"Menu\",\"keyCode\":\"HID:01:0082\"},"
                        "{\"name\":\"Enter\",\"keyCode\":\"enter\"},"
@@ -169,13 +173,29 @@ static int take_script(const char *device_id, const char *bdaddr, const char *sc
     return s_script_rc;
 }
 
-static void one_key(const char *command, int action, const char *want) {
+/* what one send wrote, its result being ret: want in one write, nothing when want is NULL */
+static void check_key(int ret, const char *command, int action, const char *want) {
     char got[4][256] = {{0}};
-    int ret = hw_device_command_send_action("2", 0, command, action);
     int n = take_writes(got);
     CHECK(ret == 0, "%s (action %d): returned %d", command, action, ret);
-    CHECK(n == 1, "%s (action %d): %d write(s) to the key pipe, expected 1", command, action, n);
-    CHECK(n >= 1 && strcmp(got[0], want) == 0, "%s (action %d): the write does not hold target and command", command, action);
+    CHECK(n == (want ? 1 : 0), "%s (action %d): %d write(s) to the key pipe, the first '%s'", command, action, n, got[0]);
+    CHECK(!want || strcmp(got[0], want) == 0, "%s (action %d): the write does not hold target and command", command, action);
+}
+
+static void one_key(const char *command, int action, const char *want) {
+    check_key(hw_device_command_send_action("2", 0, command, action), command, action, want);
+}
+
+/* A hold of 400 ms as a sequence step drives it, on the test's clock: down, nothing at the beat, up */
+static void timed_hold(const char *command, const char *down, const char *up) {
+    hw_hold_t h;
+    memset(&h, 0, sizeof(h));
+    check_key(hw_hold_press(&h, "2", 0, command, 400, 0), command, HW_BTN_ACTION_PRESS, down);
+    uint64_t beat = hw_hold_next_ms(&h), end = h.release_ms;
+    CHECK(beat < end && hw_hold_tick(&h, beat) == 1, "%s is not held after its beat", command);
+    check_key(0, command, HW_BTN_ACTION_REPEAT, NULL);
+    CHECK(hw_hold_tick(&h, end) == 0, "%s is still held after its time", command);
+    check_key(0, command, HW_BTN_ACTION_RELEASE, up);
 }
 
 int main(void) {
@@ -205,7 +225,19 @@ int main(void) {
     one_key("Long65", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY Long65\n");
     one_key("Stock", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nCONSUMER 223\n");
 
-    /* 1b. A saved script: once per press, nothing on the pipe from here */
+    /* 1b. PowerToggle fires once for a key kept pressed on a remote, and is held for a timed hold;
+     * so is a command whose class is fire_once by choice. A timed hold leaves nothing behind. */
+    for (int i = 0; i < 2; i++) {
+        one_key("PowerToggle", HW_BTN_ACTION_PRESS, "TARGET " HOST_ADDR "\nCONSUMER 30\n");
+        one_key("PowerToggle", HW_BTN_ACTION_REPEAT, NULL);
+        one_key("PowerToggle", HW_BTN_ACTION_RELEASE, NULL);
+        usleep(100 * 1000); /* past the 90 ms same-button filter */
+        if (i == 0) timed_hold("PowerToggle", "TARGET " HOST_ADDR "\nCONSUMER_DOWN 30\n", "TARGET " HOST_ADDR "\nCONSUMER_UP\n");
+        usleep(100 * 1000);
+    }
+    timed_hold("Once", "TARGET " HOST_ADDR "\nKBD_DOWN 4F\n", "TARGET " HOST_ADDR "\nRELEASE\n");
+
+    /* 1c. A saved script: once per press, nothing on the pipe from here */
     char none[4][256];
     hw_set_bt_script_handler(take_script);
     CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_PRESS) == 0, "a script's press failed");
