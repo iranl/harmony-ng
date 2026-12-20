@@ -504,6 +504,7 @@ int g_dry_run = 0;
 
 __thread int g_live_remote_key = 0;
 __thread int g_macro_step = 0;
+__thread int g_timed_hold = 0;
 __thread unsigned long long g_key_trace_rx_ms = 0;
 __thread unsigned long long g_key_trace_daemon_ms = 0;
 
@@ -1536,11 +1537,17 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     }
 
     /* Enforce command class (docs/INPUT_MODEL.md): fire_once commands execute once on press (as TAP)
-     * and ignore repeats and releases across all inputs and transports. */
-    if (target_cmd && !hw_command_is_repeatable(target_dev, target_cmd)) {
+     * and ignore repeats and releases across all inputs and transports. The class is for a key kept
+     * pressed: a timed hold (g_timed_hold) goes out as a hold wherever a key can be down. Not an
+     * MQTT pulse, which each beat would send again, nor a Home Assistant command; the other
+     * one-shot transports send once per press below. */
+    int to_mqtt = is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0;
+    int is_pulse = to_mqtt && !is_bt && !is_plugin && !ir_alt_code;
+    int timed_hold = g_timed_hold && !is_ha && !is_pulse;
+    if (target_cmd && !timed_hold && !hw_command_is_repeatable(target_dev, target_cmd)) {
         if (action == HW_BTN_ACTION_REPEAT) return 0;
         if (action == HW_BTN_ACTION_RELEASE) {
-            if (!(is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0)) return 0;
+            if (!to_mqtt) return 0;
         } else if (action == HW_BTN_ACTION_PRESS) {
             action = HW_BTN_ACTION_TAP;
         }

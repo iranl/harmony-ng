@@ -75,6 +75,7 @@ int hw_device_command_send_ref(const char *target, int match_mode,
 }
 int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
+__thread int g_timed_hold;
 /* the gap the last press "waited" (the device's interDeviceDelay), set by the test */
 static uint32_t s_send_wait_ms = 0;
 uint32_t hw_last_send_wait_ms(void) { return s_send_wait_ms; }
