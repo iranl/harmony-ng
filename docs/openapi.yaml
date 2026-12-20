@@ -2334,14 +2334,14 @@ paths:
                   description: 1 to 240 starts the timer, 0 cancels it
                 activity:
                   type: string
-                  description: Optional. The activity the caller showed (a remote's Sleep Timer screen); the start is refused with 409 unless the Hub is in, or going to, that activity
+                  description: Optional, a string (an activity id such as "1"; any other type is refused with 400). The activity the caller showed (a remote's Sleep Timer screen); the start is refused with 409 unless the Hub is in, or going to, that activity
             example:
               minutes: 30
       responses:
         '200':
           description: The timer's state after the change (as GET)
         '400':
-          description: minutes missing, not a whole number, or outside 0..240
+          description: minutes missing, not a whole number, or outside 0..240 ("minutes must be 1 to 240, or 0 to cancel"; "minutes must be 1 to 240" for a whole number above 240), or an `activity` that is not a string ("activity must be a string")
         '409':
           description: No activity running, the running one is being stopped, or (with `activity`) the Hub is no longer in that activity ("that activity is no longer running")
           content:

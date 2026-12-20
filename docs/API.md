@@ -1876,16 +1876,20 @@ started, by anyone, as soon as that switch begins. A timer that runs out while t
 its activity, or with another activity queued, powers nothing off.
 - `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
   `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
-  role (11), as 4.4. An optional `"activity": "1"` names the activity the caller showed (a remote's
-  Sleep Timer screen sends it): the start is refused with `409` unless the Hub is in, or going to,
-  that activity, so a screen opened before someone switched activities never times another one.
+  role (11), as 4.4. An optional `"activity": "1"`, a string (the activity id as 4.1 gives it),
+  names the activity the caller showed (a remote's Sleep Timer screen sends it): the start is
+  refused with `409` unless the Hub is in, or going to, that activity, so a screen opened before
+  someone switched activities never times another one. An `activity` of any other type (a number,
+  `null`) is refused with `400`, also with `minutes` 0.
 - **Response `200 OK`** (also the answer of `GET`), the state after the change:
   ```json
   {"active": true, "activity": "1", "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
   ```
   While no timer runs: `{"active": false, "activity": null, "minutes": null, "endsAt": null,
   "remainingS": null}`. `endsAt` is a Unix time in seconds.
-- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
+- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240 (`"minutes must be 1 to
+  240, or 0 to cancel"`, or `"minutes must be 1 to 240"` for a whole number above 240); or
+  `activity` present but not a string (`"activity must be a string"`).
 - **Error `409`**: no activity runs, or the running one is being stopped; or, with `activity`, the
   Hub is no longer in that activity (`"that activity is no longer running"`).
 - On a remote (7.6), a key or an activity's screen button or favourite bound to `{"action": "sleep_timer"}`
@@ -4484,8 +4488,8 @@ refused with `403` (4.4b, 12.4).
 `get_sleep_timer` is `GET /api/sleep-timer` and `sleep_timer` is `POST /api/sleep-timer` (4.4a):
 `minutes` 1 to 240 starts the timer for the running activity or replaces the deadline of the one
 that runs, `0` cancels it; `minutes` is a whole number or a string holding one. An optional
-`activity` makes the start `409` unless the Hub is in, or going to, that activity. Open to a
-`user` token, as the REST route. Capability `sleep_timer_actions` (1.2);
+`activity`, a string (`"1"`, not `1`), makes the start `409` unless the Hub is in, or going to,
+that activity. Open to a `user` token, as the REST route. Capability `sleep_timer_actions` (1.2);
 a firmware without it answers both actions `400` "unknown action".
 ```json
 {"action": "get_sleep_timer", "msgId": 91}
@@ -4500,8 +4504,9 @@ a firmware without it answers both actions `400` "unknown action".
  "minutes": null, "endsAt": null, "remainingS": null}
 {"type": "ack", "action": "sleep_timer", "ok": false, "msgId": 94, "code": 409, "error": "no activity running"}
 ```
-`400` when `minutes` is missing, not a whole number or outside 0..240; `409` as in 4.4a. A change
-is also pushed as the `sleep_timer` event (10.13e), to every client.
+`400` when `minutes` is missing, not a whole number or outside 0..240, or when `activity` is not a
+string, with the texts of 4.4a; `409` as in 4.4a. A change is also pushed as the `sleep_timer` event
+(10.13e), to every client.
 
 #### 10.7 Bluetooth HID Key Simulation
 ```json

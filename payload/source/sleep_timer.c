@@ -109,7 +109,7 @@ int sleep_timer_start(int minutes, cJSON **resp) {
 int sleep_timer_start_for(int minutes, const char *activity, cJSON **resp) {
     if (resp) *resp = NULL;
     if (minutes < SLEEP_TIMER_MIN_MINUTES || minutes > SLEEP_TIMER_MAX_MINUTES) {
-        if (resp) *resp = error_obj("minutes must be 1 to 240");
+        if (resp) *resp = error_obj(SLEEP_TIMER_ERR_RANGE);
         return 400;
     }
     orch_status_t st;
@@ -152,6 +152,11 @@ int sleep_timer_request(const cJSON *req, cJSON **resp) {
     }
     if (minutes < 0) {
         if (resp) *resp = error_obj(SLEEP_TIMER_ERR_MINUTES);
+        return 400;
+    }
+    if (ja && !cJSON_IsString(ja)) {
+        /* a number would be ignored and time whatever runs: refused, also on a cancel */
+        if (resp) *resp = error_obj(SLEEP_TIMER_ERR_ACTIVITY);
         return 400;
     }
     if (minutes == 0) {
