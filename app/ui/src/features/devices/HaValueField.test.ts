@@ -157,4 +157,56 @@ describe('a step of a sequence', () => {
     expect(screen.queryByRole('spinbutton', { name: 'Value (%)' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Value' })).toBeNull();
   });
+
+  it('picks one of two commands of one name by its transport, and offers a value only on `ha`', async () => {
+    // A Combined device with Input on IR and on Home Assistant (docs/API.md 3.10).
+    const tv: Device = {
+      id: '30',
+      name: 'Living TV',
+      type: 'Combined',
+      transports: ['ir', 'ha'],
+      commands: [
+        { id: 'c_1', name: 'Input', transport: 'ir' },
+        { id: 'c_2', name: 'Input', transport: 'ha', ha: { device: '21', key: 'input' } },
+      ],
+    };
+    const onchange = vi.fn();
+    const step = {
+      type: 'Command',
+      deviceId: '30',
+      command: 'Input',
+      commandId: 'c_1',
+      transport: 'ir',
+    };
+    const shown = (of: ActivityStep) => ({
+      ...props(of, onchange),
+      devices: [tv],
+      inventory: [tv, lounge],
+    });
+    const { rerender } = render(StepRow, shown(step));
+    const command = screen.getByRole('combobox', { name: 'Command' });
+    expect(
+      Array.from(command.querySelectorAll('option'), (option) => option.textContent?.trim()),
+    ).toEqual(['Input [IR]', 'Input [HA]']);
+    expect(screen.queryByRole('combobox', { name: 'Value' })).toBeNull();
+
+    await userEvent.selectOptions(command, 'Input [HA]');
+    const onHa = {
+      type: 'Command',
+      deviceId: '30',
+      command: 'Input',
+      commandId: 'c_2',
+      transport: 'ha',
+    };
+    expect(onchange).toHaveBeenLastCalledWith(onHa);
+
+    await rerender(shown(onHa));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Value' }), 'HDMI 2');
+    expect(onchange).toHaveBeenLastCalledWith({ ...onHa, value: 'HDMI 2' });
+
+    // Back to the IR command of the same name: its value goes, and so does the field.
+    await rerender(shown({ ...onHa, value: 'HDMI 2' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), 'Input [IR]');
+    expect(onchange).toHaveBeenLastCalledWith(step);
+  });
 });

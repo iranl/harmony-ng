@@ -17,6 +17,14 @@ const lounge: Device = {
   ],
 };
 
+/** A second device whose first command is a select: a value left over would fit it. */
+const hall: Device = {
+  id: '22',
+  name: 'Hall',
+  type: 'HomeAssistant',
+  commands: [{ name: 'Scene', kind: 'select', options: ['60', 'Movie'], ha: { key: 'scene' } }],
+};
+
 function open(binding: RemoteKeyBinding, onapply = vi.fn(), layerNames: string[] = []) {
   render(BindingEditor, {
     title: 'Up',
@@ -24,7 +32,7 @@ function open(binding: RemoteKeyBinding, onapply = vi.fn(), layerNames: string[]
     screenItem: false,
     scope: 'activity',
     screenless: false,
-    devices: [lounge],
+    devices: [lounge, hall],
     activities: [],
     layerNames,
     fixedDevice: null,
@@ -50,6 +58,21 @@ describe('BindingEditor: a Home Assistant value (docs/API.md 12.4)', () => {
       action: 'device_cmd',
       deviceId: '21',
       command: 'Input',
+    });
+  });
+
+  it('drops the value typed for a slider when another device is picked', async () => {
+    const onapply = open({ action: 'device_cmd', deviceId: '21', command: 'Brightness' });
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Target device' }), 'Hall');
+    expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onapply).toHaveBeenCalledWith({
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '22',
+      command: 'Scene',
     });
   });
 

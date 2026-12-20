@@ -8,10 +8,11 @@
   import Stepper from '../../../lib/components/Stepper.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
-  import { commandOf } from '../../../lib/services/devices';
+  import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
   import type { ActivityStep, Device } from '../../../lib/services/types';
   import HaValueField from '../../devices/HaValueField.svelte';
   import { bindingValueSpec, formValue, valueText } from '../../devices/ha-value';
+  import { commandChoices } from '../../settings/remotes/command-options';
   import {
     commandStep,
     DEFAULT_DELAY_MS,
@@ -110,14 +111,39 @@
         : [{ value: step.deviceId, label: t('activity_editor.deleted_device') }]),
     ...devices.map((candidate) => ({ value: candidate.id, label: candidate.name })),
   ]);
+  /**
+   * The device's commands, each picked by its place: one name can be on two transports (a
+   * combined device, docs/API.md 3.10), which the label then names.
+   */
+  const commands = $derived((device?.commands ?? []).map(commandOf));
+  /** The command the step names (commandIndex), -1 for none or one the device no longer has. */
+  const picked = $derived(step.command ? commandIndex(commands, step) : -1);
+  /** A command the device no longer has (or a raw code): its own entry until another is picked. */
+  const KEPT = 'kept';
   const commandOptions = $derived.by<SelectOption[]>(() => {
-    const names = device?.commands.map((command) => commandOf(command).name) ?? [];
     const current = step.command ?? '';
-    // A command the device no longer has (or a raw code) stays as it is until another is picked.
-    const kept = current !== '' && !names.includes(current) ? [current] : [];
+    const kept = current !== '' && picked < 0 ? [{ value: KEPT, label: current }] : [];
     const empty = current === '' ? [{ value: '', label: t('activity_editor.pick_command') }] : [];
-    return [...empty, ...[...kept, ...names].map((name) => ({ value: name, label: name }))];
+    return [...empty, ...kept, ...commandChoices(commands)];
   });
+  const commandShown = $derived(picked >= 0 ? String(picked) : step.command ? KEPT : '');
+
+  /**
+   * The step sending the command at that place. A command on a transport keeps its id, transport
+   * and plugin, so that the Hub sends that one and not the first of its name; another command,
+   * even of the same name, drops the old one's fixed value (docs/API.md 12.4).
+   */
+  function setCommand(choice: string): void {
+    if (choice === '' || choice === KEPT) return;
+    const index = Number(choice);
+    const command = commands[index];
+    if (!command) return;
+    const next = withCommand(step, step.deviceId ?? '', command.name);
+    if (index !== picked) delete next.value;
+    if (typeof command.transport === 'string' && command.transport !== '')
+      Object.assign(next, commandSlot(command));
+    onchange(next);
+  }
 
   function setKind(next: string): void {
     if (next === kind) return;
@@ -164,8 +190,8 @@
         <SelectField
           label={t('terms.command')}
           options={commandOptions}
-          value={step.command ?? ''}
-          onchange={(command) => onchange(withCommand(step, step.deviceId ?? '', command))}
+          value={commandShown}
+          onchange={setCommand}
         />
       </div>
       {#if valueSpec}

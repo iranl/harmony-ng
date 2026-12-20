@@ -19,12 +19,20 @@ const lounge: Device = {
   ],
 };
 
+/** A second device whose first command is a select: a value left over would fit it. */
+const hall: Device = {
+  id: '22',
+  name: 'Hall',
+  type: 'HomeAssistant',
+  commands: [{ name: 'Scene', kind: 'select', options: ['60', 'Movie'], ha: { key: 'scene' } }],
+};
+
 function open(button: ScreenButton, onsave = vi.fn()) {
   render(ScreenButtonSheet, {
     button,
     isNew: false,
     at: { scope: 'activity', activityId: '1' },
-    names: { activities: [], devices: [lounge] },
+    names: { activities: [], devices: [lounge, hall] },
     deviceId: '21',
     error: null,
     onsave,
@@ -43,6 +51,19 @@ describe('ScreenButtonSheet: a Home Assistant value (docs/API.md 12.4)', () => {
 
     expect(onsave).toHaveBeenCalledWith(expect.not.objectContaining({ value: expect.anything() }));
     expect(onsave).toHaveBeenCalledWith(expect.objectContaining({ command: 'Input' }));
+  });
+
+  it('drops the value typed for a slider when another device is picked', async () => {
+    const onsave = open({ label: 'Dim', deviceId: '21', command: 'Brightness' });
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Value (%)' }), '60');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Target device' }), 'Hall');
+    expect(screen.getByRole('combobox', { name: 'Value' })).toHaveValue('');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onsave).toHaveBeenCalledWith(expect.not.objectContaining({ value: expect.anything() }));
+    expect(onsave).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: '22', command: 'Scene' }),
+    );
   });
 
   it('keeps a stored value when only the label changes', async () => {
