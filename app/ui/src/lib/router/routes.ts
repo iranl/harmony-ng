@@ -253,6 +253,7 @@ const subPageRoutes: readonly AppRoute[] = [
     tab: 'settings',
     titleKey: 'icons.title',
     subPage: true,
+    adminOnly: true,
     parent: '/settings',
     load: () => import('../../features/icons/CustomIconsSettingsPanel.svelte'),
   },
