@@ -954,16 +954,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (ev.type == EV_KEY) {
-                    if (!g_screen_on && (ev.value == 1 || key_woke)) {
-                        /* A press with the screen off: the key first. Only the idle timer and the
-                         * radio now, then the key is handled below as with the screen on, and the
-                         * screen is lit when no key event is waiting any more. Waking the screen
-                         * first cost the key the whole unblank and a full frame. */
-                        if (!key_woke) remote_key_wake_radio();
-                        key_woke = true;
-                    } else {
-                        reset_idle_timer();
-                    }
+                    key_woke = remote_key_prepare_input(ev.code, ev.value, key_woke);
                     /* The release of the key held over RF always goes out: an overlay, a view
                      * change or a blank screen would drop it below, and the hold repeats would
                      * go on until the next key */

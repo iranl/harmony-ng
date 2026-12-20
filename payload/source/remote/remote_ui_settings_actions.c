@@ -326,6 +326,10 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 g_screen_dirty = true;
                 break;
+            case 6:
+                g_key_screen_wake = !g_key_screen_wake;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
