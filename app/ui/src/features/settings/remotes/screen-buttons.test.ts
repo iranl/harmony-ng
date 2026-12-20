@@ -155,6 +155,46 @@ describe('screen buttons', () => {
 });
 
 describe('the button editor', () => {
+  it('sets a Home Assistant slider or select’s value from the form', () => {
+    const lounge: Device = {
+      id: '21',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [
+        { name: 'Brightness', kind: 'slider', ha: { key: 'brightness' } },
+        { name: 'Input', kind: 'select', options: ['TV', 'HDMI 2'], ha: { key: 'input' } },
+      ],
+    };
+    const all = [...devices, lounge];
+    const stored: ScreenButton = {
+      label: 'Dim',
+      deviceId: '21',
+      command: 'Brightness',
+      value: 0.4444,
+    };
+    const form = screenButtonForm(stored, all, '');
+    expect(form.value).toBe('44.4');
+
+    // Shown as stored: kept, not rounded to the field.
+    expect(screenButtonFromForm({ ...form, label: 'Low' }, stored, all, 'Sleep')?.value).toBe(
+      0.4444,
+    );
+    expect(screenButtonFromForm({ ...form, value: '75' }, stored, all, 'Sleep')?.value).toBe(0.75);
+    expect(screenButtonFromForm({ ...form, value: '' }, stored, all, 'Sleep')).not.toHaveProperty(
+      'value',
+    );
+    expect(
+      screenButtonFromForm({ ...form, commandIndex: '1', value: 'TV' }, stored, all, 'Sleep'),
+    ).toMatchObject({ command: 'Input', value: 'TV' });
+    // A device page's button that names no device is the page's.
+    const own: ScreenButton = { label: 'Dim', command: 'Brightness', value: 0.4 };
+    const page = screenButtonForm(own, all, '21');
+    expect(page.value).toBe('40');
+    expect(screenButtonFromForm({ ...page, value: '10' }, own, all, 'Sleep', '21')?.value).toBe(
+      0.1,
+    );
+  });
+
   it('keeps a fixed value with its command only', () => {
     const stored: ScreenButton = { label: 'Dim', deviceId: lamp.id, command: 'Toggle', value: 40 };
     const form = screenButtonForm(stored, devices, '');

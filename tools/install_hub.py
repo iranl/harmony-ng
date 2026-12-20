@@ -106,6 +106,8 @@ class Ui(install_core.Ui):
                     lambda: f"Harmony-NG is installed. Web UI: {hub['web_ui']}")
 
 
+# deploy_hub.py keep_migration_report(): the stock commands the import left out
+STOCK_LEFT_OUT_LINE = "[!] Stock commands left out: "
 STOCK_BACKUP = "stock_hub_backup"   # stock_hub_backup_<date>.tar, from the root tools
 # a stock backup taken before (the one restore_stock.py takes first)
 EARLIER_BACKUPS = ("stock_hub_backup_latest.tar", "stock_hub_backup_*.tar", "golden_hub_backup*.tar")
@@ -580,8 +582,13 @@ class Installer(ToolSteps):
                              self.ui.pick(f"Run {self.command()} from the release bundle or the repository.",
                                           text("hint.deploy_missing", "Use the installer of a complete release "
                                                "bundle.")))
-        rc, _ = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else []),
-                                     *(["--start-fresh"] if self.args.start_fresh else []), *self.password_stdin()])
+        rc, out = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else []),
+                                       *(["--start-fresh"] if self.args.start_fresh else []), *self.password_stdin()])
+        # the stock commands the import left out, and where the deploy kept their list: a warning
+        # of its own, not only a line of the deploy's output (a debug line with --json)
+        for line in out.splitlines():
+            if line.startswith(STOCK_LEFT_OUT_LINE):
+                self.ui.log("warn", line.removeprefix("[!] "))
         if rc != 0:
             raise StepFailed("deploy_failed", text("error.deploy_failed", "deploy_hub.py stopped (exit status "
                                                    "{status}); see its output.", status=rc))

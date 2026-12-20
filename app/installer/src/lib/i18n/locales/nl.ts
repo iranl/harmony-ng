@@ -254,6 +254,7 @@ const nl: InstallerCatalog = {
     },
     kernel6: {
       kept: 'De Hub houdt zijn Linux 6.18-systeem',
+      moved: 'De Hub draait het Linux 6.18-systeem (verplaatst van {old} naar {new})',
       switching: 'Overstappen naar het Linux 6.18-systeem',
       updating: 'Het Linux 6.18-systeem wordt bijgewerkt',
       unchanged: 'De Hub heeft deze kernel en dit root-bestandssysteem al',

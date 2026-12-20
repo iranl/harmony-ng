@@ -8,7 +8,8 @@ import type {
 } from '../../../lib/services/types';
 import { isRecord } from '../../../lib/util/guards';
 import { FAVORITES_OPTIONS, withActivityKey } from './binding-source';
-import { actionKindOf, commandsOf, deviceById, keptValue, withMinutes } from './button-map';
+import { bindingValueSpec, valueText } from '../../devices/ha-value';
+import { actionKindOf, commandsOf, deviceById, fixedValue, withMinutes } from './button-map';
 
 /**
  * The on-screen buttons of a touch remote (docs/API.md 7.6, docs/UI_INVENTORY.md 11.3.14, 11.3.21):
@@ -191,6 +192,8 @@ export interface ScreenButtonForm {
   deviceId: string;
   /** The command's place among the device's: one name can be on two transports. */
   commandIndex: string;
+  /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4); empty for none. */
+  value: string;
   /** Empty opens the remote's Sleep Timer screen; 0 cancels the timer. */
   sleepMinutes: string | number;
   width: ScreenButtonWidth;
@@ -223,6 +226,9 @@ export function screenButtonForm(
     action: keepsAction(button) ? 'kept' : isSleepTimer(button) ? 'sleep_timer' : 'command',
     deviceId: target,
     commandIndex: index >= 0 ? String(index) : '',
+    value: button.command
+      ? valueText(bindingValueSpec(deviceById(devices, target), button, devices), button.value)
+      : '',
     sleepMinutes: button.minutes === undefined ? '' : String(button.minutes),
     width: widthOf(button),
     icon: button.icon ?? '',
@@ -252,7 +258,7 @@ const TARGET_FIELDS = [
 
 /**
  * The button the form describes, keeping what the editor does not show (its long and
- * double press, the fixed value of its command, an action it does not offer); `null` while it
+ * double press, an action it does not offer); `null` while it
  * names no command. An empty label takes the command's name, or `sleepLabel` for the sleep timer.
  */
 export function screenButtonFromForm(
@@ -276,17 +282,21 @@ export function screenButtonFromForm(
     const index = Number(form.commandIndex);
     const command = commands[index];
     if (!form.deviceId || form.commandIndex === '' || !command) return null;
-    // A fixed value (docs/API.md 12.4) stays with its command only, the same one of a name on
-    // two transports. A device page's button that names no device is the page's, as the Hub
-    // reads it.
+    // A fixed value (docs/API.md 12.4) is its command's only, the same one of a name on two
+    // transports. A device page's button that names no device is the page's, as the Hub reads it.
     const stored = { ...button, deviceId: button.deviceId ?? button.targetDevice ?? pageDeviceId };
+    const target = { deviceId: form.deviceId, command: command.name, ...commandSlot(command) };
     Object.assign(
       next,
-      { deviceId: form.deviceId, command: command.name },
-      commandSlot(command),
-      stored.deviceId === form.deviceId && commandIndex(commands, button) === index
-        ? keptValue(stored, form.deviceId, command.name)
-        : {},
+      target,
+      fixedValue(
+        devices,
+        target,
+        stored.deviceId === form.deviceId && commandIndex(commands, button) === index
+          ? stored
+          : null,
+        form.value,
+      ),
     );
     name = command.name;
   }

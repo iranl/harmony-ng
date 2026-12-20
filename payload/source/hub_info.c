@@ -56,6 +56,7 @@ static const char *const k_capabilities[] = {
      * remote capability filter (12.3 "Remotes") follows in step 2, and until then the remotes get
      * no HomeAssistant devices in their lists. */
     "ha_bridge",
+    "sleep_timer_actions", /* the get_sleep_timer and sleep_timer actions, WebSocket and MQTT (10.6e) */
     NULL
 };
 
