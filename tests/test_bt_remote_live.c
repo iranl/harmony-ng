@@ -212,10 +212,12 @@ int main(void) {
     usleep(300 * 1000);
     CHECK(find_body("/api/ir-send", 4) == NULL, "none of them went to hub_daemon too");
 
-    /* "Auto" target: the first connected host is the current one */
+    /* "Auto" target: the first connected host is the current one. A press and its release, as a
+     * remote sends them: a release goes with its press, and one with no press sends nothing. */
     g_active_host_idx = -1;
     s_reports[0] = s_reports[1] = 0;
-    dispatch_button_event("b_hid", 3);
+    dispatch_button_event("b_hid", 1);
+    dispatch_button_event("b_hid", 0);
     CHECK(s_reports[0] > 0 && s_reports[1] == 0, "without a target the connected host of the device gets its key from here");
 
     /* the device is on the second connected host: its key must not go to the first */
@@ -223,7 +225,8 @@ int main(void) {
     memcpy(g_hosts[1].addr, box, 6);
     reset_requests();
     s_reports[0] = s_reports[1] = 0;
-    dispatch_button_event("b_hid", 3);
+    dispatch_button_event("b_hid", 1);
+    dispatch_button_event("b_hid", 0);
     const char *second = wait_body("/api/ir-send");
     CHECK(second && strstr(second, "Go to Home") && s_reports[0] + s_reports[1] == 0,
           "without a target the key of a device on the second host goes to hub_daemon: %s", second ? second : "(none)");

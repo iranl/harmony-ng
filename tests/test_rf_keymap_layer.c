@@ -6,7 +6,8 @@
  * keys of map "layers" -> <activity> come before the activity's own. The layer belongs to the
  * activity it was turned on in: another activity, or none, turns it off, and so does every switch
  * the daemon counts, also one that ends in the activity it began in. The API functions set and read it
- * without sending anything.
+ * without sending anything. Every change is written to the layers' file (remote_slots.h), which
+ * hub_btstack reads for a Bluetooth remote that shares a slot's layer.
  *
  * As in test_rf_keymap_fallback.c, fopen() is wrapped (-Wl,--wrap=fopen) for the map, the
  * current activity, the state and the target of a switch and the count of switches, and the
@@ -38,6 +39,7 @@ static char s_state_path[128];
 static char s_switches_path[128];
 static char s_target_path[128];
 static char s_sock_path[128];
+static char s_layers_path[128];
 
 static int write_file_real(const char *path, const char *text);
 /* A switch begins right after hub_rf reads the count: that read sees the count from before it,
@@ -163,6 +165,21 @@ static void expect_layer_named(const char *what, int want_on, const char *want_a
     if (!ok) failures++;
 }
 
+/* The layers' file: every slot whose layer was turned on, as "<slot> <switches> <activity>[ <name>]";
+ * want NULL = there is no file */
+static void expect_file(const char *what, const char *want) {
+    char got[256] = "";
+    FILE *f = __real_fopen(s_layers_path, "r");
+    if (f) {
+        size_t n = fread(got, 1, sizeof(got) - 1, f);
+        got[n] = '\0';
+        fclose(f);
+    }
+    int ok = want ? (f && strcmp(got, want) == 0) : !f;
+    printf("[%s] %s (%s'%s')\n", ok ? "+" : "-", what, f ? "" : "no file ", got);
+    if (!ok) failures++;
+}
+
 static void expect_layer(const char *what, int want_on, const char *want_act) {
     expect_layer_named(what, want_on, want_act, "");
 }
@@ -180,6 +197,8 @@ int main(void) {
     snprintf(s_target_path, sizeof(s_target_path), "%s/activity_target", s_dir);
     snprintf(s_sock_path, sizeof(s_sock_path), "%s/no_key_channel.sock", s_dir);
     g_rf_key_sock_path = s_sock_path;
+    snprintf(s_layers_path, sizeof(s_layers_path), "%s/rf_layers", s_dir);
+    g_rf_layer_file = s_layers_path;
 
     /* Activity 1 sends the arrows to device 2 (a set-top box); its Guide opens a menu on device 3
        (the TV) with Green and closes it with Blue, and while the menu is up the arrows, OK and
@@ -203,16 +222,21 @@ int main(void) {
     write_file(s_act_path, "1\n");
     rf_keymap_invalidate_map(2);
 
+    expect_file("before hub_rf starts there is no layers' file", NULL);
+    rf_keymap_layer_file_init();
+    expect_file("at its start it writes one, every layer off", "");
     check("layer off: the arrow is the activity's", "DirectionUp", "press", "2", "Up");
     check("Guide with the layer off sends its on command", "Guide", "press", "3", "Green");
     check("its release releases the same command", "Guide", "release", "3", "Green");
     expect_layer("the layer is on in activity 1", 1, "1");
+    expect_file("and written: slot 2, no switch counted yet, activity 1", "2 0 1\n");
     check("layer on: the arrow is the layer's", "DirectionUp", "press", "3", "DirectionUp");
     check("layer on: OK is the layer's", "Select", "press", "3", "Select");
     check("layer on: a key only the layer has", "Back", "press", "3", "Return");
     check("Guide with the layer on sends its off command", "Guide", "press", "3", "Blue");
     check("its release releases the off command", "Guide", "release", "3", "Blue");
     expect_layer("the layer is off", 0, "");
+    expect_file("and written as off", "");
     check("layer off again: the arrow is the activity's", "DirectionUp", "press", "2", "Up");
     check("layer off: a key only the layer has sends nothing", "Back", "press", NULL, NULL);
 
@@ -221,6 +245,7 @@ int main(void) {
     write_file(s_act_path, "2\n");
     check("another activity: its own arrow", "DirectionUp", "press", "4", "Up");
     expect_layer("and the layer is off", 0, "");
+    expect_file("and written as off", "");
     write_file(s_act_path, "1\n");
     check("back in activity 1 the layer stays off", "DirectionUp", "press", "2", "Up");
 
@@ -228,6 +253,7 @@ int main(void) {
        Guide turns it off with the off command */
     rf_keymap_layer_set(2, 1, "amp");
     expect_layer_named("API on: the amp's layer", 1, "1", "amp");
+    expect_file("written with its name", "2 0 1 amp\n");
     check("the amp's layer: its arrow", "DirectionUp", "press", "5", "DirectionUp");
     check("the amp's layer: a key bound to nothing sends nothing", "Dvr", "press", NULL, NULL);
     check("the amp's layer: a key it lacks is the activity's", "Select", "press", "2", "Select");
@@ -248,6 +274,7 @@ int main(void) {
     printf("[%s] and stops the activity (poweroffs=%d)\n", s_poweroffs == 2 ? "+" : "-", s_poweroffs);
     if (s_poweroffs != 2) failures++;
     expect_layer("and with it the layer is off: the activity stops", 0, "");
+    expect_file("and written as off", "");
 
     /* Off while the remote browses a device stops the activity, whatever the layer binds */
     rf_keymap_layer_set(2, 1, "amp");
@@ -480,6 +507,9 @@ int main(void) {
     check("released", "DirectionUp", "release", "2", "Up");
     check("Guide turns the activity's own layer on", "Guide", "press", "3", "Green");
     check("released", "Guide", "release", "3", "Green");
+    char want_line[48];
+    snprintf(want_line, sizeof(want_line), "2 %lu 1\n", s_switches);
+    expect_file("written with the count of switches it was turned on at", want_line);
     daemon_switch();
     check("after a switch the arrow is the activity's, with no read in between", "DirectionUp", "press", "2", "Up");
     check("released", "DirectionUp", "release", "2", "Up");
@@ -588,6 +618,22 @@ int main(void) {
     check("no activity: a layer_toggle key sends nothing", "Guide", "press", NULL, NULL);
     check("nor its release", "Guide", "release", NULL, NULL);
     expect_layer("and no layer is on", 0, "");
+
+    /* hub_rf stops: the file goes, and a change that comes during the way out does not bring it back */
+    write_file(s_act_path, "1\n");
+    rf_keymap_layer_set(2, 1, NULL);
+    snprintf(want_line, sizeof(want_line), "2 %lu 1\n", s_switches);
+    expect_file("a layer is on and written", want_line);
+    rf_keymap_layer_file_remove();
+    expect_file("hub_rf stops: the file is removed", NULL);
+    rf_keymap_layer_set(2, 0, NULL);
+    rf_keymap_layer_set(2, 1, NULL);
+    expect_file("and a layer turned afterwards does not write it again", NULL);
+    rf_keymap_layer_set(2, 0, NULL);
+    rf_keymap_layer_file_init();
+    expect_file("the next start writes it, every layer off", "");
+    write_file(s_act_path, "-1\n");
+
     int unknown = rf_keymap_layer_set(0, 1, NULL) + rf_keymap_layer_set(200, 1, NULL);
     printf("[%s] an unknown slot is refused (rc sum=%d)\n", unknown == -2 ? "+" : "-", unknown);
     if (unknown != -2) failures++;
@@ -598,6 +644,7 @@ int main(void) {
     unlink(s_state_path);
     unlink(s_switches_path);
     unlink(s_target_path);
+    unlink(s_layers_path);
     rmdir(s_dir);
     if (failures) {
         printf("[-] test_rf_keymap_layer: %d failure(s)\n", failures);

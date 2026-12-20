@@ -113,13 +113,18 @@ export function isValidLayerName(name: string): boolean {
   return /^[a-zA-Z0-9_-]{1,23}$/.test(name) && !/^\d+$/.test(name);
 }
 
-export function withLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
+/** A remote's map with key layers: an RF slot's, or the Bluetooth remote's (docs/API.md 6.7). */
+interface LayeredMap {
+  layers?: Record<string, object>;
+}
+
+export function withLayer<M extends LayeredMap>(map: M, name: string): M {
   const layers = { ...(map.layers ?? {}) };
   layers[name] ??= {};
   return { ...map, layers };
 }
 
-export function withoutLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
+export function withoutLayer<M extends LayeredMap>(map: M, name: string): M {
   const layers = { ...(map.layers ?? {}) };
   delete layers[name];
   return { ...map, layers };
@@ -130,7 +135,7 @@ export function withoutLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
  * it (a press, a long or double press, a screen button or a favourite) toggles it under its new
  * name.
  */
-export function withRenamedLayer(map: RemoteSlotMap, from: string, to: string): RemoteSlotMap {
+export function withRenamedLayer<M extends LayeredMap>(map: M, from: string, to: string): M {
   const follow = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(follow);
     if (value === null || typeof value !== 'object') return value;
@@ -142,7 +147,7 @@ export function withRenamedLayer(map: RemoteSlotMap, from: string, to: string): 
     name === from ? to : name,
     keys,
   ]);
-  return follow({ ...map, layers: Object.fromEntries(layers) }) as RemoteSlotMap;
+  return follow({ ...map, layers: Object.fromEntries(layers) }) as M;
 }
 
 /** A binding that does nothing, also instead of the fallback entry's (docs/API.md 7.6). */

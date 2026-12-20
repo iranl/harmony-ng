@@ -272,6 +272,7 @@ export function keyName(key: BtKey): string {
 /** The key's name and what it does in the context, for a screen reader. */
 export function keyLabel(key: BtKey, state: KeyState, action: string | null): string {
   const name = keyName(key);
+  if (state === 'activity') return t('b25.key_from_activity', { key: name });
   if (state === 'unmapped' || !action) return t('b25.key_unmapped', { key: name });
   return t(state === 'mapped' ? 'b25.key_mapped' : 'b25.key_inherited', { key: name, action });
 }

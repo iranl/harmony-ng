@@ -1,29 +1,38 @@
 import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
 import type { BtKeyBinding, BtRemoteMap, Device, DeviceCommand } from '../../../lib/services/types';
-import { keptValue } from '../remotes/button-map';
+import { keptValue, NOTHING } from '../remotes/button-map';
 
 /** The map's entry for no activity running: every activity falls back to it (bt_remote.c). */
 export const DEFAULT_CONTEXT = '-1';
 
-/** What a key does; `other` is an action this app does not edit (`passthrough_bt`). */
-export type BindingKind = 'unmapped' | 'device_cmd' | 'activity_start' | 'activity_stop' | 'other';
+/** Whose keys a context names: an activity's, or a key layer's (docs/API.md 6.7). */
+export type MapSection = 'activities' | 'layers';
 
-/** The key's binding in that context, as the Hub stores it. */
+const EDITED_KINDS = ['device_cmd', 'activity_start', 'activity_stop', 'layer_toggle'] as const;
+
+/**
+ * What a key does: `none` is a key bound to nothing, which takes no other entry's binding either;
+ * `other` is an action this app does not edit (`passthrough_bt`).
+ */
+export type BindingKind = 'unmapped' | 'none' | 'other' | (typeof EDITED_KINDS)[number];
+
+/** The key's binding in that context, as the Hub stores it; `null` in a layer is nothing. */
 export function bindingOf(
   map: BtRemoteMap,
   context: string,
   key: string,
+  section: MapSection = 'activities',
 ): BtKeyBinding | undefined {
-  return map.activities?.[context]?.[key];
+  const binding = map[section]?.[context]?.[key];
+  return binding === null && section === 'layers' ? { ...NOTHING } : (binding ?? undefined);
 }
 
 /** The action `hub_btstack` reads: `action`, else the older `type`. */
 export function bindingKind(binding: BtKeyBinding | undefined): BindingKind {
   if (!binding) return 'unmapped';
-  const action = binding.action ?? binding.type;
-  return action === 'device_cmd' || action === 'activity_start' || action === 'activity_stop'
-    ? action
-    : 'other';
+  const action = binding.action ?? binding.type ?? 'none';
+  if (action === 'none') return 'none';
+  return EDITED_KINDS.find((kind) => kind === action) ?? 'other';
 }
 
 /** The device or activity a binding names, under its current or its older field. */
@@ -32,27 +41,34 @@ export const bindingDevice = (binding: BtKeyBinding | undefined) =>
 export const bindingActivity = (binding: BtKeyBinding | undefined) =>
   binding?.activityId ?? binding?.targetActivity;
 
-export type KeyState = 'mapped' | 'inherited' | 'unmapped';
+/** `activity`: a key its layer leaves to the running activity. */
+export type KeyState = 'mapped' | 'inherited' | 'activity' | 'unmapped';
 
 /** A key unmapped in an activity does what it does with no activity running. */
-export function keyState(map: BtRemoteMap, context: string, key: string): KeyState {
-  if (bindingOf(map, context, key)) return 'mapped';
+export function keyState(
+  map: BtRemoteMap,
+  context: string,
+  key: string,
+  section: MapSection = 'activities',
+): KeyState {
+  if (bindingOf(map, context, key, section)) return 'mapped';
+  if (section === 'layers') return 'activity';
   if (context !== DEFAULT_CONTEXT && bindingOf(map, DEFAULT_CONTEXT, key)) return 'inherited';
   return 'unmapped';
 }
 
 /**
- * A key sending one of the device's commands. A command that names its transport also gives its
- * slot, which picks one of a combined device's same-named commands (3.10), as sendDeviceCommand.
+ * One of the device's commands. A command that names its transport also gives its slot, which
+ * picks one of a combined device's same-named commands (3.10), as sendDeviceCommand.
  */
-export function deviceBinding(deviceId: string, command: DeviceCommand): BtKeyBinding {
+function commandRef(deviceId: string, command: DeviceCommand): BtKeyBinding {
   const named = typeof command.transport === 'string' && command.transport !== '';
-  return {
-    action: 'device_cmd',
-    deviceId,
-    command: command.name,
-    ...(named && commandSlot(command)),
-  };
+  return { deviceId, command: command.name, ...(named && commandSlot(command)) };
+}
+
+/** A key sending one of the device's commands. */
+export function deviceBinding(deviceId: string, command: DeviceCommand): BtKeyBinding {
+  return { action: 'device_cmd', ...commandRef(deviceId, command) };
 }
 
 /** The command of the device a binding names (commandIndex). */
@@ -60,23 +76,32 @@ export const boundCommand = (device: Device, binding: BtKeyBinding): number =>
   commandIndex(device.commands.map(commandOf), binding);
 
 /**
- * The key bound to the device's command at `index`, over `prev`, the key's binding it replaces.
- * A binding that still names the same device and command keeps its fixed value (docs/API.md
- * 12.4), as the button map's editor: on a combined device the same one of a repeated name
- * (commandIndex). Another command drops it (it was that command's value).
+ * The device's command at `index`, over `prev`, the one it replaces. One that still names the same
+ * device and command keeps its fixed value (docs/API.md 12.4), as the button map's editor: on a
+ * combined device the same one of a repeated name (commandIndex). Another command drops it (it was
+ * that command's value). Without an `action`, as a `layer_toggle` names what it sends.
  */
-export function keyBinding(
+export function sentCommand(
   device: Device,
   index: number,
   prev: BtKeyBinding | null | undefined,
 ): BtKeyBinding {
   const command = commandOf(device.commands[index]);
   return {
-    ...deviceBinding(device.id, command),
+    ...commandRef(device.id, command),
     ...(prev && boundCommand(device, prev) === index
       ? keptValue(prev, device.id, command.name)
       : {}),
   };
+}
+
+/** The key bound to that command. */
+export function keyBinding(
+  device: Device,
+  index: number,
+  prev: BtKeyBinding | null | undefined,
+): BtKeyBinding {
+  return { action: 'device_cmd', ...sentCommand(device, index, prev) };
 }
 
 /** The map with that key bound, or unbound for `null`; the map given is not changed. */
@@ -85,11 +110,20 @@ export function withBinding(
   context: string,
   key: string,
   binding: BtKeyBinding | null,
+  section: MapSection = 'activities',
 ): BtRemoteMap {
-  const keys = { ...map.activities?.[context] };
+  const keys: Record<string, BtKeyBinding | null> = { ...map[section]?.[context] };
   if (binding) keys[key] = binding;
   else delete keys[key];
-  return { ...map, activities: { ...map.activities, [context]: keys } };
+  return { ...map, [section]: { ...map[section], [context]: keys } };
+}
+
+/** The map sharing the key layer of that RF slot, or keeping its own for `null`. */
+export function withLayerSlot(map: BtRemoteMap, slot: number | null): BtRemoteMap {
+  const next = { ...map };
+  if (slot === null) delete next.layerSlot;
+  else next.layerSlot = slot;
+  return next;
 }
 
 /** The map without the remote's address, as the Hub keeps it after an unpair; its name stays. */
@@ -100,9 +134,9 @@ export function withoutAddress(map: BtRemoteMap): BtRemoteMap {
   return { ...map, remote };
 }
 
-/** Every key of every context unbound, the remote's name and address kept. */
+/** Every key of every activity and layer unbound, the remote's name and address kept. */
 export function withoutBindings(map: BtRemoteMap): BtRemoteMap {
-  return { ...map, activities: {} };
+  return { ...map, activities: {}, ...(map.layers && { layers: {} }) };
 }
 
 /**
@@ -149,6 +183,7 @@ export function autoMap(
   map: BtRemoteMap,
   context: string,
   device: Device,
+  section: MapSection = 'activities',
 ): { map: BtRemoteMap; count: number } {
   const commands = device.commands.map(commandOf);
   let next = map;
@@ -164,7 +199,8 @@ export function autoMap(
         next,
         context,
         key,
-        keyBinding(device, index, bindingOf(next, context, key)),
+        keyBinding(device, index, bindingOf(next, context, key, section)),
+        section,
       );
       count += 1;
     }
