@@ -450,7 +450,8 @@ void poll_bthid_fifo(void) {
                     g_active_host_idx = i;
                     if (!g_hosts[i].connected || g_hosts[i].hid_cid == 0) {
                         if (!g_host_reconnect_active) {
-                            start_host_reconnect(t_addr, MAX_HOST_RECONNECT_ATTEMPTS);
+                            if (rq) start_host_reconnect_forced(t_addr, MAX_HOST_RECONNECT_ATTEMPTS);
+                            else start_host_reconnect(t_addr, MAX_HOST_RECONNECT_ATTEMPTS);
                         } else {
                             try_connect_host_addr(t_addr);
                         }
@@ -877,7 +878,7 @@ void execute_btstack_cmd(const char *cmd_in) {
         if (has_addr) {
             if (is_host_connected(tgt)) return;
             register_host_target(tgt, NULL);
-            start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
+            start_host_reconnect_forced(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
         } else {
             /* No address: the host keys go to (the activity's target, else the pinned host).
              * "Any host connected" used to count as done, which with two hosts left the one
@@ -885,10 +886,10 @@ void execute_btstack_cmd(const char *cmd_in) {
             bd_addr_t def_tgt;
             if (get_reconnect_target(def_tgt)) {
                 if (is_host_connected(def_tgt)) return;
-                start_host_reconnect(def_tgt, MAX_HOST_RECONNECT_ATTEMPTS);
+                start_host_reconnect_forced(def_tgt, MAX_HOST_RECONNECT_ATTEMPTS);
             } else if (!is_null_bd_addr(g_host_addr)) {
                 if (is_host_connected(g_host_addr)) return;
-                start_host_reconnect(g_host_addr, MAX_HOST_RECONNECT_ATTEMPTS);
+                start_host_reconnect_forced(g_host_addr, MAX_HOST_RECONNECT_ATTEMPTS);
             } else {
                 try_connect_host();
             }
