@@ -234,28 +234,85 @@ void rf_forget_unpaired_hub(void) {
     memset(s_unpaired_hub_addr, 0, sizeof(s_unpaired_hub_addr));
 }
 
+static void rf_write_logged(const uint8_t *pkt, size_t len, const char *what) {
+    if (write(g_rf_fd, pkt, len) < 0)
+        printf("[-] RF clear: %s write failed: %s\n", what, strerror(errno));
+}
+
+/* Clears still to check: set by cc2544_clear_bonding(), counted down by rf_note_pipe20_reply() */
+static int s_clear_checks;
+/* The Hub the clear takes out (0: not known); only that address in a reply means it did not take */
+static uint8_t s_clear_hub[4];
+
+/* The CC2544 has no unpair command (its 80 B2 takes only 01, start pairing). The pipes are NV
+ * records written in test mode (80 D0 01): 82 B5 20 / 82 B5 30 with zeros, then 80 D0 00 reloads
+ * them. The radio answers each write (10 FF 82 B5 2n 00 00). A write that did not reach it left
+ * the old Hub in place: the next pairing failed with 10 FF 8F 80 B2 04 for 30 s, and the old
+ * link came back after it. So pipe 0x20 is read back after each clear. */
+static void cc2544_clear_once(void) {
+    static const uint8_t enter_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x01, 0x00, 0x00};
+    static const uint8_t clr_pipe20[20] = {0x11, 0xFF, 0x82, 0xB5, 0x20, 0};
+    static const uint8_t clr_pipe30[20] = {0x11, 0xFF, 0x82, 0xB5, 0x30, 0};
+    static const uint8_t exit_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x00, 0x00, 0x00};
+    static const uint8_t q_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
+
+    pthread_mutex_lock(&g_rf_write_mutex);
+    rf_write_logged(enter_test, sizeof(enter_test), "test mode on");
+    usleep(50000);
+    rf_write_logged(clr_pipe20, sizeof(clr_pipe20), "pipe 0x20");
+    usleep(50000);
+    rf_write_logged(clr_pipe30, sizeof(clr_pipe30), "pipe 0x30");
+    usleep(50000);
+    rf_write_logged(exit_test, sizeof(exit_test), "test mode off");
+    usleep(50000);
+    rf_write_logged(q_hub, sizeof(q_hub), "pipe 0x20 read");
+    pthread_mutex_unlock(&g_rf_write_mutex);
+}
+
 void cc2544_clear_bonding(void) {
     if (g_rf_fd < 0) return;
     printf("[*] Entering test mode and clearing CC2544 stored device pipes...\n");
-    pthread_mutex_lock(&g_rf_write_mutex);
+    memcpy(s_clear_hub, g_paired_hub_addr, sizeof(s_clear_hub));
+    __atomic_store_n(&s_clear_checks, 3, __ATOMIC_SEQ_CST);
+    cc2544_clear_once();
+}
 
-    uint8_t enter_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x01, 0x00, 0x00};
-    if (write(g_rf_fd, enter_test, sizeof(enter_test)) < 0) {}
-    usleep(50000);
+static void *clear_again_worker(void *arg) {
+    (void)arg;
+    cc2544_clear_once();
+    return NULL;
+}
 
-    uint8_t clr_pipe20[20] = {0x11, 0xFF, 0x82, 0xB5, 0x20, 0};
-    if (write(g_rf_fd, clr_pipe20, sizeof(clr_pipe20)) < 0) {}
-    usleep(50000);
-
-    uint8_t clr_pipe30[20] = {0x11, 0xFF, 0x82, 0xB5, 0x30, 0};
-    if (write(g_rf_fd, clr_pipe30, sizeof(clr_pipe30)) < 0) {}
-    usleep(50000);
-
-    uint8_t exit_test[7] = {0x10, 0xFF, 0x80, 0xD0, 0x00, 0x00, 0x00};
-    if (write(g_rf_fd, exit_test, sizeof(exit_test)) < 0) {}
-    usleep(50000);
-
-    pthread_mutex_unlock(&g_rf_write_mutex);
+void rf_note_pipe20_reply(const uint8_t addr[4]) {
+    int left = __atomic_load_n(&s_clear_checks, __ATOMIC_SEQ_CST);
+    if (left <= 0) return;
+    if (!(addr[0] | addr[1] | addr[2] | addr[3])) {
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+        printf("[+] CC2544 stored pipes cleared (read back)\n");
+        return;
+    }
+    /* a pairing since, or another Hub: a new pairing, nothing to clear */
+    if (g_pairing_state == 1 || g_pairing_state == 2 || memcmp(addr, s_clear_hub, 4) != 0) {
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+        return;
+    }
+    left = __atomic_sub_fetch(&s_clear_checks, 1, __ATOMIC_SEQ_CST);
+    if (left <= 0 || g_rf_fd < 0) {
+        printf("[-] CC2544 still holds Hub %02X%02X%02X%02X after 3 clears\n", addr[0], addr[1], addr[2], addr[3]);
+        return;
+    }
+    printf("[*] CC2544 still holds Hub %02X%02X%02X%02X after a clear: clearing again\n", addr[0], addr[1], addr[2], addr[3]);
+    /* not on the receive thread, which calls this: the clear takes 200 ms */
+    pthread_t th;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 64 * 1024);
+    if (pthread_create(&th, &attr, clear_again_worker, NULL) != 0) {
+        printf("[-] CC2544 clear not repeated: no thread\n");
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+    }
+    pthread_attr_destroy(&attr);
 }
 
 void rf_perform_unpair_cleanup(bool notify_hub) {

@@ -165,6 +165,10 @@ const de: Catalog = {
       other: '{shown} von {count} Befehlen',
     },
     hidden_on_remote: 'Auf der Fernbedienung ausgeblendet',
+    more: 'Mehr zu {name}',
+    move_up: 'Nach oben',
+    move_down: 'Nach unten',
+    move_failed: '{name} konnte nicht verschoben werden: {error}',
   },
   ha_value: {
     level: 'Wert (%)',
@@ -923,6 +927,17 @@ const de: Catalog = {
     preview_label:
       'Der Bildschirm der Fernbedienung, wie sie ihn mit dieser Tastenbelegung zeichnet',
     preview_unavailable: 'Die Bildschirmvorschau konnte nicht vom Hub geladen werden.',
+    device_order: 'Geräteliste auf dieser Fernbedienung',
+    device_order_help:
+      'Die Reihenfolge der Geräte auf dieser Fernbedienung. Wird ein Gerät verschoben, erhält diese Fernbedienung eine eigene Reihenfolge; die Web-App und die anderen Fernbedienungen behalten die Reihenfolge des Tabs Geräte.',
+    device_order_reset: 'Reihenfolge des Tabs Geräte verwenden',
+    device_order_none: 'An diese Fernbedienung wird kein Gerät gesendet.',
+    activity_devices: 'Geräte auf der Aktivitätskarte',
+    activity_devices_help:
+      'Die Reihenfolge der Geräte dieser Aktivität auf der Aktivitätskarte der Fernbedienung. Die Reihenfolge, in der sie eingeschaltet werden, bleibt die der Aktivität.',
+    activity_devices_reset: 'Reihenfolge der Aktivität verwenden',
+    activity_devices_none:
+      'Diese Aktivität verwendet kein Gerät, das auf der Fernbedienung angezeigt wird.',
     view_bar: 'Angezeigter Bildschirm',
     view_activities: 'Aktivitäten',
     view_buttons: 'Tasten',

@@ -999,6 +999,22 @@ static void send_devices_masked(int client_fd, const cJSON *root) {
     cJSON_Delete(copy);
 }
 
+/* A device id as text: a JSON string as is, a number as its whole number. Stored ids may be
+ * either, and a request may give either, so both sides are compared as text. 0 when neither,
+ * or when the string is empty. */
+static int device_id_text(const cJSON *j, char *out, size_t out_len) {
+    out[0] = '\0';
+    if (cJSON_IsString(j) && j->valuestring && j->valuestring[0]) {
+        snprintf(out, out_len, "%s", j->valuestring);
+        return 1;
+    }
+    if (cJSON_IsNumber(j)) {
+        snprintf(out, out_len, "%ld", (long)j->valuedouble);
+        return out[0] != '\0';
+    }
+    return 0;
+}
+
 int http_api_devices_handle(int client_fd, const char *method, const char *clean_path,
                             const char *query, const char *body, const char *req) {
     (void)query;
@@ -2642,6 +2658,110 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_AddStringToObject(resp, "deviceId", dev_id_out);
             cJSON_AddStringToObject(resp, "id", dev_id_out);
         }
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
+        else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
+        send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/devices-reorder: put the devices array in the order given, admin only
+     * (not in the user role's list, http_auth.c). The order is the array position: the remotes
+     * are pushed the devices in array order, with no sorting. */
+    if (strcmp(clean_path, "/api/devices-reorder") == 0 && strcmp(method, "POST") == 0) {
+        int success = 0;
+        int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
+        char bad_msg[256] = "";
+        cJSON *p = parse_request_params(body);
+        cJSON *order = p ? cJSON_GetObjectItemCaseSensitive(p, "order") : NULL;
+        int want_count = 0;
+        char (*want)[64] = NULL; /* the ids of "order", as text, in the given order */
+        if (!cJSON_IsArray(order)) {
+            snprintf(bad_msg, sizeof(bad_msg), "order is required and must be an array of device ids");
+        } else if ((want_count = cJSON_GetArraySize(order)) <= 0) {
+            snprintf(bad_msg, sizeof(bad_msg), "order must not be empty");
+        } else {
+            want = calloc((size_t)want_count, sizeof(*want));
+            if (!want) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 500, "Out of memory");
+                close(client_fd);
+                return 1;
+            }
+            for (int i = 0; i < want_count && !bad_msg[0]; i++) {
+                if (!device_id_text(cJSON_GetArrayItem(order, i), want[i], sizeof(want[i]))) {
+                    snprintf(bad_msg, sizeof(bad_msg), "each entry in order must be a device id");
+                    break;
+                }
+                for (int j = 0; j < i; j++) {
+                    if (strcmp(want[i], want[j]) == 0) {
+                        snprintf(bad_msg, sizeof(bad_msg), "order contains a duplicate device id");
+                        break;
+                    }
+                }
+            }
+        }
+        if (!bad_msg[0]) {
+            /* held until the new list is saved: another save cannot slip in between. Refused at
+             * once while a Home Assistant catalog is applied (API.md 12.1) */
+            if (config_store_lock_for_write() != 0) {
+                free(want);
+                cJSON_Delete(p);
+                send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                close(client_fd);
+                return 1;
+            }
+            cJSON *root = config_store_devices_copy(); /* NULL only when out of memory: nothing saved */
+            cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+            if (!root) {
+                save_failed = -1;
+            } else if (!cJSON_IsArray(devs) || cJSON_GetArraySize(devs) != want_count) {
+                snprintf(bad_msg, sizeof(bad_msg),
+                         "order must list every device exactly once: the device list has changed, reload and try again");
+            } else {
+                /* Detach each device in the wanted order, leaving the copy behind when an id is
+                 * not there (nothing is saved then). The check above keeps the counts equal, so
+                 * an empty remainder also proves every stored device was listed. */
+                cJSON *new_devs = cJSON_CreateArray();
+                if (!new_devs) {
+                    save_failed = -1;
+                } else {
+                    int found_all = 1;
+                    for (int i = 0; i < want_count && found_all; i++) {
+                        int idx = -1;
+                        for (int j = 0; j < cJSON_GetArraySize(devs); j++) {
+                            char cur_id[64] = {0};
+                            if (device_id_text(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(devs, j), "id"),
+                                               cur_id, sizeof(cur_id)) && strcmp(cur_id, want[i]) == 0) {
+                                idx = j;
+                                break;
+                            }
+                        }
+                        if (idx < 0) found_all = 0;
+                        else cJSON_AddItemToArray(new_devs, cJSON_DetachItemFromArray(devs, idx));
+                    }
+                    if (!found_all || cJSON_GetArraySize(devs) != 0) {
+                        snprintf(bad_msg, sizeof(bad_msg),
+                                 "order must list every device exactly once: the device list has changed, reload and try again");
+                        cJSON_Delete(new_devs);
+                    } else {
+                        cJSON_DeleteItemFromObjectCaseSensitive(root, "devices");
+                        cJSON_AddItemToObject(root, "devices", new_devs);
+                        if ((save_failed = config_store_save_devices(root)) == 0) {
+                            root = NULL;
+                            success = 1;
+                        }
+                    }
+                }
+            }
+            cJSON_Delete(root); /* NULL once the store took it */
+            config_store_unlock();
+        }
+        free(want);
+        cJSON_Delete(p);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", success);
         if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
         else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
         send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);

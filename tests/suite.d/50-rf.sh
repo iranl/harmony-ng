@@ -39,6 +39,10 @@ build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_slot_map" "$SCRIPT_DIR/test_rf_slot_map.c" \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_slot_map"
 
+# #935: the CC2544's reports for a pipe it took out do not bring the slot back as an empty remote
+build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_released_slot" "$SCRIPT_DIR/test_rf_released_slot.c" \
+    $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_released_slot"
+
 # Sender retries: OTA_END sent again, a complete checkpoint gets only OTA_END, RF_CAP_DEVICE_CMDS
 mkdir -p "$RF50_MOCK/sender_tmp"
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_sender_retries" "$SCRIPT_DIR/test_rf_sender_retries.c" \

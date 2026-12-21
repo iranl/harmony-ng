@@ -164,6 +164,10 @@ const nb: Catalog = {
       other: '{shown} av {count} kommandoer',
     },
     hidden_on_remote: 'Skjult på fjernkontrollen',
+    more: 'Mer for {name}',
+    move_up: 'Flytt opp',
+    move_down: 'Flytt ned',
+    move_failed: 'Kunne ikke flytte {name}: {error}',
   },
   ha_value: {
     level: 'Verdi (%)',
@@ -910,6 +914,16 @@ const nb: Catalog = {
     preview_label:
       'Skjermen på fjernkontrollen, slik fjernkontrollen tegner den med denne tastetilordningen',
     preview_unavailable: 'Forhåndsvisningen av skjermen kunne ikke lastes fra huben.',
+    device_order: 'Enhetsliste på denne fjernkontrollen',
+    device_order_help:
+      'Rekkefølgen på enhetene på denne fjernkontrollen. Flytter du en, får denne fjernkontrollen sin egen rekkefølge; webappen og de andre fjernkontrollene beholder rekkefølgen fra fanen Enheter.',
+    device_order_reset: 'Bruk rekkefølgen fra fanen Enheter',
+    device_order_none: 'Ingen enhet sendes til denne fjernkontrollen.',
+    activity_devices: 'Enheter på aktivitetskortet',
+    activity_devices_help:
+      'Rekkefølgen på enhetene i denne aktiviteten på fjernkontrollens aktivitetskort. Rekkefølgen de slås på i forblir aktivitetens.',
+    activity_devices_reset: 'Bruk aktivitetens rekkefølge',
+    activity_devices_none: 'Denne aktiviteten bruker ingen enhet som vises på fjernkontrollen.',
     view_bar: 'Skjerm som vises',
     view_activities: 'Aktiviteter',
     view_buttons: 'Knapper',

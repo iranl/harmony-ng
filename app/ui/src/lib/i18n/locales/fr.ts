@@ -164,6 +164,10 @@ const fr: Catalog = {
       other: '{shown} sur {count} commandes',
     },
     hidden_on_remote: 'Masqué sur la télécommande',
+    more: 'Plus pour {name}',
+    move_up: 'Monter',
+    move_down: 'Descendre',
+    move_failed: 'Impossible de déplacer {name} : {error}',
   },
   ha_value: {
     level: 'Valeur (%)',
@@ -921,6 +925,16 @@ const fr: Catalog = {
     preview_label:
       "L'écran de la télécommande, tel qu'elle le dessine avec cette carte des touches",
     preview_unavailable: "L'aperçu de l'écran n'a pas pu être chargé depuis le Hub.",
+    device_order: 'Liste des appareils sur cette télécommande',
+    device_order_help:
+      "L'ordre des appareils sur cette télécommande. Déplacer un appareil donne à cette télécommande son propre ordre ; l'application web et les autres télécommandes gardent l'ordre de l'onglet Appareils.",
+    device_order_reset: "Utiliser l'ordre de l'onglet Appareils",
+    device_order_none: "Aucun appareil n'est envoyé à cette télécommande.",
+    activity_devices: "Appareils sur la carte de l'activité",
+    activity_devices_help:
+      "L'ordre des appareils de cette activité sur la carte d'activité de la télécommande. L'ordre dans lequel ils sont allumés reste celui de l'activité.",
+    activity_devices_reset: "Utiliser l'ordre de l'activité",
+    activity_devices_none: "Cette activité n'utilise aucun appareil affiché sur la télécommande.",
     view_bar: 'Écran affiché',
     view_activities: 'Activités',
     view_buttons: 'Boutons',

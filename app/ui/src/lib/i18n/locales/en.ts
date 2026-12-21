@@ -174,6 +174,10 @@ const en = {
       other: '{shown} of {count} commands',
     },
     hidden_on_remote: 'Hidden on remote',
+    more: 'More for {name}',
+    move_up: 'Move up',
+    move_down: 'Move down',
+    move_failed: 'Could not move {name}: {error}',
   },
   ha_value: {
     level: 'Value (%)',
@@ -905,6 +909,16 @@ const en = {
     preview_show: 'Show the screen',
     preview_label: "The remote's screen, as the remote draws it with this key map",
     preview_unavailable: 'The screen preview could not be loaded from the Hub.',
+    device_order: 'Device list on this remote',
+    device_order_help:
+      "The order of the devices on this remote. Moving one gives this remote an order of its own; the web app and the other remotes keep the Devices tab's order.",
+    device_order_reset: "Use the Devices tab's order",
+    device_order_none: 'No device is sent to this remote.',
+    activity_devices: 'Devices on the activity card',
+    activity_devices_help:
+      "The order of this activity's devices on the remote's activity card. The order they are turned on in stays the activity's.",
+    activity_devices_reset: "Use the activity's order",
+    activity_devices_none: 'This activity uses no device shown on the remote.',
     view_bar: 'Screen shown',
     view_activities: 'Activities',
     view_buttons: 'Buttons',
