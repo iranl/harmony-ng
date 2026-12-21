@@ -1,3 +1,4 @@
+import { hubFetch } from '../hub_http.js';
 import { t } from '../i18n.js';
 import { HarmonyClientActivitiesDevices } from './api_activities_devices.js';
 import { createAppToken, revokeAppToken, loginFields, finishReplace } from '../app_token.js';
@@ -509,7 +510,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     const url = this.buildUrl('/api/icons/archive');
     const headers = {};
     if (this.authHeader) headers['Authorization'] = this.authHeader;
-    const res = await fetch(url, { headers });
+    const res = await hubFetch(url, { headers, responseType: 'arraybuffer' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.arrayBuffer();
   }
