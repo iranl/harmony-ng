@@ -150,7 +150,7 @@ use it to decide whether an install or update fits.
     status and forget), `sleep_timer_actions` (the `get_sleep_timer` and `sleep_timer` actions of the
     WebSocket and the MQTT `<base>/cmd`, 10.6e and 8.1; a firmware with `sleep_timer` but without this
     flag answers both `400` "unknown action"), `device_state_media` (optional media metadata fields
-    `title`, `artist`, `album`, `elapsed` and `duration` on `device_state` entries, 13.4 and 13.5).
+    `title`, `artist`, `album`, `elapsed`, `elapsedAt` and `duration` on `device_state` entries, 13.4 and 13.5).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -6324,7 +6324,7 @@ A reporter sends the state of every device it reports in one object:
 | `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its input `select` (12.2: the first exported `select` of class `input`, or without a class with `stateField` `input`). When the device has an input list (its own `inputs`, 3.2, or a `HomeAssistant` device's view, capability `device_inputs`), `input` must be one of its names, from either reporter (`ha`, or a plugin's state datagram), compared without case for ASCII letters (the exact name first). Another name is dropped: the entry is applied with `input` null, `available`, `power` and the display fields as reported, and the answer names the device in `inputs_dropped` with `"error": "input is not one of the device's inputs"` (below). An `input` that breaks the rule above (empty, longer than 63 bytes, not a string, not UTF-8 text) still rejects the entry, list or not. A name equal to one of the list only without case is stored, and given out, as the list spells it (a report of `"hdmi 1"` is read back as `"HDMI 1"`). When the list changes, a stored input follows it: given out as the list now spells it (a `device_state` event; `since` stays, the input is the same), or `null` (a `device_state` event; `since` moves) when the list no longer has the name; the rest of the state is kept until the next report. A read right after the save (`GET /api/device-state`, the snapshot, the MQTT list) already gives the input that way. A device without a list takes any text that keeps the rule above: there is nothing to compare it with |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `title`, `artist`, `album` | string up to 127 bytes each (capability `device_state_media`), UTF-8 text without control characters; each may be null or left out |
-| `elapsed`, `duration` | integer seconds from 0 to 2147483647 (capability `device_state_media`); each may be null or left out. `elapsed` is the playback position as of the report so readers can interpolate progress with `age` while `playing` is `playing` without 1 Hz events; `duration` may be null for live streams or radio, and `elapsed` is not restricted against `duration` |
+| `elapsed`, `duration` | integer seconds from 0 to 2147483647 (capability `device_state_media`); each may be null or left out. `elapsed` is stored with the Hub's wall-clock timestamp `elapsedAt` (ms, output only, null when `elapsed` is null or the Hub clock is unset) so clients extrapolate `elapsed + (now - elapsedAt) / 1000` while `playing` is `playing`. A report whose only change is smooth `elapsed` progression updates the stored value without sending a `device_state` event or republishing retained MQTT; a jump of more than 2 s from the extrapolated position (or a `playing` / track / presence change) sends an event. `duration` may be null for live streams or radio, and `elapsed` is not restricted against `duration` |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
 `input`, `app`, `title`, `artist` and `album` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
@@ -6432,7 +6432,7 @@ Rules (design section 5.2):
    (13.1). Two Home Assistant instances reporting the same device are not supported; the bridge
    already takes one instance (12.1).
 8. **Display fields do not drive anything.** `volume`, `muted`, `playing`, `app`, `level`, `title`,
-   `artist`, `album`, `elapsed` and `duration` are for the interfaces; only `available`, `power`
+   `artist`, `album`, `elapsed`, `elapsedAt` and `duration` are for the interfaces; only `available`, `power`
    and `input` will be used by the activity engine.
 
 The reporter maps its own vocabulary to these fields (for a Home Assistant media player,
@@ -6448,7 +6448,7 @@ platforms or service names.
 {"ok": true, "devices": [
   {"device": "3", "source": "ha", "available": true, "power": "on", "input": "HDMI 2",
    "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix", "level": null,
-   "title": "Pilot", "artist": null, "album": null, "elapsed": 42, "duration": 2700,
+   "title": "Pilot", "artist": null, "album": null, "elapsed": 42, "elapsedAt": 1764770004000, "duration": 2700,
    "since": 1764770000, "age": 4},
   {"device": "5", "source": "bt_link", "available": true, "power": "off", "input": null,
    "since": 1764768800, "age": 1210}
@@ -6464,7 +6464,7 @@ platforms or service names.
   on its monotonic clock: `since` is the same at every read until the entry changes, and moves
   only when the Hub clock steps by more than a second. It goes from null to a number when the
   clock is set; that alone sends no event.
-- Display fields are present for `ha` and `plugin` sources only, always all ten (null when the
+- Display fields are present for `ha` and `plugin` sources only, always all eleven (null when the
   reporter did not send them).
 
 The event `device_state` on the bus carries the entries that changed, each whole, with the same
@@ -6475,7 +6475,7 @@ because it did not change, and null means not known.
 {"type": "device_state", "seq": 91, "ts": 1764770004,
  "devices": [{"device": "3", "source": "ha", "available": true, "power": "off", "input": null,
               "volume": null, "muted": null, "playing": null, "app": null, "level": null,
-              "title": null, "artist": null, "album": null, "elapsed": null, "duration": null,
+              "title": null, "artist": null, "album": null, "elapsed": null, "elapsedAt": null, "duration": null,
               "since": 1764770004, "age": 0}]}
 ```
 
@@ -6509,8 +6509,8 @@ bullet: the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (t
 `ha`). The plugin state datagram (capability `plugin_state`) changed 1.2 and 10.14 (the
 capability) and `docs/PLUGINS.md` (the state datagram to `HARMONY_HUB_SOCKET` and its rules).
 Optional media metadata fields (capability `device_state_media`) extended 1.2, 10.14, 13.4, 13.5,
-`docs/PLUGINS.md` and `docs/openapi.yaml` with `title`, `artist`, `album`, `elapsed` and `duration`
-on `device_state` entries.
+`docs/PLUGINS.md` and `docs/openapi.yaml` with `title`, `artist`, `album`, `elapsed`, `elapsedAt` (output only)
+and `duration` on `device_state` entries.
 
 ## 14. Device commands (proposed, roadmap 3.7)
 

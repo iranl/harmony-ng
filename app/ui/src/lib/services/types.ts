@@ -416,8 +416,10 @@ export interface DeviceStateEntry {
   title?: string | null;
   artist?: string | null;
   album?: string | null;
-  /** Playback position in seconds as of the report. */
+  /** Playback position in seconds as of `elapsedAt`. */
   elapsed?: number | null;
+  /** Hub wall clock in ms when `elapsed` was reported; null when `elapsed` is null or clock unset. */
+  elapsedAt?: number | null;
   /** Total media duration in seconds, or null for live streams/radio. */
   duration?: number | null;
   /** Hub clock, seconds; null while the clock is not set. */

@@ -2348,7 +2348,7 @@ paths:
         - Devices & Commands
       summary: Device state
       description: |
-        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level, title, artist, album, elapsed, duration) are present for the ha and plugin sources only, always all ten. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
+        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level, title, artist, album, elapsed, elapsedAt, duration) are present for the ha and plugin sources only, always all eleven. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
       parameters:
         - name: device
           in: query
@@ -2364,7 +2364,7 @@ paths:
                 ok: true
                 devices:
                   - {device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764768800, age: 1210}
-                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, title: null, artist: null, album: null, elapsed: null, duration: null, since: 1764768000, age: null}
+                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, title: null, artist: null, album: null, elapsed: null, elapsedAt: null, duration: null, since: 1764768000, age: null}
     post:
       tags:
         - Devices & Commands
@@ -2402,7 +2402,7 @@ paths:
                       title: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
                       artist: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
                       album: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
-                      elapsed: {type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "Playback position in seconds as of the report"}
+                      elapsed: {type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "Playback position in seconds; Hub stamps output-only elapsedAt (wall-clock ms) and suppresses events for smooth progression (<= 2 s drift)"}
                       duration: {type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "Total duration in seconds, or null for live streams/radio"}
             example:
               reporter: ha

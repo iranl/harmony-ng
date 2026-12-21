@@ -125,14 +125,33 @@ def test_rest_and_ws():
               e1.get("volume") == 0.35 and e1.get("muted") is False and e1.get("playing") == "playing" and
               e1.get("app") == "Netflix" and e1.get("level") is None and
               e1.get("title") == "Pilot" and e1.get("artist") == "Director" and e1.get("album") == "Season 1" and
-              e1.get("elapsed") == 42 and e1.get("duration") == 2700 and e1.get("age") == 0,
+              e1.get("elapsed") == 42 and isinstance(e1.get("elapsedAt"), int) and e1.get("elapsedAt") > 1700000000000 and
+              e1.get("duration") == 2700 and e1.get("age") == 0,
               "GET /api/device-state lists the reported fields", str(e1))
         check(es.get("2", {}).get("level") == 0.5, "and device 2's level", str(es.get("2")))
         ev, _ = ws.wait_for("device_state", timeout=3,
                             where=lambda m: any(d.get("device") == "1" and d.get("input") == "HDMI 2" and
                                                 d.get("title") == "Pilot" and d.get("elapsed") == 42 and
+                                                isinstance(d.get("elapsedAt"), int) and
                                                 d.get("duration") == 2700 for d in m.get("devices", [])))
         check(ev is not None, "the device_state event carries the reported fields")
+
+        # Smooth elapsed progression updates GET without emitting a WS event
+        ws.drain(0.2)
+        time.sleep(GAP_S + 0.05)
+        st, r = hub.http_post("/api/device-state", report(100, [
+            tv(input="HDMI 2", volume=0.35, muted=False, playing="playing", app="Netflix",
+               title="Pilot", artist="Director", album="Season 1", elapsed=43, duration=2700),
+            {"device": "2", "available": True, "power": "on", "level": 0.5},
+            {"device": "3", "available": True, "power": "on"},
+            {"device": "9", "available": True, "power": "on"}]))
+        check(st == 200 and r.get("accepted") == 2, "smooth elapsed report accepted", str(r))
+        smooth_ev, _ = ws.wait_for("device_state", timeout=0.8,
+                                   where=lambda m: any(d.get("device") == "1" for d in m.get("devices", [])))
+        check(smooth_ev is None, "smooth elapsed progression emits no device_state event", str(smooth_ev))
+        es_s = entries(hub)
+        check(es_s.get("1", {}).get("elapsed") == 43 and isinstance(es_s.get("1", {}).get("elapsedAt"), int),
+              "GET /api/device-state reflects smooth elapsed advance", str(es_s.get("1")))
 
         time.sleep(GAP_S + 0.05)
         st, r = hub.http_post("/api/device-state", report(U53, [tv()]))

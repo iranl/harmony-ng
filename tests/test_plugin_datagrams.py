@@ -207,7 +207,8 @@ def main():
                   entry.get("input") == "HDMI 2" and entry.get("app") == "YouTube" and
                   entry.get("volume") == 0.45 and entry.get("title") == "Demo" and
                   entry.get("artist") == "Channel" and entry.get("album") == "Mix" and
-                  entry.get("elapsed") == 18 and entry.get("duration") == 240,
+                  entry.get("elapsed") == 18 and isinstance(entry.get("elapsedAt"), int) and
+                  entry.get("duration") == 240,
                   "GET /api/device-state reflects plugin state report", str(ds))
 
             # "wait" is one field for plugin and Bluetooth replies (API.md 5.1, 6.9): a plugin
