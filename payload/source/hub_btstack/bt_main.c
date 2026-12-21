@@ -18,6 +18,7 @@
 
 #include "bt_le_pair_window.h"
 #include "bt_state.h"
+#include "bt_packet_dump.h"
 #include "../atomic_file.h"
 #include "bt_pairing.h"
 #include "bt_status_json.h"
@@ -999,7 +1000,10 @@ int main(int argc, const char *argv[]) {
 
     // Enable packet dump only if explicit packet dump flag exists
     if (access("/data/harmony/bt_packet_dump.conf", F_OK) == 0) {
-        hci_dump_init(hci_dump_posix_stdout_get_instance());
+        static hci_dump_t dump;
+        dump = *hci_dump_posix_stdout_get_instance();
+        dump.log_packet = bt_dump_control_packet;
+        hci_dump_init(&dump);
     }
 
     // 4. Initialize L2CAP and GATT Client

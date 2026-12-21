@@ -235,6 +235,7 @@ export interface BtKeyBinding {
  * does not edit are sent back unchanged.
  */
 export interface BtRemoteMap {
+  keyboard?: { source: string; targets: Record<string, string> };
   remote?: { name?: string; bdaddr?: string; [key: string]: unknown };
   activities?: Record<string, Record<string, BtKeyBinding>>;
   layers?: Record<string, Record<string, BtKeyBinding | null>>;

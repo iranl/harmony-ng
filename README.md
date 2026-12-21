@@ -315,6 +315,36 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 
 ---
 
+### Type with a BLE keyboard
+
+The Hub has one BLE input slot. A keyboard uses the same slot as the Bluetooth remote.
+Keep your remote mappings and layers saved while using the keyboard.
+
+1. In **Settings → Bluetooth**, pair the Hub as a keyboard with each receiving host.
+   Enable the keyboard page, link each host to a Bluetooth device and include that
+   device in the activity that uses it. A paired host can be selected while
+   disconnected. Connect it before typing.
+2. Open **Bluetooth remote**, put the BLE keyboard into pairing mode, choose
+   **Scan for remotes**, select the keyboard and pair it.
+3. Under **Key mapping**, choose an activity, then its **BLE keyboard target**.
+   Repeat for each activity and choose **Save mappings**. The choices survive restart.
+   Choosing **Off** for every target and saving restores normal button mapping.
+4. Start an activity, focus a search field and type. The host controls layout and
+   key repeat. Release all keys after changing activity or reconnecting. If the
+   keyboard disconnected during a hold, tap and release Shift before typing again.
+
+Use a BLE HID keyboard with a stable address and a standard eight-byte report
+(modifiers, reserved byte, six key slots, HIDS report ID 0 or 1). The bonded
+notification path expects the eight bytes without an ID. Composite devices with
+other eight-byte notifications, custom layouts, NKRO, media keys, keyboards requiring
+passkey entry, Classic Bluetooth input and USB receivers are outside this mode.
+Typing bypasses mapped buttons, key layers and button events for this input.
+Only a running activity with a selected, connected keyboard host receives typing.
+While a key is held, the Hub ignores other keyboard commands for that host.
+The optional Bluetooth packet dump omits ACL data in both directions, including
+when forwarding is off, so it cannot capture typing during a settings change.
+A busy controller can drop a keystroke. The Hub never queues typing for reconnect.
+
 ## Repository Structure
 
 ```text

@@ -1010,10 +1010,18 @@ static bool json_id_str(const cJSON *j, char *out, size_t out_len) {
 }
 
 bool get_activity_host_target(const char *act_id, bd_addr_t out) {
+    return activity_device_host(act_id, NULL, out);
+}
+
+#ifndef ACTIVITIES_FILE
+#define ACTIVITIES_FILE "/data/harmony/config/activities.json"
+#endif
+
+bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t out) {
     if (!act_id || !act_id[0]) return false;
     bool found = false;
-    cJSON *acts = load_json_file("/data/harmony/config/activities.json", 1000000);
-    cJSON *devs = load_json_file("/data/harmony/config/devices.json", 1000000);
+    cJSON *acts = load_json_file(ACTIVITIES_FILE, 1000000);
+    cJSON *devs = load_json_file(DEVICES_FILE, 1000000);
     cJSON *alist = acts ? cJSON_GetObjectItemCaseSensitive(acts, "activities") : NULL;
     cJSON *dlist = devs ? cJSON_GetObjectItemCaseSensitive(devs, "devices") : NULL;
     cJSON *act = NULL;
@@ -1027,6 +1035,7 @@ bool get_activity_host_target(const char *act_id, bd_addr_t out) {
                 cJSON_ArrayForEach(did, ids) {
                     char want[64];
                     if (!json_id_str(did, want, sizeof(want))) continue;
+                    if (device_id && strcmp(want, device_id)) continue;
                     cJSON *dev = NULL;
                     cJSON_ArrayForEach(dev, dlist) {
                         char have[64];

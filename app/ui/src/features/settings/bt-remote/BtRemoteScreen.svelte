@@ -57,6 +57,8 @@
     withoutBindings,
     type MapSection,
   } from './b25-map';
+  import { deviceTransports } from '../../../lib/services/devices';
+  import { canReceiveTyping, hasAddress, sameAddress } from '../bluetooth/bt-model';
   import { pinnedAddress } from './b25-status';
   import B25KeySheet from './B25KeySheet.svelte';
   import B25PairingSection from './B25PairingSection.svelte';
@@ -139,6 +141,28 @@
   const devices = $derived(inventory.devices ?? []);
   const dirty = $derived(saved !== null && JSON.stringify(draft) !== JSON.stringify(saved));
   const pinned = $derived(pinnedAddress(status, saved));
+  const typingTargets = $derived(
+    sameAddress(draft.keyboard?.source, pinned) ? draft.keyboard?.targets : undefined,
+  );
+  const typingDevices = $derived.by(() => {
+    const ids = activities.find((activity) => activity.id === activityId)?.deviceIds ?? [];
+    return devices.filter((device) => {
+      if (!ids.includes(device.id) || !hasAddress(device.bdaddr)) return false;
+      const host = status?.hosts?.find((each) => sameAddress(device.bdaddr, each.addr));
+      return deviceTransports(device).includes('bluetooth') && canReceiveTyping(host);
+    });
+  });
+
+  function setTypingTarget(id: string): void {
+    const targets = { ...typingTargets };
+    if (id) targets[activityId] = id;
+    else delete targets[activityId];
+    const next = { ...draft };
+    if (Object.keys(targets).length) next.keyboard = { source: pinned, targets };
+    else delete next.keyboard;
+    draft = next;
+  }
+
   const layerNames = $derived(Object.keys(draft.layers ?? {}));
   /**
    * Layers stay out of sight until they are asked for or the map has some, and with no activity
@@ -522,6 +546,19 @@
           layerPick = OFF;
         }}
       />
+      {#if activityId !== DEFAULT_CONTEXT}
+        <SelectField
+          label={t('b25.typing')}
+          hint={t('b25.typing_hint')}
+          disabled={!pinned}
+          options={[
+            { value: OFF, label: t('b25.typing_off') },
+            ...typingDevices.map(({ id, name }) => ({ value: id, label: name })),
+          ]}
+          value={typingTargets?.[activityId] ?? OFF}
+          onchange={setTypingTarget}
+        />
+      {/if}
       {#if showLayers}
         <KeyLayerPicker
           bind:layer={layerPick}
