@@ -211,6 +211,7 @@ int activity_help_start(const cJSON *req, cJSON **out) {
         pthread_mutex_unlock(&s_help_lock);
     }
     cJSON *resp = cJSON_CreateObject();
+    cJSON_AddBoolToObject(resp, "ok", 1);
     cJSON_AddBoolToObject(resp, "success", 1);
     cJSON_AddStringToObject(resp, "activity", act_id);
     cJSON *arr = cJSON_AddArrayToObject(resp, "toggleDevices");
@@ -305,6 +306,7 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
         }
     }
     cJSON *resp = cJSON_CreateObject();
+    cJSON_AddBoolToObject(resp, "ok", 1);
     cJSON_AddBoolToObject(resp, "success", 1);
     cJSON_AddBoolToObject(resp, "sent", !on);
     *out = resp;
@@ -551,6 +553,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
             int rc = orch_switch_activity(act_id, 0, NULL, 0);
             if (rc == 0 || rc == 1) {
                 cJSON *suc = cJSON_CreateObject();
+                cJSON_AddBoolToObject(suc, "ok", 1);
                 cJSON_AddBoolToObject(suc, "success", 1);
                 cJSON_AddStringToObject(suc, "state", rc == 1 ? "queued" : "starting");
                 send_cjson_resp(client_fd, 200, suc);
@@ -660,6 +663,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
             int rc = orch_power_off(0, NULL, 0);
             if (rc == 0 || rc == 1) {
                 cJSON *suc = cJSON_CreateObject();
+                cJSON_AddBoolToObject(suc, "ok", 1);
                 cJSON_AddBoolToObject(suc, "success", 1);
                 cJSON_AddStringToObject(suc, "state", rc == 1 ? "queued" : "stopping");
                 send_cjson_resp(client_fd, 200, suc);
@@ -678,6 +682,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
          strcmp(clean_path, "/api/interlock-reset") == 0) && strcmp(method, "POST") == 0) {
         orch_cancel();
         cJSON *suc = cJSON_CreateObject();
+        cJSON_AddBoolToObject(suc, "ok", 1);
         cJSON_AddBoolToObject(suc, "success", 1);
         cJSON_AddStringToObject(suc, "message", "Activity cancelled / interlock reset");
         send_cjson_resp(client_fd, 200, suc);

@@ -1122,6 +1122,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         free(pronto);
         if (rc == 0) {
             cJSON *suc = cJSON_CreateObject();
+            cJSON_AddBoolToObject(suc, "ok", 1);
             cJSON_AddBoolToObject(suc, "success", 1);
             send_cjson_resp(client_fd, 200, suc);
             cJSON_Delete(suc);
