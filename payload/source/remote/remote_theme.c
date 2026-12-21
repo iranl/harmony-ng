@@ -389,6 +389,7 @@ void theme_load(const char *name) {
     set_font(&s_screen_main, NULL, screen_fonts, "main");
     set_font(&s_screen_title, NULL, screen_fonts, "title");
     const cJSON *rows = cJSON_GetObjectItemCaseSensitive(root, "rows");
+    g_theme.glass_rows = cJSON_IsString(rows) && !strcmp(rows->valuestring, "glass");
     g_theme.flat_rows = cJSON_IsString(rows) && !strcmp(rows->valuestring, "flat");
     const cJSON *pad = cJSON_GetObjectItemCaseSensitive(root, "keypad");
     g_theme.telephone_keypad = cJSON_IsString(pad) && !strcmp(pad->valuestring, "telephone");

@@ -1390,6 +1390,28 @@ int main(void) {
         (void)rc;
     }
 
+    /* Glass rows tint only the clipped portion of a scrolling card. */
+    {
+        mkdir("/data/themes", 0755);
+        mkdir("/data/themes/glass", 0755);
+        FILE *manifest = fopen("/data/themes/glass/theme.json", "w");
+        assert(manifest);
+        fputs("{\"rows\":\"glass\"}", manifest);
+        fclose(manifest);
+        apply_theme("glass");
+        assert(g_theme.glass_rows && !g_theme.flat_rows);
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        fb_clip_rows(40, 50);
+        fb_glass_card(-4, 35, 48, 30, 0xffff);
+        fb_clip_reset();
+        assert(g_backbuffer[39 * FB_WIDTH] == 0);
+        assert(g_backbuffer[45 * FB_WIDTH] == fb_mix(0, 0xffff, 19));
+        assert(g_backbuffer[45 * FB_WIDTH + 44] == 0);
+        assert(g_backbuffer[50 * FB_WIDTH] == 0);
+        apply_theme("classic");
+        assert(!g_theme.glass_rows);
+    }
+
     /* Original interface: the same geometry drives rendering, hit testing and scrolling.
        No RF command is needed to navigate an already active activity. */
     {

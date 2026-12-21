@@ -553,12 +553,15 @@ void render_activities_screen(void) {
             bool active=!strcmp(g_activities[i].id,g_active_activity_id);
             bool confirm = g_confirm_pending_idx == i || (active && power_tile_pending(get_monotonic_ms()));
             if(confirm)fb_fill_rect(0,y,240,STOCK_ROW_PITCH,g_theme.pal.warning_bg);
+            else if (g_theme.glass_rows)
+                fb_glass_card(6, y + 3, FB_WIDTH - 12, STOCK_ROW_PITCH - 6, active ? RGB_CARD_SEL : RGB_CARD);
             else if (!g_theme.flat_rows)
                 fb_fill_rect(4, y + 2, FB_WIDTH - 8, STOCK_ROW_PITCH - 4,
                              i == g_selected_activity ? RGB_CARD_SEL : RGB_CARD);
             if (i == g_selected_activity && (g_physical_nav_enabled || !g_touch_enabled))
                 fb_fill_rect(0, y, 4, STOCK_ROW_PITCH - 1, RGB_WHITE);
-            if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
+            if (active && g_theme.glass_rows) fb_glass_card(12, y + 15, 44, 42, g_theme.pal.icon_well_sel);
+            else if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
             if (active) {
                 if (!blit_png_file_tinted(19, y + 20, 32, 32, "/opt/luadraws/appscommon/asset/home/power_icon.png", g_theme.pal.accent)) {
                     /* Keep the off target recognizable even without stock assets. */
@@ -576,7 +579,7 @@ void render_activities_screen(void) {
                 fb_draw_rect(19, y + 25, 28, 18, RGB_WHITE);
                 fb_fill_rect(28, y + 45, 10, 2, RGB_WHITE);
             }
-            stock_label(65,y,166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
+            stock_label(65,y,g_theme.glass_rows ? 154 : 166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
             if (g_theme.flat_rows) fb_fill_rect(8,y+STOCK_ROW_PITCH-1,224,1,RGB_DIVIDER);
         }
         fb_clip_reset(); return;
