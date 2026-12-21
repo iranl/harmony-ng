@@ -163,6 +163,7 @@ const nn: Catalog = {
       one: '{shown} av {count} kommando',
       other: '{shown} av {count} kommandoar',
     },
+    hidden_on_remote: 'Gøymd på fjernkontrollen',
   },
   ha_value: {
     level: 'Verdi (%)',

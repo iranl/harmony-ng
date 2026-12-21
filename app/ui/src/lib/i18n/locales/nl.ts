@@ -163,6 +163,7 @@ const nl: Catalog = {
       one: '{shown} van {count} opdracht',
       other: '{shown} van {count} opdrachten',
     },
+    hidden_on_remote: 'Verborgen op afstandsbediening',
   },
   ha_value: {
     level: 'Waarde (%)',

@@ -163,6 +163,7 @@ const fr: Catalog = {
       one: '{shown} sur {count} commande',
       other: '{shown} sur {count} commandes',
     },
+    hidden_on_remote: 'Masqué sur la télécommande',
   },
   ha_value: {
     level: 'Valeur (%)',

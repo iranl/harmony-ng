@@ -163,6 +163,7 @@ const nb: Catalog = {
       one: '{shown} av {count} kommando',
       other: '{shown} av {count} kommandoer',
     },
+    hidden_on_remote: 'Skjult på fjernkontrollen',
   },
   ha_value: {
     level: 'Verdi (%)',
