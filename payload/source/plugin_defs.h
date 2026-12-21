@@ -1,5 +1,5 @@
-#ifndef HNG_REMOTE_INPUT_H
-#define HNG_REMOTE_INPUT_H
+#ifndef HNG_PLUGIN_DEFS_H
+#define HNG_PLUGIN_DEFS_H
 
 /* The plugin manager publishes a bounded, prevalidated report decoder in tmpfs.
  * Both processes run on the same Hub. No Bluetooth handles, pairing credentials,

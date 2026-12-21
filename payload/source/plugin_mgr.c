@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include "plugin_mgr.h"
 #include "plugin_stage.h"
-#include "remote_input.h"
+#include "plugin_defs.h"
 #include "atomic_file.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -565,7 +565,7 @@ static int is_plugin_enabled(const char *plugin_id);
 static int is_stopped_by_request(const char *plugin_id);
 static int is_official_repo_url(const char *url);
 
-/* An output plugin is data only too: a device the Hub drives on its own transport (remote_input.h) */
+/* An output plugin is data only too: a device the Hub drives on its own transport (plugin_defs.h) */
 static int is_output_manifest(const cJSON *m) {
     return cJSON_GetObjectItemCaseSensitive(m, "output_definition") != NULL;
 }

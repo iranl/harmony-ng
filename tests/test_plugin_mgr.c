@@ -14,7 +14,7 @@
 #include <arpa/inet.h>
 
 #include "../payload/source/plugin_mgr.h"
-#include "../payload/source/remote_input.h"
+#include "../payload/source/plugin_defs.h"
 #include "../payload/source/tweetnacl.h"
 #include "../payload/source/cJSON.h"
 #include "../payload/source/http_util.h"

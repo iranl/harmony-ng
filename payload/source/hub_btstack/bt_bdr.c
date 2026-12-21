@@ -9,7 +9,7 @@
  * not this file's. */
 #include "bt_bdr.h"
 #include "bt_pairing.h"
-#include "../remote_input.h"
+#include "../plugin_defs.h"
 #include "../atomic_file.h"
 
 #define BDR_INQUIRY_UNITS 8      /* 8 x 1.28 s */
