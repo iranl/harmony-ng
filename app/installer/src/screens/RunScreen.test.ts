@@ -96,6 +96,60 @@ describe('RunScreen', () => {
     expect(row('Back up the original firmware')).toHaveTextContent('75%');
   });
 
+  it('shows a transfer’s amount, rate and time left in its row, and when it stalls', async () => {
+    vi.useFakeTimers();
+    let time = 0;
+    const backend = fakeBackend();
+    const install = new Install(backend, () => time);
+    await install.load();
+    await install.start();
+    render(RunScreen, { install });
+    const counts = (done: number) =>
+      backend.emit({
+        kind: 'event',
+        event: {
+          type: 'step',
+          id: 'backup',
+          status: 'progress',
+          message: 'Stock backup of /cache and /data',
+          percent: Math.floor((done * 100) / 43_000_000),
+          done_bytes: done,
+          total_bytes: 43_000_000,
+        },
+      });
+    counts(18_116_000);
+    time = 4000;
+    counts(18_200_000);
+    await tick();
+    const backup = row('Back up the original firmware');
+    expect(backup).toHaveTextContent('42%');
+    expect(backup).toHaveTextContent(
+      'Stock backup of /cache and /data · 18.2 of 43 MB · 21 kB/s · about 20 min left',
+    );
+    time = 19_000;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(backup).toHaveTextContent('18.2 of 43 MB · no data for 15 sec');
+    expect(backup).not.toHaveTextContent('left');
+    vi.useRealTimers();
+  });
+
+  it('shows the first boot’s time against its limit', async () => {
+    const { backend } = await running();
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'step',
+        id: 'kernel6',
+        status: 'progress',
+        message: 'Switching to the Linux 6.18 system',
+        elapsed_s: 125,
+        limit_s: 600,
+      },
+    });
+    await tick();
+    expect(row('Linux 6.18 system')).toHaveTextContent('2:05 of at most 10:00');
+  });
+
   it('announces the step that moves to screen readers', async () => {
     const { backend } = await running();
     backend.emit(step('root', 'start'));
