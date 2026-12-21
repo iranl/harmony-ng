@@ -8,6 +8,7 @@ target's shell would. Each login is written to a log, so the tests count them.
 
 from __future__ import annotations
 
+import io
 import os
 import pathlib
 import subprocess
@@ -40,7 +41,8 @@ class SessionTest(unittest.TestCase):
         (d / "ssh").write_text(FAKE_SSH)
         (d / "ssh").chmod(0o755)
         self.log = d / "log"
-        env = {"PATH": f"{d}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.log), "FAKE_MODE": "shell"}
+        env = {"PATH": f"{d}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.log), "FAKE_MODE": "shell",
+               "HARMONY_KNOWN_HOSTS": str(d / "known_hosts")}
         self.env = mock.patch.dict(os.environ, env)
         self.env.start()
         os.environ.pop("HNG_SSH_SESSION", None)
@@ -128,6 +130,31 @@ class SessionTest(unittest.TestCase):
         s = ssh_session.Session(["ssh", "root@target"])
         self.assertEqual(s.run("echo a").stdout, "a\n")
         self.assertEqual(self.logins(), ["echo a"])
+
+    def test_the_tools_share_one_login(self):
+        """install_kernel6.Hub (both kernel tools), deploy_hub.run_ssh and the installers' ssh"""
+        sys.path.insert(0, str(REPO_DIR / "build"))
+        import deploy_hub
+        import install_core
+        import install_kernel6
+        hub = install_kernel6.Hub("192.0.2.1", None)
+        self.assertTrue(hub.reachable())
+        self.assertEqual((hub.run("echo a"), hub.run("echo b")), ("a\n", "b\n"))
+        hub.session.close()
+        d = deploy_hub.HubDeployer(hub_host="192.0.2.1", ssh_key="/nonexistent")
+        self.assertEqual([d.run_ssh(c).stdout for c in ("echo c", "echo d")], ["c\n", "d\n"])
+        d.session.close()
+
+        class Steps(install_core.ToolSteps):
+            STEPS = ("one",)
+
+            def ssh_command(self, command):
+                return ["ssh", "root@192.0.2.1", command]
+
+        steps = Steps(install_core.Ui(False, out=io.StringIO(), err=io.StringIO()))
+        self.assertEqual([steps.ssh(c).stdout for c in ("echo e", "echo f")], ["e\n", "f\n"])
+        steps.session.close()
+        self.assertEqual(self.logins(), ["exec sh"] * 3)
 
     def test_temporary_files_removed_at_the_end(self):
         self.session.run("echo x >&2")

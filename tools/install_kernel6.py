@@ -336,7 +336,12 @@ class Hub:
         total = sum(size for _, size, _ in parts)
         proc = subprocess.Popen(self._cmd("cat " + " ".join(f"'{dev}'" for dev, _, _ in parts)),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        done = [0]
+        done, err = [0], bytearray()
+
+        def errors() -> None:   # read apart: a process left on the pipe never holds the end up
+            with proc.stderr:
+                while chunk := proc.stderr.read1(4096):
+                    err.extend(chunk[:max(0, 4096 - len(err))])
 
         def copy() -> None:
             for _, size, local in parts:
@@ -347,6 +352,7 @@ class Hub:
 
         reader = threading.Thread(target=copy, daemon=True)
         reader.start()
+        threading.Thread(target=errors, daemon=True).start()
         moved, moved_at, shown, started = 0, time.monotonic(), 0, None
         try:
             while reader.is_alive():
@@ -367,11 +373,14 @@ class Hub:
                     shown = have
         finally:
             proc.kill()
+            proc.wait()
             reader.join(5)
-            err = proc.communicate()[1].decode(errors="replace").strip()
+            if not reader.is_alive():
+                proc.stdout.close()
         if done[0] != total:
+            said = bytes(err).decode(errors="replace").strip()
             raise SystemExit(f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
-                             + (f" {err}" if err else ""))
+                             + (f" {said}" if said else ""))
         return [dev for dev, _, local in parts
                 if self.run(f"{bb}md5sum '{dev}'").split()[:1] != [md5_file(local)]]
 
