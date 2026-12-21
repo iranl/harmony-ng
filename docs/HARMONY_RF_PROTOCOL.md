@@ -351,7 +351,9 @@ One frame per activity, after the device list in a config push:
   of the frame before (an activity with more than 22 devices gets a second frame with `0x80 | n`).
   Only remotes that report `RF_CAP_ACT_UI_OPTS` get the second frame; the others get at most 16
   indexes, all below 16, in one frame.
-- `payload[3..3+n-1]`: Indexes into the device list of this push, from the activity's `deviceIds`
+- `payload[3..3+n-1]`: Indexes into the device list of this push, from the activity's `deviceIds`,
+  in the order the remote's card shows them: first the devices the activity's `deviceOrder` in the
+  slot map names, then the rest in `deviceIds` order (docs/API.md 7.6)
 
 #### `RF_MSG_ACT_FLAGS` (`0x35`)
 Hub -> remote, one frame per activity (and `-1`) that has an option set, in the config push after
@@ -581,7 +583,11 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `0x0000`: Fallback to legacy keyword from `payload[2]`.
 
 #### `RF_MSG_DEVICE_LIST_CHUNK` (`0x0C`)
-- Hub transmits list of Hub devices during config push (ACK'd):
+- Hub transmits list of Hub devices during config push (ACK'd), in this remote's order: first
+  the devices the slot map's `deviceOrder` names, then the others in `devices.json` order
+  (docs/API.md 7.6). Every index into the device list in the same push (`RF_MSG_ACT_DEVICES_CHUNK`,
+  `RF_MSG_DEVICE_CMD_CHUNK`, a `Warmup` step) refers to this order; frames from the remote name
+  devices by id, so the order needs nothing of the remote.
   - `payload[0]`: Device 0-based index.
   - `payload[1]`: Total device count.
   - `payload[2]`: Legacy icon type, `1`..`27` (`< 0x20`), matching activity icon types or `0` for fallback (`payload[2] >= 0x20` starts legacy 4-byte ID).
