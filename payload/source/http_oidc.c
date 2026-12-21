@@ -13,6 +13,11 @@
  * "<page>#oidc_handoff=<code>", a one-time code that the web UI trades for the token within
  * HANDOFF_TTL_S, from the same address. Errors come back as "<page>#oidc_error=<reason>". The
  * page is the app's, /app/.
+ *
+ * /login also sets the cookie LOGIN_COOKIE, the SHA-256 of the state, and the callback requires it:
+ * the state proves that this Hub started the login, the cookie that this browser did (a callback
+ * URL someone else started and sent as a link fails). SameSite=Lax lets it through on the
+ * provider's top-level redirect back.
  */
 #include "http_oidc.h"
 #include "oidc_claims.h"
@@ -489,8 +494,9 @@ static int handoff_take(const char *code, const char *client_ip, struct handoff 
 
 /* ---- answers ---- */
 
-static void send_redirect(int fd, const char *location) {
-    size_t n = strlen(location) + 256;
+/* set_cookie: the value of a Set-Cookie header, or NULL */
+static void send_redirect(int fd, const char *location, const char *set_cookie) {
+    size_t n = strlen(location) + (set_cookie ? strlen(set_cookie) : 0) + 256;
     char *resp = malloc(n);
     if (!resp) {
         close(fd);
@@ -499,11 +505,13 @@ static void send_redirect(int fd, const char *location) {
     int len = snprintf(resp, n,
                        "HTTP/1.1 302 Found\r\n"
                        "Location: %s\r\n"
+                       "%s%s%s"
                        "Cache-Control: no-store\r\n"
                        "Referrer-Policy: no-referrer\r\n"
                        "Content-Length: 0\r\n"
                        "Connection: close\r\n\r\n",
-                       location);
+                       location, set_cookie ? "Set-Cookie: " : "", set_cookie ? set_cookie : "",
+                       set_cookie ? "\r\n" : "");
     if (len > 0) http_send_all(fd, resp, (size_t)len);
     free(resp);
     close(fd);
@@ -511,11 +519,39 @@ static void send_redirect(int fd, const char *location) {
 
 /* The page the login returns to: the app's */
 #define RETURN_PAGE "/app/"
+#define LOGIN_COOKIE "hng_oidc"
+#define LOGIN_COOKIE_ATTRS "; Path=/api/auth/oidc; HttpOnly; SameSite=Lax"
+#define CLEAR_LOGIN_COOKIE LOGIN_COOKIE "=" LOGIN_COOKIE_ATTRS "; Max-Age=0"
 
-static void redirect_error(int fd, const char *reason) {
+static void redirect_error_cookie(int fd, const char *reason, const char *set_cookie) {
     char loc[96];
     snprintf(loc, sizeof(loc), RETURN_PAGE "#oidc_error=%s", reason);
-    send_redirect(fd, loc);
+    send_redirect(fd, loc, set_cookie);
+}
+
+static void redirect_error(int fd, const char *reason) {
+    redirect_error_cookie(fd, reason, NULL);
+}
+
+/* The callback's answers end the login either way: they clear the cookie */
+static void callback_error(int fd, const char *reason) {
+    redirect_error_cookie(fd, reason, CLEAR_LOGIN_COOKIE);
+}
+
+/* LOGIN_COOKIE's value from the request's Cookie header into out ("" when there is none) */
+static void login_cookie(const char *req, char *out, size_t out_sz) {
+    out[0] = '\0';
+    char header[1024];
+    if (!http_header_value(req, "Cookie", header, sizeof(header))) return;
+    const size_t name_len = strlen(LOGIN_COOKIE);
+    char *save = NULL;
+    for (char *part = strtok_r(header, ";", &save); part; part = strtok_r(NULL, ";", &save)) {
+        while (*part == ' ') part++;
+        if (strncmp(part, LOGIN_COOKIE, name_len) == 0 && part[name_len] == '=') {
+            snprintf(out, out_sz, "%s", part + name_len + 1);
+            return;
+        }
+    }
 }
 
 /* ---- routes ---- */
@@ -589,7 +625,11 @@ static void handle_login(int fd) {
                  "&code_challenge=%s&code_challenge_method=S256",
                  auth_ep, strchr(auth_ep, '?') ? "&" : "?", e_client, e_redirect, e_scope, p.state, p.nonce,
                  challenge);
-        send_redirect(fd, loc);
+        char cookie[160], state_hash[65];
+        sha256_hex((const uint8_t *)p.state, strlen(p.state), state_hash);
+        snprintf(cookie, sizeof(cookie), LOGIN_COOKIE "=%s" LOGIN_COOKIE_ATTRS "; Max-Age=%d", state_hash,
+                 PENDING_TTL_S);
+        send_redirect(fd, loc, cookie);
     } else {
         redirect_error(fd, "internal");
     }
@@ -694,9 +734,9 @@ static int request_query(const char *req, char *out, size_t out_sz) {
     return 0;
 }
 
-static void handle_callback(int fd, const char *query, const char *client_ip) {
+static void handle_callback(int fd, const char *query, const char *req, const char *client_ip) {
     if (http_auth_lock_remaining(client_ip) > 0) {
-        redirect_error(fd, "locked");
+        callback_error(fd, "locked");
         return;
     }
     char state[80], code[1024], perr[64];
@@ -704,17 +744,28 @@ static void handle_callback(int fd, const char *query, const char *client_ip) {
     http_query_param(query, "code", code, sizeof(code));
     http_query_param(query, "error", perr, sizeof(perr));
 
+    /* the browser that started the login (the header comment): checked before the state is taken,
+     * so a link someone else sent does not use up their login either */
+    char cookie[80], state_hash[65];
+    login_cookie(req, cookie, sizeof(cookie));
+    sha256_hex((const uint8_t *)state, strlen(state), state_hash);
+    if (!cookie[0] || !http_auth_secret_equal(cookie, state_hash)) {
+        printf("[-] OIDC: callback without this login's cookie (another browser, or cookies blocked)\n");
+        http_auth_note_failure(client_ip);
+        callback_error(fd, "state");
+        return;
+    }
     struct pending_login p;
     if (pending_take(state, &p) != 0) {
         http_auth_note_failure(client_ip);
-        redirect_error(fd, "state");
+        callback_error(fd, "state");
         return;
     }
     if (perr[0] || !code[0]) {
         /* the user cancelled, or the provider refused (RFC 6749 section 4.1.2.1) */
         printf("[-] OIDC: the provider answered %s\n", perr[0] ? perr : "without a code");
         http_auth_wipe(&p, sizeof(p));
-        redirect_error(fd, strcmp(perr, "access_denied") == 0 ? "denied" : "provider");
+        callback_error(fd, strcmp(perr, "access_denied") == 0 ? "denied" : "provider");
         return;
     }
 
@@ -756,7 +807,7 @@ static void handle_callback(int fd, const char *query, const char *client_ip) {
         printf("[-] OIDC: login refused (%s): %s\n", reason, err);
         http_auth_wipe(&p, sizeof(p));
         if (strcmp(reason, "no_role") == 0) http_auth_note_failure(client_ip);
-        redirect_error(fd, reason);
+        callback_error(fd, reason);
         return;
     }
 
@@ -767,7 +818,7 @@ static void handle_callback(int fd, const char *query, const char *client_ip) {
         generate_random_hex(h.code, 16) != 0) {
         http_auth_wipe(&p, sizeof(p));
         http_auth_wipe(&h, sizeof(h));
-        redirect_error(fd, "internal");
+        callback_error(fd, "internal");
         return;
     }
     http_auth_wipe(&p, sizeof(p));
@@ -780,7 +831,7 @@ static void handle_callback(int fd, const char *query, const char *client_ip) {
     char loc[80];
     snprintf(loc, sizeof(loc), RETURN_PAGE "#oidc_handoff=%s", h.code);
     http_auth_wipe(&h, sizeof(h));
-    send_redirect(fd, loc);
+    send_redirect(fd, loc, CLEAR_LOGIN_COOKIE);
 }
 
 static void handle_handoff(int fd, const char *body, const char *client_ip) {
@@ -976,9 +1027,9 @@ int http_oidc_handle(int client_fd, const char *method, const char *clean_path,
     } else if (get && strcmp(clean_path, HTTP_OIDC_CALLBACK_PATH) == 0) {
         char full_query[2048];
         if (request_query(req, full_query, sizeof(full_query)) != 0) {
-            redirect_error(client_fd, "provider");
+            callback_error(client_fd, "provider");
         } else {
-            handle_callback(client_fd, full_query, client_ip);
+            handle_callback(client_fd, full_query, req, client_ip);
         }
     } else if (strcmp(method, "POST") == 0 && strcmp(clean_path, "/api/auth/oidc/handoff") == 0) {
         handle_handoff(client_fd, body, client_ip);

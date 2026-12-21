@@ -5532,10 +5532,13 @@ The flow is the authorization code flow with PKCE (S256):
 
 1. The app asks `GET /api/auth/providers` whether the login is offered and shows a button.
 2. The button opens `GET /api/auth/oidc/login`, which redirects to
-   the provider with a one-time `state` and `nonce` (10 minutes).
+   the provider with a one-time `state` and `nonce` (10 minutes). It also sets the cookie
+   `hng_oidc` (`HttpOnly; SameSite=Lax; Path=/api/auth/oidc`, 10 minutes), the SHA-256 of the
+   state, which ties the login to this browser.
 3. The provider sends the browser back to `GET /api/auth/oidc/callback?code=...&state=...`. This
    is the only route let through the cross-site check ("Requests from web pages" at the top); the
-   state ties it to a login this Hub started. The Hub sends the code and the PKCE verifier to the
+   state ties it to a login this Hub started, the cookie to the browser that started it (a
+   callback without it, or with another login's, ends with `state` and leaves the login unused). The Hub sends the code and the PKCE verifier to the
    token endpoint with `hub_fetch` (the server certificate checked against the CA bundle; a client
    secret as HTTP Basic), checks the ID token and maps its claims to a role.
 4. The callback redirects to `/app/#oidc_handoff=<code>`. The app trades that code within 60
@@ -5545,6 +5548,12 @@ The flow is the authorization code flow with PKCE (S256):
 
 Errors come back as `/app/#oidc_error=<reason>`: `disabled`, `auth_off`, `state`, `denied`,
 `provider`, `id_token`, `clock`, `no_role`, `locked` or `internal`. The Hub's log names the cause.
+
+**Provider discovery.** The Hub reads the provider's discovery document at the first login and
+keeps it an hour. One fetch runs at a time: a login while one runs fails at once with `provider`,
+and after a failed fetch the logins of the next 30 seconds fail the same way without asking the
+provider. Saving the settings starts afresh. So a slow or unreachable provider holds at most one
+HTTP worker.
 
 **ID token checks.** The ID token comes straight from the token endpoint over a TLS connection
 whose certificate was verified, so, as OpenID Connect Core 1.0 section 3.1.3.7 item 6 allows, the

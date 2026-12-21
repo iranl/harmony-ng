@@ -78,10 +78,10 @@ daemon) has the detail, for example `[-] OIDC: login refused (id_token): wrong a
 
 | Reason | Usual cause |
 |:---|:---|
-| `provider` | issuer wrong or unreachable, certificate not trusted, wrong client secret, redirect URI differs from the one at the provider |
+| `provider` | issuer wrong or unreachable, certificate not trusted, wrong client secret, redirect URI differs from the one at the provider; after a failure the Hub waits 30 s before asking the provider again |
 | `id_token` | client ID differs from the token's audience, or the issuer in the token differs from the one set |
 | `no_role` | role claim missing from the ID token (mapper not added to the ID token), or no value listed |
-| `state` | the login took longer than 10 minutes, the page was reloaded, or it was started on another address |
+| `state` | the login took longer than 10 minutes, the page was reloaded, it was started on another address or in another browser, or the browser blocks the Hub's cookie |
 | `clock` | the Hub's clock is not set yet |
 
 ## Limits

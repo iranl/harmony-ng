@@ -18,6 +18,8 @@ part (following redirects, sending the fragment to the web UI) is done by hand.
     state, session_state, iss and a code of about 100 characters, and a code of 700
  9  a slow or failing provider cannot hold the HTTP workers: a failed discovery is not tried
     again for 30 s, and while one runs the other logins fail at once instead of waiting
+10  the callback needs the cookie /login set in the same browser (login CSRF): without it, or
+    with another login's, it fails and the login stays usable; the callback clears it
 """
 
 import base64
@@ -203,14 +205,38 @@ def settings(prov, **over):
     return s
 
 
+# the browser's cookies for the Hub, as /login and the callback set them
+JAR = {}
+
+
+def keep_cookie(h):
+    sc = h.get("set-cookie", "")
+    if sc:
+        name, _, rest = sc.partition("=")
+        value = rest.split(";", 1)[0]
+        if "max-age=0" in sc.lower():
+            JAR.pop(name, None)
+        else:
+            JAR[name] = value
+    return sc
+
+
 def start_login():
     st, _, h = call("GET", "/api/auth/oidc/login", headers={"Sec-Fetch-Site": "same-origin"})
+    keep_cookie(h)
     return st, h.get("location", "")
 
 
-def callback(query):
-    # the provider's page sends the browser here: a cross-site top-level navigation
-    st, _, h = call("GET", "/api/auth/oidc/callback?" + query, headers={"Sec-Fetch-Site": "cross-site"})
+def callback(query, cookie=None):
+    # the provider's page sends the browser here: a cross-site top-level navigation. cookie: the
+    # Cookie header to send instead of the jar's ("" for none)
+    if cookie is None:
+        cookie = "; ".join("%s=%s" % kv for kv in JAR.items())
+    headers = {"Sec-Fetch-Site": "cross-site"}
+    if cookie:
+        headers["Cookie"] = cookie
+    st, _, h = call("GET", "/api/auth/oidc/callback?" + query, headers=headers)
+    keep_cookie(h)
     return st, h.get("location", "")
 
 
@@ -392,6 +418,31 @@ def main():
                   (first, prov.discovery_count - n0))
             st, loc = start_login()
             check(loc.startswith(prov.issuer + "/protocol/openid-connect/auth?"), "9 the next login uses the cache", loc)
+
+            # 10
+            st, _, h = call("GET", "/api/auth/oidc/login", headers={"Sec-Fetch-Site": "same-origin"})
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(h.get("location", "")).query))
+            sc = keep_cookie(h)
+            want = "hng_oidc=" + hashlib.sha256(q.get("state", "").encode()).hexdigest()
+            check(sc.startswith(want + ";") and "HttpOnly" in sc and "SameSite=Lax" in sc
+                  and "Path=/api/auth/oidc" in sc and "Max-Age=600" in sc, "10 /login sets the cookie", sc)
+            code, q = prov.issue_code(h.get("location", ""), {"preferred_username": "alice", "realm_access": {"roles": ["hub-admin"]}})
+            qs = urllib.parse.urlencode({"code": code, "state": q["state"]})
+            st, back = callback(qs, cookie="")
+            check(back == "/app/#oidc_error=state", "10 a callback without the cookie fails", back)
+            JAR["hng_oidc"] = want.split("=", 1)[1]
+            _, other = start_login()  # another login in another browser: its cookie
+            other_cookie = JAR.get("hng_oidc", "")
+            JAR["hng_oidc"] = want.split("=", 1)[1]
+            st, back2 = callback(qs, cookie="theme=dark; hng_oidc=" + other_cookie)
+            check(back2 == "/app/#oidc_error=state", "10 a callback with another login's cookie fails", back2)
+            # those two came from other browsers: the one that started the login still has its cookie
+            JAR["hng_oidc"] = want.split("=", 1)[1]
+            st, back3 = callback(qs)
+            st, r, _ = handoff(back3)
+            check(back3.startswith("/app/#oidc_handoff=") and st == 200, "10 the right browser still logs in", (back3, r))
+            check("hng_oidc" not in JAR, "10 the callback clears the cookie", JAR)
+
 
             st, r, _ = call("PUT", "/api/auth/oidc/config", {"enabled": False}, bearer(adm))
             st, r, _ = call("GET", "/api/auth/providers")
