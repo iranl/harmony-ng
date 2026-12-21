@@ -1071,6 +1071,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         }
         if (!target || !target[0]) return ack(req, action, 0, 400, "activity required");
         int rc = orch_switch_activity(target, 0, NULL, 0);
+        if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) return ack(req, action, 0, 404, "Activity not found");
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "starting");

@@ -5,7 +5,8 @@ Activity requests while a transition runs are queued, not refused (orchestrator)
   and it runs when the start has completed: the activity reaches running, then idle
 - a later request replaces the queued one (start 10, then 11 queued, then power off queued: the Hub
   ends idle and activity 11 never starts)
-- a request for the transition's own target is not queued; an unknown activity is a 500, not queued
+- a request for the transition's own target is not queued; an unknown activity is a 404
+  "Activity not found" (REST, and the WebSocket's start_activity), nothing sent or queued
 - the WebSocket command channel answers ok with state "queued" (and names the action it was called by)
 - the activity_state event carries the queued id: one event when the power off is queued (state
   still starting, queued "-1"), none before, queued null again from the event of the queued stop on
@@ -124,8 +125,8 @@ def main():
             check(st == 200 and r.get("state") == "queued" and state_of(hub).get("queued") == "-1",
                   "power off replaces the queued 10", str(state_of(hub)))
             st, r = hub.http_post("/api/activity", {"activity": "999"})
-            check(st == 500 and state_of(hub).get("queued") == "-1",
-                  "an unknown activity during the start: 500, the queue keeps the power off", "%s %s %s" % (st, r, state_of(hub)))
+            check(st == 404 and state_of(hub).get("queued") == "-1",
+                  "an unknown activity during the start: 404, the queue keeps the power off", "%s %s %s" % (st, r, state_of(hub)))
             st, r = hub.http_post("/api/activity", {"activity": "12"})
             check(st == 200 and r.get("state") == "starting" and state_of(hub).get("queued") is None,
                   "asking for the transition's own target drops the queue", "%s %s %s" % (st, r, state_of(hub)))
@@ -134,9 +135,23 @@ def main():
             time.sleep(0.5)
             check(str(state_of(hub).get("activity")) == "12", "and it stays running (no stale request)")
 
-            print("[-] WebSocket command channel")
+            print("[-] an unknown activity with no transition running")
+            before, mark = state_of(hub), len(open(log_path, errors="replace").read())
             ws = hub.ws()
             ws.recv_json(5)  # snapshot
+            for path, body in (("/api/activity", {"activity": "999"}), ("/api/activity-start", {"id": 999})):
+                st, r = hub.http_post(path, body)
+                check(st == 404 and r == {"ok": False, "error": "Activity not found"},
+                      "%s %s: 404 Activity not found" % (path, body), "%s %s" % (st, r))
+            ws.send_json({"action": "start_activity", "activity": "999", "msgId": 6})
+            m, _ = ws.wait_for("ack", 5)
+            check(m is not None and m.get("ok") is False and m.get("code") == 404 and m.get("error") == "Activity not found",
+                  "start_activity: the same code and text", str(m))
+            log = open(log_path, errors="replace").read()[mark:]
+            check(state_of(hub) == before and "simulated" not in log, "the state is unchanged and nothing was sent",
+                  "%s %s" % (state_of(hub), log[-300:]))
+
+            print("[-] WebSocket command channel")
             ws.send_json({"action": "power_off", "msgId": 7})
             m, _ = ws.wait_for("ack", 5)
             check(m is not None and m.get("ok") is True and m.get("state") == "stopping" and m.get("action") == "power_off",
