@@ -36,7 +36,7 @@ function setupDom() {
     'rfCopySlotModal', 'rfCopySourceSelect', 'rfCopyMappingsChk', 'rfCopySettingsWrap',
     'rfCopySettingsChk', 'rfCopyNonComparableNote',
     'remoteContextMode', 'remoteActivitySelect', 'remoteDeviceSelect', 'remoteNumpadPanel',
-    'remoteActNumpadEnabled', 'remoteNumpadDisabledHint', 'remoteActNumpadDevice', 'remoteActNumpadFirst',
+    'remoteActNumpadEnabled', 'remoteNumpadDisabledHint', 'remoteActNumpadDevice', 'remoteActStartPage', 'remoteActStartPageRow',
     'remoteSectionFavorites', 'remoteFavEnabledChk', 'remoteFavIconOnlyChk', 'remoteFavGridPreview',
     'remoteFavoritesList', 'remoteScreenButtonsList', 'remoteScreenPreview', 'remoteScreenTitle',
     'remoteScreenSubtitle', 'remoteScreenDeviceNote', 'remoteBtnInfo', 'remotePresetDevice',
@@ -47,9 +47,10 @@ function setupDom() {
   ]) {
     const tag = (id.endsWith('Select') || id.endsWith('Device') || id.startsWith('rfCfg')) && id !== 'rfCfgNoScreen'
       ? (id.includes('Layout') || id.includes('Size') || id.includes('Enabled') || id.includes('Lang') || id.includes('Night') ? 'select' : 'input')
-      : (id.endsWith('Chk') || id === 'remoteActNumpadEnabled' || id === 'remoteActNumpadFirst' ? 'input' : 'div');
+      : id === 'remoteActStartPage' ? 'select'
+      : (id.endsWith('Chk') || id === 'remoteActNumpadEnabled' ? 'input' : 'div');
     const n = el(tag, id);
-    if (tag === 'input' && (id.endsWith('Chk') || id === 'remoteActNumpadEnabled' || id === 'remoteActNumpadFirst')) n.type = 'checkbox';
+    if (tag === 'input' && (id.endsWith('Chk') || id === 'remoteActNumpadEnabled')) n.type = 'checkbox';
   }
 }
 
@@ -92,7 +93,7 @@ await t.check('legacy envelopes, real bindings and screenless copy filtering', a
   const deviceOnly = { devices: { '1': { VolumeMute: { action: 'device_cmd', command: 'Mute' } } } };
   assert.equal(emptyMap(deviceOnly, true), true);
   assert.equal(emptyMap(deviceOnly), false);
-  for (const key of ['screen_buttons', 'favorites', 'favoritesEnabled', 'favoritesIconOnly', 'numpadFirst',
+  for (const key of ['screen_buttons', 'favorites', 'favoritesEnabled', 'favoritesIconOnly', 'numpadFirst', 'startPage',
     'SwipeUp', 'SwipeDown', 'SwipeLeft', 'SwipeRight', 'Tap', 'icon']) {
     const map = { ...legacy, activities: { a: { [key]: [1] } } };
     assert.equal(emptyMap(map), false, key);
@@ -394,13 +395,20 @@ await t.check('screen buttons render float-left 100/50/33 widths and confirm fla
   app.updateRemoteButtonStates();
   assert.equal(document.getElementById('remoteActNumpadDevice').value, '1', 'restores per-activity numpadDevice');
   assert.equal(document.getElementById('remoteActNumpadEnabled').checked, true);
-  const first = document.getElementById('remoteActNumpadFirst');
-  assert.ok(first.checked && !first.disabled, 'restores per-activity numpadFirst');
-  app.remoteMapData.activities['10'].numpadDisabled = true;
+  const start = document.getElementById('remoteActStartPage');
+  assert.equal(start.value, 'numpad', 'the numpadFirst of a map saved before startPage opens on the pad');
+  app.setRemoteStartPage('favorites');
+  assert.equal(app.remoteMapData.activities['10'].startPage, 'favorites', 'a start page is saved as startPage');
+  assert.ok(!('numpadFirst' in app.remoteMapData.activities['10']), 'and replaces numpadFirst');
   app.updateRemoteButtonStates();
-  assert.ok(first.disabled, 'a pad turned off for the activity cannot be its first page');
-  delete app.remoteMapData.activities['10'].numpadDisabled;
+  assert.equal(start.value, 'favorites', 'restores per-activity startPage');
+  app.setRemoteStartPage('commands');
+  assert.ok(!('startPage' in app.remoteMapData.activities['10']), 'the commands: no startPage');
   app.updateRemoteButtonStates();
+  assert.equal(start.value, 'commands');
+  app.remoteMapData.activities['10'].startPage = 'gestures';
+  app.updateRemoteButtonStates();
+  assert.equal(start.value, 'commands', 'an unknown startPage shows the commands, as the remote opens them');
   const favPrev = document.getElementById('remoteFavGridPreview').innerHTML;
   assert.ok(favPrev.includes('+2'), 'shows scroll indicator when favorites > 12');
   assert.ok(favPrev.includes('is-confirm'), 'marks confirm-flagged favorite in grid preview');

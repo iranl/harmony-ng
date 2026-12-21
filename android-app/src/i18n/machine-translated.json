@@ -1103,7 +1103,11 @@
     "new_app_title",
     "dev_inputs_cmd_macro",
     "dev_inputs_hint_macro",
-    "numpad_first_lbl"
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "fr": [
     "setup_empty_map",
@@ -2205,7 +2209,11 @@
     "new_app_title",
     "dev_inputs_cmd_macro",
     "dev_inputs_hint_macro",
-    "numpad_first_lbl"
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "nl": [
     "setup_empty_map",
@@ -3310,7 +3318,11 @@
     "new_app_title",
     "dev_inputs_cmd_macro",
     "dev_inputs_hint_macro",
-    "numpad_first_lbl"
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "es": [
     "setup_empty_map",
@@ -4415,7 +4427,11 @@
     "new_app_title",
     "dev_inputs_cmd_macro",
     "dev_inputs_hint_macro",
-    "numpad_first_lbl"
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "it": [
     "setup_empty_map",
@@ -5520,7 +5536,11 @@
     "new_app_title",
     "dev_inputs_cmd_macro",
     "dev_inputs_hint_macro",
-    "numpad_first_lbl"
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint"
   ],
   "nb": [
     "setup_empty_map",
@@ -7819,7 +7839,11 @@
     "font_size_xlarge",
     "numpad_controls_device_lbl",
     "numpad_disabled_hint",
-    "numpad_first_lbl",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint",
     "numpad_device_auto_opt",
     "favorites_section_title",
     "favorites_section_help",
@@ -10167,7 +10191,11 @@
     "font_size_xlarge",
     "numpad_controls_device_lbl",
     "numpad_disabled_hint",
-    "numpad_first_lbl",
+    "start_page_lbl",
+    "start_page_commands_opt",
+    "start_page_numpad_opt",
+    "start_page_favorites_opt",
+    "start_page_hint",
     "numpad_device_auto_opt",
     "favorites_section_title",
     "favorites_section_help",
