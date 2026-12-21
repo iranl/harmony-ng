@@ -111,7 +111,8 @@ bool gestures_pull_handle_at(int x, int y) {
 }
 
 int activity_screen_bottom(void) {
-    return g_theme.footer_navigation ? STOCK_FOOTER_Y : (gestures_available() ? FB_HEIGHT - GESTURE_PULL_H : FB_HEIGHT);
+    int b = g_theme.footer_navigation ? STOCK_FOOTER_Y : (gestures_available() ? FB_HEIGHT - GESTURE_PULL_H : FB_HEIGHT);
+    return b - now_playing_bar_h();
 }
 
 /* Overlays and states in which the screen takes no touch: the other handlers deal with them */

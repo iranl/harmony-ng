@@ -781,7 +781,8 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 7);
+    payload[7] = (uint8_t)(RF_CAP_NOW_PLAYING >> 16);
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 8);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
            payload[6]);

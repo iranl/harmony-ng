@@ -70,6 +70,21 @@ int device_state_report(const cJSON *obj, int sender, cJSON **answer);
  * source), or a 33rd probe counted as the loader counts. Run on every save of a device. */
 int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size_t err_sz);
 
+/* Selected Now Playing item for the running activity's devices (0 = stopped, 1 = active).
+ * Caller passes the running activity's deviceIds array (may be NULL / 0 when idle). Any thread. */
+typedef struct {
+    int state;             /* 0=stopped, 1=playing, 2=paused */
+    char device_id[64];
+    char title[128];
+    char artist[128];
+    char app[33];
+    int elapsed;
+    int duration;
+} ds_now_playing_t;
+
+int device_state_select_now_playing(const char *const *act_dev_ids, int act_dev_count,
+                                    ds_now_playing_t *out);
+
 #ifdef __cplusplus
 }
 #endif

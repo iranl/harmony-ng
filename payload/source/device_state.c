@@ -1705,3 +1705,93 @@ int device_state_init(void) {
     pthread_attr_destroy(&attr);
     return rc == 0 ? 0 : -1;
 }
+
+static int ds_select_now_playing_locked(const ds_entry_t *ents, int n, long long now,
+                                        const char *const *act_dev_ids, int act_dev_count,
+                                        ds_now_playing_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!act_dev_ids || act_dev_count <= 0) return 0;
+
+    int best_idx = -1;
+    int best_playing = 0;
+    int best_has_title = 0;
+    long long best_value_ms = -1;
+
+    for (int i = 0; i < n; i++) {
+        const ds_entry_t *e = &ents[i];
+        if (!e->available) continue;
+        if (e->source != STATE_SRC_HA && e->source != STATE_SRC_PLUGIN) continue;
+        if (!(e->rep.set & DS_F_PLAYING)) continue;
+        int is_playing = (e->rep.playing == DS_PLAY_PLAYING);
+        int is_paused = (e->rep.playing == DS_PLAY_PAUSED);
+        if (!is_playing && !is_paused) continue;
+
+        int in_act = 0;
+        for (int j = 0; j < act_dev_count; j++) {
+            if (act_dev_ids[j] && strcmp(e->id, act_dev_ids[j]) == 0) {
+                in_act = 1;
+                break;
+            }
+        }
+        if (!in_act) continue;
+
+        int has_title = ((e->rep.set & DS_F_TITLE) && e->media && e->media->title[0] != '\0');
+        int has_app = ((e->rep.set & DS_F_APP) && e->rep.app[0] != '\0');
+        if (!has_title && !has_app) continue;
+
+        int better = 0;
+        if (best_idx < 0) better = 1;
+        else if (is_playing != best_playing) better = is_playing > best_playing;
+        else if (has_title != best_has_title) better = has_title > best_has_title;
+        else if (e->value_ms > best_value_ms) better = 1;
+
+        if (better) {
+            best_idx = i;
+            best_playing = is_playing;
+            best_has_title = has_title;
+            best_value_ms = e->value_ms;
+        }
+    }
+
+    if (best_idx < 0) return 0;
+
+    const ds_entry_t *e = &ents[best_idx];
+    int has_title = ((e->rep.set & DS_F_TITLE) && e->media && e->media->title[0] != '\0');
+    out->state = (e->rep.playing == DS_PLAY_PLAYING) ? 1 : 2;
+    snprintf(out->device_id, sizeof(out->device_id), "%s", e->id);
+    if (has_title) {
+        snprintf(out->title, sizeof(out->title), "%s", e->media->title);
+    } else {
+        snprintf(out->title, sizeof(out->title), "%s", e->rep.app);
+    }
+    if ((e->rep.set & DS_F_ARTIST) && e->media && e->media->artist[0] != '\0') {
+        snprintf(out->artist, sizeof(out->artist), "%s", e->media->artist);
+    }
+    if ((e->rep.set & DS_F_APP) && e->rep.app[0] != '\0') {
+        snprintf(out->app, sizeof(out->app), "%s", e->rep.app);
+    }
+    if ((e->rep.set & DS_F_DURATION) && e->rep.duration > 0) {
+        out->duration = e->rep.duration;
+    }
+    if ((e->rep.set & DS_F_ELAPSED) && e->rep.elapsed >= 0) {
+        long long el = (long long)e->rep.elapsed;
+        if (e->rep.playing == DS_PLAY_PLAYING && e->elapsed_ms > 0 && now > e->elapsed_ms) {
+            el += (now - e->elapsed_ms) / 1000;
+        }
+        if (el < 0) el = 0;
+        if (out->duration > 0 && el > out->duration) el = out->duration;
+        out->elapsed = (int)el;
+    }
+    return 1;
+}
+
+int device_state_select_now_playing(const char *const *act_dev_ids, int act_dev_count,
+                                    ds_now_playing_t *out) {
+    if (!out) return 0;
+    follow_config();
+    long long now = mono_ms();
+    pthread_mutex_lock(&g_lock);
+    int active = ds_select_now_playing_locked(g_ent, g_n, now, act_dev_ids, act_dev_count, out);
+    pthread_mutex_unlock(&g_lock);
+    return active;
+}

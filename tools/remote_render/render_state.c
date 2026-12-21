@@ -196,6 +196,18 @@ void render_load(const render_options_t *o) {
             keyword_icon_path(o->icons, activity_keyword(i), g_activities[i].icon_path, sizeof(g_activities[i].icon_path));
         }
     }
+    memset(&g_now_playing, 0, sizeof(g_now_playing));
+    if (o->np_state != RF_NP_STOPPED && o->np_title && o->np_title[0]) {
+        g_now_playing.state = o->np_state;
+        g_now_playing.seq = 1;
+        if (o->np_device) copy_str(g_now_playing.device_id, sizeof(g_now_playing.device_id), o->np_device);
+        copy_str(g_now_playing.title, sizeof(g_now_playing.title), o->np_title);
+        if (o->np_artist) copy_str(g_now_playing.artist, sizeof(g_now_playing.artist), o->np_artist);
+        if (o->np_app) copy_str(g_now_playing.app, sizeof(g_now_playing.app), o->np_app);
+        g_now_playing.elapsed_s = o->np_elapsed_s;
+        g_now_playing.duration_s = o->np_duration_s;
+        g_now_playing.updated_ms = 0; /* deterministic snapshot in host renderer */
+    }
     set_view(o);
     if (g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_THEME_PICKER)
         settings_open_theme_picker(SETTINGS_COLOUR);

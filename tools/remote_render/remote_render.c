@@ -54,6 +54,13 @@ static void usage(void) {
         "  --sync DONE/TOTAL config sync progress (with --view sync)\n"
         "  --set LABEL=DIR   icon set for compare (repeatable)\n"
         "  --scale N         integer upscale of the output (default 1)\n"
+        "  --np-state STATE  now playing state: playing|paused|stopped\n"
+        "  --np-device ID    now playing device ID\n"
+        "  --np-title TEXT   now playing title\n"
+        "  --np-artist TEXT  now playing artist / subtitle\n"
+        "  --np-app TEXT     now playing app name\n"
+        "  --np-elapsed SEC  now playing elapsed seconds\n"
+        "  --np-duration SEC now playing duration seconds\n"
         "  --svg FILE --size N [--color #RRGGBB] [--pad F]   rasterize an SVG icon\n"
         "  --ttf FILE --px N --height H --baseline B         convert a font to the remote's .faa format\n");
     exit(2);
@@ -280,6 +287,19 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--sync")) { TAKE(); if (sscanf(v, "%d/%d", &o.sync_done, &o.sync_total) != 2) usage(); }
         else if (!strcmp(a, "--set")) { TAKE(); if (set_count < 16) sets[set_count++] = v; }
         else if (!strcmp(a, "--scale")) { TAKE(); scale = atoi(v) > 0 ? atoi(v) : 1; }
+        else if (!strcmp(a, "--np-state")) {
+            TAKE();
+            if (!strcmp(v, "playing")) o.np_state = RF_NP_PLAYING;
+            else if (!strcmp(v, "paused")) o.np_state = RF_NP_PAUSED;
+            else if (!strcmp(v, "stopped")) o.np_state = RF_NP_STOPPED;
+            else usage();
+        }
+        else if (!strcmp(a, "--np-device")) { TAKE(); o.np_device = v; }
+        else if (!strcmp(a, "--np-title")) { TAKE(); o.np_title = v; }
+        else if (!strcmp(a, "--np-artist")) { TAKE(); o.np_artist = v; }
+        else if (!strcmp(a, "--np-app")) { TAKE(); o.np_app = v; }
+        else if (!strcmp(a, "--np-elapsed")) { TAKE(); o.np_elapsed_s = (uint32_t)strtoul(v, NULL, 10); }
+        else if (!strcmp(a, "--np-duration")) { TAKE(); o.np_duration_s = (uint32_t)strtoul(v, NULL, 10); }
         else if (!strcmp(a, "--svg")) { TAKE(); svg = v; }
         else if (!strcmp(a, "--size")) { TAKE(); size = atoi(v); }
         else if (!strcmp(a, "--color")) { TAKE(); color = v; }

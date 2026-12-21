@@ -60,6 +60,7 @@ int rf_send_frame_acked(rf_frame_t *f, int timeout_ms) {
 }
 int rf_write_cmd(const uint8_t *cmd, size_t len) { (void)cmd; (void)len; return 0; }
 int rf_wake_remote(uint8_t slot, int attempts) { (void)slot; (void)attempts; return 0; }
+bool rf_config_push_active(void) { return false; }
 int rf_send_ota_data(uint8_t slot, uint32_t idx, bool ack, const uint8_t *d, size_t sz) {
     (void)slot; (void)idx; (void)ack; (void)d; (void)sz; return 0;
 }
@@ -379,7 +380,7 @@ int main(void) {
         snprintf(swapped, sizeof(swapped), "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"},"
                  "\"bin/arm/remote_ui-shared.ota.gz\":{\"sha256\":\"%s\"}}}", sh_shared, sh_static);
 
-        uint16_t caps0 = g_remote_versions[0].caps;
+        uint32_t caps0 = g_remote_versions[0].caps;
         uint8_t libc0 = g_remote_versions[0].libc;
         const char *platform0 = g_rf_image_platform;
         uint8_t image_libc0 = g_rf_image_libc;

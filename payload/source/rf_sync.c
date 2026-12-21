@@ -4,6 +4,7 @@
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
+#include "rf_config_push.h"
 #include "timezone_db.h"
 #include "harmony_version.h"
 #include "ota_channel.h"
@@ -354,6 +355,253 @@ void rf_send_hub_activity_sync(const char *act_id) {
     g_last_sync_ms = now;
 
     rf_send_hub_activity_sync_seq(act_id, ++g_tx_seq);
+}
+
+static size_t np_utf8_len(const char *src, size_t max_bytes) {
+    if (!src || !max_bytes) return 0;
+    size_t len = strlen(src);
+    if (len > max_bytes) {
+        len = max_bytes;
+        while (len > 0 && ((unsigned char)src[len] & 0xC0) == 0x80) len--;
+    }
+    return len;
+}
+
+static size_t np_utf8_copy(char *dst, size_t max_bytes, const char *src) {
+    if (!src || !max_bytes) { if (dst) memset(dst, 0, max_bytes); return 0; }
+    size_t len = np_utf8_len(src, max_bytes);
+    if (len) memcpy(dst, src, len);
+    if (len < max_bytes) memset(dst + len, 0, max_bytes - len);
+    return len;
+}
+
+static void np_put_u32_le(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v & 0xFF);
+    p[1] = (uint8_t)((v >> 8) & 0xFF);
+    p[2] = (uint8_t)((v >> 16) & 0xFF);
+    p[3] = (uint8_t)((v >> 24) & 0xFF);
+}
+
+typedef struct {
+    uint8_t state;
+    uint8_t seq;
+    int seq_valid;
+    char device_id[8];
+    char title[48];
+    char artist[48];
+    char app[20];
+    uint32_t elapsed_s;
+    uint32_t duration_s;
+    uint64_t updated_ms;
+} rf_np_cache_t;
+
+static pthread_mutex_t s_np_lock = PTHREAD_MUTEX_INITIALIZER;
+static rf_np_cache_t s_np_cache;
+static uint8_t s_np_slot_seq[MAX_PAIRED_REMOTES + 1];
+static uint64_t s_np_slot_sent_ms[MAX_PAIRED_REMOTES + 1];
+
+static bool np_slot_eligible(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES || is_companion_slot(slot)) return false;
+    if (!(g_remote_versions[slot - 1].caps & RF_CAP_NOW_PLAYING)) return false;
+    for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
+        if (g_paired_remotes[i].slot == slot && g_paired_remotes[i].active && !g_paired_remotes[i].link_lost)
+            return true;
+    }
+    return false;
+}
+
+static uint32_t np_cache_elapsed_at(const rf_np_cache_t *c, uint64_t now_ms) {
+    uint32_t el = c->elapsed_s;
+    if (c->state == RF_NP_PLAYING && c->updated_ms > 0 && now_ms > c->updated_ms) {
+        el += (uint32_t)((now_ms - c->updated_ms) / 1000);
+    }
+    if (c->duration_s > 0 && el > c->duration_s) el = c->duration_s;
+    return el;
+}
+
+static void np_send_full_to_slot(uint8_t slot, const rf_np_cache_t *c, uint32_t elapsed_s) {
+    size_t tlen = (c->state != RF_NP_STOPPED) ? np_utf8_len(c->title, 45) : 0;
+    size_t t1len = (tlen > 22) ? np_utf8_len(c->title, 22) : tlen;
+    size_t t2len = (tlen > t1len) ? np_utf8_len(c->title + t1len, 23) : 0;
+    size_t alen = (c->state != RF_NP_STOPPED) ? np_utf8_len(c->artist, 46) : 0;
+    size_t a1len = (alen > 23) ? np_utf8_len(c->artist, 23) : alen;
+    size_t a2len = (alen > a1len) ? np_utf8_len(c->artist + a1len, 23) : 0;
+    int has_app_or_dev = (c->state != RF_NP_STOPPED) && (c->app[0] || c->device_id[0]);
+
+    uint8_t flags = 0;
+    if (c->state != RF_NP_STOPPED) {
+        if (t2len > 0) flags |= RF_NP_FLAG_HAS_TITLE2;
+        if (a1len > 0) flags |= RF_NP_FLAG_HAS_ARTIST;
+        if (a2len > 0) flags |= RF_NP_FLAG_HAS_ARTIST2;
+        if (has_app_or_dev) flags |= RF_NP_FLAG_HAS_APP;
+        if (c->duration_s > 0 || elapsed_s > 0) flags |= RF_NP_FLAG_HAS_TIME;
+    }
+
+    rf_frame_t f;
+    uint8_t payload[25];
+
+    /* PART_TITLE (0) */
+    memset(payload, 0, sizeof(payload));
+    payload[0] = (uint8_t)((RF_NP_PART_TITLE << 4) | (c->state & 0x03));
+    payload[1] = c->seq;
+    payload[2] = flags;
+    if (t1len > 0) memcpy(&payload[3], c->title, t1len);
+    rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+    rf_send_frame(&f);
+
+    if (flags & RF_NP_FLAG_HAS_TITLE2) {
+        usleep(6000);
+        memset(payload, 0, sizeof(payload));
+        payload[0] = (uint8_t)((RF_NP_PART_TITLE2 << 4) | (c->state & 0x03));
+        payload[1] = c->seq;
+        memcpy(&payload[2], c->title + t1len, t2len);
+        rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+        rf_send_frame(&f);
+    }
+    if (flags & RF_NP_FLAG_HAS_ARTIST) {
+        usleep(6000);
+        memset(payload, 0, sizeof(payload));
+        payload[0] = (uint8_t)((RF_NP_PART_ARTIST << 4) | (c->state & 0x03));
+        payload[1] = c->seq;
+        memcpy(&payload[2], c->artist, a1len);
+        rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+        rf_send_frame(&f);
+    }
+    if (flags & RF_NP_FLAG_HAS_ARTIST2) {
+        usleep(6000);
+        memset(payload, 0, sizeof(payload));
+        payload[0] = (uint8_t)((RF_NP_PART_ARTIST2 << 4) | (c->state & 0x03));
+        payload[1] = c->seq;
+        memcpy(&payload[2], c->artist + a1len, a2len);
+        rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+        rf_send_frame(&f);
+    }
+    if (flags & RF_NP_FLAG_HAS_APP) {
+        usleep(6000);
+        memset(payload, 0, sizeof(payload));
+        payload[0] = (uint8_t)((RF_NP_PART_APP << 4) | (c->state & 0x03));
+        payload[1] = c->seq;
+        if (c->device_id[0]) {
+            size_t dl = strlen(c->device_id);
+            if (dl > 6) dl = 6;
+            memcpy(&payload[2], c->device_id, dl);
+        }
+        np_utf8_copy((char *)&payload[8], 17, c->app);
+        rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+        rf_send_frame(&f);
+    }
+    if (flags & RF_NP_FLAG_HAS_TIME) {
+        usleep(6000);
+        memset(payload, 0, sizeof(payload));
+        payload[0] = (uint8_t)((RF_NP_PART_TIME << 4) | (c->state & 0x03));
+        payload[1] = c->seq;
+        np_put_u32_le(&payload[3], elapsed_s);
+        np_put_u32_le(&payload[7], c->duration_s);
+        rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 12);
+        rf_send_frame(&f);
+    }
+}
+
+static void np_send_time_only_to_slot(uint8_t slot, uint8_t state, uint8_t seq,
+                                      uint32_t elapsed_s, uint32_t duration_s) {
+    uint8_t payload[12] = {0};
+    payload[0] = (uint8_t)((RF_NP_PART_TIME << 4) | (state & 0x03));
+    payload[1] = seq;
+    payload[2] = RF_NP_TIME_ONLY;
+    np_put_u32_le(&payload[3], elapsed_s);
+    np_put_u32_le(&payload[7], duration_s);
+    rf_frame_t f;
+    rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 12);
+    rf_send_frame(&f);
+}
+
+void rf_send_now_playing(uint8_t state, const char *device_id, const char *title,
+                         const char *artist, const char *app,
+                         uint32_t elapsed_s, uint32_t duration_s, int time_only) {
+    if (g_rf_fd < 0 || !g_has_paired_device) return;
+    if (is_ota_busy() || rf_config_push_active()) return;
+    if (state > RF_NP_PAUSED) state = RF_NP_STOPPED;
+
+    uint64_t now_ms = get_monotonic_ms();
+    rf_np_cache_t snap;
+    int do_time_only = 0;
+
+    pthread_mutex_lock(&s_np_lock);
+    if (time_only && s_np_cache.seq_valid && state != RF_NP_STOPPED) {
+        s_np_cache.state = state;
+        s_np_cache.elapsed_s = elapsed_s;
+        s_np_cache.duration_s = duration_s;
+        s_np_cache.updated_ms = now_ms;
+        snap = s_np_cache;
+        do_time_only = 1;
+    } else {
+        uint8_t next_seq = (uint8_t)(s_np_cache.seq + 1);
+        if (next_seq == 0) next_seq = 1;
+        memset(&s_np_cache, 0, sizeof(s_np_cache));
+        s_np_cache.state = state;
+        s_np_cache.seq = next_seq;
+        s_np_cache.seq_valid = (state != RF_NP_STOPPED);
+        if (state != RF_NP_STOPPED) {
+            if (device_id && device_id[0]) snprintf(s_np_cache.device_id, sizeof(s_np_cache.device_id), "%.6s", device_id);
+            np_utf8_copy(s_np_cache.title, 45, title);
+            np_utf8_copy(s_np_cache.artist, 46, artist);
+            np_utf8_copy(s_np_cache.app, 17, app);
+            s_np_cache.elapsed_s = elapsed_s;
+            s_np_cache.duration_s = duration_s;
+        }
+        s_np_cache.updated_ms = now_ms;
+        snap = s_np_cache;
+    }
+    pthread_mutex_unlock(&s_np_lock);
+
+    for (uint8_t slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
+        if (!np_slot_eligible(slot)) continue;
+        if (do_time_only) {
+            np_send_time_only_to_slot(slot, snap.state, snap.seq, snap.elapsed_s, snap.duration_s);
+        } else {
+            np_send_full_to_slot(slot, &snap, snap.elapsed_s);
+        }
+        pthread_mutex_lock(&s_np_lock);
+        if (snap.state == RF_NP_STOPPED) s_np_slot_seq[slot] = 0;
+        else s_np_slot_seq[slot] = snap.seq;
+        s_np_slot_sent_ms[slot] = now_ms;
+        pthread_mutex_unlock(&s_np_lock);
+    }
+}
+
+void rf_resend_now_playing_slot(uint8_t slot, int force) {
+    if (g_rf_fd < 0 || !g_has_paired_device) return;
+    if (is_ota_busy() || rf_config_push_active()) return;
+    if (!np_slot_eligible(slot)) return;
+
+    uint64_t now_ms = get_monotonic_ms();
+    rf_np_cache_t snap;
+    int send_mode = 0; /* 0 = none, 1 = full, 2 = time_only */
+
+    pthread_mutex_lock(&s_np_lock);
+    if (force) s_np_slot_seq[slot] = 0;
+    if (s_np_cache.state != RF_NP_STOPPED && s_np_cache.seq_valid) {
+        if (s_np_slot_seq[slot] != s_np_cache.seq) {
+            snap = s_np_cache;
+            send_mode = 1;
+        } else if (s_np_cache.state == RF_NP_PLAYING && now_ms - s_np_slot_sent_ms[slot] >= 15000) {
+            snap = s_np_cache;
+            send_mode = 2;
+        }
+    }
+    pthread_mutex_unlock(&s_np_lock);
+
+    if (send_mode == 0) return;
+    uint32_t el = np_cache_elapsed_at(&snap, now_ms);
+    if (send_mode == 1) {
+        np_send_full_to_slot(slot, &snap, el);
+    } else {
+        np_send_time_only_to_slot(slot, snap.state, snap.seq, el, snap.duration_s);
+    }
+    pthread_mutex_lock(&s_np_lock);
+    s_np_slot_seq[slot] = snap.seq;
+    s_np_slot_sent_ms[slot] = now_ms;
+    pthread_mutex_unlock(&s_np_lock);
 }
 
 #define TZ_CACHE_TTL_S       86400  /* 24 hours */

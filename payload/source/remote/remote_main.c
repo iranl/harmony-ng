@@ -866,6 +866,14 @@ int main(int argc, char **argv) {
             last_link = q;
         }
 
+        static uint64_t last_np_tick_ms = 0;
+        if (g_screen_on && g_now_playing.state == RF_NP_PLAYING && g_now_playing.title[0] &&
+            (g_current_view == VIEW_DEVICES || (g_current_view == VIEW_ACTIVITIES && home_layout_is_carousel())) &&
+            now_ms - last_np_tick_ms >= 1000) {
+            last_np_tick_ms = now_ms;
+            g_screen_dirty = true;
+        }
+
         static int last_rendered_minute = -1;
         time_t cur_time = time(NULL);
         struct tm *tm_cur = localtime(&cur_time);

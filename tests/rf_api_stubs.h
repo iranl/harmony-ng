@@ -24,6 +24,13 @@ int rf_send_frame_acked(uint8_t pipe, uint8_t msg_type, uint8_t flags, const uin
     (void)pipe; (void)msg_type; (void)flags; (void)payload; (void)len; (void)retries; return 0;
 }
 void rf_send_hub_activity_sync(void) {}
+void rf_send_now_playing(uint8_t state, const char *device_id, const char *title,
+                         const char *artist, const char *app,
+                         uint32_t elapsed_s, uint32_t duration_s, int time_only) {
+    (void)state; (void)device_id; (void)title; (void)artist; (void)app;
+    (void)elapsed_s; (void)duration_s; (void)time_only;
+}
+void rf_resend_now_playing_slot(uint8_t slot, int force) { (void)slot; (void)force; }
 int is_activity_transitioning(void) { return 0; }
 void rf_send_settings_push_slot(uint8_t slot, int bright, int timeout, int touch, int gyro,
                                int nav_key, int nav_mode, int confirm_act, int touch_sens,

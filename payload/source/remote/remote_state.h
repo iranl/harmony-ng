@@ -210,6 +210,21 @@ typedef struct {
     char powersource[16];
 } remote_battery_info_t;
 
+typedef struct {
+    uint8_t state;         /* RF_NP_STOPPED / RF_NP_PLAYING / RF_NP_PAUSED */
+    uint8_t seq;
+    uint8_t flags;         /* RF_NP_FLAG_HAS_* */
+    char device_id[8];
+    char title[64];
+    char artist[64];
+    char app[32];
+    uint32_t elapsed_s;
+    uint32_t duration_s;
+    uint64_t updated_ms;   /* monotonic ms when elapsed_s was captured (0 = frozen for host render) */
+} remote_now_playing_t;
+
+extern remote_now_playing_t g_now_playing;
+
 /* Log levels */
 #define LOG_LEVEL_ERR   0
 #define LOG_LEVEL_WARN  1

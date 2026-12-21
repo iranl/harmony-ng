@@ -311,6 +311,156 @@ void execute_active_dev_cmd(int filtered_idx) {
     execute_confirmable_btn(RF_CTYPE_SCREEN_BTN, filtered_idx);
 }
 
+#define NP_COMPACT_H 46
+
+void np_format_time(char *out, size_t sz, uint32_t s) {
+    if (s >= 3600) snprintf(out, sz, "%u:%02u:%02u", s / 3600, (s % 3600) / 60, s % 60);
+    else snprintf(out, sz, "%u:%02u", s / 60, s % 60);
+}
+
+uint32_t np_live_elapsed(void) {
+    uint32_t el = g_now_playing.elapsed_s;
+    if (g_now_playing.state == RF_NP_PLAYING && g_now_playing.updated_ms > 0) {
+        uint64_t now = get_monotonic_ms();
+        if (now > g_now_playing.updated_ms) el += (uint32_t)((now - g_now_playing.updated_ms) / 1000);
+    }
+    if (g_now_playing.duration_s > 0 && el > g_now_playing.duration_s) el = g_now_playing.duration_s;
+    return el;
+}
+
+void np_build_subtitle(char *out, size_t sz, bool include_app) {
+    out[0] = '\0';
+    bool has_artist = g_now_playing.artist[0] != '\0';
+    bool has_app = include_app && g_now_playing.app[0] != '\0' &&
+                   (!has_artist || strcasecmp(g_now_playing.artist, g_now_playing.app) != 0);
+    if (has_artist && has_app)
+        snprintf(out, sz, "%s \xC2\xB7 %s", g_now_playing.artist, g_now_playing.app);
+    else if (has_artist)
+        snprintf(out, sz, "%s", g_now_playing.artist);
+    else if (has_app)
+        snprintf(out, sz, "%s", g_now_playing.app);
+}
+
+bool np_active(void) {
+    return g_current_view == VIEW_DEVICES &&
+           g_now_playing.state != RF_NP_STOPPED &&
+           g_now_playing.title[0] != '\0';
+}
+
+/* Reserve height below the button grid ONLY when explicit screen buttons exist.
+ * In Hero mode (no screen buttons), draw_activity_card() renders the Media Card
+ * above the device rows. */
+int now_playing_bar_h(void) {
+    if (!np_active()) return 0;
+    if (get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) return 0;
+    return NP_COMPACT_H;
+}
+
+static void np_draw_glyph(int cx, int cy, int sz, uint8_t state, uint16_t glyph_col) {
+    if (state == RF_NP_PLAYING) {
+        int h = (sz >= 12) ? 9 : 7;
+        int w = (sz >= 12) ? 7 : 6;
+        int gx = cx - w / 2 + 1;
+        int gy = cy - h / 2;
+        for (int i = 0; i < w; i++) {
+            int hh = h - (i * h) / w;
+            if (hh < 1) hh = 1;
+            fb_fill_rect(gx + i, gy + (h - hh) / 2, 1, hh, glyph_col);
+        }
+    } else if (state == RF_NP_PAUSED) {
+        int bh = (sz >= 12) ? 9 : 7;
+        fb_fill_rect(cx - 3, cy - bh / 2, 2, bh, glyph_col);
+        fb_fill_rect(cx + 1, cy - bh / 2, 2, bh, glyph_col);
+    }
+}
+
+void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
+                      uint16_t accent, uint16_t track) {
+    if (dur == 0 || w <= 6) return;
+    int r = h / 2 > 0 ? h / 2 : 1;
+    fb_round(x, y, w, h, r, track, track);
+    int fill = (int)((uint64_t)el * (uint64_t)w / (uint64_t)dur);
+    if (fill > 0) {
+        if (fill < h) fill = h;
+        if (fill > w) fill = w;
+        fb_round(x, y, fill, h, r, fb_mix(accent, RGB_WHITE, 6), accent);
+        int dot = h + 2;
+        int px = x + fill - dot / 2;
+        if (px < x) px = x;
+        if (px > x + w - dot) px = x + w - dot;
+        fb_round(px, y - 1, dot, dot, dot / 2, accent, fb_mix(accent, RGB_WHITE, 10));
+    }
+}
+
+/* Compact docked Now Playing strip below the button grid (when screen buttons exist). */
+void render_now_playing_bar(void) {
+    int bh = now_playing_bar_h();
+    if (bh <= 0) return;
+
+    bool is_light = (g_theme.pal.bg > 0x7FFF);
+    uint16_t accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
+                      (g_now_playing.state == RF_NP_PAUSED)  ? RGB_YELLOW : RGB_TEXT_MUTED;
+    uint16_t card_fill = is_light ? RGB_CARD : fb_mix(RGB_CARD, accent, 2);
+    uint16_t border_col = is_light ? fb_mix(RGB_CARD_BORDER, accent, 6) : fb_mix(RGB_CARD_BORDER, accent, 7);
+    uint16_t track_col = is_light ? fb_mix(RGB_BG, RGB_TEXT_MUTED, 8) : fb_mix(RGB_BG, RGB_WHITE, 5);
+    uint16_t glyph_col = is_light ? RGB_CARD : RGB_BLACK;
+
+    int x = 8;
+    int w = FB_WIDTH - 16;
+    int h = bh - 6;
+    int y = activity_screen_bottom() + 4;
+
+    fb_clip_reset();
+    fb_round(x, y, w, h, 8, border_col, border_col);
+    fb_round(x + 1, y + 1, w - 2, h - 2, 7, card_fill, card_fill);
+
+    const font_aa_t *f_small = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    uint32_t el = np_live_elapsed();
+    uint32_t dur = g_now_playing.duration_s;
+
+    int bsz = 20;
+    int bx = x + 8;
+    int by = y + (h - (dur > 0 ? 5 : 0) - bsz) / 2;
+    if (by < y + 4) by = y + 4;
+    fb_round(bx, by, bsz, bsz, 10, fb_mix(accent, RGB_WHITE, 5), accent);
+    np_draw_glyph(bx + bsz / 2, by + bsz / 2, 12, g_now_playing.state, glyph_col);
+
+    int tx = bx + bsz + 8;
+    int right_edge = x + w - 8;
+    int time_w = 0;
+    char te[16] = "";
+    if (dur > 0) {
+        np_format_time(te, sizeof(te), el);
+        time_w = fb_text_width_aa(te, f_small) + 6;
+    }
+
+    int line_h = f_small->height > 0 ? f_small->height : 12;
+    int usable_h = h - (dur > 0 ? 6 : 3);
+    int gap_y = (usable_h > 2 * line_h + 4) ? 2 : 0;
+    int t_y = y + (usable_h - (2 * line_h + gap_y)) / 2;
+    if (t_y < y + 2) t_y = y + 2;
+
+    char fit_t[64];
+    fb_fit_text_aa(fit_t, sizeof(fit_t), g_now_playing.title, f_small, right_edge - tx - time_w);
+    fb_draw_text_aa(tx, t_y, fit_t, RGB_WHITE, f_small);
+    if (time_w > 0) {
+        int tw_actual = fb_text_width_aa(te, f_small);
+        fb_draw_text_aa(right_edge - tw_actual, t_y, te, RGB_TEXT_MUTED, f_small);
+    }
+
+    char sub[96];
+    np_build_subtitle(sub, sizeof(sub), true);
+    if (sub[0]) {
+        char fit_s[64];
+        fb_fit_text_aa(fit_s, sizeof(fit_s), sub, f_small, right_edge - tx);
+        fb_draw_text_aa(tx, t_y + line_h + gap_y, fit_s, RGB_TEXT_MUTED, f_small);
+    }
+
+    if (dur > 0) {
+        np_draw_progress(x + 9, y + h - 5, w - 18, 2, el, dur, accent, track_col);
+    }
+}
+
 void render_devices_screen(void) {
     int total = get_active_btn_count(RF_CTYPE_SCREEN_BTN);
 
@@ -445,6 +595,7 @@ void render_devices_screen(void) {
     }
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);
+    render_now_playing_bar();
     render_gestures_pull_handle(); /* below the last row: the list ends GESTURE_PULL_H above the edge */
 }
 

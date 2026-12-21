@@ -145,6 +145,34 @@
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 
+/* Now Playing metadata relay (Hub -> Remote, only to remotes that report RF_CAP_NOW_PLAYING).
+ * Multi-frame message grouped by payload[1] (seq):
+ *   payload[0] = (part << 4) | (state & 0x03)
+ *   PART_TITLE (0):   payload[2] = RF_NP_FLAG_HAS_*, payload[3..24] = title[0..21] (UTF-8)
+ *                     state == RF_NP_STOPPED clears the remote's Now Playing state immediately.
+ *   PART_ARTIST (1):  payload[2..24] = artist[0..22] (UTF-8)
+ *   PART_APP (2):     payload[2..7] = device_id (<= 6 B), payload[8..24] = app (<= 17 B, UTF-8)
+ *   PART_TIME (3):    payload[2] = flags (RF_NP_TIME_ONLY for standalone time/state update),
+ *                     payload[3..6] = elapsed_s LE, payload[7..10] = duration_s LE
+ *   PART_TITLE2 (4):  payload[2..24] = title[22..44] (UTF-8)
+ *   PART_ARTIST2 (5): payload[2..24] = artist[23..45] (UTF-8) */
+#define RF_MSG_NOW_PLAYING         0x37
+#define RF_NP_STOPPED              0
+#define RF_NP_PLAYING              1
+#define RF_NP_PAUSED               2
+#define RF_NP_PART_TITLE           0
+#define RF_NP_PART_ARTIST          1
+#define RF_NP_PART_APP             2
+#define RF_NP_PART_TIME            3
+#define RF_NP_PART_TITLE2          4
+#define RF_NP_PART_ARTIST2         5
+#define RF_NP_FLAG_HAS_ARTIST      0x01
+#define RF_NP_FLAG_HAS_APP         0x02
+#define RF_NP_FLAG_HAS_TIME        0x04
+#define RF_NP_FLAG_HAS_TITLE2      0x08
+#define RF_NP_FLAG_HAS_ARTIST2     0x10
+#define RF_NP_TIME_ONLY            0x01
+
 /* On-screen / button entry context types and layout/behavior flags */
 #define RF_CTYPE_HARD_KEY          0x00
 #define RF_CTYPE_SCREEN_BTN        0x01
@@ -249,6 +277,8 @@
 #define RF_LIBC_NONE               0
 /* uClibc-ng major.minor.sub as its RF_LIBC_ID: 1.0.N for N in 1..254, else RF_LIBC_NONE */
 #define RF_LIBC_ID(maj, min, sub)  (((maj) == 1 && (min) == 0 && (sub) >= 1 && (sub) <= 254) ? (sub) : RF_LIBC_NONE)
+/* VERSION_REPORT payload[7]: the third byte of the capabilities (0 from older remotes) */
+#define RF_CAP_NOW_PLAYING         0x00010000u  /* accepts RF_MSG_NOW_PLAYING (0x37) */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

@@ -345,7 +345,7 @@ void rf_slot_map_load(void) {
         if (pipes[s - 1] != s) printf("[*] Slot %d is CC2544 pipe %d\n", s, pipes[s - 1]);
 }
 
-bool rf_image_runs_on(const char *platform, uint16_t caps) {
+bool rf_image_runs_on(const char *platform, uint32_t caps) {
     return strcmp(platform, "v4-time64") != 0 || (caps & RF_CAP_TIME64_KERNEL);
 }
 
@@ -358,7 +358,7 @@ bool rf_remote_can_run_image(uint8_t slot) {
 
 uint8_t g_rf_image_libc = HARMONY_REMOTE_LIBC_ID;
 
-bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint16_t caps, uint8_t libc) {
+bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint32_t caps, uint8_t libc) {
     return strcmp(platform, "v4-time64") == 0 && (caps & RF_CAP_TIME64_KERNEL) && image_libc != RF_LIBC_NONE &&
            libc == image_libc;
 }
@@ -1026,8 +1026,8 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         snprintf(extra + el, sizeof(extra) - el, ",\"rf_address\":\"%02X%02X%02X%02X\"",
                  p->rf_addr[0], p->rf_addr[1], p->rf_addr[2], p->rf_addr[3]);
     }
-    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%d%s%s,\"timestamp\":%ld}\n",
-                 slot, v->sw_version, v->config_version, v->caps, extra, sent, (long)time(NULL));
+    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u%s%s,\"timestamp\":%ld}\n",
+                 slot, v->sw_version, v->config_version, (unsigned)v->caps, extra, sent, (long)time(NULL));
     return (n > 0 && (size_t)n < len) ? n : -1;
 }
 
@@ -1112,7 +1112,7 @@ void rf_state_load_version_file(int slot) {
             if (cJSON_IsString(jsent) && strspn(jsent->valuestring, "0123456789.") == strlen(jsent->valuestring))
                 snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", jsent->valuestring);
             if (cJSON_IsNumber(jskin) && jskin->valueint > 0 && jskin->valueint < 256) v->skin = (uint8_t)jskin->valueint;
-            if (cJSON_IsNumber(jcaps)) v->caps = (uint16_t)jcaps->valueint;
+            if (cJSON_IsNumber(jcaps) && jcaps->valuedouble >= 0) v->caps = (uint32_t)jcaps->valuedouble;
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);
             if (jcv && cJSON_IsNumber(jcv)) v->config_version = (uint8_t)jcv->valueint;
             if (jid && cJSON_IsString(jid) && jid->valuestring) snprintf(v->remote_id, sizeof(v->remote_id), "%s", jid->valuestring);

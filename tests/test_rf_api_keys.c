@@ -37,6 +37,12 @@ int rf_push_custom_icon(int target_slot, const char *type_str, const char *id_st
 int rf_send_frame(rf_frame_t *frame) { (void)frame; return 0; }
 int rf_send_frame_acked(rf_frame_t *frame, int timeout_ms) { (void)frame; (void)timeout_ms; return 0; }
 void rf_send_hub_activity_sync(const char *act_id) { (void)act_id; }
+void rf_send_now_playing(uint8_t state, const char *device_id, const char *title,
+                         const char *artist, const char *app,
+                         uint32_t elapsed_s, uint32_t duration_s, int time_only) {
+    (void)state; (void)device_id; (void)title; (void)artist; (void)app;
+    (void)elapsed_s; (void)duration_s; (void)time_only;
+}
 int rf_send_settings_push_slot_ex(uint8_t slot, int bright, int timeout, int touch, int gyro, int nav_key, int nav_mode,
                                   int confirm_act, int touch_sens, int remote_mode, int btn_backlight, int night_start,
                                   int night_end, int usbeth, int no_screen, int cap_buttons, int power_debug,

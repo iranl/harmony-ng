@@ -58,6 +58,96 @@ int g_log_level = LOG_LVL_DEFAULT;
 
 static volatile int g_running = 1;
 
+static volatile int g_np_rf_dirty = 0;
+
+static void now_playing_rf_event_sink(const hub_event_t *ev, void *user) {
+    (void)user;
+    if (ev && (ev->type == HUB_EV_DEVICE_STATE || ev->type == HUB_EV_ACTIVITY_STATE)) {
+        __atomic_store_n(&g_np_rf_dirty, 1, __ATOMIC_SEQ_CST);
+    }
+}
+
+static long long np_rf_mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
+
+static void now_playing_rf_flush(void) {
+    if (!__atomic_exchange_n(&g_np_rf_dirty, 0, __ATOMIC_SEQ_CST)) return;
+
+    static ds_now_playing_t s_last_np;
+    static long long s_last_np_ms = 0;
+
+    ds_now_playing_t np;
+    memset(&np, 0, sizeof(np));
+
+    const char *act_id = orch_get_current_activity();
+    if (act_id && act_id[0] && strcmp(act_id, "-1") != 0) {
+        cfg_snap_t *snap = NULL;
+        const cJSON *root = config_store_activities_acquire(&snap);
+        const cJSON *acts = root ? cJSON_GetObjectItemCaseSensitive(root, "activities") : NULL;
+        const char *ids[MAX_IR_DEVICES];
+        int n_ids = 0;
+        if (cJSON_IsArray(acts)) {
+            const cJSON *a = NULL;
+            cJSON_ArrayForEach(a, acts) {
+                const cJSON *jid = cJSON_GetObjectItemCaseSensitive(a, "id");
+                if (!cJSON_IsString(jid) || strcmp(jid->valuestring, act_id) != 0) continue;
+                const cJSON *jdevs = cJSON_GetObjectItemCaseSensitive(a, "deviceIds");
+                if (cJSON_IsArray(jdevs)) {
+                    const cJSON *d = NULL;
+                    cJSON_ArrayForEach(d, jdevs) {
+                        if (cJSON_IsString(d) && d->valuestring && d->valuestring[0] && n_ids < MAX_IR_DEVICES) {
+                            ids[n_ids++] = d->valuestring;
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        if (n_ids > 0) device_state_select_now_playing(ids, n_ids, &np);
+        config_store_release(&snap);
+    }
+
+    if (s_last_np.state == 0 && np.state == 0) return;
+
+    long long now_ms = np_rf_mono_ms();
+    int expected_el = s_last_np.elapsed;
+    if (s_last_np.state == 1 && s_last_np_ms > 0 && now_ms > s_last_np_ms) {
+        expected_el += (int)((now_ms - s_last_np_ms) / 1000LL);
+        if (s_last_np.duration > 0 && expected_el > s_last_np.duration) expected_el = s_last_np.duration;
+    }
+
+    int same_meta = (strcmp(s_last_np.device_id, np.device_id) == 0 &&
+                     strcmp(s_last_np.title, np.title) == 0 &&
+                     strcmp(s_last_np.artist, np.artist) == 0 &&
+                     strcmp(s_last_np.app, np.app) == 0 &&
+                     s_last_np.duration == np.duration);
+    int el_diff = np.elapsed - expected_el;
+    if (el_diff < 0) el_diff = -el_diff;
+    if (same_meta && s_last_np.state == np.state && el_diff <= 2) return;
+
+    int time_only = (s_last_np.state != 0 && np.state != 0 && same_meta);
+    cJSON *j = cJSON_CreateObject();
+    if (!j) return;
+    cJSON_AddNumberToObject(j, "state", np.state);
+    cJSON_AddStringToObject(j, "device_id", np.device_id);
+    cJSON_AddStringToObject(j, "title", np.title);
+    cJSON_AddStringToObject(j, "artist", np.artist);
+    cJSON_AddStringToObject(j, "app", np.app);
+    cJSON_AddNumberToObject(j, "elapsed", np.elapsed);
+    cJSON_AddNumberToObject(j, "duration", np.duration);
+    cJSON_AddBoolToObject(j, "time_only", time_only);
+    char *body = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (!body) return;
+    hub_rf_request("POST", "/api/rf/now-playing", body);
+    free(body);
+    s_last_np = np;
+    s_last_np_ms = now_ms;
+}
+
 static void handle_sig(int sig) {
     (void)sig;
     g_running = 0;
@@ -346,6 +436,9 @@ int main(int argc, char **argv) {
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
     }
+    if (hub_events_subscribe(now_playing_rf_event_sink, NULL) != 0) {
+        fprintf(stderr, "[-] Could not subscribe Now Playing RF relay to the event bus\n");
+    }
     /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
      * which feeds it the Bluetooth links */
     if (device_state_init() != 0) {
@@ -483,6 +576,8 @@ int main(int argc, char **argv) {
         hub_ws_auth_check();
         /* Deliver queued events to the sinks (WebSocket, later MQTT) on this thread */
         hub_events_dispatch();
+        /* Relay active media metadata changes emitted in this pass to RF remotes */
+        now_playing_rf_flush();
         /* Snapshot for clients that upgraded since the last iteration */
         hub_ws_tick();
         /* Keepalive pings and dead-client reaping */

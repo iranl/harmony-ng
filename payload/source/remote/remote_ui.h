@@ -391,6 +391,16 @@ bool ui_sleep_timer_running(void);
 /* The renderer: the screen in a given state, without the Hub */
 void ui_sleep_preview(bool active, int minutes_left, int sel);
 
+/* Now Playing UI helpers (remote_ui_devices.c / remote_ui_activity.c) */
+void np_format_time(char *out, size_t sz, uint32_t s);
+uint32_t np_live_elapsed(void);
+void np_build_subtitle(char *out, size_t sz, bool include_app);
+bool np_active(void);
+int now_playing_bar_h(void);
+void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
+                      uint16_t accent, uint16_t track);
+void render_now_playing_bar(void);
+
 #ifdef __cplusplus
 }
 #endif

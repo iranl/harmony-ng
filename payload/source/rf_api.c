@@ -652,6 +652,37 @@ void *api_server_worker(void *arg) {
                 cJSON *o = rf_api_key_list(buf, route_is(buf, "POST /api/rf/favorite-list"));
                 rf_api_write_json(cli, o);
                 cJSON_Delete(o);
+            } else if (route_is(buf, "POST /api/rf/now-playing")) {
+                const char *hdr_end = strstr(buf, "\r\n\r\n");
+                cJSON *j = (hdr_end && hdr_end[4]) ? cJSON_Parse(hdr_end + 4) : NULL;
+                if (!j || !cJSON_IsObject(j)) {
+                    cJSON_Delete(j);
+                    const char *res = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"error\":\"invalid json\"}";
+                    write(cli, res, strlen(res));
+                } else {
+                    cJSON *jst = cJSON_GetObjectItem(j, "state");
+                    cJSON *jdev = cJSON_GetObjectItem(j, "device_id");
+                    cJSON *jtitle = cJSON_GetObjectItem(j, "title");
+                    cJSON *jartist = cJSON_GetObjectItem(j, "artist");
+                    cJSON *japp = cJSON_GetObjectItem(j, "app");
+                    cJSON *jel = cJSON_GetObjectItem(j, "elapsed");
+                    cJSON *jdur = cJSON_GetObjectItem(j, "duration");
+                    cJSON *jto = cJSON_GetObjectItem(j, "time_only");
+                    int st = cJSON_IsNumber(jst) ? jst->valueint : 0;
+                    if (st < 0 || st > RF_NP_PAUSED) st = RF_NP_STOPPED;
+                    uint32_t el = (cJSON_IsNumber(jel) && jel->valuedouble >= 0) ? (uint32_t)jel->valuedouble : 0;
+                    uint32_t dur = (cJSON_IsNumber(jdur) && jdur->valuedouble >= 0) ? (uint32_t)jdur->valuedouble : 0;
+                    int to = cJSON_IsBool(jto) ? cJSON_IsTrue(jto) : (cJSON_IsNumber(jto) && jto->valueint != 0);
+                    rf_send_now_playing((uint8_t)st,
+                                        cJSON_IsString(jdev) ? jdev->valuestring : "",
+                                        cJSON_IsString(jtitle) ? jtitle->valuestring : "",
+                                        cJSON_IsString(jartist) ? jartist->valuestring : "",
+                                        cJSON_IsString(japp) ? japp->valuestring : "",
+                                        el, dur, to);
+                    cJSON_Delete(j);
+                    const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}";
+                    write(cli, res, strlen(res));
+                }
             } else if (layer_route) {
                 /* The key layers (rf_keymap.h): POST ?slot=N&on=0|1[&name=] turns one off, or on in
                  * the running activity (the activity's own, or the named one), without sending
