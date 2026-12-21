@@ -625,4 +625,138 @@ describe('CommandEditor', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  describe('HTTP and TCP commands', () => {
+    const httpCmd: DeviceCommand = {
+      id: 'h_1',
+      name: 'PowerOn',
+      transport: 'http',
+      httpMethod: 'POST',
+      httpPath: '/api/power',
+      httpBody: '{"on":true}',
+      httpContentType: 'application/json',
+      httpHeaders: [{ name: 'X-Token', value: 'abc' }],
+    };
+    const tcpCmd: DeviceCommand = {
+      id: 't_1',
+      name: 'Mute',
+      transport: 'tcp',
+      tcpPayload: 'MUON\\r',
+      tcpFormat: 'text',
+    };
+    const httpDev: Device = { id: '20', name: 'HTTP Box', type: 'HTTP', commands: [httpCmd] };
+    const tcpDev: Device = { id: '21', name: 'TCP AVR', type: 'TCP', commands: [tcpCmd] };
+    const comboDev: Device = {
+      id: '22',
+      name: 'Combo AVR',
+      type: 'Combined',
+      transports: ['ir', 'http', 'tcp'],
+      commands: [httpCmd, tcpCmd],
+    };
+
+    it('edits, validates, and saves an HTTP command including clearing headers', async () => {
+      const { post, onclose } = renderEditor(httpCmd, httpDev);
+      const sheet = within(dialog('PowerOn'));
+
+      expect(sheet.getByLabelText('Method')).toHaveValue('POST');
+      expect(sheet.getByLabelText('Path')).toHaveValue('/api/power');
+      expect(sheet.getByLabelText('Body')).toHaveValue('{"on":true}');
+      expect(sheet.getByLabelText('Content type')).toHaveValue('application/json');
+      expect(sheet.getByLabelText('Headers of this command')).toHaveValue('X-Token: abc');
+
+      await userEvent.clear(sheet.getByLabelText('Path'));
+      await userEvent.type(sheet.getByLabelText('Path'), '/bad path');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+      expect(sheet.getByLabelText('Path')).toHaveAttribute('aria-invalid', 'true');
+      expect(post).not.toHaveBeenCalled();
+
+      await userEvent.clear(sheet.getByLabelText('Path'));
+      await userEvent.type(sheet.getByLabelText('Path'), 'api/standby');
+      await userEvent.selectOptions(sheet.getByLabelText('Method'), 'PUT');
+      await userEvent.clear(sheet.getByLabelText('Body'));
+      await userEvent.clear(sheet.getByLabelText('Content type'));
+      await userEvent.clear(sheet.getByLabelText('Headers of this command'));
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+      expect(post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '20',
+        name: 'PowerOn',
+        httpMethod: 'PUT',
+        httpPath: '/api/standby',
+        httpBody: '',
+        httpContentType: '',
+        httpHeaders: [],
+        commandClass: 'auto',
+        oldName: 'PowerOn',
+        commandId: 'h_1',
+        transport: 'http',
+      });
+      expect(onclose).toHaveBeenCalled();
+    });
+
+    it('rejects a bad HTTP header line before saving', async () => {
+      const { post } = renderEditor(httpCmd, httpDev);
+      const sheet = within(dialog('PowerOn'));
+      const headers = sheet.getByLabelText('Headers of this command');
+
+      await userEvent.clear(headers);
+      await userEvent.type(headers, 'not-a-header');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+      expect(headers).toHaveAttribute('aria-invalid', 'true');
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it('edits, validates hex, and saves a TCP command', async () => {
+      const { post, onclose } = renderEditor(tcpCmd, tcpDev);
+      const sheet = within(dialog('Mute'));
+
+      expect(sheet.getByLabelText('Data to send')).toHaveValue('MUON\\r');
+      expect(sheet.getByLabelText('Format')).toHaveValue('text');
+
+      await userEvent.selectOptions(sheet.getByLabelText('Format'), 'hex');
+      await userEvent.clear(sheet.getByLabelText('Data to send'));
+      await userEvent.type(sheet.getByLabelText('Data to send'), 'ZZ');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+      expect(sheet.getByLabelText('Data to send')).toHaveAttribute('aria-invalid', 'true');
+      expect(post).not.toHaveBeenCalled();
+
+      await userEvent.clear(sheet.getByLabelText('Data to send'));
+      await userEvent.type(sheet.getByLabelText('Data to send'), '0A FF');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+      expect(post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '21',
+        name: 'Mute',
+        tcpPayload: '0A FF',
+        tcpFormat: 'hex',
+        commandClass: 'auto',
+        oldName: 'Mute',
+        commandId: 't_1',
+        transport: 'tcp',
+      });
+      expect(onclose).toHaveBeenCalled();
+    });
+
+    it('edits HTTP and TCP commands apart on a Combined device', async () => {
+      const first = renderEditor(httpCmd, comboDev);
+      const httpSheet = within(dialog('PowerOn'));
+      expect(httpSheet.getByLabelText('Method')).toHaveValue('POST');
+      await userEvent.click(httpSheet.getByRole('button', { name: 'Save' }));
+      expect(first.post).toHaveBeenCalledWith(
+        '/api/command-save',
+        expect.objectContaining({ commandId: 'h_1', transport: 'http', httpPath: '/api/power' }),
+      );
+      first.view.unmount();
+
+      const second = renderEditor(tcpCmd, comboDev);
+      const tcpSheet = within(dialog('Mute'));
+      expect(tcpSheet.getByLabelText('Data to send')).toHaveValue('MUON\\r');
+      await userEvent.click(tcpSheet.getByRole('button', { name: 'Save' }));
+      expect(second.post).toHaveBeenCalledWith(
+        '/api/command-save',
+        expect.objectContaining({ commandId: 't_1', transport: 'tcp', tcpPayload: 'MUON\\r' }),
+      );
+    });
+  });
 });

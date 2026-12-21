@@ -10,6 +10,7 @@ import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
 import { codePlugin, sentOverBluetooth } from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
+import type { NetTransport } from '../../lib/services/net-devices';
 import { isRecord } from '../../lib/util/guards';
 import { flagOn } from './plugin-config';
 import type {
@@ -231,6 +232,21 @@ export function commandTransport(device: Device, command: DeviceCommand): Device
   return sendsByCode(device) && sentOverBluetooth(command)
     ? 'bluetooth'
     : deviceTransports(device)[0];
+}
+
+/**
+ * Which network protocol (`http` or `tcp`) a command uses, or `null` when it is not a network
+ * command. On a Combined device, follows `command.transport`, else the device's first listed
+ * transport (docs/API.md 3.10).
+ */
+export function commandNetTransport(device: Device, command: DeviceCommand): NetTransport | null {
+  if (commandTransport(device, command) !== 'network') return null;
+  if (device.type === 'Combined') {
+    if (command.transport === 'http' || command.transport === 'tcp') return command.transport;
+    const first = (device.transports ?? []).find((name) => combinedTransport(name));
+    return first === 'tcp' ? 'tcp' : 'http';
+  }
+  return device.type === 'TCP' ? 'tcp' : 'http';
 }
 
 /**
