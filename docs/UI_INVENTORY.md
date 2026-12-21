@@ -414,6 +414,7 @@ Legacy: `#view-mqtt`, `app/app_settings_system.js`. `frontend/`: `views/setup/mq
 | 12.03 | `scripts.yaml` example for `harmony_send_command` | `index.html` | ✅ | ? 7.6 Integrations | ☑ #515 |
 | 12.04 | Action builder: device, commands queue (move, remove, clear), delay, hold, repeats, indent, device id; YAML preview, copy, test on the Hub | `#haActionBuilderCard` | ✅ | ? 7.6 Integrations | ☑ #515 |
 | 12.05 | Live status from `mqtt_status` events | `onLiveState` | ✅ | 9 | ☑ #515 |
+| 12.06 | Home Assistant bridge card: state, instance name and ID (copy), connected since or left at, devices and those no longer exported, live from `ha_bridge`, and Forget instance (admin only, asks first, reports removed and kept) | — (new app only; legacy work dropped on #633) | ❌ | 7.6 Integrations | ☑ #877 |
 
 ## 13. Network
 
@@ -492,7 +493,6 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.24 | Revert to stock: two steps, type `RESET`, progress; hidden on a Hub running Linux 5 or later, an error answer shown (#396) | `#factoryResetModal`, `setupFactoryResetModal` | ❌ | ? 7.6 System | ☑ #507 |
 | 16.25 | NTP server | `#hubNtpServerInput` | ❌ | ? 7.6 Hub | ☑ #507 |
 | 16.26 | Kernel driver packages of USB Wi-Fi (Network) and USB storage (System): state, install, remove, update the Hub when they come with a newer system (#444) | `app/app_settings_system.js` `kpkgButton` | ❌ | 7.6 Network, 7.6 System | ☑ #444 |
-| 16.27 | Home Assistant bridge card: state, instance name and ID (copy), connected since or left at, devices and those no longer exported, live from `ha_bridge`, and Forget instance (admin only, asks first, reports removed and kept) | — (new app only; legacy work dropped on #633) | ❌ | 7.6 Integrations | ☑ #877 |
 
 ## 17. Hub management
 

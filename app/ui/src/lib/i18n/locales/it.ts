@@ -2716,12 +2716,12 @@ const it: Catalog = {
     state: 'Bridge',
     connected: 'Connesso',
     disconnected: 'Non connesso',
-    connected_since: 'Connesso da {time}',
-    left_at: 'Disconnesso alle {time}',
+    connected_since: 'Connesso dal {time}',
+    left_at: 'Disconnesso il {time}',
     instance: 'Istanza',
     none_linked: 'Nessuna collegata',
     link_hint:
-      'Nessuna istanza di Home Assistant è collegata. Per collegarne una, attiva l’accesso, crea un token di amministratore in Utenti e accesso e aggiungi l’integrazione Harmony-NG in Home Assistant.',
+      'Nessuna istanza di Home Assistant è collegata. Per collegarne una, attiva l’accesso, crea un token di accesso con il ruolo Amministratore in Utenti e accesso e aggiungi l’integrazione Harmony-NG in Home Assistant.',
     copy_id: 'Copia ID istanza',
     devices: 'Dispositivi',
     devices_count: {

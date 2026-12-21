@@ -111,7 +111,7 @@ describe('HaBridgeSection', () => {
     );
     expect(screen.getByText('None linked')).toBeVisible();
     expect(screen.getByText(/No Home Assistant instance is linked/)).toBeVisible();
-    expect(screen.getByText(/Admin token/)).toBeVisible();
+    expect(screen.getByText(/access token with the Administrator role/)).toBeVisible();
     expect(screen.getByText(/Harmony-NG integration/)).toBeVisible();
     expect(screen.getByText('0 devices')).toBeVisible();
     expect(screen.queryByText(/no longer exported/)).not.toBeInTheDocument();
@@ -306,5 +306,6 @@ describe('HaBridgeSection', () => {
       expect(appSnackbar().current?.message).toBe('Not forgotten: catalog being applied'),
     );
     expect(screen.getByText('Home')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Forget instance' })).toBeEnabled();
   });
 });

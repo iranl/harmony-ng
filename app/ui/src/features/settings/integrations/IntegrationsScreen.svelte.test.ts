@@ -305,4 +305,13 @@ describe('IntegrationsScreen', () => {
     expect(screen.queryByText('Home Assistant bridge')).not.toBeInTheDocument();
     expect(http.get).not.toHaveBeenCalledWith('/api/ha-bridge');
   });
+
+  it('waits for the snapshot before it shows the bridge card or reads GET /api/ha-bridge', async () => {
+    const { http } = fakeHub();
+    renderScreen(http, mqttStatusFixture, createRouter(), null, null);
+
+    expect(await screen.findByText('Home Assistant')).toBeVisible();
+    expect(screen.queryByText('Home Assistant bridge')).not.toBeInTheDocument();
+    expect(http.get).not.toHaveBeenCalledWith('/api/ha-bridge');
+  });
 });

@@ -2680,7 +2680,7 @@ const en = {
     instance: 'Instance',
     none_linked: 'None linked',
     link_hint:
-      'No Home Assistant instance is linked. To link one, turn sign-in on, make an Admin token under Users and access, and add the Harmony-NG integration in Home Assistant.',
+      'No Home Assistant instance is linked. To link one, turn sign-in on, make an access token with the Administrator role under Users and access, and add the Harmony-NG integration in Home Assistant.',
     copy_id: 'Copy instance ID',
     devices: 'Devices',
     devices_count: {

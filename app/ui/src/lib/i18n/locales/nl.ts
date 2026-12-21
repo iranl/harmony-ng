@@ -2738,11 +2738,11 @@ const nl: Catalog = {
     connected: 'Verbonden',
     disconnected: 'Niet verbonden',
     connected_since: 'Verbonden sinds {time}',
-    left_at: 'Vertrokken om {time}',
+    left_at: 'Vertrokken op {time}',
     instance: 'Instantie',
     none_linked: 'Geen gekoppeld',
     link_hint:
-      'Er is geen Home Assistant-instantie gekoppeld. Schakel aanmelden in, maak een beheerderstoken aan onder Gebruikers en toegang en voeg de Harmony-NG-integratie toe in Home Assistant.',
+      'Er is geen Home Assistant-instantie gekoppeld. Schakel aanmelden in, maak een toegangstoken met de rol Beheerder aan onder Gebruikers en toegang en voeg de Harmony-NG-integratie toe in Home Assistant.',
     copy_id: 'Instantie-ID kopiëren',
     devices: 'Apparaten',
     devices_count: {

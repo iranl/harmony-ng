@@ -2741,11 +2741,11 @@ const fr: Catalog = {
     connected: 'Connecté',
     disconnected: 'Non connecté',
     connected_since: 'Connecté depuis {time}',
-    left_at: 'Parti à {time}',
+    left_at: 'Parti le {time}',
     instance: 'Instance',
     none_linked: 'Aucune liée',
     link_hint:
-      'Aucune instance Home Assistant n’est liée. Pour en lier une, activez la connexion, créez un jeton d’administrateur dans Utilisateurs et accès et ajoutez l’intégration Harmony-NG dans Home Assistant.',
+      'Aucune instance Home Assistant n’est liée. Pour en lier une, activez la connexion, créez un jeton d’accès avec le rôle Administrateur dans Utilisateurs et accès et ajoutez l’intégration Harmony-NG dans Home Assistant.',
     copy_id: 'Copier l’ID d’instance',
     devices: 'Appareils',
     devices_count: {

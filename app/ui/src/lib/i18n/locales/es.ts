@@ -2720,7 +2720,7 @@ const es: Catalog = {
     instance: 'Instancia',
     none_linked: 'Ninguna vinculada',
     link_hint:
-      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant.',
+      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de acceso con el rol Administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant.',
     copy_id: 'Copiar ID de instancia',
     devices: 'Dispositivos',
     devices_count: {

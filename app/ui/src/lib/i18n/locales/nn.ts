@@ -2712,7 +2712,7 @@ const nn: Catalog = {
     instance: 'Instans',
     none_linked: 'Ingen kopla til',
     link_hint:
-      'Ingen Home Assistant-instans er kopla til. Slå på innlogging, lag eit administrator-token under Brukarar og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant.',
+      'Ingen Home Assistant-instans er kopla til. Slå på innlogging, lag eit tilgangstoken med rolla Administrator under Brukarar og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant.',
     copy_id: 'Kopier instans-ID',
     devices: 'Einingar',
     devices_count: {

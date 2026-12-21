@@ -2765,7 +2765,7 @@ const de: Catalog = {
     instance: 'Instanz',
     none_linked: 'Keine verknüpft',
     link_hint:
-      'Keine Home-Assistant-Instanz ist verknüpft. Schalte die Anmeldung ein, erstelle unter Benutzer und Zugriff ein Administrator-Token und füge die Integration Harmony-NG in Home Assistant hinzu.',
+      'Keine Home-Assistant-Instanz ist verknüpft. Schalte die Anmeldung ein, erstelle unter Benutzer und Zugriff ein Zugriffstoken mit der Rolle Administrator und füge die Integration Harmony-NG in Home Assistant hinzu.',
     copy_id: 'Instanz-ID kopieren',
     devices: 'Geräte',
     devices_count: {
