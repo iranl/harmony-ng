@@ -241,6 +241,8 @@ static void rf_write_logged(const uint8_t *pkt, size_t len, const char *what) {
 
 /* Clears still to check: set by cc2544_clear_bonding(), counted down by rf_note_pipe20_reply() */
 static int s_clear_checks;
+/* The Hub the clear takes out (0: not known); only that address in a reply means it did not take */
+static uint8_t s_clear_hub[4];
 
 /* The CC2544 has no unpair command (its 80 B2 takes only 01, start pairing). The pipes are NV
  * records written in test mode (80 D0 01): 82 B5 20 / 82 B5 30 with zeros, then 80 D0 00 reloads
@@ -270,8 +272,15 @@ static void cc2544_clear_once(void) {
 void cc2544_clear_bonding(void) {
     if (g_rf_fd < 0) return;
     printf("[*] Entering test mode and clearing CC2544 stored device pipes...\n");
+    memcpy(s_clear_hub, g_paired_hub_addr, sizeof(s_clear_hub));
     __atomic_store_n(&s_clear_checks, 3, __ATOMIC_SEQ_CST);
     cc2544_clear_once();
+}
+
+static void *clear_again_worker(void *arg) {
+    (void)arg;
+    cc2544_clear_once();
+    return NULL;
 }
 
 void rf_note_pipe20_reply(const uint8_t addr[4]) {
@@ -282,13 +291,28 @@ void rf_note_pipe20_reply(const uint8_t addr[4]) {
         printf("[+] CC2544 stored pipes cleared (read back)\n");
         return;
     }
+    /* a pairing since, or another Hub: a new pairing, nothing to clear */
+    if (g_pairing_state == 1 || g_pairing_state == 2 || memcmp(addr, s_clear_hub, 4) != 0) {
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+        return;
+    }
     left = __atomic_sub_fetch(&s_clear_checks, 1, __ATOMIC_SEQ_CST);
     if (left <= 0 || g_rf_fd < 0) {
         printf("[-] CC2544 still holds Hub %02X%02X%02X%02X after 3 clears\n", addr[0], addr[1], addr[2], addr[3]);
         return;
     }
     printf("[*] CC2544 still holds Hub %02X%02X%02X%02X after a clear: clearing again\n", addr[0], addr[1], addr[2], addr[3]);
-    cc2544_clear_once();
+    /* not on the receive thread, which calls this: the clear takes 200 ms */
+    pthread_t th;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 64 * 1024);
+    if (pthread_create(&th, &attr, clear_again_worker, NULL) != 0) {
+        printf("[-] CC2544 clear not repeated: no thread\n");
+        __atomic_store_n(&s_clear_checks, 0, __ATOMIC_SEQ_CST);
+    }
+    pthread_attr_destroy(&attr);
 }
 
 void rf_perform_unpair_cleanup(bool notify_hub) {
