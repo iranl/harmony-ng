@@ -514,6 +514,7 @@ const nn: Catalog = {
     title: 'På dette nettverket',
     start: 'Søk i nettverket',
     again: 'Søk igjen',
+    searching: 'Søkjer i nettverket…',
     progress_label: 'Søkjeframdrift',
     progress: {
       one: '{checked} av {total} adresser sjekka · {count} hub funnen',

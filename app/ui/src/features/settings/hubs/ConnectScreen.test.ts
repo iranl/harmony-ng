@@ -37,6 +37,16 @@ describe('ConnectScreen', () => {
     expect(select).toHaveBeenCalledWith(hubs.hubs[0].id);
   });
 
+  it('searches by itself in a wrapped app that finds the Hubs', async () => {
+    vi.stubGlobal('__HARMONY_NG_SHELL__', { allowHub: async () => {}, findHubs: async () => [] });
+    const { start } = renderScreen([]);
+
+    expect(start).toHaveBeenCalledOnce();
+    expect(
+      await screen.findByText('No Hub found. Check that it is on, or enter its address.'),
+    ).toBeVisible();
+  });
+
   it('only takes an address in a wrapped app that reaches the chosen Hubs alone', () => {
     vi.stubGlobal('__HARMONY_NG_SHELL__', { allowHub: async () => {} });
     const { start } = renderScreen([]);

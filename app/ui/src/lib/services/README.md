@@ -144,8 +144,10 @@ store. Feature-specific logic stays in `src/features/`.
 - `platform.ts` — `servedByHub()`: false in the wrapped apps, which have no Hub until one is added.
   `nativeShell()`: what a wrapped app provides as `window.__HARMONY_NG_SHELL__`, set before this app
   starts. Its `allowHub(url)` is called with the address typed in the Hub form before the first
-  request there, for an app that reaches only the Hubs the user chose. The network scan is then
-  left out. Null in a browser, where nothing changes.
+  request there, for an app that reaches only the Hubs the user chose. The subnet scan is then
+  left out: `HubScan` lists the Hubs of its `findHubs(signal)` instead, if it has one, and
+  `canSearchHubs()` says whether there is a search at all. Null in a browser, where nothing
+  changes.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 

@@ -510,6 +510,7 @@ const es: Catalog = {
     title: 'En esta red',
     start: 'Buscar en la red',
     again: 'Buscar de nuevo',
+    searching: 'Buscando en la red…',
     progress_label: 'Progreso de la búsqueda',
     progress: {
       one: '{checked} de {total} direcciones comprobadas · {count} Hub encontrado',

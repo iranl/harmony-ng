@@ -511,6 +511,7 @@ const nl: Catalog = {
     title: 'Op dit netwerk',
     start: 'Het netwerk doorzoeken',
     again: 'Opnieuw zoeken',
+    searching: 'Netwerk wordt doorzocht…',
     progress_label: 'Voortgang van het zoeken',
     progress: {
       one: '{checked} van {total} adressen gecontroleerd · {count} Hub gevonden',

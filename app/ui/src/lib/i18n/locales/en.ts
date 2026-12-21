@@ -517,6 +517,7 @@ const en = {
     title: 'On this network',
     start: 'Search the network',
     again: 'Search again',
+    searching: 'Searching the network…',
     progress_label: 'Search progress',
     progress: {
       one: '{checked} of {total} addresses checked · {count} Hub found',
