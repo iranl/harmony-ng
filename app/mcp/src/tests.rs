@@ -4,8 +4,10 @@ use crate::{
     error::{Code, Reply, ToolError},
     identity::{self, Finder, Identity, Seen},
     policy::Config,
+    prompts, resources,
     server::{Harmony, Shared},
 };
+use rmcp::model::GetPromptRequestParams;
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
@@ -1418,4 +1420,549 @@ fn gap_closure_reads_controls_admin_and_redaction() {
         },
     )
     .unwrap();
+}
+
+#[test]
+fn resources_and_prompts_metadata_and_parsing() {
+    let cfg = config(false);
+    let list = resources::list_resources(&cfg);
+    // 1 harmony://hubs + 8 per hub * 2 hubs = 17
+    assert_eq!(list.resources.len(), 17);
+    assert_eq!(
+        resources::list_resource_templates()
+            .resource_templates
+            .len(),
+        10
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/backup-summary").unwrap(),
+        resources::Target::BackupSummary {
+            alias: "lab".into(),
+        }
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/events").unwrap(),
+        resources::Target::Events {
+            alias: "lab".into(),
+        }
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hubs").unwrap(),
+        resources::Target::Hubs
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/devices/8/commands").unwrap(),
+        resources::Target::DeviceCommands {
+            alias: "lab".into(),
+            device_id: "8".into(),
+        }
+    );
+    assert_eq!(
+        resources::parse_uri("harmony://hub/lab/remotes/2/mapping").unwrap(),
+        resources::Target::RemoteMapping {
+            alias: "lab".into(),
+            slot: 2,
+        }
+    );
+    assert!(resources::parse_uri("harmony://hub/lab/remotes/9/mapping").is_err());
+
+    let p = prompts::list_prompts();
+    assert_eq!(p.prompts.len(), 6);
+    let req = GetPromptRequestParams::new("diagnose-hub")
+        .with_arguments(serde_json::from_value(json!({"hub":"lab"})).unwrap());
+    assert!(prompts::get_prompt(&req).is_ok());
+    let missing = GetPromptRequestParams::new("diagnose-hub");
+    assert!(prompts::get_prompt(&missing).is_err());
+}
+
+#[test]
+fn websocket_event_capture_sanitizes_frames() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: dummy\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes());
+        let ev1 =
+            json!({"type":"activity_state","activity":"12","token":"SECRET","bdaddr":"SECRET"})
+                .to_string();
+        let ev2 = json!({"type":"button","button":"VolumeUp","raw":"0000 SECRET"}).to_string();
+        for ev in [ev1, ev2] {
+            let b = ev.as_bytes();
+            let mut frame = vec![0x81u8, b.len() as u8];
+            frame.extend_from_slice(b);
+            let _ = stream.write_all(&frame);
+        }
+        let _ = stream.write_all(&[0x88, 0x00]);
+        let _ = stream.flush();
+    });
+    let raw = crate::events::read_ws_events(addr, None, Duration::from_secs(2), 10).unwrap();
+    assert_eq!(raw.len(), 2);
+    let clean: Vec<Value> = raw.iter().map(crate::events::sanitize_event).collect();
+    let store = crate::events::EventStore::new();
+    for ev in clean {
+        store.push("lab", ev);
+    }
+    let all = store.recent("lab", &[], 10);
+    assert_eq!(all.len(), 2);
+    assert!(!json!(all).to_string().contains("SECRET"));
+    let buttons = store.recent("lab", &["button".into()], 10);
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(buttons[0]["button"], "VolumeUp");
+}
+
+#[test]
+fn websocket_pre_frame_idle_timeout_retries_while_mid_frame_timeout_terminates() {
+    // 1. Pre-frame idle timeout (> 250ms poll step before byte 0) retries and captures later frame.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let resp =
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes());
+        let _ = stream.flush();
+        std::thread::sleep(Duration::from_millis(360));
+        let ev = json!({"type":"delayed_ok","button":"Mute"}).to_string();
+        let b = ev.as_bytes();
+        let mut frame = vec![0x81u8, b.len() as u8];
+        frame.extend_from_slice(b);
+        let _ = stream.write_all(&frame);
+        let _ = stream.write_all(&[0x88, 0x00]);
+        let _ = stream.flush();
+    });
+    let raw = crate::events::read_ws_events(addr, None, Duration::from_millis(1500), 10).unwrap();
+    assert_eq!(raw.len(), 1);
+    assert_eq!(raw[0]["type"], "delayed_ok");
+
+    // 2. Mid-frame timeout (after header/partial payload) breaks cleanly without desynchronizing.
+    let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener2.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let resp =
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes());
+
+        // Frame 1: valid complete frame
+        let ev1 = json!({"type":"first_ok"}).to_string();
+        let b1 = ev1.as_bytes();
+        let mut f1 = vec![0x81u8, b1.len() as u8];
+        f1.extend_from_slice(b1);
+        let _ = stream.write_all(&f1);
+
+        // Frame 2: claims 48 bytes, sends only 4 payload bytes, then stalls past 250ms poll step
+        let _ = stream.write_all(&[0x81, 48, b'{', b'"', b't', b'"']);
+        let _ = stream.flush();
+        std::thread::sleep(Duration::from_millis(400));
+
+        // Bytes shaped like a complete frame that would be parsed if framing desynchronized
+        let spoof = json!({"type":"desynced"}).to_string();
+        let bs = spoof.as_bytes();
+        let mut fs = vec![0x81u8, bs.len() as u8];
+        fs.extend_from_slice(bs);
+        let _ = stream.write_all(&fs);
+        let _ = stream.flush();
+    });
+    let raw2 = crate::events::read_ws_events(addr2, None, Duration::from_millis(1500), 10).unwrap();
+    assert_eq!(raw2.len(), 1);
+    assert_eq!(raw2[0]["type"], "first_ok");
+}
+
+#[test]
+fn websocket_fragmented_text_frames_with_interleaved_ping_and_invalid_fragmentation() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (pong_tx, pong_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let resp =
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n";
+        let _ = stream.write_all(resp.as_bytes());
+
+        // Split multi-byte UTF-8 ("Room — TV", '—' = E2 80 94) across fragment boundary
+        let full = json!({
+            "type": "activity_state",
+            "label": "Room — TV",
+            "pronto": "0000 SECRET",
+            "host": "192.168.1.99"
+        })
+        .to_string();
+        let bytes = full.as_bytes();
+        let dash_pos = bytes
+            .windows(3)
+            .position(|w| w == [0xE2, 0x80, 0x94])
+            .unwrap();
+        let split1 = dash_pos + 1; // right after 0xE2
+        let split2 = dash_pos + 6;
+
+        // Fragment 1: FIN=0, opcode=0x1 (Text)
+        let mut f1 = vec![0x01u8, split1 as u8];
+        f1.extend_from_slice(&bytes[..split1]);
+        let _ = stream.write_all(&f1);
+
+        // Interleaved Ping control frame: FIN=1, opcode=0x9
+        let _ = stream.write_all(&[0x89, 6, b'p', b'i', b'n', b'g', b'4', b'2']);
+        let _ = stream.flush();
+
+        // Fragment 2: FIN=0, opcode=0x0 (Continuation)
+        let chunk2 = &bytes[split1..split2];
+        let mut f2 = vec![0x00u8, chunk2.len() as u8];
+        f2.extend_from_slice(chunk2);
+        let _ = stream.write_all(&f2);
+
+        // Fragment 3: FIN=1, opcode=0x0 (Continuation)
+        let chunk3 = &bytes[split2..];
+        let mut f3 = vec![0x80u8, chunk3.len() as u8];
+        f3.extend_from_slice(chunk3);
+        let _ = stream.write_all(&f3);
+        let _ = stream.write_all(&[0x88, 0x00]);
+        let _ = stream.flush();
+
+        if let Ok(crate::events::FrameRead::Frame(rf)) = crate::events::read_raw_frame(&mut reader)
+        {
+            let _ = pong_tx.send((rf.opcode, rf.payload));
+        }
+    });
+
+    let raw = crate::events::read_ws_events(addr, None, Duration::from_secs(2), 10).unwrap();
+    assert_eq!(raw.len(), 1);
+    let clean = crate::events::sanitize_event(&raw[0]);
+    assert_eq!(clean["type"], "activity_state");
+    assert_eq!(clean["label"], "Room — TV");
+    assert!(clean.get("pronto").is_none());
+    assert!(clean.get("host").is_none());
+
+    let (opcode, pong_payload) = pong_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(opcode, 0xA);
+    assert_eq!(pong_payload, b"ping42");
+
+    // Invalid fragmentation: orphan continuation frame (0x80) terminates immediately.
+    let listener_bad = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr_bad = listener_bad.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener_bad.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let _ = stream.write_all(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+        );
+        let orphan = br#"{"type":"orphan"}"#;
+        let mut bad = vec![0x80u8, orphan.len() as u8];
+        bad.extend_from_slice(orphan);
+        let _ = stream.write_all(&bad);
+        let trailing = br#"{"type":"after"}"#;
+        let mut f = vec![0x81u8, trailing.len() as u8];
+        f.extend_from_slice(trailing);
+        let _ = stream.write_all(&f);
+        let _ = stream.flush();
+    });
+    let raw_bad =
+        crate::events::read_ws_events(addr_bad, None, Duration::from_secs(1), 10).unwrap();
+    assert!(raw_bad.is_empty());
+}
+
+#[test]
+fn websocket_upgrade_caps_header_count_and_total_bytes() {
+    // 1. More than 64 headers -> InvalidResponse
+    let l1 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let a1 = l1.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = l1.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let mut resp = String::from("HTTP/1.1 101 Switching Protocols\r\n");
+        for i in 0..65 {
+            resp.push_str(&format!("X-H-{i}: 1\r\n"));
+        }
+        resp.push_str("\r\n");
+        let _ = stream.write_all(resp.as_bytes());
+        let _ = stream.flush();
+    });
+    assert_eq!(
+        crate::events::read_ws_events(a1, None, Duration::from_millis(500), 5)
+            .unwrap_err()
+            .code,
+        Code::InvalidResponse
+    );
+
+    // 2. Single giant header line (> 16 KB without newline) -> InvalidResponse
+    let l2 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let a2 = l2.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = l2.accept() else {
+            return;
+        };
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let _ = stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nX-Giant: ");
+        let _ = stream.write_all(&vec![b'A'; 20 * 1024]);
+        let _ = stream.flush();
+        std::thread::sleep(Duration::from_millis(200));
+    });
+    assert_eq!(
+        crate::events::read_ws_events(a2, None, Duration::from_millis(500), 5)
+            .unwrap_err()
+            .code,
+        Code::InvalidResponse
+    );
+}
+
+#[test]
+fn sanitize_event_unifies_sensitive_denylist_top_level_and_nested() {
+    let sensitive_keys = [
+        "token",
+        "password",
+        "httpPassword",
+        "httpToken",
+        "bdaddr",
+        "mac",
+        "address",
+        "rf_address",
+        "raw",
+        "keyCode",
+        "pronto",
+        "code",
+        "hex",
+        "secret",
+        "psk",
+        "broker",
+        "host",
+        "hosts",
+    ];
+    let mut top = serde_json::Map::new();
+    top.insert("type".into(), json!("activity_state"));
+    top.insert("activity".into(), json!("12"));
+    let mut nested = serde_json::Map::new();
+    nested.insert("deviceId".into(), json!("8"));
+    nested.insert("type".into(), json!("Command"));
+    let mut arr_item = serde_json::Map::new();
+    arr_item.insert("label".into(), json!("Watch TV"));
+    for k in sensitive_keys {
+        top.insert(k.into(), json!("SECRET_TOP"));
+        nested.insert(k.into(), json!("SECRET_NESTED"));
+        arr_item.insert(k.into(), json!("SECRET_ARRAY"));
+    }
+    top.insert("detail".into(), Value::Object(nested));
+    top.insert("items".into(), json!([Value::Object(arr_item)]));
+
+    let clean = crate::events::sanitize_event(&Value::Object(top));
+    let dumped = clean.to_string();
+    assert!(!dumped.contains("SECRET"), "{dumped}");
+    for k in sensitive_keys {
+        assert!(clean.get(k).is_none(), "top-level {k} not stripped");
+        assert!(
+            clean["detail"].get(k).is_none(),
+            "nested object {k} not stripped"
+        );
+        assert!(
+            clean["items"][0].get(k).is_none(),
+            "nested array object {k} not stripped"
+        );
+    }
+    assert_eq!(clean["type"], "activity_state");
+    assert_eq!(clean["activity"], "12");
+    assert_eq!(clean["detail"]["deviceId"], "8");
+    assert_eq!(clean["detail"]["type"], "Command");
+    assert_eq!(clean["items"][0]["label"], "Watch TV");
+}
+
+#[test]
+fn write_masked_frame_uses_fresh_masks_and_roundtrips() {
+    let payload = b"harmony-client-frame";
+    let mut masks = std::collections::BTreeSet::new();
+    for _ in 0..16 {
+        let mut buf = Vec::new();
+        crate::events::write_masked_frame(&mut buf, 0x1, payload).unwrap();
+        assert_eq!(buf[0], 0x81);
+        assert_ne!(buf[1] & 0x80, 0, "client frame must set MASK bit");
+        let mask: [u8; 4] = buf[2..6].try_into().unwrap();
+        masks.insert(mask);
+        let mut cursor = std::io::Cursor::new(buf);
+        match crate::events::read_raw_frame(&mut cursor).unwrap() {
+            crate::events::FrameRead::Frame(rf) => {
+                assert!(rf.fin);
+                assert_eq!(rf.opcode, 0x1);
+                assert_eq!(rf.payload, payload);
+            }
+            _ => panic!("expected decoded frame"),
+        }
+    }
+    assert!(
+        masks.len() > 1,
+        "expected distinct per-frame masks, got {masks:?}"
+    );
+
+    // Extended 16-bit payload (> 125 bytes) roundtrip
+    let big = vec![0x5Au8; 320];
+    let mut buf = Vec::new();
+    crate::events::write_masked_frame(&mut buf, 0x2, &big).unwrap();
+    let mut cursor = std::io::Cursor::new(buf);
+    match crate::events::read_raw_frame(&mut cursor).unwrap() {
+        crate::events::FrameRead::Frame(rf) => {
+            assert!(rf.fin);
+            assert_eq!(rf.opcode, 0x2);
+            assert_eq!(rf.payload, big);
+        }
+        _ => panic!("expected decoded 16-bit frame"),
+    }
+}
+
+#[test]
+fn init_help_flag_parses_and_exits_zero() {
+    for argv in [
+        vec!["--help"],
+        vec!["-h"],
+        vec!["--preset", "admin", "--help"],
+    ] {
+        let parsed =
+            crate::init::parse_init(argv.into_iter().map(std::ffi::OsString::from)).unwrap();
+        assert!(parsed.help);
+        assert_eq!(crate::init::run(parsed), 0);
+    }
+}
+
+#[tokio::test]
+async fn in_memory_resources_and_events_bypass_shared_gate() {
+    use rmcp::handler::server::wrapper::Parameters;
+
+    std::env::remove_var("HNG_MCP_TOKEN_TEST_GATE_ISO");
+    let (cfg, ctx) = token_config("HNG_MCP_TOKEN_TEST_GATE_ISO", None);
+    let shared = Shared::new(cfg, ctx);
+    shared.events.push(
+        "lab",
+        crate::events::sanitize_event(&json!({"type":"button","button":"Play"})),
+    );
+    let svc = Harmony::new(shared.clone());
+
+    // Exhaust ALL permits in `shared.gate` AND `shared.events_gate`.
+    let gate_cap = shared.gate.available_permits() as u32;
+    let ev_cap = shared.events_gate.available_permits() as u32;
+    let _held_gate = shared.gate.acquire_many(gate_cap).await.unwrap();
+    let held_ev = shared.events_gate.acquire_many(ev_cap).await.unwrap();
+    assert_eq!(shared.gate.available_permits(), 0);
+    assert_eq!(shared.events_gate.available_permits(), 0);
+
+    // 1. In-memory resources (`harmony://hubs` and `harmony://hub/lab/events`) succeed immediately.
+    let hubs_res = tokio::time::timeout(
+        Duration::from_millis(300),
+        svc.read_resource_uri("harmony://hubs"),
+    )
+    .await
+    .expect("harmony://hubs must not block on shared.gate")
+    .unwrap();
+    let hubs_json = serde_json::to_value(rmcp::model::ServerResult::from(hubs_res)).unwrap();
+    assert!(hubs_json["contents"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("\"lab\""));
+
+    let ev_res = tokio::time::timeout(
+        Duration::from_millis(300),
+        svc.read_resource_uri("harmony://hub/lab/events"),
+    )
+    .await
+    .expect("harmony://hub/lab/events must not block on shared.gate")
+    .unwrap();
+    let ev_json = serde_json::to_value(rmcp::model::ServerResult::from(ev_res)).unwrap();
+    assert!(ev_json["contents"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("\"Play\""));
+
+    // 2. `harmony_events(wait_ms=0)` succeeds in-memory without acquiring either semaphore.
+    let fast_call = tokio::time::timeout(
+        Duration::from_millis(300),
+        svc.harmony_events(Parameters(crate::server::EventsParams {
+            hub: "lab".into(),
+            wait_ms: 0,
+            types: vec![],
+            limit: 10,
+        })),
+    )
+    .await
+    .expect("harmony_events(wait_ms=0) must not acquire any semaphore");
+    let fast_json = serde_json::to_value(&fast_call).unwrap();
+    assert_eq!(fast_json["structuredContent"]["returned"], 1);
+    assert_eq!(
+        fast_json["structuredContent"]["events"][0]["button"],
+        "Play"
+    );
+
+    // 3. Release `events_gate` while keeping `shared.gate` completely exhausted:
+    //    `harmony_events(wait_ms > 0)` runs immediately on `events_gate` (returning
+    //    `token_missing` rather than stalling 20s on `shared.gate`).
+    drop(held_ev);
+    let live_call = tokio::time::timeout(
+        Duration::from_millis(500),
+        svc.harmony_events(Parameters(crate::server::EventsParams {
+            hub: "lab".into(),
+            wait_ms: 250,
+            types: vec![],
+            limit: 10,
+        })),
+    )
+    .await
+    .expect("harmony_events(wait_ms>0) must use events_gate, not shared.gate");
+    let live_json = serde_json::to_value(&live_call).unwrap();
+    assert_eq!(
+        live_json["structuredContent"]["error"]["code"],
+        "token_missing"
+    );
 }
