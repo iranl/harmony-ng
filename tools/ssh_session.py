@@ -133,9 +133,10 @@ class Session:
         self.logins += 1
         login = Login(self.ssh_base + [SHELL])
         # the command file and its stderr, in the target's /tmp, removed when the session ends; a /tmp it
-        # cannot write ends the session without the greeting (then one ssh per command)
+        # cannot write, or no cat, ends the session without the greeting (then one ssh per command). Shell
+        # builtins and cat only: the stock BusyBox of the Hub and the remotes lacks many applets.
         login.send(f"F=/tmp/.{self.token}; trap 'rm -f \"$F\" \"$F.err\"' 0; "
-                   f": > \"$F\" 2>/dev/null || exit 0; echo {self.token}\n")
+                   f"echo x | cat > \"$F\" 2>/dev/null && [ -s \"$F\" ] || exit 0; echo {self.token}\n")
         at = login.find(self.token.encode() + b"\n", deadline)
         if at is None:
             login.close(kill=True)
@@ -171,7 +172,7 @@ class Session:
         status_mark, end_mark = f"\n{t} ".encode(), f"\n{t}.\n".encode()
         # the command as written, in its own sh; the heredoc's end word is the token, never in it
         sent = login.send(f"cat > \"$F\" <<'{t}'\n{command}\n{t}\nsh \"$F\" </dev/null 2>\"$F.err\"; "
-                          f"printf '\\n{t} %s\\n' $?; cat \"$F.err\"; printf '\\n{t}.\\n'\n")
+                          f"r=$?; echo; echo \"{t} $r\"; cat \"$F.err\"; echo; echo \"{t}.\"\n")
         end = login.find(end_mark, deadline) if sent else -1
         if end is None:
             self.close(kill=True)
