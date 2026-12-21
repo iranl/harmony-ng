@@ -232,15 +232,19 @@ export function commandFields(
     ...(editsCode(transport) && code !== cleanCode(opened.code) && { raw: code }),
     ...(transport === 'ir' && { repeats: form.repeats, port: form.port }),
     ...(netTransport === 'http' && {
-      httpMethod: form.httpMethod,
-      httpPath: netPath(form.httpPath),
-      httpBody: form.httpBody,
-      httpContentType: form.httpContentType.trim(),
-      httpHeaders: parsedHeaders && 'headers' in parsedHeaders ? parsedHeaders.headers : [],
+      ...(form.httpMethod !== opened.httpMethod && { httpMethod: form.httpMethod }),
+      ...(form.httpPath !== opened.httpPath && { httpPath: netPath(form.httpPath) }),
+      ...(form.httpBody !== opened.httpBody && { httpBody: form.httpBody }),
+      ...(form.httpContentType !== opened.httpContentType && {
+        httpContentType: form.httpContentType.trim(),
+      }),
+      ...(form.httpHeaders !== opened.httpHeaders && {
+        httpHeaders: parsedHeaders && 'headers' in parsedHeaders ? parsedHeaders.headers : [],
+      }),
     }),
     ...(netTransport === 'tcp' && {
-      tcpPayload: form.tcpPayload,
-      tcpFormat: form.tcpFormat,
+      ...(form.tcpPayload !== opened.tcpPayload && { tcpPayload: form.tcpPayload }),
+      ...(form.tcpFormat !== opened.tcpFormat && { tcpFormat: form.tcpFormat }),
     }),
     // The Hub keeps only the name of a command that points at Home Assistant (12.3).
     ...(transport !== 'ha' && { commandClass: form.commandClass }),

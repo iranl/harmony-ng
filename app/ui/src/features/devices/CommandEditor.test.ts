@@ -36,7 +36,7 @@ const ok: DeviceCommand = { id: 'c_6', name: 'OK', keyCode: 'HID:07:0052', raw: 
 const bedroomTv: Device = { id: '11', name: 'Bedroom TV', type: 'IR', commands: [mute, ok] };
 
 function renderEditor(command: DeviceCommand | null = powerOn, device = livingTv) {
-  const post = vi.fn(async (): Promise<unknown> => ({ ok: true }));
+  const post = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ ok: true }));
   const props = {
     device,
     command,
@@ -738,25 +738,55 @@ describe('CommandEditor', () => {
       expect(onclose).toHaveBeenCalled();
     });
 
+    it('keeps a HEAD command intact when renamed and saves method when changed', async () => {
+      const headCmd: DeviceCommand = {
+        id: 'h_2',
+        name: 'Ping',
+        transport: 'http',
+        httpMethod: 'HEAD',
+        httpPath: 'status',
+      };
+      const { post } = renderEditor(headCmd, { ...httpDev, commands: [headCmd] });
+      const sheet = within(dialog('Ping'));
+
+      expect(sheet.getByLabelText('Method')).toHaveValue('HEAD');
+      await userEvent.clear(sheet.getByLabelText('Command name'));
+      await userEvent.type(sheet.getByLabelText('Command name'), 'Check');
+      await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+      expect(post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '20',
+        name: 'Check',
+        commandClass: 'auto',
+        oldName: 'Ping',
+        commandId: 'h_2',
+        transport: 'http',
+      });
+    });
+
     it('edits HTTP and TCP commands apart on a Combined device', async () => {
       const first = renderEditor(httpCmd, comboDev);
       const httpSheet = within(dialog('PowerOn'));
       expect(httpSheet.getByLabelText('Method')).toHaveValue('POST');
+      await userEvent.selectOptions(httpSheet.getByLabelText('Method'), 'HEAD');
       await userEvent.click(httpSheet.getByRole('button', { name: 'Save' }));
       expect(first.post).toHaveBeenCalledWith(
         '/api/command-save',
-        expect.objectContaining({ commandId: 'h_1', transport: 'http', httpPath: '/api/power' }),
+        expect.objectContaining({ commandId: 'h_1', transport: 'http', httpMethod: 'HEAD' }),
       );
+      expect(first.post.mock.calls[0][1]).not.toHaveProperty('httpPath');
       first.view.unmount();
 
       const second = renderEditor(tcpCmd, comboDev);
       const tcpSheet = within(dialog('Mute'));
       expect(tcpSheet.getByLabelText('Data to send')).toHaveValue('MUON\\r');
+      await userEvent.type(tcpSheet.getByLabelText('Data to send'), '!');
       await userEvent.click(tcpSheet.getByRole('button', { name: 'Save' }));
       expect(second.post).toHaveBeenCalledWith(
         '/api/command-save',
-        expect.objectContaining({ commandId: 't_1', transport: 'tcp', tcpPayload: 'MUON\\r' }),
+        expect.objectContaining({ commandId: 't_1', transport: 'tcp', tcpPayload: 'MUON\\r!' }),
       );
+      expect(second.post.mock.calls[0][1]).not.toHaveProperty('tcpFormat');
     });
   });
 });

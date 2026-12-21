@@ -302,18 +302,31 @@ describe('commandFields', () => {
     };
     expect(commandFields('network', httpCleared, httpOpened, 'http')).toEqual({
       name: 'Vol',
-      httpMethod: 'POST',
       httpPath: '/vol2',
       httpBody: '',
       httpContentType: '',
       httpHeaders: [],
       commandClass: 'auto',
     });
+    const headOpened = commandForm({ name: 'Ping', httpMethod: 'HEAD', httpPath: 'status' });
+    expect(headOpened.httpMethod).toBe('HEAD');
+    expect(commandFields('network', { ...headOpened, name: 'Check' }, headOpened, 'http')).toEqual({
+      name: 'Check',
+      commandClass: 'auto',
+    });
+    expect(commandFields('network', { ...headOpened, httpMethod: 'POST' }, headOpened, 'http')).toEqual({
+      name: 'Ping',
+      httpMethod: 'POST',
+      commandClass: 'auto',
+    });
     const tcpForm = commandForm({ name: 'On', tcpPayload: 'A0 B1', tcpFormat: 'hex' });
     expect(commandFields('network', tcpForm, tcpForm, 'tcp')).toEqual({
       name: 'On',
-      tcpPayload: 'A0 B1',
-      tcpFormat: 'hex',
+      commandClass: 'auto',
+    });
+    expect(commandFields('network', { ...tcpForm, tcpPayload: 'A0 B2' }, tcpForm, 'tcp')).toEqual({
+      name: 'On',
+      tcpPayload: 'A0 B2',
       commandClass: 'auto',
     });
     expect(netProblems(null, httpCleared)).toEqual({});

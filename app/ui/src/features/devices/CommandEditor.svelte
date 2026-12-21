@@ -320,7 +320,7 @@
     />
   {/if}
   {#if netTransport === 'http'}
-    <div class="row">
+    <div class="net-row">
       <SelectField
         label={t('command_add.net_method')}
         options={HTTP_METHODS.map((method) => ({ value: method, label: method }))}
@@ -361,7 +361,7 @@
       {t('command_add.net_placeholders_hint', { device: '{device}', command: '{command}' })}
     </p>
   {:else if netTransport === 'tcp'}
-    <div class="row">
+    <div class="net-row">
       <TextField
         label={t('command_add.net_payload')}
         code
@@ -473,13 +473,13 @@
 />
 
 <style>
-  .row {
+  .net-row {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
   }
 
-  .row > :global(*) {
+  .net-row > :global(*) {
     flex: 1 1 10rem;
   }
 
