@@ -1,17 +1,17 @@
 # Harmony-NG app tools (`hng-core` and `hng`)
 
 Rust workspace for the device tools of the Harmony-NG app: the library
-`hng-core` and the command-line tool `hng`. It is milestone M0 of
-[`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): the workspace, the
-error and output contract, and the command-line skeleton are in place, with
-the SSH client; the other device modules are empty stubs until their port from
-the Python tools.
+`hng-core` and the command-line tool `hng`. Milestones M0 and M1 of
+[`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) are in place: the
+workspace, the error and output contract, the command-line skeleton and the
+SSH client (M0), and the USB HID client with `hng hub status --usb` (M1); the
+other device modules are empty stubs until their port from the Python tools.
 
 ## Crates
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)), release download and verification (`release`). The frames of the USB HID protocol (`usb::frame`) and Hub discovery (`hub::discover`). Stub modules for the rest of `usb` and `hub`, and for `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)), release download and verification (`release`). The USB HID protocol (`usb`: frames, the client that reads and writes a Hub's files, and the device per operating system), Hub discovery (`hub::discover`) and status (`hub::status`, over USB or the network), and a small HTTP client for the Hub on the LAN (`net`). Stub modules for the rest of `hub`, and for `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 | `installer/src-tauri/` | `hng-installer` | The graphical Hub installer's Tauri shell ([`installer/README.md`](installer/README.md)). Not a default member: it needs the system WebView libraries, so `cargo build`, `test` and `clippy` here leave it out; build it with `-p hng-installer`. |
 
@@ -97,11 +97,61 @@ does not pass exits with code 10 (`verification_failed`). A mirror's user and
 password are never shown, not even when the mirror is refused. The release zips
 (`harmony-hub-v<version>.zip`) are not signed and are not accepted.
 
-`hng hub status` parses its options but is not implemented yet: it exits with
-code 3 and says so. With `--json` the error is one JSON object on stderr:
+`hng hub status --usb` reads the first Hub on USB (a micro-USB data cable to
+the computer). It only reads: the Wi-Fi status file, and on a stock Hub the
+firmware version. It reports the model, what the Hub runs (Harmony-NG, or the
+stock firmware with its version and skin) and its Wi-Fi:
+
+```text
+Harmony Hub on USB
+System:   Harmony-NG
+Wi-Fi:    Home
+State:    connected
+Address:  192.168.1.20
+SSH key:  installed
+```
 
 ```json
-{"kind":"not_implemented","message":"hub status over USB","exit_code":3}
+{"model":"hub","system":{"kind":"harmony_ng"},"wifi":{"network":"Home","state":"connected","address":"192.168.1.20","last_error":null},"ssh_key":true}
+```
+
+Serial numbers and other identifiers in the Hub's files are not kept, so the
+output can be pasted into an issue. Without a Hub it exits with code 6:
+
+```json
+{"kind":"no_hub","message":"no Harmony Hub found on USB: connect it with a micro-USB data cable","exit_code":6}
+```
+
+How the Hub is reached:
+
+- **Windows and macOS:** the system's HID API (crate `hidapi`); no driver.
+- **Linux:** the kernel ignores the Harmony HID range, so the Hub is opened
+  through usbfs (crate `nusb`). That needs the udev rule of
+  [`docs/FIRST_INSTALL_HUB.md`](../docs/FIRST_INSTALL_HUB.md) (Prerequisites,
+  Linux); without it the tool exits with code 7 and says so.
+
+`hng hub status --ip <addr>` asks the Hub at that address (an IP address or a
+host name, without a port) over the local network. It needs no token: it reads
+`GET /health` on port 8089, which every Harmony-NG Hub answers without
+credentials, and nothing else. When only port 8088 answers, the Logitech
+protocol port, the Hub runs the stock firmware (its version needs USB).
+
+```text
+Harmony Hub at 192.168.1.20
+System:   Harmony-NG 2.4.2
+Web UI:   http://192.168.1.20:8089/
+```
+
+An address where nothing answers, or where another web server answers on port
+8089, exits with code 6. The HTTP client is a small one in `hng-core` (plain
+HTTP to the Hub on the local network only, no TLS): it adds no dependency.
+
+`hng hub status` with neither `--usb` nor `--ip` (finding Hubs on the network)
+is not implemented yet: it exits with code 3 and says so. With `--json` the
+error is one JSON object on stderr:
+
+```json
+{"kind":"not_implemented","message":"hub status without an address: finding Hubs on the network (give --usb or --ip <addr>)","exit_code":3}
 ```
 
 `hng hub status --usb --ip <addr>` is rejected by the argument parser (exit
@@ -128,11 +178,11 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 0 | Success |
 | 2 | Invalid arguments |
 | 3 | Not implemented yet |
-| 4 | I/O failure |
+| 4 | I/O failure (also a device that failed, refused or did not answer) |
 | 5 | Output serialization failure |
-| 6 | No Hub found (reserved for M1) |
-| 7 | No permission on the USB device (reserved for M1) |
-| 8 | Device busy (step engine: another run holds the device; USB in M1) |
+| 6 | No Hub found (on USB or at the address given) |
+| 7 | No permission on the USB device |
+| 8 | Device busy (step engine: another run holds the device; USB: another program holds it) |
 | 9 | Precondition failed (step engine) |
 | 10 | Verification failed (step engine; a release that does not pass its check) |
 | 11 | Interrupted, can resume (step engine) |
@@ -144,13 +194,12 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 6 and 7 are reserved for the USB transport of M1, and 12 to 15 are
-agreed for the device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4),
-added with them; codes 8 to 11 and 17 come from the step engine of
-`hng-core`, 8 also from the USB transport later, and 16 from the SSH host key
-check. These are documented in `core/src/error.rs`;
-`hng` returns them once its device commands land, except 10, which
-`hng release verify` returns. Code 101 is a panic: a bug
+Codes 6 and 7 come from `hng hub status`, and 12 to 15 are agreed for the
+device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4), added with them;
+codes 8 to 11 and 17 come from the step engine of `hng-core`, 8 also from the
+USB transport, and 16 from the SSH host key check. These are documented in
+`core/src/error.rs`; `hng` returns the step engine's once its device flows
+land, except 10, which `hng release verify` returns. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
 
