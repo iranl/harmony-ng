@@ -359,6 +359,24 @@ const fr: Catalog = {
       other: 'Trop de tentatives : réessayez dans {count} secondes.',
     },
     unreachable: 'Le Hub n’a pas répondu : vérifiez la connexion et réessayez.',
+    or: 'ou',
+    sso_default: 'Authentification unique',
+    sso: {
+      state:
+        'La connexion a pris trop de temps ou a été lancée depuis une autre page. Veuillez réessayer.',
+      denied: "La connexion a été annulée chez le fournisseur d'identité.",
+      provider:
+        "Le fournisseur d'identité est injoignable ou a refusé la connexion. Le journal du Hub donne les détails.",
+      id_token:
+        "La réponse du fournisseur d'identité n'a pas passé les contrôles. Le journal du Hub donne les détails.",
+      clock: "L'horloge du Hub n'est pas encore réglée. Réessayez dans une minute.",
+      no_role: "Votre compte n'a aucun rôle sur ce Hub.",
+      disabled: "L'authentification unique est désactivée ou a été modifiée pendant la connexion.",
+      auth_off: "L'authentification unique nécessite que l'authentification soit active.",
+      locked: 'Trop de connexions échouées. Réessayez dans un instant.',
+      handoff: "La connexion n'a pas pu être terminée. Veuillez vous reconnecter.",
+      internal: 'La connexion a échoué sur le Hub. Veuillez réessayer.',
+    },
   },
   settings: {
     hub: 'Hub',

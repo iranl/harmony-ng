@@ -1320,6 +1320,13 @@ export interface AuthMe {
   role?: UserRole;
 }
 
+/** GET /api/auth/providers (docs/API.md 11.7): a way to log in besides a password. */
+export interface AuthProvider {
+  id: string;
+  label: string;
+  login_url: string;
+}
+
 /** POST /api/auth/token (docs/API.md 11.2): a session token, valid for `expires_in` seconds. */
 export interface AuthToken {
   ok: boolean;

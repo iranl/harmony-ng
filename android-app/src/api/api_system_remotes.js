@@ -639,9 +639,9 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     });
   }
 
-  // OpenID Connect login (docs/API.md 11.7): offered or not, and the button text
-  async getOidcInfo() {
-    return this.request('/api/auth/oidc', { timeout: 4000 });
+  // The ways to log in besides a password (docs/API.md 11.7): [{id, label, login_url}]
+  async getAuthProviders() {
+    return this.request('/api/auth/providers', { timeout: 4000 });
   }
 
   async getOidcConfig() {

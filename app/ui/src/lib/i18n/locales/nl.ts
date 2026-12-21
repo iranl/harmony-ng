@@ -358,6 +358,23 @@ const nl: Catalog = {
       other: 'Te veel pogingen: probeer het over {count} seconden opnieuw.',
     },
     unreachable: 'De Hub antwoordde niet: controleer de verbinding en probeer het opnieuw.',
+    or: 'of',
+    sso_default: 'Single sign-on',
+    sso: {
+      state: 'Het inloggen duurde te lang of is op een andere pagina gestart. Probeer het opnieuw.',
+      denied: 'Het inloggen is geannuleerd bij de identiteitsprovider.',
+      provider:
+        'De identiteitsprovider is niet bereikbaar of heeft het inloggen geweigerd. Het logboek van de Hub bevat de details.',
+      id_token:
+        'Het antwoord van de identiteitsprovider is niet door de controles gekomen. Het logboek van de Hub bevat de details.',
+      clock: 'De klok van de Hub is nog niet ingesteld. Probeer het over een minuut opnieuw.',
+      no_role: 'Je account heeft geen rol op deze Hub.',
+      disabled: 'Single sign-on staat uit of is tijdens het inloggen gewijzigd.',
+      auth_off: 'Single sign-on vereist dat authenticatie aan staat.',
+      locked: 'Te veel mislukte inlogpogingen. Probeer het zo opnieuw.',
+      handoff: 'Het inloggen kon niet worden afgerond. Log opnieuw in.',
+      internal: 'Het inloggen is mislukt op de Hub. Probeer het opnieuw.',
+    },
   },
   settings: {
     hub: 'Hub',

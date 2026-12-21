@@ -362,6 +362,25 @@ const de: Catalog = {
       other: 'Zu viele Versuche: in {count} Sekunden erneut versuchen.',
     },
     unreachable: 'Der Hub hat nicht geantwortet: Verbindung prüfen und erneut versuchen.',
+    or: 'oder',
+    sso_default: 'Single Sign-on',
+    sso: {
+      state:
+        'Die Anmeldung hat zu lange gedauert oder wurde auf einer anderen Seite begonnen. Bitte noch einmal versuchen.',
+      denied: 'Die Anmeldung wurde beim Identity Provider abgebrochen.',
+      provider:
+        'Der Identity Provider war nicht erreichbar oder hat die Anmeldung abgelehnt. Einzelheiten stehen im Log des Hubs.',
+      id_token:
+        'Die Antwort des Identity Providers hat die Prüfung nicht bestanden. Einzelheiten stehen im Log des Hubs.',
+      clock:
+        'Die Uhr des Hubs ist noch nicht gestellt. Bitte in einer Minute noch einmal versuchen.',
+      no_role: 'Dein Konto hat auf diesem Hub keine Rolle.',
+      disabled: 'Single Sign-on ist ausgeschaltet oder wurde während der Anmeldung geändert.',
+      auth_off: 'Single Sign-on braucht eingeschaltete Authentifizierung.',
+      locked: 'Zu viele fehlgeschlagene Anmeldungen. Bitte gleich noch einmal versuchen.',
+      handoff: 'Die Anmeldung konnte nicht abgeschlossen werden. Bitte erneut anmelden.',
+      internal: 'Die Anmeldung ist auf dem Hub fehlgeschlagen. Bitte noch einmal versuchen.',
+    },
   },
   settings: {
     hub: 'Hub',

@@ -476,9 +476,10 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
     const btn = document.getElementById('btnOidcLogin');
     if (!box || !btn || !this.client || this.client.isNativeApp) return;
     try {
-      const info = await this.client.getOidcInfo();
-      if (info && info.ok && info.enabled) {
-        btn.textContent = info.label || t('oidc_default_label');
+      const r = await this.client.getAuthProviders();
+      const oidc = (r && r.ok && Array.isArray(r.providers)) ? r.providers.find((p) => p.id === 'oidc') : null;
+      if (oidc) {
+        btn.textContent = oidc.label || t('oidc_default_label');
         box.style.display = 'block';
         return;
       }

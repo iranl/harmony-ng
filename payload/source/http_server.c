@@ -678,7 +678,8 @@ static void http_process_request(int client_fd, const char *req) {
     enum http_role auth_role = http_auth_check_request(req, client_ip, method, auth_user, sizeof(auth_user));
 
     /* Check HTTP authentication & RBAC permissions */
-    if (strcmp(clean_path, "/api/auth/token") == 0 || http_oidc_is_open_route(method, clean_path)) {
+    if (strcmp(clean_path, "/api/auth/token") == 0 || http_oidc_is_open_route(method, clean_path) ||
+        (strcmp(method, "GET") == 0 && strcmp(clean_path, "/api/auth/providers") == 0)) {
         /* Open login endpoints */
     } else if (strncmp(clean_path, "/api/", 5) == 0 || strcmp(clean_path, "/wifi") == 0 ||
         strcmp(clean_path, "/ethernet") == 0 || strcmp(clean_path, "/import") == 0 ||

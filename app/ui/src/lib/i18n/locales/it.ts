@@ -359,6 +359,23 @@ const it: Catalog = {
       other: 'Troppi tentativi: riprova tra {count} secondi.',
     },
     unreachable: 'L’Hub non ha risposto: controlla la connessione e riprova.',
+    or: 'o',
+    sso_default: 'Single sign-on',
+    sso: {
+      state: "L'accesso ha richiesto troppo tempo o è stato avviato da un'altra pagina. Riprova.",
+      denied: "L'accesso è stato annullato presso il provider di identità.",
+      provider:
+        "Il provider di identità non è raggiungibile o ha rifiutato l'accesso. Il registro dell'Hub contiene i dettagli.",
+      id_token:
+        "La risposta del provider di identità non ha superato i controlli. Il registro dell'Hub contiene i dettagli.",
+      clock: "L'orologio dell'Hub non è ancora impostato. Riprova tra un minuto.",
+      no_role: 'Il tuo account non ha alcun ruolo su questo Hub.',
+      disabled: "Il single sign-on è disattivato o è stato modificato durante l'accesso.",
+      auth_off: "Il single sign-on richiede che l'autenticazione sia attiva.",
+      locked: 'Troppi accessi non riusciti. Riprova tra poco.',
+      handoff: "Non è stato possibile completare l'accesso. Accedi di nuovo.",
+      internal: "L'accesso non è riuscito sull'Hub. Riprova.",
+    },
   },
   settings: {
     hub: 'Hub',

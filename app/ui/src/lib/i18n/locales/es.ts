@@ -356,6 +356,24 @@ const es: Catalog = {
       other: 'Demasiados intentos: vuelve a intentarlo en {count} segundos.',
     },
     unreachable: 'El Hub no respondió: comprueba la conexión y vuelve a intentarlo.',
+    or: 'o',
+    sso_default: 'Inicio de sesión único',
+    sso: {
+      state: 'El inicio de sesión tardó demasiado o se inició en otra página. Inténtalo de nuevo.',
+      denied: 'El inicio de sesión se canceló en el proveedor de identidad.',
+      provider:
+        'No se pudo contactar con el proveedor de identidad o rechazó el inicio de sesión. El registro del Hub tiene los detalles.',
+      id_token:
+        'La respuesta del proveedor de identidad no superó las comprobaciones. El registro del Hub tiene los detalles.',
+      clock: 'El reloj del Hub aún no está ajustado. Inténtalo de nuevo en un minuto.',
+      no_role: 'Tu cuenta no tiene ningún rol en este Hub.',
+      disabled:
+        'El inicio de sesión único está desactivado o se cambió durante el inicio de sesión.',
+      auth_off: 'El inicio de sesión único necesita que la autenticación esté activa.',
+      locked: 'Demasiados inicios de sesión fallidos. Inténtalo de nuevo en breve.',
+      handoff: 'No se pudo completar el inicio de sesión. Vuelve a iniciar sesión.',
+      internal: 'El inicio de sesión falló en el Hub. Inténtalo de nuevo.',
+    },
   },
   settings: {
     hub: 'Hub',

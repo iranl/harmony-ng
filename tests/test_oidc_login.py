@@ -4,7 +4,7 @@ OpenID Connect login (payload/source/http_oidc.c) against hub_daemon_test with a
 and a small provider on 127.0.0.1 (plain HTTP, which only the test build accepts). The browser's
 part (following redirects, sending the fragment to the web UI) is done by hand.
 
- 1  not offered while unset; GET/PUT /api/auth/oidc/config is admin only, the secret is never
+ 1  not offered while unset (GET /api/auth/providers); GET/PUT /api/auth/oidc/config is admin only, the secret is never
     returned, bad settings are refused
  2  a full login: login -> provider (PKCE S256, Basic client secret checked there) -> callback ->
     handoff -> a session token that /api/auth/me knows as oidc:<name>, admin by its group
@@ -16,6 +16,8 @@ part (following redirects, sending the fragment to the web UI) is done by hand.
  7  changing the settings ends the sessions of the old ones; switching authentication off hides it
  8  a callback longer than the 255 bytes http_server.c keeps of the request target: Keycloak's
     state, session_state, iss and a code of about 100 characters, and a code of 700
+ 9  a login started in the new app (?ui=app) comes back to /app/, its errors too; the legacy
+    web UI gets /index.html, since / opens the new app once it is installed
 """
 
 import base64
@@ -194,8 +196,9 @@ def settings(prov, **over):
     return s
 
 
-def start_login():
-    st, _, h = call("GET", "/api/auth/oidc/login", headers={"Sec-Fetch-Site": "same-origin"})
+def start_login(app=False):
+    path = "/api/auth/oidc/login" + ("?ui=app" if app else "")
+    st, _, h = call("GET", path, headers={"Sec-Fetch-Site": "same-origin"})
     return st, h.get("location", "")
 
 
@@ -205,8 +208,8 @@ def callback(query):
     return st, h.get("location", "")
 
 
-def full_login(prov, claims):
-    st, loc = start_login()
+def full_login(prov, claims, app=False):
+    st, loc = start_login(app)
     code, q = prov.issue_code(loc, claims)
     st2, back = callback(urllib.parse.urlencode({"code": code, "state": q.get("state", "")}))
     return loc, q, back
@@ -224,10 +227,12 @@ def main():
             adm = admin_token()
 
             # 1
-            st, r, _ = call("GET", "/api/auth/oidc")
-            check(st == 200 and r.get("enabled") is False, "1 not offered while unset", r)
+            st, r, _ = call("GET", "/api/auth/providers")
+            check(st == 200 and r.get("providers") == [], "1 not offered while unset", r)
             st, loc = start_login()
-            check(st == 302 and loc.endswith("#oidc_error=disabled"), "1 login while unset refused", loc)
+            check(st == 302 and loc == "/index.html#oidc_error=disabled", "1 login while unset refused", loc)
+            st, loc = start_login(app=True)
+            check(st == 302 and loc == "/app/#oidc_error=disabled", "1 refused back to the new app", loc)
             st, r, _ = call("GET", "/api/auth/oidc/config")
             check(st == 401, "1 config needs a login", st)
             st, r, _ = call("PUT", "/api/auth/oidc/config", settings(prov, issuer="ftp://x"), bearer(adm))
@@ -248,8 +253,10 @@ def main():
             st, r, _ = call("PUT", "/api/auth/oidc/config", {"label": "Keycloak"}, bearer(adm))
             check(st == 200 and r.get("has_client_secret") is True and r.get("label") == "Keycloak",
                   "1 a partial change keeps the secret", r)
-            st, r, _ = call("GET", "/api/auth/oidc")
-            check(st == 200 and r.get("enabled") is True and r.get("label") == "Keycloak", "1 offered once set", r)
+            st, r, _ = call("GET", "/api/auth/providers")
+            check(st == 200 and r.get("providers") == [{"id": "oidc", "label": "Keycloak",
+                                                        "login_url": "/api/auth/oidc/login"}],
+                  "1 offered once set", r)
 
             # 2
             loc, q, back = full_login(prov, {"preferred_username": "alice", "groups": ["family", "hub-admins"]})
@@ -261,7 +268,7 @@ def main():
             req = prov.token_requests[-1] if prov.token_requests else {}
             check(req.get("form", {}).get("code_verifier") and "client_secret" not in req.get("form", {}),
                   "2 token request with verifier, secret only in the Basic header", req)
-            check(back.startswith("/#oidc_handoff=") and len(back) == len("/#oidc_handoff=") + 32,
+            check(back.startswith("/index.html#oidc_handoff=") and len(back) == len("/index.html#oidc_handoff=") + 32,
                   "2 callback redirects with a handoff code", back)
             st, r, _ = handoff(back)
             tok = r.get("access_token", "") if isinstance(r, dict) else ""
@@ -276,6 +283,16 @@ def main():
             st, r, _ = handoff(back)
             check(st == 401, "3 handoff code good once", st)
             check(tok not in back and tok not in loc, "3 session token never in a URL")
+
+            # 9
+            loc, q, back = full_login(prov, {"preferred_username": "alice", "groups": ["hub-admins"]}, app=True)
+            st, r, _ = handoff(back)
+            check(back.startswith("/app/#oidc_handoff=") and st == 200 and r.get("username") == "oidc:alice",
+                  "9 a login started in the new app returns there", back)
+            st, loc = start_login(app=True)
+            code, q = prov.issue_code(loc, {"preferred_username": "kid", "groups": ["nobody"]})
+            st, back = callback(urllib.parse.urlencode({"code": code, "state": q["state"]}))
+            check(back == "/app/#oidc_error=no_role", "9 an error goes back to the new app too", back)
 
             # 8
             for n in (98, 700):
@@ -346,8 +363,8 @@ def main():
             st, r, _ = call("GET", "/api/auth/me", headers=bearer(adm))
             check(r.get("authenticated") is True, "7 password sessions are not affected", r)
             st, r, _ = call("PUT", "/api/auth/oidc/config", {"enabled": False}, bearer(adm))
-            st, r, _ = call("GET", "/api/auth/oidc")
-            check(r.get("enabled") is False, "7 switched off: not offered", r)
+            st, r, _ = call("GET", "/api/auth/providers")
+            check(r.get("providers") == [], "7 switched off: not offered", r)
     finally:
         prov.stop()
 

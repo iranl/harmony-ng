@@ -552,7 +552,7 @@ Endpoints the legacy UI calls and `frontend/` never does. Each one is a function
 | `/api/remote-scan-stop` | stop the B25 scan (10.02) |
 | `/api/plugins/pull` | pull a plugin's files (15.02) |
 | `/api/update-channel`, `/api/update-dev-builds` | update channel and development builds (16.15, 16.16) |
-| `/api/auth/oidc`, `/api/auth/oidc/config`, `/api/auth/oidc/handoff` | single sign-on button, settings and the return from the provider (16.27, 18.11) |
+| `/api/auth/providers`, `/api/auth/oidc/config`, `/api/auth/oidc/handoff` | single sign-on button, settings and the return from the provider (16.27, 18.11) |
 
 The `frontend/` API client also defines these methods, which the legacy UI calls and no
 `frontend/` view calls: `applyUpdate`, `blastPronto`, `deleteBtCommand`, `deleteCustomIcon`,

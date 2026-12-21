@@ -366,6 +366,23 @@ const en = {
       other: 'Too many attempts: try again in {count} seconds.',
     },
     unreachable: 'The Hub did not answer: check the connection and try again.',
+    or: 'or',
+    sso_default: 'Single sign-on',
+    sso: {
+      state: 'The sign-in took too long or was started on another page. Please try again.',
+      denied: 'The sign-in was cancelled at the identity provider.',
+      provider:
+        "The identity provider could not be reached or refused the sign-in. The Hub's log has the details.",
+      id_token:
+        "The identity provider's answer did not pass the checks. The Hub's log has the details.",
+      clock: "The Hub's clock is not set yet. Try again in a minute.",
+      no_role: 'Your account has no role on this Hub.',
+      disabled: 'Single sign-on is switched off or was changed during the sign-in.',
+      auth_off: 'Single sign-on needs authentication to be on.',
+      locked: 'Too many failed sign-ins. Try again shortly.',
+      handoff: 'The sign-in could not be completed. Please sign in again.',
+      internal: 'The sign-in failed on the Hub. Please try again.',
+    },
   },
   settings: {
     hub: 'Hub',

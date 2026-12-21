@@ -361,6 +361,23 @@ const nn: Catalog = {
       other: 'For mange forsøk: prøv igjen om {count} sekund.',
     },
     unreachable: 'Huben svarte ikkje: sjekk tilkoplinga og prøv igjen.',
+    or: 'eller',
+    sso_default: 'Enkel pålogging',
+    sso: {
+      state: 'Innlogginga tok for lang tid eller vart starta på ei anna side. Prøv igjen.',
+      denied: 'Innlogginga vart avbroten hos identitetsleverandøren.',
+      provider:
+        'Identitetsleverandøren kunne ikkje nåast eller avviste innlogginga. Loggen til huben har detaljane.',
+      id_token:
+        'Svaret frå identitetsleverandøren stod ikkje kontrollane. Loggen til huben har detaljane.',
+      clock: 'Klokka i huben er ikkje stilt enno. Prøv igjen om eit minutt.',
+      no_role: 'Kontoen din har inga rolle på denne huben.',
+      disabled: 'Enkel pålogging er slått av eller vart endra under innlogginga.',
+      auth_off: 'Enkel pålogging krev at autentisering er på.',
+      locked: 'For mange mislukka innloggingar. Prøv igjen om litt.',
+      handoff: 'Innlogginga kunne ikkje fullførast. Logg inn på nytt.',
+      internal: 'Innlogginga mislukkast på huben. Prøv igjen.',
+    },
   },
   settings: {
     hub: 'Hub',
