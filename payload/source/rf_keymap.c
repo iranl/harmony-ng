@@ -1020,9 +1020,12 @@ static void get_slot_disambig_timings(uint8_t slot, const cJSON *btn_cfg, uint32
     if (out_double_ms) *out_double_ms = dms;
 }
 
-static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_name, const char *dev_id,
-                                            const char *act_id, unsigned long switches,
-                                            char *out_numpad_dev, size_t numpad_sz, int *out_layer_on) {
+/* use_layer 0: the lookup as if no layer were on, and the slot's layer is left as it is (a key
+ * list of an activity that is not running, GET /api/activity-keys?activity=: layer_on_unlocked()
+ * would turn the running activity's layer off) */
+static cJSON *resolve_hard_btn_cfg_at_unlocked(uint8_t slot, const char *button_name, const char *dev_id,
+                                               const char *act_id, unsigned long switches, int use_layer,
+                                               char *out_numpad_dev, size_t numpad_sz, int *out_layer_on) {
     if (out_numpad_dev && numpad_sz) out_numpad_dev[0] = '\0';
     if (out_layer_on) *out_layer_on = 0;
     cJSON *map = get_remote_map_unlocked(slot);
@@ -1033,7 +1036,7 @@ static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_nam
         return (dobj && cJSON_IsObject(dobj)) ? cJSON_GetObjectItemCaseSensitive(dobj, button_name) : NULL;
     }
     cJSON *btn_cfg = NULL;
-    int layer_on = layer_on_unlocked(slot, act_id, switches);
+    int layer_on = use_layer ? layer_on_unlocked(slot, act_id, switches) : 0;
     if (out_layer_on) *out_layer_on = layer_on;
     if (layer_on) {
         cJSON *layers = cJSON_GetObjectItemCaseSensitive(map, "layers");
@@ -1062,6 +1065,13 @@ static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_nam
         if (def_obj && cJSON_IsObject(def_obj)) btn_cfg = cJSON_GetObjectItemCaseSensitive(def_obj, button_name);
     }
     return btn_cfg;
+}
+
+static cJSON *resolve_hard_btn_cfg_unlocked(uint8_t slot, const char *button_name, const char *dev_id,
+                                            const char *act_id, unsigned long switches,
+                                            char *out_numpad_dev, size_t numpad_sz, int *out_layer_on) {
+    return resolve_hard_btn_cfg_at_unlocked(slot, button_name, dev_id, act_id, switches, 1, out_numpad_dev, numpad_sz,
+                                            out_layer_on);
 }
 
 static void lookup_hard_key_disambig_info_at(uint8_t slot, const char *button_name, const char *dev_id,
@@ -2766,6 +2776,109 @@ static int api_binding_runs(const cJSON *b, int running, const cJSON *map, int l
     return 0;
 }
 
+/* A device command in the fields of POST /api/activity-key's answer (rf_api_key_run()) */
+static void api_detail_command(cJSON *o, const char *dev, const char *cmd, const char *cmd_id, const char *tr,
+                               const char *plug, const char *value) {
+    cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_COMMAND));
+    cJSON_AddStringToObject(o, "deviceId", dev);
+    cJSON_AddStringToObject(o, "command", cmd);
+    if (cmd_id && cmd_id[0]) cJSON_AddStringToObject(o, "commandId", cmd_id);
+    if (tr && tr[0]) cJSON_AddStringToObject(o, "transport", tr);
+    if (plug && plug[0]) cJSON_AddStringToObject(o, "plugin", plug);
+    cJSON *v = (value && value[0]) ? cJSON_Parse(value) : NULL;
+    if (v) cJSON_AddItemToObject(o, "value", v);
+}
+
+static const char *api_str_of(const cJSON *b, const char *name, const char *alt) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(b, name);
+    if (!j && alt) j = cJSON_GetObjectItemCaseSensitive(b, alt);
+    return cJSON_IsString(j) ? j->valuestring : "";
+}
+
+/* What a binding's press runs, in the fields of POST /api/activity-key's answer (its kind and
+ * that kind's fields), NULL when it runs nothing (api_binding_runs()). Reads only: no layer
+ * turns and no key is held. A layer_toggle is kind "layer", with the layer it names and the
+ * command its press would send now ("on" with that layer off, "off" with it on). */
+static cJSON *api_binding_detail(const cJSON *b, int running, const cJSON *map, int layer_on,
+                                 const char *layer_name) {
+    if (!api_binding_runs(b, running, map, layer_on, layer_name)) return NULL;
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    const char *a = api_str_of(b, "action", "type");
+    const char *dev = api_str_of(b, "deviceId", "targetDevice");
+    char value[RF_VALUE_MAX];
+    if (!a[0] || strcmp(a, "device_cmd") == 0 || strcmp(a, "command") == 0) {
+        binding_value(b, value, sizeof(value));
+        api_detail_command(o, dev, api_str_of(b, "command", NULL), api_str_of(b, "commandId", NULL),
+                           api_str_of(b, "transport", NULL), api_str_of(b, "plugin", NULL), value);
+    } else if (strcmp(a, "activity_start") == 0 || strcmp(a, "change_activity") == 0) {
+        const char *target = api_str_of(b, "activityId", "targetActivity");
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_ACTIVITY_START));
+        cJSON_AddStringToObject(o, "activity", target[0] ? target : dev);
+    } else if (strcmp(a, "activity_stop") == 0 || strcmp(a, "poweroff") == 0) {
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_ACTIVITY_STOP));
+    } else if (strcmp(a, "help") == 0) {
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_HELP));
+    } else if (strcmp(a, "layer_toggle") == 0) {
+        const char *target = api_str_of(b, "layer", NULL);
+        if (!layer_name_ok(target)) target = "";
+        int this_on = target[0] ? (layer_on && strcmp(layer_name, target) == 0) : layer_on;
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_LAYER));
+        if (target[0]) cJSON_AddStringToObject(o, "layer", target);
+        const cJSON *send = cJSON_GetObjectItemCaseSensitive(b, this_on ? "off" : "on");
+        const char *sdev = cJSON_IsObject(send) ? api_str_of(send, "deviceId", NULL) : "";
+        const char *scmd = cJSON_IsObject(send) ? api_str_of(send, "command", NULL) : "";
+        if (sdev[0] && scmd[0]) {
+            cJSON_AddStringToObject(o, "deviceId", sdev);
+            cJSON_AddStringToObject(o, "command", scmd);
+            binding_value(send, value, sizeof(value));
+            cJSON *v = value[0] ? cJSON_Parse(value) : NULL;
+            if (v) cJSON_AddItemToObject(o, "value", v);
+        }
+    } else if (strcmp(a, "sleep_timer") == 0) {
+        cJSON_AddStringToObject(o, "kind", rf_key_kind_str(RF_KEY_SLEEP_TIMER));
+        cJSON_AddNumberToObject(o, "minutes", rf_sleep_binding_minutes(b));
+    }
+    return o;
+}
+
+/* A listed key's binding as rf_keymap_api_keys_ex() found it (b, or np the numpadDevice), in the
+ * fields of POST /api/activity-key's answer, with "longPress" and "doublePress" when the
+ * binding has them and they run something; NULL when its press runs nothing. g_map_lock held. */
+static cJSON *api_key_detail(const char *name, const cJSON *b, const char *np, cJSON *map, int running,
+                             int layer_on, const char *layer_name) {
+    int is_off = strcmp(name, "PowerOffActivity") == 0;
+    cJSON *d = NULL;
+    if (b && is_off && !binding_has_explicit_short(b) &&
+        (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "longPress")) ||
+         cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "doublePress")))) {
+        d = running ? cJSON_CreateObject() : NULL; /* bound to a long or double press only: its press ends the activity */
+        if (d) cJSON_AddStringToObject(d, "kind", rf_key_kind_str(RF_KEY_ACTIVITY_STOP));
+    } else if (b) {
+        d = api_binding_detail(b, running, map, layer_on, layer_name);
+    } else if (np && np[0]) {
+        char c[64], ci[32], tr[16], pl[64], v[RF_VALUE_MAX];
+        if (lookup_device_fallback_cmd_ref(map, np, name, c, sizeof(c), ci, sizeof(ci), tr, sizeof(tr), pl, sizeof(pl),
+                                           v, sizeof(v))) {
+            if ((d = cJSON_CreateObject())) api_detail_command(d, np, c, ci, tr, pl, v);
+        } else if (lookup_device_cache_cmd(np, name, c, sizeof(c))) {
+            if ((d = cJSON_CreateObject())) api_detail_command(d, np, c, NULL, NULL, NULL, NULL);
+        }
+    } else if (is_off && running) {
+        d = cJSON_CreateObject(); /* Off with no binding ends the activity */
+        if (d) cJSON_AddStringToObject(d, "kind", rf_key_kind_str(RF_KEY_ACTIVITY_STOP));
+    }
+    if (d && b) {
+        static const char *const k_stages[] = { "longPress", "doublePress" };
+        for (size_t i = 0; i < 2; i++) {
+            const cJSON *sb = cJSON_GetObjectItemCaseSensitive(b, k_stages[i]);
+            cJSON *sd = cJSON_IsObject(sb) ? api_binding_detail(sb, running, map, layer_on, layer_name) : NULL;
+            if (sd) cJSON_AddItemToObject(d, k_stages[i], sd);
+        }
+    }
+    return d;
+}
+
 static void api_add_names(cJSON *names, const cJSON *obj) {
     const cJSON *c = NULL;
     cJSON_ArrayForEach(c, obj) {
@@ -2779,11 +2892,20 @@ static void api_add_names(cJSON *names, const cJSON *obj) {
     }
 }
 
-static int api_name_cmp(const void *a, const void *b) {
-    return strcmp(*(const char *const *)a, *(const char *const *)b);
+typedef struct {
+    const char *name;
+    cJSON *detail;
+} api_bound_key_t;
+
+static int api_bound_cmp(const void *a, const void *b) {
+    return strcmp(((const api_bound_key_t *)a)->name, ((const api_bound_key_t *)b)->name);
 }
 
 cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
+    return rf_keymap_api_keys_ex(slot, NULL, 0, reason);
+}
+
+cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_api_reason_t *reason) {
     rf_api_reason_t dummy;
     if (!reason) reason = &dummy;
     *reason = RF_API_OK;
@@ -2791,6 +2913,14 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
     unsigned long switches = get_activity_switches();
     char act[32] = "-1";
     get_current_activity(act, sizeof(act));
+    /* another activity than the running one: its keys as they would be once it runs, with no
+     * layer on (a layer is on only in the activity it was turned on in), and the slot's layer
+     * left as it is */
+    int use_layer = 1;
+    if (activity && activity[0] && strcmp(activity, act) != 0) {
+        snprintf(act, sizeof(act), "%s", activity);
+        use_layer = 0;
+    }
     static const char *const k_numpad[] = { "Number0", "Number1", "Number2", "Number3", "Number4", "Number5",
                                             "Number6", "Number7", "Number8", "Number9", "NumberPlus",
                                             "NumberEnter" };
@@ -2812,7 +2942,7 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
         return NULL;
     }
     /* the names any of the entries the lookup reads binds; each one is then looked up as a key */
-    int layer_on = api_running(act) ? layer_on_unlocked(slot, act, switches) : 0;
+    int layer_on = (use_layer && api_running(act)) ? layer_on_unlocked(slot, act, switches) : 0;
     char layer_name[24] = "";
     if (layer_on) {
         snprintf(layer_name, sizeof(layer_name), "%s", s_layer_name[slot]);
@@ -2844,14 +2974,14 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
     }
 
     int ncand = cJSON_GetArraySize(cands);
-    const char **bound = ncand ? calloc((size_t)ncand, sizeof(*bound)) : NULL;
+    api_bound_key_t *bound = ncand ? calloc((size_t)ncand, sizeof(*bound)) : NULL;
     int nbound = 0;
     cJSON *n = NULL;
     cJSON_ArrayForEach(n, cands) {
         if (!bound) break;
         const char *name = n->valuestring;
         char np[64] = "";
-        cJSON *b = resolve_hard_btn_cfg_unlocked(slot, name, NULL, act, switches, np, sizeof(np), NULL);
+        cJSON *b = resolve_hard_btn_cfg_at_unlocked(slot, name, NULL, act, switches, use_layer, np, sizeof(np), NULL);
         int runs = 0;
         if (b && strcmp(name, "PowerOffActivity") == 0 && !binding_has_explicit_short(b) &&
             (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "longPress")) ||
@@ -2867,14 +2997,22 @@ cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason) {
         } else if (strcmp(name, "PowerOffActivity") == 0) {
             runs = api_running(act); /* Off with no binding ends the activity */
         }
-        if (runs) bound[nbound++] = name;
+        if (!runs) continue;
+        bound[nbound].name = name;
+        if (detail) bound[nbound].detail = api_key_detail(name, b, np, map, api_running(act), layer_on, layer_name);
+        nbound++;
     }
-    if (bound) qsort(bound, (size_t)nbound, sizeof(*bound), api_name_cmp);
+    if (bound) qsort(bound, (size_t)nbound, sizeof(*bound), api_bound_cmp);
     cJSON_AddStringToObject(root, "activity", act);
     if (layer_on) cJSON_AddStringToObject(root, "layer", layer_name[0] ? layer_name : act);
     else cJSON_AddNullToObject(root, "layer");
     cJSON *keys = cJSON_AddArrayToObject(root, "keys");
-    for (int i = 0; keys && i < nbound; i++) cJSON_AddItemToArray(keys, cJSON_CreateString(bound[i]));
+    for (int i = 0; keys && i < nbound; i++) cJSON_AddItemToArray(keys, cJSON_CreateString(bound[i].name));
+    cJSON *bindings = detail ? cJSON_AddObjectToObject(root, "bindings") : NULL;
+    for (int i = 0; i < nbound; i++) {
+        if (bindings && bound[i].detail) cJSON_AddItemToObject(bindings, bound[i].name, bound[i].detail);
+        else cJSON_Delete(bound[i].detail);
+    }
     pthread_mutex_unlock(&g_map_lock);
     free(bound);
     cJSON_Delete(cands);

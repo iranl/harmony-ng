@@ -163,6 +163,11 @@ cJSON *rf_keymap_api_favorites(uint8_t slot, const char *activity, rf_api_reason
 /* {"activity", "layer", "keys": [names]}: the keys whose press does something now, after the
  * layer that is on and the fallback entries; NULL with *reason set */
 cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason);
+/* The same for activity (NULL or the running one: as rf_keymap_api_keys(); another one: its keys
+ * as they would be once it runs, with no layer on, and the slot's layer left as it is). detail:
+ * also "bindings": {name: what its press runs, in the fields of POST /api/activity-key's answer,
+ * with "longPress" and "doublePress" when the binding has them} (docs/API.md 4.12) */
+cJSON *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, rf_api_reason_t *reason);
 
 #ifdef __cplusplus
 }

@@ -95,6 +95,11 @@ void *rf_keymap_api_keys(uint8_t slot, int *reason) {
     *reason = 3;
     return NULL;
 }
+void *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, int *reason) {
+    (void)slot; (void)activity; (void)detail;
+    *reason = 3;
+    return NULL;
+}
 
 int main(void) {
     pthread_t th;
