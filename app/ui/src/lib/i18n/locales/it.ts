@@ -2763,6 +2763,35 @@ const it: Catalog = {
     rediscover_sent: 'Chiesto all’Hub di ripubblicare le sue entità.',
     rediscover_failed: 'Non inviato: {error}',
   },
+  ha_bridge: {
+    title: 'Bridge di Home Assistant',
+    state: 'Bridge',
+    connected: 'Connesso',
+    disconnected: 'Non connesso',
+    connected_since: 'Connesso dal {time}',
+    left_at: 'Disconnesso il {time}',
+    instance: 'Istanza',
+    none_linked: 'Nessuna collegata',
+    link_hint:
+      'Nessuna istanza di Home Assistant è collegata. Per collegarne una, attiva l’accesso, crea un token di accesso con il ruolo Amministratore in Utenti e accesso e aggiungi l’integrazione Harmony-NG in Home Assistant.',
+    copy_id: 'Copia ID istanza',
+    devices: 'Dispositivi',
+    devices_count: {
+      one: '{count} dispositivo',
+      other: '{count} dispositivi',
+    },
+    not_exported: {
+      one: '{count} non più esportato',
+      other: '{count} non più esportati',
+    },
+    load_failed: 'L’Hub non ha inviato lo stato del bridge: {error}',
+    forget: 'Dimentica istanza',
+    forget_title: 'Dimenticare l’istanza di Home Assistant?',
+    forget_message:
+      'L’istanza salvata viene dimenticata e il bridge disconnesso. I dispositivi senza riferimenti vengono rimossi; gli altri restano come non più esportati finché i riferimenti non vengono rimossi.',
+    forgotten: 'Istanza dimenticata. Rimossi: {removed}, mantenuti: {kept}.',
+    forget_failed: 'Non dimenticata: {error}',
+  },
   logitech: {
     title: 'Modalità compatibile Logitech',
     label: 'Rispondi come un Hub Logitech',

@@ -2807,6 +2807,35 @@ const de: Catalog = {
     rediscover_sent: 'Der Hub wurde gebeten, seine Entitäten erneut zu veröffentlichen.',
     rediscover_failed: 'Nicht gesendet: {error}',
   },
+  ha_bridge: {
+    title: 'Home-Assistant-Bridge',
+    state: 'Bridge',
+    connected: 'Verbunden',
+    disconnected: 'Nicht verbunden',
+    connected_since: 'Verbunden seit {time}',
+    left_at: 'Getrennt am {time}',
+    instance: 'Instanz',
+    none_linked: 'Keine verknüpft',
+    link_hint:
+      'Keine Home-Assistant-Instanz ist verknüpft. Schalte die Anmeldung ein, erstelle unter Benutzer und Zugriff ein Zugriffstoken mit der Rolle Administrator und füge die Integration Harmony-NG in Home Assistant hinzu.',
+    copy_id: 'Instanz-ID kopieren',
+    devices: 'Geräte',
+    devices_count: {
+      one: '{count} Gerät',
+      other: '{count} Geräte',
+    },
+    not_exported: {
+      one: '{count} nicht mehr exportiert',
+      other: '{count} nicht mehr exportiert',
+    },
+    load_failed: 'Der Hub hat den Bridge-Status nicht gesendet: {error}',
+    forget: 'Instanz vergessen',
+    forget_title: 'Home-Assistant-Instanz vergessen?',
+    forget_message:
+      'Die gespeicherte Instanz wird vergessen und die Bridge getrennt. Nicht verwendete Geräte werden entfernt; die anderen bleiben als nicht mehr exportiert erhalten, bis ihre Verweise weg sind.',
+    forgotten: 'Instanz vergessen: {removed} entfernt, {kept} behalten.',
+    forget_failed: 'Nicht vergessen: {error}',
+  },
   logitech: {
     title: 'Logitech-kompatibler Modus',
     label: 'Als Logitech-Hub antworten',

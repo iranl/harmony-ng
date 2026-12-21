@@ -2785,6 +2785,35 @@ const nl: Catalog = {
     rediscover_sent: 'De Hub is gevraagd zijn entiteiten opnieuw te publiceren.',
     rediscover_failed: 'Niet gestuurd: {error}',
   },
+  ha_bridge: {
+    title: 'Home Assistant-bridge',
+    state: 'Bridge',
+    connected: 'Verbonden',
+    disconnected: 'Niet verbonden',
+    connected_since: 'Verbonden sinds {time}',
+    left_at: 'Vertrokken op {time}',
+    instance: 'Instantie',
+    none_linked: 'Geen gekoppeld',
+    link_hint:
+      'Er is geen Home Assistant-instantie gekoppeld. Schakel aanmelden in, maak een toegangstoken met de rol Beheerder aan onder Gebruikers en toegang en voeg de Harmony-NG-integratie toe in Home Assistant.',
+    copy_id: 'Instantie-ID kopiëren',
+    devices: 'Apparaten',
+    devices_count: {
+      one: '{count} apparaat',
+      other: '{count} apparaten',
+    },
+    not_exported: {
+      one: '{count} niet meer geëxporteerd',
+      other: '{count} niet meer geëxporteerd',
+    },
+    load_failed: 'De Hub heeft de bridgestatus niet verzonden: {error}',
+    forget: 'Instantie vergeten',
+    forget_title: 'Home Assistant-instantie vergeten?',
+    forget_message:
+      'De opgeslagen instantie wordt vergeten en de bridge verbroken. Apparaten zonder verwijzingen worden verwijderd; de andere blijven staan als niet meer geëxporteerd totdat hun verwijzingen weg zijn.',
+    forgotten: 'Instantie vergeten: {removed} verwijderd, {kept} behouden.',
+    forget_failed: 'Niet vergeten: {error}',
+  },
   logitech: {
     title: 'Logitech-compatibele modus',
     label: 'Antwoorden als een Logitech Hub',

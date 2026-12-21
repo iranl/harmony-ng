@@ -2754,6 +2754,35 @@ const nn: Catalog = {
     rediscover_sent: 'Bad huben publisere entitetane sine på nytt.',
     rediscover_failed: 'Ikkje sendt: {error}',
   },
+  ha_bridge: {
+    title: 'Home Assistant-bru',
+    state: 'Bru',
+    connected: 'Tilkopla',
+    disconnected: 'Ikkje tilkopla',
+    connected_since: 'Tilkopla sidan {time}',
+    left_at: 'Kopla frå {time}',
+    instance: 'Instans',
+    none_linked: 'Ingen kopla til',
+    link_hint:
+      'Ingen Home Assistant-instans er kopla til. Slå på innlogging, lag eit tilgangstoken med rolla Administrator under Brukarar og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant.',
+    copy_id: 'Kopier instans-ID',
+    devices: 'Einingar',
+    devices_count: {
+      one: '{count} eining',
+      other: '{count} einingar',
+    },
+    not_exported: {
+      one: '{count} ikkje lenger eksportert',
+      other: '{count} ikkje lenger eksportert',
+    },
+    load_failed: 'Huben sende ikkje brustatusen: {error}',
+    forget: 'Gløym instans',
+    forget_title: 'Gløyme Home Assistant-instansen?',
+    forget_message:
+      'Den lagra instansen blir gløymd og brua kopla frå. Einingar utan referansar blir fjerna; dei andre blir ståande som ikkje lenger eksporterte til referansane er borte.',
+    forgotten: 'Instans gløymd: {removed} fjerna, {kept} behaldne.',
+    forget_failed: 'Ikkje gløymd: {error}',
+  },
   logitech: {
     title: 'Logitech-kompatibel modus',
     label: 'Svar som ein Logitech-hub',

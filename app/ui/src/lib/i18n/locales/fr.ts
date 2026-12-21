@@ -2786,6 +2786,35 @@ const fr: Catalog = {
     rediscover_sent: 'Le Hub va publier à nouveau ses entités.',
     rediscover_failed: 'Non envoyé : {error}',
   },
+  ha_bridge: {
+    title: 'Pont Home Assistant',
+    state: 'Pont',
+    connected: 'Connecté',
+    disconnected: 'Non connecté',
+    connected_since: 'Connecté depuis {time}',
+    left_at: 'Parti le {time}',
+    instance: 'Instance',
+    none_linked: 'Aucune liée',
+    link_hint:
+      'Aucune instance Home Assistant n’est liée. Pour en lier une, activez la connexion, créez un jeton d’accès avec le rôle Administrateur dans Utilisateurs et accès et ajoutez l’intégration Harmony-NG dans Home Assistant.',
+    copy_id: 'Copier l’ID d’instance',
+    devices: 'Appareils',
+    devices_count: {
+      one: '{count} appareil',
+      other: '{count} appareils',
+    },
+    not_exported: {
+      one: '{count} n’est plus exporté',
+      other: '{count} ne sont plus exportés',
+    },
+    load_failed: 'Le Hub n’a pas envoyé l’état du pont : {error}',
+    forget: 'Oublier l’instance',
+    forget_title: 'Oublier l’instance Home Assistant ?',
+    forget_message:
+      'L’instance enregistrée est oubliée et le pont déconnecté. Les appareils sans référence sont supprimés ; les autres restent indiqués comme n’étant plus exportés tant que leurs références existent.',
+    forgotten: 'Instance oubliée. Supprimés : {removed}, conservés : {kept}.',
+    forget_failed: 'Non oubliée : {error}',
+  },
   logitech: {
     title: 'Mode compatible Logitech',
     label: 'Répondre comme un Hub Logitech',

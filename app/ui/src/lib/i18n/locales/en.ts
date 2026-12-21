@@ -2720,6 +2720,35 @@ const en = {
     rediscover_sent: 'Asked the Hub to publish its entities again.',
     rediscover_failed: 'Not sent: {error}',
   },
+  ha_bridge: {
+    title: 'Home Assistant bridge',
+    state: 'Bridge',
+    connected: 'Connected',
+    disconnected: 'Not connected',
+    connected_since: 'Connected since {time}',
+    left_at: 'Left at {time}',
+    instance: 'Instance',
+    none_linked: 'None linked',
+    link_hint:
+      'No Home Assistant instance is linked. To link one, turn sign-in on, make an access token with the Administrator role under Users and access, and add the Harmony-NG integration in Home Assistant.',
+    copy_id: 'Copy instance ID',
+    devices: 'Devices',
+    devices_count: {
+      one: '{count} device',
+      other: '{count} devices',
+    },
+    not_exported: {
+      one: '{count} no longer exported',
+      other: '{count} no longer exported',
+    },
+    load_failed: 'The Hub did not send the bridge status: {error}',
+    forget: 'Forget instance',
+    forget_title: 'Forget Home Assistant instance?',
+    forget_message:
+      'The stored instance is forgotten and the bridge disconnected. Devices nothing refers to are removed; the others stay no longer exported until their references are gone.',
+    forgotten: 'Instance forgotten: {removed} removed, {kept} kept.',
+    forget_failed: 'Not forgotten: {error}',
+  },
   logitech: {
     title: 'Logitech-compatible mode',
     label: 'Answer as a Logitech Hub',

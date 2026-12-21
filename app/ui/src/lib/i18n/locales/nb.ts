@@ -2750,6 +2750,35 @@ const nb: Catalog = {
     rediscover_sent: 'Ba huben publisere entitetene sine på nytt.',
     rediscover_failed: 'Ikke sendt: {error}',
   },
+  ha_bridge: {
+    title: 'Home Assistant-bro',
+    state: 'Bro',
+    connected: 'Tilkoblet',
+    disconnected: 'Ikke tilkoblet',
+    connected_since: 'Tilkoblet siden {time}',
+    left_at: 'Koblet fra {time}',
+    instance: 'Instans',
+    none_linked: 'Ingen koblet til',
+    link_hint:
+      'Ingen Home Assistant-instans er koblet til. Slå på innlogging, lag et tilgangstoken med rollen Administrator under Brukere og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant.',
+    copy_id: 'Kopier instans-ID',
+    devices: 'Enheter',
+    devices_count: {
+      one: '{count} enhet',
+      other: '{count} enheter',
+    },
+    not_exported: {
+      one: '{count} ikke lenger eksportert',
+      other: '{count} ikke lenger eksportert',
+    },
+    load_failed: 'Huben sendte ikke brostatusen: {error}',
+    forget: 'Glem instans',
+    forget_title: 'Glemme Home Assistant-instansen?',
+    forget_message:
+      'Den lagrede instansen blir glemt og broen koblet fra. Enheter uten referanser fjernes; de andre blir stående som ikke lenger eksportert til referansene er borte.',
+    forgotten: 'Instans glemt: {removed} fjernet, {kept} beholdt.',
+    forget_failed: 'Ikke glemt: {error}',
+  },
   logitech: {
     title: 'Logitech-kompatibel modus',
     label: 'Svar som en Logitech-hub',

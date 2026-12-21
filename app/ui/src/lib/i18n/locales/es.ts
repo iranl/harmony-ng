@@ -2762,6 +2762,35 @@ const es: Catalog = {
     rediscover_sent: 'Se pidió al Hub que vuelva a publicar sus entidades.',
     rediscover_failed: 'No enviado: {error}',
   },
+  ha_bridge: {
+    title: 'Puente de Home Assistant',
+    state: 'Puente',
+    connected: 'Conectado',
+    disconnected: 'No conectado',
+    connected_since: 'Conectado desde {time}',
+    left_at: 'Desconectado en {time}',
+    instance: 'Instancia',
+    none_linked: 'Ninguna vinculada',
+    link_hint:
+      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de acceso con el rol Administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant.',
+    copy_id: 'Copiar ID de instancia',
+    devices: 'Dispositivos',
+    devices_count: {
+      one: '{count} dispositivo',
+      other: '{count} dispositivos',
+    },
+    not_exported: {
+      one: '{count} ya no se exporta',
+      other: '{count} ya no se exportan',
+    },
+    load_failed: 'El Hub no envió el estado del puente: {error}',
+    forget: 'Olvidar instancia',
+    forget_title: '¿Olvidar la instancia de Home Assistant?',
+    forget_message:
+      'Se olvida la instancia guardada y se desconecta el puente. Los dispositivos sin referencias se eliminan; los demás siguen como ya no exportados hasta que desaparezcan sus referencias.',
+    forgotten: 'Instancia olvidada. Eliminados: {removed}, conservados: {kept}.',
+    forget_failed: 'No se olvidó: {error}',
+  },
   logitech: {
     title: 'Modo compatible con Logitech',
     label: 'Responder como un Hub de Logitech',

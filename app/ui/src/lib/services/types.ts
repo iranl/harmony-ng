@@ -7,6 +7,8 @@
  * declared here.
  */
 
+import type { HaBridgeStatus } from './ha-bridge';
+
 /** docs/API.md 4.2: 0 idle, 1 starting, 2 running, 3 stopping. */
 export type ActivityStateCode = 0 | 1 | 2 | 3;
 
@@ -368,6 +370,11 @@ export interface MqttStatusEvent extends MqttStatus, HubEventEnvelope {
   type: 'mqtt_status';
 }
 
+/** docs/API.md 12.6. */
+export interface HaBridgeEvent extends HaBridgeStatus, HubEventEnvelope {
+  type: 'ha_bridge';
+}
+
 /** docs/API.md 10.13b. `timings` are signed microseconds of one frame. */
 export interface IrReceivedEvent extends HubEventEnvelope {
   type: 'ir_received';
@@ -450,6 +457,7 @@ export interface HubEventMap {
   bt_status: BtStatusEvent;
   rf_status: RfStatusEvent;
   mqtt_status: MqttStatusEvent;
+  ha_bridge: HaBridgeEvent;
   ir_received: IrReceivedEvent;
   ir_capture: IrCaptureEvent;
   device_state: DeviceStateEvent;
@@ -465,6 +473,7 @@ export const HUB_EVENT_NAMES = [
   'bt_status',
   'rf_status',
   'mqtt_status',
+  'ha_bridge',
   'ir_received',
   'ir_capture',
   'device_state',
@@ -523,6 +532,8 @@ export interface HubSnapshot extends HubEventEnvelope {
   bt_status: BtStatusEvent | null;
   rf_status: RfStatusEvent | null;
   mqtt_status: MqttStatusEvent | null;
+  /** The Home Assistant bridge status (docs/API.md 12.6, 10.14); left out by older firmware. */
+  ha_bridge?: HaBridgeStatus | null;
   config: { files: Partial<Record<ConfigFileName, number>> };
   sleep_timer?: SleepTimerState | null;
   /** Every device state entry; left out by a Hub without the `device_state` capability. */

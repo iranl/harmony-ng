@@ -113,7 +113,14 @@ function fakeHub(options: HubOptions = {}) {
       if (path === '/api/icons') return iconNamesFixture;
       if (path === '/api/custom-icons') return customIconsFixture;
       if (path === '/api/ha-bridge') {
-        return { connected: true, name: 'Home', devices: 2, notExported: 0 };
+        return {
+          connected: true,
+          instance: '8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f',
+          name: 'Home',
+          since: 1764769000,
+          devices: 2,
+          notExported: 0,
+        };
       }
       throw new Error(`unexpected GET ${path}`);
     },
