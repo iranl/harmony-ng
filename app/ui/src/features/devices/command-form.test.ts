@@ -314,7 +314,9 @@ describe('commandFields', () => {
       name: 'Check',
       commandClass: 'auto',
     });
-    expect(commandFields('network', { ...headOpened, httpMethod: 'POST' }, headOpened, 'http')).toEqual({
+    expect(
+      commandFields('network', { ...headOpened, httpMethod: 'POST' }, headOpened, 'http'),
+    ).toEqual({
       name: 'Ping',
       httpMethod: 'POST',
       commandClass: 'auto',
