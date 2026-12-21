@@ -36,6 +36,7 @@
 #define OIDC_FETCH_MAX 65536
 #define OIDC_FETCH_TIMEOUT_S 10
 #define DISCOVERY_TTL_S 3600
+#define DISCOVERY_RETRY_S 30
 #define PENDING_MAX 8
 #define PENDING_TTL_S 600
 #define HANDOFF_MAX 8
@@ -164,6 +165,9 @@ static struct {
     char fp[HTTP_AUTH_OIDC_FP_MAX];
 } s_fp_cache;
 
+/* Called by validate_auth_session() (http_auth.c) with its s_session_mutex held, so the lock
+ * order is s_session_mutex, then s_lock: nothing here calls into http_auth.c while holding s_lock.
+ * config_load() reads the file under both locks, only when oidc.json changed. */
 static int session_check(const char *fp) {
     struct stat st;
     int exists = stat(HARMONY_OIDC_JSON, &st) == 0;
@@ -305,9 +309,16 @@ static struct {
     char auth_ep[512];
     char token_ep[512];
     time_t fetched;
+    char failed_issuer[256];
+    time_t failed;
+    int in_flight;
 } s_disc;
 
-/* Endpoints of issuer from its discovery document, cached for DISCOVERY_TTL_S */
+/* Endpoints of issuer from its discovery document, cached for DISCOVERY_TTL_S.
+ * /login needs no credentials and the fetch can hold an HTTP worker for up to
+ * (OIDC_FETCH_TIMEOUT_S x 2 + 2) s, so a slow or unreachable provider must not take all of them:
+ * one fetch runs at a time (other callers fail at once instead of waiting for it), and a failed
+ * one is not tried again for DISCOVERY_RETRY_S. */
 static int discover(const char *issuer, char *auth_ep, size_t auth_sz, char *token_ep, size_t token_sz,
                     char *err, size_t err_sz) {
     time_t now = time(NULL);
@@ -319,6 +330,18 @@ static int discover(const char *issuer, char *auth_ep, size_t auth_sz, char *tok
         pthread_mutex_unlock(&s_lock);
         return 0;
     }
+    if (s_disc.failed && strcmp(s_disc.failed_issuer, issuer) == 0 && now - s_disc.failed < DISCOVERY_RETRY_S &&
+        now >= s_disc.failed) {
+        pthread_mutex_unlock(&s_lock);
+        snprintf(err, err_sz, "failed less than %d s ago, not tried again yet", DISCOVERY_RETRY_S);
+        return -1;
+    }
+    if (s_disc.in_flight) {
+        pthread_mutex_unlock(&s_lock);
+        snprintf(err, err_sz, "another discovery is running");
+        return -1;
+    }
+    s_disc.in_flight = 1;
     pthread_mutex_unlock(&s_lock);
 
     char url[320];
@@ -327,33 +350,39 @@ static int discover(const char *issuer, char *auth_ep, size_t auth_sz, char *tok
              (il && issuer[il - 1] == '/') ? "" : "/");
     char *body = NULL;
     int status = 0;
-    if (oidc_fetch(url, NULL, NULL, &body, &status, err, err_sz) != 0) {
-        free(body);
-        return -1;
-    }
-    cJSON *doc = body ? cJSON_Parse(body) : NULL;
-    free(body);
-    const cJSON *iss = cJSON_GetObjectItemCaseSensitive(doc, "issuer");
-    const cJSON *ae = cJSON_GetObjectItemCaseSensitive(doc, "authorization_endpoint");
-    const cJSON *te = cJSON_GetObjectItemCaseSensitive(doc, "token_endpoint");
     int rc = -1;
-    /* OpenID Connect Discovery 1.0, section 4.3: the issuer in the document must be the one asked */
-    if (!cJSON_IsString(iss) || strcmp(iss->valuestring, issuer) != 0) {
-        snprintf(err, err_sz, "discovery document names another issuer");
-    } else if (!cJSON_IsString(ae) || !url_scheme_ok(ae->valuestring) || strlen(ae->valuestring) >= auth_sz ||
-               !cJSON_IsString(te) || !url_scheme_ok(te->valuestring) || strlen(te->valuestring) >= token_sz) {
-        snprintf(err, err_sz, "discovery document without usable endpoints");
-    } else {
-        snprintf(auth_ep, auth_sz, "%s", ae->valuestring);
-        snprintf(token_ep, token_sz, "%s", te->valuestring);
-        pthread_mutex_lock(&s_lock);
-        snprintf(s_disc.issuer, sizeof(s_disc.issuer), "%s", issuer);
-        snprintf(s_disc.auth_ep, sizeof(s_disc.auth_ep), "%s", ae->valuestring);
-        snprintf(s_disc.token_ep, sizeof(s_disc.token_ep), "%s", te->valuestring);
-        s_disc.fetched = now;
-        pthread_mutex_unlock(&s_lock);
-        rc = 0;
+    cJSON *doc = NULL;
+    if (oidc_fetch(url, NULL, NULL, &body, &status, err, err_sz) == 0) {
+        doc = body ? cJSON_Parse(body) : NULL;
+        const cJSON *iss = cJSON_GetObjectItemCaseSensitive(doc, "issuer");
+        const cJSON *ae = cJSON_GetObjectItemCaseSensitive(doc, "authorization_endpoint");
+        const cJSON *te = cJSON_GetObjectItemCaseSensitive(doc, "token_endpoint");
+        /* OpenID Connect Discovery 1.0, section 4.3: the issuer in the document must be the one asked */
+        if (!cJSON_IsString(iss) || strcmp(iss->valuestring, issuer) != 0) {
+            snprintf(err, err_sz, "discovery document names another issuer");
+        } else if (!cJSON_IsString(ae) || !url_scheme_ok(ae->valuestring) || strlen(ae->valuestring) >= auth_sz ||
+                   !cJSON_IsString(te) || !url_scheme_ok(te->valuestring) || strlen(te->valuestring) >= token_sz) {
+            snprintf(err, err_sz, "discovery document without usable endpoints");
+        } else {
+            snprintf(auth_ep, auth_sz, "%s", ae->valuestring);
+            snprintf(token_ep, token_sz, "%s", te->valuestring);
+            rc = 0;
+        }
     }
+    free(body);
+    pthread_mutex_lock(&s_lock);
+    s_disc.in_flight = 0;
+    if (rc == 0) {
+        snprintf(s_disc.issuer, sizeof(s_disc.issuer), "%s", issuer);
+        snprintf(s_disc.auth_ep, sizeof(s_disc.auth_ep), "%s", auth_ep);
+        snprintf(s_disc.token_ep, sizeof(s_disc.token_ep), "%s", token_ep);
+        s_disc.fetched = now;
+        s_disc.failed = 0;
+    } else {
+        snprintf(s_disc.failed_issuer, sizeof(s_disc.failed_issuer), "%s", issuer);
+        s_disc.failed = time(NULL);
+    }
+    pthread_mutex_unlock(&s_lock);
     cJSON_Delete(doc);
     return rc;
 }
@@ -846,7 +875,7 @@ static int take_values(const cJSON *in, const char *key, cJSON **out) {
     return 0;
 }
 
-static void handle_put_config(int fd, const char *body) {
+static void handle_put_config(int fd, const char *body, const char *req) {
     cJSON *in = parse_request_params(body);
     if (!cJSON_IsObject(in)) {
         cJSON_Delete(in);
@@ -926,12 +955,14 @@ static void handle_put_config(int fd, const char *body) {
     /* a new provider or client: discover again; sessions of the old settings end at their next
      * request (session_check) */
     pthread_mutex_lock(&s_lock);
+    int in_flight = s_disc.in_flight; /* a running fetch clears it when it ends */
     memset(&s_disc, 0, sizeof(s_disc));
+    s_disc.in_flight = in_flight;
     s_fp_cache.valid = 0;
     pthread_mutex_unlock(&s_lock);
     http_auth_set_oidc_check(session_check);
     printf("[*] OIDC: settings saved\n");
-    handle_get_config(fd, "");
+    handle_get_config(fd, req);
 }
 
 int http_oidc_handle(int client_fd, const char *method, const char *clean_path,
@@ -958,7 +989,7 @@ int http_oidc_handle(int client_fd, const char *method, const char *clean_path,
         } else if (get) {
             handle_get_config(client_fd, req);
         } else if (strcmp(method, "PUT") == 0 || strcmp(method, "POST") == 0) {
-            handle_put_config(client_fd, body);
+            handle_put_config(client_fd, body, req);
         } else {
             send_json_error(client_fd, 405, "Method not allowed");
             close(client_fd);

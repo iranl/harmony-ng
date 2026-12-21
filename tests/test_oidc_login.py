@@ -16,6 +16,8 @@ part (following redirects, sending the fragment to the web UI) is done by hand.
  7  changing the settings ends the sessions of the old ones; switching authentication off hides it
  8  a callback longer than the 255 bytes http_server.c keeps of the request target: Keycloak's
     state, session_state, iss and a code of about 100 characters, and a code of 700
+ 9  a slow or failing provider cannot hold the HTTP workers: a failed discovery is not tried
+    again for 30 s, and while one runs the other logins fail at once instead of waiting
 """
 
 import base64
@@ -70,6 +72,9 @@ class Provider:
         self.codes = {}                # code -> dict(challenge, nonce, claims, redirect_uri)
         self.token_requests = []
         self.nonce_override = None
+        self.discovery_count = 0
+        self.discovery_status = 200
+        self.discovery_delay = 0
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def stop(self):
@@ -100,6 +105,10 @@ class Provider:
 
             def do_GET(self):
                 if self.path == "/realms/home/.well-known/openid-configuration":
+                    prov.discovery_count += 1
+                    time.sleep(prov.discovery_delay)
+                    if prov.discovery_status != 200:
+                        return self._json(prov.discovery_status, {})
                     base = "http://127.0.0.1:%d/realms/home/protocol/openid-connect" % prov.port
                     self._json(200, {"issuer": prov.discovery_issuer or prov.issuer,
                                      "authorization_endpoint": base + "/auth",
@@ -240,7 +249,9 @@ def main():
             check(st == 400, "1 enabled without any role value refused", r)
             st, r, _ = call("PUT", "/api/auth/oidc/config", settings(prov), bearer(adm))
             check(st == 200 and r.get("usable") is True and r.get("has_client_secret") is True
-                  and "client_secret" not in r, "1 settings saved, secret not returned", r)
+                  and "client_secret" not in r
+                  and r.get("redirect_uri_hint") == "http://%s:%d/api/auth/oidc/callback" % (HOST, PORT),
+                  "1 settings saved, secret not returned, the same answer as GET", r)
             st, r, _ = call("GET", "/api/auth/oidc/config", headers=bearer(adm))
             check(st == 200 and "client_secret" not in r and CLIENT_SECRET not in json.dumps(r)
                   and r.get("redirect_uri_hint") == "http://%s:%d/api/auth/oidc/callback" % (HOST, PORT),
@@ -330,6 +341,8 @@ def main():
             st, loc = start_login()
             prov.discovery_issuer = None
             check(loc.endswith("#oidc_error=provider"), "5 discovery with another issuer refused", loc)
+            # a failed discovery is not tried again for 30 s (9); saving the settings forgets it
+            call("PUT", "/api/auth/oidc/config", {"scopes": "openid profile"}, bearer(adm))
 
             # 6
             st, r, _ = call("GET", "/api/auth/me", headers=dict(bearer(adm), **{"Sec-Fetch-Site": "cross-site"}))
@@ -347,6 +360,39 @@ def main():
             check(st == 401, "7 session ends with changed settings", r)
             st, r, _ = call("GET", "/api/auth/me", headers=bearer(adm))
             check(r.get("authenticated") is True, "7 password sessions are not affected", r)
+
+            # 9
+            call("PUT", "/api/auth/oidc/config", {"scopes": "openid"}, bearer(adm))
+            prov.discovery_status = 500
+            n0 = prov.discovery_count
+            st, loc = start_login()
+            check(loc.endswith("#oidc_error=provider") and prov.discovery_count == n0 + 1,
+                  "9 discovery fails", (loc, prov.discovery_count - n0))
+            prov.discovery_status = 200
+            t0 = time.time()
+            st, loc = start_login()
+            check(loc.endswith("#oidc_error=provider") and prov.discovery_count == n0 + 1 and time.time() - t0 < 2,
+                  "9 a failed discovery is not tried again at once", (loc, prov.discovery_count - n0))
+            call("PUT", "/api/auth/oidc/config", {"scopes": "openid profile"}, bearer(adm))
+            prov.discovery_delay = 3
+            n0 = prov.discovery_count
+            first = {}
+            th = threading.Thread(target=lambda: first.update(loc=start_login()[1]))
+            th.start()
+            time.sleep(1)
+            t0 = time.time()
+            st, loc = start_login()
+            waited = time.time() - t0
+            th.join()
+            prov.discovery_delay = 0
+            check(loc.endswith("#oidc_error=provider") and waited < 1.5,
+                  "9 a login during a running discovery fails at once", (loc, waited))
+            check(first.get("loc", "").startswith(prov.issuer + "/protocol/openid-connect/auth?")
+                  and prov.discovery_count == n0 + 1, "9 the running discovery ends normally, one fetch",
+                  (first, prov.discovery_count - n0))
+            st, loc = start_login()
+            check(loc.startswith(prov.issuer + "/protocol/openid-connect/auth?"), "9 the next login uses the cache", loc)
+
             st, r, _ = call("PUT", "/api/auth/oidc/config", {"enabled": False}, bearer(adm))
             st, r, _ = call("GET", "/api/auth/providers")
             check(r.get("providers") == [], "7 switched off: not offered", r)
