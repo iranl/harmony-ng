@@ -87,6 +87,22 @@ void render_adjacent_page(ui_view_t page);
 void render_frame(void);
 void render_screen(void);
 void render_header(void);
+/* The send light (remote_link.h): a dot right of the signal bars, centred on them, green while
+ * a command goes to the Hub, red when the Hub did not acknowledge it, not drawn otherwise.
+ * header_margin() keeps its gap and width out of the space the centred title may use. */
+#define SEND_DOT_SIZE    5
+#define SEND_DOT_GAP     4  /* from the tallest bar */
+#define SEND_DOT_Y       13 /* the bars span rows 10-21 */
+#define SEND_DOT_RESERVE (SEND_DOT_GAP + SEND_DOT_SIZE)
+/* Two greens, the one with more contrast against the status bar behind the dot: the light one
+ * on dark and coloured bars (Original's green too), the dark one on Light's white bar */
+#define SEND_GREEN_LIGHT 0x5FF3 /* #5CFF9D */
+#define SEND_GREEN_DARK  0x03C6 /* #007A33 */
+uint16_t ui_send_green(const uint16_t *under, int n);
+int ui_send_dot_x(const header_layout_t *l);
+/* Draws the send light when its state changed: only the dot's rectangle, or a whole frame when
+ * something covers the status bar. Called from the UI loop. */
+void ui_send_indicator_tick(uint64_t now_ms);
 bool ui_footer_visible(void);
 void render_stock_footer(void);
 void stock_go_home(void);

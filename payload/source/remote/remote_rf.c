@@ -373,14 +373,23 @@ static int s_key_ack_init = 0;
 static bool s_key_ack_waiting = false;
 static uint8_t s_key_ack_seq = 0;
 static bool s_key_ack_got = false;
+/* The retry of a key frame is not waited for: its acknowledgement only ends the send indicator */
+static bool s_key_ack_retry = false;
 
 void remote_rf_note_key_ack(uint8_t seq) {
+    bool retry_acked = false;
     pthread_mutex_lock(&s_key_ack_lock);
     if (s_key_ack_waiting && seq == s_key_ack_seq) {
         s_key_ack_got = true;
         pthread_cond_signal(&s_key_ack_cv);
+        if (s_key_ack_retry) {
+            retry_acked = true;
+            s_key_ack_retry = false;
+            s_key_ack_waiting = false;
+        }
     }
     pthread_mutex_unlock(&s_key_ack_lock);
+    if (retry_acked) link_tx_acked(get_monotonic_ms());
 }
 
 void rf_send_button_event(uint16_t key_code, int value) {
@@ -423,21 +432,34 @@ void rf_send_button_event(uint16_t key_code, int value) {
         if (!s_key_ack_init) { mono_cond_init(&s_key_ack_cv); s_key_ack_init = 1; }
         s_key_ack_seq = seq;
         s_key_ack_got = false;
+        s_key_ack_retry = false;
         s_key_ack_waiting = true;
         pthread_mutex_unlock(&s_key_ack_lock);
     }
+    /* The bars light now; the UI loop draws them, the frame doesn't wait for that */
+    link_tx_sent(value, want_ack, get_monotonic_ms());
     rf_send_frame(&f);
     if (want_ack) {
         pthread_mutex_lock(&s_key_ack_lock);
-        struct timespec dl = mono_deadline(45);
+        struct timespec dl = mono_deadline(LINK_TX_ACK_MS);
         while (!s_key_ack_got) {
             if (pthread_cond_timedwait(&s_key_ack_cv, &s_key_ack_lock, &dl) == ETIMEDOUT) break;
         }
         bool got = s_key_ack_got;
-        s_key_ack_waiting = false;
+        /* Still waiting for the retry's acknowledgement, without blocking: remote_rf_note_key_ack().
+           A retry that is never acknowledged leaves s_key_ack_waiting set until the next key frame
+           resets it; harmless, as only an ACK with this frame's seq matches. */
+        s_key_ack_waiting = !got;
+        s_key_ack_retry = !got;
         pthread_mutex_unlock(&s_key_ack_lock);
-        if (!got) {
+        if (got) {
+            link_tx_acked(get_monotonic_ms());
+        } else {
             rf_send_frame(&f); /* 1 retry with same seq and RF_KEY_COUNTER_OFF */
+            /* the retry's wait starts once it is out: rf_send_frame() can wait for the write lock
+               (a sync or OTA chunk). An ACK that came during the send already ended the wait, and
+               this does nothing then. */
+            link_tx_ack_retry(get_monotonic_ms());
         }
     }
     pthread_mutex_unlock(&s_key_lock);
@@ -503,6 +525,10 @@ static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *
     strncpy((char *)&payload[11], label, 12);
     payload[23] = cmd_flags;
     rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_REQUEST, ++g_tx_seq, 0x01, payload, sizeof(payload));
+    /* Flag 0x01 here only says that payload[23] holds the command flags: the Hub sends no ACK */
+    int value = (cmd_flags & RF_CMD_FLAG_PRESS) ? 1 : (cmd_flags & RF_CMD_FLAG_HOLD) ? 2 :
+                (cmd_flags & RF_CMD_FLAG_RELEASE) ? 0 : -1;
+    link_tx_sent(value, false, get_monotonic_ms());
     rf_send_frame(&f);
     printf("[*] RF TX %s: act=%s idx=%d label=%s\n",
            (cmd_flags & RF_CMD_FLAG_FAVORITE) ? "FAV_BTN" : "SCREEN_BTN", act_id, btn_idx, label);

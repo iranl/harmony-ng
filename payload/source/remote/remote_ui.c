@@ -363,7 +363,9 @@ static void render_footer_title(const header_layout_t *l) {
     else if (g_current_view == VIEW_GESTURES) snprintf(title,sizeof(title),"%s",tr(STR_ORIGINAL_GESTURE_PAGE));
     else if (g_current_view == VIEW_FAVORITES) snprintf(title,sizeof(title),"%s",tr(STR_FAVORITES));
     else if (g_current_view == VIEW_SETTINGS) snprintf(title,sizeof(title),"%s",tr(STR_SETTINGS));
-    int right = l->update_x >= 0 ? l->update_x : l->sleep_x >= 0 ? l->sleep_x : l->link_x;
+    /* up to the signal bars, which come before the send light and the icons on the right: a
+       title that ran on to the update or timer icon was drawn over the bars */
+    int right = l->link_x;
     if (right > 10 + fb_text_width_aa("...", font))
         fb_draw_text_aa(5, HDR_Y, fb_fit_text_aa(fit, sizeof(fit), title, font, right - 10), RGB_WHITE, font);
     int current = -1;
@@ -458,7 +460,91 @@ static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
 static ui_heading_t s_heading;
 static void draw_page_title(const header_layout_t *l, ui_view_t page);
 
-static void draw_header(ui_view_t page, bool sample) {
+/* The send light, like the LED of Logitech's remotes: a dot right of the signal bars that
+ * lights while a command goes to the Hub (remote_link.h). Where a warning replaces the bars
+ * there is no dot. */
+static struct {
+    bool valid;      /* the presented frame has the dot's place, nothing drawn over it */
+    bool absent;     /* the frame has no dot: a warning in place of the bars, a full-screen page */
+    int x;
+    link_tx_t tx;    /* the send state it shows */
+    uint16_t green;  /* SEND_GREEN_LIGHT or SEND_GREEN_DARK, for the status bar behind it */
+    uint16_t under[SEND_DOT_SIZE * SEND_DOT_SIZE]; /* the status bar behind it */
+} s_dot;
+
+int ui_send_dot_x(const header_layout_t *l) {
+    return l->link_x + l->link_w + SEND_DOT_GAP;
+}
+
+uint16_t ui_send_green(const uint16_t *under, int n) {
+    /* Luma of the pixels behind the dot, 0-255 */
+    unsigned luma = 0;
+    for (int i = 0; i < n; i++) {
+        unsigned r = (under[i] >> 11) * 255 / 31, g = ((under[i] >> 5) & 63) * 255 / 63, b = (under[i] & 31) * 255 / 31;
+        luma += (299 * r + 587 * g + 114 * b) / 1000;
+    }
+    return n > 0 && luma / (unsigned)n > 160 ? SEND_GREEN_DARK : SEND_GREEN_LIGHT;
+}
+
+static void draw_send_dot(int x, link_tx_t tx) {
+    if (tx == LINK_TX_IDLE) return;
+    uint16_t ink = tx == LINK_TX_FAILED ? RGB_RED : s_dot.green;
+    fb_round(x, SEND_DOT_Y, SEND_DOT_SIZE, SEND_DOT_SIZE, SEND_DOT_SIZE / 2, ink, ink);
+}
+
+static void draw_signal_bars(const header_layout_t *l, bool live) {
+    uint16_t on = l->link.bars == 1 ? RGB_YELLOW : RGB_TEAL;
+    for (int i = 0; i < 4; i++) {
+        int h = 3 + 3*i;
+        uint16_t ink = i < l->link.bars ? on : RGB_CARD_BORDER;
+        fb_round(l->link_x + 4*i, 22 - h, 3, h, 1, ink, ink);
+    }
+    /* live: the frame about to be presented, not an adjacent page sliding in */
+    int x = ui_send_dot_x(l);
+    if (!live || x < 0 || x + SEND_DOT_SIZE > FB_WIDTH) return;
+    link_tx_t tx = link_tx_state(get_monotonic_ms());
+    for (int r = 0; r < SEND_DOT_SIZE; r++)
+        memcpy(&s_dot.under[r * SEND_DOT_SIZE], &g_backbuffer[(SEND_DOT_Y + r) * FB_WIDTH + x],
+               SEND_DOT_SIZE * sizeof(uint16_t));
+    s_dot.valid = true;
+    s_dot.absent = false;
+    s_dot.x = x;
+    s_dot.tx = tx;
+    s_dot.green = ui_send_green(s_dot.under, SEND_DOT_SIZE * SEND_DOT_SIZE);
+    draw_send_dot(x, tx);
+}
+
+void ui_send_indicator_tick(uint64_t now_ms) {
+    if (!g_fb_mem || !g_screen_on) return;
+    link_tx_t tx = link_tx_state(now_ms);
+    if (tx == s_dot.tx) return;
+    /* A page sliding in: its frames, then a whole frame, draw the dot as it is then.
+       transition_active() takes g_render_mutex itself, and only the UI loop starts a slide. */
+    if (transition_active()) return;
+    pthread_mutex_lock(&g_render_mutex);
+    if (!g_screen_on || tx == s_dot.tx || g_screen_dirty) {
+        /* nothing to do, or the next whole frame draws the dot as it is then */
+    } else if (s_dot.absent) {
+        s_dot.tx = tx;
+    } else if (s_dot.valid) {
+        for (int r = 0; r < SEND_DOT_SIZE; r++)
+            memcpy(&g_backbuffer[(SEND_DOT_Y + r) * FB_WIDTH + s_dot.x], &s_dot.under[r * SEND_DOT_SIZE],
+                   SEND_DOT_SIZE * sizeof(uint16_t));
+        fb_clip_reset();
+        draw_send_dot(s_dot.x, tx);
+        fb_present_rect(g_backbuffer, s_dot.x, SEND_DOT_Y, SEND_DOT_SIZE, SEND_DOT_SIZE);
+        s_dot.tx = tx;
+    } else {
+        /* An overlay covers the status bar, or a page slid in: a whole frame */
+        s_dot.tx = tx;
+        g_screen_dirty = true;
+    }
+    pthread_mutex_unlock(&g_render_mutex);
+}
+
+/* live: the header of the frame about to be presented (reads the battery, draws the send light);
+ * false for an adjacent page drawn for a slide */
+static void draw_header(ui_view_t page, bool live) {
     bool footer = ui_footer_visible();
     if (footer) {
         fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
@@ -474,7 +560,7 @@ static void draw_header(ui_view_t page, bool sample) {
             fb_draw_cog(17, 17, gear_col);
     }
 
-    if (sample) read_remote_battery();
+    if (live) read_remote_battery();
     header_layout_t l;
     header_layout(&l);
 
@@ -495,12 +581,7 @@ static void draw_header(ui_view_t page, bool sample) {
         status_symbol(l.link_x, 3, lost ? status_lost : status_silent, ink);
         fb_draw_text_aa(l.badge_x, HDR_BADGE_Y, badge, ink, hdr_font);
     } else {
-        uint16_t on = l.link.bars == 1 ? RGB_YELLOW : RGB_TEAL;
-        for (int i = 0; i < 4; i++) {
-            int h = 3 + 3*i;
-            uint16_t ink = i < l.link.bars ? on : RGB_CARD_BORDER;
-            fb_round(l.link_x + 4*i, 22 - h, 3, h, 1, ink, ink);
-        }
+        draw_signal_bars(&l, live);
     }
 
     int bx = l.battery_x, by = l.clock_y + 2;
@@ -601,7 +682,8 @@ int activity_pages(int *current) {
  * LCD. A wider group on either side reduces the space by the same amount
  * on both sides. Changing a status icon must never slide a title sideways. */
 static int header_margin(const header_layout_t *l, bool lower) {
-    int left = l->link_x + l->link_w, right = l->battery_x;
+    /* the send light's place right of the bars; a warning in place of the bars has none */
+    int left = l->link_x + l->link_w + (l->badge_x < 0 ? SEND_DOT_RESERVE : 0), right = l->battery_x;
     if (lower && l->badge_x >= 0) left = l->badge_x + l->badge_w;
     if (l->usb_x >= 0 && l->usb_x < right) right = l->usb_x;
     if (l->sleep_x >= 0 && l->sleep_x < right) right = l->sleep_x;
@@ -1074,6 +1156,9 @@ void render_frame(void) {
     theme_select_fonts(g_current_view, g_browse_dev >= 0);
     s_press_drawn = false;
     s_heading = (ui_heading_t){0};
+    s_dot.valid = false;
+    s_dot.absent = true;
+    s_dot.tx = link_tx_state(get_monotonic_ms());
     fb_clip_reset();
     fb_background();
 
@@ -1104,6 +1189,10 @@ void render_frame(void) {
         }
 
         render_stock_footer();
+        /* Overlays may cover the status bar: the send light then waits for whole frames */
+        if (ui_help_active() || ui_sleep_active() || g_menu_open || g_link_panel_open ||
+            (g_key_hint_pending && is_remote_paired()))
+            s_dot.valid = false;
         if (ui_help_active()) render_help();
         if (ui_sleep_active()) render_sleep();
         if (g_menu_open) render_menu();
@@ -1201,6 +1290,7 @@ void render_screen(void) {
     if (transition != TRANSITION_FOLLOW) render_frame();
     uint64_t t1 = get_monotonic_us();
     bool flipped = false;
+    if (transition != TRANSITION_NONE) s_dot.valid = false; /* the shown frame may be another */
     if (transition != TRANSITION_NONE) flipped = transition_play(transition);
     else flipped = fb_present(g_backbuffer, ui_scroll_active());
     uint64_t t2 = get_monotonic_us();

@@ -669,6 +669,12 @@ int main(int argc, char **argv) {
             FD_SET(g_touch_fd, &rfds);
             if (g_touch_fd > max_fd) max_fd = g_touch_fd;
         }
+        /* Another thread lit or ended the send indicator (remote_link.h) */
+        int tx_wake_fd = link_tx_wake_fd();
+        if (tx_wake_fd >= 0) {
+            FD_SET(tx_wake_fd, &rfds);
+            if (tx_wake_fd > max_fd) max_fd = tx_wake_fd;
+        }
         uint64_t standby_s = (s_last_blank_time_ms > 0) ? (get_boot_ms() - s_last_blank_time_ms) / 1000 : 0;
         bool is_docked = is_remote_docked();
         bool allow_gyro_wake = remote_gyro_wake_allowed();
@@ -696,6 +702,9 @@ int main(int argc, char **argv) {
                     if (rem < 100) tv.tv_usec = (suseconds_t)(rem * 1000);
                 }
             }
+            /* wake when the send indicator goes out or turns back from red */
+            int tx_ms = link_tx_next_ms(get_monotonic_ms());
+            if (tx_ms >= 0 && tx_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(tx_ms * 1000);
         } else {
             in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
             tv.tv_sec = (!is_docked && in_deep) ? 30 : 2;
@@ -709,6 +718,7 @@ int main(int argc, char **argv) {
 
         uint64_t now_ms = get_monotonic_ms();
         remote_wdt_ping();
+        if (tx_wake_fd >= 0 && FD_ISSET(tx_wake_fd, &rfds)) link_tx_wake_drain();
         /* the saved pairing too: after a boot the Hub's address is only learned over the link,
          * so requiring it left the remote one sync attempt to find the Hub */
         bool has_paired_hub = is_remote_paired();
@@ -986,6 +996,7 @@ int main(int argc, char **argv) {
         if (home_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         theme_schedule_tick(time(NULL));
+        ui_send_indicator_tick(get_monotonic_ms());
         if (g_screen_dirty && g_screen_on) {
             render_screen();
         } else if (g_screen_on && sel == 0) {
