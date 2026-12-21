@@ -497,10 +497,17 @@ int hub_rf_call(const char *path, const cJSON *body, cJSON **out) {
         return -1;
     }
     for (;;) {
+        if (got >= cap - 1) {
+            /* a key list with its bindings (GET /api/activity-keys?detail=1) can pass 32 KB; one
+             * larger than 256 KB is cut and does not parse */
+            char *bigger = cap < 262144 ? (char *)realloc(resp, cap * 2) : NULL;
+            if (!bigger) break;
+            resp = bigger;
+            cap *= 2;
+        }
         ssize_t r = recv(s, resp + got, cap - 1 - got, 0);
         if (r <= 0) break;
         got += (size_t)r;
-        if (got >= cap - 1) break; /* a list larger than this is cut and does not parse */
     }
     close(s);
     resp[got] = '\0';
@@ -715,8 +722,9 @@ int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON *
     return code;
 }
 
-/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1, activity optional) */
-int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out) {
+/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1); activity optional,
+ * detail for the key list only */
+int hub_cmd_key_list(int slot, int favorites, const char *activity, int detail, cJSON **out) {
     *out = NULL;
     const char *text = NULL;
     const char *reason = NULL;
@@ -730,7 +738,8 @@ int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out)
         int st = -1;
         if (body) {
             cJSON_AddNumberToObject(body, "slot", slot);
-            if (favorites && activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            if (activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            if (!favorites && detail) cJSON_AddBoolToObject(body, "detail", 1);
             st = hub_rf_call(favorites ? "/api/rf/favorite-list" : "/api/rf/key-list", body, &res);
             cJSON_Delete(body);
         }
