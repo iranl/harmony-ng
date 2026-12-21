@@ -22,8 +22,10 @@
     OFF_ID,
     OFF_KEY,
     resolveBinding,
+    startPageOf,
     withActivityKey,
     withBinding,
+    withStartPage,
   } from './binding-source';
   import ButtonMapContext from './ButtonMapContext.svelte';
   import {
@@ -311,8 +313,10 @@
       {gesturesMissing}
       numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
       numpadDisabled={Boolean(activityOption('numpadDisabled'))}
+      startPage={startPageOf(map, activityId)}
       numpadDevice={String(activityOption('numpadDevice') ?? '')}
       onnumpad={(name, value) => (map = withActivityKey(map, activityId, name, value || null))}
+      onstartpage={(page) => (map = withStartPage(map, activityId, page))}
       {http}
       {activities}
       {devices}

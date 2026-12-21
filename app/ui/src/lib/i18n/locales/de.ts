@@ -930,6 +930,12 @@ const de: Catalog = {
     numpad_hint: 'Eine Seite des Aktivitätsbildschirms: auf der Fernbedienung nach links wischen.',
     numpad_on: 'Zahlenblock in dieser Aktivität',
     numpad_off_remote: 'In den Einstellungen der Fernbedienung für alle Aktivitäten aus.',
+    start_page: 'Öffnet mit',
+    start_page_hint:
+      'Die Seite, mit der die Aktivität beginnt. Die Wischgesten behalten ihre Reihenfolge (Befehle, Zahlenblock, Favoriten); eine ausgeschaltete oder leere Seite öffnet die Befehle.',
+    start_page_commands: 'Befehle',
+    start_page_numpad: 'Zahlenblock',
+    start_page_favorites: 'Favoriten',
     numpad_device: 'Zifferntasten gehen an',
     numpad_device_hint:
       'Eine hier belegte Taste hat Vorrang; die anderen senden den gleichnamigen Befehl des Geräts.',

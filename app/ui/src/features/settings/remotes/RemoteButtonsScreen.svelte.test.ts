@@ -1259,6 +1259,32 @@ describe('RemoteButtonsScreen', () => {
     expect(screen.getByRole('button', { name: 'Number keys from a device' })).toBeInTheDocument();
   });
 
+  it('opens a running activity on its number pad or its favourites', async () => {
+    const { posts } = setup({ map: { activities: { '-1': {}, '100': {} } } });
+    await ready();
+    await pickActivity('Watch TV');
+    const opens = screen.getByRole('combobox', { name: 'Opens on' });
+    expect(opens).toHaveValue('commands');
+    await userEvent.selectOptions(opens, 'numpad');
+    expect(opens).toHaveValue('numpad');
+    await userEvent.selectOptions(opens, 'favorites');
+    await userEvent.click(save());
+    expect(posts[0]).toMatchObject({ body: { activities: { '100': { startPage: 'favorites' } } } });
+  });
+
+  it('reads the numpadFirst of a map saved before startPage, and replaces it', async () => {
+    const { posts } = setup({ map: { activities: { '-1': {}, '100': { numpadFirst: true } } } });
+    await ready();
+    await pickActivity('Watch TV');
+    const opens = screen.getByRole('combobox', { name: 'Opens on' });
+    expect(opens).toHaveValue('numpad');
+    await userEvent.selectOptions(opens, 'commands');
+    await userEvent.click(save());
+    const [{ body }] = posts as unknown as [{ body: RemoteSlotMap }];
+    expect(body.activities['100']?.['numpadFirst']).toBeUndefined();
+    expect(body.activities['100']?.['startPage']).toBeUndefined();
+  });
+
   it('edits a running activity’s favourites, with their long press, and saves them', async () => {
     const fav = { label: 'Mute', deviceId: '2', command: 'Mute' };
     const { posts } = setup({

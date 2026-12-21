@@ -70,13 +70,14 @@ DEVICE_LIST = {"DevicesWithFeatures": [
 ]}
 
 ACTIVITY_LIST = {"Activities": [
-    {"Id-": WATCH, "Name": "Watch TV", "Type": "VirtualTelevisionN", "ActivityOrder": 1, "EnterActions": [],
+    {"Id-": WATCH, "Name": "Watch TV", "Type": "VirtualTelevisionN", "ActivityOrder": 1, "StartScreen": "Favorites",
+     "EnterActions": [],
      "LeaveActions": [],
      "Roles": [
          {"__type": "DisplayActivityRole", "DeviceId-": TV, "SelectedInput": {"Name": "TV"}, "PowerOnOrder": 1},
          {"__type": "VolumeActivityRole", "DeviceId-": SOUNDBAR, "SelectedInput": {"Name": "eARC"},
           "PowerOnOrder": 2}]},
-    {"Id-": LISTEN, "Name": "Player", "Type": "VirtualGeneric", "ActivityOrder": 2,
+    {"Id-": LISTEN, "Name": "Player", "Type": "VirtualGeneric", "ActivityOrder": 2, "StartScreen": "Commands",
      "EnterActions": [{"__type": "CommandActivityAction", "DeviceId-": PLAYER, "CommandName": "Home",
                        "ActionOrder": 5}],
      "LeaveActions": [],
@@ -354,6 +355,51 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(screen.count("2"), 1)
         self.assertEqual(screen.count("1"), 1, "the pad's 1, under the hard Number1, is lost")
         self.assertEqual(screen.count("-"), 1, "the first dash button is lost")
+
+    def test_number_pad_first(self):
+        """The stock remote opened Watch TV (StartScreen "Favorites", no favourite channels
+        imported) on its number pad: its map says so; Player (no stock map) does not, nor the
+        Companion's map"""
+        watch_id, player_id = self.activities["Watch TV"]["id"], self.activities["Player"]["id"]
+        self.assertEqual(self.slot1["activities"][watch_id].get("startPage"), "numpad")
+        self.assertNotIn("startPage", self.slot1["activities"][player_id])
+        self.assertFalse(any("startPage" in a for a in self.slot2["activities"].values()))
+        self.assertFalse(any("numpadFirst" in a for m in (self.slot1, self.slot2)
+                             for a in m["activities"].values()), "the old field is not written")
+
+    def test_number_pad_first_needs_pad_digits_and_start_screen(self):
+        """Only an activity whose stock start screen comes before its commands and whose digit
+        keys came from its number pad buttons opens on the pad"""
+        devices = {"devices": [{"id": "1", "name": "TV",
+                                "commands": [{"name": n} for n in ("1", "2", "ENT", "A")]}]}
+        acts = {str(10 + i): str(i) for i in range(6)}
+        maps = {
+            "0": [soft(0, TV, "1", group=2), soft(1, TV, "2", group=2)],   # Favorites, pad digits
+            "1": [soft(0, TV, "1", group=2)],                              # Commands
+            "2": [soft(0, TV, "ENT", group=2), soft(1, TV, "A")],          # Favorites, no digit
+            "3": [soft(0, TV, "1"), soft(1, TV, "2")],                     # digits outside the pad
+            "4": [soft(0, TV, "1", group=2), hard("Number1", TV, "A")],    # the hard key has the digit
+            "5": [soft(0, TV, "2", group=2)],                              # NumberPad
+        }
+        screens = {"0": "Favorites", "1": "Commands", "2": "Favorites", "3": "Favorites", "4": "favorites",
+                   "5": "NumberPad"}
+        stock = {"ButtonMaps": [{"ButtonMapIdentifier": f"16417Activity{sid}", "RemoteId-": 1, "Buttons": b}
+                                for sid, b in ((k, maps[v]) for k, v in acts.items())]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "MapList.json"
+            path.write_text(json.dumps(stock))
+            out = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, acts, [], screens)
+            no_screens = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, acts, [])
+        first = {aid: a["startPage"] for aid, a in out[0]["activities"].items() if "startPage" in a}
+        self.assertEqual(first, {"0": "numpad", "5": "numpad"})
+        self.assertFalse(any("startPage" in a for a in no_screens[0]["activities"].values()))
+
+    def test_stock_start_screens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ActivityList.json"
+            path.write_text(json.dumps(ACTIVITY_LIST))
+            screens = mig.stock_activity_start_screens(str(path), {str(WATCH): "1", str(LISTEN): "2"})
+        self.assertEqual(screens, {"1": "Favorites", "2": "Commands"})
 
     def test_default_map_number_pad(self):
         """An activity without a stock map gets the dash and Enter keys by the stock names too"""

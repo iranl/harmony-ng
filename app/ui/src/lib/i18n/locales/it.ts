@@ -917,6 +917,12 @@ const it: Catalog = {
     numpad_hint: "Una pagina dello schermo dell'attività: sul telecomando, scorri verso sinistra.",
     numpad_on: 'Tastierino numerico in questa attività',
     numpad_off_remote: 'Disattivato nelle impostazioni del telecomando, per ogni attività.',
+    start_page: 'Si apre su',
+    start_page_hint:
+      "La pagina da cui parte l'attività. Gli scorrimenti mantengono l'ordine (comandi, tastierino numerico, preferiti); una pagina disattivata o vuota apre i comandi.",
+    start_page_commands: 'Comandi',
+    start_page_numpad: 'Tastierino numerico',
+    start_page_favorites: 'Preferiti',
     numpad_device: 'I tasti numerici vanno a',
     numpad_device_hint:
       'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando con lo stesso nome del dispositivo.',

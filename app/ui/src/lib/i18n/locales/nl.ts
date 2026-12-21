@@ -919,6 +919,12 @@ const nl: Catalog = {
     numpad_hint: 'Een pagina van het activiteitsscherm: veeg op de afstandsbediening naar links.',
     numpad_on: 'Numeriek toetsenblok in deze activiteit',
     numpad_off_remote: 'Uit in de instellingen van de afstandsbediening, voor elke activiteit.',
+    start_page: 'Opent op',
+    start_page_hint:
+      'De pagina waarop de activiteit begint. Vegen houdt de volgorde (opdrachten, numeriek toetsenblok, favorieten); een pagina die uit of leeg is, opent de opdrachten.',
+    start_page_commands: 'Opdrachten',
+    start_page_numpad: 'Numeriek toetsenblok',
+    start_page_favorites: 'Favorieten',
     numpad_device: 'Cijfertoetsen gaan naar',
     numpad_device_hint:
       'Een hier toegewezen toets gaat voor; de andere sturen het gelijknamige commando van het apparaat.',

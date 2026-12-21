@@ -928,6 +928,12 @@ const fr: Catalog = {
     numpad_hint: "Une page de l'écran de l'activité : sur la télécommande, balayez vers la gauche.",
     numpad_on: 'Pavé numérique dans cette activité',
     numpad_off_remote: 'Désactivé dans les réglages de la télécommande, pour toutes les activités.',
+    start_page: "S'ouvre sur",
+    start_page_hint:
+      "La page sur laquelle l'activité commence. Les balayages gardent leur ordre (commandes, pavé numérique, favoris) ; une page désactivée ou vide ouvre les commandes.",
+    start_page_commands: 'Commandes',
+    start_page_numpad: 'Pavé numérique',
+    start_page_favorites: 'Favoris',
     numpad_device: 'Les touches numériques vont à',
     numpad_device_hint:
       "Une touche affectée ici l'emporte ; les autres envoient la commande du même nom de l'appareil.",

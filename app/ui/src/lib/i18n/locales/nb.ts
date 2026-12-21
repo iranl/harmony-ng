@@ -917,6 +917,12 @@ const nb: Catalog = {
     numpad_hint: 'En side av aktivitetsskjermen: sveip til venstre på den på fjernkontrollen.',
     numpad_on: 'Talltastatur i denne aktiviteten',
     numpad_off_remote: 'Av i innstillingene for fjernkontrollen, for alle aktiviteter.',
+    start_page: 'Åpnes på',
+    start_page_hint:
+      'Siden aktiviteten starter på. Sveipene beholder rekkefølgen (kommandoer, talltastatur, favoritter); en side som er av eller tom, åpner kommandoene.',
+    start_page_commands: 'Kommandoer',
+    start_page_numpad: 'Talltastatur',
+    start_page_favorites: 'Favoritter',
     numpad_device: 'Talltastene går til',
     numpad_device_hint:
       'En tast som er tilordnet her, vinner; de andre sender enhetens kommando med samme navn.',

@@ -144,6 +144,20 @@ void rf_request_config_push(void) {
     if (rf_create_thread(&th, 128 * 1024, config_push_worker, NULL) == 0) pthread_detach(th);
 }
 
+/* The page an activity of the remote map opens on, as RF_ACT_START_* bits of RF_MSG_ACT_FLAGS:
+ * "startPage" "numpad" or "favorites" (anything else, or none, is its commands). A map saved
+ * before startPage existed has "numpadFirst": true for the number pad, read the same way. */
+static uint8_t act_start_page_flags(const cJSON *aobj) {
+    const cJSON *jsp = cJSON_GetObjectItemCaseSensitive(aobj, "startPage");
+    if (cJSON_IsString(jsp) && jsp->valuestring) {
+        if (strcmp(jsp->valuestring, "numpad") == 0) return RF_ACT_START_NUMPAD;
+        if (strcmp(jsp->valuestring, "favorites") == 0) return RF_ACT_START_FAVORITES;
+        return RF_ACT_START_COMMANDS;
+    }
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(aobj, "numpadFirst")) ? RF_ACT_START_NUMPAD
+                                                                              : RF_ACT_START_COMMANDS;
+}
+
 static void *config_push_once(void *arg) {
     (void)arg;
     static pthread_mutex_t push_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -638,7 +652,7 @@ static void *config_push_once(void *arg) {
             }
             free(entries);
 
-            /* 4b. Per-activity UI flags (numpadDisabled, favoritesEnabled, favoritesIconOnly) &
+            /* 4b. Per-activity UI flags (numpadDisabled, startPage, favoritesEnabled, favoritesIconOnly) &
              * per-key confirm rules */
             if (act_ui_opts || btn_layout) {
                 pthread_mutex_lock(&g_map_lock);
@@ -659,6 +673,8 @@ static void *config_push_once(void *arg) {
                         cJSON *jfe = cJSON_GetObjectItemCaseSensitive(aobj, "favoritesEnabled");
                         cJSON *jfi = cJSON_GetObjectItemCaseSensitive(aobj, "favoritesIconOnly");
                         if (jnd && cJSON_IsTrue(jnd)) aflags |= RF_ACT_FLAG_NUMPAD_DISABLED;
+                        /* a remote without these bits ignores them and opens the commands, as before */
+                        aflags |= act_start_page_flags(aobj);
                         if (jfe && cJSON_IsTrue(jfe)) aflags |= RF_ACT_FLAG_FAVORITES_ENABLED;
                         if (jfi && cJSON_IsTrue(jfi)) aflags |= RF_ACT_FLAG_FAVORITES_ICON_ONLY;
                         if (aflags) {

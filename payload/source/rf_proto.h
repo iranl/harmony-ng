@@ -140,7 +140,7 @@
  * payload[4..5], 0 when the Hub sends the state unasked (the timer changed elsewhere). */
 #define RF_MSG_SLEEP_REQUEST       0x33  /* Remote -> Hub: start, cancel or ask about the sleep timer */
 #define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
-#define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (numpad_disabled, favorites, ACK'd) */
+#define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (number pad, favorites, ACK'd) */
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
@@ -164,6 +164,13 @@
 #define RF_ACT_FLAG_NUMPAD_DISABLED    0x01
 #define RF_ACT_FLAG_FAVORITES_ENABLED  0x02
 #define RF_ACT_FLAG_FAVORITES_ICON_ONLY 0x04
+/* Bits 3..4: the page the activity opens on (startPage of the activity in the remote map). A remote
+ * that predates them ignores them and opens the commands; one that has them opens the commands
+ * when the page asked for is off (the pad turned off, no favourites) or unknown (0x18). */
+#define RF_ACT_START_PAGE_MASK         0x18
+#define RF_ACT_START_COMMANDS          0x00
+#define RF_ACT_START_NUMPAD            0x08
+#define RF_ACT_START_FAVORITES         0x10
 
 /* Remote global font size (SETTINGS_PUSH payload[24] bits 0..1) and global numpad enable (bit 2 inverted) */
 #define RF_FONT_NORMAL             0
