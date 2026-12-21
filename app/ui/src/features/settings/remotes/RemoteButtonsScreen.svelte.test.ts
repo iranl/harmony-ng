@@ -1259,36 +1259,30 @@ describe('RemoteButtonsScreen', () => {
     expect(screen.getByRole('button', { name: 'Number keys from a device' })).toBeInTheDocument();
   });
 
-  it('opens a running activity on its number pad', async () => {
+  it('opens a running activity on its number pad or its favourites', async () => {
     const { posts } = setup({ map: { activities: { '-1': {}, '100': {} } } });
     await ready();
     await pickActivity('Watch TV');
-    const first = screen.getByRole('switch', { name: /^Open on the number pad/ });
-    expect(first).not.toBeChecked();
-    await userEvent.click(first);
+    const opens = screen.getByRole('combobox', { name: 'Opens on' });
+    expect(opens).toHaveValue('commands');
+    await userEvent.selectOptions(opens, 'numpad');
+    expect(opens).toHaveValue('numpad');
+    await userEvent.selectOptions(opens, 'favorites');
     await userEvent.click(save());
-    expect(posts[0]).toMatchObject({ body: { activities: { '100': { numpadFirst: true } } } });
+    expect(posts[0]).toMatchObject({ body: { activities: { '100': { startPage: 'favorites' } } } });
   });
 
-  it('opens a running activity on its commands again', async () => {
+  it('reads the numpadFirst of a map saved before startPage, and replaces it', async () => {
     const { posts } = setup({ map: { activities: { '-1': {}, '100': { numpadFirst: true } } } });
     await ready();
     await pickActivity('Watch TV');
-    const first = screen.getByRole('switch', { name: /^Open on the number pad/ });
-    expect(first).toBeChecked();
-    await userEvent.click(first);
+    const opens = screen.getByRole('combobox', { name: 'Opens on' });
+    expect(opens).toHaveValue('numpad');
+    await userEvent.selectOptions(opens, 'commands');
     await userEvent.click(save());
     const [{ body }] = posts as unknown as [{ body: RemoteSlotMap }];
     expect(body.activities['100']?.['numpadFirst']).toBeUndefined();
-  });
-
-  it('cannot open an activity on a number pad it has turned off', async () => {
-    setup({
-      map: { activities: { '-1': {}, '100': { numpadDisabled: true, numpadFirst: true } } },
-    });
-    await ready();
-    await pickActivity('Watch TV');
-    expect(screen.getByRole('switch', { name: /^Open on the number pad/ })).toBeDisabled();
+    expect(body.activities['100']?.['startPage']).toBeUndefined();
   });
 
   it('edits a running activity’s favourites, with their long press, and saves them', async () => {
