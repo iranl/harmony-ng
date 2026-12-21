@@ -77,7 +77,7 @@ In stock `hal_remote` (`libhal/rf/hot.c`, device mode `DAT_0003b530 == 1`), the 
 - **Byte 1 (`0x21`)**: `(Pipe & 0x0F) | PowerMode`:
   - `PowerMode = 0x20` (Active mode).
   - `Pipe = 0x01` (Hub downlink pipe).
-- **Byte 2 (`0x12`)**: Sub-ID discriminator for Harmony application messaging.
+- **Byte 2 (`0x12`)**: Sub-ID discriminator for Harmony application messaging. A Hub frame from an nRF52840 dongle Hub carries `0x13` instead (section 7.4); `remote_ui` takes both (`RF_IS_HUB_SUBID`).
 - **Byte 3 (`0x01`)**: Pipe/Slot routing identifier.
 - **Byte 4 (`Hdr/Seq`)**: `0x50 | (seq & 0x0F)` on every frame `rf_build_frame()` builds, `0x40 | (seq & 0x0F)` on `RF_MSG_ACK` frames (as in section 3.1; the ACK request is bit 0 of the flags byte).
 - **Byte 5 (`Msg Type`)**: Harmony / eQuad message type.
@@ -794,6 +794,20 @@ CC2544 uses a 24-channel table spanning **2405–2474 MHz** in 3 MHz steps (`RF_
   - Downlink frames ride inside standard **ESB ACK payloads** returned immediately after a CRC-OK uplink frame.
   - Because `nRF52840` `RU_Fast` (`40 µs` ramp-up) can transmit an empty 2 Mbps ACK (`40 µs` air time) *before* the remote's ~`130–144 µs` RX window opens (Ghidra `radio_init` `CODE:3992`: `PRF_TIFS` reg `0x607E = 0x90` / `144 µs`, retransmit delay `0x6014..6015 = 0x04BC` / `1212 µs`), an nRF52840 host must use **`RU_Default` (`130 µs`)** or hardware `TIFS` delay inside a priority-0 `RADIO_IRQHandler`.
   - **Deduplication & retry caching:** Track `(PID, RXCRC)` per pipe. Re-send the cached ACK payload on exact duplicates without forwarding duplicate frames to the host (`/dev/rfspi`).
+
+### 7.4.1 `hub_rf` with a USB radio (Linux hosts)
+`hub_rf` speaks to the radio with plain `read()`/`write()` of these frames, so a USB HID radio whose
+reports have the CC2544's IDs and lengths (`0x10` 7 bytes, `0x11` 20, `0x12` 30, `0x20` 32) works
+through its `/dev/hidrawN` node unchanged. The `host` build target (`build/compile_all.sh host`)
+builds `hub_rf` with the other host daemons. Two environment variables adapt it:
+- **`RF_SPI_DEV`**: the radio's device (default `/dev/rfspi`), e.g. a udev symlink to the hidraw node.
+- **`RF_PAIR_BUTTON_DEV`**: the input device of the Pair button (default `/dev/input/event0`, the
+  Hub's button); `none` for no button. On a PC `event0` is often a keyboard, whose every key would
+  start pairing.
+
+The reference USB radio is the nRF52840 dongle firmware in
+[Harmony-NG/harmony-ng-rf-dongle](https://github.com/Harmony-NG/harmony-ng-rf-dongle); harmony-ng-linux
+installs the udev rule and the `hub_rf` service for it.
 
 ### 7.5 Crypto & Bond Table Notes
 - **Touchscreen application frames (`0x12`/`0x20`):** transmitted in plaintext on air (confirmed by live ASCII capture).
