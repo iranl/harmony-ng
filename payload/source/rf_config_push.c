@@ -44,15 +44,16 @@ static int push_device_limit(uint8_t slot, int dev_count) {
     return dev_count;
 }
 
-/* An entry of a "deviceOrder" list as an id: a string as is, a whole number as its digits (as the
-   device and activity lists are read below). 0 for anything else. */
+/* An entry of a "deviceOrder" list as an id: a string as is, a whole number as its digits, read
+   the same way `device_id_text` in http_api_devices.c reads ids, so the order and the reorder
+   route can never disagree on an id's text. 0 for anything else. */
 static int order_entry_id(const cJSON *e, char *out, size_t len) {
     if (cJSON_IsString(e) && e->valuestring && e->valuestring[0]) {
         snprintf(out, len, "%s", e->valuestring);
         return 1;
     }
     if (cJSON_IsNumber(e)) {
-        snprintf(out, len, "%d", e->valueint);
+        snprintf(out, len, "%ld", (long)e->valuedouble);
         return 1;
     }
     return 0;
@@ -88,7 +89,9 @@ static void slot_device_order(const cJSON *list, char ids[][32], int count, uint
 /* The order an activity's devices are shown in on a remote (docs/API.md 7.6, "deviceOrder" of the
    activity in the slot map): the ones the list names first, then the rest of the activity's
    deviceIds in their order, which stays the power-on order. seq[k] is an index into ids; ids are
-   cut to 7 characters as the activity list is read, and so are the list's entries. */
+   cut to 7 characters as the activity list is read, and so are the list's entries, so two ids
+   sharing their first 7 characters are one id here and could swap places on the card, the limit
+   `dev_ids` already had. */
 static int activity_device_order(const cJSON *list, char ids[][8], int count, int *seq) {
     bool placed[RF_MAX_DEVICES] = {false};
     int n = 0;

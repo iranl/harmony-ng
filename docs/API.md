@@ -3902,7 +3902,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it
     names first, in its order, then every other device in the order of `devices.json` (3.2). So the
     remote can list the devices in another order than the web UIs, and another order than the
-    other remotes. A remote that keeps 16 devices (`RF_CAP_ACT_UI_OPTS` not reported, HARMONY_RF_PROTOCOL.md)
+    other remotes. A device the Hub gains later, or one no longer hidden from the remote, is not
+    named by the list, so it joins at the end, after every device the list names, not at its place
+    in `devices.json`. A remote that keeps 16 devices (`RF_CAP_ACT_UI_OPTS` not reported, HARMONY_RF_PROTOCOL.md)
     gets the first 16 of this order. The remote still gets at most the first 32 devices of
     `devices.json` (`RF_MAX_DEVICES`): the order arranges those.
   - An activity's `"deviceOrder"` (`activities.<id>.deviceOrder`) is the order of the devices its
