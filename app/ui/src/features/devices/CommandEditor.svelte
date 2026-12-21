@@ -7,6 +7,7 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import IrPortsField from './IrPortsField.svelte';
   import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
+  import SelectField from '../../lib/components/SelectField.svelte';
   import Stepper from '../../lib/components/Stepper.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
@@ -21,6 +22,7 @@
   import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
   import { errorMessage } from '../../lib/util/errors';
   import { deviceHost } from '../remote/bt-keys';
+  import { HTTP_METHODS, problemText } from './add/net';
   import { cleanCode } from './command-codes';
   import {
     codeProblem,
@@ -32,12 +34,14 @@
     editsCode,
     formChanged,
     missingPlugin,
+    netProblems,
     pluginToSend,
     testPress,
     type CodeTransport,
     type CommandForm,
   } from './command-form';
   import {
+    commandNetTransport,
     commandTransport,
     holdClassOptions,
     irAlternative,
@@ -94,6 +98,7 @@
   };
 
   const transport = $derived(command ? commandTransport(device, command) : 'ir');
+  const netTransport = $derived(command ? commandNetTransport(device, command) : null);
   const locked = $derived(command !== null && isLockedCommand(device, command));
   const irAlt = $derived(command && irAlternative(device, command));
   const portOptions = $derived(
@@ -132,6 +137,7 @@
       missingPlugin(device, transport, form, opened)
     );
   });
+  const netIssues = $derived(saveChecked ? netProblems(netTransport, form) : {});
   // Commands go to the remotes with a push: one held here would be left out of it. A save in
   // flight still counts, until the sheet closes.
   const router = getRouter();
@@ -184,8 +190,11 @@
   function save(saved: DeviceCommand): void {
     checking = 'save';
     saveChecked = true;
-    if (nameProblem || codeIssue) return;
-    const fields = { ...commandFields(transport, form, opened), ...(plugin && { plugin }) };
+    if (nameProblem || codeIssue || Object.keys(netProblems(netTransport, form)).length > 0) return;
+    const fields = {
+      ...commandFields(transport, form, opened, netTransport),
+      ...(plugin && { plugin }),
+    };
     void run(async () => {
       await saveCommand(http, device.id, fields, saved);
       // Leaving was asked for while the save ran: nothing is unsaved any more.
@@ -310,6 +319,70 @@
       bind:value={form.code}
     />
   {/if}
+  {#if netTransport === 'http'}
+    <div class="net-row">
+      <SelectField
+        label={t('command_add.net_method')}
+        options={HTTP_METHODS.map((method) => ({ value: method, label: method }))}
+        bind:value={form.httpMethod}
+      />
+      <TextField
+        label={t('command_add.net_path')}
+        code
+        placeholder="/"
+        autocomplete="off"
+        error={netIssues.path && problemText(netIssues.path)}
+        bind:value={form.httpPath}
+      />
+    </div>
+    <TextField
+      label={t('command_add.net_body')}
+      rows={3}
+      code
+      error={netIssues.body && problemText(netIssues.body)}
+      bind:value={form.httpBody}
+    />
+    <TextField
+      label={t('command_add.net_content_type')}
+      code
+      autocomplete="off"
+      error={netIssues.contentType && problemText(netIssues.contentType)}
+      bind:value={form.httpContentType}
+    />
+    <TextField
+      label={t('command_add.net_command_headers')}
+      rows={2}
+      code
+      hint={t('command_add.net_headers_hint')}
+      error={netIssues.headers && problemText(netIssues.headers)}
+      bind:value={form.httpHeaders}
+    />
+    <p class="note">
+      {t('command_add.net_placeholders_hint', { device: '{device}', command: '{command}' })}
+    </p>
+  {:else if netTransport === 'tcp'}
+    <div class="net-row">
+      <TextField
+        label={t('command_add.net_payload')}
+        code
+        autocomplete="off"
+        hint={form.tcpFormat === 'text' ? t('command_add.net_escapes_hint') : undefined}
+        error={netIssues.payload && problemText(netIssues.payload)}
+        bind:value={form.tcpPayload}
+      />
+      <SelectField
+        label={t('command_add.net_format')}
+        options={[
+          { value: 'text', label: t('command_add.net_format_text') },
+          { value: 'hex', label: t('command_add.net_format_hex') },
+        ]}
+        bind:value={form.tcpFormat}
+      />
+    </div>
+    <p class="note">
+      {t('command_add.net_placeholders_hint', { device: '{device}', command: '{command}' })}
+    </p>
+  {/if}
   {#if transport === 'ir'}
     <Stepper
       label={t('commands.repeats_label')}
@@ -400,6 +473,16 @@
 />
 
 <style>
+  .net-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .net-row > :global(*) {
+    flex: 1 1 10rem;
+  }
+
   .note {
     margin: 0;
     color: var(--text-variant);

@@ -6,6 +6,7 @@ import {
   commandForm,
   formChanged,
   missingPlugin,
+  netProblems,
   pluginToSend,
   testPress,
   testProblem,
@@ -32,6 +33,13 @@ describe('commandForm', () => {
       repeats: 15,
       port: 4,
       commandClass: 'repeatable',
+      httpMethod: 'GET',
+      httpPath: '',
+      httpBody: '',
+      httpContentType: '',
+      httpHeaders: '',
+      tcpPayload: '',
+      tcpFormat: 'text',
     });
   });
 
@@ -44,6 +52,33 @@ describe('commandForm', () => {
     });
     expect(commandForm({ name: 'Jack3', raw: PRONTO, port: 16 }).port).toBe(16);
     expect(commandForm({ name: 'All7', raw: PRONTO, port: 127 }).port).toBe(127);
+  });
+
+  it('populates HTTP and TCP request fields with normalized defaults', () => {
+    expect(
+      commandForm({
+        name: 'PowerOn',
+        httpMethod: 'post',
+        httpPath: '/api/power',
+        httpBody: '{"on":true}',
+        httpContentType: 'application/json',
+        httpHeaders: [{ name: 'X-Key', value: 'abc' }],
+        tcpPayload: 'PWON\\r',
+        tcpFormat: 'hex',
+      }),
+    ).toMatchObject({
+      httpMethod: 'POST',
+      httpPath: '/api/power',
+      httpBody: '{"on":true}',
+      httpContentType: 'application/json',
+      httpHeaders: 'X-Key: abc',
+      tcpPayload: 'PWON\\r',
+      tcpFormat: 'hex',
+    });
+    expect(commandForm({ name: 'Odd', httpMethod: 'TRACE', tcpFormat: 'bin' })).toMatchObject({
+      httpMethod: 'GET',
+      tcpFormat: 'text',
+    });
   });
 });
 
@@ -119,6 +154,13 @@ describe('formChanged', () => {
     ['repeats', { repeats: 4 }],
     ['port', { port: 4 }],
     ['hold behaviour', { commandClass: 'fire_once' as const }],
+    ['httpMethod', { httpMethod: 'POST' as const }],
+    ['httpPath', { httpPath: '/power' }],
+    ['httpBody', { httpBody: '{}' }],
+    ['httpContentType', { httpContentType: 'application/json' }],
+    ['httpHeaders', { httpHeaders: 'X-Test: 1' }],
+    ['tcpPayload', { tcpPayload: 'PWON\\r' }],
+    ['tcpFormat', { tcpFormat: 'hex' as const }],
   ])('sees a change of the %s', (_, change) => {
     expect(formChanged({ ...opened, ...change }, opened)).toBe(true);
   });
@@ -240,6 +282,58 @@ describe('commandFields', () => {
   it('keeps repeats above the legacy editor’s 10', () => {
     const stored = commandForm({ name: 'Mute', raw: PRONTO, repeats: 15 });
     expect(commandFields('ir', stored, stored)).toMatchObject({ repeats: 15 });
+  });
+
+  it('includes HTTP or TCP fields when netTransport is given, clearing emptied values', () => {
+    const httpOpened = commandForm({
+      name: 'Vol',
+      httpMethod: 'POST',
+      httpPath: '/vol',
+      httpBody: '{"v":1}',
+      httpContentType: 'application/json',
+      httpHeaders: [{ name: 'X-Key', value: '1' }],
+    });
+    const httpCleared = {
+      ...httpOpened,
+      httpPath: 'vol2',
+      httpBody: '',
+      httpContentType: ' ',
+      httpHeaders: '',
+    };
+    expect(commandFields('network', httpCleared, httpOpened, 'http')).toEqual({
+      name: 'Vol',
+      httpPath: '/vol2',
+      httpBody: '',
+      httpContentType: '',
+      httpHeaders: [],
+      commandClass: 'auto',
+    });
+    const headOpened = commandForm({ name: 'Ping', httpMethod: 'HEAD', httpPath: 'status' });
+    expect(headOpened.httpMethod).toBe('HEAD');
+    expect(commandFields('network', { ...headOpened, name: 'Check' }, headOpened, 'http')).toEqual({
+      name: 'Check',
+      commandClass: 'auto',
+    });
+    expect(
+      commandFields('network', { ...headOpened, httpMethod: 'POST' }, headOpened, 'http'),
+    ).toEqual({
+      name: 'Ping',
+      httpMethod: 'POST',
+      commandClass: 'auto',
+    });
+    const tcpForm = commandForm({ name: 'On', tcpPayload: 'A0 B1', tcpFormat: 'hex' });
+    expect(commandFields('network', tcpForm, tcpForm, 'tcp')).toEqual({
+      name: 'On',
+      commandClass: 'auto',
+    });
+    expect(commandFields('network', { ...tcpForm, tcpPayload: 'A0 B2' }, tcpForm, 'tcp')).toEqual({
+      name: 'On',
+      tcpPayload: 'A0 B2',
+      commandClass: 'auto',
+    });
+    expect(netProblems(null, httpCleared)).toEqual({});
+    expect(netProblems('http', { ...httpOpened, httpPath: '/bad path' })).toHaveProperty('path');
+    expect(netProblems('tcp', { ...tcpForm, tcpPayload: 'ZZ' })).toHaveProperty('payload');
   });
 });
 
