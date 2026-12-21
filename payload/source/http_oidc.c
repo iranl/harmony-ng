@@ -1,7 +1,7 @@
 /*
  * OpenID Connect login for the web UI (see http_oidc.h and docs/OIDC.md).
  *
- *   GET  /api/auth/oidc/login      302 to the provider (open); ?ui=app returns to the new app
+ *   GET  /api/auth/oidc/login      302 to the provider (open)
  *   GET  /api/auth/oidc/callback   the provider sends the browser back here (open, cross-site)
  *   POST /api/auth/oidc/handoff    {"code"} -> a session token, as POST /api/auth/token (open)
  *   GET  /api/auth/oidc/config     the settings, without the client secret (admin)
@@ -12,7 +12,7 @@
  * The callback never puts the session token in a URL: it redirects to
  * "<page>#oidc_handoff=<code>", a one-time code that the web UI trades for the token within
  * HANDOFF_TTL_S, from the same address. Errors come back as "<page>#oidc_error=<reason>". The
- * page is /app/ when the login started there, else the legacy /index.html.
+ * page is the app's, /app/.
  */
 #include "http_oidc.h"
 #include "oidc_claims.h"
@@ -366,7 +366,6 @@ struct pending_login {
     char nonce[33];
     char verifier[65];
     char fp[HTTP_AUTH_OIDC_FP_MAX];
-    int app; /* started in the new app (/app/): return there, else to the legacy page */
     time_t created;
 };
 
@@ -419,20 +418,6 @@ static int pending_take(const char *state, struct pending_login *out) {
     }
     pthread_mutex_unlock(&s_lock);
     return found ? 0 : -1;
-}
-
-/* Whether the login with this state started in the new app; the login stays in the table */
-static int pending_app(const char *state) {
-    int app = 0;
-    pthread_mutex_lock(&s_lock);
-    for (int i = 0; i < PENDING_MAX; i++) {
-        if (s_pending[i].used && state[0] && http_auth_secret_equal(s_pending[i].state, state)) {
-            app = s_pending[i].app;
-            break;
-        }
-    }
-    pthread_mutex_unlock(&s_lock);
-    return app;
 }
 
 static int handoff_add(const struct handoff *h) {
@@ -495,15 +480,12 @@ static void send_redirect(int fd, const char *location) {
     close(fd);
 }
 
-/* The page the login returns to: the new app, or the legacy web UI. "/" is no answer once the
- * new app is installed, it sends the legacy UI's users to the app. */
-static const char *return_page(int app) {
-    return app ? "/app/" : "/index.html";
-}
+/* The page the login returns to: the app's */
+#define RETURN_PAGE "/app/"
 
-static void redirect_error(int fd, const char *reason, int app) {
+static void redirect_error(int fd, const char *reason) {
     char loc[96];
-    snprintf(loc, sizeof(loc), "%s#oidc_error=%s", return_page(app), reason);
+    snprintf(loc, sizeof(loc), RETURN_PAGE "#oidc_error=%s", reason);
     send_redirect(fd, loc);
 }
 
@@ -533,27 +515,24 @@ void http_oidc_add_provider(cJSON *providers) {
     config_free(&c);
 }
 
-static void handle_login(int fd, const char *query) {
-    char ui[8] = "";
-    http_query_param(query, "ui", ui, sizeof(ui));
-    int app = strcmp(ui, "app") == 0;
+static void handle_login(int fd) {
     struct oidc_config c;
     config_load(&c);
     char auth_ep[512], token_ep[512], err[160];
     if (!config_usable(&c)) {
         config_free(&c);
-        redirect_error(fd, "disabled", app);
+        redirect_error(fd, "disabled");
         return;
     }
     if (!http_auth_is_enabled()) {
         config_free(&c);
-        redirect_error(fd, "auth_off", app);
+        redirect_error(fd, "auth_off");
         return;
     }
     if (discover(c.issuer, auth_ep, sizeof(auth_ep), token_ep, sizeof(token_ep), err, sizeof(err)) != 0) {
         printf("[-] OIDC: discovery for %s failed: %s\n", c.issuer, err);
         config_free(&c);
-        redirect_error(fd, "provider", app);
+        redirect_error(fd, "provider");
         return;
     }
     struct pending_login p;
@@ -562,11 +541,10 @@ static void handle_login(int fd, const char *query) {
     if (generate_random_hex(p.state, 16) != 0 || generate_random_hex(p.nonce, 16) != 0 ||
         generate_random_hex(p.verifier, 32) != 0 || oidc_pkce_challenge(p.verifier, challenge, sizeof(challenge)) != 0) {
         config_free(&c);
-        redirect_error(fd, "internal", app);
+        redirect_error(fd, "internal");
         return;
     }
     config_fingerprint(&c, p.fp);
-    p.app = app;
     pending_add(&p);
 
     char scope[160];
@@ -584,7 +562,7 @@ static void handle_login(int fd, const char *query) {
                  challenge);
         send_redirect(fd, loc);
     } else {
-        redirect_error(fd, "internal", app);
+        redirect_error(fd, "internal");
     }
     free(e_client);
     free(e_redirect);
@@ -689,9 +667,7 @@ static int request_query(const char *req, char *out, size_t out_sz) {
 
 static void handle_callback(int fd, const char *query, const char *client_ip) {
     if (http_auth_lock_remaining(client_ip) > 0) {
-        char st[80];
-        http_query_param(query, "state", st, sizeof(st));
-        redirect_error(fd, "locked", pending_app(st));
+        redirect_error(fd, "locked");
         return;
     }
     char state[80], code[1024], perr[64];
@@ -702,15 +678,14 @@ static void handle_callback(int fd, const char *query, const char *client_ip) {
     struct pending_login p;
     if (pending_take(state, &p) != 0) {
         http_auth_note_failure(client_ip);
-        redirect_error(fd, "state", 0);
+        redirect_error(fd, "state");
         return;
     }
-    const int app = p.app;
     if (perr[0] || !code[0]) {
         /* the user cancelled, or the provider refused (RFC 6749 section 4.1.2.1) */
         printf("[-] OIDC: the provider answered %s\n", perr[0] ? perr : "without a code");
         http_auth_wipe(&p, sizeof(p));
-        redirect_error(fd, strcmp(perr, "access_denied") == 0 ? "denied" : "provider", app);
+        redirect_error(fd, strcmp(perr, "access_denied") == 0 ? "denied" : "provider");
         return;
     }
 
@@ -752,7 +727,7 @@ static void handle_callback(int fd, const char *query, const char *client_ip) {
         printf("[-] OIDC: login refused (%s): %s\n", reason, err);
         http_auth_wipe(&p, sizeof(p));
         if (strcmp(reason, "no_role") == 0) http_auth_note_failure(client_ip);
-        redirect_error(fd, reason, app);
+        redirect_error(fd, reason);
         return;
     }
 
@@ -763,7 +738,7 @@ static void handle_callback(int fd, const char *query, const char *client_ip) {
         generate_random_hex(h.code, 16) != 0) {
         http_auth_wipe(&p, sizeof(p));
         http_auth_wipe(&h, sizeof(h));
-        redirect_error(fd, "internal", app);
+        redirect_error(fd, "internal");
         return;
     }
     http_auth_wipe(&p, sizeof(p));
@@ -774,7 +749,7 @@ static void handle_callback(int fd, const char *query, const char *client_ip) {
     http_auth_note_success(client_ip);
     printf("[*] OIDC: %s logged in as %s\n", username, role == ROLE_ADMIN ? "admin" : "user");
     char loc[80];
-    snprintf(loc, sizeof(loc), "%s#oidc_handoff=%s", return_page(app), h.code);
+    snprintf(loc, sizeof(loc), RETURN_PAGE "#oidc_handoff=%s", h.code);
     http_auth_wipe(&h, sizeof(h));
     send_redirect(fd, loc);
 }
@@ -960,17 +935,17 @@ static void handle_put_config(int fd, const char *body) {
 }
 
 int http_oidc_handle(int client_fd, const char *method, const char *clean_path,
-                     const char *query, const char *body, const char *req,
+                     const char *body, const char *req,
                      const char *client_ip, enum http_role current_role) {
     if (strncmp(clean_path, "/api/auth/oidc", 14) != 0 || (clean_path[14] != '\0' && clean_path[14] != '/'))
         return 0;
     int get = strcmp(method, "GET") == 0;
     if (get && strcmp(clean_path, "/api/auth/oidc/login") == 0) {
-        handle_login(client_fd, query);
+        handle_login(client_fd);
     } else if (get && strcmp(clean_path, HTTP_OIDC_CALLBACK_PATH) == 0) {
         char full_query[2048];
         if (request_query(req, full_query, sizeof(full_query)) != 0) {
-            redirect_error(client_fd, "provider", 0);
+            redirect_error(client_fd, "provider");
         } else {
             handle_callback(client_fd, full_query, client_ip);
         }

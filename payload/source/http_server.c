@@ -728,7 +728,7 @@ static void http_process_request(int client_fd, const char *req) {
     }
 
     /* Dispatch to modular route handlers */
-    if (http_oidc_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
+    if (http_oidc_handle(client_fd, method, clean_path, body, req, client_ip, auth_role)) return;
     if (http_api_auth_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
     if (http_api_activities_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_devices_handle(client_fd, method, clean_path, query, body, req)) return;

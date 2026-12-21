@@ -55,7 +55,7 @@ describe('SignInCard', () => {
     expect(signIn).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a button per single sign-on provider that returns to this app', async () => {
+  it('shows a button per single sign-on provider', async () => {
     const providers = vi.fn(async () => [
       { id: 'oidc', label: 'Keycloak', login_url: '/api/auth/oidc/login' },
     ]);
@@ -63,7 +63,7 @@ describe('SignInCard', () => {
 
     const link = await screen.findByRole('link', { name: 'Keycloak' });
 
-    expect(link).toHaveAttribute('href', '/api/auth/oidc/login?ui=app');
+    expect(link).toHaveAttribute('href', '/api/auth/oidc/login');
     expect(screen.getByText('or')).toBeInTheDocument();
   });
 

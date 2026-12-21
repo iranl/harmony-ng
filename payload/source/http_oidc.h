@@ -34,7 +34,7 @@ void http_oidc_add_provider(cJSON *providers);
 
 /* Handles /api/auth/oidc and below; 0 when the path is not one of them */
 int http_oidc_handle(int client_fd, const char *method, const char *clean_path,
-                     const char *query, const char *body, const char *req,
+                     const char *body, const char *req,
                      const char *client_ip, enum http_role current_role);
 
 #ifdef __cplusplus

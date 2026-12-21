@@ -968,7 +968,6 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       this.refreshSystemInfo(),
       this.refreshLogs(),
       this.loadUserAccounts(),
-      this.loadOidcSettings(),
       this.loadPersonalAccessTokens(),
       this.refreshUsbStorage()
     ]);

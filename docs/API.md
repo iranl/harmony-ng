@@ -5530,21 +5530,20 @@ so the password login of 11.1 always stays as a way back in.
 
 The flow is the authorization code flow with PKCE (S256):
 
-1. The web UI asks `GET /api/auth/providers` whether the login is offered and shows a button.
-2. The button opens `GET /api/auth/oidc/login` (`?ui=app` from the new app), which redirects to
+1. The app asks `GET /api/auth/providers` whether the login is offered and shows a button.
+2. The button opens `GET /api/auth/oidc/login`, which redirects to
    the provider with a one-time `state` and `nonce` (10 minutes).
 3. The provider sends the browser back to `GET /api/auth/oidc/callback?code=...&state=...`. This
    is the only route let through the cross-site check ("Requests from web pages" at the top); the
    state ties it to a login this Hub started. The Hub sends the code and the PKCE verifier to the
    token endpoint with `hub_fetch` (the server certificate checked against the CA bundle; a client
    secret as HTTP Basic), checks the ID token and maps its claims to a role.
-4. The callback redirects to `<page>#oidc_handoff=<code>`, where `<page>` is `/app/` when the
-   login started in the new app and `/index.html` otherwise. The web UI trades that code within 60
+4. The callback redirects to `/app/#oidc_handoff=<code>`. The app trades that code within 60
    seconds, once, from the same address, for a session token:
    `POST /api/auth/oidc/handoff {"code"}`, answered like `POST /api/auth/token`. The session
    token is never part of a URL.
 
-Errors come back to the same page as `<page>#oidc_error=<reason>`: `disabled`, `auth_off`, `state`, `denied`,
+Errors come back as `/app/#oidc_error=<reason>`: `disabled`, `auth_off`, `state`, `denied`,
 `provider`, `id_token`, `clock`, `no_role`, `locked` or `internal`. The Hub's log names the cause.
 
 **ID token checks.** The ID token comes straight from the token endpoint over a TLS connection

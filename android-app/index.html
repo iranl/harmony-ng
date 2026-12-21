@@ -5171,73 +5171,6 @@ harmony_send_command:
         </form>
       </div>
 
-      <!-- Single sign-on (OpenID Connect) Card -->
-      <div class="card" id="cardOidc" style="margin-bottom: 14px;">
-        <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="oidc_card_title">Single sign-on (OpenID Connect)</h3>
-        <div class="help" data-i18n="oidc_card_help">Let people sign in with an account of your identity provider (Keycloak, Authentik, ...). Password logins stay available.</div>
-        <div id="oidcAuthOffNote" class="help mini" style="display: none; color: var(--warning, #f59e0b);" data-i18n="oidc_needs_auth">Turn on authentication first: single sign-on is offered only while it is on.</div>
-        <form id="oidcForm" onsubmit="return false;" style="margin-top: 10px;">
-          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-bottom: 12px;">
-            <input type="checkbox" id="oidcEnabled">
-            <span style="font-weight: 600;" data-i18n="oidc_enabled">Offer sign-in with OpenID Connect</span>
-          </label>
-          <div class="row">
-            <div>
-              <label for="oidcIssuer" class="mini muted" data-i18n="oidc_issuer">Issuer URL</label>
-              <input id="oidcIssuer" maxlength="255" class="form-control form-control-sm">
-            </div>
-            <div>
-              <label for="oidcClientId" class="mini muted" data-i18n="oidc_client_id">Client ID</label>
-              <input id="oidcClientId" maxlength="127" class="form-control form-control-sm" placeholder="harmony-hub">
-            </div>
-          </div>
-          <div class="row">
-            <div>
-              <label for="oidcClientSecret" class="mini muted" data-i18n="oidc_client_secret">Client secret (confidential clients only)</label>
-              <input id="oidcClientSecret" type="password" maxlength="255" class="form-control form-control-sm" autocomplete="off">
-            </div>
-            <div>
-              <label for="oidcRedirectUri" class="mini muted" data-i18n="oidc_redirect_uri">Redirect URI (the same at the provider)</label>
-              <input id="oidcRedirectUri" maxlength="255" class="form-control form-control-sm">
-              <button type="button" id="btnOidcUseHint" class="btn btn-xs btn-ghost" style="margin-top: 4px; display: none;"><span data-i18n="oidc_use_hint">Use this address</span></button>
-            </div>
-          </div>
-          <div class="row">
-            <div>
-              <label for="oidcRoleClaim" class="mini muted" data-i18n="oidc_role_claim">Role claim</label>
-              <input id="oidcRoleClaim" maxlength="127" class="form-control form-control-sm" placeholder="groups">
-            </div>
-            <div>
-              <label for="oidcUsernameClaim" class="mini muted" data-i18n="oidc_username_claim">Username claim</label>
-              <input id="oidcUsernameClaim" maxlength="63" class="form-control form-control-sm" placeholder="preferred_username">
-            </div>
-          </div>
-          <div class="row">
-            <div>
-              <label for="oidcAdminValues" class="mini muted" data-i18n="oidc_admin_values">Values for admin (comma separated)</label>
-              <input id="oidcAdminValues" class="form-control form-control-sm" placeholder="hub-admins">
-            </div>
-            <div>
-              <label for="oidcUserValues" class="mini muted" data-i18n="oidc_user_values">Values for operator (comma separated)</label>
-              <input id="oidcUserValues" class="form-control form-control-sm" placeholder="family">
-            </div>
-          </div>
-          <div class="row">
-            <div>
-              <label for="oidcScopes" class="mini muted" data-i18n="oidc_scopes">Extra scopes</label>
-              <input id="oidcScopes" maxlength="127" class="form-control form-control-sm" placeholder="profile">
-            </div>
-            <div>
-              <label for="oidcButtonText" class="mini muted" data-i18n="oidc_label">Button text</label>
-              <input id="oidcButtonText" maxlength="63" class="form-control form-control-sm">
-            </div>
-          </div>
-          <div class="actions" style="margin-top: 8px;">
-            <button id="btnOidcSave" type="button" class="btn btn-xs btn-primary"><span data-i18n="oidc_save">Save Single Sign-on</span></button>
-          </div>
-        </form>
-      </div>
-
       <!-- Software Update Card -->
       <div class="card" style="margin-bottom: 14px;">
         <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="software_update">Software Update</h3>
@@ -5694,11 +5627,6 @@ harmony_send_command:
         </div>
         <button type="submit" id="btnLoginSubmit" class="btn btn-primary"
           style="width: 100%; font-weight: 600; justify-content: center; padding: 10px;" data-i18n="login_btn">Sign In</button>
-        <div id="oidcLoginBox" style="display: none; margin-top: 12px;">
-          <div class="mini subtle" style="text-align: center; margin-bottom: 8px;" data-i18n="oidc_or">or</div>
-          <button type="button" id="btnOidcLogin" class="btn btn-secondary"
-            style="width: 100%; font-weight: 600; justify-content: center; padding: 10px;"></button>
-        </div>
       </form>
     </div>
   </div>

@@ -639,46 +639,6 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     });
   }
 
-  // The ways to log in besides a password (docs/API.md 11.7): [{id, label, login_url}]
-  async getAuthProviders() {
-    return this.request('/api/auth/providers', { timeout: 4000 });
-  }
-
-  async getOidcConfig() {
-    return this.request('/api/auth/oidc/config');
-  }
-
-  async saveOidcConfig(settings) {
-    return this.request('/api/auth/oidc/config', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(settings)
-    });
-  }
-
-  // The one-time code the Hub put in the address after the provider's login, traded for a
-  // session token; kept like the token of a password login
-  async loginOidcHandoff(code) {
-    const res = await fetch(this.baseUrl ? `${this.baseUrl}/api/auth/oidc/handoff` : '/api/auth/oidc/handoff', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || t('oidc_error_handoff'));
-    }
-    this.token = data.access_token;
-    this.authHeader = `Bearer ${this.token}`;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('harmony_auth_token', this.token);
-      localStorage.setItem('harmony_auth_user', data.username);
-      localStorage.setItem('harmony_auth_role', data.role || 'user');
-    }
-    this.connectWebSocket(true);
-    return data;
-  }
-
   async getPlugins() {
     return this.request('/api/plugins');
   }

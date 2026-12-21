@@ -79,8 +79,7 @@
     {#if providers.length > 0}
       <p class="sign-in__or">{t('session.or')}</p>
       {#each providers as provider (provider.id)}
-        <!-- ui=app: the Hub sends the browser back to this app, not to the legacy web UI -->
-        <Button variant="outlined" href={`${provider.login_url}?ui=app`}>
+        <Button variant="outlined" href={provider.login_url}>
           {provider.label || t('session.sso_default')}
         </Button>
       {/each}

@@ -1,6 +1,6 @@
 # Login with OpenID Connect
 
-The web UI can log in through an OpenID Connect provider such as Keycloak, Authentik or
+The app on the Hub (`/app/`) can log in through an OpenID Connect provider such as Keycloak, Authentik or
 Authelia, so the people in a home use the accounts they already have and their rights are set
 in one place. The local accounts stay: the provider is offered only while authentication is on,
 and the password login is always there as a way back in, for example when the provider is down.
@@ -24,7 +24,7 @@ The values are the same for every provider; the steps below are Keycloak's.
    confidential client with a secret, off a public client; both work, the Hub uses PKCE either way.
 3. Login settings, **Valid redirect URIs**: the address you open the Hub's web UI with, plus
    `/api/auth/oidc/callback`, for example `http://192.168.1.100:8089/api/auth/oidc/callback`.
-   The Hub shows the right value under Settings, Single sign-on (`redirect_uri_hint`). Use one
+   The Hub shows the right value under Settings, Users and access, Single sign-on (`redirect_uri_hint`). Use one
    address: a login started on another one fails at the provider.
 4. Advanced, Proof Key for Code Exchange: **S256**.
 5. Roles for the Hub: either groups (Client scopes, `harmony-hub-dedicated`, Add mapper, By
@@ -70,7 +70,7 @@ the sessions that were made with the old ones.
 
 ## 3. Logging in
 
-The login page shows a button with the label. It goes to the provider and back; the web UI then
+The login page shows a button with the label. It goes to the provider and back; the app then
 trades a one-time code for a session (24 hours, like a password login).
 
 When something goes wrong the login page names the reason, and the Hub's log (Settings, Logs,
@@ -86,7 +86,8 @@ daemon) has the detail, for example `[-] OIDC: login refused (id_token): wrong a
 
 ## Limits
 
-- Only the web UI. The Android app and scripts keep using passwords or personal access tokens,
+- Only the app opened from the Hub in a browser. The legacy web UI, the native apps and scripts keep
+  using passwords or personal access tokens,
   and an OpenID Connect session cannot create access tokens.
 - No single logout: logging out ends the Hub session, not the one at the provider.
 - The settings are not part of the backup bundle; set them again after restoring a backup on a

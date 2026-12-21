@@ -832,19 +832,11 @@ paths:
       description: Needs no credentials. Redirects the browser to the provider's authorization
         endpoint (authorization code flow with PKCE S256, a one-time state and nonce, valid 10
         minutes). When the login is not offered or the provider cannot be reached, redirects to
-        `<page>#oidc_error=<reason>` instead, where `<page>` is `/app/` with `ui=app` and
-        `/index.html` otherwise.
+        `/app/#oidc_error=<reason>` instead.
       security: []
-      parameters:
-        - name: ui
-          in: query
-          description: '`app` when the new app starts the login: the callback returns to `/app/`'
-          schema:
-            type: string
-            enum: [app]
       responses:
         '302':
-          description: To the provider, or back to the web UI with `#oidc_error=` (`disabled`,
+          description: To the provider, or back to the app with `#oidc_error=` (`disabled`,
             `auth_off`, `provider`, `internal`)
 
   /api/auth/oidc/callback:
@@ -856,9 +848,8 @@ paths:
         (the provider's page sends the browser here); the state value ties it to a login this
         Hub started, and each state is good once. Exchanges the code at the token endpoint, checks
         the ID token, maps its claims to a role and starts a session. Redirects to
-        `<page>#oidc_handoff=<code>` (32 hex characters, for `POST /api/auth/oidc/handoff`) or to
-        `<page>#oidc_error=<reason>`, `<page>` being the one the login started from (see
-        `/api/auth/oidc/login`). Under the same failed-login limiter as `POST /api/auth/token`.
+        `/app/#oidc_handoff=<code>` (32 hex characters, for `POST /api/auth/oidc/handoff`) or to
+        `/app/#oidc_error=<reason>`. Under the same failed-login limiter as `POST /api/auth/token`.
       security: []
       parameters:
         - name: code
@@ -876,7 +867,7 @@ paths:
             type: string
       responses:
         '302':
-          description: To `<page>#oidc_handoff=<code>`, or to `<page>#oidc_error=` with `state` (unknown,
+          description: To `/app/#oidc_handoff=<code>`, or to `/app/#oidc_error=` with `state` (unknown,
             used or older than 10 minutes), `denied` (the user cancelled), `provider` (discovery
             or token request failed), `id_token` (a check of the ID token failed), `clock` (the
             Hub's clock is not set), `no_role` (no claim value maps to a role), `disabled`

@@ -16,8 +16,6 @@ part (following redirects, sending the fragment to the web UI) is done by hand.
  7  changing the settings ends the sessions of the old ones; switching authentication off hides it
  8  a callback longer than the 255 bytes http_server.c keeps of the request target: Keycloak's
     state, session_state, iss and a code of about 100 characters, and a code of 700
- 9  a login started in the new app (?ui=app) comes back to /app/, its errors too; the legacy
-    web UI gets /index.html, since / opens the new app once it is installed
 """
 
 import base64
@@ -196,9 +194,8 @@ def settings(prov, **over):
     return s
 
 
-def start_login(app=False):
-    path = "/api/auth/oidc/login" + ("?ui=app" if app else "")
-    st, _, h = call("GET", path, headers={"Sec-Fetch-Site": "same-origin"})
+def start_login():
+    st, _, h = call("GET", "/api/auth/oidc/login", headers={"Sec-Fetch-Site": "same-origin"})
     return st, h.get("location", "")
 
 
@@ -208,8 +205,8 @@ def callback(query):
     return st, h.get("location", "")
 
 
-def full_login(prov, claims, app=False):
-    st, loc = start_login(app)
+def full_login(prov, claims):
+    st, loc = start_login()
     code, q = prov.issue_code(loc, claims)
     st2, back = callback(urllib.parse.urlencode({"code": code, "state": q.get("state", "")}))
     return loc, q, back
@@ -230,9 +227,7 @@ def main():
             st, r, _ = call("GET", "/api/auth/providers")
             check(st == 200 and r.get("providers") == [], "1 not offered while unset", r)
             st, loc = start_login()
-            check(st == 302 and loc == "/index.html#oidc_error=disabled", "1 login while unset refused", loc)
-            st, loc = start_login(app=True)
-            check(st == 302 and loc == "/app/#oidc_error=disabled", "1 refused back to the new app", loc)
+            check(st == 302 and loc == "/app/#oidc_error=disabled", "1 login while unset refused", loc)
             st, r, _ = call("GET", "/api/auth/oidc/config")
             check(st == 401, "1 config needs a login", st)
             st, r, _ = call("PUT", "/api/auth/oidc/config", settings(prov, issuer="ftp://x"), bearer(adm))
@@ -268,7 +263,7 @@ def main():
             req = prov.token_requests[-1] if prov.token_requests else {}
             check(req.get("form", {}).get("code_verifier") and "client_secret" not in req.get("form", {}),
                   "2 token request with verifier, secret only in the Basic header", req)
-            check(back.startswith("/index.html#oidc_handoff=") and len(back) == len("/index.html#oidc_handoff=") + 32,
+            check(back.startswith("/app/#oidc_handoff=") and len(back) == len("/app/#oidc_handoff=") + 32,
                   "2 callback redirects with a handoff code", back)
             st, r, _ = handoff(back)
             tok = r.get("access_token", "") if isinstance(r, dict) else ""
@@ -283,16 +278,6 @@ def main():
             st, r, _ = handoff(back)
             check(st == 401, "3 handoff code good once", st)
             check(tok not in back and tok not in loc, "3 session token never in a URL")
-
-            # 9
-            loc, q, back = full_login(prov, {"preferred_username": "alice", "groups": ["hub-admins"]}, app=True)
-            st, r, _ = handoff(back)
-            check(back.startswith("/app/#oidc_handoff=") and st == 200 and r.get("username") == "oidc:alice",
-                  "9 a login started in the new app returns there", back)
-            st, loc = start_login(app=True)
-            code, q = prov.issue_code(loc, {"preferred_username": "kid", "groups": ["nobody"]})
-            st, back = callback(urllib.parse.urlencode({"code": code, "state": q["state"]}))
-            check(back == "/app/#oidc_error=no_role", "9 an error goes back to the new app too", back)
 
             # 8
             for n in (98, 700):
