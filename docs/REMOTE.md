@@ -498,6 +498,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
 - **`Deep Standby`**: `[ AT ONCE ]` (default), `[ 15m ]`, `[ 30m ]`, `[ 60m ]`, `[ 120m ]`, `[ 240m ]`, `[ NEVER ]`: when the suspend to RAM starts after the screen blanks, on battery (see "Sleep Behavior").
 - **Battery level** shows the percentage. Tap the row for voltage and charging state.
   - The percentage (`remote_battery.c`): the voltage maps to a curve through the stock firmware's points for this remote (3.55 V shutdown = 0 %, 3.70 V = 30 %, 3.85 V = 75 %, 3.90 V = 90 %, 3.95 V and up = 100 %, linear between them).
+  - The voltage sags under load, so with the screen on the percentage falls by at most one point per 2 minutes; a reading after 30 s with the screen off sets it. A restart of `remote_ui` without a reboot (an update or **Restart remote** on battery, a crash) goes on from the last percentage, kept in `/tmp/remote_battery_state` for 10 minutes.
 - **Battery display** switches between an icon and a percentage in the status bar.
 - **Suspend** opens a 10-second countdown. Choose Cancel or Sleep now. On USB power it refuses ("Unplug USB first!"), on the cradle it only blanks the screen, and it does not suspend while a sync, an update, a pairing or an activity switch runs.
 

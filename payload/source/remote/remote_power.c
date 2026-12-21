@@ -469,6 +469,23 @@ static bool s_resume_rested = false;
  * (each calls read_remote_battery): one reading at a time */
 static pthread_mutex_t s_batt_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* The state for the next run (remote_battery.h); only once restore_remote_battery() ran */
+static bool s_batt_state_kept = false;
+
+static void keep_batt_state(void) {
+    static uint8_t s_pct = 0xFF;
+    static int s_offset_mv = 0;
+    static uint64_t s_saved_ms = 0;
+    uint64_t now_ms = get_monotonic_ms();
+    if (!s_batt_state_kept || (s_batt_filter.pct == s_pct && s_batt_filter.chg_offset_mv == s_offset_mv &&
+                               now_ms - s_saved_ms < REMOTE_BATT_STATE_SAVE_MS))
+        return;
+    s_pct = s_batt_filter.pct;
+    s_offset_mv = s_batt_filter.chg_offset_mv;
+    s_saved_ms = now_ms;
+    remote_battery_state_save(&s_batt_filter, REMOTE_BATT_STATE_FILE, now_ms);
+}
+
 static void read_remote_battery_locked(void) {
     uint64_t now_ms = get_boot_ms(); /* rest, drop and debounce times count a suspend */
 
@@ -548,6 +565,19 @@ static void read_remote_battery_locked(void) {
     s_filtered_pct = remote_battery_filter_step(&s_batt_filter, g_battery_info.voltage_mv, is_charging,
                                                chg_transition, rested, now_ms);
     g_battery_info.percent = s_filtered_pct;
+    keep_batt_state();
+}
+
+void restore_remote_battery(void) {
+    pthread_mutex_lock(&s_batt_lock);
+    remote_battery_filter_init(&s_batt_filter);
+    if (remote_battery_state_load(&s_batt_filter, REMOTE_BATT_STATE_FILE, get_monotonic_ms())) {
+        s_batt_filter.last_drop_ms = get_boot_ms(); /* the slow drop counts from here */
+        s_filtered_pct = s_batt_filter.pct;
+        printf("[+] Battery: going on from %u%% of the run before\n", (unsigned)s_filtered_pct);
+    }
+    s_batt_state_kept = true;
+    pthread_mutex_unlock(&s_batt_lock);
 }
 
 void read_remote_battery(void) {
