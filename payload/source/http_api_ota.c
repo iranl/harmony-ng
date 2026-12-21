@@ -140,10 +140,11 @@ static int installed_build_sha(const ota_channel_t *ch, char sha[41]) {
     return 1;
 }
 
-/* v without a leading v when it is a plain version (digits and dots), else "" */
+/* v without a leading v when it is a plain version (digits and dots, or a release's x.y.z-N), else "" */
 static const char *plain_version(const char *v) {
     if (v[0] == 'v' || v[0] == 'V') v++;
-    if (!v[0] || strspn(v, "0123456789.") != strlen(v)) return "";
+    if (!v[0]) return "";
+    if (strspn(v, "0123456789.") != strlen(v) && !(ota_version_revision(v) > 0 && ota_version_fields(v))) return "";
     return v;
 }
 
@@ -178,7 +179,7 @@ static void add_release_notice(cJSON *st, const char *remote_ver, int has_update
         snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/commit/%s", sha);
     else if (ch.kind == OTA_CH_BRANCH) snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/branches");
     else if (ch.kind == OTA_CH_NIGHTLY) snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/commits/main");
-    else snprintf(url, sizeof(url), "https://github.com/Harmony-NG/harmony-ng/releases%s%s", rv[0] ? "/tag/v" : "", rv);
+    else snprintf(url, sizeof(url), "%s%s%s", HARMONY_OTA_RELEASES_URL, rv[0] ? "/tag/v" : "", rv);
     cJSON_AddBoolToObject(st, "ota_installable", installable);
     cJSON_AddStringToObject(st, "release_url", url);
     cJSON_AddStringToObject(st, "next_major_version", ota_channel_is_dev(&ch) ? "" : plain_version(next));
@@ -213,7 +214,7 @@ static int offered(const char *latest) {
     read_channel(&ch);
     const char *v = latest;
     while (*v == 'v' || *v == 'V') v++;
-    return ota_offer_rule(HARMONY_VERSION, v, ch.kind, ota_channel_switch_matches(&ch)) != OTA_OFFER_NO;
+    return ota_offer_rule(HARMONY_OTA_VERSION, v, ch.kind, ota_channel_switch_matches(&ch)) != OTA_OFFER_NO;
 }
 
 /* A development build runs, or the Hub follows a development channel: every "is there an update"

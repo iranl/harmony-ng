@@ -25,8 +25,27 @@
  * stable URL for its own. */
 /* A host build's platform header (platform.h, HARMONY_PLATFORM_OVERRIDE) may name its own update
  * platform and source (PLATFORM_OTA_PLATFORM, PLATFORM_OTA_DEFAULT_URL): its signed manifests then
- * name that platform, which no Hub accepts, and it accepts no Hub's. Without them it is "v4". */
+ * name that platform, which no Hub accepts, and it accepts no Hub's. Without them it is "v4". It
+ * may also name its release pages (PLATFORM_OTA_RELEASES_URL, below) and the revision of its own
+ * release of this version (PLATFORM_OTA_REVISION, below). */
 #include "platform.h" /* include-guarded, so the override header is read only once */
+/* The version this firmware's updates compare (http_api_ota.c offered): HARMONY_VERSION, or for a
+ * host build's own release of it (PLATFORM_OTA_REVISION, digits) x.y.z-N, so a release of the
+ * platform alone is offered (ota_channel.h: 4.0.1 < 4.0.1-1 < 4.0.1-2 < 4.0.2). A Hub has none:
+ * its versions, and every rule for them, stay as they were. (HARMONY_VERSION: harmony_version.h,
+ * where it is used.) */
+#ifdef PLATFORM_OTA_REVISION
+#define HARMONY_OTA_VERSION HARMONY_VERSION "-" PLATFORM_OTA_REVISION
+#else
+#define HARMONY_OTA_VERSION HARMONY_VERSION
+#endif
+/* Its release pages (GET /api/update-status release_url on the stable and beta channels): the
+ * platform's own (PLATFORM_OTA_RELEASES_URL), else this project's */
+#ifdef PLATFORM_OTA_RELEASES_URL
+#define HARMONY_OTA_RELEASES_URL PLATFORM_OTA_RELEASES_URL
+#else
+#define HARMONY_OTA_RELEASES_URL "https://github.com/Harmony-NG/harmony-ng/releases"
+#endif
 #if defined(PLATFORM_OTA_PLATFORM) && defined(PLATFORM_OTA_DEFAULT_URL)
 #define HARMONY_OTA_PLATFORM PLATFORM_OTA_PLATFORM
 #define HARMONY_OTA_DEFAULT_URL PLATFORM_OTA_DEFAULT_URL
