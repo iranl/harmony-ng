@@ -1,5 +1,24 @@
 # Hubitat and Harmony-NG
 
+There are two ways to connect Hubitat to a Harmony-NG Hub:
+
+| Option | Protocol | Auth | Updates | Controls |
+| --- | --- | --- | --- | --- |
+| **Native Harmony-NG driver (HPM)** ([shadowjig-hubitat-integrations](https://github.com/shadowjig/shadowjig-hubitat-integrations/tree/main/drivers/harmony-ng-hubitat)) | HTTP API (port **8089**) | Bearer token (`user` role) | Polls every 30 s (configurable) | Activities (`Generic Component Switch`, `startActivity` / `stopActivity`) |
+| **Logitech-compatible mode** (below) | Logitech WebSocket (port **8088**) | None (trusted LAN only) | Instant push (no polling) | Activities + `PowerOff`, volume, mute, channel, digits, play/pause/stop, Custom Command |
+
+Both drivers use `<parent device ID>-<activity ID>` child device IDs matching Dan Ogorchock's
+stock Harmony driver, so existing activity switch references can be preserved.
+
+## Native Harmony-NG driver (port 8089, HPM)
+
+If you only need activity switching (and want API authentication without enabling port 8088),
+install **Harmony-NG** by `shadowjig` from Hubitat Package Manager (or manually from
+[shadowjig/shadowjig-hubitat-integrations](https://github.com/shadowjig/shadowjig-hubitat-integrations/tree/main/drivers/harmony-ng-hubitat)).
+See its README for setup and troubleshooting.
+
+## Logitech-compatible mode (port 8088)
+
 Hubitat talks to a Harmony-NG Hub through the Hub's **Logitech-compatible mode**: the Hub answers
 on port 8088 the way a stock Logitech Harmony Hub did, and Hubitat's community Harmony driver
 connects to it unchanged. Nothing new runs on Hubitat besides that driver. The wire details are in
