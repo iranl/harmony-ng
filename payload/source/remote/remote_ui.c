@@ -1133,6 +1133,9 @@ void render_sync_overlay(void) {
 /* Draw a primary page without activating it. No selection changes, RF
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
+    /* In that page's own fonts: a theme with large text on some views (theme_select_fonts) drew
+       the incoming Activities in the commands' fonts, so its labels jumped when the slide ended */
+    theme_select_fonts(page, page == VIEW_DEVICE_BROWSER && g_browse_dev >= 0);
     fb_clip_reset();
     fb_background();
     draw_header(page, false);
@@ -1149,6 +1152,7 @@ void render_adjacent_page(ui_view_t page) {
             break;
         default: break;
     }
+    theme_select_fonts(g_current_view, g_browse_dev >= 0); /* back to the shown page's fonts */
 }
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */

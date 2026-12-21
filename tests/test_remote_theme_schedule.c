@@ -229,6 +229,22 @@ int main(void) {
     assert(g_theme.font_main != g_theme.font_main_base && g_theme.font_main->height > g_theme.font_main_base->height);
     theme_select_fonts(VIEW_ACTIVITIES, false);
     assert(g_theme.font_main == g_theme.font_main_base);   /* no fonts_large: the theme's base font */
+    {   /* A slide into Activities draws it in its own fonts, as the page is drawn when it lands:
+           the labels must not change size or move at the end of the slide */
+        static uint16_t landed[FB_WIDTH * FB_HEIGHT];
+        ui_view_t saved_view = g_current_view;
+        g_current_view = VIEW_ACTIVITIES;
+        render_frame();
+        memcpy(landed, g_backbuffer, sizeof(landed));
+        g_current_view = VIEW_DEVICES;
+        theme_select_fonts(VIEW_DEVICES, false);
+        const font_aa_t *devices_font = g_theme.font_main;
+        render_adjacent_page(VIEW_ACTIVITIES);
+        assert(!memcmp(landed + UI_CONTENT_Y * FB_WIDTH, g_backbuffer + UI_CONTENT_Y * FB_WIDTH,
+                       sizeof(uint16_t) * FB_WIDTH * (FB_HEIGHT - UI_CONTENT_Y)));
+        assert(g_theme.font_main == devices_font); /* the shown page's fonts again */
+        g_current_view = saved_view;
+    }
     theme_apply_font_size(RF_FONT_NORMAL);
     theme_select_fonts(VIEW_SETTINGS, false);
     assert(g_theme.font_main == g_theme.font_main_base);
