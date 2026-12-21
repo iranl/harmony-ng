@@ -103,13 +103,16 @@ def test_rest_and_ws():
     with HubHarness(port=PORT, env=ENV, extra_config_files={"devices.json": DEVICES}) as hub:
         st, s = hub.http_get("/api/status")
         check("device_state_reports" in (s or {}).get("capabilities", []), "capability device_state_reports in GET /api/status")
+        check("device_state_media" in (s or {}).get("capabilities", []), "capability device_state_media in GET /api/status")
         ws = hub.ws()
         snap = ws.recv_json(timeout=5) or {}
         check("device_state_reports" in snap.get("hub", {}).get("capabilities", []), "and in the snapshot's hub.capabilities")
+        check("device_state_media" in snap.get("hub", {}).get("capabilities", []), "and device_state_media in the snapshot's hub.capabilities")
         ws.drain(0.3)
 
         st, r = hub.http_post("/api/device-state", report(1, [
-            tv(input="HDMI 2", volume=0.35, muted=False, playing="playing", app="Netflix"),
+            tv(input="HDMI 2", volume=0.35, muted=False, playing="playing", app="Netflix",
+               title="Pilot", artist="Director", album="Season 1", elapsed=42, duration=2700),
             {"device": "2", "available": True, "power": "on", "level": 0.5},
             {"device": "3", "available": True, "power": "on"},
             {"device": "9", "available": True, "power": "on"}]))
@@ -120,12 +123,35 @@ def test_rest_and_ws():
         e1 = es.get("1", {})
         check(e1.get("power") == "on" and e1.get("available") is True and e1.get("input") == "HDMI 2" and
               e1.get("volume") == 0.35 and e1.get("muted") is False and e1.get("playing") == "playing" and
-              e1.get("app") == "Netflix" and e1.get("level") is None and e1.get("age") == 0,
+              e1.get("app") == "Netflix" and e1.get("level") is None and
+              e1.get("title") == "Pilot" and e1.get("artist") == "Director" and e1.get("album") == "Season 1" and
+              e1.get("elapsed") == 42 and isinstance(e1.get("elapsedAt"), int) and e1.get("elapsedAt") > 1700000000000 and
+              e1.get("duration") == 2700 and e1.get("age") == 0,
               "GET /api/device-state lists the reported fields", str(e1))
         check(es.get("2", {}).get("level") == 0.5, "and device 2's level", str(es.get("2")))
         ev, _ = ws.wait_for("device_state", timeout=3,
-                            where=lambda m: any(d.get("device") == "1" and d.get("input") == "HDMI 2" for d in m.get("devices", [])))
+                            where=lambda m: any(d.get("device") == "1" and d.get("input") == "HDMI 2" and
+                                                d.get("title") == "Pilot" and d.get("elapsed") == 42 and
+                                                isinstance(d.get("elapsedAt"), int) and
+                                                d.get("duration") == 2700 for d in m.get("devices", [])))
         check(ev is not None, "the device_state event carries the reported fields")
+
+        # Smooth elapsed progression updates GET without emitting a WS event
+        ws.drain(0.2)
+        time.sleep(GAP_S + 0.05)
+        st, r = hub.http_post("/api/device-state", report(100, [
+            tv(input="HDMI 2", volume=0.35, muted=False, playing="playing", app="Netflix",
+               title="Pilot", artist="Director", album="Season 1", elapsed=43, duration=2700),
+            {"device": "2", "available": True, "power": "on", "level": 0.5},
+            {"device": "3", "available": True, "power": "on"},
+            {"device": "9", "available": True, "power": "on"}]))
+        check(st == 200 and r.get("accepted") == 2, "smooth elapsed report accepted", str(r))
+        smooth_ev, _ = ws.wait_for("device_state", timeout=0.8,
+                                   where=lambda m: any(d.get("device") == "1" for d in m.get("devices", [])))
+        check(smooth_ev is None, "smooth elapsed progression emits no device_state event", str(smooth_ev))
+        es_s = entries(hub)
+        check(es_s.get("1", {}).get("elapsed") == 43 and isinstance(es_s.get("1", {}).get("elapsedAt"), int),
+              "GET /api/device-state reflects smooth elapsed advance", str(es_s.get("1")))
 
         time.sleep(GAP_S + 0.05)
         st, r = hub.http_post("/api/device-state", report(U53, [tv()]))
@@ -180,10 +206,12 @@ def test_rest_and_ws():
 
         print("[-] rule 3 (silence shortened to 1.5 s) and rule 5")
         time.sleep(GAP_S + 0.05)
-        st, r = hub.http_post("/api/device-state", report(10, [tv(app="Netflix")], session=SESSION + 1))
+        st, r = hub.http_post("/api/device-state", report(10, [tv(app="Netflix", title="SecretTitle")], session=SESSION + 1))
         check(st == 200, "on", str(r))
         gone = wait_entry(hub, "1", lambda e: e.get("power") == "unknown", 4)
-        check(gone is not None and gone.get("power") == "unknown" and gone.get("available") is False and gone.get("app") is None,
+        check(gone is not None and gone.get("power") == "unknown" and gone.get("available") is False and
+              gone.get("app") is None and gone.get("title") is None and gone.get("artist") is None and
+              gone.get("album") is None and gone.get("elapsed") is None and gone.get("duration") is None,
               "no report for the silence: unknown, not available, fields null", str(gone))
         st, r = hub.http_post("/api/device-state", report(0, [tv()], session=SESSION - 100))
         check(st == 200, "the session is forgotten: a lower one is taken", str(r))
@@ -192,7 +220,8 @@ def test_rest_and_ws():
             for f in files:
                 try:
                     with open(os.path.join(root, f), "rb") as fh:
-                        if b"Netflix" in fh.read():
+                        data = fh.read()
+                        if b"Netflix" in data or b"SecretTitle" in data:
                             hits.append(f)
                 except OSError:
                     pass
@@ -237,6 +266,12 @@ def test_rest_and_ws():
         st, _, text = raw_post(hub, "/api/device-state", body)
         check(st == 200 and "app must be UTF-8 text without control characters" in text,
               "an app cut inside a UTF-8 sequence: the entry is rejected", text)
+        time.sleep(GAP_S + 0.05)
+        body = (b'{"reporter": "ha", "session": %d, "seq": 13, "states": '
+                b'[{"device": "1", "available": true, "power": "on", "title": "Caf\xc3"}]}' % (SESSION - 100))
+        st, _, text = raw_post(hub, "/api/device-state", body)
+        check(st == 200 and "title must be UTF-8 text without control characters" in text,
+              "a title cut inside a UTF-8 sequence: the entry is rejected", text)
         conn = http.client.HTTPConnection(hub.host, hub.port, timeout=3)
         conn.request("GET", "/api/device-state")
         raw = conn.getresponse().read()
@@ -324,18 +359,23 @@ def test_mqtt():
             broker.retained.pop(topic, None)
             broker.retained.pop(BASE + "/cmd", None)
             cli = MockClient("127.0.0.1", broker.port, "reporter")
-            cli.publish(topic, json.dumps(report(1, [tv(input="HDMI 1", app="YouTube")])), qos=1)
+            cli.publish(topic, json.dumps(report(1, [tv(input="HDMI 1", app="YouTube", title="Track 1",
+                                                          artist="Artist 1", album="Album 1", elapsed=12, duration=200)])), qos=1)
             e1 = wait_entry(hub, "1", lambda e: e.get("power") == "on", 4)
-            check(e1 is not None and e1.get("input") == "HDMI 1" and e1.get("app") == "YouTube", "MQTT: applied", str(e1))
+            check(e1 is not None and e1.get("input") == "HDMI 1" and e1.get("app") == "YouTube" and
+                  e1.get("title") == "Track 1" and e1.get("elapsed") == 12 and e1.get("duration") == 200, "MQTT: applied", str(e1))
             deadline = time.time() + 4
             ret = {}
             while time.time() < deadline:
                 p = broker.retained.get(BASE + "/device_state")
                 ret = json.loads(p) if p else {}
-                if any(d.get("device") == "1" and d.get("app") == "YouTube" for d in ret.get("devices", [])):
+                if any(d.get("device") == "1" and d.get("app") == "YouTube" and d.get("title") == "Track 1"
+                       and d.get("elapsed") == 12 and d.get("duration") == 200 for d in ret.get("devices", [])):
                     break
                 time.sleep(0.1)
-            check(any(d.get("device") == "1" and d.get("app") == "YouTube" for d in ret.get("devices", [])),
+            check(any(d.get("device") == "1" and d.get("app") == "YouTube" and d.get("title") == "Track 1"
+                      and d.get("artist") == "Artist 1" and d.get("album") == "Album 1"
+                      and d.get("elapsed") == 12 and d.get("duration") == 200 for d in ret.get("devices", [])),
                   "the retained <base>/device_state carries the reported fields", str(ret)[:300])
             check(not [m for m in list(broker.log) if m[0].startswith(BASE + "/device_state/report") and m[0] != topic],
                   "no reply topic")
