@@ -72,6 +72,10 @@ typedef struct {
     char pin_addr[BT_STATUS_ADDR_LEN];
     const char *pin_name;
     const char *pin_reason; /* NULL: null */
+    /* BD Remote input (bt_bdr.c): written only when a remote is registered or being registered */
+    char bdr_addr[BT_STATUS_ADDR_LEN];
+    bool bdr_connected;
+    bool bdr_pairing;
     int nhosts;
     bt_status_host_t hosts[BT_STATUS_MAX_HOSTS];
 } bt_status_view_t;

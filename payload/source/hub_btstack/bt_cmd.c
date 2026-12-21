@@ -6,6 +6,7 @@
 #include "bt_listen.h"
 #include "bt_wake_key.h"
 #include "bt_ps3.h"
+#include "bt_bdr.h"
 #include "bt_reply.h"
 
 #ifndef TLV_DB_PATH
@@ -798,6 +799,11 @@ void execute_btstack_cmd(const char *cmd_in) {
         log_msg(msg);
         update_status(app_state == APP_READY ? "ready" : "standby");
         update_bthid_status();
+    } else if (strncasecmp(cmd, "bdr_pair", 8) == 0) {
+        /* a BD Remote as an input (bt_bdr.c): register one held in pairing mode */
+        bt_bdr_pair_start();
+    } else if (strncasecmp(cmd, "bdr_forget", 10) == 0) {
+        bt_bdr_forget();
     } else if (strncasecmp(cmd, "pair_host_off", 13) == 0) {
         pairing_mode_off("requested");
     } else if (strncasecmp(cmd, "pin_reply", 9) == 0 || strncasecmp(cmd, "pin_cancel", 10) == 0) {
@@ -1067,6 +1073,7 @@ void cmd_poll_timeout(btstack_timer_source_t *ts) {
         btstack_run_loop_trigger_exit();
         return;
     }
+    bt_bdr_poll();
     check_command_file();
     bt_req_tick(); /* the time limits of the requests (bt_reply.h) */
     btstack_run_loop_remove_timer(ts);
