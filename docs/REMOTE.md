@@ -428,7 +428,7 @@ Tap the page heading, swipe left to right or press Back to return to the categor
 ### 2. Display
 - **`Display Brightness`**: `[ LVL 1 ]` to `[ LVL 5 ]`. Adjusts LCD backlight PWM duty cycle.
 - **`Display Timeout`**: `[ 10s ]`, `[ 15s ]`, `[ 30s ]`, `[ 60s ]`, `[ 120s ]`. Screen idle blanking timer. The Hub can set any value from 5 to 600 s.
-- **Fades**: the screen fades up from black at a wake and down to black at the idle blank. At a wake the backlight stays at 0 until the first frame has been shown (and a panel powered up again has settled, 120 ms), then rises over 300 ms; at the idle blank it falls over 500 ms first. A touch or a key during the fade down keeps the screen on (the touch only does that) and brings it back to its level. Other blanks (a forced suspend, Settings, the Hub) are immediate. The level follows the square of the time, so the fade looks even to the eye.
+- **Fades**: the screen fades up from black at a wake and down to black at the idle blank. At a wake the backlight stays at 0 until the first frame has been shown (and a panel powered up again has settled, 130 ms from the start of the unblank, which the 6.18 panel driver waits out itself), then rises over 120 ms, from the lowest level on; at the idle blank it falls over 500 ms first. A touch or a key during the fade down keeps the screen on (the touch only does that) and brings it back to its level. Other blanks (a forced suspend, Settings, the Hub) are immediate. The level follows the square of the time, so the fade looks even to the eye.
 - **`Button Backlight`**: `[ OFF ]`, `[ ON ]`, `[ NIGHT ]`.
   - `OFF`: Keypad white LEDs disabled.
   - `ON`: Keypad LEDs illuminated while screen is awake.

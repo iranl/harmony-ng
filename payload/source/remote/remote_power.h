@@ -33,7 +33,7 @@ void fb_set_blank(bool blank);
 /* Screen fades: a wake (fb_set_blank(false) with the screen off) keeps the backlight dark until
  * the first frame is shown, then fades it up over BL_FADE_IN_MS; the idle blank fades it down over
  * BL_FADE_OUT_MS first. set_backlight_level() is immediate and stops a fade in progress. */
-#define BL_FADE_IN_MS   300
+#define BL_FADE_IN_MS   120
 #define BL_FADE_OUT_MS  500
 #define BL_FADE_BACK_MS 150 /* activity during the fade down: back up this fast */
 /* Fades the backlight to a level (1..5, 0 = dark) on the backlight thread; returns at once */
