@@ -237,7 +237,14 @@ void rf_slot_unrelease(uint8_t slot) {
 bool rf_slot_takes_frames(uint8_t slot) {
     if (!rf_slot_is_released(slot)) return true;
     if (!pair_window_open()) return false;
-    rf_slot_unrelease(slot); /* a remote that pairs now: its first frames come before the table */
+    /* A remote that pairs now: its first frames come before the table reply. Any released slot,
+     * not only the one asked for: the radio picks the new remote's pipe, so its frames name the
+     * slot of that pipe until the table reply moves the pipe to the chosen slot
+     * (rf_slot_map_claim_pipe). A late report from a pipe the radio just took out, inside a
+     * window, can bring that slot back too; it has a non-zero payload only in theory (the empty
+     * 20 <pipe> 40 report is dropped before this), and a pairing into it is still let through by
+     * the empty-pipe check in rf_api.c. */
+    rf_slot_unrelease(slot);
     return true;
 }
 

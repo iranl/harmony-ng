@@ -304,8 +304,8 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
         return;
     }
     /* A frame for a released slot outside a pairing window: the pipe holds no remote */
-    uint8_t fslot = pkt[0] == 0x20 ? (pkt[1] & 0x0F) : (pkt[0] == 0x12 ? pkt[1] : 0);
     if ((pkt[0] == 0x20 && pkt[2] != 0x42) || pkt[0] == 0x12) {
+        uint8_t fslot = pkt[0] == 0x20 ? (pkt[1] & 0x0F) : pkt[1];
         if (fslot >= 1 && fslot <= MAX_PAIRED_REMOTES && !rf_slot_takes_frames(fslot)) {
             if (g_debug_logging) printf("[*] RF frame for released slot %d dropped\n", fslot);
             return;
