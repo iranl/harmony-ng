@@ -1802,10 +1802,17 @@ paths:
                     backgroundSteps: []
         '400':
           description: No activity given (Missing activity parameter)
+        '404':
+          description: No activity has that id ("error":"Activity not found"); nothing sent or queued. The WebSocket and MQTT start_activity answer the same (API.md 10.4). With dry_run the id is not checked
+          content:
+            application/json:
+              example:
+                ok: false
+                error: Activity not found
         '409':
           description: Only with dry_run, while a transition runs (Interlock busy)
         '500':
-          description: The transition could not be built, for example an unknown activity id (Could not build the transition); with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
+          description: The transition could not be built (Could not build the transition); with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/current_activity:
     get:
