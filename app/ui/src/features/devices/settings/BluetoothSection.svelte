@@ -9,6 +9,7 @@
   import { showFailure, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
   import Stepper from '../../../lib/components/Stepper.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
+  import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import {
     cancelBtPin,
@@ -305,6 +306,38 @@
       external
     />
   </ListGroup>
+
+  <SectionLabel label={t('device_settings.bt_identity')} id="ds-bt-identity" level={3} />
+  <ListGroup labelledby="ds-bt-identity">
+    <li class="field">
+      <TextField
+        label={t('device_settings.bt_name')}
+        hint={t('device_settings.bt_name_hint')}
+        placeholder="Harmony Keyboard"
+        maxlength={63}
+        bind:value={form.btName}
+      />
+    </li>
+    <li class="field">
+      <TextField
+        label={t('device_settings.bt_vendor_id')}
+        hint={t('device_settings.bt_id_hint')}
+        placeholder="0x046D"
+        code
+        bind:value={form.btVendorId}
+      />
+    </li>
+    <li class="field">
+      <TextField
+        label={t('device_settings.bt_product_id')}
+        hint={t('device_settings.bt_id_hint')}
+        placeholder="0xC52B"
+        code
+        bind:value={form.btProductId}
+      />
+    </li>
+  </ListGroup>
+  <p class="help">{t('device_settings.bt_identity_help')}</p>
 </section>
 
 <BtCalibrationSheet

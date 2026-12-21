@@ -287,6 +287,52 @@ describe('buildDeviceFromTemplate', () => {
     expect(wake?.keyCode).toBeUndefined();
   });
 
+  it('gives a Bluetooth transport the host identity its settings name', () => {
+    const bt = {
+      ...template,
+      transports: {
+        bt: {
+          default: true,
+          label: 'Bluetooth (Hisense identity)',
+          settings: { vendor_id: '0x000D', product_id: '0x3838', name: 'Hisense' },
+        },
+        ir: {},
+      },
+      commands: [],
+    };
+    expect(buildDeviceFromTemplate(bt, ['bt'], {}, 'Projector')).toMatchObject({
+      transports: ['bt'],
+      btVendorId: 0x000d,
+      btProductId: 0x3838,
+      btName: 'Hisense',
+    });
+    expect(buildDeviceFromTemplate(bt, ['ir'], {}, 'Projector')).not.toHaveProperty('btVendorId');
+    const unusable = {
+      ...bt,
+      transports: {
+        bt: { default: true, settings: { vendor_id: '0x10000', product_id: 'x', name: ' ' } },
+      },
+    };
+    expect(buildDeviceFromTemplate(unusable, ['bt'], {}, 'Projector')).not.toMatchObject({
+      btVendorId: expect.anything(),
+      btProductId: expect.anything(),
+      btName: expect.anything(),
+    });
+    const withField = {
+      ...bt,
+      setup: { fields: [{ key: 'tv_name', label: 'Name', type: 'string' }] },
+      transports: { bt: { default: true, settings: { name: '{{tv_name}}', vendor_id: 13 } } },
+    };
+    expect(
+      buildDeviceFromTemplate(
+        withField,
+        ['bt'],
+        setupValues(withField, { tv_name: 'Living room' }),
+        'Projector',
+      ),
+    ).toMatchObject({ btVendorId: 13, btName: 'Living room' });
+  });
+
   it('gives an MQTT transport a topic level made from the name', () => {
     const mqtt = { ...template, transports: { mqtt: { default: true } }, commands: [] };
     expect(buildDeviceFromTemplate(mqtt, ['mqtt'], {}, 'Den / AVR').mqttTopic).toBe(

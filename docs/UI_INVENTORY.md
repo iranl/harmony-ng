@@ -258,6 +258,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☑ #539 |
 | 7.2.17 | Inputs: a name and the command that selects it, up to 32, add, remove, checked before the save; a Home Assistant device's list is shown, not edited (#549) | `app/device_inputs.js`, `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #648 |
 | 7.2.18 | Inputs: a command that is a sequence (a macro, `"transport": "macro"`) is marked as one in the command list ("Input FM (sequence)"), and a hint says that an input reached by several commands names a sequence made with "+ Sequence / Macro" | `app/device_inputs.js` (`macroCommandNames`), `app/app_devices_studio.js` (`#devInputsMacroHint`) | ❌ | 7.5 | ☐ |
+| 7.2.19 | Bluetooth host identity: the name and SDP Device ID (vendor and product id) the Hub advertises to this host, stored as `btName`, `btVendorId`, `btProductId`; empty leaves the Hub default, checked like the Hub (1 to 63 printable characters, ids 0x0000 to 0xFFFF); the pairing form offers the device's name as its default | none (new, #893) | ❌ | 7.5 | ☑ |
 
 ### 7.3 Commands of a device
 

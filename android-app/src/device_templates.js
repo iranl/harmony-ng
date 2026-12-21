@@ -200,6 +200,16 @@ export function buildDeviceFromTemplate(t, picked, values, pluginDef = null, nam
     dev.mqttTopic = `{base_topic}/button/${slug}/{command}`;
     dev.mqttPulseMs = 1000;
   }
+  if (order.includes('bt')) {
+    const settings = t.transports.bt?.settings;
+    if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+      const filled = fillPlaceholders(settings, values);
+      for (const [key, field] of [['vendor_id', 'btVendorId'], ['product_id', 'btProductId'], ['name', 'btName']]) {
+        const value = filled[key];
+        if (typeof value === 'string' || typeof value === 'number') dev[field] = value;
+      }
+    }
+  }
   const names = new Set();
   const commands = [];
   const add = (c, k) => {

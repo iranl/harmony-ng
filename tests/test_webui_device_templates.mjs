@@ -119,6 +119,22 @@ await t.check('plugin defaults at the plugin\'s place in the transport order', a
   assert.deepEqual(d2.commands.map(c => `${c.name}:${c.keyCode}`), ['POWERON:PLUGIN:demo-plug:mine', 'Home:PLUGIN:demo-plug:home']);
 });
 
+await t.check('a Bluetooth transport gets the host identity of its settings', async () => {
+  const bt = { ...TPL, transports: { bt: { default: true, label: 'Bluetooth',
+    settings: { vendor_id: '0x000D', product_id: '0x3838', name: 'Hisense' } }, ir: {} }, commands: [] };
+  const d = tpl.buildDeviceFromTemplate(bt, ['bt'], {}, null, 'Projector');
+  assert.equal(d.btVendorId, '0x000D');
+  assert.equal(d.btProductId, '0x3838');
+  assert.equal(d.btName, 'Hisense');
+  const irOnly = tpl.buildDeviceFromTemplate(bt, ['ir'], {}, null, 'Projector');
+  assert.equal(irOnly.btName, undefined, 'an unticked Bluetooth transport adds no identity');
+  const withField = { ...bt, setup: { fields: [{ key: 'tv_name', label: 'Name', type: 'string' }] },
+    transports: { bt: { default: true, settings: { name: '{{tv_name}}', vendor_id: 13 } } } };
+  const d2 = tpl.buildDeviceFromTemplate(withField, ['bt'], tpl.setupValues(withField, { tv_name: 'Living room' }));
+  assert.equal(d2.btVendorId, 13);
+  assert.equal(d2.btName, 'Living room');
+});
+
 await t.check('a command sequence of the plugin stays one', async () => {
   const macroSteps = [{ type: 'command', command: 'Home', stopOnError: true }, { type: 'delay', delay: 500 }];
   const plug = { id: 'demo-plug', device_definition: { default_commands: [

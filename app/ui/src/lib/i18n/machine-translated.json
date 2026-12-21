@@ -2600,7 +2600,16 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "device_settings.bt_identity",
+    "device_settings.bt_identity_help",
+    "device_settings.bt_name",
+    "device_settings.bt_name_hint",
+    "device_settings.bt_vendor_id",
+    "device_settings.bt_product_id",
+    "device_settings.bt_id_hint",
+    "device_settings.bt_name_invalid",
+    "device_settings.bt_id_invalid"
   ],
   "es": [
     "b25.typing",
@@ -5204,7 +5213,16 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "device_settings.bt_identity",
+    "device_settings.bt_identity_help",
+    "device_settings.bt_name",
+    "device_settings.bt_name_hint",
+    "device_settings.bt_vendor_id",
+    "device_settings.bt_product_id",
+    "device_settings.bt_id_hint",
+    "device_settings.bt_name_invalid",
+    "device_settings.bt_id_invalid"
   ],
   "fr": [
     "b25.typing",
@@ -7809,7 +7827,16 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "device_settings.bt_identity",
+    "device_settings.bt_identity_help",
+    "device_settings.bt_name",
+    "device_settings.bt_name_hint",
+    "device_settings.bt_vendor_id",
+    "device_settings.bt_product_id",
+    "device_settings.bt_id_hint",
+    "device_settings.bt_name_invalid",
+    "device_settings.bt_id_invalid"
   ],
   "it": [
     "b25.typing",
@@ -10413,7 +10440,16 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "device_settings.bt_identity",
+    "device_settings.bt_identity_help",
+    "device_settings.bt_name",
+    "device_settings.bt_name_hint",
+    "device_settings.bt_vendor_id",
+    "device_settings.bt_product_id",
+    "device_settings.bt_id_hint",
+    "device_settings.bt_name_invalid",
+    "device_settings.bt_id_invalid"
   ],
   "nl": [
     "b25.typing",
@@ -13018,7 +13054,16 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "device_settings.bt_identity",
+    "device_settings.bt_identity_help",
+    "device_settings.bt_name",
+    "device_settings.bt_name_hint",
+    "device_settings.bt_vendor_id",
+    "device_settings.bt_product_id",
+    "device_settings.bt_id_hint",
+    "device_settings.bt_name_invalid",
+    "device_settings.bt_id_invalid"
   ],
   "nb": [
     "b25.typing",
@@ -15719,7 +15764,16 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "device_settings.bt_identity",
+    "device_settings.bt_identity_help",
+    "device_settings.bt_name",
+    "device_settings.bt_name_hint",
+    "device_settings.bt_vendor_id",
+    "device_settings.bt_product_id",
+    "device_settings.bt_id_hint",
+    "device_settings.bt_name_invalid",
+    "device_settings.bt_id_invalid"
   ],
   "nn": [
     "b25.typing",
@@ -18420,6 +18474,15 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "device_settings.bt_identity",
+    "device_settings.bt_identity_help",
+    "device_settings.bt_name",
+    "device_settings.bt_name_hint",
+    "device_settings.bt_vendor_id",
+    "device_settings.bt_product_id",
+    "device_settings.bt_id_hint",
+    "device_settings.bt_name_invalid",
+    "device_settings.bt_id_invalid"
   ]
 }
