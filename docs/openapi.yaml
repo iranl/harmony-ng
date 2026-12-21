@@ -1453,6 +1453,49 @@ paths:
         '500':
           description: devices.json could not be written (ok false, with error)
 
+  /api/devices-reorder:
+    post:
+      tags:
+        - Devices & Commands
+      summary: Reorder devices
+      description: Puts the devices array of devices.json in the order given, which is the order the Hub pushes them to the remotes (no sorting). Admin only, as /api/device-save. docs/API.md 3.2.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order:
+                  type: array
+                  minItems: 1
+                  items: {oneOf: [{type: string}, {type: integer}]}
+                  description: "Every device id of the Hub in the new order, devices with hideInDevicesTab and hidden ones included; a string or a number, each matching a stored id given as a string or a number. The list must hold every device exactly once"
+              required: [order]
+            example:
+              order: ["3", "1", "2"]
+      responses:
+        '200':
+          description: Order stored; the remotes are flagged for the next config push
+          content:
+            application/json:
+              example:
+                ok: true
+        '400':
+          description: 'order missing, not an array, empty, holding a duplicate id, or not listing every device exactly once ({"ok": false, "error": "..."}); nothing changes: reload GET /api/devices and send the whole list again'
+        '409':
+          description: >-
+            A Home Assistant catalog is being applied (docs/API.md 12.1); nothing changes
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "catalog being applied"
+        '413':
+          description: devices.json would still be 1,000,000 bytes or more (3.6, ok false, with error); the stored order is kept
+        '500':
+          description: devices.json could not be written (ok false, with error)
+
   /api/device-delete:
     post:
       tags:

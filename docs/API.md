@@ -1428,6 +1428,23 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
   1,000,000 bytes or more (3.6); the stored devices are kept.
 
+#### `POST /api/devices-reorder`
+Changes the order of the devices in `devices.json`, which is the order the Hub pushes them to
+the remotes (no sorting). Admin only: a `user` account is refused, as for `POST /api/device-save`.
+- **Request Body**: `{"order": ["3", "1", "2"]}`: the complete list of every device id in
+  `devices.json`, in the desired new order, including devices with `hideInDevicesTab` and hidden
+  devices. Ids may be strings or numbers; both match a stored id given as a string or a number.
+  A device that is left out, an id that is not there, a duplicate id, a missing `order`, a
+  non-array `order` or an empty `order` is refused with `400` and nothing is changed: the
+  client reloads `GET /api/devices` and sends the whole list again.
+- **Response `200 OK`**: `{"ok": true}`.
+- **Response `400`**: `{"ok": false, "error": "..."}` when `order` is missing, not an array,
+  empty, has a duplicate id, or does not list every device exactly once.
+- **Response `409`**: `{"ok": false, "error": "catalog being applied"}` while a Home Assistant
+  catalog is applied (12.1); nothing is changed.
+- **Response `500`** / **`413`**: `{"ok": false, "error": "..."}` when `devices.json` could not
+  be written, or would still be 1,000,000 bytes or more (3.6); the stored order is kept.
+
 ### 3.3 Delete Device
 #### `POST /api/device-delete` or `POST /ir/delete-device`
 Deletes a device that nothing uses any more. A `HomeAssistant` device that is exported is refused
