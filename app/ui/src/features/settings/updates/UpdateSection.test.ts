@@ -62,12 +62,9 @@ function setup(initial: Partial<HubUpdateStatus> = {}, builds: DevBuild[] = []) 
   };
 }
 
-async function renderSection(
-  { http, update }: ReturnType<typeof setup>,
-  sourcePending = false,
-): Promise<void> {
+async function renderSection({ http, update }: ReturnType<typeof setup>): Promise<void> {
   await update.read();
-  render(UpdateSection, { update, sourcePending, http });
+  render(UpdateSection, { update, token: '', http });
 }
 
 const channel = (name: string) => screen.getByRole('radio', { name: new RegExp(`^${name}`) });
@@ -188,24 +185,6 @@ describe('UpdateSection', () => {
     expect(await screen.findByRole('radio', { name: /^pull request #317/ })).toBeChecked();
   });
 
-  it('names the development build installed, with its commit', async () => {
-    const hub = setup({
-      current_version: '4.0.1.317',
-      build: {
-        kind: 'pr',
-        dev: true,
-        pr: 317,
-        branch: null,
-        commit: 'abcdef1',
-        version: '4.0.1.317',
-      },
-    });
-    await renderSection(hub);
-    expect(
-      screen.getByText('Development build: pull request #317, commit abcdef1'),
-    ).toBeInTheDocument();
-  });
-
   it('keeps Follow this build off while an update runs', async () => {
     await renderSection(
       setup({ channel: 'pr', updating: true, update_state: 'running' }, [build(317)]),
@@ -214,55 +193,9 @@ describe('UpdateSection', () => {
     expect(screen.getByRole('button', { name: 'Follow this build' })).toBeDisabled();
   });
 
-  it('checks with the token, says what it found and offers Install', async () => {
-    const hub = setup();
-    await renderSection(hub);
-    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
-    await userEvent.type(screen.getByLabelText('GitHub token'), ' ghp_abc ');
-    await userEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(hub.http.post).toHaveBeenCalledWith('/api/update-check', { token: 'ghp_abc' });
-    await waitFor(() => expect(appSnackbar().current?.message).toBe('Version 4.1.0 is available.'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Install' }));
-    expect(hub.update.pendingInstall).toEqual({ token: 'ghp_abc' });
-  });
-
-  it('turns Check off for a token the Hub would ignore', async () => {
+  it('says when a token has characters the Hub would ignore', async () => {
     await renderSection(setup());
     await userEvent.type(screen.getByLabelText('GitHub token'), 'ghp abc');
     expect(screen.getByText('A token has letters, digits, - and _ only.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
-  });
-
-  it('waits for the new update source to be saved before Check', async () => {
-    await renderSection(setup(), true);
-    expect(
-      screen.getByText('Save the new update source before Check and Install use it.'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Check' })).toBeDisabled();
-  });
-
-  it('points a version that needs the release bundle to its release page, without Install', async () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    await renderSection(setup({ update_available: true, remote_version: '5.0.0' }));
-    expect(
-      screen.getByText('Version 5.0.0 is out: it installs with the release bundle only.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Release page' }));
-    expect(open).toHaveBeenCalledWith(
-      'https://github.com/Harmony-NG/harmony-ng/releases/tag/v5.0.0',
-      '_blank',
-      'noopener',
-    );
-    open.mockRestore();
-  });
-
-  it('says when a development build has no way back on the stable channel yet', async () => {
-    await renderSection(setup({ current_version: '4.0.0.24', remote_version: '' }));
-    expect(
-      screen.getByText(
-        'A development build is installed: this channel offers the way back once a release of 4.0.0 or newer is out.',
-      ),
-    ).toBeInTheDocument();
   });
 });

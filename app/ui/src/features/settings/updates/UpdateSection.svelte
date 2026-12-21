@@ -1,51 +1,43 @@
 <script lang="ts">
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
-  import ListGroup from '../../../lib/components/ListGroup.svelte';
-  import ListRow from '../../../lib/components/ListRow.svelte';
   import RadioGroup from '../../../lib/components/RadioGroup.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { appHubHttp } from '../../../lib/services/app-hub';
-  import { HubError, type HubHttpClient } from '../../../lib/services/http';
-  import type { DevBuild, InstalledBuild } from '../../../lib/services/types';
+  import type { HubHttpClient } from '../../../lib/services/http';
+  import type { DevBuild } from '../../../lib/services/types';
   import {
     channelChoice,
     channelRequest,
     getDevBuilds,
     isValidToken,
-    noWayBackBase,
     pickableDevBuilds,
     type ChannelChoice,
   } from '../../../lib/services/update';
-  import { errorMessage } from '../../../lib/util/errors';
-  import { isRecord } from '../../../lib/util/guards';
   import type { HubUpdate } from '../../update/hub-update.svelte';
-  import { offerMessage, openReleasePage } from '../../update/offer';
+  import { buildName, hubMessage } from './hub-state';
 
   /**
-   * The software update part of the Hub page (docs/UI_INVENTORY.md 16.15 to 16.19): the installed
-   * version, what the Hub offers, the channel and the development builds, Check and Install.
+   * The Hub's update channel on the Updates screen (docs/UI_INVENTORY.md 16.14 to 16.16): stable,
+   * beta, nightly or a development build, and the token of a private source, which Check and the
+   * Hub's update send.
    */
   interface Props {
     update: HubUpdate;
-    /** The update source field has a change not saved yet: Check and Install would use the old. */
-    sourcePending: boolean;
+    /** Sent with Check and Install, never stored. */
+    token: string;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
   }
 
-  let { update, sourcePending, http = appHubHttp }: Props = $props();
+  let { update, token = $bindable(), http = appHubHttp }: Props = $props();
 
   const status = $derived(update.status);
-  const offer = $derived(update.offer);
-  const noWayBack = $derived(noWayBackBase(status));
   const devAvailable = $derived(status?.dev_channel_available === true);
   const devAllowed = $derived(status?.dev_channel_allowed === true);
 
-  let token = $state('');
-  let checking = $state(false);
   let confirmChannel = $state<'beta' | 'nightly' | null>(null);
   let builds = $state<DevBuild[] | null>(null);
   let buildsError = $state('');
@@ -63,26 +55,6 @@
   });
 
   const tokenError = $derived(isValidToken(token.trim()) ? undefined : t('update.token_invalid'));
-  const canInstall = $derived(
-    offer !== null && (offer.kind === 'repair' || !offer.releaseUrl) && !update.following,
-  );
-
-  function hubMessage(error: unknown): string {
-    if (
-      error instanceof HubError &&
-      isRecord(error.data) &&
-      error.data.status === 'auth_required'
-    ) {
-      return t('update.error_auth');
-    }
-    return errorMessage(error);
-  }
-
-  function buildName(build: Pick<InstalledBuild, 'kind' | 'pr' | 'branch'>): string {
-    if (build.kind === 'pr') return t('update.build_pr', { pr: build.pr ?? '' });
-    if (build.kind === 'branch') return t('update.build_branch', { branch: build.branch ?? '' });
-    return t('update.build_nightly');
-  }
 
   const channelOptions = $derived([
     {
@@ -110,22 +82,6 @@
       description: [build.version, build.sha?.slice(0, 7)].filter(Boolean).join(' · '),
     })),
   );
-
-  async function check(): Promise<void> {
-    checking = true;
-    try {
-      const result = await update.check(token.trim());
-      appSnackbar().show(
-        result.update_available
-          ? t('update.found', { version: result.remote_version.replace(/^v/, '') })
-          : t('update.none_found'),
-      );
-    } catch (error) {
-      appSnackbar().show(t('update.check_failed', { error: hubMessage(error) }));
-    } finally {
-      checking = false;
-    }
-  }
 
   async function changeChannel(value: string): Promise<void> {
     try {
@@ -159,39 +115,8 @@
   }
 </script>
 
-<SectionLabel label={t('update.title')} id="update-label" />
-<ListGroup labelledby="update-label">
-  <ListRow
-    title={t('update.installed')}
-    subtitle={status?.build?.dev
-      ? t('update.dev_installed', { build: buildName(status.build), commit: status.build.commit })
-      : undefined}
-    value={status?.current_version ?? ''}
-  />
-  <ListRow
-    title={update.following
-      ? t('update.installing')
-      : offer
-        ? offerMessage(offer)
-        : noWayBack
-          ? t('update.no_way_back', { base: noWayBack })
-          : status?.update_state === 'failed'
-            ? t('update.last_failed', { error: status.update_error ?? '' })
-            : t('update.none_found')}
-  >
-    {#snippet trailing()}
-      {#if offer && offer.kind !== 'repair' && offer.releaseUrl}
-        {@const url = offer.releaseUrl}
-        <Button size="small" variant="tonal" onclick={() => openReleasePage(url)}>
-          {t('update.release_page')}
-        </Button>
-      {/if}
-    {/snippet}
-  </ListRow>
-</ListGroup>
-
-<div class="channel">
-  <SectionLabel label={t('update.channel')} level={3} />
+<div>
+  <SectionLabel label={t('update.channel')} />
   <RadioGroup
     label={t('update.channel')}
     options={channelOptions}
@@ -238,28 +163,6 @@
   />
 </div>
 
-{#if sourcePending}
-  <p class="note">{t('update.source_pending')}</p>
-{/if}
-<div class="actions">
-  <Button
-    variant="tonal"
-    loading={checking}
-    disabled={sourcePending || Boolean(tokenError) || update.following}
-    onclick={() => void check()}
-  >
-    {t('update.check')}
-  </Button>
-  {#if canInstall}
-    <Button
-      disabled={sourcePending || Boolean(tokenError)}
-      onclick={() => update.askInstall(token.trim())}
-    >
-      {t('update.install')}
-    </Button>
-  {/if}
-</div>
-
 <Dialog
   open={confirmChannel !== null}
   title={t(confirmChannel === 'nightly' ? 'update.nightly_title' : 'update.beta_title')}
@@ -293,7 +196,6 @@
 />
 
 <style>
-  .channel,
   .builds,
   .token {
     margin-top: var(--space-4);

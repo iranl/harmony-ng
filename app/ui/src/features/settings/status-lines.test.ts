@@ -23,6 +23,11 @@ function setup(
   offer: UpdateOffer | null = null,
   plugins?: PluginList,
   memTotalKb: number | null = 59964,
+  updates: { count: number; run: null | object; plugins: null | unknown[] } = {
+    count: 0,
+    run: null,
+    plugins: null,
+  },
 ) {
   const http = mockHubHttp(
     async (path: string): Promise<unknown> => {
@@ -53,6 +58,7 @@ function setup(
       ...hub,
     },
     { offer, following: false },
+    updates as ConstructorParameters<typeof SettingsStatus>[2],
     http,
     { active: null },
     { preference: 'dark' },
@@ -117,6 +123,18 @@ describe('SettingsStatus', () => {
       bluetooth: 'Bluetooth off',
       integrations: 'MQTT off',
     });
+  });
+
+  it('counts the updates, the plugins once their catalog was read', () => {
+    expect(setup().status.lines.updates).toBe('Hub and remotes up to date');
+    const read = { count: 0, run: null, plugins: [] };
+    expect(setup({}, null, undefined, 59964, read).status.lines.updates).toBe('Up to date');
+    const three = { count: 3, run: null, plugins: [] };
+    expect(setup({}, null, undefined, 59964, three).status.lines.updates).toBe(
+      '3 updates available',
+    );
+    const running = { count: 3, run: {}, plugins: [] };
+    expect(setup({}, null, undefined, 59964, running).status.lines.updates).toBe('Updating');
   });
 
   it('counts the remotes when more than one is paired', () => {

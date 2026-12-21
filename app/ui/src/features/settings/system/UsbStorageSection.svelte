@@ -10,7 +10,6 @@
   import { getUsbStorage, usbStorageAction } from '../../../lib/services/system';
   import type { UsbDisk, UsbStorageStatus } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
-  import { appHubUpdate, type HubUpdate } from '../../update/hub-update.svelte';
   import { formatMegabytes } from './format';
 
   /**
@@ -21,12 +20,11 @@
    */
   interface Props {
     http: Pick<HubHttpClient, 'get' | 'post'>;
-    update?: Pick<HubUpdate, 'askInstall' | 'following'>;
     /** Polling interval while an action runs. */
     pollMs?: number;
   }
 
-  let { http, update = appHubUpdate(), pollMs = 2000 }: Props = $props();
+  let { http, pollMs = 2000 }: Props = $props();
 
   /**
    * How long an unanswered read counts as the Hub busy with an action, not as a failure: a set-up
@@ -212,9 +210,7 @@
     {#each notes as note (note)}<p class="note">{note}</p>{/each}
     {#if status.update_required && !status.busy}
       <div class="actions">
-        <Button variant="tonal" disabled={update.following} onclick={() => update.askInstall()}>
-          {t('kpkg.update')}
-        </Button>
+        <Button variant="tonal" href="#/settings/updates">{t('kpkg.update')}</Button>
       </div>
     {/if}
   {/if}

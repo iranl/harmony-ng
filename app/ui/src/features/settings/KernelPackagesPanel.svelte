@@ -21,8 +21,8 @@
     /** The packages this page shows, in this order. */
     names: string[];
     http?: HubHttpClient;
-    /** The app's update: the one action for packages that come with a newer system. */
-    update?: Pick<HubUpdate, 'askInstall' | 'following'>;
+    /** The app's update: packages that come with a newer system wait for it. */
+    update?: Pick<HubUpdate, 'following'>;
     /** Polling interval while an install runs. */
     pollMs?: number;
   }
@@ -116,12 +116,8 @@
       <ListRow title={t(titleKey(pkg.name))} subtitle={subtitle(pkg)}>
         {#snippet trailing()}
           {#if state === 'update'}
-            <Button
-              size="small"
-              variant="tonal"
-              disabled={acting || update.following}
-              onclick={() => update.askInstall()}
-            >
+            <!-- The Hub updates from the Updates screen, before anything else. -->
+            <Button size="small" variant="tonal" href="#/settings/updates">
               {t('kpkg.update')}
             </Button>
           {:else if state === 'needed' || state === 'missing'}

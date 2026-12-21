@@ -8,6 +8,7 @@ import images from '@phosphor-icons/core/assets/regular/images.svg?raw';
 import integrations from '@phosphor-icons/core/assets/regular/plugs-connected.svg?raw';
 import plugins from '@phosphor-icons/core/assets/regular/puzzle-piece.svg?raw';
 import users from '@phosphor-icons/core/assets/regular/users.svg?raw';
+import updates from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
 import network from '@phosphor-icons/core/assets/regular/wifi-high.svg?raw';
 import type { MessageKey } from '../../lib/i18n/index.svelte';
 import { phosphorPaths } from '../../lib/icons/phosphor';
@@ -23,6 +24,7 @@ export interface SettingsSection {
 /** The rows of the Settings tab, in the order of docs/UI_DESIGN.md 7.6. */
 export const settingsSections: readonly SettingsSection[] = [
   { id: 'hub', titleKey: 'settings.hub', icon: phosphorPaths(hub) },
+  { id: 'updates', titleKey: 'settings.updates', icon: phosphorPaths(updates) },
   { id: 'remotes', titleKey: 'settings.remotes', icon: remoteIcon.regular },
   { id: 'bluetooth', titleKey: 'settings.bluetooth', icon: phosphorPaths(bluetooth) },
   { id: 'integrations', titleKey: 'settings.integrations', icon: phosphorPaths(integrations) },
