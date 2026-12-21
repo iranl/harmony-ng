@@ -1268,6 +1268,9 @@ A Bluetooth host can also carry its own advertised identity (6.2, `hub_btstack` 
 `400`. A device template sends these fields through its `bt.settings` (`vendor_id`, `product_id`,
 `name`, harmony-ng-plugins `devices/README.md`); the Hub checks them like any save. A host usually keeps the SDP records it
 read while pairing: after changing them, pair the host again (or make it read the records again).
+The per-host identity is registered when the Hub connects to the host; when the host starts the
+connection itself (a reconnect after the Hub's link dropped), it reads the records registered at
+that moment, which are the defaults.
 `btName` is not used while pairing (the host's address is not known yet): the name in
 `POST /api/bt-pairing` is advertised then (`btVendorId` and `btProductId` are the defaults during
 pairing). Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/device-mqtt`,

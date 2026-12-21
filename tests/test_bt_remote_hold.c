@@ -412,6 +412,14 @@ int main(void) {
         CHECK(parse_button(rel, sizeof(rel)) == NULL, "a zero Consumer usage is still a release");
         uint8_t known[5] = {0x02, 0xAB, 0x00, 0, 0};
         CHECK(strcmp(parse_button(known, sizeof(known)), "consumer_0x00ab") == 0, "generic name is lowercase hex");
+        /* a raw keyboard report (len 8) is no Consumer key, even when its key has no name */
+        const uint8_t shift_chord[8] = {0x02, 0x00, 0x04, 0x05, 0, 0, 0, 0};
+        CHECK(parse_button(shift_chord, sizeof(shift_chord)) == NULL,
+              "a raw keyboard report with a Shift chord and unnamed keys is no Consumer key");
+        const uint8_t letter[8] = {0, 0, 6, 0, 0, 0, 0, 0};
+        CHECK(parse_button(letter, sizeof(letter)) == NULL, "a raw keyboard letter report is no Consumer key");
+        uint8_t id_key[9] = {0x01, 0x00, 0x00, 6, 0, 0, 0, 0, 0};
+        CHECK(parse_button(id_key, sizeof(id_key)) == NULL, "an ID-prefixed keyboard letter report is no key");
     }
     printf("-- a mapping saved under the generic or the proper name\n");
     {

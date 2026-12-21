@@ -175,7 +175,8 @@ static const char *bt_remote_generic_name(uint16_t cc) {
 
 /* The other name a button may be saved under: a Consumer usage with a proper name also answers
  * to consumer_0xXXXX, and a generic name to its proper name once one is given. out holds up to
- * max names, returns how many were written. */
+ * max names, returns how many were written. The names live in static buffers and are only valid
+ * until the next call: copy them before keeping them. */
 static int bt_btn_alt_names(const char *btn, const char **out, int max) {
     int n = 0;
     if (!btn || !btn[0] || max <= 0) return 0;
@@ -217,13 +218,12 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
         return keyboard_key_name(k);
     }
 
-    /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8) */
+    /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8): a keyboard report,
+     * never a Consumer one. An unnamed key is left to the keyboard forwarding (and is no button
+     * when typing is off), not read as a Consumer usage from its first bytes. */
     if (len == 8) {
         uint8_t k = (data[1] == 0 && data[3] != 0) ? data[3] : data[2];
-        if (k != 0x00) {
-            const char *name = keyboard_key_name(k);
-            if (name) return name;
-        }
+        return k != 0x00 ? keyboard_key_name(k) : NULL;
     }
 
     /* Report ID 0x03 is the composite descriptor's air mouse (buttons, dx, dy, wheel), not a
@@ -300,6 +300,7 @@ static bool keyboard_file_current(const char *path, const struct stat *saved) {
 
 void bt_remote_invalidate_map(void) {
     keyboard_end();
+    memset(&map_identity, 0, sizeof(map_identity));
     if (g_cached_map_json) {
         cJSON_Delete(g_cached_map_json);
         g_cached_map_json = NULL;
