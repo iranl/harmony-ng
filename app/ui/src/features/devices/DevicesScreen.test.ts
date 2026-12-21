@@ -1,3 +1,4 @@
+import eyeSlash from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
 import lightbulb from '@phosphor-icons/core/assets/regular/lightbulb.svg?raw';
 import television from '@phosphor-icons/core/assets/regular/television.svg?raw';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
@@ -52,6 +53,22 @@ describe('DevicesScreen', () => {
     renderScreen();
 
     expect(within(await deviceList()).queryByText('Projector')).toBeNull();
+  });
+
+  it('marks a device hidden on the remote with an eye-slash pill, and no other', async () => {
+    renderScreen(
+      devicesTab(
+        inventoryFixture.devices.map((d) =>
+          d.name === 'Receiver' ? { ...d, hideOnRemote: true } : d,
+        ),
+      ),
+    );
+
+    const rows = within(await deviceList()).getAllByRole('link');
+    const receiver = rows.find((row) => row.textContent?.includes('Receiver'));
+    const pill = within(receiver!).getByText('Hidden on remote');
+    expect(pill.querySelector('svg path')?.getAttribute('d')).toBe(phosphorPaths(eyeSlash)[0]);
+    expect(rows.filter((row) => row.textContent?.includes('Hidden on remote'))).toHaveLength(1);
   });
 
   it('says so when every device is hidden', async () => {

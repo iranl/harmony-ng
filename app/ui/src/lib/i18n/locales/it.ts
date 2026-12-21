@@ -163,6 +163,7 @@ const it: Catalog = {
       one: '{shown} di {count} comando',
       other: '{shown} di {count} comandi',
     },
+    hidden_on_remote: 'Nascosto sul telecomando',
     more: 'Altro per {name}',
     move_up: 'Sposta su',
     move_down: 'Sposta giù',

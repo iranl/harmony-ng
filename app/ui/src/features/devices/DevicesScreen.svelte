@@ -1,4 +1,5 @@
 <script lang="ts">
+  import eyeSlashIcon from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
   import flaskIcon from '@phosphor-icons/core/assets/regular/flask.svg?raw';
   import keyboardIcon from '@phosphor-icons/core/assets/regular/keyboard.svg?raw';
   import menuIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
@@ -91,6 +92,7 @@
   const labPaths = phosphorPaths(flaskIcon);
   const keyboardPaths = phosphorPaths(keyboardIcon);
   const capturePaths = phosphorPaths(waveformIcon);
+  const eyeSlashPaths = phosphorPaths(eyeSlashIcon);
   const menuPaths = phosphorPaths(menuIcon);
   let moving = $state(false);
 
@@ -231,6 +233,9 @@
     title={device.name}
     subtitle={deviceSubtitle(device, shownState(hub, device.id))}
     badge={transportBadge(device)}
+    badges={device.hideOnRemote === true
+      ? [{ label: t('devices.hidden_on_remote'), icon: eyeSlashPaths }]
+      : []}
     {href}
   >
     {#snippet leading()}

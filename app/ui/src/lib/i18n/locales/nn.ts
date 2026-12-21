@@ -163,6 +163,7 @@ const nn: Catalog = {
       one: '{shown} av {count} kommando',
       other: '{shown} av {count} kommandoar',
     },
+    hidden_on_remote: 'Gøymd på fjernkontrollen',
     more: 'Meir for {name}',
     move_up: 'Flytt opp',
     move_down: 'Flytt ned',

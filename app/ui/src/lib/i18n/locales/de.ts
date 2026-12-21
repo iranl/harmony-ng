@@ -164,6 +164,7 @@ const de: Catalog = {
       one: '{shown} von {count} Befehl',
       other: '{shown} von {count} Befehlen',
     },
+    hidden_on_remote: 'Auf der Fernbedienung ausgeblendet',
     more: 'Mehr zu {name}',
     move_up: 'Nach oben',
     move_down: 'Nach unten',

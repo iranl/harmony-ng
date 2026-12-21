@@ -163,6 +163,7 @@ const fr: Catalog = {
       one: '{shown} sur {count} commande',
       other: '{shown} sur {count} commandes',
     },
+    hidden_on_remote: 'Masqué sur la télécommande',
     more: 'Plus pour {name}',
     move_up: 'Monter',
     move_down: 'Descendre',

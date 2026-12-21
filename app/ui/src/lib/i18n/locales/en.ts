@@ -173,6 +173,7 @@ const en = {
       one: '{shown} of {count} command',
       other: '{shown} of {count} commands',
     },
+    hidden_on_remote: 'Hidden on remote',
     more: 'More for {name}',
     move_up: 'Move up',
     move_down: 'Move down',

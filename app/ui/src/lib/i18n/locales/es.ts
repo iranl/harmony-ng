@@ -162,6 +162,7 @@ const es: Catalog = {
       one: '{shown} de {count} comando',
       other: '{shown} de {count} comandos',
     },
+    hidden_on_remote: 'Oculto en el mando',
     more: 'Más para {name}',
     move_up: 'Subir',
     move_down: 'Bajar',
