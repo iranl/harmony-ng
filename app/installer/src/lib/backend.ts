@@ -55,6 +55,14 @@ export interface StepEvent extends ScriptText {
   id: StepId;
   status: StepStatus;
   percent?: number;
+  /** Only with `progress`: the bytes a transfer (a backup, an upload, a flash write) has moved. */
+  done_bytes?: number;
+  /** With `done_bytes`, when the installer knows the transfer's total. */
+  total_bytes?: number;
+  /** Only with `progress`, never with `done_bytes`: the seconds a wait (the first boot) has run. */
+  elapsed_s?: number;
+  /** With `elapsed_s`: the seconds the installer waits at most. */
+  limit_s?: number;
   /** Only with `progress`: a part a stop must not cut (a kernel write) runs until the step's next event. */
   uncut?: boolean;
 }

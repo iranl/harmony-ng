@@ -49,6 +49,8 @@ python3 "$SCRIPT_DIR/test_install_kernel6.py"
 python3 "$SCRIPT_DIR/test_install_remote_kernel6.py"
 # tools/uncut.py: the part of a tool a stop must not cut (a kernel write)
 python3 "$SCRIPT_DIR/test_uncut.py"
+# tools/progress.py: the counts of a long transfer or wait, which install_core.py sends as progress events
+python3 "$SCRIPT_DIR/test_progress.py"
 python3 "$SCRIPT_DIR/test_uboot_loady_boot.py"
 # build/deploy_hub.py: stock-kernel refusal, the Hub's 6.18 system against the local images
 python3 "$SCRIPT_DIR/test_deploy_hub_kernel_check.py"
