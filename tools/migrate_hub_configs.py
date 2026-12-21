@@ -122,10 +122,12 @@ STOCK_NUMPAD_KEYS.update({n: "NumberPlus" for n in ("-", ".", "*", "numberplus")
 STOCK_NUMPAD_KEYS.update({n: "NumberEnter" for n in ("enter", "numberenter", "#", "ent")})
 # An activity's StartScreen in the stock ActivityList: the page the stock touchscreen remote opens
 # it on. "Commands" (the usual one) is its commands; "Favorites" (a Watch TV activity) its
-# favourite channels, which are its number pad when it has none (the channels are not imported).
-# Such an activity whose number pad came from its own soft buttons gets "numpadFirst" in the remote
-# map, so it opens on the pad here too. Real configs show "Commands" and "Favorites"; the pad
-# names are taken as well.
+# favourite channels, which are its number pad when it has none. The remote map's "startPage"
+# keeps that page: "favorites" when the activity's map has favourites, else "numpad" when its
+# number pad came from its own soft buttons (the stock favourite channels are not imported, so a
+# migrated Watch TV opens on its pad); an activity with neither opens on its commands. Real configs
+# show "Commands" and "Favorites"; the pad names are taken as well.
+STOCK_FAVORITES_START_SCREENS = {"favorites"}
 STOCK_PAD_START_SCREENS = {"favorites", "numpad", "numberpad"}
 # The same names in the stock remote's order, for the default keys of an activity without a map
 STOCK_NUMPAD_DASH = ["-", ".", "*", "NumberPlus"]
@@ -1393,8 +1395,9 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     no long press or double press (also a gesture's hold and double tap), so those are reported and
     dropped.
     An activity the stock remote opened on its favourite channels or number pad (start_screens,
-    {new activity id: stock StartScreen}, see STOCK_PAD_START_SCREENS) whose digit keys came from
-    its number pad buttons gets "numpadFirst": the remote opens it on the number pad.
+    {new activity id: stock StartScreen}, see STOCK_PAD_START_SCREENS) gets a "startPage":
+    "favorites" when its map has favourites, else "numpad" when its digit keys came from its
+    number pad buttons.
     Maps are returned with the remote that has screen buttons first.
     """
     with open(map_list_path, "r", encoding="utf-8") as f:
@@ -1505,9 +1508,11 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                 pad_keys += 1
                 pad_digits = pad_digits or pad_key[-1:].isdigit()
         rmap["_pad_count"] = rmap.get("_pad_count", 0) + pad_keys
-        if (kind == "Activity" and pad_digits and
-                str((start_screens or {}).get(ctx) or "").lower() in STOCK_PAD_START_SCREENS):
-            target["numpadFirst"] = True
+        start_screen = str((start_screens or {}).get(ctx) or "").lower() if kind == "Activity" else ""
+        if start_screen in STOCK_FAVORITES_START_SCREENS and target.get("favorites"):
+            target["startPage"] = "favorites"
+        elif start_screen in STOCK_PAD_START_SCREENS and pad_digits:
+            target["startPage"] = "numpad"
         if soft:
             soft.sort(key=lambda x: x[0])
             rmap["_screen"][ctx] = [e for _, e in soft]

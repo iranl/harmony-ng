@@ -361,9 +361,11 @@ class StockMigrationTest(unittest.TestCase):
         imported) on its number pad: its map says so; Player (no stock map) does not, nor the
         Companion's map"""
         watch_id, player_id = self.activities["Watch TV"]["id"], self.activities["Player"]["id"]
-        self.assertIs(self.slot1["activities"][watch_id].get("numpadFirst"), True)
-        self.assertNotIn("numpadFirst", self.slot1["activities"][player_id])
-        self.assertFalse(any("numpadFirst" in a for a in self.slot2["activities"].values()))
+        self.assertEqual(self.slot1["activities"][watch_id].get("startPage"), "numpad")
+        self.assertNotIn("startPage", self.slot1["activities"][player_id])
+        self.assertFalse(any("startPage" in a for a in self.slot2["activities"].values()))
+        self.assertFalse(any("numpadFirst" in a for m in (self.slot1, self.slot2)
+                             for a in m["activities"].values()), "the old field is not written")
 
     def test_number_pad_first_needs_pad_digits_and_start_screen(self):
         """Only an activity whose stock start screen comes before its commands and whose digit
@@ -388,9 +390,9 @@ class StockMigrationTest(unittest.TestCase):
             path.write_text(json.dumps(stock))
             out = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, acts, [], screens)
             no_screens = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, acts, [])
-        first = {aid for aid, a in out[0]["activities"].items() if a.get("numpadFirst")}
-        self.assertEqual(first, {"0", "5"})
-        self.assertFalse(any("numpadFirst" in a for a in no_screens[0]["activities"].values()))
+        first = {aid: a["startPage"] for aid, a in out[0]["activities"].items() if "startPage" in a}
+        self.assertEqual(first, {"0": "numpad", "5": "numpad"})
+        self.assertFalse(any("startPage" in a for a in no_screens[0]["activities"].values()))
 
     def test_stock_start_screens(self):
         with tempfile.TemporaryDirectory() as tmp:
