@@ -123,9 +123,17 @@ await t.check('a Bluetooth transport gets the host identity of its settings', as
   const bt = { ...TPL, transports: { bt: { default: true, label: 'Bluetooth',
     settings: { vendor_id: '0x000D', product_id: '0x3838', name: 'Hisense' } }, ir: {} }, commands: [] };
   const d = tpl.buildDeviceFromTemplate(bt, ['bt'], {}, null, 'Projector');
-  assert.equal(d.btVendorId, '0x000D');
-  assert.equal(d.btProductId, '0x3838');
+  assert.equal(d.btVendorId, 0x000d, 'hex text becomes a number');
+  assert.equal(d.btProductId, 0x3838);
   assert.equal(d.btName, 'Hisense');
+  const bad = { ...TPL, transports: { bt: { settings: { vendor_id: ' 0x10000 ', product_id: 'abc', name: '   ' } } }, commands: [] };
+  const dBad = tpl.buildDeviceFromTemplate(bad, ['bt'], {}, null, 'Projector');
+  assert.equal(dBad.btVendorId, undefined, 'an id out of range is left out');
+  assert.equal(dBad.btProductId, undefined, 'a non-numeric id is left out');
+  assert.equal(dBad.btName, undefined, 'a whitespace-only name is left out');
+  const trimmed = { ...TPL, transports: { bt: { settings: { vendor_id: ' 13 ', product_id: ' 0x000d ', name: ' Hisense ' } } }, commands: [] };
+  const dTrim = tpl.buildDeviceFromTemplate(trimmed, ['bt'], {}, null, 'Projector');
+  assert.deepEqual([dTrim.btVendorId, dTrim.btProductId, dTrim.btName], [13, 0x000d, 'Hisense']);
   const irOnly = tpl.buildDeviceFromTemplate(bt, ['ir'], {}, null, 'Projector');
   assert.equal(irOnly.btName, undefined, 'an unticked Bluetooth transport adds no identity');
   const withField = { ...bt, setup: { fields: [{ key: 'tv_name', label: 'Name', type: 'string' }] },

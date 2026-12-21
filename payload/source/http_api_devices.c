@@ -2210,8 +2210,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
 
-                /* Identity advertised to the host (docs/API.md 3.2): null, "" or a missing field
-                 * removes the stored value, so the default applies again */
+                /* Identity advertised to the host (docs/API.md 3.2): a field left out keeps its
+                 * stored value (partial save); null or "" removes it, so the default applies again */
                 cJSON *j_btvid = cJSON_GetObjectItemCaseSensitive(p, "btVendorId");
                 if (j_btvid) {
                     uint16_t val = 0;
