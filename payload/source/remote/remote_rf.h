@@ -30,7 +30,11 @@ void rf_query_device_info(void);
 void rf_retry_device_info(uint64_t now_ms);
 void rf_start_pairing(void);
 void rf_stop_pairing(void);
+/* Zeroes the radio's stored Hub pipes (0x20, 0x30) and asks for pipe 0x20 back; while the
+ * answer still names a Hub, rf_note_pipe20_reply() clears again, twice at most */
 void cc2544_clear_bonding(void);
+/* RF receive thread: a pipe 0x20 reply (11 FF 83 B5 20 ...), Hub address at addr */
+void rf_note_pipe20_reply(const uint8_t addr[4]);
 /* The radio reports the Hub this remote was last unpaired from, and nothing paired it since */
 bool rf_hub_addr_is_stale(const uint8_t addr[4]);
 /* A pairing was accepted or a Hub frame came in: no address is stale any more. Not on a link

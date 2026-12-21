@@ -14,6 +14,7 @@ import {
   storedName,
   deviceNameTooLong,
   powerCommands,
+  reorderDevices,
   saveDevice,
   sendDeviceCommand,
   sendIrCode,
@@ -284,6 +285,24 @@ describe('deleteDevice', () => {
     const http = mockHubHttp(vi.fn(), async () => ({ ok: false }));
 
     await expect(deleteDevice(http, '7')).rejects.toBeInstanceOf(HubError);
+  });
+});
+
+describe('reorderDevices', () => {
+  it('posts the complete order of every device id', async () => {
+    const http = mockHubHttp(vi.fn(), async () => ({ ok: true }));
+
+    await reorderDevices(http, ['2002', '2001', '2003', '2004', '2005']);
+
+    expect(http.post).toHaveBeenCalledWith('/api/devices-reorder', {
+      order: ['2002', '2001', '2003', '2004', '2005'],
+    });
+  });
+
+  it('fails on an answer that says it did not store the order', async () => {
+    const http = mockHubHttp(vi.fn(), async () => ({ ok: false }));
+
+    await expect(reorderDevices(http, ['2002', '2001'])).rejects.toBeInstanceOf(HubError);
   });
 });
 

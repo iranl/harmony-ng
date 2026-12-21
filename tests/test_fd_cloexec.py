@@ -21,6 +21,7 @@ SITES = [
     ("remote/remote_main.c", r"open\(GYRO_EVENT_DEV,"),
     ("remote/remote_rf.c", r"open\(path, O_RDWR"),
     ("remote/remote_main.c", r"open\(BTN_EVENT_DEV,"),
+    ("remote/remote_link.c", r"if \(pipe\(p\)"),
     ("remote/remote_input.c", r"open\(candidates\[i\],"),
     ("remote/remote_input.c", r"open\(TOUCH_EVENT_DEV,"),
     ("ir_i2s.c", r"open\(I2S_LOCK_FILE,"),

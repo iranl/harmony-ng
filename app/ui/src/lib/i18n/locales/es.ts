@@ -162,6 +162,11 @@ const es: Catalog = {
       one: '{shown} de {count} comando',
       other: '{shown} de {count} comandos',
     },
+    hidden_on_remote: 'Oculto en el mando',
+    more: 'Más para {name}',
+    move_up: 'Subir',
+    move_down: 'Bajar',
+    move_failed: 'No se pudo mover {name}: {error}',
   },
   ha_value: {
     level: 'Valor (%)',
@@ -945,6 +950,16 @@ const es: Catalog = {
     preview_show: 'Mostrar la pantalla',
     preview_label: 'La pantalla del mando, tal como la dibuja con este mapa de teclas',
     preview_unavailable: 'No se pudo cargar la vista previa de la pantalla desde el Hub.',
+    device_order: 'Lista de dispositivos en este mando',
+    device_order_help:
+      'El orden de los dispositivos en este mando. Al mover uno, este mando tiene un orden propio; la aplicación web y los demás mandos mantienen el orden de la pestaña Dispositivos.',
+    device_order_reset: 'Usar el orden de la pestaña Dispositivos',
+    device_order_none: 'No se envía ningún dispositivo a este mando.',
+    activity_devices: 'Dispositivos en la tarjeta de la actividad',
+    activity_devices_help:
+      'El orden de los dispositivos de esta actividad en la tarjeta de actividad del mando. El orden en que se encienden sigue siendo el de la actividad.',
+    activity_devices_reset: 'Usar el orden de la actividad',
+    activity_devices_none: 'Esta actividad no usa ningún dispositivo que se muestre en el mando.',
     view_bar: 'Pantalla mostrada',
     view_activities: 'Actividades',
     view_buttons: 'Botones',

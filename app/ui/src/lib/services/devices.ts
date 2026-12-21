@@ -98,6 +98,27 @@ export async function deleteDevice(
   }
 }
 
+/**
+ * Stores the order of every device (docs/API.md 3.2, `/api/devices-reorder`): `ids` is the
+ * complete list of the Hub's devices, in the new order, hidden ones included. The Hub refuses
+ * with 400 when the id set no longer matches what it has, which `http.post` raises; an answer
+ * that says it did not store the order is no success either.
+ */
+export async function reorderDevices(
+  http: Pick<HubHttpClient, 'post'>,
+  ids: readonly string[],
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | undefined>('/api/devices-reorder', {
+    order: [...ids],
+  });
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not store the device order', {
+      status: 200,
+      data: reply,
+    });
+  }
+}
+
 /** What uses a device whose delete the Hub refused, or null for any other failure. */
 export function deviceUsersOf(error: unknown): DeviceUser[] | null {
   if (!(error instanceof HubError) || error.status !== 409 || !isRecord(error.data)) return null;

@@ -897,6 +897,27 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
     }
 }
 
+static void rf_pairing_succeeded(void) {
+    g_pairing_state = 2;
+    rf_forget_unpaired_hub();
+    s_hub_sends_start = false; /* a new Hub: learnt again from its first start notice */
+    if (g_current_view == VIEW_PAIRING || g_current_view == VIEW_NOT_PAIRED) g_current_view = VIEW_ACTIVITIES;
+    rf_send_full_sync_request();
+}
+
+/* The radio's answer to 80 B2 01 (start pairing). The CC2544 runs the whole pairing before it
+ * answers: the echo 10 FF 80 B2 01 .. is a completed pairing, 10 FF 8F 80 B2 04 a failed one. The
+ * remote's radio sends no 4A event. Missed, the worker sent 80 B2 01 again a second later, which
+ * took the radio back into pairing: the new link stayed down until the worker gave up after 30 s,
+ * the screen said "pairing failed", and the link came up right after. */
+static void rf_handle_pair_start_reply(void) {
+    if (g_pairing_state != 1) return;
+    printf("[+] Remote RF Pairing SUCCESS (radio answered start pairing)\n");
+    rf_pairing_succeeded();
+    rf_query_device_info(); /* the new Hub's address, for the pairing screen */
+    render_screen();
+}
+
 void rf_handle_pairing_event(const uint8_t pkt[7]) {
     uint8_t pair_status = pkt[4];
     printf("[*] Remote RF CC2544 Pairing Event: status=0x%02X slot=%d\n", pair_status, pkt[1]);
@@ -906,11 +927,7 @@ void rf_handle_pairing_event(const uint8_t pkt[7]) {
     if (pair_status == 0x00) {
         printf("[+] Remote RF Pairing SUCCESS! Paired to Hub on Slot %d\n", g_remote_slot);
         g_rf_link_connected = true;
-        g_pairing_state = 2;
-        rf_forget_unpaired_hub();
-        s_hub_sends_start = false; /* a new Hub: learnt again from its first start notice */
-        if (g_current_view == VIEW_PAIRING || g_current_view == VIEW_NOT_PAIRED) g_current_view = VIEW_ACTIVITIES;
-        rf_send_full_sync_request();
+        rf_pairing_succeeded();
     } else if (pair_status == 0x01) {
         printf("[*] Remote RF Pairing still in progress on Slot %d\n", g_remote_slot);
     } else {
@@ -991,6 +1008,7 @@ void *rf_rx_worker(void *arg) {
                 printf("[+] Remote Own RF Address (pipe 0x03): %02X%02X%02X%02X\n",
                        g_remote_own_addr[0], g_remote_own_addr[1], g_remote_own_addr[2], g_remote_own_addr[3]);
             } else if (pipe == 0x20 || pipe == 0x30) {
+                if (pipe == 0x20) rf_note_pipe20_reply(&pkt[12]);
                 if (rf_hub_addr_is_stale(&pkt[12])) {
                     printf("[*] Remote radio still holds the unpaired Hub %02X%02X%02X%02X (pipe 0x%02X): ignored\n",
                            pkt[12], pkt[13], pkt[14], pkt[15], pipe);
@@ -1001,6 +1019,11 @@ void *rf_rx_worker(void *arg) {
                 }
             }
             if (g_current_view == VIEW_PAIRING) render_screen();
+            continue;
+        }
+
+        if (n == 7 && pkt[0] == 0x10 && pkt[1] == 0xFF && pkt[2] == 0x80 && pkt[3] == 0xB2 && pkt[4] == 0x01) {
+            rf_handle_pair_start_reply();
             continue;
         }
 

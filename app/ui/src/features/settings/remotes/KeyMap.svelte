@@ -29,6 +29,16 @@
   } from './binding-source';
   import ButtonMapContext from './ButtonMapContext.svelte';
   import {
+    activityDeviceIds,
+    activityDeviceOrder,
+    devicesInSlotOrder,
+    remoteDevices,
+    slotDeviceOrder,
+    withActivityDeviceOrder,
+    withSlotDeviceOrder,
+  } from './device-order';
+  import DeviceOrderList from './DeviceOrderList.svelte';
+  import {
     copyOf,
     deviceById,
     isValidLayerName,
@@ -242,6 +252,23 @@
 
   const activityOption = (name: string): unknown => map.activities[activityId]?.[name];
 
+  /** The devices the remote is pushed, in its order (docs/API.md 7.6 "deviceOrder"). */
+  const slotRows = $derived(
+    devicesInSlotOrder(map, remoteDevices(devices)).map((device) => ({
+      id: String(device.id),
+      title: device.name,
+    })),
+  );
+  /** The devices of the running activity's card on the remote, in its order. */
+  const activityRows = $derived.by(() => {
+    const activity = activities.find(({ id }) => String(id) === activityId);
+    if (!activity) return [];
+    const shown = new Map(remoteDevices(devices).map((device) => [String(device.id), device]));
+    return activityDeviceIds(map, activity)
+      .filter((id) => shown.has(id))
+      .map((id) => ({ id, title: shown.get(id)!.name }));
+  });
+
   function createLayer(name: string): boolean {
     if (!isValidLayerName(name)) {
       layerError = t('remotes.layer_name_invalid');
@@ -377,6 +404,26 @@
             key: screenRows('favorites')[index]!.title,
             item: { kind: 'favorites', index },
           })}
+      />
+      <DeviceOrderList
+        label={t('remote_map.activity_devices')}
+        help={t('remote_map.activity_devices_help')}
+        rows={activityRows}
+        custom={activityDeviceOrder(map, activityId).length > 0}
+        resetLabel={t('remote_map.activity_devices_reset')}
+        empty={t('remote_map.activity_devices_none')}
+        onchange={(ids) => (map = withActivityDeviceOrder(map, activityId, ids))}
+      />
+    {/if}
+    {#if screenAt?.scope === 'device'}
+      <DeviceOrderList
+        label={t('remote_map.device_order')}
+        help={t('remote_map.device_order_help')}
+        rows={slotRows}
+        custom={slotDeviceOrder(map).length > 0}
+        resetLabel={t('remote_map.device_order_reset')}
+        empty={t('remote_map.device_order_none')}
+        onchange={(ids) => (map = withSlotDeviceOrder(map, ids))}
       />
     {/if}
   </div>

@@ -163,6 +163,11 @@ const nn: Catalog = {
       one: '{shown} av {count} kommando',
       other: '{shown} av {count} kommandoar',
     },
+    hidden_on_remote: 'Gøymd på fjernkontrollen',
+    more: 'Meir for {name}',
+    move_up: 'Flytt opp',
+    move_down: 'Flytt ned',
+    move_failed: 'Kunne ikkje flytte {name}: {error}',
   },
   ha_value: {
     level: 'Verdi (%)',
@@ -954,6 +959,16 @@ const nn: Catalog = {
     preview_label:
       'Skjermen på fjernkontrollen, slik fjernkontrollen teiknar han med denne tastetilordninga',
     preview_unavailable: 'Førehandsvisinga av skjermen kunne ikkje lastast frå huben.',
+    device_order: 'Einingsliste på denne fjernkontrollen',
+    device_order_help:
+      'Rekkjefølgja på einingane på denne fjernkontrollen. Flyttar du ei, får denne fjernkontrollen si eiga rekkjefølgje; webappen og dei andre fjernkontrollane held på rekkjefølgja frå fana Einingar.',
+    device_order_reset: 'Bruk rekkjefølgja frå fana Einingar',
+    device_order_none: 'Inga eining blir send til denne fjernkontrollen.',
+    activity_devices: 'Einingar på aktivitetskortet',
+    activity_devices_help:
+      'Rekkjefølgja på einingane i denne aktiviteten på aktivitetskortet til fjernkontrollen. Rekkjefølgja dei blir slått på i, held seg som i aktiviteten.',
+    activity_devices_reset: 'Bruk rekkjefølgja til aktiviteten',
+    activity_devices_none: 'Denne aktiviteten brukar inga eining som blir vist på fjernkontrollen.',
     view_bar: 'Skjerm som blir vist',
     view_activities: 'Aktivitetar',
     view_buttons: 'Knappar',
