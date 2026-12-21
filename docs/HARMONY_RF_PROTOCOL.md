@@ -406,7 +406,7 @@ while fragments can split a code point and are reassembled before display. Older
 receive only the original base label.
 
 #### Help: `RF_MSG_HELP_REQUEST` (`0x2D`), `RF_MSG_HELP_STATUS` (`0x2E`), `RF_MSG_HELP_ANSWER` (`0x2F`)
-Help re-sends the running activity's commands except power toggles, then asks about each device whose only power command is a toggle. The Hub sends `RF_MSG_HELP_STATUS` only to a remote that asked, so no capability bit is needed.
+Help re-sends the running activity's commands except power toggles, then asks about each device whose only power command is a toggle and whose power state the Hub does not know (`docs/API.md` 4.11; the frames are unchanged). The Hub sends `RF_MSG_HELP_STATUS` only to a remote that asked, so no capability bit is needed.
 
 1. The remote sends `RF_MSG_HELP_REQUEST` and repeats it every 2 s, up to 3 times, until it gets "started".
 2. hub_rf calls `POST /api/activity/help` on the daemon and replies "started", or "busy" or "failed".

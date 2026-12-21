@@ -1743,7 +1743,9 @@ paths:
         - Activities
       summary: Repair the running activity
       description: |
-        Re-sends the running activity's start sequence, as if starting from Power Off, except power toggles, and lists the devices whose power command is a toggle so the caller can ask whether each is on.
+        Re-sends the running activity's start sequence, as if starting from Power Off. Its power-on steps follow the device state (API.md 4.11):
+        a device the state shows on keeps none, a toggle the state shows off is sent, and a toggle without a known state is left out and listed in
+        `toggleDevices` so the caller can ask whether it is on. `devices` lists every device with a power-on step, its state and what was done.
         With `dry_run: true`, nothing is sent and `preview` holds the steps that would be sent.
       requestBody:
         required: false
@@ -1773,6 +1775,22 @@ paths:
                   - id: "4"
                     name: "Sony Projector"
                     command: "PowerToggle"
+                devices:
+                  - id: "1"
+                    name: "TV"
+                    command: "PowerOn"
+                    power: null
+                    action: "sent"
+                  - id: "3"
+                    name: "Receiver"
+                    command: "PowerToggle"
+                    power: "on"
+                    action: "skipped"
+                  - id: "4"
+                    name: "Sony Projector"
+                    command: "PowerToggle"
+                    power: "unknown"
+                    action: "ask"
         '409':
           description: Interlock busy, or activity is not running
           content:

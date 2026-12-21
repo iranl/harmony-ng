@@ -178,8 +178,18 @@ int activity_help_start(const cJSON *req, cJSON **out) {
         return 500;
     }
     if (preview) preview[0] = '\0';
-    int rc = orch_repair_activity(act_id, dry_run, toggles, 16, &n, preview, preview ? PLAN_JSON_MAX : 0);
+    /* one entry per device of the activity at most */
+    orch_help_device_t *devs = (orch_help_device_t *)calloc(MAX_IR_DEVICES, sizeof(*devs));
+    size_t ndevs = 0;
+    if (!devs) {
+        free(preview);
+        *out = help_error("out of memory");
+        return 500;
+    }
+    int rc = orch_repair_activity(act_id, dry_run, toggles, 16, &n, devs, MAX_IR_DEVICES, &ndevs, preview,
+                                  preview ? PLAN_JSON_MAX : 0);
     if (rc == -2 || rc == -3 || rc != 0) {
+        free(devs);
         free(preview);
         *out = help_error(rc == -2 ? "Interlock busy" : rc == -3 ? "Activity is not running" : "Could not build the activity's commands");
         return rc == -2 || rc == -3 ? 409 : 500;
@@ -188,6 +198,7 @@ int activity_help_start(const cJSON *req, cJSON **out) {
     cJSON *steps = dry_run ? plan_parse(preview, &plan_err) : NULL;
     free(preview);
     if (dry_run && !steps) {
+        free(devs);
         *out = help_error(plan_err);
         return 500;
     }
@@ -212,6 +223,22 @@ int activity_help_start(const cJSON *req, cJSON **out) {
         cJSON_AddStringToObject(d, "command", toggles[i].command);
         cJSON_AddItemToArray(arr, d);
     }
+    /* every device with a power-on step: its state and what Help did with it (3.8) */
+    static const char *const actions[] = {"sent", "skipped", "ask"};
+    cJSON *darr = cJSON_AddArrayToObject(resp, "devices");
+    for (size_t i = 0; darr && i < ndevs; i++) {
+        char name[256];
+        device_name(devs[i].device_id, name, sizeof(name));
+        cJSON *d = cJSON_CreateObject();
+        cJSON_AddStringToObject(d, "id", devs[i].device_id);
+        cJSON_AddStringToObject(d, "name", name);
+        cJSON_AddStringToObject(d, "command", devs[i].command);
+        if (devs[i].power[0]) cJSON_AddStringToObject(d, "power", devs[i].power);
+        else cJSON_AddNullToObject(d, "power");
+        cJSON_AddStringToObject(d, "action", actions[devs[i].action]);
+        cJSON_AddItemToArray(darr, d);
+    }
+    free(devs);
     if (steps) cJSON_AddItemToObject(resp, "preview", steps);
     *out = resp;
     return 200;

@@ -80,6 +80,21 @@ typedef struct {
     char command[64];
 } orch_toggle_t;
 
+/* What Help did with a device's power-on step, from its state (docs/ACTIVITY_FSM_DESIGN.md 10
+ * and 5.3) */
+typedef enum {
+    ORCH_HELP_SENT = 0,    /* sent: a discrete power on without a known "on", a toggle known "off" */
+    ORCH_HELP_SKIPPED = 1, /* left out: the state says the device is on */
+    ORCH_HELP_ASK = 2      /* a toggle without a known state: left out, the caller asks */
+} orch_help_action_t;
+
+typedef struct {
+    char device_id[32];
+    char command[64];
+    char power[8]; /* the device state (docs/API.md 13.5): on, off, unknown; "" without a state source */
+    orch_help_action_t action;
+} orch_help_device_t;
+
 /* A request to power one device (orch_power_device, POST /api/device-power, roadmap 3.13) */
 typedef struct {
     char name[128];
@@ -183,14 +198,18 @@ int orch_power_off(int dry_run, char *preview_json, size_t preview_len);
 int orch_power_off_if_in(const char *act_id);
 
 /*
- * Help: re-send the running activity's start sequence as if starting from Power
- * Off, except power toggles, which could turn a device off. toggles receives the devices whose
- * power control is a toggle, for the caller to ask about. With dry_run, nothing is sent,
- * preview_json gets the steps, and act_id need not be running. Returns 0, -2 if busy, -3 if
- * act_id is not the running activity, -1 on error.
+ * Help: re-send the running activity's start sequence as if starting from Power Off. Its power-on
+ * steps follow the device state (docs/ACTIVITY_FSM_DESIGN.md 10 and 5.3): a device the state
+ * shows on keeps none (toggle or discrete power on); a toggle the state shows off is sent; a
+ * toggle without a known state (no state source, or unknown) is left out, since it could turn the
+ * device off, and toggles receives it for the caller to ask about. devices (may be NULL) receives
+ * one entry per device with a power-on step: its state and what was done. With dry_run, nothing
+ * is sent, preview_json gets the steps, and act_id need not be running. Returns 0, -2 if busy,
+ * -3 if act_id is not the running activity, -1 on error.
  */
 int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
-                         size_t *toggle_count, char *preview_json, size_t preview_len);
+                         size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
+                         size_t *device_count, char *preview_json, size_t preview_len);
 
 /*
  * Power one device on (on = 1) or off with the steps an activity switch would send for it

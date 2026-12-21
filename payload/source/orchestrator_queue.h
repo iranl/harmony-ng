@@ -49,6 +49,18 @@ int orch_build_steps(const char *current_id, const char *target_id,
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info, int use_state);
 
+/* How a step powers its device on (Help, docs/ACTIVITY_FSM_DESIGN.md 10): not at all, with a
+ * discrete power on, or with a toggle. A Home Assistant command by its class; else PowerOn is
+ * discrete, PowerToggle, Power and a command that both power sequences of the device name are
+ * toggles. */
+enum { ORCH_POWER_NONE = 0, ORCH_POWER_ON = 1, ORCH_POWER_TOGGLE = 2 };
+int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s);
+
+/* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
+ * source gives a value and can see the device, "unknown" otherwise, "" when the device has no
+ * state source (stateSource assumed) */
+void orch_device_power_state(const char *device_id, char *out, size_t len);
+
 #ifdef __cplusplus
 }
 #endif

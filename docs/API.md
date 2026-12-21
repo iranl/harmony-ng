@@ -2003,8 +2003,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     source.
 - **What the device state leaves out** (the skip table of `docs/ACTIVITY_FSM_DESIGN.md` 5.3).
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
-  device's own toggle (`PowerToggle` or `Power`; for a `HomeAssistant` device its command of
-  class `power_toggle`), which would turn the device the other way, is left out, and on a power
+  device's own toggle (`PowerToggle`, `Power`, or a command both its power sequences name; for a
+  `HomeAssistant` device its command of class `power_toggle`), which would turn the device the other way, is left out, and on a power
   on its discrete `PowerOn` (class `power_on`) too, which is not needed (`reason` `already_on` or
   `already_off`). A discrete `PowerOff` is always sent, whatever the state says:
   "everything off" must work even when the state lags the device (a TV switched on with its own
@@ -2345,7 +2345,14 @@ for a push (`sync_pending` in the RF status, 7.1). The push itself is `/api/rf/p
 
 ### 4.11 Help: Repair the Running Activity
 #### `POST /api/activity/help`
-Re-sends the running activity's start sequence, as if starting from Power Off, except power toggles (`PowerToggle`, `Power`; for a `HomeAssistant` device its command of class `power_toggle`, 12.2), and lists the devices whose power command is a toggle so the caller can ask whether each is on. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
+Re-sends the running activity's start sequence, as if starting from Power Off. Its power-on steps follow the device state (13.5; `docs/ACTIVITY_FSM_DESIGN.md` 10 and 5.3):
+
+| Power-on step | State `on` | State `off` | `unknown`, or no state source |
+|---|---|---|---|
+| power toggle | left out (`skipped`) | sent (`sent`) | left out, listed in `toggleDevices` to ask about (`ask`) |
+| discrete power on (`PowerOn`; class `power_on`) | left out (`skipped`) | sent | sent |
+
+A power toggle is `PowerToggle`, `Power`, or a command that both the device's `powerOnSequence` and `powerOffSequence` name, as the stock migration writes a toggle with another name; for a `HomeAssistant` device its command of class `power_toggle` (12.2). Only a measured or reported state counts, as for 4.4b: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off` and can see the device. So the caller asks "is it on?" only about toggles whose state is not known; without any state source Help asks about every toggle, as before. The `Delay` steps after a left-out command stay. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
   {
@@ -2360,9 +2367,18 @@ Re-sends the running activity's start sequence, as if starting from Power Off, e
     "activity": "1",
     "toggleDevices": [
       { "id": "4", "name": "Sony Projector", "command": "PowerToggle" }
+    ],
+    "devices": [
+      { "id": "1", "name": "TV", "command": "PowerOn", "power": null, "action": "sent" },
+      { "id": "3", "name": "Receiver", "command": "PowerToggle", "power": "on", "action": "skipped" },
+      { "id": "4", "name": "Sony Projector", "command": "PowerToggle", "power": "unknown", "action": "ask" }
     ]
   }
   ```
+  `devices` has one entry per device with a power-on step, in step order: the command of its
+  first power-on step, `power` (`on`, `off`, `unknown`, or `null` for a device without a state
+  source, as `powerState` in 4.4b) and `action` (`sent`, `skipped`, `ask`) from the table above.
+  `toggleDevices` keeps its meaning: the devices with `action` `ask`.
   With `dry_run`, nothing is sent and `preview` holds the steps that would be sent (the plan
   object of 4.3); a dry run does not need the activity to be running.
 - **Error `409 Conflict`**: `Interlock busy` (an activity switch runs, or the steps of 4.4b do), or
@@ -4529,8 +4545,9 @@ only to read the whole object, for example after a reconnect.
 ```
 
 #### 10.6b Activity Help
-`activity_help` is `POST /api/activity/help`: re-sends the running activity's commands except
-power toggles and lists the devices with a power toggle to ask about (`activity`, defaults to the
+`activity_help` is `POST /api/activity/help`: re-sends the running activity's commands; a power
+step the device state shows done is left out, a toggle without a known state is left out and
+listed to ask about, and `devices` says what was done per device (4.11; `activity`, defaults to the
 running one; `dry_run` returns the steps as `preview` and sends nothing). `activity_help_answer`
 is `POST /api/activity/help/answer` (`device`, `on`): for `on: false` the device's power toggle is
 sent; only devices the last Help listed, one answer each (`404` otherwise). A Help on an activity
