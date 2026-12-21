@@ -543,10 +543,10 @@ int main(int argc, char **argv) {
         int open_err = errno;
         /* Busy (another process holds it), missing (driver not loaded) or no file can be
          * opened: exit, the supervisor restarts hub_rf */
-        fprintf(stderr, "[-] Fatal: cannot open %s: %s\n", RFSPI_DEV, strerror(open_err));
+        fprintf(stderr, "[-] Fatal: cannot open %s: %s\n", rf_spi_dev(), strerror(open_err));
         return 1;
     }
-    printf("[+] Opened %s (fd=%d)\n", RFSPI_DEV, g_rf_fd);
+    printf("[+] Opened %s (fd=%d)\n", rf_spi_dev(), g_rf_fd);
 
     FILE *vf = fopen("/data/harmony/config_version", "r");
     if (vf) {
