@@ -29,7 +29,7 @@ SITES = [
     ("mqtt_client.c", r"socket\(AF_INET, SOCK_STREAM"),
     ("hub_mdns.c", r"socket\(AF_INET, SOCK_DGRAM"),
     ("hub_ssdp.c", r"socket\(AF_INET, SOCK_DGRAM"),
-    ("rf_spi.c", r"open\(RFSPI_DEV,"),
+    ("rf_spi.c", r"open\(rf_spi_dev\(\),"),
     ("rf_main.c", r'open\("/var/run/hub_rf\.lock"'),
     ("wifi_config.c", r"open\(path, O_CREAT \| O_RDWR"),
 ]
