@@ -915,6 +915,17 @@ const nl: Catalog = {
     preview_label:
       'Het scherm van de afstandsbediening, zoals zij het met deze toetsindeling tekent',
     preview_unavailable: 'Het schermvoorbeeld kon niet van de Hub worden geladen.',
+    device_order: 'Apparatenlijst op deze afstandsbediening',
+    device_order_help:
+      'De volgorde van de apparaten op deze afstandsbediening. Door er een te verplaatsen krijgt deze afstandsbediening een eigen volgorde; de web-app en de andere afstandsbedieningen houden de volgorde van het tabblad Apparaten.',
+    device_order_reset: 'Volgorde van het tabblad Apparaten gebruiken',
+    device_order_none: 'Er wordt geen apparaat naar deze afstandsbediening gestuurd.',
+    activity_devices: 'Apparaten op de activiteitskaart',
+    activity_devices_help:
+      'De volgorde van de apparaten van deze activiteit op de activiteitskaart van de afstandsbediening. De volgorde waarin ze worden ingeschakeld blijft die van de activiteit.',
+    activity_devices_reset: 'Volgorde van de activiteit gebruiken',
+    activity_devices_none:
+      'Deze activiteit gebruikt geen apparaat dat op de afstandsbediening wordt getoond.',
     view_bar: 'Getoond scherm',
     view_activities: 'Activiteiten',
     view_buttons: 'Knoppen',

@@ -2604,7 +2604,15 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "remote_map.device_order",
+    "remote_map.device_order_help",
+    "remote_map.device_order_reset",
+    "remote_map.device_order_none",
+    "remote_map.activity_devices",
+    "remote_map.activity_devices_help",
+    "remote_map.activity_devices_reset",
+    "remote_map.activity_devices_none"
   ],
   "es": [
     "b25.typing",
@@ -5212,7 +5220,15 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "remote_map.device_order",
+    "remote_map.device_order_help",
+    "remote_map.device_order_reset",
+    "remote_map.device_order_none",
+    "remote_map.activity_devices",
+    "remote_map.activity_devices_help",
+    "remote_map.activity_devices_reset",
+    "remote_map.activity_devices_none"
   ],
   "fr": [
     "b25.typing",
@@ -7821,7 +7837,15 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "remote_map.device_order",
+    "remote_map.device_order_help",
+    "remote_map.device_order_reset",
+    "remote_map.device_order_none",
+    "remote_map.activity_devices",
+    "remote_map.activity_devices_help",
+    "remote_map.activity_devices_reset",
+    "remote_map.activity_devices_none"
   ],
   "it": [
     "b25.typing",
@@ -10429,7 +10453,15 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "remote_map.device_order",
+    "remote_map.device_order_help",
+    "remote_map.device_order_reset",
+    "remote_map.device_order_none",
+    "remote_map.activity_devices",
+    "remote_map.activity_devices_help",
+    "remote_map.activity_devices_reset",
+    "remote_map.activity_devices_none"
   ],
   "nl": [
     "b25.typing",
@@ -13038,7 +13070,15 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "remote_map.device_order",
+    "remote_map.device_order_help",
+    "remote_map.device_order_reset",
+    "remote_map.device_order_none",
+    "remote_map.activity_devices",
+    "remote_map.activity_devices_help",
+    "remote_map.activity_devices_reset",
+    "remote_map.activity_devices_none"
   ],
   "nb": [
     "b25.typing",
@@ -15743,7 +15783,15 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "remote_map.device_order",
+    "remote_map.device_order_help",
+    "remote_map.device_order_reset",
+    "remote_map.device_order_none",
+    "remote_map.activity_devices",
+    "remote_map.activity_devices_help",
+    "remote_map.activity_devices_reset",
+    "remote_map.activity_devices_none"
   ],
   "nn": [
     "b25.typing",
@@ -18448,6 +18496,14 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "remote_map.device_order",
+    "remote_map.device_order_help",
+    "remote_map.device_order_reset",
+    "remote_map.device_order_none",
+    "remote_map.activity_devices",
+    "remote_map.activity_devices_help",
+    "remote_map.activity_devices_reset",
+    "remote_map.activity_devices_none"
   ]
 }
