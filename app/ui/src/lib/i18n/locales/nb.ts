@@ -3019,6 +3019,7 @@ const nb: Catalog = {
     key_green: 'Grønn',
     key_yellow: 'Gul',
     key_blue: 'Blå',
+    key_consumer: 'Consumer {code}',
     key_watchlist: 'Watchlist',
     key_assistant: 'Assistent',
     key_settings: 'Innstillinger',

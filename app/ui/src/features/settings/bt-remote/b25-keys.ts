@@ -15,6 +15,7 @@ export interface BtKey {
 
 /** The key's name in the user's language, or what is printed on it. */
 export function keyName(key: BtKey): string {
+  if (key.nameKey === 'b25.key_consumer') return t(key.nameKey, { code: key.text! });
   return key.nameKey ? t(key.nameKey) : key.text!;
 }
 
