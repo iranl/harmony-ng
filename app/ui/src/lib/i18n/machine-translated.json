@@ -2592,7 +2592,9 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "es": [
     "terms.activity",
@@ -5188,7 +5190,9 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "fr": [
     "terms.activity",
@@ -7785,7 +7789,9 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "it": [
     "terms.activity",
@@ -10381,7 +10387,9 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nl": [
     "terms.activity",
@@ -12978,7 +12986,9 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nb": [
     "terms.activity",
@@ -15672,7 +15682,9 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "update.auto_check",
+    "update.auto_check_hint"
   ],
   "nn": [
     "terms.activity",
@@ -18366,6 +18378,8 @@
     "equipment.power",
     "equipment.zone",
     "icons.limits_rf_note",
-    "scan.searching"
+    "scan.searching",
+    "update.auto_check",
+    "update.auto_check_hint"
   ]
 }

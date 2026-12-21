@@ -1263,6 +1263,13 @@ follow_time64() {
   PICKED_VER="$_ft_best"
 }
 
+# Writes the text $2 to the file $1 only when it holds something else: the Hub checks by itself
+# every day, and each write wears the flash
+write_if_changed() {
+  [ -f "$1" ] && [ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+  printf '%s\n' "$2" > "$1"
+}
+
 do_check() {
   LOCAL_VER=$(get_local_version)
   if [ "$DEV_CHANNEL" = 1 ] && ! fetch_usable; then
@@ -1354,14 +1361,14 @@ do_check() {
   rm -f /tmp/ota_v4.$$ 2>/dev/null
 
   mkdir -p /data/harmony 2>/dev/null || true
-  echo "$REMOTE_VER" > /data/harmony/latest_version
+  write_if_changed /data/harmony/latest_version "$REMOTE_VER"
 
   # newer, back from a development build, or a build chosen right after a channel change
   # (offer_rule; hub_daemon uses the same rule)
   HAS_UPDATE=0
   if [ -n "$(offer_rule "$REMOTE_VER" "$LOCAL_VER")" ]; then
     HAS_UPDATE=1
-    touch /data/harmony/update_available.flag
+    [ -f /data/harmony/update_available.flag ] || : > /data/harmony/update_available.flag
   else
     rm -f /data/harmony/update_available.flag 2>/dev/null || true
   fi
@@ -1383,17 +1390,16 @@ do_check() {
     echo "[!] $CHECK_MSG" >&2
   fi
 
-  cat <<EOF > /data/harmony/update_state.conf
-checkedAt=${TIMESTAMP}
-available=${HAS_UPDATE}
+  # (no time of the check in it: the file would change with every check; hub_daemon keeps that
+  # time in RAM, last_check in GET /api/update-status)
+  write_if_changed /data/harmony/update_state.conf "available=${HAS_UPDATE}
 local_version=${LOCAL_VER}
 remote_version=${REMOTE_VER}
 source=${REPO}
 channel=${UPDATE_CHANNEL}
 ota_installable=${INSTALLABLE}
 release_url=${RELEASE_URL}
-next_major=${NEXT_MAJOR}
-EOF
+next_major=${NEXT_MAJOR}"
 
   echo "{\"ok\":true,\"local_version\":\"${LOCAL_VER}\",\"remote_version\":\"${REMOTE_VER}\",\"update_available\":$([ $HAS_UPDATE -eq 1 ] && echo true || echo false),\"ota_installable\":$([ $INSTALLABLE -eq 1 ] && echo true || echo false),\"release_url\":\"${RELEASE_URL}\",\"next_major_version\":\"${NEXT_MAJOR}\",\"channel\":\"${UPDATE_CHANNEL}\"$([ -n "$CHECK_MSG" ] && printf ',"message":"%s"' "$CHECK_MSG")}"
   return 0

@@ -2309,6 +2309,9 @@ const nn: Catalog = {
     check: 'Sjå etter',
     found: 'Versjon {version} er tilgjengeleg.',
     check_failed: 'Huben kunne ikkje sjå etter oppdateringar: {error}',
+    auto_check: 'Sjå etter oppdateringar kvar dag',
+    auto_check_hint:
+      'Éin gong om dagen, og nokre minutt etter oppstart, les huben éi lita offentleg fil frå oppdateringskjelda si for å sjå om ein ny versjon er ute. Han sender ingenting om seg sjølv og installerer ingenting på eiga hand.',
     token: 'GitHub-token',
     token_hint:
       'Berre for ei privat oppdateringskjelde: blir send med Sjå etter og Installer, blir aldri lagra.',
