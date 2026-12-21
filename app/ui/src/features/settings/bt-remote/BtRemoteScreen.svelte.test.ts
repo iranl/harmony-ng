@@ -92,7 +92,7 @@ const btPress = (button: string, source = 'bt_remote'): ButtonEvent => ({
 });
 
 const key = (name: string | RegExp) =>
-  within(screen.getByRole('group', { name: 'Keys of the Homatics B25' })).getByRole('button', {
+  within(screen.getByRole('group', { name: 'Remote keys' })).getByRole('button', {
     name,
   });
 const otherKey = (name: string | RegExp) =>
@@ -194,10 +194,15 @@ describe('BtRemoteScreen', () => {
     expect(screen.queryByRole('button', { name: 'Unpair' })).not.toBeInTheDocument();
   });
 
-  it('draws the 38 keys, each saying what it does in the activity chosen', async () => {
+  it('groups all supported keys, each saying what it does in the activity chosen', async () => {
     setup();
-    const keys = within(await screen.findByRole('group', { name: 'Keys of the Homatics B25' }));
-    expect(keys.getAllByRole('button')).toHaveLength(38);
+    const keys = within(await screen.findByRole('group', { name: 'Remote keys' }));
+    expect(keys.getAllByRole('button')).toHaveLength(55);
+    expect(
+      within(keys.getByRole('group', { name: 'Navigation' })).getByRole('button', {
+        name: /^Settings:/,
+      }),
+    ).toBeVisible();
     await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
     expect(key('Volume up: not mapped')).toBeInTheDocument();
 
@@ -206,10 +211,10 @@ describe('BtRemoteScreen', () => {
     expect(key('Volume up: Other action (passthrough_bt)')).toBeInTheDocument();
   });
 
-  it('lists the keys other remotes have under the picture, and maps one', async () => {
+  it('maps Favourites from Other keys', async () => {
     const { hub } = setup();
     const others = within(await screen.findByRole('group', { name: 'Other keys' }));
-    expect(others.getAllByRole('button')).toHaveLength(17);
+    expect(others.getByRole('button', { name: /^Profile:/ })).toBeVisible();
     await waitFor(() => expect(otherKey('Favourites: not mapped')).toBeInTheDocument());
 
     await userEvent.click(otherKey(/^Favourites/));

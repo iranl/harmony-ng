@@ -2821,7 +2821,6 @@ const nl: Catalog = {
     link_pairing: 'Koppelen',
     link_disconnected: 'Niet verbonden',
     ble_remote: 'Bluetooth-afstandsbediening',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Vernieuwen',
     disconnect_all: 'Alles loskoppelen',
     disconnected_all: 'Alle hosts losgekoppeld.',
@@ -2974,7 +2973,6 @@ const nl: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Een laag die op een van beide afstandsbedieningen of in een app wordt aangezet, staat voor beide aan, en elk houdt er zijn eigen toetsen in.',
-    picture: 'Toetsen van de Homatics B25',
     legend_mapped: 'Toegewezen',
     legend_inherited: 'Van ‘geen activiteit’',
     legend_unmapped: 'Niet toegewezen',
@@ -3025,9 +3023,9 @@ const nl: Catalog = {
     key_vod: 'VOD',
     key_series: 'Tv-series',
     key_pvr: 'PVR',
+    colours: 'Kleuren',
+    apps: 'Apps',
     other_keys: 'Andere toetsen',
-    other_keys_hint:
-      'Toetsen van andere afstandsbedieningen, zoals de BuzzTV BT-350 en de Homatics BIG.',
     action_device: '{command} op {device}',
     action_start: '{activity} starten',
     action_other: 'Andere actie ({action})',

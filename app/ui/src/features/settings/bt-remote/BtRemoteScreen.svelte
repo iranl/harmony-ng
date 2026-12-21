@@ -41,7 +41,8 @@
   } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { BT_REMOTE, LivePress } from '../remotes/live-press.svelte';
-  import { BT_KEYS, keyName, type BtKey } from './b25-keys';
+  import { BT_KEYS } from './bt-layouts';
+  import { keyName, type BtKey } from './b25-keys';
   import {
     autoMap,
     bindingActivity,
@@ -71,14 +72,12 @@
   import { remoteName as rfRemoteName, slotLabel } from '../remotes/slot-summary';
   import { layerSources, type LayerSource } from './layer-sources';
   import LayerApiSheet from './LayerApiSheet.svelte';
-  import B25Picture from './B25Picture.svelte';
-  import BtOtherKeys from './BtOtherKeys.svelte';
+  import BtKeyLayout from './BtKeyLayout.svelte';
 
   /**
-   * Settings, Remotes, Bluetooth remote (docs/UI_INVENTORY.md 10): the Homatics B25's status and
-   * pairing, and the map of its 38 keys, and of the keys other remotes have, for each activity and
-   * key layer, edited here and saved as a whole. A key pressed on the remote lights and, when no
-   * key's sheet is open, opens its own.
+   * Settings, Remotes, Bluetooth remote (docs/UI_INVENTORY.md 10): status, pairing and
+   * the map of all supported keys for each activity and key layer, edited here and saved as a whole.
+   * A key pressed on the remote lights and opens its sheet if none is open.
    */
   /** The layer picker's values for the activity's keys (Default) and for its own layer. */
   const OFF = '';
@@ -152,7 +151,7 @@
   const section = $derived<MapSection>(inLayer ? 'layers' : 'activities');
   /** The layer's key in the map: the activity's own layer is named after the activity. */
   const layer = $derived(layerPick === DEFAULT_LAYER ? activityId : layerPick);
-  /** The activity or the layer whose keys the picture shows. */
+  /** The activity or the layer whose keys the grid shows. */
   const context = $derived(inLayer ? layer : activityId);
   /** The Harmony remotes paired with the Hub, whose key layers this remote can share. */
   const harmonyRemotes = $derived(rf?.running ? rfSlots(rf).filter(isRemote) : []);
@@ -176,7 +175,7 @@
         ),
   );
   const namedLayers = $derived([...layerNames.filter(isValidLayerName), ...sharedNames]);
-  const remoteName = $derived(status?.name ?? saved?.remote?.name ?? t('bt.ble_remote_model'));
+  const remoteName = $derived(status?.name ?? saved?.remote?.name ?? t('bt.ble_remote'));
 
   // The screen follows the list it opened with: the shell never passes another one.
   // svelte-ignore state_referenced_locally
@@ -251,7 +250,7 @@
     harmonyRemotes.map((slot) => ({ value: String(slot.slot), label: slotLabel(slot) })),
   );
 
-  /** A key by its name, on the picture or under it; one the Hub does not name by its map name. */
+  /** A key by its name, in the grid; one the Hub does not name by its map name. */
   const btKeyName = (id: string) => {
     const key = BT_KEYS.find((each) => each.id === id);
     return key ? keyName(key) : id.charAt(0).toUpperCase() + id.slice(1).replaceAll('_', ' ');
@@ -587,7 +586,7 @@
     </div>
   </div>
 
-  <div class="picture">
+  <div class="grid">
     <p class="live" aria-live="polite">
       {#if lastPressed}
         {t('remote_map.live_last', { key: lastPressed })}
@@ -595,14 +594,9 @@
         {t('remote_map.live_hint')}
       {/if}
     </p>
-    <B25Picture
+    <BtKeyLayout
       {describe}
       {inLayer}
-      pressed={live.pressed}
-      onpick={(key) => (picked = context ? key : null)}
-    />
-    <BtOtherKeys
-      {describe}
       pressed={live.pressed}
       onpick={(key) => (picked = context ? key : null)}
     />
@@ -680,7 +674,7 @@
 <style>
   .layout {
     display: grid;
-    grid-template-areas: 'pairing' 'context' 'picture' 'auto';
+    grid-template-areas: 'pairing' 'context' 'grid' 'auto';
     gap: var(--space-6);
   }
 
@@ -696,14 +690,14 @@
     grid-area: auto;
   }
 
-  .picture {
-    grid-area: picture;
+  .grid {
+    grid-area: grid;
   }
 
-  /* The picture beside the rest, from the medium window size (docs/UI_DESIGN.md 6.1). */
+  /* The grid beside the rest, from the medium window size (docs/UI_DESIGN.md 6.1). */
   @media (min-width: 840px) {
     .layout {
-      grid-template-areas: 'pairing picture' 'context picture' 'auto picture';
+      grid-template-areas: 'pairing grid' 'context grid' 'auto grid';
       grid-template-columns: minmax(0, 1fr) 320px;
       grid-template-rows: auto auto 1fr;
     }

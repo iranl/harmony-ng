@@ -234,7 +234,7 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
   await page.getByLabel('Activity', { exact: true }).selectOption('4001');
   await page.getByLabel('Device', { exact: true }).last().selectOption('3001');
   await page.getByRole('button', { name: 'Auto-map' }).click();
-  const keys = page.getByRole('group', { name: 'Keys of the Homatics B25' });
+  const keys = page.getByRole('group', { name: 'Remote keys' });
   await expect(
     keys.getByRole('button', { name: 'Up: DirectionUp on Streaming box' }),
   ).toBeVisible();
@@ -286,7 +286,7 @@ test('gives the Bluetooth remote a key layer and a key that turns it on', async 
   const layer = page.getByLabel('Key layer', { exact: true });
   await expect(layer).toHaveValue('');
   await layer.selectOption({ label: 'Activity layer' });
-  const keys = page.getByRole('group', { name: 'Keys of the Homatics B25' });
+  const keys = page.getByRole('group', { name: 'Remote keys' });
   await keys.getByRole('button', { name: 'Up: as in the activity', exact: true }).click();
   let sheet = page.getByRole('dialog', { name: 'Key: Up' });
   await sheet.getByLabel('Action').selectOption('device_cmd');
