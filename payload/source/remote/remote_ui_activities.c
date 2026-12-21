@@ -21,17 +21,22 @@ bool remote_view_follows_hub(void) {
 }
 
 /* The activity whose first page the remote opened last: a later report of it (the first sync
- * after a restart) leaves the user on the commands when they went back there from the pad */
+ * after a restart) leaves the user on the commands when they went back there from the first page */
 static char s_first_page_act[sizeof(g_active_activity_id)];
 
-/* The first page of the running activity act_id: its number pad when the remote map asks for it
- * (numpadFirst, RF_ACT_FLAG_NUMPAD_FIRST) and the pad is shown, else its commands. A
- * left-to-right swipe on the pad still goes to the commands. Only for the activity the remote
- * holds as running: the pad's keys act in that one (a switch the progress bar ended before the
- * Hub reported it lands on the commands). */
+/* The first page of the running activity act_id: the page the remote map asks for (startPage,
+ * RF_ACT_START_* of RF_MSG_ACT_FLAGS), its number pad or its favourites, when that page is shown
+ * (the pad on, favourites on and not empty), else its commands. The swipes between the pages stay
+ * as they are: a left-to-right swipe from the pad or the favourites goes back towards the commands.
+ * Only for the activity the remote holds as running: the page's keys act in that one (a switch the
+ * progress bar ended before the Hub reported it lands on the commands). */
 static void open_activity_first_page(const char *act_id) {
     snprintf(s_first_page_act, sizeof(s_first_page_act), "%s", act_id ? act_id : "");
-    if (act_id && strcmp(act_id, g_active_activity_id) == 0 && activity_opens_on_numpad() && numpad_open()) return;
+    if (act_id && strcmp(act_id, g_active_activity_id) == 0) {
+        uint8_t page = activity_start_page();
+        if (page == RF_ACT_START_NUMPAD && numpad_open()) return;
+        if (page == RF_ACT_START_FAVORITES && favorites_open()) return;
+    }
     g_current_view = VIEW_DEVICES;
 }
 

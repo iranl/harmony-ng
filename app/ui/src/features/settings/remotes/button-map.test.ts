@@ -433,7 +433,9 @@ describe('emptyButtonMap', () => {
   });
 
   it('counts the screen options as nothing for a remote without a screen', () => {
-    const map = { activities: { '4': { numpadFirst: true, favoritesEnabled: true } } };
+    const map = {
+      activities: { '4': { numpadFirst: true, startPage: 'favorites', favoritesEnabled: true } },
+    };
     expect(emptyButtonMap(map as unknown as RemoteSlotMap, true)).toBe(true);
     expect(emptyButtonMap(map as unknown as RemoteSlotMap)).toBe(false);
   });

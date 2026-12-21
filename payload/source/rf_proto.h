@@ -164,8 +164,13 @@
 #define RF_ACT_FLAG_NUMPAD_DISABLED    0x01
 #define RF_ACT_FLAG_FAVORITES_ENABLED  0x02
 #define RF_ACT_FLAG_FAVORITES_ICON_ONLY 0x04
-#define RF_ACT_FLAG_NUMPAD_FIRST       0x08  /* the activity opens on its number pad, not its commands;
-                                                a remote without it ignores the bit */
+/* Bits 3..4: the page the activity opens on (startPage of the activity in the remote map). A remote
+ * that predates them ignores them and opens the commands; one that has them opens the commands
+ * when the page asked for is off (the pad turned off, no favourites) or unknown (0x18). */
+#define RF_ACT_START_PAGE_MASK         0x18
+#define RF_ACT_START_COMMANDS          0x00
+#define RF_ACT_START_NUMPAD            0x08
+#define RF_ACT_START_FAVORITES         0x10
 
 /* Remote global font size (SETTINGS_PUSH payload[24] bits 0..1) and global numpad enable (bit 2 inverted) */
 #define RF_FONT_NORMAL             0
