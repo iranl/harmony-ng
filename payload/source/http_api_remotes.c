@@ -59,6 +59,8 @@ static const char *map_body_problem(const char *body, int *code) {
 }
 #include <sys/un.h>
 #include "hub_key_channel.h"
+#include "key_latency.h"
+#include "utf8_cut.h"
 #include "ha_command.h"
 #include "hub_cmd.h"
 
@@ -150,6 +152,8 @@ static void map_save_end(int saved) {
  * values differ (a different definition alone only warns) */
 _Static_assert(REMOTE_MAP_FILE_MAX == REMOTE_MAP_FILE_MAX_HEADER, "REMOTE_MAP_FILE_MAX must be the one of remote_slots.h");
 
+static uint64_t key_monotonic_ms(void);
+
 int http_api_remotes_handle(int client_fd, const char *method, const char *clean_path,
                             const char *query, const char *body, const char *req) {
     (void)query;
@@ -165,6 +169,24 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             close(client_fd);
             return 1;
         }
+    }
+
+    /* Route: GET /api/latency (the latency of the keys of RF remotes, key_latency.h) and DELETE
+     * /api/latency (starts the counts again). In hub_daemon, not in GET /api/rf/status: the times
+     * end here, at the first frame on air, and hub_rf pushes its status object to every client
+     * when it changes, which every key would do. */
+    if (strcmp(clean_path, "/api/latency") == 0) {
+        if (strcmp(method, "GET") == 0 || strcmp(method, "DELETE") == 0) {
+            if (strcmp(method, "DELETE") == 0) key_latency_reset();
+            cJSON *resp = key_latency_json(key_monotonic_ms());
+            if (resp) send_cjson_resp(client_fd, 200, resp);
+            else send_json_error(client_fd, 500, "out of memory");
+            cJSON_Delete(resp);
+        } else {
+            send_json_error(client_fd, 405, "Method not allowed");
+        }
+        close(client_fd);
+        return 1;
     }
 
     /* Route: GET /api/remote-mapping */
@@ -1714,6 +1736,12 @@ static void key_channel_handle(const char *msg) {
     uint32_t seq = (j && cJSON_IsNumber(j)) ? (uint32_t)j->valuedouble : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "ts");
     uint64_t ts = (j && cJSON_IsNumber(j) && j->valuedouble > 0) ? (uint64_t)j->valuedouble : 0;
+    j = cJSON_GetObjectItemCaseSensitive(o, "dts");
+    uint64_t dts = (j && cJSON_IsNumber(j) && j->valuedouble > 0) ? (uint64_t)j->valuedouble : 0;
+    j = cJSON_GetObjectItemCaseSensitive(o, "kts");
+    uint64_t kts = (j && cJSON_IsNumber(j) && j->valuedouble > 0) ? (uint64_t)j->valuedouble : 0;
+    j = cJSON_GetObjectItemCaseSensitive(o, "kd");
+    int disambig = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "slot");
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
     j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
@@ -1736,8 +1764,10 @@ static void key_channel_handle(const char *msg) {
     int is_release = (strcmp(action, "release") == 0);
     uint64_t now = key_monotonic_ms();
     uint64_t age = (ts && now > ts) ? now - ts : 0;
+    int starts = (strcmp(action, "press") == 0 || strcmp(action, "tap") == 0);
     if (!is_release && age > HUB_KEY_STALE_MS) {
         printf("[*] Key channel: #%u %s %s skipped, %llu ms old\n", seq, button, action, (unsigned long long)age);
+        if (starts) key_latency_note_stale();
         cJSON_Delete(key_value);
         return;
     }
@@ -1749,8 +1779,16 @@ static void key_channel_handle(const char *msg) {
         else if (strcmp(action, "hold") == 0) btn_action = HW_BTN_ACTION_REPEAT;
         else if (is_release) btn_action = HW_BTN_ACTION_RELEASE;
         g_live_remote_key = 1; /* no interKeyDelay / interDeviceDelay before a key from a remote */
-        g_key_trace_rx_ms = ts; /* key trace: used only with debug logging on */
-        g_key_trace_daemon_ms = now;
+        /* key trace (hw_action.h): the Bluetooth debug trace, and GET /api/latency for a press
+         * or tap (a hold or a release starts nothing) */
+        memset(&g_key_trace, 0, sizeof(g_key_trace));
+        g_key_trace.rx_ms = ts;
+        g_key_trace.disp_ms = dts;
+        /* a long or double press: its latency counts from the key-down it decided */
+        if (kts && ts && kts < ts && starts) g_key_trace.rx_ms = kts;
+        g_key_trace.daemon_ms = now;
+        g_key_trace.path = disambig ? KEY_PATH_DISAMBIG : KEY_PATH_FAST;
+        utf8_copy(g_key_trace.button, sizeof(g_key_trace.button), button);
         /* a Home Assistant command: origin remote with its slot; the key never waits (12.4) */
         ha_send_ctx_t hctx;
         ha_ctx_init(&hctx, HA_ORIGIN_REMOTE);
@@ -1765,8 +1803,7 @@ static void key_channel_handle(const char *msg) {
         ha_ctx_pop(hprev);
         cJSON_Delete(key_value);
         key_value = NULL;
-        g_key_trace_rx_ms = 0;
-        g_key_trace_daemon_ms = 0;
+        memset(&g_key_trace, 0, sizeof(g_key_trace));
         g_live_remote_key = 0;
         /* No command of the device matches (a map naming a plugin the device no longer has, or
          * a deleted command): one line per key, not per hold or release, so the key that does

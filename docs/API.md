@@ -712,6 +712,68 @@ integration is needed.
   the `urn:myharmony-com:device:harmony:1` `ST`. Only searches from a private address are
   answered; one from a public address gets no reply.
 
+### 1.13 Key Latency
+#### `GET /api/latency`
+How long the keys of RF remotes take from the radio to the device, measured by the Hub on every
+key (always on, a few stores per key). Times are `CLOCK_MONOTONIC` in ms, the same clock in
+`hub_rf` and `hub_daemon`. A key counts once, at its press or tap (a hold or a release starts
+nothing), when its command starts:
+- infrared: the first frame on the I2S bus (the start ioctl returned), after the frame of a key
+  before it has gone out and the code was encoded;
+- Bluetooth (`bt`): the command written to `hub_btstack`'s key pipe;
+- HTTP and TCP devices (`ip`): the request starts (its address checked, before the connection).
+
+Phases, in ms:
+- `rf`: `hub_rf` read the key's RF packet from `/dev/rfspi` until it handed the key to the key
+  channel (5.3): its parsing, the acknowledgement to the remote, the dispatch queue, the map
+  lookup. For a key that binds a `longPress` or a `doublePress` this includes the wait for the
+  press to be decided (counted from the key-down it decided, INPUT_MODEL.md);
+- `send`: the hand-over until the command starts: the key channel, the send lock, a frame of
+  another key still on air, encoding;
+- `total`: the RF packet until the command starts. The radio time before `hub_rf` and the time
+  on air after the start are not in it.
+
+Keys are grouped by path, `fast` (neither `longPress` nor `doublePress`: sent on key-down) or
+`disambiguated`, and by transport `ir`, `bt` or `ip`: six groups, always all of them. Not
+counted: keys that start an activity or another action, plugin and Home Assistant commands,
+sequences, keys in dry run (nothing goes out), and keys `hub_rf` sends over REST when the key
+channel is down. A key from an older `hub_rf` (no `dts`) counts in `total` only.
+
+- **Response `200 OK`**:
+  ```json
+  {
+    "window": 64,
+    "stale": 0,
+    "groups": [
+      {
+        "path": "fast", "transport": "ir", "count": 37,
+        "rf":    {"count": 37, "min": 2, "p50": 3, "p95": 6, "max": 11},
+        "send":  {"count": 37, "min": 4, "p50": 7, "p95": 18, "max": 95},
+        "total": {"count": 37, "min": 6, "p50": 10, "p95": 23, "max": 99},
+        "recent": [
+          {"button": "VolumeUp", "rf": 3, "channel": 1, "send": 7, "total": 10, "ageMs": 5120}
+        ]
+      }
+    ]
+  }
+  ```
+  (five more groups follow: `fast` `bt` and `ip`, `disambiguated` `ir`, `bt` and `ip`.)
+  `count` of a group: its keys since `hub_daemon` started or the last reset; `count` of a phase:
+  the keys with that phase known. `min` and `max` cover all of them, `p50` and `p95` (nearest
+  rank) the last `window` keys of the group; `null` without a key. `recent`: the last 8 keys of
+  the group, the newest first, with `channel` (the key channel alone, part of `send`) and `ageMs`
+  (since its command started); a phase is `null` when unknown. `stale`: presses and taps
+  `hub_daemon` skipped because they were more than 1000 ms old when they arrived (5.3).
+
+**How to measure.** `DELETE /api/latency`, press the keys to measure a few times each, then
+`GET /api/latency`. A high `rf` on `fast` keys points at `hub_rf` (a busy radio link, a config
+push), a high `send` at `hub_daemon` (an activity sequence holding the send lock, a long infrared
+code of the key before). The Hub's clock has whole milliseconds: a phase of 0 is under 1 ms.
+
+#### `DELETE /api/latency`
+Starts every count again (also `stale`) and answers the empty object, as `GET`. Both routes need
+the admin role (11.5).
+
 ## 2. Firmware & OTA Updates
 
 ### 2.1 Update Status
@@ -2861,8 +2923,10 @@ none yet when it goes down, and its release names the one it sent.
 
 **Key channel from `hub_rf`.** One UNIX datagram per press, hold and release on
 `/tmp/hub_daemon_keys.sock`, read in order by one thread of `hub_daemon` (no HTTP worker, no
-main loop): `{"seq", "ts", "slot", "button", "action", "deviceId", "command"}`, `ts` being
-`CLOCK_MONOTONIC` in ms when `hub_rf` received the key. `hub_daemon` sends the device command as
+main loop): `{"seq", "ts", "dts", "slot", "button", "action", "deviceId", "command"}`, `ts` being
+`CLOCK_MONOTONIC` in ms when `hub_rf` received the key (for a long or double press, when it was
+decided; `kts` then holds the key-down), `dts` when `hub_rf` handed it to the channel and `kd` 1
+for a key that binds a long or double press (the times of 1.13). `hub_daemon` sends the device command as
 `POST /api/ir-send` with that `action` does and gives the same button event as this route. A
 press or hold older than 1000 ms is skipped (logged), a release always runs. A key from this
 channel is sent at once: the device's `interDeviceDelay`, `interKeyDelay` and

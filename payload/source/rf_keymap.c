@@ -1378,6 +1378,14 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
 
 /* Key channel to hub_daemon (hub_key_channel.h). Tests point it at their own socket. */
 const char *g_rf_key_sock_path = HUB_KEY_SOCK;
+
+/* Set by the dispatch thread while it sends a key that binds a longPress or a doublePress
+ * (its "kd" on the key channel: the disambiguated path of GET /api/latency) */
+static __thread int s_key_disambig;
+/* and the key-down it decides, when that is before the decision ("kts" on the key channel: the
+ * wait for the long or double press counts in the key's latency, "ts" stays the decision for
+ * hub_daemon's stale check) */
+static __thread uint64_t s_key_down_ms;
 static uint32_t s_key_seq = 0;
 static pthread_mutex_t s_key_seq_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1408,10 +1416,15 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
     uint32_t seq = ++s_key_seq;
     pthread_mutex_unlock(&s_key_seq_lock);
 
+    uint64_t dts_ms = get_monotonic_ms(); /* handed to the key channel (GET /api/latency) */
     cJSON *o = cJSON_CreateObject();
     if (!o) return -1;
     cJSON_AddNumberToObject(o, "seq", (double)seq);
     cJSON_AddNumberToObject(o, "ts", (double)ts_ms);
+    cJSON_AddNumberToObject(o, "dts", (double)dts_ms);
+    if (s_key_disambig) cJSON_AddNumberToObject(o, "kd", 1);
+    if (s_key_down_ms && s_key_down_ms < ts_ms && (strcmp(action, "press") == 0 || strcmp(action, "tap") == 0))
+        cJSON_AddNumberToObject(o, "kts", (double)s_key_down_ms);
     cJSON_AddNumberToObject(o, "slot", slot);
     cJSON_AddStringToObject(o, "button", button);
     cJSON_AddStringToObject(o, "action", action);
@@ -1687,8 +1700,18 @@ emit_screen:
     }
 }
 
+static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const char *snap_act_id,
+                                    unsigned long snap_switches);
+
 static void dispatch_stage_emit_snap(const kd_emit_t *em, int has_snap, const char *snap_act_id, unsigned long snap_switches) {
     if (!em) return;
+    s_key_down_ms = em->down_ts_ms;
+    dispatch_stage_emit_run(em, has_snap, snap_act_id, snap_switches);
+    s_key_down_ms = 0;
+}
+
+static void dispatch_stage_emit_run(const kd_emit_t *em, int has_snap, const char *snap_act_id,
+                                    unsigned long snap_switches) {
     const char *act_str = kd_out_action_str(em->action);
     if (em->ctx[0] == 'S' || em->ctx[0] == 'F') {
         int is_fav = (em->ctx[0] == 'F');
@@ -1731,15 +1754,17 @@ void rf_keymap_tick_disambig(void) {
     pthread_mutex_lock(&s_kd_lock);
     int n = kd_tick(&s_kd_table, get_monotonic_ms(), emits, 16);
     pthread_mutex_unlock(&s_kd_lock);
+    s_key_disambig = 1; /* only a key with a longPress or a doublePress waits for the tick */
     for (int i = 0; i < n; i++) {
         dispatch_stage_emit(&emits[i]);
     }
+    s_key_disambig = 0;
 }
 
 /* Sends a key: the mapped device command and the button event, as one event on the key
  * channel. ts_ms is when hub_rf received the key (hub_daemon skips a stale press or hold). */
-static void dispatch_remote_button_at(uint8_t slot, const char *button_name, const char *action_state,
-                                      const char *dev_id, uint64_t ts_ms) {
+static void dispatch_remote_button_run(uint8_t slot, const char *button_name, const char *action_state,
+                                       const char *dev_id, uint64_t ts_ms) {
     const char *action = action_state ? action_state : "press";
     kd_ev_t ev = (strcmp(action, "press") == 0) ? KD_EV_PRESS
                : (strcmp(action, "hold") == 0) ? KD_EV_HOLD : KD_EV_RELEASE;
@@ -1776,6 +1801,7 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
                                           &has_long, &has_double, &long_ms, &double_ms);
     }
 
+    s_key_disambig = has_long || has_double;
     if (!has_long && !has_double && !have_existing && ev != KD_EV_PRESS) {
         dispatch_hard_stage(slot, button_name, action, KD_STAGE_SHORT, dev_id, ts_ms,
                             has_snap, snap_act, snap_switches, 0, NULL);
@@ -1795,6 +1821,12 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
     for (int i = 0; i < n; i++) {
         dispatch_stage_emit_snap(&emits[i], has_snap, snap_act, snap_switches);
     }
+}
+
+static void dispatch_remote_button_at(uint8_t slot, const char *button_name, const char *action_state,
+                                      const char *dev_id, uint64_t ts_ms) {
+    dispatch_remote_button_run(slot, button_name, action_state, dev_id, ts_ms);
+    s_key_disambig = 0;
 }
 
 void dispatch_remote_button(uint8_t slot, const char *button_name, const char *action_state, const char *dev_id) {
@@ -1823,6 +1855,14 @@ typedef struct {
     int is_fav;
     uint64_t ts_ms; /* when the key or the screen button came in (RF_EV_BUTTON, RF_EV_DEVICE_CMD) */
 } rf_event_t;
+
+__thread uint64_t g_rf_key_rx_ms;
+
+/* When the key being queued came in: the read of its RF packet on the receive thread
+ * (g_rf_key_rx_ms), else now */
+static uint64_t rf_key_rx_ms(void) {
+    return g_rf_key_rx_ms ? g_rf_key_rx_ms : get_monotonic_ms();
+}
 
 #define RF_QUEUE_SIZE 64
 static rf_event_t g_rf_queue[RF_QUEUE_SIZE];
@@ -1885,7 +1925,7 @@ void enqueue_remote_button(uint8_t slot, const char *name, const char *action, c
         g_rf_queue[g_rf_q_head].param2[sizeof(g_rf_queue[0].param2) - 1] = '\0';
         strncpy(g_rf_queue[g_rf_q_head].param3, dev_id ? dev_id : "", sizeof(g_rf_queue[0].param3) - 1);
         g_rf_queue[g_rf_q_head].param3[sizeof(g_rf_queue[0].param3) - 1] = '\0';
-        g_rf_queue[g_rf_q_head].ts_ms = get_monotonic_ms();
+        g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -1920,7 +1960,7 @@ void enqueue_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_
         g_rf_queue[g_rf_q_head].plug[0] = '\0';
         g_rf_queue[g_rf_q_head].btn_idx = btn_idx;
         g_rf_queue[g_rf_q_head].is_fav = is_fav;
-        g_rf_queue[g_rf_q_head].ts_ms = get_monotonic_ms();
+        g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -1964,7 +2004,7 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
         g_rf_queue[g_rf_q_head].param3[sizeof(g_rf_queue[0].param3) - 1] = '\0';
         snprintf(g_rf_queue[g_rf_q_head].tr, sizeof(g_rf_queue[0].tr), "%s", tr ? tr : "");
         snprintf(g_rf_queue[g_rf_q_head].plug, sizeof(g_rf_queue[0].plug), "%s", plug ? plug : "");
-        g_rf_queue[g_rf_q_head].ts_ms = get_monotonic_ms();
+        g_rf_queue[g_rf_q_head].ts_ms = rf_key_rx_ms();
         g_rf_q_head = next;
         pthread_cond_signal(&g_rf_q_cond);
         rf_queue_wake();
@@ -2316,7 +2356,9 @@ void *dispatch_worker(void *arg) {
                 pthread_mutex_lock(&s_kd_lock);
                 int n = kd_on_event(&s_kd_table, ev.slot, kd_key, kev, has_long, has_double, long_ms, double_ms, ev.ts_ms, ctx, emits, 4);
                 pthread_mutex_unlock(&s_kd_lock);
+                s_key_disambig = has_long || has_double;
                 for (int i = 0; i < n; i++) dispatch_stage_emit(&emits[i]);
+                s_key_disambig = 0;
             }
         } else {
             dispatch_remote_button_at(ev.slot, ev.param1, ev.param2, ev.param3, ev.ts_ms);
