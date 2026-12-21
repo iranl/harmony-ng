@@ -8,6 +8,7 @@
  *   -DNP_MODE_DS     tests device_state_select_now_playing() priority & elapsed extrapolation
  */
 #define _GNU_SOURCE
+#undef main
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
