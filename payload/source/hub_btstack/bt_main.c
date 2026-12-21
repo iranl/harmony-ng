@@ -959,9 +959,26 @@ int main(int argc, const char *argv[]) {
     btstack_run_loop_init(btstack_run_loop_posix_get_instance());
 
     // 2. Initialize Linux HCI Transport & Stack FIRST
+    unsigned int hci_dev = 0;
+    const char *hci_env = getenv("BT_HCI_DEV");
+    if (hci_env && hci_env[0]) {
+        const char *p = (strncmp(hci_env, "hci", 3) == 0) ? (hci_env + 3) : hci_env;
+        char *end = NULL;
+        long id = strtol(p, &end, 10);
+        if (end && end != p && *end == '\0' && id >= 0 && id <= 15) {
+            hci_dev = (unsigned int)id;
+            char hmsg[64];
+            snprintf(hmsg, sizeof(hmsg), "HCI device selected: hci%u (BT_HCI_DEV)", hci_dev);
+            log_msg(hmsg);
+        } else {
+            char hmsg[96];
+            snprintf(hmsg, sizeof(hmsg), "Invalid BT_HCI_DEV='%s', defaulting to hci0", hci_env);
+            log_msg(hmsg);
+        }
+    }
     hci_transport_config_linux_t transport_config = {
         .type = HCI_TRANSPORT_CONFIG_LINUX,
-        .device_id = 0
+        .device_id = (uint8_t)hci_dev
     };
     hci_init(hci_transport_linux_instance(), &transport_config);
 
