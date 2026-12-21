@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -140,6 +140,8 @@ use it to decide whether an install or update fits.
     `device_inputs` (a device's `inputs`, checked on every save, import and load: 3.1, 3.2; a
     reported `input` must be one of them, another one is dropped: 13.4),
     `device_power` (`POST /api/device-power` 4.4b and the `device_power` action 10.6d),
+    `activity_help_fix` (Help's list of single fixes and one fix, 4.11: `GET /api/activity/help`,
+    `POST /api/activity/help/fix`, the `activity_help_list` and `activity_help_fix` actions 10.6b),
     `activity_keys` (a client presses a remote slot's keys, 4.12: `POST /api/activity-key`,
     `GET /api/activity-keys`, the `activity_key` action 10.7f), `favorites` (4.13:
     `GET /api/favorites`, `POST /api/favorite`, the `favorite` action 10.7g),
@@ -2402,6 +2404,76 @@ Answers the question for one device of the last Help. `"on": false` sends that d
   (the command has a range)" and nothing goes out. So does an infrared toggle without a code:
   `409` "The command has no code to send" (5.1).
 
+#### `GET /api/activity/help`
+The list of single fixes for an activity (`docs/ACTIVITY_FSM_DESIGN.md` 10, roadmap 3.8): for each
+device of the activity, what the activity expects of it, what the device state (13.5) observes, and
+whether a fix is needed. Clients show it as the repair list ("It's off", "Wrong input") and send
+one fix with `POST /api/activity/help/fix`. Capability `activity_help_fix` (1.2). Open to the
+`user` role (11.5). Reads only; it sends nothing.
+- **Query**: `activity` (optional): the activity to list; the running one when left out. Another
+  activity can be listed, with `running` `false`.
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "activity": "30", "name": "Watch", "running": true,
+   "devices": [
+     {"id": "1", "name": "TV", "source": "ha",
+      "power": {"expected": "on", "observed": "on", "kind": "discrete", "needed": false},
+      "input": {"expected": "HDMI 1", "command": "InputHdmi1", "observed": "TV", "needed": true}},
+     {"id": "2", "name": "Amp", "source": "assumed",
+      "power": {"expected": "on", "observed": null, "kind": "toggle", "needed": null},
+      "input": null}
+   ]}
+  ```
+  - One entry per device of the activity's `deviceIds`, in that order.
+  - `source`: the device's state source (`bt_link`, `probe`, `plugin`, `ha`), `assumed` without one.
+  - `power.expected` is always `on` (every device of an activity is on while it runs). `kind`: how
+    the device's own power-on steps switch it on (its `powerOnSequence`, else `PowerOn`, else the
+    toggle; the rules of 4.11 above): `discrete`, `toggle`, `always_on` (`isPowerAlwaysOn`: nothing
+    to fix), `none` (no power command). `observed`: `on`, `off` or `unknown` (a source that cannot
+    see the device or gives no value), `null` without a state source.
+  - `input` is `null` when the activity selects no input of the device. Otherwise `expected` is the
+    name of the input (3.2 `inputs`; for a `HomeAssistant` device the option of its input select,
+    12.2) whose command the last command step of the device in the activity's `startSequence`
+    names, and `command` that command. `observed` is the reported input (13.4), `null` when the
+    state has none or cannot see the device.
+  - `needed`: `true` when the observed state differs from the expected one, `false` when it
+    matches (or there is nothing to fix), `null` when the state cannot tell (`unknown`, or no state
+    source). A fix whose `needed` is `false` is still offered, dimmed: the state can be wrong.
+- **Error `409`**: `Activity is not running` (no `activity` given and the Hub is off).
+- **Error `404`**: `Activity not found`.
+- Errors have the form `{"ok": false, "error": "..."}`.
+- WebSocket: the `activity_help_list` action (10.6b).
+
+#### `POST /api/activity/help/fix`
+One fix of the list for one device of the running activity, nothing else: no other device is
+touched and the activity stays running. Capability `activity_help_fix`. Open to the `user` role,
+as `POST /api/device-power` (11.5).
+- **Request Body**: `{"device": "1", "fix": "power", "dry_run": false}`. `device` is the device id;
+  `fix` is `power` or `input`; `dry_run` (optional) lists the steps and sends nothing.
+- **`power`**: the device's power-on steps exactly as `POST /api/device-power` with `"power": "on"`
+  sends them (4.4b: its power sequence or fallback command, the warm-up, the same job, the same
+  `409` rules), except that the device state leaves nothing out: the user says the device is off,
+  which overrides a state that says `on` (a toggle is sent too). The reply is the reply of 4.4b
+  with `activity` and `"fix": "power"` added.
+- **`input`**: the command of the activity's expected input (`input.command` of the list) sent
+  alone, with the step's transport, plugin and value, as `POST /api/ir-send` sends one command
+  (its errors too, 5.1). A Home Assistant command goes out with `origin` `repair` (12.4) on the
+  route of the request, as Help's answer.
+  ```json
+  {"ok": true, "activity": "30", "device": "1", "name": "TV", "fix": "input", "input": "HDMI 1",
+   "state": "sent",
+   "steps": [{"description": "Input TV: InputHdmi1", "deviceId": "1", "command": "InputHdmi1"}]}
+  ```
+  `state` is `sent` or `dry_run`.
+- **Error `400`**: `JSON object required`, `device required (a device id)`, `fix must be "power"
+  or "input"`.
+- **Error `404`**: `Device is not in the running activity`, `The activity selects no input of this
+  device`, `Device not found`.
+- **Error `409`**: `Activity is not running`; for `power` the busy replies of 4.4b (`busy`,
+  `busyId`); for `input`, `Busy: an activity switch, Help or a device-power job is sending
+  commands` while one runs.
+- WebSocket and MQTT: the `activity_help_fix` action (10.6b, 8.1).
+
 ### 4.12 Activity Keys: a Client as a Remote
 #### `POST /api/activity-key`
 Presses a key of a remote slot in the running activity, as that slot's remote would: the Hub looks
@@ -4021,6 +4093,7 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer),
 `device_power` (`device`, `power`, `dry_run`; 4.4b, 10.6d),
 `get_sleep_timer` and `sleep_timer` (`minutes`, `activity`; 4.4a, 10.6e; the reply carries the timer's state),
+`activity_help_list` (`activity`) and `activity_help_fix` (`device`, `fix`, `dry_run`; 4.11, 10.6b),
 `activity_key` (`slot`, `button`, `cmdAction`, 10.7f) and `favorite` (`slot`, `label`, 10.7g; both
 replies carry the key's fields and `reason`).
 
@@ -4563,6 +4636,13 @@ the refusal's code and text, and the question stays open.
 {"type": "ack", "action": "activity_help", "ok": true, "msgId": 51, "activity": "11",
  "toggleDevices": [{"id": "2", "name": "Media Player", "command": "PowerToggle"}]}
 {"type": "ack", "action": "activity_help_answer", "ok": true, "msgId": 52, "sent": true}
+```
+`activity_help_list` is `GET /api/activity/help` (`activity`, optional) and `activity_help_fix` is
+`POST /api/activity/help/fix` (`device`, `fix`, `dry_run`); the ack carries the fields of the REST
+reply (a `409` of a power fix also `busy` and `busyId`). Both are open to a `user` token.
+```json
+{"action": "activity_help_list", "msgId": 53}
+{"action": "activity_help_fix", "device": "1", "fix": "input", "msgId": 54}
 ```
 
 #### 10.6c IR Capture Mode
@@ -5209,8 +5289,8 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/auth/tokens` (11.6, own tokens only), `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/activity/help` (4.11), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/sleep-timer` (4.4a), `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
+  | `POST` | `/api/auth/logout`, `/api/auth/tokens` (11.6, own tokens only), `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/activity/help/fix` (4.11), `/api/sleep-timer` (4.4a), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
   | `DELETE` | `/api/auth/tokens` (11.6, own tokens only), `/api/sleep-timer` (4.4a) |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -5221,7 +5301,8 @@ With authentication on, each request is checked before its route runs:
   REST twin is in the `POST` row: `send_command`/`ir_send` (`/api/ir-send`), `start_activity`
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `device_power`
-  (`/api/device-power`), `bt_key`, `bt_text`, `bt_mouse`, `ir_raw`, `activity_key`
+  (`/api/device-power`), `activity_help_fix` (`/api/activity/help/fix`), `activity_help_list`
+  (twin `GET /api/activity/help`, in the `GET` row), `bt_key`, `bt_text`, `bt_mouse`, `ir_raw`, `activity_key`
   (`/api/activity-key`), `favorite` (`/api/favorite`), and `get_sleep_timer` and `sleep_timer`
   (`GET` and `POST /api/sleep-timer`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
   `activity_help`, `activity_help_answer` and `device_state` (13.4, twin `POST /api/device-state`,

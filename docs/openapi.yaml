@@ -187,6 +187,8 @@ paths:
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
           get_sleep_timer: {reply: ack, description: "As GET /api/sleep-timer: the ack carries the timer's state (docs/API.md 10.6e)"}
           sleep_timer: {reply: ack, fields: [minutes, activity], description: "As POST /api/sleep-timer (minutes 1 to 240 start or replace the timer, 0 cancels it; same codes and role). The ack carries the timer's state"}
+          activity_help_list: {reply: ack, fields: [activity], description: "As GET /api/activity/help (user role); the ack carries the reply's fields"}
+          activity_help_fix: {reply: ack, fields: [device, fix, dry_run], description: "As POST /api/activity/help/fix (user role); the ack carries the reply's fields"}
           activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
           favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
           device_power: {reply: ack, fields: [device, power, dry_run], description: "As POST /api/device-power (docs/API.md 10.6d); a 409 also carries busy and busyId"}
@@ -235,7 +237,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge, sleep_timer_actions], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -276,7 +278,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge, sleep_timer_actions]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1738,6 +1740,46 @@ paths:
                 sending: false
 
   /api/activity/help:
+    get:
+      tags:
+        - Activities
+      summary: Help's list of single fixes
+      description: |
+        For each device of the activity (the running one, or `activity`): the expected power (always on) with the kind of its power
+        command, the expected input (the input whose command the activity's start sequence names last for the device), what the
+        device state observes, and whether a fix is needed (null when the state cannot tell). Sends nothing. Open to the user role.
+      parameters:
+        - name: activity
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Activity ID (defaults to the running activity)
+      responses:
+        '200':
+          description: The list
+          content:
+            application/json:
+              example:
+                ok: true
+                activity: "30"
+                name: Watch
+                running: true
+                devices:
+                  - id: "1"
+                    name: TV
+                    source: ha
+                    power: {expected: "on", observed: "on", kind: discrete, needed: false}
+                    input: {expected: HDMI 1, command: InputHdmi1, observed: TV, needed: true}
+                  - id: "2"
+                    name: Amp
+                    source: assumed
+                    power: {expected: "on", observed: null, kind: toggle, needed: null}
+                    input: null
+        '404':
+          description: Activity not found
+        '409':
+          description: Activity is not running (no activity given and the Hub is off)
     post:
       tags:
         - Activities
@@ -1800,6 +1842,60 @@ paths:
                 error: "Interlock busy"
         '500':
           description: The activity's commands could not be built, or no memory; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
+
+  /api/activity/help/fix:
+    post:
+      tags:
+        - Activities
+      summary: Fix one device of the running activity
+      description: |
+        One fix of Help's list (GET /api/activity/help) for one device of the running activity; no other device is touched and the
+        activity stays running. `power`: the device's power-on steps as POST /api/device-power sends them, whatever the device
+        state says (the user says the device is off); the reply is device-power's with `activity` and `fix`. `input`: the command
+        of the activity's expected input for the device, sent alone. Open to the user role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device:
+                  type: string
+                  description: Device ID
+                fix:
+                  type: string
+                  enum: [power, input]
+                dry_run:
+                  type: boolean
+                  default: false
+              required: [device, fix]
+            example:
+              device: "1"
+              fix: input
+      responses:
+        '200':
+          description: The fix was sent (input), started (power), or listed (dry_run)
+          content:
+            application/json:
+              example:
+                ok: true
+                activity: "30"
+                device: "1"
+                name: TV
+                fix: input
+                input: HDMI 1
+                state: sent
+                steps:
+                  - description: "Input TV: InputHdmi1"
+                    deviceId: "1"
+                    command: InputHdmi1
+        '400':
+          description: JSON object required, no device, or fix is not power or input
+        '404':
+          description: Device is not in the running activity, the activity selects no input of this device, or Device not found
+        '409':
+          description: Activity is not running, or busy (an activity switch, Help or a device-power job is sending commands; for power, busy and busyId as for POST /api/device-power)
 
   /api/activity/help/answer:
     post:
