@@ -109,6 +109,8 @@ export class HubUpdate {
   private settle: ((result: HubUpdateResult) => void) | null = null;
   private reads = 0;
   private staleChecked = false;
+  /** A `GET /api/update-status` answered: a pushed state alone has no `last_check` to judge. */
+  private statusRead = false;
 
   constructor(
     private readonly http: Pick<HubHttpClient, 'get' | 'post'>,
@@ -130,6 +132,7 @@ export class HubUpdate {
     }
     // A later read is under way: this answer is older.
     if (read !== this.reads) return;
+    this.statusRead = true;
     this.status = status;
     this.advance(status);
   }
@@ -148,7 +151,7 @@ export class HubUpdate {
    */
   async checkIfStale(): Promise<void> {
     const status = this.status;
-    if (this.staleChecked || !status || status.updating) return;
+    if (this.staleChecked || !this.statusRead || !status || status.updating) return;
     this.staleChecked = true;
     const last = status.last_check;
     if (typeof last === 'number' && this.now() - last * 1000 < STALE_CHECK_MS) return;

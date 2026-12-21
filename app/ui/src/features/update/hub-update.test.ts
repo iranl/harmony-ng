@@ -417,6 +417,19 @@ describe('HubUpdate.checkIfStale', () => {
     expect(checks(http)).toBe(0);
   });
 
+  it('does not judge from a pushed state alone (a Hub whose update-status did not answer)', async () => {
+    const { http, update } = setup([new Error('not found')]);
+    update.pushed({
+      type: 'update_state',
+      updating: false,
+      update_state: 'failed',
+      update_error: '[-] No room',
+    });
+    await update.read();
+    await update.checkIfStale();
+    expect(checks(http)).toBe(0);
+  });
+
   it('keeps the banner as it was when the check is refused', async () => {
     const { http, update, snackbar } = setup([
       idle('4.0.0', { update_available: true, remote_version: '4.0.1' }),
