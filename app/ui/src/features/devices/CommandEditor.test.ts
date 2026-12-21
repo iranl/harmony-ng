@@ -36,7 +36,7 @@ const ok: DeviceCommand = { id: 'c_6', name: 'OK', keyCode: 'HID:07:0052', raw: 
 const bedroomTv: Device = { id: '11', name: 'Bedroom TV', type: 'IR', commands: [mute, ok] };
 
 function renderEditor(command: DeviceCommand | null = powerOn, device = livingTv) {
-  const post = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ ok: true }));
+  const post = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ok: true }));
   const props = {
     device,
     command,
