@@ -169,7 +169,7 @@ class SetupRemoteOptions(unittest.TestCase):
         return out.getvalue()
 
     def test_no_screen_on_step1_path(self):
-        self.run_main("--step", "1", "--no-screen", "--no-backup")
+        self.run_main("--step", "1", "--no-screen", "--no-backup", "--no-backup-without-rollback")
         data = self.base / "data"
         data.mkdir()
         conf = replay_no_screen(self.ssh, data)
@@ -177,12 +177,12 @@ class SetupRemoteOptions(unittest.TestCase):
         self.assertIn("no_screen=1", conf.read_text().split())
 
     def test_ssh_config_left_alone(self):
-        out = self.run_main("--step", "1", "--no-backup")
+        out = self.run_main("--step", "1", "--no-backup", "--no-backup-without-rollback")
         self.assertFalse((self.base / ".ssh" / "config").exists(), "~/.ssh/config edited without --ssh-config")
         self.assertIn("harmony-remote", out)
 
     def test_ssh_config_on_request(self):
-        self.run_main("--step", "1", "--no-backup", "--ssh-config")
+        self.run_main("--step", "1", "--no-backup", "--no-backup-without-rollback", "--ssh-config")
         cfg = (self.base / ".ssh" / "config").read_text()
         self.assertIn("Host 192.168.2.1 harmony-remote", cfg)
         # The project's host key policy: recorded in its own known_hosts file and checked
