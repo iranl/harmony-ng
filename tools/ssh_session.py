@@ -40,8 +40,10 @@ class Login:
         self.err = bytearray()
         self.ended = False
         self.cond = threading.Condition()
-        threading.Thread(target=self._read, args=(self.proc.stdout, self.out), daemon=True).start()
-        threading.Thread(target=self._read, args=(self.proc.stderr, self.err), daemon=True).start()
+        self.readers = [threading.Thread(target=self._read, args=(stream, buf), daemon=True)
+                        for stream, buf in ((self.proc.stdout, self.out), (self.proc.stderr, self.err))]
+        for reader in self.readers:
+            reader.start()
 
     def _read(self, stream, target: bytearray) -> None:
         try:
@@ -93,16 +95,20 @@ class Login:
             return bytes(self.err).decode(errors="replace")
 
     def close(self, kill: bool = False) -> int:
-        """The exit status; the shell ends at the end of its input, or is killed (a command past its
-        time)"""
+        """The exit status, once what it printed is read; the shell ends at the end of its input, or is
+        killed (a command past its time)"""
         try:
             self.proc.stdin.close()
             if not kill:
-                return self.proc.wait(timeout=5)
+                self.proc.wait(timeout=5)
         except (OSError, ValueError, subprocess.TimeoutExpired):
             pass
-        self.proc.kill()
-        return self.proc.wait()
+        if self.proc.poll() is None:
+            self.proc.kill()
+        rc = self.proc.wait()
+        for reader in self.readers:   # a process left on the pipes never holds this up for long
+            reader.join(2)
+        return rc
 
 
 class Session:
