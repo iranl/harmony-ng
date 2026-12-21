@@ -378,7 +378,8 @@ class HubDeployer:
         except OSError:
             return ""
 
-    def get_ssh_cmd(self, cmd_str: str) -> list[str]:
+    def ssh_base(self) -> list[str]:
+        """The ssh command line up to and including the Hub (user@host)"""
         cmd = [
             "ssh",
             "-o", "BatchMode=yes",
@@ -390,8 +391,11 @@ class HubDeployer:
         ]
         if self.ssh_key and os.path.isfile(self.ssh_key):
             cmd.extend(["-i", self.ssh_key])
-        cmd.extend([f"{self.hub_user}@{self.hub_host}", cmd_str])
+        cmd.append(f"{self.hub_user}@{self.hub_host}")
         return cmd
+
+    def get_ssh_cmd(self, cmd_str: str) -> list[str]:
+        return [*self.ssh_base(), cmd_str]
 
     def ask_secret(self, prompt: str) -> str:
         """An asked password: from the console, or with --password-stdin one line of stdin"""
@@ -403,7 +407,7 @@ class HubDeployer:
     def run_ssh(self, cmd_str: str) -> subprocess.CompletedProcess[str]:
         """cmd_str on the Hub; the deploy's commands share one login (issue #805 section 8.6)"""
         if self.session is None:
-            self.session = ssh_session.Session(self.get_ssh_cmd("")[:-1])
+            self.session = ssh_session.Session(self.ssh_base())
         return self.session.run(cmd_str, timeout=None)
 
     def deploy_icon_archive(self) -> None:
@@ -1456,7 +1460,7 @@ class HubDeployer:
             if local_bb.is_file():
                 try:
                     stage_res = ssh_hostkeys.stage_busybox(
-                        self.get_ssh_cmd("")[:-1],
+                        self.ssh_base(),
                         local_bb,
                         "/tmp/busybox",
                         timeout=120,
