@@ -1155,6 +1155,7 @@ flash_reserve_kb() { echo 1; }
 room_hint() { :; }
 kpkg_hint() { :; }
 gzip() { return 1; }
+plugins_to_ram() { return 1; }
 """ + fault + '\ninstall_room_check pkg\n'
             r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)
             if expect_rc is None:
