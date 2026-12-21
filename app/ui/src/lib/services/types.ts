@@ -412,6 +412,14 @@ export interface DeviceStateEntry {
   app?: string | null;
   /** 0 to 1: brightness, position or speed. */
   level?: number | null;
+  /** Optional media metadata (docs/API.md 13.4, capability `device_state_media`). */
+  title?: string | null;
+  artist?: string | null;
+  album?: string | null;
+  /** Playback position in seconds as of the report. */
+  elapsed?: number | null;
+  /** Total media duration in seconds, or null for live streams/radio. */
+  duration?: number | null;
   /** Hub clock, seconds; null while the clock is not set. */
   since: number | null;
   age: number | null;

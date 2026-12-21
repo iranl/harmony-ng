@@ -61,19 +61,28 @@ enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 #define DS_REPORT_STALE_MS 90000       /* nothing accepted for 90 s: its devices go unknown (rule 3) */
 #define DS_INPUT_MAX 63                /* bytes of input */
 #define DS_APP_MAX 32                  /* bytes of app */
+#define DS_MEDIA_TEXT_MAX 127          /* bytes of title, artist, album */
+#define DS_MEDIA_TIME_MAX 2147483647.0 /* INT32_MAX: printed as plain digits by cJSON */
 #define DS_U53_MAX 9007199254740991.0  /* 2^53 - 1: the highest session and seq */
 
 /* The fields a report sets besides available and power: each bit says the field is not null */
-enum { DS_F_INPUT = 1, DS_F_VOLUME = 2, DS_F_MUTED = 4, DS_F_PLAYING = 8, DS_F_APP = 16, DS_F_LEVEL = 32 };
+enum {
+    DS_F_INPUT = 1, DS_F_VOLUME = 2, DS_F_MUTED = 4, DS_F_PLAYING = 8, DS_F_APP = 16, DS_F_LEVEL = 32,
+    DS_F_TITLE = 64, DS_F_ARTIST = 128, DS_F_ALBUM = 256, DS_F_ELAPSED = 512, DS_F_DURATION = 1024
+};
 enum { DS_PLAY_PLAYING = 1, DS_PLAY_PAUSED, DS_PLAY_IDLE };
 
 typedef struct {
     unsigned set;                /* DS_F_*; a field whose bit is clear is null and its value zero */
     char input[DS_INPUT_MAX + 1];
     char app[DS_APP_MAX + 1];
+    char title[DS_MEDIA_TEXT_MAX + 1];
+    char artist[DS_MEDIA_TEXT_MAX + 1];
+    char album[DS_MEDIA_TEXT_MAX + 1];
     double volume, level;
     int muted;
     int playing;                 /* DS_PLAY_* */
+    int elapsed, duration;
 } ds_fields_t;
 
 typedef struct {
@@ -489,6 +498,11 @@ static int fields_equal(const ds_fields_t *a, const ds_fields_t *b) {
     if ((a->set & DS_F_LEVEL) && a->level != b->level) return 0;
     if ((a->set & DS_F_MUTED) && a->muted != b->muted) return 0;
     if ((a->set & DS_F_PLAYING) && a->playing != b->playing) return 0;
+    if ((a->set & DS_F_TITLE) && strcmp(a->title, b->title) != 0) return 0;
+    if ((a->set & DS_F_ARTIST) && strcmp(a->artist, b->artist) != 0) return 0;
+    if ((a->set & DS_F_ALBUM) && strcmp(a->album, b->album) != 0) return 0;
+    if ((a->set & DS_F_ELAPSED) && a->elapsed != b->elapsed) return 0;
+    if ((a->set & DS_F_DURATION) && a->duration != b->duration) return 0;
     return 1;
 }
 
@@ -589,11 +603,41 @@ static int json_unit(const cJSON *j, double *out) {
     return 1;
 }
 
+/* A non-negative integer in seconds (0 to INT32_MAX, printed as plain digits by cJSON):
+ * null or left out (0), valid (1), anything else (-1). */
+static int json_seconds(const cJSON *j, int *out) {
+    if (!j || cJSON_IsNull(j)) return 0;
+    if (!cJSON_IsNumber(j)) return -1;
+    double v = j->valuedouble;
+    if (!(v >= 0.0 && v <= DS_MEDIA_TIME_MAX)) return -1; /* also NaN */
+    int n = (int)v;
+    if ((double)n != v) return -1;
+    *out = n; /* -0.0 becomes 0 */
+    return 1;
+}
+
+/* A bounded UTF-8 text display field: null or left out (0), stored (1), invalid (-1, *err set). */
+static int parse_text_field(const cJSON *j, char *out, size_t max,
+                            const char *err_len, const char *err_utf8, const char **err) {
+    if (!j || cJSON_IsNull(j)) return 0;
+    size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : max + 1;
+    if (l > max) {
+        *err = err_len;
+        return -1;
+    }
+    if (!utf8_text_ok(j->valuestring)) {
+        *err = err_utf8;
+        return -1;
+    }
+    memcpy(out, j->valuestring, l + 1);
+    return 1;
+}
+
 /* The values of one entry (13.4 table); the first one out of range rejects the entry. Reported text
- * (input, app) goes out unchanged in the JSON of every reader (GET, the event, the snapshot of each
- * new WebSocket client, the retained MQTT list): utf8_text_ok(), the rule of an input name too
- * (config_sanitize.h), keeps it valid UTF-8 (a browser closes a WebSocket on a text frame that is
- * not) without control characters (13.4) */
+ * (input, app, title, artist, album) goes out unchanged in the JSON of every reader (GET, the event,
+ * the snapshot of each new WebSocket client, the retained MQTT list): utf8_text_ok(), the rule of
+ * an input name too (config_sanitize.h), keeps it valid UTF-8 (a browser closes a WebSocket on a
+ * text frame that is not) without control characters (13.4) */
 static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(it, "available");
     if (!cJSON_IsBool(j)) return "available must be true or false";
@@ -634,14 +678,33 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
         else return "playing must be playing, paused, idle or null";
         f->set |= DS_F_PLAYING;
     }
-    j = cJSON_GetObjectItemCaseSensitive(it, "app");
-    if (j && !cJSON_IsNull(j)) {
-        size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : DS_APP_MAX + 1;
-        if (l > DS_APP_MAX) return "app must be a string of at most 32 bytes, or null";
-        if (!utf8_text_ok(j->valuestring)) return "app must be UTF-8 text without control characters";
-        memcpy(f->app, j->valuestring, l + 1);
-        f->set |= DS_F_APP;
-    }
+    const char *err = NULL;
+    r = parse_text_field(cJSON_GetObjectItemCaseSensitive(it, "app"), f->app, DS_APP_MAX,
+                         "app must be a string of at most 32 bytes, or null",
+                         "app must be UTF-8 text without control characters", &err);
+    if (r < 0) return err;
+    if (r > 0) f->set |= DS_F_APP;
+    r = parse_text_field(cJSON_GetObjectItemCaseSensitive(it, "title"), f->title, DS_MEDIA_TEXT_MAX,
+                         "title must be a string of at most 127 bytes, or null",
+                         "title must be UTF-8 text without control characters", &err);
+    if (r < 0) return err;
+    if (r > 0) f->set |= DS_F_TITLE;
+    r = parse_text_field(cJSON_GetObjectItemCaseSensitive(it, "artist"), f->artist, DS_MEDIA_TEXT_MAX,
+                         "artist must be a string of at most 127 bytes, or null",
+                         "artist must be UTF-8 text without control characters", &err);
+    if (r < 0) return err;
+    if (r > 0) f->set |= DS_F_ARTIST;
+    r = parse_text_field(cJSON_GetObjectItemCaseSensitive(it, "album"), f->album, DS_MEDIA_TEXT_MAX,
+                         "album must be a string of at most 127 bytes, or null",
+                         "album must be UTF-8 text without control characters", &err);
+    if (r < 0) return err;
+    if (r > 0) f->set |= DS_F_ALBUM;
+    r = json_seconds(cJSON_GetObjectItemCaseSensitive(it, "elapsed"), &f->elapsed);
+    if (r < 0) return "elapsed must be an integer from 0 to 2147483647, or null";
+    if (r > 0) f->set |= DS_F_ELAPSED;
+    r = json_seconds(cJSON_GetObjectItemCaseSensitive(it, "duration"), &f->duration);
+    if (r < 0) return "duration must be an integer from 0 to 2147483647, or null";
+    if (r > 0) f->set |= DS_F_DURATION;
     return NULL;
 }
 
@@ -908,7 +971,7 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
     if (reported && (e->rep.set & DS_F_INPUT)) cJSON_AddStringToObject(o, "input", e->rep.input);
     else cJSON_AddNullToObject(o, "input");
     if (reported) {
-        /* the display fields: always all five for a reported source, null when not reported */
+        /* the display fields: always all ten for a reported source, null when not reported */
         const ds_fields_t *f = &e->rep;
         if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
         else cJSON_AddNullToObject(o, "volume");
@@ -924,6 +987,16 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
         else cJSON_AddNullToObject(o, "app");
         if (f->set & DS_F_LEVEL) cJSON_AddNumberToObject(o, "level", f->level);
         else cJSON_AddNullToObject(o, "level");
+        if (f->set & DS_F_TITLE) cJSON_AddStringToObject(o, "title", f->title);
+        else cJSON_AddNullToObject(o, "title");
+        if (f->set & DS_F_ARTIST) cJSON_AddStringToObject(o, "artist", f->artist);
+        else cJSON_AddNullToObject(o, "artist");
+        if (f->set & DS_F_ALBUM) cJSON_AddStringToObject(o, "album", f->album);
+        else cJSON_AddNullToObject(o, "album");
+        if (f->set & DS_F_ELAPSED) cJSON_AddNumberToObject(o, "elapsed", (double)f->elapsed);
+        else cJSON_AddNullToObject(o, "elapsed");
+        if (f->set & DS_F_DURATION) cJSON_AddNumberToObject(o, "duration", (double)f->duration);
+        else cJSON_AddNullToObject(o, "duration");
     }
     if (wall_ms / 1000 >= DS_CLOCK_VALID) {
         /* worked out in milliseconds and rounded once, then kept: two reads of an unchanged entry
