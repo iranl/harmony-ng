@@ -198,8 +198,18 @@ pub fn parse_uri(uri: &str) -> Result<Target, McpError> {
     }
 }
 
-pub fn read_resource_sync(shared: &Shared, uri: &str) -> Result<ReadResourceResponse, McpError> {
-    let target = parse_uri(uri)?;
+impl Target {
+    /// True when reading this resource performs no Hub network I/O.
+    pub fn is_in_memory(&self) -> bool {
+        matches!(self, Self::Hubs | Self::Events { .. })
+    }
+}
+
+pub fn read_target(
+    shared: &Shared,
+    uri: &str,
+    target: Target,
+) -> Result<ReadResourceResponse, McpError> {
     let value = match target {
         Target::Hubs => {
             let hubs: Vec<_> = shared

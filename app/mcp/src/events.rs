@@ -2,10 +2,12 @@
 //! (`docs/API.md` §10) plus a bounded per-Hub sanitized event ring buffer.
 //!
 //! Zero external dependencies: uses `std::net::TcpStream` with strict connect/read
-//! timeouts, sends a valid `Sec-WebSocket-Key`, optionally authenticates via
-//! `Authorization: Bearer <token>` (only after mDNS identity verification in
-//! callers), and strictly sanitizes every event payload before caching or
-//! returning it.
+//! timeouts, caps HTTP 101 upgrade headers, generates a fresh unpredictable 4-byte
+//! client mask per frame (RFC 6455 §5.3), reassembles fragmented text messages
+//! with interleaved control frames (RFC 6455 §5.4), sends a valid `Sec-WebSocket-Key`,
+//! optionally authenticates via `Authorization: Bearer <token>` (only after mDNS
+//! identity verification in callers), and strictly sanitizes every event payload
+//! before caching or returning it.
 use crate::{
     api::redact_secrets,
     error::{Code, ToolError},
@@ -14,15 +16,22 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{hash_map::RandomState, BTreeMap, VecDeque},
+    hash::{BuildHasher, Hasher},
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, SocketAddrV4, TcpStream},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const MAX_BUFFER_EVENTS: usize = 100;
 const MAX_FRAME_LEN: usize = 256 * 1024;
+const MAX_CONTROL_LEN: usize = 125;
+const MAX_UPGRADE_HEADERS: usize = 64;
+const MAX_UPGRADE_HEADER_BYTES: u64 = 16 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Bounded ring buffer of sanitized Hub WebSocket events per enrolled alias.
@@ -144,8 +153,14 @@ pub fn capture(req: CaptureRequest<'_>) -> Result<Value, ToolError> {
     }))
 }
 
-/// Connects to `ws://<addr>/ws` and collects JSON text frames until `duration`
-/// elapses or `max_frames` frames are received. Exposed to tests directly.
+/// Connects to `ws://<addr>/ws` and collects JSON text messages (including
+/// RFC 6455 §5.4 fragmented text messages up to `MAX_FRAME_LEN` with interleaved
+/// `Ping`/`Pong`/`Close` control frames) until `duration` elapses or `max_frames`
+/// messages are received.
+///
+/// Only an idle `WouldBlock`/`TimedOut` *before* byte 0 of a frame header is
+/// retried; any mid-frame timeout, premature EOF, or invalid fragmentation
+/// terminates the session immediately so stream framing cannot desynchronize.
 pub(crate) fn read_ws_events(
     addr: SocketAddr,
     token: Option<&str>,
@@ -187,10 +202,12 @@ pub(crate) fn read_ws_events(
             .try_clone()
             .map_err(|_| ToolError::new(Code::Unreachable, "Failed to clone WebSocket stream."))?,
     );
-    let mut status_line = String::new();
-    reader
-        .read_line(&mut status_line)
-        .map_err(|_| ToolError::new(Code::Timeout, "Hub did not answer the WebSocket upgrade."))?;
+    let mut remaining_header_bytes = MAX_UPGRADE_HEADER_BYTES;
+    let status_line = read_upgrade_line(
+        &mut reader,
+        &mut remaining_header_bytes,
+        "Hub did not answer the WebSocket upgrade.",
+    )?;
     if !status_line.contains(" 101 ") {
         if status_line.contains(" 401 ") {
             return Err(ToolError::new(
@@ -203,18 +220,34 @@ pub(crate) fn read_ws_events(
             "The Hub did not accept the WebSocket upgrade.",
         ));
     }
+    let mut header_count = 0usize;
     loop {
-        let mut line = String::new();
-        let n = reader
-            .read_line(&mut line)
-            .map_err(|_| ToolError::new(Code::Timeout, "Interrupted reading WebSocket headers."))?;
-        if n == 0 || line == "\r\n" || line == "\n" {
+        let line = read_upgrade_line(
+            &mut reader,
+            &mut remaining_header_bytes,
+            "Interrupted reading WebSocket headers.",
+        )?;
+        if line.is_empty() {
+            return Err(ToolError::new(
+                Code::InvalidResponse,
+                "Incomplete WebSocket upgrade headers.",
+            ));
+        }
+        if line == "\r\n" || line == "\n" {
             break;
+        }
+        header_count += 1;
+        if header_count > MAX_UPGRADE_HEADERS {
+            return Err(ToolError::new(
+                Code::InvalidResponse,
+                "WebSocket upgrade response contained too many headers.",
+            ));
         }
     }
 
     let deadline = Instant::now() + duration;
     let mut out = Vec::new();
+    let mut frag = FragState::None;
     while out.len() < max_frames {
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
             break;
@@ -224,50 +257,156 @@ pub(crate) fn read_ws_events(
         }
         let step = remaining.min(Duration::from_millis(250));
         let _ = reader.get_ref().set_read_timeout(Some(step));
-        match read_frame(&mut reader) {
-            Ok(Some(Frame::Text(payload))) => {
-                if let Ok(v) = serde_json::from_slice::<Value>(&payload) {
-                    out.push(v);
-                }
-            }
-            Ok(Some(Frame::Ping(data))) => {
-                let _ = write_masked_frame(&mut stream, 0xA, &data);
-            }
-            Ok(Some(Frame::Close)) => break,
-            Ok(Some(Frame::Other)) => continue,
-            Ok(None) => break,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                continue;
-            }
+        match read_raw_frame(&mut reader) {
+            Ok(FrameRead::IdleTimeout) => continue,
+            Ok(FrameRead::Eof) => break,
             Err(_) => break,
+            Ok(FrameRead::Frame(frame)) => match frame.opcode {
+                0x0 => match &mut frag {
+                    FragState::None => break,
+                    FragState::Text(buf) => {
+                        if buf.len().saturating_add(frame.payload.len()) > MAX_FRAME_LEN {
+                            break;
+                        }
+                        buf.extend_from_slice(&frame.payload);
+                        if frame.fin {
+                            let bytes = std::mem::take(buf);
+                            frag = FragState::None;
+                            if let Ok(text) = std::str::from_utf8(&bytes) {
+                                if let Ok(v) = serde_json::from_str::<Value>(text) {
+                                    out.push(v);
+                                }
+                            }
+                        }
+                    }
+                    FragState::Binary(total) => {
+                        *total = total.saturating_add(frame.payload.len());
+                        if *total > MAX_FRAME_LEN {
+                            break;
+                        }
+                        if frame.fin {
+                            frag = FragState::None;
+                        }
+                    }
+                },
+                0x1 => {
+                    if !matches!(frag, FragState::None) {
+                        break;
+                    }
+                    if frame.fin {
+                        if let Ok(text) = std::str::from_utf8(&frame.payload) {
+                            if let Ok(v) = serde_json::from_str::<Value>(text) {
+                                out.push(v);
+                            }
+                        }
+                    } else {
+                        frag = FragState::Text(frame.payload);
+                    }
+                }
+                0x2 => {
+                    if !matches!(frag, FragState::None) {
+                        break;
+                    }
+                    if !frame.fin {
+                        frag = FragState::Binary(frame.payload.len());
+                    }
+                }
+                0x8 => break,
+                0x9 => {
+                    let _ = write_masked_frame(&mut stream, 0xA, &frame.payload);
+                }
+                0xA => continue,
+                _ => break,
+            },
         }
     }
     let _ = write_masked_frame(&mut stream, 0x8, &[]);
     Ok(out)
 }
 
-enum Frame {
-    Text(Vec<u8>),
-    Ping(Vec<u8>),
-    Close,
-    Other,
+fn read_upgrade_line(
+    reader: &mut impl BufRead,
+    remaining: &mut u64,
+    timeout_msg: &'static str,
+) -> Result<String, ToolError> {
+    let cap = remaining.saturating_add(1);
+    let mut line = String::new();
+    let n = reader
+        .by_ref()
+        .take(cap)
+        .read_line(&mut line)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                ToolError::new(
+                    Code::InvalidResponse,
+                    "Invalid UTF-8 in WebSocket upgrade response.",
+                )
+            } else {
+                ToolError::new(Code::Timeout, timeout_msg)
+            }
+        })?;
+    if (n as u64) > *remaining {
+        return Err(ToolError::new(
+            Code::InvalidResponse,
+            "WebSocket upgrade headers exceeded 16 KB limit.",
+        ));
+    }
+    *remaining -= n as u64;
+    Ok(line)
 }
 
-fn read_frame(r: &mut impl Read) -> std::io::Result<Option<Frame>> {
-    let mut hdr = [0u8; 2];
-    match r.read_exact(&mut hdr) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(e) => return Err(e),
+enum FragState {
+    None,
+    Text(Vec<u8>),
+    Binary(usize),
+}
+
+pub(crate) struct RawFrame {
+    pub(crate) fin: bool,
+    pub(crate) opcode: u8,
+    pub(crate) payload: Vec<u8>,
+}
+
+pub(crate) enum FrameRead {
+    Frame(RawFrame),
+    IdleTimeout,
+    Eof,
+}
+
+pub(crate) fn read_raw_frame(r: &mut impl Read) -> std::io::Result<FrameRead> {
+    let mut b0 = [0u8; 1];
+    loop {
+        match r.read(&mut b0) {
+            Ok(0) => return Ok(FrameRead::Eof),
+            Ok(_) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(FrameRead::IdleTimeout);
+            }
+            Err(e) => return Err(e),
+        }
     }
-    let opcode = hdr[0] & 0x0F;
-    let masked = (hdr[1] & 0x80) != 0;
-    let len_code = hdr[1] & 0x7F;
+    // Once byte 0 of the header is consumed, any timeout or EOF is mid-frame and
+    // must propagate as `Err` so the caller breaks rather than desynchronizing.
+    let hdr0 = b0[0];
+    if (hdr0 & 0x70) != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "non-zero WebSocket RSV bits",
+        ));
+    }
+    let fin = (hdr0 & 0x80) != 0;
+    let opcode = hdr0 & 0x0F;
+
+    let mut b1 = [0u8; 1];
+    r.read_exact(&mut b1)?;
+    let masked = (b1[0] & 0x80) != 0;
+    let len_code = b1[0] & 0x7F;
     let len: usize = match len_code {
         0..=125 => usize::from(len_code),
         126 => {
@@ -282,8 +421,17 @@ fn read_frame(r: &mut impl Read) -> std::io::Result<Option<Frame>> {
         }
         _ => unreachable!(),
     };
+    if (opcode & 0x08) != 0 && (!fin || len > MAX_CONTROL_LEN) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "invalid WebSocket control frame",
+        ));
+    }
     if len > MAX_FRAME_LEN {
-        return Ok(Some(Frame::Close));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "WebSocket frame exceeds maximum length",
+        ));
     }
     let mask = if masked {
         let mut m = [0u8; 4];
@@ -299,24 +447,43 @@ fn read_frame(r: &mut impl Read) -> std::io::Result<Option<Frame>> {
             *b ^= m[i % 4];
         }
     }
-    Ok(Some(match opcode {
-        0x1 => Frame::Text(payload),
-        0x8 => Frame::Close,
-        0x9 => Frame::Ping(payload),
-        _ => Frame::Other,
+    Ok(FrameRead::Frame(RawFrame {
+        fin,
+        opcode,
+        payload,
     }))
 }
 
-fn write_masked_frame(w: &mut impl Write, opcode: u8, payload: &[u8]) -> std::io::Result<()> {
-    let mut frame = Vec::with_capacity(payload.len() + 8);
+fn next_mask_key() -> [u8; 4] {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u64(SEQ.fetch_add(1, Ordering::Relaxed));
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    hasher.write_u128(nanos);
+    let h = hasher.finish();
+    ((h as u32) ^ ((h >> 32) as u32)).to_ne_bytes()
+}
+
+pub(crate) fn write_masked_frame(
+    w: &mut impl Write,
+    opcode: u8,
+    payload: &[u8],
+) -> std::io::Result<()> {
+    let mut frame = Vec::with_capacity(payload.len() + 14);
     frame.push(0x80 | (opcode & 0x0F));
     if payload.len() <= 125 {
         frame.push(0x80 | (payload.len() as u8));
-    } else {
+    } else if payload.len() <= usize::from(u16::MAX) {
         frame.push(0x80 | 126);
         frame.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+    } else {
+        frame.push(0x80 | 127);
+        frame.extend_from_slice(&(payload.len() as u64).to_be_bytes());
     }
-    let mask = [0x12u8, 0x34, 0x56, 0x78];
+    let mask = next_mask_key();
     frame.extend_from_slice(&mask);
     for (i, b) in payload.iter().enumerate() {
         frame.push(b ^ mask[i % 4]);
@@ -369,8 +536,32 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
-/// Strictly strips secrets, MAC/RF addresses, raw IR hex codes, and control bytes
-/// from pushed Hub WebSocket events.
+fn is_sensitive_key(key: &str) -> bool {
+    matches!(
+        key.to_ascii_lowercase().as_str(),
+        "token"
+            | "password"
+            | "httppassword"
+            | "httptoken"
+            | "bdaddr"
+            | "mac"
+            | "address"
+            | "rf_address"
+            | "raw"
+            | "keycode"
+            | "pronto"
+            | "code"
+            | "hex"
+            | "secret"
+            | "psk"
+            | "broker"
+            | "host"
+            | "hosts"
+    )
+}
+
+/// Strictly strips secrets, MAC/RF addresses, hosts, raw IR hex codes, and control
+/// bytes from pushed Hub WebSocket events.
 pub fn sanitize_event(raw: &Value) -> Value {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -391,28 +582,10 @@ pub fn sanitize_event(raw: &Value) -> Value {
     out.insert("type".into(), json!(ev_type));
     if let Some(obj) = raw.as_object() {
         for (k, v) in obj {
-            let kl = k.to_ascii_lowercase();
-            if matches!(
-                kl.as_str(),
-                "type"
-                    | "event"
-                    | "token"
-                    | "password"
-                    | "httppassword"
-                    | "httptoken"
-                    | "bdaddr"
-                    | "mac"
-                    | "address"
-                    | "rf_address"
-                    | "raw"
-                    | "keycode"
-                    | "pronto"
-                    | "code"
-                    | "hex"
-                    | "secret"
-                    | "psk"
-                    | "broker"
-            ) {
+            if k.eq_ignore_ascii_case("type")
+                || k.eq_ignore_ascii_case("event")
+                || is_sensitive_key(k)
+            {
                 continue;
             }
             if let Some(clean) = sanitize_value(v, 0) {
@@ -449,22 +622,7 @@ fn sanitize_value(v: &Value, depth: usize) -> Option<Value> {
         Value::Object(obj) => {
             let mut m = serde_json::Map::new();
             for (k, val) in obj.iter().take(32) {
-                let kl = k.to_ascii_lowercase();
-                if matches!(
-                    kl.as_str(),
-                    "token"
-                        | "password"
-                        | "bdaddr"
-                        | "mac"
-                        | "address"
-                        | "rf_address"
-                        | "raw"
-                        | "keycode"
-                        | "secret"
-                        | "psk"
-                        | "host"
-                        | "hosts"
-                ) {
+                if is_sensitive_key(k) {
                     continue;
                 }
                 if let Some(cv) = sanitize_value(val, depth + 1) {

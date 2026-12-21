@@ -30,8 +30,13 @@ use tokio::sync::{Mutex, Semaphore};
 /// Hub requests in flight at once across every client. The Hub has eight
 /// request workers shared with its apps and Home Assistant.
 const MAX_IN_FLIGHT: usize = 3;
+/// Concurrent `/ws` event listeners allowed at once (isolated from `gate` so
+/// `wait_ms` up to 15s cannot starve normal Hub HTTP tools or resource reads).
+const MAX_EVENT_LISTENERS: usize = 2;
 /// How long a request waits for a free slot before it reports `overloaded`.
 const QUEUE_WAIT: Duration = Duration::from_secs(20);
+/// Wait budget to acquire an event-listener slot before reporting `overloaded`.
+const EVENT_QUEUE_WAIT: Duration = Duration::from_secs(2);
 
 fn default_slot() -> u8 {
     1
@@ -502,7 +507,8 @@ pub struct Shared {
     pub ctx: Context,
     pub audit: AuditLog,
     pub events: EventStore,
-    gate: Arc<Semaphore>,
+    pub(crate) gate: Arc<Semaphore>,
+    pub(crate) events_gate: Arc<Semaphore>,
     controls: BTreeMap<String, Arc<Mutex<()>>>,
 }
 
@@ -524,6 +530,7 @@ impl Shared {
             audit,
             events: EventStore::new(),
             gate: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            events_gate: Arc::new(Semaphore::new(MAX_EVENT_LISTENERS)),
             controls,
         })
     }
@@ -617,6 +624,28 @@ impl Harmony {
     #[cfg(test)]
     pub fn has_route(&self, name: &str) -> bool {
         self.tool_router.has_route(name)
+    }
+
+    pub(crate) async fn read_resource_uri(
+        &self,
+        uri: &str,
+    ) -> Result<ReadResourceResponse, McpError> {
+        let target = resources::parse_uri(uri)?;
+        if target.is_in_memory() {
+            return resources::read_target(&self.shared, uri, target);
+        }
+        let shared = self.shared.clone();
+        let uri_owned = uri.to_string();
+        let permit = tokio::time::timeout(QUEUE_WAIT, self.shared.gate.clone().acquire_owned())
+            .await
+            .map_err(|_| McpError::internal_error("Too many Hub requests in progress", None))?
+            .map_err(|_| McpError::internal_error("Server semaphore closed", None))?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            resources::read_target(&shared, &uri_owned, target)
+        })
+        .await
+        .map_err(|_| McpError::internal_error("Resource worker interrupted", None))?
     }
 
     /// Runs blocking Hub I/O off the protocol loop, within the request limit.
@@ -761,18 +790,7 @@ impl ServerHandler for Harmony {
         request: ReadResourceRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
-        let shared = self.shared.clone();
-        let uri = request.uri;
-        let permit = tokio::time::timeout(QUEUE_WAIT, self.shared.gate.clone().acquire_owned())
-            .await
-            .map_err(|_| McpError::internal_error("Too many Hub requests in progress", None))?
-            .map_err(|_| McpError::internal_error("Server semaphore closed", None))?;
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            resources::read_resource_sync(&shared, &uri)
-        })
-        .await
-        .map_err(|_| McpError::internal_error("Resource worker interrupted", None))?
+        self.read_resource_uri(&request.uri).await
     }
 
     async fn list_prompts(
@@ -1603,28 +1621,66 @@ impl Harmony {
 
     /// Capture live sanitized WebSocket (/ws) push events from the Hub (wait_ms=0 reads buffered events only).
     #[tool(annotations(read_only_hint = true))]
-    async fn harmony_events(&self, Parameters(s): Parameters<EventsParams>) -> CallToolResult {
+    pub(crate) async fn harmony_events(
+        &self,
+        Parameters(s): Parameters<EventsParams>,
+    ) -> CallToolResult {
         let EventsParams {
             hub,
             wait_ms,
             types,
             limit,
         } = s;
-        self.work(Some(&hub.clone()), false, move |sh| {
-            let h = sh.config.hub(&hub).ok_or_else(unknown_hub)?;
+        if self.shared.config.hub(&hub).is_none() {
+            return reply(Err(unknown_hub()));
+        }
+        if wait_ms == 0 {
+            let events = self.shared.events.recent(&hub, &types, limit);
+            return reply(Ok(json!({
+                "hub": hub,
+                "captured_now": 0,
+                "returned": events.len(),
+                "events": events,
+            })));
+        }
+        let permit = match tokio::time::timeout(
+            EVENT_QUEUE_WAIT,
+            self.shared.events_gate.clone().acquire_owned(),
+        )
+        .await
+        {
+            Ok(Ok(p)) => p,
+            _ => {
+                return reply(Err(ToolError::new(
+                    Code::Overloaded,
+                    "Too many event listeners are active. Try again shortly or use wait_ms=0.",
+                )))
+            }
+        };
+        let shared = self.shared.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let h = shared.config.hub(&hub).ok_or_else(unknown_hub)?;
             events::capture(events::CaptureRequest {
-                port: sh.ctx.port,
+                port: shared.ctx.port,
                 alias: &hub,
                 hub: h,
-                identity: &sh.ctx.identity,
-                finder: sh.ctx.finder.as_ref(),
-                store: &sh.events,
+                identity: &shared.ctx.identity,
+                finder: shared.ctx.finder.as_ref(),
+                store: &shared.events,
                 wait_ms,
                 types: &types,
                 limit,
             })
         })
-        .await
+        .await;
+        reply(match result {
+            Ok(r) => r,
+            Err(_) => Err(ToolError::new(
+                Code::Interrupted,
+                "The event listener was interrupted.",
+            )),
+        })
     }
 
     // -------------------------------------------------------------- Gap-Closure Control Tools (+3)

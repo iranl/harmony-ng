@@ -224,6 +224,19 @@ fn init_subcommand_generates_valid_config_and_snippets() {
     let v: Value = serde_json::from_str(&cfg_text).unwrap();
     assert_eq!(v["hubs"]["living"]["daily_controls"], true);
     std::fs::remove_dir_all(&dir).ok();
+
+    for flag in ["--help", "-h"] {
+        let help = Command::new(env!("CARGO_BIN_EXE_hng-mcp"))
+            .args(["init", flag])
+            .output()
+            .unwrap();
+        assert_eq!(help.status.code(), Some(0), "init {flag}");
+        assert!(
+            String::from_utf8_lossy(&help.stdout).contains("Usage: hng-mcp init"),
+            "init {flag} stdout"
+        );
+        assert!(help.stderr.is_empty(), "init {flag} stderr");
+    }
 }
 
 #[test]

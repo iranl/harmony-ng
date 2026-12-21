@@ -42,6 +42,20 @@ struct HubSpec {
     auth: bool,
 }
 
+pub const INIT_USAGE: &str = "\
+Usage: hng-mcp init [--output PATH] [--preset read-only|daily|admin] [--hub ALIAS=IP:UNIT_ID]...
+                    [--token-env VAR] [--no-discover] [--http] [--force] [--help]
+
+  --output, -o PATH      Write generated JSON config to PATH (prints to stdout if omitted).
+  --preset MODE          Grant tier preset: read-only, daily (default), or admin.
+  --hub ALIAS=IP:UNIT_ID Enroll a Hub explicitly without or alongside mDNS discovery.
+  --token-env VAR        Environment variable name for Hub Bearer token (HNG_MCP_TOKEN_*).
+  --no-discover          Skip mDNS discovery of local Harmony-NG Hubs.
+  --http                 Also print a Streamable HTTP launch example.
+  --force                Overwrite --output PATH if it already exists.
+  --help, -h             Print this help message and exit.
+";
+
 #[derive(Debug)]
 pub struct InitArgs {
     pub output: Option<PathBuf>,
@@ -49,6 +63,7 @@ pub struct InitArgs {
     pub include_http: bool,
     pub no_discover: bool,
     pub force: bool,
+    pub help: bool,
     pub token_env: Option<String>,
     explicit_hubs: Vec<HubSpec>,
 }
@@ -61,6 +76,7 @@ impl Default for InitArgs {
             include_http: false,
             no_discover: false,
             force: false,
+            help: false,
             token_env: None,
             explicit_hubs: Vec::new(),
         }
@@ -127,7 +143,10 @@ pub fn parse_init(args: impl IntoIterator<Item = OsString>) -> Result<InitArgs, 
                 let spec = text(iter.next().ok_or("--hub needs ALIAS=IP:UNIT_ID")?)?;
                 out.explicit_hubs.push(parse_hub_spec(&spec)?);
             }
-            Some("--help" | "-h") => return Err(String::new()),
+            Some("--help" | "-h") => {
+                out.help = true;
+                return Ok(out);
+            }
             _ => return Err(format!("Unexpected init argument {arg:?}")),
         }
     }
@@ -135,6 +154,10 @@ pub fn parse_init(args: impl IntoIterator<Item = OsString>) -> Result<InitArgs, 
 }
 
 pub fn run(args: InitArgs) -> i32 {
+    if args.help {
+        print!("{INIT_USAGE}");
+        return 0;
+    }
     let mut hubs = args.explicit_hubs;
     let mut seen_units: BTreeSet<String> = hubs
         .iter()

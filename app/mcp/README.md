@@ -31,7 +31,7 @@ See [`hng-mcp.example.json`](hng-mcp.example.json) for a multi-Hub example showi
 hng-mcp [--config PATH] [--enable-controls] [--enable-admin] [--audit-log PATH]
         [--http [ADDR]] [--allow-lan] [--allowed-host NAME]... [--allowed-origin ORIGIN]...
 hng-mcp init [--output PATH] [--preset read-only|daily|admin] [--hub ALIAS=IP:UNIT_ID]...
-             [--token-env VAR] [--no-discover] [--http] [--force]
+             [--token-env VAR] [--no-discover] [--http] [--force] [--help]
 hng-mcp --discover
 hng-mcp --version
 ```
