@@ -2020,6 +2020,17 @@ const nn: Catalog = {
     bt_reconnect: 'Kople til att',
     bt_auto_reconnect: 'Kople til att automatisk',
     bt_auto_reconnect_detail: 'Huben koplar seg til verten att når ein kommando vekkjer han.',
+    bt_identity: 'Annonsert identitet',
+    bt_identity_help:
+      'Det Huben viser verten når han koplar til som tastatur: Bluetooth-namnet og leverandør- og produkt-ID-en i SDP Device ID-oppføringa. La eit felt stå tomt for standardverdien til Huben. Endre dei før du parar eller koplar ein vert til eininga.',
+    bt_name: 'Bluetooth-namn',
+    bt_name_hint: 'Standard: Harmony Keyboard',
+    bt_vendor_id: 'Leverandør-ID',
+    bt_product_id: 'Produkt-ID',
+    bt_id_hint: 'Heksadesimalt, 0x0000 til 0xFFFF',
+    bt_name_invalid: 'Bluetooth-namnet må vere 1 til 63 teikn, utan kontrollteikn.',
+    bt_id_invalid:
+      'Ein leverandør- eller produkt-ID har 1 til 4 heksadesimale siffer, til dømes 0x000D.',
     bt_trigger: 'Kople til att etter',
     bt_trigger_hint:
       'Kommandoen som vekkjer verten, til dømes PowerOn for smartpluggen han står i.',

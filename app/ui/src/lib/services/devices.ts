@@ -59,6 +59,10 @@ export interface DeviceChanges extends NetConnectionSave {
   btReconnectDelaySec?: number;
   btTriggerDeviceId?: string;
   btTriggerCommandName?: string;
+  /** null removes the stored value, so the Hub's default applies again (docs/API.md 3.2). */
+  btVendorId?: number | null;
+  btProductId?: number | null;
+  btName?: string | null;
   stateSource?: StateSource | null;
   stateProbe?: StateProbe | null;
   /** The whole list, which replaces the stored one; `[]` removes it (3.2). */
@@ -327,6 +331,9 @@ export interface NewDevice {
   mqttEnabled?: boolean;
   mqttTopic?: string;
   mqttPulseMs?: number;
+  btVendorId?: number;
+  btProductId?: number;
+  btName?: string;
   commands?: DeviceCommand[];
 }
 

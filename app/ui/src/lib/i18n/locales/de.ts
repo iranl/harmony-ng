@@ -2053,6 +2053,16 @@ const de: Catalog = {
     bt_auto_reconnect: 'Selbst neu verbinden',
     bt_auto_reconnect_detail:
       'Der Hub verbindet sich wieder mit dem Host, wenn ein Befehl ihn weckt.',
+    bt_identity: 'Angezeigte Identität',
+    bt_identity_help:
+      'Was der Hub dem Host zeigt, wenn er sich als Tastatur verbindet: sein Bluetooth-Name sowie Hersteller- und Produkt-ID seines SDP-Device-ID-Eintrags. Lassen Sie ein Feld leer für die Voreinstellung des Hubs. Ändern Sie sie, bevor Sie einen Host mit dem Gerät koppeln oder verbinden.',
+    bt_name: 'Bluetooth-Name',
+    bt_name_hint: 'Voreinstellung: Harmony Keyboard',
+    bt_vendor_id: 'Hersteller-ID',
+    bt_product_id: 'Produkt-ID',
+    bt_id_hint: 'Hexadezimal, 0x0000 bis 0xFFFF',
+    bt_name_invalid: 'Der Bluetooth-Name muss 1 bis 63 Zeichen lang sein, ohne Steuerzeichen.',
+    bt_id_invalid: 'Eine Hersteller- oder Produkt-ID hat 1 bis 4 Hexadezimalziffern, etwa 0x000D.',
     bt_trigger: 'Neu verbinden nach',
     bt_trigger_hint:
       'Der Befehl, der den Host weckt, etwa PowerOn der smarten Steckdose, an der er hängt.',

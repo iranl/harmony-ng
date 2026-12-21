@@ -25,6 +25,7 @@
 #include "net_action.h"
 #include "cJSON.h"
 #include "bt_common.h"
+#include "bt_identity_fields.h"
 #include "bt_ack.h"
 #include "state_watch.h"
 #include "remote_slots.h"
@@ -239,7 +240,8 @@ static int device_key_reserved(const char *key) {
         "commands", "controlPort", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay",
         "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "repeatPerHold", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
-        "btTriggerDeviceId", "btTriggerCommandName", "powerOnSequence", "powerOffSequence",
+        "btTriggerDeviceId", "btTriggerCommandName", "btVendorId", "btProductId", "btName",
+        "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
         "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs", NULL
     };
@@ -285,6 +287,17 @@ static int device_plugin_field_valid(const cJSON *p) {
     const cJSON *j_type = cJSON_GetObjectItemCaseSensitive(p, "type");
     if (cJSON_IsString(j_type) && strncasecmp(j_type->valuestring, "plugin:", 7) == 0 &&
         !plugin_mgr_is_safe_id(j_type->valuestring + 7)) return 0;
+    return 1;
+}
+
+/* The Bluetooth identity fields present in the body (bt_identity_fields.h): usable values only,
+ * refused (400) instead of being dropped by the sanitizer */
+static int device_bt_identity_fields_valid(const cJSON *p) {
+    uint16_t id = 0;
+    char name[HUB_BT_IDENTITY_NAME_MAX];
+    if (hub_bt_identity_json_id(cJSON_GetObjectItemCaseSensitive(p, "btVendorId"), &id) < 0) return 0;
+    if (hub_bt_identity_json_id(cJSON_GetObjectItemCaseSensitive(p, "btProductId"), &id) < 0) return 0;
+    if (hub_bt_identity_json_name(cJSON_GetObjectItemCaseSensitive(p, "btName"), name, sizeof(name)) < 0) return 0;
     return 1;
 }
 
@@ -1844,6 +1857,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
+        if (p && !device_bt_identity_fields_valid(p)) {
+            /* a Bluetooth identity that cannot be advertised (400) */
+            cJSON_Delete(p);
+            p = NULL;
+        }
         char bad_msg[224] = ""; /* holds a 127-byte command name in its error */
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
@@ -2206,6 +2224,30 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (j_trig_cmd->valuestring[0]) {
                         cJSON_AddStringToObject(found_dev, "btTriggerCommandName", j_trig_cmd->valuestring);
                     }
+                }
+
+                /* Identity advertised to the host (docs/API.md 3.2): a field left out keeps its
+                 * stored value (partial save); null or "" removes it, so the default applies again */
+                cJSON *j_btvid = cJSON_GetObjectItemCaseSensitive(p, "btVendorId");
+                if (j_btvid) {
+                    uint16_t val = 0;
+                    int rc = hub_bt_identity_json_id(j_btvid, &val);
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "btVendorId");
+                    if (rc > 0) cJSON_AddNumberToObject(found_dev, "btVendorId", val);
+                }
+                cJSON *j_btpid = cJSON_GetObjectItemCaseSensitive(p, "btProductId");
+                if (j_btpid) {
+                    uint16_t val = 0;
+                    int rc = hub_bt_identity_json_id(j_btpid, &val);
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "btProductId");
+                    if (rc > 0) cJSON_AddNumberToObject(found_dev, "btProductId", val);
+                }
+                cJSON *j_btname = cJSON_GetObjectItemCaseSensitive(p, "btName");
+                if (j_btname) {
+                    char name[HUB_BT_IDENTITY_NAME_MAX] = "";
+                    int rc = hub_bt_identity_json_name(j_btname, name, sizeof(name));
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "btName");
+                    if (rc > 0) cJSON_AddStringToObject(found_dev, "btName", name);
                 }
 
                 cJSON *j_po = cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence");

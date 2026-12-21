@@ -782,6 +782,10 @@ export interface Device {
   btReconnectDelaySec?: number;
   btTriggerDeviceId?: string;
   btTriggerCommandName?: string;
+  /** Identity the Hub advertises to this host: Device ID SDP record and Bluetooth name (docs/API.md 3.2). */
+  btVendorId?: number;
+  btProductId?: number;
+  btName?: string;
   mqttEnabled?: boolean;
   mqttTopic?: string;
   mqttPulseMs?: number;

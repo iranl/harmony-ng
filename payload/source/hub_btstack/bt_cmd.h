@@ -37,6 +37,9 @@ void bt_set_pairing_profile(uint8_t profile);
 /* name, class of device and SDP records of a profile with these pages (BT_PAGE_*): served
  * before the Hub connects to a host, so a host that reads them again sees its own */
 void bt_serve_sdp(uint8_t profile, uint8_t pages);
+/* the same for host addr, with the btVendorId, btProductId and btName its device stores in
+ * devices.json (the defaults when it stores none) */
+void bt_serve_sdp_for_host(const bd_addr_t addr, uint8_t profile, uint8_t pages);
 /* bt_hid.c: a raw report (a1 <id> ...) of a page the target host gets; logs a drop */
 bool bt_pages_report_ok(const uint8_t *r, int len);
 void bt_pages_note_drop(const char *msg);

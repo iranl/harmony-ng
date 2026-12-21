@@ -2037,6 +2037,17 @@ const nl: Catalog = {
     bt_reconnect: 'Opnieuw verbinden',
     bt_auto_reconnect: 'Zelf opnieuw verbinden',
     bt_auto_reconnect_detail: 'De Hub verbindt weer met de host als een commando die wekt.',
+    bt_identity: 'Getoonde identiteit',
+    bt_identity_help:
+      'Wat de Hub aan de host laat zien wanneer hij als toetsenbord verbindt: zijn Bluetooth-naam en de vendor- en product-id’s van zijn SDP Device ID-record. Laat een veld leeg voor de standaardwaarde van de Hub. Wijzig ze voordat u een host aan het apparaat koppelt of verbindt.',
+    bt_name: 'Bluetooth-naam',
+    bt_name_hint: 'Standaard: Harmony Keyboard',
+    bt_vendor_id: 'Vendor-ID',
+    bt_product_id: 'Product-ID',
+    bt_id_hint: 'Hexadecimaal, 0x0000 tot 0xFFFF',
+    bt_name_invalid: 'De Bluetooth-naam moet 1 tot 63 tekens lang zijn, zonder stuurtekens.',
+    bt_id_invalid:
+      'Een vendor- of product-ID heeft 1 tot 4 hexadecimale cijfers, bijvoorbeeld 0x000D.',
     bt_trigger: 'Opnieuw verbinden na',
     bt_trigger_hint:
       'Het commando dat de host wekt, zoals de PowerOn van de slimme stekker waar hij aan hangt.',

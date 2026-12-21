@@ -8,6 +8,7 @@
 #include "bt_ps3.h"
 #include "bt_reply.h"
 #include "bt_cmd.h"
+#include "bt_identity.h"
 #include "../atomic_file.h"
 #include "../net_device.h"
 
@@ -1063,6 +1064,9 @@ bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t o
 }
 
 void init_known_hosts(void) {
+    /* btVendorId, btProductId and btName of each host (bt_identity.c): loaded now, and read again
+     * when config_store saves a new devices.json */
+    bt_identity_load(DEVICES_FILE);
     /* An empty default host file (cut by a power loss while it was written) would never be
      * rewritten: it is only written when missing or at a new pairing */
     struct stat hst;
@@ -1123,7 +1127,7 @@ static bool s_sdp_host_set;
 static void serve_host_sdp(const bd_addr_t addr, uint8_t profile, uint8_t pages) {
     memcpy(s_sdp_host, addr, sizeof(bd_addr_t));
     s_sdp_host_set = true;
-    bt_serve_sdp(profile, pages);
+    bt_serve_sdp_for_host(addr, profile, pages);
 }
 
 void bt_host_sdp_done(const bd_addr_t addr) {

@@ -1995,6 +1995,16 @@ const en = {
     bt_reconnect: 'Reconnect',
     bt_auto_reconnect: 'Reconnect by itself',
     bt_auto_reconnect_detail: 'The Hub connects to the host again when a command wakes it.',
+    bt_identity: 'Advertised identity',
+    bt_identity_help:
+      'What the Hub shows the host when it connects as a keyboard: its Bluetooth name and the vendor and product ids of its SDP Device ID record. Leave a field empty for the Hub default. Set them before pairing or connecting the host to the device.',
+    bt_name: 'Bluetooth name',
+    bt_name_hint: 'Default: Harmony Keyboard',
+    bt_vendor_id: 'Vendor ID',
+    bt_product_id: 'Product ID',
+    bt_id_hint: 'Hex, 0x0000 to 0xFFFF',
+    bt_name_invalid: 'The Bluetooth name must be 1 to 63 characters, without control characters.',
+    bt_id_invalid: 'A vendor or product ID is 1 to 4 hex digits, such as 0x000D.',
     bt_trigger: 'Reconnect after',
     bt_trigger_hint:
       'The command that wakes the host, such as the PowerOn of the smart plug it is on.',

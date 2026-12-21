@@ -2041,6 +2041,16 @@ const fr: Catalog = {
     bt_reconnect: 'Reconnexion',
     bt_auto_reconnect: 'Se reconnecter seul',
     bt_auto_reconnect_detail: 'Le Hub se reconnecte à l’hôte quand une commande le réveille.',
+    bt_identity: 'Identité annoncée',
+    bt_identity_help:
+      'Ce que le Hub présente à l’hôte quand il se connecte en clavier : son nom Bluetooth et les identifiants vendeur et produit de son enregistrement SDP Device ID. Laissez un champ vide pour la valeur par défaut du Hub. Modifiez-les avant d’appairer ou de connecter un hôte à l’appareil.',
+    bt_name: 'Nom Bluetooth',
+    bt_name_hint: 'Défaut : Harmony Keyboard',
+    bt_vendor_id: 'ID vendeur',
+    bt_product_id: 'ID produit',
+    bt_id_hint: 'Hexadécimal, de 0x0000 à 0xFFFF',
+    bt_name_invalid: 'Le nom Bluetooth doit faire 1 à 63 caractères, sans caractère de contrôle.',
+    bt_id_invalid: 'Un ID vendeur ou produit fait 1 à 4 chiffres hexadécimaux, par exemple 0x000D.',
     bt_trigger: 'Se reconnecter après',
     bt_trigger_hint:
       'La commande qui réveille l’hôte, comme le PowerOn de la prise connectée qui l’alimente.',
