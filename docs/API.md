@@ -5714,8 +5714,8 @@ always the whole catalog: what it does not list is no longer exported.
     `VolumeDown`, `Mute`, `PlayPause`, ...), else the label at export time.
   - `label`: what the UIs show (1 to 63 bytes); refreshed at every catalog. The remotes show it
     from step 2 of the roadmap on: the RF config push sends it to a remote that reports
-    `RF_CAP_HA_DEVICES` (docs/HARMONY_RF_PROTOCOL.md 5.3, not implemented yet); today it sends
-    command names cut at 22 bytes.
+    `RF_CAP_HA_DEVICES` (docs/HARMONY_RF_PROTOCOL.md 5.3, not implemented yet); today these
+    devices are not sent to the remotes at all.
   - `kind`: the control the UIs and remotes draw (roadmap 4.10): `button` (a press), `switch`
     (on/off with state), `slider` (a value from 0 to 1), `select` (one of `options`). Another
     `kind` is refused (`400`). A remote or UI that does not know a kind shows the command and
