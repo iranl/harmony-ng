@@ -32,6 +32,7 @@ from unittest import mock
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_hub as ih  # noqa: E402
+from test_progress import COUNTS, check_counts  # noqa: E402
 
 IP = "10.0.0.5"
 USB_IP = ih.root_hub_usb.USB_NETWORK_HUB
@@ -117,13 +118,14 @@ def check_event(obj: dict) -> None:
         assert isinstance(obj[name], str), (name, obj)
 
     if t == "step":
-        keys({"id", "status", "message", "key"}, {"percent", "params", "uncut"})
+        keys({"id", "status", "message", "key"}, {"percent", "params", "uncut", *COUNTS})
         assert obj["id"] in ih.STEPS and obj["status"] in STEP_STATUS, obj
         text("message"), check_keyed(obj)
         if "percent" in obj:
             assert obj["status"] == "progress" and isinstance(obj["percent"], int) and 0 <= obj["percent"] <= 100
         if "uncut" in obj:
             assert obj["status"] == "progress" and obj["uncut"] is True, obj
+        check_counts(obj)
     elif t == "prompt":
         keys({"id", "kind", "label"}, {"choices", "default", "key", "params"})
         assert obj["kind"] in PROMPT_KINDS, obj
@@ -148,7 +150,8 @@ def check_event(obj: dict) -> None:
         keys({"kind", "address", "name"}, {"version"})
         assert obj["kind"] in ("ng", "stock") and all(isinstance(v, str) and v for v in list(obj.values())[2:]), obj
     elif t == "result":
-        keys({"status"}, {"hub", "backup", "error"})
+        keys({"status"}, {"hub", "backup", "rollback", "error"})
+        assert obj.get("rollback", "none") == "none", obj
         assert obj["status"] in RESULT_STATUS, obj
         if "hub" in obj:   # with any status once the address is known; web_ui only when installed
             assert set(obj["hub"]) <= {"address", "web_ui"} and "address" in obj["hub"], obj
@@ -1507,6 +1510,14 @@ class TextMode(Base):
         self.assertIn("Hint:", out)
 
 
+BACKUP_SAVING = ih.text("backup.saving", "Stock backup of /cache and /data")
+
+
+def counting_tool(*lines: str) -> str:
+    """A tool that prints lines, each [progress] count as tools/progress.py writes it to a pipe"""
+    return "".join(f"print({ln!r}, flush=True)\n" for ln in lines)
+
+
 # A tool that writes the kernel in a part a stop must not cut, and would restart the Hub after it
 UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
               "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
@@ -1573,7 +1584,9 @@ class ToolQuestions(Base):
         self.assertEqual({k for k in self.TOOL_QUESTIONS if any(k in q for _, q in questions)}, set(self.TOOL_QUESTIONS),
                          "a TOOL_QUESTIONS entry no tool asks any more")
 
-    def run_child(self, code: str, answers: list[dict], *argv, tool_argv=()) -> tuple[int, str, io.StringIO]:
+    def run_child(self, code: str, answers: list[dict], *argv, tool_argv=(), clock=None) -> tuple[int, str, io.StringIO]:
+        """clock: the times the installer reads, one per count of the tool; the run is then in the
+        backup step, started"""
         script = self.tmp / "tool.py"
         script.write_text(code)
         self.out = EventSink([])
@@ -1581,6 +1594,11 @@ class ToolQuestions(Base):
         args = ih.parse_args(list(argv))
         ui = ih.Ui(True, out=self.out, err=io.StringIO(), inp=inp, assume_yes=args.yes)
         self.ui, self.installer = ui, ih.Installer(ui, args)
+        if clock is not None:
+            times = iter(clock)
+            self.installer.clock = lambda: next(times)
+            self.installer.current = "backup"
+            ui.step("backup", "start", BACKUP_SAVING)
         rc, text = self.installer.run_tool(script, list(tool_argv))
         return rc, text, inp
 
@@ -1798,6 +1816,57 @@ class ToolQuestions(Base):
         self.assertFalse(self.installer.tool_uncut)
         steps = [e for e in self.out.events if e["type"] == "step"]
         self.assertEqual([e.get("uncut", False) for e in steps], [True, False])
+
+    def counts(self) -> list[dict]:
+        return [{k: v for k, v in e.items() if k not in ("v", "type", "id", "status")}
+                for e in self.out.events if e["type"] == "step" and e["status"] == "progress"]
+
+    def test_a_tools_counts_are_progress_events_at_most_once_a_second(self):
+        rc, text, _ = self.run_child(counting_tool("[progress] 0 / 1000 bytes", "[progress] 400 / 1000 bytes",
+                                                   "[progress] 700 / 1000 bytes", "[progress] 1000 / 1000 bytes"),
+                                     [], clock=[0.0, 0.5, 1.2, 1.3])
+        self.assertEqual(rc, 0)
+        keyed = {"message": str(BACKUP_SAVING), "key": "backup.saving"}
+        self.assertEqual(self.counts(), [
+            {**keyed, "done_bytes": 0, "total_bytes": 1000, "percent": 0},
+            {**keyed, "done_bytes": 700, "total_bytes": 1000, "percent": 70},
+            {**keyed, "done_bytes": 1000, "total_bytes": 1000, "percent": 100},   # the end, however soon
+        ])
+        self.assertFalse([e for e in self.out.events if e["type"] == "log" and "[progress]" in e["message"]],
+                         "a count is an event, not a debug line")
+        self.assertIn("[progress] 400 / 1000 bytes", text, "the tool's output keeps it")
+
+    def test_an_unknown_total_and_a_wait_send_no_percentage(self):
+        self.run_child(counting_tool("[progress] 300 / ? bytes", "[progress] 120 / 600 s", "[progress] 7 / ? s"),
+                       [], clock=[0.0, 2.0, 4.0])
+        self.assertEqual([{k: v for k, v in c.items() if k not in ("message", "key")} for c in self.counts()],
+                         [{"done_bytes": 300}, {"elapsed_s": 120, "limit_s": 600}, {"elapsed_s": 7}])
+
+    def test_a_count_past_its_total_or_of_an_empty_transfer_stays_valid(self):
+        self.run_child(counting_tool("[progress] 1200 / 1000 bytes", "[progress] 0 / 0 bytes"), [],
+                       clock=[0.0, 2.0])
+        self.assertEqual([(c["done_bytes"], c.get("total_bytes")) for c in self.counts()], [(1000, 1000), (0, None)])
+
+    def test_another_step_sends_its_first_count_at_once(self):
+        self.run_child("", [], clock=[0.0, 0.1, 0.2])
+        self.installer.count("bytes", 10, 100)
+        self.installer.current = "kernel6"
+        self.ui.step("kernel6", "start", ih.text("kernel6.switching", "Switching to the Linux 6.18 system"))
+        self.installer.count("bytes", 20, 100)
+        self.installer.count("bytes", 30, 100)   # the same step within the second: left out
+        self.assertEqual([(c["key"], c["done_bytes"]) for c in self.counts()],
+                         [("backup.saving", 10), ("kernel6.switching", 20)])
+
+    def test_counts_inside_an_uncut_part_keep_it(self):
+        code = (f"import sys\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
+                "with uncut.section('writing the kernel'):\n    print('[progress] 5 / 10 bytes', flush=True)\n")
+        self.run_child(code, [], clock=[0.0])
+        self.assertEqual([(c.get("uncut", False), c["key"], c.get("done_bytes")) for c in self.counts()],
+                         [(True, "stop.uncut", None), (True, "stop.uncut", 5), (False, "backup.saving", None)])
+
+    def test_a_tool_without_counts_sends_none(self):
+        self.run_child(counting_tool("Uploading", "done"), [], clock=[])
+        self.assertEqual(self.counts(), [])
 
     def test_tool_output_is_utf8(self):
         rc, text, _ = self.run_child("import os\nprint('encoding', os.environ.get('PYTHONIOENCODING'))\n", [])

@@ -72,6 +72,13 @@ const es: InstallerCatalog = {
     skipped: 'Omitido',
     failed: 'Error',
   },
+  progress: {
+    amount: '{done} de {total}',
+    stalled: 'sin datos desde hace {time}',
+    left: 'quedan unos {time}',
+    left_soon: 'queda menos de un minuto',
+    waited: '{elapsed} de {limit} como máximo',
+  },
   run: {
     title: 'Instalando Harmony-NG',
     writing: 'Se está escribiendo en el Hub: déjelo enchufado.',
