@@ -394,6 +394,9 @@ void theme_load(const char *name) {
     g_theme.telephone_keypad = cJSON_IsString(pad) && !strcmp(pad->valuestring, "telephone");
     const cJSON *nav = cJSON_GetObjectItemCaseSensitive(root, "navigation");
     g_theme.footer_navigation = cJSON_IsString(nav) && !strcmp(nav->valuestring, "footer");
+    const cJSON *center = cJSON_GetObjectItemCaseSensitive(root, "footer_center");
+    g_theme.footer_help = g_theme.footer_navigation && cJSON_IsString(center) &&
+                          !strcmp(center->valuestring, "help");
     const cJSON *footer_opacity = cJSON_GetObjectItemCaseSensitive(root, "footer_opacity");
     g_theme.footer_opacity = 100;
     if (cJSON_IsNumber(footer_opacity) && footer_opacity->valuedouble >= 0 && footer_opacity->valuedouble <= 100)

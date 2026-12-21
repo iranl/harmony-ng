@@ -405,7 +405,10 @@ void render_stock_footer(void) {
     }
     if(!blit_png_file(14,294,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
         fb_draw_rect(19,297,12,18,RGB_WHITE);
-    if (!blit_png_file(110,300,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
+    if (g_theme.footer_help) {
+        if (remote_activity_running() && !blit_png_file(108,294,24,24,"/opt/luadraws/appscommon/asset/footer/help.png"))
+            fb_draw_text_aa(114,294,"?",RGB_WHITE,&g_font_title);
+    } else if (!blit_png_file(110,300,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
         fb_draw_text_aa(113,296,"^",RGB_WHITE,&g_font_title);
     if (!blit_png_file(204,294,24,24,"/opt/luadraws/appscommon/asset/footer/menu.png"))
         for(int i=0;i<3;i++)fb_fill_rect(207,298+i*6,20,2,RGB_WHITE);
@@ -415,6 +418,8 @@ bool stock_footer_tap(int x,int y) {
     if (!ui_footer_visible() || y < ui_content_bottom() || y >= FB_HEIGHT ||
         x < 0 || x >= FB_WIDTH) return false;
     if (footer_gesture_area(x, y)) {
+        /* Help sends commands. Only a captured down and release may start it. */
+        if (g_theme.footer_help) return true;
         if (!gestures_open()) show_notice(tr(STR_NO_GESTURES), 1500);
     } else if (x < FB_WIDTH / 3) {
         if (g_current_view == VIEW_DEVICE_BROWSER) stock_go_home();
