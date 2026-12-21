@@ -397,6 +397,26 @@ describe('Install', () => {
     expect(backend.openUrl).toHaveBeenCalledWith('http://h/app/');
   });
 
+  it('keeps a remote’s missing way back and its link speed for the done screen', async () => {
+    const backend = fakeBackend();
+    const install = new Install(backend);
+    await install.load();
+    await install.startRemote();
+    const speed = { up_kbps: 180, down_kbps: 900, slow: true };
+    backend.emit({
+      kind: 'event',
+      event: {
+        type: 'result',
+        status: 'ok',
+        remote: { address: '192.168.2.1', paired: false },
+        rollback: 'none',
+        speed,
+      },
+    });
+    expect(install.screen).toBe('done');
+    expect(install.result).toMatchObject({ rollback: 'none', speed });
+  });
+
   it('ends on the failed screen with the step error or the runner failure', async () => {
     const backend = fakeBackend();
     const install = await started(backend);

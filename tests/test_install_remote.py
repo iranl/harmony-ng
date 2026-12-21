@@ -99,7 +99,10 @@ def check_event(obj: dict) -> None:
         assert {"level", "message"} <= have <= {"level", "message", "source"}, obj
         assert obj.get("source", "tool") in {"tool", "usb", "ssh", "remote"}, obj
     elif t == "result":
-        assert {"status"} <= have <= {"status", "remote", "backup", "error"}, obj
+        assert {"status"} <= have <= {"status", "remote", "backup", "rollback", "speed", "error"}, obj
+        assert obj.get("rollback", "none") == "none", obj
+        assert "speed" not in obj or (set(obj["speed"]) == {"up_kbps", "down_kbps", "slow"}
+                                      and isinstance(obj["speed"]["slow"], bool)), obj
         assert ("remote" in obj) == (obj["status"] == "ok") == ("error" not in obj), obj
         if "remote" in obj:
             assert obj["remote"]["address"] == IP and isinstance(obj["remote"]["paired"], bool), obj

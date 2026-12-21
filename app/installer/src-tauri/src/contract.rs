@@ -163,6 +163,22 @@ pub struct HubAddress {
     pub web_ui: Option<String>,
 }
 
+/// The way back to the original system once the run is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rollback {
+    /// No backup of this device is on the computer: no way back to the original system.
+    None,
+}
+
+/// A USB link's measured speed, in KB/s each way; `slow` below 250 KB/s either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkSpeed {
+    pub up_kbps: u64,
+    pub down_kbps: u64,
+    pub slow: bool,
+}
+
 /// The remote `install_remote.py` installed: every remote answers at the same address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteAddress {
@@ -202,6 +218,12 @@ pub struct ResultEvent {
     /// Where the verified stock backup was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
+    /// `none`: a backup that is the way back was skipped, and none is on the computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback: Option<Rollback>,
+    /// The remote's USB link, as the first tool that backed up measured it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<LinkSpeed>,
     /// Boxed: with its texts and keys, it would make every event as large as a result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Box<ResultError>>,
@@ -619,6 +641,8 @@ mod tests {
             r#"{"v":1,"type":"prompt","id":"p","kind":"secret","label":"l","default":"hunter2"}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l","choices":[{"value":"usb","label":"U"}],"default":"lan"}"#,
             r#"{"v":1,"type":"result","status":"failed"}"#,
+            r#"{"v":1,"type":"result","status":"cancelled","rollback":"maybe"}"#,
+            r#"{"v":1,"type":"result","status":"cancelled","speed":{"up_kbps":1,"slow":false}}"#,
             r#"{"v":1,"type":"result","status":"ok","hub":{"address":"h"}}"#,
             r#"{"v":1,"type":"result","status":"ok"}"#,
             r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,
@@ -656,6 +680,20 @@ mod tests {
         assert!(parse_line(failed).is_ok());
         let stopped = r#"{"v":1,"type":"result","status":"cancelled","hub":{"address":"h"}}"#;
         assert!(parse_line(stopped).is_ok());
+        // A skipped backup with no way back, and the remote's link speed.
+        let unsafe_ok = r#"{"v":1,"type":"result","status":"ok","remote":{"address":"r","paired":false},"rollback":"none","speed":{"up_kbps":180,"down_kbps":900,"slow":true}}"#;
+        let Ok(Event::Result(result)) = parse_line(unsafe_ok) else {
+            panic!("refused {unsafe_ok}")
+        };
+        assert_eq!(result.rollback, Some(Rollback::None));
+        assert_eq!(
+            result.speed,
+            Some(LinkSpeed {
+                up_kbps: 180,
+                down_kbps: 900,
+                slow: true
+            })
+        );
         // As install_hub.py sends them: a boolean default for a confirm, a value for a choice.
         let confirm = r#"{"v":1,"type":"prompt","id":"battery","kind":"confirm","label":"l","default":false}"#;
         assert!(parse_line(confirm).is_ok());

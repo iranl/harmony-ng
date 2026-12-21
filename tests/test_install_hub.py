@@ -150,7 +150,8 @@ def check_event(obj: dict) -> None:
         keys({"kind", "address", "name"}, {"version"})
         assert obj["kind"] in ("ng", "stock") and all(isinstance(v, str) and v for v in list(obj.values())[2:]), obj
     elif t == "result":
-        keys({"status"}, {"hub", "backup", "error"})
+        keys({"status"}, {"hub", "backup", "rollback", "error"})
+        assert obj.get("rollback", "none") == "none", obj
         assert obj["status"] in RESULT_STATUS, obj
         if "hub" in obj:   # with any status once the address is known; web_ui only when installed
             assert set(obj["hub"]) <= {"address", "web_ui"} and "address" in obj["hub"], obj
