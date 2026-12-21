@@ -83,20 +83,25 @@ void render_menu(void) {
             [MENU_HELP] = STR_HELP, [MENU_DEVICES] = STR_DEVICES, [MENU_SETTINGS] = STR_SETTINGS,
             [MENU_EDIT] = STR_EDIT_WEBUI, [MENU_SLEEP] = STR_SLEEP_TIMER, [MENU_FAVORITES] = STR_FAVORITES
         };
-        fb_fill_rect(0,0,240,320,0x1b53);fb_fill_rect(0,0,240,36,0x120c);
+        if (g_theme.glass_rows && g_has_wallpaper)
+            memcpy(g_backbuffer, g_bg_wallpaper, sizeof(g_backbuffer));
+        else fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, g_theme.glass_rows ? RGB_BG : 0x1b53);
+        fb_fill_rect(0, 0, FB_WIDTH, 36, g_theme.glass_rows ? g_theme.pal.header : 0x120c);
         fb_draw_text_aa(8,8,tr(STR_ORIGINAL_MENU),RGB_WHITE,&g_font_title);
         fb_draw_text_aa(213,8,"X",RGB_WHITE,&g_font_title);
         int off=list_scroll_offset(); fb_clip_rows(38,320);
         for(int i=0;i<n;i++) {
             int y=38+i*54-off;
             if(y+54<=38 || y>=320)continue;
+            if (g_theme.glass_rows)
+                fb_glass_card(6, y + 3, FB_WIDTH - 12, 48, i == g_menu_sel ? RGB_CARD_SEL : RGB_CARD);
             if (i == g_menu_sel)
                 fb_fill_rect(0, y, 4, 53, RGB_WHITE);
             char fit[128];
             fb_draw_text_aa(14, y + (54 - g_font_title.height) / 2,
                             fb_fit_text_aa(fit, sizeof(fit), tr(labels[items[i]]), &g_font_title, FB_WIDTH - 28),
                             RGB_WHITE, &g_font_title);
-            fb_fill_rect(8,y+53,224,1,0x5497);
+            if (!g_theme.glass_rows) fb_fill_rect(8,y+53,224,1,0x5497);
         }
         fb_clip_reset();return;
     }
