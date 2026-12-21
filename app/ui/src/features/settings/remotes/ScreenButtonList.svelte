@@ -47,9 +47,20 @@
     onmultipress: ((index: number) => void) | null;
     /** Where the icon picker reads the Hub's icons; the app's client by default. */
     iconHttp?: IconPickerHttp;
+    /** Whether the selected remote supports icons on device pages. */
+    remoteDeviceIcons?: boolean;
   }
 
-  let { map = $bindable(), at, devices, names, deviceId, onmultipress, iconHttp }: Props = $props();
+  let {
+    map = $bindable(),
+    at,
+    devices,
+    names,
+    deviceId,
+    onmultipress,
+    iconHttp,
+    remoteDeviceIcons = true,
+  }: Props = $props();
 
   /** The button in the sheet: its place and the button as it was opened; `index` null adds one. */
   let editing = $state<{ index: number | null; opened: ScreenButton } | null>(null);
@@ -252,6 +263,7 @@
     {names}
     {deviceId}
     {iconHttp}
+    {remoteDeviceIcons}
     error={changed ? t('screen_buttons.changed') : null}
     onmultipress={editing.index !== null && onmultipress
       ? () => {

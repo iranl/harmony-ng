@@ -1041,6 +1041,9 @@ const de: Catalog = {
     icon_choose: 'Symbol wählen',
     icon_hide: 'Symbole ausblenden',
     icon_remove: 'Kein Symbol',
+    uses_command_icon: 'Verwendet das Befehls-Symbol: {icon}',
+    device_icons_update_remote:
+      'Diese Fernbedienung zeigt Symbole auf Geräteseiten erst nach einem Update.',
     icon_only: 'Nur Symbol',
     icon_name: 'Symbol: {icon}',
     more: 'Mehr für {name}',

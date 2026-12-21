@@ -48,6 +48,8 @@ export interface CommandFields {
   /** Its own IR port mask, 1 to 7; 0 sends it on the device's port. */
   readonly port?: number;
   readonly commandClass?: CommandClass;
+  /** Optional icon name (stock or uploaded); null or "" removes it. */
+  readonly icon?: string | null;
   /**
    * The transport, and plugin, of a new command of a combined device (3.10); the plugin also of a
    * saved one whose new code names a plugin, or that has no plugin field of its own.

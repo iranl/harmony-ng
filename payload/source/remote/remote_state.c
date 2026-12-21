@@ -47,6 +47,8 @@ void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {
     if (i >= MAX_RF_DEV_CMDS) return;
     g_rf_dev_cmds[i].dev_idx = dev_idx;
     g_rf_dev_cmds[i].cmd_idx = cmd_idx;
+    g_rf_dev_cmds[i].icon_id = 0;
+    g_rf_dev_cmds[i].flags = 0;
     strncpy(g_rf_dev_cmds[i].name, name, sizeof(g_rf_dev_cmds[0].name) - 1);
     g_rf_dev_cmds[i].name[sizeof(g_rf_dev_cmds[0].name) - 1] = '\0';
     if (i == g_rf_dev_cmd_count) g_rf_dev_cmd_count++;

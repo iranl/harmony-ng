@@ -2622,7 +2622,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "screen_buttons.uses_command_icon",
+    "screen_buttons.device_icons_update_remote"
   ],
   "es": [
     "b25.typing",
@@ -5248,7 +5250,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "screen_buttons.uses_command_icon",
+    "screen_buttons.device_icons_update_remote"
   ],
   "fr": [
     "b25.typing",
@@ -7875,7 +7879,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "screen_buttons.uses_command_icon",
+    "screen_buttons.device_icons_update_remote"
   ],
   "it": [
     "b25.typing",
@@ -10501,7 +10507,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "screen_buttons.uses_command_icon",
+    "screen_buttons.device_icons_update_remote"
   ],
   "nl": [
     "b25.typing",
@@ -13128,7 +13136,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "screen_buttons.uses_command_icon",
+    "screen_buttons.device_icons_update_remote"
   ],
   "nb": [
     "b25.typing",
@@ -15851,7 +15861,9 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "screen_buttons.uses_command_icon",
+    "screen_buttons.device_icons_update_remote"
   ],
   "nn": [
     "b25.typing",
@@ -18574,6 +18586,8 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "screen_buttons.uses_command_icon",
+    "screen_buttons.device_icons_update_remote"
   ]
 }

@@ -511,6 +511,34 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_DEVICE_CMD_ICONS: {
+            /* [0] device index, [1] first command index, [2] count (1..7),
+             * [3+3k..5+3k] icon_id LE, flags (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM) */
+            sync_touch_chunk();
+            uint8_t dev_idx = f->payload[0];
+            uint8_t first = f->payload[1];
+            uint8_t count = f->payload[2];
+            if (dev_idx < MAX_RF_DEVICES && count >= 1 && count <= RF_DEVICE_CMD_ICONS_MAX &&
+                (int)first + (int)count <= 256) {
+                for (int k = 0; k < count; k++) {
+                    uint8_t cidx = (uint8_t)(first + k);
+                    uint16_t icid = (uint16_t)(f->payload[3 + 3 * k] | (f->payload[4 + 3 * k] << 8));
+                    uint8_t dflags = (uint8_t)(f->payload[5 + 3 * k] & (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM));
+                    for (int j = 0; j < g_rf_dev_cmd_count; j++) {
+                        if (g_rf_dev_cmds[j].dev_idx == dev_idx && g_rf_dev_cmds[j].cmd_idx == cidx) {
+                            g_rf_dev_cmds[j].icon_id = icid;
+                            g_rf_dev_cmds[j].flags = dflags;
+                            break;
+                        }
+                    }
+                }
+            }
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
+
         case RF_MSG_BUTTON_LIST_CHUNK: {
             sync_touch_chunk();
             uint8_t idx = f->payload[0];

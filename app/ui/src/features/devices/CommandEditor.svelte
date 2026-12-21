@@ -3,7 +3,10 @@
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import FormSheet from '../../lib/components/FormSheet.svelte';
+  import IconPicker from '../../lib/components/IconPicker.svelte';
   import RadioGroup from '../../lib/components/RadioGroup.svelte';
+  import { iconFileLabel } from '../../lib/icons/icon-catalog';
+  import { deviceIconPaths } from '../../lib/icons/item-icons';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import IrPortsField from './IrPortsField.svelte';
   import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
@@ -146,6 +149,17 @@
   let tested = $state('');
   let busy = $state(false);
   let confirming = $state(false);
+  let choosingIcon = $state(false);
+
+  function keepEnter(node: HTMLElement) {
+    const keep = (event: KeyboardEvent) => {
+      const field = event.target;
+      if (event.key !== 'Enter' || !(field instanceof HTMLInputElement)) return;
+      if (['text', 'search', 'url'].includes(field.type)) event.preventDefault();
+    };
+    node.addEventListener('keydown', keep);
+    return () => node.removeEventListener('keydown', keep);
+  }
   // Each opening counts: an answer to an earlier one (a save of the previous command) is dropped.
   let opening = 0;
   // A typed script being tried: a new opening, or leaving the sheet, stops it.
@@ -432,6 +446,37 @@
   {#if irAlt}
     <p class="note">{t('commands.ir_alt_note', { code: irAlt.code, field: irAlt.field })}</p>
   {/if}
+  <div class="icon-row">
+    <span>
+      {t('screen_buttons.icon_name', {
+        icon: form.icon ? iconFileLabel(form.icon) : t('screen_buttons.icon_none'),
+      })}
+    </span>
+    <Button variant="text" size="small" onclick={() => (choosingIcon = !choosingIcon)}>
+      {t(choosingIcon ? 'screen_buttons.icon_hide' : 'screen_buttons.icon_choose')}
+    </Button>
+    {#if form.icon}
+      <Button variant="text" size="small" onclick={() => (form.icon = '')}>
+        {t('screen_buttons.icon_remove')}
+      </Button>
+    {/if}
+  </div>
+  {#if choosingIcon}
+    <div {@attach keepEnter}>
+      <IconPicker
+        label={t('screen_buttons.icon')}
+        choices={[]}
+        choicesCategory="commands"
+        value={form.icon}
+        draw={(icon) => deviceIconPaths({ icon, name: '' })}
+        onchange={(icon) => {
+          form.icon = icon;
+          choosingIcon = false;
+        }}
+        {http}
+      />
+    </div>
+  {/if}
   {#if locked}
     <p class="note">{t('commands.locked_hint')}</p>
   {:else if transport !== 'ir' && transport !== 'bluetooth'}
@@ -487,5 +532,12 @@
     margin: 0;
     color: var(--text-variant);
     font-size: var(--size-subtitle);
+  }
+
+  .icon-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
 </style>

@@ -1580,6 +1580,11 @@ Adds or updates a single command for a device.
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
     removes any explicit override. The class is for a key kept pressed: a hold with a time of its
     own (a step's `hold`, `hold_secs`) is held whatever the class (docs/INPUT_MODEL.md section 4).
+  - `icon`: optional stock or uploaded icon name (`1..63` chars: `[A-Za-z0-9._-]`, no leading `.`
+    or `..`). Absent leaves the stored icon unchanged; `null` or `""` removes it; invalid returns
+    `400`. Used on device pages (when the entry has no icon of its own) and as the fallback for
+    activity on-screen buttons and favourites with no icon of their own. Also accepted on
+    `commands-batch` and preserved by `device-save` when omitted from a command entry.
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
     referencing commands of the same device (including across any transport on a Combined device)
     or delays:
@@ -3590,6 +3595,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "equad_id": 16417,
         "has_screen": true,
         "gestures": true,
+        "device_icons": true,
         "supports_ota": true,
         "active": true,
         "in_sync": true,
@@ -3616,6 +3622,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "equad_id": 16422,
         "has_screen": false,
         "gestures": false,
+        "device_icons": false,
         "supports_ota": false,
         "active": true,
         "in_sync": true,

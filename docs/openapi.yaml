@@ -1594,6 +1594,7 @@ paths:
                 transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400); or 'macro' for a same-device command sequence. Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
                 plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
                 commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Hold behavior override (auto uses protocol default)"}
+                icon: {type: [string, "null"], maxLength: 63, description: "Optional stock or uploaded icon name ([A-Za-z0-9._-], no leading '.' or '..'). null or empty removes it; left out, the stored one is kept"}
                 macroSteps:
                   type: array
                   maxItems: 32
@@ -1694,6 +1695,7 @@ paths:
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
                       transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
                       commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Optional hold behavior override"}
+                      icon: {type: [string, "null"], maxLength: 63, description: "Optional stock or uploaded icon name, as in /api/command-save"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -3789,6 +3791,7 @@ paths:
                     equad_id: 16422
                     has_screen: false
                     gestures: false
+                    device_icons: false
                     supports_ota: false
                     sw_version: "N/A"
                     ota_sent: null
@@ -3826,6 +3829,7 @@ paths:
                     equad_id: 16417
                     has_screen: true
                     gestures: true
+                    device_icons: true
                     supports_ota: true
                     sw_version: "4.0.2"
                     ota_sent: null

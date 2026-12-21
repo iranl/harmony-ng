@@ -1031,6 +1031,9 @@ const nn: Catalog = {
     icon_choose: 'Vel eit ikon',
     icon_hide: 'Skjul ikona',
     icon_remove: 'Ikkje noko ikon',
+    uses_command_icon: 'Bruker ikonet til kommandoen: {icon}',
+    device_icons_update_remote:
+      'Denne fjernkontrollen viser ikon på einingssider etter ei oppdatering.',
     icon_only: 'Berre ikon',
     icon_name: 'Ikon: {icon}',
     more: 'Meir for {name}',

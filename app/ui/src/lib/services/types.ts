@@ -293,6 +293,7 @@ export interface RfSlot {
   equad_id?: number | null;
   has_screen?: boolean;
   gestures?: boolean;
+  device_icons?: boolean;
   supports_ota?: boolean;
   active: boolean;
   in_sync?: boolean;
@@ -714,6 +715,7 @@ export interface DeviceCommand {
   raw?: string;
   port?: number;
   repeats?: number;
+  icon?: string;
   transport?: string;
   plugin?: string;
   commandClass?: CommandClass;

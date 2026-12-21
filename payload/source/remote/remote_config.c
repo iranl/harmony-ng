@@ -604,16 +604,34 @@ void save_rf_config(void) {
         }
         /* One pass over the table per device: it holds up to MAX_RF_DEV_CMDS names */
         const char *names[256] = {0};
+        uint16_t icon_ids[256] = {0};
+        uint8_t cmd_flags[256] = {0};
         int max_idx = -1;
+        int has_icons = 0;
         for (int c = 0; c < g_rf_dev_cmd_count; c++) {
             if (g_rf_dev_cmds[c].dev_idx != i) continue;
-            names[g_rf_dev_cmds[c].cmd_idx] = g_rf_dev_cmds[c].name;
-            if (g_rf_dev_cmds[c].cmd_idx > max_idx) max_idx = g_rf_dev_cmds[c].cmd_idx;
+            uint8_t ci = g_rf_dev_cmds[c].cmd_idx;
+            names[ci] = g_rf_dev_cmds[c].name;
+            icon_ids[ci] = g_rf_dev_cmds[c].icon_id;
+            cmd_flags[ci] = g_rf_dev_cmds[c].flags;
+            if (icon_ids[ci] || cmd_flags[ci]) has_icons = 1;
+            if (ci > max_idx) max_idx = ci;
         }
         if (max_idx >= 0) {
             cJSON *cmds = cJSON_AddArrayToObject(d, "commands");
             for (int k = 0; k <= max_idx; k++) {
                 cJSON_AddItemToArray(cmds, cJSON_CreateString(names[k] ? names[k] : ""));
+            }
+            if (has_icons) {
+                cJSON *cicons = cJSON_AddArrayToObject(d, "command_icons");
+                for (int k = 0; k <= max_idx; k++) {
+                    if (!icon_ids[k] && !cmd_flags[k]) continue;
+                    cJSON *entry = cJSON_CreateArray();
+                    cJSON_AddItemToArray(entry, cJSON_CreateNumber(k));
+                    cJSON_AddItemToArray(entry, cJSON_CreateNumber(icon_ids[k]));
+                    cJSON_AddItemToArray(entry, cJSON_CreateNumber(cmd_flags[k]));
+                    cJSON_AddItemToArray(cicons, entry);
+                }
             }
         }
         cJSON_AddItemToArray(devs, d);
@@ -794,6 +812,23 @@ void load_rf_config(void) {
                     if (k > 255) break;
                     if (cJSON_IsString(jc) && jc->valuestring[0]) store_rf_dev_cmd(g_rf_device_count, k, jc->valuestring);
                     k++;
+                }
+                cJSON *jci = NULL;
+                cJSON_ArrayForEach(jci, cJSON_GetObjectItem(d, "command_icons")) {
+                    if (!cJSON_IsArray(jci) || cJSON_GetArraySize(jci) < 3) continue;
+                    const cJSON *ji0 = cJSON_GetArrayItem(jci, 0);
+                    const cJSON *ji1 = cJSON_GetArrayItem(jci, 1);
+                    const cJSON *ji2 = cJSON_GetArrayItem(jci, 2);
+                    if (!cJSON_IsNumber(ji0) || !cJSON_IsNumber(ji1) || !cJSON_IsNumber(ji2)) continue;
+                    int ci = ji0->valueint;
+                    if (ci < 0 || ci > 255) continue;
+                    for (int m = 0; m < g_rf_dev_cmd_count; m++) {
+                        if (g_rf_dev_cmds[m].dev_idx == g_rf_device_count && g_rf_dev_cmds[m].cmd_idx == (uint8_t)ci) {
+                            g_rf_dev_cmds[m].icon_id = (uint16_t)(ji1->valueint & 0xFFFF);
+                            g_rf_dev_cmds[m].flags = (uint8_t)(ji2->valueint & (RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM));
+                            break;
+                        }
+                    }
                 }
                 g_rf_device_count++;
             }
