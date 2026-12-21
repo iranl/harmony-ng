@@ -145,8 +145,9 @@ char *rf_api_layer_json(int ok) {
 /* ---- Internal routes of hub_daemon's activity keys and favorites (docs/API.md 4.12, 4.13) ----
  * POST /api/rf/key-run {"slot", "button", "action"} or {"slot", "label"}: the key or favorite
  * looked up as the slot's remote's (rf_keymap_api_key(), rf_keymap_api_favorite()); what the
- * binding asks for is answered, not run: hub_daemon runs it. POST /api/rf/key-list {"slot"} and
- * POST /api/rf/favorite-list {"slot", "activity"}: the keys bound now, the favorites. Each
+ * binding asks for is answered, not run: hub_daemon runs it. POST /api/rf/key-list {"slot",
+ * "activity", "detail"} and POST /api/rf/favorite-list {"slot", "activity"}: the keys bound now
+ * (with what each runs when "detail" is true), the favorites. Each
  * answers 200 with {"ok": false, "reason"} when it ran nothing. hub_daemon's /api/rf/ proxy does
  * not pass these on (http_api_remotes.c). */
 static cJSON *rf_api_req_body(const char *buf) {
@@ -222,7 +223,8 @@ cJSON *rf_api_key_list(const char *buf, int favorites) {
     cJSON *o = NULL;
     if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) {
         o = favorites ? rf_keymap_api_favorites((uint8_t)slot, rf_api_req_str(req, "activity"), &r)
-                      : rf_keymap_api_keys((uint8_t)slot, &r);
+                      : rf_keymap_api_keys_ex((uint8_t)slot, rf_api_req_str(req, "activity"),
+                                              cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "detail")), &r);
     }
     cJSON_Delete(req);
     if (!o) return rf_api_refusal(r);

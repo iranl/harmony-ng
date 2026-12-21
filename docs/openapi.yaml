@@ -2068,22 +2068,52 @@ paths:
       tags:
         - Activities
       summary: Keys whose press runs something now
-      description: The keys of the slot's layer, running activity and fallback entry, the number keys numpadDevice has a command for, and PowerOffActivity while an activity runs; sorted by name. docs/API.md 4.12.
+      description: The keys of the slot's layer, running activity and fallback entry, the number keys numpadDevice has a command for, and PowerOffActivity while an activity runs; sorted by name. With detail=1, also bindings, what each listed key's press runs, in the fields of POST /api/activity-key's answer (kind command, activity_start, activity_stop, help, sleep_timer or layer), with longPress and doublePress when the binding has them and they run something. With activity, the keys that activity would have once it runs (no layer on). docs/API.md 4.12.
       parameters:
         - name: slot
           in: query
           required: false
           schema: {type: integer, minimum: 1, maximum: 6, default: 1}
+        - name: activity
+          in: query
+          required: false
+          description: Another activity than the running one, as GET /api/favorites takes it. Left out, or the running one, the keys bound now.
+          schema: {type: string}
+        - name: detail
+          in: query
+          required: false
+          description: 1 (or true) adds bindings; anything else, or left out, the answer without it.
+          schema: {type: string, example: "1"}
       responses:
         '200':
-          description: The key list
+          description: The key list (bindings only with detail=1)
           content:
             application/json:
+              schema:
+                type: object
+                required: [ok, activity, layer, keys]
+                properties:
+                  ok: {type: boolean}
+                  activity: {type: string, description: "The running activity's id, -1 for none, or the activity asked for"}
+                  layer: {type: [string, "null"], description: "The layer that is on, null for none"}
+                  keys:
+                    type: array
+                    items: {type: string}
+                  bindings:
+                    type: object
+                    description: Each listed key's binding, by key name
+                    additionalProperties:
+                      $ref: '#/components/schemas/KeyBinding'
               example:
                 ok: true
                 activity: "2"
                 layer: null
-                keys: [ChannelDown, ChannelUp, Number0, PowerOffActivity, VolumeUp]
+                keys: [ChannelUp, PowerOffActivity, Red, VolumeUp]
+                bindings:
+                  ChannelUp: {kind: command, deviceId: "6", command: ChannelUp}
+                  PowerOffActivity: {kind: activity_stop}
+                  Red: {kind: activity_start, activity: "3"}
+                  VolumeUp: {kind: command, deviceId: "4", command: VolumeUp, longPress: {kind: sleep_timer, minutes: 30}}
         '400':
           description: invalid_slot
           content:
@@ -6131,6 +6161,25 @@ components:
         activity: {type: string, description: kind activity_start}
         minutes: {type: integer, description: kind sleep_timer}
       required: [ok, slot, kind]
+    KeyBinding:
+      type: object
+      description: What a key's press runs (GET /api/activity-keys?detail=1), in the fields of POST /api/activity-key's answer. A layer key names the layer it turns (when it names one) and the command its press sends now (the on command with that layer off, the off command with it on), when it has one. longPress and doublePress are what the remote runs for a long or double press, present when the binding has them and they run something; POST /api/activity-key runs the press only.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [command, activity_start, activity_stop, help, sleep_timer, layer]
+        deviceId: {type: string, description: "command, and layer with a command"}
+        command: {type: string, description: "command, and layer with a command"}
+        commandId: {type: string}
+        transport: {type: string}
+        plugin: {type: string}
+        value: {description: "The binding's fixed value, a number or a string"}
+        activity: {type: string, description: activity_start}
+        minutes: {type: integer, minimum: 0, description: "sleep_timer; 0 cancels the timer"}
+        layer: {type: string, description: "layer: the layer it turns, when it names one"}
+        longPress: {$ref: '#/components/schemas/KeyBinding'}
+        doublePress: {$ref: '#/components/schemas/KeyBinding'}
     KeyRefusal:
       type: object
       properties:

@@ -2622,7 +2622,7 @@ a script) sends what the remote sends without copying the key map's rules. Capab
 - **Not covered**: the Bluetooth remote (6.6) has its own key map and is not a slot. With no
   remote paired and no map saved for the slot, every key is `no_map`.
 
-#### `GET /api/activity-keys?slot=1`
+#### `GET /api/activity-keys?slot=1&detail=1&activity=2`
 The keys whose press runs something now in slot `slot` (default 1): the layer's, the running
 activity's, the fallback entry's, the number keys `numpadDevice` has a command for, and
 `PowerOffActivity` while an activity runs. A `layer_toggle` key is listed only while an activity
@@ -2633,6 +2633,39 @@ on (its activity for an unnamed one), `null` for none. Errors as above (`invalid
 ```json
 {"ok": true, "activity": "2", "layer": null, "keys": ["ChannelDown", "ChannelUp", "Number0", "PowerOffActivity", "VolumeUp"]}
 ```
+- `detail=1` (or `true`) adds `bindings`: what each listed key's press runs, found by the same
+  lookup as a press (the layer, the activity, the fallback entries, `numpadDevice`, Off), in the
+  fields of the `200` answer of `POST /api/activity-key` above. A client can then show what a key
+  will do ("VolumeUp: Soundbar VolumeUp", "Red: starts Movie") with the code that shows what a
+  key did. Nothing runs: no layer turns and no key is held. Left out (or any other value), the
+  answer has no `bindings`, as before.
+  ```json
+  {"ok": true, "activity": "2", "layer": null,
+   "keys": ["ChannelUp", "Guide", "PowerOffActivity", "Red", "VolumeUp"],
+   "bindings": {
+     "ChannelUp": {"kind": "command", "deviceId": "6", "command": "ChannelUp"},
+     "Guide": {"kind": "layer", "layer": "menus", "deviceId": "6", "command": "Guide"},
+     "PowerOffActivity": {"kind": "activity_stop"},
+     "Red": {"kind": "activity_start", "activity": "3"},
+     "VolumeUp": {"kind": "command", "deviceId": "4", "command": "VolumeUp",
+                  "longPress": {"kind": "sleep_timer", "minutes": 30}}
+   }}
+  ```
+  - `kind` `command` (`deviceId`, `command`, and `commandId`, `transport`, `plugin`, `value`
+    when the binding has them), `activity_start` (`activity`), `activity_stop`, `help`,
+    `sleep_timer` (`minutes`) or `layer`. A layer key has `layer` when it names one, and
+    `deviceId` and `command` when its press sends a command: the binding's `on` command while
+    that layer is off, its `off` command while it is on (`POST /api/activity-key` answers that
+    press as `kind` `command`).
+  - `longPress` and `doublePress`: what the remote runs for a long or a double press of the key,
+    as an object of the same form, present when the binding has one that runs something.
+    `POST /api/activity-key` runs the press only.
+  - A Hub from before `detail` ignores it and answers without `bindings`.
+- `activity`: the keys of another activity than the running one, as they would be once it runs
+  (as `GET /api/favorites` takes it): its own bindings, then the fallback entries, with no layer
+  on (a layer is on only in the activity it was turned on in, and stays on). The running
+  activity's id, or none, gives the keys bound now. An id the map does not name lists what the
+  fallback entries bind.
 
 ### 4.13 Favorites
 #### `GET /api/favorites?slot=1&activity=2`

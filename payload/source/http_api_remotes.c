@@ -556,16 +556,18 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
-    /* Routes: GET /api/activity-keys?slot=N, GET /api/favorites?slot=N[&activity=ID] */
+    /* Routes: GET /api/activity-keys?slot=N[&activity=ID][&detail=1], GET /api/favorites?slot=N[&activity=ID] */
     if ((strcmp(clean_path, "/api/activity-keys") == 0 || strcmp(clean_path, "/api/favorites") == 0) &&
         strcmp(method, "GET") == 0) {
-        char sv[8] = "", act[64] = "";
+        char sv[8] = "", act[64] = "", dv[8] = "";
         http_query_param(query, "slot", sv, sizeof(sv));
         int slot = !sv[0] ? 1 : (sv[0] >= '1' && sv[0] <= '0' + REMOTE_SLOT_MAX && sv[1] == '\0') ? sv[0] - '0' : 0;
         int favs = strcmp(clean_path, "/api/favorites") == 0;
-        if (favs) http_query_param(query, "activity", act, sizeof(act));
+        http_query_param(query, "activity", act, sizeof(act));
+        if (!favs) http_query_param(query, "detail", dv, sizeof(dv));
+        int detail = strcmp(dv, "1") == 0 || strcmp(dv, "true") == 0;
         cJSON *resp = NULL;
-        int code = hub_cmd_key_list(slot, favs, act[0] ? act : NULL, &resp);
+        int code = hub_cmd_key_list(slot, favs, act[0] ? act : NULL, detail, &resp);
         if (resp) send_cjson_resp(client_fd, code, resp);
         else send_json_error(client_fd, 500, "out of memory");
         cJSON_Delete(resp);
