@@ -173,6 +173,10 @@ const en = {
       one: '{shown} of {count} command',
       other: '{shown} of {count} commands',
     },
+    more: 'More for {name}',
+    move_up: 'Move up',
+    move_down: 'Move down',
+    move_failed: 'Could not move {name}: {error}',
   },
   ha_value: {
     level: 'Value (%)',

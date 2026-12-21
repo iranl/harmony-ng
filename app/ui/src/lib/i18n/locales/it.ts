@@ -163,6 +163,10 @@ const it: Catalog = {
       one: '{shown} di {count} comando',
       other: '{shown} di {count} comandi',
     },
+    more: 'Altro per {name}',
+    move_up: 'Sposta su',
+    move_down: 'Sposta giù',
+    move_failed: 'Impossibile spostare {name}: {error}',
   },
   ha_value: {
     level: 'Valore (%)',

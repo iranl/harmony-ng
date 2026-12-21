@@ -163,6 +163,10 @@ const nl: Catalog = {
       one: '{shown} van {count} opdracht',
       other: '{shown} van {count} opdrachten',
     },
+    more: 'Meer voor {name}',
+    move_up: 'Omhoog',
+    move_down: 'Omlaag',
+    move_failed: '{name} kon niet worden verplaatst: {error}',
   },
   ha_value: {
     level: 'Waarde (%)',

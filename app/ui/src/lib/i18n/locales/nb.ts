@@ -163,6 +163,10 @@ const nb: Catalog = {
       one: '{shown} av {count} kommando',
       other: '{shown} av {count} kommandoer',
     },
+    more: 'Mer for {name}',
+    move_up: 'Flytt opp',
+    move_down: 'Flytt ned',
+    move_failed: 'Kunne ikke flytte {name}: {error}',
   },
   ha_value: {
     level: 'Verdi (%)',

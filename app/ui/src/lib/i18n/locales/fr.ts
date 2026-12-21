@@ -163,6 +163,10 @@ const fr: Catalog = {
       one: '{shown} sur {count} commande',
       other: '{shown} sur {count} commandes',
     },
+    more: 'Plus pour {name}',
+    move_up: 'Monter',
+    move_down: 'Descendre',
+    move_failed: 'Impossible de déplacer {name} : {error}',
   },
   ha_value: {
     level: 'Valeur (%)',

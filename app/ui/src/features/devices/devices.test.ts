@@ -20,6 +20,7 @@ import {
   sendsByCode,
   searchDevices,
   shownDevices,
+  movedDeviceOrder,
   powerState,
   stateDetails,
   transportBadge,
@@ -42,6 +43,47 @@ describe('shownDevices', () => {
   it('leaves out the devices hidden from the Devices tab', () => {
     expect(shownDevices(devices)).not.toContain(projector);
     expect(shownDevices(devices)).toHaveLength(4);
+  });
+});
+
+describe('movedDeviceOrder', () => {
+  const shown = shownDevices(devices);
+  // Shown: TV, Media Player, Receiver, Lamp. Projector (2003) is hidden between Player and Receiver.
+
+  it('moves a device up beside the shown device above it', () => {
+    expect(movedDeviceOrder(devices, shown, 1, -1)).toEqual([
+      '2002',
+      '2001',
+      '2003',
+      '2004',
+      '2005',
+    ]);
+  });
+
+  it('moves a device down past a hidden device, beside the shown device below it', () => {
+    // Not merely after the hidden Projector, which would leave the shown order unchanged.
+    expect(movedDeviceOrder(devices, shown, 1, 1)).toEqual([
+      '2001',
+      '2003',
+      '2004',
+      '2002',
+      '2005',
+    ]);
+  });
+
+  it('moves a device up past a hidden device, beside the shown device above it', () => {
+    expect(movedDeviceOrder(devices, shown, 2, -1)).toEqual([
+      '2001',
+      '2004',
+      '2002',
+      '2003',
+      '2005',
+    ]);
+  });
+
+  it('has no move past either end', () => {
+    expect(movedDeviceOrder(devices, shown, 0, -1)).toBeNull();
+    expect(movedDeviceOrder(devices, shown, shown.length - 1, 1)).toBeNull();
   });
 });
 

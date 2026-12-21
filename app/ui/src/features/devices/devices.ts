@@ -451,6 +451,33 @@ export function shownDevices(devices: readonly Device[]): Device[] {
 }
 
 /**
+ * The full Hub order with the shown device at `index` moved one shown place up (-1) or down
+ * (+1), as the ids `/api/devices-reorder` takes. The moved device is put beside its shown
+ * neighbour in the full order — before it when moving up, after it when moving down — so a
+ * hidden device between the two never leaves the move invisible. Null when there is no shown
+ * neighbour that way, or the shown device is not in the full order.
+ */
+export function movedDeviceOrder(
+  all: readonly Device[],
+  shown: readonly Device[],
+  index: number,
+  delta: -1 | 1,
+): string[] | null {
+  const moved = shown[index];
+  const neighbour = shown[index + delta];
+  if (!moved || !neighbour) return null;
+  const order = all.map((device) => device.id);
+  const from = order.indexOf(moved.id);
+  const at = order.indexOf(neighbour.id);
+  if (from < 0 || at < 0) return null;
+  order.splice(from, 1);
+  // Removing the moved device shifts its neighbour by one when it sat above it.
+  const target = (from < at ? at - 1 : at) + (delta === 1 ? 1 : 0);
+  order.splice(target, 0, moved.id);
+  return order;
+}
+
+/**
  * The devices a device page offers to switch to (legacy `#manageDeviceSelect`): those of the
  * Devices tab, and the one shown even when it is hidden there, in the Hub's order.
  */

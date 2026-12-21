@@ -162,6 +162,10 @@ const es: Catalog = {
       one: '{shown} de {count} comando',
       other: '{shown} de {count} comandos',
     },
+    more: 'Más para {name}',
+    move_up: 'Subir',
+    move_down: 'Bajar',
+    move_failed: 'No se pudo mover {name}: {error}',
   },
   ha_value: {
     level: 'Valor (%)',

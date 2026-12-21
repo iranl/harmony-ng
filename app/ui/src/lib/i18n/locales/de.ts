@@ -164,6 +164,10 @@ const de: Catalog = {
       one: '{shown} von {count} Befehl',
       other: '{shown} von {count} Befehlen',
     },
+    more: 'Mehr zu {name}',
+    move_up: 'Nach oben',
+    move_down: 'Nach unten',
+    move_failed: '{name} konnte nicht verschoben werden: {error}',
   },
   ha_value: {
     level: 'Wert (%)',
