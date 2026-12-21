@@ -271,7 +271,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3B` | `RF_MSG_HA_TEXT` | Hub -> Remote | A Home Assistant device's group or area, a command's label or a `select` option (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3, not implemented yet) |
-| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's power and level (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
+| `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -599,8 +599,9 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - Hub transmits list of Hub devices during config push (ACK'd), in this remote's order: first
   the devices the slot map's `deviceOrder` names, then the others in `devices.json` order
   (docs/API.md 7.6). Every index into the device list in the same push (`RF_MSG_ACT_DEVICES_CHUNK`,
-  `RF_MSG_DEVICE_CMD_CHUNK`, a `Warmup` step) refers to this order; frames from the remote name
-  devices by id, so the order needs nothing of the remote.
+  `RF_MSG_DEVICE_CMD_CHUNK`, a `Warmup` step, and `RF_MSG_HA_DEVICE` and `RF_MSG_HA_TEXT` of 5.3)
+  refers to this order; frames from the remote name devices by id, so the order needs nothing of
+  the remote.
   - `payload[0]`: Device 0-based index.
   - `payload[1]`: Total device count.
   - `payload[2]`: Legacy icon type, `1`..`27` (`< 0x20`), matching activity icon types or `0` for fallback (`payload[2] >= 0x20` starts legacy 4-byte ID).
@@ -755,8 +756,10 @@ the Hub sends the command.
   order, up to 32 in all (`RF_MAX_DEVICES`). Those past the limit are left out, with a log line,
   so a Hub with many exported entities never pushes a real device out of the remote's Devices
   view. The slot map's `deviceOrder` (docs/API.md 7.6) then arranges the devices chosen, as for
-  any device (`RF_MSG_DEVICE_LIST_CHUNK`): it may put a `HomeAssistant` device ahead of real ones,
-  and every index below (`RF_MSG_HA_DEVICE`, `RF_MSG_HA_TEXT`) follows that order.
+  any device (`RF_MSG_DEVICE_LIST_CHUNK`), and every index below (`RF_MSG_HA_DEVICE`,
+  `RF_MSG_HA_TEXT`) follows that order. A remote that shows the `HomeAssistant` devices under one
+  row (`remote_ui`, below) keeps that row after the other devices, wherever `deviceOrder` puts
+  them: there it orders them inside their groups.
 - The device list frame, its name tail and `RF_MSG_DEVICE_CMD_CHUNK` stay as they are: an older
   part of the remote reads a `HomeAssistant` device like any other. `RF_MSG_DEVICE_CMD_CHUNK`
   carries the command's `label` (docs/API.md 12.2), not its `name`, cut to 22 bytes.
@@ -781,11 +784,17 @@ frame with `payload[2]` `0` in the same place, so its texts (`RF_MSG_HA_TEXT`) s
   command that is not exported, or a `select` whose options were left out, below): the remote
   shows it greyed and sends nothing. A remote that gets another value does the same.
 - `payload[15]`: First command index `first` of this frame (`0`, `24`, `48`, ...).
+- `payload[16..24]`: The state field each command shows (docs/API.md 12.2, `stateField`), 3 bits
+  per command: the command `first + i` in the bits `3 * i` to `3 * i + 2` of the 9 bytes read as
+  one little-endian number. `0` none, `1` `power`, `2` `muted`, `3` `level`, `4` `volume`, `5`
+  `input`; a remote takes another value as `0`. The Hub fills in 12.2's defaults (`power` for a
+  `switch`, `level` for a `slider`). The values come in `RF_MSG_HA_STATE`.
 
 When the slot's map has `devices.<id>.screen_buttons` for the device, its entries are the
 commands. An entry that names a command which is not a `HomeAssistant` command of this device is
 `0`, and so is an entry with a fixed `value` (docs/API.md 12.4, "Fixed values in bindings"): a
-press sends that value, so the remote draws a button, whatever the command's kind.
+press sends that value, so the remote draws a button, whatever the command's kind. The state
+field of both is `0`.
 
 A remote draws the device's page by these kinds (roadmap 4.10): a press for `button` and
 `switch` (the integration toggles a switch, docs/API.md 12.4), a slider for `slider` and a list
@@ -812,9 +821,9 @@ What is sent:
   `media_player` a speaker, `scene` the power icon (the theme's where it has one, else the stock
   image); another group keeps the icon guessed from the name. The groups by domain show the
   same icon; the "Home Assistant" row shows the remote's stock home control image
-  (`notification/home.png`). An icon chosen on the Hub replaces the row's or a kind's
-  (`RF_MSG_HA_BRIDGE`). A device's icon guessed from its name (the Hub sent it none) does not
-  count as its own: the icon of its kind comes first.
+  (`notification/home.png`). An icon chosen on the Hub replaces the row's or a
+  group's (`RF_MSG_HA_BRIDGE`). A device's icon guessed from its name (the Hub sent it none) does
+  not count as its own: the icon of its group comes first.
 - A command's label (1 to 63 bytes) only when `RF_MSG_DEVICE_CMD_CHUNK` could not carry it: it
   is longer than 22 bytes. The label of an entry of `screen_buttons` is that entry's `label`.
 - The `options` of a `select` command (1 to 16, 1 to 31 bytes each), in their order. The
@@ -826,8 +835,8 @@ that, it leaves out the command labels first (the remote keeps the 22 bytes of
 `RF_MSG_DEVICE_CMD_CHUNK`), then the areas. The groups always fit (32 devices, at most 2 frames
 each). When the options still do not fit, the Hub leaves out the options of whole `select`
 commands, from the last device's last one back, and sends those commands with the kind `0xF`
-(`RF_MSG_HA_DEVICE`), so the remote never shows part of a list. The Hub counts this before it
-sends the device's `RF_MSG_HA_DEVICE`.
+(`RF_MSG_HA_DEVICE`), so the remote never shows part of a list. The count covers
+the whole push, so the Hub makes it before the push's first frame, which carries the total.
 
 #### `RF_MSG_HA_BRIDGE` (`0x3C`)
 Hub -> remote, outside the config push (ACK'd):
@@ -841,22 +850,33 @@ Hub -> remote, outside the config push (ACK'd):
   A frame of one byte (none chosen) reads the same.
 
 The Hub sends it after every config push that carried `HomeAssistant` devices, and whenever
-`connected` or the icons change to every remote whose last push carried them. A remote that
+`connected` or the icons change. This frame and `RF_MSG_HA_STATE` go to the same remotes: those
+whose last `RF_MSG_VERSION_REPORT` has `RF_CAP_HA_DEVICES` (kept over a `hub_rf` restart in
+`remote_slot<N>_version.json`), and whose last push since `hub_rf` started carried
+`HomeAssistant` devices, or that had no push since then. A remote that
 missed it (asleep, out of range, three ACKs lost, or a `remote_ui` that restarted) gets it again
 when it is next heard: in the answer to the quick `RF_MSG_SYNC_REQUEST` it sends on every wake
 (as the time is), and after `RF_MSG_VERSION_REPORT`. The Hub keeps, per slot, the frame the remote
-last ACKed, and sends it again only when it differs (always after a `RF_MSG_VERSION_REPORT`).
-While the bridge is away, the remote
+last ACKed, and sends it again only when it differs (always after a `RF_MSG_VERSION_REPORT`). After
+a `RF_MSG_VERSION_REPORT` whose config version differs from the Hub's it sends neither this frame
+nor the states: a push follows, and both come at its end. While the bridge is away, the remote
 greys the `HomeAssistant` devices and their commands (docs/API.md 12.6). Until the first frame it
 draws them as available.
 
-`hub_rf` reads no bus events, so the status `0x03` of `RF_MSG_HA_VALUE` and this frame need a
-route: `hub_daemon` tells `hub_rf` the state on its loopback route `POST /api/rf/ha-bridge`
-(`{"connected": true}`) on every change of `connected`, and `hub_daemon`'s `/api/rf/*` proxy
-answers `404` for it. A `hub_rf` that starts reads `GET /api/ha-bridge` itself. When the chosen
-icons change, `hub_daemon` calls `POST /api/rf/ha-icons` (also `404` through the proxy): `hub_rf`
-sends the custom images to every remote with the devices, then this frame. A config push that
-carries the devices sends the custom images too.
+`hub_rf` reads no bus events, so `hub_daemon` tells it what changed on three loopback routes
+(`hub_daemon`'s `/api/rf/*` proxy answers `404` for them):
+- `POST /api/rf/ha-bridge` (`{"connected": true}`): on every change of `connected`;
+- `POST /api/rf/ha-state`: the devices' states (`RF_MSG_HA_STATE`);
+- `POST /api/rf/ha-icons` (body `{}`): the chosen icons changed. `hub_rf` reads them from their
+  file, `/data/harmony/config/ha_icons.json`, sends the custom images to the remotes above, then
+  this frame. A config push that carries the devices sends the custom images too.
+
+Either process can restart alone:
+- a `hub_rf` that starts reads `GET /api/ha-bridge`, `GET /api/device-state` and the icons' file
+  before it sends any of these frames, so it never sends "none chosen" for icons it has not read;
+- a `hub_daemon` that starts posts `connected` and the state of every `HomeAssistant` device once,
+  also when nothing changed for it: it starts with the bridge away and the states `unknown`
+  (docs/API.md 13.4), and `hub_rf` may still hold older ones.
 
 #### `RF_MSG_HA_VALUE` (`0x3D`)
 Remote -> Hub, when a `slider` or `select` command is used on a device page (ACK'd):
@@ -868,25 +888,24 @@ Remote -> Hub, when a `slider` or `select` command is used on a device page (ACK
   (the Hub sends `value / 1000`, docs/API.md 12.4); for a select the option index.
 - `payload[8..24]`: First 17 bytes of the command's label, as sent in `RF_MSG_DEVICE_CMD_CHUNK`.
 
-The Hub finds the command as for `RF_MSG_DEVICE_CMD_INDEX` (the index, checked against the
-label, else the first command whose label matches), but compares only the first 17 bytes of the
-label (the whole label when it is shorter), not 20. It checks that it is a `HomeAssistant` `slider` or `select` of the kind in `payload[5]`, and
-sends it with the value, origin `remote` and the remote's slot (docs/API.md 12.4). `button`
+The Hub takes the command at the index and compares the first 17 bytes of its label (the whole
+label when it is shorter) with `payload[8..24]`. When they differ (the page changed since the
+push) it answers `0x01`: unlike `RF_MSG_DEVICE_CMD_INDEX` it does not look for another command
+with that label, since two sliders may share these bytes and the value would change the wrong one.
+It checks that the command is a `HomeAssistant` `slider` or `select` of the kind in `payload[5]`,
+and sends it with the value, origin `remote` and the remote's slot (docs/API.md 12.4). `button`
 and `switch` commands go on with `RF_MSG_DEVICE_CMD_INDEX` as today. ACK status
 (`payload[1]` of the ACK):
 - `0x00`: sent on (the Hub does not wait for Home Assistant's answer);
-- `0x01`: no such command, or not of that kind;
+- `0x01`: no such command, another label at that index, or not of that kind;
 - `0x02`: value out of range (above `1000`, or no such option);
 - `0x03`: the bridge is not connected (or `hub_rf` does not know its state yet: it reads it for
   the next frame).
 
-The remote sends a slider's value once, when the finger lifts: `remote_ui` sends the point of
-the track where a drag along the track ended, in thousandths (while the finger moves the track
-follows it and nothing is sent; a tap sends nothing, so a touch meant for the row above or below
-changes no value; the sliders come first, below a margin under the heading, and the last one
-is a card two rows tall with the track in its middle, apart from the next command);
-from a key, a quarter more than the value shown (after
-`1000`, `0`). A `select` sends the option after the last one it sent.
+The remote sends a slider's value once, when the finger lifts, in thousandths; while the finger
+moves nothing is sent. From a key, a slider sends a quarter more than the value shown (after
+`1000`, `0`), and a `select` the option after the one shown (`input` of `RF_MSG_HA_STATE`), or
+after the last one it sent when none is known.
 
 The remote has at most one `RF_MSG_HA_VALUE` in flight per command. A newer value replaces one
 still waiting for its ACK: the remote never sends again a value older than the last one it sent,
@@ -896,30 +915,35 @@ sent and goes back to the last value it knows (`RF_MSG_HA_STATE`).
 
 #### `RF_MSG_HA_STATE` (`0x3E`)
 Hub -> remote, outside the config push (ACK'd): the state of one `HomeAssistant` device as
-Home Assistant reports it (docs/API.md 13.4, `GET /api/device-state`):
+Home Assistant reports it (docs/API.md 13.4; read with `GET /api/device-state`, 13.5):
 - `payload[0..3]`: Shortened device ID (4 bytes, NUL-padded), as in `RF_MSG_HA_VALUE`.
 - `payload[4]`: `0x01` the device is available (`available`), `0x00` not.
-- `payload[5]`: Power: `0x00` off, `0x01` on, `0x02` not known.
+- `payload[5]`: `power`: `0x00` off, `0x01` on, `0x02` not known.
 - `payload[6..7]`: `level` in thousandths, 16-bit little-endian, `0` to `1000`; `0xFFFF` none.
+- `payload[8..9]`: `volume` in thousandths, as `level`; `0xFFFF` none.
+- `payload[10]`: `muted`: `0x00` no, `0x01` yes, `0x02` not known.
+- `payload[11]`: `input`: the index of its name in the `options` of the device's input `select`
+  (docs/API.md 13.4, `input`), as `RF_MSG_HA_VALUE` sends it; `0xFF` none.
 
-The remote shows the level on the device's `slider` commands (`0` while the device is off) and
-keeps it until the next frame or the value it sends itself; a device that is not available, or
-whose power is not known, shows no value. `remote_ui` draws the icon of a device that is off
-greyed and faded in its device lists: the same icon, the one set on the device or else the
-one of its kind (below), with no separate image for off. A frame for a device the remote does
-not have is ACK'd and dropped.
+On each command the remote shows the field its `stateField` names (`RF_MSG_HA_DEVICE`,
+`payload[16..24]`): `level` or `volume` on a slider, `power` or `muted` on a switch, `input` on a
+`select`. A command with field `0` shows no state. A field shows whenever the device is available and
+the field is known, whatever `power` is: a cover reports `power` `unknown` and its position in
+`level`. `power` `off` makes a `level` slider show `0`. A device that is not available shows no
+value. The remote keeps a value until the next frame or the value it sends itself. `remote_ui`
+draws the icon of a device whose power is off greyed and faded in its device lists: the same icon,
+the one set on the device or else the one of its group (above), with no separate image for off. A
+frame for a device the remote does not have is ACK'd and dropped.
 
-The Hub sends a device's frame when its power, level or availability changes, to every remote
-with `HomeAssistant` devices (as `RF_MSG_HA_BRIDGE`), after `RF_MSG_HA_BRIDGE` at the end of a
-push (all of them), and all of them again when the remote reports `RF_MSG_VERSION_REPORT`
-(`remote_ui` started and has none). Only the devices the remote's last push carried get one:
-a device exported since waits for the next push. Before its first push since `hub_rf` started a
-remote gets every device's. A remote that does not ACK one (asleep) gets the rest the
-next time it is heard. `hub_daemon` gives `hub_rf` the changes of its `device_state` event on
-the loopback route `POST /api/rf/ha-state` (`{"devices": [{"device": "11", "available": true,
-"power": "on", "level": 0.07}]}`, at most once a second per device, docs/API.md 13); a `hub_rf`
-that started after them reads `GET /api/device-state` itself. `hub_daemon`'s `/api/rf/*` proxy
-answers `404` for the route.
+The Hub sends a device's frame when any of these fields changes, to the remotes named at
+`RF_MSG_HA_BRIDGE`; after `RF_MSG_HA_BRIDGE` at the end of a push (all devices); and all of them
+again after a `RF_MSG_VERSION_REPORT` with the Hub's config version (`remote_ui` started and has
+none). Only the devices the remote's last push carried get one: a device exported since waits for
+the next push. Before its first push since `hub_rf` started a remote gets every device's. A remote
+that does not ACK one (asleep) gets the rest the next time it is heard. `hub_daemon` gives
+`hub_rf` the changes of its `device_state` event on `POST /api/rf/ha-state` (`{"devices":
+[{"device": "11", "available": true, "power": "on", "level": 0.07, "volume": null, "muted": null,
+"input": null}]}`, at most once a second per device, docs/API.md 13).
 
 #### Cost
 Per `HomeAssistant` device the push grows by one `RF_MSG_HA_DEVICE`, one or two frames for the

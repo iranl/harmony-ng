@@ -3920,7 +3920,9 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
     named by the list, so it joins at the end, after every device the list names, not at its place
     in `devices.json`. A remote that keeps 16 devices (`RF_CAP_ACT_UI_OPTS` not reported, HARMONY_RF_PROTOCOL.md)
     gets the first 16 of this order. The remote still gets at most the first 32 devices of
-    `devices.json` (`RF_MAX_DEVICES`): the order arranges those.
+    `devices.json` (`RF_MAX_DEVICES`): the order arranges those. A remote that reports
+    `RF_CAP_HA_DEVICES` gets the other devices first, then the `HomeAssistant` ones
+    (HARMONY_RF_PROTOCOL.md 5.3).
   - An activity's `"deviceOrder"` (`activities.<id>.deviceOrder`) is the order of the devices its
     card shows on the remote: the ones it names first, then the rest of the activity's `deviceIds`
     in their order. It changes only what the remote shows: `deviceIds` stays the order the devices
