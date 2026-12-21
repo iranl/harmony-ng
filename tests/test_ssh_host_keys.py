@@ -990,6 +990,14 @@ class RunWithInputAndStageBusybox(unittest.TestCase):
             f"{len(payload)} {hashlib.md5(payload).hexdigest()}",
         )
 
+    def test_sent_is_told_every_piece_written(self):
+        payload = b"x" * 200_000
+        pieces: list[int] = []
+        script = "import sys; print(len(sys.stdin.buffer.read()))"
+        res = ssh_hostkeys.run_with_input([sys.executable, "-c", script], payload, timeout=10, sent=pieces.append)
+        self.assertEqual(res.stdout.decode().strip(), str(len(payload)))
+        self.assertEqual((sum(pieces), max(pieces)), (len(payload), 65536))
+
     def test_timeout_applies_while_reader_never_drains_stdin(self):
         payload = b"x" * 1_600_000  # > pipe buffer so write blocks if done synchronously
         t0 = time.monotonic()

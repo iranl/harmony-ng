@@ -47,6 +47,7 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR.parent / "tools"):
         if str(_hk_dir) not in sys.path:
             sys.path.append(str(_hk_dir))
         break
+import progress  # noqa: E402
 import ssh_hostkeys  # noqa: E402
 from tools import backup_location  # noqa: E402
 
@@ -428,8 +429,8 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
             f"{bb} tar -cf - $p 2>/dev/null"
         )
         t0 = time.time()
-        with open(out, "wb") as f:
-            res = subprocess.run(ssh + [tar_cmd], stdout=f, stderr=subprocess.PIPE, timeout=900, check=False)
+        with open(out, "wb") as f:   # a tar of files: its size is known once it ends
+            res = progress.stream(ssh + [tar_cmd], f, progress.Meter(None), timeout=900)
         try:
             with tarfile.open(out, "r:") as t:
                 entries = len(t.getnames())
@@ -584,15 +585,14 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
         print(f"[+] Self-extracting ARM Dropbear payload built: {len(payload):,} bytes")
         print(f"[*] Staging Dropbear payload to /sys/dropbear ({len(payload):,} bytes)...")
         t0 = time.time()
-
-        def progress(sent: int, total: int) -> None:
-            pct = int(sent / total * 100)
-            print(f"\r    Uploaded {sent:,} / {total:,} bytes ({pct}%)", end="", flush=True)
-
-        if not hid.write_full_file("/sys/dropbear", payload, packets_per_chunk=5, progress_callback=progress):
-            print("\n[-] Staging /sys/dropbear failed: the payload on the device is incomplete; not arming the boot trigger or rebooting. Reconnect USB and run the tool again.")
+        meter = progress.Meter(len(payload))
+        staged = hid.write_full_file("/sys/dropbear", payload, packets_per_chunk=5,
+                                     progress_callback=lambda sent, _total: meter.update(sent))
+        meter.end()
+        if not staged:
+            print("[-] Staging /sys/dropbear failed: the payload on the device is incomplete; not arming the boot trigger or rebooting. Reconnect USB and run the tool again.")
             return False
-        print(f"\n[+] Dropbear staging complete in {time.time() - t0:.1f}s.")
+        print(f"[+] Dropbear staging complete in {time.time() - t0:.1f}s.")
 
         print("[*] Arming boot trigger (/tde/enable -> /etc/tdeenable)...")
         if hid.set_tde_enable(True):
@@ -886,12 +886,12 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
     print(f"[*] Uploading musl Dropbear binary ({expected_sz:,} bytes in {total_chunks} chunks)...")
     rce("rm -f /tmp/dropbear.b64 /data/dropbearmulti")
     t0 = time.time()
+    meter = progress.Meter(len(db_b64))   # the base64 text sent, which the remote decodes
     for i in range(total_chunks):
         chunk = db_b64[i * chunk_sz : (i + 1) * chunk_sz]
         rce(f"echo -n '{chunk}' >> /tmp/dropbear.b64")
-        if (i + 1) % 15 == 0 or (i + 1) == total_chunks:
-            pct = int((i + 1) / total_chunks * 100)
-            print(f"    Uploaded {i + 1}/{total_chunks} chunks ({pct}%)")
+        meter.add(len(chunk))
+    meter.end()
 
     # 4. Decode binary on device in milliseconds
     print("[*] Decoding binary with native ARM decoder...")

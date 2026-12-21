@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import io
+import itertools
 import pathlib
+import subprocess
 import sys
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 import progress  # noqa: E402
@@ -61,44 +65,80 @@ class Meter(unittest.TestCase):
     def written(self, meter: progress.Meter) -> list[str]:
         return meter.out.getvalue().splitlines()
 
-    def test_at_most_one_line_a_second_and_the_end(self):
-        meter = progress.Meter(100, out=io.StringIO(), clock=Clock(0.0, 0.4, 0.9, 1.0, 1.5))
+    def test_one_line_a_second_from_the_first_and_the_end(self):
+        meter = progress.Meter(100, out=io.StringIO(), clock=Clock(0.0, 0.5, 1.0, 1.4, 2.1, 2.2))
         for done in (10, 20, 30, 40, 100):
             meter.update(done)
         meter.end()
-        self.assertEqual(self.written(meter), ["[progress] 10 / 100 bytes", "[progress] 40 / 100 bytes",
-                                               "[progress] 100 / 100 bytes"])
+        self.assertEqual(self.written(meter), [progress.line(20, 100), progress.line(40, 100),
+                                               progress.line(100, 100)])
+
+    def test_a_transfer_that_ends_within_a_second_writes_nothing(self):
+        meter = progress.Meter(100, out=io.StringIO(), clock=Clock(0.0, 0.2, 0.9))
+        meter.add(50)
+        meter.add(50)
+        meter.end()
+        self.assertEqual(self.written(meter), [])
 
     def test_end_writes_the_last_count_once(self):
-        meter = progress.Meter(None, out=io.StringIO(), clock=Clock(0.0, 0.5, 0.6))
+        meter = progress.Meter(None, out=io.StringIO(), clock=Clock(0.0, 1.0, 1.5, 1.6))
         meter.add(10)
         meter.add(15)
         meter.end()
         self.assertEqual(self.written(meter), ["[progress] 10 / ? bytes", "[progress] 25 / ? bytes"])
 
     def test_a_transfer_never_passes_its_total_a_wait_passes_its_limit(self):
-        meter = progress.Meter(100, out=io.StringIO(), clock=Clock(0.0))
+        meter = progress.Meter(100, out=io.StringIO(), clock=Clock(0.0, 1.0))
         meter.update(120)
-        wait = progress.Meter(600, progress.SECONDS, out=io.StringIO(), clock=Clock(0.0))
+        wait = progress.Meter(600, progress.SECONDS, out=io.StringIO(), clock=Clock(0.0, 1.0))
         wait.update(610)
         self.assertEqual((meter.done, wait.done), (100, 610))
+        self.assertEqual(self.written(wait), [progress.line(610, 600, progress.SECONDS)])
 
     def test_a_terminal_sees_one_line_that_moves(self):
         out = Tty()
-        meter = progress.Meter(10, out=out, clock=Clock(0.0, 2.0))
+        meter = progress.Meter(10, out=out, clock=Clock(0.0, 1.0, 2.0))
         meter.update(5)
         meter.update(10)
         meter.end()
-        self.assertEqual(out.getvalue(), "\r[progress] 5 / 10 bytes\r[progress] 10 / 10 bytes\n")
+        self.assertEqual(out.getvalue(), f"\r{progress.line(5, 10)}\r{progress.line(10, 10)}\n")
 
     def test_copy_counts_every_byte(self):
         data = bytes(range(256)) * 1000
         dst = io.BytesIO()
-        meter = progress.Meter(len(data), out=io.StringIO(), clock=lambda: 0.0)
+        ticks = itertools.count()   # a second between two reads
+        meter = progress.Meter(len(data), out=io.StringIO(), clock=lambda: float(next(ticks)))
         self.assertEqual(progress.copy(io.BytesIO(data), dst, meter), len(data))
         self.assertEqual(dst.getvalue(), data)
-        self.assertEqual(self.written(meter)[-1], f"[progress] {len(data)} / {len(data)} bytes")
+        self.assertEqual(self.written(meter)[-1], progress.line(len(data), len(data)))
 
+
+class Stream(unittest.TestCase):
+    def test_a_commands_output_is_copied_and_counted_its_stderr_kept(self):
+        # the second half after the first second, which writes no count
+        code = ("import sys, time; out = sys.stdout.buffer; out.write(b'x' * 1_500_000); out.flush(); "
+                "time.sleep(1.2); out.write(b'x' * 1_500_000); sys.stderr.write('note')")
+        dst, out = io.BytesIO(), io.StringIO()
+        res = progress.stream([sys.executable, "-c", code], dst, progress.Meter(3_000_000, out=out), 30)
+        self.assertEqual((res.returncode, res.stderr, len(dst.getvalue())), (0, b"note", 3_000_000))
+        self.assertEqual(out.getvalue().splitlines()[-1], progress.line(3_000_000, 3_000_000))
+
+    def test_a_command_past_its_time_is_killed(self):
+        code = "import sys, time; sys.stdout.write('partial'); sys.stdout.flush(); time.sleep(30)"
+        dst = io.BytesIO()
+        started = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            progress.stream([sys.executable, "-c", code], dst, progress.Meter(None, out=io.StringIO()), 1)
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(dst.getvalue(), b"partial")
+
+
+class Waiting(unittest.TestCase):
+    def test_the_seconds_since_its_start_against_its_limit(self):
+        out = io.StringIO()
+        with progress.waiting(600, out=out):
+            time.sleep(2.3)
+        self.assertEqual(out.getvalue().splitlines(), [progress.line(1, 600, "s"), progress.line(2, 600, "s")])
 
 if __name__ == "__main__":
     unittest.main()

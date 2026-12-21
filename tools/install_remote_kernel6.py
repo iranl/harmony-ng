@@ -64,6 +64,7 @@ if str(HERE) not in sys.path:
 import ssh_hostkeys  # noqa: E402
 from install_kernel6 import Hub, find_key, md5_file  # noqa: E402
 import backup_location  # noqa: E402
+import progress  # noqa: E402
 import uncut  # noqa: E402
 
 # Decided by where this file is: backups/ of the checkout or release bundle as before
@@ -435,14 +436,14 @@ class Installer:
         partial = bk.with_name(bk.name + ".partial")
         partial.mkdir(parents=True, exist_ok=True)   # a stop in this very second left it
         mounted = self.r.run("cat /proc/mounts")
-        for name, (dev, _) in sorted(self.vols.items(), key=lambda v: v[1][0]):
+        for name, (dev, size) in sorted(self.vols.items(), key=lambda v: v[1][0]):
             local = partial / f"{dev.rsplit('/', 1)[1]}-{name}.img"
             if kept and name == "kernel":
                 self.r.pull(f"{self.k6}/stock.uImage", local)
                 print(f"  {name}: {local.stat().st_size} bytes (the kept stock kernel, not read from the volume)")
                 continue
             try:
-                self.r.pull(dev, local)
+                self.r.pull(dev, local, size)
             except SystemExit:
                 if f"ubi0:{name} " not in mounted:
                     raise
@@ -587,6 +588,10 @@ class Installer:
 
     def wait_back(self) -> None:
         print("=== Waiting for the remote ===")
+        with progress.waiting(20 + 300):   # the pause, then the tries: the first boot's limit
+            self._wait_back()
+
+    def _wait_back(self) -> None:
         time.sleep(20)
         end = time.time() + 300
         while time.time() < end:

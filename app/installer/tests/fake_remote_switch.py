@@ -66,7 +66,7 @@ class FolderRemote(FakeRemote):
             (self.dir / "kernel-written").touch()
         return super().run(cmd, check, timeout)
 
-    def pull(self, remote: str, local: pathlib.Path) -> None:
+    def pull(self, remote: str, local: pathlib.Path, size: int | None = None) -> None:
         source = self.dir / "volume"
         source.write_bytes(self.files[remote])
         with open(local, "wb") as f:   # as Hub.pull runs ssh
