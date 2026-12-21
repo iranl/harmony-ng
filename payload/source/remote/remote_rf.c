@@ -389,15 +389,20 @@ void rf_send_button_event(uint16_t key_code, int value) {
             if (pthread_cond_timedwait(&s_key_ack_cv, &s_key_ack_lock, &dl) == ETIMEDOUT) break;
         }
         bool got = s_key_ack_got;
-        /* Still waiting for the retry's acknowledgement, without blocking: remote_rf_note_key_ack() */
+        /* Still waiting for the retry's acknowledgement, without blocking: remote_rf_note_key_ack().
+           A retry that is never acknowledged leaves s_key_ack_waiting set until the next key frame
+           resets it; harmless, as only an ACK with this frame's seq matches. */
         s_key_ack_waiting = !got;
         s_key_ack_retry = !got;
         pthread_mutex_unlock(&s_key_ack_lock);
         if (got) {
             link_tx_acked(get_monotonic_ms());
         } else {
-            link_tx_ack_retry(get_monotonic_ms());
             rf_send_frame(&f); /* 1 retry with same seq and RF_KEY_COUNTER_OFF */
+            /* the retry's wait starts once it is out: rf_send_frame() can wait for the write lock
+               (a sync or OTA chunk). An ACK that came during the send already ended the wait, and
+               this does nothing then. */
+            link_tx_ack_retry(get_monotonic_ms());
         }
     }
     pthread_mutex_unlock(&s_key_lock);

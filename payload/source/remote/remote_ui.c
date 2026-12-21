@@ -492,16 +492,16 @@ static void draw_send_dot(int x, link_tx_t tx) {
     fb_round(x, SEND_DOT_Y, SEND_DOT_SIZE, SEND_DOT_SIZE, SEND_DOT_SIZE / 2, ink, ink);
 }
 
-static void draw_signal_bars(const header_layout_t *l, bool shown) {
+static void draw_signal_bars(const header_layout_t *l, bool live) {
     uint16_t on = l->link.bars == 1 ? RGB_YELLOW : RGB_TEAL;
     for (int i = 0; i < 4; i++) {
         int h = 3 + 3*i;
         uint16_t ink = i < l->link.bars ? on : RGB_CARD_BORDER;
         fb_round(l->link_x + 4*i, 22 - h, 3, h, 1, ink, ink);
     }
-    /* shown: the frame about to be presented, not a page sliding in */
+    /* live: the frame about to be presented, not an adjacent page sliding in */
     int x = ui_send_dot_x(l);
-    if (!shown || x < 0 || x + SEND_DOT_SIZE > FB_WIDTH) return;
+    if (!live || x < 0 || x + SEND_DOT_SIZE > FB_WIDTH) return;
     link_tx_t tx = link_tx_state(get_monotonic_ms());
     for (int r = 0; r < SEND_DOT_SIZE; r++)
         memcpy(&s_dot.under[r * SEND_DOT_SIZE], &g_backbuffer[(SEND_DOT_Y + r) * FB_WIDTH + x],
@@ -542,7 +542,9 @@ void ui_send_indicator_tick(uint64_t now_ms) {
     pthread_mutex_unlock(&g_render_mutex);
 }
 
-static void draw_header(ui_view_t page, bool sample) {
+/* live: the header of the frame about to be presented (reads the battery, draws the send light);
+ * false for an adjacent page drawn for a slide */
+static void draw_header(ui_view_t page, bool live) {
     bool footer = ui_footer_visible();
     if (footer) {
         fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
@@ -558,7 +560,7 @@ static void draw_header(ui_view_t page, bool sample) {
             fb_draw_cog(17, 17, gear_col);
     }
 
-    if (sample) read_remote_battery();
+    if (live) read_remote_battery();
     header_layout_t l;
     header_layout(&l);
 
@@ -579,7 +581,7 @@ static void draw_header(ui_view_t page, bool sample) {
         status_symbol(l.link_x, 3, lost ? status_lost : status_silent, ink);
         fb_draw_text_aa(l.badge_x, HDR_BADGE_Y, badge, ink, hdr_font);
     } else {
-        draw_signal_bars(&l, sample);
+        draw_signal_bars(&l, live);
     }
 
     int bx = l.battery_x, by = l.clock_y + 2;
