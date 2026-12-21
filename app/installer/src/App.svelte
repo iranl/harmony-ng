@@ -130,9 +130,11 @@
   }
 
   @media (min-width: 60rem) {
+    /* The steps keep a reading width; the log takes the rest of the window, however large, so the
+    tools' long lines do not wrap. */
     main.with-log {
-      grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
-      max-width: 90rem;
+      grid-template-columns: minmax(0, 30rem) minmax(0, 1fr);
+      max-width: none;
     }
 
     /* The log stays in view while the steps scroll. */
