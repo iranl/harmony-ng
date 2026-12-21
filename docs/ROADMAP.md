@@ -155,7 +155,7 @@ toggle fires once from every input.
 | 2.4 | Multi-command and repeated requests over MQTT and WebSocket | P1 | S | done (#110) |
 | 2.5 | Long press: a second action per hard key, gesture, and on-screen/favorite button (`longPress`, RF screen-button `PRESS`/`HOLD`/`RELEASE`, `key_disambig.h`, editors) | P1 | L | done (#497: Hub, RF, Bluetooth remotes, legacy and new app editors); not yet tested on hardware |
 | 2.6 | Gestures on the touch remotes: swipe up, down, left, right and tap on a gesture screen, each mapped like a key | P1 | L | done (#355); not yet tested on hardware |
-| 2.7 | Number pad screen on the touch remotes, per activity | P1 | M | done (#318); an activity opened on its number pad, set per activity, #905 open |
+| 2.7 | Number pad screen on the touch remotes, per activity | P1 | M | done (#318); an activity opened on its number pad or its favourites (#832), set per activity, #905 open |
 | 2.8 | Device screens on the touch remotes: per-device page with chosen on-screen buttons and the hard keys mapped to that device, built automatically and editable | P1 | M | done (pages built from the device commands, on-screen buttons per device edited in the web UI and used by the Hub and the remote since #392); not yet tested on hardware |
 | 2.9 | Stock migration keeps long-press, double-press, gesture and number-pad entries of the stock maps | P1 | M | done (number pad #330; gestures #355; long and double presses on keys and gestures #497) |
 | 2.10 | Double press as a third action per key (`doublePress`, zero-latency fast path when unbound) | P2 | M | done (#497, no added delay on keys without a long or double press); not yet tested on hardware |
