@@ -414,11 +414,11 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 
 Building requires Linux (or WSL2) and the Bootlin toolchains below, extracted into `build/toolchains/`. The build scripts take only the folder of the version they are set to (`TOOLCHAIN_VER`, default `2026.08-1`; `2017.05` extracts to the unversioned `mips32--uclibc--stable`) and stop when it is missing: no other folder and no glibc compiler is used instead. CI and the release use exactly these files and check them:
 
-| Toolchain | URL | SHA-256 |
+| Toolchain | File ([toolchains.bootlin.com](https://toolchains.bootlin.com/): architecture, uclibc, stable) | SHA-256 |
 |---|---|---|
-| Hub, MIPS32 big-endian | `https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz` | `bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290` |
-| Remote, ARMv5 EABI | `https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz` | `2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce` |
-| Rescue `hub_util` (stock 2.6.31 Hubs), MIPS32 | `https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f` |
+| Hub, MIPS32 big-endian | `mips32--uclibc--stable-2026.08-1.tar.xz` | `bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290` |
+| Remote, ARMv5 EABI | `armv5-eabi--uclibc--stable-2026.08-1.tar.xz` | `2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce` |
+| Rescue `hub_util` (stock 2.6.31 Hubs), MIPS32 | `mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f` |
 
 Both are Bootlin 2026.08-1 with gcc 15.3.0, Linux 5.10.269 headers, and uClibc-ng 1.0.59 (with 64-bit `time_t`). Hub binaries link dynamically against the Linux 6.18 rootfs's shared `uClibc-ng 1.0.59`, and so do the remote's root file system (BusyBox, dropbear: `LINK=shared build/build_busybox.sh arm`, `build/build_minimal_dropbear.sh arm`, then `build/build_rootfs6_remote.sh`) and the shared-library `remote_ui` of the RF update; the static `remote_ui` stays for remotes without that library (with `hub_util` linked statically so pre-reboot OTA works on older `1.0.24` rootfs images). For static tools targeting stock Linux 2.6.31 Hubs (`TOOLCHAIN_VER=2017.05`), the legacy Bootlin 2017.05 MIPS toolchain of the table is used. `build/compile_all.sh` writes the platform of what it built (`build/output/platform`, `v4-time64` for uClibc-ng 1.0.59) from the toolchain's C library; the publish scripts put it in the signed manifest, where every Hub of the other platform refuses it. The binaries kept in the repository (SSH servers) are listed in `tools/bin/README.md`.
 
