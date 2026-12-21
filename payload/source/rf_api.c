@@ -533,6 +533,13 @@ void *api_server_worker(void *arg) {
                 if (is_ota_busy()) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"RF OTA in progress\",\"ok\":false}";
                     write(cli, res, strlen(res));
+                } else if (qslot > 0 && g_paired_remotes[qslot - 1].active && rf_slot_pipe_known_empty((uint8_t)qslot)) {
+                    /* active, but the CC2544's table shows its pipe empty: nothing to unpair first */
+                    printf("[*] Slot %d is active with an empty pipe: released for the pairing\n", qslot);
+                    rf_slot_release((uint8_t)qslot);
+                    start_pairing_mode(qslot);
+                    const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"pairing_started\"}";
+                    write(cli, res, strlen(res));
                 } else if (qslot > 0 && g_paired_remotes[qslot - 1].active) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
                                       "{\"error\":\"The slot holds a remote: unpair it first\",\"ok\":false}";

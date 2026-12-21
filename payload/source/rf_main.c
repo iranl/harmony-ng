@@ -137,6 +137,7 @@ void handle_rf_frame(const rf_frame_t *f) {
         return;
     }
     if (f->dev_slot >= 1 && f->dev_slot <= MAX_PAIRED_REMOTES) {
+        if (!rf_slot_takes_frames(f->dev_slot)) return; /* released: no remote on its pipe (#935) */
         mark_remote_slot_active(f->dev_slot);
         rf_slot_saw_protocol_frame(f->dev_slot);
     }
