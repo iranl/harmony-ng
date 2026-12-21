@@ -2876,6 +2876,10 @@ const nb: Catalog = {
     log_remote_disconnected: 'Bluetooth-fjernkontroll koblet fra',
   },
   b25: {
+    typing: 'Mål for BLE-tastatur',
+    typing_off: 'Av',
+    typing_hint:
+      'Koble til et BLE-tastatur her i stedet for en fjernkontroll. Velg et mål for å bytte fra tilordnede knapper til skriving. Bare aktiviteter med et mål mottar tastetrykk.',
     status: 'Fjernkontroll',
     not_paired: 'Ikke paret',
     link_connected: 'Tilkoblet',

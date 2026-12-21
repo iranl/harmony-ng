@@ -2910,6 +2910,10 @@ const nl: Catalog = {
     log_remote_disconnected: 'Bluetooth-afstandsbediening losgekoppeld',
   },
   b25: {
+    typing: 'Doel voor BLE-toetsenbord',
+    typing_off: 'Uit',
+    typing_hint:
+      'Koppel hier een BLE-toetsenbord in plaats van een afstandsbediening. Kies een doel om over te schakelen van toegewezen knoppen naar typen. Alleen activiteiten met een doel ontvangen toetsaanslagen.',
     status: 'Afstandsbediening',
     not_paired: 'Niet gekoppeld',
     link_connected: 'Verbonden',

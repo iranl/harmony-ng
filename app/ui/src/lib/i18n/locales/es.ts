@@ -2889,6 +2889,10 @@ const es: Catalog = {
     log_remote_disconnected: 'Mando Bluetooth desconectado',
   },
   b25: {
+    typing: 'Destino del teclado BLE',
+    typing_off: 'Desactivado',
+    typing_hint:
+      'Vincula aquí un teclado BLE en lugar de un mando. Al elegir un destino, el teclado pasa de los botones asignados a la escritura. Solo reciben pulsaciones las actividades con destino.',
     status: 'Mando',
     not_paired: 'No emparejado',
     link_connected: 'Conectado',

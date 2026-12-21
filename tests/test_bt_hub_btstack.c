@@ -478,6 +478,42 @@ static void test_link_ends(void) {
           strstr(hj, "\"link_ms\": 0") == NULL, "a connected host shows no end, and the time its link came up (%s)", hj);
 }
 
+static void test_live_keyboard(void) {
+    setup_hosts();
+    g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    const uint8_t chord[8] = {3, 0, 4, 5, 6, 7, 8, 9};
+    CHECK(bt_hid_keyboard_live(0x42, chord) && !s_reports[0] && s_reports[1] == 1 &&
+          !memcmp(s_last_report[1] + 2, chord, 8), "all six keys and modifiers on the explicit channel");
+    s_fake_refuse_reports = true;
+    bt_hid_keyboard_end();
+    CHECK(hidq_pending(0x42) == 1 && !bt_hid_keyboard_live(0x42, chord),
+          "only release waits when the controller is busy");
+    s_fake_refuse_reports = false;
+    bt_hid_can_send_now(0x42);
+    CHECK(!s_reports[0] && s_reports[1] == 2 && hidq_is_release(s_last_report[1], 10) &&
+          !hidq_pending(0x42) && !g_pending_wake_btn[0], "release delivered without replay or wake");
+
+    send_host_keyboard_report(0, 7);
+    CHECK(g_host_key_release_timer.armed && bt_hid_keyboard_live(0x41, chord) &&
+          !g_host_key_release_timer.armed && s_reports[0] == 3,
+          "live press retires the same channel's pending release");
+    send_host_keyboard_report(0, 8);
+    CHECK(!g_host_key_release_timer.armed && s_reports[0] == 3 &&
+          !memcmp(s_last_report[0] + 2, chord, 8), "command cannot interrupt a live chord");
+    g_active_host_idx = 1;
+    send_host_keyboard_report(0, 9);
+    fire(&g_host_key_release_timer);
+    CHECK(s_reports[1] == 4 && s_reports[0] == 3, "other channel can type and release");
+    bt_hid_keyboard_end();
+    send_host_keyboard_report(0, 9);
+    CHECK(bt_hid_keyboard_live(0x41, chord) && g_host_key_release_timer.armed,
+          "other channel keeps its pending release");
+    fire(&g_host_key_release_timer);
+    CHECK(s_reports[1] == 6 && !memcmp(s_last_report[0] + 2, chord, 8), "only other channel released");
+    bt_hid_keyboard_end();
+}
+
 int main(void) {
     if (system("rm -rf " TEST_DIR " && mkdir -p " TEST_DIR) != 0) return 1;
     if (mkfifo(BTHID_FIFO, 0600) != 0) {
@@ -492,6 +528,7 @@ int main(void) {
     test_files();
     test_hosts();
     test_link_ends();
+    test_live_keyboard();
     if (g_bthid_fifo_fd >= 0) close(g_bthid_fifo_fd);
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     if (s_fail) return 1;

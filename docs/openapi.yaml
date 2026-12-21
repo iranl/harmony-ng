@@ -3613,7 +3613,7 @@ paths:
     get:
       tags:
         - Bluetooth HID
-      summary: Get BLE remote button bindings
+      summary: Get BLE remote button bindings and optional keyboard targets
       responses:
         '200':
           description: 'The stored bt_remote_map.json, as it was saved (no ok field is added). While no map is stored: {"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "activities": {}}.'
@@ -3631,8 +3631,8 @@ paths:
     post:
       tags:
         - Bluetooth HID
-      summary: Save BLE remote button bindings
-      description: 'The body is stored as bt_remote_map.json. It may be up to 256 KB (other routes 64 KB). Beside "activities" it may hold "layers", the remote''s key layers, and "layerSlot" (1 to 6), the RF slot whose layer it shares instead of keeping its own (docs/API.md 6.7).'
+      summary: Save BLE remote button bindings and optional keyboard targets
+      description: 'The body is stored as bt_remote_map.json. Optional keyboard.source selects the paired BLE input by address and keyboard.targets maps activity IDs to Bluetooth device IDs in that activity. Omit keyboard for button mappings. It may be up to 256 KB (other routes 64 KB). Beside "activities" it may hold "layers", the remote''s key layers, and "layerSlot" (1 to 6), the RF slot whose layer it shares instead of keeping its own (docs/API.md 6.7).'
       requestBody:
         required: true
         content:

@@ -2889,6 +2889,10 @@ const it: Catalog = {
     log_remote_disconnected: 'Telecomando Bluetooth disconnesso',
   },
   b25: {
+    typing: 'Destinazione della tastiera BLE',
+    typing_off: 'Disattivato',
+    typing_hint:
+      'Associa qui una tastiera BLE al posto del telecomando. Scegliendo una destinazione si passa dai tasti assegnati alla digitazione. Solo le attività con una destinazione ricevono i tasti.',
     status: 'Telecomando',
     not_paired: 'Non associato',
     link_connected: 'Connesso',

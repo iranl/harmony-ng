@@ -4,6 +4,7 @@ import { inventoryFixture } from '../../../test/fixtures/inventory';
 import type { BtHost, BtStatus, Device } from '../../../lib/services/types';
 import {
   allowedPages,
+  canReceiveTyping,
   hasAddress,
   hostConnected,
   hostPages,
@@ -21,6 +22,15 @@ const [television, mediaPlayer] = btStatusFixture.hosts;
 const devices = inventoryFixture.devices as Device[];
 
 describe('Bluetooth hosts', () => {
+  it('offers only paired hosts with a usable keyboard page, even when disconnected', () => {
+    expect(canReceiveTyping(undefined)).toBe(false);
+    expect(canReceiveTyping({ ...mediaPlayer, paired: false })).toBe(false);
+    expect(canReceiveTyping({ ...mediaPlayer, profile: 'ps3' })).toBe(false);
+    expect(canReceiveTyping({ ...mediaPlayer, paired_pages: ['media'] })).toBe(false);
+    expect(canReceiveTyping({ ...mediaPlayer, pages: ['media'] })).toBe(false);
+    expect(canReceiveTyping({ ...mediaPlayer, connected: false })).toBe(true);
+  });
+
   it('treats the zero address as none', () => {
     expect(hasAddress('00:00:00:00:00:00')).toBe(false);
     expect(hasAddress('')).toBe(false);

@@ -2934,6 +2934,10 @@ const de: Catalog = {
     log_remote_disconnected: 'Bluetooth-Fernbedienung getrennt',
   },
   b25: {
+    typing: 'Ziel der BLE-Tastatur',
+    typing_off: 'Aus',
+    typing_hint:
+      'Kopple hier eine BLE-Tastatur statt einer Fernbedienung. Mit einem Ziel wechselt die Tastatur von Tastenbelegungen zur Texteingabe. Nur Aktivitäten mit Ziel erhalten Eingaben.',
     status: 'Fernbedienung',
     not_paired: 'Nicht gekoppelt',
     link_connected: 'Verbunden',

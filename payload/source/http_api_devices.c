@@ -900,6 +900,24 @@ int remote_maps_drop_section(const char *section, const char *id) {
                     }
                 }
             }
+            /* Activity ids and device ids can both be reused. */
+            int bluetooth = strcmp(files[i], "bt_remote_map.json") == 0;
+            cJSON *keyboard = bluetooth ? cJSON_GetObjectItemCaseSensitive(map, "keyboard") : NULL;
+            cJSON *targets = cJSON_GetObjectItemCaseSensitive(keyboard, "targets");
+            if (cJSON_IsObject(targets)) {
+                for (cJSON *c = targets->child, *next; c; c = next) {
+                    next = c->next;
+                    const char *ref = strcmp(section, "activities") == 0 ? c->string : c->valuestring;
+                    if (ref && strcmp(ref, id) == 0) {
+                        cJSON_Delete(cJSON_DetachItemViaPointer(targets, c));
+                        removed++;
+                    }
+                }
+                if (!targets->child) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(map, "keyboard");
+                    removed++;
+                }
+            }
             if (!removed) {
                 cJSON_Delete(map);
                 break;
@@ -938,7 +956,7 @@ int remote_maps_drop_section(const char *section, const char *id) {
                 printf("[-] Could not remove %s/%s from %s\n", section, id, files[i]);
             } else {
                 printf("[*] Removed %d %s section(s) from %s\n", removed, section, files[i]);
-                if (i == 2) hub_send_btstack_cmd("reload_map");
+                if (bluetooth) hub_send_btstack_cmd("reload_map");
             }
             break;
         }

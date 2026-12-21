@@ -2,6 +2,8 @@
 #include "bt_pairing.h"
 #include "bt_hid.h"
 #include "bt_listen.h"
+#include "bt_listen_report.h"
+#include "bt_ps3.h"
 #include "../net_device.h"
 #include "../cmd_class.h"
 #include "../key_disambig.h"
@@ -11,6 +13,9 @@
 
 #ifndef DEVICES_FILE
 #define DEVICES_FILE "/data/harmony/config/devices.json"
+#endif
+#ifndef ACTIVITIES_FILE
+#define ACTIVITIES_FILE "/data/harmony/config/activities.json"
 #endif
 #ifndef ACTIVITY_TARGET_FILE
 #define ACTIVITY_TARGET_FILE "/tmp/activity_target"
@@ -226,7 +231,17 @@ char *read_entire_file(const char *path) {
     return buf;
 }
 
+static void keyboard_end(void);
+static struct stat map_identity;
+
+static bool keyboard_file_current(const char *path, const struct stat *saved) {
+    struct stat current;
+    return !stat(path, &current) && current.st_ino == saved->st_ino &&
+           current.st_mtime == saved->st_mtime && current.st_size == saved->st_size;
+}
+
 void bt_remote_invalidate_map(void) {
+    keyboard_end();
     if (g_cached_map_json) {
         cJSON_Delete(g_cached_map_json);
         g_cached_map_json = NULL;
@@ -235,9 +250,14 @@ void bt_remote_invalidate_map(void) {
 
 cJSON *get_cached_map(void) {
     if (g_cached_map_json) return g_cached_map_json;
+    struct stat identity;
+    if (stat(MAP_FILE, &identity)) return NULL;
     char *buf = read_entire_file(MAP_FILE);
     if (buf) {
-        g_cached_map_json = cJSON_Parse(buf);
+        if (keyboard_file_current(MAP_FILE, &identity)) {
+            g_cached_map_json = cJSON_ParseWithOpts(buf, NULL, 1);
+            if (g_cached_map_json) map_identity = identity;
+        }
         free(buf);
     }
     return g_cached_map_json;
@@ -1251,6 +1271,160 @@ void dispatch_button(const char *btn) {
     dispatch_button_event(btn, 1);
 }
 
+/* The map opts a specific input into typing. Its keyboard reports never fall
+ * through to button mappings, even while off or with an unavailable host. */
+static btstack_timer_source_t keyboard_timer;
+static bool keyboard_wait_up;
+static uint16_t keyboard_cid;
+static unsigned long keyboard_switch;
+static char keyboard_activity[64];
+static bd_addr_t keyboard_host;
+static uint8_t keyboard_last[8];
+
+/* The two configs can be large. Resolve once per selection and notice atomic
+ * replacements even during a hold. Never cache a disconnected host channel. */
+static struct stat keyboard_devices, keyboard_activities;
+static char resolved_activity[64], resolved_device[64];
+
+static bool keyboard_config_current(void) {
+    return keyboard_file_current(MAP_FILE, &map_identity) &&
+           keyboard_file_current(DEVICES_FILE, &keyboard_devices) &&
+           keyboard_file_current(ACTIVITIES_FILE, &keyboard_activities);
+}
+
+static bool keyboard_resolve(const char *device) {
+    if (!device[0] || strlen(device) >= sizeof(resolved_device)) return false;
+    if (!strcmp(resolved_activity, keyboard_activity) && !strcmp(resolved_device, device) &&
+        keyboard_config_current()) return true;
+    resolved_activity[0] = 0;
+    if (stat(DEVICES_FILE, &keyboard_devices) || stat(ACTIVITIES_FILE, &keyboard_activities) ||
+        !activity_device_host(keyboard_activity, device, keyboard_host)) return false;
+    strcpy(resolved_activity, keyboard_activity);
+    strcpy(resolved_device, device);
+    return keyboard_config_current();
+}
+
+static void keyboard_end(void) {
+    if (!keyboard_cid) return;
+    btstack_run_loop_remove_timer(&keyboard_timer);
+    bt_hid_keyboard_end();
+    keyboard_cid = 0;
+    memset(keyboard_last, 0, sizeof(keyboard_last));
+    keyboard_wait_up = true;
+}
+
+static bool keyboard_running(char activity[64]) {
+    char state[16];
+    FILE *f = fopen(ACTIVITY_STATE_FILE, "r");
+    if (!f) return false;
+    bool running = fscanf(f, "%15s", state) == 1 && !strcmp(state, "running");
+    fclose(f);
+    if (!running) return false;
+    f = fopen(ACTIVITY_NOW_FILE, "r");
+    if (!f) return false;
+    running = fscanf(f, "%63s", activity) == 1 && strcmp(activity, "-1");
+    fclose(f);
+    return running;
+}
+
+static uint16_t keyboard_channel(void) {
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        const host_conn_t *h = &g_hosts[i];
+        if (h->connected && !memcmp(h->addr, keyboard_host, 6) &&
+            h->profile == BT_PROFILE_KEYBOARD && (host_pages_effective(h) & BT_PAGE_KBD))
+            return h->hid_cid;
+    }
+    return 0;
+}
+
+/* A held key may produce no further notifications. Watch the orchestrator,
+ * including a stop and restart of the same activity between timer ticks. */
+static bool keyboard_current(void) {
+    char activity[64];
+    return bt_hid_keyboard_active() && keyboard_config_current() && keyboard_channel() == keyboard_cid &&
+           keyboard_running(activity) && !strcmp(activity, keyboard_activity) &&
+           read_activity_switches() == keyboard_switch;
+}
+
+static void keyboard_watch(btstack_timer_source_t *ts) {
+    if (!keyboard_file_current(MAP_FILE, &map_identity)) {
+        bt_remote_invalidate_map();
+        return;
+    }
+    if (!keyboard_current()) {
+        keyboard_end();
+        return;
+    }
+    btstack_run_loop_set_timer(ts, 50);
+    btstack_run_loop_add_timer(ts);
+}
+
+static bool keyboard_input(const uint8_t *val, uint16_t len, bool hids) {
+    /* A reload command can be lost. Check before dispatch so a stale map
+     * cannot authorize a press or expose input to remote report logging. */
+    bool changed = map_identity.st_ino && !keyboard_file_current(MAP_FILE, &map_identity);
+    if (changed) bt_remote_invalidate_map();
+    cJSON *map = get_cached_map();
+    if (!map && (map_identity.st_ino || access(MAP_FILE, F_OK) == 0)) return true;
+    cJSON *keyboard = cJSON_GetObjectItemCaseSensitive(map, "keyboard");
+    cJSON *source = cJSON_GetObjectItemCaseSensitive(keyboard, "source");
+    bd_addr_t addr;
+    if (!cJSON_IsString(source) || !parse_bd_addr(source->valuestring, addr) ||
+        is_null_bd_addr(addr) || memcmp(remote_device.addr, addr, 6)) {
+        if (!keyboard_wait_up) return false;
+        const uint8_t *held = ble_keyboard_report(val, len, hids);
+        if (held && !memcmp(held, (uint8_t[8]){0}, 8)) keyboard_wait_up = false;
+        return held != NULL;
+    }
+
+    if (changed) keyboard_wait_up = true;
+    const uint8_t *keys = ble_keyboard_report(val, len, hids);
+    if (!keys) {
+        if (len == (hids ? 9 : 8) && (!hids || val[0] <= 1)) {
+            keyboard_end();
+            keyboard_wait_up = true;
+        }
+        return true;
+    }
+    static const uint8_t up[8] = {0};
+    if (!memcmp(keys, up, 8)) {
+        keyboard_end();
+        keyboard_wait_up = false;
+        return true;
+    }
+    if (keyboard_wait_up) return true;
+    if (keyboard_cid) {
+        if (!keyboard_current()) {
+            keyboard_end();
+            return true;
+        }
+        if (!memcmp(keys, keyboard_last, 8)) return true;
+    } else {
+        keyboard_switch = read_activity_switches();
+        keyboard_wait_up = true;
+        if (!keyboard_running(keyboard_activity)) return true;
+        cJSON *targets = cJSON_GetObjectItemCaseSensitive(keyboard, "targets");
+        cJSON *id = cJSON_GetObjectItemCaseSensitive(targets, keyboard_activity);
+        if (!cJSON_IsString(id) || !keyboard_resolve(id->valuestring))
+            return true;
+        keyboard_cid = keyboard_channel();
+        if (!keyboard_cid) return true;
+        char check[64];
+        if (!keyboard_running(check) || strcmp(check, keyboard_activity) ||
+            read_activity_switches() != keyboard_switch) {
+            keyboard_cid = 0;
+            return true;
+        }
+        keyboard_wait_up = false;
+        btstack_run_loop_set_timer_handler(&keyboard_timer, keyboard_watch);
+        btstack_run_loop_set_timer(&keyboard_timer, 50);
+        btstack_run_loop_add_timer(&keyboard_timer);
+    }
+    if (!keyboard_file_current(MAP_FILE, &map_identity) || !bt_hid_keyboard_live(keyboard_cid, keys)) keyboard_end();
+    else memcpy(keyboard_last, keys, 8);
+    return true;
+}
+
 /* Writes a report to the Bluetooth log while BT_DEBUG_FLAG exists */
 static void remote_log_report(const char *what, const uint8_t *val, uint16_t len) {
     if (access(BT_DEBUG_FLAG, F_OK) != 0) return;
@@ -1324,6 +1498,7 @@ void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8
     const uint8_t *val = gatt_event_notification_get_value(packet);
     if (!val || val_len == 0) return;
 
+    if (keyboard_input(val, val_len, false)) return;
     remote_log_report("GATT notify", val, val_len);
     remote_report(val, val_len);
 }
@@ -1360,11 +1535,12 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
             break;
         }
         case GATTSERVICE_SUBEVENT_HID_SERVICE_DISCONNECTED:
+            keyboard_end();
             log_msg("HIDS client disconnected");
             g_remote_hids_connected = false;
             g_remote_wake_grace_active = true;
             btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-            remote_key_up();
+            if (g_active_remote_btn[0]) remote_key_up();
             app_state = APP_IDLE;
             update_status("disconnected");
             schedule_reconnect(1000);
@@ -1373,6 +1549,7 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
         case GATTSERVICE_SUBEVENT_HID_REPORT: {
             const uint8_t *report = gattservice_subevent_hid_report_get_report(packet);
             uint16_t report_len = gattservice_subevent_hid_report_get_report_len(packet);
+            if (keyboard_input(report, report_len, true)) break;
             remote_log_report("HID report", report, report_len);
             remote_report(report, report_len);
             break;
@@ -1383,8 +1560,9 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
 }
 
 void bt_remote_on_disconnect(void) {
+    keyboard_end();
     g_remote_hids_connected = false;
     g_remote_wake_grace_active = true;
     btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-    remote_key_up();
+    if (g_active_remote_btn[0]) remote_key_up();
 }

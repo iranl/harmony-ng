@@ -2846,6 +2846,10 @@ const en = {
     log_remote_disconnected: 'Bluetooth remote disconnected',
   },
   b25: {
+    typing: 'BLE keyboard target',
+    typing_off: 'Off',
+    typing_hint:
+      'Pair a BLE keyboard here instead of a remote. Choosing a target switches this keyboard from mapped buttons to typing. Only activities with a target receive keys.',
     status: 'Remote',
     not_paired: 'Not paired',
     link_connected: 'Connected',

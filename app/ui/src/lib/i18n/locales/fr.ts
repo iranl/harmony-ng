@@ -2915,6 +2915,10 @@ const fr: Catalog = {
     log_remote_disconnected: 'Télécommande Bluetooth déconnectée',
   },
   b25: {
+    typing: 'Cible du clavier BLE',
+    typing_off: 'Désactivé',
+    typing_hint:
+      'Associez ici un clavier BLE à la place de la télécommande. Choisir une cible remplace les affectations des touches par la saisie. Seules les activités avec une cible reçoivent les frappes.',
     status: 'Télécommande',
     not_paired: 'Non appairée',
     link_connected: 'Connectée',

@@ -3306,6 +3306,13 @@ Saves BLE remote button mapping JSON. The body is stored as the file itself, so 
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
 
 #### The map
+An optional `"keyboard": {"source": "11:22:33:44:55:66", "targets": {"4001": "3001"}}`
+selects typing for the paired BLE input with that address. Each entry maps a running
+activity ID to one device ID in its `deviceIds`. The device must have a Bluetooth
+address and a connected host with the keyboard page enabled. There is no default
+target or fallback to mapped keys for this input. Omit `keyboard` to return to
+button mappings. See [setup and limitations](../README.md#type-with-a-ble-keyboard).
+
 `activities` holds each activity's keys by activity id, with `-1` for no activity running: a key an
 activity does not bind is looked up there.
 
