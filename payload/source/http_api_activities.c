@@ -532,6 +532,9 @@ int activity_help_list(const cJSON *req, cJSON **out) {
     cJSON_AddStringToObject(resp, "name", act->name);
     cJSON_AddBoolToObject(resp, "running", strcmp(orch_get_current_activity(), act->id) == 0);
     cJSON_AddItemToObject(resp, "devices", arr);
+    /* the IR inventory once for every device's power kind, not once per device */
+    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
+    int has_ir = ir_inv && load_ir_inventory(ir_inv) == 0;
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
     for (int i = 0; i < act->device_count; i++) {
@@ -557,7 +560,7 @@ int activity_help_list(const cJSON *req, cJSON **out) {
 
         cJSON *p = cJSON_AddObjectToObject(d, "power");
         int always_on = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev, "isPowerAlwaysOn"));
-        int kind = always_on ? ORCH_POWER_NONE : orch_device_power_on_kind(id);
+        int kind = always_on ? ORCH_POWER_NONE : has_ir ? orch_device_power_on_kind_inv(ir_inv, id) : -1;
         cJSON_AddStringToObject(p, "expected", "on");
         if (pw) cJSON_AddStringToObject(p, "observed", pw);
         else cJSON_AddNullToObject(p, "observed");
@@ -588,6 +591,8 @@ int activity_help_list(const cJSON *req, cJSON **out) {
         cJSON_Delete(ents);
     }
     config_store_release(&snap);
+    if (has_ir) free_ir_inventory(ir_inv);
+    free(ir_inv);
     free(inv);
     *out = resp;
     return 200;

@@ -241,8 +241,10 @@ int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device
 /* How the device's own power-on steps (its power-on sequence, else PowerOn, else the toggle)
  * switch it on, for the Help list (roadmap 3.8): ORCH_POWER_TOGGLE when one of them is a toggle,
  * ORCH_POWER_ON when one is a discrete power on, else ORCH_POWER_NONE (orchestrator_queue.h);
- * -1 for an unknown device or on error */
-int orch_device_power_on_kind(const char *device_id);
+ * -1 for an unknown device or on error. inv: the IR inventory already loaded (load_ir_inventory),
+ * so the Help list loads it once per request, not once per device */
+struct ir_inventory;
+int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *device_id);
 
 /* Whether the Hub logs in to the broker now (hub_mqtt_broker_has_login): read when each step of
  * a device-power job asked over MQTT goes out, as for a queued MQTT job and a macro. NULL (the
