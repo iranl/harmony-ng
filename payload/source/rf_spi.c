@@ -292,6 +292,26 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
         pkt[1] = rf_pipe_to_slot(pkt[1]);
     }
 
+    /* The CC2544's own report for a pipe it just took out (20 <pipe> 40 00 .. 00, right after an
+     * unpair) names the slot but comes from no remote (#935) */
+    bool empty_report = false;
+    if (pkt[0] == 0x20 && pkt[2] == 0x40) {
+        empty_report = true;
+        for (size_t i = 3; i < len; i++) if (pkt[i]) { empty_report = false; break; }
+    }
+    if (empty_report) {
+        if (g_debug_logging) printf("[*] RF empty report for slot %d: not a remote\n", pkt[1] & 0x0F);
+        return;
+    }
+    /* A frame for a released slot outside a pairing window: the pipe holds no remote */
+    if ((pkt[0] == 0x20 && pkt[2] != 0x42) || pkt[0] == 0x12) {
+        uint8_t fslot = pkt[0] == 0x20 ? (pkt[1] & 0x0F) : pkt[1];
+        if (fslot >= 1 && fslot <= MAX_PAIRED_REMOTES && !rf_slot_takes_frames(fslot)) {
+            if (g_debug_logging) printf("[*] RF frame for released slot %d dropped\n", fslot);
+            return;
+        }
+    }
+
     uint8_t active_slot = 0;
     if (pkt[0] == 0x20 && pkt[2] != 0x42 && (pkt[1] & 0x0F) > 0 && (pkt[1] & 0x0F) <= MAX_PAIRED_REMOTES) {
         active_slot = pkt[1] & 0x0F;
@@ -533,6 +553,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                     bool has_addr = (pkt[5] != 0 || pkt[6] != 0 || pkt[7] != 0 || pkt[8] != 0);
                     if (has_addr) {
                         if (release_moved_remote(pnum, (uint8_t)(sidx + 1), &pkt[5])) return;
+                        rf_slot_unrelease((uint8_t)(sidx + 1)); /* the pipe holds a remote */
                         memcpy(g_paired_remotes[sidx].rf_addr, &pkt[5], 4);
                         g_paired_remotes[sidx].active = true;
                         g_has_paired_device = true;
