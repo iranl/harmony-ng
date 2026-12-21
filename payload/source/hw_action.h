@@ -124,6 +124,10 @@ int hw_ir_cancel(uint8_t ports);
  * IR_PRESS_MIN_REPEATS_DEFAULT). A learned code (F<carrier>P...S...) goes out once.
  */
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats);
+/* 1 when code is one POST /api/ir-send's "pronto" (or "code") sends: Pronto hex, or a Harmony
+ * code (G:..., a learned F<carrier>P...S...) the encoder understands; 0 otherwise (400 there, not
+ * a failed send). Encodes only, sends nothing. */
+int hw_ir_code_encodes(const char *code);
 
 /* Button actions for hold/repeat normalization */
 #define HW_BTN_ACTION_TAP     0

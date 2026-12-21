@@ -1892,18 +1892,19 @@ Switches to or starts the target activity sequence.
 - **Response `200 OK`**:
   ```json
   {
+    "ok": true,
     "success": true,
     "state": "starting"
   }
   ```
 - While a transition runs, the request is queued and starts when that transition has completed:
-  the reply is `{"success": true, "state": "queued"}`. One request is queued at a time, the latest
+  the reply is `{"ok": true, "success": true, "state": "queued"}`. One request is queued at a time, the latest
   replaces an earlier one, and a request for the running transition's own target drops the queue.
   `GET /api/activity` shows the queued id in `queued` (`null` when none), and so does the
   `activity_state` event (10.8), sent whenever the queue changes.
 - `id` is accepted for `activity`. The body must be JSON.
 - **With `"dry_run": true`** nothing is sent and nothing changes: the answer is the plan of the
-  switch instead of `success` and `state`. `type` is the step type as a number (`0` a delay, `2` a
+  switch instead of `ok`, `success` and `state`. `type` is the step type as a number (`0` a delay, `2` a
   device command, `4` the point where the activity counts as switched), `delayMs` the time the
   step takes (a step with a `hold`, 4.6, also has `holdMs`: the key is held that long before its
   delay runs), `switchedDurationMs` the time until that point, `backgroundSteps` the steps of a
@@ -1943,7 +1944,8 @@ Switches to or starts the target activity sequence.
 - **Error `400`**: `{"ok": false, "error": "Missing activity parameter"}` without `activity`.
 - **Error `500`**: unknown activity (nothing is queued for it either), or the transition could not
   be built: `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
-  4.4 have this `ok` / `error` form; only the successes use `success`.
+  4.4 have this `ok` / `error` form. A success has `"ok": true` too, and `success` for older
+  clients.
 
 ### 4.4 Stop Activity / Power Off
 #### `POST /api/poweroff` or `POST /api/activity-stop`
@@ -1957,12 +1959,13 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
 - **Response `200 OK`**:
   ```json
   {
+    "ok": true,
     "success": true,
     "state": "stopping"
   }
   ```
 - While a transition runs, the power off is queued like a start (4.3):
-  `{"success": true, "state": "queued"}`.
+  `{"ok": true, "success": true, "state": "queued"}`.
 - With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`, and its `500`); while
   a transition runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
@@ -2210,7 +2213,7 @@ Forcibly clears stuck orchestrator step queues: the steps not sent yet and the q
 are dropped, and an infrared send in progress is stopped. The Hub stays in the activity it was in:
 a cancelled start goes back to the activity before it (running, or idle when there was none); only
 a cancelled power off ends as PowerOff (`-1`, idle).
-- **Response `200 OK`**: `{"success": true, "message": "Activity cancelled / interlock reset"}`
+- **Response `200 OK`**: `{"ok": true, "success": true, "message": "Activity cancelled / interlock reset"}`
 
 ### 4.6 Save Activity
 #### `POST /api/activity-save`
@@ -2427,6 +2430,7 @@ A power toggle is `PowerToggle`, `Power`, or a command that both the device's `p
 - **Response `200 OK`**:
   ```json
   {
+    "ok": true,
     "success": true,
     "activity": "1",
     "toggleDevices": [
@@ -2455,7 +2459,7 @@ A power toggle is `PowerToggle`, `Power`, or a command that both the device's `p
 #### `POST /api/activity/help/answer`
 Answers the question for one device of the last Help. `"on": false` sends that device's power toggle; `"on": true` sends nothing. Each device takes one answer.
 - **Request Body**: `{"device": "4", "on": false}`
-- **Response `200 OK`**: `{"success": true, "sent": true}`
+- **Response `200 OK`**: `{"ok": true, "success": true, "sent": true}`
 - **Error `404 Not Found`**: the device is not waiting for a Help answer.
 - **Error `409 Conflict`**: `The Help question is no longer valid`: the Hub has left the activity
   of that Help, or the Help is older than 300 s.
@@ -2702,8 +2706,10 @@ in `rf_status` (10.12); read the lists again then too.
 #### `POST /api/ir-send` or `POST /ir/send`
 Transmits an IR command either by device ID and one command name, or raw Pronto hex. `command`
 (also accepted as `name`) must be one string: a list answers `400`. The reply also carries
-`deviceId` and `command`; a failed send answers `500` with `"error": "IR transmit failed"`, and a
-command of an HTTP or TCP device that finds their send queue full `503` `"send queue full"`.
+`deviceId` and `command`; a device or command the Hub does not have answers `404` (`"Device not
+found"`, `"Command not found"`, as WebSocket `send_command`), a failed send `500` with `"error":
+"IR transmit failed"`, and a command of an HTTP or TCP device that finds their send queue full
+`503` `"send queue full"`.
 A saved Bluetooth script (3.5) that does not start answers `503` `"another Bluetooth script is
 still running"` (on the same host, or four on other hosts), or `409` `"the Bluetooth script has a
 line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the same.
@@ -2868,7 +2874,13 @@ line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the s
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "command": "PowerToggle"}` (`deviceId`
   and `command` as far as the request had them; a raw Pronto request gets `{"ok": true}`)
 - **Error `400`**: `{"ok": false, "error": "Missing deviceId/command or pronto code"}` when the
-  request has neither a device command nor a code.
+  request has neither a device command nor a code; `{"ok": false, "error": "Code not understood
+  by the IR encoder"}` when `pronto` (or `code`, `raw`) is neither Pronto hex nor a Harmony code
+  (`G:...`, a learned `F<carrier>P...S...`). Nothing is sent.
+- **Error `404`**: `{"ok": false, "deviceId": "999", "command": "PowerOn", "error": "Device not
+  found"}` when no device has that `deviceId` (or `device` name), `"Command not found"` when the
+  device has no command of that name or `commandId`. Nothing is sent; a retry will not change
+  it. The WebSocket and MQTT `send_command` answer the same (10.3).
 - **Error `409`**: `{"ok": false, "error": "The command has no code to send"}` for an infrared
   command whose `keyCode` and `raw` are empty; nothing is sent. The same by name, by `commandId`
   and for a retry within 90 ms (a `hold` or `release` that the command's class skips still
@@ -2878,8 +2890,9 @@ line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the s
   `"ok": true` when it is queued, and is then not sent. The Hub logs one line for a `tap` or
   `press` of such a command, none for its `hold` or `release`.
 - **Error `500`**: `{"ok": false, "deviceId": "70321456", "command": "PowerToggle", "error": "IR transmit failed"}`
-  when the send failed: an unknown device or command, a code the encoder does not understand, or
-  a transmit error (the text is the same for a Bluetooth or MQTT device).
+  when the send failed: a transmit error (the text is the same for a Bluetooth or MQTT device).
+  An unknown device or command (`404`) and a code the encoder does not understand (`400`) answered
+  `500` too before.
 - **Error `503`**: `{"ok": false, "deviceId": "50", "command": "Power", "error": "send queue full"}`
   when the command of an HTTP or TCP device finds their send queue (16 sends) full (3.9).
 
@@ -2911,7 +2924,8 @@ Dedicated blaster endpoint for raw Pronto hex code streams.
   ```
   The body must be JSON. `ports` defaults to 7 (all emitters). The code goes out as one press
   (5.1, "Frames of a press"): `repeats` (0 to 20, higher is 20) is its N, 3 when missing.
-- **Response `200 OK`**: `{"success": true}`
+- **Response `200 OK`**: `{"ok": true, "success": true}` (`ok` as the errors have it; `success`
+  for older clients)
 - **Error `400`**: `{"ok": false, "error": "Missing pronto parameter"}`.
 - **Error `500`**: `{"ok": false, "error": "IR send failed"}` (a code that is not Pronto, or a
   transmit error).

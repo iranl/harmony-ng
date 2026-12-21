@@ -768,6 +768,20 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
                          ir_press_waits_for_hold(keycode, bin, bin_len, press_min_repeats), &step);
 }
 
+int hw_ir_code_encodes(const char *code) {
+    if (!code || !code[0]) return 0;
+    uint8_t *bin = NULL;
+    size_t bin_len = 0;
+    int ok = ir_encode_pronto(code, 3, 500, &bin, &bin_len) == 0 && bin && bin_len > 0;
+    ir_free_encoded(bin);
+    if (ok || !(strncmp(code, "G:", 2) == 0 || code[0] == 'F' || code[0] == 'f')) return ok;
+    bin = NULL;
+    bin_len = 0;
+    ok = ir_encode_harmony_keycode_toggle(code, 3, 0, &bin, &bin_len) == 0 && bin && bin_len > 0;
+    ir_free_encoded(bin);
+    return ok;
+}
+
 /* A keycode given as it is (a G: or Pronto code in POST /api/ir-send, a learned code to test)
  * goes out as one press: repeats is its N (negative: not given, IR_PRESS_MIN_REPEATS_DEFAULT).
  * A learned code still goes out once. */

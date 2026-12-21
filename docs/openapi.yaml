@@ -1741,9 +1741,9 @@ paths:
             application/json:
               examples:
                 started:
-                  value: {success: true, state: starting}
+                  value: {ok: true, success: true, state: starting}
                 queued:
-                  value: {success: true, state: queued}
+                  value: {ok: true, success: true, state: queued}
                 dryRun:
                   value:
                     target: "123456"
@@ -1850,6 +1850,7 @@ paths:
           content:
             application/json:
               example:
+                ok: true
                 success: true
                 activity: "1"
                 toggleDevices:
@@ -1968,6 +1969,7 @@ paths:
           content:
             application/json:
               example:
+                ok: true
                 success: true
                 sent: true
         '400':
@@ -2262,9 +2264,9 @@ paths:
             application/json:
               examples:
                 stopping:
-                  value: {success: true, state: stopping}
+                  value: {ok: true, success: true, state: stopping}
                 queued:
-                  value: {success: true, state: queued}
+                  value: {ok: true, success: true, state: queued}
                 dryRun:
                   value: {target: "-1", switchedDurationMs: 0, trueEndMs: 0, steps: [], backgroundSteps: []}
         '409':
@@ -2619,6 +2621,7 @@ paths:
           content:
             application/json:
               example:
+                ok: true
                 success: true
                 message: Activity cancelled / interlock reset
 
@@ -2901,12 +2904,23 @@ paths:
                 bt: {result: pending}
         '400':
           description: |
-            Neither deviceId with one command name nor a Pronto code; "value must be an integer"; "value out of
-            range" (a plugin command with a range); "value required (the command has a range)"; "address Home
-            Assistant devices by id" (device is the name of a HomeAssistant device, API.md 12.3); for a
-            HomeAssistant command "value required" (a slider or select without a value) and "value out of range"
+            Neither deviceId with one command name nor a Pronto code; a pronto (or code) that is neither Pronto
+            hex nor a Harmony code ("error":"Code not understood by the IR encoder", nothing sent); "value must be
+            an integer"; "value out of range" (a plugin command with a range); "value required (the command has a
+            range)"; "address Home Assistant devices by id" (device is the name of a HomeAssistant device, API.md
+            12.3); for a HomeAssistant command "value required" (a slider or select without a value) and "value
+            out of range"
         '403':
           description: A HomeAssistant command while authentication is off ("Home Assistant devices need authentication", API.md 12.1)
+        '404':
+          description: No device with that deviceId ("error":"Device not found"), or the device has no command of that name or commandId ("error":"Command not found"); nothing sent. The WebSocket and MQTT send_command answer the same (API.md 10.3)
+          content:
+            application/json:
+              example:
+                ok: false
+                deviceId: "999"
+                command: PowerOn
+                error: Device not found
         '502':
           description: The Home Assistant integration answered the command with ok false; "error" is its text (API.md 12.4)
           content:
@@ -2919,7 +2933,7 @@ paths:
         '504':
           description: No result from the Home Assistant integration within 2 s ("error":"Home Assistant did not answer"); the command may still have been carried out
         '500':
-          description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
+          description: The send failed ("error":"IR transmit failed")
         '409':
           description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command that Home Assistant no longer exports ("error":"not exported by Home Assistant", API.md 12.3); an infrared command whose keyCode and raw are empty ("error":"The command has no code to send", API.md 5.1); a saved Bluetooth script with a line that is no step
         '503':
@@ -3019,6 +3033,7 @@ paths:
           content:
             application/json:
               example:
+                ok: true
                 success: true
         '400':
           description: No pronto code given (Missing pronto parameter)
