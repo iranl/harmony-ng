@@ -163,6 +163,10 @@ const it: Catalog = {
       one: '{shown} di {count} comando',
       other: '{shown} di {count} comandi',
     },
+    more: 'Altro per {name}',
+    move_up: 'Sposta su',
+    move_down: 'Sposta giù',
+    move_failed: 'Impossibile spostare {name}: {error}',
   },
   ha_value: {
     level: 'Valore (%)',
@@ -909,6 +913,16 @@ const it: Catalog = {
     preview_show: 'Mostra lo schermo',
     preview_label: 'Lo schermo del telecomando, come lo disegna con questa mappa dei tasti',
     preview_unavailable: "Impossibile caricare dall'Hub l'anteprima dello schermo.",
+    device_order: 'Elenco dispositivi su questo telecomando',
+    device_order_help:
+      "L'ordine dei dispositivi su questo telecomando. Spostandone uno, questo telecomando ha un ordine proprio; l'app web e gli altri telecomandi mantengono l'ordine della scheda Dispositivi.",
+    device_order_reset: "Usa l'ordine della scheda Dispositivi",
+    device_order_none: 'Nessun dispositivo viene inviato a questo telecomando.',
+    activity_devices: "Dispositivi sulla scheda dell'attività",
+    activity_devices_help:
+      "L'ordine dei dispositivi di questa attività sulla scheda attività del telecomando. L'ordine in cui vengono accesi resta quello dell'attività.",
+    activity_devices_reset: "Usa l'ordine dell'attività",
+    activity_devices_none: 'Questa attività non usa alcun dispositivo mostrato sul telecomando.',
     view_bar: 'Schermata mostrata',
     view_activities: 'Attività',
     view_buttons: 'Pulsanti',

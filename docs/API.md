@@ -1428,6 +1428,25 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
   1,000,000 bytes or more (3.6); the stored devices are kept.
 
+#### `POST /api/devices-reorder`
+Changes the order of the devices in `devices.json`, which is the order both web UIs list them in
+and the order the Hub pushes them to the remotes (no sorting). A slot map's `deviceOrder` (7.6)
+gives one remote an order of its own, in front of this one. Admin only: a `user` account is
+refused, as for `POST /api/device-save`.
+- **Request Body**: `{"order": ["3", "1", "2"]}`: the complete list of every device id in
+  `devices.json`, in the desired new order, including devices with `hideInDevicesTab` and hidden
+  devices. Ids may be strings or numbers; both match a stored id given as a string or a number.
+  A device that is left out, an id that is not there, a duplicate id, a missing `order`, a
+  non-array `order` or an empty `order` is refused with `400` and nothing is changed: the
+  client reloads `GET /api/devices` and sends the whole list again.
+- **Response `200 OK`**: `{"ok": true}`.
+- **Response `400`**: `{"ok": false, "error": "..."}` when `order` is missing, not an array,
+  empty, has a duplicate id, or does not list every device exactly once.
+- **Response `409`**: `{"ok": false, "error": "catalog being applied"}` while a Home Assistant
+  catalog is applied (12.1); nothing is changed.
+- **Response `500`** / **`413`**: `{"ok": false, "error": "..."}` when `devices.json` could not
+  be written, or would still be 1,000,000 bytes or more (3.6); the stored order is kept.
+
 ### 3.3 Delete Device
 #### `POST /api/device-delete` or `POST /ir/delete-device`
 Deletes a device that nothing uses any more. A `HomeAssistant` device that is exported is refused
@@ -1441,7 +1460,7 @@ map page) named is removed with it (12.3). References are not removed: while an 
 changes. An activity's `numpadDevice` (7.6), the device its number keys go to, counts as such a
 binding. Not counted, so a device never becomes impossible to delete: the map's own page for the
 device (`devices/<id>`, removed from the maps together with the device, so a new device given the
-same id starts without it), map sections of activities and pages of devices that no longer exist, key layers (`layers/<name>`:
+same id starts without it), the maps' `deviceOrder` lists (7.6), map sections of activities and pages of devices that no longer exist, key layers (`layers/<name>`:
 no editor shows them yet, so a device a layer binds can still be deleted; the binding then sends nothing),
 and the map of a touchscreen slot that has no remote: a slot counts when `hub_rf` reports it active
 (`GET /api/rf/status`, asked for at most 1.5 s), or, not active, when its
@@ -3892,6 +3911,24 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   remote's Confirm Switch setting covers only taps on its activity list: a key asks only with its
   own `confirm`.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
+- **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
+  config push; no remote software change is needed:
+  - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it
+    names first, in its order, then every other device in the order of `devices.json` (3.2). So the
+    remote can list the devices in another order than the web UIs, and another order than the
+    other remotes. A device the Hub gains later, or one no longer hidden from the remote, is not
+    named by the list, so it joins at the end, after every device the list names, not at its place
+    in `devices.json`. A remote that keeps 16 devices (`RF_CAP_ACT_UI_OPTS` not reported, HARMONY_RF_PROTOCOL.md)
+    gets the first 16 of this order. The remote still gets at most the first 32 devices of
+    `devices.json` (`RF_MAX_DEVICES`): the order arranges those.
+  - An activity's `"deviceOrder"` (`activities.<id>.deviceOrder`) is the order of the devices its
+    card shows on the remote: the ones it names first, then the rest of the activity's `deviceIds`
+    in their order. It changes only what the remote shows: `deviceIds` stays the order the devices
+    are powered on and off in.
+  - Ids are strings or numbers. An id that names no device (a deleted one), that the activity does
+    not use, or that comes twice is skipped, so a list never has to be complete. An empty list or
+    none is the default order. A `deviceOrder` does not count as a use of a device (3.3): a device
+    in it can still be deleted.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
 Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. A device page's bindings (`devices.<id>.<key>`, `devices.<id>.screen_buttons[]`) take the device from the section key when they name none, as `hub_rf` reads them. A value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.100.screen_buttons[2]`); a `select` option the current catalog does not offer is saved when a catalog could offer it (12.4); a binding without a value is saved.
@@ -3985,8 +4022,9 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
   `targetHasScreen` (true or false; left out, `hub_rf` decides: a slot whose `GET /api/rf/status`
   entry has `has_screen` false, a Companion or Smart Control, has none).
 - To a destination without a screen, the mappings lose what only a screen remote uses (each
-  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
-  keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
+  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, `deviceOrder`,
+  the gesture keys `SwipeUp`..`Tap` and `icon`, the `devices` pages and the top-level
+  `deviceOrder`), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
 - **Response `413`**: the copy would be 262144 bytes or more. The copy for a destination without a screen is printed again, compact (a number written short in the source, such as `1e9`, can come out longer). Nothing is written.
 - **Response `200 OK`**:
