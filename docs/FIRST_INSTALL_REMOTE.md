@@ -37,7 +37,7 @@ cd harmony-ng
 
 # Bootlin ARM toolchain (the one the release build uses), unpacked into build/toolchains/
 mkdir -p build/toolchains
-curl -fsSLO https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz
+# download armv5-eabi--uclibc--stable-2026.08-1.tar.xz from https://toolchains.bootlin.com/ (armv5-eabi, uclibc, stable 2026.08-1)
 tar -xJf armv5-eabi--uclibc--stable-2026.08-1.tar.xz -C build/toolchains/
 
 # Compile ARM userspace binaries
