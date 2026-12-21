@@ -481,7 +481,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.17 | Check updates, show versions (Hub, web UI, daemon, commit, build, remotes) | `checkSoftwareUpdate`, `showSoftwareVersions` | 🟡 check only | 7.6 Hub | ☑ #507 |
 | 16.18 | Install update, follow it, reconnect after the restart | `installSoftwareUpdate`, `watchHubUpdate` | ❌ | 7.6 Hub | ☑ #507 |
 | 16.19 | Release-bundle-only notice with link | `showBundleNotice` | ❌ | 7.6 Hub | ☑ #507 |
-| 16.20 | 📱 Icon pack: cache state, sync from Hub, download OTA, clear | `#cardIconCache`, `icon-cache.js` | 🟡 `icons/cache.js`, no card | ? 7.6 App | ☐ waits for the wrapped app and for icons drawn from the cache (the app draws Phosphor icons). No update source publishes the archive (docs/API.md 2.1): the legacy download button only ever gets a 404 |
+| 16.20 | 📱 Icon pack: cache state, sync from Hub (native HTTP for Android LAN archives and individual icons), download OTA, clear | `#cardIconCache`, `icon-cache.js` | 🟡 `icons/cache.js`, no card | ? 7.6 App | ☐ waits for the wrapped app and for icons drawn from the cache (the app draws Phosphor icons). No update source publishes the archive (docs/API.md 2.1): the legacy download button only ever gets a 404 |
 | 16.21 | USB storage for icons: state, set up, scan, disable | `refreshUsbStorage` | ✅ | ? 7.6 System | ☑ #546 |
 | 16.22 | Trigger Home Assistant rediscovery | `rediscoverMqtt` | ❌ | 7.6 Integrations | ☑ #515 |
 | 16.23 | Reboot Hub | `rebootHub` | ✅ | 7.6 Hub | ☑ #507 |

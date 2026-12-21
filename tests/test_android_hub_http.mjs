@@ -24,8 +24,8 @@ const options = { method: 'POST', body: '{"id":"1"}', headers: { Authorization: 
 const res = await hubFetch(url, options);
 assert.equal(res.status, 401);
 assert.deepEqual(await res.json(), reply.data);
-assert.equal(calls[1].headers.Authorization, options.headers.Authorization);
-assert.equal(calls[1].headers['Content-Type'], 'application/json');
+assert.equal(calls[1].headers.authorization, options.headers.Authorization);
+assert.equal(calls[1].headers['content-type'], 'application/json');
 assert.equal(calls[1].data, options.body);
 
 reply = new Error('offline');
@@ -59,3 +59,28 @@ const empty = await hubFetch(url, options);
 assert.equal(empty.status, 204);
 assert.equal(empty.body, null);
 assert.equal(calls.length, 5);
+
+for (const timeout of [0, null, undefined]) {
+  await hubFetch(url, { ...options, timeout, headers: { 'content-type': 'text/plain' } });
+  const sent = calls.at(-1);
+  assert.deepEqual(sent.headers, { 'content-type': 'text/plain' });
+  assert.equal(sent.connectTimeout, 12000);
+  assert.equal(sent.readTimeout, 12000);
+}
+reply = { status: 200, headers: { 'Content-Type': 'image/png' }, data: 'AP+A\nAQ==' };
+const binary = await hubFetch(url, { responseType: 'arraybuffer' });
+assert.equal(calls.at(-1).responseType, 'arraybuffer');
+assert.equal(binary.headers.get('content-type'), 'image/png');
+assert.deepEqual([...new Uint8Array(await binary.arrayBuffer())], [0, 255, 128, 1]);
+reply = { status: 401, data: 'access denied' };
+assert.equal(await (await hubFetch(url, { responseType: 'arraybuffer' })).text(), 'access denied');
+
+const { syncIconsFromHub } = await import('../android-app/src/icon-cache.js');
+reply = { status: 404, data: 'missing' };
+const client = { getHeaders: () => options.headers, getIcons: async () => ['test.png'] };
+await syncIconsFromHub('http://hub.local:8089', client);
+assert.equal(calls.at(-2).url, 'http://hub.local:8089/api/icons/archive');
+assert.equal(calls.at(-2).headers.authorization, options.headers.Authorization);
+assert.equal(calls.at(-1).url, 'http://hub.local:8089/assets/icons/test.png');
+assert.equal(calls.at(-1).responseType, 'arraybuffer');
+assert.equal(webCalls, 2);
