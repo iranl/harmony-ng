@@ -18,6 +18,8 @@ import {
   onTransport,
   isLockedCommand,
   nameTaken,
+  overRemoteLimit,
+  REMOTE_COMMANDS_MAX,
   sendsByCode,
   searchDevices,
   shownDevices,
@@ -44,6 +46,23 @@ describe('shownDevices', () => {
   it('leaves out the devices hidden from the Devices tab', () => {
     expect(shownDevices(devices)).not.toContain(projector);
     expect(shownDevices(devices)).toHaveLength(4);
+  });
+});
+
+describe('overRemoteLimit', () => {
+  const withCommands = (count: number, more: Partial<Device> = {}): Device => ({
+    ...tv,
+    commands: Array.from({ length: count }, (_, n) => ({ name: `C${n}` })),
+    ...more,
+  });
+
+  it('starts at the first command a remote’s page leaves out', () => {
+    expect(overRemoteLimit(withCommands(REMOTE_COMMANDS_MAX))).toBe(false);
+    expect(overRemoteLimit(withCommands(REMOTE_COMMANDS_MAX + 1))).toBe(true);
+  });
+
+  it('leaves out a device hidden on the remote, which has no page there', () => {
+    expect(overRemoteLimit(withCommands(300, { hideOnRemote: true }))).toBe(false);
   });
 });
 

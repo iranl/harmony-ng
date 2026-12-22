@@ -42,7 +42,8 @@
 
 #define KEY_VOLUMEUP_CODE 115
 #define RF_VOLUMEUP       0x00E9
-#define UNBLANK_MS        40
+#define UNBLANK_MS        40  /* a panel driver that does not wait for the panel to settle */
+#define UNBLANK_618_MS    150 /* the 6.18 one does: sleep out + 120 ms, display on + 20 ms */
 #define RENDER_MS         40
 
 /* ---- the record ---- */
@@ -121,6 +122,7 @@ int __wrap_pthread_create(pthread_t *th, const pthread_attr_t *attr, void *(*fn)
 static int s_backlight_fd = -1;
 static volatile int s_bl_writes = 0;
 static volatile int s_bl_last = -1;
+static volatile int s_unblank_ms = UNBLANK_MS;
 
 int __real_open(const char *path, int flags, ...);
 int __wrap_open(const char *path, int flags, ...) {
@@ -151,10 +153,12 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
         /* the first step of a fade up (or a lit level) after a dark one */
         static bool s_lit = true;
         bool lit = ((const char *)buf)[0] != '0';
+        int level_was = s_bl_last;
         s_bl_writes++;
         s_bl_last = atoi((const char *)buf);
         if (lit && !s_lit) note("light");
         else if (!lit && s_lit) note("blank");
+        if (lit && s_bl_last > level_was && s_bl_last == g_brightness_val * 6) note("full");
         s_lit = lit;
     }
     if (fd >= 0 && fd == g_rf_fd && buf) {
@@ -185,7 +189,13 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
         note(on ? "panel-on" : "panel-off");
         if (on) {
             note("unblank");
-            usleep(UNBLANK_MS * 1000);
+            usleep(s_unblank_ms * 1000);
+        }
+        /* the kernel's sysfs file shows the ioctl's blank state too */
+        int bfd = __real_open(FB_BLANK_SYSFS, O_WRONLY);
+        if (bfd >= 0) {
+            if (__real_write(bfd, on ? "0\n" : "4\n", 2) < 0) perror("write blank state");
+            close(bfd);
         }
     }
     return __real_ioctl(fd, request, arg);
@@ -379,8 +389,39 @@ int main(void) {
     CHECK(light >= 0 && render >= 0 && light > render && s_ev[light].us - s_ev[render].us >= 25000,
           "the backlight is lit only after the first frame is shown, not at the unblank (%.1f ms after it)",
           (light > render && render >= 0) ? (s_ev[light].us - s_ev[render].us) / 1000.0 : -1.0);
+    CHECK(light >= 0 && unblank >= 0 && s_ev[light].us - s_ev[unblank].us >= 130000,
+          "and not before the panel has settled when the driver did not wait for it (%.1f ms from the unblank)",
+          (light >= 0 && unblank >= 0) ? (s_ev[light].us - s_ev[unblank].us) / 1000.0 : -1.0);
     usleep(BL_FADE_IN_MS * 1000 + 100000);
     CHECK(s_bl_last == g_brightness_val * 6, "and it fades up to the set level (%d, want %d)", s_bl_last, g_brightness_val * 6);
+
+    /* 1b. The 6.18 panel driver has waited when the unblank returns: no second wait, the light
+     *     comes with the first frame, at the lowest level, and is full soon after */
+    printf("[-] a wake with a panel driver that waits itself, brightness 2\n");
+    int brightness_was = g_brightness_val;
+    g_brightness_val = 2;
+    s_unblank_ms = UNBLANK_618_MS;
+    m = screen_off();
+    int writes_dark = s_bl_writes;
+    reset_idle_timer(); /* as a pickup does; returns with the first frame drawn */
+    wait_for("full", m, 1500);
+    order(m, seq, sizeof(seq));
+    printf("      order: %s\n", seq);
+    unblank = first("unblank", m);
+    render = first("render", m);
+    light = first("light", m);
+    int full = first("full", m);
+    CHECK(unblank >= 0 && render > unblank && light > render && full > light &&
+          s_ev[light].us - s_ev[render].us >= (RENDER_MS + 25) * 1000,
+          "the first frame, 30 ms for it to be scanned out, then the light");
+    if (unblank >= 0 && render >= 0 && light >= 0 && full >= 0) {
+        double l = (s_ev[light].us - s_ev[unblank].us) / 1000.0, u = (s_ev[full].us - s_ev[unblank].us) / 1000.0;
+        /* 150 unblank + 10 radio + 40 frame + 30 scan out + 120 fade, and the thread's 10 ms steps */
+        CHECK(u < 480, "full level %.0f ms after the start of the unblank, first light after %.0f ms", u, l);
+    }
+    CHECK(s_bl_writes - writes_dark >= 5, "in steps (%d)", s_bl_writes - writes_dark);
+    s_unblank_ms = UNBLANK_MS;
+    g_brightness_val = brightness_was;
 
     /* 2. A quick tap, press and release both waiting when the remote reads them */
     printf("[-] a quick tap with the screen off, press and release read together\n");

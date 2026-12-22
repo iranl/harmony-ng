@@ -237,6 +237,18 @@ export class FakeHub {
       case 'DELETE /api/auth/tokens':
         this.tokens.delete(url.searchParams.get('id') ?? '');
         return { ok: true };
+      case 'GET /api/update-status':
+        // Up to date and checked an hour ago, as a Hub that checks by itself: the app does not
+        // ask it for a check when it opens.
+        return {
+          ok: true,
+          current_version: '4.0.0',
+          remote_version: 'v4.0.0',
+          update_available: false,
+          updating: false,
+          update_state: 'idle',
+          last_check: Math.floor(Date.now() / 1000) - 3600,
+        };
       default:
         return { ok: true };
     }

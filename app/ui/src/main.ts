@@ -16,14 +16,24 @@ const ssoReturn = takeSsoReturn();
 if (ssoReturn) await appSession().finishSso(ssoReturn);
 void appSession().start();
 
-try {
-  await initLocale();
-} catch {
-  // The English catalogue is bundled, so the first paint stays in English.
+const target = document.getElementById('app')!;
+
+/**
+ * No language could be loaded, so this text is not in the language files. Reloading also helps a
+ * page from before an update, which asks for files the Hub no longer has.
+ */
+function showLoadError(error: unknown): void {
+  console.error(error);
+  const message = document.createElement('p');
+  message.role = 'alert';
+  message.style.padding = 'var(--space-5)';
+  message.textContent = 'The app could not be loaded. Reload the page.';
+  target.replaceChildren(message);
 }
 
-const app = mount(App, {
-  target: document.getElementById('app')!,
-});
-
-export default app;
+// Asked for once more on a failure: a single request may be lost on weak Wi-Fi. Firefox and older
+// Chrome keep a failed import until the page is reloaded (whatwg/html#6768): they show the
+// message at once.
+await initLocale()
+  .catch(initLocale)
+  .then(() => mount(App, { target }), showLoadError);

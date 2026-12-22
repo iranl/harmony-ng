@@ -12,6 +12,13 @@ extern "C" {
 cJSON *ota_update_status(void);
 cJSON *ota_update_check(const cJSON *params);
 cJSON *ota_update_apply(const cJSON *params);
+/* The Hub's own check (ota_autocheck_daemon.c): the check of POST /api/update-check with no
+ * parameters, which never installs anything. 1 when the source answered (or there is nothing to
+ * check: a development channel while authentication is off), 0 when it did not (no network),
+ * -1 at once when another check of the source runs. Blocks while it checks. */
+int ota_update_check_auto(void);
+/* The uptime (s) of the last check of the source, of any kind, since the Hub started; -1 none */
+long ota_last_check_try_up(void);
 /* NULL when an update may start now; else the 409 reply: an update ends with a services restart,
  * which must not cut an activity switch in the middle (callers check it before ota_update_apply) */
 cJSON *ota_update_apply_blocked(void);
@@ -37,9 +44,10 @@ int ota_reply_code(const cJSON *reply, int ok_code, int err_code);
 int ota_update_busy(void);
 /* Adds the update state of GET /api/update-status to obj: updating, update_state (idle, running,
  * restarting, failed), update_run (the id of the last apply, while its record is there),
- * update_target (only when restarting) and update_error (only when failed);
- * not update_step, which changes with every line of the apply log. Reads the state files only;
- * any thread. Used by the hub object (hub_info_add_status_fields) and its update_state event. */
+ * update_target (only when restarting) and update_error (only when failed), and what the last
+ * check found: update_available, remote_version and last_check; not update_step, which changes
+ * with every line of the apply log. Reads the state files only; any thread. Used by the hub
+ * object (hub_info_add_status_fields) and its update_state event. */
 void ota_update_state_fields(cJSON *obj);
 
 /* update.sh apply_kernel6: the last kernel write failed and left the kernel partition without a

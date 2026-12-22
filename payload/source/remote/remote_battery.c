@@ -1,5 +1,7 @@
 #include "remote_battery.h"
 
+#include <stdio.h>
+
 /* (mV, %) on battery, rising; linear between the points */
 static const struct { int mv; int pct; } k_curve[] = {
     { 3550, 0 },   /* stock shutdown */
@@ -128,4 +130,34 @@ uint8_t remote_battery_filter_step(remote_batt_filter_t *f, int avg_mv, bool cha
         f->last_drop_ms = now_ms; /* the step counts from the first reading below */
     }
     return f->pct;
+}
+
+bool remote_battery_state_save(const remote_batt_filter_t *f, const char *path, uint64_t now_ms) {
+    char tmp[128];
+    if (f->pct > 100 || snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return false;
+    FILE *fp = fopen(tmp, "w");
+    if (!fp) return false;
+    bool ok = fprintf(fp, "%d %d %llu\n", f->pct, f->chg_offset_mv, (unsigned long long)now_ms) > 0;
+    if (fclose(fp) != 0) ok = false;
+    if (!ok || rename(tmp, path) != 0) {
+        remove(tmp);
+        return false;
+    }
+    return true;
+}
+
+bool remote_battery_state_load(remote_batt_filter_t *f, const char *path, uint64_t now_ms) {
+    FILE *fp = fopen(path, "r");
+    if (!fp) return false;
+    int pct = -1, offset = 0;
+    unsigned long long saved_ms = 0;
+    int n = fscanf(fp, "%d %d %llu", &pct, &offset, &saved_ms);
+    fclose(fp);
+    if (n != 3 || pct < 0 || pct > 100 || offset < REMOTE_BATT_CHARGE_OFFSET_MIN_MV ||
+        offset > REMOTE_BATT_CHARGE_OFFSET_MAX_MV || saved_ms > now_ms ||
+        now_ms - saved_ms > REMOTE_BATT_STATE_MAX_AGE_MS)
+        return false;
+    f->pct = (uint8_t)pct;
+    f->chg_offset_mv = offset;
+    return true;
 }

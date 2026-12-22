@@ -323,6 +323,8 @@ build_daemon() {
         payload/source/ha_bridge_daemon.c \
         payload/source/ha_command.c \
         payload/source/ha_command_daemon.c \
+        payload/source/ota_autocheck.c \
+        payload/source/ota_autocheck_daemon.c \
         $COMPAT_SRC -lpthread -lm
 }
 

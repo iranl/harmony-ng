@@ -579,3 +579,19 @@ int is_proc_running(const char *proc_name) {
     if (is_bt) { s_bt_running = running; s_bt_time = now; }
     return running;
 }
+
+size_t btstack_tlv_unpad(const unsigned char *data, size_t len) {
+    if (!data || len < 8 || memcmp(data, "BTstack", 7) != 0) return len;
+    size_t pos = 8;
+    while (len - pos >= 8) {
+        const unsigned char *e = data + pos + 4;
+        uint32_t vlen = ((uint32_t)e[0] << 24) | ((uint32_t)e[1] << 16) | ((uint32_t)e[2] << 8) | e[3];
+        if (vlen > len - pos - 8) return len;
+        pos += 8 + vlen;
+    }
+    size_t rest = len - pos;
+    if (rest == 0 || rest > 2) return len;
+    for (size_t i = pos; i < len; i++)
+        if (data[i] != 0) return len;
+    return pos;
+}

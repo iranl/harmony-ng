@@ -396,6 +396,7 @@ A busy controller can drop a keystroke. The Hub never queues typing for reconnec
 │   ├── APP_RELEASES.md     # Releases of the web app and of hng-core, for the apps built on them
 │   ├── UI_DESIGN.md        # Design of the app (web app built; Android and desktop shells open)
 │   ├── UI_INVENTORY.md     # Legacy web UI inventory: the parity checklist for roadmap phase 5
+│   ├── TEST_COVERAGE.md    # Test coverage map: features, the tests that prove them, gaps
 │   ├── PARITY_REPORT.md    # New app parity audit: proof per inventory row, gaps, what needs hardware
 │   └── TRANSLATIONS.md     # Web UI languages: keys, checks, machine translations to check
 ├── drivers/windows/rndis/  # Windows RNDIS driver package for the remote's USB network
