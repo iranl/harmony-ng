@@ -1069,6 +1069,7 @@ int main(int argc, const char *argv[]) {
         .device_id = (uint8_t)hci_dev
     };
     hci_init(hci_transport_linux_instance(), &transport_config);
+    g_hci_inited = true;
 
     // 3. Set up TLV database for persistent bonding (LE + Classic Link Keys) AFTER hci_init
     tlv_impl = btstack_tlv_posix_init_instance(&tlv_context, TLV_DB_PATH);

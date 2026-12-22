@@ -43,6 +43,7 @@ time_t g_pending_wake_time = 0;
 
 char g_last_btn[64] = "";
 time_t g_last_seen = 0;
+bool g_hci_inited = false;
 volatile sig_atomic_t g_running = 1;
 
 /* hid_descriptor_composite: in bt_pages.c, which serves it whole or in parts */
