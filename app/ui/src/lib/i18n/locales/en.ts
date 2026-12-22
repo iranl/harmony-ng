@@ -159,6 +159,8 @@ const en = {
     state_on: 'On',
     state_off: 'Off',
     state_unknown: 'State unknown',
+    state_open: 'Open',
+    state_closed: 'Closed',
     state_volume: 'Vol {volume}',
     state_muted: 'Muted',
     state_playing: 'Playing',

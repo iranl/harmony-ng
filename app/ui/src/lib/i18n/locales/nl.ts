@@ -149,6 +149,8 @@ const nl: Catalog = {
     state_on: 'Aan',
     state_off: 'Uit',
     state_unknown: 'Status onbekend',
+    state_open: 'Open',
+    state_closed: 'Gesloten',
     state_volume: 'Vol {volume}',
     state_muted: 'Gedempt',
     state_playing: 'Speelt',
