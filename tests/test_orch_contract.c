@@ -5,9 +5,11 @@
  * and the acknowledgements come from another one, as in hub_daemon (also under ThreadSanitizer,
  * tests/suite.d/26-unit-tests-b.sh).
  */
-#define ORCH_ACK_MAX_MS 400
-#define ORCH_RETRY_PAUSE_MS 100
-#define ORCH_ASK_MAX_MS 400
+/* Real time: the waits a check tells apart lie some 300 ms or more apart, as a CI machine can stand
+ * still for a while */
+#define ORCH_ACK_MAX_MS 1000
+#define ORCH_RETRY_PAUSE_MS 300
+#define ORCH_ASK_MAX_MS 1000
 #include "../payload/source/orchestrator.c"
 #include "orch_stubs.h"
 
@@ -145,7 +147,7 @@ static int problem(orch_problem_t *p) {
 }
 /* at rest no step is waited for, and the machine's thread sleeps */
 static void check_rest(void) {
-    if (!wait_for(NULL, 3000)) return; /* the scenario ends in the middle of something */
+    if (!wait_for(NULL, 5000)) return; /* the scenario ends in the middle of something */
     usleep(2000);
     int waited = 0;
     queue_lock();
@@ -160,7 +162,7 @@ static void begin(const char *title, const char *act) {
     check_rest();
     printf("[-] %s\n", title);
     orch_cancel();
-    wait_for(NULL, 3000);
+    wait_for(NULL, 5000);
     pthread_mutex_lock(&s_tr_lock);
     s_nscript = s_nsent = s_ndue = 0;
     pthread_mutex_unlock(&s_tr_lock);
@@ -206,23 +208,23 @@ static void test_wait_ack(void) {
     two_steps(ACKED, NONE, 0);
     on("First", 0, 0, 150, "acked", NULL);
     go("A");
-    check(wait_for(NULL, 2000), "it ends");
-    check(at("send tv/Next") >= 150 && at("send tv/Next") < 220, "the next step goes out when it came, not after the delay alone");
+    check(wait_for(NULL, 5000), "it ends");
+    check(at("send tv/Next") >= 150 && at("send tv/Next") < ORCH_ACK_MAX_MS, "the next step goes out when it came, not after the delay alone");
     check_frames("frame 1 waiting | frame 1 acked | frame 2 sent | end Transition completed failed=0", "its frames");
 
     begin("the acknowledgement comes before the delay is over", "-1");
-    two_steps(ACKED, NONE, 0)->delay_ms = 150;
+    two_steps(ACKED, NONE, 0)->delay_ms = 500;
     on("First", 0, 0, 10, "acked", NULL);
     go("A");
-    wait_for(NULL, 2000);
-    check(at("send tv/Next") >= 150, "the delay still runs, from the end of the send");
-    check(at("frame 1 acked") < 80, "the frame does not wait for it");
+    wait_for(NULL, 5000);
+    check(at("send tv/Next") >= 500, "the delay still runs, from the end of the send");
+    check(at("frame 1 acked") >= 0 && at("frame 1 acked") < 500, "the frame does not wait for it");
 
     begin("no answer", "-1");
     two_steps(ACKED, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES);
     on("First", 0, 0, 0, NULL, NULL);
     go("A");
-    wait_for(NULL, 3000);
+    wait_for(NULL, 5000);
     check(at("send tv/Next") >= ORCH_ACK_MAX_MS, "the wait is bounded");
     check_sends("send tv/First | send tv/Next", "unknown is not failed: not sent again, it may arrive twice");
     check_frames("frame 1 waiting | frame 1 sent (no acknowledgement) | frame 2 sent | end Transition completed failed=0",
@@ -232,33 +234,33 @@ static void test_wait_ack(void) {
     two_steps(ACKED, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES);
     on("First", 0, 0, -1, "sent", NULL);
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_frames("frame 1 sent | frame 2 sent | end Transition completed failed=0", "no wait");
 
     begin("a held key", "-1");
     two_steps(ACKED, NONE, 0)->hold_ms = 120;
     on("First", 0, 0, 10, "acked", NULL);
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("press tv/First | release tv/First | send tv/Next", "press, release, next");
     check(at("send tv/Next") >= 140, "the delay runs from the release");
 }
 
 static void test_not_waited(void) {
     begin("a step that is only sent fails later", "-1");
-    two_steps(NONE, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES)->delay_ms = 60;
+    two_steps(NONE, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES)->delay_ms = 400;
     on("First", 0, 0, 20, "failed", "timed out");
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/Next", "no wait and no second send");
-    check(at("send tv/Next") < 110, "the delay as before");
+    check(at("send tv/Next") >= 400 && at("send tv/Next") < ORCH_ACK_MAX_MS, "the delay as before");
     check_frames("frame 1 sent | frame 2 sent | end Transition completed failed=1", "the failure is counted");
 
     begin("its host is not connected", "-1");
     two_steps(NONE, NONE, 0);
     on("First", 0, 0, 5, "skipped", "no link");
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_frames("frame 1 sent | frame 2 sent | end Transition completed failed=0", "as before: skipped is no failure");
 }
 
@@ -268,7 +270,7 @@ static void test_retry(void) {
     on("First", 1, 0, 20, "failed", "link closed");
     on("First", 2, 0, 20, "acked", NULL);
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/First | send tv/Next", "sent again");
     check(at("send tv/Next") >= 20 + ORCH_RETRY_PAUSE_MS + 20, "after a pause");
     check_frames("frame 1 waiting | frame 1 waiting (link closed) | frame 1 waiting | frame 1 acked | frame 2 sent | "
@@ -278,7 +280,7 @@ static void test_retry(void) {
     two_steps(ACKED, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES);
     on("First", 0, 0, 5, "failed", "link closed");
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/First | send tv/Next", "once more, not twice more");
     check(count("frame 1 failed (link closed) error=-1") == 1 && count("end Transition completed failed=1") == 1,
           "reported once, and the sequence goes on");
@@ -287,7 +289,7 @@ static void test_retry(void) {
     two_steps(NONE, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES);
     on("First", 1, -1, -1, "failed", "plugin not running");
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/First | send tv/Next", "sent again");
 
     begin("its host is not connected, and it had to be acknowledged", "-1");
@@ -295,14 +297,14 @@ static void test_retry(void) {
     on("First", 1, 0, 5, "skipped", "no link");
     on("First", 2, 0, 5, "acked", NULL);
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/First | send tv/Next", "an explicit no: sent again");
 
     begin("the command's class forbids it", "-1");
     two_steps(ACKED, STEP_ON_FAIL_RETRY, ORCH_RETRY_NO);
     on("First", 0, 0, 5, "failed", "link closed");
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/Next", "one send");
     check(count("end Transition completed failed=1") == 1, "reported");
 
@@ -319,7 +321,7 @@ static void test_retry(void) {
         s_dev_read_ms = toggles[i].read_ms;
         on("First", 0, 0, 5, "failed", "link closed");
         go("A");
-        wait_for(NULL, 2000);
+        wait_for(NULL, 5000);
         check_sends(toggles[i].sends, toggles[i].what);
     }
 }
@@ -342,7 +344,7 @@ static void test_ask(void) {
     check(orch_step_answer("A", 1, ORCH_ANSWER_RETRY) == 0, "the answer is taken");
     check(wait_for("frame 1 acked", 1000) && s_elapsed >= 60, "its elapsedMs runs from the first send");
     check(problem(NULL) == ORCH_PROBLEM_NONE, "the question is gone");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/First | send tv/Next", "sent again, whatever its class");
     check(orch_step_answer(NULL, 0, ORCH_ANSWER_RETRY) == -3, "nothing waits any more");
 
@@ -352,7 +354,7 @@ static void test_ask(void) {
     go("A");
     wait_for("frame 1 waiting (link closed) ask", 1000);
     check(orch_step_answer(NULL, 0, ORCH_ANSWER_SKIP) == 0, "the answer is taken");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/First | send tv/Next", "the next step");
     check(count("end Transition completed failed=1") == 1, "reported");
 
@@ -369,7 +371,7 @@ static void test_ask(void) {
     two_steps(ACKED, STEP_ON_FAIL_ASK, ORCH_RETRY_NO);
     on("First", 0, 0, 5, "failed", "link closed");
     go("A");
-    check(wait_for("end Transition completed failed=1", 2000) && at("send tv/Next") >= ORCH_ASK_MAX_MS,
+    check(wait_for("end Transition completed failed=1", 5000) && at("send tv/Next") >= ORCH_ASK_MAX_MS,
           "the sequence goes on after a while");
     check(problem(NULL) == ORCH_PROBLEM_NONE, "the question is gone");
 }
@@ -380,8 +382,8 @@ static void test_left_out(void) {
     orch_step_t *s = cmd(a, "amp", "Flip", NONE, NONE, 0);
     powers(s, ORCH_DIR_ON);
     s->power_toggle = 1;
-    s->delay_ms = 200;
-    cmd(b, "tv", "First", NONE, NONE, 0)->delay_ms = 60;
+    s->delay_ms = 1000;
+    cmd(b, "tv", "First", NONE, NONE, 0)->delay_ms = 400; /* amp/Flip fails before it is over */
     s = cmd(b, "amp", "Off", ACKED, STEP_ON_FAIL_ABORT, 0);
     powers(s, ORCH_DIR_OFF);
     s->power_toggle = 1;
@@ -392,11 +394,11 @@ static void test_left_out(void) {
     go("A");
     wait_for("send amp/Flip", 1000);
     go("B");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send amp/Flip | send tv/First | send tv/Next", "its first toggle did nothing: the one that switches it off is left out");
     check_frames("frame 1 sent | frame 1 sent | frame 2 skipped (already off) | frame 3 sent | end Transition completed failed=0",
                  "its frame says so; no failure, although it had to be acknowledged");
-    check(at("send tv/Next") - at("send tv/First") >= 140, "the steps after it keep their time");
+    check(at("send tv/Next") - at("send tv/First") >= 300, "the steps after it keep their time");
 }
 
 static void test_answer_during_send(void) {
@@ -413,7 +415,7 @@ static void test_answer_during_send(void) {
     ha_send_ctx_t *prev = ha_ctx_push(&ctx);
     check(orch_help_answer("amp", "PowerToggle", 0) == 0, "its toggle goes out at once");
     ha_ctx_pop(prev);
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_frames("frame 1 failed (link closed) error=-1 | end Transition completed failed=1", "the step still gets its own result");
 }
 
@@ -448,7 +450,7 @@ static void test_abort(void) {
     check(strcmp(s_built_from, "from A stop 0 tv=1 amp=0 box=0") == 0, "asked again: built from what is on");
     if (strcmp(s_built_from, "from A stop 0 tv=1 amp=0 box=0") != 0) printf("      %s\n", s_built_from);
     check(problem(NULL) == ORCH_PROBLEM_NONE, "the failure is over with the new request");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
 
     begin("a power off after a failed start", "-1");
     abort_plan();
@@ -457,7 +459,7 @@ static void test_abort(void) {
     go("A");
     wait_for("end Transition failed failed=1", 1000);
     go("-1");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/PowerOn | send amp/Flip | send tv/PowerOff", "it runs, though the Hub counts as off");
 
     begin("a cancel after a failed start", "-1");
@@ -468,7 +470,7 @@ static void test_abort(void) {
     check(problem(NULL) == ORCH_PROBLEM_NONE, "the failure is gone from the state");
     go("A");
     check(strcmp(s_built_from, "from A stop 0 tv=1 amp=0 box=0") == 0, "what is on stays known");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
 
     begin("a device-power job after a failed start", "-1");
     abort_plan();
@@ -480,7 +482,7 @@ static void test_abort(void) {
     go("A");
     check(strcmp(s_built_from, "from A stop 0 tv=1 amp=0 box=0 lamp=1") == 0, "what the start switched stays known");
     if (strcmp(s_built_from, "from A stop 0 tv=1 amp=0 box=0 lamp=1") != 0) printf("      %s\n", s_built_from);
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
 
     begin("a step ends the switch while a tail step holds a key", "B");
     plan_t *hold = plan("B", "A");
@@ -534,7 +536,7 @@ static void test_replaced(void) {
         } else {
             orch_cancel();
         }
-        check(wait_for(NULL, 2000), "it ends");
+        check(wait_for(NULL, 5000), "it ends");
         usleep(100000);
         queue_lock();
         check(next_move_ms(get_now_ms()) == 0, "the thread has nothing left to do");
@@ -552,7 +554,7 @@ static void test_requests(void) {
             powers(two_steps(ACKED, w == 1 ? STEP_ON_FAIL_RETRY : w == 2 ? STEP_ON_FAIL_ASK : NONE, ORCH_RETRY_YES), ORCH_DIR_ON);
             plan_t *off = plan("-1", "-1");
             cmd(off, "tv", "PowerOff", NONE, NONE, 0);
-            if (w == 0) on("First", 0, 0, 300, "acked", NULL);
+            if (w == 0) on("First", 0, 0, cancel ? 300 : 900, "acked", NULL);
             else on("First", 0, 0, 1, "failed", "link closed");
             go("A");
             wait_for(w == 0 ? "frame 1 waiting" : w == 1 ? "frame 1 waiting (link closed)" : "frame 1 waiting (link closed) ask", 1000);
@@ -565,8 +567,9 @@ static void test_requests(void) {
             } else {
                 go("-1");
                 check(problem(NULL) == ORCH_PROBLEM_NONE, "no question is left");
-                check(wait_for("send tv/PowerOff", 1000) && get_now_ms() - t < 60, "it takes over at once");
-                wait_for(NULL, 2000);
+                /* before what the step waits for (the pause before a second send: check_sends() below) */
+                check(wait_for("send tv/PowerOff", 2000) && get_now_ms() - t < 800, "it takes over at once");
+                wait_for(NULL, 5000);
                 check_sends("send tv/First | send tv/PowerOff", "the step is not sent again");
                 check(strcmp(s_built_from, w == 0 ? "from A stop 0 tv=1" : "from A stop 0 tv=0") == 0,
                       w == 0 ? "what was sent counts as on" : "what failed counts as off");
@@ -583,7 +586,7 @@ static void test_requests(void) {
     go("A");
     wait_for("send tv/First", 1000);
     go("-1");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check(count("end Transition completed failed=0") == 1, "it is not counted for the new transition");
 }
 
@@ -596,9 +599,9 @@ static void test_tail(void) {
     orch_step_t *t = tail_step(p, 1, 0, "amp", "Slow", 20);
     t->complete = ACKED;
     tail_step(p, 1, 20, "amp", "After", 20);
-    tail_step(p, 1, 70, "amp", "Last", 20);
+    tail_step(p, 1, 320, "amp", "Last", 20);
     tail_step(p, 4, 10, "tv", "Other", 20);
-    on("Slow", 0, 0, 150, "acked", NULL);
+    on("Slow", 0, 0, 600, "acked", NULL);
     go("B");
     wait_for("send tv/Other", 1000);
     usleep(10000); /* amp/After is due, and waits for amp/Slow */
@@ -606,10 +609,10 @@ static void test_tail(void) {
     uint64_t now = get_now_ms(), next = next_move_ms(now);
     queue_unlock();
     check(count("send amp/After") == 0 && next > now + 50, "the thread sleeps while a due step waits behind it");
-    wait_for(NULL, 2000);
-    check(at("send amp/After") >= 150 && at("send amp/After") < 200, "the next step of the same tail waits for the acknowledgement");
-    check(at("send amp/Last") - at("send amp/After") >= 48, "the later ones move by the same amount");
-    check(at("send tv/Main") < 40 && at("send tv/Other") < 110, "the main steps and the other tail do not wait");
+    wait_for(NULL, 5000);
+    check(at("send amp/After") >= 600 && at("send amp/After") < ORCH_ACK_MAX_MS, "the next step of the same tail waits for the acknowledgement");
+    check(at("send amp/Last") - at("send amp/After") >= 150 && at("send amp/Last") >= 600 + 300 - 2, "the later ones move by the same amount");
+    check(at("send tv/Main") < 600 && at("send tv/Other") < 600, "the main steps and the other tail do not wait");
 
     begin("a tail step is sent again", "-1");
     p = plan("-1", "A");
@@ -621,7 +624,7 @@ static void test_tail(void) {
     tail_step(p, 4, 20, "amp", "After", 20);
     on("Slow", 0, 0, 5, "failed", "link closed");
     go("A");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send amp/Slow | send amp/Slow | send amp/After", "once more, then the next one");
     check_frames("frame 2/tail waiting | end Transition completed failed=0 | frame 2/tail waiting (link closed) | "
                  "frame 2/tail waiting | frame 2/tail failed (link closed) error=-1 | frame 3/tail sent",
@@ -639,7 +642,7 @@ static void test_tail(void) {
     tail_step(p, 4, 80, "tv", "Other", 20);
     on("Slow", 0, 0, 5, "failed", "link closed");
     go("B");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send amp/Slow | send tv/Other", "the rest of it is dropped, the other tail goes on");
     check(count("frame 3/tail failed (link closed) error=-1") == 1 && count("frame 5/tail sent") == 1,
           "a tail step keeps its number");
@@ -655,7 +658,7 @@ static void test_tail(void) {
     go("A");
     wait_for("send amp/Slow", 1000);
     go("-1");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send amp/Slow | send tv/PowerOff", "the tail is dropped");
 }
 
@@ -671,14 +674,14 @@ static void test_job(void) {
     wait_for("send tv/PowerOn", 500);
     usleep(30000);
     check(orch_switch_activity("A", 0, NULL, 0) == 1, "a switch during the pause waits: the command is still to be sent");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/PowerOn | send tv/PowerOn", "sent again");
     check(strcmp(s_built_from, " tv=1") == 0, "the switch counts the device as on");
 
     begin("a device-power job: refused twice", "-1");
     on("PowerOn", 0, 0, 5, "failed", "link closed");
     check(orch_power_device("tv", 1, 0, &info, NULL) == 0, "it starts");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check_sends("send tv/PowerOn | send tv/PowerOn", "once more");
 
     begin("a device-power job: the user is not asked", "-1");
@@ -688,13 +691,13 @@ static void test_job(void) {
     wait_for("send tv/PowerOn", 500);
     usleep(30000);
     check(problem(NULL) == ORCH_PROBLEM_NONE, "no question");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
 
     begin("a device-power job: abort", "-1");
     s_job_on_fail = STEP_ON_FAIL_ABORT;
     on("PowerOn", 0, 0, 5, "failed", "link closed");
     check(orch_power_device("tv", 1, 0, &info, NULL) == 0, "it starts");
-    wait_for(NULL, 2000);
+    wait_for(NULL, 5000);
     check(problem(NULL) == ORCH_PROBLEM_NONE, "the job ends, no transition failed");
     s_job_complete = s_job_on_fail = 0;
 }

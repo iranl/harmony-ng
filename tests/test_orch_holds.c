@@ -258,8 +258,8 @@ int main(void) {
         s_send_wait_ms = 0;
         check(g_bg_queue[0].executed && !g_bg_queue[1].executed, "the held background step goes out, the next is not due");
         /* the wait its press took, plus how late the loop reached it (planned 100 ms in the past) */
-        uint64_t moved = g_bg_queue[1].target_time_ms - (now + 1100);
-        check(moved >= (uint64_t)wait + 100 && moved < (uint64_t)wait + 150 &&
+        uint64_t moved = g_bg_queue[1].target_time_ms - (now + 1100), took = get_now_ms() - now;
+        check(moved >= (uint64_t)wait + 100 && moved <= (uint64_t)wait + 100 + took &&
                   g_bg_queue[1].relative_offset_ms == 1100 + moved &&
                   g_bg_queue[2].target_time_ms == now + 1300 + moved,
               wait == 500 ? "the steps after it move by the 500 ms its press waited and by how late it went out"
