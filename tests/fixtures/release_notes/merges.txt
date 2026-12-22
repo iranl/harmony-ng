@@ -1,0 +1,13 @@
+a823646759fb3cd46f22038185c6509424f7b4af Merge pull request #875 from aurelmarius/docs/rf-ha-devices
+bac49c71f0e11e208e16ad531e084130a3f48027 Merge pull request #953 from Harmony-NG/feat/hub-rf-host
+154aa63eea9ce60a8ca019c412ecf74fc5a03454 Merge pull request #939 from Harmony-NG/fix/remote-rf-clear-verify
+532e1181884df77f230db77c67276067f8e9f160 Merge pull request #925 from chendoom/feat/forward-a-ble-keyboard-to-the-active
+0c79a54d6ee347fc1f249d83e085a96061240ef5 Merge pull request #928 from Harmony-NG/test/ota-room-issue-917
+0f186a7b7f4d33a28a1edc940f822243773a6458 Merge pull request #529 from taylormadearmy/contrib/android-native-http
+266d8de09f3ffc5ccb303ff9fb1b27d3d20595eb Merge pull request #674 from DARKFiB3R/feature/remote-theme-renderer
+ec45c75ad200867e76b8a70afbe9980f7ece6e9f Merge pull request #891 from soyrauljimenez/perf/rf-ota-pacing-3ms
+6ed7a57a8004fb29143c277b6ce9815c81dcb457 Merge pull request #799 from aurelmarius/feat/app-ha-value-editor
+41de0d0c8f3b49caeb8a48c893f64208cade86b4 Merge pull request #839 from iranl/fix/update-room-running-binaries-824
+3ee6e5eb1fdc0f4cc552925754744d7b9a0b22cd Merge pull request #767 from razserv2010/fix/device-command-utf8
+d0c8fa072fe41324b4ea6d3a3de05da3731601b8 Merge pull request #800 from taylormadearmy/contrib/classic-home
+68a2c856e864952113bfb79264c7b6a1759a12a4 Merge branch 'feat/migrate-macro-inputs' into feat/webui-macro-inputs

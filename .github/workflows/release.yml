@@ -113,6 +113,33 @@ jobs:
             echo "version=$TAG_VER" >> $GITHUB_OUTPUT
           fi
 
+  # For the maintainer who writes the release page (scripts/draft_release_notes.py): in the run's
+  # summary and as an artifact, never published. No job needs this one, and its failure fails nothing.
+  draft-notes:
+    name: Draft Release Notes
+    needs: prepare-version
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Draft the notes from the merged pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare-version.outputs.version }}
+          BUNDLE_ONLY: ${{ inputs.install_tool_only && '--bundle-only' || '' }}
+        run: |
+          python3 scripts/draft_release_notes.py "v$VERSION" $BUNDLE_ONLY --output release-notes-draft.md
+          cat release-notes-draft.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes-draft
+          path: release-notes-draft.md
+
   build-webui:
     name: Build WebUI & Gzip Assets
     needs: prepare-version

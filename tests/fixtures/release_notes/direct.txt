@@ -1,0 +1,4 @@
+64a31a99bf31cbede5a919ca372383f6a6719ed3 docs(roadmap): version 0.153, #875 merged, #966 recorded
+df6b4149427faee31009fedc6f8e782b1e6618f7 docs(api): section 12 is no longer a proposal
+56fc805cbe10dff3301d0b5abd0f148c405ca6e2 fix(remote): Harmony-NG in the stock-restore screen text
+ad62cecb0661487da938bd0641894fc359203634 ci: test the previous-run query and the kernel rule of the Changed Files job

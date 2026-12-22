@@ -1,0 +1,279 @@
+{
+ "data": {
+  "repository": {
+   "p953": {
+    "number": 953,
+    "title": "feat(rf): hub_rf on Linux hosts with an nRF52840 USB radio",
+    "author": {
+     "login": "iranl",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "ready to merge"
+      },
+      {
+       "name": "roadmap: phase 6"
+      }
+     ]
+    },
+    "body": "Lets `hub_rf` run on a Linux host (harmony-ng-linux) with a USB radio instead of the Hub's CC2544: the nRF52840 dongle firmware in [Harmony-NG/harmony-ng-rf-dongle](https://github.com/Harmony-NG/harmony-ng-rf-dongle). With it a PC pairs and serves Harmony RF remotes like a Hub.",
+    "mergeCommit": {
+     "oid": "bac49c71f0e11e208e16ad531e084130a3f48027"
+    }
+   },
+   "p939": {
+    "number": 939,
+    "title": "fix(remote): unpair and re-pair on the Elite: verified clear, see the radio's pairing success",
+    "author": {
+     "login": "iranl",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "ready to merge"
+      }
+     ]
+    },
+    "body": "## Problem",
+    "mergeCommit": {
+     "oid": "154aa63eea9ce60a8ca019c412ecf74fc5a03454"
+    }
+   },
+   "p925": {
+    "number": 925,
+    "title": "feat(bluetooth): forward a BLE keyboard to the active Harmony device",
+    "author": {
+     "login": "chendoom",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "enhancement"
+      },
+      {
+       "name": "ready to merge"
+      },
+      {
+       "name": "roadmap: phase 6"
+      }
+     ]
+    },
+    "body": "Refs #906",
+    "mergeCommit": {
+     "oid": "532e1181884df77f230db77c67276067f8e9f160"
+    }
+   },
+   "p891": {
+    "number": 891,
+    "title": "perf(rf): pace windowed OTA frames 3 ms apart",
+    "author": {
+     "login": "soyrauljimenez",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "enhancement"
+      },
+      {
+       "name": "ready to merge"
+      }
+     ]
+    },
+    "body": "## What",
+    "mergeCommit": {
+     "oid": "ec45c75ad200867e76b8a70afbe9980f7ece6e9f"
+    }
+   },
+   "p928": {
+    "number": 928,
+    "title": "test(ota): reproduce #917 against the room check (covered by #839)",
+    "author": {
+     "login": "Triskae",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "ready to merge"
+      }
+     ]
+    },
+    "body": "Fixes #917",
+    "mergeCommit": {
+     "oid": "0c79a54d6ee347fc1f249d83e085a96061240ef5"
+    }
+   },
+   "p875": {
+    "number": 875,
+    "title": "docs(rf): Home Assistant devices on the touchscreen remotes",
+    "author": {
+     "login": "aurelmarius",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "roadmap: phase 4"
+      }
+     ]
+    },
+    "body": "Step 2 of #351, the format first, as #380 did for section 12. Docs only: `docs/HARMONY_RF_PROTOCOL.md` gets a section 5.3, and `docs/API.md` 12.2 and 12.3 point at it. Nothing is implemented on main. The Hub PR and the Elite PR follow, against this format.",
+    "mergeCommit": {
+     "oid": "a823646759fb3cd46f22038185c6509424f7b4af"
+    }
+   },
+   "p529": {
+    "number": 529,
+    "title": "Android: use native HTTP for local hub requests",
+    "author": {
+     "login": "taylormadearmy",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "bug"
+      },
+      {
+       "name": "ready to merge"
+      },
+      {
+       "name": "no-inventory-change"
+      }
+     ]
+    },
+    "body": "Chromium blocked `/health` from localhost even though the hub answered directly. Use Capacitor HTTP for discovery, login and API calls. Never replay a failed command.",
+    "mergeCommit": {
+     "oid": "0f186a7b7f4d33a28a1edc940f822243773a6458"
+    }
+   },
+   "p674": {
+    "number": 674,
+    "title": "Add textured activity tiles and per-item artwork to remote themes",
+    "author": {
+     "login": "DARKFiB3R",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "enhancement"
+      },
+      {
+       "name": "ready to merge"
+      },
+      {
+       "name": "roadmap: phase 6"
+      }
+     ]
+    },
+    "body": "## Summary",
+    "mergeCommit": {
+     "oid": "266d8de09f3ffc5ccb303ff9fb1b27d3d20595eb"
+    }
+   },
+   "p767": {
+    "number": 767,
+    "title": "remote/rf: preserve UTF-8 device command names",
+    "author": {
+     "login": "razserv2010",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "enhancement"
+      },
+      {
+       "name": "ready to merge"
+      },
+      {
+       "name": "roadmap: phase 6"
+      }
+     ]
+    },
+    "body": "Preserves UTF-8 command names on the remote and right-aligns Hebrew labels. Only the drawing copy trims a partial final character. The Hub accepts raw prefixes and retains legacy ASCII-blanked compatibility. Update both Hub and remote; RF frame formats and limits are unchanged.",
+    "mergeCommit": {
+     "oid": "3ee6e5eb1fdc0f4cc552925754744d7b9a0b22cd"
+    }
+   },
+   "p800": {
+    "number": 800,
+    "title": "App: offer Classic as an optional phone home screen",
+    "author": {
+     "login": "taylormadearmy",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "ready to merge"
+      },
+      {
+       "name": "roadmap: phase 5"
+      }
+     ]
+    },
+    "body": "Closes #792",
+    "mergeCommit": {
+     "oid": "d0c8fa072fe41324b4ea6d3a3de05da3731601b8"
+    }
+   },
+   "p799": {
+    "number": 799,
+    "title": "feat(app): set the fixed value of Home Assistant sliders and selects (#351)",
+    "author": {
+     "login": "aurelmarius",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "ready to merge"
+      },
+      {
+       "name": "needs Hub test"
+      },
+      {
+       "name": "roadmap: phase 4"
+      }
+     ]
+    },
+    "body": "The new app's value editor for Home Assistant sliders and selects (API.md 12.4), point 1 of the plan agreed on #633. Until now no editor in `app/ui` set a binding's fixed value: a slider or select command bound in the app had none, and the Hub refused the press with 400 \"value required\".\n\n```text\nAfter the update: a line in a code block\n```\n\n- **Before the update:** note the values of your sliders.\nafter the update: set them again.\n",
+    "mergeCommit": {
+     "oid": "6ed7a57a8004fb29143c277b6ce9815c81dcb457"
+    }
+   },
+   "p839": {
+    "number": 839,
+    "title": "fix(ota): count a running program's new copy in full in the room check (#824)",
+    "author": {
+     "login": "iranl",
+     "__typename": "User"
+    },
+    "labels": {
+     "nodes": [
+      {
+       "name": "bug"
+      },
+      {
+       "name": "ready to merge"
+      },
+      {
+       "name": "roadmap: phase 6"
+      }
+     ]
+    },
+    "body": "Part of #824: the first run's \"could not copy hub_btstack (flash full?)\".\r\n\r\n<!-- For example:\r\nBefore the update: a line of the template\r\n-->\r\n\r\nKnown problem: a Hub on 4.0.1 or older still updates with the old room check.\r\n",
+    "mergeCommit": {
+     "oid": "41de0d0c8f3b49caeb8a48c893f64208cade86b4"
+    }
+   }
+  }
+ }
+}
