@@ -3,12 +3,13 @@
 Design document, version 0.2 (2026-12-22). Status: **proposal, nothing here is built**. It covers
 two requests: change a button where it is, on the remote itself (discussion #997), and reach the
 physical remotes' buttons quickly (discussions #997 and #848). What the app and the Hub do today is
-always introduced by "today". The layout of the pages belongs to `UI_DESIGN.md`, whose version 0.3
-is proposed in #1023; this document answers its open question on editing in place.
+always introduced by "today". The layout of the pages belongs to `UI_DESIGN.md` (version 0.3); this
+document answers its open question on editing in place (section 19).
 
-Version 0.2 follows montezumeflex's proposal in #997 and the answers to it: two buttons on the
-Remote screen instead of one picker for every remote, one page for the physical remotes, and a free
-grid for every key outside the arrows and volume block.
+Version 0.2 follows montezumeflex's proposal in #997, which alexdelprete and iranl agreed to there:
+two buttons on the Remote screen instead of one picker for every remote, one page for the physical
+remotes, and a free grid for every key outside the arrows and volume block. Section 6 lists what is
+still to agree.
 
 ## 1. Today
 
@@ -48,8 +49,8 @@ Wide window                                       Phone
 |                    | [CH + ][CH - ][    ][   ]| | Navigation           |
 |                    | My apps                  | | [Back][Home][Exit].. |
 |                    | [Netflix][Kodi][   ][   ]| | My apps              |
-|                    | [Edit this remote] [Edit | | [Netflix][Kodi]..    |
-|                    |  physical remotes]       | | [Edit..] [Edit..]    |
+|                    | [Edit web remote]        | | [Netflix][Kodi]..    |
+|                    | [Edit remotes]           | | [Edit..] [Edit..]    |
 +--------------------+--------------------------+ +----------------------+
 ```
 
@@ -70,20 +71,19 @@ Wide window                                       Phone
 
 ### 2.2 Two buttons
 
-Both are for admins, with an icon and a text:
+Both are for admins, with an icon and a text, under the names alexdelprete proposed:
 
-- **Edit this remote** edits the web remote in place (2.3).
-- **Edit physical remotes** opens the page of section 3 on the running activity. It shows only when
-  a remote is paired.
+- **Edit web remote** edits the web remote in place (2.3).
+- **Edit remotes** opens the page of section 3 on the running activity. It shows only when a remote
+  is paired.
 
-On expanded windows they stand beside More keys, where #1023 puts the on-screen buttons editor. On
-smaller windows they come after the last section: the header has no room for a fourth button. The
-names are to be settled with montezumeflex, who proposed "Edit Web" and "Edit remotes" and was not
-sure of them either.
+On expanded windows they stand next to More keys, where the on-screen buttons editor (the pencil) is
+today (`UI_DESIGN.md` 7.3). On smaller windows they come after the last section: the header, which
+has the pencil today, has no room for a fourth button.
 
 ### 2.3 Editing
 
-**Edit this remote** turns the remote into its own editor. Nothing moves, empty slots show a "+",
+**Edit web remote** turns the remote into its own editor. Nothing moves, empty slots show a "+",
 and a press selects a key instead of sending it. An edit bar takes the place of the activity bar,
 so nothing is switched by accident. It has Undo, Redo, Cancel and Save, and the activity that is
 edited, which can be changed.
@@ -143,7 +143,7 @@ and Signature (computed). A colour is decoration: it never says a state, and the
 
 ## 3. The physical remotes, on one page
 
-**Edit physical remotes** opens one page with everything about a remote's buttons:
+**Edit remotes** opens one page with everything about a remote's buttons:
 
 ```
 | <  Remotes                                                       |
@@ -161,10 +161,10 @@ and Signature (computed). A colour is decoration: it never says a state, and the
   opens on the first paired remote, or on the last one used. A press on a key of the drawing opens
   the same panel as in 2.3.
 - **Everything the button map has today** stays: devices and Off, layers, long and double press,
-  gestures, favourites, number pad, copy from another remote, presets.
-- **Settings on the remote** (display, night hours, touch, long press times) is a section of the same
-  page, which 3.0 did not have. A remote without a screen has none. On a phone, Buttons and Settings
-  are two tabs under the remote's name.
+  gestures, favourites, number pad, navigation keys, copy from another remote, presets.
+- **Settings on the remote** (display, night hours, touch, long press times) is a section of the
+  same page, which 3.0 did not have. A remote without a screen has none. On a phone, Buttons and
+  Settings are two tabs under the remote's name.
 - **Save** writes what changed, the map and the settings, which the Hub keeps in two files. If one
   is refused, the page keeps its changes and says which. Changing remote with unsaved changes asks
   first. Pushing to a touch remote stays a step of its own, as today.
@@ -179,7 +179,7 @@ What the current places become:
 | `#/settings/remotes/<slot>/buttons` and `.../buttons/<activity>` | The addresses of the page |
 | `#/settings/remotes/<slot>` | Opens the page at the remote's settings |
 | `#/settings/remotes/b25` | Unchanged |
-| Buttons on an activity's row (`UI_DESIGN.md` 7.4 in #1023) | Opens the page on that activity, in two clicks from any tab, without asking which remote first |
+| Buttons on an activity's row (`UI_DESIGN.md` 7.4) | Opens the page on that activity, in two clicks from any tab, without asking which remote first |
 
 Back returns to where the user came from. A "Remotes" entry at the top level (#848) can still come
 later, but montezumeflex, who asked for the quick way, wrote that another menu would not work.
@@ -217,8 +217,12 @@ The Hub itself takes any layout. The limits come from the format the legacy inte
 ### 4.3 The smallest addition: a record of its own
 
 The new layout goes in the same file and through the same routes, under a new name beside the
-legacy one: `web_activity_<id>`. `web_device_<id>` is reserved for a device's remote, which shows the
-same block and grid by default.
+legacy one: `web_activity_<id>`. `web_device_<id>` is reserved for a device's remote, which shows
+the same block and grid by default.
+
+This is the new field beside `grid` that alexdelprete asked for in #997, one level higher: inside
+`activity_<id>` it would be lost when the legacy interface restores the Hub's layout or starts from
+an older copy in the browser, and then saves (4.2).
 
 ```json
 {
@@ -246,7 +250,8 @@ same block and grid by default.
 
 - `null` is an empty slot; four slots make a row.
 - `{ "key": "play" }` is one of the app's keys. It has no command of its own, so it still follows
-  the paired remotes' maps, then the guess by name. With a `deviceId` and a `command`, it sends that.
+  the paired remotes' maps, then the guess by name. With a `deviceId` and a `command`, it sends
+  that.
 - `preset` names a section made by the app, so its title follows the language until it is renamed.
 - Buttons have the fields they have today, so nothing is converted in them.
 
@@ -276,6 +281,21 @@ is left out, as today.
   legacy layout again, which stays as it is.
 - An older version of the app shows the legacy layout again.
 
+**The arrangement does change with the update.** Buttons, names, colours and order are kept, but not
+the places: every activity, customised or not, goes from today's keypad and More keys to the block
+and the grid the first time it is shown, before any edit. alexdelprete asked in #997 that the
+layouts people already have look the same after an update, until they edit them. There are two ways
+to read that, and section 6 asks which one is meant:
+
+| | A. Keep the buttons (proposed) | B. Keep the whole look until the first edit |
+|---|---|---|
+| After the update | the user's buttons and changed keys, in the block and the grid | today's keypad and More keys, unchanged |
+| First edit | the keys are already where they were shown | the remote changes its arrangement as the editor opens |
+| Cost | one display | two displays to maintain, translate and test, on every window size, for as long as one activity was never edited; about 3 KiB more (estimate), as today's keypad stays |
+
+A is recommended. B only moves the surprise to the first edit, and someone who edits one activity
+then has two arrangements side by side. With A, the release notes say what moved.
+
 ### 4.4 Also to add
 
 1. **A change event for the layouts:** `remote_layouts` among the files of `config_changed`
@@ -293,8 +313,8 @@ that says what moves:
 - **Copied:** the 21 keys both have today (volume, mute, arrows, OK, Back, Exit, Menu, Info, Guide,
   playback, record, channels), when they send a device command.
 - **Left alone on the target:** on-screen buttons and favourites, the web remote's own buttons and
-  sections, long and double press, gestures, layers, and keys bound to something other than a device
-  command. The sheet says how many keys will change and which are skipped.
+  sections, long and double press, gestures, navigation keys, layers, and keys bound to something
+  other than a device command. The sheet says how many keys will change and which are skipped.
 
 Often no copy is needed: a web key without a command of its own already follows the first paired
 remote that maps it. The panel says where a key's command comes from, as the current list does.
@@ -308,36 +328,41 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 |---|---|---|
 | 1 | The web remote draws the colours already stored | +1 KiB |
 | 2 | The command picker replaces the device and command selects of both editors | +3 KiB |
-| 3 | The physical remotes on one page: tabs, the activity kept, the remote's settings; "Edit physical remotes" on the Remote screen. After #978, which changes the button map | +3 KiB |
+| 3 | The physical remotes on one page: tabs, the activity kept, the remote's settings; "Edit remotes" on the Remote screen | +3 KiB |
 | 4 | `config_changed` names the layouts (Hub, `API.md`); the current editor warns about a change made elsewhere | +0.5 KiB |
 | 5 | The block and the grid with its sections, made by default; reads the new record (`API.md`) | +2 KiB |
-| 6 | "Edit this remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB |
+| 6 | "Edit web remote": select, panel, sections, empty slots, hide the block, move without dragging, undo, Save closes; the list goes away | +5 KiB |
 | 7 | Dragging, with mouse and touch | +2 KiB |
 | 8 | Copying between the web remote and a physical one | +2 KiB |
 
-About 18.5 KiB in all. The app measures 690.3 KiB of its 700 KiB budget on `main` on 2026-12-22, so
-steps 1 to 4 fit, 5 is at the limit, and 6 to 8 need the 750 KiB proposed in #980, or savings
-elsewhere; other open pull requests add to the app too. Each pull request states its measured size.
-Steps 5 and 6 go in the same release: between the two, the current editor still writes the legacy
-layout.
+About 18.5 KiB in all. The app measures 691.8 KiB of its 700 KiB budget on `main` (e725c78a7,
+2026-12-22). **Steps 5 to 8 wait for #980**, which raises the budget to 750 KiB. Steps 1 to 4 would
+end at about 699.3 KiB: they fit only if nothing else grows meanwhile, and wait for #980 too if it
+does. Each pull request states its measured size. Steps 5 and 6 go in the same release: between the
+two, the current editor still writes the legacy layout.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
 keyboard alone, and with axe in the light and dark themes.
 
 ## 6. To agree
 
-Triskae and montezumeflex agree in #997 on the two buttons, the single page for the physical remotes,
-and the block with a free grid around it. iranl and alexdelprete are asked to confirm these, and:
+Agreed in #997 by montezumeflex, Triskae, alexdelprete and iranl: the two buttons, the single page
+for the physical remotes, the arrows and volume block with a free grid around it, a place of its own
+for the new layout so that the legacy interface keeps working, and the larger budget first.
 
-1. **What the block holds**, as proposed to montezumeflex: the arrows, OK, volume and mute. Back, Home, Exit, the channel keys and
-   playback go in the grid, where they can be moved, replaced or removed.
-2. **A record of its own for the new layout** (4.3): the new app and the legacy interface each keep
-   theirs, and the new one starts from the legacy one.
-3. **Save closes the editor.**
-4. **`remote_layouts`** in `config_changed`.
-5. **The size:** steps 6 to 8 need a larger budget for the app.
+Still open:
+
+1. **After the update** (4.3), for alexdelprete: is it enough that people keep their buttons, names,
+   colours and order, in the new arrangement (A, recommended), or should today's arrangement stay
+   until the first edit (B), with two displays to maintain?
+2. **A record beside the legacy one**, `web_activity_<id>`, rather than a field inside it (4.3).
+3. **Save closes the editor** (2.5).
+4. **`remote_layouts`** in `config_changed`, a small Hub change (4.4).
+5. **Phones and tablets:** montezumeflex is to send ideas. Until then, the phone layout of 2.1 is a
+   starting point.
 
 Still to design: the "split" remote layout, which has Navigation and Playback pages today. The
 simplest is the block on the first page and the grid on the second.
 
-Once agreed, `UI_DESIGN.md` 7.3, 7.4 and 7.6 and its colour rules point here.
+Once agreed, `UI_DESIGN.md` 7.3, 7.4 and 7.6 and its colour rules point here, in a pull request of
+their own.
