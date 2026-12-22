@@ -36,8 +36,9 @@ class SetupRemoteBundle(unittest.TestCase):
         shutil.copy(REPO_DIR / "remote" / "setup_remote.py", bundle / "tools" / "setup_remote.py")
         shutil.copy(REPO_DIR / "tools" / "usb_state.py", bundle / "tools" / "usb_state.py")
         shutil.copy(REPO_DIR / "tools" / "ssh_hostkeys.py", bundle / "tools" / "ssh_hostkeys.py")
-        shutil.copy(REPO_DIR / "tools" / "backup_location.py", bundle / "tools" / "backup_location.py")
-        shutil.copy(REPO_DIR / "tools" / "progress.py", bundle / "tools" / "progress.py")
+        for name in ("backup_location.py", "backup_skip.py", "link_speed.py", "progress.py",
+                     "ssh_session.py"):
+            shutil.copy(REPO_DIR / "tools" / name, bundle / "tools" / name)
         for name in ("rcS.local", "init.sh", "remote_watchdog.sh"):
             shutil.copy(REPO_DIR / "remote" / name, bundle / name)
         shutil.copy(REPO_DIR / "remote" / "b64dec_tiny", bundle / "bin" / "b64dec_tiny")

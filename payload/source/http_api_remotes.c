@@ -1768,9 +1768,22 @@ static void key_channel_handle(const char *msg) {
     uint64_t now = key_monotonic_ms();
     uint64_t age = (ts && now > ts) ? now - ts : 0;
     int starts = (strcmp(action, "press") == 0 || strcmp(action, "tap") == 0);
+    /* origin remote with its slot and key; the key never waits for a result (12.4, 14.2) */
+    ha_send_ctx_t hctx;
+    ha_ctx_init(&hctx, HA_ORIGIN_REMOTE);
+    hctx.slot = slot;
+    hctx.button = button;
+    hctx.value = key_value;
     if (!is_release && age > HUB_KEY_STALE_MS) {
         printf("[*] Key channel: #%u %s %s skipped, %llu ms old\n", seq, button, action, (unsigned long long)age);
         if (starts) key_latency_note_stale();
+        if (starts && dev[0] && (cmd_id[0] || cmd[0])) {
+            ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+            hw_device_command_skipped_ref(dev, 0, cmd_id[0] ? cmd_id : NULL, cmd[0] ? cmd : NULL, tr[0] ? tr : NULL,
+                                          plug[0] ? plug : NULL,
+                                          strcmp(action, "press") == 0 ? HW_BTN_ACTION_PRESS : HW_BTN_ACTION_TAP, "late");
+            ha_ctx_pop(hprev);
+        }
         cJSON_Delete(key_value);
         return;
     }
@@ -1792,11 +1805,6 @@ static void key_channel_handle(const char *msg) {
         g_key_trace.daemon_ms = now;
         g_key_trace.path = disambig ? KEY_PATH_DISAMBIG : KEY_PATH_FAST;
         utf8_copy(g_key_trace.button, sizeof(g_key_trace.button), button);
-        /* a Home Assistant command: origin remote with its slot; the key never waits (12.4) */
-        ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, HA_ORIGIN_REMOTE);
-        hctx.slot = slot;
-        hctx.value = key_value;
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int rc = hw_device_command_send_ref(dev, 0,
                                             cmd_id[0] ? cmd_id : NULL,

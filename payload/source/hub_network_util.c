@@ -56,7 +56,8 @@ void net_get_network_details(char *iface_out, size_t iface_len,
             while (fgets(line, sizeof(line), f)) {
                 char ifname[32] = {0};
                 unsigned long dest = 0, gw = 0, mask = 0;
-                int flags = 0, ref = 0, use = 0, metric = 0, mtu = 0, win = 0, irtt = 0;
+                unsigned int flags = 0;
+                int ref = 0, use = 0, metric = 0, mtu = 0, win = 0, irtt = 0;
                 if (sscanf(line, "%31s %lx %lx %x %d %d %d %lx %d %d %d",
                            ifname, &dest, &gw, &flags, &ref, &use, &metric, &mask, &mtu, &win, &irtt) >= 3) {
                     if (dest == 0) {

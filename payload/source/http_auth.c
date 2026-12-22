@@ -28,11 +28,20 @@ struct auth_session {
      * authentication was off then (any name and password gave a session) */
     char ha1[65];
     int made_auth_off;
+    /* an OpenID Connect login (http_oidc.c): no local account behind it, valid while the login
+     * configuration it was made with (oidc_fp) still holds */
+    int oidc;
+    char oidc_fp[HTTP_AUTH_OIDC_FP_MAX];
     int active;
 };
 
 static struct auth_session s_sessions[MAX_AUTH_SESSIONS];
 static pthread_mutex_t s_session_mutex = PTHREAD_MUTEX_INITIALIZER;
+static http_auth_oidc_check_fn s_oidc_check;
+
+void http_auth_set_oidc_check(http_auth_oidc_check_fn fn) {
+    s_oidc_check = fn;
+}
 static int s_accounts_unreadable_logged;
 
 /* Overwrites a secret in memory; the volatile stores are not dropped as dead by the compiler
@@ -294,7 +303,8 @@ static time_t session_ttl(void) {
     return AUTH_SESSION_TTL;
 }
 
-int create_auth_session(const char *username, enum http_role role, const char *client_ip, char *out_token, size_t out_len) {
+static int create_session(const char *username, enum http_role role, const char *client_ip,
+                          const char *oidc_fp, char *out_token, size_t out_len) {
     /* what the session is granted for, read before the lock (the account file) */
     struct user_account users[MAX_HTTP_USERS];
     int auth_enabled = 0;
@@ -335,8 +345,10 @@ int create_auth_session(const char *username, enum http_role role, const char *c
     s_sessions[slot].expires_at = now + session_ttl();
     s_sessions[slot].last_seen = now;
     if (client_ip) strncpy(s_sessions[slot].client_ip, client_ip, sizeof(s_sessions[slot].client_ip) - 1);
-    snprintf(s_sessions[slot].ha1, sizeof(s_sessions[slot].ha1), "%s", acc ? acc->ha1 : "");
+    snprintf(s_sessions[slot].ha1, sizeof(s_sessions[slot].ha1), "%s", (acc && !oidc_fp) ? acc->ha1 : "");
     s_sessions[slot].made_auth_off = !auth_enabled;
+    s_sessions[slot].oidc = oidc_fp != NULL;
+    snprintf(s_sessions[slot].oidc_fp, sizeof(s_sessions[slot].oidc_fp), "%s", oidc_fp ? oidc_fp : "");
     s_sessions[slot].active = 1;
 
     if (out_token && out_len > 0) {
@@ -346,6 +358,16 @@ int create_auth_session(const char *username, enum http_role role, const char *c
 
     pthread_mutex_unlock(&s_session_mutex);
     return 1;
+}
+
+int create_auth_session(const char *username, enum http_role role, const char *client_ip, char *out_token, size_t out_len) {
+    return create_session(username, role, client_ip, NULL, out_token, out_len);
+}
+
+int create_oidc_auth_session(const char *username, enum http_role role, const char *oidc_fp,
+                             const char *client_ip, char *out_token, size_t out_len) {
+    if (!oidc_fp) return 0;
+    return create_session(username, role, client_ip, oidc_fp, out_token, out_len);
 }
 
 static const struct user_account *find_account(const struct user_account *users, int count, const char *name) {
@@ -366,6 +388,26 @@ static enum http_role validate_auth_session(const char *token, const struct user
 
     for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
         if (s_sessions[i].active && http_auth_secret_equal(s_sessions[i].token, token)) {
+            if (s_sessions[i].oidc) {
+                /* no account to compare with: the session holds while it has not run out and the
+                 * OpenID Connect configuration it was made with is still the one in use */
+                if (s_sessions[i].expires_at < now || s_sessions[i].made_auth_off || !s_oidc_check ||
+                    !s_oidc_check(s_sessions[i].oidc_fp)) {
+                    s_sessions[i].active = 0;
+                    http_auth_wipe(s_sessions[i].token, sizeof(s_sessions[i].token));
+                    auth_changed();
+                    pthread_mutex_unlock(&s_session_mutex);
+                    return ROLE_NONE;
+                }
+                if (touch) s_sessions[i].last_seen = now;
+                enum http_role role = s_sessions[i].role;
+                if (out_user && out_user_len > 0) {
+                    strncpy(out_user, s_sessions[i].username, out_user_len - 1);
+                    out_user[out_user_len - 1] = '\0';
+                }
+                pthread_mutex_unlock(&s_session_mutex);
+                return role;
+            }
             const struct user_account *acc = find_account(users, count, s_sessions[i].username);
             /* Only reached while authentication is on. A session ends when it ran out, its account
              * is gone, it was made while authentication was off, or the account's password or role
@@ -526,6 +568,52 @@ static enum http_role validate_pat_token(const char *token, const struct user_ac
     return role;
 }
 
+/* The switch in users.json: on when the file does not say */
+static int accounts_json_enabled(const cJSON *root) {
+    const cJSON *j_en = cJSON_GetObjectItemCaseSensitive(root, "auth_enabled");
+    return j_en ? (cJSON_IsTrue(j_en) || (cJSON_IsNumber(j_en) && j_en->valueint != 0)) : 1;
+}
+
+/* One entry of users.json; 0 when it is no account. *has_password: it holds a plain password */
+static int account_from_json(const cJSON *it, struct user_account *acc, int *has_password) {
+    const cJSON *ju = cJSON_GetObjectItemCaseSensitive(it, "username");
+    const cJSON *jp = cJSON_GetObjectItemCaseSensitive(it, "password");
+    const cJSON *jha = cJSON_GetObjectItemCaseSensitive(it, "ha1");
+    const cJSON *jr = cJSON_GetObjectItemCaseSensitive(it, "role");
+    if (!cJSON_IsString(ju)) return 0;
+    if (strlen(ju->valuestring) >= MAX_USERNAME_LEN) {
+        printf("[-] AUTH: skipping account with a name of %u bytes or more\n", (unsigned)MAX_USERNAME_LEN);
+        return 0;
+    }
+    memset(acc, 0, sizeof(*acc));
+    strncpy(acc->username, ju->valuestring, sizeof(acc->username) - 1);
+    if (cJSON_IsString(jha) && (strlen(jha->valuestring) == 64 || strlen(jha->valuestring) == 32)) {
+        strncpy(acc->ha1, jha->valuestring, sizeof(acc->ha1) - 1);
+    } else if (cJSON_IsString(jp) && jp->valuestring[0]) {
+        compute_ha1(acc->username, HARMONY_AUTH_REALM, jp->valuestring, acc->ha1);
+    }
+    acc->role = (cJSON_IsString(jr) && strcasecmp(jr->valuestring, "user") == 0) ? ROLE_USER : ROLE_ADMIN;
+    *has_password = cJSON_IsString(jp);
+    return 1;
+}
+
+int http_auth_accounts_lock_out(const cJSON *root) {
+    if (!accounts_json_enabled(root)) return 0;
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "users");
+    if (!cJSON_IsArray(arr)) return 1;
+    int count = 0;
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, arr) {
+        struct user_account acc;
+        int has_password;
+        if (count >= MAX_HTTP_USERS) break;
+        if (!account_from_json(it, &acc, &has_password)) continue;
+        if (acc.role == ROLE_ADMIN && acc.username[0] && acc.ha1[0]) return 0;
+        count++;
+    }
+    return 1;
+}
+
 int load_user_accounts(struct user_account *users, int max_users, int *auth_enabled) {
     if (auth_enabled) *auth_enabled = 0;
     int count = 0;
@@ -541,43 +629,19 @@ int load_user_accounts(struct user_account *users, int max_users, int *auth_enab
         free(json_txt);
         if (root) {
             users_file_broken = 0;
-            cJSON *j_en = cJSON_GetObjectItemCaseSensitive(root, "auth_enabled");
-            int is_en = j_en ? (cJSON_IsTrue(j_en) || (cJSON_IsNumber(j_en) && j_en->valueint != 0)) : 1;
+            int is_en = accounts_json_enabled(root);
             int needs_resave = 0;
             cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "users");
             if (arr && cJSON_IsArray(arr)) {
                 const cJSON *it = NULL;
                 cJSON_ArrayForEach(it, arr) {
                     if (users && count >= max_users) break;
-                    cJSON *ju = cJSON_GetObjectItemCaseSensitive(it, "username");
-                    cJSON *jp = cJSON_GetObjectItemCaseSensitive(it, "password");
-                    cJSON *jha = cJSON_GetObjectItemCaseSensitive(it, "ha1");
-                    cJSON *jr = cJSON_GetObjectItemCaseSensitive(it, "role");
-                    if (ju && cJSON_IsString(ju) && strlen(ju->valuestring) >= MAX_USERNAME_LEN) {
-                        printf("[-] AUTH: skipping account with a name of %u bytes or more\n", (unsigned)MAX_USERNAME_LEN);
-                        continue;
-                    }
-                    if (ju && cJSON_IsString(ju)) {
-                        if (users && count < max_users) {
-                            /* The caller's array is not initialized: a 64-character ha1 copied
-                             * with strncpy would have no terminator */
-                            memset(&users[count], 0, sizeof(users[count]));
-                            strncpy(users[count].username, ju->valuestring, sizeof(users[count].username) - 1);
-                            users[count].password[0] = '\0';
-                            if (jha && cJSON_IsString(jha) && (strlen(jha->valuestring) == 64 || strlen(jha->valuestring) == 32)) {
-                                strncpy(users[count].ha1, jha->valuestring, sizeof(users[count].ha1) - 1);
-                            } else if (jp && cJSON_IsString(jp) && jp->valuestring[0]) {
-                                compute_ha1(users[count].username, HARMONY_AUTH_REALM, jp->valuestring, users[count].ha1);
-                                needs_resave = 1;
-                            } else {
-                                users[count].ha1[0] = '\0';
-                            }
-                            if (jp && cJSON_IsString(jp)) needs_resave = 1;
-                            const char *rstr = (jr && cJSON_IsString(jr)) ? jr->valuestring : "admin";
-                            users[count].role = (strcasecmp(rstr, "user") == 0) ? ROLE_USER : ROLE_ADMIN;
-                        }
-                        count++;
-                    }
+                    struct user_account acc;
+                    int has_password = 0;
+                    if (!account_from_json(it, &acc, &has_password)) continue;
+                    if (has_password) needs_resave = 1;
+                    if (users) users[count] = acc;
+                    count++;
                 }
             }
             /* Enabled with no account left also fails closed (only loopback and SSH get in) */

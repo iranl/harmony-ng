@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import json
 import os
 import pathlib
 import re
@@ -115,6 +116,12 @@ class FakeRemote:
     def reachable(self) -> bool:
         return True
 
+    def check_link(self) -> None:
+        self.log.append("check_link")
+
+    def close(self) -> None:
+        self.log.append("close")
+
     def push(self, local, remote: str) -> None:
         self.files[remote] = local if isinstance(local, bytes) else local.read_bytes()
         self.executable.discard(remote)
@@ -124,6 +131,14 @@ class FakeRemote:
         local.write_bytes(self.files[remote])   # as Hub.pull: copied, then compared
         if remote in self.unreadable:
             raise SystemExit(f"Error: the copy of {remote} does not match the remote")
+
+    def pull_volumes(self, parts, stop=lambda: False, bb=""):
+        """As Hub.pull_volumes: stop() is asked after each volume (the real one asks twice a second)"""
+        for dev, _, local in parts:
+            local.write_bytes(self.files[dev])
+            if stop():
+                return None
+        return [dev for dev, _, _ in parts if dev in self.unreadable]
 
 
 class Base(unittest.TestCase):
@@ -307,17 +322,197 @@ class Backup(Base):
             self.inst.backup()
 
     def test_a_backup_is_named_once_every_volume_is_there(self):
-        """A stopped backup (Cancel kills the tool on Windows) never looks like a complete one"""
+        """A backup that fails is deleted; a complete one gets its name and its record"""
         self.inst.vols = {"kernel": ("/dev/ubi0_0", 10), "data": ("/dev/ubi0_3", 10)}
         self.inst.r = FakeRemote({"/dev/ubi0_0": b"k", "/dev/ubi0_3": b"d"}, unreadable=("/dev/ubi0_3",))
         with self.assertRaises(SystemExit):
             self.inst.backup()
-        left = [p.name for p in self.inst.backups.iterdir()]
-        self.assertTrue(len(left) == 1 and left[0].endswith(".partial"), left)
+        self.assertEqual(list(self.inst.backups.iterdir()), [])
         self.inst.r.unreadable = ()
         bk = self.inst.backup()
         self.assertFalse(bk.name.endswith(".partial"))
-        self.assertEqual(sorted(p.name for p in bk.iterdir()), ["ubi0_0-kernel.img", "ubi0_3-data.img"])
+        self.assertEqual(sorted(p.name for p in bk.iterdir()), [irk.MANIFEST, "ubi0_0-kernel.img", "ubi0_3-data.img"])
+
+    def test_a_stopped_backup_is_deleted(self):
+        """Ctrl+C or the installer's stop in the middle: nothing is left that could look like a backup"""
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 1), "data": ("/dev/ubi0_3", 1)}
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"k", "/dev/ubi0_3": b"d"})
+        with mock.patch.object(self.inst.r, "pull_volumes", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.inst.backup()
+        self.assertEqual(list(self.inst.backups.iterdir()), [])
+
+
+class SwitchBackup(Base):
+    """Which backup the switch keeps for a rollback (issue #805 section 8.4): it is the only chance to
+    save the remote's original kernel2, so going without one is always asked unless a complete backup
+    of this very remote is on the computer."""
+
+    STOCK = uimage("Linux-2.6.37-ge384483", pad=36)   # 164 bytes of kernel, 200 of volume
+    VOLS = {"/dev/ubi0_0": STOCK, "/dev/ubi0_1": b"original-kernel2", "/dev/ubi0_5": b"mfg of this remote"}
+
+    def setUp(self):
+        super().setUp()
+        self.inst.mode, self.inst.k6, self.inst.bb = irk.STOCK, "/kernel6", "/data/busybox "
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 200), "kernel2": ("/dev/ubi0_1", 16), "mfg": ("/dev/ubi0_5", 18)}
+        self.inst.r = FakeRemote(dict(self.VOLS))
+        skip_file = pathlib.Path(self.tmp.name) / "skip"
+        self.inst.skip = irk.backup_skip.SkipRequest(skip_file)
+        self.skip_file = skip_file
+
+    def earlier(self, name: str = "remote-20260101-000000", **changed: bytes) -> pathlib.Path:
+        d = self.inst.backups / name
+        d.mkdir(parents=True)
+        for node, data in self.VOLS.items():
+            vol = next(n for n, (dev, _) in self.inst.vols.items() if dev == node)
+            (d / f"{node[5:]}-{vol}.img").write_bytes(changed.get(vol, data))
+        return d
+
+    def switch(self, *answers: str, kept: bool = False, **kw) -> tuple[pathlib.Path | None, str]:
+        """The backup the switch keeps, and what it printed and asked"""
+        out = io.StringIO()
+        replies = iter(answers)
+
+        def answer(prompt: str) -> str:
+            out.write(prompt + "\n")
+            return next(replies)   # none left: StopIteration, never the end of the input asked for
+
+        with mock.patch("builtins.input", answer if answers else mock.Mock(side_effect=EOFError)), \
+                contextlib.redirect_stdout(out):
+            bk = self.inst.switch_backup(kept, **kw)
+        return bk, out.getvalue()
+
+    def new_backups(self) -> list[pathlib.Path]:
+        return [d for d in self.inst.backups.iterdir() if d.name != "remote-20260101-000000"]
+
+    def test_a_complete_backup_of_this_remote_is_kept_without_asking(self):
+        old = self.earlier()
+        bk, out = self.switch()
+        self.assertEqual(bk, old)
+        self.assertIn(irk.backup_skip.SKIPPED_KEPT + str(old), out)
+        self.assertEqual(self.new_backups(), [])
+
+    def test_older_backups_without_a_record_count_too(self):
+        """Folders of earlier versions have no device.json: the "mfg" image and the sizes still tell"""
+        old = self.earlier()
+        self.assertFalse((old / irk.MANIFEST).exists())
+        self.assertEqual(self.switch()[0], old)
+
+    def test_another_remotes_backup_does_not_count(self):
+        self.earlier(mfg=b"mfg of another one!")
+        bk, _ = self.switch()
+        self.assertEqual(bk, self.new_backups()[0])
+
+    def test_a_blank_mfg_tells_no_remote(self):
+        """Two remotes whose "mfg" was never written have the same MD5: the backup may be the other's"""
+        for blank in (b"\xff" * 18, b"\0" * 18):
+            self.inst.r.files["/dev/ubi0_5"] = blank
+            old = self.earlier(mfg=blank)
+            with self.assertRaises(SystemExit):   # going without one is asked, although a folder is here
+                self.switch("n", none=True)
+            self.assertNotEqual(self.switch()[0], old)
+            shutil.rmtree(self.inst.backups)
+
+    def test_a_backup_with_another_kernel_does_not_count(self):
+        other = uimage("Linux-2.6.37-ge384483", b"K" * 100, pad=36)
+        for kernel in (other, b"\xff" * 200):
+            old = self.earlier(kernel=kernel)
+            self.assertNotEqual(self.switch()[0], old)
+            shutil.rmtree(self.inst.backups)
+
+    def test_a_kernel_written_back_by_a_rollback_still_counts(self):
+        """The rollback writes the kernel without the padding the volume had"""
+        old = self.earlier(kernel=self.STOCK[:164] + b"\0" * 36)
+        self.assertEqual(self.switch()[0], old)
+
+    def test_after_a_cut_kernel_write_the_kept_kernel_tells(self):
+        self.inst.r.files.update({"/dev/ubi0_0": b"cut", "/kernel6/stock.uImage": self.STOCK[:164],
+                                  "/kernel6/stock.uImage.md5": md5(self.STOCK[:164]).encode()})
+        old = self.earlier()
+        self.assertEqual(self.switch(kept=True)[0], old)
+        shutil.rmtree(old)
+        new, _ = self.switch(kept=True)   # its kernel image is the kept one, shorter than the volume
+        self.assertEqual((new / "ubi0_0-kernel.img").read_bytes(), self.STOCK[:164])
+        self.assertEqual(self.switch(kept=True)[0], new)
+
+    def test_a_backup_missing_a_volume_or_cut_does_not_count(self):
+        old = self.earlier(kernel2=b"cut")
+        self.assertNotEqual(self.switch()[0], old)
+        shutil.rmtree(self.inst.backups)
+        old = self.earlier()
+        (old / "ubi0_1-kernel2.img").unlink()
+        self.assertNotEqual(self.switch()[0], old)
+
+    def test_an_image_that_changed_since_its_record_does_not_count(self):
+        first, _ = self.switch()
+        first = first.rename(first.with_name("remote-20250101-000000"))   # the next one may take the same second
+        (first / "ubi0_1-kernel2.img").write_bytes(b"ORIGINAL-KERNEL2")   # same size, other bytes
+        second, _ = self.switch()
+        self.assertNotEqual(second, first)
+
+    def test_a_new_backup_records_this_remote(self):
+        bk, _ = self.switch()
+        record = json.loads((bk / irk.MANIFEST).read_text())
+        self.assertEqual(record["mfg_md5"], md5(self.VOLS["/dev/ubi0_5"]))
+        self.assertEqual(record["files"]["ubi0_1-kernel2.img"], {"bytes": 16, "md5": md5(b"original-kernel2")})
+        self.assertEqual(self.switch()[0], bk)   # and is found by the next run
+
+    def test_backup_option_takes_a_new_one_all_the_same(self):
+        old = self.earlier()
+        bk, _ = self.switch(new=True)
+        self.assertNotEqual(bk, old)
+        self.assertEqual(len(self.new_backups()), 1)
+
+    def test_no_backup_without_any_is_asked_and_refused_by_default(self):
+        for answers in ((), ("",), ("n",)):
+            with self.assertRaises(SystemExit) as cm:
+                self.switch(*answers, none=True)
+            self.assertIn("Nothing was changed", str(cm.exception.code))
+        self.assertFalse(self.inst.backups.exists() and list(self.inst.backups.iterdir()))
+
+    def test_no_backup_without_any_goes_on_when_agreed(self):
+        bk, out = self.switch("y", none=True)
+        self.assertIsNone(bk)
+        self.assertIn("kernel2", out)
+        self.assertIn(irk.backup_skip.SKIPPED_NONE, out)
+
+    def test_no_backup_without_rollback_option_does_not_ask(self):
+        self.inst.unattended = True
+        bk, out = self.switch(none=True)   # input() would raise EOFError: a no
+        self.assertIsNone(bk)
+        self.assertIn(irk.backup_skip.SKIPPED_NONE, out)
+
+    def test_no_backup_with_a_complete_one_is_not_asked(self):
+        old = self.earlier()
+        self.assertEqual(self.switch(none=True)[0], old)
+
+    def test_skip_while_it_runs_deletes_what_was_read(self):
+        self.skip_file.touch()
+        bk, out = self.switch("y")
+        self.assertIsNone(bk)
+        self.assertEqual(list(self.inst.backups.iterdir()), [])
+        self.assertFalse(self.skip_file.exists())
+        self.assertIn(irk.backup_skip.SKIPPED_NONE, out)
+
+    def test_skip_while_it_runs_refused_finishes_the_backup(self):
+        self.skip_file.touch()
+        bk, _ = self.switch("n")
+        self.assertTrue((bk / "ubi0_5-mfg.img").is_file())
+        self.assertFalse(self.skip_file.exists())
+
+    def test_skip_of_a_forced_backup_keeps_the_complete_one_without_asking(self):
+        old = self.earlier()
+        self.skip_file.touch()
+        bk, out = self.switch(new=True)
+        self.assertEqual(bk, old)
+        self.assertEqual(self.new_backups(), [])
+        self.assertIn(irk.backup_skip.SKIPPED_KEPT, out)
+
+    def test_an_old_skip_file_never_skips(self):
+        """The tool deletes the skip file when it starts"""
+        self.skip_file.touch()
+        irk.backup_skip.SkipRequest(self.skip_file)
+        self.assertFalse(self.skip_file.exists())
 
 
 class RollbackRelease(unittest.TestCase):

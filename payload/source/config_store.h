@@ -120,6 +120,7 @@ struct hub_settings {
     int mdns_enabled;               /* mDNS responder for _harmony-ng._tcp (default: 1) */
     int legacy_enabled;             /* Logitech protocol shim on port 8088 + SSDP (default: 0) */
     char update_repo[256];          /* Update source URL (default: empty = HARMONY_OTA_DEFAULT_URL) */
+    int auto_update_check;          /* the Hub checks for a new release once a day (default: 1) */
     int custom_icon_max_bytes;      /* 0 = flash default (16 KB); USB-mode override (4 KB..256 KB) */
     int custom_icon_max_count;      /* 0 = flash default (128); USB-mode override (16..2048) */
     int custom_icon_max_total_bytes;/* 0 = flash default (512 KB); USB-mode override (128 KB..64 MB) */

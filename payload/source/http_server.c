@@ -3,6 +3,7 @@
 #include "platform.h"
 #include "http_util.h"
 #include "http_auth.h"
+#include "http_oidc.h"
 #include "http_api_activities.h"
 #include "http_api_devices.h"
 #include "http_api_commands.h"
@@ -598,14 +599,46 @@ static int http_body_incomplete(const char *req) {
     return strlen(hdr_end + 4) < (size_t)n;
 }
 
+/* Max HTTP request target length (path + query string). Reject longer targets with 414 (#956). */
+#define HTTP_MAX_TARGET 2048
+
+/* Parse "METHOD TARGET" from the request line. Returns 1 on success, 0 if malformed,
+ * or -1 if the request target does not fit in path[psz]. */
+static int http_parse_target(const char *req, char *method, size_t msz, char *path, size_t psz) {
+    const char *p = req;
+    while (*p == ' ' || *p == '\t') p++;
+    size_t ml = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        if (ml + 1 >= msz) return 0;
+        method[ml++] = *p++;
+    }
+    method[ml] = '\0';
+    if (ml == 0) return 0;
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p || *p == '\r' || *p == '\n') return 0;
+    size_t pl = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        if (pl + 1 >= psz) return -1;
+        path[pl++] = *p++;
+    }
+    path[pl] = '\0';
+    return pl > 0 ? 1 : 0;
+}
+
 static void http_process_request(int client_fd, const char *req) {
-    char method[16] = {0}, path[256] = {0};
-    if (sscanf(req, "%15s %255s", method, path) != 2) {
+    char method[16] = {0}, path[HTTP_MAX_TARGET] = {0};
+    int parsed = http_parse_target(req, method, sizeof(method), path, sizeof(path));
+    if (parsed == -1) {
+        send_json_error(client_fd, 414, "URI Too Long");
+        close(client_fd);
+        return;
+    }
+    if (parsed != 1) {
         close(client_fd);
         return;
     }
 
-    char clean_path[256] = {0};
+    char clean_path[HTTP_MAX_TARGET] = {0};
     strncpy(clean_path, path, sizeof(clean_path) - 1);
     char *qmark = strchr(clean_path, '?');
     const char *query = NULL;
@@ -651,8 +684,10 @@ static void http_process_request(int client_fd, const char *req) {
     }
 
     /* Requests from other web sites (a page opened in a browser on the LAN) are refused before
-     * any route runs: forms, images and scripts of another site must not drive the Hub. */
-    if (http_request_is_cross_site(req)) {
+     * any route runs: forms, images and scripts of another site must not drive the Hub. The
+     * OpenID Connect callback is the exception: the provider's page sends the browser there, and
+     * its one-time state value ties it to a login this Hub started (http_oidc.c). */
+    if (http_request_is_cross_site(req) && !http_oidc_is_cross_site_route(method, clean_path)) {
         const char *refused =
             "HTTP/1.1 403 Forbidden\r\n"
             "Content-Type: application/json\r\n"
@@ -675,8 +710,9 @@ static void http_process_request(int client_fd, const char *req) {
     enum http_role auth_role = http_auth_check_request(req, client_ip, method, auth_user, sizeof(auth_user));
 
     /* Check HTTP authentication & RBAC permissions */
-    if (strcmp(clean_path, "/api/auth/token") == 0) {
-        /* Open login endpoint */
+    if (strcmp(clean_path, "/api/auth/token") == 0 || http_oidc_is_open_route(method, clean_path) ||
+        (strcmp(method, "GET") == 0 && strcmp(clean_path, "/api/auth/providers") == 0)) {
+        /* Open login endpoints */
     } else if (strncmp(clean_path, "/api/", 5) == 0 || strcmp(clean_path, "/wifi") == 0 ||
         strcmp(clean_path, "/ethernet") == 0 || strcmp(clean_path, "/import") == 0 ||
         strncmp(clean_path, "/export/", 8) == 0 || strncmp(clean_path, "/ir/", 4) == 0 ||
@@ -724,6 +760,7 @@ static void http_process_request(int client_fd, const char *req) {
     }
 
     /* Dispatch to modular route handlers */
+    if (http_oidc_handle(client_fd, method, clean_path, body, req, client_ip, auth_role)) return;
     if (http_api_auth_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
     if (http_api_activities_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_devices_handle(client_fd, method, clean_path, query, body, req)) return;
@@ -895,8 +932,16 @@ void http_handle_client(int client_fd) {
 
         /* A body cut short used to be handled as if it were whole, and some routes saved it */
         int bad_request = http_body_incomplete(req);
-        char method[16] = {0}, path[256] = {0};
-        int have_target = sscanf(req, "%15s %255s", method, path) == 2;
+        char method[16] = {0}, path[HTTP_MAX_TARGET] = {0};
+        int target_rc = http_parse_target(req, method, sizeof(method), path, sizeof(path));
+        if (target_rc == -1) {
+            send_json_error(client_fd, 414, "URI Too Long");
+            close(client_fd);
+            if (dyn_buf) free(dyn_buf);
+            free(init_buf);
+            return;
+        }
+        int have_target = (target_rc == 1);
         /* Every path is joined to a directory name: one that does not start with '/' named a
          * file next to the web root ("GET .bak/x" read /cache/www.bak/x) */
         if (have_target && path[0] != '/') bad_request = 1;
@@ -912,7 +957,7 @@ void http_handle_client(int client_fd) {
         int handled_static = 0;
 
         if (have_target) {
-            char clean_path[256] = {0};
+            char clean_path[HTTP_MAX_TARGET] = {0};
             strncpy(clean_path, path, sizeof(clean_path) - 1);
             char *qmark = strchr(clean_path, '?');
             if (qmark) *qmark = '\0';

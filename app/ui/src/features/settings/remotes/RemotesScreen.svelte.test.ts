@@ -364,18 +364,20 @@ describe('RemotesScreen', () => {
     expect(within(dialog).getByText(text)).toBeTruthy();
   });
 
-  it('starts an offered update, follows it and locks the other RF actions meanwhile', async () => {
-    const { hub, posts } = setup({ status: rf({}, { ota_available: true }) });
+  it('points an offered update to the Updates screen, then follows it and locks the RF actions', async () => {
+    const { hub, posts } = setup({ status: rf({}, { ota_available: true }), hubVersion: '4.1.0' });
     const first = within(await screen.findByRole('list', { name: 'Slot 1' }));
 
-    await userEvent.click(first.getByRole('button', { name: 'Update' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Update Harmony Ultimate?' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Start the update' }));
-    expect(posts).toEqual(['/api/rf/ota-start?slot=1']);
+    // Remotes update from the Updates screen, after the Hub: the card only links to it.
+    expect(first.queryByRole('button', { name: 'Update' })).toBeNull();
+    expect(first.getByRole('link', { name: /Update available: 4\.1\.0/ })).toHaveAttribute(
+      'href',
+      '#/settings/updates',
+    );
 
     hub.rfStatus = rf(ota({ slot: 1, status: 3 }), { ota_available: true });
     expect(await first.findByText('Downloading and checking the update…')).toBeTruthy();
-    expect(first.getByRole('button', { name: 'Update' })).toBeDisabled();
+    expect(posts).toEqual([]);
     // The Hub syncs nothing during an update and its push worker skips a push from the download on.
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Push settings' })).toBeDisabled();
@@ -426,7 +428,17 @@ describe('RemotesScreen', () => {
       await first.findByText('The update stopped before the end. Update again to resume it.'),
     ).toBeTruthy();
     expect(live[0]).toHaveTextContent('The update of the remote in slot 1 stopped before the end.');
-    expect(first.getByRole('button', { name: 'Update' })).toBeEnabled();
+
+    // Resumed and installed: the card ends on the version the remote reports.
+    hub.rfStatus = rf(ota({ in_progress: true, slot: 1, status: 1, total_chunks: 100 }), {
+      ota_available: true,
+    });
+    expect(await first.findByText(/Sending the update/)).toBeTruthy();
+    hub.rfStatus = rf(ota({ slot: 1, status: 2 }), { ota_available: true });
+    expect(await first.findByText(/Wait about a minute/)).toBeTruthy();
+    hub.rfStatus = rf({}, { ota_available: false, sw_version: '4.1.0' });
+    expect(await first.findByText(/^Up to date in 4\.1\.0 · /)).toBeTruthy();
+    expect(first.queryByText(/The update stopped/)).toBeNull();
   });
 
   it('does not call an update stopped when the remote already reports the new version', async () => {

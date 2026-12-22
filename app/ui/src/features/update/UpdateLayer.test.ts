@@ -36,6 +36,22 @@ const hubIn = (connection: HubConnectionState, resyncCount = 0) => ({
 afterEach(() => vi.useRealTimers());
 
 describe('UpdateLayer', () => {
+  it('has the Hub check when the app opens and its last check is old or unknown, once', async () => {
+    const checks = (http: ReturnType<typeof setup>['http']) =>
+      (http.post.mock.calls as unknown[][]).filter(([path]) => path === '/api/update-check').length;
+    const fresh = setup([{ ...available, last_check: Date.now() / 1000 - 3600 }]);
+    render(UpdateLayer, { hub: hubIn('connected'), update: fresh.update });
+    await waitFor(() => expect(fresh.update.status).not.toBeNull());
+    expect(checks(fresh.http)).toBe(0);
+
+    const unknown = setup([{ ...available, last_check: null }]);
+    const { rerender } = render(UpdateLayer, { hub: hubIn('connected'), update: unknown.update });
+    await waitFor(() => expect(checks(unknown.http)).toBe(1));
+    await rerender({ hub: hubIn('connected', 1) });
+    await waitFor(() => expect(unknown.http.get.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(checks(unknown.http)).toBe(1);
+  });
+
   it('reads what the Hub offers once connected, and asks before installing', async () => {
     const { http, update } = setup([available]);
     const { rerender } = render(UpdateLayer, { hub: hubIn('connecting'), update });
@@ -119,25 +135,28 @@ describe('UpdateBanner', () => {
   async function shown(status: HubUpdateStatus, canInstall = true) {
     const { update } = setup([status]);
     await update.read();
-    render(UpdateBanner, { hub: { connection: 'connected' }, update, canInstall });
-    return update;
+    const onopen = vi.fn();
+    render(UpdateBanner, { hub: { connection: 'connected' }, update, canInstall, onopen });
+    return { update, onopen };
   }
 
-  it('offers Update to an admin, nothing to install to another role', async () => {
-    const update = await shown(available);
+  it('opens the Updates screen for an admin, installs nothing itself', async () => {
+    const { update, onopen } = await shown(available);
     expect(await screen.findByText('Version 4.1.0 is available.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Install' }));
-    expect(update.pendingInstall).toEqual({ token: '' });
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'See updates' }));
+    expect(onopen).toHaveBeenCalled();
+    expect(update.pendingInstall).toBeNull();
 
     document.body.innerHTML = '';
     await shown(available, false);
     expect(await screen.findByText('Version 4.1.0 is available.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'See updates' })).toBeNull();
   });
 
-  it('opens the release page of a version for the release bundle', async () => {
+  it('opens the release page of a version for the release bundle, for another role', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    await shown({ ...available, ota_installable: false });
+    await shown({ ...available, ota_installable: false }, false);
     await userEvent.click(await screen.findByRole('button', { name: 'Release page' }));
     expect(open).toHaveBeenCalledWith(
       'https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.1.0',

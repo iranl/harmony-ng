@@ -1,5 +1,7 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { btScriptCodeFixture, btScriptFramesFixture } from '../../src/test/fixtures/btScript.ts';
+import { lgPowerPronto } from '../../src/test/fixtures/pastedCodes.ts';
 
 interface Device {
   id: string;
@@ -150,6 +152,11 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
   await page.route('**/api/command-save', (route) => {
     saved.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true, commandId: 'c_9' } });
+  });
+  await page.route('**/api/commands-batch', (route) => {
+    const batch = route.request().postDataJSON() as { commands: unknown[] };
+    saved.push(batch);
+    return route.fulfill({ json: { ok: true, count: batch.commands.length } });
   });
   await page.route('**/api/device-mqtt-test', (route) => {
     pulses.push(route.request().postDataJSON());
@@ -482,6 +489,35 @@ test('adds a Bluetooth key and an MQTT command from the creators', async ({ page
   expect(hub.saved).toEqual([
     { deviceId: '2002', name: 'VolumeUp', raw: 'HID:0C:00E9' },
     { deviceId: '2050', name: 'PowerOn', raw: 'G:MQTT:PowerOn' },
+  ]);
+});
+
+test('previews a pasted list of codes, then imports the ones picked', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const hub = await fakeHub(page, () => inventory);
+  await page.goto('/#/devices/2001/commands/add/ir');
+  await page.getByRole('tab', { name: 'Paste code' }).click();
+  await page.getByLabel('What to paste').selectOption('A list of commands');
+  await page
+    .getByLabel('Commands, one per line')
+    .fill(`Discrete On: ${lgPowerPronto}\nNetflix 0x20DF6A95\nPlay Sony 0xA90\nwords only`);
+  await page.getByRole('button', { name: 'Preview' }).click();
+
+  const list = page.getByRole('list', { name: 'Commands of the pasted list' });
+  await expect(list.getByRole('listitem')).toHaveCount(4);
+  await expect(list.getByRole('listitem').nth(2)).toContainText('Unknown protocol');
+  await expect(list.getByRole('listitem').nth(3)).toContainText('No code the app can read');
+  await expect(list.getByRole('checkbox', { name: 'Play' })).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
+
+  await list.getByRole('checkbox', { name: 'Netflix' }).uncheck();
+  expect(hub.saved).toEqual([]);
+  await page.getByRole('button', { name: 'Import selected (1)' }).click();
+  await expect(page.getByText('1 command added.')).toBeVisible();
+  expect(hub.saved).toEqual([
+    { deviceId: '2001', commands: [{ name: 'Discrete On', raw: lgPowerPronto }] },
   ]);
 });
 

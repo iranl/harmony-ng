@@ -54,6 +54,7 @@
   } from './devices';
   import { creatableChoices } from './add/add-command';
   import InventoryGate from './InventoryGate.svelte';
+  import RemoteLimitNotice from './RemoteLimitNotice.svelte';
   import SendStatus from './SendStatus.svelte';
   import SendAllSheet from './tools/SendAllSheet.svelte';
 
@@ -311,6 +312,7 @@
     {:else if commands.length === 0}
       <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
     {:else}
+      <RemoteLimitNotice {device} />
       <div class="tools">
         <TextField
           type="search"

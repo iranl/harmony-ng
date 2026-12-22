@@ -260,6 +260,7 @@ const nl: InstallerCatalog = {
       saved: 'Opgeslagen en gecontroleerd: {path}',
       remote_system: 'De afstandsbediening draait al het Linux 6.18-systeem',
       remote_saving: 'Back-up van /data, /opt/luadraws en /etc van de afstandsbediening',
+      skipped_none: 'Overgeslagen: er staat geen back-up op deze computer om naar terug te gaan',
     },
     kernel6: {
       kept: 'De Hub houdt zijn Linux 6.18-systeem',

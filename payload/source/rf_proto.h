@@ -361,7 +361,7 @@ static inline uint32_t rf_crc32(const uint8_t *data, size_t len) {
     for (size_t i = 0; i < len; i++) {
         crc ^= data[i];
         for (int j = 0; j < 8; j++) {
-            crc = (crc >> 1) ^ (0xEDB88320 & (-(int)(crc & 1)));
+            crc = (crc >> 1) ^ (0xEDB88320 & (0u - (crc & 1)));
         }
     }
     return ~crc;
@@ -511,7 +511,7 @@ static inline uint8_t rf_activity_icon_from_icon(const char *icon) {
     const char *base = strrchr(icon, '/');
     base = base ? base + 1 : icon;
     char low[40] = {0};
-    for (int k = 0; base[k] && k < 36; k++) low[k] = (char)tolower((unsigned char)base[k]);
+    for (int k = 0; k < 36 && base[k]; k++) low[k] = (char)tolower((unsigned char)base[k]);
     for (size_t i = 0; i < sizeof(stock) / sizeof(stock[0]); i++) {
         if (strcmp(low, stock[i].guid) == 0) return stock[i].type;
     }

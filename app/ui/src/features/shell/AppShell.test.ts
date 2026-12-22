@@ -99,6 +99,16 @@ function createHub(
   };
 }
 
+type ShellHubs = Pick<HubsStore, 'active' | 'activeId' | 'hubs'>;
+
+/** The Hubs this app knows, the first one active; none for null. */
+function savedHubs(...names: [null] | string[]): ShellHubs {
+  const hubs = names
+    .filter((name) => name !== null)
+    .map((name) => ({ id: `hub-${name}`, name, url: `http://${name.toLowerCase()}.local:8089` }));
+  return { hubs, active: hubs[0] ?? null, activeId: hubs[0]?.id ?? null };
+}
+
 function renderShell(
   hub = createHub('connected'),
   session: Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'> = {
@@ -108,9 +118,14 @@ function renderShell(
     refresh: vi.fn(),
   },
   settingsHttp = fakeSettingsHttp(false),
-  hubs: { wrapped: boolean; canChoose?: boolean; hubs: Pick<HubsStore, 'active'> } = {
+  hubs: {
+    wrapped: boolean;
+    canChoose?: boolean;
+    hubs: ShellHubs;
+    selectHub?: (id: string | null) => Promise<boolean>;
+  } = {
     wrapped: false,
-    hubs: { active: null },
+    hubs: savedHubs(null),
   },
 ) {
   return render(AppShell, {
@@ -350,7 +365,7 @@ describe('AppShell', () => {
     );
     renderShell(createHub('unreachable'), undefined, undefined, {
       wrapped: true,
-      hubs: { active: null },
+      hubs: savedHubs(null),
     });
 
     expect(await screen.findByRole('heading', { name: 'Connect to your Hub' })).toBeTruthy();
@@ -363,7 +378,7 @@ describe('AppShell', () => {
   it('shows the screens of a wrapped app once a Hub is chosen', async () => {
     renderShell(createHub('connected'), undefined, undefined, {
       wrapped: true,
-      hubs: { active: { id: 'hub-a', name: 'A', url: 'http://a.local:8089' } },
+      hubs: savedHubs('A'),
     });
 
     expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
@@ -374,7 +389,7 @@ describe('AppShell', () => {
     const wrappedHub = (hub = createHub('connected')) =>
       renderShell(hub, undefined, undefined, {
         wrapped: true,
-        hubs: { active: { id: 'hub-a', name: 'Den', url: 'http://a.local:8089' } },
+        hubs: savedHubs('Den'),
       });
 
     const first = wrappedHub(createHub('connected', snapshotFixture));
@@ -405,7 +420,7 @@ describe('AppShell', () => {
 
     renderShell(createHub('connected'), undefined, undefined, {
       wrapped: true,
-      hubs: { active: { id: 'hub-a', name: 'A', url: 'http://a.local:8089' } },
+      hubs: savedHubs('A'),
     });
     await waitFor(() => expect(healthReads()).toBe(1));
     vi.unstubAllGlobals();
@@ -446,12 +461,82 @@ describe('AppShell', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 
+  describe('with several Hubs', () => {
+    const den = () => ({
+      wrapped: true,
+      hubs: savedHubs('Den', 'Study'),
+      selectHub: vi.fn(async () => true),
+    });
+    const openMenu = async (name: RegExp) =>
+      userEvent.click(await screen.findByRole('button', { name }));
+
+    it('switches Hubs from the rail, with the active one checked', async () => {
+      setWidth(1200);
+      const hubs = den();
+      renderShell(createHub('connected'), undefined, undefined, hubs);
+
+      const rail = screen.getByRole('navigation');
+      await userEvent.click(within(rail).getByRole('button', { name: 'Den' }));
+      expect(screen.getByRole('menuitemradio', { name: 'Den' })).toBeChecked();
+      expect(screen.getByRole('menuitemradio', { name: 'Study' })).not.toBeChecked();
+
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Study' }));
+      expect(hubs.selectHub).toHaveBeenCalledWith('hub-Study');
+      await waitFor(() => expect(appSnackbar().current?.message).toBe('Now using Study'));
+    });
+
+    it('switches Hubs from the line under the title on a phone, or opens the Hubs page', async () => {
+      setWidth(400);
+      setHash('#/devices');
+      const hubs = den();
+      renderShell(createHub('connected'), undefined, undefined, hubs);
+
+      await openMenu(/^Den · connected/);
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Den' }));
+      expect(hubs.selectHub).not.toHaveBeenCalled();
+
+      await openMenu(/^Den · connected/);
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Manage Hubs' }));
+      expect(window.location.hash).toBe('#/settings/hubs');
+    });
+
+    it("leaves a sub-page, which is about the other Hub, for its tab's first page", async () => {
+      setWidth(1200);
+      setHash('#/settings/app');
+      const hubs = den();
+      renderShell(createHub('connected'), undefined, undefined, hubs);
+
+      await openMenu(/^Den$/);
+      await userEvent.click(screen.getByRole('menuitemradio', { name: 'Study' }));
+      // The tab's page loads first.
+      await waitFor(() => expect(hubs.selectHub).toHaveBeenCalledWith('hub-Study'), {
+        timeout: 4000,
+      });
+      expect(window.location.hash).toBe('#/settings');
+    });
+
+    it('has no menu for a single Hub, nor in a page that has only its own', async () => {
+      setWidth(1200);
+      const { unmount } = renderShell(undefined, undefined, undefined, {
+        wrapped: true,
+        hubs: savedHubs('Den'),
+      });
+      expect(await screen.findByRole('heading', { level: 1 })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Den' })).toBeNull();
+      unmount();
+
+      renderShell(undefined, undefined, undefined, { ...den(), wrapped: false, canChoose: false });
+      expect(await screen.findByRole('heading', { level: 1 })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Den' })).toBeNull();
+    });
+  });
+
   it('asks for the sign-in on the Hubs page too when the app has only this Hub', async () => {
     setHash('#/settings/hubs');
     renderShell(createHub('unauthorized'), undefined, undefined, {
       wrapped: false,
       canChoose: false,
-      hubs: { active: null },
+      hubs: savedHubs(null),
     });
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();

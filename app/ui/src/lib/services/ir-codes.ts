@@ -5,7 +5,9 @@
  */
 
 /** The most timings a raw code holds (payload/source/ir_encoder.h, `IR_RAW_MAX_TIMINGS`). */
-const RAW_MAX_TIMINGS = 2048;
+export const RAW_MAX_TIMINGS = 2048;
+/** The longest code the Hub sends, in microseconds (ir_encoder.c, `IR_MAX_SEQUENCE_US`). */
+const SEQUENCE_MAX_US = 9_500_000;
 /** The gap put after a code that ends with a mark, in microseconds. */
 export const END_GAP_US = 100_000;
 
@@ -62,6 +64,23 @@ function rawTimings(raw: string): { carrier: number; timings: number[] } {
   const carrier = parseInt(/^F([0-9A-F]+)/i.exec(raw)?.[1] ?? '', 16);
   const timings = (raw.match(/[PS][0-9A-F]+/gi) ?? []).map((part) => parseInt(part.slice(1), 16));
   return { carrier, timings };
+}
+
+/**
+ * Whether the Hub refuses a raw or Pronto code for its length: too many timings, or a part (a
+ * Pronto code's first or repeated one) that lasts too long. Never for a keycode.
+ */
+export function isTooLong(code: string): boolean {
+  const over = (timings: readonly number[]) =>
+    timings.reduce((sum, each) => sum + each, 0) > SEQUENCE_MAX_US;
+  if (/^F/i.test(code)) {
+    const { timings } = rawTimings(code);
+    return timings.length > RAW_MAX_TIMINGS || over(timings);
+  }
+  if (!/^0000 /.test(code)) return false;
+  const [, unit, once, repeat, ...cycles] = code.split(' ').map((word) => parseInt(word, 16));
+  const timings = cycles.map((each) => each * (unit || 109) * 0.241246);
+  return over(timings.slice(0, once * 2)) || over(timings.slice(once * 2, (once + repeat) * 2));
 }
 
 /** Raw codes sent one after the other as one code, at the first one's carrier. */

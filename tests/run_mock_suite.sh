@@ -23,6 +23,9 @@ gcc -Wall -O2 -fPIC -shared \
     "$SCRIPT_DIR/mock_hardware/mock_hardware.c" \
     -ldl -o "$BUILD_DIR/libmock_hardware.so"
 
+# SUITE_SANITIZE=1: only the C tests, each under AddressSanitizer and UndefinedBehaviorSanitizer
+[ "${SUITE_SANITIZE:-}" != 1 ] || . "$SCRIPT_DIR/sanitize.sh"
+
 # 2. The tests, in group files sourced in name order (tests/suite.d/*.sh). A new group adds a
 # file there instead of a line here, so branches do not touch this script.
 # Parts named *host-tools* test the host tools and run in tests/run_host_tools.sh instead.

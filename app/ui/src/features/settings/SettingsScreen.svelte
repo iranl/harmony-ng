@@ -11,12 +11,13 @@
   import { getHub } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import { appHubUpdate } from '../update/hub-update.svelte';
+  import { appUpdates } from '../update/updates.svelte';
   import { settingsSections } from './sections';
   import { SettingsStatus } from './status-lines.svelte';
 
   let {
     session = appSession(),
-    status = new SettingsStatus(getHub(), appHubUpdate()),
+    status = new SettingsStatus(getHub(), appHubUpdate(), appUpdates()),
   }: {
     session?: Pick<SessionStore, 'status' | 'username' | 'role'>;
     status?: Pick<SettingsStatus, 'lines' | 'load' | 'connected'>;

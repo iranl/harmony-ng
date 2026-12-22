@@ -9,6 +9,22 @@ Thank you for helping. These rules keep reviews quick and Hubs working. For ques
   [`docs/ROADMAP.md`](docs/ROADMAP.md) shows what is planned and what is taken.
 - Report security problems privately through GitHub's security advisories, not in a public issue.
 
+## Core, plugins and device templates
+
+This repository is the core. It generally takes code that many kinds of devices can use. What one
+brand or model needs goes in [harmony-ng-plugins](https://github.com/Harmony-NG/harmony-ng-plugins):
+
+- **Values** for one model (ports, payloads, IR codes, the Bluetooth identity a host expects) go in
+  a device template.
+- **Code** for one kind of device (a network protocol, pairing, state reports) goes in a plugin.
+
+When a template or plugin cannot do what a device needs, core gets the smallest generic hook that
+lets it, and Hubs that do not use it work as before. Open an issue first that says what the device
+needs and proposes the hook. The Hub's radios and standard inputs (IR, RF, the Bluetooth stack, HID
+keyboards and remotes) are core. The web app and the legacy web UI have no screen for one brand or
+model either. The rules and an example are in
+[`docs/PLUGINS.md`](docs/PLUGINS.md#where-a-change-belongs-core-template-or-plugin).
+
 ## Pull requests
 
 - **One topic per pull request.** Put unrelated changes in separate pull requests. Small ones are
@@ -29,6 +45,17 @@ Thank you for helping. These rules keep reviews quick and Hubs working. For ques
 - **Link the issue.** Write `Closes #123` when you checked that the change fixes what the issue
   reports, on a device or with a test that reproduces it. When the cause is a guess, or the
   reporter still has to confirm it, write `Refs #123`.
+- **Say what people must do or know when they update.** When your change needs it, put one or more of
+  these lines in the description, each on one line and in words a user understands. For example:
+
+  ```text
+  Before the update: save your button map, the new format does not read the old one.
+  After the update: open Settings, Remotes and update each remote.
+  Known problem: the first start after the update takes a few minutes.
+  ```
+
+  The draft of the release notes (`scripts/draft_release_notes.py`) collects them. A line can also be
+  added after the merge, until the release.
 
 ### After a review
 
@@ -60,14 +87,16 @@ Maintainers set these to show who acts next:
 
 - **Documentation goes with the code**, in the same pull request:
   - a change to the HTTP, WebSocket or MQTT API updates [`docs/API.md`](docs/API.md), and the HTTP part
-    also [`docs/openapi.yaml`](docs/openapi.yaml);
+    also [`docs/openapi.yaml`](docs/openapi.yaml). A new numbered section of `API.md` needs a row in
+    [`docs/TEST_COVERAGE.md`](docs/TEST_COVERAGE.md), which CI checks (`none` is a valid proof);
   - a change to a function of the legacy web UI (`android-app/`) updates its row in
     [`docs/UI_INVENTORY.md`](docs/UI_INVENTORY.md), which CI checks. If no function changed, say so and
     a maintainer sets the label `no-inventory-change`.
 - **Translations:** a new or changed text goes into every language of that UI. Machine translations are
   fine when they are listed as such. [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) explains how.
 - **Tests:** add a test that fails without your change, where that is practical. The firmware tests are
-  in `tests/`, and CI runs them on every pull request that needs them.
+  in `tests/`, and CI runs them on every pull request that needs them. When a test closes a gap, or
+  is renamed or removed, change its row in [`docs/TEST_COVERAGE.md`](docs/TEST_COVERAGE.md).
 
 Building and running the tests is described in the [README](README.md#building-from-source). For touchscreen remote UI changes, use the offline [firmware UI iteration loop](docs/FIRMWARE_UI_ITERATION_LOOP.md) (`tools/remote_simulator/iterate.mjs`).
 

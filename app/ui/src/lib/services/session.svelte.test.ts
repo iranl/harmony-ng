@@ -6,6 +6,7 @@ import {
   SessionStore,
   SignInError,
   sessionTokenKey,
+  takeSsoReturn,
   type SessionHub,
 } from './session.svelte';
 import { memoryStore } from '../../test/memory-storage';
@@ -417,6 +418,85 @@ describe('SessionStore', () => {
 
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(session.status).toBe('signed-in');
+    });
+  });
+
+  describe('single sign-on', () => {
+    const location = (hash: string) => ({ hash, pathname: '/app/', search: '' });
+
+    it('takes the handoff code or the reason out of the address', () => {
+      const history = { replaceState: vi.fn() };
+
+      expect(takeSsoReturn(location('#oidc_handoff=0a1b'), history)).toEqual({ handoff: '0a1b' });
+      expect(history.replaceState).toHaveBeenCalledWith(null, '', '/app/');
+      expect(takeSsoReturn(location('#oidc_error=no_role'), history)).toEqual({
+        failure: 'no_role',
+      });
+      expect(takeSsoReturn(location('#oidc_error=other'), history)).toEqual({
+        failure: 'internal',
+      });
+    });
+
+    it('leaves any other address alone', () => {
+      const history = { replaceState: vi.fn() };
+
+      expect(takeSsoReturn(location('#/settings/hubs'), history)).toBeNull();
+      expect(takeSsoReturn(location('#oidc_handoff=a&b'), history)).toBeNull();
+      expect(history.replaceState).not.toHaveBeenCalled();
+    });
+
+    it('trades the handoff code for a session that start() then reads', async () => {
+      const { session, fetch, storage } = setup({
+        'POST /api/auth/oidc/handoff': () =>
+          json(200, { ok: true, access_token: 'sso-token', username: 'oidc:alice', role: 'admin' }),
+        'GET /api/auth/me': me({
+          auth_enabled: true,
+          authenticated: true,
+          username: 'oidc:alice',
+          role: 'admin',
+        }),
+      });
+
+      await session.finishSso({ handoff: 'c0de' });
+      await session.start();
+
+      expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({ code: 'c0de' });
+      expect(storage.get(SESSION_TOKEN_KEY)).toBe('sso-token');
+      expect(session.status).toBe('signed-in');
+      expect(session.username).toBe('oidc:alice');
+      expect(session.ssoFailure).toBeNull();
+    });
+
+    it('keeps a refused handoff or a returned reason for the card, until the next sign-in', async () => {
+      const { session } = setup({
+        'POST /api/auth/oidc/handoff': () => json(401, { ok: false, error: 'unknown code' }),
+        'POST /api/auth/token': () =>
+          json(200, { ok: true, access_token: 't', username: 'admin', role: 'admin' }),
+      });
+
+      await session.finishSso({ handoff: 'used' });
+      expect(session.ssoFailure).toEqual({ reason: 'sso', code: 'handoff' });
+      await session.finishSso({ failure: 'no_role' });
+      expect(session.ssoFailure).toEqual({ reason: 'sso', code: 'no_role' });
+
+      await session.signIn('admin', 'secret');
+      expect(session.ssoFailure).toBeNull();
+    });
+
+    it("lists the providers of the page's Hub only", async () => {
+      const providers = [{ id: 'oidc', label: 'Keycloak', login_url: '/api/auth/oidc/login' }];
+      const page = setup({ 'GET /api/auth/providers': () => json(200, { ok: true, providers }) });
+      const saved = setup(
+        { 'GET /api/auth/providers': () => json(200, { ok: true, providers }) },
+        undefined,
+        { tokenKey: sessionTokenKey('h1'), tokenIdKey: appTokenIdKey('h1') },
+      );
+      const older = setup({});
+
+      expect(await page.session.providers()).toEqual(providers);
+      expect(await saved.session.providers()).toEqual([]);
+      expect(saved.fetch).not.toHaveBeenCalled();
+      expect(await older.session.providers()).toEqual([]);
     });
   });
 });
