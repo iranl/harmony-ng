@@ -692,16 +692,19 @@ int main(int argc, char **argv) {
             tv.tv_usec = 0; /* draw now; motion is paced by fb_present() */
         } else if (g_screen_on) {
             tv.tv_sec = 0;
-            tv.tv_usec = 100000;
+            pthread_mutex_lock(&g_render_mutex);
+            unsigned wait_ms = remote_marquee_wait_ms(get_monotonic_ms(), 100);
+            pthread_mutex_unlock(&g_render_mutex);
+            tv.tv_usec = (suseconds_t)(wait_ms * 1000);
             if (s_nav_hold_code != 0) { /* wake in time for the next step of a held rocker */
                 uint64_t now = get_monotonic_ms();
                 uint64_t wait_ms = s_nav_hold_next_ms > now ? s_nav_hold_next_ms - now : 0;
-                if (wait_ms < 100) tv.tv_usec = (suseconds_t)(wait_ms * 1000);
+                if (wait_ms * 1000 < (uint64_t)tv.tv_usec) tv.tv_usec = (suseconds_t)(wait_ms * 1000);
             } else {
                 uint64_t held_ms = 0;
                 if (remote_held_key_info(NULL, &held_ms, NULL) && held_ms < 220) {
                     uint64_t rem = held_ms < 200 ? (200 - held_ms) : 20;
-                    if (rem < 100) tv.tv_usec = (suseconds_t)(rem * 1000);
+                    if (rem * 1000 < (uint64_t)tv.tv_usec) tv.tv_usec = (suseconds_t)(rem * 1000);
                 }
             }
             /* wake when the send indicator goes out or turns back from red */
@@ -999,7 +1002,14 @@ int main(int argc, char **argv) {
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         theme_schedule_tick(time(NULL));
         ui_send_indicator_tick(get_monotonic_ms());
+        pthread_mutex_lock(&g_render_mutex);
+        uint64_t marquee_now = get_monotonic_ms();
+        bool marquee_due = remote_marquee_tick(marquee_now);
+        pthread_mutex_unlock(&g_render_mutex);
         if (g_screen_dirty && g_screen_on) {
+            render_screen();
+        } else if (marquee_due && g_screen_on && !render_marquee_screen(marquee_now)) {
+            g_screen_dirty = true;
             render_screen();
         } else if (g_screen_on && sel == 0) {
             /* A ready key or touch wins over the next flip. */

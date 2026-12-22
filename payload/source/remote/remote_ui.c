@@ -617,7 +617,11 @@ static int ui_row_size_extra(void) {
 
 int ui_screen_btn_row_h(void) {
     if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
-    int h = g_font_main.height + 25;
+    static const int list_heights[] = {0, 13, 19, 23};
+    int height = g_list_text_size >= 1 && g_list_text_size <= 3
+        ? list_heights[g_list_text_size] : g_font_main.height;
+    if (height < g_font_main.height) height = g_font_main.height;
+    int h = height + 25;
     return (h < 40 ? 40 : h) + ui_row_size_extra();
 }
 
@@ -627,6 +631,8 @@ int ui_list_row_h(void) {
      * number of device rows on screen. Normal retains seven rows. */
     int h = g_font_main.height * 2 + 3;
     int base = h <= LIST_ROW_H ? LIST_ROW_H : (h <= 41 ? 41 : (h < 49 ? 49 : h));
+    int min_h = fb_list_font(&g_font_main)->height + 19;
+    if (base < min_h) base = min_h;
     return base + ui_row_size_extra();
 }
 
@@ -1159,6 +1165,7 @@ void render_frame(void) {
     s_dot.valid = false;
     s_dot.absent = true;
     s_dot.tx = link_tx_state(get_monotonic_ms());
+    remote_marquee_begin();
     fb_clip_reset();
     fb_background();
 
@@ -1249,6 +1256,7 @@ void render_frame(void) {
             ui_draw_hold_dots(box_x + box_w - 10, box_y + box_h / 2, held_ticks);
         }
     }
+    remote_marquee_finish();
 }
 
 /* What the frame shows, for the frame timing log */
@@ -1302,4 +1310,16 @@ void render_screen(void) {
     }
 
     pthread_mutex_unlock(&g_render_mutex);
+}
+
+/* A scrolling label does not require decoding icons or laying out the screen. */
+bool render_marquee_screen(uint64_t now) {
+    pthread_mutex_lock(&g_render_mutex);
+    bool drawn = false;
+    if (g_fb_mem && g_screen_on && !g_screen_dirty && remote_marquee_redraw(now)) {
+        fb_present(g_backbuffer, false);
+        drawn = true;
+    }
+    pthread_mutex_unlock(&g_render_mutex);
+    return drawn;
 }

@@ -49,6 +49,15 @@ typedef struct {
 } header_layout_t;
 
 void show_notice(const char *msg, int duration_ms);
+/* Marquee state is accessed under g_render_mutex, like the list renderer. */
+void remote_marquee_begin(void);
+void remote_marquee_finish(void);
+bool remote_marquee_redraw(uint64_t now);
+bool render_marquee_screen(uint64_t now);
+bool remote_marquee_tick(uint64_t now);
+unsigned remote_marquee_wait_ms(uint64_t now, unsigned max_wait_ms);
+bool remote_marquee_draw(int x, int y, int width, const char *text,
+                         uint16_t color, const font_aa_t *font, bool rtl);
 /* Visual feedback only: actual hit testing and activation stay in remote_input. */
 bool ui_key_focus(void);
 void ui_scrim(void);

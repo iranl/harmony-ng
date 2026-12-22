@@ -5,6 +5,7 @@
 #include "remote_input.h"
 #include "remote_ui_scroll.h"
 #include "remote_command_text.h"
+#include "remote_marquee.inc"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -373,16 +374,22 @@ void render_devices_screen(void) {
 
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
         bool rtl = label_is_rtl(disp);
-        const font_aa_t *f = &g_font_main;
-        uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
+        const font_aa_t *f = fb_list_font(&g_font_main);
+        uint16_t text_col = confirming ? RGB_YELLOW : fb_list_color(RGB_WHITE);
 
         if((g_theme.flat_rows || g_theme.glass_rows) && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
             char fit[64];
             int pad = g_theme.glass_rows ? 10 : 0;
             if (!confirming && has_btn_icon)
                 blit_png_file(x + w - 28 - pad, y + (h - 22) / 2, 22, 22, btn_icon_path);
-            fb_draw_text_aa(x+5+pad,y+(h-g_font_title.height)/2,
-                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+            const font_aa_t *flat_font = fb_list_font(&g_font_title);
+            uint16_t col = confirming ? RGB_YELLOW : fb_list_color(RGB_WHITE);
+            int ty = y + (h - flat_font->height) / 2;
+            if (confirming || !remote_marquee_draw(x + 5 + pad, ty, w - 40 - 2 * pad, disp, col, flat_font, rtl)) {
+                fb_fit_text_aa(fit, sizeof(fit), disp, flat_font, w - 40 - 2 * pad);
+                fb_draw_text_aa(rtl ? x + w - 35 - pad - fb_text_width_aa(fit, flat_font) : x + 5 + pad,
+                                ty, fit, col, flat_font);
+            }
             continue;
         }
         if (!confirming && icon_only && has_btn_icon) {
@@ -401,6 +408,8 @@ void render_devices_screen(void) {
                 if (!strcasecmp(disp, "Volume Up") || !strcasecmp(disp, "VolumeUp")) caption = "Vol +";
                 if (!strcasecmp(disp, "Volume Down") || !strcasecmp(disp, "VolumeDown")) caption = "Vol -";
             }
+            if (!confirming && remote_marquee_draw(x + 3, y + (h - f->height) / 2, w - 6,
+                                                     caption, text_col, f, rtl)) continue;
             if (fb_text_width_aa(caption, f) > w - 6) f = g_theme.font_main_base;
             int tw = fb_text_width_aa(caption, f);
             int isz = 20;
@@ -431,7 +440,12 @@ void render_devices_screen(void) {
             char fit[RF_BUTTON_LABEL_SIZE];
             fb_fit_text_aa(fit, sizeof(fit), disp, f, max_tw > 12 ? max_tw : 12);
             int ty = y + (h - f->height) / 2;
-            if (rtl) {
+            int right = icon_drawn ? x + w - 36 : x + w - 10;
+            int left = rtl ? right - max_tw : tx;
+            bool moving = !confirming && remote_marquee_draw(left, ty, max_tw, disp, text_col, f, rtl);
+            if (moving) {
+                /* The complete label was drawn inside its own text viewport. */
+            } else if (rtl) {
                 int right = icon_drawn ? x+w-36 : x+w-10;
                 fb_draw_text_aa(right-fb_text_width_aa(fit,f),ty,fit,text_col,f);
             } else {
@@ -476,12 +490,15 @@ int browser_row_height(void) {
 }
 
 int browser_page_size(void) {
-    int p = ui_list_page_size();
-    return g_browse_dev >= 0 ? (p > 1 ? p - 1 : 1) : p;
+    int rows = (ui_content_bottom() - browser_list_y() + LIST_ROW_GAP) /
+               ui_list_row_pitch();
+    return rows > 0 ? rows : 1;
 }
 
 int browser_list_y(void) {
-    return g_browse_dev >= 0 ? SETTINGS_LIST_Y : UI_CONTENT_Y;
+    if (g_browse_dev < 0) return UI_CONTENT_Y;
+    int below_heading = SETTINGS_HEADING_Y + g_font_title.height + 4;
+    return below_heading > SETTINGS_LIST_Y ? below_heading : SETTINGS_LIST_Y;
 }
 
 /* A command's name as the page shows it: words run together are spaced ("VolumeDown" "Volume Down",
@@ -605,7 +622,12 @@ void render_device_list(bool preview) {
                         label, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path)) &&
                         blit_png_file(10, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path);
         int text_x = has_icon ? 49 : 16;
-        ui_label(text_x, y, FB_WIDTH - 22 - text_x, card_h, label, ui_device_font(), RGB_WHITE, false);
+        const font_aa_t *font = fb_list_font(ui_device_font());
+        uint16_t ink = fb_list_color(RGB_WHITE);
+        int width = FB_WIDTH - 22 - text_x;
+        if (preview || !remote_marquee_draw(text_x, y + (card_h - font->height)/2, width,
+                                            label, ink, font, label_is_rtl(label)))
+            ui_label(text_x, y, width, card_h, label, font, ink, false);
         fb_chevron(FB_WIDTH - 14, y + card_h / 2, false, is_sel ? RGB_TEAL : RGB_TEXT_MUTED);
     }
     fb_clip_reset();
@@ -650,15 +672,18 @@ void render_device_browser_view(void) {
         if (is_held) ui_draw_hold_feedback(BROWSER_X, y, width, card_h, hold_pulse);
         /* An icon must never displace a command name. */
         int icon_size = 20;
-        int tw = fb_text_width_aa(label, &g_font_main);
+        const font_aa_t *f = fb_list_font(g_theme.flat_rows ? &g_font_title : &g_font_main);
+        uint16_t ink = fb_list_color(RGB_WHITE);
+        int tw = fb_text_width_aa(label, f);
         int block = tw + icon_size + 6;
         int bx = BROWSER_X + (width - block) / 2;
         bool rtl = label_is_rtl(label);
         if (block <= width - 12 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
             blit_png_file(rtl ? bx + tw + 6 : bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, RGB_WHITE, &g_font_main);
+            fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - f->height) / 2, label, ink, f);
         } else {
-            ui_label(BROWSER_X + 6, y, width - 12, card_h, label, &g_font_main, RGB_WHITE, true);
+            if (!remote_marquee_draw(BROWSER_X + 6, y + (card_h - f->height) / 2, width - 12, label, ink, f, rtl))
+                ui_label(BROWSER_X + 6, y, width - 12, card_h, label, f, ink, true);
         }
     }
     fb_clip_reset();

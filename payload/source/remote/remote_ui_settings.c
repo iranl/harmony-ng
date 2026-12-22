@@ -11,6 +11,17 @@
 #include <unistd.h>
 #include <sys/reboot.h>
 
+/* Only the label viewport moves. Values, badges and icons are drawn outside it. */
+static void settings_label(int x, int y, int width, const char *text,
+                           uint16_t color, const font_aa_t *font, bool rtl) {
+    if (width <= 0) return;
+    if (remote_marquee_draw(x, y, width, text, color, font, rtl)) return;
+    char fit[256];
+    fb_fit_text_aa(fit, sizeof(fit), text, font, width);
+    fb_draw_text_aa(rtl ? x + width - fb_text_width_aa(fit, font) : x,
+                    y, fit, color, font);
+}
+
 /* Only the palette and labels are kept here. Moving focus never loads
  * theme assets, changes the schedule or writes a preference. */
 static theme_preview_t *s_previews;
@@ -50,6 +61,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_DISPLAY:    return SETTINGS_DISPLAY_COUNT;
         case SETTINGS_VIEW_THEME_SCHEDULE: return SETTINGS_THEME_COUNT;
         case SETTINGS_VIEW_THEME_PICKER: return s_preview_count;
+        case SETTINGS_VIEW_TEXT_APPEARANCE: return 5;
         case SETTINGS_VIEW_TOUCH:      return 6;
         case SETTINGS_VIEW_POWER:      return SETTINGS_POWER_COUNT;
         case SETTINGS_VIEW_SYSTEM:     return SETTINGS_SYSTEM_COUNT;
@@ -81,7 +93,7 @@ static int settings_group(settings_subview_t page, int i) {
 
 static int settings_list_height(settings_subview_t page, int count) {
     int gaps = count - 1 + settings_group(page, count - 1) * SETTINGS_GROUP_GAP;
-    return (FB_HEIGHT - 5 - (SETTINGS_LIST_Y + 4) - gaps) / count;
+    return ((page == SETTINGS_VIEW_TEXT_APPEARANCE ? 252 : FB_HEIGHT) - 5 - (SETTINGS_LIST_Y + 4) - gaps) / count;
 }
 
 static int settings_list_y(settings_subview_t page, int i, int height) {
@@ -207,16 +219,12 @@ void render_settings_categories(void) {
         int width = FB_WIDTH - end - inset;
         const font_aa_t *title = &g_font_title;
         if (fb_text_width_aa(cat_names[i], title) > width) title = &g_font_main;
-        bool describe = title->height + small->height <= card_h - 2 &&
-                        fb_text_width_aa(cat_descs[i], small) <= width;
+        bool describe = title->height + small->height <= card_h - 2;
         int top = y + (card_h - title->height - (describe ? small->height : 0)) / 2;
-        char fit[96];
-        fb_fit_text_aa(fit, sizeof(fit), cat_names[i], title, width);
-        fb_draw_text_aa(rtl ? FB_WIDTH - inset - fb_text_width_aa(fit, title) : inset, top,
-                        fit, RGB_WHITE, title);
+        int left = rtl ? end : inset;
+        settings_label(left, top, width, cat_names[i], RGB_WHITE, title, rtl);
         if (describe)
-            fb_draw_text_aa(rtl ? FB_WIDTH - inset - fb_text_width_aa(cat_descs[i], small) : inset,
-                            top + title->height, cat_descs[i], RGB_TEXT_MUTED, small);
+            settings_label(left, top + title->height, width, cat_descs[i], RGB_TEXT_MUTED, small, rtl);
     }
 }
 
@@ -360,9 +368,8 @@ static void render_settings_items(settings_subview_t page, int selected, const c
             fb_draw_text_aa(rtl ? end : FB_WIDTH - end - vw, y + (card_h - vf->height)/2, fit, tone, vf);
         }
         int width = room - (vw ? vw + gutter : 0);
-        if (fb_text_width_aa(labels[i], lf) > width) lf = g_theme.font_main_base;
-        ui_label(rtl ? FB_WIDTH - inset - width : inset, y + 2, width, card_h - 4,
-                 labels[i], lf, RGB_WHITE, false);
+        settings_label(rtl ? end + room - width : inset, y + (card_h - lf->height)/2,
+                       width, labels[i], RGB_WHITE, lf, rtl);
     }
 }
 
@@ -536,7 +543,7 @@ static void render_settings_view(settings_subview_t page, int selected) {
         case SETTINGS_VIEW_DISPLAY: {
             const char *labels[SETTINGS_DISPLAY_COUNT] = {
                 tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT),
-                tr(STR_FONT_SIZE), tr(STR_HOME_LAYOUT), tr(STR_DISPLAY_THEME), tr(STR_SNAP_ROWS)
+                tr(STR_TEXT_APPEARANCE), tr(STR_HOME_LAYOUT), tr(STR_DISPLAY_THEME), tr(STR_SNAP_ROWS)
             };
             const char *const layouts[HOME_LAYOUT_COUNT] = {
                 tr(STR_DETAIL_THEME), tr(STR_DETAIL_LIST), tr(STR_DETAIL_GRID), tr(STR_DETAIL_CAROUSEL)
@@ -574,6 +581,38 @@ static void render_settings_view(settings_subview_t page, int selected) {
                 [SETTINGS_DISPLAY_SNAP_ROWS] = toggle(g_snap_rows)
             };
             render_settings_items(page, selected, tr(STR_CAT_DISPLAY), SETTINGS_DISPLAY_COUNT, labels, values, cols, icons, controls);
+            break;
+        }
+        case SETTINGS_VIEW_TEXT_APPEARANCE: {
+            const char *labels[5] = { tr(STR_FONT_SIZE), tr(STR_LIST_TEXT_SIZE), tr(STR_LIST_TEXT_COLOR), tr(STR_FONT_FAMILY), tr(STR_TEXT_WEIGHT) };
+            char values[5][32];
+            const char *font_val = g_font_size == RF_FONT_LARGE ? tr(STR_FONT_LARGE)
+                : (g_font_size == RF_FONT_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
+            snprintf(values[0], sizeof(values[0]), "[ %s ]", font_val);
+            snprintf(values[1], sizeof(values[1]), "[ %s ]", fb_list_size_label());
+            snprintf(values[2], sizeof(values[2]), "[ %s ]", fb_list_color_label());
+            snprintf(values[3], sizeof(values[3]), "[ %s%s ]", theme_font_family_label(), theme_font_family_loaded() ? "" : " (USB)");
+            snprintf(values[4], sizeof(values[4]), "[ %s ]", tr(g_list_text_bold ? STR_TEXT_BOLD : STR_TEXT_REGULAR));
+            if (g_list_text_bold && !fb_text_bold_available())
+                snprintf(values[4], sizeof(values[4]), "[ %s (USB) ]", tr(STR_TEXT_BOLD));
+            render_settings_items(page, selected, tr(STR_TEXT_APPEARANCE), 5, labels, values, NULL, NULL, NULL);
+
+            /* A non-interactive live sample: each setting change redraws here.
+             * Global size previews UI text; the other rows preview list text. */
+            fb_fill_rect(8, 252, FB_WIDTH - 16, 64, RGB_CARD);
+            fb_draw_rect(8, 252, FB_WIDTH - 16, 64, g_theme.pal.outline);
+            settings_label(14, 255, FB_WIDTH - 28, tr(STR_TEXT_PREVIEW), RGB_TEXT_MUTED,
+                           &g_font_main_classic, remote_lang_is_rtl());
+            bool flat_sample = g_selected_sub_item != 0 && g_theme.flat_rows;
+            const font_aa_t *sample_font = g_selected_sub_item == 0 ? &g_font_main
+                : fb_list_font(flat_sample ? &g_font_title : &g_font_main);
+            /* Match the command list's flat-row background and default
+             * ink as well as the themed cards, so colour choices are useful. */
+            if (flat_sample) fb_fill_rect(9, 275, FB_WIDTH - 18, 40, RGB_BG);
+            uint16_t sample_color = g_selected_sub_item == 0 ? RGB_WHITE
+                : fb_list_color(RGB_WHITE);
+            settings_label(14, 279, FB_WIDTH - 28, tr(STR_TEXT_SAMPLE), sample_color,
+                           sample_font, remote_lang_is_rtl());
             break;
         }
         case SETTINGS_VIEW_TOUCH: {
@@ -707,6 +746,9 @@ settings_subview_t settings_parent(int *row) {
         case SETTINGS_VIEW_FACTORY_RESET:
             *row = g_settings_subview == SETTINGS_VIEW_REBOOT ? SETTINGS_SYSTEM_REBOOT : SETTINGS_SYSTEM_RESET;
             return SETTINGS_VIEW_SYSTEM;
+        case SETTINGS_VIEW_TEXT_APPEARANCE:
+            *row = SETTINGS_DISPLAY_FONT;
+            return SETTINGS_VIEW_DISPLAY;
         case SETTINGS_VIEW_SUSPEND:
             *row = SETTINGS_POWER_SUSPEND_ITEM;
             return SETTINGS_VIEW_POWER;

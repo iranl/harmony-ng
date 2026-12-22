@@ -859,9 +859,11 @@ int main(void) {
         assert(get_settings_sub_count() == SETTINGS_DISPLAY_COUNT);
         int old_size = g_font_size;
         execute_settings_action(SETTINGS_DISPLAY_FONT);
+        assert(g_settings_subview == SETTINGS_VIEW_TEXT_APPEARANCE);
+        execute_settings_action(0);
         assert(g_font_size == (old_size + 1) % 3);
-        execute_settings_action(SETTINGS_DISPLAY_FONT);
-        execute_settings_action(SETTINGS_DISPLAY_FONT);
+        execute_settings_action(0);
+        execute_settings_action(0);
         assert(g_font_size == old_size);
         /* Row Height is row 5 of Activities: each tap makes list rows and screen buttons taller, then back */
         g_settings_subview = SETTINGS_VIEW_ACTIVITIES;
@@ -1002,7 +1004,7 @@ int main(void) {
         for (int i = 0; i < 7; i++) { device_browser_move(1); list_scroll_reveal(ms); }
         assert(g_browse_sel == 7 && list_scroll_settling());
         SETTLE();
-        assert(list_scroll_offset() == LIST_ROW_PITCH);
+        assert(list_scroll_offset() == 8 * LIST_ROW_PITCH - LIST_ROW_GAP - g.view_h);
 
         /* A list that fits doesn't scroll */
         g_rf_device_count = 3;

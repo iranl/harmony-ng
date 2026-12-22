@@ -433,14 +433,55 @@ Tap the page heading, swipe left to right or press Back to return to the categor
   - `OFF`: Keypad white LEDs disabled.
   - `ON`: Keypad LEDs illuminated while screen is awake.
   - `NIGHT`: Keypad LEDs follow **Night starts** and **Night ends** under **Display → Theme**.
-- **`Text size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
 - **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways — with two or more activities, sideways swipes page between activity cards rather than opening commands; tap a card to open or start it). Shows `[ LIST ]` while Physical Button Nav is on.
 - **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the panel stays powered while the screen is off; takes effect from the next blank.
   - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
   - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume).
-- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Font Size gives them. Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
+- **`Text appearance`** opens the font and list controls below. **`Font Size`** inside it: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
 - **`Snap to rows`**: `[ OFF ]` (default) or `[ ON ]`. With [Original](ORIGINAL_INTERFACE.md)'s footer and the Grid layout, a scroll comes to rest with three whole rows of tiles showing. Off, the grid scrolls freely like Original's list. Saved on the remote only.
 - **`Theme`**: opens the manual/day/night theme settings described below.
+
+#### List text appearance
+
+Display > Text appearance contains Font size, List text size, List text color,
+Font, and Font weight. The sample beneath the five rows changes immediately:
+Font size previews general UI text, while the other rows preview list text on
+its actual theme background. Back or a back swipe returns to Display; there is
+no Back row. Row Height is under Activities.
+
+List size cycles through Theme, Small (13 px), Large (19 px), and Extra large
+(23 px). Color cycles through Theme, White, Black, Cyan, Green, Yellow, Orange,
+Pink, and Blue. Theme keeps the theme/global size and color. These overrides
+apply to device names, command rows, and activity screen buttons; confirmation
+warnings keep their warning color. Choose a contrasting color for your theme.
+
+Font offers Auto (default), Classic, Inter, and DejaVu Sans, independently from
+Regular/Bold weight. Auto retains the theme's original font in the six Latin
+languages and selects DejaVu Sans in Hebrew. Returning to another language
+restores the theme font. Manual selection overrides Auto without changing the
+palette or navigation. Hebrew glyphs retain the existing DejaVu fallback;
+Regular/Bold uses separate USB fallback banks. An absent or invalid selected
+family falls back to the theme instead of leaving the screen blank.
+
+Inter/DejaVu ASCII faces and the optional bold bank are USB-only assets installed
+before the runtime by `remote/deploy_remote.py`, and excluded from RF OTA images.
+They are checked in under `remote/font-choices`; its README describes generation
+and licenses. Fonts are prepared at startup or in locked theme/settings changes;
+list-font lookup never allocates. Saved choices are applied after the complete
+settings file has been read, including after a reboot.
+
+Overflowing list and settings labels scroll continuously at 24 px/s, with a
+32 px gap between copies. RTL text travels in the opposite direction. Settings
+values and icons stay fixed. Animation is limited to visible overflowing labels;
+it stops with the screen off, during touch/drag, and behind existing overlays.
+It does not reset the idle timeout or generate RF traffic. Device browser rows
+use the entire available viewport, leave room for the title, and share their
+bounds with touch hit-testing and scrolling.
+
+`list_text_size` (0..3), `list_text_color` (0..8), `font_family` (0..3) and
+`list_text_bold` (0/1) are local settings in `/data/remote_settings.conf`.
+They survive runtime updates and Hub settings pushes; a full remote backup
+includes them. All setting labels and values are translated into seven languages.
 
 #### Day and night themes
 
@@ -674,6 +715,24 @@ The Elite firmware SquashFS filesystem contains about 1,350 official UI icons (a
 python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 ```
 The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is automatically staged to `/cache/icons.tar.gz` during `deploy_hub.py`.
+Text appearance USB assets and defaults: `Auto` retains the selected theme font
+in Latin languages. In Hebrew, after USB installation of the optional faces,
+`Auto` intentionally uses DejaVu Sans; users do not need to select it manually.
+The existing regular Hebrew glyph bank is unchanged. An RF-only update does not
+install these assets. A `(USB)` suffix in the Font row means the requested family
+is unavailable and the theme font is used. `(USB)` on Bold means its
+optional Unicode bold bank is missing/invalid; regular fallback glyphs remain in
+use (ASCII bold is synthesized locally). Install the assets over USB and restart.
+Published family, theme and scaled fonts are cached for the process lifetime,
+with bounded caches and theme/base fallbacks when full. USB font-file changes
+therefore take effect after restarting the runtime. Bold assets are prepared
+when settings are applied, never from glyph lookup.
+
+The continuous marquee runs only with the screen on. Marquee-only frames reuse
+captured row backgrounds and prepared visual-order text; input, overlays and
+ordinary dirty frames use the full-render path. Fixed caches use approximately
+340 KiB of RAM. The 24 px/s cadence is unchanged. CPU and battery cost depend on
+the visible labels and device; host render tests do not measure that cost.
 
 ### Non-ASCII device command names
 

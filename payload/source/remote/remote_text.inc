@@ -139,6 +139,12 @@ static const glyph_aa_t *text_glyph(uint32_t cp, const font_aa_t **font) {
 #endif
 }
 
+/* Latin theme glyphs use allocation-free mask dilation for the global bold
+ * choice. Hebrew and accented fallback glyphs keep their existing font banks. */
+static int text_theme_bold(uint32_t cp, const glyph_aa_t *glyph) {
+    return g_list_text_bold && cp > 32 && cp <= 126 && glyph->w && glyph->h;
+}
+
 bool fb_text_support_available(void) {
 #ifdef HARMONY_EXTERNAL_TEXT
     return text_fonts_ready() && text_worker_ready();
@@ -166,4 +172,19 @@ static size_t text_prev(const char *s, size_t n) {
     while (n && (((unsigned char)s[n] & 0xC0) == 0x80))
         n--;
     return n;
+}
+
+/* Called only during startup/settings application, never from glyph lookup. */
+void fb_prepare_text_weight(void) {
+#ifdef HARMONY_EXTERNAL_TEXT
+    if (g_list_text_bold) pthread_once(&text_bold_once, text_bold_load);
+#endif
+}
+
+bool fb_text_bold_available(void) {
+#ifdef HARMONY_EXTERNAL_TEXT
+    return text_bold_bank.valid != 0;
+#else
+    return false; /* Embedded previews have the regular fallback bank only. */
+#endif
 }

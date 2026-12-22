@@ -36,6 +36,8 @@ void fb_draw_cog(int cx, int cy, uint16_t color);
 void fb_draw_char(int x, int y, char c, uint16_t fg, uint16_t bg, int scale);
 void fb_draw_text(int x, int y, const char *text, uint16_t fg, uint16_t bg, int scale);
 bool fb_text_support_available(void);
+void fb_prepare_text_weight(void);
+bool fb_text_bold_available(void);
 size_t fb_text_visual(const char *text, uint32_t *out, size_t cap);
 int fb_text_width_aa(const char *text, const font_aa_t *font);
 const char *fb_fit_text_aa(char *out, size_t size, const char *text, const font_aa_t *font, int max_w);
@@ -44,6 +46,13 @@ const char *fb_fit_text_aa(char *out, size_t size, const char *text, const font_
 int fb_split_text(char *first, char *second, size_t size, const char *text,
                   const font_aa_t *font, int max_w, bool last_face);
 void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const font_aa_t *font);
+/* Horizontal text viewport; preserves the current vertical list clip. */
+void fb_draw_text_aa_window(int x, int y, const char *text, uint16_t color,
+                            const font_aa_t *font, int left, int right);
+void fb_draw_visual_aa_window(int x, int y, const uint32_t *visual, size_t n,
+                             uint16_t color, const font_aa_t *font, int left, int right);
+void fb_visual_ink_rows(int y, const uint32_t *visual, size_t n,
+                        const font_aa_t *font, int *top, int *bottom);
 /* The icon is sampled after a cache hit or decode. No extra file access. */
 /* An independent copy for a moving mark. The caller frees it. */
 uint8_t *fb_copy_icon(int size, const char *path);

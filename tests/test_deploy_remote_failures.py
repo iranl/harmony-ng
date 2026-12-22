@@ -98,7 +98,7 @@ class DeployRemoteFailures(unittest.TestCase):
         self.mod.ready_to_go = lambda *a, **k: True
 
     def test_usb_text_failure_stops_before_runtime(self):
-        for name in ("remote_bidi_v1", "remote_fonts_v1.bin"):
+        for name in ("remote_bidi_v1", "remote_fonts_v1.bin", *self.mod.FONT_CHOICE_NAMES):
             with self.subTest(asset=name):
                 src = pathlib.Path(self.tmp.name) / name
                 src.write_bytes(b"text support asset")

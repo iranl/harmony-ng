@@ -113,6 +113,7 @@ static const uint8_t g_font_8x8[95][8] = {
 
 /* Rows drawing may write: [g_clip_y0, g_clip_y1) */
 static int g_clip_y0 = 0, g_clip_y1 = FB_HEIGHT;
+static int s_text_x0 = 0, s_text_x1 = FB_WIDTH;
 
 void fb_clip_rows(int y0, int y1) {
     g_clip_y0 = y0 < 0 ? 0 : y0;
@@ -304,6 +305,8 @@ void fb_draw_char(int x, int y, char c, uint16_t fg, uint16_t bg, int scale) {
     const uint8_t *glyph = g_font_8x8[(uint8_t)c - 32];
     for (int row = 0; row < 8; row++) {
         uint8_t bits = glyph[row];
+        /* Keep the fixed 8-pixel cell used by status badges. */
+        if (g_list_text_bold) bits |= bits >> 1;
         for (int col = 0; col < 8; col++) {
             uint16_t color = (bits & (1 << (7 - col))) ? fg : bg;
             if (color != bg || bg != 0) {
@@ -340,7 +343,9 @@ void fb_draw_text(int x, int y, const char *text, uint16_t fg, uint16_t bg, int 
 
 static int advance(uint32_t cp, const font_aa_t *font) {
     if (cp == 0x85 || cp == 0x2028 || cp == 0x2029 || cp == '\n' || cp == '\r') cp = ' ';
-    return text_control(cp) ? 0 : text_glyph(cp, &font)->adv;
+    if (text_control(cp)) return 0;
+    const glyph_aa_t *glyph = text_glyph(cp, &font);
+    return glyph->adv + text_theme_bold(cp, glyph);
 }
 
 int fb_text_width_aa(const char *text, const font_aa_t *font) {
@@ -432,27 +437,31 @@ int fb_split_text(char *first, char *second, size_t size, const char *text,
     return 2;
 }
 
-void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const font_aa_t *font) {
-    if (!text || !font) return;
-    int pen_x = x;
-    int pen_y = y;
-    uint32_t visual[FB_TEXT_MAX];
-    size_t n=fb_text_visual(text,visual,FB_TEXT_MAX);
+static void draw_visual_aa(int x, int y, const uint32_t *visual, size_t n,
+                           uint16_t fg_color, const font_aa_t *font) {
+    int pen_x = x, pen_y = y;
     for (size_t i=0;i<n;i++) {
         if (text_control(visual[i])) continue;
         const font_aa_t *selected_font=font;
         const glyph_aa_t *g=text_glyph(visual[i],&selected_font);
+        int bold_extra = text_theme_bold(visual[i], g);
         if (g->w > 0 && g->h > 0) {
             const uint8_t *src = &selected_font->alpha_data[g->offset];
             int dst_x = pen_x + g->ox;
             int dst_y = pen_y + g->oy;
-            for (int r = 0; r < g->h; r++) {
+            int first_r = g_clip_y0 > dst_y ? g_clip_y0 - dst_y : 0;
+            int last_r = g_clip_y1 - dst_y < g->h ? g_clip_y1 - dst_y : g->h;
+            int first_c = s_text_x0 > dst_x ? s_text_x0 - dst_x : 0;
+            int last_c = s_text_x1 - dst_x < g->w + bold_extra ? s_text_x1 - dst_x : g->w + bold_extra;
+            for (int r = first_r; r < last_r; r++) {
                 int py = dst_y + r;
-                if (py < g_clip_y0 || py >= g_clip_y1) continue;
-                for (int col = 0; col < g->w; col++) {
+                for (int col = first_c; col < last_c; col++) {
                     int px = dst_x + col;
-                    if (px < 0 || px >= FB_WIDTH) continue;
-                    uint8_t alpha = src[r * g->w + col];
+                    uint8_t alpha = col < g->w ? src[r * g->w + col] : 0;
+                    if (bold_extra && col > 0) {
+                        uint8_t left = src[r * g->w + col - 1];
+                        if (left > alpha) alpha = left;
+                    }
                     if (alpha == 0) continue;
                     if (alpha == 255) {
                         g_backbuffer[py * FB_WIDTH + px] = fg_color;
@@ -475,8 +484,51 @@ void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const fo
                 }
             }
         }
-        pen_x += g->adv;
+        pen_x += g->adv + bold_extra;
     }
+}
+
+void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const font_aa_t *font) {
+    if (!text || !font) return;
+    uint32_t visual[FB_TEXT_MAX];
+    size_t n = fb_text_visual(text, visual, FB_TEXT_MAX);
+    draw_visual_aa(x, y, visual, n, fg_color, font);
+}
+
+/* Prepared text uses exactly the normal AA compositor, without repeating bidi IPC. */
+void fb_draw_visual_aa_window(int x, int y, const uint32_t *visual, size_t n,
+                             uint16_t color, const font_aa_t *font, int left, int right) {
+    int old_left = s_text_x0, old_right = s_text_x1;
+    if (left > s_text_x0) s_text_x0 = left;
+    if (right < s_text_x1) s_text_x1 = right;
+    if (s_text_x0 < s_text_x1) draw_visual_aa(x, y, visual, n, color, font);
+    s_text_x0 = old_left; s_text_x1 = old_right;
+}
+
+void fb_visual_ink_rows(int y, const uint32_t *visual, size_t n,
+                        const font_aa_t *font, int *top, int *bottom) {
+    int lo = FB_HEIGHT, hi = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (text_control(visual[i])) continue;
+        const font_aa_t *f = font;
+        const glyph_aa_t *g = text_glyph(visual[i], &f);
+        if (!g->w || !g->h) continue;
+        if (y + g->oy < lo) lo = y + g->oy;
+        if (y + g->oy + g->h > hi) hi = y + g->oy + g->h;
+    }
+    *top = lo > g_clip_y0 ? lo : g_clip_y0;
+    *bottom = hi < g_clip_y1 ? hi : g_clip_y1;
+}
+
+void fb_draw_text_aa_window(int x, int y, const char *text, uint16_t color,
+                            const font_aa_t *font, int left, int right) {
+    int old_left = s_text_x0, old_right = s_text_x1;
+    if (left > s_text_x0) s_text_x0 = left;
+    if (right < s_text_x1) s_text_x1 = right;
+    if (s_text_x0 < s_text_x1)
+        fb_draw_text_aa(x, y, text, color, font);
+    s_text_x0 = old_left;
+    s_text_x1 = old_right;
 }
 
 /* Cached PNG asset loader and blitter. An image drawn at another size is scaled once and

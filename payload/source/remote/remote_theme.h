@@ -94,6 +94,12 @@ void theme_load(const char *name);
 const font_aa_t *theme_keypad_font(void);
 void theme_apply_font_size(int font_size);
 
+/* Auto follows the original theme, with the existing Hebrew face in Hebrew.
+ * Explicit choices affect fonts only, not the theme's palette/navigation. */
+enum { TEXT_FONT_AUTO, TEXT_FONT_CLASSIC, TEXT_FONT_INTER, TEXT_FONT_HEBREW, TEXT_FONT_COUNT };
+const font_aa_t *theme_text_base(void);
+const char *theme_font_family_label(void);
+bool theme_font_family_loaded(void);
 /* Selects theme-supplied scoped fonts before drawing the current view. */
 void theme_select_fonts(unsigned view, bool inside_device);
 
@@ -120,6 +126,13 @@ bool theme_item_icon(const char *directory, const char *id, char *out, size_t le
 
 /* The theme replacement under stock/ or custom/, or the original path when absent. */
 const char *theme_stock_path(const char *path, char *buf, size_t len);
+
+/* List overrides reuse the selected theme's fonts; zero keeps its normal look. */
+void theme_apply_list_text_size(void);
+const font_aa_t *fb_list_font(const font_aa_t *fallback);
+uint16_t fb_list_color(uint16_t fallback);
+const char *fb_list_size_label(void);
+const char *fb_list_color_label(void);
 
 #ifdef __cplusplus
 }
