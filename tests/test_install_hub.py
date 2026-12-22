@@ -187,6 +187,7 @@ class FakeHub:
         self.root_rc = 0
         self.root_backup = True          # the root tool takes the stock backup
         self.backup_only_works = True
+        self.backup_only_out = ""        # what the root tool prints with --backup-only
         self.backup_empty = False        # the backups the tools write have no entries
         self.kernel6_rc = 0
         self.kernel6_nothing = False
@@ -256,7 +257,7 @@ class FakeInstaller(ih.Installer):
         if name in ("root_hub_usb.py", "root_hub_lan.py") and "--backup-only" in argv:
             if h.backup_only_works:
                 h.write_backup()
-            return 0, ""
+            return 0, h.backup_only_out
         if name in ("root_hub_usb.py", "root_hub_lan.py"):
             if h.root_rc:
                 return h.root_rc, "[-] Error\n"
@@ -417,6 +418,54 @@ class Base(Case):
 # A fresh stock Hub on USB, with its Wi-Fi already set
 USB_ANSWERS = [{"id": "method", "value": "usb"}, {"id": "wifi_setup", "value": False},
                {"id": "battery", "value": True}]
+
+
+class SkippedStockBackup(Base):
+    """Issue #805 section 8.4: --no-backup reaches the root tools, which ask first (the stock backup is the
+    only way back to Logitech's firmware); a skipped one ends in rollback "none" and the install goes on"""
+
+    def test_root_without_the_stock_backup(self):
+        self.hub.root_backup = False
+        self.hub.extra_output = ih.backup_skip.SKIPPED_NONE + "\n"
+        self.assertEqual(self.run_json("--no-backup", "--no-backup-without-rollback", answers=USB_ANSWERS), 0)
+        self.assertEqual(self.inst.calls[0][1][-2:], ["--no-backup", "--no-backup-without-rollback"])
+        self.assertEqual(self.tools(), ["root_hub_usb.py", "install_kernel6.py", "deploy_hub.py"])
+        step = [e for e in self.events if e["type"] == "step" and e["id"] == "backup"][-1]
+        self.assertEqual((step["status"], step["key"]), ("skipped", "backup.skipped_none"))
+        self.assertEqual(self.result["rollback"], "none")
+        self.assertNotIn("backup", self.result)
+
+    def test_a_failure_after_the_skip_says_it_too(self):
+        self.hub.root_backup, self.hub.deploy_rc = False, 1
+        self.hub.extra_output = ih.backup_skip.SKIPPED_NONE + "\n"
+        self.assertEqual(self.run_json("--no-backup", answers=USB_ANSWERS), 1)
+        self.assertEqual(self.result["rollback"], "none")
+
+    def test_rooted_hub_without_the_backup_only_run(self):
+        self.hub.rooted = True
+        self.hub.backup_only_works = False
+        self.hub.backup_only_out = ih.backup_skip.SKIPPED_NONE + "\n"
+        self.run_json("--hub-ip", IP, "--no-backup", answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.inst.calls[0][1], ["--backup-only", "--hub-ip", IP, *PUBKEY, "--no-backup"])
+        self.assertEqual(self.final_status()["backup"], "skipped")
+        self.assertEqual(self.result["rollback"], "none")
+
+    def test_lan_root_gets_it_too(self):
+        self.run_json("--method", "lan", "--hub-ip", IP, "--no-backup", answers=[{"id": "battery", "value": True}])
+        self.assertEqual(self.inst.calls[0][1], [IP, "--no-shell", *PUBKEY, "--no-backup"])
+
+    def test_a_backup_taken_all_the_same_is_kept(self):
+        """The root tool took it (the user said no to going without): no lost rollback"""
+        self.run_json("--no-backup", answers=USB_ANSWERS)
+        self.assertEqual(self.final_status()["backup"], "done")
+        self.assertNotIn("rollback", self.result)
+
+    def test_text_mode_says_there_is_no_way_back(self):
+        self.hub.root_backup = False
+        self.hub.extra_output = ih.backup_skip.SKIPPED_NONE + "\n"
+        rc, out, _ = self.run_text("--method", "usb", "--no-backup", "--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("no way back to Logitech's firmware", out)
 
 
 class HappyPaths(Base):
@@ -1910,7 +1959,8 @@ class Process(Case):
         self.assertIn("SSH host key", res.stderr, "reset_host's own text goes to stderr")
         self.assertIn("-o BatchMode=yes", log[0])
         self.assertIn("HostKeyAlias=", log[0], "the shared host key options")
-        self.assertTrue(log[0].endswith(f"root@{IP} {ih.PROBE}"), log[0])
+        # the login of the session the commands share (tools/ssh_session.py: PROBE then goes over its stdin)
+        self.assertTrue(log[0].endswith(f"root@{IP} {ih.install_core.ssh_session.SHELL}"), log[0])
 
     def test_no_ssh_client(self):
         with tempfile.TemporaryDirectory() as tmp:

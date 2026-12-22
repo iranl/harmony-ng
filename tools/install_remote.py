@@ -47,11 +47,13 @@ from typing import Any
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
+import backup_skip  # noqa: E402
 import harmony_firmware  # noqa: E402
 import harmony_hid  # noqa: E402
 import install_core  # noqa: E402
 import install_kernel6  # noqa: E402
 import install_remote_kernel6  # noqa: E402
+import link_speed  # noqa: E402
 import usb_state  # noqa: E402
 from install_core import (  # noqa: E402
     FIRMWARE_QUESTION, TOOL_CONFIRM, Cancelled, StepFailed, Text, ToolSteps, dated_backups, earlier_backup,
@@ -164,11 +166,14 @@ class Ui(install_core.Ui):
             self.human("A Harmony Hub is on USB." if hub else "No Harmony Hub on USB.")
 
     def result(self, status: str, remote: dict[str, Any] | None = None, backup: str | None = None,
+               rollback: str | None = None, speed: dict[str, Any] | None = None,
                error: dict[str, Any] | None = None) -> None:
-        """error: step, code, message and hint (Text or str)"""
-        self.finish(status, {"remote": remote, "backup": backup}, error,
+        """error: step, code, message and hint (Text or str); rollback "none" when a backup for a way back
+        was skipped and none is on this computer; speed: the USB link's (tools/link_speed.py parse())"""
+        self.finish(status, {"remote": remote, "backup": backup, "rollback": rollback, "speed": speed}, error,
                     lambda: "Harmony-NG is installed on the remote. For another remote, plug it in and run "
-                            "install_remote.py again.")
+                            "install_remote.py again." + (" No backup of it exists: there is no way back to its "
+                                                          "original firmware." if rollback == "none" else ""))
 
 
 class Installer(ToolSteps):
@@ -190,6 +195,8 @@ class Installer(ToolSteps):
         self.backups_before: set[str] = set()
         self.backup: pathlib.Path | None = None
         self.kernel_write = False   # install_remote_kernel6.py has started
+        self.speed: dict[str, Any] | None = None   # the USB link's, as a tool measured it (link_speed.parse)
+        self.rollback: str | None = None   # "none": a backup for a way back was skipped, and none is here
         self.paired: bool | None = None   # the remote keeps a pairing with a Hub (verify)
 
     # ---- ways out -------------------------------------------------------------------------
@@ -300,6 +307,31 @@ class Installer(ToolSteps):
 
     def key_args(self) -> list[str]:
         return ["--key", self.key] if self.key else []
+
+    def backup_args(self) -> list[str]:
+        """--no-backup and the skip of a running backup, for the tools that take a backup"""
+        a = self.args
+        return [*(["--no-backup"] if a.no_backup else []),
+                *(["--no-backup-without-rollback"] if a.no_backup_without_rollback else []),
+                *(["--skip-file", str(a.skip_file)] if a.skip_file else [])]
+
+    def run_tool(self, script: pathlib.Path, argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
+        """ToolSteps.run_tool; once a tool measured the link, the later ones do not log in again for it
+        (link_speed.CHECKED_ENV)"""
+        checked = {link_speed.CHECKED_ENV: "1"} if self.speed else {}
+        return super().run_tool(script, argv, {**checked, **(env or {})})
+
+    def track(self, line: bytes) -> None:
+        """ToolSteps.track; also the link's speed, whose warning must come before the slow backup it is
+        about, and a backup skipped with none to go back to"""
+        super().track(line)
+        said = line.decode("utf-8", "replace").strip()
+        if speed := link_speed.parse(said):
+            self.speed = speed
+            if speed["slow"]:
+                self.ui.log("warn", link_speed.HINT.format(rate=min(speed["up_kbps"], speed["down_kbps"])))
+        elif said == backup_skip.SKIPPED_NONE:
+            self.rollback = "none"
 
     def wait_for_remote(self) -> usb_state.UsbState:
         """The USB state once the remote answers (in USB HID mode, or on its USB network over SSH or its
@@ -453,7 +485,7 @@ class Installer(ToolSteps):
             return
         self.ui.step("root", "start", text("root.remote_rooting", "Opening the remote (SSH access, backup of its "
                                            "original files)"))
-        rc, _ = self.run_tool(self.tool(SETUP), [*self.key_args(),
+        rc, _ = self.run_tool(self.tool(SETUP), [*self.key_args(), *self.backup_args(),
                                                  *(["--skip-fw-check"] if self.args.skip_fw_check else [])])
         if rc != 0:
             raise StepFailed("root_failed", text("error.remote_root_failed", "setup_remote.py stopped (exit status "
@@ -481,9 +513,14 @@ class Installer(ToolSteps):
         self.ui.step("backup", "start", text("backup.remote_saving", "Backup of the remote's /data, /opt/luadraws "
                                              "and /etc"))
         self.backup = new_backup(self.folder, REMOTE_BACKUP, self.backups_before)
-        if not self.backup:
-            self.run_tool(self.tool(SETUP), ["--backup", *self.key_args()])
+        if not self.backup and self.rollback is None:
+            # with --no-backup it asks first (backup_skip), and a skip while it runs too
+            self.run_tool(self.tool(SETUP), ["--backup", *self.key_args(), *self.backup_args()])
             self.backup = new_backup(self.folder, REMOTE_BACKUP, self.backups_before)
+        if not self.backup and self.rollback == "none":
+            self.ui.step("backup", "skipped", text("backup.skipped_none", "Skipped: no backup for a way back is on "
+                                                   "this computer"))
+            return
         if not self.backup:
             raise StepFailed("backup_failed", text("error.remote_backup_failed", "No checked backup of the remote: "
                                                    "nothing more is written to it."),
@@ -503,7 +540,7 @@ class Installer(ToolSteps):
             self.ui.step("kernel6", "skipped", text("kernel6.remote_kept", "--no-kernel6: the remote keeps its 6.18 "
                                                     "system"))
             return
-        argv = [REMOTE_IP, *self.key_args()]
+        argv = [REMOTE_IP, *self.key_args(), *self.backup_args()]
         if self.stock:
             if not self.ui.prompt("switch", "confirm",
                                   text("prompt.remote_switch", "The remote restarts on the Linux 6.18 system. Keep it "
@@ -574,12 +611,13 @@ def install(ui: Ui, installer: Installer) -> int:
         installer.run()
     except BaseException as e:
         status, code, message = stop_result(ui, installer, e)
-        ui.result(status, error={"step": installer.current, "code": code, "message": message,
+        ui.result(status, rollback=installer.rollback, speed=installer.speed, error={"step": installer.current, "code": code, "message": message,
                                  "hint": getattr(e, "hint", None) or installer.rerun_hint()})
         return 1 if status == "failed" else 2
     version = release_version()
     remote = {"address": REMOTE_IP, **({"version": version} if version else {}), "paired": installer.paired}
-    ui.result("ok", remote=remote, backup=str(installer.backup) if installer.backup else None)
+    ui.result("ok", remote=remote, backup=str(installer.backup) if installer.backup else None,
+              rollback=installer.rollback, speed=installer.speed)
     return 0
 
 
@@ -592,6 +630,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="write the 6.18 kernel and restart the remote even when it runs this release's system already")
     p.add_argument("--no-screen", action="store_true", help="passed to deploy_remote.py: a remote with a broken screen")
     p.add_argument("--skip-fw-check", action="store_true", help="no Logitech firmware check when the remote is opened")
+    p.add_argument("--no-backup", action="store_true",
+                   help="passed to the tools that back the remote up: they go without a backup when a complete one of "
+                        "this remote is on this computer, and ask first otherwise (not with --yes)")
+    backup_skip.add_options(p)
     p.add_argument("--yes", "-y", action="store_true",
                    help="answer the confirmations (the switch to 6.18 yes); the firmware and driver questions are "
                         "still asked")

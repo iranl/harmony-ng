@@ -60,6 +60,7 @@ try:
 except ImportError:
     ssh_hostkeys = None
 import backup_location  # noqa: E402  (next to this file, as ssh_hostkeys)
+import backup_skip  # noqa: E402
 import progress  # noqa: E402
 
 # Decided by where this file is, once: tests move REPO_DIR to a temporary folder
@@ -1208,7 +1209,10 @@ def main() -> None:
     parser.add_argument("--hbus-port", type=int, default=DEFAULT_HBUS_PORT, help="HBus HTTP port (default: 8088)")
     parser.add_argument("--domain", default=DEFAULT_DOMAIN, help="Service domain (default: svcs.myharmony.com)")
     parser.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE, help="Upload chunk size (default: 1000)")
-    parser.add_argument("--no-backup", action="store_true", help="Skip automated stock partition backup")
+    parser.add_argument("--no-backup", action="store_true",
+                        help="Skip automated stock partition backup (asked first: it is the only way back to Logitech's "
+                             "firmware)")
+    backup_skip.add_options(parser, skip_file=False)
     parser.add_argument("--backup-only", action="store_true",
                         help="Only take the stock backup of /cache and /data of a Hub rooted earlier: when the "
                              "automatic one failed")
@@ -1238,6 +1242,8 @@ def main() -> None:
     if ssh_hostkeys and getattr(args, "reset_host_key", False) and not args.dry_run:
         ssh_hostkeys.reset_host(host)
 
+    if args.no_backup and not args.dry_run:
+        backup_skip.refuse_or_skip(backup_skip.HUB_STOCK_WHY, args.no_backup_without_rollback, args.backup_only)
     if args.backup_only:
         if args.dry_run:
             sys.exit("[-] Error: --backup-only contacts the Hub; it has no dry run.")

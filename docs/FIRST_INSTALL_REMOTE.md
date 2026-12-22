@@ -178,7 +178,20 @@ To make another backup of a rooted remote at any time:
 python remote/setup_remote.py --backup
 ```
 
-Pass `--no-backup` to skip the automatic backup during setup.
+Pass `--no-backup` to skip the automatic backup during setup. No backup on the computer can be told
+to be this remote's, so the tool asks first, also with `--yes` (`Go on without a backup? [y/N]`;
+`--no-backup-without-rollback` answers it for a script): without it there is no way back to these
+files. The backup is read into `remote_backup_<timestamp>.tar.partial` and named once checked, so a
+stopped or cut backup leaves no file that looks like one. While it runs, `--skip-file <path>` lets
+another program skip it: creating that file stops the transfer, deletes what was read and asks the
+same question (the installer app's Skip button).
+
+Before the backup, the tool checks the speed of the USB link (1 MB each way, at most 10 s). Below
+250 KB/s it says so: plug the cable into a port of the computer itself, not a hub, dock or monitor,
+or try another data cable. On a monitor's USB hub the backup ran at about 21 KB/s (12 minutes for
+17 MB), straight into the computer at about 1 MB/s (18 s). `python tools/link_speed.py` measures the
+link on its own (`--cipher-test` compares the SSH ciphers the remote offers, for measuring on real
+hardware: the tools keep ssh's own choice).
 
 > [!NOTE]
 > Backups and restores use uncompressed tar archives (`.tar`, not `.tar.gz`). Embedded BusyBox on the device does not use gzip to avoid memory and CPU bottlenecks on flash.
@@ -330,9 +343,19 @@ Install or update, with the remote on USB (192.168.2.1):
 python tools/install_remote_kernel6.py
 ```
 
-On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB,
-roughly 20 minutes over USB; named `remote-<date>.partial` until every volume is there, so a stopped
-backup never looks complete), then copies the files and writes the kernel. On 6.18 it updates
+On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB),
+then copies the files and writes the kernel. The backup is one SSH stream for all the volumes; it
+takes 10 to 40 minutes, as the remote's own processor sets the pace (raw volume reads and the
+encryption of the stream, 40 to 70 KB/s measured on a busy Elite), and its progress lines count
+the bytes read of the total. It is named `remote-<date>.partial` until every volume is read and checked,
+and deleted when it fails, is stopped or skipped, so a stopped backup never looks complete. The
+backup is the only copy of the remote's original `kernel2`, which the switch replaces: when a
+complete backup of this remote is on the computer already (a `remote-<date>/` folder whose `mfg`
+image is this remote's factory data and not blank, whose kernel is the remote's stock kernel, with
+every volume at the size the remote gives, and the MD5s of its `device.json` when it has one), the switch keeps that one and takes no new backup
+(`--backup` takes one all the same). Without one, `--no-backup`, or a skip while the backup runs
+(`--skip-file`), asks first, also with `--yes`; `--no-backup-without-rollback` answers it for a
+script, and the end says that no backup exists. On 6.18 it updates
 the kernel and root file system; when the remote runs these already (the `kernel` volume holds this
 kernel, whose release runs, and the root file system that booted is this image) it says
 `the 6.18 system is current` and neither writes the kernel nor restarts (`--force` does both all
@@ -343,9 +366,9 @@ USB for disconnected on 6.18, stopping USB networking and SSH. It waits until th
 back on 6.18. Run `python remote/deploy_remote.py` again to install the compatible UI and
 release that hold (from a release bundle: `python deploy_remote.py`). A failed deployment
 keeps the hold; a separately configured `kernel6/no-ui` marker is preserved. If the kernel write
-fails, keep the remote plugged in and run it again (`--no-backup` when the backup of that run is
-complete; a rerun's backup takes the stock kernel kept on the remote, as the cut `kernel` volume
-cannot be read). If the remote restarted first, it runs stock from `kernel2`: run the tool again from
+fails, keep the remote plugged in and run it again (the backup of that run is found and kept; a
+rerun's new backup takes the stock kernel kept on the remote, as the cut `kernel` volume cannot be
+read). If the remote restarted first, it runs stock from `kernel2`: run the tool again from
 there, or `rollback_remote_kernel6.py` to write the stock kernel back to `kernel` and stay on stock.
 
 On 6.18, everything written to `/` goes to the overlay's writable layer,

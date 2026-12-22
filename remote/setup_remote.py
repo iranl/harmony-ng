@@ -47,6 +47,8 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR.parent / "tools"):
         if str(_hk_dir) not in sys.path:
             sys.path.append(str(_hk_dir))
         break
+import backup_skip  # noqa: E402
+import link_speed  # noqa: E402
 import progress  # noqa: E402
 import ssh_hostkeys  # noqa: E402
 from tools import backup_location  # noqa: E402
@@ -95,6 +97,16 @@ DEFAULT_KEY_PATH = None
 # checkout or release bundle (decided by where this file is)
 RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
 BACKUP_PATHS = ["data", "opt/luadraws", "etc"]
+# seconds without a byte of the backup stream: taken as dead
+BACKUP_STALL = 120
+# What going without the backup loses (tools/backup_skip.py): no backup of these files tells which
+# remote it is, so it is always asked
+NO_BACKUP_WHY = ("This remote's original files (/data, /opt/luadraws, /etc) are backed up only now, before "
+                 "Harmony-NG changes them, and no backup on this computer can be told to be this remote's: "
+                 "without one there is no way back to them.")
+# --skip-file and --no-backup-without-rollback (main)
+BACKUP_SKIP = backup_skip.SkipRequest(None)
+BACKUP_UNATTENDED = False
 
 
 def backup_folder() -> pathlib.Path:
@@ -406,6 +418,7 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
                 print(f"[-] Cannot log in to the remote over SSH: {(reach.stderr or '').strip()}")
             print("[-] Backup skipped.")
             return None
+        link_speed.check(ssh, ip)
         bb = find_remote_tar_busybox(ssh)
         if not bb:
             local_bb = find_local_arm_busybox()
@@ -424,26 +437,41 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
         backup_location.mkdir(backup_dir.parent)
         backup_dir.mkdir(parents=True, exist_ok=True)
         out = backup_dir / f"remote_backup_{time.strftime('%Y%m%d_%H%M%S')}.tar"
+        # read into .partial, named once checked: a stopped, cut or skipped backup never looks like one
+        part = out.with_name(out.name + ".partial")
         tar_cmd = (
             f"cd / && p=''; for d in {' '.join(BACKUP_PATHS)}; do [ -e \"$d\" ] && p=\"$p $d\"; done; "
             f"{bb} tar -cf - $p 2>/dev/null"
         )
         t0 = time.time()
-        with open(out, "wb") as f:   # a tar of files: its size is known once it ends
-            res = progress.stream(ssh + [tar_cmd], f, progress.Meter(None), timeout=900)
         try:
-            with tarfile.open(out, "r:") as t:
+            with open(part, "wb") as f:
+                rc = follow_stream(subprocess.Popen(ssh + [tar_cmd], stdin=subprocess.DEVNULL, stdout=f,
+                                                    stderr=subprocess.DEVNULL), part)
+            if rc is None:
+                part.unlink()
+                print(backup_skip.SKIPPED_NONE, flush=True)
+                return None
+            with tarfile.open(part, "r:") as t:
                 entries = len(t.getnames())
-        except (tarfile.TarError, OSError) as e:
+        except tarfile.TarError as e:
             print(f"[-] Backup is not a valid tar archive ({e}); removed.")
-            out.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
             return None
+        except OSError as e:
+            print(f"[-] Backup failed ({e}); removed.")
+            part.unlink(missing_ok=True)
+            return None
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
         if entries == 0:
             print("[-] Backup is empty; removed.")
-            out.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
             return None
+        os.replace(part, out)
         size_mb = out.stat().st_size / (1024 * 1024)
-        note = "" if res.returncode == 0 else f", tar exit code {res.returncode}: some files could not be read"
+        note = "" if rc == 0 else f", tar exit code {rc}: some files could not be read"
         print(f"[+] Backup saved: {out} ({size_mb:.1f} MB, {entries} entries, {time.time() - t0:.0f} s{note})")
         golden = backup_dir / "golden_remote_backup.tar"
         if not golden.exists():
@@ -456,6 +484,36 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
     finally:
         if staged:
             subprocess.run(ssh + ["rm -f /tmp/busybox"], capture_output=True, timeout=30, check=False)
+
+
+def follow_stream(proc: subprocess.Popen, part: pathlib.Path) -> int | None:
+    """The exit status of the backup stream proc that writes part; None when a skip was asked
+    (--skip-file) and allowed. A stall of BACKUP_STALL seconds ends it with an error (OSError)."""
+    size, moved = 0, time.monotonic()
+    meter = progress.Meter(None)   # a tar of files: its size is known once it ends
+    try:
+        while True:
+            try:
+                rc = proc.wait(0.5)
+                meter.update(part.stat().st_size)
+                meter.end()
+                return rc
+            except subprocess.TimeoutExpired:
+                pass
+            if BACKUP_SKIP():
+                BACKUP_SKIP.clear()
+                print("[*] Skipping the backup was asked.", flush=True)
+                if backup_skip.confirmed(NO_BACKUP_WHY, BACKUP_UNATTENDED):
+                    return None
+            if (now_size := part.stat().st_size) != size:
+                size, moved = now_size, time.monotonic()
+                meter.update(size)
+            elif time.monotonic() - moved > BACKUP_STALL:
+                raise OSError(f"the stream stalled at {size} bytes")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
 
 
 # ==============================================================================
@@ -1194,7 +1252,10 @@ def main():
     parser.add_argument("--factory-reset", action="store_true", help="Revert the Harmony remote to official stock firmware with factory_reset.sh (deletes its settings, logs and SSH access).")
     parser.add_argument("--no-screen", action="store_true", help="Install in no-screen mode (for remotes with broken screens).")
     parser.add_argument("--backup", action="store_true", help="Only back up the rooted remote over SSH to backups/remote/ and exit.")
-    parser.add_argument("--no-backup", action="store_true", help="Do not back up the remote after SSH comes up.")
+    parser.add_argument("--no-backup", action="store_true",
+                        help="Do not back up the remote after SSH comes up (asked first, not with --yes: there is "
+                             "then no way back to its original files).")
+    backup_skip.add_options(parser)
     parser.add_argument("--ssh-config", action="store_true",
                         help="Add a 'harmony-remote' entry to ~/.ssh/config (otherwise it is only printed).")
     ssh_hostkeys.add_reset_option(parser, f"the remote ({REMOTE_IP})", REMOTE_IP)
@@ -1255,6 +1316,10 @@ def main():
         sys.exit(0)
 
     # Before step 1 or 2 change the remote: a stop here leaves it untouched
+    global BACKUP_SKIP, BACKUP_UNATTENDED
+    BACKUP_SKIP, BACKUP_UNATTENDED = backup_skip.SkipRequest(args.skip_file), args.no_backup_without_rollback
+    if args.no_backup:
+        backup_skip.refuse_or_skip(NO_BACKUP_WHY, BACKUP_UNATTENDED, args.backup)
     ssh_hostkeys.require_known_hosts()
     if args.reset_host_key:
         ssh_hostkeys.reset_host(REMOTE_IP)

@@ -651,7 +651,8 @@ fn beats(remote: &Path, process: &str) -> u64 {
 
 /// Issue #805: Cancel during the backup of a remote's switch to Linux 6.18 ends install_remote.py,
 /// install_remote_kernel6.py and the ssh that reads the volume, on Windows too, and nothing is
-/// written to the remote's "kernel" volume; the backup it cut is not left as a complete one.
+/// written to the remote's "kernel" volume; the backup it cut is not left as a complete one (section
+/// 8.4: the tool deletes it; Windows ends the tree at once, which can leave its `.partial` folder).
 #[test]
 fn cancel_during_the_switch_backup_ends_every_tool_and_writes_no_kernel() {
     let remote = tempfile::tempdir().unwrap();
@@ -697,7 +698,8 @@ fn cancel_during_the_switch_backup_ends_every_tool_and_writes_no_kernel() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     assert!(
-        backups.len() == 1 && backups[0].ends_with(".partial"),
+        backups.iter().all(|name| name.ends_with(".partial"))
+            && (cfg!(windows) || backups.is_empty()),
         "{backups:?}"
     );
 }

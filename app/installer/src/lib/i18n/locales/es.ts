@@ -258,6 +258,7 @@ const es: InstallerCatalog = {
       saved: 'Guardada y comprobada: {path}',
       remote_system: 'El mando ya funciona con el sistema Linux 6.18',
       remote_saving: 'Copiando /data, /opt/luadraws y /etc del mando',
+      skipped_none: 'Omitida: no hay en este ordenador ninguna copia para volver atrás',
     },
     kernel6: {
       kept: 'El Hub conserva su sistema Linux 6.18',

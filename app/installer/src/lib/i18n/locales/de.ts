@@ -262,6 +262,7 @@ const de: InstallerCatalog = {
       saved: 'Gespeichert und geprüft: {path}',
       remote_system: 'Auf der Fernbedienung läuft schon das Linux-6.18-System',
       remote_saving: '/data, /opt/luadraws und /etc der Fernbedienung werden gesichert',
+      skipped_none: 'Übersprungen: Auf diesem Computer gibt es keine Sicherung, um zurückzukehren',
     },
     kernel6: {
       kept: 'Der Hub behält sein Linux-6.18-System',

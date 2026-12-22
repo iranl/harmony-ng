@@ -261,6 +261,7 @@ const en = {
       saved: 'Saved and checked: {path}',
       remote_system: 'The remote already runs the Linux 6.18 system',
       remote_saving: 'Backing up the remote’s /data, /opt/luadraws and /etc',
+      skipped_none: 'Skipped: no backup to go back to is on this computer',
     },
     kernel6: {
       kept: 'The Hub keeps its Linux 6.18 system',

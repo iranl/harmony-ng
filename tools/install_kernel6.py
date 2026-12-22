@@ -54,12 +54,16 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
+import ssh_session  # noqa: E402
+import link_speed  # noqa: E402
 import backup_location  # noqa: E402
 import progress  # noqa: E402
 import uncut  # noqa: E402
@@ -232,33 +236,63 @@ def find_key(explicit: str | None) -> str | None:
 BACKUP_STREAM_TIMEOUT = 900
 BACKUP_BLOCK_BYTES = 1024 * 1024
 BACKUP_BLOCK_TIMEOUT = 120
+# seconds without a byte of a backup stream (pull_volumes): taken as dead
+BACKUP_STALL = 120
 
 
 class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
 
     def __init__(self, host: str, key: str | None):
-        self.host = host
+        self._host = host
         self.key = key
+        # the short commands: one login for the run (tools/ssh_session.py); transfers have their own
+        self.session = ssh_session.Session(self._base())
 
-    def _cmd(self, remote: str, timeout: int = 8) -> list[str]:
-        cmd = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}", "-o", "LogLevel=ERROR",
-               *ssh_hostkeys.ssh_options(self.host)]
+    @property
+    def host(self) -> str:
+        return self._host
+
+    @host.setter
+    def host(self, host: str) -> None:
+        """The device moved to another address: the next command logs in there"""
+        self.close()
+        self._host = host
+        self.session = ssh_session.Session(self._base())
+
+    def close(self) -> None:
+        """Ends the session; the next command logs in again"""
+        self.session.close()
+
+    def _base(self) -> list[str]:
+        # A session kept between commands (and a long backup stream) must notice a target that is gone
+        # without a word (a restart, a cut cable): no answer to a keepalive for a minute ends it. Lenient,
+        # as a busy remote answers late.
+        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "LogLevel=ERROR",
+               "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", *ssh_hostkeys.ssh_options(self.host)]
         if self.key:
             cmd += ["-i", self.key]
-        return cmd + [f"root@{self.host}", remote]
+        return cmd + [f"root@{self.host}"]
+
+    def _cmd(self, remote: str) -> list[str]:
+        return self._base() + [remote]
 
     def run(self, remote: str, check: bool = True, timeout: int = 600) -> str:
         """Runs a shell command on the Hub (its /bin/sh), returns stdout."""
-        r = subprocess.run(self._cmd(remote), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        r = self.session.run(remote, timeout=timeout)
         if check and r.returncode != 0:
             ssh_hostkeys.report_failure(r.stderr, self.host)
             raise SystemExit(f"Error: on the {self.name}: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
         return r.stdout
 
+    def check_link(self) -> None:
+        """Before a backup over USB: the link's speed, and what to try when it is slow (tools/link_speed.py)"""
+        link_speed.check(self._base(), self.host)
+
     def reachable(self) -> bool:
+        """Whether root logs in; the session it opens stays for the commands that follow"""
         try:
-            return subprocess.run(self._cmd("true", timeout=5), stdin=subprocess.DEVNULL, capture_output=True, timeout=20).returncode == 0
+            return self.session.run("true", timeout=20).returncode == 0
         except subprocess.TimeoutExpired:
             return False
 
@@ -311,6 +345,61 @@ class Hub:
         finally:
             f.close()
             part.unlink(missing_ok=True)
+
+    def pull_volumes(self, parts: list[tuple[str, int, pathlib.Path]],
+                     stop: Callable[[], bool] = lambda: False, bb: str = "") -> list[str] | None:
+        """Every (device, bytes, local file) of parts in one ssh stream (one login, issue #805 section
+        8.6), cut at their sizes; then each device's MD5 on the target against its copy. The devices
+        whose copy differs; None when stop() asked to end it (the files are then incomplete: the
+        caller deletes them). An error when the stream ends short or stalls BACKUP_STALL seconds. bb:
+        the BusyBox prefix of md5sum."""
+        total = sum(size for _, size, _ in parts)
+        proc = subprocess.Popen(self._cmd("cat " + " ".join(f"'{dev}'" for dev, _, _ in parts)),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        done, err = [0], bytearray()
+
+        def errors() -> None:   # read apart: a process left on the pipe never holds the end up
+            with proc.stderr:
+                while chunk := proc.stderr.read1(4096):
+                    err.extend(chunk[:max(0, 4096 - len(err))])
+
+        def copy() -> None:
+            for _, size, local in parts:
+                with local.open("xb") as f:
+                    while (left := size - f.tell()) and (chunk := proc.stdout.read1(min(left, 65536))):
+                        f.write(chunk)
+                        done[0] += len(chunk)
+
+        reader = threading.Thread(target=copy, daemon=True)
+        reader.start()
+        threading.Thread(target=errors, daemon=True).start()
+        moved, moved_at, meter = 0, time.monotonic(), progress.Meter(total)
+        try:
+            while reader.is_alive():
+                reader.join(0.5)
+                if stop():
+                    return None
+                now, have = time.monotonic(), done[0]
+                if have != moved:
+                    moved, moved_at = have, now
+                    meter.update(have)
+                elif now - moved_at > BACKUP_STALL:
+                    raise SystemExit(f"Error: the backup stream stalled ({have} of {total} bytes). Backup "
+                                     "incomplete. Check the connection and retry.")
+            meter.update(done[0])
+            meter.end()
+        finally:
+            proc.kill()
+            proc.wait()
+            reader.join(5)
+            if not reader.is_alive():
+                proc.stdout.close()
+        if done[0] != total:
+            said = bytes(err).decode(errors="replace").strip()
+            raise SystemExit(f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
+                             + (f" {said}" if said else ""))
+        return [dev for dev, _, local in parts
+                if self.run(f"{bb}md5sum '{dev}'").split()[:1] != [md5_file(local)]]
 
     def mtd_size(self, remote: str) -> int:
         """The bytes of partition /dev/mtdN, as the Hub's /proc/mtd says"""
@@ -758,6 +847,7 @@ class Installer:
         orig_ip = self.hub.host
         pinned_keys = ssh_hostkeys.pinned_keys_for_host(orig_ip)
         announced_scan = False
+        self.hub.close()   # the restart ends it, maybe without a word: the tries start with a new login
         time.sleep(20)
         end = time.time() + 600
         attempts = 0

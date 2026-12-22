@@ -30,6 +30,7 @@ from typing import IO, Any
 
 import progress
 import ssh_hostkeys
+import ssh_session
 import uncut
 
 REPLY_LIMIT = 2048   # bytes of one reply in a debug line
@@ -350,12 +351,17 @@ class ToolSteps:
         self.current = self.STEPS[0]
         self.tool_stop: Text | None = None   # how a tool stopped in the middle of its step ended, for the result
         self.tool_uncut = False   # the running tool is in a part a stop must not cut (track)
+        self.session: ssh_session.Session | None = None   # ssh's one login while the target stays the same
         self.counted: tuple[str, float] | None = None   # the step and the time of the last count sent
 
     def run(self) -> None:
-        for sid in self.STEPS:
-            self.current = sid
-            getattr(self, f"step_{sid}")()
+        try:
+            for sid in self.STEPS:
+                self.current = sid
+                getattr(self, f"step_{sid}")()
+        finally:
+            if self.session is not None:
+                self.session.close()
 
     # ---- what a subclass gives ------------------------------------------------------------
     def ssh_command(self, command: str) -> list[str]:
@@ -562,11 +568,15 @@ class ToolSteps:
 
     def ssh(self, command: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
         """command run as root on the device (ssh_command); the exit status and stderr are kept for the
-        host key check"""
+        host key check. The commands share one login (tools/ssh_session.py, issue #805 section 8.6)."""
         cmd = self.ssh_command(command)
         self.ui.debug("ssh", f"$ {command}")
+        if self.session is None or self.session.ssh_base != cmd[:-1]:   # a new address or key: a new login
+            if self.session is not None:
+                self.session.close()
+            self.session = ssh_session.Session(cmd[:-1])
         try:
-            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+            res = self.session.run(command, timeout=timeout)
         except subprocess.TimeoutExpired:
             res = subprocess.CompletedProcess(cmd, 255, "", f"timed out after {timeout} s")
         self.ui.debug(self.REPLY_SOURCE, (res.stdout + res.stderr).strip() or f"(exit status {res.returncode})")
