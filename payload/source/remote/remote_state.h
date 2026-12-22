@@ -166,8 +166,10 @@ typedef struct {
     uint8_t cmd_idx;  /* index into the device's commands on the Hub */
     uint16_t icon_id; /* stock id or custom id (0x8000 set) from RF_MSG_DEVICE_CMD_ICONS; 0 = none */
     uint8_t flags;    /* RF_BTN_FLAG_ICON_ONLY | RF_BTN_FLAG_CONFIRM */
-    char name[23];
+    char name[RF_CMD_PREFIX + 1];
 } rf_dev_cmd_t;
+const char *cmd_display_name(const rf_dev_cmd_t *cmd);
+char *cmd_extend_name(rf_dev_cmd_t *cmd);
 
 typedef struct {
     char context_id[13];  /* activity context ID, e.g. "53591842" or "-1" */

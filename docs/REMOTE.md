@@ -425,8 +425,7 @@ Tap the page heading, swipe left to right or press Back to return to the categor
   from remote OTA archives. Re-run USB deployment to update these versioned assets. If they are
   absent, invalid or incompatible, menus fall back to English without overwriting the saved
   language; unsupported label characters show `?`. Restart after installing the assets.
-  Device names and activity screen-button labels support UTF-8; device command rows remain
-  ASCII-only. Hebrew niqqud and Arabic shaping are not supported.
+  Device names, activity screen-button labels and device command rows support UTF-8. Hebrew niqqud and Arabic shaping are not supported.
 - **`Sync Config from Hub`**: shows the config version (`[NEW]` when the Hub has a newer one) and asks the Hub for a full config push.
 - **`Activity Order`**: `[ YOURS ]` (the Hub's order) or `[ MOST USED ]`.
 - **`Number Pad`**: `[ ON ]` (default) or `[ OFF ]`: the number pad of every activity (an activity can also turn its own off in the web UI, `numpadDisabled`). Kept by the Hub as `numpadEnabled` of the remote settings.
@@ -683,12 +682,16 @@ The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py`
 
 ### Non-ASCII device command names
 
-The Devices command browser preserves UTF-8 command names received from the Hub,
-including Hebrew. Hebrew labels are right-aligned. Hebrew drawing requires the
-existing USB text assets. The RF protocol is unchanged: command names arrive as
-22-byte prefixes, and a command press returns the existing 20-byte identifying
-prefix. A character cut by the receive boundary is omitted from the drawing copy
-only; the raw prefix is retained for Hub matching and configuration persistence.
-Long names remain limited by this existing protocol, rather than being expanded.
-Update both the Hub and remote: the Hub must accept raw UTF-8 identifying prefixes.
-It also accepts the old ASCII-blanked prefixes so older remotes keep working.
+The Devices command browser preserves UTF-8 command names, including Hebrew, with the
+existing USB text assets. When both Hub and remote support long command labels, names
+arrive as a 22-byte prefix followed by capability-gated continuation packets, up to
+127 UTF-8 bytes (truncated only at a whole character). The full name is saved and restored.
+The existing page renderer still determines how a name fits on screen; this transport
+extension does not add scrolling or change the page layout.
+
+A command press retains its index and the original raw 20-byte identifying prefix;
+the Hub resolves the full command. Older peers keep the prefix-only behavior and a
+partial final character is removed from the drawing copy only. Update and restart both
+Hub and remote, then perform a full configuration sync. Installing a new runtime file
+without restarting its process does not activate the new capability. The Hub continues
+to accept old ASCII-blanked prefixes for compatibility.

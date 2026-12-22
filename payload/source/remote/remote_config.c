@@ -562,6 +562,8 @@ void add_act_trigger(const rf_button_t *b) {
     g_act_trigger_count++;
 }
 
+/* Up to 32 devices x 255 names, JSON escaping and the rest of the config. */
+#define RF_CONFIG_MAX_BYTES (3L * 1024 * 1024)
 void save_rf_config(void) {
     cJSON *root = cJSON_CreateObject();
     if (!root) return;
@@ -620,7 +622,7 @@ void save_rf_config(void) {
         for (int c = 0; c < g_rf_dev_cmd_count; c++) {
             if (g_rf_dev_cmds[c].dev_idx != i) continue;
             uint8_t ci = g_rf_dev_cmds[c].cmd_idx;
-            names[ci] = g_rf_dev_cmds[c].name;
+            names[ci] = cmd_display_name(&g_rf_dev_cmds[c]);
             icon_ids[ci] = g_rf_dev_cmds[c].icon_id;
             cmd_flags[ci] = g_rf_dev_cmds[c].flags;
             if (icon_ids[ci] || cmd_flags[ci]) has_icons = 1;
@@ -703,7 +705,7 @@ void save_rf_config(void) {
             fseek(rf, 0, SEEK_END);
             long sz = ftell(rf);
             fseek(rf, 0, SEEK_SET);
-            if (sz > 0 && sz < 524288) {
+            if (sz > 0 && sz < RF_CONFIG_MAX_BYTES) {
                 existing = malloc(sz + 1);
                 if (existing) {
                     size_t rd = fread(existing, 1, sz, rf);
@@ -728,7 +730,7 @@ void load_rf_config(void) {
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz <= 0 || sz > 524288) { fclose(f); return; }
+    if (sz <= 0 || sz > RF_CONFIG_MAX_BYTES) { fclose(f); return; }
     char *buf = malloc(sz + 1);
     if (!buf) { fclose(f); return; }
     size_t rd = fread(buf, 1, sz, f);

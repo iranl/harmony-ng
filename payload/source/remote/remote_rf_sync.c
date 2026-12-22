@@ -462,7 +462,26 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             sync_touch_chunk();
             char *name = NULL;
             size_t size = 0;
-            if (f->payload[0] == 0 && f->payload[1] < MAX_RF_ACTIVITIES) {
+            /* Kind 3: device, command index, byte offset, up to 21 bytes.
+             * A retry is idempotent. Reject gaps and never overwrite identity.
+             * The command normally immediately precedes its continuations. */
+            if (f->payload[0] == RF_CMD_TAIL_KIND && f->payload[1] < MAX_RF_DEVICES) {
+                size_t off = f->payload[3];
+                for (int i = g_rf_dev_cmd_count - 1; i >= 0; --i) {
+                    rf_dev_cmd_t *cmd = &g_rf_dev_cmds[i];
+                    if (cmd->dev_idx != f->payload[1] || cmd->cmd_idx != f->payload[2]) continue;
+                    if (off >= RF_CMD_PREFIX && off == strlen(cmd_display_name(cmd)) &&
+                        (off - RF_CMD_PREFIX) % RF_CMD_TAIL_BYTES == 0 &&
+                        off + RF_CMD_TAIL_BYTES < RF_CMD_LABEL_SIZE) {
+                        char *dst = cmd_extend_name(cmd);
+                        if (!dst) break;
+                        memcpy(dst + off, f->payload + 4, RF_CMD_TAIL_BYTES);
+                        dst[off + RF_CMD_TAIL_BYTES] = 0;
+                        sanitize_display(dst, RF_CMD_LABEL_SIZE);
+                    }
+                    break;
+                }
+            } else if (f->payload[0] == 0 && f->payload[1] < MAX_RF_ACTIVITIES) {
                 name = g_rf_activities[f->payload[1]].name;
                 size = sizeof(g_rf_activities[0].name);
             } else if (f->payload[0] == 1 && f->payload[1] < MAX_RF_DEVICES) {

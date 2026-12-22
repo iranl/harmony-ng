@@ -41,7 +41,7 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload, uin
     memcpy(prefix, &payload[5], 20);
 
     char matched_full_id[64] = {0};
-    char matched_cmd_name[64] = {0};
+    char matched_cmd_name[RF_CMD_LABEL_SIZE] = {0};
     char matched_cmd_id[32] = {0};
     int found = 0;
 
@@ -61,7 +61,7 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload, uin
 
     if (matched_full_id[0]) {
         char sbtn_dev[64] = {0};
-        char sbtn_cmd[64] = {0};
+        char sbtn_cmd[RF_CMD_LABEL_SIZE] = {0};
         char sbtn_cid[32] = {0};
         char sbtn_tr[16] = {0};
         char sbtn_plug[64] = {0};

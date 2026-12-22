@@ -784,7 +784,7 @@ void send_version_report_rf(void) {
     }
     /* payload[7]: bits 16 to 23 of the capabilities; payload[9]: RF_CAP9_* */
     payload[7] = (uint8_t)(RF_CAP_NAV_KEYS >> 16);
-    payload[9] = RF_CAP9_DEVICE_ICONS;
+    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_CMD_LABELS;
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 10);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u, caps9=0x%02X)\n", maj, min, pat,

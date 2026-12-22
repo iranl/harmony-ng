@@ -39,6 +39,35 @@ int g_rf_dev_cmd_count = 0;
 int g_browse_dev = -1;
 int g_browse_sel = 0;
 
+/* Keep the original 22-byte prefix for dispatch. Long labels alone use
+ * lazily allocated slabs. Stable addresses, no realloc/free while rendering.
+ * Reuse slots after config clear, including on reconnect and duplicate frames. */
+#define LABELS_PER_SLAB 16
+static uint16_t long_ids[MAX_RF_DEV_CMDS];
+static char (*slabs[MAX_RF_DEV_CMDS / LABELS_PER_SLAB])[RF_CMD_LABEL_SIZE];
+static unsigned used_labels;
+static char *slot_at(unsigned id) {
+    return slabs[id / LABELS_PER_SLAB][id % LABELS_PER_SLAB];
+}
+const char *cmd_display_name(const rf_dev_cmd_t *c) {
+    unsigned id = long_ids[c - g_rf_dev_cmds];
+    return id ? slot_at(id - 1) : c->name;
+}
+char *cmd_extend_name(rf_dev_cmd_t *c) {
+    uint16_t *id = &long_ids[c - g_rf_dev_cmds];
+    if (*id) return slot_at(*id - 1);
+    if (used_labels >= MAX_RF_DEV_CMDS) return NULL;
+    unsigned page = used_labels / LABELS_PER_SLAB;
+    if (!slabs[page]) {
+        slabs[page] = calloc(LABELS_PER_SLAB, RF_CMD_LABEL_SIZE);
+        if (!slabs[page]) { fprintf(stderr, "Command label memory exhausted\n"); return NULL; }
+    }
+    char *dst = slot_at(used_labels);
+    memcpy(dst, c->name, sizeof(c->name));
+    *id = ++used_labels;
+    return dst;
+}
+
 /* Store or replace a command; a retried chunk must not add a duplicate */
 void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {
     int i = 0;
@@ -51,6 +80,17 @@ void store_rf_dev_cmd(uint8_t dev_idx, uint8_t cmd_idx, const char *name) {
     g_rf_dev_cmds[i].flags = 0;
     strncpy(g_rf_dev_cmds[i].name, name, sizeof(g_rf_dev_cmds[0].name) - 1);
     g_rf_dev_cmds[i].name[sizeof(g_rf_dev_cmds[0].name) - 1] = '\0';
+    if (!g_rf_dev_cmd_count) used_labels = 0;
+    if (i == g_rf_dev_cmd_count) long_ids[i] = 0;
+    rf_dev_cmd_t *cmd = &g_rf_dev_cmds[i];
+    if (long_ids[i] || strlen(name) > RF_CMD_PREFIX) {
+        char *dst = cmd_extend_name(cmd);
+        if (dst) {
+            size_t n = strnlen(name, RF_CMD_LABEL_SIZE - 1);
+            memmove(dst, name, n);
+            dst[n] = 0;
+        }
+    }
     if (i == g_rf_dev_cmd_count) g_rf_dev_cmd_count++;
 }
 rf_button_t g_rf_buttons[MAX_RF_BUTTONS];

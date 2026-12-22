@@ -312,6 +312,12 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 /* VERSION_REPORT payload[9]: a second capability byte (payload[7] bits 0x01-0x08 are promised to
  * #682/#351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
+#define RF_CAP9_CMD_LABELS         0x02  /* NAME_TAIL_CHUNK kind 3: complete device command display names */
+#define RF_CMD_LABEL_SIZE 128
+#define RF_CMD_PREFIX 22
+#define RF_CMD_TAIL_KIND 3
+#define RF_CMD_TAIL_BYTES 21
+
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

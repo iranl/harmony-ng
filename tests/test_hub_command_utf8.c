@@ -2,6 +2,7 @@
 #include "../payload/source/rf_main.c"
 #undef main
 #include <assert.h>
+#include "long_command_cases.h"
 int g_log_level = 0;
 static cJSON *cache;
 static int delivered;
@@ -28,6 +29,25 @@ void __wrap_enqueue_remote_device_cmd_action(uint8_t slot, const char *dev, cons
     if (!strcmp(action,"tap")) taps++;
 }
 int main(int argc, char **argv) {
+#ifdef CHECK_LONG_QUEUE
+    extern void check_device_queue(const char *name);
+    if (argc==3 && !strcmp(argv[1],"--long")) {
+        cache=cJSON_Parse("{\"devices\":[{\"id\":\"4\",\"commands\":" LONG_COMMAND_JSON "}]}");
+        assert(cache);
+        FILE *in=fopen(argv[2],"rb");assert(in);
+        const char *expected[]={LONG_A,LONG_B,LONG_C,"PowerOn"};
+        uint8_t frame[25];
+        for (int i=0;i<4;i++) {
+            assert(fread(frame,1,25,in)==25);
+            enqueue_browsed_device_cmd(1,frame,0);
+            check_device_queue(expected[i]);
+        }
+        assert(fgetc(in)==EOF);
+        fclose(in);cJSON_Delete(cache);
+        puts("PASS: all four real remote taps resolved in real RF queue, including identical first 22 bytes");
+        return 0;
+    }
+#endif
     assert(argc==2);
     const char *names[]={"מאור_כניסה","EntryLight","אבגדהוזחטיכלמנסעפצקרשת","Aאבגדהוזחטיכלמנסעפצקרשת","1234567890123456789😀suffix","12345678901234567890€suffix"};
     cache=cJSON_CreateObject(); cJSON *devs=cJSON_AddArrayToObject(cache,"devices");

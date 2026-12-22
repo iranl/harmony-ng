@@ -757,9 +757,27 @@ static void *config_push_once(void *arg) {
                     payload[0] = (uint8_t)i;
                     payload[1] = (uint8_t)c;
                     payload[2] = (uint8_t)total;
-                    strncpy((char *)&payload[3], lbl, 22);
+                    /* Keep the original prefix and index for command dispatch.
+                     * Fragments after this one are solely for the display. */
+                    size_t len = strlen(lbl);
+                    if (len >= RF_CMD_LABEL_SIZE) {
+                        len = RF_CMD_LABEL_SIZE - 1;
+                        while (len && ((unsigned char)lbl[len] & 0xc0) == 0x80) --len;
+                    }
+                    memcpy(payload + 3, lbl, len < RF_CMD_PREFIX ? len : RF_CMD_PREFIX);
                     rf_build_frame(&f, target_slot, RF_MSG_DEVICE_CMD_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                     push_queue_add(&queue[t], &f);
+                    if (target_slot && target_slot <= MAX_PAIRED_REMOTES &&
+                        (g_remote_versions[target_slot - 1].caps9 & RF_CAP9_CMD_LABELS)) {
+                        for (size_t off = RF_CMD_PREFIX; off < len; off += RF_CMD_TAIL_BYTES) {
+                            uint8_t tail[25] = {RF_CMD_TAIL_KIND, (uint8_t)i, (uint8_t)c, (uint8_t)off};
+                            size_t n = len - off;
+                            memcpy(tail + 4, lbl + off, n < RF_CMD_TAIL_BYTES ? n : RF_CMD_TAIL_BYTES);
+                            rf_build_frame(&f, target_slot, RF_MSG_NAME_TAIL_CHUNK, ++g_tx_seq,
+                                           RF_FLAG_ACK_REQ, tail, sizeof(tail));
+                            push_queue_add(&queue[t], &f);
+                        }
+                    }
                     if (can_dev_icons) {
                         const char *icon = NULL;
                         uint8_t dflags = 0;
