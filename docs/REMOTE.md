@@ -535,8 +535,11 @@ the remote, and its frame tells the Hub (`RF_FLAG_IR_SENT`). The Hub asks for th
 (activity steps, the app) with `RF_MSG_IR_PLAY`. Protocol: `docs/HARMONY_RF_PROTOCOL.md`,
 "Blob transfer and infrared from the remote".
 
-The learn capture is not working on hardware yet: on Linux 6.18 the capture device opens but gives no
-samples (no bit clock reaches McASP0). Until it does, a remote offers learning (and reports
+The learn capture is not working on hardware yet. McASP0 now makes the capture's bit clock itself
+(build/kernel6_remote/da850-logitech-juniper.dts) and the capture delivers samples, but on an Elite
+the receiver line (AXR2) stays at "no light" while another remote sends, and no GPIO-readable pin
+follows the presses: the receiver may need an enable, sit on another pin, or not be usable for
+learning at all (issue #682). Until that is found, a remote offers learning (and reports
 `RF_CAP_IR_RX`) only when `/data/ir/rx_format` exists. That file
 (`"<rate Hz> <swap16 0|1> <invert 0|1>"`, e.g. `22050 1 1`) also sets the capture's rate, byte order
 and polarity without a new build. A capture with no samples for 1 s ends with "The infrared
