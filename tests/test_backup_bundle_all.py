@@ -102,6 +102,8 @@ def main():
         write(os.path.join(d, "ethernet.conf"), "ETH_ENABLED=1\n")
         write(os.path.join(d, "bt_remote_map.json"), json.dumps({"remote": {"name": "BT"}, "activities": {}}))
         write(os.path.join(d, "web_remote_layouts.json"), json.dumps({"layouts": {}}))
+        with open(os.path.join(d, "btstack_keys.bin"), "wb") as f:
+            f.write(b"stale-bin")
         with open(os.path.join(d, "btstack_keys.tlv"), "wb") as f:
             f.write(b"\x01\x02\x03keys")
         write(os.path.join(d, "bt_host_profiles"), "00:11:22:33:44:03 ps3\n")
@@ -113,7 +115,8 @@ def main():
             check(isinstance(bundle.get("remote_slot%d_map" % n), dict), "slot %d map in the bundle" % n)
         check(bundle.get("rf_slot_map") == "1 4 3 2 5 6\n", "slot table exported as text", repr(bundle.get("rf_slot_map")))
         check(bundle.get("hub_id") == "20130507121425-002126\n", "hub_id exported as text", repr(bundle.get("hub_id")))
-        check(bool(bundle.get("btstack_keys")), "Bluetooth keys in the bundle")
+        check(bundle.get("btstack_keys") == base64.b64encode(b"\x01\x02\x03keys").decode(),
+              "Bluetooth keys exported from .tlv before .bin", repr(bundle.get("btstack_keys")))
         check(bundle.get("bt_host_profiles") == "00:11:22:33:44:03 ps3\n", "Bluetooth host profiles exported as text",
               repr(bundle.get("bt_host_profiles")))
 

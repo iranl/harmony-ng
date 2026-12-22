@@ -370,8 +370,9 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                 }
             }
 
-            FILE *kf = fopen("/data/harmony/btstack_keys.bin", "rb");
-            if (!kf) kf = fopen("/data/harmony/btstack_keys.tlv", "rb");
+            /* hub_btstack writes only .tlv; prefer it so pairings made after a restore are kept. */
+            FILE *kf = fopen("/data/harmony/btstack_keys.tlv", "rb");
+            if (!kf) kf = fopen("/data/harmony/btstack_keys.bin", "rb");
             if (kf) {
                 fseek(kf, 0, SEEK_END);
                 long ksz = ftell(kf);
