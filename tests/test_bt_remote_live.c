@@ -190,18 +190,18 @@ int main(void) {
           "the binding's value goes with the command: %s", valued ? valued : "(none)");
     cJSON_Delete(jvb);
 
-    /* Scoped PS3 bindings (ps3:<btn>), fallback to shared map, activity start/stop, unassigned key,
-     * and ps3:* passthrough (keyCode "PS3:<code>", press/hold/release). */
+    /* Scoped Classic HID bindings (classic:<btn>), fallback to shared map, activity start/stop,
+     * unassigned key, and classic:* passthrough (keyCode "PS3:<code>", press/hold/release). */
     reset_requests();
     cJSON *map = get_cached_map();
     cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
     cJSON *base = cJSON_GetObjectItemCaseSensitive(acts, "-1");
-    cJSON_AddItemToObject(base, "ps3:up",
+    cJSON_AddItemToObject(base, "classic:up",
         cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Up\",\"commandId\":\"up2\",\"plugin\":\"player\",\"transport\":\"ip\"}"));
-    cJSON_AddItemToObject(base, "ps3:home", cJSON_Parse("{\"action\":\"activity_start\",\"activityId\":\"4\"}"));
-    cJSON_AddItemToObject(base, "ps3:stop", cJSON_Parse("{\"action\":\"activity_stop\"}"));
+    cJSON_AddItemToObject(base, "classic:home", cJSON_Parse("{\"action\":\"activity_start\",\"activityId\":\"4\"}"));
+    cJSON_AddItemToObject(base, "classic:stop", cJSON_Parse("{\"action\":\"activity_stop\"}"));
     cJSON *act4 = cJSON_AddObjectToObject(acts, "4");
-    cJSON_AddItemToObject(act4, "ps3:up", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"9\",\"command\":\"Up4\"}"));
+    cJSON_AddItemToObject(act4, "classic:up", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"9\",\"command\":\"Up4\"}"));
     f = fopen(CURRENT_ACT_FILE, "w");
     if (f) { fputs("4\n", f); fclose(f); }
     dispatch_bd_button_event("up", 1);
@@ -212,7 +212,7 @@ int main(void) {
     if (f) { fputs("-1\n", f); fclose(f); }
     dispatch_bd_button_event("up", 1);
     wait_requests(3);
-    cJSON_DeleteItemFromObjectCaseSensitive(base, "ps3:up");
+    cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:up");
     dispatch_bd_button_event("up", 0);
     wait_requests(4);
     dispatch_button_event("up", 1);
@@ -241,7 +241,7 @@ int main(void) {
     usleep(100 * 1000);
     CHECK(!find_body("/api/ir-send", 5), "unassigned buttons never send a command");
 
-    /* ps3:* passthrough: a key with no binding of its own goes to the PS3 device by its code */
+    /* classic:* passthrough: a key with no binding of its own goes to the output device by its code */
     {
         char path[512], text[8192];
         const char *tail = strstr(__FILE__, "tests/test_bt_remote_live.c");
@@ -254,14 +254,14 @@ int main(void) {
         remote_input_t p;
         CHECK(m && remote_input_parse(m, &p), "ps3-bd-remote profile parses");
         cJSON_Delete(m);
-        FILE *pf = fopen(BD_INPUT_PATH, "wb");
+        FILE *pf = fopen(CLASSIC_INPUT_PATH, "wb");
         CHECK(pf && fwrite(&p, sizeof(p), 1, pf) == 1, "publish the input profile");
         if (pf) fclose(pf);
-        CHECK(bt_bdr_button_code("left") == 0x57 && bt_bdr_button_code("nokey") == -1,
+        CHECK(bt_classic_input_button_code("left") == 0x57 && bt_classic_input_button_code("nokey") == -1,
               "the input plugin gives each button name its code");
     }
     reset_requests();
-    cJSON_AddItemToObject(base, "ps3:*", cJSON_Parse("{\"action\":\"passthrough\",\"deviceId\":\"9\"}"));
+    cJSON_AddItemToObject(base, "classic:*", cJSON_Parse("{\"action\":\"passthrough\",\"deviceId\":\"9\"}"));
     dispatch_bd_button_event("left", 1);
     wait_requests(1);
     dispatch_bd_button_event("left", 2);
@@ -281,7 +281,7 @@ int main(void) {
           "passthrough holds and releases the same key");
     CHECK(find_body("/api/activity-start", 0) && !find_body("/api/ir-send", 3),
           "an own binding wins over the passthrough, and a key the input plugin lacks sends nothing");
-    unlink(BD_INPUT_PATH);
+    unlink(CLASSIC_INPUT_PATH);
     bt_remote_invalidate_map();
     reset_requests();
 

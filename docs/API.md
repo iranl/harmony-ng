@@ -3114,8 +3114,8 @@ entered for it: pair it again from the host) or `waiting` (its PIN request is he
 shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
 `wrong_pin` (it refused the code entered); `null` otherwise (also when the 25 s ran out or the
 held host dropped the link). `target` and `remote` are the
-Bluetooth LE remote, not a host; `state` is that link's state. `bd_remote` is present only when a
-Classic Sony BD Remote input is registered or being paired:
+Bluetooth LE remote, not a host; `state` is that link's state. `classic_input` is present only when a
+Classic Bluetooth HID remote input is registered or being paired:
 `{"scoped_mapping": true, "addr": "AA:BB:CC:DD:EE:FF", "connected": false, "pairing": false}`
 (see 6.2b). `hub_btstack` writes the file in
 `update_status()` through `bt_status_json.c`; the tests and fixtures use the same writer
@@ -3217,43 +3217,46 @@ send `0000`.
   leading zeros); `409` for a PIN while `pin.state` is not `waiting` (a cancel is always taken);
   `503` while `hub_btstack` is not running; `500` when `hub_btstack` did not take the command.
 
-### 6.2b BD Remote as an input
-#### `POST /api/bt-bd-remote`
+### 6.2b Classic HID Remote as an input
+#### `POST /api/bt-classic-input`
 
-Registers a Sony BD Remote Control (the PlayStation 3's Bluetooth remote) to the Hub as an input,
-or forgets it. Pairing needs a running remote input plugin whose `remote_definition.transport` is
-`bluetooth-bd-v1` (such as `ps3-bd-remote` from the official plugin catalog, `docs/PLUGINS.md`);
-with none installed, stopped, or disabled, pairing returns `409`. Forgetting remains available.
-One such plugin holds the Hub's BD channel at a time; another waits and starts when the holder stops.
+Registers a Classic Bluetooth HID remote control to the Hub as an input, or forgets it. Pairing needs
+a running remote input plugin whose `remote_definition.transport` is `classic-hid-input-v1` (such as
+`ps3-bd-remote` from the official plugin catalog, `docs/PLUGINS.md`); with none installed, stopped,
+or disabled, pairing returns `409`. Forgetting remains available. One such plugin holds the Hub's
+Classic HID input channel at a time; another waits and starts when the holder stops. Pairing
+parameters (Class of Device, inquiry mode `limited`/`general`, and optional legacy PIN) come from
+the active plugin's `remote_definition.pairing`.
 
-Keys go through the Bluetooth remote map (`POST /api/remote-mapping-save`). A `ps3:<button>` entry
-takes priority over the shared `<button>` entry (matching `bd_remote.scoped_mapping` in
-`GET /api/bt-status`). The remote's `BACK` (Circle, `0x5d`) button maps to `back` and `RETURN`
-(`0x0e`) maps to `return`. Admin only, like `/api/bt-pairing`.
+Keys go through the Bluetooth remote map (`POST /api/remote-mapping-save`). A `classic:<button>`
+entry takes priority over the shared `<button>` entry (matching `classic_input.scoped_mapping` in
+`GET /api/bt-status`). Button names come from the active plugin's manifest, not the Hub (for
+example, the `ps3-bd-remote` manifest maps `0x5d` to `back` and `0x0e` to `return`). Admin only,
+like `/api/bt-pairing`.
 
-- **Request Body**: `{"action": "pair"}` (runs a limited inquiry for a remote held in `START + ENTER` for about 10 s, answers legacy PIN `0000`, and connects) or `{"action": "forget"}`
+- **Request Body**: `{"action": "pair"}` (runs an inquiry for a matching Classic HID remote in pairing mode for about 10 s, answers any legacy PIN configured in the plugin's `pairing` metadata, and connects) or `{"action": "forget"}`
 - **Response `200 OK`**: `{"ok": true, "action": "pair"|"forget", "message": "..."}`
-- **Errors**: `400` invalid `action`; `409` no running `bluetooth-bd-v1` remote input plugin (on `pair`); `503` Bluetooth is off; `500` could not reach `hub_btstack`
+- **Errors**: `400` invalid `action`; `409` no running `classic-hid-input-v1` remote input plugin (on `pair`); `503` Bluetooth is off; `500` could not reach `hub_btstack`
 
-### 6.2c BD Remote passed through to a PlayStation 3
+### 6.2c Classic HID Remote passed through to a compatible output device
 
 The Hub also speaks the BD Remote protocol the other way: paired with a PlayStation 3 as Sony's
 BD Remote Control (`POST /api/bt-pairing` with `"profile": "ps3"`), a device command whose code is
 `PS3:<hex>` goes to the console as that key, held while the key is held. The `ps3` output plugin
 (`docs/PLUGINS.md` "Output plugins") defines such a device with every BD remote key.
 
-Input and output plugins on `bluetooth-bd-v1` share one code space, so an activity can pass the
-BD remote straight through: a binding `"ps3:*"` in the remote map
+Input and output plugins on `classic-hid-input-v1` share the Hub's code space, so an activity can
+pass the Classic HID remote straight through: a binding `"classic:*"` in the remote map
 
 ```json
-{"activities": {"4": {"ps3:*": {"action": "passthrough", "deviceId": "12"}}}}
+{"activities": {"4": {"classic:*": {"action": "passthrough", "deviceId": "12"}}}}
 ```
 
-sends each BD remote key that has no `ps3:<button>` binding of its own to device `12` as its own
-code: press, hold and release go to `POST /api/ir-send` with `"keyCode": "PS3:<code>"` instead of
-a command name. Like `ps3:<button>`, `ps3:*` in activity `-1` is the default for every activity;
-an activity's own wins. A key the input plugin does not name, or a code the device has no command
-for (`404`), sends nothing. The BLE remote is not affected.
+sends each Classic HID remote key that has no `classic:<button>` binding of its own to device `12`
+as its own code: press, hold and release go to `POST /api/ir-send` with `"keyCode": "PS3:<code>"`
+instead of a command name. Like `classic:<button>`, `classic:*` in activity `-1` is the default for
+every activity; an activity's own wins. A key the input plugin does not name, or a code the device
+has no command for (`404`), sends nothing. The BLE remote is not affected.
 
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`

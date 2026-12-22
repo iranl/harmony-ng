@@ -1181,17 +1181,17 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
-    /* Route: POST /api/bt-bd-remote {"action": "pair"} or {"action": "forget"}: a Sony BD Remote
-     * Control as a Hub input (hub_btstack bt_bdr.c). "pair" needs a running bluetooth-bd-v1 remote
-     * input plugin and looks for a handset in pairing mode (START + ENTER) for about 10 s.
-     * GET /api/bt-status shows it as "bd_remote". Admin only, like /api/bt-pairing. */
-    if (strcmp(clean_path, "/api/bt-bd-remote") == 0 && strcmp(method, "POST") == 0) {
+    /* Route: POST /api/bt-classic-input {"action": "pair"} or {"action": "forget"}: a Classic HID
+     * remote control as a Hub input (hub_btstack bt_classic_input.c). "pair" needs a running
+     * classic-hid-input-v1 remote input plugin and runs an inquiry using the plugin's pairing
+     * metadata. GET /api/bt-status shows it as "classic_input". Admin only, like /api/bt-pairing. */
+    if (strcmp(clean_path, "/api/bt-classic-input") == 0 && strcmp(method, "POST") == 0) {
         cJSON *params = parse_request_params(body);
         cJSON *ja = params ? cJSON_GetObjectItem(params, "action") : NULL;
         const char *cmd = NULL;
-        if (cJSON_IsString(ja) && strcmp(ja->valuestring, "pair") == 0) cmd = "bdr_pair\n";
-        else if (cJSON_IsString(ja) && strcmp(ja->valuestring, "forget") == 0) cmd = "bdr_forget\n";
-        int forget = cmd && strcmp(cmd, "bdr_forget\n") == 0;
+        if (cJSON_IsString(ja) && strcmp(ja->valuestring, "pair") == 0) cmd = "classic_input_pair\n";
+        else if (cJSON_IsString(ja) && strcmp(ja->valuestring, "forget") == 0) cmd = "classic_input_forget\n";
+        int forget = cmd && strcmp(cmd, "classic_input_forget\n") == 0;
         cJSON_Delete(params);
         if (!cmd) {
             send_json_error(client_fd, 400, "action must be \"pair\" or \"forget\"");
@@ -1203,9 +1203,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             close(client_fd);
             return 1;
         }
-        char bd_plugin[64];
-        if (!forget && !plugin_mgr_bd_remote(bd_plugin, sizeof(bd_plugin))) {
-            send_json_error(client_fd, 409, "Install and turn on a Bluetooth remote plugin, such as PS3 Blu-ray remote, before pairing");
+        char input_plugin[64];
+        if (!forget && !plugin_mgr_classic_input(input_plugin, sizeof(input_plugin))) {
+            send_json_error(client_fd, 409, "Install and turn on a Classic HID remote input plugin before pairing");
             close(client_fd);
             return 1;
         }
@@ -1217,7 +1217,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON *st = cJSON_CreateObject();
         cJSON_AddBoolToObject(st, "ok", 1);
         cJSON_AddStringToObject(st, "action", forget ? "forget" : "pair");
-        cJSON_AddStringToObject(st, "message", forget ? "BD Remote forgotten"
+        cJSON_AddStringToObject(st, "message", forget ? "Classic HID input forgotten"
                                 : "Looking for a BD Remote in pairing mode (hold START + ENTER) for about 10 s");
         send_cjson_resp(client_fd, 200, st);
         cJSON_Delete(st);

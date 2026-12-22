@@ -1,20 +1,19 @@
-/* BD Remote as a Hub input (bt_bdr.h). Registration: a limited inquiry (the remote in pairing mode
- * answers the LIAC with class 0x00250C) finds it, and the Hub opens its HID channels without
- * authentication, as a PS3 does; the remote then keeps the Hub as its host. From then on the
- * remote connects to the Hub when a key is pressed: build/patches/btstack.patch lets its address
- * open the HID channels without authentication (bt_main.c's exemption asks bt_bdr_is_ours) and
- * hands its DATA reports here raw (hid_device would check them against the keyboard
- * descriptor). A report's key code becomes a button name for dispatch_button_event (bt_main.c
- * passes it in), the path of the BLE remote: what the key does is the remote map's business,
- * not this file's. */
-#include "bt_bdr.h"
+/* Classic Bluetooth HID remote as a Hub input (bt_classic_input.h). Registration: an inquiry
+ * (LIAC or GIAC per plugin pairing metadata) finds a device matching the plugin's Class of Device,
+ * and the Hub opens its HID channels without authentication. From then on the remote connects to
+ * the Hub when a key is pressed: build/patches/btstack.patch lets its address open the HID
+ * channels without authentication (bt_main.c's exemption asks bt_classic_input_is_ours) and hands
+ * its DATA reports here raw (hid_device would check them against the keyboard descriptor). A
+ * report's key code becomes a button name for dispatch_button_event (bt_main.c passes it in), the
+ * path of the BLE remote: what the key does is the remote map's business, not this file's. */
+#include "bt_classic_input.h"
 #include "bt_pairing.h"
 #include "../plugin_defs.h"
 #include "../atomic_file.h"
 
-#define BDR_INQUIRY_UNITS 8      /* 8 x 1.28 s */
-#define BDR_LIAC          0x9E8B00
-#define BDR_GIAC          0x9E8B33
+#define CLASSIC_INQUIRY_UNITS 8  /* 8 x 1.28 s */
+#define CLASSIC_LIAC          0x9E8B00
+#define CLASSIC_GIAC          0x9E8B33
 
 /* Only the plugin manager writes this fixed-size file in RAM, replacing it
  * atomically. Keep its inode open to detect a replacement even in one tick. */
@@ -23,15 +22,16 @@ static remote_input_t s_profile;
 
 static bool profile_ready(void) {
     struct stat current, cached;
-    if (stat(BD_INPUT_PATH, &current) == 0 && S_ISREG(current.st_mode) &&
+    if (stat(CLASSIC_INPUT_PATH, &current) == 0 && S_ISREG(current.st_mode) &&
         current.st_size == (off_t)sizeof(s_profile)) {
         if (s_profile_fd >= 0 && fstat(s_profile_fd, &cached) == 0 &&
             cached.st_dev == current.st_dev && cached.st_ino == current.st_ino) return true;
-        int fd = open(BD_INPUT_PATH, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        int fd = open(CLASSIC_INPUT_PATH, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
         if (fd >= 0) {
             if (read(fd, &s_profile, sizeof(s_profile)) == (ssize_t)sizeof(s_profile) &&
                 s_profile.key_offset < s_profile.length && s_profile.state_offset < s_profile.length &&
-                s_profile.key_offset >= 2 && s_profile.state_offset >= 2) {
+                s_profile.key_offset >= 2 && s_profile.state_offset >= 2 &&
+                memchr(s_profile.pin, 0, sizeof(s_profile.pin))) {
                 if (s_profile_fd >= 0) close(s_profile_fd);
                 s_profile_fd = fd;
                 return true;
@@ -65,15 +65,15 @@ static void save(void) {
     if (s_have) {
         char line[32];
         snprintf(line, sizeof(line), "%s\n", bd_addr_to_str(s_addr));
-        atomic_file_write(BDR_FILE, line, strlen(line));
+        atomic_file_write(CLASSIC_INPUT_FILE, line, strlen(line));
     } else {
-        unlink(BDR_FILE);
+        unlink(CLASSIC_INPUT_FILE);
     }
 }
 
 static void load(void) {
     s_have = false;
-    FILE *f = fopen(BDR_FILE, "r");
+    FILE *f = fopen(CLASSIC_INPUT_FILE, "r");
     if (!f) return;
     char line[32] = "";
     unsigned int b[6];
@@ -85,13 +85,13 @@ static void load(void) {
     fclose(f);
 }
 
-const char *bt_bdr_addr_str(void) {
+const char *bt_classic_input_addr_str(void) {
     if (!s_have) return "";
     snprintf(s_addr_str, sizeof(s_addr_str), "%s", bd_addr_to_str(s_addr));
     return s_addr_str;
 }
-bool bt_bdr_connected(void) { return s_cid != 0; }
-bool bt_bdr_pairing(void) { return s_pairing; }
+bool bt_classic_input_connected(void) { return s_cid != 0; }
+bool bt_classic_input_pairing(void) { return s_pairing; }
 
 static bool is_registered(const uint8_t *addr) {
     return s_have && memcmp(addr, s_addr, 6) == 0;
@@ -105,7 +105,7 @@ static bool is_dropped(const uint8_t *addr) {
     return s_drop && memcmp(addr, s_drop_addr, 6) == 0;
 }
 
-bool bt_bdr_is_ours(const bd_addr_t addr) {
+bool bt_classic_input_is_ours(const bd_addr_t addr) {
     return is_dropped(addr) || ((is_registered(addr) || is_being_registered(addr)) && profile_ready());
 }
 
@@ -118,11 +118,11 @@ static const char *input_name(uint8_t code) {
     return NULL;
 }
 
-const char *bt_bdr_button_name(uint8_t code) {
+const char *bt_classic_input_button_name(uint8_t code) {
     return profile_ready() ? input_name(code) : NULL;
 }
 
-int bt_bdr_button_code(const char *name) {
+int bt_classic_input_button_code(const char *name) {
     if (!name || !profile_ready()) return -1;
     for (int i = 0; i < INPUT_MAX_KEYS && s_profile.keys[i].name[0]; i++) {
         if (memchr(s_profile.keys[i].name, 0, sizeof(s_profile.keys[i].name)) &&
@@ -141,10 +141,10 @@ static void release_active(void) {
     s_active[0] = '\0';
 }
 
-bool bt_bdr_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size) {
+bool bt_classic_input_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size) {
     if (hid_cid == 0 || hid_cid != s_cid) return false;
     if (!profile_ready()) {
-        bt_bdr_poll();
+        bt_classic_input_poll();
         return true;
     }
     if (size < s_profile.length || packet[0] != 0xA1 || packet[1] != s_profile.id) return true;
@@ -156,7 +156,7 @@ bool bt_bdr_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size) {
     uint8_t code = packet[s_profile.key_offset];
     const char *btn = code == s_profile.no_key ? NULL : input_name(code);
     if (!btn) {
-        hub_bt_log_debug("BD Remote: report without a known key");
+        hub_bt_log_debug("Classic HID input: report without a known key");
         return true;
     }
     if (s_active[0] && strcmp(s_active, btn) == 0) {
@@ -171,12 +171,12 @@ bool bt_bdr_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size) {
     return true;
 }
 
-void bt_bdr_init(void (*on_button)(const char *btn, int is_press)) {
+void bt_classic_input_init(void (*on_button)(const char *btn, int is_press)) {
     s_on_button = on_button;
     load();
     if (s_have) {
         char msg[96];
-        snprintf(msg, sizeof(msg), "BD Remote: %s registered, its keys go through the remote map", bd_addr_to_str(s_addr));
+        snprintf(msg, sizeof(msg), "Classic HID input: %s registered, its keys go through the remote map", bd_addr_to_str(s_addr));
         log_msg(msg);
     }
 }
@@ -185,22 +185,22 @@ static void pairing_end(const char *why) {
     s_pairing = false;
     s_found = false;
     s_connecting = false;
-    gap_inquiry_set_lap(BDR_GIAC);
+    gap_inquiry_set_lap(CLASSIC_GIAC);
     char msg[128];
-    snprintf(msg, sizeof(msg), "BD Remote: registration ended (%s)", why);
+    snprintf(msg, sizeof(msg), "Classic HID input: registration ended (%s)", why);
     log_msg(msg);
     status_changed();
 }
 
-void bt_bdr_pair_start(void) {
+void bt_classic_input_pair_start(void) {
     if (s_pairing || !profile_ready()) return;
     s_pairing = true;
     s_found = false;
     s_connecting = false;
-    gap_inquiry_set_lap(BDR_LIAC);
-    int err = gap_inquiry_start(BDR_INQUIRY_UNITS);
+    gap_inquiry_set_lap(s_profile.limited_inquiry ? CLASSIC_LIAC : CLASSIC_GIAC);
+    int err = gap_inquiry_start(CLASSIC_INQUIRY_UNITS);
     char msg[128];
-    snprintf(msg, sizeof(msg), "BD Remote: looking for a BD Remote in pairing mode (hold START + ENTER), err=%d", err);
+    snprintf(msg, sizeof(msg), "Classic HID input: looking for a matching remote in pairing mode, err=%d", err);
     log_msg(msg);
     if (err) pairing_end("inquiry could not start");
     else status_changed();
@@ -221,45 +221,45 @@ static void disconnect_input(void) {
 
 /* A stop or uninstall also releases a held key when no further report arrives.
  * Do no polling I/O at all for sleeping or unregistered remotes. */
-void bt_bdr_poll(void) {
+void bt_classic_input_poll(void) {
     if ((s_pairing || s_cid) && !profile_ready()) {
         disconnect_input();
         status_changed();
     }
 }
 
-void bt_bdr_forget(void) {
+void bt_classic_input_forget(void) {
     disconnect_input();
     bool had = s_have;
     s_have = false;
     memset(s_addr, 0, sizeof(s_addr));
     save();
-    log_msg(had ? "BD Remote: remote forgotten" : "BD Remote: no remote to forget");
+    log_msg(had ? "Classic HID input: remote forgotten" : "Classic HID input: no remote to forget");
     status_changed();
 }
 
-void bt_bdr_inquiry_result(const bd_addr_t addr, uint32_t cod) {
-    if (!s_pairing || s_found || !bt_bdr_is_remote_cod(cod)) return;
-    /* not a host the Hub knows (a PS3 has another class anyway) */
+void bt_classic_input_inquiry_result(const bd_addr_t addr, uint32_t cod) {
+    if (!s_pairing || s_found || !profile_ready() || !bt_classic_input_cod_matches(cod, s_profile.cod)) return;
+    /* not a host the Hub knows */
     for (int i = 0; i < MAX_HOST_CONNS; i++) {
         if (memcmp(g_hosts[i].addr, addr, 6) == 0) return;
     }
     s_found = true;
     memcpy(s_pair_addr, addr, 6);
     char msg[96];
-    snprintf(msg, sizeof(msg), "BD Remote: found %s (class 0x%06x)", bd_addr_to_str(addr), (unsigned)cod);
+    snprintf(msg, sizeof(msg), "Classic HID input: found %s (class 0x%06x)", bd_addr_to_str(addr), (unsigned)cod);
     log_msg(msg);
     gap_inquiry_stop(); /* the connect waits for the inquiry to end */
 }
 
-void bt_bdr_inquiry_complete(void) {
-    bt_bdr_poll();
+void bt_classic_input_inquiry_complete(void) {
+    bt_classic_input_poll();
     if (!s_pairing || s_connecting) return;
     if (!s_found) {
-        pairing_end("no BD Remote in pairing mode found");
+        pairing_end("no matching remote in pairing mode found");
         return;
     }
-    /* the remote holds no link key: bt_bdr_is_ours exempts its channels from authentication */
+    /* the remote holds no link key: bt_classic_input_is_ours exempts its channels from authentication */
     uint16_t cid = 0;
     uint8_t status = hid_device_connect(s_pair_addr, &cid);
     if (status != ERROR_CODE_SUCCESS) {
@@ -271,12 +271,12 @@ void bt_bdr_inquiry_complete(void) {
     s_connecting = true;
 }
 
-bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
-    bt_bdr_poll();
+bool bt_classic_input_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
+    bt_classic_input_poll();
     if (is_dropped(addr) && !is_being_registered(addr)) {
         s_drop = false;
         if (status == ERROR_CODE_SUCCESS && cid) hid_device_disconnect(cid);
-        log_msg("BD Remote: a registration forgotten while it connected, its link is closed");
+        log_msg("Classic HID input: a registration forgotten while it connected, its link is closed");
         return true;
     }
     bool registering = is_being_registered(addr);
@@ -294,8 +294,8 @@ bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
         return true;
     }
     if (registering) {
-        /* one BD Remote at a time: a remote registered before is replaced. Its key still held is
-         * released first, as its link's closed event will no longer match s_cid. */
+        /* one Classic HID input at a time: a remote registered before is replaced. Its key still
+         * held is released first, as its link's closed event will no longer match s_cid. */
         if (s_cid && s_cid != cid) {
             release_active();
             if (memcmp(s_addr, addr, 6) != 0) hid_device_disconnect(s_cid);
@@ -304,31 +304,31 @@ bool bt_bdr_on_opened(uint8_t status, uint16_t cid, const bd_addr_t addr) {
         s_have = true;
         save();
         s_cid = cid;
-        snprintf(msg, sizeof(msg), "BD Remote: registered %s", bd_addr_to_str(addr));
+        snprintf(msg, sizeof(msg), "Classic HID input: registered %s", bd_addr_to_str(addr));
         log_msg(msg);
         pairing_end("registered");
         return true;
     }
     s_cid = cid;
-    snprintf(msg, sizeof(msg), "BD Remote: %s connected", bd_addr_to_str(addr));
+    snprintf(msg, sizeof(msg), "Classic HID input: %s connected", bd_addr_to_str(addr));
     hub_bt_log_debug(msg);
     status_changed();
     return true;
 }
 
-bool bt_bdr_pin_request(const bd_addr_t addr) {
-    if (!is_being_registered(addr) || !profile_ready()) return false;
-    log_msg("BD Remote: the remote asks for its PIN, answering 0000");
-    gap_pin_code_response((uint8_t *)addr, "0000");
+bool bt_classic_input_pin_request(const bd_addr_t addr) {
+    if (!is_being_registered(addr) || !profile_ready() || !s_profile.pin[0]) return false;
+    log_msg("Classic HID input: the remote asks for its PIN, answering from plugin pairing metadata");
+    gap_pin_code_response((uint8_t *)addr, s_profile.pin);
     return true;
 }
 
-bool bt_bdr_on_closed(uint16_t cid) {
+bool bt_classic_input_on_closed(uint16_t cid) {
     if (cid == 0 || cid != s_cid) return false;
     s_cid = 0;
     /* the remote sleeps between keys: a key still held is released */
     release_active();
-    hub_bt_log_debug("BD Remote: link closed (it sleeps between keys)");
+    hub_bt_log_debug("Classic HID input: link closed (it sleeps between keys)");
     status_changed();
     return true;
 }

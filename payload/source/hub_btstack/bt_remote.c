@@ -1,7 +1,7 @@
 #include "bt_remote.h"
 #include "bt_pairing.h"
 #include "bt_hid.h"
-#include "bt_bdr.h"
+#include "bt_classic_input.h"
 #include "bt_listen.h"
 #include "bt_listen_report.h"
 #include "bt_ps3.h"
@@ -1302,9 +1302,9 @@ fail:
     cJSON_Delete(req);
 }
 
-/* "ps3:*": the BD remote passed straight through to a PlayStation 3 device. The key's code goes
- * out as it is (same bluetooth-bd-v1 code space), to the device's command with keyCode
- * "PS3:<code>", holds included. */
+/* "classic:*": a Classic HID remote input passed straight through to a compatible output device.
+ * The key's code goes out as it is (same classic-hid-input-v1 code space), to the device's command
+ * with keyCode "PS3:<code>", holds included. */
 static void bd_press_code(const char *target, int code) {
     char keycode[8];
     snprintf(keycode, sizeof(keycode), "PS3:%02X", code & 0xFF);
@@ -1337,7 +1337,7 @@ static void dispatch_input(const char *btn, int is_press, bool bd) {
         FILE *ef = fopen(BT_EVENT_FILE, "a");
         if (ef) {
             fprintf(ef, "{\"timestamp\":%ld,\"button\":\"%s\",\"bdaddr\":\"%s\",\"event\":\"down\"}\n",
-                    (long)g_last_seen, btn, bd ? bt_bdr_addr_str() : bd_addr_to_str(remote_device.addr));
+                    (long)g_last_seen, btn, bd ? bt_classic_input_addr_str() : bd_addr_to_str(remote_device.addr));
             fclose(ef);
         }
 
@@ -1352,7 +1352,7 @@ static void dispatch_input(const char *btn, int is_press, bool bd) {
         FILE *ef = fopen(BT_EVENT_FILE, "a");
         if (ef) {
             fprintf(ef, "{\"timestamp\":%ld,\"button\":\"%s\",\"bdaddr\":\"%s\",\"event\":\"up\"}\n",
-                    (long)time(NULL), btn, bd ? bt_bdr_addr_str() : bd_addr_to_str(remote_device.addr));
+                    (long)time(NULL), btn, bd ? bt_classic_input_addr_str() : bd_addr_to_str(remote_device.addr));
             fclose(ef);
         }
         char msg[160];
@@ -1401,12 +1401,12 @@ static void dispatch_input(const char *btn, int is_press, bool bd) {
         if (!activities || !cJSON_IsObject(activities)) activities = map;
         cJSON *ps3_obj = NULL;
         char key[32];
-        int len = snprintf(key, sizeof(key), "ps3:%s", btn);
+        int len = snprintf(key, sizeof(key), "classic:%s", btn);
         if (len > 0 && (size_t)len < sizeof(key)) ps3_obj = binding_for(activities, act_id, key);
-        cJSON *pass = ps3_obj ? NULL : binding_for(activities, act_id, "ps3:*");
+        cJSON *pass = ps3_obj ? NULL : binding_for(activities, act_id, "classic:*");
         const char *pass_act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "action"));
         const char *pass_dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "deviceId"));
-        int code = bt_bdr_button_code(btn);
+        int code = bt_classic_input_button_code(btn);
         if (pass_act && !strcmp(pass_act, "passthrough") && pass_dev && pass_dev[0] && code >= 0) {
             bd_press_code(pass_dev, code);
             return;

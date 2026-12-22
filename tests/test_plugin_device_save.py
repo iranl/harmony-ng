@@ -174,7 +174,7 @@ def main():
         install = {"archive_base64": base64.b64encode(archive).decode("ascii"),
                    "sha256": hashlib.sha256(archive).hexdigest()}
         with FakeBtstack():
-            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
+            st, res = hub.http_post("/api/bt-classic-input", {"action": "pair"})
             check(st == 409 and "plugin" in str(res), "pair explains missing plugin", str(res))
             st, res = hub.http_post("/api/plugins/install", install)
             check(st == 200, "verified data-only remote archive installs", str(res))
@@ -182,14 +182,14 @@ def main():
             profile = next((p for p in data.get("plugins", []) if p["id"] == remote), {})
             check(profile.get("kind") == "remote" and profile.get("running") and "pid" not in profile
                   and "device_definition" not in profile,
-                  "PS3 remote input is active without a process", str(profile))
-            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
-            check(st == 200, "PS3 pair route works with the installed plugin", str(res))
+                  "Classic HID remote input is active without a process", str(profile))
+            st, res = hub.http_post("/api/bt-classic-input", {"action": "pair"})
+            check(st == 200, "Classic HID pair route works with the installed plugin", str(res))
             st, res = hub.http_post("/api/plugins/action", {"id": remote, "action": "disable"})
             check(st == 200 and not res.get("running"), "remote plugin disabled", str(res))
-            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
+            st, res = hub.http_post("/api/bt-classic-input", {"action": "pair"})
             check(st == 409 and "plugin" in str(res), "pair needs the plugin turned on", str(res))
-            st, res = hub.http_post("/api/bt-bd-remote", {"action": "forget"})
+            st, res = hub.http_post("/api/bt-classic-input", {"action": "forget"})
             check(st == 200, "forget is available while disabled", str(res))
             st, res = hub.http_post("/api/plugins/uninstall", {"id": remote})
             check(st == 200, "remote plugin uninstalled", str(res))
@@ -201,7 +201,7 @@ def main():
                 "version": "1.0.0",
                 "kind": "device",
                 "platform": "any",
-                "output_definition": {"transport": "bluetooth-bd-v1", "pairing_profile": "ps3"},
+                "output_definition": {"transport": "classic-hid-input-v1", "pairing_profile": "ps3"},
                 "device_definition": {
                     "device_type": "ps3",
                     "display_name": "PlayStation 3",
@@ -239,25 +239,44 @@ def main():
             check(ps3_dev is not None and len(ps3_dev.get("commands", [])) == 2,
                   "ps3 output plugin device has default commands", str(ps3_dev))
             if ps3_dev:
-                mock_pipe = os.path.join(hub.mock_dir, "bthid_input")
-                pipe_fd = open_pipe_reader(PIPE)
-                mock_fd = open_pipe_reader(mock_pipe)
-                try:
-                    st, res = hub.http_post("/api/ir-send", {"deviceId": ps3_dev["id"], "keyCode": "PS3:54"})
-                    pipe_data = (read_pipe(pipe_fd, 0.4) if pipe_fd is not None else "") + \
+                def send_ps3(code):
+                    mock_pipe = os.path.join(hub.mock_dir, "bthid_input")
+                    pipe_fd = open_pipe_reader(PIPE)
+                    mock_fd = open_pipe_reader(mock_pipe)
+                    try:
+                        st_s, res_s = hub.http_post("/api/ir-send", {"deviceId": ps3_dev["id"], "keyCode": code})
+                        pdata = (read_pipe(pipe_fd, 0.4) if pipe_fd is not None else "") + \
                                 (read_pipe(mock_fd, 0.1) if mock_fd is not None else "")
-                finally:
-                    if pipe_fd is not None:
-                        os.close(pipe_fd)
-                        os.unlink(PIPE)
-                    if mock_fd is not None:
-                        os.close(mock_fd)
-                        os.unlink(mock_pipe)
+                        return st_s, res_s, pdata
+                    finally:
+                        if pipe_fd is not None:
+                            os.close(pipe_fd)
+                            os.unlink(PIPE)
+                        if mock_fd is not None:
+                            os.close(mock_fd)
+                            os.unlink(mock_pipe)
+
+                st, res, pipe_data = send_ps3("PS3:54")
                 check(st == 200 and res.get("command") == "DirectionUp" and "PS3 54" in pipe_data,
                       "output plugin keyCode PS3:54 resolves DirectionUp and sends over BT pipe",
                       str((st, res, pipe_data)))
                 st, res = hub.http_post("/api/ir-send", {"deviceId": ps3_dev["id"], "keyCode": "PS3:FE"})
                 check(st == 404, "unknown keyCode returns 404", str((st, res)))
+                # Stopped or disabled output plugin must refuse sends
+                st, res = hub.http_post("/api/plugins/action", {"id": "ps3", "action": "stop"})
+                check(st == 200 and not res.get("running"), "ps3 output plugin stopped", str(res))
+                st, res, _ = send_ps3("PS3:54")
+                check(st != 200, "stopped output plugin refuses PS3:54 send", str((st, res)))
+                st, res = hub.http_post("/api/plugins/action", {"id": "ps3", "action": "start"})
+                check(st == 200 and res.get("running"), "ps3 output plugin restarted", str(res))
+                st, res, pipe_data = send_ps3("PS3:54")
+                check(st == 200 and "PS3 54" in pipe_data, "restarted output plugin sends again", str((st, res, pipe_data)))
+                st, res = hub.http_post("/api/plugins/action", {"id": "ps3", "action": "disable"})
+                check(st == 200 and not res.get("running"), "ps3 output plugin disabled", str(res))
+                st, res, _ = send_ps3("PS3:54")
+                check(st != 200, "disabled output plugin refuses PS3:54 send", str((st, res)))
+                st, res = hub.http_post("/api/plugins/action", {"id": "ps3", "action": "enable"})
+                check(st == 200 and res.get("running"), "ps3 output plugin re-enabled", str(res))
                 hub.http_post("/api/device-delete", {"id": ps3_dev["id"]})
             hub.http_post("/api/plugins/uninstall", {"id": "ps3"})
 

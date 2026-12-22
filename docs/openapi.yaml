@@ -3439,14 +3439,14 @@ paths:
         '503':
           description: hub_btstack is not running
 
-  /api/bt-bd-remote:
+  /api/bt-classic-input:
     post:
       tags:
         - Bluetooth HID
-      summary: Pair or forget a Sony BD Remote input
+      summary: Pair or forget a Classic HID remote input
       description: >-
-        Registers a Classic Sony BD Remote Control (hold START + ENTER) as a Hub input, or forgets
-        it. Pairing requires a running bluetooth-bd-v1 remote input plugin (docs/PLUGINS.md). Admin only.
+        Registers a Classic Bluetooth HID remote control as a Hub input, or forgets it. Pairing
+        requires a running classic-hid-input-v1 remote input plugin (docs/PLUGINS.md). Admin only.
       requestBody:
         required: true
         content:
@@ -3466,11 +3466,11 @@ paths:
               example:
                 ok: true
                 action: pair
-                message: Looking for a BD Remote in pairing mode (hold START + ENTER) for about 10 s
+                message: Looking for a Classic HID remote in pairing mode for about 10 s
         '400':
           description: action must be pair or forget
         '409':
-          description: No running bluetooth-bd-v1 remote input plugin (pair only)
+          description: No running classic-hid-input-v1 remote input plugin (pair only)
         '500':
           description: Could not reach hub_btstack
         '503':

@@ -26,7 +26,7 @@
 #include "bt_hid.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
-#include "bt_bdr.h"
+#include "bt_classic_input.h"
 #include "bt_reply.h"
 #include "bt_wake_send.h"
 
@@ -198,12 +198,12 @@ void hid_device_register_raw_data_callback(bool (*callback)(uint16_t hid_cid, co
 /* A PlayStation 3 registers its BD Remote (Settings > Accessory Settings > Register BD Remote
  * Control) by opening the HID channels without authentication, and keeps no link key. So the HID
  * channels of a PS3 host, of any host while the Hub pairs as the BD Remote, and of a BD Remote
- * registered as a Hub input (bt_bdr.c), are opened in both directions without it: at the default
+ * registered as a Hub input (bt_classic_input.c), are opened in both directions without it: at the default
  * (authenticated) level the PS3 refuses the interrupt channel (0x66) and never connects again.
  * Every other host keeps the stack's level. */
 static bool ps3_security_exempt(const uint8_t *addr, uint16_t psm) {
     if (psm != PSM_HID_CONTROL && psm != PSM_HID_INTERRUPT) return false;
-    if (bt_bdr_is_ours(addr)) return true;
+    if (bt_classic_input_is_ours(addr)) return true;
     if (g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) return true;
     return host_profile_load(addr) == BT_PROFILE_PS3;
 }
@@ -541,19 +541,19 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case GAP_EVENT_INQUIRY_RESULT: {
             bd_addr_t iq_addr;
             gap_event_inquiry_result_get_bd_addr(packet, iq_addr);
-            bt_bdr_inquiry_result(iq_addr, gap_event_inquiry_result_get_class_of_device(packet));
+            bt_classic_input_inquiry_result(iq_addr, gap_event_inquiry_result_get_class_of_device(packet));
             break;
         }
 
         case GAP_EVENT_INQUIRY_COMPLETE:
-            bt_bdr_inquiry_complete();
+            bt_classic_input_inquiry_complete();
             break;
 
         case HCI_EVENT_PIN_CODE_REQUEST: {
             bd_addr_t pin_addr;
             hci_event_pin_code_request_get_bd_addr(packet, pin_addr);
-            if (bt_bdr_pin_request(pin_addr)) {
-                /* the BD Remote being registered (bt_bdr.c): its fixed legacy PIN */
+            if (bt_classic_input_pin_request(pin_addr)) {
+                /* the Classic HID input being registered (bt_classic_input.c): PIN from plugin */
             } else if (host_profile_load(pin_addr) == BT_PROFILE_PS3) {
                 /* a PS3 authenticates its BD Remote with the remote's fixed legacy PIN */
                 log_msg("Classic BT: the PS3 asks for the BD Remote PIN, answering 0000");
@@ -596,7 +596,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_LINK_KEY_NOTIFICATION: {
             bd_addr_t lk_addr;
             reverse_bd_addr(&packet[2], lk_addr);
-            if (bt_bdr_is_ours(lk_addr)) break; /* the BD Remote is an input, not a host */
+            if (bt_classic_input_is_ours(lk_addr)) break; /* the Classic HID input is not a host */
             memcpy(g_host_addr, lk_addr, sizeof(bd_addr_t));
             pin_on_link_key(lk_addr);
             if (g_host_pairing) {
@@ -638,8 +638,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     uint16_t cid = hid_subevent_connection_opened_get_hid_cid(packet);
                     bd_addr_t conn_addr;
                     hid_subevent_connection_opened_get_bd_addr(packet, conn_addr);
-                    /* the BD Remote (bt_bdr.c) is an input, not a host */
-                    if (bt_bdr_on_opened(status, cid, conn_addr)) break;
+                    /* the Classic HID input (bt_classic_input.c) is not a host */
+                    if (bt_classic_input_on_opened(status, cid, conn_addr)) break;
 
                     /* this host's attempt is over: outside pairing mode every host sees the
                      * keyboard with every page again, when this host's own were served for it */
@@ -770,7 +770,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     break;
                 case HID_SUBEVENT_CONNECTION_CLOSED: {
                     uint16_t cid = hid_subevent_connection_closed_get_hid_cid(packet);
-                    if (bt_bdr_on_closed(cid)) break;
+                    if (bt_classic_input_on_closed(cid)) break;
                     g_host_connecting = false;
                     bt_hid_link_closed(cid);
                     wake_key_link_closed(cid);
@@ -1106,8 +1106,8 @@ int main(int argc, const char *argv[]) {
     hid_device_init(1, hid_descriptor_composite_len, hid_descriptor_composite);
     hid_device_register_packet_handler(&packet_handler);
     l2cap_set_security_exempt_handler(ps3_security_exempt);
-    bt_bdr_init(dispatch_bd_button_event);
-    hid_device_register_raw_data_callback(bt_bdr_report);
+    bt_classic_input_init(dispatch_bd_button_event);
+    hid_device_register_raw_data_callback(bt_classic_input_report);
     bt_hid_queue_init();
 
     // 9. BLE HID Service Host (for physical remote)
