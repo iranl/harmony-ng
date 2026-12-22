@@ -38,7 +38,7 @@
   );
 </script>
 
-<ScreenTitle title={ti('run.title')} />
+<ScreenTitle title={ti(install.device === 'recovery' ? 'run.title_recovery' : 'run.title')} />
 <Progress
   variant="stepped"
   value={install.finishedSteps}

@@ -714,4 +714,62 @@ describe('Install', () => {
       expect(install.hubOnUsb).toBe(false);
     });
   });
+
+  describe('a Hub in USB recovery', () => {
+    async function recovery(backend = fakeBackend()): Promise<Install> {
+      const install = new Install(backend);
+      await install.load();
+      install.showRecovery();
+      await install.startRecovery();
+      return install;
+    }
+
+    it('repairs with the steps that find, write and start the Hub', async () => {
+      const backend = fakeBackend();
+      const install = await recovery(backend);
+      expect(backend.start).toHaveBeenCalledWith(
+        READY.script,
+        { device: 'recovery' },
+        expect.any(Function),
+      );
+      expect(install.steps.map((s) => s.id)).toEqual(['detect', 'kernel6', 'verify']);
+      backend.emit(uncutStep('kernel6'));
+      expect(install.uncut).toBe(true);
+      backend.emit({ kind: 'event', event: { type: 'result', status: 'ok' } });
+      expect([install.screen, install.device]).toEqual(['done', 'recovery']);
+    });
+
+    it('needs no Python: the app repairs the Hub itself', async () => {
+      const backend = fakeBackend({ ...READY, python: { status: 'missing' } });
+      const install = new Install(backend);
+      await install.load();
+      expect(install.canStart).toBe(false);
+      install.showRecovery();
+      expect(install.canStart).toBe(true);
+      install.showStart();
+      expect(install.canStart).toBe(false);
+    });
+
+    it('retries the repair, and goes back to its screen when stopped', async () => {
+      const backend = fakeBackend();
+      const install = await recovery(backend);
+      backend.emit({
+        kind: 'event',
+        event: {
+          type: 'result',
+          status: 'failed',
+          error: { step: 'detect', code: 'recovery_not_found', message: 'No Hub' },
+        },
+      });
+      expect(install.screen).toBe('failed');
+      await install.retry();
+      expect(backend.start).toHaveBeenLastCalledWith(
+        READY.script,
+        { device: 'recovery' },
+        expect.any(Function),
+      );
+      backend.emit({ kind: 'stopped' });
+      expect([install.screen, install.stopped]).toEqual(['recovery', true]);
+    });
+  });
 });

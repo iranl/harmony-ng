@@ -2,6 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const es: InstallerCatalog = {
   start: {
+    repair: 'Un Hub que ya no arranca',
+    repair_hint:
+      'Un Hub con recuperación por USB (U-Boot-NG): volver a escribir su sistema, por USB o, en un Hub Pro 2400, por la red.',
     title: '¿Qué quiere instalar?',
     intro:
       'Harmony-NG sustituye el software del Logitech Harmony Hub y de sus mandos con pantalla. Los archivos originales se guardan y se comprueban antes de instalar Harmony-NG.',
@@ -83,6 +86,7 @@ const es: InstallerCatalog = {
     waited: '{elapsed} de {limit} como máximo',
   },
   run: {
+    title_recovery: 'Reparando el Hub',
     title: 'Instalando Harmony-NG',
     writing: 'Se está escribiendo en el Hub: déjelo enchufado.',
     stopping:
@@ -126,6 +130,9 @@ const es: InstallerCatalog = {
     confirm_uncut: 'Detener tras esta parte',
   },
   done: {
+    recovery_title: 'El Hub está reparado',
+    recovery_hint:
+      'El Hub vuelve a ejecutar Harmony-NG, con sus ajustes. Su interfaz web puede tardar un minuto en responder.',
     title: 'Harmony-NG está instalado',
     address: 'Dirección del Hub',
     open_web_ui: 'Abrir la interfaz web',
@@ -168,6 +175,23 @@ const es: InstallerCatalog = {
     guide: 'Guía de los mandos',
     start: 'Instalar en este mando',
     stopped: 'La instalación del mando se detuvo.',
+  },
+  recovery: {
+    open: 'Reparar',
+    title: 'Reparar un Hub en recuperación por USB',
+    intro:
+      'Para un Hub con recuperación por USB (U-Boot-NG) que ya no arranca. Se vuelve a escribir el sistema Linux 6.18 de esta versión; se conservan sus ajustes, dispositivos y actividades.',
+    before: 'Antes de empezar',
+    enter:
+      'Desconecte el Hub. Mantenga pulsado Pair mientras lo conecta a este ordenador con un cable USB de datos, hasta que su luz se ponga ámbar.',
+    auto:
+      'Un Hub que no pudo arrancar tres veces seguidas ya está en recuperación por USB: su luz es ámbar.',
+    pro: 'Un Hub Pro 2400 se repara por la red: conéctelo a esta red por Ethernet.',
+    steps: 'Pasos',
+    kernel6_hint: 'El kernel y el sistema de archivos raíz de esta versión.',
+    verify_hint: 'El Hub vuelve a arrancar su sistema.',
+    start: 'Reparar este Hub',
+    stopped: 'La reparación se detuvo.',
   },
   failed: {
     title: 'La instalación se detuvo',
@@ -215,6 +239,9 @@ const es: InstallerCatalog = {
   },
   script: {
     detect: {
+      recovery_searching: 'Buscando un Hub en recuperación por USB, por USB y en la red',
+      recovery_usb: 'Se encontró un Hub en recuperación por USB ({version})',
+      recovery_udp: 'Se encontró un Hub Pro 2400 en recuperación en {address} ({version})',
       looking: 'Buscando el Hub',
       ssh_system: 'El Hub en {ip} responde por SSH (sistema Linux 6.18)',
       ssh_ng3: 'El Hub en {ip} responde por SSH (kernel original, Harmony-NG 3.x)',
@@ -264,6 +291,10 @@ const es: InstallerCatalog = {
       skipped_none: 'Omitida: no hay en este ordenador ninguna copia para volver atrás',
     },
     kernel6: {
+      recovery_writing: 'Escribiendo el sistema Linux 6.18 de esta versión',
+      recovery_kernel: 'Escribiendo el kernel',
+      recovery_root: 'Escribiendo el sistema de archivos raíz',
+      recovery_done: 'El kernel y el sistema de archivos raíz están escritos',
       kept: 'El Hub conserva su sistema Linux 6.18',
       moved: 'El Hub ejecuta el sistema Linux 6.18 (cambiado de {old} a {new})',
       switching: 'Cambiando al sistema Linux 6.18',
@@ -281,6 +312,8 @@ const es: InstallerCatalog = {
       done: 'Harmony-NG instalado',
     },
     verify: {
+      recovery_starting: 'Arrancando el Hub',
+      recovery_done: 'El Hub arrancó su sistema',
       checking: 'Comprobando los servicios y la interfaz web',
       moved: 'El Hub pasó de {old} a {new} tras la instalación',
       done: 'Los servicios funcionan y la interfaz web responde',
@@ -329,6 +362,13 @@ const es: InstallerCatalog = {
         'El mando se reinicia con el sistema Linux 6.18. Manténgalo cargado y conectado al cable USB hasta que vuelva (unos 20 minutos con su copia de seguridad). ¿Continuar?',
     },
     error: {
+      recovery_not_found: 'No se encontró ningún Hub en recuperación por USB en {limit} s.',
+      recovery_several: 'Se encontraron {count} Hubs en recuperación por USB.',
+      recovery_images: 'El sistema Linux 6.18 de esta versión no se puede usar: {detail}',
+      recovery_usb_access: 'No se puede abrir el Hub en recuperación por USB: {detail}',
+      recovery_device: 'El Hub en recuperación por USB dejó de responder: {detail}',
+      recovery_write: 'Falló la escritura de {part}: {detail}',
+      recovery_no_start: 'El Hub no arrancó su sistema en {limit} s.',
       host_key_changed: 'La clave de host SSH de {ip} ha cambiado.',
       unknown_kernel: '{ip} funciona con el kernel {release}: no es un Harmony Hub.',
       no_address: 'No se indicó ninguna dirección del Hub.',
@@ -391,6 +431,18 @@ const es: InstallerCatalog = {
       remote_hub_on_usb: 'Hay un Harmony Hub por USB, no un mando.',
     },
     hint: {
+      recovery_not_found:
+        'Mantenga pulsado Pair al conectar el Hub, hasta que su luz se ponga ámbar, y vuelva a empezar. Un Hub Pro 2400 debe estar en esta red por Ethernet.',
+      recovery_several: 'Conecte solo el Hub que quiere reparar y vuelva a empezar.',
+      recovery_images: 'Use el instalador de una versión completa de Harmony-NG.',
+      recovery_usb_access:
+        'En Linux, instale la regla udev de la versión (tools/udev/60-harmony.rules), vuelva a conectar el Hub y vuelva a empezar.',
+      recovery_device:
+        'Mantenga el Hub conectado: sigue en recuperación por USB hasta que se escriba un sistema. Vuelva a empezar; si su luz está apagada, mantenga pulsado Pair al conectarlo.',
+      recovery_write:
+        'Mantenga el Hub conectado y vuelva a empezar: sigue en recuperación por USB hasta que se escriba un sistema.',
+      recovery_no_start:
+        'Si su luz es ámbar, vuelve a estar en recuperación por USB: vuelva a empezar y envíe el registro exportado si vuelve a ocurrir.',
       host_key_changed:
         'Compruebe que {ip} es su Hub, luego vuelva a ejecutar la instalación y acepte la nueva clave.',
       check_address: 'Compruebe la dirección del Hub.',

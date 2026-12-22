@@ -2,6 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const de: InstallerCatalog = {
   start: {
+    repair: 'Ein Hub, der nicht mehr startet',
+    repair_hint:
+      'Ein Hub mit USB-Wiederherstellung (U-Boot-NG): sein System neu schreiben, über USB oder, bei einem Hub Pro 2400, über das Netzwerk.',
     title: 'Was möchten Sie installieren?',
     intro:
       'Harmony-NG ersetzt die Software des Logitech Harmony Hub und seiner Fernbedienungen mit Bildschirm. Die Originaldateien werden gesichert und geprüft, bevor Harmony-NG installiert wird.',
@@ -84,6 +87,7 @@ const de: InstallerCatalog = {
     waited: '{elapsed} von höchstens {limit}',
   },
   run: {
+    title_recovery: 'Der Hub wird repariert',
     title: 'Harmony-NG wird installiert',
     writing: 'Der Hub wird beschrieben: Lassen Sie ihn eingesteckt.',
     stopping:
@@ -127,6 +131,9 @@ const de: InstallerCatalog = {
     confirm_uncut: 'Nach diesem Teil beenden',
   },
   done: {
+    recovery_title: 'Der Hub ist repariert',
+    recovery_hint:
+      'Der Hub läuft wieder mit Harmony-NG und seinen Einstellungen. Bis die Web-Oberfläche antwortet, kann es eine Minute dauern.',
     title: 'Harmony-NG ist installiert',
     address: 'Adresse des Hub',
     open_web_ui: 'Weboberfläche öffnen',
@@ -170,6 +177,24 @@ const de: InstallerCatalog = {
     guide: 'Anleitung für Fernbedienungen',
     start: 'Auf dieser Fernbedienung installieren',
     stopped: 'Die Installation der Fernbedienung wurde angehalten.',
+  },
+  recovery: {
+    open: 'Reparieren',
+    title: 'Einen Hub in der USB-Wiederherstellung reparieren',
+    intro:
+      'Für einen Hub mit USB-Wiederherstellung (U-Boot-NG), der nicht mehr startet. Das Linux-6.18-System dieses Releases wird neu geschrieben; Einstellungen, Geräte und Aktivitäten bleiben erhalten.',
+    before: 'Bevor Sie beginnen',
+    enter:
+      'Trennen Sie den Hub. Halten Sie Pair gedrückt, während Sie ihn mit einem USB-Datenkabel an diesen Computer anschließen, bis seine Leuchte gelb wird.',
+    auto:
+      'Ein Hub, der dreimal hintereinander nicht starten konnte, ist bereits in der USB-Wiederherstellung: seine Leuchte ist gelb.',
+    pro:
+      'Ein Hub Pro 2400 wird über das Netzwerk repariert: verbinden Sie ihn per Ethernet mit diesem Netzwerk.',
+    steps: 'Schritte',
+    kernel6_hint: 'Der Kernel und das Root-Dateisystem dieses Releases.',
+    verify_hint: 'Der Hub startet sein System neu.',
+    start: 'Diesen Hub reparieren',
+    stopped: 'Die Reparatur wurde abgebrochen.',
   },
   failed: {
     title: 'Die Installation wurde angehalten',
@@ -217,6 +242,10 @@ const de: InstallerCatalog = {
   },
   script: {
     detect: {
+      recovery_searching:
+        'Suche nach einem Hub in der USB-Wiederherstellung, über USB und im Netzwerk',
+      recovery_usb: 'Hub in der USB-Wiederherstellung über USB gefunden ({version})',
+      recovery_udp: 'Hub Pro 2400 in der Wiederherstellung unter {address} gefunden ({version})',
       looking: 'Hub wird gesucht',
       ssh_system: 'Der Hub unter {ip} antwortet per SSH (Linux-6.18-System)',
       ssh_ng3: 'Der Hub unter {ip} antwortet per SSH (Original-Kernel, Harmony-NG 3.x)',
@@ -268,6 +297,10 @@ const de: InstallerCatalog = {
       skipped_none: 'Übersprungen: Auf diesem Computer gibt es keine Sicherung, um zurückzukehren',
     },
     kernel6: {
+      recovery_writing: 'Das Linux-6.18-System dieses Releases wird geschrieben',
+      recovery_kernel: 'Der Kernel wird geschrieben',
+      recovery_root: 'Das Root-Dateisystem wird geschrieben',
+      recovery_done: 'Kernel und Root-Dateisystem sind geschrieben',
       kept: 'Der Hub behält sein Linux-6.18-System',
       moved: 'Auf dem Hub läuft das Linux-6.18-System (von {old} nach {new} gewechselt)',
       switching: 'Wechsel zum Linux-6.18-System',
@@ -285,6 +318,8 @@ const de: InstallerCatalog = {
       done: 'Harmony-NG installiert',
     },
     verify: {
+      recovery_starting: 'Der Hub wird gestartet',
+      recovery_done: 'Der Hub hat sein System gestartet',
       checking: 'Dienste und Weboberfläche werden geprüft',
       moved: 'Der Hub ist nach der Installation von {old} nach {new} gewechselt',
       done: 'Die Dienste laufen und die Weboberfläche antwortet',
@@ -333,6 +368,15 @@ const de: InstallerCatalog = {
         'Die Fernbedienung startet mit dem Linux-6.18-System neu. Lassen Sie sie geladen und am USB-Kabel, bis sie zurück ist (etwa 20 Minuten mit ihrer Sicherung). Fortfahren?',
     },
     error: {
+      recovery_not_found:
+        'Innerhalb von {limit} s wurde kein Hub in der USB-Wiederherstellung gefunden.',
+      recovery_several: 'Es wurden {count} Hubs in der USB-Wiederherstellung gefunden.',
+      recovery_images: 'Das Linux-6.18-System dieses Releases ist nicht verwendbar: {detail}',
+      recovery_usb_access:
+        'Der Hub in der USB-Wiederherstellung kann nicht geöffnet werden: {detail}',
+      recovery_device: 'Der Hub in der USB-Wiederherstellung antwortet nicht mehr: {detail}',
+      recovery_write: 'Schreiben von {part} fehlgeschlagen: {detail}',
+      recovery_no_start: 'Der Hub hat sein System nicht innerhalb von {limit} s gestartet.',
       host_key_changed: 'Der SSH-Hostschlüssel von {ip} hat sich geändert.',
       unknown_kernel: '{ip} läuft mit dem Kernel {release}: kein Harmony Hub.',
       no_address: 'Es wurde keine Hub-Adresse angegeben.',
@@ -400,6 +444,18 @@ const de: InstallerCatalog = {
       remote_hub_on_usb: 'An USB ist ein Harmony Hub, keine Fernbedienung.',
     },
     hint: {
+      recovery_not_found:
+        'Halten Sie Pair gedrückt, während Sie den Hub anschließen, bis seine Leuchte gelb wird, und starten Sie erneut. Ein Hub Pro 2400 muss per Ethernet in diesem Netzwerk sein.',
+      recovery_several: 'Schließen Sie nur den zu reparierenden Hub an und starten Sie erneut.',
+      recovery_images: 'Verwenden Sie den Installer eines vollständigen Harmony-NG-Releases.',
+      recovery_usb_access:
+        'Installieren Sie unter Linux die udev-Regel des Releases (tools/udev/60-harmony.rules), schließen Sie den Hub erneut an und starten Sie erneut.',
+      recovery_device:
+        'Lassen Sie den Hub angeschlossen: Er bleibt in der USB-Wiederherstellung, bis ein System geschrieben ist. Starten Sie erneut; ist seine Leuchte aus, halten Sie beim Anschließen Pair gedrückt.',
+      recovery_write:
+        'Lassen Sie den Hub angeschlossen und starten Sie erneut: Er bleibt in der USB-Wiederherstellung, bis ein System geschrieben ist.',
+      recovery_no_start:
+        'Ist seine Leuchte gelb, ist er wieder in der USB-Wiederherstellung: Starten Sie erneut und senden Sie das exportierte Protokoll, falls es wieder passiert.',
       host_key_changed:
         'Prüfen Sie, ob {ip} Ihr Hub ist, starten Sie dann die Installation erneut und akzeptieren Sie den neuen Schlüssel.',
       check_address: 'Prüfen Sie die Adresse des Hubs.',

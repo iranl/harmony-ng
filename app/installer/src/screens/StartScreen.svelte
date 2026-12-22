@@ -22,6 +22,7 @@
   const python = $derived(install.setup?.python);
   const usbId = $props.id();
   const remoteId = `${usbId}-remote`;
+  const repairId = `${usbId}-repair`;
 </script>
 
 <ScreenTitle title={ti('start.title')} />
@@ -79,6 +80,18 @@
     {#snippet trailing()}
       <Button variant="outlined" size="small" onclick={() => void install.showRemote()}>
         {ti('remote.open')}
+      </Button>
+    {/snippet}
+  </ListRow>
+</ListGroup>
+
+<!-- A Hub with USB recovery (U-Boot-NG) that no longer starts. -->
+<SectionLabel id={repairId} label={ti('start.repair')} />
+<ListGroup labelledby={repairId}>
+  <ListRow title={ti('start.repair_hint')}>
+    {#snippet trailing()}
+      <Button variant="outlined" size="small" onclick={() => install.showRecovery()}>
+        {ti('recovery.open')}
       </Button>
     {/snippet}
   </ListRow>

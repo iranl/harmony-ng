@@ -2,6 +2,9 @@ import type { InstallerCatalog } from './en';
 
 const nn: InstallerCatalog = {
   start: {
+    repair: 'Ein Hub som ikkje startar lenger',
+    repair_hint:
+      'Ein Hub med USB-gjenoppretting (U-Boot-NG): skriv systemet på nytt, over USB eller, for ein Hub Pro 2400, over nettverket.',
     title: 'Kva vil du installere?',
     intro:
       'Harmony-NG erstattar programvara i Logitech Harmony Hub og i fjernkontrollane med skjerm. Dei opphavlege filene blir tekne vare på og kontrollerte før Harmony-NG blir installert.',
@@ -83,6 +86,7 @@ const nn: InstallerCatalog = {
     waited: '{elapsed} av høgst {limit}',
   },
   run: {
+    title_recovery: 'Huben vert reparert',
     title: 'Installerer Harmony-NG',
     writing: 'Det blir skrive til Huben: la han vere tilkopla.',
     stopping:
@@ -126,6 +130,9 @@ const nn: InstallerCatalog = {
     confirm_uncut: 'Stopp etter denne delen',
   },
   done: {
+    recovery_title: 'Huben er reparert',
+    recovery_hint:
+      'Huben køyrer Harmony-NG att, med innstillingane sine. Det kan ta eit minutt før nettgrensesnittet svarar.',
     title: 'Harmony-NG er installert',
     address: 'Adressa til Huben',
     open_web_ui: 'Opne nettgrensesnittet',
@@ -168,6 +175,24 @@ const nn: InstallerCatalog = {
     guide: 'Rettleiing for fjernkontrollar',
     start: 'Installer på denne fjernkontrollen',
     stopped: 'Installasjonen av fjernkontrollen vart stoppa.',
+  },
+  recovery: {
+    open: 'Reparer',
+    title: 'Reparer ein Hub i USB-gjenoppretting',
+    intro:
+      'For ein Hub med USB-gjenoppretting (U-Boot-NG) som ikkje startar lenger. Linux 6.18-systemet i denne utgåva vert skrive på nytt; innstillingar, einingar og aktivitetar vert verande.',
+    before: 'Før du byrjar',
+    enter:
+      'Kopla frå Huben. Hald inne Pair medan du koplar han til denne datamaskina med ein USB-datakabel, til lampa vert gul.',
+    auto:
+      'Ein Hub som ikkje klarte å starta tre gonger på rad, er alt i USB-gjenoppretting: lampa er gul.',
+    pro:
+      'Ein Hub Pro 2400 vert reparert over nettverket: kopla han til dette nettverket med Ethernet.',
+    steps: 'Steg',
+    kernel6_hint: 'Kjernen og rotfilsystemet i denne utgåva.',
+    verify_hint: 'Huben startar systemet sitt att.',
+    start: 'Reparer denne Huben',
+    stopped: 'Reparasjonen vart stoppa.',
   },
   failed: {
     title: 'Installasjonen stoppa',
@@ -215,6 +240,9 @@ const nn: InstallerCatalog = {
   },
   script: {
     detect: {
+      recovery_searching: 'Ser etter ein Hub i USB-gjenoppretting, over USB og på nettverket',
+      recovery_usb: 'Fann ein Hub i USB-gjenoppretting over USB ({version})',
+      recovery_udp: 'Fann ein Hub Pro 2400 i gjenoppretting på {address} ({version})',
       looking: 'Leitar etter Huben',
       ssh_system: 'Huben på {ip} svarar over SSH (Linux 6.18-systemet)',
       ssh_ng3: 'Huben på {ip} svarar over SSH (opphavleg kjerne, Harmony-NG 3.x)',
@@ -264,6 +292,10 @@ const nn: InstallerCatalog = {
       skipped_none: 'Hoppa over: ingen tryggingskopi på denne datamaskina å gå tilbake til',
     },
     kernel6: {
+      recovery_writing: 'Skriv Linux 6.18-systemet i denne utgåva',
+      recovery_kernel: 'Skriv kjernen',
+      recovery_root: 'Skriv rotfilsystemet',
+      recovery_done: 'Kjernen og rotfilsystemet er skrivne',
       kept: 'Huben held på Linux 6.18-systemet sitt',
       moved: 'Huben køyrer Linux 6.18-systemet (flytta frå {old} til {new})',
       switching: 'Byter til Linux 6.18-systemet',
@@ -281,6 +313,8 @@ const nn: InstallerCatalog = {
       done: 'Harmony-NG er installert',
     },
     verify: {
+      recovery_starting: 'Startar Huben',
+      recovery_done: 'Huben starta systemet sitt',
       checking: 'Sjekkar tenestene og nettgrensesnittet',
       moved: 'Huben flytta frå {old} til {new} etter installasjonen',
       done: 'Tenestene køyrer og nettgrensesnittet svarar',
@@ -329,6 +363,13 @@ const nn: InstallerCatalog = {
         'Fjernkontrollen startar på nytt med Linux 6.18-systemet. Hald han lada og kopla til USB-kabelen til han er tilbake (om lag 20 minutt med tryggingskopien). Halde fram?',
     },
     error: {
+      recovery_not_found: 'Fann ingen Hub i USB-gjenoppretting innan {limit} s.',
+      recovery_several: 'Fann {count} Hubar i USB-gjenoppretting.',
+      recovery_images: 'Linux 6.18-systemet i denne utgåva kan ikkje brukast: {detail}',
+      recovery_usb_access: 'Huben i USB-gjenoppretting kan ikkje opnast: {detail}',
+      recovery_device: 'Huben i USB-gjenoppretting slutta å svara: {detail}',
+      recovery_write: 'Skriving av {part} mislukkast: {detail}',
+      recovery_no_start: 'Huben starta ikkje systemet sitt innan {limit} s.',
       host_key_changed: 'SSH-vertsnøkkelen til {ip} er endra.',
       unknown_kernel: '{ip} køyrer kjernen {release}: ikkje ein Harmony Hub.',
       no_address: 'Inga adresse til Huben vart oppgitt.',
@@ -395,6 +436,18 @@ const nn: InstallerCatalog = {
       remote_hub_on_usb: 'Ein Harmony Hub er på USB, ikkje ein fjernkontroll.',
     },
     hint: {
+      recovery_not_found:
+        'Hald inne Pair medan du koplar til Huben, til lampa vert gul, og start på nytt. Ein Hub Pro 2400 må vera på dette nettverket via Ethernet.',
+      recovery_several: 'Kopla til berre Huben som skal reparerast, og start på nytt.',
+      recovery_images: 'Bruk installasjonsprogrammet frå ei komplett Harmony-NG-utgåve.',
+      recovery_usb_access:
+        'På Linux: installer udev-regelen frå utgåva (tools/udev/60-harmony.rules), kopla til Huben att og start på nytt.',
+      recovery_device:
+        'La Huben vera tilkopla: han vert verande i USB-gjenoppretting til eit system er skrive. Start på nytt; er lampa av, hald inne Pair medan du koplar han til.',
+      recovery_write:
+        'La Huben vera tilkopla og start på nytt: han vert verande i USB-gjenoppretting til eit system er skrive.',
+      recovery_no_start:
+        'Er lampa gul, er han i USB-gjenoppretting att: start på nytt, og send den eksporterte loggen om det skjer att.',
       host_key_changed:
         'Sjekk at {ip} er Huben din, køyr deretter installasjonen på nytt og godta den nye nøkkelen.',
       check_address: 'Sjekk adressa til Huben.',

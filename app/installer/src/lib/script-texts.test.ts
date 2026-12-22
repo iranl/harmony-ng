@@ -1,6 +1,7 @@
 /**
  * The installers' message keys against the window's texts (`script` in the catalogues): every key
- * install_hub.py or install_remote.py (and install_core.py, which both use) can send has a text,
+ * install_hub.py or install_remote.py (and install_core.py, which both use) or the app's repair of a
+ * Hub in USB recovery (src-tauri/src/recovery_texts.rs) can send has a text,
  * every text a key, and a text uses only the params the scripts send with it. Read from the
  * scripts' source, so a new or renamed key fails here, not on screen.
  */
@@ -13,6 +14,9 @@ import en from './i18n/locales/en';
 const SCRIPTS = ['install_hub.py', 'install_core.py', 'install_remote.py'];
 const sources = SCRIPTS.map((name) =>
   readFileSync(join(__dirname, '../../../../tools', name), 'utf8'),
+).concat(
+  // the repair of a Hub in USB recovery, which the app runs itself
+  readFileSync(join(__dirname, '../../src-tauri/src/recovery_texts.rs'), 'utf8'),
 );
 
 const KEY =

@@ -25,8 +25,11 @@ import {
 } from './backend';
 import { nextMeasure, type Measure } from './progress';
 
-/** `remote`: what to plug in before a remote is installed; the other screens serve both devices. */
-export type Screen = 'start' | 'remote' | 'run' | 'done' | 'failed';
+/**
+ * `remote`: what to plug in before a remote is installed; `recovery`: how to put a Hub in USB
+ * recovery before it is repaired. The other screens serve every device.
+ */
+export type Screen = 'start' | 'remote' | 'recovery' | 'run' | 'done' | 'failed';
 export type StepState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
 
 export interface StepView {
@@ -181,8 +184,11 @@ export class Install {
    * open prompt, which lets the installer end on its own.
    */
   readonly stopKills = $derived(this.setup?.stop_mode === 'kill' && this.prompt === null);
+  /** The repair of a Hub in USB recovery runs in the app: it needs the release, not Python. */
   readonly canStart = $derived(
-    this.script !== null && this.setup?.python.status === 'found' && !this.starting,
+    this.script !== null &&
+      (this.device === 'recovery' || this.setup?.python.status === 'found') &&
+      !this.starting,
   );
   /** Steps done or skipped, for the overall progress. */
   readonly finishedSteps = $derived(
@@ -259,9 +265,24 @@ export class Install {
     await this.#run({ device: 'remote' });
   }
 
+  /** Repairs the Hub in USB recovery with the Linux 6.18 system of this release. */
+  async startRecovery(): Promise<void> {
+    await this.#run({ device: 'recovery' });
+  }
+
   /** Runs the last device's installer again, after a failure. */
   async retry(): Promise<void> {
-    await (this.device === 'remote' ? this.startRemote() : this.start());
+    if (this.device === 'remote') await this.startRemote();
+    else if (this.device === 'recovery') await this.startRecovery();
+    else await this.start();
+  }
+
+  /** How to put a Hub in USB recovery, then its repair. */
+  showRecovery(): void {
+    this.device = 'recovery';
+    this.stopped = false;
+    this.startError = null;
+    this.screen = 'recovery';
   }
 
   /** The cable screen: what to plug in (and to unplug: a Hub on USB), then the remote's run. */
@@ -477,7 +498,7 @@ export class Install {
 
   /** The screen a run of the current device starts from, and goes back to when stopped. */
   get #startScreen(): Screen {
-    return this.device === 'remote' ? 'remote' : 'start';
+    return this.device === 'hub' ? 'start' : this.device;
   }
 
   #stopped(): void {

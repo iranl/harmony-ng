@@ -7,6 +7,8 @@
 pub mod bundle_copy;
 pub mod contract;
 pub mod locate;
+pub mod recovery;
+mod recovery_texts;
 pub mod runner;
 pub mod session;
 mod tree;
@@ -205,6 +207,34 @@ fn start(
     Ok(())
 }
 
+/// Repairs a Hub in USB recovery (U-Boot-NG in fastboot) with the Linux 6.18 system of the release
+/// of the install_hub.py `script`; its outputs are those of [`start`].
+#[tauri::command(async)]
+fn start_recovery(
+    state: State<'_, AppState>,
+    script: PathBuf,
+    on_output: Channel<Output>,
+) -> Result<(), CommandError> {
+    let mut current = state.run.lock().unwrap_or_else(|e| e.into_inner());
+    if current.as_deref().is_some_and(Run::is_running) {
+        return Err(CommandError::Busy);
+    }
+    let installer = recovery::RecoveryInstaller::new(
+        recovery::images_beside(&script),
+        Arc::new(recovery::RealHardware),
+        recovery::Timing::REAL,
+    );
+    let run = installer
+        .start(Box::new(move |output| {
+            let _ = on_output.send(output);
+        }))
+        .map_err(|error| CommandError::Spawn {
+            detail: error.to_string(),
+        })?;
+    *current = Some(Arc::from(run));
+    Ok(())
+}
+
 /// The Hubs on the network (`install_hub.py --discover`): read-only, and apart from the run, so it
 /// never makes a start busy.
 #[tauri::command(async)]
@@ -312,7 +342,15 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            setup, start, discover, usb_state, answer, cancel, export_log, quit
+            setup,
+            start,
+            start_recovery,
+            discover,
+            usb_state,
+            answer,
+            cancel,
+            export_log,
+            quit
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {

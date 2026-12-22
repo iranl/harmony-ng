@@ -46,6 +46,22 @@ pub fn list() -> Result<Vec<Found>, FastbootError> {
         .collect())
 }
 
+/// Whether the Hub's own system runs on the USB port `location` (as [`list`] gives it): its USB
+/// device (046d:c129, or c132 on some Hubs) appears there once Linux runs, after `continue`. Only
+/// that port counts: a screen remote can have the same ids.
+pub fn hub_system_at(location: &str) -> bool {
+    nusb::list_devices()
+        .wait()
+        .map(|mut found| {
+            found.any(|info| {
+                info.vendor_id() == 0x046d
+                    && matches!(info.product_id(), 0xc129 | 0xc132)
+                    && self::location(&info) == location
+            })
+        })
+        .unwrap_or(false)
+}
+
 fn devices() -> Result<Vec<nusb::DeviceInfo>, FastbootError> {
     match nusb::list_devices().wait() {
         Ok(found) => Ok(found
