@@ -2,7 +2,7 @@
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
@@ -89,6 +89,14 @@
   });
   let switchOpen = $state(false);
   let editing = $state(false);
+  let editButton = $state<HTMLButtonElement>();
+
+  /** Done gives the focus back to Edit, which shows (or is enabled) again with the keypad. */
+  async function closeEditor(): Promise<void> {
+    editing = false;
+    await tick();
+    editButton?.focus();
+  }
 </script>
 
 <div class="running">
@@ -141,7 +149,7 @@
       {split}
       fallback={layoutDefault}
       {http}
-      onclose={() => (editing = false)}
+      onclose={() => void closeEditor()}
     />
   {:else}
     <!-- Mounted again after editing: it reads the layout as saved. -->
@@ -178,7 +186,9 @@
 
 {#snippet edit()}
   <IconButton
+    bind:element={editButton}
     aria-label={t('remote_edit.open')}
+    title={t('remote_edit.open')}
     icon={editGlyph}
     disabled={editing}
     onclick={() => (editing = true)}
