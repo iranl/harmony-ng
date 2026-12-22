@@ -733,6 +733,7 @@ void remote_plugin_app_tick(void) {
 typedef struct {
     char id[RF_PLUGIN_ID_MAX + 1];
     char name[RPKG_NAME_MAX * 4 + 1];
+    bool activity; /* opens as a page of the running activity (entry "activity") */
 } app_entry_t;
 
 static struct {
@@ -742,8 +743,11 @@ static struct {
     app_entry_t apps[APP_LIST_MAX];
 } s_pick;
 
+/* The apps of the picker: those with the "apps" entry, and while an activity runs those with
+ * the "activity" entry, first (they open with that activity) */
 static int scan_apps(app_entry_t *out, int max) {
     int n = 0;
+    bool in_activity = remote_activity_running();
     DIR *d = opendir(RPLUGIN_APP_DIR);
     struct dirent *e;
     while (d && n < max && (e = readdir(d)) != NULL) {
@@ -752,10 +756,19 @@ static int scan_apps(app_entry_t *out, int max) {
         rpkg_manifest_t m;
         snprintf(dir, sizeof(dir), RPLUGIN_APP_DIR "/%.16s", e->d_name);
         if (rpkg_read_manifest(dir, &m, err, sizeof(err)) != 0 || m.type != RF_PLUGIN_TYPE_APP ||
-            strcmp(m.id, e->d_name) != 0 || !(m.entries & RPKG_ENTRY_APPS)) continue;
+            strcmp(m.id, e->d_name) != 0) continue;
+        bool act = in_activity && (m.entries & RPKG_ENTRY_ACTIVITY);
+        if (!act && !(m.entries & RPKG_ENTRY_APPS)) continue;
         if (out) {
-            snprintf(out[n].id, sizeof(out[n].id), "%s", m.id);
-            snprintf(out[n].name, sizeof(out[n].name), "%s", m.name);
+            int at = n;
+            if (act) { /* after the other activity pages, before the plain apps */
+                at = 0;
+                while (at < n && out[at].activity) at++;
+                memmove(&out[at + 1], &out[at], sizeof(out[0]) * (size_t)(n - at));
+            }
+            snprintf(out[at].id, sizeof(out[at].id), "%s", m.id);
+            snprintf(out[at].name, sizeof(out[at].name), "%s", m.name);
+            out[at].activity = act;
         }
         n++;
     }
@@ -768,9 +781,12 @@ int remote_plugin_app_count(void) {
     static int s_n;
     uint64_t now = get_monotonic_ms();
     if (!remote_plugin_api_version()) return 0;
-    if (s_at == 0 || ms_since(now, s_at) > 5000) {
+    static bool s_in_activity;
+    bool in_activity = remote_activity_running();
+    if (s_at == 0 || ms_since(now, s_at) > 5000 || in_activity != s_in_activity) {
         s_n = scan_apps(NULL, APP_LIST_MAX);
         s_at = now;
+        s_in_activity = in_activity;
     }
     return s_n;
 }
@@ -812,7 +828,10 @@ static void pick(int i) {
     char id[RF_PLUGIN_ID_MAX + 1];
     snprintf(id, sizeof(id), "%s", s_pick.apps[i].id);
     s_pick.open = false;
-    remote_plugin_app_launch(id, RF_PLUGIN_ENTRY_APPS, NULL, false);
+    if (s_pick.apps[i].activity) /* HNG_ENTRY "activity", HNG_ARGS the activity's id */
+        remote_plugin_app_launch(id, RF_PLUGIN_ENTRY_ACTIVITY, g_active_activity_id, false);
+    else
+        remote_plugin_app_launch(id, RF_PLUGIN_ENTRY_APPS, NULL, false);
 }
 
 bool ui_apps_handle_key(int code) {

@@ -340,3 +340,15 @@ device layouts and games.
 - A service the Hub lacks is a pull request here (section 10) with its test, before the plugin.
 - Test on a PC with `hng_emu`, then on a remote with `tools/remote_plugin.py`.
 
+
+## 12. Now playing and activity pages
+
+- **Now playing.** What is playing comes from the media fields of `device_state` (PR #944).
+  An app reads it with `devices.state`, or follows the `device_state` event. The remotes' own
+  now-playing screen is PR #946, so no plugin repeats it. Once #946 is merged, its
+  `device_state_select_now_playing()` can become one more gateway row (`media.now_playing`).
+  A Hub plugin that fills those fields (Kodi, for example) is a Hub plugin, not a remote plugin.
+- **Activity pages.** An app whose `entries` lists `activity` shows first in the Apps picker
+  while an activity runs. It opens with `HNG_ENTRY=activity` and `HNG_ARGS=<activity id>`. The
+  Activities and Devices keys leave it, as any app. It is not stopped when the activity ends
+  elsewhere, so an app that cares follows `activity_state`.
