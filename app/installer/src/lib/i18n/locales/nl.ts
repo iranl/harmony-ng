@@ -163,7 +163,7 @@ const nl: InstallerCatalog = {
     root_hint:
       'Een afstandsbediening met de originele firmware, eenmalig: geeft deze computer toegang en bewaart de originele bestanden.',
     kernel6_hint:
-      'Het systeem waarop de Harmony-NG-interface draait: de eerste keer ongeveer 20 minuten, met de back-up; bijgewerkt bij elke nieuwe versie.',
+      'Het systeem waarop de Harmony-NG-interface draait: de eerste keer 10 tot 40 minuten, met de back-up; bijgewerkt bij elke nieuwe versie.',
     deploy_hint: 'De interface van de afstandsbediening, bijgewerkt bij elke nieuwe versie.',
     next_remote:
       'Nog een afstandsbediening: koppel deze los, sluit de volgende aan en begin opnieuw. Installeer bij elke nieuwe Harmony-NG-versie elke afstandsbediening opnieuw: stappen die al gedaan zijn, worden overgeslagen.',
@@ -399,7 +399,7 @@ const nl: InstallerCatalog = {
       remote_driver:
         'Het USB-netwerkstuurprogramma voor de afstandsbediening nu installeren? Windows vraagt om beheerdersrechten.',
       remote_switch:
-        'De afstandsbediening start opnieuw op met het Linux 6.18-systeem. Houd hem opgeladen en aan de USB-kabel tot hij terug is (ongeveer 20 minuten met de back-up). Doorgaan?',
+        'De afstandsbediening start opnieuw op met het Linux 6.18-systeem. Houd hem opgeladen en aan de USB-kabel tot hij terug is (10 tot 40 minuten met de back-up). Doorgaan?',
     },
     error: {
       host_key_changed: 'De SSH-hostsleutel van {ip} is veranderd.',

@@ -99,7 +99,7 @@ const de: InstallerCatalog = {
     stopping_uncut:
       'Wird beendet, sobald das Linux-6.18-System geschrieben ist: Lassen Sie das Gerät bis dahin eingesteckt.',
     slow_link:
-      'Die USB-Verbindung ist langsam ({rate} KB/s): Eine Sicherung kann eine Stunde dauern. Stecke das Kabel direkt in einen Anschluss des Computers, nicht in einen Hub, ein Dock oder einen Monitor, oder probiere ein anderes Datenkabel.',
+      'Die USB-Verbindung ist langsam ({rate} KB/s): Eine Sicherung kann eine Stunde dauern. Stecken Sie das Kabel direkt in einen Anschluss des Computers, nicht in einen Hub, ein Dock oder einen Monitor, oder probieren Sie ein anderes Datenkabel.',
   },
   prompt: {
     submit: 'Weiter',
@@ -164,7 +164,7 @@ const de: InstallerCatalog = {
     root_hint:
       'Eine Fernbedienung mit Original-Firmware, einmal: gibt diesem Computer Zugriff und sichert ihre Originaldateien.',
     kernel6_hint:
-      'Das System, auf dem die Harmony-NG-Oberfläche läuft: beim ersten Mal etwa 20 Minuten mit der Sicherung; mit jeder neuen Version aktualisiert.',
+      'Das System, auf dem die Harmony-NG-Oberfläche läuft: beim ersten Mal 10 bis 40 Minuten mit der Sicherung; mit jeder neuen Version aktualisiert.',
     deploy_hint: 'Die Oberfläche der Fernbedienung, mit jeder neuen Version aktualisiert.',
     next_remote:
       'Eine weitere Fernbedienung: diese abstecken, die nächste anstecken und erneut starten. Installieren Sie mit jeder neuen Harmony-NG-Version jede Fernbedienung erneut: Schritte, die sie schon hat, werden übersprungen.',
@@ -188,7 +188,7 @@ const de: InstallerCatalog = {
   backup: {
     skip: 'Sicherung überspringen',
     skip_hint_hub:
-      'Nur für einen Hub, dessen Originalfirmware du schon gesichert hast. Das Installationsprogramm fragt nach, bevor es ohne Sicherung weitermacht.',
+      'Nur für einen Hub, dessen Originalfirmware Sie schon gesichert haben. Das Installationsprogramm fragt nach, bevor es ohne Sicherung weitermacht.',
     skip_hint_remote:
       'Eine vollständige Sicherung des Systems dieser Fernbedienung auf diesem Computer wird ohnehin weiterverwendet. Gibt es keine, fragt das Installationsprogramm nach, bevor es weitermacht.',
   },
@@ -211,7 +211,7 @@ const de: InstallerCatalog = {
     file: 'harmony-ng-diagnostics.log',
     saved: 'Bericht gespeichert unter {path}',
     report_hint:
-      'Der Bericht enthält diese Ergebnisse und das Debug-Protokoll, auch das der letzten Installation. Er enthält kein Passwort, nennt aber deine Hubs und ihre Netzwerkadressen: Lies ihn, bevor du ihn an ein öffentliches Issue anhängst.',
+      'Der Bericht enthält diese Ergebnisse und das Debug-Protokoll, auch das der letzten Installation. Er enthält kein Passwort, nennt aber Ihre Hubs und deren Netzwerkadressen: Lesen Sie ihn, bevor Sie ihn an ein öffentliches Issue anhängen.',
   },
   hub: {
     address: 'Hub-Adresse für den nächsten Lauf: {address}',
@@ -286,7 +286,7 @@ const de: InstallerCatalog = {
       plugins: 'Plugins, die zu diesem System passen: {count}',
       no_speed: 'Der Geschwindigkeitstest bekam keine Antwort',
       speed_slow:
-        'Langsame USB-Verbindung: {up} KB/s hin, {down} KB/s zurück. Stecke das Kabel direkt in einen Anschluss des Computers (nicht in einen Hub, ein Dock oder einen Monitor) oder probiere ein anderes Datenkabel',
+        'Langsame USB-Verbindung: {up} KB/s hin, {down} KB/s zurück. Stecken Sie das Kabel direkt in einen Anschluss des Computers (nicht in einen Hub, ein Dock oder einen Monitor) oder probieren Sie ein anderes Datenkabel',
       speed: 'Verbindung: {up} KB/s hin, {down} KB/s zurück',
     },
     detect: {
@@ -402,7 +402,7 @@ const de: InstallerCatalog = {
       remote_driver:
         'Den USB-Netzwerktreiber für die Fernbedienung jetzt installieren? Windows fragt nach Administratorrechten.',
       remote_switch:
-        'Die Fernbedienung startet mit dem Linux-6.18-System neu. Lassen Sie sie geladen und am USB-Kabel, bis sie zurück ist (etwa 20 Minuten mit ihrer Sicherung). Fortfahren?',
+        'Die Fernbedienung startet mit dem Linux-6.18-System neu. Lassen Sie sie geladen und am USB-Kabel, bis sie zurück ist (10 bis 40 Minuten mit ihrer Sicherung). Fortfahren?',
     },
     error: {
       host_key_changed: 'Der SSH-Hostschlüssel von {ip} hat sich geändert.',

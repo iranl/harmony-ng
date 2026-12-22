@@ -164,7 +164,7 @@ const en = {
     root_hint:
       'A remote with its original firmware, once: gives this computer access to it and saves its original files.',
     kernel6_hint:
-      'The system the Harmony-NG interface runs on: about 20 minutes the first time, with the backup; updated with each new release.',
+      'The system the Harmony-NG interface runs on: 10 to 40 minutes the first time, with the backup; updated with each new release.',
     deploy_hint: 'The interface of the remote, updated with each new release.',
     next_remote:
       'Another remote: unplug this one, plug in the next and start again. With each new Harmony-NG release, install every remote again: the steps it already has are skipped.',
@@ -394,7 +394,7 @@ const en = {
       remote_driver:
         'Install the USB network driver for the remote now? Windows asks for administrator rights.',
       remote_switch:
-        'The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (about 20 minutes with its backup). Continue?',
+        'The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (10 to 40 minutes with its backup). Continue?',
     },
     error: {
       host_key_changed: 'The SSH host key of {ip} changed.',

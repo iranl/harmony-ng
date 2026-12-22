@@ -21,6 +21,7 @@ host tools).
 | `src-tauri/src/session.rs`     | The prompts waiting for an answer and the last 5,000 log lines, for Export log; never the value of a secret.                                                                                                        |
 | `src-tauri/src/locate.rs`      | Finds `install_hub.py` where a bundle puts it (in the macOS app, beside the app, one folder up, beside a `.app` or an AppImage), `install_remote.py` in its bundle, and Python 3.13+, the bundle's `python/` first. |
 | `tests/fake_install_hub.py`    | A stand-in for the script that plays scenarios; it touches nothing.                                                                                                                                                 |
+| `tests/fake_diagnose.py`       | The same for `diagnose.py`, the diagnostics.                                                                                                                                                                        |
 | `tests/fake_install_remote.py` | The same for `install_remote.py`, with the helpers of `fake_install_hub.py`.                                                                                                                                        |
 
 The window imports `app/ui`'s design tokens, components, icons and i18n through the `@ui` alias
@@ -113,13 +114,15 @@ A remote runs the `install_remote.py` of the bundle of `install_hub.py` (`tools/
 mkdir -p /tmp/fake-bundle/tools
 ln -sf $PWD/tests/fake_install_hub.py /tmp/fake-bundle/tools/install_hub.py
 ln -sf $PWD/tests/fake_install_remote.py /tmp/fake-bundle/tools/install_remote.py
+ln -sf $PWD/tests/fake_diagnose.py /tmp/fake-bundle/tools/diagnose.py
 HNG_INSTALL_HUB_SCRIPT=/tmp/fake-bundle/tools/install_hub.py FAKE_INSTALL_REMOTE_SCENARIO=ok \
   FAKE_INSTALL_HUB_DELAY=0.5 npx tauri dev
 ```
 
 Remote scenarios: `ok` (a stock remote: the firmware question, then the switch to Linux 6.18), `unpaired` (the same, not paired with a Hub),
 `update` (a remote on 6.18), `no_answer` (its USB network does not answer: the restart hint),
-`driver` (Windows without the USB network driver), `kernel6_fail`, `interrupted`. `FAKE_INSTALL_REMOTE_HUB=1`
+`driver` (Windows without the USB network driver), `kernel6_fail`, `interrupted`, `slow_backup` (a slow USB link and a
+backup that goes on until it is skipped). `FAKE_INSTALL_REMOTE_HUB=1`
 makes `--usb-state` say a Hub is on USB, for the cable screen's "Unplug the Hub".
 
 ## Icon

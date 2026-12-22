@@ -98,7 +98,7 @@ const es: InstallerCatalog = {
     stopping_uncut:
       'Se detendrá en cuanto el sistema Linux 6.18 esté escrito: mantén el dispositivo enchufado hasta entonces.',
     slow_link:
-      'La conexión USB es lenta ({rate} KB/s): una copia puede tardar una hora. Conecta el cable a un puerto del propio ordenador, no a un concentrador, una base o un monitor, o prueba otro cable de datos.',
+      'La conexión USB es lenta ({rate} KB/s): una copia puede tardar una hora. Conecte el cable a un puerto del propio ordenador, no a un concentrador, una base o un monitor, o pruebe otro cable de datos.',
   },
   prompt: {
     submit: 'Continuar',
@@ -162,7 +162,7 @@ const es: InstallerCatalog = {
     root_hint:
       'Un mando con su firmware original, una vez: da acceso a este ordenador y guarda sus archivos originales.',
     kernel6_hint:
-      'El sistema en el que funciona la interfaz de Harmony-NG: unos 20 minutos la primera vez, con la copia de seguridad; se actualiza con cada nueva versión.',
+      'El sistema en el que funciona la interfaz de Harmony-NG: de 10 a 40 minutos la primera vez, con la copia de seguridad; se actualiza con cada nueva versión.',
     deploy_hint: 'La interfaz del mando, actualizada con cada nueva versión.',
     next_remote:
       'Otro mando: desconecte este, conecte el siguiente y vuelva a empezar. Con cada nueva versión de Harmony-NG, vuelva a instalar cada mando: se omiten los pasos que ya tiene.',
@@ -186,7 +186,7 @@ const es: InstallerCatalog = {
   backup: {
     skip: 'Omitir la copia de seguridad',
     skip_hint_hub:
-      'Solo para un Hub cuyo firmware original ya hayas guardado. El instalador pregunta antes de seguir sin copia de seguridad.',
+      'Solo para un Hub cuyo firmware original ya haya guardado. El instalador pregunta antes de seguir sin copia de seguridad.',
     skip_hint_remote:
       'Si en este ordenador ya hay una copia completa del sistema de este mando, el instalador la conserva. Si no la hay, pregunta antes de seguir.',
   },
@@ -209,7 +209,7 @@ const es: InstallerCatalog = {
     file: 'harmony-ng-diagnostics.log',
     saved: 'Informe guardado en {path}',
     report_hint:
-      'El informe contiene estos resultados y el registro de depuración, también el de la última instalación. No lleva ninguna contraseña, pero nombra tus Hubs y sus direcciones de red: léelo antes de adjuntarlo a una incidencia pública.',
+      'El informe contiene estos resultados y el registro de depuración, también el de la última instalación. No lleva ninguna contraseña, pero nombra sus Hubs y sus direcciones de red: léalo antes de adjuntarlo a una incidencia pública.',
   },
   hub: {
     address: 'Dirección del Hub para la próxima ejecución: {address}',
@@ -280,7 +280,7 @@ const es: InstallerCatalog = {
       plugins: 'Complementos adecuados para este sistema: {count}',
       no_speed: 'La prueba de velocidad no obtuvo respuesta',
       speed_slow:
-        'Conexión USB lenta: {up} KB/s de subida, {down} KB/s de bajada. Conecta el cable a un puerto del propio ordenador (no a un concentrador, una base o un monitor) o prueba otro cable de datos',
+        'Conexión USB lenta: {up} KB/s de subida, {down} KB/s de bajada. Conecte el cable a un puerto del propio ordenador (no a un concentrador, una base o un monitor) o pruebe otro cable de datos',
       speed: 'Conexión: {up} KB/s de subida, {down} KB/s de bajada',
     },
     detect: {
@@ -394,7 +394,7 @@ const es: InstallerCatalog = {
       remote_driver:
         '¿Instalar ahora el controlador de red USB del mando? Windows pide derechos de administrador.',
       remote_switch:
-        'El mando se reinicia con el sistema Linux 6.18. Manténgalo cargado y conectado al cable USB hasta que vuelva (unos 20 minutos con su copia de seguridad). ¿Continuar?',
+        'El mando se reinicia con el sistema Linux 6.18. Manténgalo cargado y conectado al cable USB hasta que vuelva (de 10 a 40 minutos con su copia de seguridad). ¿Continuar?',
     },
     error: {
       host_key_changed: 'La clave de host SSH de {ip} ha cambiado.',

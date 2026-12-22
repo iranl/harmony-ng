@@ -161,7 +161,7 @@ const nb: InstallerCatalog = {
     root_hint:
       'En fjernkontroll med opprinnelig fastvare, én gang: gir denne datamaskinen tilgang og tar vare på de opprinnelige filene.',
     kernel6_hint:
-      'Systemet Harmony-NG-grensesnittet kjører på: omtrent 20 minutter første gang, med sikkerhetskopien; oppdateres med hver nye versjon.',
+      'Systemet Harmony-NG-grensesnittet kjører på: 10 til 40 minutter første gang, med sikkerhetskopien; oppdateres med hver nye versjon.',
     deploy_hint: 'Grensesnittet på fjernkontrollen, oppdatert med hver nye versjon.',
     next_remote:
       'En annen fjernkontroll: koble fra denne, koble til den neste og start på nytt. Installer hver fjernkontroll på nytt med hver nye Harmony-NG-versjon: trinn den allerede har, hoppes over.',
@@ -397,7 +397,7 @@ const nb: InstallerCatalog = {
       remote_driver:
         'Installere USB-nettverksdriveren for fjernkontrollen nå? Windows ber om administratorrettigheter.',
       remote_switch:
-        'Fjernkontrollen starter på nytt med Linux 6.18-systemet. Hold den ladet og koblet til USB-kabelen til den er tilbake (omtrent 20 minutter med sikkerhetskopien). Fortsette?',
+        'Fjernkontrollen starter på nytt med Linux 6.18-systemet. Hold den ladet og koblet til USB-kabelen til den er tilbake (10 til 40 minutter med sikkerhetskopien). Fortsette?',
     },
     error: {
       host_key_changed: 'SSH-vertsnøkkelen til {ip} er endret.',

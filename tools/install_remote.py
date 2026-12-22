@@ -548,7 +548,7 @@ class Installer(ToolSteps):
         if self.stock:
             if not self.ui.prompt("switch", "confirm",
                                   text("prompt.remote_switch", "The remote restarts on the Linux 6.18 system. Keep it "
-                                       "charged and on its USB cable until it is back (about 20 minutes with its "
+                                       "charged and on its USB cable until it is back (10 to 40 minutes with its "
                                        "backup). Continue?"), default=False):
                 raise Cancelled("switch")
             self.ui.step("kernel6", "start", text("kernel6.remote_preparing", "Installing what the switch needs on "

@@ -162,7 +162,7 @@ const fr: InstallerCatalog = {
     root_hint:
       'Une télécommande au firmware d’origine, une fois : donne l’accès à cet ordinateur et sauvegarde ses fichiers d’origine.',
     kernel6_hint:
-      'Le système sur lequel tourne l’interface Harmony-NG : environ 20 minutes la première fois, avec la sauvegarde ; mis à jour à chaque nouvelle version.',
+      'Le système sur lequel tourne l’interface Harmony-NG : 10 à 40 minutes la première fois, avec la sauvegarde ; mis à jour à chaque nouvelle version.',
     deploy_hint: 'L’interface de la télécommande, mise à jour à chaque nouvelle version.',
     next_remote:
       'Une autre télécommande : débranchez celle-ci, branchez la suivante et recommencez. À chaque nouvelle version de Harmony-NG, réinstallez chaque télécommande : les étapes déjà faites sont sautées.',
@@ -399,7 +399,7 @@ const fr: InstallerCatalog = {
       remote_driver:
         'Installer maintenant le pilote réseau USB de la télécommande ? Windows demande les droits d’administrateur.',
       remote_switch:
-        'La télécommande redémarre sur le système Linux 6.18. Gardez-la chargée et sur son câble USB jusqu’à son retour (environ 20 minutes avec sa sauvegarde). Continuer ?',
+        'La télécommande redémarre sur le système Linux 6.18. Gardez-la chargée et sur son câble USB jusqu’à son retour (10 à 40 minutes avec sa sauvegarde). Continuer ?',
     },
     error: {
       host_key_changed: 'La clé d’hôte SSH de {ip} a changé.',

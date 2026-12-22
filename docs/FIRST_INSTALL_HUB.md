@@ -33,6 +33,10 @@ On Windows and Linux the app finds its files beside it: keep it in the unpacked 
 
 **Backups.** The stock backup (the only way back to the Logitech firmware) and the other backups do not stay in the download: they go to `~/.local/state/harmony-ng/backups` in your home folder (`C:\Users\<you>\.local\state\harmony-ng\backups` on Windows; `$XDG_STATE_HOME/harmony-ng/backups` when that is set), the same folder for every download and version. Keep that folder; the command-line tools of the archive use it too (`--backup-dir` or `HNG_BACKUP_DIR` choose another). The release bundles for the command line keep `backups/` beside `tools/` as before.
 
+**Something does not work?** **Diagnostics** (at the bottom of the start screen, and on the screen of a failed install) checks this computer and the Hub and remote it reaches, without installing anything: the OpenSSH client and key, what is on USB and its network address, the Hubs on the network, the SSH login, kernel and version, free space, the speed of the link, and the Hub's update channel and plugins. **Export report** saves these results with the debug log and the log of the last install, to attach to an issue. It has no password, but names your Hubs and their network addresses. On the command line: `python tools/diagnose.py`.
+
+**Skip the backup** (off) starts the install without the stock backup: only for a Hub whose original firmware you already saved. The installer asks before it goes on without one, and the last screen then says that there is no way back.
+
 The command line below stays the reference: the same script, with all its options.
 
 ## One command
