@@ -25,8 +25,8 @@ INIT = REPO_DIR / "payload" / "scripts" / "init.sh"
 
 def functions(root: pathlib.Path) -> str:
     text = INIT.read_text()
-    start = text.index("  bt_default_alive() {")
-    end = text.index("\n  }\n", text.index("  bt_named_tick() {")) + len("\n  }\n")
+    start = text.index("    bt_default_alive() {")
+    end = text.index("\n    }\n", text.index("    bt_named_tick() {")) + len("\n    }\n")
     body = text[start:end]
     return re.sub(r"(?<![\w./$-])/tmp/", f"{root}/tmp/", body)
 
