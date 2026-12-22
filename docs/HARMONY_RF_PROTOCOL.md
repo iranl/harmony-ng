@@ -272,7 +272,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3C` | `RF_MSG_HA_BRIDGE` | Hub -> Remote | Whether the Home Assistant bridge is connected, and the icons chosen for Home Assistant (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3, not implemented yet) |
 | `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
-| `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, discussion #359); not to be used for anything else |
+| `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -338,7 +338,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     the state on the remote's screen); not to be used for anything else.
   - `0x04` (`RF_CAP_HA_DEVICES`, `0x040000`): takes Home Assistant devices in the config push
     and sends their values (5.3).
-  - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, discussion #359); not
+  - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, #959); not
     to be used for anything else.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
@@ -896,11 +896,13 @@ may be much later (asleep, out of range, a failed push). The config version does
 two apart: the Hub raises it when a push starts (or a remote's capabilities change), not when the
 configuration changes.
 
-So the Hub keeps, per slot, a checksum of each `HomeAssistant` device's page as it was last
-pushed (the kind, label and options of its commands, in order), with the config version of that
-push. It writes them when the push completes, and they survive a `hub_rf` restart. A device's page
-is out of date for a slot when the checksum of the page it would push now differs, when the slot
-has none for the device, or when the remote's last `RF_MSG_VERSION_REPORT` names another config
+So the Hub keeps, per slot, a checksum of the bytes the push sends for each `HomeAssistant`
+device's page: the kind and state field of each command (`RF_MSG_HA_DEVICE`), its label
+(`RF_MSG_DEVICE_CMD_CHUNK`, `RF_MSG_HA_TEXT`) and its options, in order. It keeps them with the
+config version of that push in `/data/harmony/remote_slot<N>_version.json` (`ha_pages`), written
+when the push completes, so they survive a restart of `hub_rf` or of the Hub. A device's page is
+out of date for a slot when the checksum of the page it would push now differs, when the slot has
+none for the device, or when the remote's last `RF_MSG_VERSION_REPORT` names another config
 version than the one kept. Until the next push the Hub then:
 - sends `0xFF` as `input` in the device's `RF_MSG_HA_STATE`. The other fields go as usual: the
   remote draws them by the state fields it was pushed, and they carry no index;
