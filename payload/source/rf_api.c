@@ -344,7 +344,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
         ota_in_prog ? "true" : "false", ota_slot, ota_status, ota_sent_b, ota_tot_b, ota_sent_c, ota_tot_c, ota_err, ota_img);
     if (blen < 0 || (size_t)blen >= len) return -1;
 
-    uint64_t now_ms = get_monotonic_ms();
+    uint32_t now_s = (uint32_t)(get_monotonic_ms() / 1000);
     int stable = (flags & RF_STATUS_STABLE_ONLY) != 0;
     int listed = 0;
     for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
@@ -388,7 +388,9 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
          * key event counters on every key. */
         char link_json[320];
         const remote_link_stats_t *ls = &g_remote_link[i];
-        long seen = r->last_seen_ms ? (long)((now_ms - r->last_seen_ms) / 1000) : -1;
+        /* Read once: a frame can come meanwhile, and be newer than now_s */
+        uint32_t seen_s = __atomic_load_n(&r->last_seen_mono_s, __ATOMIC_RELAXED);
+        long seen = !seen_s ? -1 : now_s > seen_s ? (long)(now_s - seen_s) : 0;
         if (stable) {
             snprintf(link_json, sizeof(link_json), "{}");
         } else {
@@ -419,12 +421,13 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             snprintf(sent_json, sizeof(sent_json), "\"%s\"", rf_state_remote_version_full(slot));
         int n = snprintf(body + blen, len - (size_t)blen,
             "%s{\"slot\":%d,\"name\":\"%s\",\"model\":\"%s\",\"model_name\":%s,\"skin\":%s,\"equad_id\":%s,"
-            "\"has_screen\":%s,\"gestures\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
+            "\"has_screen\":%s,\"gestures\":%s,\"device_icons\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
             "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"needs_usb\":%s,\"needs_kernel6\":%s,\"config_version\":%d,"
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
             no_screen[i] ? "false" : "true",
             (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
+            (!no_screen[i] && (g_remote_versions[i].caps9 & RF_CAP9_DEVICE_ICONS)) ? "true" : "false",
             no_screen[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
             ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false", needs_kernel6 ? "true" : "false", no_screen[i] ? 0 : g_remote_versions[i].config_version,

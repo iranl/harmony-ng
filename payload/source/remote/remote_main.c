@@ -451,6 +451,7 @@ int main(int argc, char **argv) {
         if (flock(lock_fd, LOCK_EX | LOCK_NB) < 0) {
             if (errno == EWOULDBLOCK || errno == EAGAIN) {
                 fprintf(stderr, "[-] FATAL: Another remote_ui instance is already running! Exiting.\n");
+                // cppcheck-suppress resourceLeak ; the process ends here
                 return 1;
             }
             fprintf(stderr, "[-] Warning: flock failed: %s (ignoring non-contention error)\n", strerror(errno));
@@ -509,6 +510,7 @@ int main(int argc, char **argv) {
 
     /* After the clock is set, so the records carry the real time, and after a first battery
      * reading, so the BOOT and CONFIG records carry a measured voltage and not the defaults */
+    restore_remote_battery();
     read_remote_battery();
     flightlog_set_context(remote_flightlog_context);
     flightlog_init(HARMONY_REMOTE_VERSION);
@@ -1116,6 +1118,17 @@ int main(int argc, char **argv) {
                     if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ov_code)) continue;
                     /* The Sleep Timer screen too */
                     if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ov_code)) continue;
+
+                    /* OK (KEY_PROG1, the D-pad OK, Enter), or the activity's Select navigation key,
+                       sends a device-page entry waiting for its confirm before the key can reach
+                       the Hub, whatever the navigation keys and touch; the rest of that press
+                       (repeat, release) goes nowhere. A key with another role does that role. */
+                    if ((ov_code == 148 || ov_code == 352 || ov_code == 28) && ev.value == 1 &&
+                        device_browser_ok_confirm()) {
+                        key_set_swallowed(ev.code, true);
+                        render_screen();
+                        continue;
+                    }
 
                     /* The capacitive Activities (364) and Devices (102) keys have no RF code: when
                        they arrive here and not on the touch device, they drive the screen on every

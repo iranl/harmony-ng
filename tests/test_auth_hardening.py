@@ -292,7 +292,7 @@ def test_operator_and_accounts():
             st, _ = call("POST", "/api/users", {"username": bad_name, "password": "pw123456", "role": "user"}, A)
             check(st == 400, "5.1 %s name refused" % bad_label, str(st))
 
-        st, r = call("GET", "/export/bundle", headers=A)
+        st, r = call("GET", "/export/bundle?secrets=1", headers=A)
         check(st == 200 and isinstance(r, dict) and "users" in r, "5.2 backup bundle carries the accounts",
               str(r.keys() if isinstance(r, dict) else r)[:120])
 

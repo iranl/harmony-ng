@@ -384,6 +384,7 @@ const es: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Actualizaciones',
     remotes: 'Mandos',
     bluetooth: 'Bluetooth',
     integrations: 'Integraciones',
@@ -1106,6 +1107,9 @@ const es: Catalog = {
     icon_choose: 'Elegir un icono',
     icon_hide: 'Ocultar los iconos',
     icon_remove: 'Sin icono',
+    uses_command_icon: 'Usa el icono del comando: {icon}',
+    device_icons_update_remote:
+      'Los iconos, Solo icono y Confirmar en las páginas de dispositivos necesitan actualizar el mando: hasta entonces envía el comando al primer toque.',
     icon_only: 'Solo icono',
     icon_name: 'Icono: {icon}',
     more: 'Más para {name}',
@@ -1352,7 +1356,7 @@ const es: Catalog = {
     supports: 'Compatible con {type}',
     unverified: 'De un repositorio de la comunidad sin firma',
     install: 'Instalar',
-    update_to: 'Actualizar a v{version}',
+    update_in_updates: 'Actualizar a v{version} en Actualizaciones',
     installed_badge: 'Instalado',
     needs_version: 'Requiere Harmony-NG {version}',
     fit_needs_space: 'Necesita más espacio',
@@ -1388,6 +1392,23 @@ const es: Catalog = {
     download_note: 'Descarga un punto de restauración antes de hacer cambios grandes.',
     bundle_hint: 'Todo, incluido el ID del Hub. Contiene contraseñas y claves: no la compartas.',
     secret_hint: 'Contiene contraseñas: no la compartas.',
+    bundle_hint_no_secrets: 'Todo menos las contraseñas y las claves, incluido el ID del Hub.',
+    secrets: 'Incluir contraseñas y claves',
+    secrets_hint:
+      'Desactivado: una restauración en este Hub conserva las suyas; en otro Hub las introduces de nuevo.',
+    secrets_warning:
+      'Los archivos contienen entonces la contraseña del Wi-Fi, los hashes de las contraseñas de las cuentas, la contraseña de MQTT, las contraseñas y los tokens de dispositivos y plugins, y las claves Bluetooth. Quien tenga uno puede usarlas: no lo compartas nunca.',
+    secrets_old_firmware:
+      'El firmware de este Hub no puede omitir las contraseñas y las claves: las descargas las contienen. No las compartas nunca.',
+    secrets_typed:
+      'Una clave que escribiste en la dirección, el texto o los datos de un comando HTTP o TCP queda en el archivo: revísalo antes de compartirlo.',
+    left_out:
+      'No están en el archivo: contraseñas o claves de {parts}. El Hub conserva las suyas si las tiene.',
+    left_out_old_firmware:
+      'Este archivo no tiene contraseñas ni claves de {parts}, y el firmware de este Hub borraría las de MQTT y de los dispositivos. Actualiza antes el Hub.',
+    secrets_kept: 'El Hub conservó sus propias contraseñas y claves: {parts}',
+    secrets_missing: 'Introduce de nuevo estas contraseñas o vuelve a emparejar: {parts}',
+    secrets_removed: 'Estas contraseñas o claves se eliminaron, el archivo no las tiene: {parts}',
     download_failed: 'La descarga ha fallado: {error}',
     restore: 'Restaurar',
     type: 'Tipo de copia de seguridad',
@@ -1524,10 +1545,9 @@ const es: Catalog = {
     unpaired: 'La ranura {slot} está libre.',
     failed: 'La acción ha fallado: {error}',
     locked: 'Bloqueado mientras se actualiza el mando de la ranura {slot}.',
-    update: 'Actualizar',
-    update_available: 'Hay una actualización disponible.',
     update_kernel6:
       'Este mando necesita primero su nuevo sistema Linux 6.18: conéctelo por USB a un ordenador y cámbielo con install_remote_kernel6.py. Si ya ejecuta Linux 6.18, instale una vez con deploy_remote.py. Después, las actualizaciones llegan por RF.',
+    update_available_version: 'Actualización disponible: {version}',
     update_usb:
       'Anterior a 2.4.0: instala una actualización por USB; las siguientes llegan por RF.',
     update_same_build:
@@ -1539,7 +1559,8 @@ const es: Catalog = {
     update_progress: 'Actualización de la ranura {slot}',
     ota_preparing: 'Descargando y comprobando la actualización…',
     ota_sending: 'Enviando la actualización: {percent} % ({sent} de {total} KB)',
-    ota_installing: 'Enviada: el mando instala la actualización y se reinicia.',
+    ota_installing:
+      'Enviada: el mando instala la actualización y se reinicia. Espera alrededor de un minuto.',
     ota_failed: 'La actualización ha fallado: {error}',
     ota_stopped: 'La actualización se detuvo antes del final. Vuelve a actualizar para reanudarla.',
     announce_sending: 'Enviando la actualización al mando de la ranura {slot}.',
@@ -2406,7 +2427,6 @@ const es: Catalog = {
   },
   update: {
     title: 'Actualización de software',
-    installed: 'Versión instalada',
     dev_installed: 'Build de desarrollo: {build}, commit {commit}',
     build_pr: 'pull request #{pr}',
     build_branch: 'rama {branch}',
@@ -2476,6 +2496,73 @@ const es: Catalog = {
     failed: 'La actualización falló: {error}',
     timed_out: 'El Hub no ha terminado la actualización: compruébalo y reinícialo si hace falta.',
     no_restart: 'El Hub no inició la actualización.',
+  },
+  updates: {
+    done_at: 'Al día en {version} · {time}',
+    from_updates: 'Se instala desde Actualizaciones, después del Hub.',
+    current: 'Al día',
+    installed: '{version} instalada',
+    save_source: 'Guardar el origen',
+    status_count: {
+      one: '{count} actualización disponible',
+      other: '{count} actualizaciones disponibles',
+    },
+    status_current: 'Todo al día',
+    status_current_hub: 'Hub y mandos al día',
+    remote_name: '{name} · ranura {slot}',
+    installing: 'Instalando…',
+    waiting: 'En espera',
+    after_hub: 'después del Hub',
+    skipped_battery: 'Batería por debajo del 40 %: cárgalo antes',
+    skipped_usb: 'Necesita antes una actualización por USB',
+    skipped_kernel6: 'Necesita antes Linux 6.18 por USB',
+    skipped_bundle: 'Solo se instala con el paquete de la versión',
+    skipped_sign_in: 'Activa el inicio de sesión para instalar plugins',
+    rebuild: 'Recompilar para este Hub',
+    available: 'Actualización disponible',
+    update: 'Actualizar',
+    rebuild_action: 'Recompilar',
+    remote_asleep:
+      'El mando no respondió: está dormido o fuera de alcance. Pulsa una tecla, acércalo al Hub y vuelve a intentarlo.',
+    remote_battery:
+      'El mando rechazó la actualización: su batería está por debajo del 40 %. Cárgalo y vuelve a intentarlo.',
+    remote_stopped:
+      'La transferencia se detuvo antes del final. Vuelve a intentarlo para reanudarla.',
+    remote_lost: 'El mando no ha vuelto con su nueva versión: compruébalo y vuelve a intentarlo.',
+    part_hub: 'el Hub',
+    part_remotes: {
+      one: '{count} mando',
+      other: '{count} mandos',
+    },
+    part_plugins: {
+      one: '{count} plugin',
+      other: '{count} plugins',
+    },
+    summary: 'Por instalar: {list}, en este orden.',
+    running: 'Actualizando en orden',
+    step: 'Paso {index} de {count}.',
+    can_leave: 'Puedes salir de esta pantalla: continúa sola.',
+    stop_after: 'Parar tras este paso',
+    stopped: 'Detenido en {name}',
+    in_order: 'Actualizar todo en orden',
+    nothing: 'Todo está al día.',
+    carry_on: 'Continuar',
+    update_all: 'Actualizar todo',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Mandos',
+    group_plugins: '3 · Plugins',
+    remotes_wait:
+      'Los mandos se actualizan cuando el Hub está al día: reciben el firmware de la versión del propio Hub.',
+    plugins_wait:
+      'Los plugins se actualizan cuando el Hub está al día: están compilados para la versión del Hub.',
+    remotes_current: 'Todos los mandos están al día.',
+    plugins_current: 'Todos los plugins están al día.',
+    more: 'Más',
+    confirm_all_title: '¿Actualizar todo?',
+    confirm_all_hub:
+      'Primero el Hub reinicia sus servicios: los mandos y las actividades se detienen unos minutos; después la app se recarga y continúa.',
+    confirm_all_remotes: 'Mantén los mandos cerca del Hub con más del 40 % de batería.',
+    see: 'Ver actualizaciones',
   },
   versions: {
     title: 'Versiones',
@@ -2585,7 +2672,7 @@ const es: Catalog = {
     start: 'Volver',
     warn_title: '¿Volver al firmware original?',
     warn_message:
-      'Se borran los dispositivos, las actividades, las asignaciones de teclas, las cuentas, los ajustes MQTT, los emparejamientos Bluetooth, la configuración Wi-Fi y el acceso SSH. Haz antes una copia de seguridad.',
+      'Se borran los dispositivos, las actividades, las asignaciones de teclas, las cuentas, los ajustes MQTT, los emparejamientos Bluetooth, la configuración Wi-Fi y el acceso SSH. Haz antes una copia de seguridad, con las contraseñas si vas a necesitarlas.',
     continue: 'Continuar',
     confirm_title: 'Escribe {word} para volver atrás',
     confirm_message: 'La aplicación no podrá deshacerlo. Escribe {word} para confirmar.',

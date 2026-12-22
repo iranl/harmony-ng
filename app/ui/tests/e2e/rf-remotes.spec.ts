@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ota, remoteConfig, rfStatus, fakeHub } from './support/rf-hub.ts';
+import { elite, empty, ota, remoteConfig, rfStatus, fakeHub } from './support/rf-hub.ts';
 import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
 
 /** Settings, Remotes against a Hub with sign-in off (docs/API.md 7). */
@@ -22,29 +22,50 @@ test('pairs, updates and unpairs the remotes of the Hub', async ({ page }) => {
   hub.push(rfStatus());
   await expect(page.getByText('Closed')).toBeVisible();
 
-  // The update: confirmed, followed on the card and in the banner over every screen.
-  await slot1.getByRole('button', { name: 'Update' }).click();
+  // The update runs from the Updates screen, after the Hub's: the card links to it. It is
+  // confirmed there, followed there, on the card and in the banner over every screen.
+  await slot1.getByRole('link', { name: /Update available: 4\.0\.0/ }).click();
+  await expect(page).toHaveURL(/#\/settings\/updates$/);
+  const row = page.getByRole('listitem').filter({ hasText: 'Harmony Elite · slot 1' });
+  await row.getByRole('button', { name: 'Update', exact: true }).click();
   await page.getByRole('button', { name: 'Start the update' }).click();
   const sending = (sent: number) =>
     rfStatus({
       ota: { ...ota, in_progress: true, slot: 1, status: 1, sent_chunks: sent, total_chunks: 100 },
     });
   hub.push(sending(40));
-  await expect(slot1.getByText(/Sending the update: 40%/)).toBeVisible();
+  await expect(row.getByText(/Sending the update: 40%/)).toBeVisible();
   await expect(
     page.getByText('Updating the remote in slot 1: 40%. Keep it near the Hub.'),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Unpair all' })).toBeDisabled();
   await page.getByRole('button', { name: 'Back' }).click();
   hub.push(sending(80));
-  await expect(
-    page.getByText('Updating the remote in slot 1: 80%. Keep it near the Hub.'),
-  ).toBeVisible();
-  hub.push(rfStatus({ ota: { ...ota, slot: 1, status: 2 } }));
+  await expect(slot1.getByText(/Sending the update: 80%/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Unpair all' })).toBeDisabled();
+  // The remote installs, restarts, then reports its new version: the update is done.
+  hub.push(rfStatus({ ota: { ...ota, slot: 1, status: 2, sent_chunks: 97, total_chunks: 100 } }));
+  await expect(slot1.getByText(/Wait about a minute/)).toBeVisible();
+  hub.push(
+    rfStatus({
+      ota: { ...ota, slot: 1, status: 2, sent_chunks: 97, total_chunks: 100 },
+      slots: [
+        { ...elite, sw_version: '4.0.1', ota_available: false },
+        empty(2),
+        empty(3),
+        empty(4),
+        empty(5),
+        empty(6),
+      ],
+    }),
+  );
+  await expect(slot1.getByText(/^Up to date in 4\.0\.1 · /)).toBeVisible();
   await expect(page.getByText(/Updating the remote in slot 1/)).toHaveCount(0);
+  // In the app, without a reload: the Updates screen keeps the result too.
+  await page.evaluate(() => (location.hash = '#/settings/updates'));
+  await expect(row).toContainText(/Up to date in 4\.0\.1 · /);
 
   // Unpair all asks first.
-  await page.getByRole('link', { name: /Remotes/ }).click();
+  await page.evaluate(() => (location.hash = '#/settings/remotes'));
   await page.getByRole('button', { name: 'Unpair all' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Unpair all' }).click();
 

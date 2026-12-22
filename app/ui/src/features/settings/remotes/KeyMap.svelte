@@ -138,6 +138,8 @@
   onDestroy(() => live.dispose());
   /** The slot's remote reported it has no gesture screen (an older software). */
   const gesturesMissing = $derived(remote?.active === true && remote.gestures !== true);
+  /** The slot's remote reports device_icons support (active remotes without it need an update). */
+  const remoteDeviceIcons = $derived(!(remote?.active === true && remote.device_icons !== true));
   /** The keys the page shows now, to match the Hub's key names to. */
   const shownKeys = $derived(
     shownPictures(model, headless, at, gesturesMissing).drawings.flatMap((pad) =>
@@ -390,6 +392,7 @@
         at={screenAt}
         {devices}
         {names}
+        {remoteDeviceIcons}
         deviceId={newButtonDevice(activityId, activities, devices)}
         onmultipress={screenAt.scope === 'activity'
           ? (index) =>
@@ -406,6 +409,7 @@
         at={{ scope: 'favorites', activityId: screenAt.activityId }}
         {devices}
         {names}
+        {remoteDeviceIcons}
         deviceId={newButtonDevice(activityId, activities, devices)}
         onmultipress={(index) =>
           (editing = {

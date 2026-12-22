@@ -116,10 +116,10 @@ function listed here (task 5.10); then both old UIs are retired.
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 2.2.01 | Activity banner over every view: activities to switch to, Power Off button | `index.html` `#activityBanner`, `updateActivityBanner` | 🟡 activity chips and Power Off in the Remote tab only | 7.1 to 7.3 state strip | ☑ #509 |
+| 2.2.01 | Activity banner over every view: activities to switch to, Power Off button | `index.html` `#activityBanner`, `updateActivityBanner` | 🟡 activity chips and Power Off in the Remote tab only | 7.1 to 7.3 state strip | ☑ #509; on the Remote tab only, since a tap on a page that configures changed what was running (#997): the Activities page starts and turns off by itself |
 | 2.2.02 | Transition card: name, step N of M, progress bar while an activity starts or stops | `#bannerTransitionCard` | 🟡 "Switching activity" with Cancel, no step count or bar | 7.2 | ☑ #509 |
 | 2.2.03 | Hub update overlay: blocks the UI while the Hub installs an update and restarts | `#hubUpdatingOverlay`, `showUpdatingOverlay` | ❌ | 9, 10.2 | ☑ #507 |
-| 2.2.04 | Update banner: new Hub release, "Update Hub", kernel update notice, next major dismissed per version; shown without a click (the legacy page fetched the latest version on every load, `checkOnlineVersions`) | `#hubUpdateBanner`, `checkBanners`, `checkOnlineVersions` (`app_remotes_rf.js`) | ❌ | 9 | ☑ #507; without a click: the Hub checks by itself once a day (setting `auto_update_check`), and the app has it check when it opens and the last check is over a day old or unknown (#920) |
+| 2.2.04 | Update banner: new Hub release, "Update Hub", kernel update notice, next major dismissed per version; shown without a click (the legacy page fetched the latest version on every load, `checkOnlineVersions`) | `#hubUpdateBanner`, `checkBanners`, `checkOnlineVersions` (`app_remotes_rf.js`) | ❌ | 9, 7.6 Updates | ☑ #507; without a click: the Hub checks by itself once a day (setting `auto_update_check`), and the app has it check when it opens and the last check is over a day old or unknown (#920); an admin's banner opens Settings, Updates (#922) |
 | 2.2.05 | Pending push banner: Hub config changed, list of pending changes per slot, "Push to Remote" | `#remoteSyncPendingBanner`, `checkBanners` | ❌ | 9 | ☑ #506 |
 | 2.2.06 | RF OTA banner: firmware sent to a remote, percent and bar | `#rfOtaTopBanner` | ❌ | 9 | ☑ #506 |
 | 2.2.07 | Dry-run banner: IR and MQTT sends are dropped, "Disable Dry-Run" | `#hubDryRunBanner` | ✅ `main.js` | 9 | ☑ #500 |
@@ -150,7 +150,7 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 | 3.04 | Header: activity name and icon | `remote/engine_base.js` `render` | ✅ | 7.3 | ☑ #538 |
 | 3.05 | Sub-tabs: Remote, Commands, Keypad, Keyboard, Mouse (the last two only with a Bluetooth device in the activity) | `engine_base.js` | ✅ Remote, Commands, Keypad, BT input | 7.3 | ☑ #538, #617 |
 | 3.06 | Remote grid: 40 slots, default layout made from the activity's devices (navigation, volume, channel, transport, numbers) | `engine_base.js` `generateDefaultLayout`, `engine_views.js` `renderRemoteGrid` | ✅ | 7.3 | ☑ #538; the keypad's keys follow a key saved in the layout, then the activity's Buttons step (the paired remotes' maps, first remote in slot order), then the name guess: #754 |
-| 3.07 | Edit mode (pencil): tap a slot to add or change a button | `toggleEditMode`, `openSlotEditorModal` | ✅ | 7.3, 7.4 buttons editor | ☑ the header's pencil (admins) opens the on-screen buttons editor in place of the keypad: the buttons of More keys, tap one to change it, add one: #642; the keypad's keys too, each with where its command comes from, and a reset to its default: #754; a key given another command shows that command's name or its own label, in place of its icon: #770 |
+| 3.07 | Edit mode (pencil): tap a slot to add or change a button | `toggleEditMode`, `openSlotEditorModal` | ✅ | 7.3, 7.4 buttons editor | ☑ the pencil (admins; in the header, next to More keys from 840 px) opens the on-screen buttons editor in place of the keypad: the buttons of More keys, tap one to change it, add one: #642; the keypad's keys too, each with where its command comes from, and a reset to its default: #754; a key given another command shows that command's name or its own label, in place of its icon: #770 |
 | 3.08 | Slot editor: device, command, label | `openSlotEditorModal` | ✅ | 7.4 | ☑ any device of the Hub (the activity's first), the command by its place (a combined device's transports), the label; a command the keypad already has is said not to show in More keys: #642; a keypad key takes a device and a command, saved in its legacy slot, and a VOL + the legacy remote gave another device is read too: #754; and a label, which the keypad shows (any device command, MQTT ones included): #770 |
 | 3.09 | Slot editor: style (dark, cyan accent, green, orange, red) | `openSlotEditorModal` `editBtnVariant` | ❌ | 7.4 | ☑ stored for the legacy remotes, which draw it: #642 |
 | 3.10 | Slot editor: hold-repeat (auto, on, off) | `openSlotEditorModal` `editBtnHoldRepeat` | ❌ | 7.4 | ☑ with what auto does for the command: #642 |
@@ -190,7 +190,7 @@ Legacy: `#view-overview` (the Settings tab), `loadDashboard`. `frontend/`: part 
 | 5.04 | Number of devices and commands | `#dashInventoryVal`, `#dashCommandsVal` | 🟡 devices count only | 7.6 System | ☑ #507 |
 | 5.05 | Running activity, name and id | `#dashActiveActName` | ✅ Remote tab | 7.3 | ☑ #507 |
 | 5.06 | Flash storage: free, used, data cache; refresh | `#dashFlashVal`, `refreshDiskSpace` | 🟡 free space only | 7.6 System | ☑ #507 |
-| 5.07 | Software update state | `#dashUpdateBadge` | 🟡 check only | 7.6 Hub | ☑ #507 |
+| 5.07 | Software update state | `#dashUpdateBadge` | 🟡 check only | 7.6 Updates | ☑ #507; the Settings row Updates counts what waits: the Hub, the remotes, and the plugins once their catalog was read (#922) |
 | 5.08 | Shortcut cards to every setup page, with live badges (RF state, BLE remote, BT host, keyboard, MQTT, IP, plugins count, disk, active Hub) | `index.html` `#view-overview` | 🟡 setup menu without badges | 7.6 Settings list | ☑ all but the BLE remote and keyboard badges: #507; the Bluetooth remote on the Remotes row (connected or paired, from `bt_status`) and the keyboard ready on the Bluetooth row once a host is connected: #651 |
 
 ## 6. Activities setup
@@ -350,7 +350,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.1.03 | One card per slot (six slots): product, firmware, config version, RF address, battery (percent, millivolts, charging), in sync or not | `renderRfSlotCard`, `syncRfSlotCards` | 🟡 no versions, battery, sync state | 7.6 Remotes | ☑ #506 |
 | 11.1.04 | Per slot: pair, unpair, remote settings, pull config, refresh | `#rfSlotCardTpl` | 🟡 pair and unpair only | 7.6 Remotes | ☑ #506 |
 | 11.1.05 | Cancel pairing, unpair all, refresh all | `#rfStopPairBtn`, `#rfUnpairBtn`, `#rfRefreshBtn` | 🟡 no unpair all | 7.6 Remotes | ☑ #506 |
-| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress; a slot that needs one USB update (`needs_usb`) or the move to Linux 6.18 (`needs_kernel6`) says so instead | 7.6 Remotes | ☑ #506 |
+| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress; a slot that needs one USB update (`needs_usb`) or the move to Linux 6.18 (`needs_kernel6`) says so instead | 7.6 Updates | ☑ #506; since #922 it starts on Settings, Updates, after the Hub's, alone or with Update all; the slot card links there and shows how it ended (up to date in the version the remote reports, stopped, failed) |
 | 11.1.07 | Pull config from a remote | `pullConfigFromRemote` (`/api/rf/pull-config`) | ❌ | 7.6 Remotes | ☑ #506 |
 | 11.1.08 | Push config to the remote | `pushConfigToRemote` | ✅ | 7.6 Remotes | ☑ #506 |
 
@@ -393,7 +393,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.11 | Capacitive keys reserved for physical navigation | `selectRemoteButton` | ✅ | 7.4 | ☑ #540 |
 | 11.3.12 | Mapping modal actions: none, command, start activity, stop activity, help; a key with no binding of its own shows the one the Hub falls back to (Off / idle, `default`, the only activity), and none overrides it (#391) | `#remoteBtnModal` | ✅ | 7.4 | ☑ #540 |
 | 11.3.13 | ~~Mapping modal actions: sequence, script (`KEY ...`)~~ Dropped: the Hub runs neither from a remote key (`rf_keymap.c` has no script or sequence action). Sequence: removed in #473. Custom Script: offered by the legacy page, never run by the Hub. The new app shows a stored one, read-only with a note, keeps it on save and lets the key be cleared or rebound | `#remoteSequenceFields`, `#remoteScriptFields` | ❌ | 7.4 | ☑ #540 |
-| 11.3.14 | On-screen touch buttons per activity or device: add, label, icon, move, remove | `renderRemoteScreenButtons`, `addRemoteScreenButton` | ❌ | 7.4 | ☑ add, label, move, remove on the slot page: #619; the icon, from the full icon picker, with icon only once it has one: #641 |
+| 11.3.14 | On-screen touch buttons per activity or device: add, label, icon, move, remove | `renderRemoteScreenButtons`, `addRemoteScreenButton` | ❌ | 7.4 | ☑ add, label, move, remove on the slot page: #619; the icon, from the full icon picker, with icon only once it has one: #641; on device pages, and a command's own icon as the default: #954 |
 | 11.3.15 | Preset: map navigation and volume from a device | `autoMapRemotePreset` | ❌ | 7.4 | ☑ #540 |
 | 11.3.16 | Preset: map the number keys from a device | `autoMapRemoteNumbers` | ✅ | 7.4 | ☑ #540 |
 | 11.3.17 | Gesture keys of touch remotes, per activity: swipe up, down, left, right and tap (`SwipeUp` .. `Tap`), each box named; hidden in Off / idle; a note to update the remote when the slot reports no gesture screen (`gestures` of `/api/rf/status`) | `#remoteGesturePanel`, `slotGestureScreen` | ❌ | 7.4 | ☑ slot page: #540 (per activity, hidden in Off / idle, the note and no boxes when the slot's remote reports no gesture screen); tested: #647 |
@@ -401,7 +401,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.19 | Sleep timer action on a key or a screen button: open the remote's sleep timer screen, start it for 15 min to 4 h, or cancel it (#346) | `app/app_remotes_screen.js` `sleepTimerOptions` | ❌ | 7.4 | ☑ keys: #506; screen buttons: #619 |
 | 11.3.20 | Number pad per activity: on or off, the device its keys control (#421); the page the activity opens on: its commands, its number pad or its favourites (`startPage`, #832) | `#remoteActNumpadEnabled`, `#remoteActNumpadDevice`, `#remoteActStartPage` | ❌ | 7.4 | ☑ #540; the page it opens on: #905 |
 | 11.3.21 | Favorites grid per activity (3×4, scrolls past 12): on or off, icon only, add, label, icon, command, confirm (#421) | `#remoteSectionFavorites` | ❌ | 7.4 | ☑ the binding of a saved favorite: #540; the grid on or off, icons only, add, label, icon, command, confirm, move and remove, at most 48, on a running activity of a touch remote: #661 |
-| 11.3.22 | Screen buttons: width (full, half, third), icon only, confirm with a second press (#421) | `renderRemoteScreenButtons` | ❌ | 7.4 | ☑ #619 |
+| 11.3.22 | Screen buttons: width (full, half, third), icon only, confirm with a second press (#421) | `renderRemoteScreenButtons` | ❌ | 7.4 | ☑ #619; icon only and confirm on device pages: #954 |
 | 11.3.23 | Long press and double press of a key, each with its own binding; long press time and double press window (#497) | `app/app_remotes_screen.js` | ❌ | 7.4 | ☑ #506, #540 |
 | 11.3.24 | Key layers: create, rename, delete, map a layer's keys; the Toggle Key Layer action, with its target layer and a feedback command for on and off (#497) | `app/app_remotes_screen.js` | ❌ | 7.4 | ☑ all but rename: #540; rename, in a sheet that refuses a bad or a taken name, the keys that toggle the layer following it (an activity's own layer keeps its name): #658 |
 
@@ -445,6 +445,7 @@ Legacy: `#view-backup`, `app/app_settings_system.js`. `frontend/`: `views/setup/
 | 14.01 | Download: full bundle, activities, devices, MQTT, Wi-Fi, Ethernet, Bluetooth, BT remote map, web UI auth, Hub id (the Hub id download fails: section 22) | `exportBackupItem` | 🟡 bundle, activities, devices; its "Export Remotes" fails (section 22) | 7.6 Backup | ☑ #516 |
 | 14.02 | Restore: type (bundle, activities, devices, mqtt, wifi, ethernet, bluetooth, remote-mapping, auth, hub_id), file or pasted text (`hub_id` fails: section 22) | `#backupImportForm` | 🟡 file or text, no type | 7.6 Backup | ☑ #516 |
 | 14.03 | Restore network settings too (off by default), with a warning | `#restoreNetworkCheckbox` | ❌ | 7.6 Backup | ☑ #516 |
+| 14.04 | Passwords and keys left out of the full bundle, the devices and MQTT unless a switch includes them, with a warning; a restore says which the Hub kept, which to enter again and which went away (`/export/*?secrets=1`, `docs/API.md` 9.1 and 9.2). The legacy pages download without them and show no list | not in the legacy UI | ❌ | 7.6 Backup | ☑ |
 
 ## 15. Plugins and marketplace
 
@@ -455,7 +456,7 @@ Legacy: `#view-plugins`, `app/app_plugins.js`. `frontend/`: `views/setup/plugins
 | 15.01 | Installed: Hub storage bar, status (running, stopped, disabled), enable, start, stop, restart, uninstall | `renderInstalledPlugins` | 🟡 no start, no stop | 7.6 Plugins | ☑ #516 |
 | 15.02 | Pull a plugin's files again | `renderInstalledPlugins` (`/api/plugins/pull`) | ❌ | 7.6 Plugins | ☑ #516 |
 | 15.03 | "Add device" and "Pair with TV" from a plugin card | `renderInstalledPlugins`, `openAddDeviceForPlugin` | ❌ | 7.6 Plugins, 7.5 | ☑ Pair with TV: #516; Add device: #537 |
-| 15.04 | Marketplace: catalog, supported devices, install, installed mark, "Update to v{version}", "Needs Harmony-NG {version}" badge in place of Install | `renderMarketplaceCatalog` | ✅ plus a docs link | 7.6 Plugins | ☑ #516 |
+| 15.04 | Marketplace: catalog, supported devices, install, installed mark, "Update to v{version}", "Needs Harmony-NG {version}" badge in place of Install | `renderMarketplaceCatalog` | ✅ plus a docs link | 7.6 Plugins, 7.6 Updates | ☑ #516; "Update to v{version}" moved to Settings, Updates, after the Hub's, with the rebuild of a plugin built for another platform; the card links there (#922) |
 | 15.05 | Install through the browser when the Hub cannot download (fallback) | `installPluginWithFallback` | ✅ | 7.6 Plugins | ☑ #516 |
 | 15.06 | Upload an archive; install a dev plugin from a URL | `handlePluginArchiveUpload`, `bindPluginEvents` | ✅ | 7.6 Plugins | ☑ #516 |
 | 15.07 | Repositories: add by URL, remove | `renderRepositories` | ✅ | 7.6 Plugins | ☑ #516 |
@@ -482,19 +483,19 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.11 | Users (non-admin): list, add, delete | `loadUserAccounts`, `addNonAdminUser` | ✅ with role | 7.6 Users and access | ☑ #514 |
 | 16.12 | Personal access tokens: list, create (name, role), copy once, revoke | `loadPersonalAccessTokens`, `createPersonalAccessToken` | ✅ | 7.6 Users and access | ☑ #514 |
 | 16.13 | Log out asks for confirmation, then opens the sign-in dialog | `initAuthUI` | 🟡 no confirmation; the page reloads | 7.7 | ☑ #491 |
-| 16.14 | Update mirror URL and GitHub token | `#updateRepo`, `#updateToken` | 🟡 mirror only | 7.6 Hub | ☑ #507 |
-| 16.15 | Update channel (stable, beta, nightly, dev) with warnings | `changeUpdateChannel` (`/api/update-channel`) | ❌ | ? 7.6 Hub | ☑ #507 |
-| 16.16 | Development builds: list, choose, refresh, installed build notice | `loadDevBuilds`, `chooseDevBuild` | 🟡 shows the installed build | ? 7.6 Hub | ☑ #507 |
-| 16.17 | Check updates, show versions (Hub, web UI, daemon, commit, build, remotes) | `checkSoftwareUpdate`, `showSoftwareVersions` | 🟡 check only | 7.6 Hub | ☑ #507 |
-| 16.18 | Install update, follow it, reconnect after the restart | `installSoftwareUpdate`, `watchHubUpdate` | ❌ | 7.6 Hub | ☑ #507 |
-| 16.19 | Release-bundle-only notice with link | `showBundleNotice` | ❌ | 7.6 Hub | ☑ #507 |
+| 16.14 | Update mirror URL and GitHub token | `#updateRepo`, `#updateToken` | 🟡 mirror only | 7.6 Updates | ☑ #507; on Settings, Updates, the mirror with its own Save, the token beside the channel (#922) |
+| 16.15 | Update channel (stable, beta, nightly, dev) with warnings | `changeUpdateChannel` (`/api/update-channel`) | ❌ | 7.6 Updates | ☑ #507; on Settings, Updates (#922) |
+| 16.16 | Development builds: list, choose, refresh, installed build notice | `loadDevBuilds`, `chooseDevBuild` | 🟡 shows the installed build | 7.6 Updates | ☑ #507; on Settings, Updates (#922) |
+| 16.17 | Check updates, show versions (Hub, web UI, daemon, commit, build, remotes) | `checkSoftwareUpdate`, `showSoftwareVersions` | 🟡 check only | 7.6 Updates | ☑ #507; on Settings, Updates, Check also reads the plugin catalog again (#922) |
+| 16.18 | Install update, follow it, reconnect after the restart | `installSoftwareUpdate`, `watchHubUpdate` | ❌ | 7.6 Updates | ☑ #507; started on Settings, Updates, alone or as the first step of Update all, which reloads the app after the restart and carries on with the remotes and the plugins (#922) |
+| 16.19 | Release-bundle-only notice with link | `showBundleNotice` | ❌ | 7.6 Updates | ☑ #507; on the Hub's line of Settings, Updates (#922) |
 | 16.20 | 📱 Icon pack: cache state, sync from Hub (native HTTP for Android LAN archives and individual icons), download OTA, clear | `#cardIconCache`, `icon-cache.js` | 🟡 `icons/cache.js`, no card | ? 7.6 App | ☐ waits for the wrapped app and for icons drawn from the cache (the app draws Phosphor icons). No update source publishes the archive (docs/API.md 2.1): the legacy download button only ever gets a 404 |
 | 16.21 | USB storage for icons: state, set up, scan, disable | `refreshUsbStorage` | ✅ | ? 7.6 System | ☑ #546 |
 | 16.22 | Trigger Home Assistant rediscovery | `rediscoverMqtt` | ❌ | 7.6 Integrations | ☑ #515 |
 | 16.23 | Reboot Hub | `rebootHub` | ✅ | 7.6 Hub | ☑ #507 |
 | 16.24 | Revert to stock: two steps, type `RESET`, progress; hidden on a Hub running Linux 5 or later, an error answer shown (#396) | `#factoryResetModal`, `setupFactoryResetModal` | ❌ | ? 7.6 System | ☑ #507 |
 | 16.25 | NTP server | `#hubNtpServerInput` | ❌ | ? 7.6 Hub | ☑ #507 |
-| 16.26 | Kernel driver packages of USB Wi-Fi (Network) and USB storage (System): state, install, remove, update the Hub when they come with a newer system (#444) | `app/app_settings_system.js` `kpkgButton` | ❌ | 7.6 Network, 7.6 System | ☑ #444 |
+| 16.26 | Kernel driver packages of USB Wi-Fi (Network) and USB storage (System): state, install, remove, update the Hub when they come with a newer system (#444) | `app/app_settings_system.js` `kpkgButton` | ❌ | 7.6 Network, 7.6 System | ☑ #444; the update of the Hub opens Settings, Updates (#922) |
 
 ## 17. Hub management
 

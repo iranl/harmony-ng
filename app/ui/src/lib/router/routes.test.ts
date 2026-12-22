@@ -50,6 +50,7 @@ describe('route table', () => {
       'settings-remotes',
       'settings-section',
       'settings-system',
+      'settings-updates',
     ]);
   });
 

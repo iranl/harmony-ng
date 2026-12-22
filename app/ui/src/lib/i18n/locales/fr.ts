@@ -387,6 +387,7 @@ const fr: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Mises à jour',
     remotes: 'Télécommandes',
     bluetooth: 'Bluetooth',
     integrations: 'Intégrations',
@@ -1121,6 +1122,9 @@ const fr: Catalog = {
     icon_choose: 'Choisir une icône',
     icon_hide: 'Masquer les icônes',
     icon_remove: 'Pas d’icône',
+    uses_command_icon: 'Utilise l’icône de la commande : {icon}',
+    device_icons_update_remote:
+      'Les icônes, Icône seule et Confirmer sur les pages d’appareil demandent une mise à jour de la télécommande : d’ici là, elle envoie la commande dès le premier appui.',
     icon_only: 'Icône seule',
     icon_name: 'Icône : {icon}',
     more: 'Plus pour {name}',
@@ -1365,7 +1369,7 @@ const fr: Catalog = {
     supports: 'Prend en charge {type}',
     unverified: 'Issu d’un dépôt communautaire sans signature',
     install: 'Installer',
-    update_to: 'Mettre à jour vers v{version}',
+    update_in_updates: 'Passer en v{version} depuis Mises à jour',
     installed_badge: 'Installé',
     needs_version: 'Nécessite Harmony-NG {version}',
     fit_needs_space: 'Espace insuffisant',
@@ -1402,6 +1406,24 @@ const fr: Catalog = {
     bundle_hint:
       'Tout, identifiant du Hub compris. Contient des mots de passe et des clés : ne la partagez pas.',
     secret_hint: 'Contient des mots de passe : ne la partagez pas.',
+    bundle_hint_no_secrets: 'Tout sauf les mots de passe et les clés, identifiant du Hub compris.',
+    secrets: 'Inclure les mots de passe et les clés',
+    secrets_hint:
+      'Désactivé : une restauration sur ce Hub garde les siens ; sur un autre Hub, vous les saisissez de nouveau.',
+    secrets_warning:
+      'Les fichiers contiennent alors le mot de passe Wi-Fi, les empreintes des mots de passe des comptes, le mot de passe MQTT, les mots de passe et jetons des appareils et des plugins, et les clés Bluetooth. Toute personne qui en a un peut les utiliser : ne les partagez jamais.',
+    secrets_old_firmware:
+      'Le firmware de ce Hub ne sait pas retirer les mots de passe et les clés : les téléchargements les contiennent. Ne les partagez jamais.',
+    secrets_typed:
+      'Une clé saisie dans l’adresse, le texte ou les données d’une commande HTTP ou TCP reste dans le fichier : vérifiez avant de le partager.',
+    left_out:
+      'Absents du fichier : mots de passe ou clés de {parts}. Le Hub garde les siens quand il les a.',
+    left_out_old_firmware:
+      'Ce fichier n’a pas les mots de passe ni les clés de {parts}, et le firmware de ce Hub effacerait ceux de MQTT et des appareils. Mettez d’abord le Hub à jour.',
+    secrets_kept: 'Le Hub a gardé ses propres mots de passe et clés : {parts}',
+    secrets_missing: 'Saisissez de nouveau ces mots de passe, ou refaites l’appairage : {parts}',
+    secrets_removed:
+      'Ces mots de passe ou clés ont été supprimés, le fichier ne les contient pas : {parts}',
     download_failed: 'Échec du téléchargement : {error}',
     restore: 'Restaurer',
     type: 'Type de sauvegarde',
@@ -1541,10 +1563,9 @@ const fr: Catalog = {
     unpaired: 'Le slot {slot} est libre.',
     failed: 'L’action a échoué : {error}',
     locked: 'Verrouillé pendant la mise à jour de la télécommande du slot {slot}.',
-    update: 'Mettre à jour',
-    update_available: 'Une mise à jour est disponible.',
     update_kernel6:
       'Cette télécommande a d’abord besoin de son nouveau système Linux 6.18 : branchez-la en USB à un ordinateur et passez-la avec install_remote_kernel6.py. Si elle exécute déjà Linux 6.18, installez une fois avec deploy_remote.py. Ensuite, les mises à jour arrivent par RF.',
+    update_available_version: 'Mise à jour disponible : {version}',
     update_usb:
       'Antérieure à 2.4.0 : installez une mise à jour par USB, les suivantes passent ensuite par RF.',
     update_same_build:
@@ -1556,7 +1577,8 @@ const fr: Catalog = {
     update_progress: 'Mise à jour du slot {slot}',
     ota_preparing: 'Téléchargement et vérification de la mise à jour…',
     ota_sending: 'Envoi de la mise à jour : {percent} % ({sent} sur {total} Ko)',
-    ota_installing: 'Envoyée : la télécommande installe la mise à jour et redémarre.',
+    ota_installing:
+      'Envoyée : la télécommande installe la mise à jour et redémarre. Patientez environ une minute.',
     ota_failed: 'La mise à jour a échoué : {error}',
     ota_stopped: 'La mise à jour s’est arrêtée avant la fin. Relancez-la pour la reprendre.',
     announce_sending: 'Envoi de la mise à jour à la télécommande du slot {slot}.',
@@ -2425,7 +2447,6 @@ const fr: Catalog = {
   },
   update: {
     title: 'Mise à jour logicielle',
-    installed: 'Version installée',
     dev_installed: 'Build de développement : {build}, commit {commit}',
     build_pr: 'pull request #{pr}',
     build_branch: 'branche {branch}',
@@ -2499,6 +2520,73 @@ const fr: Catalog = {
     failed: 'La mise à jour a échoué : {error}',
     timed_out: 'Le Hub n’a pas terminé la mise à jour : vérifiez-le, puis redémarrez-le si besoin.',
     no_restart: 'Le Hub n’a pas lancé la mise à jour.',
+  },
+  updates: {
+    done_at: 'À jour en {version} · {time}',
+    from_updates: 'S’installe depuis Mises à jour, après le Hub.',
+    current: 'À jour',
+    installed: '{version} installée',
+    save_source: 'Enregistrer la source',
+    status_count: {
+      one: '{count} mise à jour disponible',
+      other: '{count} mises à jour disponibles',
+    },
+    status_current: 'Tout est à jour',
+    status_current_hub: 'Hub et télécommandes à jour',
+    remote_name: '{name} · emplacement {slot}',
+    installing: 'Installation…',
+    waiting: 'En attente',
+    after_hub: 'après le Hub',
+    skipped_battery: 'Batterie sous 40 % : chargez-la d’abord',
+    skipped_usb: 'Demande d’abord une mise à jour par USB',
+    skipped_kernel6: 'Demande d’abord Linux 6.18 par USB',
+    skipped_bundle: 'S’installe uniquement avec le paquet de la version',
+    skipped_sign_in: 'Activez la connexion pour installer des plugins',
+    rebuild: 'Recompiler pour ce Hub',
+    available: 'Mise à jour disponible',
+    update: 'Mettre à jour',
+    rebuild_action: 'Recompiler',
+    remote_asleep:
+      'La télécommande n’a pas répondu : elle est en veille ou hors de portée. Appuyez sur une touche, gardez-la près du Hub, puis réessayez.',
+    remote_battery:
+      'La télécommande a refusé la mise à jour : sa batterie est sous 40 %. Chargez-la, puis réessayez.',
+    remote_stopped: 'Le transfert s’est arrêté avant la fin. Réessayez pour le reprendre.',
+    remote_lost:
+      'La télécommande n’est pas revenue avec sa nouvelle version : vérifiez-la, puis réessayez.',
+    part_hub: 'le Hub',
+    part_remotes: {
+      one: '{count} télécommande',
+      other: '{count} télécommandes',
+    },
+    part_plugins: {
+      one: '{count} plugin',
+      other: '{count} plugins',
+    },
+    summary: 'À installer : {list}, dans cet ordre.',
+    running: 'Mise à jour dans l’ordre',
+    step: 'Étape {index} sur {count}.',
+    can_leave: 'Vous pouvez quitter cet écran : la suite continue.',
+    stop_after: 'Arrêter après cette étape',
+    stopped: 'Arrêté à {name}',
+    in_order: 'Tout mettre à jour dans l’ordre',
+    nothing: 'Tout est à jour.',
+    carry_on: 'Continuer',
+    update_all: 'Tout mettre à jour',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Télécommandes',
+    group_plugins: '3 · Plugins',
+    remotes_wait:
+      'Les télécommandes se mettent à jour une fois le Hub à jour : elles reçoivent le firmware de la version du Hub.',
+    plugins_wait:
+      'Les plugins se mettent à jour une fois le Hub à jour : ils sont compilés pour la version du Hub.',
+    remotes_current: 'Toutes les télécommandes sont à jour.',
+    plugins_current: 'Tous les plugins sont à jour.',
+    more: 'Plus',
+    confirm_all_title: 'Tout mettre à jour ?',
+    confirm_all_hub:
+      'Le Hub redémarre d’abord ses services : télécommandes et activités s’arrêtent quelques minutes, puis l’app se recharge et continue.',
+    confirm_all_remotes: 'Gardez les télécommandes près du Hub, avec plus de 40 % de batterie.',
+    see: 'Voir les mises à jour',
   },
   versions: {
     title: 'Versions',
@@ -2609,7 +2697,7 @@ const fr: Catalog = {
     start: 'Revenir',
     warn_title: 'Revenir au firmware d’origine ?',
     warn_message:
-      'Les appareils, activités, affectations de touches, comptes, réglages MQTT, appairages Bluetooth, la configuration Wi-Fi et l’accès SSH sont supprimés. Faites d’abord une sauvegarde.',
+      'Les appareils, activités, affectations de touches, comptes, réglages MQTT, appairages Bluetooth, la configuration Wi-Fi et l’accès SSH sont supprimés. Faites d’abord une sauvegarde, avec les mots de passe si vous en aurez besoin.',
     continue: 'Continuer',
     confirm_title: 'Tapez {word} pour revenir en arrière',
     confirm_message: 'L’application ne pourra pas l’annuler. Tapez {word} pour confirmer.',

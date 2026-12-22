@@ -84,7 +84,9 @@ typedef struct {
     /* a harmony-ng frame came from the slot since hub_rf started: a pipe table entry alone can be
      * an old pairing (a used Hub, a replaced Companion) that no remote answers on */
     bool heard;
-    uint64_t last_seen_ms;
+    /* CLOCK_MONOTONIC seconds of the last frame, 0 = none. Written by the receive thread and read
+     * by others without a lock: 32 bits, so the Hub's CPU never reads it half written */
+    uint32_t last_seen_mono_s;
     remote_model_t model;
     uint16_t equad_id;
 } paired_remote_t;
@@ -103,6 +105,7 @@ typedef struct {
     char sw_version[32];
     uint8_t config_version;
     uint32_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT: payload[4], payload[5] bits 8-15, payload[7] bits 16-23 */
+    uint8_t caps9;            /* RF_CAP9_* from VERSION_REPORT payload[9] */
     uint8_t libc;             /* RF_LIBC_ID of the remote's root file system (VERSION_REPORT payload[6]); not
                                * saved: until the first report after a hub_rf start, the static image */
     uint8_t shared_refused;   /* it answered "install failed" to the shared-library image: the next

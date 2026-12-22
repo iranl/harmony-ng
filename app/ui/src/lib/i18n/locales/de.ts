@@ -391,6 +391,7 @@ const de: Catalog = {
   },
   settings: {
     hub: 'Hub',
+    updates: 'Aktualisierungen',
     remotes: 'Fernbedienungen',
     bluetooth: 'Bluetooth',
     integrations: 'Integrationen',
@@ -1126,6 +1127,9 @@ const de: Catalog = {
     icon_choose: 'Symbol wählen',
     icon_hide: 'Symbole ausblenden',
     icon_remove: 'Kein Symbol',
+    uses_command_icon: 'Verwendet das Befehls-Symbol: {icon}',
+    device_icons_update_remote:
+      'Symbole, Nur Symbol und Bestätigen auf Geräteseiten brauchen ein Update der Fernbedienung: bis dahin sendet sie den Befehl beim ersten Tippen.',
     icon_only: 'Nur Symbol',
     icon_name: 'Symbol: {icon}',
     more: 'Mehr für {name}',
@@ -1373,7 +1377,7 @@ const de: Catalog = {
     supports: 'Unterstützt {type}',
     unverified: 'Aus einem Community-Repository ohne Signatur',
     install: 'Installieren',
-    update_to: 'Auf v{version} aktualisieren',
+    update_in_updates: 'Auf v{version} aktualisieren unter Aktualisierungen',
     installed_badge: 'Installiert',
     needs_version: 'Benötigt Harmony-NG {version}',
     fit_needs_space: 'Mehr Speicher nötig',
@@ -1411,6 +1415,25 @@ const de: Catalog = {
     bundle_hint:
       'Alles, einschließlich der Hub-ID. Enthält Passwörter und Schlüssel: Geben Sie sie nicht weiter.',
     secret_hint: 'Enthält Passwörter: Geben Sie sie nicht weiter.',
+    bundle_hint_no_secrets:
+      'Alles außer den Passwörtern und Schlüsseln, einschließlich der Hub-ID.',
+    secrets: 'Passwörter und Schlüssel einschließen',
+    secrets_hint:
+      'Aus: Eine Wiederherstellung auf diesem Hub behält seine eigenen, auf einem anderen Hub geben Sie sie erneut ein.',
+    secrets_warning:
+      'Die Dateien enthalten dann das WLAN-Passwort, die Passwort-Hashes der Konten, das MQTT-Passwort, die Passwörter und Token von Geräten und Plugins sowie die Bluetooth-Schlüssel. Wer eine Datei hat, kann sie verwenden: Geben Sie sie nie weiter.',
+    secrets_old_firmware:
+      'Die Firmware dieses Hubs kann die Passwörter und Schlüssel nicht weglassen: Die Downloads enthalten sie. Geben Sie sie nie weiter.',
+    secrets_typed:
+      'Ein Schlüssel, den Sie in die Adresse, den Text oder die Daten eines HTTP- oder TCP-Befehls eingegeben haben, bleibt in der Datei: Prüfen Sie sie, bevor Sie sie weitergeben.',
+    left_out:
+      'Nicht in der Datei: Passwörter oder Schlüssel von {parts}. Der Hub behält seine eigenen, soweit vorhanden.',
+    left_out_old_firmware:
+      'Diese Datei enthält keine Passwörter oder Schlüssel für {parts}, und die Firmware dieses Hubs würde die von MQTT und von Geräten löschen. Aktualisieren Sie zuerst den Hub.',
+    secrets_kept: 'Der Hub hat seine eigenen Passwörter und Schlüssel behalten: {parts}',
+    secrets_missing: 'Geben Sie diese Passwörter erneut ein oder koppeln Sie erneut: {parts}',
+    secrets_removed:
+      'Diese Passwörter oder Schlüssel wurden entfernt, die Datei enthält sie nicht: {parts}',
     download_failed: 'Download fehlgeschlagen: {error}',
     restore: 'Wiederherstellen',
     type: 'Sicherungstyp',
@@ -1551,10 +1574,9 @@ const de: Catalog = {
     unpaired: 'Slot {slot} ist frei.',
     failed: 'Die Aktion ist fehlgeschlagen: {error}',
     locked: 'Gesperrt, solange die Fernbedienung in Slot {slot} aktualisiert wird.',
-    update: 'Aktualisieren',
-    update_available: 'Eine Aktualisierung ist verfügbar.',
     update_kernel6:
       'Diese Fernbedienung braucht zuerst ihr neues Linux-6.18-System: per USB an einen Computer anschließen und mit install_remote_kernel6.py umstellen. Läuft sie bereits mit Linux 6.18, einmal mit deploy_remote.py installieren. Danach kommen Aktualisierungen per RF.',
+    update_available_version: 'Aktualisierung verfügbar: {version}',
     update_usb:
       'Älter als 2.4.0: Einmal per USB aktualisieren, danach kommen die Aktualisierungen per RF.',
     update_same_build:
@@ -1566,7 +1588,8 @@ const de: Catalog = {
     update_progress: 'Aktualisierung von Slot {slot}',
     ota_preparing: 'Aktualisierung wird geladen und geprüft…',
     ota_sending: 'Aktualisierung wird gesendet: {percent} % ({sent} von {total} KB)',
-    ota_installing: 'Gesendet: Die Fernbedienung installiert die Aktualisierung und startet neu.',
+    ota_installing:
+      'Gesendet: Die Fernbedienung installiert die Aktualisierung und startet neu. Etwa eine Minute warten.',
     ota_failed: 'Die Aktualisierung ist fehlgeschlagen: {error}',
     ota_stopped:
       'Die Aktualisierung hat vor dem Ende aufgehört. Erneut aktualisieren, um sie fortzusetzen.',
@@ -2443,7 +2466,6 @@ const de: Catalog = {
   },
   update: {
     title: 'Software-Update',
-    installed: 'Installierte Version',
     dev_installed: 'Entwicklungs-Build: {build}, Commit {commit}',
     build_pr: 'Pull-Request #{pr}',
     build_branch: 'Branch {branch}',
@@ -2518,6 +2540,74 @@ const de: Catalog = {
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
     no_restart: 'Der Hub hat das Update nicht gestartet.',
+  },
+  updates: {
+    done_at: 'Aktuell mit {version} · {time}',
+    from_updates: 'Wird unter Aktualisierungen installiert, nach dem Hub.',
+    current: 'Aktuell',
+    installed: '{version} installiert',
+    save_source: 'Quelle speichern',
+    status_count: {
+      one: '{count} Aktualisierung verfügbar',
+      other: '{count} Aktualisierungen verfügbar',
+    },
+    status_current: 'Alles aktuell',
+    status_current_hub: 'Hub und Fernbedienungen aktuell',
+    remote_name: '{name} · Platz {slot}',
+    installing: 'Wird installiert…',
+    waiting: 'Wartet',
+    after_hub: 'nach dem Hub',
+    skipped_battery: 'Akku unter 40 %: zuerst laden',
+    skipped_usb: 'Braucht zuerst eine Aktualisierung über USB',
+    skipped_kernel6: 'Braucht zuerst Linux 6.18 über USB',
+    skipped_bundle: 'Nur mit dem Release-Paket installierbar',
+    skipped_sign_in: 'Anmeldung einschalten, um Plugins zu installieren',
+    rebuild: 'Für diesen Hub neu bauen',
+    available: 'Aktualisierung verfügbar',
+    update: 'Aktualisieren',
+    rebuild_action: 'Neu bauen',
+    remote_asleep:
+      'Die Fernbedienung hat nicht geantwortet: Sie schläft oder ist außer Reichweite. Eine Taste drücken, sie in die Nähe des Hubs bringen und es erneut versuchen.',
+    remote_battery:
+      'Die Fernbedienung hat die Aktualisierung abgelehnt: Ihr Akku liegt unter 40 %. Laden und erneut versuchen.',
+    remote_stopped:
+      'Die Übertragung wurde vor dem Ende unterbrochen. Erneut versuchen, um sie fortzusetzen.',
+    remote_lost:
+      'Die Fernbedienung hat sich nicht mit ihrer neuen Version zurückgemeldet: prüfen und erneut versuchen.',
+    part_hub: 'der Hub',
+    part_remotes: {
+      one: '{count} Fernbedienung',
+      other: '{count} Fernbedienungen',
+    },
+    part_plugins: {
+      one: '{count} Plugin',
+      other: '{count} Plugins',
+    },
+    summary: 'Zu installieren: {list}, in dieser Reihenfolge.',
+    running: 'Aktualisierung der Reihe nach',
+    step: 'Schritt {index} von {count}.',
+    can_leave: 'Dieser Bildschirm kann verlassen werden: es geht weiter.',
+    stop_after: 'Nach diesem Schritt anhalten',
+    stopped: 'Angehalten bei {name}',
+    in_order: 'Alles der Reihe nach aktualisieren',
+    nothing: 'Alles ist aktuell.',
+    carry_on: 'Fortsetzen',
+    update_all: 'Alles aktualisieren',
+    group_hub: '1 · Hub',
+    group_remotes: '2 · Fernbedienungen',
+    group_plugins: '3 · Plugins',
+    remotes_wait:
+      'Fernbedienungen werden aktualisiert, sobald der Hub aktuell ist: Sie erhalten die Firmware der Version des Hubs.',
+    plugins_wait:
+      'Plugins werden aktualisiert, sobald der Hub aktuell ist: Sie sind für die Version des Hubs gebaut.',
+    remotes_current: 'Alle Fernbedienungen sind aktuell.',
+    plugins_current: 'Alle Plugins sind aktuell.',
+    more: 'Mehr',
+    confirm_all_title: 'Alles aktualisieren?',
+    confirm_all_hub:
+      'Der Hub startet zuerst seine Dienste neu: Fernbedienungen und Aktivitäten stehen einige Minuten still, dann lädt die App neu und macht weiter.',
+    confirm_all_remotes: 'Die Fernbedienungen mit mehr als 40 % Akku in der Nähe des Hubs halten.',
+    see: 'Aktualisierungen ansehen',
   },
   versions: {
     title: 'Versionen',
@@ -2628,7 +2718,7 @@ const de: Catalog = {
     start: 'Zurückkehren',
     warn_title: 'Zur Originalfirmware zurückkehren?',
     warn_message:
-      'Geräte, Aktivitäten, Tastenbelegungen, Konten, MQTT-Einstellungen, Bluetooth-Kopplungen, die WLAN-Einrichtung und der SSH-Zugang werden gelöscht. Erstellen Sie zuerst ein Backup.',
+      'Geräte, Aktivitäten, Tastenbelegungen, Konten, MQTT-Einstellungen, Bluetooth-Kopplungen, die WLAN-Einrichtung und der SSH-Zugang werden gelöscht. Erstellen Sie zuerst ein Backup, mit den Passwörtern, falls Sie sie brauchen.',
     continue: 'Weiter',
     confirm_title: 'Geben Sie {word} ein, um zurückzukehren',
     confirm_message:

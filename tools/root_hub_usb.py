@@ -51,6 +51,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.append(str(SCRIPT_DIR))
 import ssh_hostkeys  # noqa: E402
 import backup_location  # noqa: E402
+import backup_skip  # noqa: E402
 import progress  # noqa: E402
 
 # Decided by where this file is, once: tests move REPO_DIR to a temporary folder
@@ -855,7 +856,10 @@ def main() -> None:
     parser.add_argument("--wifi-only", action="store_true", help="Only configure Wi-Fi and reboot without restaging Dropbear")
     parser.add_argument("--hub-ip", help="Known Hub LAN IP address to verify SSH after reboot")
     parser.add_argument("--no-reboot", action="store_true", help="Do not reboot Hub after staging Dropbear")
-    parser.add_argument("--no-backup", action="store_true", help="Skip automatic stock backup on gaining root")
+    parser.add_argument("--no-backup", action="store_true",
+                        help="Skip automatic stock backup on gaining root (asked first, not with --yes: it is the only "
+                             "way back to Logitech's firmware)")
+    backup_skip.add_options(parser, skip_file=False)
     parser.add_argument("--backup-only", action="store_true",
                         help="Only take the stock backup of /cache and /data of a Hub rooted earlier (with --hub-ip): "
                              "when the automatic one failed")
@@ -869,6 +873,8 @@ def main() -> None:
     # Before any USB or device work: a stop here leaves the device untouched
     if not args.wifi_only:
         ssh_hostkeys.require_known_hosts()
+    if args.no_backup:
+        backup_skip.refuse_or_skip(backup_skip.HUB_STOCK_WHY, args.no_backup_without_rollback, args.backup_only)
     if args.backup_only:
         sys.exit(backup_only(args.hub_ip, args.pubkey, args.reset_host_key))
 

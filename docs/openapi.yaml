@@ -229,6 +229,15 @@ paths:
           device_state:
             description: The device state of docs/API.md section 13 changed. devices holds the entries that changed, each whole (as GET /api/device-state), at most one event per device per second, and {device, removed true} once for a device that left the list.
             example: {type: device_state, seq: 91, ts: 1764770004, devices: [{device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764770004, age: 0}, {device: "7", removed: true}]}
+          device_command:
+            description: >-
+              A command the Hub sent to a device (docs/API.md section 14, capability device_command), whatever
+              started it: one event per tap, press and release, none for the holds between. origin is remote, bt_remote,
+              activity, repair, api, mqtt or legacy, with slot, button, activity, step or requestId as it has them.
+              result is sent, acked, skipped or failed; verified is reserved for roadmap 3.6 and not sent yet (take a value
+              you do not know like sent). reason is for people. Absent when there is nothing to say: commandId, transport, plugin, value, reason, heldMs (a release only).
+              MQTT <base>/device_command carries the same object, not retained.
+            example: {type: device_command, seq: 120, ts: 1764770100, device: "3", deviceName: TV, command: VolumeUp, commandId: c_1a2b3c4d, transport: ir, action: release, origin: remote, slot: 1, button: VolumeUp, result: sent, heldMs: 1840}
           sleep_timer:
             description: The sleep timer changed (docs/API.md 10.13e). The state of GET /api/sleep-timer and a reason (started, cancelled, activity_changed, warning or expired)
             example: {type: sleep_timer, seq: 70, ts: 1796029200, active: true, activity: "1", minutes: 30, endsAt: 1796031000, remainingS: 1800, reason: started}
@@ -239,7 +248,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_state_media], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -280,7 +289,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_state_media]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1654,7 +1663,7 @@ paths:
                 stateSource: {oneOf: [{type: string, enum: [bt_link, probe, ha, plugin, assumed, ""]}, {type: "null"}], description: "How the Hub knows the device's state (docs/API.md section 13). null, an empty string or assumed removes it; left out, the stored value is kept. bt_link needs a bdaddr, plugin a plugin, probe a target (stateProbe, or the device's own netHost and netPort). Checked against the device after the save when the save names stateSource or stateProbe, or when it makes usable settings unusable (a save that removes what the source needs is refused); a device whose settings stopped being usable outside a save can still be saved without naming them; 400 naming the field"}
                 stateProbe: {oneOf: [{type: object, properties: {host: {type: string}, port: {type: integer, minimum: 1, maximum: 65535}}, required: [host, port]}, {type: object, properties: {url: {type: string, description: "http:// only, at most 255 bytes"}}, required: [url]}, {type: "null"}], description: "Target of the probe source (docs/API.md 13.3), checked whatever the source: a TCP connection to host and port, or one HTTP GET of url (200 to 299 counts as on). An address on the Hub is refused, and a host with a ':' (an IPv6 address or a port in the host: the probe resolves IPv4 only); a device's own netHost with a ':' is no default target. At most 32 devices can have a probe, and at most 32 non-HomeAssistant devices a source other than assumed (64 places in the 96-entry table are reserved for HomeAssistant devices). null removes it"}
                 inputs: {oneOf: [{type: array, maxItems: 32, items: {type: object, properties: {name: {type: string, description: "1 to 63 bytes of UTF-8 text without control characters, not starting or ending with a space, unique without case"}, command: {type: string, description: "a command of the device (matched without case, stored as its saved name)"}}, required: [name, command]}}, {type: string, description: "the list as JSON text (a form post)"}, {type: "null"}], description: "The device's inputs (docs/API.md 3.2), checked against the device after the save: 400 naming the entry. null, an empty string or [] removes it; left out, the stored list is kept. A renamed command keeps its entries (they follow its id), a deleted one takes them. A HomeAssistant device's list is the options of its input select: a save may send it back unchanged, another one is 400"}
-                commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands or optional_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
+                commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands or optional_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out. Any command may carry icon (as in /api/command-save): left out, the stored command's icon (same id, else name) is kept; null or \"\" removes it; an invalid one is 400."}
             example:
               deviceId: "70321456"
               name: LG OLED TV
@@ -1673,7 +1682,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). An inputs list that breaks a rule: {"ok": false, "error": "inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device"} (naming the entry). A command whose code starts with BT:SCRIPT: and is over 1013 bytes or has a line that is no step, unless the device already has it (ok false, with error). A btVendorId or btProductId outside 0..65535 or not a number or 0x string, or a btName not 1 to 63 printable characters (ok false).'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). An inputs list that breaks a rule: {"ok": false, "error": "inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device"} (naming the entry). A command whose code starts with BT:SCRIPT: and is over 1013 bytes or has a line that is no step, unless the device already has it (ok false, with error). A btVendorId or btProductId outside 0..65535 or not a number or 0x string, or a btName not 1 to 63 printable characters (ok false). A command whose icon is not a valid icon name (ok false, with error).'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1815,6 +1824,7 @@ paths:
                 transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400); or 'macro' for a same-device command sequence. Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
                 plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
                 commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Hold behavior override (auto uses protocol default)"}
+                icon: {type: [string, "null"], maxLength: 63, pattern: '^$|^(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,63}$', description: "Optional stock or uploaded icon name ([A-Za-z0-9._-], no leading '.' or '..'). null or empty removes it; left out, the stored one is kept"}
                 macroSteps:
                   type: array
                   maxItems: 32
@@ -1915,6 +1925,7 @@ paths:
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
                       transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
                       commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Optional hold behavior override"}
+                      icon: {type: [string, "null"], maxLength: 63, pattern: '^$|^(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,63}$', description: "Optional stock or uploaded icon name, as in /api/command-save"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -3139,8 +3150,9 @@ paths:
                 origin:
                   type: string
                   enum: [remote, bt_remote]
-                  description: Taken only from the Hub itself (hub_rf, hub_btstack); names the sender in the ha_command of a HomeAssistant command (API.md 12.4). Any other client is api.
+                  description: Taken only from the Hub itself (hub_rf, hub_btstack); names the sender in the device_command event (API.md 14.2) and in the ha_command of a HomeAssistant command (API.md 12.4). Any other client is api.
                 slot: {type: integer, minimum: 1, maximum: 6, description: "With origin remote: the remote's slot"}
+                button: {type: string, description: "With origin: the remote's key, for the device_command event"}
             examples:
               byDevice:
                 value:
@@ -4017,6 +4029,7 @@ paths:
                     equad_id: 16422
                     has_screen: false
                     gestures: false
+                    device_icons: false
                     supports_ota: false
                     sw_version: "N/A"
                     ota_sent: null
@@ -4054,6 +4067,7 @@ paths:
                     equad_id: 16417
                     has_screen: true
                     gestures: true
+                    device_icons: true
                     supports_ota: true
                     sw_version: "4.0.2"
                     ota_sent: null
@@ -5932,10 +5946,14 @@ paths:
         rf_slot_map, which are text/plain. bundle returns one JSON object with version, timestamp and a
         section per stored file: devices, activities, settings, mqtt, network, wifi, bluetooth,
         bt_remote_map, remote_slot1_map to remote_slot6_map, rf_slot_map, ui_remote_layout, auth, users, hub_id,
-        plus btstack_keys (the Bluetooth key store, base64). The bundle holds secrets: the MQTT
-        broker password (mqtt), the Wi-Fi password (wifi), the account password hashes (users)
-        and the Bluetooth link keys (btstack_keys). Its reply carries the header
-        X-Checksum-CRC32.
+        bt_host_profiles, plus btstack_keys (the Bluetooth key store, base64). Its reply carries the
+        header X-Checksum-CRC32.
+
+        bundle, devices and mqtt leave the passwords and keys out unless secrets=1 asks for them:
+        a bundle then has no wifi, auth, users, bt_host_profiles and btstack_keys, the MQTT and
+        device passwords are blank, and secrets_left_out lists each of them. A key typed into free
+        text (an HTTP path or body, a TCP payload) stays in the file. The targets wifi, auth and
+        users are always complete. docs/API.md 9.1.
       parameters:
         - name: target
           in: path
@@ -5945,6 +5963,10 @@ paths:
             enum: [bundle, devices, activities, settings, mqtt, network, ethernet, wifi, bluetooth, bt_remote_map, remote-mapping, remote_slot1_map, remote_slot2_map, remote_slot3_map, remote_slot4_map, remote_slot5_map, remote_slot6_map, rf_slot_map, ui_remote_layout, ui-remote-layout, auth, users]
           description: Any other target answers 404. hub_id is only a section of bundle.
           example: bundle
+        - name: secrets
+          in: query
+          schema: {type: string, enum: ["1"]}
+          description: 1 includes the passwords and keys (capability backup_secrets; older firmware always includes them)
       responses:
         '200':
           description: Configuration snapshot
@@ -5956,10 +5978,15 @@ paths:
                 devices: {...}
                 activities: {...}
                 settings: {...}
+                secrets_left_out:
+                  - {section: wifi}
+                  - {section: devices, id: "50", name: Amplifier, field: httpPassword}
         '404':
           description: Unknown target (Export target not found)
         '409':
           description: Another import or export is still running after a wait of 1 s
+        '500':
+          description: The devices or mqtt file cannot be read, so its secrets cannot be left out
 
   /import:
     post:
@@ -5974,7 +6001,9 @@ paths:
         an import that changes it. For bundle the payload may be the bundle object, the bundle as a JSON string, or left
         out: the body itself is then taken as the bundle. A users section that turns authentication on
         needs an admin account that can sign in. Every section is checked first; when
-        one is not valid nothing is changed. The body may be up to 2 MB.
+        one is not valid nothing is changed. The body may be up to 2 MB. A file with
+        secrets_left_out keeps the Hub's own passwords and keys, except those of a device or broker
+        whose address changed (docs/API.md 9.2).
       requestBody:
         required: true
         content:
@@ -5997,14 +6026,19 @@ paths:
           description: >-
             Configuration imported and applied. When an import of the accounts turns authentication
             on, the reply also carries auth_enabled and "to_check" (every account and access token,
-            as POST /api/users).
+            as POST /api/users). secrets, when there is anything to say, lists the passwords and
+            keys the Hub kept, those to be entered again (missing) and those that went away (removed).
           content:
             application/json:
               example:
                 ok: true
                 message: Restored successfully
+                secrets:
+                  kept: [{section: wifi}]
+                  missing: [{section: devices, id: "50", name: Amplifier, field: httpPassword}]
+                  removed: []
         '400':
-          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3), or, on a Hub without Home Assistant devices and without a stored instance, a Home Assistant device of the file that breaks a rule of 12.2 (naming the device, or the count for the limit of 64)'
+          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3), or, on a Hub without Home Assistant devices and without a stored instance, a Home Assistant device of the file that breaks a rule of 12.2 (naming the device, or the count for the limit of 64), or accounts that turn authentication on without an admin account that can sign in'
         '409':
           description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':

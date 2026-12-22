@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import type { Device } from '../../../lib/services/types';
 import type { Names } from './button-map';
-import type { ScreenButton } from './screen-buttons';
+import type { ScreenButton, ScreenButtonsAt } from './screen-buttons';
 import ScreenButtonSheet from './ScreenButtonSheet.svelte';
 
 beforeEach(() => setLocale('en'));
@@ -113,5 +113,49 @@ describe('ScreenButtonSheet', () => {
 
     await user.click(screen.getByRole('button', { name: /Long|Double|Multi/i }));
     expect(onmultipress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ScreenButtonSheet: command icons and device pages (#741)', () => {
+  const tv: Device = {
+    id: '2002',
+    name: 'TV',
+    type: 'IR',
+    commands: [{ name: 'PowerOff', icon: 'power' }, { name: 'Mute' }],
+  };
+  const iconNames: Names = { devices: [tv], activities: [] };
+
+  function openOn(at: ScreenButtonsAt, remoteDeviceIcons: boolean, onsave = vi.fn()) {
+    render(ScreenButtonSheet, {
+      button: { label: 'Off', deviceId: '2002', command: 'PowerOff' },
+      isNew: false,
+      at,
+      names: iconNames,
+      deviceId: '2002',
+      error: null,
+      onsave,
+      onclose: vi.fn(),
+      remoteDeviceIcons,
+    });
+    return onsave;
+  }
+
+  it('says what a remote without device_icons leaves out on a device page', () => {
+    openOn({ scope: 'device', deviceId: '2002' }, false);
+    expect(screen.getByText(/need a remote update/)).toBeInTheDocument();
+  });
+
+  it('shows no update note for a remote that reports device_icons', () => {
+    openOn({ scope: 'device', deviceId: '2002' }, true);
+    expect(screen.queryByText(/need a remote update/)).toBeNull();
+  });
+
+  it('offers Icon only on an activity button with its command’s icon', async () => {
+    const onsave = openOn({ scope: 'activity', activityId: '1001' }, false);
+    expect(screen.queryByText(/need a remote update/)).toBeNull();
+    expect(screen.getByText(/Uses the command’s icon/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('switch', { name: 'Icon only' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onsave).toHaveBeenCalledWith(expect.objectContaining({ iconOnly: true }));
   });
 });

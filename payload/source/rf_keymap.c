@@ -526,12 +526,15 @@ static bool get_remote_list_button_ref(uint8_t slot, const char *act_or_dev, con
                 if (sbtns && cJSON_IsArray(sbtns)) {
                     cJSON *item = cJSON_GetArrayItem(sbtns, btn_idx);
                     if (item && cJSON_IsObject(item)) {
+                        /* the device as the hold finds it (dispatch_screen_stage()): deviceId,
+                         * else targetDevice when there is none; only a string names one */
                         cJSON *jdev = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
+                        if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
                         cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(item, "command");
                         cJSON *jcid = cJSON_GetObjectItemCaseSensitive(item, "commandId");
                         cJSON *jtr = cJSON_GetObjectItemCaseSensitive(item, "transport");
                         cJSON *jplug = cJSON_GetObjectItemCaseSensitive(item, "plugin");
-                        if (jdev && jdev->valuestring && jcmd && jcmd->valuestring) {
+                        if (cJSON_IsString(jdev) && jdev->valuestring && jcmd && jcmd->valuestring) {
                             strncpy(out_dev, jdev->valuestring, dev_sz - 1);
                             strncpy(out_cmd, jcmd->valuestring, cmd_sz - 1);
                             if (out_cmd_id && cmd_id_sz && jcid && cJSON_IsString(jcid) && jcid->valuestring) {
@@ -1519,7 +1522,7 @@ static void dispatch_hard_stage(uint8_t slot, const char *button_name, const cha
     if (send_key_event_ex(slot, button_name, action, mapped_dev, mapped_cmd, mapped_cid,
                           mapped_tr, mapped_plug, mapped_value, ts_ms, btn_event, press_type) == 0) return;
 
-    char body[896];
+    char body[1024];
     char e_dev[128], e_cmd[128], e_act[32], e_btn[96], e_cid[64], e_tr[32], e_plug[96];
     json_esc(e_dev, sizeof(e_dev), mapped_dev);
     json_esc(e_cmd, sizeof(e_cmd), mapped_cmd);
@@ -1529,15 +1532,15 @@ static void dispatch_hard_stage(uint8_t slot, const char *button_name, const cha
     json_esc(e_tr, sizeof(e_tr), mapped_tr);
     json_esc(e_plug, sizeof(e_plug), mapped_plug);
     if (mapped_dev[0] && (mapped_cmd[0] || mapped_cid[0])) {
-        /* origin and slot: a Home Assistant command says it came from this remote (12.4) */
+        /* origin, slot and button: the command came from this remote (12.4, 14.2) */
         snprintf(body, sizeof(body),
-                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"origin\":\"remote\",\"slot\":%d}",
+                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                  e_dev, e_cmd,
                  mapped_cid[0] ? ",\"commandId\":\"" : "", mapped_cid[0] ? e_cid : "", mapped_cid[0] ? "\"" : "",
                  mapped_tr[0] ? ",\"transport\":\"" : "", mapped_tr[0] ? e_tr : "", mapped_tr[0] ? "\"" : "",
                  mapped_plug[0] ? ",\"plugin\":\"" : "", mapped_plug[0] ? e_plug : "", mapped_plug[0] ? "\"" : "",
                  mapped_value[0] ? ",\"value\":" : "", mapped_value,
-                 e_act, slot);
+                 e_act, slot, e_btn);
         http_post_local(WEBUI_PORT, "/api/ir-send", body);
     }
 
@@ -1671,17 +1674,17 @@ emit_screen:
         snprintf(api->value, sizeof(api->value), "%s", value_buf);
     } else if (sends) {
         if (send_key_event(slot, cmd_buf, action, dev_id_buf, cmd_buf, cmd_id_buf, tr_buf, plug_buf, value_buf, ts_ms) != 0) {
-            char body[896], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_act[32];
+            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_act[32];
             snprintf(body, sizeof(body),
                      "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true,"
-                     "\"origin\":\"remote\",\"slot\":%d}",
+                     "\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                      json_esc(e_dev, sizeof(e_dev), dev_id_buf),
                      json_esc(e_cmd, sizeof(e_cmd), cmd_buf),
                      cmd_id_buf[0] ? ",\"commandId\":\"" : "", cmd_id_buf[0] ? json_esc(e_cid, sizeof(e_cid), cmd_id_buf) : "", cmd_id_buf[0] ? "\"" : "",
                      tr_buf[0] ? ",\"transport\":\"" : "", tr_buf[0] ? json_esc(e_tr, sizeof(e_tr), tr_buf) : "", tr_buf[0] ? "\"" : "",
                      plug_buf[0] ? ",\"plugin\":\"" : "", plug_buf[0] ? json_esc(e_plug, sizeof(e_plug), plug_buf) : "", plug_buf[0] ? "\"" : "",
                      value_buf[0] ? ",\"value\":" : "", value_buf,
-                     json_esc(e_act, sizeof(e_act), action), slot);
+                     json_esc(e_act, sizeof(e_act), action), slot, e_cmd);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         }
     } else if (is_press && (strcmp(act_type_buf, "activity_start") == 0 || strcmp(act_type_buf, "change_activity") == 0) && target_act_id_buf[0]) {
@@ -2330,15 +2333,15 @@ void *dispatch_worker(void *arg) {
             const char *dev_act = ev.action[0] ? ev.action : "tap";
             if (send_key_event(ev.slot, ev.param2, dev_act, ev.param1, ev.param2, ev.param3,
                                ev.tr, ev.plug, ev.value, ev.ts_ms) == 0) continue;
-            char body[896], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
+            char body[1088], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
             snprintf(body, sizeof(body),
-                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d}",
+                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d,\"button\":\"%s\"}",
                      json_esc(e_dev, sizeof(e_dev), ev.param1),
                      json_esc(e_cmd, sizeof(e_cmd), ev.param2),
                      ev.param3[0] ? ",\"commandId\":\"" : "", ev.param3[0] ? json_esc(e_cid, sizeof(e_cid), ev.param3) : "", ev.param3[0] ? "\"" : "",
                      ev.tr[0] ? ",\"transport\":\"" : "", ev.tr[0] ? json_esc(e_tr, sizeof(e_tr), ev.tr) : "", ev.tr[0] ? "\"" : "",
                      ev.plug[0] ? ",\"plugin\":\"" : "", ev.plug[0] ? json_esc(e_plug, sizeof(e_plug), ev.plug) : "", ev.plug[0] ? "\"" : "",
-                     ev.value[0] ? ",\"value\":" : "", ev.value, ev.slot);
+                     ev.value[0] ? ",\"value\":" : "", ev.value, ev.slot, e_cmd);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         } else if (ev.kind == RF_EV_ACTIVITY) {
             dispatch_activity_to_daemon(ev.param1);

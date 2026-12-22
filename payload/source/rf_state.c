@@ -464,7 +464,7 @@ void rf_slot_forget(uint8_t slot) {
     p->active = false;
     p->heard = false;
     p->link_lost = false;
-    p->last_seen_ms = 0;
+    p->last_seen_mono_s = 0;
     memset(p->rf_addr, 0, sizeof(p->rf_addr));
     p->name[0] = '\0';
     p->equad_id = 0;
@@ -473,6 +473,7 @@ void rf_slot_forget(uint8_t slot) {
     snprintf(v->sw_version, sizeof(v->sw_version), "%s", "unknown");
     v->config_version = 0;
     v->caps = 0;
+    v->caps9 = 0;
     v->libc = RF_LIBC_NONE;
     v->shared_refused = 0;
     v->last_report_ms = 0;
@@ -556,7 +557,7 @@ void mark_remote_slot_active(uint8_t slot) {
         int idx = slot - 1;
         g_paired_remotes[idx].active = true;
         g_paired_remotes[idx].link_lost = false;
-        g_paired_remotes[idx].last_seen_ms = get_monotonic_ms();
+        g_paired_remotes[idx].last_seen_mono_s = (uint32_t)(get_monotonic_ms() / 1000);
         g_remote_slot = slot;
         g_has_paired_device = true;
     }
@@ -1292,6 +1293,10 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         size_t el = strlen(extra);
         snprintf(extra + el, sizeof(extra) - el, ",\"skin\":%u", (unsigned)v->skin);
     }
+    if (v->caps9) {
+        size_t el = strlen(extra);
+        snprintf(extra + el, sizeof(extra) - el, ",\"caps9\":%u", (unsigned)v->caps9);
+    }
     char sent[56] = "";
     if (v->ota_sent[0]) snprintf(sent, sizeof(sent), ",\"ota_sent\":\"%s\"", v->ota_sent);
     if (p->rf_addr[0] || p->rf_addr[1] || p->rf_addr[2] || p->rf_addr[3]) {
@@ -1378,6 +1383,7 @@ void rf_state_load_version_file(int slot) {
             cJSON *jv = cJSON_GetObjectItem(vroot, "version");
             cJSON *jcv = cJSON_GetObjectItem(vroot, "config_version");
             cJSON *jcaps = cJSON_GetObjectItem(vroot, "caps");
+            cJSON *jcaps9 = cJSON_GetObjectItem(vroot, "caps9");
             cJSON *jid = cJSON_GetObjectItem(vroot, "remote_id");
             cJSON *jskin = cJSON_GetObjectItem(vroot, "skin");
             cJSON *jaddr = cJSON_GetObjectItem(vroot, "rf_address");
@@ -1386,6 +1392,7 @@ void rf_state_load_version_file(int slot) {
                 snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", jsent->valuestring);
             if (cJSON_IsNumber(jskin) && jskin->valueint > 0 && jskin->valueint < 256) v->skin = (uint8_t)jskin->valueint;
             if (cJSON_IsNumber(jcaps) && jcaps->valuedouble >= 0 && jcaps->valuedouble <= 0xFFFFFF) v->caps = (uint32_t)jcaps->valuedouble;
+            if (cJSON_IsNumber(jcaps9) && jcaps9->valueint >= 0 && jcaps9->valueint < 256) v->caps9 = (uint8_t)jcaps9->valueint;
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);
             if (jcv && cJSON_IsNumber(jcv)) v->config_version = (uint8_t)jcv->valueint;
             if (jid && cJSON_IsString(jid) && jid->valuestring) snprintf(v->remote_id, sizeof(v->remote_id), "%s", jid->valuestring);
