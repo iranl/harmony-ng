@@ -93,24 +93,25 @@ describe('KernelPackagesPanel', () => {
     expect(screen.getByText(/restart the Hub/)).toBeInTheDocument();
   });
 
-  it('drivers of a newer system: Update asks the app to install, then reads them again', async () => {
+  it('drivers of a newer system: Update points to the Updates screen, the packages follow the install', async () => {
     const { http, posts } = fakeHttp([status({ failed: true, update_required: true })]);
     const update = new HubUpdate(http, new LocalStorageStore(null), { show: vi.fn() });
     render(KernelPackagesPanel, { names: ['usb-storage', 'usb-wifi'], http, update });
     await settle();
     expect(screen.getByText('Installed')).toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Update the Hub' }));
-    // The question is the update layer's; nothing is sent before the answer.
-    expect(update.pendingInstall).toEqual({ token: '' });
+    expect(screen.getByRole('link', { name: 'Update the Hub' })).toHaveAttribute(
+      'href',
+      '#/settings/updates',
+    );
     expect(posts).toEqual([]);
 
+    // The Updates screen installs it.
     vi.mocked(http.get).mockResolvedValueOnce({ update_state: 'idle', current_version: '4.0.0' });
     await update.read();
-    await update.confirmInstall();
+    void update.install();
     await settle();
     expect(posts).toEqual([{ path: '/api/update-apply', body: {} }]);
-    expect(screen.getByRole('button', { name: 'Update the Hub' })).toBeDisabled();
 
     // The restarted Hub runs another version: the follow ends and the packages are read again.
     const reads = vi.mocked(http.get).mock.calls.length;
@@ -119,7 +120,6 @@ describe('KernelPackagesPanel', () => {
     await settle();
     expect(vi.mocked(http.get).mock.calls.length).toBe(reads + 2);
     expect(vi.mocked(http.get).mock.calls.at(-1)?.[0]).toBe('/api/kernel-packages');
-    expect(screen.getByRole('button', { name: 'Update the Hub' })).toBeEnabled();
   });
 
   it('Remove for an installed package that nothing uses, and why it was refused', async () => {
