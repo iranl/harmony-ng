@@ -1,4 +1,4 @@
-import { getContext, setContext } from 'svelte';
+import { getContext, setContext, type Snippet } from 'svelte';
 import type { StatusTone } from './StatusDot.svelte';
 
 /**
@@ -10,6 +10,8 @@ export interface ScreenStatus {
   tone: StatusTone;
   href: string;
   onback?: () => void;
+  /** Drawn in place of the link: a menu that shows the same status. */
+  menu?: Snippet;
 }
 
 const SCREEN_STATUS_CONTEXT = Symbol('screen-status');

@@ -327,6 +327,19 @@ describe('Router leave guards', () => {
     expect(app.path).toBe('/devices/tv-1');
   });
 
+  it('asks before an action that leaves the screen, and does it only on "Discard"', async () => {
+    const app = await onForm();
+    const action = vi.fn();
+    app.leave(action);
+    expect(app.leavePending).toBe(true);
+    app.cancelLeave();
+    expect(action).not.toHaveBeenCalled();
+
+    app.leave(action);
+    app.confirmLeave();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
   it('navigates on "Discard", then asks again on the next screen', async () => {
     const app = await onForm();
 
