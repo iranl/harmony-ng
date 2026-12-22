@@ -473,7 +473,8 @@ static void render_settings_ir_learn(void) {
             break;
         case IR_LEARN_TIMEOUT:
         case IR_LEARN_FAILED:
-            snprintf(a, sizeof(a), "%s", tr(in.stage == IR_LEARN_TIMEOUT ? STR_IR_LEARN_TIMEOUT : STR_IR_LEARN_FAILED));
+            snprintf(a, sizeof(a), "%s", tr(in.stage == IR_LEARN_TIMEOUT ? STR_IR_LEARN_TIMEOUT
+                                             : in.no_receiver ? STR_IR_LEARN_NO_RECEIVER : STR_IR_LEARN_FAILED));
             tone = RGB_YELLOW;
             break;
         default:

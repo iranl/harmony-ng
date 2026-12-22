@@ -555,6 +555,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "No signal received", "Kein Signal empfangen", "Aucun signal recu", "Geen signaal ontvangen", "No se recibio senal", "Nessun segnale ricevuto", "לא התקבל אות" },
     /* STR_IR_LEARN_FAILED */
     { "Learning failed", "Lernen fehlgeschlagen", "Echec de l'apprentissage", "Leren mislukt", "Fallo al aprender", "Apprendimento non riuscito", "הלימוד נכשל" },
+    /* STR_IR_LEARN_NO_RECEIVER */
+    { "The infrared receiver gives no signal", "Der Infrarot-Empfaenger liefert kein Signal", "Le recepteur infrarouge ne donne rien", "De infraroodontvanger geeft geen signaal", "El receptor infrarrojo no da senal", "Il ricevitore infrarossi non da segnale", "מקלט האינפרא-אדום לא נותן אות" },
     /* STR_IR_LEARN_SEND_FAILED */
     { "Could not send", "Senden nicht moeglich", "Envoi impossible", "Kan niet zenden", "No se pudo enviar", "Invio non riuscito", "לא ניתן לשלוח" },
     /* STR_IR_LEARN_DONE */

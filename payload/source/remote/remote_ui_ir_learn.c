@@ -24,6 +24,7 @@ static volatile ir_learn_stage_t s_stage = IR_LEARN_IDLE;
 static volatile int s_cancel;
 static volatile int s_presses;       /* presses heard in this learn */
 static volatile int s_weak;          /* the last press was too weak or too short */
+static volatile int s_no_receiver;   /* the receiver gave no samples: it does not work */
 static uint64_t s_started_ms;
 static char *s_codes[3];             /* the presses heard, up to three */
 static char *s_result;               /* the accepted code */
@@ -65,7 +66,8 @@ static void *learn_thread(void *arg) {
             break;
         }
         if (rc == REMOTE_IR_RX_CANCELLED) break;
-        if (rc == REMOTE_IR_RX_ERR) {
+        if (rc == REMOTE_IR_RX_ERR || rc == REMOTE_IR_RX_NO_DATA) {
+            s_no_receiver = rc == REMOTE_IR_RX_NO_DATA;
             s_stage = IR_LEARN_FAILED;
             break;
         }
@@ -129,6 +131,7 @@ static void start_listening(void) {
     s_result = NULL;
     s_presses = 0;
     s_weak = 0;
+    s_no_receiver = 0;
     s_cancel = 0;
     s_started_ms = get_monotonic_ms();
     s_stage = IR_LEARN_LISTEN;
@@ -168,6 +171,7 @@ void ui_ir_learn_info(ir_learn_info_t *info) {
     info->stage = s_stage;
     info->presses = s_presses;
     info->weak = s_weak;
+    info->no_receiver = s_no_receiver;
     int64_t left = LEARN_TIMEOUT_MS - (int64_t)(get_monotonic_ms() - s_started_ms);
     info->seconds_left = left > 0 ? (int)((left + 999) / 1000) : 0;
     pthread_mutex_lock(&s_lock);

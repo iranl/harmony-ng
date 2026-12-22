@@ -370,7 +370,7 @@ typedef enum {
 
 typedef struct {
     ir_learn_stage_t stage;
-    int presses, weak, seconds_left;
+    int presses, weak, no_receiver, seconds_left;
     uint32_t carrier_hz;
     unsigned frames, length_ms;
 } ir_learn_info_t;

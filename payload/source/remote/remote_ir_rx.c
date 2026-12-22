@@ -32,6 +32,7 @@
 #define RX_PRESS_MAX_MS   1500u   /* the longest press kept */
 #define RX_QUIET_END_MS   250u    /* no light this long after the last ends the press */
 #define RX_MIN_LIGHT_BITS 64u     /* fewer lit samples in 20 ms than this is noise */
+#define RX_NO_DATA_MS     1000u   /* no samples at all this long: the receiver is not clocked */
 
 typedef struct {
     unsigned rate;
@@ -57,7 +58,8 @@ static void rx_cfg_read(rx_cfg_t *c) {
 bool remote_ir_rx_available(void) {
     struct utsname un;
     if (uname(&un) != 0 || strncmp(un.release, "2.", 2) == 0) return false; /* stock kernel: not known */
-    return access(REMOTE_IR_RX_DEVICE, R_OK) == 0;
+    /* not verified yet: only where the format file was put by hand (remote_ir_rx.h) */
+    return access(REMOTE_IR_RX_DEVICE, R_OK) == 0 && access(REMOTE_IR_RX_FORMAT_FILE, R_OK) == 0;
 }
 
 /* ---- raw ALSA ---- */
@@ -186,7 +188,7 @@ int remote_ir_rx_capture(char *out, size_t outlen, int timeout_ms, volatile int 
         return REMOTE_IR_RX_ERR;
     }
     size_t len = 0;
-    int started = 0, rc = REMOTE_IR_RX_TIMEOUT;
+    int started = 0, any_data = 0, rc = REMOTE_IR_RX_TIMEOUT;
     uint64_t t0 = mono_ms(), started_ms = 0, last_light_ms = 0;
     while (1) {
         if (cancel && *cancel) {
@@ -195,6 +197,11 @@ int remote_ir_rx_capture(char *out, size_t outlen, int timeout_ms, volatile int 
         }
         uint64_t now = mono_ms();
         if (!started && (int64_t)(now - t0) >= timeout_ms) break;
+        if (!any_data && now - t0 >= RX_NO_DATA_MS) {
+            printf("[!] IR learn: no samples from %s in %u ms (no bit clock?)\n", REMOTE_IR_RX_DEVICE, RX_NO_DATA_MS);
+            rc = REMOTE_IR_RX_NO_DATA;
+            break;
+        }
         struct pollfd pfd = { .fd = fd, .events = POLLIN };
         if (poll(&pfd, 1, 100) <= 0) continue;
         long got = pcm_read(fd, chunk, chunk_frames);
@@ -204,6 +211,7 @@ int remote_ir_rx_capture(char *out, size_t outlen, int timeout_ms, volatile int 
         }
         size_t nb = (size_t)got * 4u;
         if (!nb) continue;
+        any_data = 1;
         size_t light = count_light(&cfg.fmt, chunk, nb);
         now = mono_ms();
         if (!started) {
