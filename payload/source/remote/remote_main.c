@@ -1085,6 +1085,16 @@ int main(int argc, char **argv) {
 
                     uint16_t rf_code = linux_to_harmony_rf_key(ev.code);
 
+                    /* OK (KEY_PROG1, the D-pad OK, Enter) sends a device-page entry waiting for its
+                       confirm before the key can reach the Hub, on every Physical Nav and touch
+                       setting; the rest of that press (repeat, release) goes nowhere */
+                    if ((ev.code == 148 || ev.code == 352 || ev.code == 28) && ev.value == 1 &&
+                        device_browser_ok_confirm()) {
+                        key_set_swallowed(ev.code, true);
+                        render_screen();
+                        continue;
+                    }
+
                     /* The capacitive Activities (364) and Devices (102) keys have no RF code: when
                        they arrive here and not on the touch device, they drive the screen on every
                        view (handle_navigation_key checks the cap button setting) */

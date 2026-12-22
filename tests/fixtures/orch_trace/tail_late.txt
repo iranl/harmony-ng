@@ -1,0 +1,64 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: held
+      0 file /tmp/current_activity: held
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"held","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > switch slow
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: slow
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"held","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress slow state=1 0/5 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status held target=slow state=1 busy=1 sending=1 queued=
+     40 send amp LongSend tap origin=activity activity=slow step=2 rc=0
+    740 progress slow state=1 2/5 error=0 failed=-1 "Starting: LongSend"
+    780 send amp VolumeUp press origin=activity activity=slow step=0 hold rc=0
+    905 send amp LongSend tap origin=activity activity=slow step=3 rc=0
+   1605 progress slow state=1 3/5 error=0 failed=-1 "Starting: LongSend"
+   1645 send amp VolumeUp release origin=activity activity=slow step=0 hold rc=0
+   1645 send amp InputCD tap origin=activity activity=slow step=0 rc=0
+   1705 send amp InputFM tap origin=activity activity=slow step=0 rc=0
+   1805 send amp InputTuner1 tap origin=activity activity=slow step=4 rc=0
+   1865 progress slow state=1 4/5 error=0 failed=-1 "Starting: InputTuner1"
+   1945 file /tmp/current_activity: slow
+   1945 file /data/harmony/current_activity: slow
+   1945 file /tmp/activity_target: (none)
+   1945 file /tmp/activity_state: running
+   1945 event activity_state {"activity":"slow","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   1945 progress slow state=2 5/5 error=0 failed=-1 "Activity switched"
+   1985 event activity_state {"activity":"slow","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   1985 progress slow state=2 0/0 error=0 failed=0 "Transition completed"
+   1985 end in slow
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: held
+      0 file /tmp/current_activity: held
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"held","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > switch slow
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: slow
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"held","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress slow state=1 0/5 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status held target=slow state=1 busy=1 sending=1 queued=
+      1 send amp LongSend tap origin=activity activity=slow step=2 rc=0
+    701 progress slow state=1 2/5 error=0 failed=-1 "Starting: LongSend"
+    702 send amp VolumeUp press origin=activity activity=slow step=0 hold rc=0
+    788 send amp LongSend tap origin=activity activity=slow step=3 rc=0
+   1488 progress slow state=1 3/5 error=0 failed=-1 "Starting: LongSend"
+   1489 send amp VolumeUp release origin=activity activity=slow step=0 hold rc=0
+   1489 send amp InputCD tap origin=activity activity=slow step=0 rc=0
+   1549 send amp InputFM tap origin=activity activity=slow step=0 rc=0
+   1610 send amp InputTuner1 tap origin=activity activity=slow step=4 rc=0
+   1670 progress slow state=1 4/5 error=0 failed=-1 "Starting: InputTuner1"
+   1720 file /tmp/current_activity: slow
+   1720 file /data/harmony/current_activity: slow
+   1720 file /tmp/activity_target: (none)
+   1720 file /tmp/activity_state: running
+   1720 event activity_state {"activity":"slow","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   1720 progress slow state=2 5/5 error=0 failed=-1 "Activity switched"
+   1721 event activity_state {"activity":"slow","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   1721 progress slow state=2 0/0 error=0 failed=0 "Transition completed"
+   1721 end in slow

@@ -24,19 +24,19 @@
   import type { HubSettings } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { appHubUpdate, type HubUpdate } from '../../update/hub-update.svelte';
+  import { offerMessage } from '../../update/offer';
+  import { hubIdleMessage } from '../updates/hub-state';
   import { formChanges, formErrors, hubForm, LED_MODES, type HubForm } from './hub-form';
   import { detectTimeZone, HUB_TIME_ZONES, timeZoneLabel } from './timezones';
-  import UpdateSection from './UpdateSection.svelte';
-  import VersionsSection from './VersionsSection.svelte';
 
   /**
-   * Settings, Hub (docs/UI_DESIGN.md 7.6): name, time zone, time server, front light, the software
-   * update and its source, the versions, and the restart.
+   * Settings, Hub (docs/UI_DESIGN.md 7.6): name, time zone, time server, front light, the installed
+   * version with a link to the Updates screen, and the restart.
    */
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'>;
-    hub?: Pick<HubStore, 'rfStatus' | 'configChanged' | 'staleFiles' | 'markFresh'>;
-    update?: HubUpdate;
+    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
+    update?: Pick<HubUpdate, 'status' | 'offer' | 'following'>;
   }
 
   let { http = appHubHttp, hub = getHub(), update = appHubUpdate() }: Props = $props();
@@ -48,8 +48,6 @@
     ntp_server: '',
     led_mode: 'green',
     led_ack: false,
-    update_repo: '',
-    auto_update_check: true,
   });
   let loadError = $state('');
   let saving = $state(false);
@@ -60,8 +58,6 @@
   const dirty = $derived(Object.keys(changes).length > 0);
   const errors = $derived(formErrors(form));
   const firstError = $derived(Object.values(errors)[0]);
-  // Check and Install use the stored source: a new one waits for its save.
-  const sourcePending = $derived('update_repo' in changes);
 
   const timeZoneOptions = $derived([
     // A zone set elsewhere (a POSIX rule from the legacy UI) stays as it is until changed.
@@ -210,31 +206,20 @@
     bind:checked={form.led_ack}
   />
 
-  <UpdateSection {update} {sourcePending} {http} />
-  {#if saved.auto_update_check !== undefined}
-    <SwitchRow
-      label={t('update.auto_check')}
-      description={t('update.auto_check_hint')}
-      disabled={saving}
-      bind:checked={form.auto_update_check}
+  <!-- Every update runs from the Updates screen, in order (docs/UI_DESIGN.md 10.2). -->
+  <SectionLabel label={t('update.title')} id="software-label" />
+  <ListGroup labelledby="software-label">
+    <ListRow
+      title={t('updates.installed', { version: update.status?.current_version ?? '' })}
+      subtitle={update.following
+        ? t('update.installing')
+        : update.offer
+          ? offerMessage(update.offer)
+          : hubIdleMessage(update.status)}
+      href="#/settings/updates"
+      chevron
     />
-  {/if}
-
-  <SectionLabel label={t('hub_page.source')} />
-  <div class="fields">
-    <TextField
-      type="url"
-      label={t('hub_page.source_address')}
-      hint={t('hub_page.source_hint')}
-      error={errors.update_repo && t(errors.update_repo)}
-      placeholder={saved.update_repo_default}
-      autocomplete="off"
-      disabled={saving}
-      bind:value={form.update_repo}
-    />
-  </div>
-
-  <VersionsSection status={update.status} rf={hub.rfStatus} />
+  </ListGroup>
 
   <SectionLabel label={t('hub_page.restart_title')} id="restart-label" />
   <ListGroup labelledby="restart-label">

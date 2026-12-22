@@ -2,6 +2,8 @@
 #define _GNU_SOURCE
 #include "ha_catalog.h"
 
+#include "cmd_icon.h"
+
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -1046,11 +1048,13 @@ void ha_command_shape(cJSON *cmd, const cJSON *req) {
     const cJSON *rha = req ? cJSON_GetObjectItemCaseSensitive(req, "ha") : NULL;
     cJSON *ha = cJSON_IsObject(rha) ? cJSON_Duplicate(rha, 1)
                                     : cJSON_DetachItemFromObjectCaseSensitive(cmd, "ha");
-    /* only id, name, transport and ha{device, key} (12.3) */
+    /* only id, name, a valid icon (cmd_icon.h), transport and ha{device, key} (12.3) */
     cJSON *it = cmd->child;
     while (it) {
         cJSON *next = it->next;
-        if (!it->string || (strcmp(it->string, "id") != 0 && strcmp(it->string, "name") != 0))
+        int keep = it->string && (strcmp(it->string, "id") == 0 || strcmp(it->string, "name") == 0 ||
+                                  (strcmp(it->string, "icon") == 0 && cJSON_IsString(it) && cmd_icon_name_ok(it->valuestring)));
+        if (!keep)
             cJSON_Delete(cJSON_DetachItemViaPointer(cmd, it));
         it = next;
     }

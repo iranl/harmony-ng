@@ -343,10 +343,16 @@
           canPush={session.role === 'admin'}
           unsaved={router.pushHeld}
         />
-        <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+        <UpdateBanner
+          {hub}
+          {update}
+          canInstall={session.role === 'admin'}
+          onopen={() => void router.navigate('/settings/updates')}
+        />
         {#if !signInNeeded}
+          <!-- Only on Remote: where the user configures, a tap would change what someone watches. -->
           <ActivityBanner
-            hideSwitcher={classicHome}
+            hideSwitcher={activeTab !== 'remote'}
             control={activities}
             canRepair={session.role === 'admin'}
             details={activeTab !== 'remote'}

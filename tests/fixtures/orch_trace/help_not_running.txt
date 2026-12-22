@@ -1,0 +1,18 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > help game
+      0   -> -3
+      0   status movie target=movie state=2 busy=0 sending=0 queued=
+      0 end in movie
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > help game
+      0   -> -3
+      0   status movie target=movie state=2 busy=0 sending=0 queued=
+      0 end in movie

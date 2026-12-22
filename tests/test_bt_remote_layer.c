@@ -39,6 +39,8 @@
 #define ACTIVITY_SWITCHES_FILE TEST_DIR "/activity_switches"
 #define RF_LAYER_FILE TEST_DIR "/rf_layers"
 #define LAYER_LATE_MAX_MS 2000 /* 5000 on the Hub */
+/* two inputs, though the Hub has one yet: their keys must not touch each other */
+#define BT_INPUT_MAX 2
 #define BT_FAKE_WITH_REMOTE
 #include "bt_fake_btstack.h"
 
@@ -253,8 +255,8 @@ static void set_rf(int *what, int v) {
 }
 
 static void key(const char *btn) {
-    dispatch_button_event(btn, 1);
-    dispatch_button_event(btn, 0);
+    dispatch_button_event(&s_inputs[0], btn, 1);
+    dispatch_button_event(&s_inputs[0], btn, 0);
 }
 
 static void counts(int *gets, int *posts) {
@@ -324,7 +326,7 @@ int main(void) {
     pthread_t th1, th2;
     pthread_create(&th1, NULL, daemon_listener, NULL);
     pthread_create(&th2, NULL, rf_listener, NULL);
-    g_remote_wake_grace_active = false;
+    s_inputs[0].wake_grace_active = s_inputs[1].wake_grace_active = false;
 
     char ir[2048];
     int gets, posts;
@@ -349,6 +351,26 @@ int main(void) {
     CHECK(strcmp(ir, "press:1/VolumeUp release:1/VolumeUp") == 0, "Vol+ goes to the amp: %s", ir);
     CHECK(conns() == 0, "no request to hub_rf for a key, also one a layer binds (Up)");
 
+    printf("-- two inputs at once: each key's release and long press is its own\n");
+    dispatch_button_event(&s_inputs[0], "up", 1);
+    dispatch_button_event(&s_inputs[1], "red", 1);
+    dispatch_button_event(&s_inputs[0], "up", 2);
+    dispatch_button_event(&s_inputs[0], "up", 0);
+    dispatch_button_event(&s_inputs[1], "red", 0);
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/DirectionUp press:2/Red hold:2/DirectionUp release:2/DirectionUp release:2/Red") == 0,
+          "a key held on one goes on through a press on the other: %s", ir);
+    dispatch_button_event(&s_inputs[0], "select", 1);
+    dispatch_button_event(&s_inputs[1], "select", 1);
+    dispatch_button_event(&s_inputs[1], "select", 0);
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "tap:2/Select") == 0, "a short press on one, the same key still down on the other: %s", ir);
+    run_for(KD_DEFAULT_LONG_MS + 100);
+    dispatch_button_event(&s_inputs[0], "select", 0);
+    sent(ir, sizeof(ir));
+    CHECK(strcmp(ir, "press:2/Options release:2/Options") == 0, "whose long press comes all the same: %s", ir);
+    conns();
+
     printf("-- the toggle turns the layer on and sends \"on\"\n");
     key("settings");
     sent(ir, sizeof(ir));
@@ -371,10 +393,10 @@ int main(void) {
     CHECK(strcmp(ir, "press:1/VolumeUp release:1/VolumeUp") == 0, "Vol+, not in the layer, is still the amp's: %s", ir);
 
     printf("-- a press keeps what it sent, though the layer goes off meanwhile\n");
-    dispatch_button_event("up", 1);
+    dispatch_button_event(&s_inputs[0], "up", 1);
     set_layer(0, "", "");
-    dispatch_button_event("up", 2);
-    dispatch_button_event("up", 0);
+    dispatch_button_event(&s_inputs[0], "up", 2);
+    dispatch_button_event(&s_inputs[0], "up", 0);
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "press:3/DirectionUp hold:3/DirectionUp release:3/DirectionUp") == 0,
           "press, hold and release all go to the Samsung: %s", ir);
@@ -411,13 +433,13 @@ int main(void) {
     CHECK(ir[0] == '\0', "Yellow, null in the layer, sends nothing: %s", ir);
 
     printf("-- a key with a long press: short\n");
-    dispatch_button_event("select", 1);
+    dispatch_button_event(&s_inputs[0], "select", 1);
     sent(ir, sizeof(ir));
     CHECK(ir[0] == '\0', "nothing while it may still be a long press: %s", ir);
     CHECK(strstr(s_last_event, "\"button\":\"select\"") && !strstr(s_last_event, "\"command\""),
           "its event has no command yet: %s", s_last_event);
     set_layer(0, "", "");
-    dispatch_button_event("select", 0);
+    dispatch_button_event(&s_inputs[0], "select", 0);
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "tap:3/Select") == 0, "the layer's short press, though the layer went off meanwhile: %s", ir);
     key("select");
@@ -426,12 +448,12 @@ int main(void) {
 
     printf("-- a key with a long press: long\n");
     set_layer(1, "1", "");
-    dispatch_button_event("select", 1);
+    dispatch_button_event(&s_inputs[0], "select", 1);
     set_layer(0, "", "");
     counts(&gets, &posts);
     run_for(600);
-    dispatch_button_event("select", 2);
-    dispatch_button_event("select", 0);
+    dispatch_button_event(&s_inputs[0], "select", 2);
+    dispatch_button_event(&s_inputs[0], "select", 0);
     sent(ir, sizeof(ir));
     counts(&gets, &posts);
     CHECK(strcmp(ir, "press:3/Tools hold:3/Tools release:3/Tools") == 0,
@@ -479,28 +501,28 @@ int main(void) {
     key("home");
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "tap:2/Home") == 0 && !s_rf_on, "short: the key's own command: %s", ir);
-    dispatch_button_event("home", 1);
+    dispatch_button_event(&s_inputs[0], "home", 1);
     run_for(600);
-    dispatch_button_event("home", 2);
-    dispatch_button_event("home", 2);
-    dispatch_button_event("home", 0);
+    dispatch_button_event(&s_inputs[0], "home", 2);
+    dispatch_button_event(&s_inputs[0], "home", 2);
+    dispatch_button_event(&s_inputs[0], "home", 0);
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "press:3/Menu hold:3/Menu hold:3/Menu release:3/Menu") == 0 && s_rf_on,
           "long: the layer turns once, however long it is held: %s", ir);
     set_layer(0, "", "");
 
     printf("-- a key down when the activity changes\n");
-    dispatch_button_event("up", 1);
+    dispatch_button_event(&s_inputs[0], "up", 1);
     set_activity("2");
-    dispatch_button_event("up", 2);
-    dispatch_button_event("up", 0);
+    dispatch_button_event(&s_inputs[0], "up", 2);
+    dispatch_button_event(&s_inputs[0], "up", 0);
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "press:2/DirectionUp hold:2/DirectionUp release:2/DirectionUp") == 0,
           "its hold and its release go where its press went: %s", ir);
-    dispatch_button_event("up", 1);
+    dispatch_button_event(&s_inputs[0], "up", 1);
     set_activity("1");
-    dispatch_button_event("up", 2);
-    dispatch_button_event("up", 0);
+    dispatch_button_event(&s_inputs[0], "up", 2);
+    dispatch_button_event(&s_inputs[0], "up", 0);
     sent(ir, sizeof(ir));
     CHECK(ir[0] == '\0', "a key not mapped at its press sends nothing while held, though the new activity maps it: %s", ir);
 
@@ -642,12 +664,12 @@ int main(void) {
     key("up");
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "press:3/DirectionUp release:3/DirectionUp") == 0, "on in this run of the activity: %s", ir);
-    dispatch_button_event("home", 1);
+    dispatch_button_event(&s_inputs[0], "home", 1);
     write_file(ACTIVITY_SWITCHES_FILE, "2");
     set_activity("2");
     counts(&gets, &posts);
     run_for(600);
-    dispatch_button_event("home", 0);
+    dispatch_button_event(&s_inputs[0], "home", 0);
     sent(ir, sizeof(ir));
     counts(&gets, &posts);
     CHECK(ir[0] == '\0' && posts == 0, "a long press whose activity was switched while it was down turns nothing: %s (%d POST)", ir, posts);
@@ -685,9 +707,9 @@ int main(void) {
     key("red");
     sent(ir, sizeof(ir));
     CHECK(ir[0] == '\0', "a key bound to nothing in it sends nothing: %s", ir);
-    dispatch_button_event("settings", 1);
-    dispatch_button_event("settings", 2);
-    dispatch_button_event("settings", 0);
+    dispatch_button_event(&s_inputs[0], "settings", 1);
+    dispatch_button_event(&s_inputs[0], "settings", 2);
+    dispatch_button_event(&s_inputs[0], "settings", 0);
     sent(ir, sizeof(ir));
     CHECK(strcmp(ir, "press:3/Blue hold:3/Blue release:3/Blue") == 0, "held, the toggle turns it off once: %s", ir);
     key("up");
@@ -746,11 +768,11 @@ int main(void) {
     key("settings");
     unlink(ACTIVITY_STATE_FILE);
     sent(ir, sizeof(ir));
-    dispatch_button_event("home", 1);
+    dispatch_button_event(&s_inputs[0], "home", 1);
     write_file(ACTIVITY_SWITCHES_FILE, "8");
     set_activity("2");
     run_for(600);
-    dispatch_button_event("home", 0);
+    dispatch_button_event(&s_inputs[0], "home", 0);
     key("up");
     sent(ir, sizeof(ir));
     CHECK(ir[0] == '\0', "a long press whose activity was switched while it was down turns nothing: %s", ir);
