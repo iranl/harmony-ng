@@ -69,6 +69,8 @@ python3 "$SCRIPT_DIR/test_publish_ota_platform.py"
 python3 "$SCRIPT_DIR/test_uboot_mm_load.py"
 # tools/factory_reset.py stops and exits non-zero when a step fails (fake ssh)
 python3 "$SCRIPT_DIR/test_factory_reset_tool.py"
+# tools/factory_reset.py: every ssh login of a Hub reset (also the one that sends the script) carries the host key options
+python3 "$SCRIPT_DIR/test_factory_reset_hostkey.py"
 # tools/restore_stock.py against a fake Hub root (no network)
 python3 "$SCRIPT_DIR/test_restore_stock.py"
 # tools/backup_location.py: backups/ of a checkout or release bundle as before, else
