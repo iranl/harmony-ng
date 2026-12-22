@@ -8,6 +8,8 @@ import type {
   CreatedAccessToken,
   HubAccount,
   HubAccounts,
+  OidcConfig,
+  OidcConfigChange,
   SignInSwitchReply,
   UserRole,
 } from './types';
@@ -31,6 +33,19 @@ export async function saveAccount(
   account: HubAccount & { password?: string },
 ): Promise<void> {
   await http.post('/api/users', account);
+}
+
+/** `GET /api/auth/oidc/config` (docs/API.md 11.7): admin only, never the client secret. */
+export function getOidcConfig(http: AccessHttp): Promise<OidcConfig> {
+  return http.get<OidcConfig>('/api/auth/oidc/config');
+}
+
+/**
+ * `POST /api/auth/oidc/config` (the Hub takes PUT and POST): `400` names a wrong field. A change
+ * ends the single sign-on sessions.
+ */
+export async function saveOidcConfig(http: AccessHttp, change: OidcConfigChange): Promise<void> {
+  await http.post('/api/auth/oidc/config', change);
 }
 
 /** `DELETE /api/users`: also deletes the account's tokens and ends its sessions. */

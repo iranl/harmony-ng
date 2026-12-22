@@ -367,6 +367,25 @@ const de: Catalog = {
       other: 'Zu viele Versuche: in {count} Sekunden erneut versuchen.',
     },
     unreachable: 'Der Hub hat nicht geantwortet: Verbindung prüfen und erneut versuchen.',
+    or: 'oder',
+    sso_default: 'Single Sign-on',
+    sso: {
+      state:
+        'Die Anmeldung hat zu lange gedauert oder wurde auf einer anderen Seite begonnen. Bitte noch einmal versuchen.',
+      denied: 'Die Anmeldung wurde beim Identity Provider abgebrochen.',
+      provider:
+        'Der Identity Provider war nicht erreichbar oder hat die Anmeldung abgelehnt. Einzelheiten stehen im Log des Hubs.',
+      id_token:
+        'Die Antwort des Identity Providers hat die Prüfung nicht bestanden. Einzelheiten stehen im Log des Hubs.',
+      clock:
+        'Die Uhr des Hubs ist noch nicht gestellt. Bitte in einer Minute noch einmal versuchen.',
+      no_role: 'Dein Konto hat auf diesem Hub keine Rolle.',
+      disabled: 'Single Sign-on ist ausgeschaltet oder wurde während der Anmeldung geändert.',
+      auth_off: 'Single Sign-on braucht eingeschaltete Authentifizierung.',
+      locked: 'Zu viele fehlgeschlagene Anmeldungen. Bitte gleich noch einmal versuchen.',
+      handoff: 'Die Anmeldung konnte nicht abgeschlossen werden. Bitte erneut anmelden.',
+      internal: 'Die Anmeldung ist auf dem Hub fehlgeschlagen. Bitte noch einmal versuchen.',
+    },
   },
   settings: {
     hub: 'Hub',
@@ -434,6 +453,29 @@ const de: Catalog = {
     name_taken: 'Ein Konto mit diesem Namen gibt es schon.',
     password_required: 'Geben Sie ein Passwort ein.',
     password_too_long: 'Das Passwort ist zu lang: höchstens 128 Byte.',
+    sso: 'Single Sign-on (OpenID Connect)',
+    sso_help:
+      'Anmeldung mit einem Konto deines Identity Providers (Keycloak, Authentik, ...). Die Anmeldung mit Passwort bleibt möglich.',
+    sso_needs_sign_in:
+      'Schalte zuerst die Authentifizierung ein: Single Sign-on wird nur angeboten, solange sie an ist.',
+    sso_provider: 'Identity Provider',
+    sso_offered: 'Angeboten als „{label}“',
+    sso_not_offered: 'Nicht angeboten',
+    sso_load_failed: 'Die Einstellungen für Single Sign-on konnten nicht geladen werden.',
+    sso_enabled: 'Anmeldung mit OpenID Connect anbieten',
+    sso_issuer: 'Issuer-URL',
+    sso_client_id: 'Client-ID',
+    sso_client_secret: 'Client-Secret (nur bei vertraulichen Clients)',
+    sso_secret_kept: 'Gespeichert: leer lassen, um es zu behalten',
+    sso_redirect_uri: 'Redirect-URI (beim Provider dieselbe)',
+    sso_redirect_hint: 'Für diese Adresse: {uri}',
+    sso_label: 'Text der Schaltfläche',
+    sso_role_claim: 'Claim mit den Rollen',
+    sso_admin_values: 'Werte für Admin (durch Komma getrennt)',
+    sso_user_values: 'Werte für Bediener (durch Komma getrennt)',
+    sso_username_claim: 'Claim mit dem Benutzernamen',
+    sso_scopes: 'Zusätzliche Scopes',
+    sso_saved: 'Einstellungen für Single Sign-on gespeichert',
   },
   tokens: {
     title: 'Zugriffstoken',

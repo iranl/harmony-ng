@@ -56,6 +56,19 @@ int save_user_accounts(const struct user_account *users, int count, int auth_ena
 /* 1 when authentication is on (accounts exist and it is not switched off) */
 int http_auth_is_enabled(void);
 int create_auth_session(const char *username, enum http_role role, const char *client_ip, char *out_token, size_t out_len);
+/* A session for an OpenID Connect login (http_oidc.c), which has no account in users.json:
+ * username is the name the login was given (oidc_claims.h), role the one its claims map to, and
+ * oidc_fp the fingerprint of the login configuration (at most HTTP_AUTH_OIDC_FP_MAX - 1
+ * characters). The session holds until it runs out, ends like any other, or the check set with
+ * http_auth_set_oidc_check() refuses its fingerprint (OpenID Connect switched off or changed).
+ * 1 on success, 0 when no token could be made. */
+#define HTTP_AUTH_OIDC_FP_MAX 17
+int create_oidc_auth_session(const char *username, enum http_role role, const char *oidc_fp,
+                             const char *client_ip, char *out_token, size_t out_len);
+/* 1 while a session made with this fingerprint may go on; without a check set, OpenID Connect
+ * sessions are refused */
+typedef int (*http_auth_oidc_check_fn)(const char *oidc_fp);
+void http_auth_set_oidc_check(http_auth_oidc_check_fn fn);
 int destroy_auth_session(const char *token);
 /* Random hex from /dev/urandom; 0 on success, -1 when it cannot be read (never a weak fallback) */
 int generate_random_hex(char *out, size_t num_bytes);

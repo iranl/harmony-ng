@@ -4,7 +4,7 @@
 
 **Time limits.** A request's line and headers must arrive within 10 s and its body within 20 s, with no gap longer than 5 s; a keep-alive connection takes no new request after 30 s (only the web UI's static files are served keep-alive: every API answer closes the connection). A client that is slower is disconnected, so it cannot hold one of the Hub's 8 request workers (the same limits apply on port 8088).
 
-**Requests from web pages.** Port 8089 refuses requests and WebSocket upgrades that a browser sends on behalf of another web site: an `Origin` header that is not the Hub's own clients answers `403`, and so does a request without `Origin` that the browser marks `Sec-Fetch-Site: cross-site` or `same-site`. A WebSocket upgrade refused this way gets no answer: the connection is closed. Allowed origins: the Hub itself (the `Origin` host matches the request's `Host`, or `X-Forwarded-Host` behind a reverse proxy), `http://` and `https://` with `localhost`, `127.0.0.1` or `[::1]` on any port (the Android app, local development servers), `capacitor://localhost` and `ionic://localhost`. Clients outside a browser (the Home Assistant integration, scripts, `curl`) send neither header and are not affected. A CORS preflight (`OPTIONS`) from any other origin is answered `403`. On port 8088 (Logitech protocol) only the WebSocket upgrade is checked: one with an `Origin` other than the request's own `Host` is answered `403`; its two HTTP routes (1.12) are not checked.
+**Requests from web pages.** Port 8089 refuses requests and WebSocket upgrades that a browser sends on behalf of another web site: an `Origin` header that is not the Hub's own clients answers `403`, and so does a request without `Origin` that the browser marks `Sec-Fetch-Site: cross-site` or `same-site`. A WebSocket upgrade refused this way gets no answer: the connection is closed. Allowed origins: the Hub itself (the `Origin` host matches the request's `Host`, or `X-Forwarded-Host` behind a reverse proxy), `http://` and `https://` with `localhost`, `127.0.0.1` or `[::1]` on any port (the Android app, local development servers), `capacitor://localhost` and `ionic://localhost`. Clients outside a browser (the Home Assistant integration, scripts, `curl`) send neither header and are not affected. One route is let through: `GET /api/auth/oidc/callback`, where an OpenID Connect provider sends the browser back (11.7). A CORS preflight (`OPTIONS`) from any other origin is answered `403`. On port 8088 (Logitech protocol) only the WebSocket upgrade is checked: one with an `Origin` other than the request's own `Host` is answered `403`; its two HTTP routes (1.12) are not checked.
 
 **Request size.** A request body may be at most 64 KB, except `POST /api/rf-mapping-save`, `POST /api/remote-mapping-save` and `POST /api/ui-remote-layout` (a whole button map or the web remote layouts, up to 256 KB), and `POST /import`, `POST /api/custom-icons` and `POST /api/plugins/install` (up to 2 MB; the icon image itself may be at most 16 KB, see 1.8). A larger `Content-Length` is answered `413` before the body is read.
 
@@ -5555,6 +5555,71 @@ With authentication on, each request is checked before its route runs:
 - `DELETE /api/users?username=<name>` (also `POST /api/users/delete` `{"username"}`): `404` for an
   unknown name, `400` for the only admin. Percent-encode `+` as `%2B` in the query string (otherwise
   query decoding turns `+` into a space).
+
+### 11.7 OpenID Connect login
+
+The web UI can log in through an OpenID Connect provider (Keycloak, Authentik, Authelia, ...).
+Setting it up is described in [OIDC.md](OIDC.md). It is offered only while authentication is on,
+so the password login of 11.1 always stays as a way back in.
+
+The flow is the authorization code flow with PKCE (S256):
+
+1. The app asks `GET /api/auth/providers` whether the login is offered and shows a button.
+2. The button opens `GET /api/auth/oidc/login`, which redirects to
+   the provider with a one-time `state` and `nonce` (10 minutes). It also sets the cookie
+   `hng_oidc` (`HttpOnly; SameSite=Lax; Path=/api/auth/oidc`, 10 minutes), the SHA-256 of the
+   state, which ties the login to this browser.
+3. The provider sends the browser back to `GET /api/auth/oidc/callback?code=...&state=...`. This
+   is the only route let through the cross-site check ("Requests from web pages" at the top); the
+   state ties it to a login this Hub started, the cookie to the browser that started it (a
+   callback without it, or with another login's, ends with `state` and leaves the login unused). The Hub sends the code and the PKCE verifier to the
+   token endpoint with `hub_fetch` (the server certificate checked against the CA bundle; a client
+   secret as HTTP Basic), checks the ID token and maps its claims to a role.
+4. The callback redirects to `/app/#oidc_handoff=<code>`. The app trades that code within 60
+   seconds, once, from the same address, for a session token:
+   `POST /api/auth/oidc/handoff {"code"}`, answered like `POST /api/auth/token`. The session
+   token is never part of a URL.
+
+Errors come back as `/app/#oidc_error=<reason>`: `disabled`, `auth_off`, `state`, `denied`,
+`provider`, `id_token`, `clock`, `no_role`, `locked` or `internal`. The Hub's log names the cause.
+
+**Provider discovery.** The Hub reads the provider's discovery document at the first login and
+keeps it an hour. One fetch runs at a time: a login while one runs fails at once with `provider`,
+and after a failed fetch the logins of the next 30 seconds fail the same way without asking the
+provider. Saving the settings starts afresh. So a slow or unreachable provider holds at most one
+HTTP worker.
+
+**ID token checks.** The ID token comes straight from the token endpoint over a TLS connection
+whose certificate was verified, so, as OpenID Connect Core 1.0 section 3.1.3.7 item 6 allows, the
+TLS check takes the place of the signature check. Checked are: `alg` is not `none`, `iss` equals
+the issuer, `aud` holds the client id (and `azp` is the client id when there are several
+audiences), `exp` has not passed and `iat` is not in the future (2 minutes of clock skew), and
+`nonce` is the one sent. The issuer and both endpoints must be `https://` URLs, and the issuer in
+the discovery document must equal the one set. A Hub whose clock was never set refuses the login
+(`clock`).
+
+**Sessions.** The account name is `oidc:` and the value of `username_claim` (`sub` when it is
+missing; characters a local name may not have become `_`). A local name cannot contain `:`, so the
+two never meet. The role comes from `role_claim` (a string or an array of strings, dots for nested
+objects such as `realm_access.roles`): `admin` when a value is in `admin_values`, else `user` when
+one is in `user_values`, else the login is refused (`no_role`). The session behaves like a
+password session (11.2: 24 hours, RAM only, ends with logout) and also ends when the OpenID Connect
+settings change or are switched off. An OpenID Connect session cannot create personal access
+tokens (`409`): a token belongs to an account in `users.json`.
+
+**Routes.**
+- `GET /api/auth/providers` (open): `{"ok", "providers": [{"id", "label", "login_url"}]}`, the ways to
+  log in besides a password. Holds `{"id": "oidc", ...}` while the settings are complete and
+  authentication is on, else the list is empty.
+- `GET /api/auth/oidc/login`, `GET /api/auth/oidc/callback` (open): `302` as above.
+- `POST /api/auth/oidc/handoff` `{"code"}` (open): `401` for a code that is unknown, used,
+  expired or from another address.
+- `GET /api/auth/oidc/config` (admin): the settings without the client secret
+  (`has_client_secret` instead), `usable`, `auth_enabled`, and `redirect_uri_hint`, the redirect
+  URI for the address the request was sent to.
+- `PUT /api/auth/oidc/config` (admin, `POST` too): fields left out keep their value;
+  `client_secret` is replaced when sent (`""` removes it). `400` names a wrong field. The settings
+  are stored in `config/oidc.json` (mode 0600); the backup bundle does not carry them.
 
 ---
 

@@ -1345,6 +1345,45 @@ export interface AuthMe {
   role?: UserRole;
 }
 
+/** GET /api/auth/providers (docs/API.md 11.7): a way to log in besides a password. */
+export interface AuthProvider {
+  id: string;
+  label: string;
+  login_url: string;
+}
+
+/**
+ * GET /api/auth/oidc/config (docs/API.md 11.7): the single sign-on settings, without the client
+ * secret. `usable`: complete enough to offer; `redirect_uri_hint`: the redirect URI for the
+ * address this request reached the Hub at.
+ */
+export interface OidcConfig {
+  ok: boolean;
+  enabled: boolean;
+  usable: boolean;
+  auth_enabled: boolean;
+  issuer: string;
+  client_id: string;
+  has_client_secret: boolean;
+  redirect_uri: string;
+  scopes: string;
+  username_claim: string;
+  role_claim: string;
+  admin_values: string[];
+  user_values: string[];
+  label: string;
+  redirect_uri_hint?: string;
+  warning?: string;
+}
+
+/** PUT /api/auth/oidc/config: fields left out keep their value; `client_secret` replaces it. */
+export type OidcConfigChange = Partial<
+  Omit<
+    OidcConfig,
+    'ok' | 'usable' | 'auth_enabled' | 'has_client_secret' | 'redirect_uri_hint' | 'warning'
+  >
+> & { client_secret?: string };
+
 /** POST /api/auth/token (docs/API.md 11.2): a session token, valid for `expires_in` seconds. */
 export interface AuthToken {
   ok: boolean;
