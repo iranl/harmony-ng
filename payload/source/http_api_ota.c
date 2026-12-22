@@ -419,7 +419,10 @@ static void add_update_state(cJSON *obj, int with_step) {
 /* The last check: try_up= the uptime when it ran (the hour between two of the Hub's own checks
  * counts from it), ok_at= the wall time of the last one that got an answer (kept when a later one
  * fails; not written while the clock is not set). In RAM: every check writes it, never the flash,
- * and a reboot forgets it (the Hub's start check comes a few minutes later). */
+ * and a reboot forgets it (the Hub's start check comes a few minutes later). Replaced by a rename:
+ * state_watch reads it every second, and a file cut for a rewrite would push last_check null.
+ * The lock keeps a check and a channel change from undoing each other's write. */
+static pthread_mutex_t g_last_check_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char *last_check_path(void) { OTA_PATH("HARMONY_TEST_LAST_CHECK", "/tmp/update_last_check"); }
 
 static void read_last_check(long *try_up, long *ok_at) {
@@ -435,24 +438,27 @@ static void read_last_check(long *try_up, long *ok_at) {
 }
 
 static void write_last_check(long try_up, long ok_at) {
-    FILE *f = fopen(last_check_path(), "w");
-    if (!f) return;
-    fprintf(f, "try_up=%ld\nok_at=%ld\n", try_up, ok_at);
-    fclose(f);
+    char text[64];
+    snprintf(text, sizeof(text), "try_up=%ld\nok_at=%ld\n", try_up, ok_at);
+    (void)atomic_file_write_str(last_check_path(), text);
 }
 
 static void record_check(int ok) {
     long try_up, ok_at;
+    pthread_mutex_lock(&g_last_check_lock);
     read_last_check(&try_up, &ok_at);
     if (ok && hub_info_boot_time() > 0) ok_at = (long)time(NULL);
     write_last_check(uptime_secs(), ok_at);
+    pthread_mutex_unlock(&g_last_check_lock);
 }
 
 /* The last check was for another channel: last_check goes (null), the hour since it still counts */
 static void forget_last_check(void) {
     long try_up, ok_at;
+    pthread_mutex_lock(&g_last_check_lock);
     read_last_check(&try_up, &ok_at);
     if (ok_at > 0) write_last_check(try_up, -1);
+    pthread_mutex_unlock(&g_last_check_lock);
 }
 
 long ota_last_check_try_up(void) {

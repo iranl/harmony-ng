@@ -57,9 +57,12 @@ static int start_check(void) {
 }
 
 void ota_autocheck_tick(void) {
+    /* once a second on a clock SNTP does not step; read here on every pass of the main loop, so
+     * not from /proc/uptime */
     static time_t last;
-    if (time(NULL) == last) return;
-    last = time(NULL);
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0 || now.tv_sec == last) return;
+    last = now.tv_sec;
     long up = hub_info_uptime_sec();
 
     pthread_mutex_lock(&g_lock);

@@ -112,6 +112,19 @@ def main():
             check(ev is not None and ev.get("update_state") == "idle", "pushed: update_state event with last_check", ev)
             check(not os.path.exists(os.path.join(hub.data_dir, "update_last_check")), "nothing on the flash for it")
 
+            # state_watch reads the record every second: a reader that opened it before a check still
+            # reads it whole, because a check replaces the file and never cuts it
+            with open(last_check) as held:
+                write(env["HARMONY_TEST_UPTIME_FILE"], "2000.50 0.0\n")
+                hub.http_post("/api/update-check", {})
+                check(held.read() == rec, "a check replaces the record, never rewrites it in place")
+            with open(last_check) as f:
+                check("try_up=2000\n" in f.read(), "the new record is in place")
+            check(sorted(n for n in os.listdir(tmp) if n.startswith("update_last_check")) == ["update_last_check"],
+                  "no temporary file left", os.listdir(tmp))
+            write(env["HARMONY_TEST_UPTIME_FILE"], "1000.50 0.0\n")
+            hub.http_post("/api/update-check", {})
+
             print("[4] A new release found is pushed")
             write(os.path.join(hub.data_dir, "latest_version"), "99.0.0\n")
             ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_available") is True, 5)
