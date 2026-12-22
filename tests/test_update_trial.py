@@ -825,9 +825,11 @@ class UpdateTrial(unittest.TestCase):
         # with half a kernel the Hub must not restart: any version may help, and what is kept stays
         kept = self.save()
         (self.root / "tmp/harmony_kernel_incomplete").touch()
+        (self.prev / "boots").write_text("2\n")
         r = self.update()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual((self.prev / "version").read_text().strip(), "2.9.10")
+        self.assertFalse((self.prev / "boots").exists(), "it has three starts of its own")
         self.kill_all()
         (self.prev / "boots").write_text("3\n")
         self.assertEqual(self.boot_trial(), 0)

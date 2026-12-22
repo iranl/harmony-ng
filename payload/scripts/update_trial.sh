@@ -149,7 +149,7 @@ keep() {
     done < "$PREV/list"
     echo "$1" > "$PREV/version" && echo end >> "$PREV/list.new" || return 1
     flush
-    mv -f "$PREV/list.new" "$PREV/list" && rm -f "$PREV/back"
+    mv -f "$PREV/list.new" "$PREV/list" && rm -f "$PREV/back" "$PREV/boots"
     return
   fi
   [ -s "$PREV/list.new" ] || { drop; return 0; }
