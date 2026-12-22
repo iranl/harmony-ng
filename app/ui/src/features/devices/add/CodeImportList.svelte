@@ -8,20 +8,28 @@
   import ListGroup from '../../../lib/components/ListGroup.svelte';
   import ListRow from '../../../lib/components/ListRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
-  import { t } from '../../../lib/i18n/index.svelte';
+  import { formatNumber, t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import { untrack } from 'svelte';
   import { CommandsPartlySaved, type CommandFields } from '../../../lib/services/commands';
   import type { Device } from '../../../lib/services/types';
-  import { matcher, type TransportChoice } from '../devices';
-  import { hasCommand, importFields, nameInSlot, type ImportCode } from './add-command';
+  import { matcher, nameKey, type TransportChoice } from '../devices';
+  import {
+    hasCommand,
+    importFields,
+    nameInSlot,
+    namesOfCode,
+    type ImportCode,
+  } from './add-command';
+  import { REMOTE_COMMANDS_MAX } from './climate';
   import type { CreatorRequest } from './request.svelte';
 
   /**
-   * Commands read from a database, to import into the device (UI_INVENTORY 7.4.02, 7.4.03):
-   * filtered, each sent once to try it, picked and imported at once. Those the device lacks start
-   * picked; one it has, picked by hand, replaces its code; one the Hub cannot send is shown, not
-   * picked. A new list (another model or file) is a new component.
+   * Commands read from a database or a pasted list, to import into the device (UI_INVENTORY
+   * 7.4.02 to 7.4.04): filtered, each sent once to try it, picked and imported at once. Those the
+   * device lacks start picked, up to what a remote takes of a device; one it has, picked by hand,
+   * replaces its code; one without a code is shown, not picked. A command left out says why. A
+   * new list (another model or file) is a new component.
    */
   interface Props {
     device: Device;
@@ -40,11 +48,6 @@
      * again, as a SmartIR air conditioner's picker does when a mode or a temperature changes.
      */
     pick?: (command: ImportCode) => boolean;
-    /**
-     * The most commands the device may have after the import, such as the 255 a remote takes
-     * of a device: its own count, plus the picks that add a command rather than replace one.
-     */
-    maxCommands?: number;
   }
 
   let {
@@ -57,16 +60,19 @@
     test,
     addAll,
     pick,
-    maxCommands,
   }: Props = $props();
 
   const playPaths = phosphorPaths(playIcon);
   const sendable = ({ code }: ImportCode) => code !== '';
   const lacks = (command: ImportCode) => sendable(command) && !hasCommand(device, choice, command);
   let query = $state('');
+  /** Without a rule, the first ones that fit on the device; a rule's own choice is not cut. */
   const picksOf = (rule: typeof pick) =>
     new Set(
-      commands.filter((each) => lacks(each) && (rule?.(each) ?? true)).map(({ name }) => name),
+      commands
+        .filter((each) => lacks(each) && (rule?.(each) ?? true))
+        .slice(0, rule ? undefined : Math.max(0, REMOTE_COMMANDS_MAX - device.commands.length))
+        .map(({ name }) => name),
     );
   // svelte-ignore state_referenced_locally
   let picked = $state.raw<ReadonlySet<string>>(picksOf(pick));
@@ -78,11 +84,12 @@
     rule = pick;
     untrack(() => (picked = picksOf(pick)));
   });
+  /** The picks that add a command rather than replace one. */
+  const added = $derived([...picked].filter((name) => !nameInSlot(device, choice, name)).length);
   /** How many commands the device would have after the import. */
-  const commandsAfter = $derived(
-    device.commands.length + [...picked].filter((name) => !nameInSlot(device, choice, name)).length,
-  );
-  const tooMany = $derived(maxCommands !== undefined && commandsAfter > maxCommands);
+  const commandsAfter = $derived(device.commands.length + added);
+  const tooMany = $derived(added > 0 && commandsAfter > REMOTE_COMMANDS_MAX);
+  const readable = $derived(commands.filter(sendable).length);
 
   const shown = $derived.by(() => {
     const matches = matcher(query);
@@ -94,9 +101,26 @@
   const replaces = (name: string) => picked.has(name) && nameInSlot(device, choice, name);
 
   function stateBadges(command: ImportCode): BadgeProps[] {
-    if (!sendable(command)) return [{ label: t('command_add.import_unsupported') }];
+    if (!sendable(command)) return [{ label: t('command_add.import_skipped') }];
     if (replaces(command.name)) return [{ label: t('command_add.import_replaces') }];
     return hasCommand(device, choice, command) ? [{ label: t('command_add.added') }] : [];
+  }
+
+  /** Why a command is not picked, when the reason is not the user's own choice. */
+  function whyNot(command: ImportCode): string | undefined {
+    if (!sendable(command)) return command.problem;
+    const { name, code } = command;
+    if (picked.has(name)) return undefined;
+    const holders = namesOfCode(device, choice, code);
+    if (nameInSlot(device, choice, name)) {
+      return holders.some((holder) => nameKey(holder) === nameKey(name))
+        ? undefined
+        : t('command_add.import_why_name_taken');
+    }
+    if (holders.length > 0) return t('command_add.import_why_has_code', { command: holders[0] });
+    return !pick && commandsAfter >= REMOTE_COMMANDS_MAX
+      ? t('command_add.import_why_full', { max: REMOTE_COMMANDS_MAX })
+      : undefined;
   }
 
   function toggle(name: string, on: boolean): void {
@@ -105,7 +129,7 @@
   }
 
   function importPicked(): void {
-    const chosen = commands.filter(({ name }) => picked.has(name));
+    const chosen = commands.filter((each) => sendable(each) && picked.has(each.name));
     // Counted before the save: once the list is read again, every one of them is the device's.
     const replaced = chosen.filter(({ name }) => replaces(name)).length;
     void request
@@ -145,12 +169,21 @@
     {t('ir_tools.clear')}
   </Button>
 </div>
+{#if readable < commands.length}
+  <p class="note">
+    {t('command_add.import_readable', {
+      count: formatNumber(readable),
+      total: formatNumber(commands.length),
+    })}
+  </p>
+{/if}
 {#if shown.length > 0}
   <ListGroup {label}>
-    {#each shown as command (command.name)}
+    <!-- A skipped command may have the name of another: the command itself is the key. -->
+    {#each shown as command (command)}
       <ListRow
         title={command.name}
-        subtitle={command.detail}
+        subtitle={[command.detail, whyNot(command)].filter(Boolean).join(' · ')}
         badges={[...badges(command), ...stateBadges(command)]}
       >
         {#snippet leading()}
@@ -158,7 +191,7 @@
             type="checkbox"
             aria-label={command.name}
             disabled={!sendable(command)}
-            checked={picked.has(command.name)}
+            checked={sendable(command) && picked.has(command.name)}
             onchange={(event) => toggle(command.name, event.currentTarget.checked)}
           />
         {/snippet}
@@ -181,7 +214,7 @@
 {/if}
 {#if tooMany}
   <p class="problem" role="alert">
-    {t('command_add.import_too_many', { max: maxCommands ?? 0, total: commandsAfter })}
+    {t('command_add.import_too_many', { max: REMOTE_COMMANDS_MAX, total: commandsAfter })}
   </p>
 {/if}
 <div class="actions">
@@ -209,10 +242,15 @@
     justify-content: flex-end;
   }
 
+  .note,
   .problem {
     margin: 0;
-    color: var(--error);
+    color: var(--text-variant);
     font-size: var(--size-subtitle);
+  }
+
+  .problem {
+    color: var(--error);
   }
 
   input[type='checkbox'] {

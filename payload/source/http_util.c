@@ -190,14 +190,15 @@ char *b64_encode(const unsigned char *src, size_t len) {
     if (!out) return NULL;
     size_t i = 0, j = 0;
     while (i < len) {
-        uint32_t octet_a = i < len ? src[i++] : 0;
-        uint32_t octet_b = i < len ? src[i++] : 0;
-        uint32_t octet_c = i < len ? src[i++] : 0;
+        size_t left = len - i; /* bytes in this group: 1 or 2 get padding */
+        uint32_t octet_a = src[i++];
+        uint32_t octet_b = left > 1 ? src[i++] : 0;
+        uint32_t octet_c = left > 2 ? src[i++] : 0;
         uint32_t triple = (octet_a << 16) + (octet_b << 8) + octet_c;
         out[j++] = b64_table[(triple >> 18) & 0x3F];
         out[j++] = b64_table[(triple >> 12) & 0x3F];
-        out[j++] = (i > len + 1) ? '=' : b64_table[(triple >> 6) & 0x3F];
-        out[j++] = (i > len) ? '=' : b64_table[triple & 0x3F];
+        out[j++] = left > 1 ? b64_table[(triple >> 6) & 0x3F] : '=';
+        out[j++] = left > 2 ? b64_table[triple & 0x3F] : '=';
     }
     out[j] = '\0';
     return out;

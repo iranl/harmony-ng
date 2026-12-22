@@ -3,6 +3,7 @@
 #include "platform.h"
 #include "http_util.h"
 #include "http_auth.h"
+#include "http_oidc.h"
 #include "http_api_activities.h"
 #include "http_api_devices.h"
 #include "http_api_commands.h"
@@ -651,8 +652,10 @@ static void http_process_request(int client_fd, const char *req) {
     }
 
     /* Requests from other web sites (a page opened in a browser on the LAN) are refused before
-     * any route runs: forms, images and scripts of another site must not drive the Hub. */
-    if (http_request_is_cross_site(req)) {
+     * any route runs: forms, images and scripts of another site must not drive the Hub. The
+     * OpenID Connect callback is the exception: the provider's page sends the browser there, and
+     * its one-time state value ties it to a login this Hub started (http_oidc.c). */
+    if (http_request_is_cross_site(req) && !http_oidc_is_cross_site_route(method, clean_path)) {
         const char *refused =
             "HTTP/1.1 403 Forbidden\r\n"
             "Content-Type: application/json\r\n"
@@ -675,8 +678,9 @@ static void http_process_request(int client_fd, const char *req) {
     enum http_role auth_role = http_auth_check_request(req, client_ip, method, auth_user, sizeof(auth_user));
 
     /* Check HTTP authentication & RBAC permissions */
-    if (strcmp(clean_path, "/api/auth/token") == 0) {
-        /* Open login endpoint */
+    if (strcmp(clean_path, "/api/auth/token") == 0 || http_oidc_is_open_route(method, clean_path) ||
+        (strcmp(method, "GET") == 0 && strcmp(clean_path, "/api/auth/providers") == 0)) {
+        /* Open login endpoints */
     } else if (strncmp(clean_path, "/api/", 5) == 0 || strcmp(clean_path, "/wifi") == 0 ||
         strcmp(clean_path, "/ethernet") == 0 || strcmp(clean_path, "/import") == 0 ||
         strncmp(clean_path, "/export/", 8) == 0 || strncmp(clean_path, "/ir/", 4) == 0 ||
@@ -724,6 +728,7 @@ static void http_process_request(int client_fd, const char *req) {
     }
 
     /* Dispatch to modular route handlers */
+    if (http_oidc_handle(client_fd, method, clean_path, body, req, client_ip, auth_role)) return;
     if (http_api_auth_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
     if (http_api_activities_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_devices_handle(client_fd, method, clean_path, query, body, req)) return;

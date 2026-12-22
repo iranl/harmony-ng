@@ -259,6 +259,8 @@ build_daemon() {
         payload/source/http_util.c \
         payload/source/http_auth.c \
         payload/source/http_api_auth.c \
+        payload/source/http_oidc.c \
+        payload/source/oidc_claims.c \
         payload/source/http_api_activities.c \
         payload/source/http_api_devices.c \
         payload/source/http_api_commands.c \
