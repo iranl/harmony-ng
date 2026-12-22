@@ -1019,9 +1019,8 @@ const en = {
     icon_choose: 'Choose an icon',
     icon_hide: 'Hide the icons',
     icon_remove: 'No icon',
-    uses_command_icon: "Uses the command's icon: {icon}",
-    device_icons_update_remote:
-      'This remote shows icons on device pages after a remote update.',
+    uses_command_icon: 'Uses the command’s icon: {icon}',
+    device_icons_update_remote: 'This remote shows icons on device pages after a remote update.',
     icon_only: 'Icon only',
     icon_name: 'Icon: {icon}',
     more: 'More for {name}',
