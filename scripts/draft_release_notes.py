@@ -39,7 +39,7 @@ SECTIONS = {"feat": "What's new", "fix": "Fixed", "perf": "Fixed"}
 OTHER = "Other changes"
 INTERNAL = "Internal work"
 INTERNAL_TYPES = {"docs", "test", "tests", "ci", "chore", "build", "refactor", "style"}
-INTERNAL_SCOPES = {"build", "ci", "dev-ota", "github", "mock", "sim", "test", "tests", "tooling"}
+INTERNAL_SCOPES = {"build", "ci", "dev-ota", "github", "mock", "release", "sim", "test", "tests", "tooling"}
 # A title without a type ("Android: use ..."): these labels say what it is
 LABEL_TYPES = {"bug": "fix", "enhancement": "feat", "documentation": "docs"}
 
@@ -116,10 +116,14 @@ def fetch_prs(repo_slug, prs):
     return kept
 
 
+def with_capital(text):
+    return text[0].upper() + text[1:] if PLAIN_WORD.match(text) else text
+
+
 def upgrade_lines(body):
     """[(heading, text)] of a description's lines for the upgrade notes."""
     text = NOT_TEXT.sub("", (body or "").replace("\r\n", "\n"))
-    return [(UPGRADE_HEADINGS[kind.lower()], line.strip()) for kind, line in UPGRADE_LINE.findall(text)]
+    return [(UPGRADE_HEADINGS[kind.lower()], with_capital(line.strip())) for kind, line in UPGRADE_LINE.findall(text)]
 
 
 def classify(title, labels=()):
@@ -136,8 +140,7 @@ def classify(title, labels=()):
     else:
         section = SECTIONS.get(kind, OTHER)
     area = next((AREA_OF[s] for s in scopes if s in AREA_OF), ELSEWHERE)
-    if PLAIN_WORD.match(text):
-        text = text[0].upper() + text[1:]
+    text = with_capital(text)
     return section, area, f"**Breaking:** {text}" if breaking else text
 
 

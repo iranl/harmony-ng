@@ -77,10 +77,10 @@ class Draft(unittest.TestCase):
 
     def test_upgrade_notes_come_from_the_descriptions(self):
         text = self.render()
-        self.assertEqual(section(text, "Before you update").strip(), "- note the values of your sliders. (#799)")
-        self.assertEqual(section(text, "After the update").strip(), "- set them again. (#799)")
+        self.assertEqual(section(text, "Before you update").strip(), "- Note the values of your sliders. (#799)")
+        self.assertEqual(section(text, "After the update").strip(), "- Set them again. (#799)")
         self.assertEqual(section(text, "Known problems").strip(),
-                         "- a Hub on 4.0.1 or older still updates with the old room check. (#839)")
+                         "- A Hub on 4.0.1 or older still updates with the old room check. (#839)")
 
     def test_the_template_itself_leaves_no_line(self):
         template = (REPO_DIR / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
