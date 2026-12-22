@@ -81,6 +81,32 @@ static void unpad(void) {
     CHECK(btstack_tlv_unpad(file, len + 1) == len + 1, "an entry longer than the file: kept");
     const unsigned char other[5] = {1, 2, 3, 0, 0};
     CHECK(btstack_tlv_unpad(other, sizeof(other)) == sizeof(other), "not a BTstack file: kept");
+
+    /* the cases of the review of #955 (each one a change of btstack_tlv_unpad() no test above saw) */
+    unsigned char nine[9] = {'N', 'o', 't', 'B', 'T', 's', 't', 'k', 0};
+    CHECK(btstack_tlv_unpad(nine, sizeof(nine)) == 9, "9 bytes with another header ending in zero: kept");
+    unsigned char header_only[9] = {'B', 'T', 's', 't', 'a', 'c', 'k', 0, 0};
+    CHECK(btstack_tlv_unpad(header_only, sizeof(header_only)) == 8, "the header and one zero byte: trimmed to 8");
+    /* exactly 20 bytes on the heap: an entry that claims 5 value bytes of which 4 are there (ASan
+     * reports a read past the end) */
+    unsigned char *short_entry = malloc(20);
+    if (short_entry) {
+        tlv_file(file, 4);
+        memcpy(short_entry, file, 20);
+        short_entry[15] = 5;
+        CHECK(btstack_tlv_unpad(short_entry, 20) == 20, "an entry one byte longer than the file: kept");
+        free(short_entry);
+    }
+    /* a value of 300 bytes: the length needs more than its low byte */
+    unsigned char *big = calloc(1, 16 + 300 + 2);
+    if (big) {
+        memcpy(big, "BTstack", 8);
+        big[14] = 0x01; /* 0x012c = 300 */
+        big[15] = 0x2c;
+        memset(big + 16, 0x5a, 300);
+        CHECK(btstack_tlv_unpad(big, 16 + 300 + 2) == 316, "a 300-byte entry and 2 zero bytes: trimmed to 316");
+        free(big);
+    }
 }
 
 int main(void) {
@@ -100,6 +126,16 @@ int main(void) {
     CHECK(back && n == sizeof(key) && memcmp(back, key, n) == 0, "4 binary bytes round-trip");
     free(back);
     free(out);
+    /* 2 bytes in a heap buffer of exactly 2 bytes: the encoder reads no third (ASan) */
+    unsigned char *two = malloc(2);
+    if (two) {
+        two[0] = 'f';
+        two[1] = 'o';
+        char *enc = b64_encode(two, 2);
+        CHECK(enc && strcmp(enc, "Zm8=") == 0, "2 bytes from an exact heap buffer: \"Zm8=\", nothing read past it");
+        free(enc);
+        free(two);
+    }
     unpad();
     if (g_failures) printf("[x] %d failure(s)\n", g_failures);
     return g_failures ? 1 : 0;
