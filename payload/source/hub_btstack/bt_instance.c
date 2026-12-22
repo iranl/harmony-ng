@@ -157,6 +157,24 @@ static int bti_resolve_hci(char *why, size_t why_len) {
                 return dev;
             }
         }
+        /* none (yet: hciattach is slower than a USB adapter at boot): a controller no other
+         * adapter claims, never another's, which it would hold for itself (HCI user channel) */
+        for (int dev = 0; dev <= 15; dev++) {
+            char have[18];
+            if (bt_instance_hci_info(dev, have, NULL) != 0) continue;
+            bool claimed = false;
+            for (int i = 0; i < s_bti_cfg.n && !claimed; i++) {
+                const bt_adapter_t *o = &s_bti_cfg.a[i];
+                if (o == a) continue;
+                claimed = o->addr[0] ? strcmp(o->addr, have) == 0 : o->hci == dev;
+            }
+            if (!claimed) {
+                if (why) snprintf(why, why_len, "HCI device selected: hci%d (adapter %s, no UART controller)", dev, a->id);
+                return dev;
+            }
+        }
+        if (why) snprintf(why, why_len, "adapter %s: no UART controller yet, and the others belong to other adapters", a->id);
+        return -1;
     }
     if (a->hci >= 0) {
         char have[18];
