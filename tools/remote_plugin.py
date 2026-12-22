@@ -10,6 +10,9 @@ A screen remote on the Linux 6.18 system at 192.168.2.1 (USB Ethernet), as root 
     python tools/remote_plugin.py logs ID [-f]         the app's log (/tmp/rplugin-ID.log)
     python tools/remote_plugin.py remove ID            removes a theme or an app
     python tools/remote_plugin.py list                 the installed themes and apps
+    python tools/remote_plugin.py put ID FILE          copies FILE into an installed app's data folder
+                                                       (/data/plugin-data/ID): game data such as a
+                                                       Doom IWAD, too large for a package
 
 remote_ui takes these requests from trigger files in /tmp only when root made them, and
 answers in /tmp/.rplugin/result. A package installed this way is not in the Hub's list, and an
@@ -36,6 +39,7 @@ import ssh_hostkeys  # noqa: E402
 WORK_DIR = "/tmp/.rplugin"
 RESULT = f"{WORK_DIR}/result"
 MAX_BYTES = 1024 * 1024
+DATA_RESERVE_KB = 4096  # what an install keeps free on /data (RPLUGIN_DATA_RESERVE)
 
 
 def pack(folder: pathlib.Path) -> bytes:
@@ -85,8 +89,8 @@ class Remote:
         if key:
             self.opts += ["-i", str(key)]
 
-    def run(self, cmd: str, data: bytes | None = None, check: bool = True) -> str:
-        res = subprocess.run(["ssh", *self.opts, self.target, cmd], input=data, capture_output=True, timeout=120)
+    def run(self, cmd: str, data: bytes | None = None, check: bool = True, timeout: float = 120) -> str:
+        res = subprocess.run(["ssh", *self.opts, self.target, cmd], input=data, capture_output=True, timeout=timeout)
         if check and res.returncode != 0:
             raise SystemExit(f"remote command failed: {res.stderr.decode(errors='replace').strip()}")
         return res.stdout.decode(errors="replace")
@@ -103,6 +107,29 @@ class Remote:
                 return out
             time.sleep(0.5)
         raise SystemExit("remote_ui did not answer (is it running, on the Linux 6.18 system, with plugins?)")
+
+
+def data_file_name(path: pathlib.Path) -> str:
+    """The name FILE gets in the app's folder: its own, of plain characters, not hidden."""
+    name = path.name
+    if not name or name.startswith(".") or len(name) > 64 or \
+            not all(c.isascii() and (c.isalnum() or c in "._-") for c in name):
+        raise SystemExit(f"{name}: a data file name is 1 to 64 of A-Z a-z 0-9 . _ -, not starting with a dot")
+    return name
+
+
+def put_command(app_id: str, name: str, size: int, data: str = "/data") -> str:
+    """The remote shell command that takes the file on stdin into the app's data folder: only for
+    an installed app, only with room for it beside what an install keeps free, written under a
+    dot name and moved in whole (exit 3, 4 and 5 for these)."""
+    d = f"{data}/plugin-data/{app_id}"
+    need_kb = (size + 1023) // 1024 + DATA_RESERVE_KB
+    return (f"[ -f {data}/plugins/{app_id}/manifest.json ] || {{ echo 'no app {app_id} installed' >&2; exit 3; }}; "
+            f"free=$(df -k {data} | tail -1 | awk '{{print $4}}'); "
+            f"[ \"$free\" -ge {need_kb} ] || {{ echo \"$free KB free on /data, {need_kb} KB needed\" >&2; exit 4; }}; "
+            f"mkdir -p {d} && chmod 700 {d} && cat > {d}/.{name}.part && "
+            f"[ $(wc -c < {d}/.{name}.part) -eq {size} ] && chmod 644 {d}/.{name}.part && "
+            f"mv -f {d}/.{name}.part {d}/{name} && sync || {{ rm -f {d}/.{name}.part; exit 5; }}")
 
 
 def main() -> int:
@@ -122,6 +149,9 @@ def main() -> int:
     p.add_argument("id")
     p.add_argument("-f", "--follow", action="store_true")
     sub.add_parser("list")
+    p = sub.add_parser("put")
+    p.add_argument("id")
+    p.add_argument("file", type=pathlib.Path)
     args = parser.parse_args()
 
     if args.cmd == "pack":
@@ -151,6 +181,12 @@ def main() -> int:
         answer = remote.request("plugin_stop", args.id, 15)
     elif args.cmd == "remove":
         answer = remote.request("plugin_remove", args.id, 30)
+    elif args.cmd == "put":
+        name = data_file_name(args.file)
+        data = args.file.read_bytes()
+        remote.run(put_command(args.id, name, len(data)), data=data, timeout=600)
+        print(f"{name} ({len(data)} bytes) -> /data/plugin-data/{args.id}/")
+        return 0
     elif args.cmd == "logs":
         log = f"/tmp/rplugin-{args.id}.log"
         if args.follow:

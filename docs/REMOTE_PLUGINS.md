@@ -240,6 +240,19 @@ package in `/tmp/.rplugin` or the id); `remote_ui` answers in `/tmp/.rplugin/res
 does not know a package installed this way, and its app gets no gateway access until an admin
 installs it through the Hub and accepts its permissions.
 
+`put` copies a data file into an installed app's own folder (`/data/plugin-data/<id>`), for what
+is too large for a package (1 MB) or may not be published with it, such as a game's data file:
+
+```sh
+python tools/remote_plugin.py put doom DOOM.WAD     # 11 MB: about 20 s over USB
+```
+
+The name is 1 to 64 characters of letters, digits, `.`, `_` and `-`, not starting with a dot. It
+refuses an app that is not installed (exit 3) and a file that would leave less than 4 MB free on
+`/data` (exit 4); it writes to a hidden part file, checks the size, then renames it (exit 5 when
+the copy was cut). Over the radio there is no such transfer: a file that large would take
+minutes and is refused.
+
 ## 8. Gateway
 
 An app reaches the Hub only through the gateway (`payload/source/remote_plugin_gateway.c`):
@@ -357,6 +370,25 @@ device layouts and games.
   lacks.
 - A service the Hub lacks is a pull request here (section 10) with its test, before the plugin.
 - Test on a PC with `hng_emu`, then on a remote with `tools/remote_plugin.py`.
+
+That repository holds the published apps (`snake`, `bt-pair`, `doom`), the bundled themes, a copy
+of the SDK in `sdk/` (with its own test, `sdk/tests/test_hng_app.c`) and the workflow that builds
+the apps with the remote's toolchain, packs each plugin, releases it and signs
+`repository.json`. Keep `sdk/hng_app.h` and `sdk/remote_app_proto.h` the same as here.
+
+### Tests
+
+| What | Test |
+| --- | --- |
+| Packages: manifest, tree, versions, bundled names | `tests/test_remote_plugin_pkg.c` |
+| The remote: install, update, remove, bundled themes, room, list frames, the RF update's theme step | `tests/test_remote_plugin.c` |
+| The app runtime with a real app: start, fds, keys by class, touch, pause, stop, crash | `tests/test_remote_plugin_app.c` |
+| hub_rf: control requests, the plugin list and the remote's room, app state | `tests/test_rf_plugin.c` |
+| The catalog: signature (catalog or release key), entries, added repositories, download | `tests/test_remote_plugin_catalog.c` |
+| The Hub routes against a fake hub_rf: install checks, 507, records, controls | `tests/test_remote_plugins_api.py` |
+| The gateway | `tests/test_remote_plugin_gateway.c` |
+| `tools/remote_plugin.py` pack and put, the deploy's theme command | `tests/test_remote_plugin_tools.py` |
+| The /app screen | `app/ui/src/features/settings/remotes/RemotePluginsScreen.svelte.test.ts` |
 
 
 ## 12. Now playing and activity pages

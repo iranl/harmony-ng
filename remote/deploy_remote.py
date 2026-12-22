@@ -330,6 +330,20 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
     return False
 
 
+def theme_sync_command(name: str, themes: str = "/data/themes", tar: str = "/data/busybox tar") -> str:
+    """The remote shell command that takes a theme's tar on stdin into themes/<name>: unpacked
+    beside the old version (a dot name, which the theme list skips) and swapped in, as remote_ui
+    may be drawing from it. A bundled theme the user removed (themes/.<name>.removed), or replaced
+    with a package (a manifest.json without "bundled"), stays as it is and the command prints KEPT
+    (docs/REMOTE_PLUGINS.md 2; remote_plugin.h RPLUGIN_OTA_THEME_SYNC_SH does the same over RF)."""
+    d, tmp = f"{themes}/{name}", f"{themes}/.{name}.new"
+    return (f"if [ -e {themes}/.{name}.removed ] || {{ [ -f {d}/manifest.json ] && "
+            f"! grep -q '\"bundled\": *true' {d}/manifest.json; }}; then cat >/dev/null; echo KEPT; else "
+            f"mkdir -p {themes} && rm -rf {tmp} && mkdir {tmp} && "
+            f"{tar} -xf - -C {tmp} && "
+            f"rm -rf {d} && mv {tmp} {d}; fi")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Deploy remote_ui and recovery scripts to a Harmony remote")
     parser.add_argument("--ip", default="192.168.2.1", help="Remote IP address (default 192.168.2.1)")
@@ -529,17 +543,9 @@ def main() -> None:
             print(f"[-] Failed creating archive for theme {theme.name}: {e}")
             failed.append(f"theme {theme.name}")
             continue
-        d, tmp = f"/data/themes/{theme.name}", f"/data/themes/.{theme.name}.new"  # the theme list skips dot names
         try:
             res = ssh_hostkeys.run_with_input(
-                ["ssh", *ssh_opts, target,
-                 # a bundled theme the user removed, or replaced with a package (a manifest.json
-                 # without "bundled"), stays as it is (docs/REMOTE_PLUGINS.md 2)
-                 f"if [ -e /data/themes/.{theme.name}.removed ] || {{ [ -f {d}/manifest.json ] && "
-                 f"! grep -q '\"bundled\": *true' {d}/manifest.json; }}; then cat >/dev/null; echo KEPT; else "
-                 f"mkdir -p /data/themes && rm -rf {tmp} && mkdir {tmp} && "
-                 f"/data/busybox tar -xf - -C {tmp} && "
-                 f"rm -rf {d} && mv {tmp} {d}; fi"],
+                ["ssh", *ssh_opts, target, theme_sync_command(theme.name)],
                 archive,
                 timeout=300,
             )

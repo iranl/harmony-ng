@@ -9,8 +9,12 @@
 
 #define REMOTE_PLUGIN_OFFICIAL_REPO \
     "https://raw.githubusercontent.com/Harmony-NG/harmony-ng-remote-plugins/main/repository.json"
+#ifndef REMOTE_PLUGIN_REPOS_FILE    /* a test build puts these in a folder of its own */
 #define REMOTE_PLUGIN_REPOS_FILE "/data/harmony/remote_plugin_repos.json"
+#endif
+#ifndef REMOTE_PLUGIN_CATALOG_CACHE
 #define REMOTE_PLUGIN_CATALOG_CACHE "/tmp/remote_plugin_catalog.json"
+#endif
 
 /* The entries of every repository, the official one first; NULL and err when none is readable.
  * refresh: download again instead of the cache. The caller frees the array. */

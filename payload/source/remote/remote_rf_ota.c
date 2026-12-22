@@ -4,6 +4,7 @@
 #include "remote_rf.h"
 #include "remote_power.h"
 #include "remote_ui.h"
+#include "remote_plugin.h"
 #include "sha256.h"
 
 #include <stdio.h>
@@ -917,11 +918,7 @@ bool handle_ota_frame(const rf_frame_t *f) {
                        theme the user removed (/data/themes/.<name>.removed), or replaced
                        with a package (a manifest.json without "bundled"), stays as it is
                        (docs/REMOTE_PLUGINS.md 2). */
-                    system("mkdir -p /data/themes && rm -f /data/themes/* 2>/dev/null; for t in /tmp/remote_ota_pkg/themes/*; do "
-                           "n=\"${t##*/}\"; d=\"/data/themes/$n\"; [ -d \"$t\" ] || continue; "
-                           "[ -e \"/data/themes/.$n.removed\" ] && continue; "
-                           "[ -f \"$d/manifest.json\" ] && ! grep -q '\"bundled\": *true' \"$d/manifest.json\" && continue; "
-                           "rm -rf \"$d\" && cp -r \"$t\" /data/themes/; done 2>/dev/null || true");
+                    system(RPLUGIN_OTA_THEME_SYNC_SH);
                 }
                 /* One rename per file, the previous version kept as <target>.bak. A script that
                  * is running (init.sh) keeps reading its old copy. */

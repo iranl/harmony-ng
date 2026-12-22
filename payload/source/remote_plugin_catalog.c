@@ -15,9 +15,9 @@
 #include <unistd.h>
 
 /* The marketplace of remote plugins: the Hub plugin marketplace's model (plugin_mgr.c) for
- * another catalog. The official repository must be signed with the release key (its .sig, as
- * the Hub plugin catalog) and say "catalog": "remote-plugins": the same key signs the Hub
- * plugin catalog, which must not pass for this one. Other repositories an admin added are read
+ * another catalog. The official repository must be signed (its .sig, as the Hub plugin catalog)
+ * with the remote catalog key or a release key (ota_keys.h), and say "catalog": "remote-plugins":
+ * a release key also signs the Hub plugin catalog, which must not pass for this one. Other repositories an admin added are read
  * unsigned and their entries marked "verified": false; a package is always checked against the
  * catalog's SHA-256. */
 

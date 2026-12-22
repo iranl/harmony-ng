@@ -11,9 +11,15 @@
 
 /* Where plugin themes and apps live. Themes go beside the built-in ones (remote_theme.c reads
  * them as any theme); a plugin theme's folder holds its manifest.json, a built-in one none. */
+#ifndef RPLUGIN_THEME_DIR     /* a test build points these into a folder of its own */
 #define RPLUGIN_THEME_DIR     "/data/themes"
+#endif
+#ifndef RPLUGIN_APP_DIR
 #define RPLUGIN_APP_DIR       "/data/plugins"
+#endif
+#ifndef RPLUGIN_DATA_DIR
 #define RPLUGIN_DATA_DIR      "/data/plugin-data"
+#endif
 /* remote_ui's own work folder: root's, mode 0700, never a link (apps run under other uids and
  * may write /tmp: a link there would make root write through it) */
 #define RPLUGIN_WORK_DIR      "/tmp/.rplugin"
@@ -27,6 +33,21 @@
 #define RPLUGIN_DATA_RESERVE  (4u * 1024u * 1024u)
 /* Free RAM kept in /tmp besides the blob and its unpacked files */
 #define RPLUGIN_TMP_RESERVE   (2u * 1024u * 1024u)
+/* The theme step of a remote firmware update over RF (remote_rf_ota.c), as a shell command: each
+ * theme of the update replaces /data/themes/<name>, except one the user removed
+ * (/data/themes/.<name>.removed) or replaced with a package (a manifest.json without "bundled").
+ * Loose files in /data/themes go. deploy_remote.py does the same over USB. */
+#ifndef RPLUGIN_OTA_PKG_THEMES
+#define RPLUGIN_OTA_PKG_THEMES "/tmp/remote_ota_pkg/themes"
+#endif
+#define RPLUGIN_OTA_THEME_SYNC_SH \
+    "mkdir -p " RPLUGIN_THEME_DIR " && rm -f " RPLUGIN_THEME_DIR "/* 2>/dev/null; " \
+    "for t in " RPLUGIN_OTA_PKG_THEMES "/*; do " \
+    "n=\"${t##*/}\"; d=\"" RPLUGIN_THEME_DIR "/$n\"; [ -d \"$t\" ] || continue; " \
+    "[ -e \"" RPLUGIN_THEME_DIR "/.$n.removed\" ] && continue; " \
+    "[ -f \"$d/manifest.json\" ] && ! grep -q '\"bundled\": *true' \"$d/manifest.json\" && continue; " \
+    "rm -rf \"$d\" && cp -r \"$t\" " RPLUGIN_THEME_DIR "/; done 2>/dev/null || true"
+
 /* A blob without data for this long is dropped (the bitmap stays for a resume of the same blob) */
 #define RPLUGIN_BLOB_IDLE_MS  60000
 
