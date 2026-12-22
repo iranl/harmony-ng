@@ -58,6 +58,21 @@ function stubSpaceBelow(spaceBelow: number): void {
 }
 
 describe('Menu', () => {
+  it('marks the current one of a choice, reached with the arrow keys like the others', async () => {
+    const choices = [
+      { id: 'den', label: 'Den', checked: false },
+      { id: 'study', label: 'Study', checked: true },
+      { id: 'manage', label: 'Manage' },
+    ];
+    render(Menu, { label: 'Hubs', items: choices, onselect: vi.fn(), trigger });
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+
+    expect(screen.getByRole('menuitemradio', { name: 'Study' })).toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: 'Den' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(screen.getByRole('menuitem', { name: 'Manage' })).toHaveFocus();
+  });
+
   it('opens on ArrowDown at the first enabled item', async () => {
     render(Menu, { label: 'Activity actions', items, onselect: vi.fn(), trigger });
     await tick();
