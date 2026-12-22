@@ -269,6 +269,8 @@ const nn: InstallerCatalog = {
       ssh_silent:
         '{ip} svarar ikkje på SSH (original fastvare ikkje opna enno, eller startar på nytt)',
       ssh_key_changed: 'SSH-vertsnøkkelen til {ip} er endra sidan denne datamaskina sist såg han',
+      ssh_timeout:
+        'SSH-innlogginga på {ip} fekk ikkje svar i tide: Eininga kan vere oppteken eller starte på nytt. Sjekk igjen om eitt minutt',
       ssh_refused: 'root får ikkje logga inn over SSH på {ip} med nøkkelen til denne datamaskina',
       ssh: 'root loggar inn over SSH på {ip}',
       kernel_version: 'Harmony-NG {version}, Linux {kernel}',

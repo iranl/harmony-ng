@@ -191,6 +191,8 @@ export class Install {
   #nextLogId = 0;
   /** The last Hub run found the Hub on USB. */
   #hubInstalledOverUsb = false;
+  /** The screen the diagnostics were opened from. */
+  #diagnosedFrom: Screen = 'start';
   /** The latest search: an earlier one that ends after it is not shown. */
   #search = 0;
 
@@ -318,8 +320,14 @@ export class Install {
 
   /** The diagnostics, which start at once: what they find is what the screen is for. */
   async showDiagnostics(): Promise<void> {
+    this.#diagnosedFrom = this.screen;
     this.screen = 'diagnose';
     await this.diagnose();
+  }
+
+  /** Back to the screen the diagnostics were opened from, as it was: a failure keeps its retry. */
+  leaveDiagnostics(): void {
+    this.screen = this.#diagnosedFrom;
   }
 
   /** Checks the way to the Hub and the remote; installs nothing. */

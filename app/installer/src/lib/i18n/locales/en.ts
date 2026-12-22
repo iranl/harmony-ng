@@ -270,6 +270,8 @@ const en = {
       address: 'USB network adapter at {ip}',
       ssh_silent: '{ip} does not answer on SSH (original firmware not opened yet, or restarting)',
       ssh_key_changed: 'The SSH host key of {ip} changed since this computer last saw it',
+      ssh_timeout:
+        'The SSH login at {ip} got no answer in time: the device may be busy or restarting. Check again in a minute',
       ssh_refused: 'root does not log in over SSH at {ip} with this computer’s key',
       ssh: 'root logs in over SSH at {ip}',
       kernel_version: 'Harmony-NG {version}, Linux {kernel}',

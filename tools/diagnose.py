@@ -203,6 +203,11 @@ class Diagnosis:
         device = self.device(ip)
         try:
             res = self.ask(group, device, SYSTEM, SSH_WAIT)
+            if res.returncode == 255 and "timed out" in res.stderr:   # ask()'s words, and ssh's own
+                self.ui.check(group, "ssh", WARN, text("check.ssh_timeout", "The SSH login at {ip} got no answer in "
+                                                       "time: the device may be busy or restarting. Check again in a "
+                                                       "minute", ip=ip))
+                return
             if res.returncode == 255 or not res.stdout.split():
                 self.ui.check(group, "ssh", FAIL, text("check.ssh_key_changed", "The SSH host key of {ip} changed since "
                                                        "this computer last saw it", ip=ip)

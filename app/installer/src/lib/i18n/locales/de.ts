@@ -273,6 +273,8 @@ const de: InstallerCatalog = {
         '{ip} antwortet nicht über SSH (Originalfirmware noch nicht geöffnet, oder Neustart)',
       ssh_key_changed:
         'Der SSH-Hostschlüssel von {ip} hat sich geändert, seit dieser Computer ihn zuletzt gesehen hat',
+      ssh_timeout:
+        'Die SSH-Anmeldung bei {ip} wurde nicht rechtzeitig beantwortet: Das Gerät ist vielleicht beschäftigt oder startet neu. In einer Minute erneut prüfen',
       ssh_refused:
         'root kann sich mit dem Schlüssel dieses Computers nicht über SSH bei {ip} anmelden',
       ssh: 'root meldet sich über SSH bei {ip} an',

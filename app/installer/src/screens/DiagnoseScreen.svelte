@@ -89,7 +89,7 @@
       {t('actions.cancel')}
     </Button>
   {:else}
-    <Button variant="text" onclick={() => install.showStart()}>{t('actions.back')}</Button>
+    <Button variant="text" onclick={() => install.leaveDiagnostics()}>{t('actions.back')}</Button>
     <Button variant="outlined" disabled={!install.canStart} onclick={() => void install.diagnose()}>
       {ti('diagnose.again')}
     </Button>

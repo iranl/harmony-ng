@@ -270,6 +270,8 @@ const fr: InstallerCatalog = {
         '{ip} ne répond pas en SSH (firmware d’origine pas encore ouvert, ou redémarrage en cours)',
       ssh_key_changed:
         'La clé d’hôte SSH de {ip} a changé depuis la dernière fois que cet ordinateur l’a vue',
+      ssh_timeout:
+        'La connexion SSH à {ip} n’a pas eu de réponse à temps : l’appareil est peut-être occupé ou en train de redémarrer. Relancez la vérification dans une minute',
       ssh_refused: 'root ne se connecte pas en SSH à {ip} avec la clé de cet ordinateur',
       ssh: 'root se connecte en SSH à {ip}',
       kernel_version: 'Harmony-NG {version}, Linux {kernel}',

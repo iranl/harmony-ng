@@ -269,6 +269,8 @@ const it: InstallerCatalog = {
       ssh_silent: '{ip} non risponde via SSH (firmware originale non ancora aperto, o in riavvio)',
       ssh_key_changed:
         'La chiave host SSH di {ip} è cambiata dall’ultima volta che questo computer l’ha vista',
+      ssh_timeout:
+        'L’accesso SSH a {ip} non ha avuto risposta in tempo: il dispositivo potrebbe essere occupato o in riavvio. Ripeti il controllo tra un minuto',
       ssh_refused: 'root non accede via SSH a {ip} con la chiave di questo computer',
       ssh: 'root accede via SSH a {ip}',
       kernel_version: 'Harmony-NG {version}, Linux {kernel}',

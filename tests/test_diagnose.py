@@ -193,6 +193,20 @@ class Checks(unittest.TestCase):
                 self.assertEqual(self.status(checks, "hub", "ssh"), ("fail", key))
                 self.assertNotIn(("hub", "speed"), checks)
 
+    def test_a_login_that_times_out_is_not_a_refused_key(self):
+        busy = FakeDevice({}, "Connection timed out during banner exchange")   # ssh's ConnectTimeout
+        slow = FakeDevice({})                                                  # SSH_WAIT
+        slow.run = mock.Mock(side_effect=subprocess.TimeoutExpired("uname -r", dg.SSH_WAIT))
+        for name, device in (("ssh", busy), ("command", slow)):
+            with self.subTest(name):
+                self.setUp()
+                self.fake.usb = dg.usb_state.UsbState(mode=UsbMode.USB_ETHERNET, ssh_reachable=True)
+                self.fake.devices[dg.REMOTE_USB] = device
+                checks = self.run_checks()
+                self.assertEqual(self.status(checks, "remote", "ssh"), ("warn", "check.ssh_timeout"))
+                self.assertNotIn(("remote", "speed"), checks)
+                self.assertTrue(device.closed)
+
     def test_remote_states(self):
         state = dg.usb_state.UsbState
         for usb, cid, want in (

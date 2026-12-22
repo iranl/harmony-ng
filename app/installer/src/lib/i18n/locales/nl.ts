@@ -272,6 +272,8 @@ const nl: InstallerCatalog = {
         '{ip} antwoordt niet via SSH (originele firmware nog niet geopend, of bezig met herstarten)',
       ssh_key_changed:
         'De SSH-hostsleutel van {ip} is gewijzigd sinds deze computer hem voor het laatst zag',
+      ssh_timeout:
+        'De SSH-login op {ip} kreeg niet op tijd antwoord: het apparaat is misschien bezig of start opnieuw. Controleer over een minuut opnieuw',
       ssh_refused: 'root kan niet via SSH inloggen op {ip} met de sleutel van deze computer',
       ssh: 'root logt via SSH in op {ip}',
       kernel_version: 'Harmony-NG {version}, Linux {kernel}',

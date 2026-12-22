@@ -93,6 +93,31 @@ describe('DiagnoseScreen', () => {
     expect(backend.start).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['start', 'remote', 'failed'] as const)('goes back to the %s screen', async (from) => {
+    const backend = fakeBackend();
+    const install = new Install(backend);
+    await install.load();
+    if (from !== 'start') await install.showRemote();
+    if (from === 'failed') {
+      await install.startRemote();
+      backend.emit({ kind: 'failure', code: 'no_result', detail: 'exit 1' });
+    }
+    const { device, failure } = install;
+    expect(install.screen).toBe(from);
+    await install.showDiagnostics();
+    render(DiagnoseScreen, { install });
+    backend.emit(DONE);
+    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    expect([install.screen, install.device, install.failure]).toEqual([from, device, failure]);
+    if (from !== 'failed') return;
+    await install.retry();
+    expect(backend.start).toHaveBeenLastCalledWith(
+      '/bundle/tools/install_hub.py',
+      { device: 'remote', skipBackup: false },
+      expect.any(Function),
+    );
+  });
+
   it('says why it could not run, or stopped early', async () => {
     const { backend } = await diagnosing();
     backend.emit({ kind: 'failure', code: 'no_result', detail: 'exit 1' });
