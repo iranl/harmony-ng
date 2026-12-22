@@ -140,12 +140,15 @@ class NamedInstances(unittest.TestCase):
 class UartHci(unittest.TestCase):
     """bt_uart_hci: the hciN of the Hub's own radio, the one on the UART"""
 
-    def run_in(self, links: dict[str, str]) -> str:
+    def run_in(self, links: dict[str, str] | None) -> str:
+        """links None: no /sys/class/bluetooth at all"""
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             cls = root / "sys" / "class" / "bluetooth"
-            cls.mkdir(parents=True)
-            for hci, dev in links.items():
+            (root / "sys" / "class").mkdir(parents=True)
+            if links is not None:
+                cls.mkdir()
+            for hci, dev in (links or {}).items():
                 (cls / hci).mkdir()
                 if dev:
                     target = root / dev.lstrip("/")
@@ -168,10 +171,14 @@ class UartHci(unittest.TestCase):
         """Only the dongle: the radio is not attached, hci0 is not taken for it"""
         self.assertEqual(self.run_in({"hci0": "/sys/devices/platform/ahb/1b000000.usb/usb1/1-1/1-1:1.0"}), "hci-none")
 
+    def test_none_yet(self):
+        """The class folder without any hciN (hciattach not done): not attached, not hci0"""
+        self.assertEqual(self.run_in({}), "hci-none")
+
     def test_nothing_says(self):
-        """No device links (no sysfs, or a test): hci0, as before"""
-        self.assertEqual(self.run_in({}), "hci0")
+        """No device links (no class folder, or a test's): hci0, as before"""
         self.assertEqual(self.run_in({"hci0": ""}), "hci0")
+        self.assertEqual(self.run_in(None), "hci0")
 
 
 if __name__ == "__main__":

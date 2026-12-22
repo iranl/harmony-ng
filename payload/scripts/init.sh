@@ -526,16 +526,21 @@ cap_log() {
     # state set once; the functions are (re)defined each pass, which costs nothing
     [ -n "${_bt_init:-}" ] || { _bt_sig=""; _bt_listed=0; _bt_named=""; _bt_init=1; }
     # hciN of the Hub's own radio, the one on the UART: a USB adapter plugged in at boot comes
-    # before hciattach and may be hci0. "hci-none" when hciN are listed and none is on a serial
-    # port (not attached: hciconfig fails on it); hci0 when nothing says (no device links)
+    # before hciattach and may be hci0. "hci-none" when none is on a serial port (not attached:
+    # hciconfig fails on it); hci0 when nothing says (no class folder, no device links)
     bt_uart_hci() {
-      _u=""; _seen=0
+      [ -d /sys/class/bluetooth ] || { echo hci0; return; }
+      _u=""; _any=0; _links=0
       for _h in /sys/class/bluetooth/hci*; do
+        [ -e "$_h" ] || continue
+        _any=1
         [ -e "$_h/device" ] || continue
-        _seen=1
+        _links=1
         case "$(readlink -f "$_h/device" 2>/dev/null)" in *serial*|*/tty/*) _u=${_h##*/}; break ;; esac
       done
-      if [ -n "$_u" ]; then echo "$_u"; elif [ "$_seen" = 1 ]; then echo hci-none; else echo hci0; fi
+      if [ -n "$_u" ]; then echo "$_u"
+      elif [ "$_any" = 1 ] && [ "$_links" = 0 ]; then echo hci0
+      else echo hci-none; fi
     }
     _bt_uh=$(bt_uart_hci)
     # the default instance runs (with other instances pidof cannot tell which one it is)
