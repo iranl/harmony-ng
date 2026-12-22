@@ -131,8 +131,8 @@ would also take one click, but leaves the bottom bar of a 360 px phone 72 px per
 **Recommendation: A, with the shortcuts of C as other ways into the same editor**, opened on the
 right remote and activity. The current addresses (`#/settings/remotes/<slot>/buttons`) keep working.
 
-**This part is open.** montezumeflex has ideas and was asked for them in #997. B can be added to
-A later without redoing it.
+**This part is open.** In #997, montezumeflex wrote that another "Remotes" menu would not work,
+and will come back with a proposal. B can be added to A later without redoing it.
 
 Bluetooth remotes have their own map and page. The picker lists the paired one and opens that
 page; merging the two is not part of this design.
@@ -203,9 +203,9 @@ In order, each useful alone. Sizes are estimates, compressed, for the app with i
 | 7 | One editor: the remote and activity pickers, and the physical remotes with the same bar and panel. Waits for section 3 to be settled | +3 KiB |
 | 8 | Copying between the web remote and a physical one | +2 KiB |
 
-About 17 KiB in all. The app measures 679.8 KiB of its 700 KiB budget on `main` on 2026-12-22,
-and other open pull requests add to it, so the last steps may need the 750 KiB proposed in #980 or
-savings elsewhere. Each pull request states its measured size. #978 changes the button map too:
+About 17 KiB in all. The app measures 690.3 KiB of its 700 KiB budget on `main` on 2026-12-22, so
+steps 1 to 4 fit and the next ones need the 750 KiB proposed in #980, or savings elsewhere; other
+open pull requests add to the app too. Each pull request states its measured size. #978 changes the button map too:
 step 7 comes after it.
 
 The legacy interface gets none of this. Tests cover each step with a mouse, with touch, with the
@@ -213,12 +213,27 @@ keyboard alone, and with axe in the light and dark themes.
 
 ## 6. To agree
 
-1. The keypad keeps its shape, with keys that can be hidden or changed, and only own buttons move.
-   The alternative is one free grid as in 3.0, which loses the round keypad and the "same place in
-   every activity" of a remote.
-2. Option A for the physical remotes (section 3), left open until montezumeflex answers.
-3. Save closes the editor.
-4. `hiddenKeys` in the layout, and the new name in `config_changed`.
+These choices are Triskae's proposal. iranl and alexdelprete are asked to confirm:
+
+1. **The keypad keeps its shape.** Its keys can be changed or hidden, and only own buttons move.
+2. **Option A for the physical remotes** (section 3), left open until montezumeflex's proposal.
+3. **Save closes the editor.**
+4. **The data:** `hiddenKeys` in the layout, and `remote_layouts` in `config_changed`.
+5. **The size:** steps 5 to 8 need a larger budget for the app.
+
+**On point 1, montezumeflex asked for something else:** a full grid as in 3.0, where any button can
+be dragged anywhere, and only the keys an activity needs are shown. This document keeps the second
+half (hide a key, or give its place another command) and dragging for own buttons, but not the free
+grid, because:
+
+- the arrows, volume and playback keys stay in the same place in every activity, as on a physical
+  remote, so they can be used without looking;
+- the keypad's round and paired shapes do not fit in equal cells;
+- the keypad matches the physical remotes, which is what lets one editor serve both.
+
+What it costs: an own button cannot take a place inside the keypad, except by giving a key there
+another command, and a hidden key leaves a gap. If the free grid is preferred, sections 2.2, 2.3
+and steps 4 to 6 change; the rest stays.
 
 Once agreed, `UI_DESIGN.md` 7.3 and 7.4 (on-screen buttons editor, buttons editor) and its colour
 rules point here.
