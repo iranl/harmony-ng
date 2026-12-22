@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.166 (2026-12-22). Status: proposal for review. It collects the
+Version 0.167 (2026-12-22). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -163,6 +163,7 @@ toggle fires once from every input.
 | 2.12 | Screenless remotes (Companion, Smart Control): long & double press on the activity keys (`WatchTVActivity`, `MovieActivity`, `MusicActivity`, `PowerOffActivity`), same editor as the touch remotes | P2 | M | done (unpair of screenless remotes #263; long and double press on the activity keys #497); not yet tested on hardware |
 | 2.13 | Acknowledged key delivery over RF (`RF_CAP_KEY_ACK`, `RF_SET_KEY_ACK_ENABLED`, `RF_FLAG_ACK_REQ` + 1 retry and retry dedup) | P2 | M | done (#497: opt-in acknowledgement with one retry and retry dedup, set in the legacy and new app); not yet tested on hardware; a send light in the remote's status bar, lit until the key's acknowledgement and red when none arrives, #941 merged |
 | 2.14 | Key layers: a set of key bindings per remote slot that comes before the running activity's own while it is on, turned on and off by a key or over the API (map format, RF key handling, API, and legacy/Svelte editors) | P2 | M | done (#285; editors in the legacy and new app #497); key layers for a Bluetooth remote, on the Hub and the new app's Bluetooth remote page, #771 merged |
+| 2.15 | Navigation keys on the touch remotes: hard keys that drive the screen (up, down, previous and next page, select, back), set per activity and for Off in the button map, required with the touchscreen off, replacing the global Physical Button Nav switch (with its migration and an RF capability bit) | P2 | M | done (#978) |
 
 ## Phase 3. Activity engine
 
@@ -512,3 +513,4 @@ state.
 | 0.164 | 2026-12-22 | #1003 merged: 0.12 done (a draft of the release notes and upgrade lines made from the merged pull requests). #1004 merged: 3.12 stays in progress; open #1021 (a state still old after a command, a source that stops and a Hub restart) recorded. #922 merged: 5.7 records one Updates page for the Hub, the remotes and the plugins, and stays in progress. #1008 merged: 6.21 stays in progress. Open pull requests recorded: 4.6 the state of a device's commands on the remote's buttons (#1029), stays in progress; 5.3 pages up to 1200 px wide on Expanded windows (#1028), stays in progress; 5.4 the activity bar on the Remote tab only (#1026) and the sleep timer and Power Off as icons (#1027), stays done; 5.5 an activity's row opening its editor, with its actions as icons (#1019), stays done; 5.6 the device picker and its tabs on one row (#1018), stays done; 6.1 going back to the previous version when an update does not come up healthy (#1020), stays in progress |
 | 0.165 | 2026-12-22 | Open pull request recorded: 1.8 a TCP device's wait before closing the connection after a command (`tcpCloseDelayMs`, issue #884) (#1030), stays done |
 | 0.166 | 2026-12-22 | #954 merged: 2.8 records icons, Icon only and Confirm on device pages with an optional icon per command, and stays done. #1001 merged: 3.2 records the test of today's step order and timing, and stays in progress. #1015 and #1026 merged: 5.4 records no running remote header on Expanded windows and the activity bar on the Remote tab only, and stays done. #960 merged: 6.20 records a host build's own releases of a version (`x.y.z-N`), and stays done |
+| 0.167 | 2026-12-22 | Task 2.15 added: navigation keys set per activity on the touch remotes, replacing the Physical Button Nav switch, done (#978) |
