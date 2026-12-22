@@ -208,10 +208,9 @@
             disabled={item.disabled}
             onclick={() => pick(item)}
           >
-            {item.label}
-            {#if item.checked}
-              <span class="check"><Icon paths={checkPaths} /></span>
-            {/if}
+            {item.label}{#if item.checked}<span class="check">
+                <Icon paths={checkPaths} />
+              </span>{/if}
           </button>
         </li>
       {/each}
