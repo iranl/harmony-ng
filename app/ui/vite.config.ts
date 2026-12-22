@@ -41,6 +41,12 @@ export default defineConfig({
     // under 1 KiB): gzip does better on one file than on many small ones, and the Hub's update
     // package holds each file in whole 4 KB pages of /tmp. The page loads it with index.html.
     cssCodeSplit: false,
+    // What 8 or more of the lazy chunks import goes in one chunk instead of many, most of them
+    // under 1 KiB: 23 KiB and 41 files less on 22/12, with a smaller first load. A lower count
+    // makes the first load carry code that few screens use.
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'shared', minShareCount: 8, minSize: 0 }] } },
+    },
   },
   // Resolve Svelte's client runtime in tests instead of its server entry.
   resolve: {

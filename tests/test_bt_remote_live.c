@@ -168,6 +168,7 @@ int main(void) {
           "the release carries \"live\": true: %s", release ? release : "(none)");
     CHECK(find_body("/api/button-press", 0) != NULL, "the button event still goes to /api/button-press");
     CHECK(press && strstr(press, "\"origin\":\"bt_remote\""), "the press names its origin bt_remote");
+    CHECK(press && strstr(press, "\"button\":"), "and its key: %s", press ? press : "(none)");
 
     dispatch_button_event("down", 1);
     wait_requests(6);

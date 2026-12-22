@@ -60,7 +60,7 @@ HUB_DAEMON_SOURCES = [
     "http_api_plugins.c", "plugin_mgr.c", "plugin_ipc.c",
     "config_store.c", "bt_migrate.c", "remote_map_compact.c", "config_sanitize.c", "orchestrator.c",
     "orchestrator_queue.c", "sleep_timer.c", "hub_mqtt.c", "hub_mqtt_ha.c", "hub_ws.c", "hub_ntp.c",
-    "resource_cache.c", "cJSON.c", "ir_encoder.c", "ir_i2s.c", "hw_action.c", "hub_led_ack.c", "hw_hold.c", "hw_macro.c", "bt_script.c",
+    "resource_cache.c", "cJSON.c", "ir_encoder.c", "ir_i2s.c", "hw_action.c", "device_command.c", "hub_led_ack.c", "hw_hold.c", "hw_macro.c", "bt_script.c",
     "ws_server.c", "state_watch.c", "device_state.c", "bt_ack.c", "hub_events.c", "hub_info.c", "hub_mdns.c", "hub_ssdp.c", "hbus_config.c", "hbus_server.c", "hub_cmd.c", "mfg_id.c", "mqtt_client.c", "sha256.c", "ota_verify.c", "tweetnacl.c",
     "timezone_db.c", "tls_client.c", "http_client.c", "net_action.c", "key_latency.c", "ha_catalog.c", "ha_bridge.c", "ha_bridge_daemon.c", "ha_command.c", "ha_command_daemon.c",
     "ota_autocheck.c", "ota_autocheck_daemon.c",

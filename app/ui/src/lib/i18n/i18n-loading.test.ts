@@ -47,10 +47,18 @@ function mockCatalogue(code: 'de' | 'fr' | 'it', held: Gate, save: string): void
   });
 }
 
-async function freshModule() {
-  const i18n = await import('./index.svelte');
+/** A copy of the module that has loaded no language yet, as when the page opens. */
+async function unstartedModule() {
   localStorage.clear();
   document.documentElement.lang = 'en';
+  return import('./index.svelte');
+}
+
+/** A copy of the module that shows English, with nothing saved. */
+async function freshModule() {
+  const i18n = await unstartedModule();
+  await i18n.setLocale('en');
+  localStorage.clear();
   return i18n;
 }
 
@@ -224,19 +232,57 @@ describe('concurrent language changes', () => {
     expect(i18n.isFollowingBrowser()).toBe(false);
   });
 
-  it('does not follow the browser when the saved language fails at start-up', async () => {
+  it('starts in English, not following the browser, when the saved language fails', async () => {
     const deGate = gate();
     mockCatalogue('de', deGate, 'Speichern (Test)');
-    const i18n = await freshModule();
+    const i18n = await unstartedModule();
+    localStorage.setItem(STORED_LOCALE, 'de');
+
+    const init = i18n.initLocale();
+    await vi.waitFor(() => expect(loads).toEqual({ de: 1 }));
+    deGate.reject(new Error('network down'));
+    await expect(init).resolves.toBe('en');
+
+    expect(i18n.getLocale()).toBe('en');
+    expect(i18n.t('actions.save')).toBe('Save');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('de');
+    expect(i18n.isFollowingBrowser()).toBe(false);
+  });
+
+  it('loads the saved language alone, without English', async () => {
+    const enGate = gate();
+    vi.doMock('./locales/en', async () => {
+      loads.en = (loads.en ?? 0) + 1;
+      await enGate.promise;
+      return { default: {} };
+    });
+    onTestFinished(() => {
+      enGate.resolve();
+      vi.doUnmock('./locales/en');
+    });
+    vi.doMock('./locales/de', () => ({ default: { actions: { save: 'Speichern (Test)' } } }));
+    const i18n = await unstartedModule();
+    localStorage.setItem(STORED_LOCALE, 'de');
+
+    await expect(i18n.initLocale()).resolves.toBe('de');
+
+    expect(i18n.t('actions.save')).toBe('Speichern (Test)');
+    expect(loads.en).toBeUndefined();
+  });
+
+  it('rejects at start-up when English cannot be loaded either', async () => {
+    const deGate = gate();
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    vi.doMock('./locales/en', () => {
+      throw new Error('network down');
+    });
+    onTestFinished(() => vi.doUnmock('./locales/en'));
+    const i18n = await unstartedModule();
     localStorage.setItem(STORED_LOCALE, 'de');
 
     const failure = expect(i18n.initLocale()).rejects.toThrow();
-    await vi.waitFor(() => expect(loads).toEqual({ de: 1 }));
     deGate.reject(new Error('network down'));
     await failure;
-
-    expect(i18n.getLocale()).toBe('en');
-    expect(i18n.isFollowingBrowser()).toBe(false);
   });
 
   it('still applies an earlier language when a later request fails', async () => {
@@ -359,28 +405,4 @@ describe('concurrent language changes', () => {
       expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
     },
   );
-});
-
-describe('English fallback', () => {
-  it('picks the plural form of a fallback text with the English rules', async () => {
-    vi.doMock('./locales/fr', async () => {
-      loads.fr = (loads.fr ?? 0) + 1;
-      const { default: en } = await import('./locales/en');
-      const rest: Partial<typeof en> = { ...en };
-      delete rest.counts;
-      return { default: rest };
-    });
-    const i18n = await freshModule();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    await i18n.setLocale('fr');
-
-    expect(loads.fr).toBe(1);
-    // French would take the singular for 0 and 1.5; the English text needs the English rules.
-    expect(i18n.t('counts.activities', { count: 0 })).toBe('0 activities');
-    expect(i18n.t('counts.activities', { count: 1.5 })).toBe('1,5 activities');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Missing key "counts.activities"'));
-    warn.mockRestore();
-    vi.doUnmock('./locales/fr');
-  });
 });

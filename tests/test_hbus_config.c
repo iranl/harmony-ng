@@ -65,6 +65,8 @@ int main(int argc, char **argv) {
     }
     g_devs = cJSON_Parse(dt);
     g_acts = cJSON_Parse(at);
+    free(dt);
+    free(at);
     printf("hbus_config test\n");
 
     /* ids */

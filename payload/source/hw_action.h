@@ -210,6 +210,14 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
                                    const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id,
                                    int action, int value);
+/* A press or tap that is not sent on purpose (a remote's key that came too late): its
+ * device_command event only, "skipped" with this reason (docs/API.md 14.3) */
+void hw_device_command_skipped_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id,
+                                   int action, const char *reason);
+/* The device_command events of the keys hub_btstack sends to a host itself (bt_ack.h) */
+void hw_bt_events_init(void);
 #define HW_VALUE_NONE INT_MIN
 /* outside the errno range: the infrared senders return -errno codes (-7 is -E2BIG) */
 #define HW_ERR_VALUE_RANGE (-1007)

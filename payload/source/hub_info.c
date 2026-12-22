@@ -59,6 +59,7 @@ static const char *const k_capabilities[] = {
      * no HomeAssistant devices in their lists. */
     "ha_bridge",
     "sleep_timer_actions", /* the get_sleep_timer and sleep_timer actions, WebSocket and MQTT (10.6e) */
+    "device_command",      /* the event of every command sent to a device (API.md 14) */
     "device_state_media",  /* title, artist, album, elapsed, duration on device_state (API.md 13.4, 13.5) */
     NULL
 };

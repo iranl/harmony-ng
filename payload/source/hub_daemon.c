@@ -356,6 +356,7 @@ int main(int argc, char **argv) {
     /* hub_btstack's replies and link events (bt_ack.h, roadmap 3.3): its links drive the
      * bt_link device state from here on; without it the state watcher reads its status file */
     bt_ack_set_links_listener(device_state_feed_bt_links);
+    hw_bt_events_init();
     if (bt_reply_sock && bt_ack_start(bt_reply_sock) != 0) {
         fprintf(stderr, "[-] Bluetooth reply socket not started: Bluetooth commands go unacknowledged\n");
     }

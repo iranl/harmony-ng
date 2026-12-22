@@ -229,6 +229,15 @@ paths:
           device_state:
             description: The device state of docs/API.md section 13 changed. devices holds the entries that changed, each whole (as GET /api/device-state), at most one event per device per second, and {device, removed true} once for a device that left the list.
             example: {type: device_state, seq: 91, ts: 1764770004, devices: [{device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764770004, age: 0}, {device: "7", removed: true}]}
+          device_command:
+            description: >-
+              A command the Hub sent to a device (docs/API.md section 14, capability device_command), whatever
+              started it: one event per tap, press and release, none for the holds between. origin is remote, bt_remote,
+              activity, repair, api, mqtt or legacy, with slot, button, activity, step or requestId as it has them.
+              result is sent, acked, skipped or failed; verified is reserved for roadmap 3.6 and not sent yet (take a value
+              you do not know like sent). reason is for people. Absent when there is nothing to say: commandId, transport, plugin, value, reason, heldMs (a release only).
+              MQTT <base>/device_command carries the same object, not retained.
+            example: {type: device_command, seq: 120, ts: 1764770100, device: "3", deviceName: TV, command: VolumeUp, commandId: c_1a2b3c4d, transport: ir, action: release, origin: remote, slot: 1, button: VolumeUp, result: sent, heldMs: 1840}
           sleep_timer:
             description: The sleep timer changed (docs/API.md 10.13e). The state of GET /api/sleep-timer and a reason (started, cancelled, activity_changed, warning or expired)
             example: {type: sleep_timer, seq: 70, ts: 1796029200, active: true, activity: "1", minutes: 30, endsAt: 1796031000, remainingS: 1800, reason: started}
@@ -239,7 +248,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_state_media], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -280,7 +289,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_state_media]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -3139,8 +3148,9 @@ paths:
                 origin:
                   type: string
                   enum: [remote, bt_remote]
-                  description: Taken only from the Hub itself (hub_rf, hub_btstack); names the sender in the ha_command of a HomeAssistant command (API.md 12.4). Any other client is api.
+                  description: Taken only from the Hub itself (hub_rf, hub_btstack); names the sender in the device_command event (API.md 14.2) and in the ha_command of a HomeAssistant command (API.md 12.4). Any other client is api.
                 slot: {type: integer, minimum: 1, maximum: 6, description: "With origin remote: the remote's slot"}
+                button: {type: string, description: "With origin: the remote's key, for the device_command event"}
             examples:
               byDevice:
                 value:

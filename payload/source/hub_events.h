@@ -32,6 +32,7 @@ typedef enum {
     HUB_EV_SLEEP_TIMER,   /* the activity sleep timer started, was cancelled, warns or ran out */
     HUB_EV_HA_BRIDGE,     /* the Home Assistant bridge connected or left, a catalog changed something, a forget */
     HUB_EV_DEVICE_STATE,  /* device state entries changed or left the list (docs/API.md 13.5) */
+    HUB_EV_DEVICE_COMMAND, /* a command sent to a device, with its origin and result (docs/API.md 14) */
     HUB_EV_COUNT
 } hub_event_type_t;
 
@@ -45,7 +46,8 @@ typedef struct {
 typedef void (*hub_event_sink_fn)(const hub_event_t *ev, void *user);
 
 #define HUB_EVENTS_MAX_SINKS 6
-#define HUB_EVENTS_RING 32
+/* the main loop empties it between two steps of an activity, which can take a second */
+#define HUB_EVENTS_RING 64
 
 int  hub_events_init(void);
 /* Up to HUB_EVENTS_MAX_SINKS sinks, called in subscription order. Returns 0 or -1 when full. */

@@ -1,5 +1,6 @@
 /* Bluetooth acknowledgements, hub_daemon's side (bt_ack.h) */
 #include "bt_ack.h"
+#include "hw_action.h" /* HW_BTN_ACTION_* */
 #include "mono_cond.h"
 
 #include <errno.h>
@@ -37,6 +38,8 @@ typedef struct {
     char label[64];
     char reason[16];
     char addr[18];
+    bt_ack_done_fn done; /* NULL: none, or called */
+    void *done_arg;
 } req_t;
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -66,6 +69,9 @@ static char s_nack_line[192];
 static bt_ack_link_t s_links[BT_ACK_LINKS_MAX];
 static int s_nlinks;
 static bt_ack_links_fn s_listener;
+static bt_ack_key_fn s_key_listener;
+static bt_ack_done_fn s_key_done;
+static long long s_reply_max_ms = BT_ACK_REPLY_MAX_MS;
 
 static __thread int t_keep_next;
 static __thread uint32_t t_last_id;
@@ -78,6 +84,11 @@ static long long mono_ms(void) {
 
 void bt_ack_set_links_listener(bt_ack_links_fn fn) {
     s_listener = fn;
+}
+
+void bt_ack_set_key_listener(bt_ack_key_fn listener, bt_ack_done_fn fn) {
+    s_key_listener = listener;
+    s_key_done = fn;
 }
 
 int bt_ack_active(void) {
@@ -95,6 +106,45 @@ static req_t *find_req(uint32_t id) {
         if (s_req[i].used && s_req[i].id == id) return &s_req[i];
     }
     return NULL;
+}
+
+static void copy_result(const req_t *r, bt_ack_result_t *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!r) {
+        out->state = BT_ACK_GONE;
+        return;
+    }
+    out->state = r->state;
+    snprintf(out->reason, sizeof(out->reason), "%s", r->reason);
+    snprintf(out->addr, sizeof(out->addr), "%s", r->addr);
+}
+
+/* The request is over as far as its fn is concerned. Called with s_lock held. */
+static void req_done(req_t *r) {
+    bt_ack_done_fn fn = r->done;
+    if (!fn) return;
+    bt_ack_result_t res;
+    copy_result(r, &res);
+    r->done = NULL;
+    fn(r->done_arg, &res);
+}
+
+/* An empty slot; NULL: every request is kept by a waiter. Called with s_lock held. */
+static req_t *req_slot(long long now) {
+    req_t *oldest = NULL;
+    for (int i = 0; i < REQ_MAX; i++) {
+        req_t *r = &s_req[i];
+        if (!r->used) return r;
+        /* reusable: nobody reads it (it waits for a reply only for the log and its fn), or a
+         * reader forgot it long ago */
+        if ((!r->kept || now - r->start_ms >= REQ_KEPT_MAX_MS) && (!oldest || r->start_ms < oldest->start_ms)) oldest = r;
+    }
+    if (oldest) {
+        req_done(oldest);
+        memset(oldest, 0, sizeof(*oldest));
+    }
+    return oldest;
 }
 
 const char *bt_ack_reason_text(const char *r) {
@@ -119,25 +169,14 @@ uint32_t bt_ack_begin(const char *label, int log_nack) {
         return 0;
     }
     long long now = mono_ms();
-    req_t *slot = NULL, *oldest = NULL;
-    for (int i = 0; i < REQ_MAX && !slot; i++) {
-        req_t *r = &s_req[i];
-        if (!r->used) {
-            slot = r;
-        } else if (!r->kept || now - r->start_ms >= REQ_KEPT_MAX_MS) {
-            /* reusable: nobody reads it (it waits for a reply only for the log), or a reader
-             * forgot it long ago */
-            if (!oldest || r->start_ms < oldest->start_ms) oldest = r;
-        }
-    }
-    if (!slot) slot = oldest;
+    req_t *slot = req_slot(now);
     if (!slot) {
         /* every request is kept by a waiter: this one goes untracked */
         pthread_mutex_unlock(&s_lock);
         return 0;
     }
-    memset(slot, 0, sizeof(*slot));
-    if (++s_next_id == 0) s_next_id = 1;
+    s_next_id = (s_next_id + 1) & ~BT_ACK_OWN_ID;
+    if (s_next_id == 0) s_next_id = 1;
     slot->id = s_next_id;
     slot->used = 1;
     slot->kept = keep;
@@ -153,12 +192,29 @@ uint32_t bt_ack_begin(const char *label, int log_nack) {
     return id;
 }
 
-void bt_ack_cancel(uint32_t id) {
+void bt_ack_on_done(uint32_t id, bt_ack_done_fn fn, void *arg) {
     pthread_mutex_lock(&s_lock);
     req_t *r = find_req(id);
+    if (r) {
+        r->done = fn;
+        r->done_arg = arg;
+    }
+    pthread_mutex_unlock(&s_lock);
+    if (!r && fn) { /* its slot is taken already, or hub_btstack is gone */
+        bt_ack_result_t res;
+        copy_result(NULL, &res);
+        fn(arg, &res);
+    }
+}
+
+int bt_ack_cancel(uint32_t id) {
+    pthread_mutex_lock(&s_lock);
+    req_t *r = find_req(id);
+    int open = r && r->done;
     if (r) memset(r, 0, sizeof(*r));
     pthread_mutex_unlock(&s_lock);
     if (t_last_id == id) t_last_id = 0;
+    return open;
 }
 
 void bt_ack_track_begin(void) {
@@ -171,18 +227,6 @@ uint32_t bt_ack_track_end(void) {
     uint32_t id = t_last_id;
     t_last_id = 0;
     return id;
-}
-
-static void copy_result(const req_t *r, bt_ack_result_t *out) {
-    if (!out) return;
-    memset(out, 0, sizeof(*out));
-    if (!r) {
-        out->state = BT_ACK_GONE;
-        return;
-    }
-    out->state = r->state;
-    snprintf(out->reason, sizeof(out->reason), "%s", r->reason);
-    snprintf(out->addr, sizeof(out->addr), "%s", r->addr);
 }
 
 bt_ack_state_t bt_ack_wait(uint32_t id, int timeout_ms, bt_ack_result_t *out) {
@@ -238,6 +282,7 @@ static void resolve(uint32_t id, bt_ack_state_t st, const char *reason, const ch
         snprintf(s_nack_line, sizeof(s_nack_line), "Bluetooth key %s not sent: %s (%s)",
                  r->label[0] ? r->label : "(unnamed)", bt_ack_reason_text(r->reason), r->reason);
     }
+    req_done(r);
     if (!r->kept) memset(r, 0, sizeof(*r));
     pthread_cond_broadcast(&s_cond);
 }
@@ -249,9 +294,72 @@ static void requests_gone(void) {
         req_t *r = &s_req[i];
         if (!r->used || r->state != BT_ACK_PENDING) continue;
         r->state = BT_ACK_GONE;
+        req_done(r);
         if (!r->kept) memset(r, 0, sizeof(*r));
     }
     pthread_cond_broadcast(&s_cond);
+}
+
+/* The requests whose reply does not come (reader thread): the slot stays for a late one */
+static void replies_overdue(void) {
+    long long now = mono_ms();
+    pthread_mutex_lock(&s_lock);
+    for (int i = 0; i < REQ_MAX; i++) {
+        if (s_req[i].used && now - s_req[i].start_ms >= s_reply_max_ms) req_done(&s_req[i]);
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+
+/* "KEY <id> <press|release|tap>\t<device>\t<commandId>\t<command>\t<button>", then the ACK or
+ * NACK of <id> as for a request of hub_daemon; "KEY <id> none": the key goes another way */
+static void own_key(char *line) {
+    char *f[5];
+    int n = 0;
+    line[strcspn(line, "\r\n")] = '\0';
+    for (char *p = line; p && n < 5; n++) {
+        f[n] = p;
+        p = strchr(p, '\t');
+        if (p) *p++ = '\0';
+    }
+    char *end = NULL;
+    uint32_t id = (uint32_t)strtoul(f[0] + 4, &end, 10);
+    if (!(id & BT_ACK_OWN_ID) || *end != ' ') return;
+    const char *act = end + 1;
+    if (n < 5) {
+        if (strcmp(act, "none") == 0) {
+            void *arg = NULL;
+            pthread_mutex_lock(&s_lock);
+            req_t *r = find_req(id);
+            if (r) {
+                if (r->done) arg = r->done_arg;
+                memset(r, 0, sizeof(*r));
+            }
+            pthread_mutex_unlock(&s_lock);
+            if (arg && s_key_done) s_key_done(arg, NULL);
+        }
+        return;
+    }
+    int action = strcmp(act, "release") == 0 ? HW_BTN_ACTION_RELEASE :
+                 strcmp(act, "press") == 0 ? HW_BTN_ACTION_PRESS : HW_BTN_ACTION_TAP;
+    void *arg = s_key_listener ? s_key_listener(f[1], f[2], f[3], f[4], action) : NULL;
+    if (!arg) return;
+    pthread_mutex_lock(&s_lock);
+    long long now = mono_ms();
+    req_t *r = req_slot(now);
+    if (r) {
+        r->id = id;
+        r->used = 1;
+        r->state = BT_ACK_PENDING;
+        r->start_ms = now;
+        r->done = s_key_done;
+        r->done_arg = arg;
+    }
+    pthread_mutex_unlock(&s_lock);
+    if (!r) {
+        bt_ack_result_t res;
+        copy_result(NULL, &res);
+        s_key_done(arg, &res);
+    }
 }
 
 /* ---- link events ---- */
@@ -386,6 +494,10 @@ static void notify(int alive) {
 }
 
 static void handle_line(char *line) {
+    if (strncmp(line, "KEY ", 4) == 0) {
+        own_key(line);
+        return;
+    }
     char *save = NULL;
     char *w = strtok_r(line, " \r\n", &save);
     if (!w) return;
@@ -480,6 +592,7 @@ static void *reader_thread(void *arg) {
             usleep(100000);
         }
         check_alive();
+        replies_overdue();
     }
     return NULL;
 }
@@ -516,6 +629,8 @@ int bt_ack_start(const char *path) {
 #ifdef TEST_HARNESS
     const char *e = getenv("HARMONY_TEST_BT_NACK_LOG_MS");
     if (e && atoi(e) > 0) s_nack_every_ms = atoi(e);
+    e = getenv("HARMONY_TEST_BT_REPLY_MAX_MS");
+    if (e && atoi(e) > 0) s_reply_max_ms = atoi(e);
     e = getenv("HARMONY_TEST_BT_SYNC_MS"); /* the no-HELLO period; the every-time one 10 times it */
     if (e && atoi(e) > 0) {
         s_sync_no_hello_ms = atoi(e);
