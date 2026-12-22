@@ -868,6 +868,8 @@ describe('CommandEditor', () => {
         range: [0, 100],
         irKeyCode: 'G:NEC1:(1)()():3',
         irWhen: 'useIr',
+        port: 2,
+        repeats: 5,
       };
       const tv: Device = {
         id: '30',
@@ -881,7 +883,14 @@ describe('CommandEditor', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(same.post).toHaveBeenCalledWith(
         '/api/command-save',
-        expect.objectContaining({ range: [0, 100], irKeyCode: 'G:NEC1:(1)()():3', plugin: 'lgtv' }),
+        expect.objectContaining({
+          range: [0, 100],
+          irKeyCode: 'G:NEC1:(1)()():3',
+          irWhen: 'useIr',
+          port: 2,
+          repeats: 5,
+          plugin: 'lgtv',
+        }),
       );
       same.view.unmount();
 
@@ -895,6 +904,7 @@ describe('CommandEditor', () => {
       expect(body).toMatchObject({ raw: 'PLUGIN:lgtv:files', plugin: 'lgtv' });
       expect(body).not.toHaveProperty('range');
       expect(body).not.toHaveProperty('irKeyCode');
+      expect(body).not.toHaveProperty('port');
     });
 
     it('is not offered for Connect of the Bluetooth link', () => {

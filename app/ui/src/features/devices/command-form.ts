@@ -298,6 +298,10 @@ export function duplicateFields(
           commandClass: form.commandClass,
         }),
     ...(transport === 'plugin' && sameCode && pluginExtras(source)),
+    // The infrared alternative goes out on the command's own port and repeats, as the source's.
+    ...(transport === 'plugin' &&
+      sameCode &&
+      source.irKeyCode && { repeats: form.repeats, port: form.port }),
   };
 }
 
