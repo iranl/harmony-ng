@@ -191,7 +191,7 @@ void rf_slot_forget(uint8_t slot) {
     p->active = false;
     p->heard = false;
     p->link_lost = false;
-    p->last_seen_ms = 0;
+    p->last_seen_mono_s = 0;
     memset(p->rf_addr, 0, sizeof(p->rf_addr));
     p->name[0] = '\0';
     p->equad_id = 0;
@@ -283,7 +283,7 @@ void mark_remote_slot_active(uint8_t slot) {
         int idx = slot - 1;
         g_paired_remotes[idx].active = true;
         g_paired_remotes[idx].link_lost = false;
-        g_paired_remotes[idx].last_seen_ms = get_monotonic_ms();
+        g_paired_remotes[idx].last_seen_mono_s = (uint32_t)(get_monotonic_ms() / 1000);
         g_remote_slot = slot;
         g_has_paired_device = true;
     }

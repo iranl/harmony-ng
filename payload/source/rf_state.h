@@ -83,7 +83,9 @@ typedef struct {
     /* a harmony-ng frame came from the slot since hub_rf started: a pipe table entry alone can be
      * an old pairing (a used Hub, a replaced Companion) that no remote answers on */
     bool heard;
-    uint64_t last_seen_ms;
+    /* CLOCK_MONOTONIC seconds of the last frame, 0 = none. Written by the receive thread and read
+     * by others without a lock: 32 bits, so the Hub's CPU never reads it half written */
+    uint32_t last_seen_mono_s;
     remote_model_t model;
     uint16_t equad_id;
 } paired_remote_t;

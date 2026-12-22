@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
     memcpy(r->rf_addr, addr, 4);
     r->equad_id = RF_EQUAD_JUNIPER;
     r->model = REMOTE_MODEL_JUNIPER;
-    r->last_seen_ms = get_monotonic_ms() - 2000;
+    r->last_seen_mono_s = (uint32_t)(get_monotonic_ms() / 1000) - 2;
     rf_slot_saw_protocol_frame(1);
     uint8_t p[25] = {0};
     const char *unit = "20141001120000-000002";
