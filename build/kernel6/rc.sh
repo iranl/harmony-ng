@@ -14,7 +14,9 @@
 # harmony.serial=1 on the kernel command line: the same for this boot only, from U-Boot without
 #                                writing flash ("setenv bootargs console=ttyATH0,115200
 #                                harmony.serial=1" then "bootm 0x9f010000")
-# Pair button held at boot for 5 s: factory reset (data and cache erased by init at the reboot)
+# Pair button held at boot for 5 s: factory reset (data and cache erased by init at the reboot).
+#                                Not when U-Boot-NG booted the Hub: there Pair at power on starts
+#                                fastboot (USB recovery) instead.
 
 if grep -q '^overlay / overlay' /proc/mounts; then
     # root file system: everything at its place in the squashfs, the stock layout in the overlay
@@ -375,7 +377,7 @@ up "Wi-Fi driver"
 # Hub hardware with the stock interfaces (build/kernel6/drivers): Pair button and light
 # (input0), RF (/dev/rfspi), IR (/dev/i2s). harmony_pimento first: it disables JTAG, whose pins
 # are the RF ready line and chip select and the Pair button.
-for m in harmony_pimento evdev harmony_cc2544 harmony_i2s; do
+for m in harmony_pimento evdev harmony_cc2544 harmony_i2s harmony_bootstate; do
     if [ "$m" = harmony_cc2544 ] && [ $SERIAL = 1 ]; then
         echo "rc.sh: skipping harmony_cc2544 on serial console (keeps GPIO 15 / UART RX free)"
         continue
@@ -385,9 +387,12 @@ done
 
 # Factory reset: the Pair button (harmony_pimento's button attribute) held from power on until
 # here and for 5 s more. The light flashes red fast, init erases the data partition at the
-# reboot.
+# reboot. Not under U-Boot-NG (its partition in /proc/mtd): Pair at power on is its fastboot,
+# and a press that only starts during the boot must not wipe the Hub.
 pressed() { [ "$(cat /sys/class/input/input0/button 2>/dev/null)" = 1 ]; }
-if pressed; then
+UBOOTNG=0
+grep -q '"u-boot-ng"' /proc/mtd 2>/dev/null && UBOOTNG=1
+if [ $UBOOTNG = 0 ] && pressed; then
     i=0
     while [ $i -lt 10 ] && pressed; do sleep 0.5; i=$((i + 1)); done
     if [ $i = 10 ]; then
@@ -592,6 +597,9 @@ else
     done
 fi
 
+# A healthy boot (the network and SSH are up): U-Boot-NG's boot count starts over. Three starts
+# in a row that never get here make it start fastboot instead (harmony_bootstate).
+echo 0 > /sys/devices/platform/bootstate/count 2>/dev/null
 up "done (rcS.local returned)"
 if [ $SERIAL = 1 ]; then
     # Only plain sh: the BusyBox on a Hub's /cache may lack setsid and cttyhack. The sleep keeps

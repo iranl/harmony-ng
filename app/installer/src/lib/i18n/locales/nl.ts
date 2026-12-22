@@ -23,6 +23,9 @@ const nl: InstallerCatalog = {
     fresh: 'Tweedehands Hub: beginnen zonder apparaten of activiteiten',
     fresh_hint:
       'Laat de Logitech-instellingen van de vorige eigenaar buiten Harmony-NG. Kies dit vóór de eerste installatie: in deze app kan het niet ongedaan worden gemaakt.',
+    uboot_ng: 'Installeer ook USB-herstel (U-Boot-NG)',
+    uboot_ng_hint:
+      'Voegt een bootloader toe waarmee een Hub die niet meer start via USB hersteld kan worden, zonder seriële kabel. Alleen Harmony Hub, niet de Pro 2400. Optioneel: de Hub werkt zonder net zo.',
     stopped: 'De installatie is gestopt.',
     network: 'Hubs op uw netwerk',
     searching: 'Hubs op uw netwerk zoeken…',
@@ -269,6 +272,7 @@ const nl: InstallerCatalog = {
       updating: 'Het Linux 6.18-systeem wordt bijgewerkt',
       unchanged: 'De Hub heeft deze kernel en dit root-bestandssysteem al',
       done: 'De Hub draait het Linux 6.18-systeem',
+      uboot_ng: 'De Hub draait het Linux 6.18-systeem, met USB-herstel (U-Boot-NG)',
       remote_kept: 'De afstandsbediening houdt haar Linux 6.18-systeem',
       remote_preparing: 'Installeren wat de overstap nodig heeft op de originele kernel',
       remote_done: 'De afstandsbediening draait het Linux 6.18-systeem',

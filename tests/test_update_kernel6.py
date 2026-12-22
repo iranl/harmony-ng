@@ -170,6 +170,17 @@ echo "rc=$?"
         self.assertRegex(self.calls()[0], r"flash-image \S+harmony-hub-flash.uImage /dev/mtd1 /dev/mtd2 stop=yes$")
         self.assertFalse((self.root / "cache/kernel6/modules").exists())  # root file system boot
 
+    def test_uboot_ng_layout_writes_one_kernel_partition(self):
+        # booted by U-Boot-NG: one "kernel" partition (1.875 MB at 0x70000), no "kernel2"
+        (self.root / "proc/mtd").write_text(
+            'dev:    size   erasesize  name\nmtd0: 00010000 00010000 "u-boot"\n'
+            'mtd1: 00050000 00010000 "u-boot-ng"\nmtd2: 00010000 00010000 "u-boot-env"\n'
+            'mtd3: 001e0000 00010000 "kernel"\nmtd4: 003a0000 00010000 "root"\n')
+        out = self.run_it()
+        self.assertIn("rc=0", out)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertRegex(self.calls()[0], r"flash-image \S+harmony-hub-flash.uImage /dev/mtd3 stop=yes$")
+
     def test_bad_signature_changes_nothing(self):
         # before anything is installed: the update stops (fetch 1), nothing is written
         out = self.run_it(BAD_SIG="1")

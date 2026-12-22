@@ -23,6 +23,9 @@ const fr: InstallerCatalog = {
     fresh: 'Hub d’occasion : commencer sans appareils ni activités',
     fresh_hint:
       'Laisse hors de Harmony-NG la configuration Logitech de l’ancien propriétaire. À choisir avant la première installation : impossible de revenir en arrière depuis cette application.',
+    uboot_ng: 'Installer aussi la récupération USB (U-Boot-NG)',
+    uboot_ng_hint:
+      'Ajoute un chargeur d’amorçage qui permet de réparer par USB un Hub qui ne démarre plus, sans câble série. Harmony Hub uniquement, pas le Pro 2400. Facultatif : le Hub fonctionne de la même façon sans lui.',
     stopped: 'L’installation a été arrêtée.',
     network: 'Hubs sur votre réseau',
     searching: 'Recherche des Hubs sur votre réseau…',
@@ -269,6 +272,7 @@ const fr: InstallerCatalog = {
       updating: 'Mise à jour du système Linux 6.18',
       unchanged: 'Le Hub a déjà ce noyau et ce système de fichiers racine',
       done: 'Le Hub tourne sous le système Linux 6.18',
+      uboot_ng: 'Le Hub tourne sous le système Linux 6.18, avec la récupération USB (U-Boot-NG)',
       remote_kept: 'La télécommande garde son système Linux 6.18',
       remote_preparing: 'Installation de ce dont le passage a besoin sur le noyau d’origine',
       remote_done: 'La télécommande tourne sous le système Linux 6.18',

@@ -56,6 +56,11 @@
   description={ti('start.fresh_hint')}
   bind:checked={install.startFresh}
 />
+<SwitchRow
+  label={ti('start.uboot_ng')}
+  description={ti('start.uboot_ng_hint')}
+  bind:checked={install.ubootNg}
+/>
 <div class="actions">
   <Button
     size="large"

@@ -23,6 +23,9 @@ const nn: InstallerCatalog = {
     fresh: 'Bruka Hub: start utan einingar eller aktivitetar',
     fresh_hint:
       'Held den førre eigaren sitt Logitech-oppsett utanfor Harmony-NG. Vel dette før den første installasjonen: det kan ikkje angrast frå denne appen.',
+    uboot_ng: 'Installer òg USB-gjenoppretting (U-Boot-NG)',
+    uboot_ng_hint:
+      'Legg til ein oppstartslastar som lèt ein Hub som ikkje lenger startar, verte reparert over USB, utan seriekabel. Berre Harmony Hub, ikkje Pro 2400. Valfritt: Huben verkar likt utan.',
     stopped: 'Installasjonen vart stoppa.',
     network: 'Huber på nettverket ditt',
     searching: 'Ser etter huber på nettverket ditt…',
@@ -267,6 +270,7 @@ const nn: InstallerCatalog = {
       updating: 'Oppdaterer Linux 6.18-systemet',
       unchanged: 'Huben har alt denne kjernen og dette rotfilsystemet',
       done: 'Huben køyrer Linux 6.18-systemet',
+      uboot_ng: 'Huben køyrer Linux 6.18-systemet, med USB-gjenoppretting (U-Boot-NG)',
       remote_kept: 'Fjernkontrollen held på Linux 6.18-systemet sitt',
       remote_preparing: 'Installerer det bytet treng på den opphavlege kjernen',
       remote_done: 'Fjernkontrollen køyrer Linux 6.18-systemet',

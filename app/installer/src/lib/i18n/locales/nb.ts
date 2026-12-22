@@ -23,6 +23,9 @@ const nb: InstallerCatalog = {
     fresh: 'Brukt Hub: start uten enheter eller aktiviteter',
     fresh_hint:
       'Holder den forrige eierens Logitech-oppsett utenfor Harmony-NG. Velg dette før den første installasjonen: det kan ikke angres fra denne appen.',
+    uboot_ng: 'Installer også USB-gjenoppretting (U-Boot-NG)',
+    uboot_ng_hint:
+      'Legger til en oppstartslaster som lar en Hub som ikke lenger starter, repareres over USB, uten seriekabel. Bare Harmony Hub, ikke Pro 2400. Valgfritt: Huben virker likt uten.',
     stopped: 'Installasjonen ble stoppet.',
     network: 'Huber på nettverket ditt',
     searching: 'Ser etter huber på nettverket ditt…',
@@ -268,6 +271,7 @@ const nb: InstallerCatalog = {
       updating: 'Oppdaterer Linux 6.18-systemet',
       unchanged: 'Huben har allerede denne kjernen og dette rotfilsystemet',
       done: 'Huben kjører Linux 6.18-systemet',
+      uboot_ng: 'Huben kjører Linux 6.18-systemet, med USB-gjenoppretting (U-Boot-NG)',
       remote_kept: 'Fjernkontrollen beholder Linux 6.18-systemet sitt',
       remote_preparing: 'Installerer det byttet trenger på den opprinnelige kjernen',
       remote_done: 'Fjernkontrollen kjører Linux 6.18-systemet',

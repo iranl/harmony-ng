@@ -2,7 +2,7 @@
 """Install or update the Linux 6.18 Hub system over SSH (Windows, macOS, Linux; needs only
 Python 3 and the OpenSSH client).
 
-    python tools/install_kernel6.py <hub-ip> [--key KEY] [--no-deploy] [--yes]
+    python tools/install_kernel6.py <hub-ip> [--key KEY] [--no-deploy] [--yes] [--uboot-ng]
 
 What it does depends on what the Hub runs:
 
@@ -23,6 +23,12 @@ What it does depends on what the Hub runs:
                           and root partitions are read and compared with the images first: what
                           they already hold is not written again (and nothing at all, no restart,
                           when both match and no failed kernel write is marked); --force writes both.
+
+--uboot-ng (opt-in) then installs U-Boot-NG (u-boot-ng-hub.uImage, build/build_uboot_ng.sh): a
+bootloader the stock U-Boot starts, which gives USB fastboot recovery (Pair held at power-on, three
+failed boots, or a bad kernel) instead of the serial console. hub_util ubootng-install moves the
+kernel to 0x70000 and stages the root for 0x250000, then the Hub restarts through it; on a Hub that
+has U-Boot-NG it writes the newer one in place.
 
 The kernel's init then does the rest at the restart (build/kernel6/init.c): it erases the old
 cache file system once, moves the staged files (cache-import/ at the data partition's top) into
@@ -429,6 +435,11 @@ class Hub:
             raise SystemExit(f"Error: the Hub has no \"{name}\" partition")
         return f"/dev/{n}"
 
+    def mtd_if_any(self, name: str) -> str:
+        """/dev/mtdN of the partition, "" when the Hub has none"""
+        n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
+        return f"/dev/{n}" if n else ""
+
 
 class Installer:
     def __init__(self, hub: Hub, files: pathlib.Path, scripts: pathlib.Path, stock_root: pathlib.Path | None,
@@ -736,7 +747,8 @@ class Installer:
             self.kernel_path = "/tmp/k6_flash.uImage"
             self.hub.push(self.flash, self.kernel_path)
         kernel_path = self.kernel_path
-        k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
+        # kernel + kernel2 (stock U-Boot layout), or the one kernel partition of the U-Boot-NG layout
+        k, k2 = self.hub.mtd("kernel"), self.hub.mtd_if_any("kernel2")
         try:
             out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
                                f"/tmp/k6_hub_util flash-image {kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
@@ -770,6 +782,42 @@ class Installer:
                          "incomplete. Do not restart or unplug the Hub: run this tool again now. If the Hub "
                          "will not boot, recover over serial with tools/uboot_mm_load.py and "
                          "harmony-hub-recovery.uImage (see docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+
+    def install_uboot_ng(self, image: pathlib.Path) -> bool:
+        """--uboot-ng (opt-in): U-Boot-NG, the USB fastboot recovery bootloader, on a Hub that runs this
+        6.18 system (hub_util ubootng-install, payload/source/ubootng.c). On the stock layout it moves
+        the kernel to 0x70000 and stages the root for 0x250000; True when the Hub must restart for
+        that. On a Hub that has U-Boot-NG it writes the newer one in place (no restart). Exit 3 of
+        hub_util: nothing written; anything else stops the run with what to do."""
+        print("=== U-Boot-NG (USB recovery bootloader) ===")
+        self.hub.push(self.hub_util, "/tmp/k6_hub_util")
+        self.hub.push(image, "/tmp/u-boot-ng.uImage")
+        self.unsafe.enter_context(uncut.section("writing U-Boot-NG, the Hub's boot loader"))
+        self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
+                     "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
+                     "killall -9 hub_rf hub_btstack 2>/dev/null; sleep 2; true")
+        try:
+            out = self.hub.run("chmod 755 /tmp/k6_hub_util; /tmp/k6_hub_util ubootng-install /tmp/u-boot-ng.uImage 2>&1; "
+                               "echo \"rc=$?\"", check=False)
+        except subprocess.TimeoutExpired:
+            out = ""
+        for ln in out.splitlines():
+            if not ln.startswith("rc="):
+                print(f"  {ln}")
+        rc = next((ln[3:].strip() for ln in reversed(out.splitlines()) if ln.startswith("rc=")), "")
+        self.hub.run("rm -f /tmp/u-boot-ng.uImage; true", check=False)
+        if rc == "0":
+            if "Restart the Hub" in out:
+                return True
+            self.start_services()   # a newer U-Boot-NG in place: it starts at the next boot
+            return False
+        if rc in ("2", "3", "126", "127"):
+            self.start_services()
+            raise SystemExit("Error: U-Boot-NG was not installed (nothing was written; the reason is above). "
+                             "The Hub runs on as before.")
+        raise SystemExit("Error: writing U-Boot-NG failed or was cut. Do not restart the Hub: run this tool again "
+                         "with --uboot-ng. If it has restarted and shows amber, it is in USB recovery (fastboot); "
+                         "if it shows nothing, it needs the serial console.")
 
     def restart(self) -> None:
         self.hub.run("(/data/harmony/bin/hub_sync || /cache/bin/busybox sync || sync) 2>/dev/null || true; sleep 2; "
@@ -1087,6 +1135,9 @@ def main() -> None:
                     help="passed to build/deploy_hub.py: leave out the Logitech setup already on the Hub "
                          "(a second-hand Hub's devices and activities)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation before installing or updating")
+    ap.add_argument("--uboot-ng", action="store_true",
+                    help="afterwards install U-Boot-NG (u-boot-ng-hub.uImage in --files): USB recovery with "
+                         "fastboot instead of the serial console; moves the kernel and root partitions")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
     backup_location.add_option(ap)
     a = ap.parse_args()
@@ -1102,6 +1153,11 @@ def main() -> None:
     inst = Installer(Hub(a.host, find_key(a.key)), files, scripts, stock_root if stock_root.is_dir() else None,
                      backup_folder(), force=a.force)
     inst.check_files()
+    # beside the images (a release bundle's kernel6/), else a checkout's build/build_uboot_ng.sh output
+    uboot_ng = next((p for p in (files / "u-boot-ng-hub.uImage", repo / "build" / "output" / "uboot_ng" / "u-boot-ng-hub.uImage")
+                     if p.is_file()), files / "u-boot-ng-hub.uImage")
+    if a.uboot_ng and not uboot_ng.is_file():
+        raise SystemExit(f"Error: not found: {uboot_ng} (build/build_uboot_ng.sh)")
 
     h = inst.hub
     if not h.reachable():
@@ -1119,6 +1175,10 @@ def main() -> None:
                 confirm_install(mode)
             changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
         if changed:
+            inst.wait_back()
+        if a.uboot_ng and inst.install_uboot_ng(uboot_ng):
+            print("=== Restarting through U-Boot-NG ===")
+            inst.restart()
             inst.wait_back()
         inst.push_rescue_busybox()
     deploy = find_deploy_tool()

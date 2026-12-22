@@ -190,6 +190,8 @@ export type StartOptions =
       hubIp: string | null;
       /** A second-hand Hub: the deploy leaves the previous owner's devices and activities out. */
       startFresh: boolean;
+      /** Opt-in: also install U-Boot-NG, the USB recovery bootloader (Harmony Hub only). */
+      ubootNg: boolean;
     }
   /** install_remote.py, beside install_hub.py: every remote answers at the same address. */
   | { device: 'remote' };

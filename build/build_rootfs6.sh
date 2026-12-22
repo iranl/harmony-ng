@@ -1,6 +1,7 @@
 #!/bin/bash
-# Build the root file system of the Linux 6.18 Hub system: an XZ squashfs for the stock root
-# partition (mtd "root", 4 MB). Run in WSL/Linux after build_kernel6.sh and the dynamic builds:
+# Build the root file system of the Linux 6.18 Hub system: an XZ squashfs for the root partition
+# (mtd "root": 3.625 MB on the U-Boot-NG layout, 4 MB on the stock one; it must fit both). Run in
+# WSL/Linux after build_kernel6.sh and the dynamic builds:
 #
 #   sh build/compile_all.sh util                      hub_util (system tool: usbhid, mfg skin)
 #   bash build/build_busybox.sh mips
@@ -18,7 +19,7 @@
 # drivers of build/kernel6/packages.list, which the Hub downloads on demand (kernel module
 # packages, docs/KERNEL_PACKAGES.md): USB storage (with mke2fs) and USB Wi-Fi (with firmware).
 #
-# Output: $OUT/harmony-hub-rootfs.sqfs (fails over 4 MB). Installed by tools/install_kernel6.py
+# Output: $OUT/harmony-hub-rootfs.sqfs (fails over 0x3a0000 bytes). Installed by tools/install_kernel6.py
 # --rootfs (the fallback boot writes it: build/kernel6/rc.sh).
 #         $OUT/kpkg/<name>.tar.gz, the kernel module packages of this kernel build (published with
 #         the images: scripts/publish_ota.py kernel6/pkg/<name>.tar.gz).
@@ -37,7 +38,9 @@ done
 SYSROOT="${TC_ROOT}/mips-buildroot-linux-uclibc/sysroot"
 CROSS="${TC_ROOT}/bin/mips-buildroot-linux-uclibc-"
 BB_BUILD="$REPO_ROOT/build/tmp/busybox-1.36.1-mips"
-ROOT_SIZE=$((0x400000))
+# the U-Boot-NG layout's root partition (0x3a0000), smaller than the stock 0x400000: one image
+# for both layouts (payload/source/ubootng.h UBOOTNG_ROOT_SIZE; init refuses a root that is larger)
+ROOT_SIZE=$((0x3a0000))
 STAGE="${STAGE:-$HOME/kbuild6/rootfs}"
 
 # Reproducible images: every time stamp in them is SOURCE_DATE_EPOCH (the caller may set it),

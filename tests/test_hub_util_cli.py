@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -146,6 +147,97 @@ class HubUtilCli(unittest.TestCase):
         res, alive = self._remount_ro(["/dev/mtdblock6 /data jffs2 rw 0 0"], {57: "jffs2_gcd_mtd6"}, busy="")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(alive, {57})
+
+
+def uimage(name: bytes, load: int, data: bytes) -> bytes:
+    """a legacy uImage: MIPS Linux kernel, LZMA"""
+    import struct
+    import zlib
+    hdr = struct.pack(">IIIIIIIBBBB32s", 0x27051956, 0, 0, len(data), load, load, zlib.crc32(data),
+                      5, 5, 2, 3, name)
+    return hdr[:4] + struct.pack(">I", zlib.crc32(hdr)) + hdr[8:] + data
+
+
+class UbootNgInstall(unittest.TestCase):
+    """hub_util ubootng-install refuses, writing nothing (exit 3), unless the Hub has the stock layout
+    and a kernel that knows the U-Boot-NG one. A stand-in /proc/mtd and /sys tree."""
+    STOCK = ('dev:    size   erasesize  name\nmtd0: 00010000 00010000 "u-boot"\n'
+             'mtd1: 000f0000 00010000 "kernel"\nmtd2: 000f0000 00010000 "kernel2"\n'
+             'mtd3: 00400000 00010000 "root"\nmtd4: 009f0000 00010000 "data"\n'
+             'mtd5: 00010000 00010000 "state"\nmtd6: 00010000 00010000 "mfg"\n')
+    OFFSETS = {0: 0, 1: 0x10000, 2: 0x100000, 3: 0x1f0000, 4: 0x5f0000, 5: 0xfe0000, 6: 0xff0000}
+
+    @classmethod
+    def setUpClass(cls):
+        HubUtilCli.setUpClass.__func__(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def run_install(self, image: bytes, proc_mtd: str = STOCK, offsets=None, bootstate=True,
+                    mfg_node="partition-mfg@ff0000"):
+        with tempfile.TemporaryDirectory() as root:
+            r = pathlib.Path(root)
+            (r / "proc").mkdir()
+            (r / "proc" / "mtd").write_text(proc_mtd)
+            for n, off in (self.OFFSETS if offsets is None else offsets).items():
+                d = r / "sys" / "class" / "mtd" / f"mtd{n}"
+                d.mkdir(parents=True)
+                (d / "offset").write_text(f"{off}\n")
+            (r / "fw" / mfg_node).mkdir(parents=True)
+            os.symlink(r / "fw" / mfg_node, r / "sys" / "class" / "mtd" / "mtd6" / "of_node")
+            if bootstate:
+                b = r / "sys" / "devices" / "platform" / "bootstate"
+                b.mkdir(parents=True)
+                (b / "next").write_text("linux\n")
+            img = r / "u-boot-ng.uImage"
+            img.write_bytes(image)
+            return subprocess.run([str(self.bin), "ubootng-install", "--dry-run", str(img)], capture_output=True,
+                                  text=True, timeout=30, env=dict(os.environ, HUB_UTIL_TEST_ROOT=root))
+
+    GOOD = uimage(b"U-Boot-NG v2026.10 hub", 0x80100000, b"\x5d" * 4096)
+
+    def test_usage(self):
+        res = subprocess.run([str(self.bin), "ubootng-install"], capture_output=True, text=True, timeout=10)
+        self.assertEqual(res.returncode, 2)
+
+    def test_not_a_uboot_ng_image(self):
+        res = self.run_install(uimage(b"MIPS OpenWrt Linux", 0x80100000, b"x" * 100))
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("not a U-Boot-NG image", res.stderr)
+        res = self.run_install(uimage(b"U-Boot-NG", 0x80060000, b"x" * 100))
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("load address", res.stderr)
+        res = self.run_install(uimage(b"U-Boot-NG", 0x80100000, b"x" * 0x50000))
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("slot holds", res.stderr)
+        bad = bytearray(self.GOOD)
+        bad[-1] ^= 1
+        self.assertEqual(self.run_install(bytes(bad)).returncode, 3)
+
+    def test_not_the_stock_layout(self):
+        res = self.run_install(self.GOOD, offsets={**self.OFFSETS, 2: 0x110000})
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("not the stock layout", res.stderr)
+        res = self.run_install(self.GOOD, proc_mtd=self.STOCK.replace('"kernel2"', '"spare"'))
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("not the stock layout", res.stderr)
+
+    def test_kernel_without_the_uboot_ng_layout(self):
+        res = self.run_install(self.GOOD, bootstate=False)
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("update first", res.stderr)
+        res = self.run_install(self.GOOD, mfg_node="mfg@ff0000")
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("update first", res.stderr)
+
+    def test_installed_already_needs_its_partition_at_0x10000(self):
+        ng = ('dev:    size   erasesize  name\nmtd0: 00010000 00010000 "u-boot"\n'
+              'mtd1: 00050000 00010000 "u-boot-ng"\nmtd2: 00010000 00010000 "u-boot-env"\n')
+        res = self.run_install(self.GOOD, proc_mtd=ng, offsets={0: 0, 1: 0x20000, 2: 0x60000, 6: 0xff0000})
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("320 KB partition at 0x10000", res.stderr)
 
 
 if __name__ == "__main__":

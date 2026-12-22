@@ -97,9 +97,9 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// `python -u script --json`, with `--hub-ip address` and `--start-fresh` for the Hub, run from
-    /// the script's folder, unbuffered and in UTF-8, with the OpenSSH of `bundle` (the bundle of
-    /// install_hub.py, which holds the remote's in `remote/`).
+    /// `python -u script --json`, with `--hub-ip address`, `--start-fresh` and `--uboot-ng` for the
+    /// Hub, run from the script's folder, unbuffered and in UTF-8, with the OpenSSH of `bundle` (the
+    /// bundle of install_hub.py, which holds the remote's in `remote/`).
     pub fn python(
         python: &Python,
         script: &Path,
@@ -110,6 +110,7 @@ impl Launch {
         if let StartOptions::Hub {
             hub_ip,
             start_fresh,
+            uboot_ng,
         } = options
         {
             if let Some(address) = hub_ip {
@@ -118,6 +119,9 @@ impl Launch {
             }
             if *start_fresh {
                 launch.args.push("--start-fresh".into());
+            }
+            if *uboot_ng {
+                launch.args.push("--uboot-ng".into());
             }
         }
         launch
@@ -258,6 +262,10 @@ pub enum StartOptions {
         /// A second-hand Hub: the deploy leaves the previous owner's devices and activities out.
         #[serde(rename = "startFresh")]
         start_fresh: bool,
+        /// Opt-in: also install U-Boot-NG, the USB recovery bootloader (Harmony Hub only). A window
+        /// that does not send it installs none.
+        #[serde(rename = "ubootNg", default)]
+        uboot_ng: bool,
     },
     /// `install_remote.py`, from the bundle of install_hub.py: every remote answers at the same
     /// address, so it needs nothing more.
@@ -269,6 +277,7 @@ impl Default for StartOptions {
         StartOptions::Hub {
             hub_ip: None,
             start_fresh: false,
+            uboot_ng: false,
         }
     }
 }
@@ -705,12 +714,31 @@ mod tests {
         let options = StartOptions::Hub {
             hub_ip: Some("192.0.2.10".into()),
             start_fresh: true,
+            uboot_ng: false,
         };
         let launch = Launch::python(&python(), Path::new("install_hub.py"), None, &options);
         assert_eq!(
             &launch.args[launch.args.len() - 3..],
             ["--hub-ip", "192.0.2.10", "--start-fresh"]
         );
+    }
+
+    #[test]
+    fn asks_for_usb_recovery_only_when_chosen() {
+        let options = StartOptions::Hub {
+            hub_ip: None,
+            start_fresh: false,
+            uboot_ng: true,
+        };
+        let launch = Launch::python(&python(), Path::new("install_hub.py"), None, &options);
+        assert_eq!(launch.args.last().map(String::as_str), Some("--uboot-ng"));
+        let launch = Launch::python(
+            &python(),
+            Path::new("install_hub.py"),
+            None,
+            &StartOptions::default(),
+        );
+        assert!(!launch.args.iter().any(|a| a == "--uboot-ng"));
     }
 
     #[test]
@@ -731,7 +759,20 @@ mod tests {
             options,
             StartOptions::Hub {
                 hub_ip: None,
-                start_fresh: true
+                start_fresh: true,
+                uboot_ng: false
+            }
+        );
+        let options: StartOptions = serde_json::from_str(
+            r#"{"device":"hub","hubIp":null,"startFresh":false,"ubootNg":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            options,
+            StartOptions::Hub {
+                hub_ip: None,
+                start_fresh: false,
+                uboot_ng: true
             }
         );
         let options: StartOptions = serde_json::from_str(r#"{"device":"remote"}"#).unwrap();

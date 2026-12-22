@@ -5,6 +5,7 @@ builds the 10 MB data + cache image (or refuses a backup without one)."""
 from __future__ import annotations
 
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -391,8 +392,9 @@ class RoomCheck(unittest.TestCase):
 
 
 class WriteKernel(unittest.TestCase):
-    def run_flash(self, rc: str, incomplete: bool = False, staged_root: str = ""):
+    def run_flash(self, rc: str, incomplete: bool = False, staged_root: str = "", ng_layout: bool = False):
         import subprocess
+        parts = {"kernel": "/dev/mtd3"} if ng_layout else {"kernel": "/dev/mtd1", "kernel2": "/dev/mtd2"}
 
         class Flash(FakeHub):
             def run(self, remote, check=True, timeout=600):
@@ -406,7 +408,10 @@ class WriteKernel(unittest.TestCase):
                 return ""
 
             def mtd(self, name):
-                return {"kernel": "/dev/mtd1", "kernel2": "/dev/mtd2"}[name]
+                return parts[name]
+
+            def mtd_if_any(self, name):
+                return parts.get(name, "")
         hub = Flash()
         with tempfile.TemporaryDirectory() as d:
             inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
@@ -428,6 +433,16 @@ class WriteKernel(unittest.TestCase):
         self.assertIsNone(err)
         self.assertTrue(any(c.startswith("rm -f /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry")
                             for c in hub.cmds), hub.cmds)
+
+    def test_both_stock_kernel_partitions(self):
+        hub, _err = self.run_flash("0")
+        self.assertTrue(any(re.search(r"flash-image \S+ /dev/mtd1 /dev/mtd2 2>&1", c) for c in hub.cmds), hub.cmds)
+
+    def test_uboot_ng_layout_one_kernel_partition(self):
+        # booted by U-Boot-NG: one "kernel" partition, no "kernel2"
+        hub, err = self.run_flash("0", ng_layout=True)
+        self.assertIsNone(err)
+        self.assertTrue(any(re.search(r"flash-image \S+ /dev/mtd3  2>&1", c) for c in hub.cmds), hub.cmds)
 
     def test_nothing_written(self):
         hub, err = self.run_flash("3")
@@ -464,6 +479,56 @@ class WriteKernel(unittest.TestCase):
         hub, err = self.run_flash("1")
         self.assertIn("Do not restart", err)
         self.assertTrue(any(c.startswith(": > /tmp/harmony_kernel_incomplete") for c in hub.cmds), hub.cmds)
+
+
+class InstallUbootNg(unittest.TestCase):
+    """--uboot-ng: hub_util ubootng-install, and what its exit code means for the run"""
+    def run_install(self, answer: str):
+        class Hub(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return answer if "ubootng-install" in remote else ""
+        hub = Hub()
+        inst = ik.Installer(hub, pathlib.Path("files"), pathlib.Path("scripts"), None, pathlib.Path("bk"))
+        import contextlib
+        import io
+        err = restart = None
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                restart = inst.install_uboot_ng(pathlib.Path("u-boot-ng-hub.uImage"))
+            except SystemExit as e:
+                err = str(e)
+        inst.unsafe.close()
+        return hub, restart, err
+
+    def test_migration_restarts_the_hub(self):
+        hub, restart, err = self.run_install("ubootng-install: done, 29 blocks rewritten and verified. Restart the "
+                                             "Hub (/data/harmony/safe_reboot.sh): it boots through U-Boot-NG\nrc=0\n")
+        self.assertIsNone(err)
+        self.assertTrue(restart)
+        self.assertEqual(hub.pushed, ["/tmp/k6_hub_util", "/tmp/u-boot-ng.uImage"])
+        stop = next(i for i, c in enumerate(hub.cmds) if "killall -9 hub_rf hub_btstack" in c)
+        write = next(i for i, c in enumerate(hub.cmds) if "ubootng-install" in c)
+        self.assertLess(stop, write, "hub_rf shares the SPI bus: stopped before the write")
+        self.assertFalse(any("init.sh start" in c for c in hub.cmds), "the services stay off until the restart")
+
+    def test_newer_uboot_ng_in_place_no_restart(self):
+        hub, restart, err = self.run_install("ubootng-install: U-Boot-NG updated, 2 blocks rewritten and verified\nrc=0\n")
+        self.assertIsNone(err)
+        self.assertFalse(restart)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
+
+    def test_nothing_written(self):
+        hub, _restart, err = self.run_install("ubootng-install: the running kernel does not know the U-Boot-NG "
+                                              "layout\nrc=3\n")
+        self.assertIn("nothing was written", err)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
+
+    def test_failed_write(self):
+        for answer in ("ubootng-install: erase failed\nrc=1\n", ""):
+            hub, _restart, err = self.run_install(answer)
+            self.assertIn("Do not restart", err)
+            self.assertFalse(any("init.sh start" in c for c in hub.cmds))
 
 
 class RunAgain(unittest.TestCase):

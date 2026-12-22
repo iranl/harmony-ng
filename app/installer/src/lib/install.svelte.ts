@@ -125,6 +125,8 @@ export class Install {
   stopReason = $state<ResultError | null>(null);
   /** A second-hand Hub: the first deploy leaves the previous owner's setup out (--start-fresh). */
   startFresh = $state(false);
+  /** Opt-in: the Linux 6.18 step also installs U-Boot-NG, USB recovery (--uboot-ng). */
+  ubootNg = $state(false);
   /** The user picked the script, rather than the app finding it next to itself. */
   scriptPicked = $state(false);
   /** Why the last start failed. */
@@ -244,7 +246,12 @@ export class Install {
    * address an earlier result named. It inspects the Hub there and skips what is done if it answers.
    */
   async start(hubIp: string | null = this.#hubAddress): Promise<void> {
-    await this.#run({ device: 'hub', hubIp, startFresh: this.startFresh });
+    await this.#run({
+      device: 'hub',
+      hubIp,
+      startFresh: this.startFresh,
+      ubootNg: this.ubootNg,
+    });
   }
 
   /** Starts a remote's run: install_remote.py finds the remote on USB and skips what is done. */

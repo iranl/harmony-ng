@@ -419,7 +419,7 @@ jobs:
           # a failing source of the runner image (packages.microsoft.com 403, 2026-12-13) does not stop
           # the step: the packages come from Ubuntu, and one that apt could not list stops the install
           sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
-          sudo apt-get -o Acquire::Retries=3 install -y gcc-mips-linux-gnu flex bison bc xz-utils u-boot-tools squashfs-tools pkg-config
+          sudo apt-get -o Acquire::Retries=3 install -y gcc-mips-linux-gnu flex bison bc xz-utils u-boot-tools squashfs-tools pkg-config libssl-dev libgnutls28-dev
       - name: Cache kernel source
         id: cache-kernel-src
         uses: actions/cache@v5
@@ -446,6 +446,8 @@ jobs:
           ./build/build_e2fsprogs.sh
           BUSYBOX="$PWD/payload/bin/busybox" RECOVERY_DROPBEAR="$PWD/tools/bin/dropbearmulti_mips" WORK="$RUNNER_TEMP/kwork" ./build/build_kernel6.sh
           STAGE="$RUNNER_TEMP/rootfs" ./build/build_rootfs6.sh
+          # U-Boot-NG, the USB recovery bootloader: installed only on request (install_kernel6.py --uboot-ng)
+          WORK="$RUNNER_TEMP/uboot-ng" ./build/build_uboot_ng.sh
           # what tools/install_kernel6.py needs, in the layout of the release bundle (kernel6/)
           mkdir -p build/output/kernel6_asset/static
           cp -f build/output/kernel6/harmony-hub-flash.uImage build/output/kernel6/harmony-hub-recovery.uImage build/output/kernel6/harmony-hub-rootfs.sqfs build/output/kernel6_asset/
@@ -456,6 +458,7 @@ jobs:
           cp -f build/output/kernel6/kpkg/*.tar.gz build/output/kernel6/kpkg/index build/output/kernel6_asset/kpkg/
           cp -f build/output/kernel6/kbuild-id build/output/kernel6_asset/
           cp -f build/output/kernel6/static/hub_util build/output/kernel6_asset/static/
+          cp -f build/output/uboot_ng/u-boot-ng-hub.uImage build/output/kernel6_asset/
           for s in rc.sh udhcpc.sh modprobe.sh usb_gadget.sh; do tr -d '\r' < build/kernel6/$s > build/output/kernel6_asset/$s; done
           ls -lR build/output/kernel6_asset
       - name: Archive Linux 6.18 System

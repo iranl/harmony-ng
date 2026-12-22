@@ -35,6 +35,7 @@
 #include <mtd/mtd-user.h>
 
 #include "flash_image.h"
+#include "ubootng.h"
 #include "mfg_id.h"
 #include "usb_hid_relay.h"
 
@@ -154,7 +155,8 @@ static int run_ota_channel(void) {
 /* =========================================================================
  * Subcommand: flash-image [--dry-run] <uImage> /dev/mtdN [/dev/mtdN+1]
  * Writes a kernel uImage over the kernel partitions (only those named "kernel" and "kernel2",
- * in flash order), block by block with read-back (flash_image.c).
+ * in flash order; under U-Boot-NG "kernel" alone, 1.875 MB at 0x70000), block by block with
+ * read-back (flash_image.c).
  * Exit code: 0 written; 3 refused or failed before anything was erased or written (the
  * partitions are as they were: update.sh then keeps the old kernel); 1 failed after the flash
  * may have changed (the header block is erased first: no bootable kernel); 2 usage.
@@ -354,7 +356,8 @@ out:
  * Subcommand: restore [--dry-run] <kernels.bin> <root.bin> <datacache.bin>
  * Back to the stock system (tools/rollback_kernel6.py): the backup tools/install_kernel6.py made
  * at the migration. kernels.bin (stock kernel + kernel2, a uImage first) goes
- * over "kernel" + "kernel2", root.bin (the stock LZMA squashfs) over "root", datacache.bin (the
+ * over "kernel" + "kernel2" (U-Boot-NG layout: over 0x10000-0x1f0000, U-Boot-NG included, and root.bin
+ * from 0x1f0000: the stock offsets), root.bin (the stock LZMA squashfs) over "root", datacache.bin (the
  * raw stock data then cache partitions, 10 MB) over "data" and the partition after it ("state"
  * on the merged layout, "cache" on the stock one). Run a static hub_util from /tmp. The files
  * are mapped, not copied: tmpfs pages from /tmp, or (32 MB Hubs, too little /tmp) page-cache
@@ -515,10 +518,19 @@ static int restore_remount_ro(void) {
     return rc;
 }
 
+static int mtd_by_name(const char *want);
+
+/* the U-Boot-NG layout's partitions over the stock kernel, kernel2 and root (0x10000-0x5f0000),
+ * in flash order; ubootng.h */
+static const char *const ng_names[4] = { "u-boot-ng", "u-boot-env", "kernel", "root" };
+static const uint32_t ng_sizes[4] = { UBOOTNG_SLOT, UBOOTNG_AREA - UBOOTNG_SLOT, 0x1e0000, UBOOTNG_ROOT_SIZE };
+#define STOCK_KERNELS 0x1e0000u   /* stock kernel + kernel2 */
+#define STOCK_ROOT    0x400000u
+
 static int run_restore(int argc, char **argv) {
     const struct flash_ops ops = flash_mtd_ops;
     struct restore_file f[3];
-    struct flash_part kparts[2], dparts[2], rpart;
+    struct flash_part kparts[2], dparts[2], rpart, ngparts[4];
     char err[160], next[32];
     int dry = 0, first = 1, rc = 1, written, dnum = -1;
 
@@ -549,9 +561,25 @@ static int run_restore(int argc, char **argv) {
         return 1;
     }
     kparts[0].fd = kparts[1].fd = dparts[0].fd = dparts[1].fd = rpart.fd = -1;
-    if (restore_part("kernel", &kparts[0], dry, NULL) || restore_part("kernel2", &kparts[1], dry, NULL) ||
-        restore_part("root", &rpart, dry, NULL) || restore_part("data", &dparts[0], dry, &dnum))
+    for (int i = 0; i < 4; i++) ngparts[i].fd = -1;
+    /* U-Boot-NG layout: the stock kernels and root go over u-boot-ng, u-boot-env, kernel and root,
+     * which cover the stock partitions exactly; U-Boot-NG goes with it */
+    int ng = mtd_by_name("u-boot-ng") >= 0;
+    if (ng) {
+        int prev = -1, num;
+        for (int i = 0; i < 4; i++) {
+            if (restore_part(ng_names[i], &ngparts[i], dry, &num)) goto out;
+            if (ngparts[i].size != ng_sizes[i] || (prev >= 0 && num != prev + 1)) {
+                fprintf(stderr, "restore: \"%s\" is not where the U-Boot-NG layout has it\n", ng_names[i]);
+                goto out;
+            }
+            prev = num;
+        }
+        if (restore_part("data", &dparts[0], dry, &dnum)) goto out;
+    } else if (restore_part("kernel", &kparts[0], dry, NULL) || restore_part("kernel2", &kparts[1], dry, NULL) ||
+               restore_part("root", &rpart, dry, NULL) || restore_part("data", &dparts[0], dry, &dnum)) {
         goto out;
+    }
     /* the partition after "data": "state" (merged layout) or "cache" (stock layout) */
     if (mtd_name(dnum + 1, next, sizeof(next)) != 0 ||
         (strcmp(next, "state") != 0 && strcmp(next, "cache") != 0) ||
@@ -559,7 +587,8 @@ static int run_restore(int argc, char **argv) {
         fprintf(stderr, "restore: no \"state\" or \"cache\" partition after \"data\"\n");
         goto out;
     }
-    if (f[0].len > kparts[0].size + kparts[1].size || f[1].len > rpart.size ||
+    if ((ng ? f[0].len > STOCK_KERNELS || f[1].len > STOCK_ROOT
+            : f[0].len > kparts[0].size + kparts[1].size || f[1].len > rpart.size) ||
         dparts[0].size + dparts[1].size != f[2].len) {
         fprintf(stderr, "restore: the images do not match the partitions\n");
         goto out;
@@ -580,11 +609,15 @@ static int run_restore(int argc, char **argv) {
         goto out;
     }
     /* from here the flash changes: on a failure carry on, stopping halfway helps nothing */
-    printf("restore: writing the kernels\n");
-    if (flash_write_image(kparts, 2, &ops, f[0].data, f[0].len, &written, err, sizeof(err)) != 0)
+    printf("restore: writing the kernels%s\n", ng ? " (over U-Boot-NG)" : "");
+    if ((ng ? ubootng_write_at(ngparts, 3, 0, &ops, f[0].data, f[0].len, &written, err, sizeof(err))
+            : flash_write_image(kparts, 2, &ops, f[0].data, f[0].len, &written, err, sizeof(err))) != 0)
         fprintf(stderr, "restore: kernels: %s\n", err);
     printf("restore: writing root\n");
-    if (flash_write_image(&rpart, 1, &ops, f[1].data, f[1].len, &written, err, sizeof(err)) != 0)
+    /* U-Boot-NG layout: the stock root starts 0x180000 into "kernel" (0x1f0000) */
+    if ((ng ? ubootng_write_at(ngparts + 2, 2, STOCK_KERNELS - UBOOTNG_AREA, &ops, f[1].data, f[1].len,
+                               &written, err, sizeof(err))
+            : flash_write_image(&rpart, 1, &ops, f[1].data, f[1].len, &written, err, sizeof(err))) != 0)
         fprintf(stderr, "restore: root: %s\n", err);
     printf("restore: writing data + cache (the longest part)\n");
     if (flash_write_image(dparts, 2, &ops, f[2].data, f[2].len, &written, err, sizeof(err)) != 0)
@@ -600,6 +633,8 @@ out:
         if (dparts[i].fd >= 0) close(dparts[i].fd);
     }
     if (rpart.fd >= 0) close(rpart.fd);
+    for (int i = 0; i < 4; i++)
+        if (ngparts[i].fd >= 0) close(ngparts[i].fd);
     return rc;
 }
 
@@ -706,6 +741,286 @@ static int run_mfg(int argc, char **argv) {
     return 2;
 }
 
+/* =========================================================================
+ * Subcommand: ubootng-install [--dry-run] <u-boot-ng.uImage>
+ * Installs U-Boot-NG (build/build_uboot_ng.sh, ubootng.h) on a Hub that runs Linux 6.18 from the
+ * stock layout, with a kernel that knows the U-Boot-NG layout (its boot state node and the
+ * partition-<label> nodes, build/kernel6/ar9330_logitech_harmony-hub.dts). The installed kernel
+ * and root file system move with it: the root is staged in /cache/kernel6/rootfs.sqfs (init writes
+ * it to the new root partition at the next boot), then U-Boot-NG and the kernel are written over
+ * the stock kernel partitions (ubootng_write). Restart afterwards (safe_reboot.sh). On a Hub that has
+ * U-Boot-NG already, it writes the new U-Boot-NG over the old one and nothing else.
+ * Exit code: 0 installed; 3 refused or failed before anything was written; 1 failed after U-Boot-NG
+ * was written (the kernel may be incomplete: the Hub starts fastboot, flash it over USB) or while
+ * it was written (serial recovery); 2 usage.
+ * ========================================================================= */
+/* sysfs, or under TEST_HARNESS a stand-in tree (HUB_UTIL_TEST_ROOT/sys/...) */
+static void sys_path(char *out, size_t len, const char *rel) {
+#ifdef TEST_HARNESS
+    const char *root = getenv("HUB_UTIL_TEST_ROOT");
+    snprintf(out, len, "%s/sys/%s", root ? root : "", rel);
+#else
+    snprintf(out, len, "/sys/%s", rel);
+#endif
+}
+
+/* mtd number of the partition with this name (/proc/mtd), or -1 */
+static int mtd_by_name(const char *want) {
+    for (int n = 0; n < 32; n++) {
+        char name[32];
+        if (mtd_name(n, name, sizeof(name)) == 0 && strcmp(name, want) == 0) return n;
+    }
+    return -1;
+}
+
+/* the partition's flash offset (/sys/class/mtd/mtdN/offset), or -1 */
+static long long mtd_offset(int n) {
+    char rel[64], path[200];
+    long long off = -1;
+    snprintf(rel, sizeof(rel), "class/mtd/mtd%d/offset", n);
+    sys_path(path, sizeof(path), rel);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        if (fscanf(f, "%lld", &off) != 1) off = -1;
+        fclose(f);
+    }
+    return off;
+}
+
+/* the running kernel knows the U-Boot-NG layout: its device tree has the boot state node (bound by
+ * harmony_bootstate) and mfg's node is named partition-mfg@... (a partition from U-Boot-NG's
+ * mtdparts= finds it by label: calibration and MAC) */
+static int kernel_knows_ubootng(int mfg) {
+    char rel[64], path[200], link[200];
+    struct stat st;
+    sys_path(path, sizeof(path), "devices/platform/bootstate/next");
+    if (stat(path, &st) != 0) return 0;
+    snprintf(rel, sizeof(rel), "class/mtd/mtd%d/of_node", mfg);
+    sys_path(path, sizeof(path), rel);
+    ssize_t n = readlink(path, link, sizeof(link) - 1);
+    if (n <= 0) return 0;
+    link[n] = '\0';
+    const char *base = strrchr(link, '/');
+    return strncmp(base ? base + 1 : link, "partition-mfg@", 14) == 0;
+}
+
+/* reads all of /dev/mtdN into a new buffer; its size in *size */
+static uint8_t *mtd_read_all(int n, uint32_t *size) {
+    char dev[32];
+    struct mtd_info_user mi;
+    snprintf(dev, sizeof(dev), "/dev/mtd%d", n);
+    int fd = open(dev, O_RDONLY);
+    if (fd < 0 || ioctl(fd, MEMGETINFO, &mi) != 0) {
+        if (fd >= 0) close(fd);
+        return NULL;
+    }
+    uint8_t *buf = malloc(mi.size);
+    if (buf && pread(fd, buf, mi.size, 0) != (ssize_t)mi.size) {
+        free(buf);
+        buf = NULL;
+    }
+    close(fd);
+    *size = mi.size;
+    return buf;
+}
+
+static int open_part(int n, int dry, struct flash_part *part) {
+    char dev[32];
+    struct mtd_info_user mi;
+    snprintf(dev, sizeof(dev), "/dev/mtd%d", n);
+    part->fd = open(dev, dry ? O_RDONLY : O_RDWR);
+    if (part->fd < 0 || ioctl(part->fd, MEMGETINFO, &mi) != 0) {
+        perror(dev);
+        return -1;
+    }
+    if (!dry && !(mi.flags & MTD_WRITEABLE)) {
+        fprintf(stderr, "ubootng-install: %s is read-only\n", dev);
+        return -1;
+    }
+    part->size = mi.size;
+    part->erasesize = mi.erasesize;
+    return 0;
+}
+
+#define UBOOTNG_STAGED "/cache/kernel6/rootfs.sqfs"
+
+static int run_ubootng_install(int argc, char **argv) {
+    int dry = argc == 3 && strcmp(argv[1], "--dry-run") == 0;
+    if (argc != 2 + dry) {
+        fprintf(stderr, "usage: hub_util ubootng-install [--dry-run] <u-boot-ng.uImage>\n");
+        return 2;
+    }
+    const char *image = argv[1 + dry];
+    char err[160];
+    int rc = 3, written = 0, staged = 0;
+    uint8_t *ung = NULL, *kbuf = NULL, *kbuf2 = NULL, *kimg = NULL, *root = NULL;
+    struct flash_part kp = { .fd = -1 }, k2p = { .fd = -1 };
+
+    /* 1. the U-Boot-NG image */
+    FILE *f = fopen(image, "rb");
+    if (!f) { perror(image); return 3; }
+    ung = malloc(UBOOTNG_SLOT + 1);
+    size_t ulen = ung ? fread(ung, 1, UBOOTNG_SLOT + 1, f) : 0;
+    fclose(f);
+    if (!ung || ubootng_image_check(ung, ulen, err, sizeof(err)) != 0) {
+        fprintf(stderr, "ubootng-install: %s: %s\n", image, ung ? err : "out of memory");
+        goto out;
+    }
+    ulen = ubootng_uimage_len(ung, ulen);
+
+    /* U-Boot-NG is built for the Harmony Hub (AR9330) only: never on a Hub Pro 2400 */
+    uint8_t skin;
+    if (mfg_read_skin(NULL, &skin) == 0 && skin == 115) {
+        fprintf(stderr, "ubootng-install: this is a Hub Pro 2400 (skin 115); U-Boot-NG is for the Harmony Hub "
+                "only (nothing written)\n");
+        goto out;
+    }
+
+    /* installed already: a newer U-Boot-NG over the old one, nothing else changes */
+    int ngp = mtd_by_name("u-boot-ng");
+    if (ngp >= 0) {
+        struct flash_part up = { .fd = -1 };
+        if (mtd_offset(ngp) != UBOOTNG_OFFSET || open_part(ngp, dry, &up) != 0 || up.size != UBOOTNG_SLOT) {
+            fprintf(stderr, "ubootng-install: \"u-boot-ng\" is not a writable 320 KB partition at 0x10000\n");
+            if (up.fd >= 0) close(up.fd);
+            goto out;
+        }
+        printf("U-Boot-NG %u bytes over the installed one\n", (unsigned)ulen);
+        if (dry) {
+            rc = 0;
+        } else if (process_running("hub_rf") || process_running("hub_btstack")) {
+            fprintf(stderr, "ubootng-install: stop hub_rf and hub_btstack first (killall -9)\n");
+        } else {
+            int wr = flash_write_image(&up, 1, &flash_mtd_ops, ung, ulen, &written, err, sizeof(err));
+            sync();
+            if (wr == 0) {
+                printf("ubootng-install: U-Boot-NG updated, %d blocks rewritten and verified\n", written);
+                rc = 0;
+            } else {
+                fprintf(stderr, "ubootng-install: %s%s\n", err, wr == -2 ? " (nothing written)" :
+                        ". Do not restart: run it again (a restart now needs the serial console)");
+                rc = wr == -2 ? 3 : 1;
+            }
+        }
+        close(up.fd);
+        goto out;
+    }
+
+    /* 2. the stock layout, and a kernel that knows the U-Boot-NG one */    int k = mtd_by_name("kernel"), k2 = mtd_by_name("kernel2"), r = mtd_by_name("root"), m = mtd_by_name("mfg");
+    if (k < 0 || k2 < 0 || r < 0 || m < 0 || mtd_offset(k) != UBOOTNG_OFFSET || mtd_offset(k2) != 0x100000 ||
+        mtd_offset(r) != 0x1f0000) {
+        fprintf(stderr, "ubootng-install: not the stock layout (kernel at 0x10000, kernel2 at 0x100000, "
+                        "root at 0x1f0000)\n");
+        goto out;
+    }
+    if (!kernel_knows_ubootng(m)) {
+        fprintf(stderr, "ubootng-install: the running kernel does not know the U-Boot-NG layout "
+                        "(no boot state device, or mfg's node is not partition-mfg@...): update first\n");
+        goto out;
+    }
+
+    /* 3. the installed kernel (kernel + kernel2) and root file system, read back and checked */
+    uint32_t ks = 0, ks2 = 0, rs = 0;
+    kbuf = mtd_read_all(k, &ks);
+    kbuf2 = mtd_read_all(k2, &ks2);
+    root = mtd_read_all(r, &rs);
+    if (!kbuf || !kbuf2 || !root) {
+        fprintf(stderr, "ubootng-install: cannot read the kernel or root partition\n");
+        goto out;
+    }
+    kimg = malloc((size_t)ks + ks2);
+    if (!kimg) { fprintf(stderr, "ubootng-install: out of memory\n"); goto out; }
+    memcpy(kimg, kbuf, ks);
+    memcpy(kimg + ks, kbuf2, ks2);
+    uint32_t klen = ubootng_uimage_len(kimg, (size_t)ks + ks2);
+    if (klen == 0 || klen > ks + ks2 || uimage_check(kimg, klen, err, sizeof(err)) != 0) {
+        fprintf(stderr, "ubootng-install: the installed kernel: %s\n", klen ? err : "not a uImage");
+        goto out;
+    }
+    if (klen > UBOOTNG_KERNEL_MAX) {
+        fprintf(stderr, "ubootng-install: the kernel (%u bytes) is over %u: it would reach the mounted root\n",
+                (unsigned)klen, UBOOTNG_KERNEL_MAX);
+        goto out;
+    }
+    uint64_t used = 0;
+    if (rs >= 48) for (int i = 7; i >= 0; i--) used = used << 8 | root[40 + i];   /* bytes_used, LE */
+    uint32_t rlen = (uint32_t)((used + 4095) & ~4095ull);
+    if (used == 0 || rlen > rs || squashfs_check(root, rlen, SQUASHFS_XZ, err, sizeof(err)) != 0) {
+        fprintf(stderr, "ubootng-install: the installed root file system: %s\n", used ? err : "no squashfs");
+        goto out;
+    }
+    if (rlen > UBOOTNG_ROOT_SIZE) {
+        fprintf(stderr, "ubootng-install: the root file system (%u bytes) is over the U-Boot-NG root "
+                        "partition (%u)\n", (unsigned)rlen, UBOOTNG_ROOT_SIZE);
+        goto out;
+    }
+    struct stat st;
+    if (stat(UBOOTNG_STAGED, &st) == 0) {
+        fprintf(stderr, "ubootng-install: an update is staged (%s): restart the Hub first\n", UBOOTNG_STAGED);
+        goto out;
+    }
+    struct statvfs sv;
+    if (statvfs("/cache/kernel6", &sv) != 0 || (uint64_t)sv.f_bavail * sv.f_frsize < rlen + (256u << 10)) {
+        fprintf(stderr, "ubootng-install: /cache/kernel6 has no room for the root file system (%u KB)\n",
+                (unsigned)(rlen >> 10));
+        goto out;
+    }
+    printf("U-Boot-NG %u bytes; kernel %u bytes to 0x%x; root file system %u bytes staged for 0x250000\n",
+           (unsigned)ulen, (unsigned)klen, UBOOTNG_KERNEL_OFF, (unsigned)rlen);
+    if (dry) { rc = 0; goto out; }
+
+    /* the CC2544 shares the SPI bus with the flash (AGENTS.md) */
+    if (process_running("hub_rf") || process_running("hub_btstack")) {
+        fprintf(stderr, "ubootng-install: stop hub_rf and hub_btstack first (killall -9)\n");
+        goto out;
+    }
+    if (open_part(k, 0, &kp) || open_part(k2, 0, &k2p)) goto out;
+
+    /* 4. stage the root file system (init writes it to the new root partition) */
+    int sfd = open(UBOOTNG_STAGED ".new", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (sfd < 0 || write(sfd, root, rlen) != (ssize_t)rlen || fsync(sfd) != 0 || close(sfd) != 0 ||
+        rename(UBOOTNG_STAGED ".new", UBOOTNG_STAGED) != 0) {
+        perror("ubootng-install: staging the root file system");
+        if (sfd >= 0) close(sfd);
+        unlink(UBOOTNG_STAGED ".new");
+        goto out;
+    }
+    staged = 1;
+    sync();
+
+    /* 5. U-Boot-NG, then the kernel */
+    int wr = ubootng_write(&kp, &k2p, &flash_mtd_ops, ung, ulen, kimg, klen, &written, err, sizeof(err));
+    if (wr == -2) {
+        fprintf(stderr, "ubootng-install: %s (nothing written)\n", err);
+        goto out;
+    }
+    staged = 0;   /* from here the staged root belongs to the new layout */
+    sync();
+    if (wr == -1) {
+        fprintf(stderr, "ubootng-install: writing U-Boot-NG failed: %s. Do not restart: run it again "
+                        "(a restart now needs the serial console)\n", err);
+        rc = 1;
+    } else if (wr == -3) {
+        fprintf(stderr, "ubootng-install: U-Boot-NG is written, the kernel is not (%s). Run it again, or "
+                        "restart: the Hub then starts fastboot, and the kernel is flashed over USB\n", err);
+        rc = 1;
+    } else {
+        printf("ubootng-install: done, %d blocks rewritten and verified. Restart the Hub "
+               "(/data/harmony/safe_reboot.sh): it boots through U-Boot-NG\n", written);
+        rc = 0;
+    }
+out:
+    if (staged) unlink(UBOOTNG_STAGED);
+    if (kp.fd >= 0) close(kp.fd);
+    if (k2p.fd >= 0) close(k2p.fd);
+    free(ung);
+    free(kbuf);
+    free(kbuf2);
+    free(kimg);
+    free(root);
+    return rc;
+}
+
 /* hub_util df <path>: the KB free for root in the file system of path. The stock BusyBox has no
  * df (tools/install_kernel6.py checks the room on a freshly rooted stock Hub with it). */
 static int run_df(int argc, char **argv) {
@@ -744,6 +1059,8 @@ int main(int argc, char **argv) {
             return run_flash_image(argc - 1, argv + 1);
         if (strcmp(cmd, "restore") == 0)
             return run_restore(argc - 1, argv + 1);
+        if (strcmp(cmd, "ubootng-install") == 0)
+            return run_ubootng_install(argc - 1, argv + 1);
 #ifdef TEST_HARNESS
         if (strcmp(cmd, "test-remount-ro") == 0)
             return restore_remount_ro() == 0 ? 0 : 1;
@@ -766,6 +1083,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "  ota-channel   Print the update channel (and a development build's folder)\n");
     fprintf(stderr, "  flash-image   Write a kernel uImage to the kernel partitions\n");
     fprintf(stderr, "  restore       Write the stock system back from a migration backup (Linux 6.18)\n");
+    fprintf(stderr, "  ubootng-install  Install U-Boot-NG, the USB recovery bootloader (Linux 6.18)\n");
     fprintf(stderr, "  mfg skin      Print the factory skin number (115 = Hub Pro 2400)\n");
     fprintf(stderr, "  usbhid        Relay the USB HID gadget to hub_util usbwifi (Linux 6.18)\n");
     fprintf(stderr, "  usbwifi       USB Wi-Fi setup: answers the stock usbhid on 127.0.0.1:16716\n");

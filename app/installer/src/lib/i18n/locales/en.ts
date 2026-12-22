@@ -26,6 +26,9 @@ const en = {
     fresh: 'Second-hand Hub: start with no devices or activities',
     fresh_hint:
       'Leaves the previous owner’s Logitech setup out of Harmony-NG. Choose it before the first install: it cannot be undone from this app.',
+    uboot_ng: 'Also install USB recovery (U-Boot-NG)',
+    uboot_ng_hint:
+      'Adds a boot loader that lets a Hub that no longer starts be repaired over USB, with no serial cable. Harmony Hub only, not the Pro 2400. Optional: the Hub runs the same without it.',
     stopped: 'The install was stopped.',
     network: 'Hubs on your network',
     searching: 'Looking for Hubs on your network…',
@@ -270,6 +273,7 @@ const en = {
       updating: 'Updating the Linux 6.18 system',
       unchanged: 'The Hub already has this kernel and root file system',
       done: 'The Hub runs the Linux 6.18 system',
+      uboot_ng: 'The Hub runs the Linux 6.18 system, with USB recovery (U-Boot-NG)',
       remote_kept: 'The remote keeps its Linux 6.18 system',
       remote_preparing: 'Installing what the switch needs on the original kernel',
       remote_done: 'The remote runs the Linux 6.18 system',

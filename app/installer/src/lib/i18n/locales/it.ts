@@ -23,6 +23,9 @@ const it: InstallerCatalog = {
     fresh: 'Hub usato: inizia senza dispositivi né attività',
     fresh_hint:
       'Lascia fuori da Harmony-NG la configurazione Logitech del proprietario precedente. Sceglilo prima della prima installazione: da questa app non si può annullare.',
+    uboot_ng: 'Installa anche il ripristino via USB (U-Boot-NG)',
+    uboot_ng_hint:
+      'Aggiunge un bootloader che permette di riparare via USB un Hub che non si avvia più, senza cavo seriale. Solo Harmony Hub, non il Pro 2400. Facoltativo: l’Hub funziona allo stesso modo anche senza.',
     stopped: 'L’installazione è stata interrotta.',
     network: 'Hub sulla tua rete',
     searching: 'Ricerca degli Hub sulla tua rete…',
@@ -267,6 +270,7 @@ const it: InstallerCatalog = {
       updating: 'Aggiornamento del sistema Linux 6.18',
       unchanged: 'L’Hub ha già questo kernel e questo file system root',
       done: 'L’Hub usa il sistema Linux 6.18',
+      uboot_ng: 'L’Hub usa il sistema Linux 6.18, con il ripristino via USB (U-Boot-NG)',
       remote_kept: 'Il telecomando mantiene il suo sistema Linux 6.18',
       remote_preparing: 'Installazione di ciò che serve al passaggio sul kernel originale',
       remote_done: 'Il telecomando usa il sistema Linux 6.18',

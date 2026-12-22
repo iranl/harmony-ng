@@ -5,7 +5,7 @@ It speaks the script's contract (docs/INSTALL_HUB_EVENTS.md: one JSON object per
 answers on stdin) with the script's own prompt ids, value types and message keys, and touches
 nothing: the installer app's tests and screenshots run against it, never against a Hub.
 
-    fake_install_hub.py --json [--scenario NAME] [--hub-ip ADDRESS] [--start-fresh]
+    fake_install_hub.py --json [--scenario NAME] [--hub-ip ADDRESS] [--start-fresh] [--uboot-ng]
     fake_install_hub.py --discover --json [--discovery NAME]
 
 The scenario can also come from FAKE_INSTALL_HUB_SCENARIO, the Hubs --discover names from
@@ -478,10 +478,11 @@ def main():
     )
     parser.add_argument("--hub-ip")
     parser.add_argument("--start-fresh", action="store_true")
+    parser.add_argument("--uboot-ng", action="store_true")
     args = parser.parse_args()
     if args.discover:
         return discover(args.discovery)
-    print(f"fake install_hub: scenario {args.scenario}, hub-ip {args.hub_ip}, start-fresh {args.start_fresh}",
+    print(f"fake install_hub: scenario {args.scenario}, hub-ip {args.hub_ip}, start-fresh {args.start_fresh}, uboot-ng {args.uboot_ng}",
           file=sys.stderr)
     try:
         play(args.scenario, args.hub_ip)

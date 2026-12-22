@@ -23,6 +23,9 @@ const de: InstallerCatalog = {
     fresh: 'Gebrauchter Hub: ohne Geräte und Aktivitäten beginnen',
     fresh_hint:
       'Lässt die Logitech-Einrichtung des Vorbesitzers aus Harmony-NG heraus. Vor der ersten Installation wählen: in dieser App nicht rückgängig zu machen.',
+    uboot_ng: 'Auch USB-Wiederherstellung installieren (U-Boot-NG)',
+    uboot_ng_hint:
+      'Fügt einen Bootloader hinzu, mit dem ein Hub, der nicht mehr startet, über USB repariert werden kann, ohne serielles Kabel. Nur Harmony Hub, nicht der Pro 2400. Optional: Der Hub läuft auch ohne ihn genauso.',
     stopped: 'Die Installation wurde angehalten.',
     network: 'Hubs in Ihrem Netzwerk',
     searching: 'Hubs in Ihrem Netzwerk werden gesucht…',
@@ -271,6 +274,7 @@ const de: InstallerCatalog = {
       updating: 'Das Linux-6.18-System wird aktualisiert',
       unchanged: 'Der Hub hat diesen Kernel und dieses Root-Dateisystem bereits',
       done: 'Der Hub läuft mit dem Linux-6.18-System',
+      uboot_ng: 'Der Hub läuft mit dem Linux-6.18-System, mit USB-Wiederherstellung (U-Boot-NG)',
       remote_kept: 'Die Fernbedienung behält ihr Linux-6.18-System',
       remote_preparing: 'Was der Wechsel braucht, wird auf dem Original-Kernel installiert',
       remote_done: 'Auf der Fernbedienung läuft das Linux-6.18-System',

@@ -1867,7 +1867,8 @@ kernel_retry_early() {
 # one try of the kernel write, in the background with its pid in /tmp/harmony_kernel_step: if
 # this shell is killed meanwhile, apply_locked waits for the orphaned writer (kernel6_killed)
 kernel6_flash() {
-  "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2" &
+  # kernel + kernel2 (stock U-Boot layout), or one kernel partition (U-Boot-NG layout)
+  "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" ${_k2:+"/dev/$_k2"} &
   _fp=$!
   { echo "$_fp" > /tmp/harmony_kernel_step; } 2>/dev/null
   wait "$_fp"
