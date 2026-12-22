@@ -37,7 +37,7 @@ export const ROLE_KEYS: Readonly<Record<ControlRole, readonly string[]>> = {
     'Guide',
   ],
   playback: ['Play', 'Pause', 'Stop', 'Rewind', 'FastForward', 'Record'],
-  channels: ['ChannelUp', 'ChannelDown'],
+  channels: ['ChannelUp', 'ChannelDown', 'Red', 'Green', 'Yellow', 'Blue'],
   numbers: [
     ...Array.from({ length: 10 }, (_, digit) => `Number${digit}`),
     'NumberEnter',

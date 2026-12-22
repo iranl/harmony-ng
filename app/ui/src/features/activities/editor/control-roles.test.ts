@@ -69,7 +69,7 @@ describe('control roles', () => {
   it('counts the keys set of every role’s keys', () => {
     const total = Object.values(ROLE_KEYS).flat().length;
 
-    expect(roleCount(proposeRoles(devices), devices)).toEqual({ set: 3 + 7 + 4 + 2 + 10, total });
+    expect(roleCount(proposeRoles(devices), devices)).toEqual({ set: 3 + 7 + 4 + 6 + 10, total });
     expect(roleCount(keepRoles(), devices)).toEqual({ set: 0, total });
     // A device the list no longer has sets nothing.
     expect(roleCount({ ...keepRoles(), volume: 'gone' }, devices).set).toBe(0);

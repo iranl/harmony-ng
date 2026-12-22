@@ -968,7 +968,7 @@ const en = {
       'Stored script: {script}. The Hub does not run scripts from remote keys: choose another action.',
     preset_navigation: 'Navigation and volume from a device',
     preset_navigation_detail:
-      "The arrows, OK, Back, volume, channel and playback keys take the device's commands of the same names.",
+      "The arrows, OK, Back, volume, channel, playback and color keys take the device's commands of the same names.",
     preset_numbers: 'Number keys from a device',
     preset_numbers_detail: "0 to 9, the dash and Enter take the device's digit commands.",
     preset_device: 'Device',

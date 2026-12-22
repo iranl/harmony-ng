@@ -197,7 +197,7 @@ describe('ActivityEditorScreen, a new activity', () => {
 
     // Each set of keys goes to the device with most of its commands, a source before the TV.
     expect(
-      await screen.findByText('We filled these in from the devices you picked. 10 of 33 keys set.'),
+      await screen.findByText('We filled these in from the devices you picked. 10 of 37 keys set.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
     expect(screen.getByRole('combobox', { name: 'Navigation and menus' })).toHaveValue('5');

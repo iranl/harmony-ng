@@ -81,7 +81,11 @@ const STANDARD_KEY_ALIASES = {
   Record: ['record', 'rec'],
   Menu: ['menu', 'topmenu', 'homemenu'],
   Info: ['info', 'display', 'guide'],
-  Guide: ['guide', 'epg']
+  Guide: ['guide', 'epg'],
+  Red: ['red', 'colorred', 'buttonred'],
+  Green: ['green', 'colorgreen', 'buttongreen'],
+  Yellow: ['yellow', 'coloryellow', 'buttonyellow'],
+  Blue: ['blue', 'colorblue', 'buttonblue']
 };
 // The number keys: "5", "Number5", "Num5", "Digit5"..., then Enter and the dash. The stock
 // remote's number pad takes "-", ".", "*" or NumberPlus for the dash key and Enter, NumberEnter,

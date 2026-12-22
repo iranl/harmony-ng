@@ -978,7 +978,7 @@ const nn: Catalog = {
       'Lagra skript: {script}. Huben køyrer ikkje skript frå fjernkontrolltastar: vel ei anna handling.',
     preset_navigation: 'Navigasjon og volum frå ei eining',
     preset_navigation_detail:
-      'Pilene, OK, Tilbake, volum-, kanal- og avspelingstastane får kommandoane til eininga med same namn.',
+      'Pilene, OK, Tilbake, volum-, kanal-, avspelings- og fargetastane får kommandoane til eininga med same namn.',
     preset_numbers: 'Taltastar frå ei eining',
     preset_numbers_detail: '0 til 9, bindestreken og Enter får sifferkommandoane til eininga.',
     preset_device: 'Eining',

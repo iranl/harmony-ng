@@ -977,7 +977,7 @@ const nl: Catalog = {
       'Opgeslagen script: {script}. De Hub voert geen scripts uit vanaf toetsen van de afstandsbediening: kies een andere actie.',
     preset_navigation: 'Navigatie en volume van een apparaat',
     preset_navigation_detail:
-      "De pijlen, OK, Terug, volume, kanaal en afspelen nemen de gelijknamige commando's van het apparaat.",
+      "De pijlen, OK, Terug, volume, kanaal, afspelen en de kleurtoetsen nemen de gelijknamige commando's van het apparaat.",
     preset_numbers: 'Cijfertoetsen van een apparaat',
     preset_numbers_detail:
       "0 tot 9, het streepje en Enter nemen de cijfercommando's van het apparaat.",

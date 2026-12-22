@@ -974,7 +974,7 @@ const it: Catalog = {
       "Script salvato: {script}. L'Hub non esegue script dai tasti del telecomando: scegli un'altra azione.",
     preset_navigation: 'Navigazione e volume da un dispositivo',
     preset_navigation_detail:
-      'Frecce, OK, Indietro, volume, canali e riproduzione prendono i comandi con lo stesso nome del dispositivo.',
+      'Frecce, OK, Indietro, volume, canali, riproduzione e tasti colorati prendono i comandi con lo stesso nome del dispositivo.',
     preset_numbers: 'Tasti numerici da un dispositivo',
     preset_numbers_detail: '0-9, il trattino e Invio prendono i comandi numerici del dispositivo.',
     preset_device: 'Dispositivo',

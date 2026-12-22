@@ -985,7 +985,7 @@ const fr: Catalog = {
       "Script enregistré : {script}. Le Hub n'exécute pas de script depuis une touche de télécommande : choisissez une autre action.",
     preset_navigation: "Navigation et volume d'un appareil",
     preset_navigation_detail:
-      "Les flèches, OK, Retour, le volume, les chaînes et la lecture prennent les commandes du même nom de l'appareil.",
+      "Les flèches, OK, Retour, le volume, les chaînes, la lecture et les touches de couleur prennent les commandes du même nom de l'appareil.",
     preset_numbers: "Touches numériques d'un appareil",
     preset_numbers_detail:
       "0 à 9, le tiret et Entrée prennent les commandes de chiffres de l'appareil.",

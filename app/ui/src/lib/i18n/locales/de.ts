@@ -987,7 +987,7 @@ const de: Catalog = {
       'Gespeichertes Skript: {script}. Der Hub führt keine Skripte über Fernbedienungstasten aus: Wählen Sie eine andere Aktion.',
     preset_navigation: 'Navigation und Lautstärke von einem Gerät',
     preset_navigation_detail:
-      'Pfeile, OK, Zurück, Lautstärke, Kanal und Wiedergabe übernehmen die gleichnamigen Befehle des Geräts.',
+      'Pfeile, OK, Zurück, Lautstärke, Kanal, Wiedergabe und die Farbtasten übernehmen die gleichnamigen Befehle des Geräts.',
     preset_numbers: 'Zifferntasten von einem Gerät',
     preset_numbers_detail:
       '0 bis 9, Bindestrich und Enter übernehmen die Zifferbefehle des Geräts.',

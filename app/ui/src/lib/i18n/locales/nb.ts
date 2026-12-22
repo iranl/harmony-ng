@@ -973,7 +973,7 @@ const nb: Catalog = {
       'Lagret skript: {script}. Huben kjører ikke skript fra fjernkontrolltaster: velg en annen handling.',
     preset_navigation: 'Navigasjon og volum fra en enhet',
     preset_navigation_detail:
-      'Pilene, OK, Tilbake, volum-, kanal- og avspillingstastene får enhetens kommandoer med samme navn.',
+      'Pilene, OK, Tilbake, volum-, kanal-, avspillings- og fargetastene får enhetens kommandoer med samme navn.',
     preset_numbers: 'Talltaster fra en enhet',
     preset_numbers_detail: '0 til 9, bindestreken og Enter får enhetens sifferkommandoer.',
     preset_device: 'Enhet',

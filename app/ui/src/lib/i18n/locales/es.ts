@@ -969,7 +969,7 @@ const es: Catalog = {
       'Script guardado: {script}. El Hub no ejecuta scripts desde las teclas del mando: elija otra acción.',
     preset_navigation: 'Navegación y volumen de un dispositivo',
     preset_navigation_detail:
-      'Las flechas, OK, Atrás, el volumen, los canales y la reproducción toman los comandos del mismo nombre del dispositivo.',
+      'Las flechas, OK, Atrás, el volumen, los canales, la reproducción y las teclas de colores toman los comandos del mismo nombre del dispositivo.',
     preset_numbers: 'Teclas numéricas de un dispositivo',
     preset_numbers_detail:
       'Del 0 al 9, el guion e Intro toman los comandos de cifras del dispositivo.',
