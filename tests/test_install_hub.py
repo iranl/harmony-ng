@@ -34,6 +34,7 @@ sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_hub as ih  # noqa: E402
 from test_progress import COUNTS, check_counts  # noqa: E402
 from test_uncut import slow_to_end  # noqa: E402
+from wait_helpers import wait_for  # noqa: E402
 
 IP = "10.0.0.5"
 USB_IP = ih.root_hub_usb.USB_NETWORK_HUB
@@ -1807,20 +1808,19 @@ class ToolQuestions(Base):
         thread, as one that lands just before the read) stops the tool now, not at its next line"""
         import threading
         import time
-        code = ("import time\ntry:\n    print('ready', flush=True)\n    time.sleep(4)\n    print('step ended')\n"
+        code = ("import time\ntry:\n    print('ready', flush=True)\n    time.sleep(30)\n    print('step ended')\n"
                 "except KeyboardInterrupt:\n    print('stopped', flush=True)\n")
 
         def stop_later():
-            time.sleep(0.5)
+            wait_for(lambda: hasattr(self, "ui") and "ready" in self.ui.err.getvalue(), 30)
+            time.sleep(0.5)   # install_hub.py waits for the next line by then
             signal.pthread_kill(threading.get_ident(), signal.SIGINT)
 
         threading.Thread(target=stop_later).start()
-        start = time.monotonic()
         with self.assertRaises(KeyboardInterrupt):
             self.run_child(code, [])
-        self.assertLess(time.monotonic() - start, 2.5, "the stop waited for the tool's next line")
+        self.assertNotIn("step ended", self.ui.err.getvalue(), "the stop waited for the tool's next line")
         self.assertIn("stopped", self.ui.err.getvalue())
-        self.assertNotIn("step ended", self.ui.err.getvalue())
 
     def test_killed_only_after_the_time_limit(self):
         """Ctrl+C in a terminal reached the tool already: it is not sent a second one, which would cut
