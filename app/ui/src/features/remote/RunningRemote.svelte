@@ -24,11 +24,13 @@
   import { isOldActivityDefault } from './legacy-layout';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
-  import { wideWindow } from './wide-window.svelte';
+  import { expandedWindow, wideWindow } from './wide-window.svelte';
 
   /**
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
-   * activity, its devices and Power, then the remote engine for its devices.
+   * activity, its devices and Power, then the remote engine for its devices. On an Expanded
+   * window the activity bar above already shows the running activity, the others and Power Off:
+   * the header is then only a heading for screen readers, and Edit goes next to More keys.
    */
   interface Props {
     control: Pick<ActivityControl, 'activities' | 'currentId' | 'startActivity' | 'powerOff'>;
@@ -43,6 +45,8 @@
     sender?: CommandSender;
     /** More keys beside the keypad, from 1100 px (section 6.1). */
     wide?: { readonly current: boolean };
+    /** No header of its own, from 840 px: the activity bar has it (section 6.1). */
+    expanded?: { readonly current: boolean };
     /** Editing the on-screen buttons is for admins: the Hub keeps the layouts (API.md 11.5). */
     canEdit?: boolean;
   }
@@ -56,6 +60,7 @@
     http = appHubHttp,
     sender = new CommandSender(http),
     wide = wideWindow(),
+    expanded = expandedWindow(),
     canEdit = false,
   }: Props = $props();
 
@@ -87,44 +92,41 @@
 </script>
 
 <div class="running">
-  <header class="head">
-    <div class="titles">
-      <h1 class="title" tabindex="-1">
-        <button
-          type="button"
-          class="switch"
-          disabled={editing}
-          aria-haspopup="dialog"
-          aria-describedby={`${uid}-switch`}
-          onclick={() => (switchOpen = true)}
-        >
-          <Icon paths={activityIconPaths(activity)} />
-          <span>{activity.name}</span>
-          <Icon paths={chevronPaths} size={20} />
-        </button>
-      </h1>
-      <!-- Read as the button's description only, not as text of its own. -->
-      <span id={`${uid}-switch`} hidden>{t('remote.switch_activity')}</span>
-      <p class="devices">
-        <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
-      </p>
-    </div>
-    {#if canEdit}
+  {#if expanded.current}
+    <h1 class="unseen" tabindex="-1">{activity.name}</h1>
+  {:else}
+    <header class="head">
+      <div class="titles">
+        <h1 class="title" tabindex="-1">
+          <button
+            type="button"
+            class="switch"
+            disabled={editing}
+            aria-haspopup="dialog"
+            aria-describedby={`${uid}-switch`}
+            onclick={() => (switchOpen = true)}
+          >
+            <Icon paths={activityIconPaths(activity)} />
+            <span>{activity.name}</span>
+            <Icon paths={chevronPaths} size={20} />
+          </button>
+        </h1>
+        <!-- Read as the button's description only, not as text of its own. -->
+        <span id={`${uid}-switch`} hidden>{t('remote.switch_activity')}</span>
+        <p class="devices">
+          <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
+        </p>
+      </div>
+      {#if canEdit}{@render edit()}{/if}
       <IconButton
-        aria-label={t('remote_edit.open')}
-        icon={editGlyph}
+        class="power"
+        aria-label={t('terms.turn_off')}
+        icon={powerGlyph}
         disabled={editing}
-        onclick={() => (editing = true)}
+        onclick={() => void control.powerOff()}
       />
-    {/if}
-    <IconButton
-      class="power"
-      aria-label={t('terms.turn_off')}
-      icon={powerGlyph}
-      disabled={editing}
-      onclick={() => void control.powerOff()}
-    />
-  </header>
+    </header>
+  {/if}
 
   {@render notice?.()}
 
@@ -153,6 +155,7 @@
       {http}
       {sender}
       {wide}
+      moreAction={canEdit && expanded.current ? edit : undefined}
     />
     {#if visibleDevices.length}
       <div class="access" role="group" aria-label={t('nav.devices')}>
@@ -172,6 +175,15 @@
   {devicesLine}
   onclose={() => (switchOpen = false)}
 />
+
+{#snippet edit()}
+  <IconButton
+    aria-label={t('remote_edit.open')}
+    icon={editGlyph}
+    disabled={editing}
+    onclick={() => (editing = true)}
+  />
+{/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 {#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
@@ -223,6 +235,17 @@
     flex-direction: column;
     gap: var(--space-1);
     min-width: 0;
+  }
+
+  /* Out of sight, still the page's heading: it takes the focus when the screen opens. */
+  .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .title {

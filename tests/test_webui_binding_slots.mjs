@@ -1,7 +1,7 @@
 // Legacy UI key editors (android-app/src/app/app_remotes_screen.js for the RF remotes,
 // app_remotes_b25.js for the Bluetooth remote): a binding keeps the command slot it names
 // (docs/API.md 3.10: commandId, transport, plugin), and the editor finds the command of a binding
-// as the Hub does (find_device_command() in payload/source/hw_action.c):
+// as the Hub does (find_device_command() in payload/source/device_cmd_find.h):
 // - a key reopened and saved picks its command by id, else by name (without case) with its
 //   transport and plugin, else by name (it took the first command of that name: a plugin binding
 //   came back as IR)

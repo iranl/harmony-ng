@@ -11,6 +11,7 @@ import { isRemote } from '../../lib/services/rf-status';
 import { hasAddress } from './bluetooth/bt-model';
 import type { HubStatus, NetworkStatus, PluginList, RfSlot } from '../../lib/services/types';
 import type { HubUpdate } from '../update/hub-update.svelte';
+import type { Updates } from '../update/updates.svelte';
 import { remoteName, slotSummary } from './remotes/slot-summary';
 import { formatMegabytes, formatUptime } from './system/format';
 
@@ -36,6 +37,7 @@ export class SettingsStatus {
   constructor(
     private readonly hub: StatusHub,
     private readonly update: Pick<HubUpdate, 'offer' | 'following'>,
+    private readonly updates: Pick<Updates, 'count' | 'run' | 'plugins'>,
     private readonly http: Pick<HubHttpClient, 'get'> = appHubHttp,
     private readonly hubs: Pick<HubsStore, 'active'> = appHubs(),
     private readonly theme: Pick<ThemeStore, 'preference'> = initTheme(),
@@ -58,6 +60,7 @@ export class SettingsStatus {
 
   readonly lines: Readonly<Record<string, string | undefined>> = $derived.by(() => ({
     hub: this.hubLine(),
+    updates: this.updatesLine(),
     remotes: this.remotesLine(),
     bluetooth: this.bluetoothLine(),
     integrations: this.integrationsLine(),
@@ -106,6 +109,14 @@ export class SettingsStatus {
         ? t('status.updating')
         : offer && t(offer.kind === 'repair' ? 'status.repair' : 'status.update_available'),
     );
+  }
+
+  /** How many updates wait; the plugins count once the Updates screen has read their catalog. */
+  private updatesLine(): string {
+    if (this.update.following || this.updates.run) return t('status.updating');
+    const count = this.updates.count;
+    if (count) return t('updates.status_count', { count });
+    return t(this.updates.plugins ? 'updates.status_current' : 'updates.status_current_hub');
   }
 
   /** The Harmony remotes, then the Bluetooth remote (a Homatics B25), as the legacy badges did. */

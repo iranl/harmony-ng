@@ -35,13 +35,6 @@
 #define RF_LAYER_NAME_MAX 24 /* with its NUL, as hub_rf's (rf_keymap.c) */
 
 static cJSON *g_cached_map_json = NULL;
-static btstack_timer_source_t g_remote_watchdog_timer;
-static bool g_remote_watchdog_active = false;
-static char g_active_remote_btn[64] = "";
-
-static btstack_timer_source_t g_remote_wake_grace_timer;
-static bool g_remote_wake_grace_active = true;
-
 static kd_table_t s_bt_kd_table;
 static btstack_timer_source_t s_bt_kd_timer;
 static bool s_bt_kd_timer_active = false;
@@ -51,8 +44,6 @@ static uint64_t get_time_monotonic_ms(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000ULL + (ts.tv_nsec / 1000000ULL);
 }
-static uint64_t g_remote_btn_down_ms = 0;
-static uint64_t g_remote_btn_last_repeat_ms = 0;
 
 /* Holds while a key is down. hub_daemon's IR player takes a hold as the heartbeat of a held key
  * and ends the key when none comes for HW_IR_HOLD_DEADLINE_MS, as it does for an RF remote. A
@@ -62,16 +53,51 @@ static uint64_t g_remote_btn_last_repeat_ms = 0;
  * the remote's own first repeat. */
 #define REMOTE_HOLD_FIRST_MS 350
 #define REMOTE_HOLD_EVERY_MS 140
-static btstack_timer_source_t g_remote_hold_timer;
-static bool g_remote_hold_timer_active = false;
-static bool g_remote_btn_repeats = false; /* the remote repeats the key down: its repeats give the holds */
 
-/* The HIDS client (handle_gatt_client_event) reports every key while it is connected. The plain
- * notification listener hears the same notifications then, and BTstack builds both events in the
- * same buffer: the listener comes second and reads a length the HIDS client's event overwrote
- * (the report ID times 256). The HIDS client is connected after a new pairing only; after a
- * reconnection with the stored bond the listener is the only one. */
-static bool g_remote_hids_connected = false;
+/* What one Bluetooth input's keys need between two of its reports. Each input has its own, so a
+ * key of one does not end, repeat or double the key held on another. A Bluetooth host is not kept
+ * apart yet: it has one pressed key (bt_hid.c), and the next press or release for it, from any
+ * input, lifts that one. */
+typedef struct {
+    char active_btn[64]; /* the key that is down, "" for none */
+    uint64_t btn_down_ms;
+    uint64_t btn_last_repeat_ms;
+    bool btn_repeats; /* the remote repeats the key down: its repeats give the holds */
+    btstack_timer_source_t hold_timer;
+    bool hold_timer_active;
+    btstack_timer_source_t watchdog_timer;
+    bool watchdog_active;
+    btstack_timer_source_t wake_grace_timer;
+    bool wake_grace_active;
+    /* The HIDS client (handle_gatt_client_event) reports every key while it is connected. The
+     * plain notification listener hears the same notifications then, and BTstack builds both
+     * events in the same buffer: the listener comes second and reads a length the HIDS client's
+     * event overwrote (the report ID times 256). The HIDS client is connected after a new pairing
+     * only; after a reconnection with the stored bond the listener is the only one. */
+    bool hids_connected;
+    /* What the press of the key that is down sent (NULL: nothing). Its holds and its release send
+     * the same, whatever the key layer, the activity or the map is by then, as hub_rf does for an
+     * RF remote: a release to another device would leave the first one's key held. One key at a
+     * time: remote_report() releases the key that is down before the next one's press. */
+    char held_btn[64];
+    cJSON *held_binding;
+} bt_input_t;
+
+static bt_input_t s_inputs[BT_INPUT_MAX] = {[0 ... BT_INPUT_MAX - 1] = {.wake_grace_active = true}};
+
+static void dispatch_button_event(bt_input_t *in, const char *btn, int is_press);
+static void release_hosts_unless_held(const bt_input_t *in);
+
+static uint8_t input_slot(const bt_input_t *in) { return (uint8_t)(in - s_inputs); }
+
+/* An input's own timer: its handler gets the input back from the timer */
+static void input_timer_start(bt_input_t *in, btstack_timer_source_t *ts, void (*handler)(btstack_timer_source_t *),
+                              uint32_t ms) {
+    btstack_run_loop_set_timer_handler(ts, handler);
+    btstack_run_loop_set_timer_context(ts, in);
+    btstack_run_loop_set_timer(ts, ms);
+    btstack_run_loop_add_timer(ts);
+}
 
 /* A keyboard report's key (HID Keyboard/Keypad page) by the hub's button name */
 static const char *keyboard_key_name(uint8_t k) {
@@ -452,81 +478,77 @@ bool is_remote_release_packet(const uint8_t *data, uint16_t len) {
 }
 
 static void remote_wake_grace_timeout_handler(btstack_timer_source_t *ts) {
-    UNUSED(ts);
-    g_remote_wake_grace_active = false;
+    bt_input_t *in = btstack_run_loop_get_timer_context(ts);
+    in->wake_grace_active = false;
     hub_bt_log_debug("Remote wake grace window closed; full hold-mode active");
 }
 
-static void remote_hold_timer_stop(void) {
-    if (g_remote_hold_timer_active) {
-        btstack_run_loop_remove_timer(&g_remote_hold_timer);
-        g_remote_hold_timer_active = false;
+static void remote_hold_timer_stop(bt_input_t *in) {
+    if (in->hold_timer_active) {
+        btstack_run_loop_remove_timer(&in->hold_timer);
+        in->hold_timer_active = false;
     }
 }
 
 static void remote_hold_timeout_handler(btstack_timer_source_t *ts);
 
-static void remote_hold_timer_start(uint32_t ms) {
-    remote_hold_timer_stop();
-    btstack_run_loop_set_timer_handler(&g_remote_hold_timer, remote_hold_timeout_handler);
-    btstack_run_loop_set_timer(&g_remote_hold_timer, ms);
-    btstack_run_loop_add_timer(&g_remote_hold_timer);
-    g_remote_hold_timer_active = true;
+static void remote_hold_timer_start(bt_input_t *in, uint32_t ms) {
+    remote_hold_timer_stop(in);
+    input_timer_start(in, &in->hold_timer, remote_hold_timeout_handler, ms);
+    in->hold_timer_active = true;
 }
 
 static void remote_hold_timeout_handler(btstack_timer_source_t *ts) {
-    UNUSED(ts);
-    g_remote_hold_timer_active = false;
-    if (!g_active_remote_btn[0] || g_remote_btn_repeats) return;
-    g_remote_btn_last_repeat_ms = get_time_monotonic_ms();
-    dispatch_button_event(g_active_remote_btn, 2 /* hold */);
-    remote_hold_timer_start(REMOTE_HOLD_EVERY_MS);
+    bt_input_t *in = btstack_run_loop_get_timer_context(ts);
+    in->hold_timer_active = false;
+    if (!in->active_btn[0] || in->btn_repeats) return;
+    in->btn_last_repeat_ms = get_time_monotonic_ms();
+    dispatch_button_event(in, in->active_btn, 2 /* hold */);
+    remote_hold_timer_start(in, REMOTE_HOLD_EVERY_MS);
 }
 
 static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts);
 
-static void remote_watchdog_arm(void) {
-    if (g_remote_watchdog_active) {
-        btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
+static void remote_watchdog_arm(bt_input_t *in) {
+    if (in->watchdog_active) {
+        btstack_run_loop_remove_timer(&in->watchdog_timer);
     }
-    btstack_run_loop_set_timer_handler(&g_remote_watchdog_timer, remote_watchdog_timeout_handler);
-    btstack_run_loop_set_timer(&g_remote_watchdog_timer, 10000);
-    btstack_run_loop_add_timer(&g_remote_watchdog_timer);
-    g_remote_watchdog_active = true;
+    input_timer_start(in, &in->watchdog_timer, remote_watchdog_timeout_handler, 10000);
+    in->watchdog_active = true;
 }
 
 /* The key is up (a release report), or the link that would bring its release is gone */
-static void remote_key_up(void) {
-    if (g_remote_watchdog_active) {
-        btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-        g_remote_watchdog_active = false;
+static void remote_key_up(bt_input_t *in) {
+    if (in->watchdog_active) {
+        btstack_run_loop_remove_timer(&in->watchdog_timer);
+        in->watchdog_active = false;
     }
-    remote_hold_timer_stop();
-    g_remote_btn_down_ms = 0;
-    g_remote_btn_last_repeat_ms = 0;
-    g_remote_btn_repeats = false;
-    if (g_active_remote_btn[0]) {
-        dispatch_button_event(g_active_remote_btn, 0 /* release */);
-        g_active_remote_btn[0] = 0;
+    remote_hold_timer_stop(in);
+    in->btn_down_ms = 0;
+    in->btn_last_repeat_ms = 0;
+    in->btn_repeats = false;
+    if (in->active_btn[0]) {
+        dispatch_button_event(in, in->active_btn, 0 /* release */);
+        in->active_btn[0] = 0;
     } else {
-        send_host_release_all();
+        release_hosts_unless_held(in);
     }
 }
 
 static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
-    UNUSED(ts);
-    g_remote_watchdog_active = false;
-    remote_hold_timer_stop();
-    g_remote_wake_grace_active = false;
-    g_remote_btn_down_ms = 0;
-    g_remote_btn_last_repeat_ms = 0;
-    g_remote_btn_repeats = false;
-    if (g_active_remote_btn[0]) {
+    bt_input_t *in = btstack_run_loop_get_timer_context(ts);
+    in->watchdog_active = false;
+    remote_hold_timer_stop(in);
+    in->wake_grace_active = false;
+    in->btn_down_ms = 0;
+    in->btn_last_repeat_ms = 0;
+    in->btn_repeats = false;
+    if (in->active_btn[0]) {
         char msg[128];
-        snprintf(msg, sizeof(msg), "Remote hold watchdog expired (auto-release): %s", g_active_remote_btn);
+        snprintf(msg, sizeof(msg), "Remote hold watchdog expired (auto-release): %s", in->active_btn);
         hub_bt_log_debug(msg);
-        dispatch_button_event(g_active_remote_btn, 0 /* release */);
-        g_active_remote_btn[0] = 0;
+        dispatch_button_event(in, in->active_btn, 0 /* release */);
+        in->active_btn[0] = 0;
     }
 }
 
@@ -881,7 +903,7 @@ static bool bt_layer_name_ok(const char *name) {
            strspn(name, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-") == n;
 }
 
-static void bt_send_binding(const char *btn, const cJSON *btn_obj, int is_press);
+static void bt_send_binding(bt_input_t *in, const char *btn, const cJSON *btn_obj, int is_press);
 
 /* The device command a layer_toggle sends: its "on" or "off", as a copy to free */
 static cJSON *layer_toggle_cmd(const cJSON *send) {
@@ -936,7 +958,7 @@ static bool layer_late_settle(bool give_up) {
         btstack_run_loop_remove_timer(&s_layer_late_timer);
         s_layer_late_timer_active = false;
     }
-    if (turned && cmd) bt_send_binding(s_layer_late.btn, cmd, 3 /* tap */);
+    if (turned && cmd) bt_send_binding(&s_inputs[0], s_layer_late.btn, cmd, 3 /* tap: no key of an input is behind it any more */);
     cJSON_Delete(cmd);
     return true;
 }
@@ -1032,21 +1054,23 @@ static cJSON *bt_stage_binding(const char *btn, const char *ctx, kd_stage_t stag
     return layer_toggle_cmd(bt_layer_toggle(btn, b, act_id));
 }
 
-/* What the press of the key that is down sent (NULL: nothing). Its holds and its release send the
- * same, whatever the key layer, the activity or the map is by then, as hub_rf does for an RF
- * remote: a release to another device would leave the first one's key held. One key at a time:
- * remote_report() releases the key that is down before the next one's press. */
-static char g_held_btn[64] = "";
-static cJSON *g_held_binding = NULL;
+static void bt_held_set(bt_input_t *in, const char *btn, cJSON *binding) {
+    cJSON_Delete(in->held_binding);
+    in->held_binding = binding;
+    snprintf(in->held_btn, sizeof(in->held_btn), "%s", btn);
+}
 
-static void bt_held_set(const char *btn, cJSON *binding) {
-    cJSON_Delete(g_held_binding);
-    g_held_binding = binding;
-    snprintf(g_held_btn, sizeof(g_held_btn), "%s", btn);
+/* For a release with nothing known to be held: it lifts every key of the Bluetooth host, so it is
+ * left out while another input holds a key, which may be the host's. */
+static void release_hosts_unless_held(const bt_input_t *in) {
+    for (int i = 0; i < BT_INPUT_MAX; i++) {
+        if (&s_inputs[i] != in && s_inputs[i].active_btn[0]) return;
+    }
+    send_host_release_all();
 }
 
 /* btn: the remote's key; btn_obj: bt_stage_binding()'s; is_press: 1 press, 2 hold, 0 release, 3 tap */
-static void bt_send_binding(const char *btn, const cJSON *btn_obj, int is_press) {
+static void bt_send_binding(bt_input_t *in, const char *btn, const cJSON *btn_obj, int is_press) {
     const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : (is_press == 3 ? "tap" : "press"));
     cJSON *j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "action");
     if (!j_act) j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "type");
@@ -1078,7 +1102,7 @@ static void bt_send_binding(const char *btn, const cJSON *btn_obj, int is_press)
         }
         if (g_host_connected && g_host_hid_cid) {
             if (is_press == 1 || is_press == 3) {
-                int hold_mode = (is_press == 1 && !g_remote_wake_grace_active && !cmd_class_name_is_fire_once_default(cmd)) ? 1 : 0;
+                int hold_mode = (is_press == 1 && !in->wake_grace_active && !cmd_class_name_is_fire_once_default(cmd)) ? 1 : 0;
                 send_host_named_key_ex(cmd, hold_mode);
                 snprintf(msg, sizeof(msg), "Dispatched passthrough_bt %s: %s", hold_mode ? "hold" : "tap", cmd);
             } else if (is_press == 0) {
@@ -1108,7 +1132,7 @@ static void bt_send_binding(const char *btn, const cJSON *btn_obj, int is_press)
             }
             if (g_host_connected && g_host_hid_cid) {
                 if (is_press == 1 || is_press == 3) {
-                    int hold_mode = (is_press == 1 && rep && !g_remote_wake_grace_active) ? 1 : 0;
+                    int hold_mode = (is_press == 1 && rep && !in->wake_grace_active) ? 1 : 0;
                     /* the saved code first, as hub_daemon sends it; the name when it is no key */
                     if (send_host_named_key_ex(code, hold_mode) || send_host_named_key_ex(cmd, hold_mode)) {
                         snprintf(msg, sizeof(msg), "Dispatched device_cmd %s to BT host: dev=%s cmd=%s", hold_mode ? "hold" : "tap", target, cmd);
@@ -1209,25 +1233,26 @@ static void bt_button_event(const char *btn, int is_press, const cJSON *binding)
 /* One step of a key (key_disambig.h). down: the key whose press this call is, its bus event not
  * sent yet: it goes before the command, with it. */
 static void bt_dispatch_stage(const kd_emit_t *em, const char **down) {
+    bt_input_t *in = &s_inputs[em->slot];
     if (em->action == KD_OUT_PRESS || em->action == KD_OUT_TAP) {
         cJSON *b = bt_stage_binding(em->key, em->ctx, em->stage);
         if (em->action == KD_OUT_PRESS && down && *down && strcmp(*down, em->key) == 0) {
             bt_button_event(em->key, 1, b);
             *down = NULL;
         }
-        if (b) bt_send_binding(em->key, b, em->action == KD_OUT_PRESS ? 1 : 3);
-        if (em->action == KD_OUT_PRESS) bt_held_set(em->key, b);
+        if (b) bt_send_binding(in, em->key, b, em->action == KD_OUT_PRESS ? 1 : 3);
+        if (em->action == KD_OUT_PRESS) bt_held_set(in, em->key, b);
         else cJSON_Delete(b);
         return;
     }
-    bool held = g_held_btn[0] && strcmp(g_held_btn, em->key) == 0;
+    bool held = in->held_btn[0] && strcmp(in->held_btn, em->key) == 0;
     if (em->action == KD_OUT_HOLD) {
-        if (held && g_held_binding) bt_send_binding(em->key, g_held_binding, 2);
+        if (held && in->held_binding) bt_send_binding(in, em->key, in->held_binding, 2);
         return;
     }
-    if (held && g_held_binding) bt_send_binding(em->key, g_held_binding, 0);
-    else send_host_release_all();
-    if (held) bt_held_set("", NULL);
+    if (held && in->held_binding) bt_send_binding(in, em->key, in->held_binding, 0);
+    else release_hosts_unless_held(in);
+    if (held) bt_held_set(in, "", NULL);
 }
 
 static void bt_kd_arm_timer(void);
@@ -1256,7 +1281,7 @@ static void bt_kd_arm_timer(void) {
     }
 }
 
-void dispatch_button_event(const char *btn, int is_press) {
+static void dispatch_button_event(bt_input_t *in, const char *btn, int is_press) {
     if (!btn || !btn[0]) return;
     if (is_press == 1) {
         strncpy(g_last_btn, btn, sizeof(g_last_btn) - 1);
@@ -1292,9 +1317,9 @@ void dispatch_button_event(const char *btn, int is_press) {
         char msg[160];
         snprintf(msg, sizeof(msg), "Button released: %s", btn);
         hub_bt_log_debug(msg);
-        if (g_remote_wake_grace_active) {
-            g_remote_wake_grace_active = false;
-            btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
+        if (in->wake_grace_active) {
+            in->wake_grace_active = false;
+            btstack_run_loop_remove_timer(&in->wake_grace_timer);
             hub_bt_log_debug("Remote first button released; wake grace window ended");
         }
     }
@@ -1304,20 +1329,20 @@ void dispatch_button_event(const char *btn, int is_press) {
     if (is_press != 1) {
         /* A hold or the release goes with its press, not with the map or the activity of now. A
          * key whose press was not mapped sends nothing while it is held or when it comes up. */
-        bt_button_event(btn, is_press, strcmp(g_held_btn, btn) == 0 ? g_held_binding : NULL);
-        kd_entry_t *e = kd_find_entry(&s_bt_kd_table, 0, btn);
+        bt_button_event(btn, is_press, strcmp(in->held_btn, btn) == 0 ? in->held_binding : NULL);
+        kd_entry_t *e = kd_find_entry(&s_bt_kd_table, input_slot(in), btn);
         if (!e) {
-            if (is_press == 0) send_host_release_all();
+            if (is_press == 0) release_hosts_unless_held(in);
             return;
         }
-        int n = kd_on_event(&s_bt_kd_table, 0, btn, is_press == 2 ? KD_EV_HOLD : KD_EV_RELEASE,
+        int n = kd_on_event(&s_bt_kd_table, input_slot(in), btn, is_press == 2 ? KD_EV_HOLD : KD_EV_RELEASE,
                             e->has_long, e->has_double, e->long_ms, e->double_ms, now, e->ctx, emits, 4);
         bt_kd_arm_timer();
         for (int i = 0; i < n; i++) bt_dispatch_stage(&emits[i], NULL);
         return;
     }
 
-    bt_held_set("", NULL);
+    bt_held_set(in, "", NULL);
     char ctx[sizeof(emits[0].ctx)];
     bt_press_ctx(btn, ctx, sizeof(ctx));
     cJSON *map = get_cached_map();
@@ -1344,16 +1369,12 @@ void dispatch_button_event(const char *btn, int is_press) {
     uint32_t long_ms = (cJSON_IsNumber(jlpm) && jlpm->valueint > 0) ? kd_clamp_long_ms(jlpm->valueint) : KD_DEFAULT_LONG_MS;
     uint32_t double_ms = (cJSON_IsNumber(jdpm) && jdpm->valueint > 0) ? kd_clamp_double_ms(jdpm->valueint) : KD_DEFAULT_DOUBLE_MS;
 
-    int n = kd_on_event(&s_bt_kd_table, 0, btn, KD_EV_PRESS, has_long, has_double, long_ms, double_ms,
+    int n = kd_on_event(&s_bt_kd_table, input_slot(in), btn, KD_EV_PRESS, has_long, has_double, long_ms, double_ms,
                         now, ctx, emits, 4);
     bt_kd_arm_timer();
     const char *down = btn;
     for (int i = 0; i < n; i++) bt_dispatch_stage(&emits[i], &down);
     if (down) bt_button_event(btn, 1, NULL); /* a long or double press may follow: nothing sent yet */
-}
-
-void dispatch_button(const char *btn) {
-    dispatch_button_event(btn, 1);
 }
 
 /* The map opts a specific input into typing. Its keyboard reports never fall
@@ -1523,9 +1544,9 @@ static void remote_log_report(const char *what, const uint8_t *val, uint16_t len
 
 /* One input report of the remote, from the HIDS client or the notification listener: a release,
  * a key down, or the key that is down already again (the remote's repeat) */
-static void remote_report(const uint8_t *val, uint16_t len) {
+static void remote_report(bt_input_t *in, const uint8_t *val, uint16_t len) {
     if (is_remote_release_packet(val, len)) {
-        remote_key_up();
+        remote_key_up(in);
         return;
     }
 
@@ -1536,32 +1557,32 @@ static void remote_report(const uint8_t *val, uint16_t len) {
         bt_listen_remote_ready();
         update_status("ready");
     }
-    if (g_active_remote_btn[0] && strcmp(g_active_remote_btn, btn) == 0) {
+    if (in->active_btn[0] && strcmp(in->active_btn, btn) == 0) {
         /* the remote repeats: its repeats give the holds from now on */
-        g_remote_btn_repeats = true;
-        remote_hold_timer_stop();
-        remote_watchdog_arm();
+        in->btn_repeats = true;
+        remote_hold_timer_stop(in);
+        remote_watchdog_arm(in);
 
         uint64_t now = get_time_monotonic_ms();
-        if (now >= g_remote_btn_down_ms + REMOTE_HOLD_FIRST_MS && now >= g_remote_btn_last_repeat_ms + REMOTE_HOLD_EVERY_MS) {
-            g_remote_btn_last_repeat_ms = now;
-            dispatch_button_event(btn, 2 /* hold/repeat */);
+        if (now >= in->btn_down_ms + REMOTE_HOLD_FIRST_MS && now >= in->btn_last_repeat_ms + REMOTE_HOLD_EVERY_MS) {
+            in->btn_last_repeat_ms = now;
+            dispatch_button_event(in, btn, 2 /* hold/repeat */);
         }
         return;
     }
-    if (g_active_remote_btn[0]) {
-        dispatch_button_event(g_active_remote_btn, 0);
-        g_active_remote_btn[0] = 0;
+    if (in->active_btn[0]) {
+        dispatch_button_event(in, in->active_btn, 0);
+        in->active_btn[0] = 0;
     }
-    remote_hold_timer_stop();
-    strncpy(g_active_remote_btn, btn, sizeof(g_active_remote_btn) - 1);
-    g_remote_btn_down_ms = get_time_monotonic_ms();
-    g_remote_btn_last_repeat_ms = g_remote_btn_down_ms;
-    g_remote_btn_repeats = false;
-    dispatch_button_event(btn, 1 /* press */);
-    remote_watchdog_arm();
+    remote_hold_timer_stop(in);
+    strncpy(in->active_btn, btn, sizeof(in->active_btn) - 1);
+    in->btn_down_ms = get_time_monotonic_ms();
+    in->btn_last_repeat_ms = in->btn_down_ms;
+    in->btn_repeats = false;
+    dispatch_button_event(in, btn, 1 /* press */);
+    remote_watchdog_arm(in);
     /* a woken remote's first press is a tap (as for a Bluetooth host): no holds of its own */
-    if (!g_remote_wake_grace_active) remote_hold_timer_start(REMOTE_HOLD_FIRST_MS);
+    if (!in->wake_grace_active) remote_hold_timer_start(in, REMOTE_HOLD_FIRST_MS);
 }
 
 void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
@@ -1577,7 +1598,8 @@ void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8
     if (app_state != APP_READY && app_state != APP_W4_HIDS) return;
 
     /* the HIDS client has this report already, and the length read here is not the report's */
-    if (g_remote_hids_connected) return;
+    bt_input_t *in = &s_inputs[0]; /* the one link there is */
+    if (in->hids_connected) return;
 
     uint16_t val_len = gatt_event_notification_get_value_length(packet);
     const uint8_t *val = gatt_event_notification_get_value(packet);
@@ -1585,7 +1607,7 @@ void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8
 
     if (keyboard_input(val, val_len, false)) return;
     remote_log_report("GATT notify", val, val_len);
-    remote_report(val, val_len);
+    remote_report(in, val, val_len);
 }
 
 void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
@@ -1594,18 +1616,17 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
     UNUSED(size);
 
     if (hci_event_packet_get_type(packet) != HCI_EVENT_GATTSERVICE_META) return;
+    bt_input_t *in = &s_inputs[0]; /* the one link there is */
 
     switch (hci_event_gattservice_meta_get_subevent_code(packet)) {
         case GATTSERVICE_SUBEVENT_HID_SERVICE_CONNECTED: {
             uint8_t status = gattservice_subevent_hid_service_connected_get_status(packet);
             if (status == ERROR_CODE_SUCCESS) {
                 log_msg("HIDS client connected successfully");
-                g_remote_hids_connected = true;
-                g_remote_wake_grace_active = true;
-                btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-                btstack_run_loop_set_timer_handler(&g_remote_wake_grace_timer, remote_wake_grace_timeout_handler);
-                btstack_run_loop_set_timer(&g_remote_wake_grace_timer, 2500);
-                btstack_run_loop_add_timer(&g_remote_wake_grace_timer);
+                in->hids_connected = true;
+                in->wake_grace_active = true;
+                btstack_run_loop_remove_timer(&in->wake_grace_timer);
+                input_timer_start(in, &in->wake_grace_timer, remote_wake_grace_timeout_handler, 2500);
                 app_state = APP_READY;
                 bt_listen_remote_ready();
                 update_status("ready");
@@ -1622,10 +1643,10 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
         case GATTSERVICE_SUBEVENT_HID_SERVICE_DISCONNECTED:
             keyboard_end();
             log_msg("HIDS client disconnected");
-            g_remote_hids_connected = false;
-            g_remote_wake_grace_active = true;
-            btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-            if (g_active_remote_btn[0]) remote_key_up();
+            in->hids_connected = false;
+            in->wake_grace_active = true;
+            btstack_run_loop_remove_timer(&in->wake_grace_timer);
+            if (in->active_btn[0]) remote_key_up(in);
             app_state = APP_IDLE;
             update_status("disconnected");
             schedule_reconnect(1000);
@@ -1636,7 +1657,7 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
             uint16_t report_len = gattservice_subevent_hid_report_get_report_len(packet);
             if (keyboard_input(report, report_len, true)) break;
             remote_log_report("HID report", report, report_len);
-            remote_report(report, report_len);
+            remote_report(in, report, report_len);
             break;
         }
         default:
@@ -1645,9 +1666,10 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
 }
 
 void bt_remote_on_disconnect(void) {
+    bt_input_t *in = &s_inputs[0]; /* the one link there is */
     keyboard_end();
-    g_remote_hids_connected = false;
-    g_remote_wake_grace_active = true;
-    btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-    if (g_active_remote_btn[0]) remote_key_up();
+    in->hids_connected = false;
+    in->wake_grace_active = true;
+    btstack_run_loop_remove_timer(&in->wake_grace_timer);
+    if (in->active_btn[0]) remote_key_up(in);
 }

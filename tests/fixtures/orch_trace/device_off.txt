@@ -1,0 +1,40 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > off beam
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=3600 warmup=0 reason= state= job=1 running=0 busy=:
+      0   status movie target=movie state=2 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=api rc=0
+   1380 send beam PowerToggle tap origin=api rc=0
+   3760 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   4000 > off box
+   4000 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   4000   -> 0 steps=2 duration=700 warmup=0 reason= state= job=2 running=0 busy=:
+   4000   status movie target=movie state=2 busy=0 sending=1 queued=
+   4000 send box Sleep tap origin=api rc=0
+   4602 bt disconnect box
+   4722 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   4722 end in movie
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: movie
+      0 file /tmp/current_activity: movie
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      0 > off beam
+      0 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+      0   -> 0 steps=4 duration=3600 warmup=0 reason= state= job=1 running=0 busy=:
+      0   status movie target=movie state=2 busy=0 sending=1 queued=
+      0 send beam PowerToggle tap origin=api rc=0
+   1360 send beam PowerToggle tap origin=api rc=0
+   3720 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   4000 > off box
+   4000 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+   4000   -> 0 steps=2 duration=700 warmup=0 reason= state= job=2 running=0 busy=:
+   4000   status movie target=movie state=2 busy=0 sending=1 queued=
+   4000 send box Sleep tap origin=api rc=0
+   4602 bt disconnect box
+   4702 event activity_state {"activity":"movie","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+   4702 end in movie

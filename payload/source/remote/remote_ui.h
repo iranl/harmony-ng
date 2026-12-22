@@ -285,6 +285,9 @@ void render_pairing_screen(void);
 void render_not_paired_screen(void);
 
 int activity_list_count(void);
+/* The pending switch's or power off's prompt: "Press <the Select key> to confirm" when a key armed
+ * it, else "Tap again to confirm" */
+const char *activity_confirm_prompt(void);
 int browser_item_count(void);
 const rf_dev_cmd_t *browser_cmd(int n);
 /* Device browser rows per page, and where they start: inside a device, below its heading */
@@ -300,6 +303,7 @@ void device_browser_back(void);
 bool ui_go_back(void);
 void device_browser_move(int delta);
 void device_browser_activate(int n);
+bool device_browser_ok_confirm(void);
 
 void trigger_activity_switch(const char *target_id, const char *target_name);
 void trigger_activity_switch_external(const char *id, const char *name);
@@ -327,6 +331,11 @@ int pair_opt_y(int idx);
 int pair_opt_count(void);
 void execute_pairing_menu_opt(int idx);
 int get_settings_sub_count(void);
+/* The Settings categories: six, and Apps (SETTINGS_CATEGORY_APPS) while apps are installed, so
+ * a remote driven by its hard keys only (touch and the capacitive keys off) reaches them */
+#define SETTINGS_CATEGORY_APPS 6
+#define SETTINGS_CATEGORY_MAX  7
+int settings_category_count(void);
 /* The item of the current Settings page at (x,y), -1 = none. The drawing and the
  * touch handling share the row geometry, so a tap selects the row it lands on. */
 int settings_item_at(int x, int y);

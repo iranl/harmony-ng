@@ -26,10 +26,12 @@
     checkDraft,
     draftChanged,
     draftFromActivity,
+    hasNewWarning,
     inputCount,
     proposeInputs,
     withoutProposed,
     type ActivityDraft,
+    type DraftProblem,
     type ProposedInputs,
   } from './draft';
   import { ActivityButtons } from './editor/activity-buttons.svelte';
@@ -40,13 +42,15 @@
   import NameStep from './editor/NameStep.svelte';
   import ReviewStep from './editor/ReviewStep.svelte';
   import { openDraft, saveDraft } from './editor/persist';
+  import { problemText } from './editor/problems';
   import SequencesStep from './editor/SequencesStep.svelte';
-  import { STEP_TITLES, wizardSteps, type StepId } from './editor/steps';
+  import { STEP_TITLES, wizardSteps, type SequenceId, type StepId } from './editor/steps';
 
   /**
    * The activity editor (docs/UI_DESIGN.md 7.4 and 10.2, docs/UI_INVENTORY.md 6.07 to 6.10,
    * 6.14, 6.15): a wizard for a new activity (`/activities/new`), a copy
-   * (`/activities/new/:from`) or an existing one (`/activities/:id/edit`, every step open). The
+   * (`/activities/new/:from`) or an existing one (`/activities/:id/edit`, every step open and with
+   * Save: a new one's inputs and keys are proposed on the way, so it goes through them all). The
    * turn-on and turn-off steps follow from the devices and inputs; the Steps step adds to them.
    * The Power Off entry (`/activities/-1/edit`) has its steps only.
    */
@@ -74,6 +78,8 @@
   const editId = $derived(params.id);
   const powerOff = $derived(editId === POWER_OFF_ID);
   const steps = $derived(wizardSteps(powerOff));
+  /** An activity the Hub has (Power Off too), which any step can save. */
+  const editing = $derived(editId !== undefined);
 
   const devices = $derived<Device[]>([...(inventory.devices ?? [])]);
   let saved = $state<ActivityDraft | null>(null);
@@ -82,7 +88,10 @@
   let failed = $state(false);
   let current = $state(0);
   let reached = $state(0);
+  /** Next or Save was refused by what the current step has wrong, which is then said. */
   let tried = $state(false);
+  /** The tab of the Steps step. */
+  let sequence = $state<SequenceId>('start');
   let saving = $state(false);
   /** Why the Hub refused the save or the delete, and how the error banner says it. */
   let saveError = $state<{ reason: string; say: (reason: string) => string } | null>(null);
@@ -101,7 +110,8 @@
     draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
   );
   const problems = $derived(draft ? checkDraft(draft, inventory.devices) : []);
-  const blocked = $derived(problems.some((problem) => problem.level === 'error'));
+  /** The first problem that keeps the activity from being saved. */
+  const blocking = $derived(problems.find((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
 
   // A save in flight still holds the changes: the RF banner keeps Push back until the Hub has them.
@@ -145,7 +155,8 @@
 
   // The shell keeps this screen when only the address's activity changes (another edit, a
   // duplicate): each address opens afresh. Leaving unsaved changes was already confirmed.
-  $effect(() => {
+  // Before the page is drawn: Power Off has fewer steps than the one that may be open.
+  $effect.pre(() => {
     void [params.id, params.from];
     untrack(() => {
       opening += 1;
@@ -156,6 +167,7 @@
       buttons.reset();
       missing = failed = tried = false;
       current = reached = 0;
+      sequence = 'start';
       void load().catch(() => undefined);
     });
   });
@@ -191,6 +203,10 @@
 
   function open(index: number): void {
     if (steps[index] === 'inputs') proposeOnce();
+    if (index !== current) {
+      tried = false;
+      sequence = 'start';
+    }
     current = index;
     reached = Math.max(reached, index);
   }
@@ -202,6 +218,30 @@
     }
     if (step === 'review') void save();
     else open(current + 1);
+  }
+
+  /** The step that solves a problem which stops the save. Power Off has no name step. */
+  function stepOf(problem: DraftProblem): StepId {
+    return problem.code === 'name_missing' && !powerOff ? 'name' : 'sequences';
+  }
+
+  /**
+   * Save, on any step of an existing activity. What Review would have shown is not skipped: a
+   * problem that stops the save opens its step, and a warning the changes brought opens Review.
+   */
+  function saveNow(event: MouseEvent): void {
+    // The second click of a double click would save past the warning the first one opened.
+    if (!draft || !saved || saving || event.detail > 1) return;
+    saveError = null;
+    if (blocking) {
+      open(steps.indexOf(stepOf(blocking)));
+      sequence = blocking.sequence ?? 'start';
+      tried = true;
+    } else if (step !== 'review' && hasNewWarning(draft, saved, inventory.devices)) {
+      open(steps.indexOf('review'));
+    } else {
+      void save();
+    }
   }
 
   // Gone, the editor shows no address: a save that answers then leaves the user where they went.
@@ -244,7 +284,7 @@
   }
 
   async function save(): Promise<void> {
-    if (!draft || blocked || saving) return;
+    if (!draft || blocking || saving) return;
     const changes = draft;
     // What the Hub stored is the new starting point. The keys, taken now (the user may open
     // another activity before the answer), go to the remotes after it: a new one has no id before.
@@ -330,6 +370,41 @@
           action={{ label: t('actions.retry'), onclick: () => void inventory.load() }}
         />
       {/if}
+    {/snippet}
+
+    {#if proposed !== null && (step === 'inputs' || step === 'review')}
+      <Banner
+        message={t('activity_editor.proposed', inputCount(draft, devices))}
+        action={{ label: t('activity_editor.undo'), onclick: undoProposal }}
+      />
+    {/if}
+
+    <!-- Off while saving: the editor closes on the answer, which would lose a later edit. -->
+    <fieldset disabled={saving}>
+      {#if step === 'name'}
+        <NameStep bind:draft showErrors={tried} {http} />
+      {:else if step === 'devices'}
+        <DevicesStep bind:draft {devices} />
+      {:else if step === 'inputs'}
+        <InputsStep bind:draft {devices} />
+      {:else if step === 'buttons'}
+        <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
+      {:else if step === 'sequences'}
+        <SequencesStep bind:draft {devices} {powerOff} {liveTest} bind:selected={sequence} />
+      {:else}
+        <ReviewStep
+          {draft}
+          {devices}
+          {problems}
+          {powerOff}
+          {buttons}
+          onopen={(id) => open(steps.indexOf(id))}
+        />
+      {/if}
+    </fieldset>
+
+    {#snippet start()}
+      <!-- In the bar, in sight of Save wherever a long step is scrolled to. -->
       {#if configChanges.changedElsewhere}
         <Banner
           tone="warning"
@@ -340,41 +415,11 @@
           }}
         />
       {/if}
-    {/snippet}
-
-    {#if proposed !== null && (step === 'inputs' || step === 'review')}
-      <Banner
-        message={t('activity_editor.proposed', inputCount(draft, devices))}
-        action={{ label: t('activity_editor.undo'), onclick: undoProposal }}
-      />
-    {/if}
-
-    {#if step === 'name'}
-      <NameStep bind:draft showErrors={tried} {http} />
-    {:else if step === 'devices'}
-      <DevicesStep bind:draft {devices} />
-    {:else if step === 'inputs'}
-      <InputsStep bind:draft {devices} />
-    {:else if step === 'buttons'}
-      <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
-    {:else if step === 'sequences'}
-      <SequencesStep bind:draft {devices} {powerOff} {liveTest} />
-    {:else}
-      <ReviewStep
-        {draft}
-        {devices}
-        {problems}
-        {powerOff}
-        {buttons}
-        onopen={(id) => open(steps.indexOf(id))}
-      />
-    {/if}
-
-    {#if saveError}
-      <Banner tone="error" message={saveError.say(saveError.reason)} />
-    {/if}
-
-    {#snippet start()}
+      {#if editing && tried && blocking && step === stepOf(blocking)}
+        <Banner tone="error" message={problemText(blocking, powerOff)} />
+      {:else if saveError}
+        <Banner tone="error" message={saveError.say(saveError.reason)} />
+      {/if}
       {#if draft?.id !== undefined && !powerOff && step === 'review'}
         <Button variant="text" disabled={saving} onclick={() => (confirmingDelete = true)}>
           {t('actions.delete')}
@@ -387,12 +432,42 @@
           {t('actions.back')}
         </Button>
       {/if}
-      <Button loading={saving} disabled={step === 'review' && blocked} onclick={next}>
-        {nextLabel}
-      </Button>
+      {#if editing}
+        {#if nextStep}
+          <Button variant="outlined" disabled={saving} aria-label={nextLabel} onclick={next}>
+            {@render label(t('activity_editor.next_short'), nextLabel)}
+          </Button>
+        {/if}
+        <Button
+          loading={saving}
+          disabled={!changed || (step === 'review' && blocking !== undefined)}
+          aria-label={t('activity_editor.save_changes')}
+          onclick={saveNow}
+          onkeydown={(event) => {
+            // Enter held down is one press, as a double click is one click.
+            if (event.repeat) event.preventDefault();
+          }}
+        >
+          {@render label(t('actions.save'), t('activity_editor.save_changes'))}
+        </Button>
+      {:else}
+        <Button
+          loading={saving}
+          disabled={step === 'review' && blocking !== undefined}
+          onclick={next}
+        >
+          {nextLabel}
+        </Button>
+      {/if}
     {/snippet}
   </WizardFrame>
 {/if}
+
+<!-- Short on a phone, where Back, Next and Save share a line. -->
+{#snippet label(short: string, long: string)}
+  <span class="short">{short}</span>
+  <span class="long">{long}</span>
+{/snippet}
 
 <Dialog
   open={confirmingDelete}
@@ -404,3 +479,24 @@
   onconfirm={() => void remove()}
   oncancel={() => (confirmingDelete = false)}
 />
+
+<style>
+  /* Only there to switch the step off: its parts are laid out by the wizard. */
+  fieldset {
+    display: contents;
+  }
+
+  .long {
+    display: none;
+  }
+
+  @media (min-width: 840px) {
+    .short {
+      display: none;
+    }
+
+    .long {
+      display: inline;
+    }
+  }
+</style>
