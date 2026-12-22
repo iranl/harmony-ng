@@ -124,6 +124,9 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
             out->len = strlen(out->text);
             rc = 1;
         }
+    } else if (strcmp(key, "users") == 0 && cJSON_IsObject(obj) && http_auth_accounts_lock_out(obj)) {
+        snprintf(g_import_refusal, sizeof(g_import_refusal),
+                 "'users' turns authentication on without an admin account that can sign in");
     } else if (obj && cJSON_IsObject(obj) && !list) {
         /* a map section is written compact, also one sent as (indented) text: the limit counts
          * the bytes of the file */

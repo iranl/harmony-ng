@@ -4537,7 +4537,10 @@ file, give the device another id in the file (and in the sections that name it),
   form; `activities` an object with an `activities` array, and `settings`, `mqtt`, `bluetooth`,
   `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map`, `ui_remote_layout` and `users` JSON objects
   (sent as objects, or as strings that parse completely). `rf_slot_map` must be text with six
-  different numbers from 1 to 6 (written as `a b c d e f`). `network`, `wifi`, `auth` and `hub_id` are
+  different numbers from 1 to 6 (written as `a b c d e f`). A `users` section that turns
+  authentication on (`auth_enabled` true or missing) must hold an admin account with a password or
+  hash, or nobody could sign in: the `{"users": []}` that `GET /export/users` answers on a Hub
+  without accounts is refused. `network`, `wifi`, `auth` and `hub_id` are
   text files and are written as sent. An empty `devices` or `activities` list in a bundle (what an
   export holds when the file could not be read) is skipped.
 - The new files are written under temporary names first and then renamed into place.
