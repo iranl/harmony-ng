@@ -125,6 +125,8 @@ const de: Catalog = {
     no_match: 'Kein Gerät und kein Befehl passt zu „{query}“.',
     no_command_match: 'Kein Befehl passt zu „{query}“.',
     no_commands: 'Dieses Gerät hat noch keine Befehle.',
+    over_remote_limit:
+      '{device} hat {count} Befehle. Die Seite des Geräts auf einer Fernbedienung mit Touchscreen zeigt nur die ersten {max}, solange Sie die Tasten nicht selbst auswählen. Die übrigen funktionieren weiter in dieser App und über die Tasten und Bildschirmtasten, denen Sie sie zuweisen.',
     not_found: 'Dieses Gerät ist nicht auf dem Hub.',
     load_failed: 'Die Geräte konnten nicht vom Hub gelesen werden: {error}',
     refresh_failed:
