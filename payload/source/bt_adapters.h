@@ -20,6 +20,7 @@
  * hci0 (BT_HCI_DEV can still change that), exactly as before.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -50,6 +51,9 @@ typedef struct {
     char addr[18];  /* "AA:BB:CC:DD:EE:FF" (upper case), "" when not given */
     int hci;        /* N of hciN, -1 when not given */
     char label[BT_ADAPTER_LABEL_MAX + 1];
+    /* the default adapter named neither addr nor hci: hci is 0 then, but with other adapters its
+     * instance takes the controller on the UART (a USB adapter that came first may be hci0) */
+    bool hci_implicit;
 } bt_adapter_t;
 
 typedef struct {
