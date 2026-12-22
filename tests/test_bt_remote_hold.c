@@ -14,6 +14,10 @@
  *
  * hub_daemon is a listener on 127.0.0.1:DAEMON_PORT that keeps every request body. */
 #define TEST_DIR "/tmp/hng_bt_remote_hold_test"
+#define ACTIVITIES_FILE TEST_DIR "/activities.json"
+#define ACTIVITY_NOW_FILE TEST_DIR "/activity"
+#define ACTIVITY_STATE_FILE TEST_DIR "/state"
+#define ACTIVITY_SWITCHES_FILE TEST_DIR "/switches"
 #define DAEMON_PORT 9691
 #define BT_FAKE_WITH_REMOTE
 #include "bt_fake_btstack.h"
@@ -126,8 +130,120 @@ static void big_report(const uint8_t *report, uint16_t len) {
 
 static void fire(btstack_timer_source_t *ts) { ts->armed = false; ts->process(ts); }
 
+static void fixture(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    if (!f) abort();
+    fputs(text, f);
+    fclose(f);
+}
+
+#define HCI_ACL_DATA_PACKET 0x02
+static int dumped;
+static void dump_packet(uint8_t type, uint8_t in, uint8_t *packet, uint16_t len) {
+    (void)type; (void)in; (void)packet; (void)len;
+    dumped++;
+}
+static const struct {
+    void (*log_packet)(uint8_t, uint8_t, uint8_t *, uint16_t);
+} logger = {dump_packet};
+#define hci_dump_posix_stdout_get_instance() (&logger)
+#include "../payload/source/hub_btstack/bt_packet_dump.h"
+
+static void test_keyboard(void) {
+    fixture(MAP_FILE, "{\"keyboard\":{\"source\":\"11:22:33:44:55:66\",\"targets\":{\"1\":\"a\",\"2\":\"b\"}}}");
+    fixture(ACTIVITIES_FILE, "{\"activities\":[{\"id\":1,\"deviceIds\":[\"b\",\"a\"]},{\"id\":2,\"deviceIds\":[\"b\"]}]}");
+    fixture(DEVICES_FILE, "{\"devices\":[{\"id\":\"a\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:01\"},"
+                          "{\"id\":\"b\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:02\"}]}");
+    fixture(ACTIVITY_STATE_FILE, "running");
+    fixture(ACTIVITY_NOW_FILE, "1");
+    bt_remote_invalidate_map();
+    parse_bd_addr("11:22:33:44:55:66", remote_device.addr);
+    for (int i = 0; i < 2; i++) {
+        g_hosts[i].connected = true;
+        g_hosts[i].hid_cid = 0x41 + i;
+        parse_bd_addr(i ? "AA:BB:CC:DD:EE:02" : "AA:BB:CC:DD:EE:01", g_hosts[i].addr);
+    }
+    app_state = APP_READY;
+    uint8_t chord[9] = {1, 2, 0, 4, 5}, up[9] = {1};
+    hids_event(GATTSERVICE_SUBEVENT_HID_REPORT, 0, chord, 9);
+    hids_event(GATTSERVICE_SUBEVENT_HID_REPORT, 0, chord, 9);
+    CHECK(s_reports[0] == 1 && !memcmp(s_last_report[0] + 2, chord + 1, 8) && !s_reports[1],
+          "Shift chord held once on the selected host");
+    chord[4] = 0;
+    hids_event(GATTSERVICE_SUBEVENT_HID_REPORT, 0, chord, 9);
+    CHECK(s_reports[0] == 2 && !s_last_report[0][5], "partial release");
+    fixture(ACTIVITY_NOW_FILE, "2");
+    if (keyboard_timer.armed) fire(&keyboard_timer);
+    CHECK(s_reports[0] == 3 && !memcmp(s_last_report[0] + 2, up + 1, 8), "switch releases old host");
+    notify(chord + 1, 8, 8);
+    CHECK(!s_reports[1], "held keys do not migrate");
+    notify(up + 1, 8, 8);
+    notify(chord + 1, 8, 8);
+    bt_remote_on_disconnect();
+    CHECK(s_reports[1] == 2 && !s_last_report[1][2], "disconnect releases second host");
+    notify(chord + 1, 8, 8);
+    CHECK(s_reports[1] == 2, "reconnect waits for neutral");
+    notify(up + 1, 8, 8);
+    notify(chord + 1, 8, 8);
+    fixture(ACTIVITY_STATE_FILE, "stopping");
+    if (keyboard_timer.armed) fire(&keyboard_timer);
+    CHECK(s_reports[1] == 4 && !s_last_report[1][4], "stop releases without further input");
+    fixture(ACTIVITY_STATE_FILE, "running");
+    fixture(ACTIVITY_NOW_FILE, "3");
+    notify(up + 1, 8, 8);
+    notify(chord + 1, 8, 8);
+    CHECK(s_reports[1] == 4 && s_reports[0] == 3, "no fallback for unmapped activity (%d, %d)", s_reports[0], s_reports[1]);
+    fixture(ACTIVITY_NOW_FILE, "1");
+    notify(up + 1, 8, 8);
+    s_fake_refuse_reports = true;
+    notify(chord + 1, 8, 8);
+    s_fake_refuse_reports = false;
+    CHECK(!hidq_pending(0x41) && s_reports[0] == 3, "no delayed typing (%d, %d)", s_reports[0], s_reports[1]);
+    notify(up + 1, 8, 8);
+    uint8_t letter[8] = {0, 0, 6};
+    notify(letter, 8, 8);
+    CHECK(s_reports[0] == 4 && s_last_report[0][4] == 6, "plain key down");
+    notify(up + 1, 8, 8);
+    CHECK(s_reports[0] == 5 && !s_last_report[0][4], "plain key up");
+    g_hosts[0].pages = BT_PAGE_MEDIA;
+    notify(letter, 8, 8);
+    CHECK(s_reports[0] == 5 && s_reports[1] == 4, "media-only host receives nothing");
+    notify(up + 1, 8, 8);
+    g_hosts[0].pages = BT_PAGE_KBD;
+    notify(letter, 8, 8);
+    bt_hid_link_closed(0x41);
+    if (keyboard_timer.armed) fire(&keyboard_timer);
+    notify(letter, 8, 8);
+    CHECK(s_reports[0] == 6 && !keyboard_timer.armed, "no replay on a reused channel");
+
+    notify(up + 1, 8, 8);
+    notify(letter, 8, 8);
+    fixture(MAP_FILE ".new", "{\"keyboard\":{\"source\":\"11:22:33:44:55:66\",\"targets\":{\"1\":\"b\"}}}");
+    rename(MAP_FILE ".new", MAP_FILE);
+    if (keyboard_timer.armed) fire(&keyboard_timer);
+    CHECK(s_reports[0] == 8 && !s_last_report[0][4], "map replacement alone releases A");
+    notify(letter, 8, 8);
+    CHECK(s_reports[1] == 4, "replacement waits for neutral");
+    notify(up + 1, 8, 8);
+    notify(letter, 8, 8);
+    CHECK(s_reports[1] == 5 && s_last_report[1][4] == 6, "fresh press reaches B without reload");
+    bt_dump_control_packet(HCI_EVENT_PACKET, 1, up, sizeof(up));
+    bt_dump_control_packet(HCI_ACL_DATA_PACKET, 1, letter, sizeof(letter));
+    bt_dump_control_packet(HCI_ACL_DATA_PACKET, 0, s_last_report[1], 10);
+    CHECK(dumped == 1, "packet dump keeps controller event but neither direction of typing");
+    fixture(MAP_FILE ".new", "{");
+    rename(MAP_FILE ".new", MAP_FILE);
+    notify(letter, 8, 8);
+    CHECK(s_reports[1] == 6 && !s_last_report[1][4] && !g_cached_map_json, "broken map fails closed");
+    fixture(MAP_FILE ".new", "{}");
+    rename(MAP_FILE ".new", MAP_FILE);
+    notify(up + 1, 8, 8);
+    CHECK(!keyboard_input(letter, 8, false) && !keyboard_timer.armed, "Off restores remote handling");
+}
+
 int main(void) {
     mkdir(TEST_DIR, 0755);
+    unlink(ACTIVITY_NOW_FILE);
     unlink(MAP_FILE);
     unlink(CURRENT_ACT_FILE);
 
@@ -275,6 +391,53 @@ int main(void) {
         CHECK(got && strcmp(got, cc_keys[i].name) == 0, "Consumer %04X is %s (%s)", cc_keys[i].cc, cc_keys[i].name,
               got ? got : "nothing");
     }
+    printf("-- Consumer usages without a name\n");
+    {
+        static const struct { uint16_t cc; const char *name; } generic[] = {
+            {0x00AB, "consumer_0x00ab"}, /* the Hisense BLE remote's YouTube key */
+            {0x00A9, "consumer_0x00a9"}, {0x00D6, "consumer_0x00d6"}, {0x00FD, "consumer_0x00fd"},
+            {0x010F, "consumer_0x010f"}, {0x010E, "consumer_0x010e"}, {0x002D, "consumer_0x002d"},
+            {0x00DA, "consumer_0x00da"}, {0x01FD, "consumer_0x01fd"}, {0x03FF, "consumer_0x03ff"},
+        };
+        for (size_t i = 0; i < sizeof(generic) / sizeof(generic[0]); i++) {
+            uint8_t r[6] = {0x02, (uint8_t)(generic[i].cc & 0xFF), (uint8_t)(generic[i].cc >> 8), 0, 0, 0};
+            const char *got = parse_button(r, sizeof(r));
+            CHECK(got && strcmp(got, generic[i].name) == 0, "Consumer %04X is forwarded as %s (%s)",
+                  generic[i].cc, generic[i].name, got ? got : "nothing");
+            got = parse_button(r + 1, 4);
+            CHECK(got && strcmp(got, generic[i].name) == 0, "Consumer %04X without the report ID is %s",
+                  generic[i].cc, generic[i].name);
+        }
+        uint8_t rel[4] = {0x02, 0, 0, 0};
+        CHECK(parse_button(rel, sizeof(rel)) == NULL, "a zero Consumer usage is still a release");
+        uint8_t known[5] = {0x02, 0xAB, 0x00, 0, 0};
+        CHECK(strcmp(parse_button(known, sizeof(known)), "consumer_0x00ab") == 0, "generic name is lowercase hex");
+        /* a raw keyboard report (len 8) is no Consumer key, even when its key has no name */
+        const uint8_t shift_chord[8] = {0x02, 0x00, 0x04, 0x05, 0, 0, 0, 0};
+        CHECK(parse_button(shift_chord, sizeof(shift_chord)) == NULL,
+              "a raw keyboard report with a Shift chord and unnamed keys is no Consumer key");
+        const uint8_t letter[8] = {0, 0, 6, 0, 0, 0, 0, 0};
+        CHECK(parse_button(letter, sizeof(letter)) == NULL, "a raw keyboard letter report is no Consumer key");
+        uint8_t id_key[9] = {0x01, 0x00, 0x00, 6, 0, 0, 0, 0, 0};
+        CHECK(parse_button(id_key, sizeof(id_key)) == NULL, "an ID-prefixed keyboard letter report is no key");
+    }
+    printf("-- a mapping saved under the generic or the proper name\n");
+    {
+        FILE *f = fopen(MAP_FILE, "w");
+        CHECK(f != NULL, "the map file is written");
+        if (f) {
+            fputs("{\"activities\":{\"-1\":{\"consumer_0x00ab\":{\"action\":\"passthrough_bt\",\"command\":\"select\"},"
+                  "\"consumer_0x00e9\":{\"action\":\"passthrough_bt\",\"command\":\"vol_up\"}}}}", f);
+            fclose(f);
+        }
+        bt_remote_invalidate_map();
+        CHECK(bt_resolve_btn_obj("consumer_0x00ab", "-1") != NULL, "a generic key is found by its name");
+        CHECK(bt_resolve_btn_obj("vol_up", "-1") != NULL, "a named key finds a map saved with consumer_0x00e9");
+        CHECK(bt_resolve_btn_obj("consumer_0x00e9", "-1") != NULL, "the generic name itself is still found");
+        CHECK(bt_resolve_btn_obj("consumer_0x00aa", "-1") == NULL, "an unmapped generic key finds nothing");
+        unlink(MAP_FILE);
+        bt_remote_invalidate_map();
+    }
     {
         /* its air mouse (report 3: buttons, dx, dy, wheel) is neither a key nor a release */
         const uint8_t mouse[5] = {0x03, 0x00, 0xFB, 0x07, 0x00};
@@ -285,6 +448,7 @@ int main(void) {
               "its empty keyboard and Consumer reports are releases");
     }
 
+    test_keyboard();
     CHECK(s_timer_double_adds == 0, "no timer was added while already in BTstack's list (%d)", s_timer_double_adds);
 
     shutdown(s_listen_fd, SHUT_RDWR);

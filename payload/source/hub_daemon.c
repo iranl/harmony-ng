@@ -31,6 +31,8 @@
 #include "http_api_ota.h"
 #include "ota_autocheck.h"
 #include "hub_key_channel.h"
+#include "key_latency.h"
+#include "net_action.h"
 #include "bt_ack.h"
 #include "harmony_version.h"
 #include "wifi_config.h"
@@ -280,6 +282,9 @@ int main(int argc, char **argv) {
         hh.auth_enabled = ha_auth_enabled_cached;
         hw_set_ha_hooks(&hh);
     }
+    /* the keys of RF remotes: their times when their command starts (GET /api/latency) */
+    hw_set_key_start_hook(key_latency_record);
+    net_action_set_key_start_hook(key_latency_record);
     ota_update_state_init();
     ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */

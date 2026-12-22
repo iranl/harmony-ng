@@ -1104,6 +1104,18 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     notice.style.display = show ? 'block' : 'none';
   }
 
+  // The page the remote opens the selected activity on: startPage "numpad" or "favorites", none
+  // for its commands. It replaces the numpadFirst of a map saved before startPage.
+  setRemoteStartPage(page) {
+    const actId = this.remoteSelectedActivityId || '-1';
+    if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+    if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+    const act = this.remoteMapData.activities[actId];
+    delete act.numpadFirst;
+    if (page === 'numpad' || page === 'favorites') act.startPage = page;
+    else delete act.startPage;
+  }
+
   updateRemoteButtonStates() {
     this.updateEmptyMapNotice();
     let actMap = {};
@@ -1130,6 +1142,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (npChk) {
       npChk.checked = globalNumpadEnabled && !actNumpadDisabled;
       npChk.disabled = !globalNumpadEnabled;
+    }
+    // startPage: the page the remote opens the activity on (numpadFirst in a map saved before it);
+    // an activity's own option, not a layer's
+    const startRow = document.getElementById('remoteActStartPageRow');
+    if (startRow) startRow.style.display = this.remoteContextMode === 'layer' ? 'none' : '';
+    const startSel = document.getElementById('remoteActStartPage');
+    if (startSel) {
+      const page = typeof actMap.startPage === 'string' ? actMap.startPage : (actMap.numpadFirst === true ? 'numpad' : '');
+      startSel.value = page === 'numpad' || page === 'favorites' ? page : 'commands';
     }
     const npDisHint = document.getElementById('remoteNumpadDisabledHint');
     if (npDisHint) npDisHint.style.display = (numpadShown && (!globalNumpadEnabled || actNumpadDisabled)) ? 'block' : 'none';

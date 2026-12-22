@@ -140,7 +140,7 @@
  * payload[4..5], 0 when the Hub sends the state unasked (the timer changed elsewhere). */
 #define RF_MSG_SLEEP_REQUEST       0x33  /* Remote -> Hub: start, cancel or ask about the sleep timer */
 #define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
-#define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (numpad_disabled, favorites, ACK'd) */
+#define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (number pad, favorites, ACK'd) */
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
@@ -164,6 +164,13 @@
 #define RF_ACT_FLAG_NUMPAD_DISABLED    0x01
 #define RF_ACT_FLAG_FAVORITES_ENABLED  0x02
 #define RF_ACT_FLAG_FAVORITES_ICON_ONLY 0x04
+/* Bits 3..4: the page the activity opens on (startPage of the activity in the remote map). A remote
+ * that predates them ignores them and opens the commands; one that has them opens the commands
+ * when the page asked for is off (the pad turned off, no favourites) or unknown (0x18). */
+#define RF_ACT_START_PAGE_MASK         0x18
+#define RF_ACT_START_COMMANDS          0x00
+#define RF_ACT_START_NUMPAD            0x08
+#define RF_ACT_START_FAVORITES         0x10
 
 /* Remote global font size (SETTINGS_PUSH payload[24] bits 0..1) and global numpad enable (bit 2 inverted) */
 #define RF_FONT_NORMAL             0
@@ -302,10 +309,17 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
     return (uint8_t)(c >= 255 ? 1 : c + 1);
 }
 
+/* Sub-ID of a Hub frame as the remote's radio delivers it (raw[2] of report 0x20). A stock Hub
+ * radio sends 0x12. The remote's CC2544 keeps air types 0x10-0x12 from any other host to itself
+ * (HID++), so an nRF52840 dongle Hub sends 0x13; the remote takes both. */
+#define RF_SUBID_HUB      0x12
+#define RF_SUBID_HUB_ALT  0x13
+#define RF_IS_HUB_SUBID(b) ((b) == RF_SUBID_HUB || (b) == RF_SUBID_HUB_ALT)
+
 /* Helper: validate received frame. A new message type must be added here (the last one is
    RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
-    if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
+    if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||

@@ -162,6 +162,11 @@ const es: Catalog = {
       one: '{shown} de {count} comando',
       other: '{shown} de {count} comandos',
     },
+    hidden_on_remote: 'Oculto en el mando',
+    more: 'Más para {name}',
+    move_up: 'Subir',
+    move_down: 'Bajar',
+    move_failed: 'No se pudo mover {name}: {error}',
   },
   ha_value: {
     level: 'Valor (%)',
@@ -905,6 +910,16 @@ const es: Catalog = {
     preview_show: 'Mostrar la pantalla',
     preview_label: 'La pantalla del mando, tal como la dibuja con este mapa de teclas',
     preview_unavailable: 'No se pudo cargar la vista previa de la pantalla desde el Hub.',
+    device_order: 'Lista de dispositivos en este mando',
+    device_order_help:
+      'El orden de los dispositivos en este mando. Al mover uno, este mando tiene un orden propio; la aplicación web y los demás mandos mantienen el orden de la pestaña Dispositivos.',
+    device_order_reset: 'Usar el orden de la pestaña Dispositivos',
+    device_order_none: 'No se envía ningún dispositivo a este mando.',
+    activity_devices: 'Dispositivos en la tarjeta de la actividad',
+    activity_devices_help:
+      'El orden de los dispositivos de esta actividad en la tarjeta de actividad del mando. El orden en que se encienden sigue siendo el de la actividad.',
+    activity_devices_reset: 'Usar el orden de la actividad',
+    activity_devices_none: 'Esta actividad no usa ningún dispositivo que se muestre en el mando.',
     view_bar: 'Pantalla mostrada',
     view_activities: 'Actividades',
     view_buttons: 'Botones',
@@ -913,6 +928,12 @@ const es: Catalog = {
     numpad_hint: 'Una página de la pantalla de la actividad: en el mando, deslice a la izquierda.',
     numpad_on: 'Teclado numérico en esta actividad',
     numpad_off_remote: 'Desactivado en los ajustes del mando, para todas las actividades.',
+    start_page: 'Se abre en',
+    start_page_hint:
+      'La página en la que empieza la actividad. Los deslizamientos mantienen su orden (comandos, teclado numérico, favoritos); una página desactivada o vacía abre los comandos.',
+    start_page_commands: 'Comandos',
+    start_page_numpad: 'Teclado numérico',
+    start_page_favorites: 'Favoritos',
     numpad_device: 'Las teclas numéricas van a',
     numpad_device_hint:
       'Una tecla asignada aquí tiene prioridad; las demás envían el comando del mismo nombre del dispositivo.',
@@ -1997,6 +2018,18 @@ const es: Catalog = {
     bt_reconnect: 'Reconexión',
     bt_auto_reconnect: 'Reconectar solo',
     bt_auto_reconnect_detail: 'El Hub vuelve a conectarse al host cuando un comando lo despierta.',
+    bt_identity: 'Identidad anunciada',
+    bt_identity_help:
+      'Lo que el Hub presenta al host cuando se conecta como teclado: su nombre Bluetooth y los identificadores de fabricante y producto de su registro SDP Device ID. Deje un campo vacío para el valor predeterminado del Hub. Cámbielos antes de emparejar o conectar un host al dispositivo.',
+    bt_name: 'Nombre Bluetooth',
+    bt_name_hint: 'Predeterminado: Harmony Keyboard',
+    bt_vendor_id: 'ID de fabricante',
+    bt_product_id: 'ID de producto',
+    bt_id_hint: 'Hexadecimal, de 0x0000 a 0xFFFF',
+    bt_name_invalid:
+      'El nombre Bluetooth debe tener de 1 a 63 caracteres, sin caracteres de control.',
+    bt_id_invalid:
+      'Un ID de fabricante o producto tiene de 1 a 4 dígitos hexadecimales, por ejemplo 0x000D.',
     bt_trigger: 'Reconectar tras',
     bt_trigger_hint:
       'El comando que despierta al host, como el PowerOn del enchufe inteligente al que está conectado.',
@@ -2799,6 +2832,35 @@ const es: Catalog = {
     rediscover_sent: 'Se pidió al Hub que vuelva a publicar sus entidades.',
     rediscover_failed: 'No enviado: {error}',
   },
+  ha_bridge: {
+    title: 'Puente de Home Assistant',
+    state: 'Puente',
+    connected: 'Conectado',
+    disconnected: 'No conectado',
+    connected_since: 'Conectado desde {time}',
+    left_at: 'Desconectado en {time}',
+    instance: 'Instancia',
+    none_linked: 'Ninguna vinculada',
+    link_hint:
+      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de acceso con el rol Administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant.',
+    copy_id: 'Copiar ID de instancia',
+    devices: 'Dispositivos',
+    devices_count: {
+      one: '{count} dispositivo',
+      other: '{count} dispositivos',
+    },
+    not_exported: {
+      one: '{count} ya no se exporta',
+      other: '{count} ya no se exportan',
+    },
+    load_failed: 'El Hub no envió el estado del puente: {error}',
+    forget: 'Olvidar instancia',
+    forget_title: '¿Olvidar la instancia de Home Assistant?',
+    forget_message:
+      'Se olvida la instancia guardada y se desconecta el puente. Los dispositivos sin referencias se eliminan; los demás siguen como ya no exportados hasta que desaparezcan sus referencias.',
+    forgotten: 'Instancia olvidada. Eliminados: {removed}, conservados: {kept}.',
+    forget_failed: 'No se olvidó: {error}',
+  },
   logitech: {
     title: 'Modo compatible con Logitech',
     label: 'Responder como un Hub de Logitech',
@@ -2868,7 +2930,6 @@ const es: Catalog = {
     link_pairing: 'Emparejando',
     link_disconnected: 'No conectado',
     ble_remote: 'Mando Bluetooth',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Actualizar',
     disconnect_all: 'Desconectar todos',
     disconnected_all: 'Todos los hosts desconectados.',
@@ -2954,6 +3015,10 @@ const es: Catalog = {
     log_remote_disconnected: 'Mando Bluetooth desconectado',
   },
   b25: {
+    typing: 'Destino del teclado BLE',
+    typing_off: 'Desactivado',
+    typing_hint:
+      'Vincula aquí un teclado BLE en lugar de un mando. Al elegir un destino, el teclado pasa de los botones asignados a la escritura. Solo reciben pulsaciones las actividades con destino.',
     status: 'Mando',
     not_paired: 'No emparejado',
     link_connected: 'Conectado',
@@ -3022,7 +3087,6 @@ const es: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Una capa activada desde cualquiera de los mandos, o desde una app, está activa en los dos, y cada mando conserva en ella sus propias teclas.',
-    picture: 'Teclas del Homatics B25',
     legend_mapped: 'Asignada',
     legend_inherited: 'De «ninguna actividad»',
     legend_unmapped: 'Sin asignar',
@@ -3073,8 +3137,9 @@ const es: Catalog = {
     key_vod: 'VOD',
     key_series: 'Series de TV',
     key_pvr: 'PVR',
+    colours: 'Colores',
+    apps: 'Aplicaciones',
     other_keys: 'Otras teclas',
-    other_keys_hint: 'Teclas de otros mandos, como el BuzzTV BT-350 y el Homatics BIG.',
     action_device: '{command} en {device}',
     action_start: 'Iniciar {activity}',
     action_other: 'Otra acción ({action})',

@@ -497,10 +497,17 @@ int hub_rf_call(const char *path, const cJSON *body, cJSON **out) {
         return -1;
     }
     for (;;) {
+        if (got >= cap - 1) {
+            /* a key list with its bindings (GET /api/activity-keys?detail=1) can pass 32 KB; one
+             * larger than 256 KB is cut and does not parse */
+            char *bigger = cap < 262144 ? (char *)realloc(resp, cap * 2) : NULL;
+            if (!bigger) break;
+            resp = bigger;
+            cap *= 2;
+        }
         ssize_t r = recv(s, resp + got, cap - 1 - got, 0);
         if (r <= 0) break;
         got += (size_t)r;
-        if (got >= cap - 1) break; /* a list larger than this is cut and does not parse */
     }
     close(s);
     resp[got] = '\0';
@@ -715,8 +722,9 @@ int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON *
     return code;
 }
 
-/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1, activity optional) */
-int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out) {
+/* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1); activity optional,
+ * detail for the key list only */
+int hub_cmd_key_list(int slot, int favorites, const char *activity, int detail, cJSON **out) {
     *out = NULL;
     const char *text = NULL;
     const char *reason = NULL;
@@ -730,7 +738,8 @@ int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out)
         int st = -1;
         if (body) {
             cJSON_AddNumberToObject(body, "slot", slot);
-            if (favorites && activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            if (activity && activity[0]) cJSON_AddStringToObject(body, "activity", activity);
+            if (!favorites && detail) cJSON_AddBoolToObject(body, "detail", 1);
             st = hub_rf_call(favorites ? "/api/rf/favorite-list" : "/api/rf/key-list", body, &res);
             cJSON_Delete(body);
         }
@@ -811,6 +820,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "device_state") == 0) rest_path = "/api/device-state"; /* admin only */
         else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
         else if (strcmp(action, "sleep_timer") == 0) rest_path = "/api/sleep-timer";
+        else if (strcmp(action, "activity_help_fix") == 0) rest_path = "/api/activity/help/fix";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -818,6 +828,9 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
         if (strcmp(action, "update_status") == 0 && !http_auth_is_user_role_permitted("GET", "/api/update-status")) {
+            return ack(req, action, 0, 403, "Forbidden: Admin access required");
+        }
+        if (strcmp(action, "activity_help_list") == 0 && !http_auth_is_user_role_permitted("GET", "/api/activity/help")) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
     }
@@ -1058,6 +1071,7 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         }
         if (!target || !target[0]) return ack(req, action, 0, 400, "activity required");
         int rc = orch_switch_activity(target, 0, NULL, 0);
+        if (rc == ORCH_ERR_UNKNOWN_ACTIVITY) return ack(req, action, 0, 404, "Activity not found");
         if (rc < 0) return ack(req, action, 0, 500, "could not build the transition");
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddStringToObject(r, "state", rc == 1 ? "queued" : "starting");
@@ -1283,6 +1297,34 @@ static cJSON *execute(const cJSON *req, int role, int origin) {
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
         ha_ctx_pop(hprev);
         cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_help_list") == 0) {
+        /* GET /api/activity/help (4.11): the reply's fields on success */
+        cJSON *rest = NULL;
+        int code = activity_help_list(req, &rest);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "activity_help_fix") == 0) {
+        /* POST /api/activity/help/fix (4.11): Home Assistant steps with this route's origin and
+         * refusals, as device_power's */
+        cJSON *rest = NULL;
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int code = activity_help_fix(req, &rest);
+        ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        if (r && code == 409 && rest) {
+            const cJSON *b = cJSON_GetObjectItemCaseSensitive(rest, "busy");
+            const cJSON *bi = cJSON_GetObjectItemCaseSensitive(rest, "busyId");
+            if (cJSON_IsString(b)) cJSON_AddStringToObject(r, "busy", b->valuestring);
+            if (cJSON_IsString(bi)) cJSON_AddStringToObject(r, "busyId", bi->valuestring);
+        }
         cJSON_Delete(rest);
         return r;
     }

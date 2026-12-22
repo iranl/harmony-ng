@@ -23,7 +23,15 @@
  * update_repo setting (settings.json) overrides it; update.sh keeps its own copy of the same
  * default (DEFAULT_OTA) because it runs without these binaries, and takes either platform's
  * stable URL for its own. */
-#ifdef __UCLIBC_USE_TIME64__
+/* A host build's platform header (platform.h, HARMONY_PLATFORM_OVERRIDE) may name its own update
+ * platform and source (PLATFORM_OTA_PLATFORM, PLATFORM_OTA_DEFAULT_URL): its signed manifests then
+ * name that platform, which no Hub accepts, and it accepts no Hub's. Without them it is "v4". */
+#include "platform.h" /* include-guarded, so the override header is read only once */
+#if defined(PLATFORM_OTA_PLATFORM) && defined(PLATFORM_OTA_DEFAULT_URL)
+#define HARMONY_OTA_PLATFORM PLATFORM_OTA_PLATFORM
+#define HARMONY_OTA_DEFAULT_URL PLATFORM_OTA_DEFAULT_URL
+#define HARMONY_REMOTE_LIBC_ID 0 /* no remote image */
+#elif defined(__UCLIBC_USE_TIME64__)
 #define HARMONY_OTA_PLATFORM "v4-time64"
 /* The shared C library the release's shared-library remote image links (RF_LIBC_ID,
  * rf_proto.h): the uClibc-ng of this build's toolchain. build/compile_all.sh builds the Hub and

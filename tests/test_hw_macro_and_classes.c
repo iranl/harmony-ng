@@ -182,7 +182,7 @@ void ir_i2s_tx_end(ir_i2s_tx_t *tx) { free(tx); }
 void ir_i2s_tx_hold(int on) { (void)on; }
 void ir_free_encoded(uint8_t *p) { free(p); }
 
-int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key) {
+int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace;
     (void)dev; (void)cmd; (void)dev_name; (void)live_key;
     s_net_route = g_ha_ctx ? g_ha_ctx->route : -1;
     record_ev(dev_id, command, "tap", "http");

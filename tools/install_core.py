@@ -23,10 +23,12 @@ import subprocess
 import sys
 import tarfile
 import threading
+import time
 import traceback
 from collections.abc import Callable
 from typing import IO, Any
 
+import progress
 import ssh_hostkeys
 import uncut
 
@@ -145,17 +147,19 @@ class Ui:
                   for name, v in message.params.items()}
         return {f"{prefix}key": message.key, **({f"{prefix}params": params} if params else {})}
 
-    def step(self, sid: str, status: str, message: Text, percent: int | None = None, uncut: bool = False) -> None:
+    def step(self, sid: str, status: str, message: Text, percent: int | None = None, uncut: bool = False,
+             counts: dict[str, int] | None = None) -> None:
         """uncut (with progress only): the step's tool runs a part a stop must not cut, until the step's
-        next event"""
+        next event. counts (with progress only): done_bytes and total_bytes, or elapsed_s and limit_s"""
         english = redact(str(message), self.secrets)
         if not uncut:
             self.said[sid] = message
         if self.json:
-            progress = status == "progress"
+            moving = status == "progress"
             self.emit({"type": "step", "id": sid, "status": status, "message": english, **self.keyed(message),
-                       **({"percent": percent} if percent is not None and progress else {}),
-                       **({"uncut": True} if uncut and progress else {})})
+                       **({"percent": percent} if percent is not None and moving else {}),
+                       **(counts if counts and moving else {}),
+                       **({"uncut": True} if uncut and moving else {})})
         else:
             self.human(f"[{sid}] {status}: {english}")
 
@@ -339,12 +343,14 @@ class ToolSteps:
     REPLY_SOURCE = ""
     stop_wait: float = STOP_WAIT
     windows: bool = WINDOWS
+    clock = staticmethod(time.monotonic)   # when a count was sent (tests give their own)
 
     def __init__(self, ui: Ui):
         self.ui = ui
         self.current = self.STEPS[0]
         self.tool_stop: Text | None = None   # how a tool stopped in the middle of its step ended, for the result
         self.tool_uncut = False   # the running tool is in a part a stop must not cut (track)
+        self.counted: tuple[str, float] | None = None   # the step and the time of the last count sent
 
     def run(self) -> None:
         for sid in self.STEPS:
@@ -440,6 +446,9 @@ class ToolSteps:
         """A whole line of the running tool: to the debug log, and where it marks the start or the end of
         a part a stop must not cut (tools/uncut.py), a step event that says so"""
         text_line = line.decode("utf-8", "replace").rstrip("\r")
+        if (count := progress.parse(text_line)) is not None:   # an event, not a debug line
+            self.count(*count)
+            return
         self.ui.debug("tool", text_line)
         if text_line.startswith(uncut.START) and not self.tool_uncut:
             self.tool_uncut = True
@@ -447,6 +456,27 @@ class ToolSteps:
         elif text_line == uncut.END and self.tool_uncut:
             self.tool_uncut = False
             self.ui.step(self.current, "progress", self.ui.said.get(self.current, UNCUT_ENDED))
+
+    def count(self, unit: str, done: int, total: int | None) -> None:
+        """A count of the running tool (tools/progress.py) as a progress event of its step, with the
+        step's last message: at most one a second, and the end of a transfer always"""
+        now = self.clock()
+        message = UNCUT_TEXT if self.tool_uncut else self.ui.said.get(self.current)
+        if message is None:
+            return
+        total = total or None   # an empty transfer has no total to count against
+        if unit == progress.BYTES:
+            done = min(done, total) if total else done
+            last = done == total
+            counts = {"done_bytes": done, **({"total_bytes": total} if total else {})}
+        else:
+            last = False
+            counts = {"elapsed_s": done, **({"limit_s": total} if total else {})}
+        if not last and self.counted and self.counted[0] == self.current and now - self.counted[1] < progress.INTERVAL:
+            return
+        self.counted = (self.current, now)
+        self.ui.step(self.current, "progress", message, uncut=self.tool_uncut, counts=counts,
+                     percent=done * 100 // total if unit == progress.BYTES and total else None)
 
     def show(self, data: bytes) -> None:
         """tool output, redacted, on stdout (stderr with --json)"""

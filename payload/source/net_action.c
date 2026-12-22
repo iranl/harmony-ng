@@ -61,6 +61,7 @@ typedef struct {
     cJSON *result;
     uint64_t queued_ms;                     /* monotonic, set by enqueue() */
     int live_key;                           /* a remote key press: dropped when late */
+    key_trace_t trace;                      /* its key trace (key_trace.h), rx_ms 0 = none */
 } net_job;
 
 /* The worker waits on s_work for a job, POST /api/device-net-test on s_done for its result
@@ -672,6 +673,13 @@ static int resolve_checked(const net_job *j, char *out, size_t out_sz)
 }
 
 /* Returns 1 when the device did not answer in time (connect, handshake or reply) */
+static key_trace_hook_t s_key_start_hook;
+
+void net_action_set_key_start_hook(key_trace_hook_t hook)
+{
+    s_key_start_hook = hook;
+}
+
 static int job_run(net_job *j)
 {
     char addrs[NET_ADDRS_LEN];
@@ -688,6 +696,8 @@ static int job_run(net_job *j)
         result_set(j, 0, 0, rerr, NULL, NULL, 0);
         return 0;
     }
+    /* a key from a remote: its request starts now, the address checked (GET /api/latency) */
+    if (j->trace.rx_ms && s_key_start_hook) s_key_start_hook(&j->trace, KEY_TRANSPORT_IP, mono_ms());
     char pin_expect[NET_PIN_HEX_LEN + 1] = "";
     char key[300];
     pin_key(j->host, j->port, key, sizeof key);
@@ -878,7 +888,7 @@ static int enqueue(net_job *j)
 }
 
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name,
-                    const char *command, int live_key)
+                    const char *command, int live_key, key_trace_t *trace)
 {
     char err[160];
     net_job *j = job_build(dev, cmd, 0, dev_id, dev_name, command, err, sizeof err);
@@ -903,6 +913,10 @@ int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, cons
         return 0;
     }
     j->live_key = live_key;
+    if (trace && trace->rx_ms) {
+        j->trace = *trace; /* the worker hands it to the hook; counted once */
+        trace->rx_ms = 0;
+    }
     int rc = enqueue(j);
     if (rc != 0) {
         printf("[!] %s: send queue full, command dropped\n", j->label);

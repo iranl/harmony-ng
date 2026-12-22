@@ -48,8 +48,9 @@ int hub_rf_call(const char *path, const cJSON *body, cJSON **out);
  * the HTTP code, *out the answer ({"ok", ...} with "reason" and "error" on a refusal). */
 int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON **out);
 /* GET /api/activity-keys (favorites 0) and GET /api/favorites (favorites 1; activity NULL for the
- * running one). Returns the HTTP code, *out the answer. */
-int hub_cmd_key_list(int slot, int favorites, const char *activity, cJSON **out);
+ * running one; detail: the key list's "bindings", ignored for the favorites). Returns the HTTP
+ * code, *out the answer. */
+int hub_cmd_key_list(int slot, int favorites, const char *activity, int detail, cJSON **out);
 
 /* POST /api/ir-raw body -> hw_ir_send_raw. Returns the HTTP code and the reply object in *reply. */
 int hub_cmd_ir_raw(const cJSON *req, cJSON **reply);

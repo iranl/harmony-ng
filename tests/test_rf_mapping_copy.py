@@ -59,6 +59,8 @@ MAP = {
             "favorites": [{"label": "Fav", "deviceId": "1", "command": "Play"}],
             "favoritesEnabled": True,
             "numpadDisabled": True,
+            "numpadFirst": True,
+            "startPage": "favorites",
         }
     },
     "devices": {"1": {"Play": {"type": "command", "action": "device_cmd", "deviceId": "1", "command": "Play"}}},
@@ -109,7 +111,7 @@ def main():
         a = (m2 or {}).get("activities", {}).get("10", {})
         check(st == 200 and body.get("copiedMappings") and not body.get("copiedSettings")
               and body.get("sanitizedForScreenless"), "both to a screenless remote: the map only", str(body))
-        check("VolumeUp" in a and not any(k in a for k in ("screen_buttons", "favorites", "favoritesEnabled", "Tap"))
+        check("VolumeUp" in a and not any(k in a for k in ("screen_buttons", "favorites", "favoritesEnabled", "numpadFirst", "startPage", "Tap"))
               and "devices" not in (m2 or {}), "its screen-only parts removed, the hard keys kept", str(m2))
         check(c2 is None, "no settings written for a screenless remote")
 

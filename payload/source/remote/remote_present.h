@@ -19,6 +19,11 @@ void fb_present_init(void);
  * Returns whether the frame was shown by page flipping. */
 bool fb_present(const uint16_t *frame, bool wait_vsync);
 
+/* Shows one rectangle of a frame: copies it into the page the display shows (every page when
+ * copying), with no other pixel touched and no pacing. For a small change such as the send
+ * indicator in the status bar, where a whole frame would cost a 150 KB copy. */
+void fb_present_rect(const uint16_t *frame, int x, int y, int w, int h);
+
 /* A usable display with paced presentation, by panning or copying. */
 bool fb_can_animate(void);
 

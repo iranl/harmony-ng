@@ -23,6 +23,7 @@ import {
   type StepId,
   isCommandError,
 } from './backend';
+import { nextMeasure, type Measure } from './progress';
 
 /** `remote`: what to plug in before a remote is installed; the other screens serve both devices. */
 export type Screen = 'start' | 'remote' | 'run' | 'done' | 'failed';
@@ -35,6 +36,8 @@ export interface StepView {
   text: ScriptText | null;
   /** 0 to 100 while the installer reports it. */
   percent: number | null;
+  /** A transfer's bytes or a wait's seconds while the installer counts them. */
+  measure: Measure | null;
   /** A part a stop must not cut runs: a stop waits for its end (see {@link Install.uncut}). */
   uncut: boolean;
 }
@@ -88,6 +91,7 @@ function waitingSteps(device: Device): StepView[] {
     state: 'waiting',
     text: null,
     percent: null,
+    measure: null,
     uncut: false,
   }));
 }
@@ -194,6 +198,11 @@ export class Install {
   constructor(backend: Backend, now: () => number = Date.now) {
     this.#backend = backend;
     this.#now = now;
+  }
+
+  /** The window's clock, in milliseconds: when the installer's outputs arrive. */
+  now(): number {
+    return this.#now();
   }
 
   async load(): Promise<void> {
@@ -326,6 +335,7 @@ export class Install {
                 text: { message: event.message, key: event.key, params: event.params },
                 // The backend refuses a percentage, and uncut, on any status but progress.
                 percent: event.percent ?? null,
+                measure: nextMeasure(step.measure, event, this.#now()),
                 uncut: event.uncut ?? false,
               }
             : step,

@@ -120,7 +120,7 @@ class FakeRemote:
         self.executable.discard(remote)
         self.pushed.append(remote)
 
-    def pull(self, remote: str, local: pathlib.Path) -> None:
+    def pull(self, remote: str, local: pathlib.Path, size: int | None = None) -> None:
         local.write_bytes(self.files[remote])   # as Hub.pull: copied, then compared
         if remote in self.unreadable:
             raise SystemExit(f"Error: the copy of {remote} does not match the remote")

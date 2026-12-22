@@ -101,7 +101,10 @@ class FakeRf(http.server.BaseHTTPRequestHandler):
         if self.path == "/api/rf/key-run":
             out = key_answer(body)
         elif self.path == "/api/rf/key-list":
-            out = {"ok": True, "activity": "10", "layer": None, "keys": ["Number1", "VolumeUp"]}
+            out = {"ok": True, "activity": body.get("activity", "10"), "layer": None, "keys": ["Number1", "VolumeUp"]}
+            if body.get("detail") is True:
+                out["bindings"] = {"Number1": {"kind": "command", "deviceId": "1", "command": "1"},
+                                   "VolumeUp": {"kind": "command", "deviceId": "1", "command": "VolumeUp"}}
         elif self.path == "/api/rf/favorite-list":
             out = {"ok": True, "activity": body.get("activity", "10"), "enabled": True,
                    "favorites": [{"label": "BBC One", "deviceId": "1", "command": "VolumeDown"}]}
@@ -287,6 +290,19 @@ def main():
               "GET /api/activity-keys: hub_rf's list of slot 1", str((st, r)))
         st, r = call("GET", "/api/activity-keys?slot=4", None, adm)
         check(st == 200 and last_rf("/api/rf/key-list") == {"slot": 4}, "?slot=4 passed on", str(last_rf("/api/rf/key-list")))
+        st, r = call("GET", "/api/activity-keys?slot=2&detail=1&activity=20", None, usr)
+        check(st == 200 and last_rf("/api/rf/key-list") == {"slot": 2, "activity": "20", "detail": True}
+              and r.get("activity") == "20" and r.get("bindings", {}).get("VolumeUp", {}).get("kind") == "command",
+              "?detail=1&activity=20 (user token): passed on, the bindings", str((st, r, last_rf("/api/rf/key-list"))))
+        st, r = call("GET", "/api/activity-keys?detail=true", None, adm)
+        check(st == 200 and last_rf("/api/rf/key-list") == {"slot": 1, "detail": True}, "?detail=true passed on",
+              str(last_rf("/api/rf/key-list")))
+        st, r = call("GET", "/api/activity-keys?detail=0", None, adm)
+        check(st == 200 and last_rf("/api/rf/key-list") == {"slot": 1} and "bindings" not in r,
+              "?detail=0: no detail asked, no bindings", str((st, r)))
+        st, r = call("GET", "/api/favorites?detail=1", None, adm)
+        check(st == 200 and last_rf("/api/rf/favorite-list") == {"slot": 1}, "GET /api/favorites ignores detail",
+              str(last_rf("/api/rf/favorite-list")))
         st, r = call("GET", "/api/activity-keys?slot=x", None, adm)
         check(st == 400 and r.get("reason") == "invalid_slot", "?slot=x: 400 invalid_slot", str((st, r)))
         st, r = call("GET", "/api/favorites?activity=20", None, adm)

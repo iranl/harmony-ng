@@ -80,7 +80,15 @@ async function fakeHub(page: Page) {
   );
   await page.route('**/api/ha-bridge', (route) =>
     route.fulfill({
-      json: { ok: true, connected: false, name: null, devices: 0, notExported: 0 },
+      json: {
+        ok: true,
+        connected: false,
+        instance: null,
+        name: null,
+        since: null,
+        devices: 0,
+        notExported: 0,
+      },
     }),
   );
   await page.route('**/api/device-save', (route) => {

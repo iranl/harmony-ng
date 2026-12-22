@@ -120,6 +120,15 @@ STOCK_NUMPAD_GROUP = 2
 STOCK_NUMPAD_KEYS = {str(d): f"Number{d}" for d in range(10)}
 STOCK_NUMPAD_KEYS.update({n: "NumberPlus" for n in ("-", ".", "*", "numberplus")})
 STOCK_NUMPAD_KEYS.update({n: "NumberEnter" for n in ("enter", "numberenter", "#", "ent")})
+# An activity's StartScreen in the stock ActivityList: the page the stock touchscreen remote opens
+# it on. "Commands" (the usual one) is its commands; "Favorites" (a Watch TV activity) its
+# favourite channels, which are its number pad when it has none. The remote map's "startPage"
+# keeps that page: "favorites" when the activity's map has favourites, else "numpad" when its
+# number pad came from its own soft buttons (the stock favourite channels are not imported, so a
+# migrated Watch TV opens on its pad); an activity with neither opens on its commands. Real configs
+# show "Commands" and "Favorites"; the pad names are taken as well.
+STOCK_FAVORITES_START_SCREENS = {"favorites"}
+STOCK_PAD_START_SCREENS = {"favorites", "numpad", "numberpad"}
 # The same names in the stock remote's order, for the default keys of an activity without a map
 STOCK_NUMPAD_DASH = ["-", ".", "*", "NumberPlus"]
 STOCK_NUMPAD_ENTER = ["Enter", "NumberEnter", "#", "ENT"]
@@ -157,6 +166,54 @@ MAIN_ROLE_TYPES = (
     "ChannelChangingActivityRole", "DisplayActivityRole",
 )
 
+
+# The time zones the Hub knows by name (s_iana_mappings in payload/source/timezone_db.c, which looks
+# them up in any case; the test compares the two). settings.json "timezone" takes one of them or a
+# POSIX TZ string: the Hub runs another Area/City name as Central European time, and the API
+# refuses it.
+HUB_TIME_ZONES = (
+    "UTC", "Etc/UTC", "Etc/GMT", "GMT", "Europe/Amsterdam", "Europe/Berlin", "Europe/Paris",
+    "Europe/Rome", "Europe/Madrid", "Europe/Brussels", "Europe/Vienna", "Europe/Zurich",
+    "Europe/Warsaw", "Europe/Prague", "Europe/Budapest", "Europe/Stockholm", "Europe/Oslo",
+    "Europe/Copenhagen", "Europe/Belgrade", "Europe/Bratislava", "Europe/Ljubljana",
+    "Europe/Zagreb", "Europe/London", "Europe/Dublin", "Europe/Lisbon", "Atlantic/Canary",
+    "Atlantic/Faroe", "Atlantic/Madeira", "Atlantic/Reykjavik", "Europe/Athens", "Europe/Helsinki",
+    "Europe/Kyiv", "Europe/Bucharest", "Europe/Sofia", "Europe/Riga", "Europe/Tallinn",
+    "Europe/Vilnius", "Europe/Chisinau", "Europe/Istanbul", "Europe/Minsk", "Europe/Moscow",
+    "Europe/Simferopol", "Europe/Samara", "Asia/Yekaterinburg", "Asia/Omsk", "Asia/Novosibirsk",
+    "Asia/Krasnoyarsk", "Asia/Irkutsk", "Asia/Yakutsk", "Asia/Vladivostok", "Asia/Magadan",
+    "Asia/Kamchatka", "America/New_York", "America/Detroit", "America/Toronto", "America/Montreal",
+    "America/Chicago", "America/Winnipeg", "America/Denver", "America/Edmonton", "America/Phoenix",
+    "America/Los_Angeles", "America/Vancouver", "America/Anchorage", "America/Juneau",
+    "Pacific/Honolulu", "America/Halifax", "Atlantic/Bermuda", "America/Puerto_Rico",
+    "America/St_Johns", "America/Mexico_City", "America/Cancun", "America/Havana",
+    "America/Costa_Rica", "America/Guatemala", "America/Panama", "America/Bogota", "America/Lima",
+    "America/Guayaquil", "America/Caracas", "America/La_Paz", "America/Santiago",
+    "America/Asuncion", "America/Sao_Paulo", "America/Rio_de_Janeiro", "America/Buenos_Aires",
+    "America/Montevideo", "Asia/Jerusalem", "Asia/Tel_Aviv", "Asia/Beirut", "Asia/Amman",
+    "Asia/Damascus", "Asia/Baghdad", "Asia/Riyadh", "Asia/Kuwait", "Asia/Qatar", "Asia/Bahrain",
+    "Asia/Dubai", "Asia/Muscat", "Asia/Tehran", "Asia/Kabul", "Asia/Karachi", "Asia/Tashkent",
+    "Asia/Kolkata", "Asia/Colombo", "Asia/Kathmandu", "Asia/Dhaka", "Asia/Almaty", "Asia/Yangon",
+    "Asia/Bangkok", "Asia/Jakarta", "Asia/Ho_Chi_Minh", "Asia/Singapore", "Asia/Hong_Kong",
+    "Asia/Shanghai", "Asia/Taipei", "Asia/Manila", "Asia/Kuala_Lumpur", "Asia/Tokyo", "Asia/Seoul",
+    "Australia/Perth", "Australia/Darwin", "Australia/Adelaide", "Australia/Brisbane",
+    "Australia/Sydney", "Australia/Melbourne", "Australia/Hobart", "Australia/Lord_Howe",
+    "Pacific/Auckland", "Pacific/Chatham", "Pacific/Fiji", "Pacific/Guam", "Africa/Casablanca",
+    "Africa/Dakar", "Africa/Abidjan", "Africa/Accra", "Africa/Lagos", "Africa/Kinshasa",
+    "Africa/Luanda", "Africa/Johannesburg", "Africa/Cairo", "Africa/Harare", "Africa/Maputo",
+    "Africa/Nairobi", "Africa/Addis_Ababa",
+)
+# Other names of a zone the Hub knows, in lower case: older names (as the web app maps a browser's)
+# and those of UTC, which the web app lists as "UTC"
+TIME_ZONE_ALIASES = {
+    "asia/calcutta": "Asia/Kolkata", "asia/katmandu": "Asia/Kathmandu", "asia/rangoon": "Asia/Yangon",
+    "asia/saigon": "Asia/Ho_Chi_Minh", "europe/kiev": "Europe/Kyiv",
+    "etc/utc": "UTC", "etc/gmt": "UTC", "gmt": "UTC",
+}
+# Where a stock Hub keeps its time zone: Context.json, Locale.UserTimeZone (the user's choice)
+# and Locale.TimeZone, both in lower case ("europe/rome")
+STOCK_CONTEXT_FILE = "Context.json"
+STOCK_TIME_ZONE_KEYS = ("UserTimeZone", "TimeZone")
 
 PRESS_MIN_REPEATS_MAX = 20  # config_sanitize.h PRESS_MIN_REPEATS_MAX
 
@@ -954,6 +1011,23 @@ def stock_activity_roles(activity_list_path: str, id_map: Dict[str, str]) -> Dic
     return out
 
 
+def stock_activity_start_screens(activity_list_path: str, id_map: Dict[str, str]) -> Dict[str, str]:
+    """Return {new_activity_id: StartScreen} from ActivityList.json (the activities that have one)."""
+    with open(activity_list_path, "r", encoding="utf-8") as f:
+        stock = json.load(f)
+    arr = stock.get("Activities") or (stock if isinstance(stock, list) else [])
+    out: Dict[str, str] = {}
+    for entry in arr:
+        a = entry.get("Activity") if isinstance(entry, dict) and "Activity" in entry else entry
+        if not isinstance(a, dict):
+            continue
+        new_id = id_map.get(str(a.get("Id-") or a.get("Id") or "").strip())
+        screen = a.get("StartScreen")
+        if new_id and isinstance(screen, str) and screen:
+            out[new_id] = screen
+    return out
+
+
 def _stock_activity_actions(actions: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
     """The Hub runs steps in array order. Stock exports can list them in creation order."""
     def run_order(item):
@@ -1304,7 +1378,8 @@ def _import_gesture(b: Dict[str, Any], kind: str, label: str, target: Dict[str, 
 
 
 def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], dev_map: Dict[str, str],
-                               act_map: Dict[str, str], warnings: List[str]) -> List[Dict[str, Any]]:
+                               act_map: Dict[str, str], warnings: List[str],
+                               start_screens: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     """Convert the stock MapList.json ButtonMaps into hub_rf remote maps, one per stock remote.
 
     Activity maps become activities -> id -> button, device maps (device browser) become
@@ -1319,6 +1394,10 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     name (SwipeUp, SwipeDown, SwipeLeft, SwipeRight, Tap: the remote's gesture screen). hub_rf has
     no long press or double press (also a gesture's hold and double tap), so those are reported and
     dropped.
+    An activity the stock remote opened on its favourite channels or number pad (start_screens,
+    {new activity id: stock StartScreen}, see STOCK_PAD_START_SCREENS) gets a "startPage":
+    "favorites" when its map has favourites, else "numpad" when its digit keys came from its
+    number pad buttons.
     Maps are returned with the remote that has screen buttons first.
     """
     with open(map_list_path, "r", encoding="utf-8") as f:
@@ -1420,13 +1499,20 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         # last one wins, as on the stock pad (each match replaces the one before). A button that
         # gets no key stays an on-screen button, so no command is lost.
         pad_keys = 0
+        pad_digits = False
         for pad_key, pad_entry, on_screen in reversed(numpad):
             if pad_key in target:
                 soft.append(on_screen)
             else:
                 target[pad_key] = pad_entry
                 pad_keys += 1
+                pad_digits = pad_digits or pad_key[-1:].isdigit()
         rmap["_pad_count"] = rmap.get("_pad_count", 0) + pad_keys
+        start_screen = str((start_screens or {}).get(ctx) or "").lower() if kind == "Activity" else ""
+        if start_screen in STOCK_FAVORITES_START_SCREENS and target.get("favorites"):
+            target["startPage"] = "favorites"
+        elif start_screen in STOCK_PAD_START_SCREENS and pad_digits:
+            target["startPage"] = "numpad"
         if soft:
             soft.sort(key=lambda x: x[0])
             rmap["_screen"][ctx] = [e for _, e in soft]
@@ -1923,6 +2009,60 @@ def write_remote_map(path: str, map_obj: Any, warnings: List[str]) -> bool:
     return True
 
 
+def hub_time_zone(name: Any) -> Optional[str]:
+    """A time zone name as the Hub knows it ("europe/rome" -> "Europe/Rome"); None when the Hub
+    does not know it."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    key = name.strip().lower()
+    if key in TIME_ZONE_ALIASES:
+        return TIME_ZONE_ALIASES[key]
+    return next((z for z in HUB_TIME_ZONES if z.lower() == key), None)
+
+
+def stock_time_zone(res_dir: str, warnings: List[str]) -> Optional[str]:
+    """The stock Hub's time zone (STOCK_CONTEXT_FILE), as the Hub names it; None when the stock
+    files have none, or, with a warning, when the Hub knows none of its names or the file cannot
+    be read."""
+    path = os.path.join(res_dir, STOCK_CONTEXT_FILE)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            locale = json.load(f).get("Locale")
+    except (OSError, ValueError, AttributeError) as e:
+        warnings.append(f"Time zone not migrated: {STOCK_CONTEXT_FILE} could not be read ({e}); "
+                        "set it in the Hub settings")
+        return None
+    if not isinstance(locale, dict):
+        return None
+    names = [locale[k] for k in STOCK_TIME_ZONE_KEYS if isinstance(locale.get(k), str) and locale[k].strip()]
+    for name in names:
+        zone = hub_time_zone(name)
+        if zone:
+            return zone
+    if names:
+        warnings.append(f"Time zone not migrated: the Hub does not know the stock time zone "
+                        f"{names[0]!r}; set it in the Hub settings")
+    return None
+
+
+def apply_stock_time_zone(settings_path: str, zone: str) -> bool:
+    """Put the stock time zone into settings.json when it sets none: a time zone of the Harmony-NG
+    configuration being migrated stays. True when it was written."""
+    try:
+        with open(settings_path, "r", encoding="utf-8") as f:
+            settings = json.load(f)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(settings, dict) or settings.get("timezone"):
+        return False
+    settings["timezone"] = zone
+    with open(settings_path, "w", encoding="utf-8") as f:
+        json.dump(settings, f, indent=2)
+    return True
+
+
 def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
     """Inspect any directory (or backup) and migrate all configs to canonical v2.0."""
     os.makedirs(os.path.join(dest_harmony, "config"), exist_ok=True)
@@ -2028,8 +2168,9 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
                  for aid, r in stock_activity_roles(os.path.join(res_dir, "ActivityList.json"), id_map).items()}
         map_list = os.path.join(res_dir, "MapList.json")
         if os.path.isfile(map_list):
+            start_screens = stock_activity_start_screens(os.path.join(res_dir, "ActivityList.json"), id_map)
             stock_maps = fit_stock_remote_maps(
-                generate_stock_remote_maps(map_list, devices_obj, dev_map, id_map, warnings), warnings)
+                generate_stock_remote_maps(map_list, devices_obj, dev_map, id_map, warnings, start_screens), warnings)
 
     # Write devices.json and activities.json
     if devices_from_stock and devices_obj:
@@ -2070,6 +2211,10 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
         with open(os.path.join(dest_harmony, "config", "settings.json"), "w", encoding="utf-8") as f:
             json.dump(def_settings, f, indent=2)
     stats["settings"] = True
+    # The stock time zone: without it the Hub runs on UTC
+    zone = stock_time_zone(res_dir, warnings) if res_dir else None
+    if zone and apply_stock_time_zone(os.path.join(dest_harmony, "config", "settings.json"), zone):
+        stats["timezone"] = zone
 
     # 4. Remote maps, slots 1 to REMOTE_SLOT_MAX: the config folder's own map (slot 1 also as
     # the old elite_remote_map.json), else the stock remote map of that slot. A fresh stock
@@ -2290,6 +2435,8 @@ def main() -> None:
     print(f"    Devices: {stats.get('devices')}")
     print(f"    Activities: {stats.get('activities')}")
     print(f"    Settings: {stats.get('settings')}")
+    if stats.get("timezone"):
+        print(f"    Time zone: {stats['timezone']}")
     for n in range(1, REMOTE_SLOT_MAX + 1):
         print(f"    Remote Slot {n}: {stats.get(f'slot{n}_map', False)}")
     print(f"    Bluetooth Remote Map: {stats.get('bt_remote_map')}")

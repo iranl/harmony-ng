@@ -60,7 +60,7 @@
   />
 {/if}
 
-<StepList steps={install.steps} device={install.device} />
+<StepList steps={install.steps} device={install.device} clock={() => install.now()} />
 
 <div class="actions">
   <Button

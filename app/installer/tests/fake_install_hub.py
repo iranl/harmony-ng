@@ -225,8 +225,11 @@ def root_and_backup():
     debug("ssh", "$ cat /proc/mtd")
     # A long reply, which the script cuts.
     reply("\n".join(f'mtd{n}: 00800000 00020000 "part{n}"' for n in range(120)))
+    # the counts of a transfer, as install_core.py sends a tool's [progress] lines
+    total = 8 * 1024 * 1024
     for percent in (25, 50, 75, 100):
-        step("backup", "progress", "Stock backup of /cache and /data", "backup.saving", percent=percent)
+        step("backup", "progress", "Stock backup of /cache and /data", "backup.saving", percent=percent,
+             done_bytes=total * percent // 100, total_bytes=total)
     step("backup", "done", f"Saved and checked: {BACKUP}", "backup.saved", {"path": BACKUP})
 
 
@@ -246,6 +249,9 @@ def kernel6_deploy_verify():
     step("kernel6", "start", "Switching to the Linux 6.18 system", "kernel6.switching")
     debug("tool", "install_kernel6.py --no-deploy --yes")
     step("kernel6", "progress", "Switching to the Linux 6.18 system", "kernel6.switching", percent=40)
+    # the first boot: its time against its limit
+    step("kernel6", "progress", "Switching to the Linux 6.18 system", "kernel6.switching", elapsed_s=42,
+         limit_s=600)
     step("kernel6", "done", "The Hub runs the Linux 6.18 system", "kernel6.done")
     step("deploy", "start", "Deploying Harmony-NG", "deploy.deploying")
     step("deploy", "progress", "Deploying Harmony-NG", "deploy.deploying", percent=60)

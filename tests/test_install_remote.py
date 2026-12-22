@@ -33,6 +33,7 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_core  # noqa: E402
 import install_remote as ir  # noqa: E402
+from test_progress import COUNTS, check_counts  # noqa: E402
 
 UsbMode = ir.usb_state.UsbMode
 IP = ir.REMOTE_IP
@@ -83,7 +84,9 @@ def check_event(obj: dict) -> None:
     assert obj.get("v") == 1, obj
     t, have = obj.get("type"), set(obj) - {"v", "type"}
     if t == "step":
-        assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params", "uncut"}, obj
+        assert {"id", "status", "message", "key"} <= have <= {"id", "status", "message", "key", "params", "uncut",
+                                                              "percent", *COUNTS}, obj
+        check_counts(obj)
         assert obj["id"] in ir.STEPS and obj["status"] in {"start", "progress", "done", "skipped", "failed"}, obj
         assert obj.get("uncut", True) is True and ("uncut" not in obj or obj["status"] == "progress"), obj
         check_keyed(obj)
@@ -96,7 +99,10 @@ def check_event(obj: dict) -> None:
         assert {"level", "message"} <= have <= {"level", "message", "source"}, obj
         assert obj.get("source", "tool") in {"tool", "usb", "ssh", "remote"}, obj
     elif t == "result":
-        assert {"status"} <= have <= {"status", "remote", "backup", "error"}, obj
+        assert {"status"} <= have <= {"status", "remote", "backup", "rollback", "speed", "error"}, obj
+        assert obj.get("rollback", "none") == "none", obj
+        assert "speed" not in obj or (set(obj["speed"]) == {"up_kbps", "down_kbps", "slow"}
+                                      and isinstance(obj["speed"]["slow"], bool)), obj
         assert ("remote" in obj) == (obj["status"] == "ok") == ("error" not in obj), obj
         if "remote" in obj:
             assert obj["remote"]["address"] == IP and isinstance(obj["remote"]["paired"], bool), obj

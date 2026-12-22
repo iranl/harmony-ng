@@ -5,11 +5,14 @@
  * Key events from hub_rf to hub_daemon: one UNIX datagram per event (press, hold, release) on
  * HUB_KEY_SOCK, read in order by one thread of hub_daemon. A datagram is a JSON object:
  *
- *   {"seq": 12, "ts": 5839211, "slot": 1, "button": "VolumeUp", "action": "press",
+ *   {"seq": 12, "ts": 5839211, "dts": 5839213, "slot": 1, "button": "VolumeUp", "action": "press",
  *    "deviceId": "3", "command": "VolumeUp", "commandId": "c_1a2b3c4d", "transport": "ir"}
  *
  * seq counts the events hub_rf sent since it started; ts is CLOCK_MONOTONIC in ms when hub_rf
- * received the key from the remote (the same clock in both processes). deviceId and command
+ * received the key from the remote (the same clock in both processes): the read of its RF
+ * packet, or for a long or double press the moment it was decided. dts is when hub_rf handed the
+ * event to this channel; kd 1 marks a key that binds a longPress or a doublePress, and its press
+ * or tap carries kts, the key-down it decided (GET /api/latency, key_latency.h). deviceId and command
  * are present when hub_rf mapped the key to a device command; commandId, transport and plugin
  * when the mapping has them (a stale commandId falls back to the command name within transport
  * and plugin; a name two commands share sends the first match, never refused). A press or tap

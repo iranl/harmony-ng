@@ -105,9 +105,25 @@ static const struct ir_device *inv_device(const struct ir_inventory *inv, const 
     return NULL;
 }
 
+/* 1 when a command step of the device's power-on (on = 1) or power-off sequence names command */
+static int in_power_seq(const struct ir_device *dev, const char *command, int on) {
+    int n = on ? dev->power_on_count : dev->power_off_count;
+    const struct activity_step *seq = on ? dev->power_on_steps : dev->power_off_steps;
+    for (int k = 0; seq && k < n; k++) {
+        if (strcasecmp(seq[k].type, "Delay") == 0 || strcasecmp(seq[k].type, "BTCommand") == 0) continue;
+        if ((!seq[k].device_id[0] || strcmp(seq[k].device_id, dev->id) == 0) &&
+            strcasecmp(seq[k].command, command) == 0)
+            return 1;
+    }
+    return 0;
+}
+
 /* 1 when command is a power command of the device, on (1) or off (0), the toggle counting for
  * both: by name, and for a HomeAssistant device by its class only (docs/API.md 12.2: a scene named
- * "Power" is never a power command) */
+ * "Power" is never a power command). A command that both power sequences of the device name is
+ * its toggle, whatever its name: the stock migration keeps a toggle's own name (a toggle-only
+ * device gets it as its power-on and power-off sequence), and sending it as a plain command
+ * switched an "on" device off. */
 static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, const char *command, int on) {
     const struct ir_device *dev = inv_device(inv, dev_id);
     if (dev && dev->is_ha) {
@@ -118,6 +134,7 @@ static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, cons
         }
         return 0;
     }
+    if (dev && in_power_seq(dev, command, 1) && in_power_seq(dev, command, 0)) return 1;
     return strcasecmp(command, on ? "PowerOn" : "PowerOff") == 0 || strcasecmp(command, "PowerToggle") == 0 ||
            strcasecmp(command, "Power") == 0;
 }
@@ -859,7 +876,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
  * source gives a value and can see the device, "unknown" otherwise, "" when the device has no
  * state source (stateSource assumed) */
-static void device_power_state(const char *device_id, char *out, size_t len) {
+void orch_device_power_state(const char *device_id, char *out, size_t len) {
     out[0] = '\0';
     cJSON *arr = device_state_entries(device_id);
     const cJSON *e = cJSON_GetArrayItem(arr, 0);
@@ -884,28 +901,35 @@ static int step_is_power_toggle(const struct ir_inventory *inv, const orch_step_
     return step_is_power(inv, s, 1) && step_is_power(inv, s, 0);
 }
 
-int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
-                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+int orch_step_power_on_kind(const struct ir_inventory *inv, const orch_step_t *s) {
+    if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0]) return ORCH_POWER_NONE;
+    /* a Home Assistant command (also a Combined device's) by its class, never by its name (12.2) */
+    char cls[16];
+    if (hw_device_command_ha_class_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                       s->command_name[0] ? s->command_name : NULL,
+                                       s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
+                                       cls, sizeof(cls)))
+        return strcmp(cls, "power_toggle") == 0 ? ORCH_POWER_TOGGLE
+               : strcmp(cls, "power_on") == 0   ? ORCH_POWER_ON
+                                                : ORCH_POWER_NONE;
+    if (step_is_power_toggle(inv, s)) return ORCH_POWER_TOGGLE;
+    return step_is_power(inv, s, 1) ? ORCH_POWER_ON : ORCH_POWER_NONE;
+}
+
+/* orch_build_device_power with the inventory already loaded (orch_device_power_on_kind_inv) */
+static int build_device_power_inv(const struct ir_inventory *ir_inv, const char *device_id, int on,
+                                  orch_step_t *steps, size_t max, size_t *count_out,
+                                  orch_device_power_info_t *info, int use_state) {
     if (count_out) *count_out = 0;
     if (!device_id || !device_id[0] || !steps || max < 3 || !count_out || !info) return -1;
     memset(info, 0, sizeof(*info));
-    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
-    if (!ir_inv) return -1;
-    if (load_ir_inventory(ir_inv) != 0) {
-        free(ir_inv);
-        return -1;
-    }
     const struct ir_device *dev = NULL;
     for (int j = 0; j < ir_inv->device_count && !dev; j++) {
         if (strcmp(ir_inv->devices[j].id, device_id) == 0) dev = &ir_inv->devices[j];
     }
-    if (!dev) {
-        free_ir_inventory(ir_inv);
-        free(ir_inv);
-        return -5;
-    }
+    if (!dev) return -5;
     snprintf(info->name, sizeof(info->name), "%s", dev->name);
-    device_power_state(dev->id, info->power_state, sizeof(info->power_state));
+    orch_device_power_state(dev->id, info->power_state, sizeof(info->power_state));
 
     size_t count = 0;
     uint32_t t_sim = 0;
@@ -975,8 +999,38 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         total += steps[i].delay_ms + steps[i].hold_ms;
     }
     info->duration_ms = total;
-    free_ir_inventory(ir_inv);
-    free(ir_inv);
     *count_out = count;
     return 0;
+}
+
+int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
+                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+    if (count_out) *count_out = 0;
+    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
+    if (!ir_inv) return -1;
+    if (load_ir_inventory(ir_inv) != 0) {
+        free(ir_inv);
+        return -1;
+    }
+    int rc = build_device_power_inv(ir_inv, device_id, on, steps, max, count_out, info, use_state);
+    free_ir_inventory(ir_inv);
+    free(ir_inv);
+    return rc;
+}
+
+int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *device_id) {
+    if (!inv || !device_id || !inv_device(inv, device_id)) return -1;
+    orch_step_t *steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    orch_device_power_info_t info;
+    size_t n = 0;
+    int kind = -1;
+    if (steps && build_device_power_inv(inv, device_id, 1, steps, ORCH_MAX_STEPS, &n, &info, 0) == 0) {
+        kind = ORCH_POWER_NONE;
+        for (size_t i = 0; i < n && kind != ORCH_POWER_TOGGLE; i++) {
+            int k = orch_step_power_on_kind(inv, &steps[i]);
+            if (k > kind) kind = k;
+        }
+    }
+    free(steps);
+    return kind;
 }
