@@ -9,6 +9,7 @@
 #include "ota_source.h"
 #include "ota_channel.h"
 #include "rf_blob.h"
+#include "rf_plugin.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -706,10 +707,10 @@ void *rf_ota_sender_worker(void *arg) {
 
     /* a config push that runs (or started while this downloaded) ends first: both use the radio
      * and its power mode. 60 s at most; a push gives up after 10 s without progress. */
-    for (int w = 0; w < 600 && (g_config_push_running || rf_blob_busy()) && g_running; w++) usleep(100000);
-    if (g_config_push_running || rf_blob_busy()) {
+    for (int w = 0; w < 600 && (g_config_push_running || rf_blob_busy() || rf_plugin_busy()) && g_running; w++) usleep(100000);
+    if (g_config_push_running || rf_blob_busy() || rf_plugin_busy()) {
         fclose(f);
-        ota_set_status(-1, false, "A config push or a blob transfer did not end: start the update again");
+        ota_set_status(-1, false, "A config push, a blob or a plugin transfer did not end: start the update again");
         return NULL;
     }
     pthread_mutex_lock(&g_ota_lock);

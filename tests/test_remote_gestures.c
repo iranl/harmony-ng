@@ -358,9 +358,12 @@ int main(void) {
         s_fake_release = releases[k];
         while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f)) {}
         send_version_report_rf();
-        int hi = -1;
+        int hi = -1, app_api = -1, theme_api = -1;
         while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f))
-            if (f[5] == RF_MSG_VERSION_REPORT) hi = f[7 + 5];
+            if (f[5] == RF_MSG_VERSION_REPORT) { hi = f[7 + 5]; app_api = f[7 + 10]; theme_api = f[7 + 11]; }
+        if (k == 1)
+            CHECK(app_api == RF_REMOTE_PLUGIN_API && theme_api == RF_REMOTE_THEME_API,
+                  "payload[10] and payload[11]: the app and theme API on the Linux 6.18 kernel");
         CHECK(hi >= 0 && (((hi << 8) & RF_CAP_TIME64_KERNEL) != 0) == (k == 1),
               k ? "RF_CAP_TIME64_KERNEL set on the Linux 6.18 kernel" : "RF_CAP_TIME64_KERNEL not set on the stock 2.6.37 kernel");
         CHECK(hi >= 0 && ((hi << 8) & RF_CAP_GESTURES), "the other bits stay");

@@ -18,7 +18,7 @@ for f in "$REPO_ROOT"/payload/source/remote/*.c; do
 done
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_crash_handler" \
     "$SCRIPT_DIR/test_remote_crash_handler.c" "${CRASH_SRCS[@]}" \
-    "$REPO_ROOT"/payload/source/{remote_stock_icons,mfg_id,cJSON,sha256,timezone_db}.c \
+    "$REPO_ROOT"/payload/source/{remote_stock_icons,mfg_id,cJSON,sha256,timezone_db,remote_plugin_pkg}.c \
     -Wl,--wrap=fopen,--wrap=localtime,--wrap=system -lpthread -lm
 CRASH_DIR="$(mktemp -d /tmp/hng_crash.XXXXXX)"
 HARMONY_MOCK_DIR="$CRASH_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_crash_handler"
@@ -67,7 +67,7 @@ HARMONY_MOCK_DIR="$HAPTIC_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUI
 rm -rf "$HAPTIC_DIR"
 
 # Settings pages: texts fit beside values and badges in every language, taps hit the drawn rows,
-# leaving the Suspend page returns to its own Power item, turning Physical Button Nav on names its keys
+# leaving the Suspend page returns to its own Power item, no navigation key switch, the Select key prompt fits
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
     -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=execute_settings_action -lpthread -lm

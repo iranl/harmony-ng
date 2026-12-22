@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
+#include "rf_plugin.h"
 #include "rf_config_push.h"
 #include "rf_ir_push.h"
+#include "device_cmd_find.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -168,7 +170,121 @@ typedef struct {
     uint16_t id;
     char name[64];
 } btn_custom_icon_t;
-#define BTN_CUSTOM_ICONS_MAX 32
+#define BTN_CUSTOM_ICONS_MAX 64
+
+/* Resolve a stock or custom icon name to its RF icon id (0x8000 set for custom), queueing any
+ * custom icon once per push so activity buttons and device-page entries share the same list. */
+static uint16_t resolve_icon_id_and_queue(const char *icon, btn_custom_icon_t *custom, int *custom_count) {
+    if (!icon || !icon[0]) return 0;
+    if (send_as_custom_icon(icon)) {
+        uint16_t icon_id = custom_icon_registry_get_id(icon);
+        if (icon_id) {
+            bool known = false;
+            for (int i = 0; i < *custom_count; i++) {
+                if (custom[i].id == icon_id) { known = true; break; }
+            }
+            if (!known) {
+                if (*custom_count < BTN_CUSTOM_ICONS_MAX) {
+                    custom[*custom_count].id = icon_id;
+                    snprintf(custom[*custom_count].name, sizeof(custom[0].name), "%s", icon);
+                    (*custom_count)++;
+                } else {
+                    fprintf(stderr, "[-] Custom icon limit (%d) reached: leaving out %s\n", BTN_CUSTOM_ICONS_MAX, icon);
+                }
+            }
+        }
+        return icon_id;
+    }
+    return lookup_stock_icon_id(icon);
+}
+
+/* The device whose id is dev_id in devices.json (dev_root), hidden from the remote or not: a
+ * hidden device's commands can still be on another device's page or an activity's buttons */
+static const cJSON *find_dev_obj(const cJSON *dev_root, const char *dev_id) {
+    const cJSON *devs = dev_root ? cJSON_GetObjectItemCaseSensitive(dev_root, "devices") : NULL;
+    const cJSON *d = NULL;
+    if (!dev_id || !dev_id[0] || !cJSON_IsArray(devs)) return NULL;
+    cJSON_ArrayForEach(d, devs) {
+        char id[32];
+        if (order_entry_id(cJSON_GetObjectItemCaseSensitive(d, "id"), id, sizeof(id)) && strcmp(id, dev_id) == 0)
+            return d;
+    }
+    return NULL;
+}
+
+/* The icon of the command a binding (an on-screen button, favourite or device-page entry) sends,
+ * found as the press finds it. The device: on a device page (page_dev, its id) a string
+ * "deviceId", else the page's device, as get_remote_device_screen_button_ref() (rf_keymap.c);
+ * elsewhere a string "deviceId", else a string "targetDevice" when there is no "deviceId", as
+ * the tap (get_remote_list_button_ref()) and the hold (dispatch_screen_stage()). The command: find_device_command()
+ * (device_cmd_find.h, the sender's own lookup) with the binding's "commandId", "command",
+ * "transport" and "plugin". NULL if there is none or the command has no icon. */
+static const char *find_entry_cmd_icon(const cJSON *item, const char *page_dev, const cJSON *dev_root) {
+    if (!cJSON_IsObject(item)) return NULL;
+    char dev_id[32] = {0};
+    const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
+    if (page_dev) {
+        if (cJSON_IsString(jdev) && jdev->valuestring[0]) snprintf(dev_id, sizeof(dev_id), "%s", jdev->valuestring);
+        else snprintf(dev_id, sizeof(dev_id), "%s", page_dev);
+    } else {
+        if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
+        /* only a string names the device, as for the tap and the hold */
+        if (!cJSON_IsString(jdev) || !jdev->valuestring[0]) return NULL;
+        snprintf(dev_id, sizeof(dev_id), "%s", jdev->valuestring);
+    }
+    const cJSON *dev = find_dev_obj(dev_root, dev_id);
+    if (!dev) return NULL;
+    const cJSON *hit = find_device_command(
+        dev, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "command")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "transport")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin")), 0, NULL);
+    const char *ic = hit ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hit, "icon")) : NULL;
+    return (ic && ic[0]) ? ic : NULL;
+}
+
+/* Look up a command's own icon for an activity on-screen button or favourite that has no icon of
+ * its own. Returns NULL if the binding has no device/command or the command has no icon. e->idx
+ * counts only the object entries of the list, as rf_build_button_list_opts() does. */
+static const char *find_button_cmd_icon(const cJSON *map, const rf_button_entry_t *e, const cJSON *dev_root) {
+    if (!map || !e || (e->ctype != RF_CTYPE_SCREEN_BTN && e->ctype != RF_CTYPE_FAVORITE)) return NULL;
+    const cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
+    const cJSON *aobj = cJSON_IsObject(acts) ? cJSON_GetObjectItemCaseSensitive(acts, e->ctx) : NULL;
+    const char *key = (e->ctype == RF_CTYPE_FAVORITE) ? "favorites" : "screen_buttons";
+    const cJSON *arr = cJSON_IsObject(aobj) ? cJSON_GetObjectItemCaseSensitive(aobj, key) : NULL;
+    if (!cJSON_IsArray(arr)) return NULL;
+    const cJSON *item = NULL;
+    const cJSON *it = NULL;
+    int n = 0;
+    cJSON_ArrayForEach(it, arr) {
+        if (!cJSON_IsObject(it)) continue;
+        if (n++ == e->idx) { item = it; break; }
+    }
+    return find_entry_cmd_icon(item, NULL, dev_root);
+}
+
+typedef struct {
+    uint16_t icon_id;
+    uint8_t flags;
+} dev_cmd_icon_entry_t;
+
+static void flush_dev_cmd_icons(push_queue_t *q, uint8_t slot, uint8_t dev_idx, uint8_t first_idx,
+                                const dev_cmd_icon_entry_t *run, int count) {
+    if (count <= 0) return;
+    if (count > RF_DEVICE_CMD_ICONS_MAX) count = RF_DEVICE_CMD_ICONS_MAX;
+    uint8_t payload[25] = {0};
+    payload[0] = dev_idx;
+    payload[1] = first_idx;
+    payload[2] = (uint8_t)count;
+    for (int k = 0; k < count; k++) {
+        payload[3 + 3 * k] = (uint8_t)(run[k].icon_id & 0xFF);
+        payload[4 + 3 * k] = (uint8_t)((run[k].icon_id >> 8) & 0xFF);
+        payload[5 + 3 * k] = run[k].flags;
+    }
+    rf_frame_t f;
+    rf_build_frame(&f, slot, RF_MSG_DEVICE_CMD_ICONS, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
+    push_queue_add(q, &f);
+}
 
 /* Queue the icon and/or layout/confirm flags of the on-screen/favorite button at index idx of the
    button list, for remotes that report RF_CAP_BUTTON_ICONS or RF_CAP_BUTTON_LAYOUT. */
@@ -180,25 +296,7 @@ static void queue_button_icon(push_queue_t *q, uint8_t slot, int idx, const char
     int can_layout = (caps & RF_CAP_BUTTON_LAYOUT) != 0;
     if (!can_icon && !can_layout) return;
 
-    uint16_t icon_id = 0;
-    if (can_icon && icon && icon[0]) {
-        if (send_as_custom_icon(icon)) {
-            icon_id = custom_icon_registry_get_id(icon);
-            if (icon_id) {
-                bool known = false;
-                for (int i = 0; i < *custom_count; i++) {
-                    if (custom[i].id == icon_id) { known = true; break; }
-                }
-                if (!known && *custom_count < BTN_CUSTOM_ICONS_MAX) {
-                    custom[*custom_count].id = icon_id;
-                    snprintf(custom[*custom_count].name, sizeof(custom[0].name), "%s", icon);
-                    (*custom_count)++;
-                }
-            }
-        } else {
-            icon_id = lookup_stock_icon_id(icon);
-        }
-    }
+    uint16_t icon_id = can_icon ? resolve_icon_id_and_queue(icon, custom, custom_count) : 0;
     uint8_t flags_out = can_layout ? btn_flags : 0;
     if (!icon_id && !flags_out) return;
     uint8_t payload[25] = {0};
@@ -238,8 +336,8 @@ static void *config_push_once(void *arg) {
         printf("[-] Config push already in progress\n");
         return NULL;
     }
-    if (is_ota_busy() || g_rf_ota.status_code == 3) {
-        printf("[-] Config push skipped: RF OTA in progress on slot %d\n", g_rf_ota.target_slot);
+    if (is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy()) {
+        printf("[-] Config push skipped: RF OTA or plugin transfer in progress on slot %d\n", g_rf_ota.target_slot);
         s_skipped_for_update = true;
         pthread_mutex_unlock(&push_lock);
         return NULL;
@@ -636,6 +734,8 @@ static void *config_push_once(void *arg) {
     /* 3b. Device command names, for browsing devices on the remote */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
+        int can_dev_icons = (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) &&
+                            ((g_remote_versions[target_slot - 1].caps9 & RF_CAP9_DEVICE_ICONS) != 0);
         pthread_mutex_lock(&g_map_lock);
         cJSON *map = get_remote_map_unlocked(target_slot);
         int dev_lim = push_device_limit(target_slot, dev_count);
@@ -646,6 +746,9 @@ static void *config_push_once(void *arg) {
             if (!cJSON_IsArray(cmd_list)) continue;
             int total = cJSON_GetArraySize(cmd_list);
             if (total > 255) total = 255;
+            dev_cmd_icon_entry_t icon_run[RF_DEVICE_CMD_ICONS_MAX];
+            int run_count = 0;
+            uint8_t run_first = 0;
             int c = 0;
             const cJSON *cmd = NULL;
             cJSON_ArrayForEach(cmd, cmd_list) {
@@ -659,13 +762,46 @@ static void *config_push_once(void *arg) {
                     strncpy((char *)&payload[3], lbl, 22);
                     rf_build_frame(&f, target_slot, RF_MSG_DEVICE_CMD_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                     push_queue_add(&queue[t], &f);
+                    if (can_dev_icons) {
+                        const char *icon = NULL;
+                        uint8_t dflags = 0;
+                        if (from_sbtns && cJSON_IsObject(cmd)) {
+                            const char *own_ic = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "icon"));
+                            if (own_ic && own_ic[0]) {
+                                icon = own_ic;
+                            } else {
+                                icon = find_entry_cmd_icon(cmd, dev_full_ids[d], dev_root);
+                            }
+                            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "iconOnly"))) dflags |= RF_BTN_FLAG_ICON_ONLY;
+                            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cmd, "confirm"))) dflags |= RF_BTN_FLAG_CONFIRM;
+                        } else if (cJSON_IsObject(cmd)) {
+                            const char *own_ic = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "icon"));
+                            if (own_ic && own_ic[0]) icon = own_ic;
+                        }
+                        uint16_t icon_id = icon ? resolve_icon_id_and_queue(icon, btn_custom[t], &btn_custom_count[t]) : 0;
+                        if (icon_id || dflags) {
+                            if (run_count > 0 && (c != (int)(run_first + run_count) || run_count >= RF_DEVICE_CMD_ICONS_MAX)) {
+                                flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
+                                run_count = 0;
+                            }
+                            if (run_count == 0) run_first = (uint8_t)c;
+                            icon_run[run_count].icon_id = icon_id;
+                            icon_run[run_count].flags = dflags;
+                            run_count++;
+                        } else if (run_count > 0) {
+                            flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
+                            run_count = 0;
+                        }
+                    }
                 }
                 c++;
+            }
+            if (can_dev_icons && run_count > 0) {
+                flush_dev_cmd_icons(&queue[t], target_slot, (uint8_t)i, run_first, icon_run, run_count);
             }
         }
         pthread_mutex_unlock(&g_map_lock);
     }
-    cJSON_Delete(dev_root);
 
     /* 4. Buttons: Direct Mode vs Activity Mode per target slot */
     int btn_count = 0;
@@ -747,7 +883,13 @@ static void *config_push_once(void *arg) {
                                                   (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0) |
                                                   (entries[i].has_long ? RF_BTN_FLAG_HAS_LONG : 0) |
                                                   (entries[i].has_double ? RF_BTN_FLAG_HAS_DOUBLE : 0));
-                    queue_button_icon(&queue[t], target_slot, btn_count, entries[i].icon, btn_flags,
+                    const char *icon = entries[i].icon;
+                    if (!icon[0]) {
+                        pthread_mutex_lock(&g_map_lock);
+                        icon = find_button_cmd_icon(get_remote_map_unlocked(target_slot), &entries[i], dev_root);
+                        pthread_mutex_unlock(&g_map_lock);
+                    }
+                    queue_button_icon(&queue[t], target_slot, btn_count, icon, btn_flags,
                                       btn_custom[t], &btn_custom_count[t]);
                 }
                 btn_count++;
@@ -769,6 +911,8 @@ static void *config_push_once(void *arg) {
                 if (act_ui_opts && map_acts && cJSON_IsObject(map_acts)) {
                     for (int ci = 0; ci < nctx; ci++) {
                         cJSON *aobj = cJSON_GetObjectItemCaseSensitive(map_acts, ctxs[ci]);
+                        /* the no-activity context: "-1", else the "default" entry the key lookup also takes */
+                        if (ci == 0 && !aobj) aobj = cJSON_GetObjectItemCaseSensitive(map_acts, "default");
                         if (!aobj || !cJSON_IsObject(aobj)) continue;
                         uint8_t aflags = 0;
                         cJSON *jnd = cJSON_GetObjectItemCaseSensitive(aobj, "numpadDisabled");
@@ -779,11 +923,21 @@ static void *config_push_once(void *arg) {
                         aflags |= act_start_page_flags(aobj);
                         if (jfe && cJSON_IsTrue(jfe)) aflags |= RF_ACT_FLAG_FAVORITES_ENABLED;
                         if (jfi && cJSON_IsTrue(jfi)) aflags |= RF_ACT_FLAG_FAVORITES_ICON_ONLY;
+                        uint16_t nav[RF_NAV_ROLE_COUNT];
+                        if (rf_map_entry_nav_keys(aobj, nav) > 0) aflags |= RF_ACT_FLAG_NAV_KEYS;
                         if (aflags) {
                             uint8_t ap[25] = {0};
                             strncpy((char *)&ap[0], ctxs[ci], 11);
                             ap[12] = aflags;
-                            rf_build_frame(&f, target_slot, RF_MSG_ACT_FLAGS, ++g_tx_seq, RF_FLAG_ACK_REQ, ap, 13);
+                            size_t alen = 13;
+                            if (aflags & RF_ACT_FLAG_NAV_KEYS) {
+                                for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
+                                    ap[13 + 2 * r] = (uint8_t)(nav[r] >> 8);
+                                    ap[14 + 2 * r] = (uint8_t)(nav[r] & 0xFF);
+                                }
+                                alen = 13 + 2 * RF_NAV_ROLE_COUNT;
+                            }
+                            rf_build_frame(&f, target_slot, RF_MSG_ACT_FLAGS, ++g_tx_seq, RF_FLAG_ACK_REQ, ap, alen);
                             push_queue_add(&queue[t], &f);
                         }
                     }
@@ -890,6 +1044,8 @@ static void *config_push_once(void *arg) {
             }
         }
     }
+
+    cJSON_Delete(dev_root);
 
     /* 5. Activity Transition Steps & Delays (RF_MSG_STEP_LIST_CHUNK) */
     struct rf_step_send {
@@ -1296,10 +1452,9 @@ static void *config_push_once(void *arg) {
                 int theme = cJSON_IsString(jtheme) ? rf_theme_id(jtheme->valuestring) : 0;
                 cJSON *jlayout = cJSON_GetObjectItem(sroot, "layout");
                 int layout = cJSON_IsString(jlayout) ? rf_layout_id(jlayout->valuestring) : 0;
-                cJSON *jpn = cJSON_GetObjectItem(sroot, "physicalNavEnabled");
-                if (!jpn) jpn = cJSON_GetObjectItem(sroot, "physical_nav");
-                if (!jpn) jpn = cJSON_GetObjectItem(sroot, "screen_nav_mode");
-                int physical_nav = (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0))) ? 1 : 0;
+                /* the navigation keys are the map's (navKeys); with any, the home layout is the list (only for
+                 * a remote that reports RF_CAP_NAV_KEYS: rf_remote_nav_mode()) */
+                int physical_nav = rf_remote_nav_mode(target_slot);
                 if (physical_nav) layout = rf_layout_id("list");
                 int font_size = RF_FONT_NORMAL;
                 cJSON *jfs = cJSON_GetObjectItem(sroot, "fontSize");
@@ -1350,7 +1505,7 @@ static void *config_push_once(void *arg) {
         printf("[+] Config v%d delivered to slot %d (%d device commands)\n", config_ver, target_slot, sent);
 
         /* 8b. Wirelessly sync custom icons to the remote over RF if needed */
-        uint16_t synced_ids[64];
+        uint16_t synced_ids[128];
         int synced_count = 0;
 
         for (int i = 0; i < act_count; i++) {
@@ -1360,7 +1515,7 @@ static void *config_push_once(void *arg) {
                     if (synced_ids[p] == acts[i].icon_id) { already = true; break; }
                 }
                 if (!already) {
-                    if (synced_count < 64) synced_ids[synced_count++] = acts[i].icon_id;
+                    if (synced_count < 128) synced_ids[synced_count++] = acts[i].icon_id;
                     custom_icon_registry_sync_remote(target_slot, acts[i].icon_id, acts[i].icon_name);
                 }
             }
@@ -1374,7 +1529,7 @@ static void *config_push_once(void *arg) {
                     if (synced_ids[p] == devs[i].icon_id) { already = true; break; }
                 }
                 if (!already) {
-                    if (synced_count < 64) synced_ids[synced_count++] = devs[i].icon_id;
+                    if (synced_count < 128) synced_ids[synced_count++] = devs[i].icon_id;
                     custom_icon_registry_sync_remote(target_slot, devs[i].icon_id, devs[i].icon_name);
                 }
             }
@@ -1386,7 +1541,7 @@ static void *config_push_once(void *arg) {
                 if (synced_ids[p] == btn_custom[t][i].id) { already = true; break; }
             }
             if (!already) {
-                if (synced_count < 64) synced_ids[synced_count++] = btn_custom[t][i].id;
+                if (synced_count < 128) synced_ids[synced_count++] = btn_custom[t][i].id;
                 custom_icon_registry_sync_remote(target_slot, btn_custom[t][i].id, btn_custom[t][i].name);
             }
         }
@@ -1507,7 +1662,7 @@ bool rf_config_push_active(void) {
 }
 
 int rf_config_push_retry_skipped(void) {
-    if (!s_skipped_for_update || is_ota_busy()) return 0;
+    if (!s_skipped_for_update || is_ota_busy() || rf_plugin_busy()) return 0;
     int st = g_rf_ota.status_code;
     if (st == 1 || st == 3) return 0; /* still preparing or sending */
     s_skipped_for_update = false;

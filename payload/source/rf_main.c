@@ -12,6 +12,7 @@
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
+#include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
 
@@ -386,8 +387,9 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             uint8_t min = f->payload[1];
             uint8_t pat = f->payload[2];
             uint8_t cfg_ver = f->payload[3];
-            /* [5]: 0 from older remotes; [9] the third byte ([7] and [8] belong to a fork) */
-            uint32_t caps = (uint32_t)f->payload[4] | ((uint32_t)f->payload[5] << 8) | ((uint32_t)f->payload[7] << 16); /* [5],[7]: 0 from older remotes */
+            /* [5] and [7]: 0 from older remotes ([6] is the C library, not a capability) */
+            uint32_t caps = (uint32_t)f->payload[4] | ((uint32_t)f->payload[5] << 8) | ((uint32_t)f->payload[7] << 16);
+            uint8_t caps9 = f->payload[9]; /* [9]: RF_CAP9_*, 0 from older remotes */
             int idx = slot - 1;
             char new_ver[sizeof(g_remote_versions[idx].sw_version)];
             snprintf(new_ver, sizeof(new_ver), "%u.%u.%u", maj, min, pat);
@@ -395,12 +397,13 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
              * so rewrite it only when something in it changed */
             bool ver_changed = strcmp(g_remote_versions[idx].sw_version, new_ver) != 0 ||
                                g_remote_versions[idx].config_version != cfg_ver ||
-                               g_remote_versions[idx].caps != caps;
-            /* The push depends on the caps (Warmup steps, Help keys): a remote whose caps changed
+                               g_remote_versions[idx].caps != caps ||
+                               g_remote_versions[idx].caps9 != caps9;
+            /* The push depends on the caps (Warmup steps, Help keys, device icons): a remote whose caps changed
                (an update, or init.sh falling back to remote_ui.bak) keeps a list built for the old
                ones. A new config version makes it ask for the push. Not for a remote not heard
                before: its pairing pushes anyway. */
-            bool caps_changed = g_remote_versions[idx].caps != caps &&
+            bool caps_changed = (g_remote_versions[idx].caps != caps || g_remote_versions[idx].caps9 != caps9) &&
                                 strcmp(g_remote_versions[idx].sw_version, "unknown") != 0;
             snprintf(g_remote_versions[idx].sw_version, sizeof(g_remote_versions[idx].sw_version), "%s", new_ver);
             /* the version the last RF update sent counts while the report matches its first three
@@ -411,14 +414,19 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             }
             g_remote_versions[idx].config_version = cfg_ver;
             g_remote_versions[idx].caps = caps;
+            g_remote_versions[idx].caps9 = caps9;
             g_remote_versions[idx].libc = f->payload[6]; /* RF_LIBC_ID; 0 from older remotes */
+            /* remote plugins: [10] app API, [11] theme API; 0 from older and stock-kernel remotes
+             * (the frame is zero-filled) */
+            g_remote_versions[idx].plugin_api = f->payload[10];
+            g_remote_versions[idx].theme_api = f->payload[11];
             g_remote_versions[idx].last_report_ms = get_monotonic_ms();
 
             char vpath[64];
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
-            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%06lX, libc %u\n", slot,
-                   g_remote_versions[idx].sw_version, cfg_ver, (unsigned long)caps, g_remote_versions[idx].libc);
+            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%06X, caps9 0x%02X, libc %u\n", slot,
+                   g_remote_versions[idx].sw_version, cfg_ver, (unsigned)caps, caps9, g_remote_versions[idx].libc);
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
@@ -445,6 +453,16 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         case RF_MSG_BLOB_END:
             /* a code learned on the remote (rf_blob.h, rf_ir_push.h) */
             rf_blob_handle_frame(f->dev_slot & 0x0F, f->msg_type, f->seq, f->flags, f->payload);
+            break;
+
+        case RF_MSG_PLUGIN_CTRL:
+            /* remote plugins: the list, an app's state (rf_plugin.c) */
+            rf_plugin_note_ctrl(f->dev_slot & 0x0F, f);
+            break;
+
+        case RF_MSG_PLUGIN_DATA:
+            /* a gateway message from an app, in fragments (rf_plugin.c) */
+            rf_plugin_note_data(f->dev_slot & 0x0F, f);
             break;
 
         case RF_MSG_UNIT_ID: {
@@ -592,6 +610,10 @@ int main(int argc, char **argv) {
     /* Files of builds before the elite -> remote rename: per-slot version and config, and an
      * update image staged under the old names (an older deploy tool or update.sh) */
     rf_migrate_legacy_names();
+
+    /* The old Physical Button Nav switch of the remote settings becomes navigation keys per
+     * activity in the remote map; a new config version gives the remotes the keys */
+    rf_nav_migrate_at_start();
 
     /* Load last known remote software and config versions (and unit id) from disk */
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {

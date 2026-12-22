@@ -32,12 +32,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "No activities", "Keine Aktivitaeten", "Aucune activite", "Geen activiteiten", "Sin actividades", "Nessuna attivita", "אין פעילויות" },
     /* STR_SYNCING_WITH_HUB */
     { "Syncing with Hub...", "Synchronisiere...", "Sync avec le Hub...", "Synchroniseren...", "Sincronizando...", "Sincronizzazione...", "מסנכרן עם הרכזת..." },
-    /* STR_CONFIRM_PRESS_OK */
-    { "Press OK to confirm", "Bestaetigen? OK", "Confirmer? appuyez OK", "Bevestigen? druk OK", "Confirmar? pulse OK", "Conferma? premi OK", "לאשר? לחץ OK" },
+    /* STR_TAP_AGAIN_TO_CONFIRM: a switch or power off armed by a tap */
+    { "Tap again to confirm", "Erneut tippen", "Touchez encore", "Tik nogmaals", "Toca de nuevo", "Tocca ancora", "הקש שוב לאישור" },
     /* STR_ACTIVE */
     { "Active", "Aktiv", "Actif", "Actief", "Activo", "Attivo", "פעיל" },
-    /* STR_PRESS_OK_TO_CONFIRM */
-    { "Press OK or tap to confirm", "OK oder tippen zum Bestaetigen", "Appuyez OK pour confirmer", "Druk OK om te bevestigen", "Pulse OK para confirmar", "Premi OK per confermare", "לחץ OK או גע לאישור" },
+    /* STR_PRESS_KEY_TO_CONFIRM: armed by a key; %s is the key that selects (nav_key_label()) */
+    { "Press %s to confirm", "%s zum Bestaetigen", "%s pour confirmer", "%s om te bevestigen", "%s para confirmar", "%s per confermare", "לחץ %s לאישור" },
 
     /* STR_SWITCHING_ACTIVITY */
     { "Switching activity", "Aktivitaet wechseln", "Changement d'activite", "Activiteit wisselen", "Cambiando actividad", "Cambio attivita", "מחליף פעילות" },
@@ -197,8 +197,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Touch keys", "Sensortasten", "Touches capacitives", "Sensorknoppen", "Botones capacitivos", "Tasti capacitivi", "כפתורי מגע" },
     /* STR_TOUCH_SENSITIVITY */
     { "Sensitivity", "Touch-Empfindlichkeit", "Sensibilite tactile", "Aanraakgevoeligheid", "Sensibilidad tactil", "Sensibilita tocco", "רגישות מגע" },
-    /* STR_PHYSICAL_NAV */
-    { "Key navigation", "Physische Tasten-Nav", "Nav par touches", "Fysieke knoppennav.", "Nav botones fisicos", "Nav tasti fisici", "ניווט בכפתורים" },
     /* STR_HAPTIC_FEEDBACK */
     { "Vibration", "Vibration", "Vibration", "Trillen", "Vibracion", "Vibrazione", "רטט" },
 
@@ -266,8 +264,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Restoring stock & rebooting...", "Werkseinstellung & Neustart...", "Restauration Logitech...", "Herstellen en herstarten...", "Restaurando y reiniciando...", "Ripristino e riavvio...", "משחזר למקור ומאתחל..." },
     /* STR_NOTICE_LANG_CHANGED */
     { "Language changed", "Sprache geaendert", "Langue modifiee", "Taal gewijzigd", "Idioma cambiado", "Lingua modificata", "השפה שונתה" },
-    /* STR_NOTICE_PHYSICAL_NAV_KEYS: the keys that drive the screen with Physical Button Nav on */
-    { "+/-: move, top bulb: select", "+/-: bewegen, obere Lampe: waehlen", "+/-: deplacer, ampoule haut: choisir", "+/-: bewegen, bovenste lamp: kiezen", "+/-: mover, bombilla superior: elegir", "+/-: muovi, lampadina in alto: scegli", "+/-: תזוזה, נורה עליונה: בחירה" },
     /* STR_KEY_HINT_TITLE */
     { "Remote shortcuts", "Navigation geaendert", "Navigation deplacee", "Navigatie verplaatst", "Navegacion movida", "Navigazione spostata", "ניווט בשלט" },
     /* STR_KEY_HINT_ACTIVITIES */
@@ -561,6 +557,14 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Could not send", "Senden nicht moeglich", "Envoi impossible", "Kan niet zenden", "No se pudo enviar", "Invio non riuscito", "לא ניתן לשלוח" },
     /* STR_IR_LEARN_DONE */
     { "Done", "Fertig", "Termine", "Klaar", "Listo", "Fatto", "סיום" },
+    /* STR_APPS: the Apps picker of remote plugins (docs/REMOTE_PLUGINS.md) */
+    { "Apps", "Apps", "Apps", "Apps", "Apps", "App", "אפליקציות" },
+    /* STR_APPS_NONE */
+    { "No apps installed", "Keine Apps installiert", "Aucune app installee", "Geen apps geinstalleerd", "No hay apps instaladas", "Nessuna app installata", "אין אפליקציות מותקנות" },
+    /* STR_APP_FAILED */
+    { "The app stopped", "Die App wurde beendet", "L'app s'est arretee", "De app is gestopt", "La app se detuvo", "L'app si e fermata", "האפליקציה נעצרה" },
+    /* STR_CAT_APPS_DESC: the Apps row of Settings, shown while apps are installed */
+    { "Games and tools", "Spiele und Werkzeuge", "Jeux et outils", "Spellen en hulpmiddelen", "Juegos y herramientas", "Giochi e strumenti", "משחקים וכלים" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

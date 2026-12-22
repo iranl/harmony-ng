@@ -25,6 +25,8 @@
 #include "rf_api.h"
 #include "rf_sync.h"
 #include "rf_ota.h"
+#define RF_PLUGIN_STUBS_BUSY_ONLY
+#include "rf_plugin_stubs.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "timezone_db.h"
@@ -379,7 +381,7 @@ int main(void) {
         snprintf(swapped, sizeof(swapped), "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"},"
                  "\"bin/arm/remote_ui-shared.ota.gz\":{\"sha256\":\"%s\"}}}", sh_shared, sh_static);
 
-        uint16_t caps0 = g_remote_versions[0].caps;
+        uint32_t caps0 = g_remote_versions[0].caps;
         uint8_t libc0 = g_remote_versions[0].libc;
         const char *platform0 = g_rf_image_platform;
         uint8_t image_libc0 = g_rf_image_libc;

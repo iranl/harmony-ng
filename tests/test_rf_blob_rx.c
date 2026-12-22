@@ -21,6 +21,8 @@ static char s_received[256];
 static int s_received_n;
 
 bool is_ota_busy(void) { return false; }
+static bool s_plugin_busy;
+bool rf_plugin_busy(void) { return s_plugin_busy; } /* rf_plugin.c's: a plugin package being sent */
 int rf_set_power_mode(uint8_t mode) { (void)mode; return 0; }
 int rf_send_frame(rf_frame_t *frame) {
     s_last_ack = *frame;
@@ -138,6 +140,20 @@ int main(void) {
         assert(ack_status() == RF_BLOB_BAD_KIND);
     }
     printf("  ok  a chunk past the end and an unknown kind are refused\n");
+
+    /* the remote takes one blob at a time: while a plugin package is sent (rf_plugin.c), an IR
+     * blob does not start, and no frame goes out */
+    {
+        static const uint8_t cfg[] = "HIRC";
+        char err[96] = "";
+        int sent = s_acks;
+        s_plugin_busy = true;
+        rf_blob_result_t r = rf_blob_send_buf(cfg, sizeof(cfg), 1, RF_BLOB_KIND_IR_CONFIG, RF_BLOB_FMT_RAW, "test",
+                                              NULL, err, sizeof(err));
+        s_plugin_busy = false;
+        assert(r == RF_BLOB_LOCAL && strstr(err, "plugin") && s_acks == sent && !rf_blob_busy());
+    }
+    printf("  ok  no IR blob while a plugin package is sent\n");
 
     printf("[+] test_rf_blob_rx: learned codes from a remote, resume, repeat, stray END, damage\n");
     return 0;

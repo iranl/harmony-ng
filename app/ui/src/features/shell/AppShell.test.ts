@@ -4,6 +4,8 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../lib/i18n/index.svelte';
+import type { ActivityControl } from '../../lib/services/activity-control.svelte';
+import { HubError } from '../../lib/services/http';
 import type { HubConnectionState, HubStore } from '../../lib/services/hub.svelte';
 import type { HubsStore } from '../../lib/services/hubs.svelte';
 import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
@@ -12,7 +14,12 @@ import { hubSettingsFixture } from '../../test/fixtures/settings';
 import { rfStatusFixture } from '../../test/fixtures/rfStatus';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
 import { homeLayout } from '../../lib/design/home-layout.svelte';
-import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
+import {
+  activityHarness,
+  activityState,
+  completedFrame,
+  stepFrame,
+} from '../../test/harness/activity-hub.svelte';
 import AppShell from './AppShell.svelte';
 import { DryRunState, type DryRunHttp } from './dry-run.svelte';
 
@@ -136,6 +143,15 @@ function renderShell(
   });
 }
 
+function renderWithActivities(activities: ActivityControl) {
+  return render(AppShell, {
+    hub: createHub('connected'),
+    session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
+    dryRun: new DryRunState(fakeSettingsHttp(false) as unknown as DryRunHttp),
+    activities,
+  });
+}
+
 function fakeSettingsHttp(dryRun: boolean) {
   return {
     get: vi.fn(async () => ({ ...hubSettingsFixture, dry_run: dryRun })),
@@ -222,12 +238,7 @@ describe('AppShell', () => {
     setWidth(1024);
     const { control, stop } = activityHarness();
     try {
-      render(AppShell, {
-        hub: createHub('connected'),
-        session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
-        dryRun: new DryRunState(fakeSettingsHttp(false) as unknown as DryRunHttp),
-        activities: control,
-      });
+      renderWithActivities(control);
       const banner = await screen.findByRole('region', { name: 'Activities' });
 
       expect(within(banner).getByRole('list')).toHaveClass('wrap');
@@ -236,6 +247,69 @@ describe('AppShell', () => {
     } finally {
       stop();
     }
+  });
+
+  describe.each([360, 1024])('the activity bar at %i px', (width) => {
+    const bar = () => screen.queryByRole('region', { name: 'Activities' });
+    let harness: ReturnType<typeof activityHarness>;
+
+    async function open(hash: string, state = activityState('1001', 2)) {
+      setWidth(width);
+      setHash(hash);
+      harness = activityHarness({ state });
+      renderWithActivities(harness.control);
+      await waitFor(() => expect(harness.control.activities).not.toBeNull());
+    }
+
+    afterEach(() => harness.stop());
+
+    it('shows on the Remote tab', async () => {
+      await open('#/remote');
+      expect(await screen.findByRole('region', { name: 'Activities' })).toBeVisible();
+    });
+
+    it.each([
+      '#/activities',
+      '#/activities/new',
+      '#/activities/1001/edit',
+      '#/devices',
+      '#/devices/2001',
+      '#/devices/2001/settings',
+      '#/settings',
+      '#/settings/app',
+    ])('is left out of %s, where a tap would change what runs', async (hash) => {
+      await open(hash);
+      expect(bar()).toBeNull();
+    });
+
+    it('comes back with the Remote tab', async () => {
+      await open('#/devices');
+      await userEvent.click(screen.getByRole('link', { name: 'Remote' }));
+      await waitFor(() => expect(bar()).toBeVisible());
+    });
+
+    it('still shows a start and the step it could not send on Devices', async () => {
+      await open('#/devices', activityState('-1', 0));
+      harness.push({ activityState: activityState('-1', 1) });
+      harness.push({ activityProgress: stepFrame('1001', 1, 1, 'Amp InputHdmi1', -6) });
+      expect(screen.getByText('Starting Watch TV…')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Power Off' })).toBeNull();
+
+      harness.push({ activityState: activityState('1001', 2), activityProgress: null });
+      harness.push({ activityProgress: completedFrame('1001', 1) });
+      expect(screen.getByRole('alert')).toHaveTextContent('1 step of Watch TV was not sent.');
+      expect(screen.getByRole('link', { name: 'Fix' })).toBeVisible();
+    });
+
+    it('still reports a refused request on Devices', async () => {
+      await open('#/devices', activityState('-1', 0));
+      harness.http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+      await harness.control.startActivity('1001');
+      expect(
+        await screen.findByText('Could not start Watch TV: Cannot reach the Hub'),
+      ).toBeVisible();
+    });
   });
 
   it('keeps the bottom bar on medium screens', async () => {
@@ -820,12 +894,7 @@ describe('Classic phone home', () => {
   function runningHome() {
     const harness = activityHarness({ state: activityState('1001', 2) });
     harness.stop();
-    render(AppShell, {
-      hub: createHub('connected'),
-      session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
-      dryRun: new DryRunState(fakeSettingsHttp(false) as unknown as DryRunHttp),
-      activities: harness.control,
-    });
+    renderWithActivities(harness.control);
     return harness;
   }
 

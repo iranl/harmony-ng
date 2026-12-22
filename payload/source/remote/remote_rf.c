@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
+#include "remote_plugin.h"
 #include "mono_cond.h"
 #include "remote_ir.h"
 #include <sys/utsname.h>
@@ -700,7 +701,8 @@ void send_remote_config_backup_rf(void) {
     payload[19] = (uint8_t)(g_language & 0xFF);
     payload[20] = rf_theme_id(g_theme_auto ? g_theme_manual : g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
-    payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
+    payload[22] = (uint8_t)(g_physical_nav_enabled ? RF_NAV_KEYS_LEGACY
+                            : g_nav_keys_per_activity ? RF_NAV_KEYS_PER_ACTIVITY : RF_NAV_KEYS_NONE);
     payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
                             (g_key_ack_enabled ? RF_SET_KEY_ACK_ENABLED : 0));
     rf_build_frame(&f, g_remote_slot, RF_MSG_REMOTE_CONFIG_BACKUP, ++g_tx_seq, 0, payload, 24);
@@ -790,13 +792,18 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    /* payload[7]: the third capability byte (bits 16 to 23): IR sending and learning
-     * (remote_ir.h) */
-    payload[7] = (uint8_t)(remote_ir_caps() >> 16);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, RF_VERSION_REPORT_LEN);
+    /* payload[7]: bits 16 to 23 of the capabilities: navigation keys, and IR sending and learning
+     * (remote_ir.h, set at run time); payload[9]: RF_CAP9_*; payload[10]: the remote plugin (app)
+     * API, payload[11]: the theme package API (0 on the stock kernel). payload[8] belongs to
+     * another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
+    payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | remote_ir_caps()) >> 16);
+    payload[9] = RF_CAP9_DEVICE_ICONS;
+    payload[10] = remote_plugin_api_version();
+    payload[11] = remote_theme_api_version();
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);
     rf_send_frame(&f);
-    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
-           payload[6]);
+    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u, caps9=0x%02X)\n", maj, min, pat,
+           g_config_version, payload[6], payload[9]);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */
     send_unit_id_rf();
     /* and the battery right after: a Hub that restarted asks for the version first */

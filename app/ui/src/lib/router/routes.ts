@@ -389,6 +389,17 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/remotes/RemoteSettingsScreen.svelte'),
   },
   {
+    // Themes and apps of a Linux 6.18 screen remote (docs/REMOTE_PLUGINS.md).
+    name: 'remote-plugins',
+    pattern: '/settings/remotes/:slot/plugins',
+    tab: 'settings',
+    titleKey: 'remote_plugins.title',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemotePluginsScreen.svelte'),
+  },
+  {
     name: 'remote-buttons',
     pattern: '/settings/remotes/:slot/buttons',
     tab: 'settings',

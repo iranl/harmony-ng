@@ -1,0 +1,84 @@
+# main loop every 40 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch empty
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: empty
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress empty state=1 0/1 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=empty state=1 busy=1 sending=1 queued=
+      0 file /tmp/current_activity: empty
+      0 file /data/harmony/current_activity: empty
+      0 file /tmp/activity_target: (none)
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"empty","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+      0 progress empty state=2 1/1 error=0 failed=-1 "Activity switched"
+     40 event activity_state {"activity":"empty","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+     40 progress empty state=2 0/0 error=0 failed=0 "Transition completed"
+    520 > switch -1
+    520 file /tmp/activity_state: stopping
+    520 file /tmp/activity_target: -1
+    520 file /tmp/activity_switches: 2
+    520 btstack stop_reconnect
+    520 event activity_state {"activity":"empty","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+    520 progress -1 state=3 0/2 error=0 failed=-1 "Starting switch..."
+    520   -> 0
+    520   status empty target=-1 state=3 busy=1 sending=1 queued=
+    520 send box Sleep tap origin=activity activity=-1 step=1 rc=0
+    522 progress -1 state=3 1/2 error=0 failed=-1 "PowerOff: Sleep"
+    882 file /tmp/current_activity: -1
+    882 file /data/harmony/current_activity: -1
+    882 file /tmp/activity_target: (none)
+    882 file /tmp/activity_state: idle
+    882 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+    882 progress -1 state=0 2/2 error=0 failed=-1 "Activity switched"
+    922 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
+   1202 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
+   1262 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   1262 end in -1
+# main loop every 1 ms
+      0 file /data/harmony/current_activity: -1
+      0 file /tmp/current_activity: -1
+      0 file /tmp/activity_state: idle
+      0 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+      0 > switch empty
+      0 file /tmp/activity_state: starting
+      0 file /tmp/activity_target: empty
+      0 file /tmp/activity_switches: 1
+      0 event activity_state {"activity":"-1","state":1,"stateName":"starting","busy":true,"sending":true,"queued":null}
+      0 progress empty state=1 0/1 error=0 failed=-1 "Starting switch..."
+      0   -> 0
+      0   status -1 target=empty state=1 busy=1 sending=1 queued=
+      0 file /tmp/current_activity: empty
+      0 file /data/harmony/current_activity: empty
+      0 file /tmp/activity_target: (none)
+      0 file /tmp/activity_state: running
+      0 event activity_state {"activity":"empty","state":2,"stateName":"running","busy":false,"sending":true,"queued":null}
+      0 progress empty state=2 1/1 error=0 failed=-1 "Activity switched"
+      1 event activity_state {"activity":"empty","state":2,"stateName":"running","busy":false,"sending":false,"queued":null}
+      1 progress empty state=2 0/0 error=0 failed=0 "Transition completed"
+    500 > switch -1
+    500 file /tmp/activity_state: stopping
+    500 file /tmp/activity_target: -1
+    500 file /tmp/activity_switches: 2
+    500 btstack stop_reconnect
+    500 event activity_state {"activity":"empty","state":3,"stateName":"stopping","busy":true,"sending":true,"queued":null}
+    500 progress -1 state=3 0/2 error=0 failed=-1 "Starting switch..."
+    500   -> 0
+    500   status empty target=-1 state=3 busy=1 sending=1 queued=
+    500 send box Sleep tap origin=activity activity=-1 step=1 rc=0
+    502 progress -1 state=3 1/2 error=0 failed=-1 "PowerOff: Sleep"
+    852 file /tmp/current_activity: -1
+    852 file /data/harmony/current_activity: -1
+    852 file /tmp/activity_target: (none)
+    852 file /tmp/activity_state: idle
+    852 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":true,"queued":null}
+    852 progress -1 state=0 2/2 error=0 failed=-1 "Activity switched"
+    853 progress -1 state=0 0/0 error=0 failed=0 "Transition completed"
+   1152 send tv VolumeDown tap origin=activity activity=-1 step=0 rc=0
+   1212 event activity_state {"activity":"-1","state":0,"stateName":"idle","busy":false,"sending":false,"queued":null}
+   1212 end in -1

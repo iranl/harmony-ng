@@ -15,6 +15,7 @@
  */
 #define _GNU_SOURCE
 #include "hub_mqtt.h"
+#include "hub_mqtt_topics.h"
 #include "config_sanitize.h"
 #include "hub_events.h"
 #include "hub_cmd.h"
@@ -1194,21 +1195,7 @@ static void on_device_state_report(const char *topic, const char *payload, size_
 }
 
 static void subscribe_cmd_topics(void) {
-    char t[256];
-    snprintf(t, sizeof(t), "%s/cmd", g_mqtt_base_topic);
-    mqtt_subscribe(t, on_cmd, NULL);
-    snprintf(t, sizeof(t), "%s/device_state/report", g_mqtt_base_topic);
-    mqtt_subscribe(t, on_device_state_report, NULL);
-    snprintf(t, sizeof(t), "%s/ir/raw", g_mqtt_base_topic);
-    mqtt_subscribe(t, on_cmd, NULL);
-    static const char *const aliases[] = { "activity/set", "send_command", "command/#", "sync", "remote/+/sleep", "remote/sleep", "sleep_timer/set", NULL };
-    for (int i = 0; aliases[i]; i++) {
-        snprintf(t, sizeof(t), "%s/%s", g_mqtt_base_topic, aliases[i]);
-        mqtt_subscribe(t, on_alias, NULL);
-    }
-    mqtt_subscribe("harmony/ir/pronto", on_alias, NULL);
-    snprintf(t, sizeof(t), "%s/status", g_mqtt_discovery_prefix);
-    mqtt_subscribe(t, on_alias, NULL);
+    hub_mqtt_subscribe_own_topics(g_mqtt_base_topic, g_mqtt_discovery_prefix, on_cmd, on_device_state_report, on_alias);
 }
 
 /* ------------------------------------------------------------------------------------------ */

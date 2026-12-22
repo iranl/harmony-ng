@@ -7,6 +7,7 @@
 #include "rf_spi.h"
 #include "rf_ota.h"
 #include "rf_ir_push.h"
+#include "rf_plugin.h"
 #include "sha256.h"
 
 #include <pthread.h>
@@ -22,6 +23,11 @@
 
 static pthread_mutex_t s_send_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile int s_sending;
+
+/* rf_plugin.c's (the plugin packages); this default for the tests that link rf_blob.c without it */
+__attribute__((weak)) bool rf_plugin_busy(void) {
+    return false;
+}
 
 bool rf_blob_busy(void) {
     return s_sending != 0;
@@ -142,6 +148,11 @@ rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind
     if (is_ota_busy()) {
         pthread_mutex_unlock(&s_send_lock);
         snprintf(err, err_sz, "a remote update runs");
+        return RF_BLOB_LOCAL;
+    }
+    if (rf_plugin_busy()) { /* the remote takes one blob at a time */
+        pthread_mutex_unlock(&s_send_lock);
+        snprintf(err, err_sz, "a plugin transfer runs");
         return RF_BLOB_LOCAL;
     }
     s_sending = 1;

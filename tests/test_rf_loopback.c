@@ -12,6 +12,7 @@
 
 #include "rf_state.h"
 #include "rf_api.h"
+#include "rf_plugin_stubs.h"
 
 uint8_t g_tx_seq = 0;
 
