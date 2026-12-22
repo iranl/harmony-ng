@@ -244,10 +244,25 @@ class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
 
     def __init__(self, host: str, key: str | None):
-        self.host = host
+        self._host = host
         self.key = key
         # the short commands: one login for the run (tools/ssh_session.py); transfers have their own
         self.session = ssh_session.Session(self._base())
+
+    @property
+    def host(self) -> str:
+        return self._host
+
+    @host.setter
+    def host(self, host: str) -> None:
+        """The device moved to another address: the next command logs in there"""
+        self.close()
+        self._host = host
+        self.session = ssh_session.Session(self._base())
+
+    def close(self) -> None:
+        """Ends the session; the next command logs in again"""
+        self.session.close()
 
     def _base(self) -> list[str]:
         # A session kept between commands (and a long backup stream) must notice a target that is gone
@@ -832,6 +847,7 @@ class Installer:
         orig_ip = self.hub.host
         pinned_keys = ssh_hostkeys.pinned_keys_for_host(orig_ip)
         announced_scan = False
+        self.hub.close()   # the restart ends it, maybe without a word: the tries start with a new login
         time.sleep(20)
         end = time.time() + 600
         attempts = 0

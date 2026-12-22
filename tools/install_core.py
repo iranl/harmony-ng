@@ -360,9 +360,13 @@ class ToolSteps:
         self.counted: tuple[str, float] | None = None   # the step and the time of the last count sent
 
     def run(self) -> None:
-        for sid in self.STEPS:
-            self.current = sid
-            getattr(self, f"step_{sid}")()
+        try:
+            for sid in self.STEPS:
+                self.current = sid
+                getattr(self, f"step_{sid}")()
+        finally:
+            if self.session is not None:
+                self.session.close()
 
     # ---- what a subclass gives ------------------------------------------------------------
     def ssh_command(self, command: str) -> list[str]:

@@ -86,6 +86,9 @@ class FakeHub:
     def push(self, local, remote):
         self.pushed.append(remote)
 
+    def close(self):
+        self.cmds.append("(session closed)")
+
 
 class StockHubWithoutHarmonyNG(unittest.TestCase):
     def test_free_space_from_the_static_hub_util(self):
@@ -1769,6 +1772,40 @@ class RelocatedHubWait(unittest.TestCase):
             record_mock.assert_called_once_with("192.168.1.127", ["ssh-ed25519 AAAA1"])
             self.assertIn("not at 192.168.1.128: looking for the Hub on 192.168.1.0/24", buf.getvalue())
             self.assertIn("HUB_RELOCATED_IP=192.168.1.127", buf.getvalue())
+
+    def test_commands_after_the_move_go_to_the_new_address(self):
+        """The real Hub class with a fake ssh: main() goes on with push_rescue_busybox at the new address"""
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = pathlib.Path(d)
+            log = tmp / "log"
+            # the old address no longer answers; the target is the argument before the command
+            (tmp / "ssh").write_text('#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\necho "$1" >> "$FAKE_LOG"\n'
+                                     '[ "$1" = root@192.168.1.128 ] && [ -e "$FAKE_LOG.moved" ] && exit 255\n'
+                                     'exec sh -c "$2"\n')
+            (tmp / "ssh").chmod(0o755)
+            env = {"PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(log),
+                   "HARMONY_KNOWN_HOSTS": str(tmp / "known_hosts")}
+            with mock.patch.dict(os.environ, env):
+                os.environ.pop("HNG_SSH_SESSION", None)
+                hub = ik.Hub("192.168.1.128", None)
+                self.addCleanup(hub.close)
+                self.assertEqual(hub.run("echo before"), "before\n")
+                (tmp / "log.moved").touch()
+                inst = ik.Installer(hub, tmp, tmp, None, tmp)
+                with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+                     mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys"), \
+                     mock.patch.object(inst, "_find_relocated_hub",
+                                       return_value=("ok", "6.18.65-harmony", "192.168.1.127")), \
+                     mock.patch.object(ik.time, "sleep"), \
+                     contextlib.redirect_stdout(io.StringIO()):
+                    inst.wait_back()
+                self.assertEqual(hub.run("echo after"), "after\n")
+                self.assertEqual(log.read_text().splitlines()[-1], "root@192.168.1.127")
 
     def test_wait_back_fails_fast_when_relocated_hub_not_expected_system(self):
         import contextlib

@@ -337,11 +337,6 @@ class Installer(ToolSteps):
         return ["--pubkey", f"{self.own_key}.pub"] if self.own_key else []
 
     # ---- steps ----------------------------------------------------------------------------
-    def run(self) -> None:
-        for sid in STEPS:
-            self.current = sid
-            getattr(self, f"step_{sid}")()
-
     def need_ip(self) -> str:
         if not self.ip:
             self.ip = self.ui.prompt("hub_ip", "text",

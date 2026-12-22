@@ -447,11 +447,26 @@ class Installer:
         out = self.r.run(f"{self.bb}md5sum '{self.vols['mfg'][0]}' 2>/dev/null; true").split()[:1]
         return out[0] if out else None
 
-    def backup_of_this_remote(self, d: pathlib.Path, mfg: str) -> bool:
+    def holds_stock_kernel(self, img: bytes, kept: bool) -> bool:
+        """The remote's stock kernel is the one img starts with (a copy of the "kernel" volume, or the kept
+        stock kernel): read from that volume, or with kept (a cut write left the volume unreadable) the
+        kept one. Only the kernel itself: a rollback writes it back without the volume's old padding."""
+        try:
+            uimage_name(img)
+        except SystemExit:   # no kernel image, or a cut one
+            return False
+        size = struct.unpack(">I", img[12:16])[0] + 64
+        have = self.r.run(f"cat {self.k6}/stock.uImage.md5 2>/dev/null; true" if kept else
+                          f"{self.bb}dd if={self.vols['kernel'][0]} bs={size} count=1 2>/dev/null | {self.bb}md5sum",
+                          check=False).split()[:1]
+        return have == [hashlib.md5(img[:size]).hexdigest()]
+
+    def backup_of_this_remote(self, d: pathlib.Path, mfg: str, kept: bool) -> bool:
         """d holds every volume of this remote at the size the remote gives (its "mfg" image this
-        remote's; the kernel image may be the kept stock kernel when MANIFEST says so), and each image
-        the MD5 MANIFEST names when it has one. A backup folder takes its name once every image was
-        read and checked (backup()), so one without MANIFEST (an older version) still counts."""
+        remote's and not blank, which would tell no remote from another; its kernel the remote's stock
+        kernel, see holds_stock_kernel, maybe the kept one when MANIFEST says so), and each image the MD5
+        MANIFEST names when it has one. A backup folder takes its name once every image was read and
+        checked (backup()), so one without MANIFEST (an older version) still counts."""
         try:
             manifest = json.loads((d / MANIFEST).read_text(encoding="utf-8")) if (d / MANIFEST).is_file() else {}
         except (OSError, ValueError):
@@ -460,22 +475,24 @@ class Installer:
         images = {name: d / f"{dev.rsplit('/', 1)[1]}-{name}.img" for name, (dev, _) in self.vols.items()}
         if not images["mfg"].is_file() or md5_file(images["mfg"]) != mfg:
             return False
+        if len(set(images["mfg"].read_bytes())) < 2:
+            return False
         for name, (_, size) in self.vols.items():
             img = images[name]
-            kept = name == "kernel" and manifest.get("kernel") == "kept"
-            if not img.is_file() or not (kept or img.stat().st_size == size):
+            trimmed = name == "kernel" and manifest.get("kernel") == "kept"
+            if not img.is_file() or not (trimmed or img.stat().st_size == size):
                 return False
             if img.name in files and files[img.name].get("md5") != md5_file(img):
                 return False
-        return True
+        return self.holds_stock_kernel(images["kernel"].read_bytes(), kept)
 
-    def complete_backup(self) -> pathlib.Path | None:
+    def complete_backup(self, kept: bool) -> pathlib.Path | None:
         """The newest complete backup of this remote on this computer (backup_of_this_remote); also
         kept as self.earlier"""
         mfg = self.mfg_md5()
         found = sorted((d for d in self.backups.glob("remote-*") if d.is_dir() and not d.name.endswith(".partial")),
                        reverse=True) if mfg else []
-        self.earlier = next((d for d in found if self.backup_of_this_remote(d, mfg)), None)
+        self.earlier = next((d for d in found if self.backup_of_this_remote(d, mfg, kept)), None)
         return self.earlier
 
     def skip_now(self) -> bool:
@@ -492,7 +509,7 @@ class Installer:
         a new one (also with new: --backup). none (--no-backup), or a skip while it runs, goes without
         one only when the user agrees (backup_skip.confirmed); then None. Says which it is
         (backup_skip.SKIPPED_*)."""
-        earlier = self.complete_backup()
+        earlier = self.complete_backup(kept)
         if earlier and not new:
             print("  a complete backup of this remote is on this computer: no new one (--backup takes one)")
             bk = earlier
@@ -694,6 +711,7 @@ class Installer:
             self._wait_back()
 
     def _wait_back(self) -> None:
+        self.r.close()   # the restart ends it, maybe without a word: the tries start with a new login
         time.sleep(20)
         end = time.time() + 300
         while time.time() < end:
