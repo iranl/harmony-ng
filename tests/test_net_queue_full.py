@@ -15,6 +15,7 @@ never answers (timeout 4 s; MID is the same server with a 3 s timeout), so it ho
 
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -24,12 +25,15 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness  # noqa: E402
+from hub_harness import REPO_ROOT, HubHarness  # noqa: E402
 from wait_helpers import wait_for  # noqa: E402
 
 PORT = 9680
 FAST_PORT = 9681
 MUTE_PORT = 9682
+# How long the Hub drops the keys of a device that just timed out
+with open(os.path.join(REPO_ROOT, "payload", "source", "net_action.c"), encoding="utf-8") as src:
+    SLOW_HOLD_S = int(re.search(r"^#define NET_SLOW_HOLD_MS (\d+)", src.read(), re.M).group(1)) / 1000
 GOT = []   # (seconds since the case began, path) of every request FAST got
 T0 = [time.monotonic()]
 
@@ -121,7 +125,7 @@ def main():
             # place. At 3 s the 15 left are 2.6 s old or more (dropped past 2 s) and the new one
             # is 1 s old (sent). A run whose keys went out late (the last fill key after 0.6 s,
             # the new one after 2.3 s) or that the Hub read late (a key skipped as over 1 s old)
-            # proves nothing either way and is run again.
+            # proves nothing either way and is run again, once the Hub takes keys for MID again.
             def at(t):
                 time.sleep(max(0.0, T0[0] + t - time.monotonic()))
             for attempt in range(3):
@@ -145,7 +149,7 @@ def main():
                     break
                 print("  (keys went out late: last fill key at %.2f s, new key at %.2f s, skipped as old: %s; again)"
                       % (last_fill, new_key, stale))
-                time.sleep(1)
+                time.sleep(SLOW_HOLD_S + 0.5)
             check("waited too long in the queue (queue full)" in text, "a late key made room", text[-600:])
             check("Fast (63) Down: send queue full" not in text, "the new key was not refused")
             check(any(p == "/down" for _, p in GOT), "the new key reached the device", GOT)
