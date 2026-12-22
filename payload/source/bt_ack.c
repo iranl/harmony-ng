@@ -120,7 +120,7 @@ static int inst_index(const char *id, int create) {
 
 /* The slot's name for the log: "" for the default, " (usb1)" for another */
 static const char *inst_tag(int idx, char *buf, size_t n) {
-    if (idx <= 0) return "";
+    if (idx <= 0 || idx >= BT_ADAPTERS_MAX) return "";
     snprintf(buf, n, " (%s)", s_inst[idx].id);
     return buf;
 }
