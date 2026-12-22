@@ -475,6 +475,16 @@
     margin-bottom: var(--space-1);
   }
 
+  /* Each tab keeps the room of its bold label, so choosing one moves nothing. */
+  .header-row :global(.segment)::after {
+    content: attr(data-label);
+    display: block;
+    height: 0;
+    overflow: hidden;
+    font-weight: 600;
+    visibility: hidden;
+  }
+
   /* Many states wrap beside the settings, which keep their place. */
   .header-about {
     display: flex;

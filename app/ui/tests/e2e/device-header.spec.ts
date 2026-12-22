@@ -57,6 +57,8 @@ for (const width of [840, 1440]) {
       page,
     }) => {
       await open(page, '/devices/2001');
+      // A font whose 500 and 600 weights differ, as on Linux.
+      await page.addStyleTag({ content: ':root { --font-sans: Arial, sans-serif !important; }' });
       const places = [];
       for (const name of [/^Remote$/, /^Controls$/, /^Commands/]) {
         await page.getByRole('tab', { name }).click();
@@ -70,9 +72,9 @@ for (const width of [840, 1440]) {
       }
       for (const place of places) {
         expect(place.y).toBe(places[0].y);
-        // The selected tab's bolder text moves the edge by a pixel or so.
-        expect(Math.abs(place.x - places[0].x)).toBeLessThan(2);
-        expect(Math.abs(place.right - places[0].right)).toBeLessThan(2);
+        // The bold label of the selected tab moves nothing.
+        expect(Math.abs(place.x - places[0].x)).toBeLessThan(0.5);
+        expect(Math.abs(place.right - places[0].right)).toBeLessThan(0.5);
       }
     });
 
