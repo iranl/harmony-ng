@@ -2089,7 +2089,8 @@ const it: Catalog = {
     port_5: 'Hub ed emettitore 2',
     port_6: 'Emettitori 1 e 2',
     output_remote: 'Telecomando RF',
-    output_remote_hint: 'Il telecomando che premi invia il codice IR con il proprio emettitore. Puntalo verso il dispositivo. Hub e telecomando che inviano allo stesso dispositivo possono disturbarsi.',
+    output_remote_hint:
+      'Il telecomando che premi invia il codice IR con il proprio emettitore. Puntalo verso il dispositivo. Hub e telecomando che inviano allo stesso dispositivo possono disturbarsi.',
     output_hub: 'Hub',
     output_jack: 'Emettitore {n}',
     port_all: 'Tutti',

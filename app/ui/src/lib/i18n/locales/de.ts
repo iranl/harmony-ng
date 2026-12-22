@@ -2123,7 +2123,8 @@ const de: Catalog = {
     port_5: 'Hub und Sender 2',
     port_6: 'Sender 1 und 2',
     output_remote: 'RF-Fernbedienung',
-    output_remote_hint: 'Die gedrückte Fernbedienung sendet den IR-Code mit ihrem eigenen Sender. Richte sie auf das Gerät. Senden Hub und Fernbedienung an dasselbe Gerät, können sie sich stören.',
+    output_remote_hint:
+      'Die gedrückte Fernbedienung sendet den IR-Code mit ihrem eigenen Sender. Richte sie auf das Gerät. Senden Hub und Fernbedienung an dasselbe Gerät, können sie sich stören.',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
     port_all: 'Alle',

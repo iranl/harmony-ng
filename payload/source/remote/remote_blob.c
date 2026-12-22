@@ -190,7 +190,7 @@ static bool blob_digest_ok(const uint8_t *want20) {
         sha256_update(&ctx, buf, n);
         for (size_t i = 0; i < n; i++) {
             crc ^= buf[i];
-            for (int j = 0; j < 8; j++) crc = (crc >> 1) ^ (0xEDB88320u & (-(int32_t)(crc & 1)));
+            for (int j = 0; j < 8; j++) crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320u : 0u);
         }
         total += n;
     }

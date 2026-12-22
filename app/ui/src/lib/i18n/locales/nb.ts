@@ -2079,7 +2079,8 @@ const nb: Catalog = {
     port_5: 'Huben og sender 2',
     port_6: 'Sender 1 og 2',
     output_remote: 'RF-fjernkontroll',
-    output_remote_hint: 'Fjernkontrollen du trykker på, sender IR-koden fra sin egen sender. Pek den mot enheten. Hub og fjernkontroll som sender til samme enhet, kan forstyrre hverandre.',
+    output_remote_hint:
+      'Fjernkontrollen du trykker på, sender IR-koden fra sin egen sender. Pek den mot enheten. Hub og fjernkontroll som sender til samme enhet, kan forstyrre hverandre.',
     output_hub: 'Hub',
     output_jack: 'Sender {n}',
     port_all: 'Alle',

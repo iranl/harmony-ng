@@ -2108,7 +2108,8 @@ const fr: Catalog = {
     port_5: 'Hub et émetteur 2',
     port_6: 'Émetteurs 1 et 2',
     output_remote: 'Télécommande RF',
-    output_remote_hint: 'La télécommande utilisée envoie le code IR avec son propre émetteur. Pointez-la vers l’appareil. Le Hub et une télécommande qui envoient au même appareil peuvent se gêner.',
+    output_remote_hint:
+      'La télécommande utilisée envoie le code IR avec son propre émetteur. Pointez-la vers l’appareil. Le Hub et une télécommande qui envoient au même appareil peuvent se gêner.',
     output_hub: 'Hub',
     output_jack: 'Émetteur {n}',
     port_all: 'Tous',

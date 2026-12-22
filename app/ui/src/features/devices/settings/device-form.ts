@@ -55,7 +55,9 @@ export const IR_PORTS_ALL = 0x7f;
 export const IR_PORT_REMOTE = 0x80;
 
 /** Whether a paired remote sends IR itself (`ir_tx` in `GET /api/rf/status`). */
-export function anyRemoteSendsIr(slots: { active: boolean; ir_tx?: boolean }[] | undefined): boolean {
+export function anyRemoteSendsIr(
+  slots: { active: boolean; ir_tx?: boolean }[] | undefined,
+): boolean {
   return !!slots?.some((s) => s.active && s.ir_tx);
 }
 

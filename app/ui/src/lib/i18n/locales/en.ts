@@ -2059,7 +2059,8 @@ const en = {
     port_5: 'Hub and blaster 2',
     port_6: 'Blasters 1 and 2',
     output_remote: 'RF remote',
-    output_remote_hint: 'The remote you press sends the IR code from its own emitter. Aim it at the device. The Hub and a remote sending to the same device can disturb each other.',
+    output_remote_hint:
+      'The remote you press sends the IR code from its own emitter. Aim it at the device. The Hub and a remote sending to the same device can disturb each other.',
     output_hub: 'Hub',
     output_jack: 'Blaster {n}',
     port_all: 'All',

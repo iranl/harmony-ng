@@ -61,13 +61,18 @@ export interface RemoteLearnedCode {
 }
 
 /** The codes learned on the remotes, newest first (`GET /api/ir-learned`, admin). */
-export async function remoteLearnedCodes(http: Pick<HubHttpClient, 'get'>): Promise<RemoteLearnedCode[]> {
+export async function remoteLearnedCodes(
+  http: Pick<HubHttpClient, 'get'>,
+): Promise<RemoteLearnedCode[]> {
   const reply = await http.get<{ codes?: RemoteLearnedCode[] }>('/api/ir-learned');
   return Array.isArray(reply?.codes) ? reply.codes : [];
 }
 
 /** Takes one code out of the inbox (`DELETE /api/ir-learned/<id>`). */
-export function forgetRemoteLearned(http: Pick<HubHttpClient, 'delete'>, id: string): Promise<unknown> {
+export function forgetRemoteLearned(
+  http: Pick<HubHttpClient, 'delete'>,
+  id: string,
+): Promise<unknown> {
   return http.delete(`/api/ir-learned/${encodeURIComponent(id)}`);
 }
 

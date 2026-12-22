@@ -2104,7 +2104,8 @@ const nl: Catalog = {
     port_5: 'Hub en zender 2',
     port_6: 'Zenders 1 en 2',
     output_remote: 'RF-afstandsbediening',
-    output_remote_hint: 'De afstandsbediening die je indrukt, zendt de IR-code met haar eigen zender. Richt haar op het apparaat. Hub en afstandsbediening die naar hetzelfde apparaat zenden, kunnen elkaar storen.',
+    output_remote_hint:
+      'De afstandsbediening die je indrukt, zendt de IR-code met haar eigen zender. Richt haar op het apparaat. Hub en afstandsbediening die naar hetzelfde apparaat zenden, kunnen elkaar storen.',
     output_hub: 'Hub',
     output_jack: 'Zender {n}',
     port_all: 'Alle',

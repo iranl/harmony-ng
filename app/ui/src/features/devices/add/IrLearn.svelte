@@ -8,7 +8,11 @@
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
   import type { CommandFields } from '../../../lib/services/commands';
-  import { learnedCodeStats, type LearnedCode, type RemoteLearnedCode } from '../../../lib/services/ir';
+  import {
+    learnedCodeStats,
+    type LearnedCode,
+    type RemoteLearnedCode,
+  } from '../../../lib/services/ir';
   import type { Device } from '../../../lib/services/types';
   import { nameKey, type TransportChoice } from '../devices';
   import { nameInSlot } from './add-command';

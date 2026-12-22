@@ -32,7 +32,17 @@
     onchange: (value: number) => void;
   }
 
-  let { label, hint, outputs, value, options, useDevice, remote = false, devicePort = 0, onchange }: Props = $props();
+  let {
+    label,
+    hint,
+    outputs,
+    value,
+    options,
+    useDevice,
+    remote = false,
+    devicePort = 0,
+    onchange,
+  }: Props = $props();
 
   const uid = $props.id();
   const labels = $derived(irPortLabels(outputs));
@@ -49,7 +59,9 @@
    *  "none of the Hub's outputs" needs its own entry, offered while the remote is on. */
   const REMOTE_ONLY = 'remote-only';
   const selectOptions = $derived(
-    useDevice && remoteOn ? [...options, { value: REMOTE_ONLY, label: t('device_settings.port_0') }] : options,
+    useDevice && remoteOn
+      ? [...options, { value: REMOTE_ONLY, label: t('device_settings.port_0') }]
+      : options,
   );
 
   /** The Hub's outputs changed: the remote's bit stays as it is. */
@@ -82,7 +94,9 @@
     {label}
     {hint}
     options={selectOptions}
-    value={useDevice && value === IR_PORT_REMOTE ? REMOTE_ONLY : String(hubValue > 7 ? hubValue & 7 || 7 : hubValue)}
+    value={useDevice && value === IR_PORT_REMOTE
+      ? REMOTE_ONLY
+      : String(hubValue > 7 ? hubValue & 7 || 7 : hubValue)}
     onchange={(next) =>
       next === REMOTE_ONLY
         ? onchange(IR_PORT_REMOTE)

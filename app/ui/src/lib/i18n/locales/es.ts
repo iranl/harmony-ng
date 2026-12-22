@@ -2085,7 +2085,8 @@ const es: Catalog = {
     port_5: 'Hub y emisor 2',
     port_6: 'Emisores 1 y 2',
     output_remote: 'Mando RF',
-    output_remote_hint: 'El mando que pulsas envía el código IR con su propio emisor. Apúntalo al equipo. Si el Hub y un mando envían al mismo equipo, pueden interferir.',
+    output_remote_hint:
+      'El mando que pulsas envía el código IR con su propio emisor. Apúntalo al equipo. Si el Hub y un mando envían al mismo equipo, pueden interferir.',
     output_hub: 'Hub',
     output_jack: 'Emisor {n}',
     port_all: 'Todos',
