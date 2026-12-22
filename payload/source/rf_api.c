@@ -6,6 +6,7 @@
 #include "rf_sync.h"
 #include "rf_pairing.h"
 #include "rf_config_push.h"
+#include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
 #include "key_disambig.h"
@@ -255,7 +256,180 @@ static bool route_takes_all_slots(const char *buf) {
     return route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair") ||
            route_is(buf, "GET /api/rf/unpair") || route_is(buf, "POST /api/rf/unpair") ||
            route_is(buf, "GET /api/rf/sleep") || route_is(buf, "POST /api/rf/sleep") ||
-           route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon");
+           route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon") ||
+           route_is(buf, "GET /api/rf/plugin-status");
+}
+
+static void rf_api_send(int cli, int code, cJSON *o) {
+    char *body = o ? cJSON_PrintUnformatted(o) : NULL;
+    const char *b = body ? body : "{\"ok\":false,\"error\":\"out of memory\"}";
+    if (!body) code = 500;
+    const char *reason = code == 200 ? "OK" : code == 202 ? "Accepted" : code == 400 ? "Bad Request" :
+                         code == 404 ? "Not Found" : code == 409 ? "Conflict" : code == 504 ? "Gateway Timeout" :
+                         "Internal Server Error";
+    char hdr[192];
+    int hl = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\nContent-Length: %u\r\n"
+                      "Connection: close\r\n\r\n", code, reason, (unsigned)strlen(b));
+    if (hl > 0 && write(cli, hdr, (size_t)hl) == hl) {
+        size_t left = strlen(b);
+        while (left > 0) {
+            ssize_t w = write(cli, b, left);
+            if (w <= 0) break;
+            b += w;
+            left -= (size_t)w;
+        }
+    }
+    free(body);
+}
+
+static cJSON *rf_api_err(const char *status, const char *error) {
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", 0);
+    if (status) cJSON_AddStringToObject(o, "status", status);
+    cJSON_AddStringToObject(o, "error", error);
+    return o;
+}
+
+/* Remote plugins (rf_plugin.c, docs/REMOTE_PLUGINS.md). hub_daemon's own routes call these on
+ * loopback; its /api/rf/ proxy does not pass them on, since plugin-install takes a file path. */
+static int rf_api_plugin_route(int cli, const char *buf, int qslot) {
+    int slot = qslot > 0 ? qslot : 1;
+    char id[32] = "", op[16] = "", arg[8] = "";
+    cJSON *o = NULL;
+    int code = 200;
+    if (route_is(buf, "GET /api/rf/plugin-status")) {
+        char body[1024];
+        int n = rf_plugin_status_json(body, sizeof(body));
+        o = n > 0 ? cJSON_Parse(body) : NULL;
+        if (o) cJSON_AddBoolToObject(o, "ok", 1);
+    } else if (route_is(buf, "POST /api/rf/plugin-install")) {
+        char path[192] = "";
+        query_param(buf, "path", path, sizeof(path));
+        query_param(buf, "id", id, sizeof(id));
+        int rc = rf_plugin_install_start(slot, path, id);
+        if (rc == 0) {
+            code = 202;
+            o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "ok", 1);
+            cJSON_AddStringToObject(o, "status", "started");
+            cJSON_AddNumberToObject(o, "slot", slot);
+        } else if (rc == -1) {
+            code = 409;
+            o = rf_api_err("busy", "a package transfer, a remote update or a config push runs");
+        } else if (rc == -2) {
+            code = 409;
+            o = rf_api_err("unsupported", "this remote takes no plugins: Linux 6.18 remotes only, with a current remote_ui");
+        } else {
+            code = 400;
+            o = rf_api_err("bad_path", "path: a package staged by hub_daemon");
+        }
+    } else if (route_is(buf, "POST /api/rf/plugin-ctrl")) {
+        query_param(buf, "op", op, sizeof(op));
+        query_param(buf, "id", id, sizeof(id));
+        query_param(buf, "arg", arg, sizeof(arg));
+        uint8_t opc = strcmp(op, "remove") == 0 ? RF_PLUGIN_OP_REMOVE : strcmp(op, "theme") == 0 ? RF_PLUGIN_OP_SET_THEME :
+                      strcmp(op, "launch") == 0 ? RF_PLUGIN_OP_LAUNCH : strcmp(op, "stop") == 0 ? RF_PLUGIN_OP_STOP :
+                      strcmp(op, "prompt") == 0 ? RF_PLUGIN_OP_PROMPT : 0;
+        int a = atoi(arg);
+        /* a theme by name may be a built-in one (classic, dark, ...): a-z 0-9 - as plugin ids */
+        bool id_ok = opc == RF_PLUGIN_OP_STOP ? (!id[0] || rf_plugin_id_valid(id)) : rf_plugin_id_valid(id);
+        if (!opc || !id_ok || a < 0 || a > 255) {
+            code = 400;
+            o = rf_api_err("bad_request", "op: remove, theme, launch, stop or prompt; id: 1..16 of a-z 0-9 -");
+        } else if (rf_plugin_busy()) {
+            code = 409;
+            o = rf_api_err("busy", "a package transfer runs");
+        } else {
+            uint8_t st = 0;
+            if (rf_plugin_ctrl(slot, opc, (uint8_t)a, id[0] ? id : NULL, &st) != 0) {
+                code = 504;
+                o = rf_api_err("no_answer", "the remote did not answer (asleep or out of range)");
+            } else {
+                o = cJSON_CreateObject();
+                cJSON_AddBoolToObject(o, "ok", st == 0);
+                cJSON_AddNumberToObject(o, "remote_error", st);
+                if (st) code = 409;
+            }
+        }
+    } else if (route_is(buf, "GET /api/rf/plugin-list")) {
+        rf_plugin_entry_t *e = calloc(RF_PLUGIN_LIST_MAX, sizeof(*e));
+        int n = (e && !rf_plugin_busy()) ? rf_plugin_list(slot, e, RF_PLUGIN_LIST_MAX, 3000) : -1;
+        if (n < 0) {
+            code = 504;
+            o = rf_api_err("no_answer", "the remote did not send its plugin list");
+        } else {
+            o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "ok", 1);
+            cJSON_AddNumberToObject(o, "slot", slot);
+            cJSON *arr = cJSON_AddArrayToObject(o, "plugins");
+            for (int i = 0; i < n; i++) {
+                cJSON *p = cJSON_CreateObject();
+                char ver[16];
+                snprintf(ver, sizeof(ver), "%u.%u.%u", e[i].ver[0], e[i].ver[1], e[i].ver[2]);
+                cJSON_AddStringToObject(p, "id", e[i].id);
+                cJSON_AddStringToObject(p, "type", e[i].type == RF_PLUGIN_TYPE_THEME ? "theme" : "app");
+                cJSON_AddStringToObject(p, "version", ver);
+                cJSON_AddBoolToObject(p, "active", (e[i].flags & RF_PLUGIN_FLAG_ACTIVE) != 0);
+                if (e[i].type == RF_PLUGIN_TYPE_THEME) {
+                    cJSON_AddBoolToObject(p, "day", (e[i].flags & RF_PLUGIN_FLAG_DAY) != 0);
+                    cJSON_AddBoolToObject(p, "night", (e[i].flags & RF_PLUGIN_FLAG_NIGHT) != 0);
+                }
+                cJSON_AddItemToArray(arr, p);
+            }
+            rf_plugin_space_t sp;
+            rf_plugin_space(slot, &sp);
+            if (sp.data_free_kb || sp.tmp_free_kb) {
+                cJSON *s2 = cJSON_AddObjectToObject(o, "space");
+                cJSON_AddNumberToObject(s2, "data_free_kb", sp.data_free_kb);
+                cJSON_AddNumberToObject(s2, "data_keep_kb", sp.data_keep_kb);
+                cJSON_AddNumberToObject(s2, "tmp_free_kb", sp.tmp_free_kb);
+                cJSON_AddNumberToObject(s2, "tmp_need_kb", sp.tmp_need_kb);
+            }
+            char app[RF_PLUGIN_ID_MAX + 1];
+            int st = rf_plugin_app_state(slot, app, sizeof(app));
+            if (app[0]) {
+                cJSON *a2 = cJSON_AddObjectToObject(o, "app");
+                cJSON_AddStringToObject(a2, "id", app);
+                cJSON_AddStringToObject(a2, "state", st == RF_APP_STATE_RUNNING ? "running" : st == RF_APP_STATE_PAUSED ? "paused" :
+                                                       st == RF_APP_STATE_CRASHED ? "crashed" : "stopped");
+            }
+        }
+        free(e);
+    } else if (route_is(buf, "POST /api/rf/plugin-send")) {
+        /* {"plugin": id, "message": text}: a gateway answer or event for the app on the remote */
+        const char *body = strstr(buf, "\r\n\r\n");
+        cJSON *j = body ? cJSON_Parse(body + 4) : NULL;
+        const cJSON *jp = cJSON_GetObjectItemCaseSensitive(j, "plugin");
+        const cJSON *jm = cJSON_GetObjectItemCaseSensitive(j, "message");
+        if (!cJSON_IsString(jp) || !rf_plugin_id_valid(jp->valuestring) || !cJSON_IsString(jm) ||
+            strlen(jm->valuestring) > RF_PLUGIN_MSG_MAX) {
+            code = 400;
+            o = rf_api_err("bad_request", "plugin and message (at most 4 KB) required");
+        } else {
+            size_t il = strlen(jp->valuestring), ml = strlen(jm->valuestring);
+            uint8_t *msg = malloc(il + 1 + ml);
+            int rc = -1;
+            if (msg) {
+                memcpy(msg, jp->valuestring, il + 1);
+                memcpy(msg + il + 1, jm->valuestring, ml);
+                rc = rf_plugin_busy() ? -1 : rf_plugin_send_data(slot, msg, il + 1 + ml);
+                free(msg);
+            }
+            if (rc != 0) {
+                code = 504;
+                o = rf_api_err("no_answer", "the remote did not take the message");
+            } else {
+                o = cJSON_CreateObject();
+                cJSON_AddBoolToObject(o, "ok", 1);
+            }
+        }
+        cJSON_Delete(j);
+    } else {
+        return 0;
+    }
+    rf_api_send(cli, code, o);
+    cJSON_Delete(o);
+    return 1;
 }
 
 /* An icon transfer takes from a second (a remote asleep) to half a minute (a 16 KB icon): it runs
@@ -423,6 +597,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             "%s{\"slot\":%d,\"name\":\"%s\",\"model\":\"%s\",\"model_name\":%s,\"skin\":%s,\"equad_id\":%s,"
             "\"has_screen\":%s,\"gestures\":%s,\"device_icons\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
             "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"needs_usb\":%s,\"needs_kernel6\":%s,\"config_version\":%d,"
+            "\"plugin_api\":%u,\"theme_api\":%u,\"libc\":%u,"
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
             no_screen[i] ? "false" : "true",
@@ -431,6 +606,8 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             no_screen[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
             ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false", needs_kernel6 ? "true" : "false", no_screen[i] ? 0 : g_remote_versions[i].config_version,
+            no_screen[i] ? 0u : (unsigned)g_remote_versions[i].plugin_api, no_screen[i] ? 0u : (unsigned)g_remote_versions[i].theme_api,
+            no_screen[i] ? 0u : (unsigned)g_remote_versions[i].libc,
             g_remote_batteries[i].percent, g_remote_batteries[i].charging ? "true" : "false",
             stable ? 0 : g_remote_batteries[i].voltage_mv,
             reported_json, g_remote_batteries[i].restored ? "true" : "false", link_json);
@@ -1116,6 +1293,8 @@ void *api_server_worker(void *arg) {
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", (int)strlen(res_body));
                 write(cli, header, hlen);
                 write(cli, res_body, strlen(res_body));
+            } else if (rf_api_plugin_route(cli, buf, qslot)) {
+                /* answered */
             } else if (route_is(buf, "POST /api/rf/wake")) {
                 /* Turn a remote's screen on; tries for about 10 s in the background */
                 int slot = qslot > 0 ? qslot : 1;

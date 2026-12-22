@@ -1685,6 +1685,12 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
         if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin id '%s' is reserved for the Hub", j_id->valuestring);
         return -1;
     }
+    /* a package for the screen remotes (docs/REMOTE_PLUGINS.md) goes through /api/remote-plugins */
+    const cJSON *j_target = cJSON_GetObjectItemCaseSensitive(m, "target");
+    if (j_target && !(cJSON_IsString(j_target) && strcmp(j_target->valuestring, "hub") == 0)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "This package is for the screen remotes: install it under Remote plugins");
+        return -1;
+    }
     const cJSON *j_ver = cJSON_GetObjectItemCaseSensitive(m, "version");
     if (!cJSON_IsString(j_ver) || !j_ver->valuestring[0]) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest missing version");

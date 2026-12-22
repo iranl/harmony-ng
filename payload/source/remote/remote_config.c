@@ -1117,6 +1117,17 @@ static void apply_theme_visual(const char *name, bool scheduled) {
     g_screen_dirty = true;
 }
 
+void theme_reload(const char *name) {
+    if (!name) return;
+    char copy[32];
+    snprintf(copy, sizeof(copy), "%s", name);
+    bool scheduled = strcmp(copy, g_theme_manual) != 0;
+    pthread_mutex_lock(&g_render_mutex);
+    g_theme.name[0] = '\0'; /* apply_theme_visual() skips the theme already loaded */
+    pthread_mutex_unlock(&g_render_mutex);
+    apply_theme_visual(copy, scheduled);
+}
+
 /* Automatic changes are visual only: never rewrite NAND or overwrite the manual choice. */
 void apply_theme(const char *name) {
     if (!name) return;

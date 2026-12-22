@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "rf_plugin.h"
 #include "rf_config_push.h"
 #include "device_cmd_find.h"
 #include "rf_spi.h"
@@ -334,8 +335,8 @@ static void *config_push_once(void *arg) {
         printf("[-] Config push already in progress\n");
         return NULL;
     }
-    if (is_ota_busy() || g_rf_ota.status_code == 3) {
-        printf("[-] Config push skipped: RF OTA in progress on slot %d\n", g_rf_ota.target_slot);
+    if (is_ota_busy() || g_rf_ota.status_code == 3 || rf_plugin_busy()) {
+        printf("[-] Config push skipped: RF OTA or plugin transfer in progress on slot %d\n", g_rf_ota.target_slot);
         s_skipped_for_update = true;
         pthread_mutex_unlock(&push_lock);
         return NULL;
@@ -1655,7 +1656,7 @@ bool rf_config_push_active(void) {
 }
 
 int rf_config_push_retry_skipped(void) {
-    if (!s_skipped_for_update || is_ota_busy()) return 0;
+    if (!s_skipped_for_update || is_ota_busy() || rf_plugin_busy()) return 0;
     int st = g_rf_ota.status_code;
     if (st == 1 || st == 3) return 0; /* still preparing or sending */
     s_skipped_for_update = false;

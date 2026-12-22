@@ -294,6 +294,14 @@
           href={`#/settings/remotes/${slot}/buttons`}
           chevron
         />
+        {#if (remote?.theme_api ?? 0) > 0}
+          <ListRow
+            title={t('remote_plugins.title')}
+            subtitle={t('remote_plugins.row_detail')}
+            href={`#/settings/remotes/${slot}/plugins`}
+            chevron
+          />
+        {/if}
       </ListGroup>
     </section>
     <section class="group">

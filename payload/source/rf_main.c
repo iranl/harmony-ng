@@ -10,6 +10,7 @@
 #include "rf_help.h"
 #include "rf_sleep.h"
 #include "rf_push_queue.h"
+#include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
 
@@ -400,6 +401,10 @@ void handle_rf_frame(const rf_frame_t *f) {
             g_remote_versions[idx].caps = caps;
             g_remote_versions[idx].caps9 = caps9;
             g_remote_versions[idx].libc = f->payload[6]; /* RF_LIBC_ID; 0 from older remotes */
+            /* remote plugins: [10] app API, [11] theme API; 0 from older and stock-kernel remotes
+             * (the frame is zero-filled) */
+            g_remote_versions[idx].plugin_api = f->payload[10];
+            g_remote_versions[idx].theme_api = f->payload[11];
             g_remote_versions[idx].last_report_ms = get_monotonic_ms();
 
             char vpath[64];
@@ -424,6 +429,16 @@ void handle_rf_frame(const rf_frame_t *f) {
             }
             break;
         }
+
+        case RF_MSG_PLUGIN_CTRL:
+            /* remote plugins: the list, an app's state (rf_plugin.c) */
+            rf_plugin_note_ctrl(f->dev_slot & 0x0F, f);
+            break;
+
+        case RF_MSG_PLUGIN_DATA:
+            /* a gateway message from an app, in fragments (rf_plugin.c) */
+            rf_plugin_note_data(f->dev_slot & 0x0F, f);
+            break;
 
         case RF_MSG_UNIT_ID: {
             /* The remote's factory unit id and skin id (rf_proto.h), applied by rf_state.c */

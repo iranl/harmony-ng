@@ -518,6 +518,14 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
     /* STR_SNAP_ROWS */
     { "Snap to rows", "Zeilen einrasten", "Aligner sur lignes", "Uitlijnen op rijen", "Ajustar a filas", "Allinea alle righe", "הצמדה לשורות" },
+    /* STR_APPS: the Apps picker of remote plugins (docs/REMOTE_PLUGINS.md) */
+    { "Apps", "Apps", "Apps", "Apps", "Apps", "App", "אפליקציות" },
+    /* STR_APPS_NONE */
+    { "No apps installed", "Keine Apps installiert", "Aucune app installee", "Geen apps geinstalleerd", "No hay apps instaladas", "Nessuna app installata", "אין אפליקציות מותקנות" },
+    /* STR_APP_FAILED */
+    { "The app stopped", "Die App wurde beendet", "L'app s'est arretee", "De app is gestopt", "La app se detuvo", "L'app si e fermata", "האפליקציה נעצרה" },
+    /* STR_CAT_APPS_DESC: the Apps row of Settings, shown while apps are installed */
+    { "Games and tools", "Spiele und Werkzeuge", "Jeux et outils", "Spellen en hulpmiddelen", "Juegos y herramientas", "Giochi e strumenti", "משחקים וכלים" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

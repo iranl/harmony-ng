@@ -98,6 +98,8 @@ tags:
     description: Web and touch UI button mapping and custom layout configuration
   - name: Plugins
     description: Community plugin daemons, the plugin marketplace and plugin repositories (docs/PLUGINS.md)
+  - name: Remote Plugins
+    description: Themes and apps for the Linux 6.18 touchscreen remotes (docs/REMOTE_PLUGINS.md, docs/API.md 7.7)
 
 paths:
   /health:
@@ -6229,6 +6231,229 @@ paths:
         '403':
           description: Authentication is off
 
+  /api/remote-plugins:
+    get:
+      tags:
+        - Remote Plugins
+      summary: Remote plugins installed on one remote
+      description: |
+        Admin only. The Hub's record of the themes and apps it installed on the remote in `slot` (kept by the remote's unit id), and whether the remote takes plugins (`remote.theme_api`, `remote.plugin_api`: Linux 6.18 remotes only). `live=1` also asks the remote over the radio for its own list (`on_remote`, null when it does not answer) and its running app (`app`).
+      parameters:
+        - name: slot
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+        - name: live
+          in: query
+          schema:
+            type: integer
+            enum: [0, 1]
+      responses:
+        '200':
+          description: The remote and its plugins
+          content:
+            application/json:
+              example:
+                ok: true
+                slot: 1
+                remote: {found: true, active: true, model: elite, remote_id: "", plugin_api: 1, theme_api: 1, themes: true, apps: true}
+                installed: [{id: neon, type: theme, name: Neon, version: 1.0.0, sha256: "", installed_at: 1766400000}]
+        '400':
+          description: Bad slot
+  /api/remote-plugins/install:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Install a theme or an app on a remote
+      description: |
+        Admin only; an app also needs authentication on. Give `archive_base64` (a .tar.gz of at most 1 MB) with `sha256` or `dev: true`, or `catalog_id` (checked against the signed catalog). The Hub checks the package as the remote will, stages it and hub_rf sends it over the radio; follow it with GET /api/remote-plugins/progress. An app that asks for permissions is refused with 409 `needs_acceptance` until `accept_permissions` is true.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot]
+              properties:
+                slot:
+                  type: integer
+                archive_base64:
+                  type: string
+                sha256:
+                  type: string
+                dev:
+                  type: boolean
+                catalog_id:
+                  type: string
+                accept_permissions:
+                  type: boolean
+      responses:
+        '202':
+          description: Transfer started
+          content:
+            application/json:
+              example: {ok: true, status: started, slot: 1, id: neon, name: Neon, type: theme, version: 1.0.0, size: 180000, unpacked: 390000, expected_seconds: 32}
+        '400':
+          description: The package failed a check; error says which
+        '403':
+          description: An app while authentication is off
+        '409':
+          description: The remote takes no such plugin, another transfer runs, or the permissions need acceptance (status needs_acceptance, permissions, sensitive)
+        '413':
+          description: Larger than 1 MB
+        '503':
+          description: hub_rf does not answer
+  /api/remote-plugins/progress:
+    get:
+      tags:
+        - Remote Plugins
+      summary: Progress of the remote plugin transfer
+      responses:
+        '200':
+          description: State idle, preparing, sending, installing, done or failed
+          content:
+            application/json:
+              example: {ok: true, state: sending, slot: 1, id: neon, total_bytes: 180000, sent_bytes: 52000, remote_status: 0, remote_error: 0, error: "", elapsed_ms: 8000}
+  /api/remote-plugins/remove:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Remove a theme or an app from a remote
+      description: A theme in use (now, by day or by night) becomes Classic first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, id]
+              properties:
+                slot:
+                  type: integer
+                id:
+                  type: string
+      responses:
+        '200':
+          description: Removed
+        '409':
+          description: The remote refused (remote_error 10 not installed, 4 a built-in theme)
+        '504':
+          description: The remote did not answer
+  /api/remote-plugins/theme:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Set a remote's theme by name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, id]
+              properties:
+                slot:
+                  type: integer
+                id:
+                  type: string
+                for:
+                  type: string
+                  enum: [now, day, night]
+      responses:
+        '200':
+          description: Theme set
+        '409':
+          description: The remote has no such theme
+        '504':
+          description: The remote did not answer
+  /api/remote-plugins/launch:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Start an app on a remote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot, id]
+              properties:
+                slot:
+                  type: integer
+                id:
+                  type: string
+      responses:
+        '200':
+          description: Started
+        '409':
+          description: Not installed, or the remote cannot run it now
+        '504':
+          description: The remote did not answer
+  /api/remote-plugins/stop:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Stop the app running on a remote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot]
+              properties:
+                slot:
+                  type: integer
+                id:
+                  type: string
+      responses:
+        '200':
+          description: Stopped
+        '504':
+          description: The remote did not answer
+  /api/remote-plugins/catalog:
+    get:
+      tags:
+        - Remote Plugins
+      summary: The signed remote plugin catalog
+      parameters:
+        - name: refresh
+          in: query
+          schema:
+            type: integer
+            enum: [0, 1]
+      responses:
+        '200':
+          description: Catalog entries (plugins) and repositories; ok false with error when none could be read
+  /api/remote-plugins/repositories:
+    post:
+      tags:
+        - Remote Plugins
+      summary: Add or remove a remote plugin repository
+      description: Authentication must be on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, url]
+              properties:
+                action:
+                  type: string
+                  enum: [add, remove]
+                url:
+                  type: string
+      responses:
+        '200':
+          description: The repositories
+        '400':
+          description: Bad URL or action
+        '403':
+          description: Authentication is off
   /api/plugins/install:
     post:
       tags:
