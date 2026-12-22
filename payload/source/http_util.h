@@ -26,9 +26,9 @@ char *b64_encode(const unsigned char *src, size_t len);
 unsigned char *b64_decode(const char *src, size_t *out_len);
 /* The length of a BTstack TLV file (btstack_tlv_posix: an 8-byte header starting "BTstack", then
  * entries of a 4-byte tag, a 4-byte big-endian length and the value) without the 1 or 2 zero
- * bytes that b64_decode() adds to one b64_encode() exported before it padded with '='. BTstack
- * takes a file that ends in part of an entry as invalid and starts it afresh, losing every
- * pairing. Anything else keeps its length. */
+ * bytes that b64_decode() adds to one b64_encode() exported before it padded with '=', so a
+ * restored file is the exported one (BTstack would otherwise drop them only when it rewrites the
+ * .tlv file, and never in the .bin copy). Anything else keeps its length. */
 size_t btstack_tlv_unpad(const unsigned char *data, size_t len);
 uint32_t crc32_simple(const unsigned char *buf, size_t len);
 int is_safe_param(const char *str, const char *allowed_extra);

@@ -151,7 +151,7 @@ def main():
             check(f.read() == "20130507121425-002126\n", "a cut numeric hub_id is not restored")
 
         # Bluetooth keys from a bundle exported before b64_encode() padded with '=': 'A' instead,
-        # which decodes to zero bytes BTstack would take as a cut entry (dropping every pairing)
+        # which decodes to 1 or 2 zero bytes after the last entry; the restored file is the exported one
         tlv = b"BTstack\0" + bytes([0, 0, 0, 1, 0, 0, 0, 4]) + b"\xa0\xa1\xa2\xa3"
         old_keys = dict(old)
         old_keys["btstack_keys"] = base64.b64encode(tlv).decode().replace("=", "A")

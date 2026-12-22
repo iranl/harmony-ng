@@ -3,7 +3,8 @@
  * used to write 'A' instead: the padding checks compared the read index with len + 1 and len,
  * which it never passes. The OIDC client secret (HTTP Basic) and the btstack keys in the
  * backup are encoded with it. A bundle exported before the fix decodes to 1 or 2 zero bytes too
- * many, which btstack_tlv_unpad() takes off the BTstack key file again.
+ * many, which btstack_tlv_unpad() takes off the BTstack key file again, so the restored file is
+ * the exported one.
  *
  * Build: gcc -Wall -O2 -fsanitize=address -Ipayload/source tests/test_b64_padding.c \
  *            payload/source/http_util.c payload/source/cJSON.c

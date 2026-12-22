@@ -4527,7 +4527,8 @@ file, give the device another id in the file (and in the sections that name it),
 - A bundle's `btstack_keys` (base64, as exported) is restored as the Bluetooth link key file; it is
   refused, with the whole import, when it is not valid base64 or 200000 bytes or more. Hubs up to
   4.0.1 exported it with `A` where base64 has `=`, which decodes to 1 or 2 zero bytes after the
-  last entry; BTstack would take the file as cut and start it afresh, so they are taken off.
+  last entry. They are taken off, so the restored file is the exported one (BTstack would
+  otherwise drop them only when it next rewrites the file).
 - After a bundle import the Hub reloads its configuration, marks the remotes' configuration as
   waiting for a push and tells `hub_btstack` to reload its map. An import of a bundle, of `auth`
   or of `users` ends every session.
