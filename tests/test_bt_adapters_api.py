@@ -4,7 +4,8 @@ More than one Bluetooth adapter through the Hub API (docs/API.md 6.10):
 - GET /api/bt/adapters without bt_adapters.json: one adapter, "default", every role on it
 - POST /api/bt/adapters refuses what bt_adapters.json may not hold (400) and saves the rest
   normalized (addresses in upper case, every role named); GET then shows two adapters
-- a device's "btAdapter": saved, refused when it is not an adapter id (400), removed with null;
+- a device's "btAdapter": saved, refused when it is not a configured adapter's id (400), removed
+  with null;
   "repair": true when a device with a host moves to another adapter (a link key belongs to one
   adapter's address), not when the adapter stays the same or the device has no host
 - POST /api/bt/adapters is admin only (403 for a user account)
@@ -114,7 +115,7 @@ def main():
             st, r = hub.http_post("/api/device-save", {"id": "91", "name": "PC 2"})
             check(st == 200 and "repair" not in r and (find_dev(hub, "91") or {}).get("btAdapter") == "default",
                   "a save without the field keeps it", (st, r, find_dev(hub, "91")))
-            for value in ("USB1", "usb 1", "toolongid", 5):
+            for value in ("USB1", "usb 1", "toolongid", 5, "usb2"):
                 st, r = hub.http_post("/api/device-save", {"id": "91", "btAdapter": value})
                 check(st == 400, "%r: 400" % (value,), (st, r))
             check((find_dev(hub, "91") or {}).get("btAdapter") == "default", "and the stored one stays")

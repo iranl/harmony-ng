@@ -239,7 +239,7 @@ cJSON *bt_adapters_to_json(const bt_adapters_t *c) {
         cJSON_AddStringToObject(a, "id", c->a[i].id);
         if (c->a[i].addr[0]) cJSON_AddStringToObject(a, "addr", c->a[i].addr);
         if (c->a[i].hci >= 0) {
-            char h[8];
+            char h[16]; /* "hci" and any int: no truncation warning */
             snprintf(h, sizeof(h), "hci%d", c->a[i].hci);
             cJSON_AddStringToObject(a, "hci", h);
         }
