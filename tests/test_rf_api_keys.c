@@ -21,6 +21,7 @@
 #include "rf_api.h"
 #include "rf_keymap.h"
 #include "rf_sync.h"
+#include "rf_plugin_stubs.h"
 
 /* the parts of hub_rf these three files call that this test does not need */
 uint8_t g_tx_seq = 0;

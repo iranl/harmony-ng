@@ -104,6 +104,8 @@ typedef struct {
     uint16_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], and payload[5] the high byte) */
     uint8_t libc;             /* RF_LIBC_ID of the remote's root file system (VERSION_REPORT payload[6]); not
                                * saved: until the first report after a hub_rf start, the static image */
+    uint8_t plugin_api;       /* VERSION_REPORT payload[10]: the remote plugin (app) API, 0 = none (not saved) */
+    uint8_t theme_api;        /* VERSION_REPORT payload[11]: the theme package API, 0 = none (not saved) */
     uint8_t shared_refused;   /* it answered "install failed" to the shared-library image: the next
                                * update sends the static one (not saved) */
     uint64_t last_report_ms;

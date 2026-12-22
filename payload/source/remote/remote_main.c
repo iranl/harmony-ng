@@ -16,6 +16,7 @@
 #include "remote_platform.h"
 #include "remote_flightlog.h"
 #include "remote_battery.h"
+#include "remote_plugin.h"
 #include "ota_source.h"
 
 #include <stdio.h>
@@ -957,6 +958,7 @@ int main(int argc, char **argv) {
         } else {
             ota_draw_valid = false;
         }
+        remote_plugin_tick(); /* a quiet plugin blob, the running app */
 
         /* Redraw once when the charging page times out */
         if (g_charging_page_until_ms != 0 && !ui_charging_page_active()) {

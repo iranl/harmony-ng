@@ -4,6 +4,9 @@ This guide describes how to install and personalise colour and graphic themes
 for the Harmony-NG touchscreen remote. It also outlines proposed improvements
 to theme selection.
 
+Theme packages can also be installed from the Hub over the radio on Linux 6.18 remotes,
+from the web app or the marketplace: see [Remote plugins](REMOTE_PLUGINS.md).
+
 ## Customisation options
 
 Themes control the appearance of the remote. A theme package can customise the

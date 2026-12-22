@@ -273,6 +273,11 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x3D` | `RF_MSG_HA_VALUE` | Remote -> Hub | Send a Home Assistant `slider` or `select` command with a value from the device pages (ACK'd, 5.3, not implemented yet) |
 | `0x3E` | `RF_MSG_HA_STATE` | Hub -> Remote | A Home Assistant device's state: availability, power, level, volume, mute and input (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
 | `0x3F` | (reserved) | | Taken by a proposal not on main yet (avias8's Now Playing, #959); not to be used for anything else |
+| `0x40` | `RF_MSG_BLOB_START` | Hub -> Remote | Remote plugins: start of a blob (a plugin package) (ACK'd); only to remotes that report a theme or plugin API (`payload[10..11]` of the version report) |
+| `0x41` | `RF_MSG_BLOB_CHUNK` | Hub -> Remote | Remote plugins: a 22-byte chunk of the blob, stop-and-wait (ACK'd) |
+| `0x42` | `RF_MSG_BLOB_END` | Hub -> Remote | Remote plugins: end of the blob, SHA-256; the remote installs before it ACKs |
+| `0x44` | `RF_MSG_PLUGIN_CTRL` | Both | Remote plugins: list, remove, set a theme by name, launch, stop, prompt; the remote's list and app state (ACK'd) |
+| `0x45` | `RF_MSG_PLUGIN_DATA` | Both | Remote plugins: fragments of one gateway message between an app on the remote and the Hub (ACK'd) |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -340,6 +345,15 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     and sends their values (5.3).
   - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, #959); not
     to be used for anything else.
+- `payload[8]`, `payload[9]`: not defined; a remote that sends `payload[10..11]` sends `0` in them.
+- `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
+- `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
+  stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers
+  such a remote neither themes nor apps. The Hub keeps them in memory only and shows them as
+  `plugin_api` and `theme_api` in `GET /api/rf/status`. Versions, not capability bits: a newer
+  API (more gateway calls, more theme fields) raises the number, and the Hub sends a package only
+  to a remote whose number is at least the manifest's `api` (`theme_api` for a theme). Such a
+  remote sends 12 bytes.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
@@ -1002,6 +1016,43 @@ Per `HomeAssistant` device the push grows by one `RF_MSG_HA_DEVICE`, one or two 
 group, up to four for the area, and the frames of the long labels and options. Ten devices of
 six commands with short labels add about 30 frames, under half a second of a streamed push. A
 change of a device's state is one `RF_MSG_HA_STATE` per remote.
+
+#### Remote plugins: blob transfer (`0x40`..`0x42`), `RF_MSG_PLUGIN_CTRL` (`0x44`), `RF_MSG_PLUGIN_DATA` (`0x45`)
+docs/REMOTE_PLUGINS.md describes the packages; these frames carry them. Only a remote that reports
+a theme or plugin API (`payload[10..11]` of `RF_MSG_VERSION_REPORT`) gets them; `0x43` is not used.
+- `RF_MSG_BLOB_START` (`0x40`, ACK'd): `payload[0]` kind (`0x01` plugin package; other kinds are
+  refused with `0x05`, so a later feature can send other large data the same way), `payload[1]` format (`0x01` tar.gz), `payload[2..5]` size (1 to 1,048,576 bytes,
+  `RF_BLOB_MAX_BYTES`), `payload[6..9]` CRC32 (with the size it names the blob for a resume). The
+  ACK's `payload[1]`: `0x00` ready, `0x01` busy (an update runs), `0x03` no room in `/tmp`, `0x04`
+  too large, `0x05` kind or format not known, or a stock-kernel remote. Ready: `payload[4]` =
+  `0xF1` (`RF_OTA_WINDOWED`), `payload[6..7]` the 26-byte chunk to resume from, `payload[2..3]` the
+  22-byte chunk to resume from. The Hub sends up to 4 `RF_MSG_WAKE` first and both sides use power
+  mode `0x30` for the transfer, as for an OTA.
+- Data: the OTA data frames (header `0x60`, 26 bytes, windowed, see the RF OTA transfer above),
+  which a remote takes while a blob is open and no OTA runs; or `RF_MSG_BLOB_CHUNK` (`0x41`, ACK'd,
+  `payload[0..1]` chunk index, `payload[2]` length, `payload[3..24]` up to 22 bytes; the ACK carries
+  the contiguous count in `payload[2..3]`). A blob without data for 60 s is closed; the received
+  chunks stay in RAM for a resume of the same blob.
+- `RF_MSG_BLOB_END` (`0x42`, ACK'd): `payload[0]` = `0x01`, `payload[1..20]` the first 20 bytes of
+  the blob's SHA-256. The remote checks it has every chunk and the digest (`0x06` otherwise), then
+  unpacks and installs the package before it answers: `0x00` installed, `0x07` refused with
+  `payload[2]` an `RF_PLUGIN_ERR_*` (`rf_proto.h`: archive, manifest, id, reserved name, missing
+  feature, file check, space, type, API, platform). The Hub sends the same frame up to 3 times,
+  waiting 8 s each; a remote answers a repeated END with the result of the first.
+- `RF_MSG_PLUGIN_CTRL` (`0x44`, ACK'd), Hub -> Remote: `payload[0]` operation (`0x01` list, `0x02`
+  remove, `0x03` set theme, `0x04` launch an app, `0x05` stop the app, `0x06` ask the user to open
+  an app), `payload[1]` its argument (set theme: `0x00` now, `0x01` day, `0x02` night; launch: the
+  entry), `payload[2..18]` the plugin id (1 to 16 of `a-z 0-9 -`, NUL padded). The ACK's
+  `payload[1]` is `0` or an `RF_PLUGIN_ERR_*`. The list comes after the ACK as frames from the
+  remote: `payload[0]` = `0x81`, `payload[1]` index, `payload[2]` count, `payload[3]` type (`0x01`
+  theme, `0x02` app) with flags (`0x10` in use, `0x20` day theme, `0x40` night theme),
+  `payload[4..6]` version, `payload[7..23]` id; then `0x82` with the count in `payload[2]`. A remote
+  also sends `0x84` (`payload[1]` app state: stopped, running, paused, crashed; `payload[2..]` id)
+  when its app starts or stops.
+- `RF_MSG_PLUGIN_DATA` (`0x45`, ACK'd, both ways): `payload[0]` message id, `payload[1]` fragment
+  index, `payload[2]` fragment count, `payload[3]` length (1 to 21), `payload[4..24]` data. The
+  message is the app's id, a NUL and the JSON text of one gateway request, answer or event (at most
+  4 KB).
 
 ## 6. Reverse Engineering Reference Mapping
 
