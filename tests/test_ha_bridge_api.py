@@ -41,6 +41,7 @@ USERS = {
 }
 INST_A = "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f"
 INST_B = "0123456789abcdef0123456789abcdef"
+RF_CAP_HA_DEVICES = 0x040000  # rf_proto.h: the remote takes Home Assistant devices
 failed = 0
 
 
@@ -187,6 +188,12 @@ def write_sync_notice(hub, details):
         f.write(details)
     with open(sync_flag(hub), "w") as f:
         f.write("1\n")
+
+
+def write_remote_caps(hub, slot, caps):
+    """The version file hub_rf keeps of a paired remote, with these capabilities"""
+    with open(os.path.join(hub.data_dir, "remote_slot%d_version.json" % slot), "w") as f:
+        json.dump({"slot": slot, "version": "4.0.1", "config_version": 7, "caps": caps, "timestamp": 1}, f)
 
 
 def sync_details(hub):
@@ -807,7 +814,18 @@ def main():
         bridge.wait(11)
         check(bridge.pings > pings, "the bridge is pinged within 11 s", "%d pings" % (bridge.pings - pings))
 
+        # ---- no remote takes Home Assistant devices: the notice for one remote's settings stays
+        write_remote_caps(hub, 2, 0x10FFFF)
+        write_sync_notice(hub, '{"slot":2,"diff":"button mappings"}')
+        r = bridge.catalog(catalog([dict(renamed, area="Attic"), SCENES]))
+        check(isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True, "device moved to another area", str(r)[:300])
+        time.sleep(0.5)
+        check(sync_details(hub) == {"slot": 2, "diff": "button mappings"},
+              "no remote takes these devices: a notice for one remote is kept", str(sync_details(hub)))
+        time.sleep(5.2)
+
         # ---- kept names: a command renamed on the Hub stays renamed
+        write_remote_caps(hub, 3, 0x10FFFF | RF_CAP_HA_DEVICES)
         sent = dict(renamed, commands=[dict(c, name="Toggle") if c["key"] == "toggle" else c for c in renamed["commands"]])
         write_sync_notice(hub, '{"slot":2,"diff":"brightness: 50->80"}')
         r = bridge.catalog(catalog([sent, SCENES]))
@@ -817,6 +835,8 @@ def main():
         time.sleep(0.5)
         check(sync_details(hub).get("slot") == 0 and "ha_only" not in sync_details(hub),
               "a notice for one remote's settings does not hide a catalog's change: a sync for every remote", str(sync_details(hub)))
+        for slot in (2, 3):
+            os.unlink(os.path.join(hub.data_dir, "remote_slot%d_version.json" % slot))
 
         # ---- another instance: 409 with the stored one
         other = Bridge(admin_tok)

@@ -14,6 +14,8 @@
 #include "json_number.h"
 #include "net_device.h"
 #include "ha_command.h"
+#include "remote_slots.h"
+#include "rf_proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -559,14 +561,36 @@ static int pending_sync_slot(void) {
     return slot;
 }
 
+/* Whether a paired remote takes HomeAssistant devices, from the capabilities hub_rf keeps in
+ * remote_slot<N>_version.json (an unpair sets them to 0) */
+static int a_remote_takes_ha_devices(void) {
+    for (int slot = 1; slot <= REMOTE_SLOT_MAX; slot++) {
+        char name[40], buf[2048];
+        snprintf(name, sizeof(name), "remote_slot%d_version.json", slot);
+        FILE *f = fopen(config_store_path(name), "r");
+        if (!f) continue;
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        buf[n] = '\0';
+        cJSON *j = cJSON_Parse(buf);
+        const cJSON *caps = cJSON_GetObjectItemCaseSensitive(j, "caps");
+        int takes = cJSON_IsNumber(caps) && caps->valuedouble >= 0 && caps->valuedouble <= 0xFFFFFFFFu &&
+                    ((uint32_t)caps->valuedouble & RF_CAP_HA_DEVICES);
+        cJSON_Delete(j);
+        if (takes) return 1;
+    }
+    return 0;
+}
+
 /* Only HomeAssistant devices changed: a sync pending only for the remotes that take them
  * (RF_CAP_HA_DEVICES); hub_rf reads "ha_only" (rf_sync_pending_ha_only()). A notice for every
  * remote that is pending already covers this change and is kept. One for a single remote does not:
  * it goes once that remote has its settings. There is one notice only, and that remote may take no
- * Home Assistant devices, so both changes together become a notice for every remote. */
+ * Home Assistant devices, so both changes together become a notice for every remote; with no
+ * remote that takes them, there is nothing to add to it. */
 void notify_rf_push_config_ha(void) {
     if (access("/data/harmony/rf_sync_pending.flag", F_OK) == 0) {
-        if (pending_sync_slot() > 0) notify_rf_push_config();
+        if (pending_sync_slot() > 0 && a_remote_takes_ha_devices()) notify_rf_push_config();
         return;
     }
     write_file_atomic("/data/harmony/rf_sync_pending_details.json",
