@@ -602,7 +602,7 @@ static void draw_header(ui_view_t page, bool live) {
     if (tm_info) format_clock(tm_info, time_str, sizeof(time_str));
     fb_draw_text_aa(FB_WIDTH - 5 - fb_text_width_aa(time_str, hdr_font), l.clock_y, time_str, RGB_WHITE, hdr_font);
 
-    if (ui_footer_visible()) render_footer_title(&l);
+    if (ui_footer_visible() && !g_theme.glass_rows) render_footer_title(&l);
     else draw_page_title(&l, page);
 }
 
