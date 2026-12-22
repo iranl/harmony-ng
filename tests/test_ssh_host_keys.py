@@ -44,7 +44,9 @@ TOOLS = ["build/deploy_hub.py", "remote/deploy_remote.py", "remote/setup_remote.
 # tools/sync_remote_to_hub.py is removed by another change (#220, legacy leftovers): not covered here
 # tools/rollback_kernel6.py runs ssh only through install_kernel6.Hub (the options are there)
 # tools/ssh_hostkeys.py is the helper: its probe of the remote address is built from the same options
-NOT_COVERED = {"tools/sync_remote_to_hub.py", "tools/rollback_kernel6.py", "tools/ssh_hostkeys.py"}
+# tools/ssh_session.py and tools/link_speed.py run the ssh command line their caller gives (with the options)
+NOT_COVERED = {"tools/sync_remote_to_hub.py", "tools/rollback_kernel6.py", "tools/ssh_hostkeys.py",
+               "tools/ssh_session.py", "tools/link_speed.py"}
 
 # What OpenSSH prints when the recorded key differs (BatchMode, StrictHostKeyChecking=accept-new)
 CHANGED_BANNER = """@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@

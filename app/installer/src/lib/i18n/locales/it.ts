@@ -258,6 +258,7 @@ const it: InstallerCatalog = {
       saved: 'Salvato e verificato: {path}',
       remote_system: 'Il telecomando usa già il sistema Linux 6.18',
       remote_saving: 'Backup di /data, /opt/luadraws e /etc del telecomando',
+      skipped_none: 'Saltato: su questo computer non c’è nessun backup per tornare indietro',
     },
     kernel6: {
       kept: 'L’Hub mantiene il suo sistema Linux 6.18',
