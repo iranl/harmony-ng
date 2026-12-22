@@ -65,7 +65,8 @@
   /**
    * A command of the device (docs/API.md 3.5), for administrators: its name, its code and, for
    * infrared, its repeats and port, how a held key repeats it; a test, a save and a delete, and
-   * a new command made from it (Duplicate). The sheet is open while `command` is set. Sequences have their own editor.
+   * a new command made from it (Duplicate). The sheet is open while `command` is set. Sequences
+   * have their own editor.
    */
   interface Props {
     device: Device;

@@ -31,6 +31,7 @@ import {
   isLockedCommand,
 } from './devices';
 import { CONTROL_PORTS, IR_PORTS_ALL } from './settings/device-form';
+import { btScriptOfCode } from './tools/bt-macro.svelte';
 
 /**
  * The Hub's bounds (docs/API.md 3.5): the legacy editor stops at 10 but keeps a higher value, so
@@ -273,7 +274,8 @@ export function canDuplicate(device: Device, command: DeviceCommand): boolean {
 /**
  * What a save of a new command made from `source` sends: every field of the form, as the Hub has
  * no stored command to keep one from, in the slot of `source`. A plugin command's range and
- * infrared alternative belong to its action: another action takes its own from the manifest.
+ * infrared alternative go with its code: with another code, the Hub gives the copy those of the
+ * manifest entry of its name, if there is one (cmd_range.h, cmd_ir_alt.h).
  */
 export function duplicateFields(
   device: Device,
@@ -293,7 +295,7 @@ export function duplicateFields(
       ? netCommandFields(netTransport, netForm(form))
       : {
           name: form.name.trim(),
-          raw: sameCode ? stored : code,
+          ...codeFields(sameCode ? stored : code),
           ...(transport === 'ir' && { repeats: form.repeats, port: form.port }),
           commandClass: form.commandClass,
         }),
@@ -303,6 +305,15 @@ export function duplicateFields(
       sameCode &&
       source.irKeyCode && { repeats: form.repeats, port: form.port }),
   };
+}
+
+/**
+ * The code of a new command. A Bluetooth script goes as `script`: sent as `raw`, the Hub would
+ * store it without `isMacro`, which keeps it out of sequences.
+ */
+function codeFields(code: string): Pick<CommandFields, 'raw' | 'script'> {
+  const script = btScriptOfCode(code);
+  return script ? { script } : { raw: code };
 }
 
 /** A plugin command's value range and infrared alternative, each when it has one. */
