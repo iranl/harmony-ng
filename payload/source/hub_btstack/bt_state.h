@@ -158,6 +158,8 @@ typedef struct {
 
 /* Shared Globals */
 extern app_state_t app_state;
+/* hci_init has run: before it BTstack has no hci_stack, and hci_get_state() reads through NULL */
+extern bool g_hci_inited;
 extern le_device_addr_t remote_device;
 extern hci_con_handle_t connection_handle;
 extern uint16_t hids_cid;
