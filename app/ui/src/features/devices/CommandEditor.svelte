@@ -3,7 +3,7 @@
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import FormSheet from '../../lib/components/FormSheet.svelte';
-  import IconPicker from '../../lib/components/IconPicker.svelte';
+  import IconPicker, { type IconPickerHttp } from '../../lib/components/IconPicker.svelte';
   import RadioGroup from '../../lib/components/RadioGroup.svelte';
   import { iconFileLabel } from '../../lib/icons/icon-catalog';
   import { deviceIconPaths } from '../../lib/icons/item-icons';
@@ -79,6 +79,8 @@
     hub?: BtHub;
     /** The Hub's IR outputs (3, or 7 on a Hub Pro 2400); the app's Hub's when not given. */
     irOutputs?: number;
+    /** Where the icon picker reads the Hub's icons; the app's client by default. */
+    iconHttp?: IconPickerHttp;
   }
 
   let {
@@ -90,6 +92,7 @@
     snackbar = appSnackbar(),
     hub,
     irOutputs,
+    iconHttp,
   }: Props = $props();
 
   const outputs = $derived(irOutputs ?? getHub().snapshot?.hub.ir_outputs ?? 3);
@@ -473,7 +476,7 @@
           form.icon = icon;
           choosingIcon = false;
         }}
-        {http}
+        http={iconHttp}
       />
     </div>
   {/if}
