@@ -416,6 +416,7 @@ Legacy: `#view-mqtt`, `app/app_settings_system.js`. `frontend/`: `views/setup/mq
 | 12.03 | `scripts.yaml` example for `harmony_send_command` | `index.html` | ✅ | ? 7.6 Integrations | ☑ #515 |
 | 12.04 | Action builder: device, commands queue (move, remove, clear), delay, hold, repeats, indent, device id; YAML preview, copy, test on the Hub | `#haActionBuilderCard` | ✅ | ? 7.6 Integrations | ☑ #515 |
 | 12.05 | Live status from `mqtt_status` events | `onLiveState` | ✅ | 9 | ☑ #515 |
+| 12.06 | Home Assistant bridge card: state, instance name and ID (copy), connected since or left at, devices and those no longer exported, live from `ha_bridge`, and Forget instance (admin only, asks first, reports removed and kept) | — (new app only; legacy work dropped on #633) | ❌ | 7.6 Integrations | ☑ #877 |
 
 ## 13. Network
 

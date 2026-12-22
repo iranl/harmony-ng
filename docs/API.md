@@ -1989,8 +1989,11 @@ Switches to or starts the target activity sequence.
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
 - **Error `400`**: `{"ok": false, "error": "Missing activity parameter"}` without `activity`.
-- **Error `500`**: unknown activity (nothing is queued for it either), or the transition could not
-  be built: `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
+- **Error `404`**: `{"ok": false, "error": "Activity not found"}` when no activity has that id.
+  Nothing is sent, and nothing is queued for it either. The WebSocket and MQTT `start_activity`
+  answer the same (10.4). A dry run does not check the id.
+- **Error `500`**: the transition could not be built:
+  `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
   4.4 have this `ok` / `error` form. A success has `"ok": true` too, and `success` for older
   clients.
 
@@ -4710,8 +4713,8 @@ a `value` while a job runs is queued behind it and acked at once (`"state": "que
 ```
 `activity` names the activity (`id` is taken only when there is no `activity` and it names a
 configured activity; as the request id it is then also echoed in the reply). `state` is `queued`
-while another transition runs (REST 4.3). Errors: `400` `activity required`, `500`
-`could not build the transition` for an unknown activity.
+while another transition runs (REST 4.3). Errors: `400` `activity required`, `404`
+`Activity not found` for an unknown activity, `500` `could not build the transition`.
 
 #### 10.5 Stop Activity / Power Off
 ```json
@@ -6198,7 +6201,7 @@ MQTT the retained topic `<base>/ha_bridge`:
 - Every role sees this object and the exported devices in the inventory (the registry ids in
   `ha.key`, `area`, `group`, the instance id and name). None of it is secret.
 
-`POST /api/ha-bridge/forget` (admin; a button in the web app comes with the bridge card):
+`POST /api/ha-bridge/forget` (admin; the web app's Home Assistant bridge card under Settings, Integrations has a button for it):
 forgets the stored instance, closes the bridge's connection if there is one, and treats every
 `HomeAssistant` device as an entry that left the export (12.3): those nothing refers to are
 removed at once, the others stay with `exported: false` until their references are gone. When

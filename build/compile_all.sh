@@ -19,7 +19,8 @@ fi
 # uClibc-ng 1.0.24 for the stock 2.6 rescue hub_util). Missing: stop (for a MIPS target). No
 # unversioned fallback and no glibc fallback: either would silently build the wrong C-library ABI.
 # The remote (ARM) and apk targets need no MIPS toolchain (build_remote picks the ARM one itself).
-# host builds for a Linux host with glibc instead of a Hub (see below): no MIPS either.
+# host builds for a Linux host with glibc instead of a Hub (see below): no MIPS either. Its hub_rf
+# needs a USB radio that gives the CC2544's frames (RF_SPI_DEV, docs/HARMONY_RF_PROTOCOL.md).
 HOST_BUILD=0
 case "${1:-all}" in
     remote|elite|apk) NEEDS_MIPS=0 ;;
@@ -54,7 +55,7 @@ if [ -z "${CC:-}" ] && [ "$NEEDS_MIPS" = 1 ]; then
     STRIP="mips-buildroot-linux-uclibc-strip"
     command -v "$CC" >/dev/null 2>&1 || { echo "[!] $CC not found in $TC_ROOT/bin" >&2; exit 1; }
 fi
-# host: hub_daemon, hub_fetch and hub_btstack for a Linux host with glibc, with the host gcc or the
+# host: hub_daemon, hub_fetch, hub_rf and hub_btstack for a Linux host with glibc, with the host gcc or the
 # CC given (a cross compiler such as aarch64-linux-gnu-gcc). For projects that run the firmware on
 # other hardware and supply their own parts, it takes:
 #   IR_SRC        the IR backend, an implementation of ir_i2s.h (default: the Hub's ir_i2s.c)
@@ -529,6 +530,7 @@ case "$TARGET" in
     host)
         build_daemon
         build_fetch
+        build_rf
         build_btstack
         ;;
     all)

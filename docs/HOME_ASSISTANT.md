@@ -117,8 +117,8 @@ no Harmony-NG device or entity in Home Assistant. To stop exporting one, remove 
 **Limits.**
 - One Home Assistant instance per Hub. To move a Hub to another instance, the Hub forgets the
   current one first: `POST /api/ha-bridge/forget` with an admin token
-  ([API.md 12.6](API.md#126-bridge-status-and-forgetting-the-instance)); a Forget button in the web
-  app comes in a later release.
+  ([API.md 12.6](API.md#126-bridge-status-and-forgetting-the-instance)), or, in the app, Forget
+  instance on the Home Assistant bridge card under Settings, Integrations (admin).
 - Up to 64 exported devices, and up to 24 scenes, scripts and buttons per area. What does not fit
   is left out and named in the preview, and the rest is exported (older releases refuse the whole
   export).
