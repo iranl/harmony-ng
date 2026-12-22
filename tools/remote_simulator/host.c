@@ -24,7 +24,7 @@ static uint16_t panel[FB_WIDTH * FB_HEIGHT];
 static unsigned ms, serial, last_progress, repeat_at;
 static unsigned latency=800;
 static bool flip, fail_pan, swallow, drop;
-static int nav_hold;
+static int nav_hold, nav_hold_step;
 static uint64_t nav_hold_next;
 static bool swallowed[KEY_MAX + 1];
 char g_timezone_str[64] = "UTC0";
@@ -217,16 +217,20 @@ API int hit(int x,int y) {
     return list_item_at(x,y);
 }
 static bool input_locked(void) { return g_is_switching_activity || g_is_syncing_config || g_is_ota_updating; }
-/* The bottom keys. A held rocker steps the selection again in tick(). */
-static bool nav_key(int code) {
-    return code==78 || code==74 || code==149 || code==203 || code==148 || code==202;
+/* The step of a navigation role, as remote_main.c nav_role_step(). A held Up or Down steps the
+ * selection again in tick(). */
+static int nav_role_step(int role) {
+    static const int steps[RF_NAV_ROLE_COUNT]={78,74,149,203,148,158};
+    return role>=0 && role<RF_NAV_ROLE_COUNT ? steps[role] : 0;
 }
-static void nav_key_event(int code,int down) {
-    if(down && (code==78 || code==74)) {
+static void nav_key_event(int code,int role,int down) {
+    int step=nav_role_step(role);
+    if(down && (step==78 || step==74)) {
         nav_hold=code;
+        nav_hold_step=step;
         nav_hold_next=get_monotonic_ms()+KEY_HOLD_INTERVAL_MS;
     }
-    handle_navigation_key(code,down);
+    handle_navigation_key(step,down);
 }
 /* The key rules of the main loop in remote_main.c, in its order. That file is not compiled
  * here: it opens the devices. */
@@ -246,13 +250,12 @@ static void hard_key(int code,int down) {
     if(g_menu_open && down && ui_menu_handle_key(code)) return;
     if(!g_menu_open && ui_help_active() && down && ui_help_handle_key(code)) return;
     if(!g_menu_open && ui_sleep_active() && down && ui_sleep_handle_key(code)) return;
-    if((g_physical_nav_enabled && nav_key(code)) ||
-       ((!g_touch_enabled || g_current_view==VIEW_SETTINGS || g_current_view==VIEW_PAIRING) &&
-        (nav_key(code) || code==158))) {
-        nav_key_event(code,down);
+    uint16_t rf=linux_to_harmony_rf_key(code);
+    int role=nav_role_of_key(rf);
+    if(role>=0) {
+        nav_key_event(code,role,down);
         return;
     }
-    uint16_t rf=linux_to_harmony_rf_key(code);
     if(!rf) return;
     if(down) remote_key_down(rf);
     else if(!remote_key_trigger(rf)) remote_key_up(rf);
@@ -358,7 +361,7 @@ API void tick(unsigned t,int refresh) {
     if(nav_hold && now>=nav_hold_next) {
         if(!g_screen_on || g_menu_open || ui_help_active() || ui_sleep_active()) nav_hold=0;
         else {
-            if(!input_locked()) handle_navigation_key(nav_hold,2);
+            if(!input_locked()) handle_navigation_key(nav_hold_step,2);
             nav_hold_next=now+NAV_HOLD_REPEAT_MS;
         }
     }

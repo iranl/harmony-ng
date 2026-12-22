@@ -179,7 +179,6 @@ describe('RemoteSettingsScreen', () => {
       btn_backlight: 1,
       night_start: 16,
       touch: 1,
-      physical_nav: 0,
       key_ack_enabled: 1,
     });
   });
@@ -288,19 +287,23 @@ describe('RemoteSettingsScreen', () => {
     expect(save()).toBeEnabled();
   });
 
-  it('keeps the home layout a list while the physical buttons navigate', async () => {
+  it('keeps the home layout a list while the button map has navigation keys', async () => {
+    setup({ answers: [{ ...remoteConfigFixture, navKeysActive: true }] });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    expect(row(/Home layout/)).toHaveTextContent('List');
+    expect(row(/Home layout/)).toHaveTextContent('A list while the button map has navigation keys');
+    expect(row(/Home layout/)).toBeDisabled();
+    // The switch is gone: the keys are set per activity in the button map.
+    expect(screen.queryByRole('switch', { name: /Physical button navigation/ })).toBeNull();
+  });
+
+  it('shows the chosen layout without navigation keys', async () => {
     setup();
     await screen.findByText('Harmony Ultimate · Slot 1');
 
-    await userEvent.click(screen.getByRole('switch', { name: /Physical button navigation/ }));
-    expect(row(/Home layout/)).toHaveTextContent('List');
-    expect(row(/Home layout/)).toHaveTextContent('A list while the physical buttons navigate');
-    expect(row(/Home layout/)).toBeDisabled();
-
-    // Off again: the chosen layout is back, and nothing is left to save.
-    await userEvent.click(screen.getByRole('switch', { name: /Physical button navigation/ }));
     expect(row(/Home layout/)).toHaveTextContent('Grid');
-    expect(save()).toBeDisabled();
+    expect(row(/Home layout/)).toBeEnabled();
   });
 
   it('asks before leaving with unsaved changes', async () => {

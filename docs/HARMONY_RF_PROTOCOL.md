@@ -264,7 +264,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x32` | `RF_MSG_BUTTON_ICON` | Hub -> Remote | The icon of an on-screen button, right after its `RF_MSG_BUTTON_LIST_CHUNK` (ACK'd); only for remotes that report `RF_CAP_BUTTON_ICONS` |
 | `0x33` | `RF_MSG_SLEEP_REQUEST` | Remote -> Hub | Sleep Timer: start, cancel or ask about the Hub's sleep timer (issue #338) |
 | `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
-| `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
+| `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons, navigation keys (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
 | `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
 | `0x37`..`0x39` | (reserved) | | Taken by proposals not on main yet (patykolak's work for discussions #351 and #682: `0x37` the state on the remote's screen, `0x38` and `0x39` the remote's IR emitter); not to be used for anything else |
 | `0x3A` | `RF_MSG_HA_DEVICE` | Hub -> Remote | A Home Assistant device's commands by kind (ACK'd); only to remotes that report `RF_CAP_HA_DEVICES` (5.3, not implemented yet) |
@@ -372,7 +372,7 @@ One frame per activity, after the device list in a config push:
   slot map names, then the rest in `deviceIds` order (docs/API.md 7.6)
 
 #### `RF_MSG_ACT_FLAGS` (`0x35`)
-Hub -> remote, one frame per activity (and `-1`) that has an option set, in the config push after
+Hub -> remote, one frame per activity (and `-1`) that has an option set or navigation keys, in the config push after
 the button list; only to remotes that report `RF_CAP_ACT_UI_OPTS`:
 - `payload[0..11]`: Activity id, NUL-padded
 - `payload[12]`: `0x01` number pad off (`numpadDisabled` of the activity in the remote map),
@@ -383,7 +383,12 @@ the button list; only to remotes that report `RF_CAP_ACT_UI_OPTS`:
   and opens the commands. A remote opens the commands when the page asked for is off (the pad
   turned off, favourites off or empty). A remote reads only the bits it knows: an older one
   ignores bits 3..4 and opens the activity's commands, so the Hub sends them to every remote with
-  `RF_CAP_ACT_UI_OPTS`, with no capability bit of their own
+  `RF_CAP_ACT_UI_OPTS`, with no capability bit of their own. `0x20` (`RF_ACT_FLAG_NAV_KEYS`): the
+  frame carries the activity's navigation keys (`navKeys`; for `-1`, Off) in `payload[13..24]`
+- `payload[13..24]`, with `0x20` only: six big-endian 16-bit RF key codes (the codes of
+  `RF_MSG_BUTTON_PRESS`), in the order Up, Down, Left (previous page), Right (next page), Select,
+  Back (`RF_NAV_ROLE_UP`..`RF_NAV_ROLE_BACK`); `0` for a role without a key. The frame is then 25
+  bytes long. A remote whose software predates it ignores the bit and the bytes
 
 #### `RF_MSG_CONFIRM_KEY` (`0x36`)
 Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that report
@@ -526,7 +531,10 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it, `6` he)
 - `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful, `5` aurora, `6` dusk, `7` tide). Zero and unknown IDs keep the remote's choice.
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
-- `payload[23]`: Physical Button Nav (`1` on, `0` off)
+- `payload[23]`: Navigation keys (`RF_NAV_KEYS_*`): `0` none, `1` the default keys in every
+  activity (the former Physical Button Nav switch), `2` per activity, from `RF_MSG_ACT_FLAGS`. The
+  Hub sends `2` when the slot's map has `navKeys`, else `0`. A remote whose software predates `2`
+  reads any value other than `0` as the switch on
 - `payload[24]`: Font Size (bits 0..1: `0` Normal, `1` Large, `2` Extra Large), Number Pad off
   (bit 2, `0x04` `RF_SET_NUMPAD_DISABLED`), Key Delivery ACK (bit 3, `0x08`
   `RF_SET_KEY_ACK_ENABLED`: `1` asks `RF_CAP_KEY_ACK` remotes to set `RF_FLAG_ACK_REQ` and retry
@@ -559,7 +567,9 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - `payload[19]`: Language (as in the push)
 - `payload[20]`: Theme id (as in the push; `0` for a theme with no id)
 - `payload[21]`: Home layout (as in the push)
-- `payload[22]`: Physical Button Nav (`1`/`0`)
+- `payload[22]`: Navigation keys, as `payload[23]` of the push. A remote still at `1` (the former
+  switch, kept from its own settings) makes the Hub give the default keys to every activity of a
+  map that has none
 - `payload[23]`: Font Size and Number Pad off, as bits 0..2 of `payload[24]` of the push (no
   `0x80`); the frame is 24 bytes from remotes that report `RF_CAP_ACT_UI_OPTS`, and the Hub
   reads the byte only from those

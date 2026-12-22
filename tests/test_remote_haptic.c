@@ -110,13 +110,13 @@ int main(void) {
     g_haptic_ms = 0;
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = SETTINGS_VIEW_TOUCH;
-    CHECK(get_settings_sub_count() == 6, "the TOUCH page has 6 rows (Vibration at index 4)");
+    CHECK(get_settings_sub_count() == 5, "the TOUCH page has 5 rows (Vibration at index 3)");
     remove(s_log);
     const int steps[4] = { 20, 40, 80, 0 };
     bool steps_ok = true;
     long expect = 0;
     for (int i = 0; i < 4; i++) {
-        execute_settings_action(4);
+        execute_settings_action(3);
         if (steps[i]) expect += 3;
         n = log_bytes(buf, sizeof(buf));
         if (g_haptic_ms != steps[i] || n != expect || (steps[i] && !last_pulse_is(buf, n, steps[i]))) {
@@ -125,8 +125,8 @@ int main(void) {
         }
     }
     CHECK(steps_ok, "the Vibration row steps OFF -> 20 -> 40 -> 80 -> OFF, with one pulse of each new length");
-    execute_settings_action(4);
-    execute_settings_action(4);   /* 40 ms */
+    execute_settings_action(3);
+    execute_settings_action(3);   /* 40 ms */
     g_haptic_ms = 0;
     load_settings_conf();
     CHECK(g_haptic_ms == 40, "haptic=40 is saved and read back");

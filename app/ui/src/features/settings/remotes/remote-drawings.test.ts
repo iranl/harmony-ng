@@ -8,7 +8,6 @@ import {
   KEYBOARD,
   keyName,
   NUMBER_PAD,
-  physicalNavOn,
   remoteModel,
   SMART_CONTROL,
   SMART_KEYBOARD,
@@ -123,11 +122,5 @@ describe('remote-drawings', () => {
     );
     expect(remoteModel(slot({ model: 'unknown', has_screen: false }))).toBe('companion');
     expect(remoteModel(undefined)).toBe('touch');
-  });
-
-  it('reads physical navigation under both of its names', () => {
-    expect(physicalNavOn({ physicalNavEnabled: true })).toBe(true);
-    expect(physicalNavOn({ physical_nav: 1 })).toBe(true);
-    expect(physicalNavOn({ physicalNavEnabled: false, physical_nav: 0 })).toBe(false);
   });
 });

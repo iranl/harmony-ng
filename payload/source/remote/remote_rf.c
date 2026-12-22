@@ -691,7 +691,8 @@ void send_remote_config_backup_rf(void) {
     payload[19] = (uint8_t)(g_language & 0xFF);
     payload[20] = rf_theme_id(g_theme_auto ? g_theme_manual : g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
-    payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
+    payload[22] = (uint8_t)(g_physical_nav_enabled ? RF_NAV_KEYS_LEGACY
+                            : g_nav_keys_per_activity ? RF_NAV_KEYS_PER_ACTIVITY : RF_NAV_KEYS_NONE);
     payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
                             (g_key_ack_enabled ? RF_SET_KEY_ACK_ENABLED : 0));
     rf_build_frame(&f, g_remote_slot, RF_MSG_REMOTE_CONFIG_BACKUP, ++g_tx_seq, 0, payload, 24);

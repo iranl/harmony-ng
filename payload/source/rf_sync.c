@@ -124,9 +124,10 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     cJSON_AddStringToObject(root, "language", lang_str);
     if (rf_theme_name(p[20])) cJSON_AddStringToObject(root, "theme", rf_theme_name(p[20]));
     if (rf_layout_name(p[21])) cJSON_AddStringToObject(root, "layout", rf_layout_name(p[21]));
-    int phys_nav = (p[22] == 1) ? 1 : 0;
-    cJSON_AddBoolToObject(root, "physicalNavEnabled", phys_nav != 0);
-    cJSON_AddNumberToObject(root, "physical_nav", phys_nav);
+    /* p[22]: the remote's navigation keys. RF_NAV_KEYS_LEGACY is the old Physical Button Nav switch
+     * on (an older remote's own setting, or a remote that has not had its keys from this Hub yet):
+     * with no navigation keys in the map, every activity gets the switch's keys */
+    if (p[22] == RF_NAV_KEYS_LEGACY && rf_nav_keys_apply_legacy(slot)) rf_config_version_bump();
 
     int has_ui_opts = (slot >= 1 && slot <= MAX_PAIRED_REMOTES &&
                        (g_remote_versions[slot - 1].caps & RF_CAP_ACT_UI_OPTS));
@@ -240,7 +241,7 @@ void rf_build_settings_push_ex(rf_frame_t *f, uint8_t slot, int bright, int time
     payload[20] = (uint8_t)(language >= 0 && language <= 6 ? language : 0);
     payload[21] = (uint8_t)(rf_theme_name((uint8_t)theme) ? theme : 0);
     payload[22] = (uint8_t)(rf_layout_name((uint8_t)layout) ? layout : 0);
-    payload[23] = (uint8_t)(physical_nav ? 1 : 0);
+    payload[23] = (uint8_t)((physical_nav >= RF_NAV_KEYS_NONE && physical_nav <= RF_NAV_KEYS_PER_ACTIVITY) ? physical_nav : RF_NAV_KEYS_NONE); /* RF_NAV_KEYS_* */
     int fsz = (font_size >= RF_FONT_NORMAL && font_size <= RF_FONT_XLARGE) ? font_size : RF_FONT_NORMAL;
     int key_ack = (slot >= 1 && slot <= MAX_PAIRED_REMOTES && g_slot_key_ack[slot - 1]) ? RF_SET_KEY_ACK_ENABLED : 0;
     payload[24] = (uint8_t)((fsz & RF_SET_FONT_MASK) | (numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |

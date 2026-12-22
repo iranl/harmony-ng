@@ -565,6 +565,10 @@ int main(int argc, char **argv) {
      * update image staged under the old names (an older deploy tool or update.sh) */
     rf_migrate_legacy_names();
 
+    /* The old Physical Button Nav switch of the remote settings becomes navigation keys per
+     * activity in the remote map; a new config version gives the remotes the keys */
+    if (rf_migrate_physical_nav() > 0) rf_config_version_bump();
+
     /* Load last known remote software and config versions (and unit id) from disk */
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
         rf_state_load_version_file(slot);

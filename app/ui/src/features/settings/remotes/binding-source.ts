@@ -33,6 +33,7 @@ const OWN_FIELDS = [
   ...Object.values(FAVORITES_OPTIONS).flat(),
   'startPage',
   'numpadFirst',
+  'navKeys',
 ];
 
 /** The activities' "Off / idle" entry, which the editor's Off context shows. */

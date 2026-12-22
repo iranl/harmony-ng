@@ -208,21 +208,40 @@ static void key_set_swallowed(int code, bool on) {
 static int s_touch_max_x = 0;
 static int s_touch_max_y = 0;
 
-/* The rocker (78 up, 74 down) held while it drives the screen: the main loop moves the
- * selection again KEY_HOLD_INTERVAL_MS after the press and then every NAV_HOLD_REPEAT_MS.
- * The keypad sends no autorepeat of its own; any that comes is ignored so a step is not doubled. */
+/* The key held that moves the selection up or down (the Up and Down navigation roles): the main
+ * loop moves it again KEY_HOLD_INTERVAL_MS after the press and then every NAV_HOLD_REPEAT_MS.
+ * The keypad sends no autorepeat of its own; any that comes is ignored so a step is not doubled.
+ * s_nav_hold_code is the key's own code, s_nav_hold_step the step it repeats. */
 static int s_nav_hold_code = 0;
+static int s_nav_hold_step = 0;
 static uint64_t s_nav_hold_next_ms = 0;
 
-static void nav_key_event(int code, int value) {
-    if (code == 78 || code == 74) {
+/* The step handle_navigation_key() takes for a navigation role: the codes of the old Physical
+ * Button Nav keys, whose actions the roles are (Left the previous tab, Right the next, Back the
+ * Back key's) */
+static int nav_role_step(int role) {
+    switch (role) {
+        case RF_NAV_ROLE_UP:     return 78;
+        case RF_NAV_ROLE_DOWN:   return 74;
+        case RF_NAV_ROLE_LEFT:   return 149;
+        case RF_NAV_ROLE_RIGHT:  return 203;
+        case RF_NAV_ROLE_SELECT: return 148;
+        case RF_NAV_ROLE_BACK:   return 158;
+        default:                 return 0;
+    }
+}
+
+static void nav_key_event(int code, int role, int value) {
+    int step = nav_role_step(role);
+    if (step == 78 || step == 74) {
         if (value == 2) return;
         if (value == 1) {
             s_nav_hold_code = code;
+            s_nav_hold_step = step;
             s_nav_hold_next_ms = get_monotonic_ms() + KEY_HOLD_INTERVAL_MS;
         }
     }
-    handle_navigation_key(code, value);
+    handle_navigation_key(step, value);
 }
 
 static void touch_probe_range(int fd) {
@@ -755,7 +774,7 @@ int main(int argc, char **argv) {
                 s_nav_hold_code = 0; /* the release can come while the screen is dark or the menu open */
             } else if (!g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating) {
                 /* the gates a key event passes: an overlay pauses the steps */
-                handle_navigation_key(s_nav_hold_code, 2);
+                handle_navigation_key(s_nav_hold_step, 2);
                 s_nav_hold_next_ms = now_ms + NAV_HOLD_REPEAT_MS;
             } else {
                 s_nav_hold_next_ms = now_ms + NAV_HOLD_REPEAT_MS;
@@ -1091,22 +1110,14 @@ int main(int argc, char **argv) {
                         continue;
                     }
 
-                    /* With physical navigation enabled, the bottom keys drive the screen on all views (KEY_BACK passes through to RF) */
-                    if (g_physical_nav_enabled) {
-                        if (ev.code == 78 || ev.code == 74 || ev.code == 149 || ev.code == 203 ||
-                            ev.code == 148 || ev.code == 202 || ev.code == 102 || ev.code == 364) {
-                            nav_key_event(ev.code, ev.value);
-                            continue;
-                        }
-                    }
-
-                    /* Without touch, and in Settings and Pairing, the bottom keys and Back drive the screen */
-                    if (!g_touch_enabled || g_current_view == VIEW_SETTINGS || g_current_view == VIEW_PAIRING) {
-                        if (ev.code == 78 || ev.code == 74 || ev.code == 149 || ev.code == 203 ||
-                            ev.code == 148 || ev.code == 202 || ev.code == 158 || ev.code == 102 || ev.code == 364) {
-                            nav_key_event(ev.code, ev.value);
-                            continue;
-                        }
+                    /* A key with a navigation role here drives the screen and never reaches the Hub: the
+                     * running activity's navigation keys (none running: the no-activity keys), and
+                     * without touch, and in Settings and Pairing, the old keys for the roles left
+                     * without one (nav_role_of_key()) */
+                    int nav_role = nav_role_of_key(rf_code);
+                    if (nav_role >= 0) {
+                        nav_key_event(ev.code, nav_role, ev.value);
+                        continue;
                     }
 
                     if (rf_code != 0) {
