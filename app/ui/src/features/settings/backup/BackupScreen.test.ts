@@ -1,9 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bundleFixture } from '../../../test/fixtures/backup';
+import { bundleFixture, safeBundleFixture } from '../../../test/fixtures/backup';
+import { snapshotFixture } from '../../../test/fixtures/snapshot';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import { HubError } from '../../../lib/services/http';
+import { HubStore } from '../../../lib/services/hub.svelte';
 import BackupScreen from './BackupScreen.svelte';
 import { RestoreJob } from './restore-job.svelte';
 
@@ -28,19 +30,28 @@ afterEach(() => vi.restoreAllMocks());
 
 /** The Hub's exports (docs/API.md 9.1): what a restore of each type reads back. */
 const exports: Record<string, () => unknown> = {
-  '/export/bundle': bundleFixture,
+  '/export/bundle': safeBundleFixture,
+  '/export/bundle?secrets=1': bundleFixture,
   '/export/wifi': () => 'network={}\n',
-  '/export/devices': () => bundleFixture().devices,
-  '/export/mqtt': () => bundleFixture().mqtt,
+  '/export/devices?secrets=1': () => bundleFixture().devices,
+  '/export/mqtt?secrets=1': () => bundleFixture().mqtt,
 };
 
-function renderScreen(post: (path: string, body: Record<string, unknown>) => Promise<unknown>) {
+function renderScreen(
+  post: (path: string, body: Record<string, unknown>) => Promise<unknown>,
+  capabilities = snapshotFixture.hub.capabilities,
+) {
   const http = mockHubHttp(async (path: string) => {
+    // Older firmware leaves nothing out.
+    if (path === '/export/bundle' && !capabilities.includes('backup_secrets'))
+      return bundleFixture();
     const read = exports[path];
     if (!read) throw new Error(`unexpected GET ${path}`);
     return read();
   }, post);
-  render(BackupScreen, { http, job: new RestoreJob() });
+  const hub = new HubStore();
+  hub.snapshot = { ...snapshotFixture, hub: { ...snapshotFixture.hub, capabilities } };
+  render(BackupScreen, { http, job: new RestoreJob(), hub });
   return http;
 }
 
@@ -66,8 +77,91 @@ describe('BackupScreen, download', () => {
       ]),
     );
     expect(http.get.mock.calls.map((call) => call[0])).toEqual(['/export/bundle', '/export/wifi']);
-    expect(JSON.parse(await saved[0].blob.text())).toEqual(bundleFixture());
+    expect(JSON.parse(await saved[0].blob.text())).toEqual(safeBundleFixture());
     expect(await saved[1].blob.text()).toBe('network={}\n');
+  });
+});
+
+describe('BackupScreen, passwords and keys', () => {
+  const pick = (name: RegExp) => userEvent.click(screen.getByRole('button', { name }));
+  const oldFirmware = ['events'];
+
+  it('downloads them only when asked, after a warning of what the files then hold', async () => {
+    const http = renderScreen(async () => ({}));
+    const choice = screen.getByRole('switch', { name: 'Include passwords and keys' });
+    expect(choice).not.toBeChecked();
+    expect(screen.getByText(/^Everything but the passwords and keys/)).toBeInTheDocument();
+    expect(screen.getByText(/A key you typed in .* HTTP or TCP command stays/)).toBeInTheDocument();
+    expect(screen.queryByText(/never share it/)).toBeNull();
+
+    await userEvent.click(choice);
+    expect(await screen.findByText(/never share it/)).toBeInTheDocument();
+    await pick(/^Full backup/);
+    await pick(/^MQTT/);
+    await pick(/^Wi-Fi/);
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[0].name).toBe('harmony_backup_bundle_with_passwords.json');
+    expect(http.get.mock.calls.map((call) => call[0])).toEqual([
+      '/export/bundle?secrets=1',
+      '/export/mqtt?secrets=1',
+      '/export/wifi',
+    ]);
+  });
+
+  it('says that older firmware always puts them in', async () => {
+    renderScreen(async () => ({}), oldFirmware);
+    expect(screen.queryByRole('switch', { name: 'Include passwords and keys' })).toBeNull();
+    expect(await screen.findByText(/firmware cannot leave the passwords/)).toBeInTheDocument();
+    await pick(/^Full backup/);
+    await waitFor(() =>
+      expect(saved.map((file) => file.name)).toEqual(['harmony_backup_bundle_with_passwords.json']),
+    );
+  });
+
+  async function restoreSafeFile() {
+    await userEvent.upload(
+      screen.getByLabelText('Choose a file', { selector: 'input' }),
+      new File([JSON.stringify(safeBundleFixture())], 'harmony_backup_bundle.json'),
+    );
+  }
+
+  it('says what a file lacks before the restore, and what to enter again after it', async () => {
+    renderScreen(async () => ({
+      ok: true,
+      secrets: {
+        kept: [{ section: 'wifi' }],
+        missing: [
+          { section: 'devices', id: '101', name: 'Test TV', field: 'httpPassword' },
+          { section: 'devices', id: '101', name: 'Test TV', field: 'httpHeaders.Cookie' },
+          { section: 'btstack_keys' },
+        ],
+        removed: [{ section: 'mqtt', field: 'password' }],
+      },
+    }));
+    await restoreSafeFile();
+    expect(
+      await screen.findByText(
+        /^Not in the file: passwords or keys of Wi-Fi, Bluetooth link keys, MQTT, Test TV\./,
+      ),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Restore' }),
+    );
+    expect(
+      await screen.findByText(
+        'Enter these passwords again, or pair again: Test TV, Bluetooth link keys',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('The Hub kept its own passwords and keys: Wi-Fi')).toBeInTheDocument();
+    expect(screen.getByText(/^These passwords or keys were removed.*: MQTT$/)).toBeInTheDocument();
+  });
+
+  it('warns before older firmware clears them with such a file', async () => {
+    renderScreen(async () => ({ ok: true }), oldFirmware);
+    await restoreSafeFile();
+    expect(await screen.findByText(/firmware would clear those of MQTT/)).toBeInTheDocument();
   });
 });
 
@@ -100,7 +194,7 @@ describe('BackupScreen, restore', () => {
       '/import',
       { target: 'bundle', payload: bundleFixture(), restore_network: false },
     ]);
-    expect(http.get.mock.calls.map((call) => call[0])).toEqual(['/export/bundle']);
+    expect(http.get.mock.calls.map((call) => call[0])).toEqual(['/export/bundle?secrets=1']);
     expect(screen.getByText('Left as they were: Wi-Fi, Ethernet')).toBeInTheDocument();
   });
 
@@ -165,7 +259,7 @@ describe('BackupScreen, restore', () => {
       '/import',
       { target: 'devices', payload: bundleFixture().devices, restore_network: false },
     ]);
-    expect(http.get.mock.calls.map((call) => call[0])).toEqual(['/export/devices']);
+    expect(http.get.mock.calls.map((call) => call[0])).toEqual(['/export/devices?secrets=1']);
   });
 
   it('sends pasted Wi-Fi text as it is, after the network warning', async () => {

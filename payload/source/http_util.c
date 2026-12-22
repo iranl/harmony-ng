@@ -196,9 +196,10 @@ char *b64_encode(const unsigned char *src, size_t len) {
         uint32_t triple = (octet_a << 16) + (octet_b << 8) + octet_c;
         out[j++] = b64_table[(triple >> 18) & 0x3F];
         out[j++] = b64_table[(triple >> 12) & 0x3F];
-        out[j++] = (i > len + 1) ? '=' : b64_table[(triple >> 6) & 0x3F];
-        out[j++] = (i > len) ? '=' : b64_table[triple & 0x3F];
+        out[j++] = b64_table[(triple >> 6) & 0x3F];
+        out[j++] = b64_table[triple & 0x3F];
     }
+    for (size_t pad = (3 - len % 3) % 3; pad > 0; pad--) out[j - pad] = '=';
     out[j] = '\0';
     return out;
 }

@@ -445,6 +445,7 @@ Legacy: `#view-backup`, `app/app_settings_system.js`. `frontend/`: `views/setup/
 | 14.01 | Download: full bundle, activities, devices, MQTT, Wi-Fi, Ethernet, Bluetooth, BT remote map, web UI auth, Hub id (the Hub id download fails: section 22) | `exportBackupItem` | 🟡 bundle, activities, devices; its "Export Remotes" fails (section 22) | 7.6 Backup | ☑ #516 |
 | 14.02 | Restore: type (bundle, activities, devices, mqtt, wifi, ethernet, bluetooth, remote-mapping, auth, hub_id), file or pasted text (`hub_id` fails: section 22) | `#backupImportForm` | 🟡 file or text, no type | 7.6 Backup | ☑ #516 |
 | 14.03 | Restore network settings too (off by default), with a warning | `#restoreNetworkCheckbox` | ❌ | 7.6 Backup | ☑ #516 |
+| 14.04 | Passwords and keys left out of the full bundle, the devices and MQTT unless a switch includes them, with a warning; a restore says which the Hub kept, which to enter again and which went away (`/export/*?secrets=1`, `docs/API.md` 9.1 and 9.2). The legacy pages download without them and show no list | not in the legacy UI | ❌ | 7.6 Backup | ☑ |
 
 ## 15. Plugins and marketplace
 

@@ -5,6 +5,7 @@
   numbers written as text must not stop the whole migration;
 - a stock DeviceList.json without ActivityList.json migrates the devices and warns;
 - a failed migration leaves nothing in --dest and says why on stderr;
+- a bundle downloaded without its passwords and keys says so;
 - a bundle with unreadable Bluetooth link keys says so instead of reporting success;
 - the Wi-Fi passphrase, MQTT password and link keys are written readable by the owner only;
 - a codex folder or bundle that still holds 8-digit stock device ids gets short ids, in the
@@ -272,6 +273,16 @@ class MigrateInputShapes(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0, res.stdout)
         self.assertIn("Migration failed", res.stderr)
         self.assertEqual(sorted(p.name for p in dest.iterdir()), [], "a failed run left files in --dest")
+
+    def test_bundle_without_secrets_warns(self):
+        bundle = self.base / "bundle.json"
+        devices = {"devices": [{"id": "1", "name": "TV"}]}
+        write_json(bundle, {"devices": devices, "secrets_left_out": [{"section": "wifi"}]})
+        stats = mig.migrate(str(bundle), str(self.base / "out"))
+        self.assertTrue([w for w in stats["warnings"] if "without its passwords and keys" in w], stats["warnings"])
+        write_json(bundle, {"devices": devices})
+        stats = mig.migrate(str(bundle), str(self.base / "out2"))
+        self.assertFalse([w for w in stats["warnings"] if "passwords" in w], stats["warnings"])
 
     def test_bundle_bad_link_keys_warns(self):
         bundle = self.base / "bundle.json"

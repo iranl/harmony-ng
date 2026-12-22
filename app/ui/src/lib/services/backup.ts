@@ -1,6 +1,6 @@
 import { isRecord } from '../util/guards';
 import type { HubHttpClient } from './http';
-import type { ImportResponse } from './types';
+import type { BackupSecret, ImportResponse } from './types';
 
 /**
  * Backup and restore (docs/API.md 9, payload/source/http_api_backup.c): `GET /export/<target>`
@@ -39,19 +39,27 @@ export interface BackupTargetInfo {
   readonly network?: boolean;
   /** Restoring it replaces the accounts: the Hub ends every session. */
   readonly endsSessions?: boolean;
+  /** Its passwords and keys: left out unless asked for, or all the file is about. */
+  readonly secrets?: 'optional' | 'always';
 }
 
 /** The backups the legacy UI offers (docs/UI_INVENTORY.md 14.01), in its order. */
 export const backupTargets: readonly BackupTargetInfo[] = [
-  { id: 'bundle', file: 'harmony_backup_bundle.json', kind: 'bundle', endsSessions: true },
+  {
+    id: 'bundle',
+    file: 'harmony_backup_bundle.json',
+    kind: 'bundle',
+    endsSessions: true,
+    secrets: 'optional',
+  },
   { id: 'activities', file: 'activities.json', kind: 'list' },
-  { id: 'devices', file: 'devices.json', kind: 'list' },
-  { id: 'mqtt', file: 'mqtt.json', kind: 'object' },
-  { id: 'wifi', file: 'wpa_supplicant.conf', kind: 'text', network: true },
+  { id: 'devices', file: 'devices.json', kind: 'list', secrets: 'optional' },
+  { id: 'mqtt', file: 'mqtt.json', kind: 'object', secrets: 'optional' },
+  { id: 'wifi', file: 'wpa_supplicant.conf', kind: 'text', network: true, secrets: 'always' },
   { id: 'network', file: 'ethernet.conf', kind: 'text', network: true },
   { id: 'bluetooth', file: 'bt-devices.json', kind: 'object' },
   { id: 'bt_remote_map', file: 'bt_remote_map.json', kind: 'object' },
-  { id: 'auth', file: 'webui_auth.conf', kind: 'text', endsSessions: true },
+  { id: 'auth', file: 'webui_auth.conf', kind: 'text', endsSessions: true, secrets: 'always' },
 ];
 
 export function backupTarget(id: BackupTarget): BackupTargetInfo {
@@ -92,9 +100,28 @@ export function isNetworkSection(key: string): boolean {
 // devices, and the accounts are loaded and saved again in the Hub's own form.
 const rewrittenSections = new Set(['bluetooth', 'auth', 'users']);
 
-/** Downloads one backup as the Hub stores it: a parsed JSON value, or the text of a text file. */
-export function exportBackup(http: BackupHttp, target: BackupTarget): Promise<unknown> {
-  return http.get<unknown>(`/export/${target}`, { timeoutMs: BACKUP_TIMEOUT_MS });
+/**
+ * Downloads one backup: a parsed JSON value, or the text of a text file. The Hub leaves the
+ * passwords and keys out of `secrets: 'optional'` targets unless `includeSecrets` asks for them.
+ */
+export function exportBackup(
+  http: BackupHttp,
+  target: BackupTarget,
+  includeSecrets = false,
+): Promise<unknown> {
+  return http.get<unknown>(`/export/${target}${includeSecrets ? '?secrets=1' : ''}`, {
+    timeoutMs: BACKUP_TIMEOUT_MS,
+  });
+}
+
+/** What a backup says it was downloaded without; null for one that holds everything. */
+export function secretsLeftOut(value: unknown): BackupSecret[] | null {
+  const list = isRecord(value) ? value.secrets_left_out : undefined;
+  return Array.isArray(list)
+    ? list.filter(
+        (entry): entry is BackupSecret => isRecord(entry) && typeof entry.section === 'string',
+      )
+    : null;
 }
 
 /** The text of a downloaded backup's file. */
@@ -140,7 +167,14 @@ export interface BackupSection {
 }
 
 export type BackupCheck =
-  { ok: true; payload: unknown; sections: BackupSection[] } | { ok: false; problem: BackupProblem };
+  | {
+      ok: true;
+      payload: unknown;
+      sections: BackupSection[];
+      /** The passwords and keys the file was downloaded without; null when it holds everything. */
+      leftOut: BackupSecret[] | null;
+    }
+  | { ok: false; problem: BackupProblem };
 
 /**
  * Checks a file before anything is sent, as the Hub checks it (docs/API.md 9.2): a restore of
@@ -155,7 +189,7 @@ export function checkBackup(target: BackupTarget, text: string): BackupCheck {
   if (info.kind === 'text') {
     // A JSON file is another backup's file: a text file is written as it is sent.
     if (isRecord(parsed)) return { ok: false, problem: { reason: 'json_for_text' } };
-    return { ok: true, payload: text, sections: [{ key: target }] };
+    return { ok: true, payload: text, sections: [{ key: target }], leftOut: null };
   }
   if (parsed === undefined) return { ok: false, problem: { reason: 'not_json' } };
 
@@ -170,7 +204,7 @@ export function checkBackup(target: BackupTarget, text: string): BackupCheck {
       if (section === null) return { ok: false, problem: { reason: 'invalid', section: key } };
       sections.push(section);
     }
-    return { ok: true, payload: parsed, sections };
+    return { ok: true, payload: parsed, sections, leftOut: secretsLeftOut(parsed) };
   }
 
   if (isBundle(parsed)) return { ok: false, problem: { reason: 'bundle_for_section' } };
@@ -178,7 +212,7 @@ export function checkBackup(target: BackupTarget, text: string): BackupCheck {
   if (section === null) return { ok: false, problem: { reason: 'invalid', section: target } };
   // An empty list replaces every device or activity: no backup the Hub wrote looks like that.
   if (section.count === 0) return { ok: false, problem: { reason: 'no_items' } };
-  return { ok: true, payload: parsed, sections: [section] };
+  return { ok: true, payload: parsed, sections: [section], leftOut: secretsLeftOut(parsed) };
 }
 
 export interface RestoreComparison {
@@ -211,7 +245,7 @@ export function compareRestored(
           const kind = bundleSections[key];
           return kind ? [[key, kind, value, isRecord(stored) ? stored[key] : undefined]] : [];
         })
-      : [[target, backupTarget(target).kind as SectionKind, sent, stored]];
+      : [[target, backupTarget(target).kind as SectionKind, withoutLeftOut(sent), stored]];
 
   for (const [key, kind, value, now] of sections) {
     if (target === 'bundle' && isNetworkSection(key) && !restoreNetwork) result.kept.push(key);
@@ -225,6 +259,12 @@ export function compareRestored(
     else (sameSection(kind, key, value, now) ? result.matching : result.differing).push(key);
   }
   return result;
+}
+
+/** The list of what was left out is the file's own: the Hub does not store it. */
+function withoutLeftOut(value: unknown): unknown {
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'secrets_left_out'));
 }
 
 function parseJson(text: string): unknown {

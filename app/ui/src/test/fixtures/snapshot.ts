@@ -31,6 +31,7 @@ export const snapshotFixture = {
       'rf_wake',
       'update_state',
       'ha_bridge',
+      'backup_secrets',
     ],
     legacy_enabled: false,
     mdns_enabled: true,

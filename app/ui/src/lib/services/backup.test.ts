@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bundleFixture } from '../../test/fixtures/backup';
+import { bundleFixture, safeBundleFixture } from '../../test/fixtures/backup';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
   backupFileText,
@@ -23,8 +23,10 @@ describe('backup requests', () => {
       async () => ({ ok: true }),
     );
     await exportBackup(http, 'network');
+    await exportBackup(http, 'bundle', true);
     await importBackup(http, 'bundle', bundleFixture(), false);
     expect(http.get.mock.calls[0]?.[0]).toBe('/export/network');
+    expect(http.get.mock.calls[1]?.[0]).toBe('/export/bundle?secrets=1');
     expect(http.post.mock.calls[0]?.slice(0, 2)).toEqual([
       '/import',
       { target: 'bundle', payload: bundleFixture(), restore_network: false },
@@ -64,6 +66,22 @@ describe('checkBackup', () => {
     expect(check.sections).toContainEqual({ key: 'activities', count: 1 });
     expect(check.sections.map((section) => section.key)).toContain('hub_id');
     expect(check.sections.map((section) => section.key)).not.toContain('version');
+  });
+
+  it('knows what a file was downloaded without, and that an older one holds everything', () => {
+    const leftOut = (target: 'bundle' | 'mqtt', value: unknown) => {
+      const check = checkBackup(target, JSON.stringify(value));
+      return check.ok ? check.leftOut : undefined;
+    };
+    expect(leftOut('bundle', safeBundleFixture())).toEqual(safeBundleFixture().secrets_left_out);
+    expect(leftOut('bundle', bundleFixture())).toBeNull();
+    expect(leftOut('bundle', { ...bundleFixture(), secrets_left_out: ['x', {}, null] })).toEqual(
+      [],
+    );
+    const password = { section: 'mqtt', field: 'password' };
+    expect(leftOut('mqtt', { host: 'broker.example.com', secrets_left_out: [password] })).toEqual([
+      password,
+    ]);
   });
 
   it('refuses what the Hub would refuse, naming the section', () => {
@@ -121,6 +139,7 @@ describe('checkBackup', () => {
       ok: true,
       payload: bundleFixture().devices,
       sections: [{ key: 'devices', count: 2 }],
+      leftOut: null,
     });
     expect(checkBackup('wifi', 'network={}\n')).toMatchObject({
       ok: true,
@@ -130,6 +149,12 @@ describe('checkBackup', () => {
 });
 
 describe('compareRestored', () => {
+  it('does not take the list of what was left out for a setting of the Hub', () => {
+    const sent = { host: 'broker.example.com', secrets_left_out: [{ section: 'mqtt' }] };
+    const stored = { host: 'broker.example.com', password: 'placeholder' };
+    expect(compareRestored('mqtt', sent, stored, false).matching).toEqual(['mqtt']);
+  });
+
   it('finds a full backup stored as sent, with the Hub own additions', () => {
     const stored = bundleFixture();
     const devices = stored.devices as { devices: Record<string, unknown>[] };

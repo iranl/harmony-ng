@@ -29,7 +29,7 @@ import { isRecord } from '../../lib/util/guards';
 import { activitiesFixture } from '../fixtures/activities';
 import { activityProgressFixture } from '../fixtures/activityProgress';
 import { activityStateFixture } from '../fixtures/activityState';
-import { bundleFixture } from '../fixtures/backup';
+import { safeBundleFixture } from '../fixtures/backup';
 import { btStatusFixture } from '../fixtures/btStatus';
 import { buttonFixture } from '../fixtures/button';
 import { configChangedFixture } from '../fixtures/configChanged';
@@ -239,7 +239,7 @@ export const CONTRACT_ROUTES: readonly ContractRoute[] = [
     route: 'GET /export/bundle',
     call: (http) => exportBackup(http, 'bundle'),
     type: resultOf('backup', 'exportBackup'),
-    fixture: bundleFixture(),
+    fixture: safeBundleFixture(),
   },
 ];
 

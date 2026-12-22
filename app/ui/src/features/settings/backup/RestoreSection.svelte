@@ -18,7 +18,7 @@
     type BackupTarget,
   } from '../../../lib/services/backup';
   import type { HubHttpClient } from '../../../lib/services/http';
-  import { partLabel } from './parts';
+  import { partLabel, secretOwners } from './parts';
   import type { RestoreJob } from './restore-job.svelte';
   import RestoreReport from './RestoreReport.svelte';
 
@@ -30,9 +30,11 @@
   interface Props {
     http: HubHttpClient;
     job: RestoreJob;
+    /** False on older firmware, which clears the passwords a file was downloaded without. */
+    hubKeepsSecrets: boolean;
   }
 
-  let { http, job }: Props = $props();
+  let { http, job, hubKeepsSecrets }: Props = $props();
 
   const problems: Record<BackupProblem['reason'], MessageKey> = {
     empty: 'backup.problem_empty',
@@ -56,6 +58,7 @@
   const check = $derived(text.trim() ? checkBackup(target, text) : null);
   // A single Wi-Fi or Ethernet file is a network restore by its type; a full backup by the option.
   const touchesNetwork = $derived(info.network === true || (target === 'bundle' && restoreNetwork));
+  const leftOut = $derived(check?.ok && check.leftOut?.length ? secretOwners(check.leftOut) : '');
   const replaced = $derived(
     check?.ok
       ? check.sections.filter(
@@ -159,6 +162,11 @@
     <p class="note" role="status">
       {t('backup.check_ok', { sections: check.sections.map(sectionText).join(', ') })}
     </p>
+    {#if leftOut && hubKeepsSecrets}
+      <p class="note">{t('backup.left_out', { parts: leftOut })}</p>
+    {:else if leftOut}
+      <Banner tone="warning" message={t('backup.left_out_old_firmware', { parts: leftOut })} />
+    {/if}
   {/if}
 
   <div>

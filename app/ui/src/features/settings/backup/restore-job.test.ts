@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bundleFixture } from '../../../test/fixtures/backup';
+import { bundleFixture, safeBundleFixture } from '../../../test/fixtures/backup';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import { HubError, type HubHttpClient } from '../../../lib/services/http';
 import { RestoreJob } from './restore-job.svelte';
@@ -21,11 +21,27 @@ describe('RestoreJob', () => {
     const job = new RestoreJob();
     await job.restore(http, 'bundle', bundleFixture(), false);
 
-    expect(http.get.mock.calls.map((call) => call[0])).toEqual(['/export/bundle']);
+    expect(http.get.mock.calls.map((call) => call[0])).toEqual(['/export/bundle?secrets=1']);
     expect(job.phase).toMatchObject({
       phase: 'done',
       checkError: '',
       comparison: { differing: [], kept: ['wifi', 'network'] },
+    });
+  });
+
+  it('compares a file without the passwords as the Hub stores it, and keeps what became of them', async () => {
+    const secrets = { kept: [{ section: 'wifi' }], missing: [], removed: [] };
+    const http = hub(
+      async () => ({ ok: true, secrets }),
+      async () => bundleFixture(),
+    );
+    const job = new RestoreJob();
+    await job.restore(http, 'bundle', safeBundleFixture(), false);
+
+    expect(job.phase).toMatchObject({
+      phase: 'done',
+      comparison: { differing: [], kept: ['network'] },
+      secrets,
     });
   });
 

@@ -1,4 +1,5 @@
 import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
+import type { BackupSecret } from '../../../lib/services/types';
 
 const partKeys: Readonly<Record<string, MessageKey>> = {
   bundle: 'backup_part.bundle',
@@ -25,4 +26,10 @@ export function partLabel(key: string): string {
   if (slot) return t('backup_part.remote_slot_map', { slot: slot[1] });
   const label = partKeys[key];
   return label ? t(label) : key;
+}
+
+/** Whose passwords and keys these are, each once: a section of the backup, or a device by name. */
+export function secretOwners(secrets: readonly BackupSecret[]): string {
+  const owners = secrets.map((secret) => secret.name || partLabel(secret.section));
+  return [...new Set(owners)].join(', ');
 }
