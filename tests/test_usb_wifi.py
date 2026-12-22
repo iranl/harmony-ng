@@ -78,13 +78,20 @@ open=$(echo "$first" | grep -c 'key_mgmt=NONE')
 case "$3" in
   ping) [ -f "$ROOT/no_supplicant" ] || echo PONG ;;
   reconfigure) rm -f "$ROOT/current"; echo OK ;;
+  set)
+    if [ "$4" = "country" ]; then echo "$5" > "$ROOT/kernel_country"; fi
+    echo OK ;;
   remove_network|disconnect) echo OK ;;
   list_networks)
     echo "network id / ssid / bssid / flags"
     awk '/^network=\{/ {i++} /^[[:space:]]*ssid="/ {s=$0; sub(/^[[:space:]]*ssid="/, "", s); sub(/"$/, "", s); printf "%d\t%s\tany\t\n", i - 1, s}' "$CONF" 2>/dev/null ;;
   status)
     if [ -f "$ROOT/no_wpa" ]; then exit 1; fi
-    if [ "$psk" = "goodpassword" ] || [ "$psk" = "oldpassword1" ] || { [ "$open" = 1 ] && [ "$ssid" = "OpenNet" ]; }; then
+    blk=$(cat "$ROOT/block_country" 2>/dev/null)
+    kcc=$(cat "$ROOT/kernel_country" 2>/dev/null)
+    if [ -n "$blk" ] && [ "$kcc" = "$blk" ]; then
+      echo "wpa_state=SCANNING"
+    elif [ "$psk" = "goodpassword" ] || [ "$psk" = "oldpassword1" ] || { [ "$open" = 1 ] && [ "$ssid" = "OpenNet" ]; }; then
       echo "bssid=02:00:00:00:00:01"
       echo "ssid=$ssid"
       echo "key_mgmt=WPA2-PSK"
@@ -831,6 +838,34 @@ class UsbWifi(unittest.TestCase):
             hid.open_file_write("/sys/ssh/authorized_keys", size=len(k1))
         self.assertEqual(cm.exception.code, 0x0B)
         self.assertEqual(existing.read_text(), k1)
+
+    def test_stored_country_blocking_channel_retries_without_country(self):
+        with_us = OLD_CONF.replace("update_config=1\n", "update_config=1\ncountry=US\n")
+        for p in self.paths():
+            p.write_text(with_us)
+        (self.root / "kernel_country").write_text("US\n")
+        (self.root / "block_country").write_text("US\n")
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("Chan13Net", "goodpassword"))
+        st = hid.get_wifi_status()
+        self.assertEqual(st.get("connect_status"), "connected", st)
+        conf, ath0 = self.confs()
+        self.assertIn('ssid="Chan13Net"\n', conf)
+        self.assertNotIn("country=", conf)
+        self.assertNotIn("country=", ath0)
+        self.assertIn("set country 00", (self.root / "wpa_cli.log").read_text())
+
+    def test_wrong_password_does_not_retry_without_country(self):
+        with_us = OLD_CONF.replace("update_config=1\n", "update_config=1\ncountry=US\n")
+        for p in self.paths():
+            p.write_text(with_us)
+        (self.root / "kernel_country").write_text("US\n")
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("NewNet", "wrongpassword"))
+        self.assertEqual(hid.get_wifi_status().get("connect_status"), "failed")
+        conf, _ = self.confs()
+        self.assertIn("country=US\n", conf)
+        self.assertNotIn("set country 00", (self.root / "wpa_cli.log").read_text())
 
 
 if __name__ == "__main__":

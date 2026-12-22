@@ -79,12 +79,18 @@ int wifi_config_merge(char *out, size_t len, const char *new_text, const char *p
 /* 0 when the Hub associated with the network; -1 with the reason in err otherwise (nothing
  * changed then). Refused at once when another test or apply runs. */
 int wifi_config_test(const char *ssid, const char *psk, int is_open, int hidden, char *err, size_t err_len);
+/* Same as wifi_config_test, with optional country ("": clear, "00": clear, "XX": set, NULL: keep stored). */
+int wifi_config_test_country(const char *ssid, const char *psk, int is_open, int hidden, const char *country,
+                             char *err, size_t err_len);
 
 /* Writes both wpa_supplicant files (under the test lock); apply 1 = then "wpa_cli reconfigure"
  * in the background. 0, -1 (flash full: both files keep their old content) or WIFI_SAVE_BUSY
  * (a Wi-Fi test or forget runs: nothing written). */
 #define WIFI_SAVE_BUSY -2
+#define WIFI_COUNTRY_CONN_FAILED -3
 int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden, int apply);
+/* Same as wifi_config_save, with optional country ("": clear, "00": clear, "XX": set, NULL: keep stored). */
+int wifi_config_save_country(const char *ssid, const char *psk, int is_open, int hidden, const char *country, int apply);
 
 /* Test, then save, under one lock (the USB setup): 0 when the network works and was saved;
  * -1 with the reason in err, the previous configuration kept. */
@@ -142,6 +148,19 @@ int wifi_usb_adapter_setting(const char *conf_path);
 
 /* A path of the list above; test builds (TEST_HARNESS) put it under $HARMONY_WIFI_ROOT */
 const char *wifi_config_path(const char *path, char *buf, size_t len);
+
+/* 1 when cc is NULL/empty/"00" (world/default) or two uppercase ASCII letters (ISO 3166-1 alpha-2). */
+int wifi_country_valid(const char *cc);
+
+/* Reads the global country=XX setting from the stored wpa_supplicant.conf (empty when unset or "00").
+ * 0 on success, -1 on invalid arguments. */
+int wifi_config_get_country(char *out, size_t len);
+
+/* Updates country=XX in both wpa_supplicant files (preserving networks). When apply is non-zero
+ * and wpa_supplicant is running, applies it and verifies an active link stays connected (restoring
+ * the previous files on failure and returning WIFI_COUNTRY_CONN_FAILED).
+ * Returns 0, -1 (invalid or write error), WIFI_SAVE_BUSY, or WIFI_COUNTRY_CONN_FAILED. */
+int wifi_config_set_country(const char *cc, int apply, char *err, size_t err_len);
 
 #ifdef __cplusplus
 }

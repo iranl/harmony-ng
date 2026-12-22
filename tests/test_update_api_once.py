@@ -198,7 +198,7 @@ def main():
             write(conf, "remote_version=99.0.0\nota_installable=1\nrelease_url=https://example.org/x.zip\n")
             st, r = hub.http_post("/api/update-check", {"remote_version": "v99.0.0"})
             check(r.get("ota_installable") is False
-                  and r.get("release_url") == "https://github.com/iranl/harmony-ng/releases/tag/v99.0.0"
+                  and r.get("release_url") == "https://github.com/Harmony-NG/harmony-ng/releases/tag/v99.0.0"
                   and "release bundle" in r.get("message", ""), "another major version: release bundle only", r)
             write(conf, "remote_version=0.0.1\nota_installable=1\nnext_major=99.0.0\n")
             st, r = hub.http_post("/api/update-check", {"remote_version": "v0.0.1"})

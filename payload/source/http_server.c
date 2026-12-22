@@ -1,7 +1,9 @@
 #define _GNU_SOURCE
 #include "http_server.h"
+#include "platform.h"
 #include "http_util.h"
 #include "http_auth.h"
+#include "http_oidc.h"
 #include "http_api_activities.h"
 #include "http_api_devices.h"
 #include "http_api_commands.h"
@@ -16,6 +18,7 @@
 #include "ws_server.h"
 #include "cJSON.h"
 #include "icon_pack.h"
+#include "remote_slots.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,15 +37,56 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
+/* the credential kept for a WebSocket (http_auth_check_ws_upgrade) is stored whole by ws_server */
+_Static_assert(WS_CRED_MAX >= HTTP_AUTH_CRED_MAX, "WS_CRED_MAX must hold a credential of HTTP_AUTH_CRED_MAX bytes");
+
 #define HTTP_REQ_BUF_SIZE 8192
-#define STATIC_CACHE_MAX_ENTRIES 32
+/* 64 slots: the new app alone has about 25 files, next to the legacy web UI, icons and plugin pages */
+#define STATIC_CACHE_MAX_ENTRIES 64
 #define STATIC_CACHE_MAX_SIZE (384 * 1024)
+#define STATIC_CACHE_SMALL_FILE (64 * 1024)
+#define STATIC_CACHE_SMALL_TOTAL (256 * 1024)
+#ifndef STATIC_CACHE_MEMINFO
+#define STATIC_CACHE_MEMINFO "/proc/meminfo"
+#endif
+
+/* One binary serves both Hub sizes. Decide once from usable RAM, never from
+ * fluctuating free memory. Stream large assets if the reading is unavailable. */
+static pthread_once_t cache_limits_once = PTHREAD_ONCE_INIT;
+static size_t cache_file_limit = STATIC_CACHE_SMALL_FILE;
+
+static void static_cache_limits(void) {
+    FILE *f = fopen(STATIC_CACHE_MEMINFO, "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "MemTotal:", 9) != 0) continue;
+        char *end;
+        errno = 0;
+        long kb = strtol(line + 9, &end, 10);
+        if (!errno && kb >= 48 * 1024 && strcmp(end, " kB\n") == 0)
+            cache_file_limit = STATIC_CACHE_MAX_SIZE;
+        break;
+    }
+    fclose(f);
+}
+
+static int static_cache_fits(size_t size) {
+    pthread_once(&cache_limits_once, static_cache_limits);
+    return size > 0 && size <= cache_file_limit;
+}
+
+/* The new app (app/ui, roadmap 5.2) is served under /app/ and is the default: / is sent there.
+ * The legacy web UI stays at /index.html, and at / on a Hub without the app */
+#define APP_PREFIX "/app/"
+#define APP_PAGE "/app/index.html"
 
 /* Files served from flash, kept in memory. An entry remembers the file it was read from and
  * is dropped when that file changes, so a Web UI deploy is served without a restart: the file
  * is looked at (stat, no data read) at most once every STATIC_CACHE_CHECK_SEC per entry. A
- * changed /index.html drops every entry: a new web UI names new hashed bundles, and the entries
- * of the old ones, never asked for again, would keep their slots and memory until a restart.
+ * changed page (/index.html, or /app/index.html of the new app) drops every entry: a new web UI
+ * names new hashed bundles, and the entries of the old ones, never asked for again, would keep
+ * their slots and memory until a restart.
  * A request holds an entry while it sends it; a dropped entry is freed by its last user. */
 #define STATIC_CACHE_CHECK_SEC 2
 struct static_cache_entry {
@@ -76,6 +120,35 @@ static void static_cache_drop(struct static_cache_entry *e) {
     e->size = 0;
 }
 
+/* Remember the last seen stats for /index.html and /app/index.html outside g_static_cache so a
+ * page that is streamed (too large for the small-Hub limit, or crowded out of the 256 KB cap)
+ * still drops stale bundle entries when replaced. Indexed by [page][is_gzip]. */
+struct static_page_stamp {
+    int valid;
+    char src_path[520];
+    time_t src_mtime;
+    off_t src_size;
+};
+static struct static_page_stamp g_page_stamps[2][2];
+
+static void static_cache_note_page(const char *rel_path, int is_gzip, const char *src_path, const struct stat *src) {
+    if (!rel_path || !src_path || !src) return;
+    int idx = (strcmp(rel_path, "/index.html") == 0) ? 0 : ((strcmp(rel_path, APP_PAGE) == 0) ? 1 : -1);
+    if (idx < 0) return;
+    pthread_mutex_lock(&g_static_cache_mutex);
+    struct static_page_stamp *p = &g_page_stamps[idx][is_gzip ? 1 : 0];
+    if (p->valid && (strcmp(p->src_path, src_path) != 0 || p->src_mtime != src->st_mtime || p->src_size != src->st_size)) {
+        for (int j = 0; j < g_static_cache_count; j++) {
+            if (g_static_cache[j].data) static_cache_drop(&g_static_cache[j]);
+        }
+    }
+    p->valid = 1;
+    snprintf(p->src_path, sizeof(p->src_path), "%s", src_path);
+    p->src_mtime = src->st_mtime;
+    p->src_size = src->st_size;
+    pthread_mutex_unlock(&g_static_cache_mutex);
+}
+
 void static_cache_flush(void) {
     pthread_mutex_lock(&g_static_cache_mutex);
     for (int i = 0; i < g_static_cache_count; i++) {
@@ -102,7 +175,7 @@ static struct static_cache_entry *static_cache_find(const char *rel_path, int is
         if (now - e->checked >= STATIC_CACHE_CHECK_SEC) {
             struct stat st;
             if (stat(e->src_path, &st) != 0 || st.st_mtime != e->src_mtime || st.st_size != e->src_size) {
-                if (strcmp(rel_path, "/index.html") == 0) {
+                if (strcmp(rel_path, "/index.html") == 0 || strcmp(rel_path, APP_PAGE) == 0) {
                     for (int j = 0; j < g_static_cache_count; j++) {
                         if (g_static_cache[j].data) static_cache_drop(&g_static_cache[j]);
                     }
@@ -138,9 +211,10 @@ static int static_cache_key_ok(const char *rel_path) {
 
 static void static_cache_insert(const char *rel_path, int is_gzip, const char *mime, const char *data, size_t size,
                                 const char *src_path, const struct stat *src) {
-    if (!rel_path || !data || size == 0 || size > STATIC_CACHE_MAX_SIZE || !src_path || !src) return;
+    if (!rel_path || !data || !static_cache_fits(size) || !src_path || !src) return;
     if (!static_cache_key_ok(rel_path)) return;
     pthread_mutex_lock(&g_static_cache_mutex);
+    size_t used = 0;
     struct static_cache_entry *slot = NULL;
     for (int i = 0; i < g_static_cache_count; i++) {
         struct static_cache_entry *e = &g_static_cache[i];
@@ -148,7 +222,13 @@ static void static_cache_insert(const char *rel_path, int is_gzip, const char *m
             pthread_mutex_unlock(&g_static_cache_mutex);
             return;
         }
+        /* A stale entry is still allocated until its last sender releases it. */
+        used += e->size;
         if (!slot && !e->data && e->users == 0) slot = e;
+    }
+    if (cache_file_limit == STATIC_CACHE_SMALL_FILE && used + size > STATIC_CACHE_SMALL_TOTAL) {
+        pthread_mutex_unlock(&g_static_cache_mutex);
+        return;
     }
     if (!slot && g_static_cache_count < STATIC_CACHE_MAX_ENTRIES) slot = &g_static_cache[g_static_cache_count++];
     char *copy = slot ? (char *)malloc(size) : NULL;
@@ -202,7 +282,7 @@ static int is_http_keep_alive(const char *req) {
  * old 2 MB, the saves that carry a whole button map or the web remote layouts get 256 KB,
  * everything else HTTP_BODY_MAX. */
 #define HTTP_BODY_MAX (64 * 1024)
-#define HTTP_BODY_MAX_MAP (256 * 1024)
+#define HTTP_BODY_MAX_MAP REMOTE_MAP_FILE_MAX
 #define HTTP_BODY_MAX_LARGE (2 * 1024 * 1024 - 1)
 static long http_body_limit(const char *req) {
     static const struct { const char *route; long max; } limits[] = {
@@ -244,11 +324,56 @@ static int serve_packed_icon(int client_fd, const char *req, const char *name, i
     return 1;
 }
 
+/* Sends the browser to the new app's page, always at /app/: the app routes by #hash only, and the
+ * browser keeps the #route over a redirect. permanent for /app without its slash or an address
+ * with a folder below /app/ (the app's files are relative, "./assets/...", and from there they
+ * would resolve to /assets/, the legacy web UI's folder, or to /app/a/b/assets/, which does not
+ * exist). Not for /, so that a browser does not keep it: / opens the legacy web UI again once the
+ * app is gone (an update to a version without it) or no longer the default. */
+static int send_app_redirect(int client_fd, int keep_alive, int permanent) {
+    char header[320];
+    int hlen = snprintf(header, sizeof(header),
+        "HTTP/1.1 %s\r\n"
+        "Location: " APP_PREFIX "\r\n"
+        "%s"
+        "Content-Length: 0\r\n"
+        "Connection: %s\r\n"
+        "%s\r\n",
+        permanent ? "301 Moved Permanently" : "302 Found",
+        permanent ? "" : "Cache-Control: no-store\r\n",
+        keep_alive ? "keep-alive" : "close", keep_alive ? "Keep-Alive: timeout=2, max=64\r\n" : "");
+    http_send_all(client_fd, header, (size_t)hlen);
+    return 1;
+}
+
+/* The new app's page is in one of the web roots serve_static_file reads, plain or compressed */
+static int app_installed(void) {
+    static const char *const roots[] = {HARMONY_TMP_WWW, "/data/harmony/www", "/cache/www"};
+    char page[96];
+    for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); i++) {
+        snprintf(page, sizeof(page), "%s" APP_PAGE, roots[i]);
+        if (access(page, F_OK) == 0) return 1;
+        strncat(page, ".gz", sizeof(page) - strlen(page) - 1);
+        if (access(page, F_OK) == 0) return 1;
+    }
+    return 0;
+}
+
 static int serve_static_file(int client_fd, const char *req, const char *path, int keep_alive) {
     if (strstr(path, "..")) return 0;
+    /* An address with no file name opens a page: the new app's under /app/ (and for /, when the
+     * Hub has it), else the legacy one. The app's page is not replaced by the legacy one when it
+     * is missing (a Hub without it). */
+    int app_page = strncmp(path, APP_PREFIX, strlen(APP_PREFIX)) == 0 && !strchr(path, '.');
+    if (strcmp(path, "/app") == 0 || (app_page && strchr(path + strlen(APP_PREFIX), '/')))
+        return send_app_redirect(client_fd, keep_alive, 1);
+    if (strcmp(path, "/") == 0 && app_installed()) return send_app_redirect(client_fd, keep_alive, 0);
 
     char rel_path[256];
-    if (strcmp(path, "/") == 0 || path[0] == '\0' || !strchr(path, '.')) {
+    if (app_page) {
+        strncpy(rel_path, APP_PAGE, sizeof(rel_path) - 1);
+        rel_path[sizeof(rel_path) - 1] = '\0';
+    } else if (strcmp(path, "/") == 0 || path[0] == '\0' || !strchr(path, '.')) {
         strncpy(rel_path, "/index.html", sizeof(rel_path) - 1);
         rel_path[sizeof(rel_path) - 1] = '\0';
     } else {
@@ -427,14 +552,17 @@ static int serve_static_file(int client_fd, const char *req, const char *path, i
         return 1; /* the client is gone */
     }
 
-    if (fsize > 0 && fsize <= STATIC_CACHE_MAX_SIZE) {
+    struct stat src;
+    int has_src = strncmp(file_path, "/tmp/", 5) != 0 && fstat(fileno(f), &src) == 0;
+    if (has_src) static_cache_note_page(rel_path, is_gzip, src_path, &src);
+
+    if (fsize > 0 && static_cache_fits((size_t)fsize)) {
         char *file_buf = (char *)malloc((size_t)fsize);
         if (file_buf) {
             size_t nr = fread(file_buf, 1, (size_t)fsize, f);
             if (nr > 0) {
                 if (strncmp(req, "HEAD ", 5) != 0) http_send_all(client_fd, file_buf, nr);
-                struct stat src;
-                if (strncmp(file_path, "/tmp/", 5) != 0 && fstat(fileno(f), &src) == 0) {
+                if (has_src) {
                     static_cache_insert(rel_path, is_gzip, mime, file_buf, nr, src_path, &src);
                 }
             }
@@ -524,8 +652,10 @@ static void http_process_request(int client_fd, const char *req) {
     }
 
     /* Requests from other web sites (a page opened in a browser on the LAN) are refused before
-     * any route runs: forms, images and scripts of another site must not drive the Hub. */
-    if (http_request_is_cross_site(req)) {
+     * any route runs: forms, images and scripts of another site must not drive the Hub. The
+     * OpenID Connect callback is the exception: the provider's page sends the browser there, and
+     * its one-time state value ties it to a login this Hub started (http_oidc.c). */
+    if (http_request_is_cross_site(req) && !http_oidc_is_cross_site_route(method, clean_path)) {
         const char *refused =
             "HTTP/1.1 403 Forbidden\r\n"
             "Content-Type: application/json\r\n"
@@ -548,8 +678,9 @@ static void http_process_request(int client_fd, const char *req) {
     enum http_role auth_role = http_auth_check_request(req, client_ip, method, auth_user, sizeof(auth_user));
 
     /* Check HTTP authentication & RBAC permissions */
-    if (strcmp(clean_path, "/api/auth/token") == 0) {
-        /* Open login endpoint */
+    if (strcmp(clean_path, "/api/auth/token") == 0 || http_oidc_is_open_route(method, clean_path) ||
+        (strcmp(method, "GET") == 0 && strcmp(clean_path, "/api/auth/providers") == 0)) {
+        /* Open login endpoints */
     } else if (strncmp(clean_path, "/api/", 5) == 0 || strcmp(clean_path, "/wifi") == 0 ||
         strcmp(clean_path, "/ethernet") == 0 || strcmp(clean_path, "/import") == 0 ||
         strncmp(clean_path, "/export/", 8) == 0 || strncmp(clean_path, "/ir/", 4) == 0 ||
@@ -589,7 +720,15 @@ static void http_process_request(int client_fd, const char *req) {
         }
     }
 
+    /* Routes this platform does not offer (platform.h); none on the Hub */
+    if (platform_route_unavailable(method, clean_path)) {
+        send_json_error(client_fd, 501, "Not available on this platform: the operating system manages it");
+        close(client_fd);
+        return;
+    }
+
     /* Dispatch to modular route handlers */
+    if (http_oidc_handle(client_fd, method, clean_path, body, req, client_ip, auth_role)) return;
     if (http_api_auth_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
     if (http_api_activities_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_devices_handle(client_fd, method, clean_path, query, body, req)) return;
@@ -682,7 +821,19 @@ void http_handle_client(int client_fd) {
                 return;
             }
             char ws_user[MAX_USERNAME_LEN] = {0};
-            enum http_role ws_role = http_auth_check_ws_upgrade(init_buf, ws_ip, ws_user, sizeof(ws_user));
+            char ws_cred[HTTP_AUTH_CRED_MAX] = {0};
+            /* read before the check: a credential that ends during it is checked again */
+            unsigned int auth_gen = http_auth_generation();
+            enum http_role ws_role = http_auth_check_ws_upgrade(init_buf, ws_ip, ws_user, sizeof(ws_user),
+                                                                ws_cred, sizeof(ws_cred));
+#ifdef TEST_HARNESS
+            /* test build: a wait between the check and the registration, so that a test can end
+             * the credential inside it (test_ws_session_end.py) */
+            {
+                const char *d = getenv("HARMONY_TEST_WS_UPGRADE_DELAY_MS");
+                if (d && atoi(d) > 0) usleep((useconds_t)atoi(d) * 1000);
+            }
+#endif
             if (ws_role == ROLE_NONE) {
                 http_auth_send_challenge(client_fd, ws_ip); /* 401, closes the socket */
                 free(init_buf);
@@ -690,7 +841,16 @@ void http_handle_client(int client_fd) {
             }
             /* A failed upgrade (bad request, no free client slot, send error) leaves the socket
              * unregistered: close it here, nobody else will */
-            if (ws_handle_upgrade(client_fd, init_buf, (int)ws_role, 0) != 0) {
+            /* an admin's session or access token while authentication is on: the connection may
+             * be the Home Assistant bridge and send frames of up to 65535 bytes (API.md 12.1).
+             * Not a loopback caller ("L"), not one opened while authentication is off ("A", or a
+             * token kept while off), not a Basic password ("B"). */
+            int ws_flags = 0;
+            if (ws_role == ROLE_ADMIN && (ws_cred[0] == 'S' || ws_cred[0] == 'P') && http_auth_is_enabled())
+                ws_flags |= WS_FLAG_ADMIN_TOKEN;
+            int up = ws_handle_upgrade_cred_flags(client_fd, init_buf, (int)ws_role, ws_cred, auth_gen, ws_flags);
+            http_auth_wipe(ws_cred, sizeof(ws_cred)); /* a plain memset here is a dead store */
+            if (up != 0) {
                 close(client_fd);
             }
             /* registered with its role: the main loop owns the socket now, do not touch it */

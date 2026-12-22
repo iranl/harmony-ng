@@ -28,7 +28,8 @@ elif [ ! -s /usr/sbin/dropbear ]; then
 		_fb=/data/dropbearmulti
 	fi
 	if [ -n "$_fb" ]; then
-		printf '#!/bin/sh\nexec %s dropbear -s -g -K 300 -R "$@"\n' "$_fb" > /usr/sbin/dropbear.new &&
+		# IPv4 only unless the caller names a -p (hub_sshd: Dropbear's default listens on [::] too)
+		printf '#!/bin/sh\ncase " $* " in *" -p"*) exec %s dropbear -s -g -K 300 -R "$@" ;; esac\nexec %s dropbear -p 0.0.0.0:22 -s -g -K 300 -R "$@"\n' "$_fb" "$_fb" > /usr/sbin/dropbear.new &&
 			chmod 755 /usr/sbin/dropbear.new && mv -f /usr/sbin/dropbear.new /usr/sbin/dropbear
 	fi
 fi
@@ -100,13 +101,13 @@ EOF
 	fi
 
 	# Start Dropbear SSH, key logins only (/usr/sbin/dropbear is set above; the server binary
-	# directly when that file is not usable)
+	# directly when that file is not usable). On IPv4 only: its default listens on [::] too.
 	if [ -s /usr/sbin/dropbear ] && [ -x /usr/sbin/dropbear ]; then
-		/usr/sbin/dropbear
+		/usr/sbin/dropbear -p 0.0.0.0:22
 	elif [ -x /data/harmony/bin/dropbearmulti ] && [ -s /data/harmony/bin/dropbearmulti ]; then
-		/data/harmony/bin/dropbearmulti dropbear -s -g -K 300 -R
+		/data/harmony/bin/dropbearmulti dropbear -p 0.0.0.0:22 -s -g -K 300 -R
 	elif [ -x /data/dropbearmulti ] && [ -s /data/dropbearmulti ]; then
-		/data/dropbearmulti dropbear -s -g -K 300 -R
+		/data/dropbearmulti dropbear -p 0.0.0.0:22 -s -g -K 300 -R
 	fi
 
 	exit 0

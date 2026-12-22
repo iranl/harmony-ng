@@ -11,6 +11,9 @@ and promotes a pre-release's staging to the stable channel with the signed manif
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import io
 import json
 import os
 import pathlib
@@ -18,6 +21,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import unittest.mock
 import tempfile
 import unittest
 
@@ -27,9 +31,9 @@ sys.path.insert(0, str(REPO_DIR / "scripts"))
 import publish_ota  # noqa: E402
 
 # the Linux 6.18 (v4) tree: the stable branch is ota4 (the v3 releases stay on ota)
-STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
-V3_STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
-BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
+STABLE = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
+V3_STABLE = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota"
+BETA = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota-beta"
 
 
 def function_text(text: str, name: str) -> str:
@@ -60,7 +64,7 @@ class UpdateCheck(unittest.TestCase):
             v = notice_version or version
             (d / "v2" / "release.json").write_text(json.dumps({
                 "version": v, "ota_installable": installable,
-                "release_url": url or f"https://github.com/iranl/harmony-ng/releases/tag/v{v}"}))
+                "release_url": url or f"https://github.com/Harmony-NG/harmony-ng/releases/tag/v{v}"}))
 
     def run_sh(self, repo_arg: str, cmd: str, tail: str, real_fetch: bool = False) -> str:
         """real_fetch: the script's own download_retry (attempts, waits) over a fake wget that logs
@@ -70,7 +74,7 @@ class UpdateCheck(unittest.TestCase):
         text = SCRIPT.read_text()
         head = text[text.index('OTA_STABLE="'):text.index("TIMESTAMP=")]
         names = ("get_local_version", "is_version_newer", "version_fields", "offer_rule", "source_version",
-                 "pick_official_branch", "do_check")
+                 "pick_official_branch", "write_if_changed", "do_check")
         if real_fetch:
             names = ("fetch_usable", "download_retry") + names
         funcs = "".join(function_text(text, n) for n in names)
@@ -170,7 +174,7 @@ pick_official_branch
         self.assertTrue(st["ok"])
         self.assertTrue(st["update_available"])
         self.assertFalse(st["ota_installable"])
-        self.assertEqual(st["release_url"], "https://github.com/iranl/harmony-ng/releases/tag/v4.0.0")
+        self.assertEqual(st["release_url"], "https://github.com/Harmony-NG/harmony-ng/releases/tag/v4.0.0")
         conf = (self.root / "data/harmony/update_state.conf").read_text()
         self.assertIn("ota_installable=0", conf)
 
@@ -198,7 +202,7 @@ pick_official_branch
         self.publish(STABLE, "3.5.0", installable=False, url="https://example.org/bundle.zip")
         st = self.check()
         self.assertFalse(st["ota_installable"])
-        self.assertEqual(st["release_url"], "https://github.com/iranl/harmony-ng/releases/tag/v3.5.0")
+        self.assertEqual(st["release_url"], "https://github.com/Harmony-NG/harmony-ng/releases/tag/v3.5.0")
 
     def test_version_v4_pointer_is_next_major(self):
         self.publish(STABLE, "3.4.0")
@@ -301,6 +305,89 @@ pick_official_branch
 
 
 class PublishOta(unittest.TestCase):
+    def test_package_carries_the_platform_mark(self):
+        """hub_ota.tar.gz has scripts/platform, the manifest's platform: every update.sh installs
+        scripts/ into /data/harmony, so the one of 4.0.0 beta-2 and older replaces a mark a Hub kept from v4-time64"""
+        # the build's own platform (build_platform(): build/output/platform), both values
+        for pf in ("v4", "v4-time64"):
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                 unittest.mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [pathlib.Path(tmp) / "none"]), \
+                 unittest.mock.patch.object(publish_ota, "build_platform", return_value=pf):
+                out = pathlib.Path(tmp)
+                publish_ota.package_ota(out, "4.0.1")
+                with tarfile.open(out / "hub_ota.tar.gz") as tar:
+                    mark = tar.extractfile("scripts/platform").read().decode()
+                self.assertEqual(mark, pf + "\n")
+                self.assertEqual(json.loads((out / "manifest.json").read_text())["platform"], pf)
+
+    def test_remote_package_has_no_elite_ui(self):
+        """A remote older than 2.4.0 is updated over USB (needs_usb): the remote package has no
+        "elite_ui" member, and no bin/arm/elite_ui.ota.gz is published, even when one lies around"""
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            arm = pathlib.Path(tmp) / "arm"
+            arm.mkdir()
+            for name in ("remote_ui", "elite_ui", "elite_ui.ota.gz"):
+                (arm / name).write_bytes(b"stand-in " + name.encode())
+            out = pathlib.Path(tmp) / "out"
+            # the build's platform (build/output/platform, which compile_all.sh writes) as in
+            # test_package_carries_the_platform_mark: the stand-in folder has none
+            with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                 mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
+                publish_ota.package_ota(out, "4.0.1")
+            with tarfile.open(out / "bin" / "arm" / "remote_ui.ota.gz") as tar:
+                names = tar.getnames()
+            self.assertIn("remote_ui", names)
+            self.assertNotIn("elite_ui", names)
+            files = json.loads((out / "manifest.json").read_text())["files"]
+            self.assertIn("bin/arm/remote_ui.ota.gz", files)
+            self.assertFalse([k for k in files if "elite_ui" in k])
+            self.assertFalse((out / "bin" / "arm" / "elite_ui.ota.gz").exists())
+
+    def test_shared_remote_package(self):
+        """The shared-library remote_ui (remote/bin/shared, compile_all.sh) becomes
+        bin/arm/remote_ui-shared.ota.gz, packed like the static image and listed in the manifest;
+        without it only the static image is published"""
+        from unittest import mock
+        for with_shared in (True, False):
+            with self.subTest(with_shared=with_shared), tempfile.TemporaryDirectory() as tmp, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                arm = pathlib.Path(tmp) / "arm"
+                (arm / "shared").mkdir(parents=True)
+                (arm / "remote_ui").write_bytes(b"static remote_ui")
+                if with_shared:
+                    (arm / "shared" / "remote_ui").write_bytes(b"shared remote_ui")
+                    (arm / "shared" / "libc").write_text("1.0.59\n")
+                hub = pathlib.Path(tmp) / "hub"
+                hub.mkdir()
+                (hub / "libc").write_text("1.0.59\n")
+                out = pathlib.Path(tmp) / "out"
+                with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                     mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [hub]), \
+                     mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
+                    publish_ota.package_ota(out, "4.0.1")
+                files = json.loads((out / "manifest.json").read_text())["files"]
+                shared = out / "bin" / "arm" / "remote_ui-shared.ota.gz"
+                with tarfile.open(out / "bin" / "arm" / "remote_ui.ota.gz") as tar:
+                    self.assertEqual(tar.extractfile("remote_ui").read(), b"static remote_ui")
+                    static_names = sorted(tar.getnames())
+                self.assertEqual("bin/arm/remote_ui-shared.ota.gz" in files, with_shared)
+                self.assertEqual(shared.exists(), with_shared)
+                if with_shared:
+                    with tarfile.open(shared) as tar:
+                        self.assertEqual(tar.extractfile("remote_ui").read(), b"shared remote_ui")
+                        self.assertEqual(sorted(tar.getnames()), static_names, "the same scripts")
+                    self.assertEqual(files["bin/arm/remote_ui-shared.ota.gz"]["sha256"],
+                                     hashlib.sha256(shared.read_bytes()).hexdigest())
+                    # it links another C library than the Hub binaries: nothing is packaged
+                    (hub / "libc").write_text("1.0.60\n")
+                    with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                         mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [hub]), \
+                         mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"), \
+                         self.assertRaises(SystemExit) as cm:
+                        publish_ota.package_ota(pathlib.Path(tmp) / "out2", "4.0.1")
+                    self.assertIn("links 1.0.59", str(cm.exception.code))
+
     def test_release_info_and_promotion(self):
         with tempfile.TemporaryDirectory() as tmp:
             t = pathlib.Path(tmp)
@@ -318,7 +405,7 @@ class PublishOta(unittest.TestCase):
                 for item in staging.iterdir():
                     tar.add(item, arcname=item.name)
             out = t / "promoted"
-            self.assertEqual(publish_ota.promote_staging(tarball, out), "3.6.0")
+            self.assertEqual(publish_ota.promote_staging(tarball, out), ("3.6.0", False))
             self.assertEqual(json.loads((out / "release.json").read_text())["channel"], "stable")
             # the signed files are the pre-release's
             self.assertEqual((out / "manifest.json").read_text(), (staging / "manifest.json").read_text())
@@ -535,6 +622,33 @@ class PublishOta(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(old)
 
+    def test_v4_push_keeps_the_time64_pointer(self):
+        # a v4-time64 release writes VERSION_TIME64 onto ota4 (update.sh follow_time64 reads it):
+        # the force push of a later v4 release must keep it, or v4 Hubs stop crossing
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n")
+            env = {"GIT_CONFIG_GLOBAL": str(t / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+            old = dict(os.environ)
+            os.environ.update(env)
+            try:
+                bare = t / "remote.git"
+                subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+                for version, extra in (("4.0.1", {"VERSION_TIME64": "4.1.0\n"}), ("4.0.2", {})):
+                    st = t / f"st-{version}"
+                    st.mkdir()
+                    (st / "VERSION").write_text(version + "\n")
+                    for name, text in extra.items():
+                        (st / name).write_text(text)
+                    publish_ota.push_to_ota_branch(st, version, remote_url=str(bare), branch="ota4")
+                show = subprocess.run(["git", "--git-dir", str(bare), "show", "ota4:VERSION_TIME64"],
+                                      capture_output=True, text=True).stdout.strip()
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota4"), "4.0.2")
+                self.assertEqual(show, "4.1.0")
+            finally:
+                os.environ.clear()
+                os.environ.update(old)
+
     def test_release_version_input_with_a_v(self):
         # the dispatch form's version "v4.0.0" must give tag v4.0.0 and VERSION 4.0.0, not vv4.0.0
         text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text()
@@ -582,7 +696,7 @@ class PublishOta(unittest.TestCase):
         self.assertNotIn("HarmonyNG", text)
         sys.path.insert(0, str(REPO_DIR / "scripts"))
         import generate_release_notes
-        md = generate_release_notes.generate_markdown("v3.1.0", None, {"Other Changes": []}, "iranl/harmony-ng")
+        md = generate_release_notes.generate_markdown("v3.1.0", None, {"Other Changes": []}, "Harmony-NG/harmony-ng")
         self.assertTrue(md.startswith("### Harmony-NG Release v3.1.0"), md[:60])
 
     def test_branch_version_of_a_remote(self):

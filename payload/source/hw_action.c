@@ -3,19 +3,28 @@
 #include "hub_log.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "cmd_class.h"
 #include "resource_cache.h"
+#include "utf8_cut.h"
 #include "ir_encoder.h"
 #include "ir_i2s.h"
 #include "config_store.h"
 #include "bt_common.h"
+#include "bt_ack.h"
+#include "bt_script.h"
+#include "bt_hid_code.h"
 #include "orchestrator.h"
 #include "hub_events.h"
 #include "ble_adv_payload.h"
 #include "plugin_mgr.h"
+#include "plugin_ipc.h"
 #include "net_device.h"
 #include "net_action.h"
 #include "cJSON.h"
+#include "ha_catalog.h"
+#include "device_command.h"
 #include "mono_cond.h"
+#include "hub_led.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +61,30 @@ void hw_get_hub_name(char *out, size_t len) {
     pthread_mutex_unlock(&s_hub_name_lock);
 }
 
+/* The key trace of the key this thread sends (hw_action.h) and the hook that gets it */
+__thread key_trace_t g_key_trace;
+static key_trace_hook_t s_key_start_hook;
+
+void hw_set_key_start_hook(key_trace_hook_t hook) {
+    s_key_start_hook = hook;
+}
+
+/* When the last I2S stream of this thread started (ir_i2s.c); weak: unit tests that stand in
+ * for ir_i2s.c leave it out, and the send's end is taken instead */
+extern uint64_t ir_i2s_last_start_ms(void) __attribute__((weak));
+
+/* The traced key's command started at start_ms (0: now) on transport: the hook gets it once */
+static void key_trace_started(key_trace_t *t, int transport, uint64_t start_ms) {
+    if (!t || !t->rx_ms) return;
+    if (!start_ms) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        start_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    }
+    if (s_key_start_hook) s_key_start_hook(t, transport, start_ms);
+    t->rx_ms = 0;
+}
+
 /*
  * Held IR key. A press hands the encoded code to one player thread and returns. The thread
  * sends the code's start sequence, then its repeat sequence again and again with the code's
@@ -72,6 +105,20 @@ void hw_get_hub_name(char *out, size_t len) {
  * again, one shot. A timed hold (hw_ir_hold_next_press_for()) is held from the start and does not
  * wait.
  *
+ * A device with "repeatPerHold" steps instead of streaming: the press goes out as it is, then
+ * a hold of the remote that comes after it sends one step, the code's shortest press (the press
+ * at pressMinRepeats 0: the start frame, for a code without one its repeat frame, for a Sony code
+ * three frames), and nothing goes out between holds. A hold counts only when the line has been
+ * quiet for at least the length of one step since the last frame; holds that come sooner (while
+ * a frame is on air, or just after it) are dropped, not kept for later, but still keep the key
+ * alive. So the silence before every step is at least a step long, whatever the remote's beat (a
+ * touch remote's 300 ms, a Companion or BLE remote's 140 ms, the web UI's 180 ms): a receiver
+ * that counts a frame after a gap as a new press of the key (an AV receiver's volume) moves one
+ * step per hold instead of running its own fast auto-repeat. A code with a toggle bit (RC5,
+ * Microsoft, Thomson) flips it at every step, as at every press: each step takes the device's
+ * bit (toggle_take()), so the next press goes on from the last step. A timed hold streams as
+ * before.
+ *
  * A tap of a code with repeat parts is played by the same thread with the key already
  * released: the caller waits for it, and every other sender waits for it like for a held key,
  * so nothing gets between the frames of one press.
@@ -79,6 +126,18 @@ void hw_get_hub_name(char *out, size_t len) {
  * One condition variable, broadcast on every hand-over and end: the player waits on it for a
  * key, callers for the player to become idle or for a key to end.
  */
+/* repeatPerHold: how a held key steps after its press (the held-key player) */
+typedef struct {
+    int parts;              /* repeat parts of one step after its start part; -1: no steps */
+    uint8_t *alt;           /* the code with the other toggle bit, for the steps that send it;
+                             * NULL: no toggle bit. Owned by the player once handed over. */
+    size_t alt_len;
+    int press_bit;          /* the toggle bit the press (the blob) was encoded with */
+    char toggle_key[128];   /* the device's toggle bit in s_toggles that every step takes */
+} ir_step_t;
+
+static int toggle_take_key(const char *key);
+
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t changed; /* a key was handed over, or one ended */
@@ -97,7 +156,11 @@ static struct {
     int wait_hold;          /* repeats wait for the key's first hold (pressMinRepeats 0) */
     int per_hold;           /* and every repeat for a hold of its own (no repeat sequence) */
     unsigned holds;         /* holds of the key since it was handed over */
-} s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    uint64_t hold_ms;       /* when the last of them came */
+    ir_step_t step;         /* repeatPerHold; step.parts -1: off */
+    key_trace_t trace;      /* the key's trace (hw_action.h), handed to the hook at its first frame */
+} s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                { -1, NULL, 0, 0, {0} }, {0} };
 
 static uint64_t ir_hold_now_ms(void) {
     struct timespec ts;
@@ -134,31 +197,63 @@ static void ir_hold_wait_idle(void) {
     while (s_ir_hold.active) pthread_cond_wait(&s_ir_hold.changed, &s_ir_hold.lock);
 }
 
-static void *ir_hold_thread(void *arg) {
-    (void)arg;
-    pthread_mutex_lock(&s_ir_hold.lock);
-    for (;;) {
-        ir_hold_wait_for_key();
-        uint8_t *blob = s_ir_hold.blob;
-        size_t blob_len = s_ir_hold.blob_len;
-        uint8_t ports = s_ir_hold.ports;
-        int min_parts = s_ir_hold.min_parts;
-        int wait_hold = s_ir_hold.wait_hold;
-        int per_hold = s_ir_hold.per_hold;
-        unsigned seen = 0; /* holds that have had their frame */
-        /* one frame per hold: one lost hold must not end the key, so it waits one hold longer */
-        uint64_t extra_ms = per_hold ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
-        unsigned job = s_ir_hold.job;
-        pthread_mutex_unlock(&s_ir_hold.lock);
+/* Plays start, repeats (fixed_parts >= 0: exact repeat count; < 0: held via s_ir_hold), and
+ * optional finish within one TX session, draining each frame via I2S_DRAIN. step with parts >= 0
+ * (held only; NULL: none): after the press, one step (start, then step->parts repeat parts) per
+ * hold that comes after a step's length of silence. */
+static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t ports, int fixed_parts,
+                                int min_parts, int wait_hold, int per_hold, const ir_step_t *step,
+                                uint64_t extra_ms, int *frames_out, int *timed_out_out, key_trace_t *trace) {
+    ir_i2s_tx_hold(1);
+    ir_i2s_part_t *start_p = NULL, *repeat_p = NULL, *finish_p = NULL;
+    ir_i2s_part_t *alt_start_p = NULL, *alt_repeat_p = NULL; /* a step with the other toggle bit */
+    ir_i2s_tx_t *tx = NULL;
+    int frames = 0, repeats = 0, timed_out = 0;
+    unsigned seen = 0; /* holds that have had their frame */
+    int step_parts = (step && fixed_parts < 0) ? step->parts : -1;
+    uint64_t step_gap_ms = 0; /* repeatPerHold: the silence a hold needs before it steps */
+    int rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_START, &start_p);
+    if (rc == 0) rc = ir_i2s_tx_begin(&tx, ports);
+    if (rc == 0) {
+        rc = ir_i2s_tx_queue(tx, start_p);
+        if (rc == 0) {
+            frames = 1;
+            key_trace_started(trace, KEY_TRANSPORT_IR, 0); /* the first frame is on air */
+        }
+    }
+    if (step_parts < 0) {
+        ir_i2s_part_free(start_p); /* a step sends it again */
+        start_p = NULL;
+    }
 
-        /* one send for the capture mode, from the first frame to the last */
-        ir_i2s_tx_hold(1);
-        int part = IR_BLOB_START, frames = 0, repeats = 0, rc, timed_out = 0;
-        for (;;) {
-            rc = ir_i2s_blast_blob_part(blob, blob_len, part, ports);
-            if (rc != 0) break;
-            frames++;
-            if (part == IR_BLOB_REPEAT) repeats++;
+    if (rc == 0 && (fixed_parts < 0 || fixed_parts > 0)) {
+        /* Pre-encode repeat bitstream once while the start frame is on air */
+        rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_REPEAT, &repeat_p);
+    }
+    if (rc == 0) {
+        int fin_rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_FINISH, &finish_p);
+        if (fin_rc != 0 && fin_rc != -ENOENT) rc = fin_rc;
+    }
+    if (rc == 0 && step_parts >= 0) {
+        /* the length of one step, the shortest silence before the next */
+        uint64_t us = ir_i2s_part_air_us(start_p) + (uint64_t)step_parts * ir_i2s_part_air_us(repeat_p);
+        step_gap_ms = (us + 999ULL) / 1000ULL;
+        /* a code with a toggle bit: the parts of the steps that send the other bit; if they
+         * cannot be encoded, every step keeps the press's bit */
+        if (step->alt && (ir_i2s_part_encode(step->alt, step->alt_len, IR_BLOB_START, &alt_start_p) != 0 ||
+                          (step_parts > 0 &&
+                           ir_i2s_part_encode(step->alt, step->alt_len, IR_BLOB_REPEAT, &alt_repeat_p) != 0))) {
+            ir_i2s_part_free(alt_start_p);
+            ir_i2s_part_free(alt_repeat_p);
+            alt_start_p = alt_repeat_p = NULL;
+        }
+    }
+    if (rc == 0) rc = ir_i2s_tx_drain(tx);
+
+    while (rc == 0) {
+        if (fixed_parts >= 0) {
+            if (repeats >= fixed_parts) break;
+        } else {
             pthread_mutex_lock(&s_ir_hold.lock);
             int stop = s_ir_hold.stop;
             int late = ir_hold_now_ms() >= s_ir_hold.deadline_ms + extra_ms;
@@ -170,6 +265,54 @@ static void *ir_hold_thread(void *arg) {
                     timed_out = 1;
                     break;
                 }
+            }
+            if (step_parts >= 0 && repeats >= min_parts) {
+                /* repeatPerHold: the press is out, its last frame has just ended. A hold that
+                 * comes once the line has been quiet for a step's length sends one step; holds
+                 * that came while a frame was on air, or sooner after it, are dropped (they still
+                 * renew the deadline), so every step follows at least a step's length of silence
+                 * whatever the remote's beat */
+                pthread_mutex_lock(&s_ir_hold.lock);
+                seen = s_ir_hold.holds;
+                uint64_t quiet_ms = ir_hold_now_ms() + step_gap_ms;
+                int held = 0;
+                for (;;) {
+                    uint64_t until_ms = s_ir_hold.deadline_ms + extra_ms;
+                    struct timespec until = { (time_t)(until_ms / 1000ULL), (long)(until_ms % 1000ULL) * 1000000L };
+                    while (!s_ir_hold.stop && s_ir_hold.holds == seen && ir_hold_now_ms() < until_ms) {
+                        pthread_cond_timedwait(&s_ir_hold.changed, &s_ir_hold.lock, &until);
+                    }
+                    if (s_ir_hold.holds == seen) break;
+                    seen = s_ir_hold.holds;
+                    if (s_ir_hold.hold_ms >= quiet_ms) {
+                        held = 1; /* a hold before the release still steps */
+                        break;
+                    }
+                }
+                int lost = !held && !s_ir_hold.stop;
+                pthread_mutex_unlock(&s_ir_hold.lock);
+                if (!held) {
+                    timed_out = lost;
+                    break;
+                }
+                const ir_i2s_part_t *sp = start_p, *rp = repeat_p;
+                if (alt_start_p && toggle_take_key(step->toggle_key) != step->press_bit) {
+                    sp = alt_start_p; /* a new press to the receiver: the device's next toggle bit */
+                    rp = alt_repeat_p;
+                }
+                rc = ir_i2s_tx_queue(tx, sp);
+                if (rc == 0) {
+                    frames++;
+                    rc = ir_i2s_tx_drain(tx);
+                }
+                for (int i = 0; rc == 0 && i < step_parts; i++) {
+                    rc = ir_i2s_tx_queue(tx, rp);
+                    if (rc == 0) {
+                        frames++;
+                        rc = ir_i2s_tx_drain(tx);
+                    }
+                }
+                continue;
             }
             if (wait_hold && (frames == 1 || per_hold)) {
                 /* pressMinRepeats 0: no repeat until the remote says the key is held. A code
@@ -190,10 +333,58 @@ static void *ir_hold_thread(void *arg) {
                     break;
                 }
             }
-            part = IR_BLOB_REPEAT;
         }
-        if (rc == 0) ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_FINISH, ports); /* -ENOENT: the code has none */
-        ir_i2s_tx_hold(0);
+        rc = ir_i2s_tx_queue(tx, repeat_p);
+        if (rc == 0) {
+            frames++;
+            repeats++;
+            rc = ir_i2s_tx_drain(tx);
+        }
+        if (rc != 0) break;
+    }
+    if (rc == 0 && finish_p) {
+        rc = ir_i2s_tx_queue(tx, finish_p);
+        if (rc == 0) {
+            frames++;
+            rc = ir_i2s_tx_drain(tx);
+        }
+    }
+    ir_i2s_part_free(start_p);
+    ir_i2s_part_free(repeat_p);
+    ir_i2s_part_free(finish_p);
+    ir_i2s_part_free(alt_start_p);
+    ir_i2s_part_free(alt_repeat_p);
+    ir_i2s_tx_end(tx);
+    ir_i2s_tx_hold(0);
+    if (frames_out) *frames_out = frames;
+    if (timed_out_out) *timed_out_out = timed_out;
+    return rc;
+}
+
+static void *ir_hold_thread(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&s_ir_hold.lock);
+    for (;;) {
+        ir_hold_wait_for_key();
+        uint8_t *blob = s_ir_hold.blob;
+        size_t blob_len = s_ir_hold.blob_len;
+        uint8_t ports = s_ir_hold.ports;
+        int min_parts = s_ir_hold.min_parts;
+        int wait_hold = s_ir_hold.wait_hold;
+        int per_hold = s_ir_hold.per_hold;
+        ir_step_t step = s_ir_hold.step;
+        s_ir_hold.step.alt = NULL; /* the player's now */
+        /* one frame or step per hold: one lost hold must not end the key, so it waits one hold longer */
+        uint64_t extra_ms = (per_hold || step.parts >= 0) ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
+        unsigned job = s_ir_hold.job;
+        key_trace_t trace = s_ir_hold.trace;
+        s_ir_hold.trace.rx_ms = 0;
+        pthread_mutex_unlock(&s_ir_hold.lock);
+
+        int frames = 0, timed_out = 0;
+        int rc = ir_play_blob_session(blob, blob_len, ports, -1, min_parts, wait_hold, per_hold,
+                                      &step, extra_ms, &frames, &timed_out, &trace);
+        ir_free_encoded(step.alt);
 
         pthread_mutex_lock(&s_ir_hold.lock);
         if (rc != 0) {
@@ -222,9 +413,12 @@ static void ir_hold_stop_wait(void) {
 /* Starts a held key; the player frees blob. A key still playing ends first (its frame on air
  * goes out whole). min_parts: repeat parts it sends even when released at once; released: a tap,
  * the key is released already; wait_hold: its repeats wait for its first hold (pressMinRepeats
- * 0), and a blob without a repeat part then sends one frame per hold. *job_out gets the key's number. -1 without a player thread: blob stays the caller's. */
+ * 0), and a blob without a repeat part then sends one frame per hold; step with parts >= 0: after
+ * the press, one step per hold (repeatPerHold, see the player); NULL: off. *job_out gets the
+ * key's number. -1 without a player thread: blob and step->alt stay the caller's; else they are
+ * the player's. */
 static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_t ports, int min_parts,
-                         int released, int wait_hold, unsigned *job_out) {
+                         int released, int wait_hold, const ir_step_t *step, unsigned *job_out) {
     pthread_mutex_lock(&s_ir_hold.lock);
     if (!s_ir_hold.thread_up) {
         /* timed waits on CLOCK_MONOTONIC (the player's wait for a first hold); nobody waits on
@@ -258,7 +452,17 @@ static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_
     /* a timed hold is held from the start: its repeats do not wait for a hold */
     s_ir_hold.wait_hold = wait_hold && !released && !s_ir_next_press_hold_ms;
     s_ir_hold.per_hold = s_ir_hold.wait_hold && !ir_blob_has_repeat_part(blob, blob_len);
+    /* a timed hold streams: no holds come for it */
+    if (step && step->parts >= 0 && !released && !s_ir_next_press_hold_ms) {
+        s_ir_hold.step = *step;
+    } else {
+        if (step) ir_free_encoded(step->alt);
+        s_ir_hold.step.parts = -1;
+        s_ir_hold.step.alt = NULL;
+    }
     s_ir_hold.holds = 0;
+    s_ir_hold.trace = g_key_trace; /* the player hands it to the hook at the first frame */
+    g_key_trace.rx_ms = 0;
     s_ir_next_press_hold_ms = 0;
     s_ir_hold.stop = released ? 1 : 0;
     s_ir_hold.job++;
@@ -283,9 +487,11 @@ static int ir_hold_wait_job(unsigned job) {
 static void ir_hold_heartbeat(const char *key) {
     pthread_mutex_lock(&s_ir_hold.lock);
     if (s_ir_hold.active && !s_ir_hold.stop && key && strcmp(s_ir_hold.key, key) == 0) {
-        uint64_t d = ir_hold_now_ms() + HW_IR_HOLD_DEADLINE_MS;
+        uint64_t now = ir_hold_now_ms();
+        uint64_t d = now + HW_IR_HOLD_DEADLINE_MS;
         if (d > s_ir_hold.deadline_ms) s_ir_hold.deadline_ms = d;
         s_ir_hold.holds++;
+        s_ir_hold.hold_ms = now;
         pthread_cond_broadcast(&s_ir_hold.changed); /* a player waiting for the first hold */
     }
     pthread_mutex_unlock(&s_ir_hold.lock);
@@ -309,14 +515,34 @@ void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler) {
     g_mqtt_button_handler = handler;
 }
 
+static hw_macro_handler_t s_macro_handler = NULL;
+
+void hw_set_macro_handler(hw_macro_handler_t handler) {
+    s_macro_handler = handler;
+}
+
+static hw_bt_script_handler_t s_bt_script_handler = NULL;
+
+void hw_set_bt_script_handler(hw_bt_script_handler_t handler) {
+    s_bt_script_handler = handler;
+}
+
+/* A code that can be a key name of hub_btstack ("comma", "ctrl+f"): a text without a scheme in
+ * front ("HID:", "G:HID", "PS3:") and no longer than the bt_key action takes. hub_btstack decides
+ * whether it is one. */
+static int bt_code_may_be_key(const char *code) {
+    size_t len = strlen(code);
+    return len > 0 && len <= 64 && !strchr(code, ':') && hub_bt_pipe_value_ok(code);
+}
+
 int g_dry_run = 0;
 
 __thread int g_live_remote_key = 0;
-__thread unsigned long long g_key_trace_rx_ms = 0;
-__thread unsigned long long g_key_trace_daemon_ms = 0;
+__thread int g_macro_step = 0;
+__thread int g_timed_hold = 0;
 
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
-                         const char *held_key, int wait_hold);
+                         const char *held_key, int wait_hold, ir_step_t *step);
 
 /* The header byte of a code given as it is: its N, or 3 when not given or 0 */
 static uint8_t given_repeats_byte(int repeats) {
@@ -346,7 +572,7 @@ int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, int repeats) {
         ir_free_encoded(bin);
         return 0;
     }
-    return ir_send_press("pronto", bin, bin_len, port_mask, parts, NULL, 0);
+    return ir_send_press("pronto", bin, bin_len, port_mask, parts, NULL, 0, NULL);
 }
 
 #ifdef TEST_HARNESS
@@ -376,6 +602,11 @@ cJSON *hw_test_last_raw_json(void) {
     return o;
 }
 #endif
+
+/* The parts of one press without the player thread: the start, parts repeat parts, the finish */
+static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
+    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, NULL, 0, NULL, NULL, &g_key_trace);
+}
 
 int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, uint8_t ports, uint8_t repeats) {
     if (!timings_us || count == 0) return -1;
@@ -407,7 +638,8 @@ int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, u
         return 0;
     }
     ir_hold_stop_wait(); /* a held key ends for this send */
-    int ret = ir_i2s_blast_blob(bin, bin_len, port_mask);
+    int extra_repeats = (repeats > 1) ? (int)(repeats - 1) : 0;
+    int ret = ir_play_press(bin, bin_len, port_mask, extra_repeats);
 
     ir_free_encoded(bin);
     return ret;
@@ -419,29 +651,33 @@ int hw_ir_cancel(uint8_t ports) {
     return 0;
 }
 
-/* The parts of one press without the player thread: the start, parts repeat parts, the finish */
-static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
-    ir_i2s_tx_hold(1);
-    int rc = ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_START, ports);
-    for (int i = 0; rc == 0 && i < parts; i++) rc = ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_REPEAT, ports);
-    if (rc == 0) ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_FINISH, ports); /* -ENOENT: the code has none */
-    ir_i2s_tx_hold(0);
-    return rc;
-}
-
 /* The toggle bit, as a stock Hub keeps it (device.lua toggleByte): one per device and protocol
  * with a toggle bit (RC5 "Toggle", Microsoft 30 Bit, Thomson 12 Bit Toggle, ...), 0 after a
  * start. A press or tap sends the stored bit and then flips it, so a receiver tells a new press
  * of a key from the key held; a held key's repeats are that press's frames and keep its bit.
- * No device (a keycode sent on its own): 0. */
+ * A repeatPerHold step is a new press: it takes the bit too (the held-key player). No device (a
+ * keycode sent on its own): 0. */
 #define TOGGLE_MAX 32
 static struct { char key[128]; int bit; } s_toggles[TOGGLE_MAX];
 static pthread_mutex_t s_toggle_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int toggle_take(const char *device_id, const char *keycode) {
+/* The s_toggles key of keycode's toggle bit on device_id, "<device id>/<protocol>": 1, or 0 when
+ * it has none (no device, or a protocol without a toggle bit) */
+static int toggle_key(const char *device_id, const char *keycode, char *key, size_t key_size) {
     if (!device_id || !device_id[0] || !ir_keycode_has_toggle(keycode)) return 0;
+    snprintf(key, key_size, "%s/%.*s", device_id, (int)strcspn(keycode + 2, ":"), keycode + 2);
+    return 1;
+}
+
+static int toggle_take(const char *device_id, const char *keycode) {
     char key[sizeof(s_toggles[0].key)];
-    snprintf(key, sizeof(key), "%s/%.*s", device_id, (int)strcspn(keycode + 2, ":"), keycode + 2);
+    if (!toggle_key(device_id, keycode, key, sizeof(key))) return 0;
+    return toggle_take_key(key);
+}
+
+/* The bit to send for a press of the toggle bit key, flipped for the next one */
+static int toggle_take_key(const char *key) {
+    if (!key || !key[0]) return 0;
     int bit = 0;
     pthread_mutex_lock(&s_toggle_lock);
     for (int i = 0; i < TOGGLE_MAX; i++) {
@@ -461,16 +697,22 @@ static int toggle_take(const char *device_id, const char *keycode) {
  * start part, parts repeat parts (ir_press_repeat_parts()), the finish part. held_key NULL: a
  * tap, it returns when the press is out; else the press of that key: the send starts and goes
  * on in the player until the release, its repeats waiting for the first hold when wait_hold
- * (ir_press_waits_for_hold()). name: the tap's key in the player's log. Takes bin. */
+ * (ir_press_waits_for_hold()), and stepping once per hold after the press when step is given
+ * with parts >= 0 (the device's repeatPerHold). name: the tap's key in the player's log. Takes
+ * bin and step->alt. */
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
-                         const char *held_key, int wait_hold) {
+                         const char *held_key, int wait_hold, ir_step_t *step) {
     unsigned job = 0;
-    if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, wait_hold, NULL) == 0) return 0;
+    if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, wait_hold, step, NULL) == 0) return 0;
+    if (step) {
+        ir_free_encoded(step->alt); /* no steps without the player */
+        step->alt = NULL;
+    }
     if (parts > 0 || ir_blob_has_finish_part(bin, bin_len)) {
         /* the player sends the whole press, so no other send gets between its frames (also a
          * tap with no repeat parts and a finish part: the start, then the finish, as stock's
          * hal sends Microsoft 36 Bit) */
-        if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, 0, &job) == 0) {
+        if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, 0, NULL, &job) == 0) {
             return ir_hold_wait_job(job);
         }
         ir_hold_stop_wait(); /* a held key ends for this send */
@@ -480,6 +722,7 @@ static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t
     }
     ir_hold_stop_wait(); /* a held key ends for this send */
     int ret = ir_i2s_blast_blob(bin, bin_len, ports);
+    if (ret == 0) key_trace_started(&g_key_trace, KEY_TRANSPORT_IR, ir_i2s_last_start_ms ? ir_i2s_last_start_ms() : 0);
 
     ir_free_encoded(bin);
     return ret;
@@ -487,16 +730,17 @@ static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t
 
 /* A press of keycode as a stock Hub sends it, with ir_press_repeat_parts() repeat parts for
  * press_min_repeats (negative: not set); held_key as ir_send_press(). device_id: the device the
- * code belongs to, for its toggle bit; NULL: toggle bit 0. */
+ * code belongs to, for its toggle bit; NULL: toggle bit 0. per_hold: the device's repeatPerHold,
+ * a held key steps once per hold after the press (the held-key player). */
 static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, int press_min_repeats,
-                           const char *held_key, const char *device_id) {
+                           const char *held_key, const char *device_id, int per_hold) {
     if (!keycode || !keycode[0]) return -1;
     if (ports == 0) return 0; /* 0 = No blasters / IR disabled */
 
     uint8_t *bin = NULL;
     size_t bin_len = 0;
-    int rc = ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, toggle_take(device_id, keycode),
-                                              &bin, &bin_len);
+    int toggle = toggle_take(device_id, keycode);
+    int rc = ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, toggle, &bin, &bin_len);
     if (rc != 0 || !bin || bin_len == 0) {
         return -2;
     }
@@ -509,15 +753,41 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
         ir_free_encoded(bin);
         return 0;
     }
+    ir_step_t step = { -1, NULL, 0, toggle, {0} };
+    if (per_hold && held_key) {
+        /* a step is the code's shortest press: its press at pressMinRepeats 0. With a toggle bit
+         * every step is a new press: the steps that send the other bit send this encoding of it
+         * (without it they keep the press's bit) */
+        step.parts = ir_press_repeat_parts(keycode, bin, bin_len, 0);
+        if (toggle_key(device_id, keycode, step.toggle_key, sizeof(step.toggle_key)) &&
+            ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, !toggle, &step.alt, &step.alt_len) != 0) {
+            ir_free_encoded(step.alt);
+            step.alt = NULL;
+        }
+    }
     return ir_send_press(keycode, bin, bin_len, port_mask, parts, held_key,
-                         ir_press_waits_for_hold(keycode, bin, bin_len, press_min_repeats));
+                         ir_press_waits_for_hold(keycode, bin, bin_len, press_min_repeats), &step);
+}
+
+int hw_ir_code_encodes(const char *code) {
+    if (!code || !code[0]) return 0;
+    uint8_t *bin = NULL;
+    size_t bin_len = 0;
+    int ok = ir_encode_pronto(code, 3, 500, &bin, &bin_len) == 0 && bin && bin_len > 0;
+    ir_free_encoded(bin);
+    if (ok || !(strncmp(code, "G:", 2) == 0 || code[0] == 'F' || code[0] == 'f')) return ok;
+    bin = NULL;
+    bin_len = 0;
+    ok = ir_encode_harmony_keycode_toggle(code, 3, 0, &bin, &bin_len) == 0 && bin && bin_len > 0;
+    ir_free_encoded(bin);
+    return ok;
 }
 
 /* A keycode given as it is (a G: or Pronto code in POST /api/ir-send, a learned code to test)
  * goes out as one press: repeats is its N (negative: not given, IR_PRESS_MIN_REPEATS_DEFAULT).
  * A learned code still goes out once. */
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) {
-    return ir_send_keycode(keycode, ports, given_repeats_byte(repeats), repeats < 0 ? -1 : repeats, NULL, NULL);
+    return ir_send_keycode(keycode, ports, given_repeats_byte(repeats), repeats < 0 ? -1 : repeats, NULL, NULL, 0);
 }
 
 static int is_bt_device_connected(const char *target_bdaddr) {
@@ -647,7 +917,7 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
         char cur_name[64] = {0};
         cJSON *jnm = cJSON_GetObjectItemCaseSensitive(dev, "name");
         if (jnm && cJSON_IsString(jnm) && jnm->valuestring) {
-            strncpy(cur_name, jnm->valuestring, sizeof(cur_name) - 1);
+            utf8_copy(cur_name, sizeof(cur_name), jnm->valuestring); /* cut as dev_name of a command */
         }
 
         int target_dev_delay = -1;
@@ -669,7 +939,7 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
         cJSON *j_trig_dev = cJSON_GetObjectItemCaseSensitive(dev, "btTriggerDeviceId");
         if (j_trig_dev) {
             if (cJSON_IsString(j_trig_dev) && j_trig_dev->valuestring) {
-                strncpy(trig_did_buf, j_trig_dev->valuestring, sizeof(trig_did_buf) - 1);
+                utf8_copy(trig_did_buf, sizeof(trig_did_buf), j_trig_dev->valuestring);
             } else if (cJSON_IsNumber(j_trig_dev)) {
                 snprintf(trig_did_buf, sizeof(trig_did_buf), "%ld", (long)j_trig_dev->valuedouble);
             }
@@ -802,11 +1072,13 @@ static int send_ir_command(const cJSON *target_dev, const cJSON *target_cmd, con
     /* a command's own port (Emitter Port of the saved command) before the device's */
     uint8_t cmd_ports = ir_ports;
     cJSON *j_cport = cJSON_GetObjectItemCaseSensitive(target_cmd, "port");
-    if (cJSON_IsNumber(j_cport) && j_cport->valuedouble >= 1 && j_cport->valuedouble <= 7) {
+    if (cJSON_IsNumber(j_cport) && j_cport->valuedouble >= 1 && j_cport->valuedouble <= IR_PORT_ALL) {
         cmd_ports = (uint8_t)j_cport->valuedouble;
     }
+    /* a held key steps once per hold of the remote instead of streaming (the held-key player) */
+    int per_hold = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(target_dev, "repeatPerHold"));
     return ir_send_keycode(keycode, cmd_ports, repeats, press_min_repeats,
-                           action == HW_BTN_ACTION_PRESS ? held_key : NULL, dev_id);
+                           action == HW_BTN_ACTION_PRESS ? held_key : NULL, dev_id, per_hold);
 }
 
 static int cmd_same_slot_local(const cJSON *dev, const cJSON *a, const cJSON *b) {
@@ -847,7 +1119,7 @@ static cJSON *find_device_command(const cJSON *dev, const char *command_id, cons
     }
     if (!command || !command[0]) return NULL;
 
-    int tr_filter = (transport && transport[0]) ? device_transport_bit(transport) : 0;
+    int tr_filter = (transport && transport[0]) ? device_command_transport_bit(transport) : 0;
     if (transport && transport[0] && !tr_filter) return NULL;
     int has_plug_filter = (plugin_id_filter && plugin_id_filter[0]);
     int combined = device_is_combined(dev);
@@ -896,6 +1168,273 @@ static cJSON *find_device_command(const cJSON *dev, const char *command_id, cons
     return alt_match;
 }
 
+/* ---- Home Assistant commands (docs/API.md 12.1, 12.3, 12.4) ----------------------------- */
+
+__thread ha_send_ctx_t *g_ha_ctx;
+static hw_ha_hooks_t s_ha_hooks;
+
+void hw_set_ha_hooks(const hw_ha_hooks_t *hooks) {
+    if (hooks) s_ha_hooks = *hooks;
+    else memset(&s_ha_hooks, 0, sizeof(s_ha_hooks));
+}
+
+int hw_send_result_http(int rc, const char **text) {
+    const char *t = NULL;
+    int code = 0;
+    switch (rc) {
+    case 0: code = 200; break;
+    case HW_ERR_HA_BY_NAME: code = 400; t = "address Home Assistant devices by id"; break;
+    case HW_ERR_HA_NOT_EXPORTED: code = 409; t = HW_ERR_HA_NOT_EXPORTED_TEXT; break;
+    case HW_ERR_HA_NO_BRIDGE: code = 503; t = HW_ERR_HA_NO_BRIDGE_TEXT; break;
+    case HW_ERR_HA_TOO_MANY: code = 503; t = HW_ERR_HA_TOO_MANY_TEXT; break;
+    case HW_ERR_HA_AUTH_OFF: code = 403; t = HW_ERR_HA_AUTH_OFF_TEXT; break;
+    case HW_ERR_HA_MQTT_LOGIN: code = 403; t = HW_ERR_HA_MQTT_LOGIN_TEXT; break;
+    case HW_ERR_HA_LEGACY: code = 403; t = HW_ERR_HA_LEGACY_TEXT; break;
+    case HW_ERR_HA_VALUE_REQUIRED: code = 400; t = "value required"; break;
+    /* a Home Assistant slider or select value the command does not take, or a plugin command's
+     * value outside its range: both senders answered it before this table had it */
+    case HW_ERR_VALUE_RANGE: code = 400; t = "value out of range"; break;
+    /* a plugin command with a range sent without a value (an activity step, a Help answer):
+     * nothing went out, as POST /api/ir-send and send_command answer it */
+    case HW_ERR_VALUE_MISSING: code = 400; t = "value required (the command has a range)"; break;
+    case HW_ERR_VALUE_NOT_INT: code = 400; t = "value must be an integer"; break;
+    /* an infrared command without a code (an activity step, a Help answer): nothing went out,
+     * as POST /api/ir-send and send_command answer it */
+    case HW_ERR_NO_CODE: code = 409; t = HW_ERR_NO_CODE_TEXT; break;
+    case HW_ERR_BT_SCRIPT_BUSY: code = 503; t = "another Bluetooth script is still running"; break;
+    case HW_ERR_BT_SCRIPT_BAD: code = 409; t = "the Bluetooth script has a line that is no TEXT, KEY or WAIT step"; break;
+    default: break;
+    }
+    if (text) *text = t;
+    return code;
+}
+
+static int ha_unexported(const cJSON *item) {
+    return cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "ha"), "exported"));
+}
+
+static const char *json_text(const cJSON *o, const char *k) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(o, k);
+    return (cJSON_IsString(j) && j->valuestring) ? j->valuestring : "";
+}
+
+/* 1 when a send of cmd on dev goes to Home Assistant: a HomeAssistant device, or a Combined
+ * device's "ha" command */
+static int routes_to_ha(const cJSON *dev, const cJSON *cmd) {
+    return device_is_home_assistant(dev) ||
+           (cmd && device_is_combined(dev) && device_command_transport(dev, cmd) == DEV_TR_HA);
+}
+
+/* The Home Assistant command a send of cmd on dev lands on: the device's own, or for a Combined
+ * device's "ha" command the exported command its ha {device, key} names (12.3: "sent through that
+ * device, with its rules"). 0, -6 (the command it points at is gone), or HW_ERR_HA_NOT_EXPORTED
+ * (exported false on that device or command). */
+static int ha_resolve(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cmd_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!device_is_home_assistant(dev)) {
+        const cJSON *ref = cJSON_GetObjectItemCaseSensitive(cmd, "ha");
+        const cJSON *rd = cJSON_GetObjectItemCaseSensitive(ref, "device");
+        const char *rkey = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ref, "key"));
+        char rid[32] = "";
+        if (cJSON_IsString(rd) && rd->valuestring) snprintf(rid, sizeof(rid), "%s", rd->valuestring);
+        else if (cJSON_IsNumber(rd)) snprintf(rid, sizeof(rid), "%ld", (long)rd->valuedouble);
+        dev = NULL;
+        cmd = NULL;
+        const cJSON *d;
+        cJSON_ArrayForEach(d, devs) {
+            char did[32];
+            device_id_text(d, did, sizeof(did));
+            if (rid[0] && strcmp(did, rid) == 0 && device_is_home_assistant(d)) {
+                dev = d;
+                break;
+            }
+        }
+        const cJSON *c;
+        const cJSON *dcmds = dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
+        cJSON_ArrayForEach(c, dcmds) {
+            const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(c, "ha"), "key"));
+            if (rkey && k && strcmp(k, rkey) == 0) {
+                cmd = c;
+                break;
+            }
+        }
+        if (!dev || !cmd) return -6;
+    }
+    if (!cmd) return -6;
+    device_id_text(dev, out->device, sizeof(out->device));
+    snprintf(out->device_key, sizeof(out->device_key), "%s",
+             json_text(cJSON_GetObjectItemCaseSensitive(dev, "ha"), "key"));
+    snprintf(out->device_name, sizeof(out->device_name), "%s", json_text(dev, "name"));
+    snprintf(out->command, sizeof(out->command), "%s", json_text(cmd, "name"));
+    snprintf(out->command_key, sizeof(out->command_key), "%s",
+             json_text(cJSON_GetObjectItemCaseSensitive(cmd, "ha"), "key"));
+    const char *kind = json_text(cmd, "kind");
+    snprintf(out->kind, sizeof(out->kind), "%s", kind[0] ? kind : "button");
+    const cJSON *jc = cJSON_GetObjectItemCaseSensitive(cmd, "class");
+    ha_command_class(cJSON_IsString(jc) ? jc->valuestring : NULL, out->command, out->cls, sizeof(out->cls));
+    /* the options of a select, for the value check: kept in the device list, read by the caller.
+     * The fields are filled for a command that is not exported too (a save checks its value). */
+    return (ha_unexported(dev) || ha_unexported(cmd)) ? HW_ERR_HA_NOT_EXPORTED : 0;
+}
+
+/* A select value a catalog could offer as an option (ha_catalog.c check_cmd_fields): 1 to
+ * HA_OPTION_MAX bytes without '<', '>' or control characters */
+static int ha_option_text_ok(const cJSON *v) {
+    if (!cJSON_IsString(v) || !v->valuestring) return 0;
+    size_t n = strlen(v->valuestring);
+    if (n < 1 || n > HA_OPTION_MAX) return 0;
+    for (const unsigned char *p = (const unsigned char *)v->valuestring; *p; p++) {
+        if (*p < 0x20 || *p == 0x7f || *p == '<' || *p == '>') return 0;
+    }
+    return 1;
+}
+
+/* The value of a Home Assistant slider or select (12.4 "Values"), the one check every sender and
+ * every save uses: 0 (a command of another kind takes none, whatever is given), or
+ * HW_ERR_HA_VALUE_REQUIRED, HW_ERR_VALUE_RANGE. hc is the command ha_resolve() found; on 0 for a
+ * slider or select it gets the value (num or str, has_value). at_save: a binding or step being
+ * saved, whose select option need not be among the current catalog's options: a media player's
+ * source list changes (often while it is off), and an option it drops may come back. Such a
+ * binding is saved; its press is checked against the catalog of that moment (12.4). */
+static int ha_value_check(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cmd_t *hc, const cJSON *v,
+                          int at_save) {
+    int slider = strcmp(hc->kind, "slider") == 0, select = strcmp(hc->kind, "select") == 0;
+    if (!slider && !select) return 0;
+    if (!v || cJSON_IsNull(v)) return HW_ERR_HA_VALUE_REQUIRED;
+    if (slider) {
+        if (!cJSON_IsNumber(v) || !(v->valuedouble >= 0.0 && v->valuedouble <= 1.0)) return HW_ERR_VALUE_RANGE;
+        hc->num = v->valuedouble;
+    } else if (at_save) {
+        if (!ha_option_text_ok(v)) return HW_ERR_VALUE_RANGE;
+        snprintf(hc->str, sizeof(hc->str), "%s", v->valuestring);
+    } else {
+        /* the options of the command the send lands on (a Combined device's "ha" command
+         * points at it) */
+        const cJSON *target_cmd = cmd;
+        if (!device_is_home_assistant(dev)) {
+            target_cmd = NULL;
+            const cJSON *d;
+            cJSON_ArrayForEach(d, devs) {
+                char did[32];
+                device_id_text(d, did, sizeof(did));
+                if (strcmp(did, hc->device) != 0) continue;
+                const cJSON *c;
+                cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+                    if (strcmp(json_text(cJSON_GetObjectItemCaseSensitive(c, "ha"), "key"), hc->command_key) == 0) {
+                        target_cmd = c;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        int found = 0;
+        const cJSON *o;
+        const cJSON *opts = target_cmd ? cJSON_GetObjectItemCaseSensitive(target_cmd, "options") : NULL;
+        cJSON_ArrayForEach(o, opts) {
+            if (cJSON_IsString(v) && cJSON_IsString(o) && strcmp(o->valuestring, v->valuestring) == 0) found = 1;
+        }
+        if (!found) return HW_ERR_VALUE_RANGE;
+        snprintf(hc->str, sizeof(hc->str), "%s", v->valuestring);
+    }
+    hc->has_value = 1;
+    return 0;
+}
+
+/* The gates of 12.1 and the value of 12.4, for a Home Assistant command of the calling thread's
+ * context. A release sends nothing: only the refusals of the sender count for it. The order:
+ * port 8088, authentication off, MQTT without a login (403), the value (400), no bridge (503). */
+static int ha_gates(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cmd_t *hc, int action) {
+    ha_send_ctx_t *ctx = g_ha_ctx;
+    /* the route, not the origin: Help's answer shows origin repair but came over this route */
+    int route = ctx ? ctx->route : HA_ORIGIN_API;
+    if (route == HA_ORIGIN_LEGACY) return HW_ERR_HA_LEGACY;
+    if (s_ha_hooks.auth_enabled && !s_ha_hooks.auth_enabled()) return HW_ERR_HA_AUTH_OFF;
+    if (route == HA_ORIGIN_MQTT && !(ctx && ctx->mqtt_login)) return HW_ERR_HA_MQTT_LOGIN;
+    /* a release sends nothing; a hold of a slider or select sends nothing either (only a step
+     * command steps on a hold, ha_command.c): the press carried the value */
+    if (action == HW_BTN_ACTION_RELEASE) return 0;
+    if (action != HW_BTN_ACTION_REPEAT) {
+        int vrc = ha_value_check(devs, dev, cmd, hc, ctx ? ctx->value : NULL, 0);
+        if (vrc != 0) return vrc;
+    }
+    if (!s_ha_hooks.connected || !s_ha_hooks.connected()) return HW_ERR_HA_NO_BRIDGE;
+    return 0;
+}
+
+static const char *ha_refusal_why(int rc) {
+    const char *t = NULL;
+    hw_send_result_http(rc, &t);
+    return rc == -6 ? "the command it points at is gone" : rc == HW_ERR_VALUE_RANGE ? "value out of range" : t ? t : "";
+}
+
+/* ---- The device_command event of a send (docs/API.md section 14, device_command.h) ------- */
+
+/* Begins it with the saved command, or with the name given (command) when cmd is NULL */
+static void event_begin(const cJSON *dev, const cJSON *cmd, const char *command, int action) {
+    char id[64];
+    device_id_text(dev, id, sizeof(id));
+    const char *name = json_text(cmd, "name");
+    dcmd_begin(id, json_text(dev, "name"), name[0] ? name : command, json_text(cmd, "id"), action);
+}
+
+/* Ends it with the code a send returned; an event its transport took ends there */
+static void event_end(int rc) {
+    const char *tr = dcmd_transport();
+    if (!tr) return;
+    const char *noted = dcmd_noted();
+    if (g_dry_run && (noted ? strcmp(noted, DCMD_SENT) == 0 : rc == 0)) {
+        dcmd_note(DCMD_SENT, "dry run, not sent");
+    }
+    const char *why = rc ? ha_refusal_why(rc) : NULL;
+    if (why && !why[0]) {
+        why = rc == HW_ERR_QUEUE_FULL ? "send queue full" :
+              rc == HW_ERR_TRANSPORT_OFF ? "the command's transport is not on the device's list" :
+              rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
+              strcmp(tr, "ir") == 0 ? "IR transmit failed" :
+              strcmp(tr, "bt") == 0 ? "Bluetooth key not handed to hub_btstack" :
+              strcmp(tr, "ble") == 0 ? "Bluetooth broadcast not handed to hub_btstack" :
+              strcmp(tr, "plugin") == 0 ? "plugin not running" : "not sent";
+    }
+    dcmd_end(rc == 0 ? DCMD_SENT : DCMD_FAILED, why);
+}
+
+/* The result of a Bluetooth key, from hub_btstack's reply (bt_ack_done_fn) */
+static void bt_event_done(void *arg, const bt_ack_result_t *res) {
+    dcmd_t *ev = (dcmd_t *)arg;
+    if (!res) { /* hub_btstack asks for it over POST /api/ir-send, which gives the event */
+        dcmd_give(ev);
+        dcmd_drop();
+        return;
+    }
+    int release = dcmd_is_release(ev);
+    if (res->state == BT_ACK_ACKED) {
+        /* "-": no report went out */
+        if (release && strcmp(res->addr, "-") == 0) dcmd_done(ev, DCMD_SENT, DCMD_NOTHING_ON_RELEASE);
+        else dcmd_done(ev, DCMD_ACKED, NULL);
+        return;
+    }
+    if (res->state != BT_ACK_NACKED) {
+        dcmd_done(ev, DCMD_SENT, "no reply from hub_btstack");
+        return;
+    }
+    const char *word = res->reason;
+    int no_link = strcmp(word, "no_link") == 0;
+    if (no_link && !release) {
+        dcmd_done(ev, DCMD_SKIPPED, bt_ack_reason_text(word));
+        return;
+    }
+    char why[96];
+    snprintf(why, sizeof(why), "%s (%s)", bt_ack_reason_text(word), word);
+    /* the key may still go out; a host whose link closed released its keys itself (6.9) */
+    int sent = strcmp(word, "timeout") == 0 || strcmp(word, "too_many") == 0 ||
+               (release && (no_link || strcmp(word, "link_closed") == 0));
+    dcmd_done(ev, sent ? DCMD_SENT : DCMD_FAILED, why);
+}
+
+/* Set while hw_device_command_skipped_ref() runs: nothing is sent */
+static __thread const char *t_skip_reason;
+
 static int send_match_in(const cJSON *root, const char *target, int match_mode,
                          const char *command_id, const char *command,
                          const char *transport, const char *plugin_id_filter,
@@ -912,6 +1451,18 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (!target_dev) {
         return -5;
     }
+    int ambiguous = 0;
+    cJSON *target_cmd = find_device_command(target_dev, command_id, command, transport, plugin_id_filter,
+                                            strict_ambig, &ambiguous);
+    if (target_cmd || ambiguous) event_begin(target_dev, target_cmd, command, action);
+    /* port 8088 never reaches a Home Assistant device, whatever else is wrong with the request
+     * (12.1: holdAction answers 403) */
+    if (device_is_home_assistant(target_dev) && g_ha_ctx && g_ha_ctx->route == HA_ORIGIN_LEGACY)
+        return HW_ERR_HA_LEGACY;
+    if (device_is_home_assistant(target_dev) && strcmp(target_id_str, target) != 0) {
+        printf("[!] Device '%s' not found by id: Home Assistant devices are addressed by id\n", target);
+        return HW_ERR_HA_BY_NAME;
+    }
 
     int is_bt = 0;
     char bdaddr[32] = {0};
@@ -924,7 +1475,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     char dev_name[64] = {0};
     cJSON *j_dname = cJSON_GetObjectItemCaseSensitive(target_dev, "name");
     if (j_dname && cJSON_IsString(j_dname) && j_dname->valuestring) {
-        strncpy(dev_name, j_dname->valuestring, sizeof(dev_name) - 1);
+        utf8_copy(dev_name, sizeof(dev_name), j_dname->valuestring);
     }
 
     cJSON *j_bta = cJSON_GetObjectItemCaseSensitive(target_dev, "bdaddr");
@@ -935,7 +1486,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
 
     /* config/devices.json is the only device-to-host mapping; without an address there the
      * device goes to the default host, the one hub_btstack pinned at the last pairing */
-    if (!bdaddr[0]) {
+    if (!bdaddr[0] && !device_is_home_assistant(target_dev)) {
         FILE *tf = fopen("/data/harmony/bthid_host_target", "r");
         if (tf) {
             char line[128];
@@ -974,10 +1525,6 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     int net_kind = is_plugin ? NET_KIND_NONE : net_device_kind(target_dev);
     if (net_kind) is_mqtt = 0;
 
-    /* Find Command */
-    int ambiguous = 0;
-    cJSON *target_cmd = find_device_command(target_dev, command_id, command, transport, plugin_id_filter,
-                                            strict_ambig, &ambiguous);
     if (ambiguous) {
         return HW_ERR_AMBIGUOUS_CMD;
     }
@@ -990,11 +1537,46 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (!target_cmd && (combined || (!is_mqtt && !is_plugin))) {
         return -6;
     }
+    if (!target_cmd) event_begin(target_dev, NULL, command, action); /* a plugin or a topic takes any name */
+    /* Home Assistant devices, and a Combined device's "ha" commands, go to the bridge (12.4):
+     * never out as infrared or over another transport. The gates come first; the send itself
+     * goes in the order of every other command, below. */
+    int is_macro_cmd = target_cmd && device_command_is_macro(target_cmd);
+    if (is_macro_cmd) dcmd_drop(); /* each of its steps gives its own (14.5) */
+    /* a macro runs its own steps, each to its own device, later and with this caller's context
+     * (hw_macro.c): an "ha" step gets the gates there, on the caller's route */
+    int is_ha = !is_macro_cmd && routes_to_ha(target_dev, target_cmd);
+    ha_cmd_t ha_cmd;
+    if (is_ha) dcmd_set_transport("ha", NULL);
+    if (is_ha && !t_skip_reason) {
+        int hrc = (g_ha_ctx && g_ha_ctx->route == HA_ORIGIN_LEGACY) ? HW_ERR_HA_LEGACY
+                                                                     : ha_resolve(devs, target_dev, target_cmd, &ha_cmd);
+        if (hrc == 0) hrc = ha_gates(devs, target_dev, target_cmd, &ha_cmd, action);
+        if (hrc != 0) {
+            /* one line per key press: not again for each beat of the held key, or its release */
+            if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)
+                printf("[!] Command '%s' of device '%s' not sent: %s\n", command, dev_name[0] ? dev_name : target,
+                       ha_refusal_why(hrc));
+            return hrc;
+        }
+        if (ha_cmd.has_value) {
+            if (strcmp(ha_cmd.kind, "select") == 0) dcmd_set_text(ha_cmd.str);
+            else dcmd_set_number(ha_cmd.num);
+        }
+    } else if (!is_ha && g_ha_ctx && g_ha_ctx->value_not_int) {
+        /* only a Home Assistant command takes a value that is not an integer (12.4): the request
+         * is wrong, not the command, so it gives no event */
+        dcmd_drop();
+        return HW_ERR_VALUE_NOT_INT;
+    }
     if (combined && !plugin_id[0]) {
         device_command_plugin_id(target_dev, target_cmd, plugin_id, sizeof(plugin_id));
     }
 
-    check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);
+    /* also for a Home Assistant command once its gates passed: 12.3 counts a btTriggerDeviceId
+     * that names a HomeAssistant device among its references, so the trigger has to fire */
+    if (!t_skip_reason)
+        check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);
 
     /* The code as saved (the device list stays held until the send is done): a copy of 4095
      * characters cut longer raw and Pronto codes and the cut code was sent as if complete */
@@ -1033,11 +1615,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
 
     /* Combined device: the command's transport decides, not the guesses above or below; the
      * plugin's settings (infrared alternative, range) apply only to a plugin command */
-    if (combined) {
+    if (combined && !is_macro_cmd) {
         int tr = device_command_transport(target_dev, target_cmd);
         if (!tr) {
             printf("[!] Command '%s' of device '%s' not sent: its transport is not on the device's list\n",
                    command, dev_name[0] ? dev_name : target);
+            const char *own = json_text(target_cmd, "transport");
+            if (device_command_transport_bit(own)) dcmd_set_transport(own, NULL);
             return HW_ERR_TRANSPORT_OFF;
         }
         is_plugin = tr == DEV_TR_PLUGIN;
@@ -1046,6 +1630,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             if (!plugin_id[0] || !device_has_plugin_id(target_dev, plugin_id)) {
                 printf("[!] Command '%s' of device '%s' not sent: plugin '%s' is not on the device\n",
                        command, dev_name[0] ? dev_name : target, plugin_id);
+                dcmd_set_transport("plugin", plugin_id);
                 return HW_ERR_TRANSPORT_OFF;
             }
         }
@@ -1066,8 +1651,35 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                               : NULL;
     if (ir_alt_code) is_plugin = 0;
 
+    uint8_t ir_ports = IR_PORT_ALL;
+    cJSON *j_cp = cJSON_GetObjectItemCaseSensitive(target_dev, "controlPort");
+    if (j_cp && cJSON_IsNumber(j_cp)) {
+        int cp_val = (int)j_cp->valuedouble;
+        if (cp_val >= 0 && cp_val <= IR_PORT_ALL) {
+            ir_ports = (uint8_t)cp_val;
+        }
+    }
+
+    /* "PS3:<hex>" is a BD Remote key for the paired PS3 host: Bluetooth only, whatever the device type */
+    if (!combined && !is_macro_cmd && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
+        strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
+        strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0 ||
+        strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
+        strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
+        is_bt = 1;
+    }
+
+    int to_mqtt = is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0;
+    int is_ble_adv = strncmp(keycode_str, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0;
+    /* the branch the send takes below */
+    if (!is_ha) {
+        int plugin = is_plugin && plugin_id[0];
+        dcmd_set_transport(ir_alt_code ? "ir" : plugin ? "plugin" : net_kind ? (net_kind == NET_KIND_HTTP ? "http" : "tcp") :
+                           is_ble_adv ? "ble" : is_bt ? "bt" : to_mqtt ? "mqtt" : "ir", plugin ? plugin_id : NULL);
+    }
+
     /* A plugin command with "range": [min, max] takes only a value in that range, and needs one */
-    if (is_plugin && target_cmd && cmd_range_valid(cJSON_GetObjectItemCaseSensitive(target_cmd, "range"))) {
+    if (is_plugin && target_cmd && !t_skip_reason && cmd_range_valid(cJSON_GetObjectItemCaseSensitive(target_cmd, "range"))) {
         if (value == HW_VALUE_NONE) {
             printf("[!] Command '%s' of device '%s' refused: it needs a value (it has a range)\n",
                    command, dev_name[0] ? dev_name : target);
@@ -1078,23 +1690,37 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                    command, dev_name[0] ? dev_name : target, value);
             return HW_ERR_VALUE_RANGE;
         }
+        dcmd_set_number(value);
     }
     if (value == HW_VALUE_NONE) value = 0;
 
-    uint8_t ir_ports = IR_PORT_ALL;
-    cJSON *j_cp = cJSON_GetObjectItemCaseSensitive(target_dev, "controlPort");
-    if (j_cp && cJSON_IsNumber(j_cp)) {
-        int cp_val = (int)j_cp->valuedouble;
-        if (cp_val >= 0 && cp_val <= 7) {
-            ir_ports = (uint8_t)cp_val;
+    /* Enforce command class (docs/INPUT_MODEL.md): fire_once commands execute once on press (as TAP)
+     * and ignore repeats and releases across all inputs and transports. The class is for a key kept
+     * pressed: a timed hold (g_timed_hold) goes out as a hold wherever a key can be down. Not where
+     * each beat would send the command again (a macro, an HTTP or TCP request, an MQTT pulse), nor
+     * for a Home Assistant command: there the class still decides. */
+    int no_key = is_ha || is_macro_cmd ||
+                 (!is_plugin && !ir_alt_code && (net_kind || (to_mqtt && !is_bt)));
+    int timed_hold = g_timed_hold && !no_key;
+    int once = target_cmd && !timed_hold && !hw_command_is_repeatable(target_dev, target_cmd);
+    if (action == HW_BTN_ACTION_RELEASE &&
+        (once || no_key || is_ble_adv || strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0 ||
+         (is_bt && (strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
+                    strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)))) {
+        dcmd_note(DCMD_SENT, DCMD_NOTHING_ON_RELEASE);
+    }
+    if (once) {
+        if (action == HW_BTN_ACTION_REPEAT) return 0;
+        if (action == HW_BTN_ACTION_RELEASE) {
+            if (!to_mqtt) return 0;
+        } else if (action == HW_BTN_ACTION_PRESS) {
+            action = HW_BTN_ACTION_TAP;
         }
     }
 
-    if (!combined && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
-        strncasecmp(keycode_str, "G:HID", 5) == 0 ||
-        strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
-        strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
-        is_bt = 1;
+    if (t_skip_reason) {
+        dcmd_note(DCMD_SKIPPED, t_skip_reason);
+        return 0;
     }
 
     int inter_device_delay = 500;
@@ -1133,13 +1759,18 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     /* 90ms debounce rejection: drop rapid duplicate press/tap pulses on the same button. The
      * window runs from the arrival of the previous accepted press or tap: it used to run from
      * the end of the last send or release, which dropped a real quick second press. */
-    if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
+    /* A Home Assistant slider or select value is a new request, not a second press: a slider
+     * dragged sends its values in a burst, and the last one counts (12.4). A sequence's step
+     * is no pulse of a remote either: dropped, it would count as sent (g_macro_step) */
+    int ha_valued = is_ha && ha_cmd.has_value;
+    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !g_macro_step) {
         if (s_last_press_ms > 0 &&
             strcmp(s_last_press_dev, actual_dev_id) == 0 &&
             strcmp(s_last_press_cmd, debounce_cmd) == 0) {
             uint64_t elapsed = (arrival_ms > s_last_press_ms) ? (arrival_ms - s_last_press_ms) : 0;
             if (elapsed < 90) {
                 pthread_mutex_unlock(&s_hw_cmd_lock);
+                dcmd_drop();
                 return 0;
             }
         }
@@ -1175,20 +1806,52 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         s_send_wait_ms = sent_ms > arrival_ms ? (uint32_t)(sent_ms - arrival_ms) : 0;
     }
 
-    int is_ble_adv = (strncmp(keycode_str, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0);
-
-    if (ir_alt_code) {
+    if (is_ha) {
+        /* handed to the bridge (ha_command.c): never waits here for the result */
+        ret = s_ha_hooks.send ? s_ha_hooks.send(&ha_cmd, action) : HA_CMD_NO_BRIDGE;
+        if (ret == HA_CMD_NO_BRIDGE) ret = HW_ERR_HA_NO_BRIDGE;
+        else if (ret == HA_CMD_TOO_MANY_WAITING) ret = HW_ERR_HA_TOO_MANY;
+        /* refused at the send (503): the gates do not count the REST waiters, and the bridge can
+         * leave, or its connection refuse the frame, after them. Nothing went out, so not a press
+         * for the duplicate filter either: a retry within 90 ms was answered 200 as if it had been
+         * sent. Only a tap or press without a value, and not a sequence step, set that record
+         * (above): clearing it for another would let another sender's duplicate through. */
+        if ((ret == HW_ERR_HA_NO_BRIDGE || ret == HW_ERR_HA_TOO_MANY) && !ha_valued && !g_macro_step &&
+            (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
+            s_last_press_ms = 0;
+    } else if (is_macro_cmd) {
+        /* hw_command_is_repeatable() already enforces auto=fire_once for macros, so REPEAT only
+         * reaches here when the command explicitly opts into commandClass: "repeatable". */
+        if (action == HW_BTN_ACTION_RELEASE) {
+            pthread_mutex_unlock(&s_hw_cmd_lock);
+            return 0;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        s_last_cmd_time_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+        strncpy(s_last_device_id, target_id_str[0] ? target_id_str : target, sizeof(s_last_device_id) - 1);
+        s_last_device_id[sizeof(s_last_device_id) - 1] = '\0';
+        strncpy(s_last_cmd_name, command, sizeof(s_last_cmd_name) - 1);
+        s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
+        pthread_mutex_unlock(&s_hw_cmd_lock);
+        int mret = s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+        if (!g_dry_run && mret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+            hub_led_pulse_ack();
+        }
+        return mret;
+    } else if (ir_alt_code) {
         /* repeats as a command of an IR device gets when it has none (config_sanitize.c) */
         ret = send_ir_command(target_dev, target_cmd, ir_alt_code, ir_ports, actual_dev_id, command, action, 3);
     } else if (is_plugin && plugin_id[0]) {
         const cJSON *j_cfg = device_plugin_config(target_dev, plugin_id);
         ret = hw_plugin_command_send(plugin_id, actual_dev_id, dev_name, plug_cmd, action, value, j_cfg ? j_cfg : target_dev);
     } else if (net_kind) {
-        /* One request per press, like a BLE broadcast: the remote sends a hold every 300 ms, so
-         * a repeat would send a toggle (Power) twice. Queued for the net_action worker, so a slow
-         * device never holds this lock. */
-        ret = (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ? 0 :
-              net_action_send(target_dev, target_cmd, actual_dev_id, dev_name, command, g_live_remote_key);
+        /* hw_command_is_repeatable() above already enforces auto=fire_once for HTTP/TCP devices,
+         * so HW_BTN_ACTION_REPEAT only reaches here when a command explicitly sets
+         * commandClass: "repeatable" (e.g. AVR Volume Up/Down). Queued for the net_action worker,
+         * so a slow device never holds this lock. */
+        ret = (action == HW_BTN_ACTION_RELEASE) ? 0 :
+              net_action_send(target_dev, target_cmd, actual_dev_id, dev_name, command, g_live_remote_key,
+                              &g_key_trace);
         if (ret == -3) ret = HW_ERR_QUEUE_FULL; /* -3 is also an infrared sender's code */
     } else if (is_ble_adv) {
         /* One broadcast per press: the receiver acts on the packet, not on how long it is held */
@@ -1213,10 +1876,14 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             pthread_mutex_unlock(&s_hw_cmd_lock);
             printf("[!] BT command '%s' skipped: Device '%s' (%s) has no host paired\n",
                    command, dev_name[0] ? dev_name : "BT-Device", actual_dev_id);
-            return 0; /* Skip gracefully without failing activity switch */
+            if (!dcmd_noted()) dcmd_note(DCMD_SKIPPED, "no Bluetooth host paired");
+            /* Skip gracefully without failing activity switch */
+            return g_macro_step ? HW_ERR_BT_NO_HOST : 0;
         }
 
-        char pipe_cmd[128] = {0};
+        if (g_dry_run) dcmd_note(DCMD_SENT, NULL); /* no reply can come for it */
+
+        char pipe_cmd[256] = {0};
         unsigned int page = 0, usage = 0;
 
         if (strcasecmp(command, "Connect") == 0 || strcasecmp(command, "BT_CONNECT") == 0 ||
@@ -1231,38 +1898,17 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                 snprintf(bt_cmd, sizeof(bt_cmd), "%s %s\n", is_connect ? "connect_host" : "disconnect_host", bdaddr);
                 ret = hub_send_btstack_cmd(bt_cmd) == 0 ? 0 : -1;
             }
+        } else if (strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0) {
+            /* a saved script runs once per tap or press, on its own thread (bt_script.c) */
+            if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ret = 0;
+            else {
+                ret = s_bt_script_handler ? s_bt_script_handler(actual_dev_id, bdaddr, keycode_str + BT_SCRIPT_PREFIX_LEN) : -1;
+                /* not started: a retry within the duplicate filter's time gets the same answer */
+                if (ret != 0) s_last_press_ms = 0;
+            }
         } else {
-            int hid_parsed = 0;
-            if (sscanf(keycode_str, "HID:%x:%x", &page, &usage) == 2 ||
-                sscanf(keycode_str, "hid:%x:%x", &page, &usage) == 2) {
-                hid_parsed = 1;
-            } else if (strncasecmp(keycode_str, "G:HID", 5) == 0) {
-                const char *open_p = strchr(keycode_str, '(');
-                while (open_p) {
-                    const char *close_p = strchr(open_p, ')');
-                    if (close_p && close_p > open_p + 1) {
-                        char hex_buf[32] = {0};
-                        size_t hex_len = close_p - (open_p + 1);
-                        if (hex_len < sizeof(hex_buf)) {
-                            memcpy(hex_buf, open_p + 1, hex_len);
-                            unsigned long raw_val = 0;
-                            if (sscanf(hex_buf, "%lx", &raw_val) == 1 && hex_len >= 6) {
-                                page = (unsigned int)((raw_val >> 24) & 0xFF ? ((raw_val >> 24) & 0xFF) : ((raw_val >> 16) & 0xFF));
-                                usage = (unsigned int)(raw_val & 0xFFFF);
-                                hid_parsed = 1;
-                                break;
-                            }
-                        }
-                    }
-                    open_p = close_p ? strchr(close_p + 1, '(') : NULL;
-                }
-            }
-            /* hub_btstack's descriptor has a keyboard (0x07) and a consumer (0x0C)
-             * page only; send anything else by name instead of dropping it. */
-            if (hid_parsed && !((page == 0x07 && usage > 0 && usage <= 0xFF) ||
-                                (page == 0x0C && usage > 0 && usage <= 0x3FF))) {
-                hid_parsed = 0;
-            }
+            /* another page or usage is sent by the command's name instead of dropped */
+            int hid_parsed = bt_hid_code_parse(keycode_str, &page, &usage);
             /* "PS3:<hex>": a Sony BD Remote key code, for a host paired with the PS3 profile */
             unsigned int ps3_code = 0;
             char ps3_end = 0;
@@ -1307,15 +1953,23 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                     }
                 }
             } else {
+                /* The code can be a key name: it is sent, not the command's name, which is free
+                 * text. hub_btstack knows the names (a PS3 host has its own): after a tab it gets
+                 * the command's name too, for a code that is none. */
+                char keys[200];
+                if (bt_code_may_be_key(keycode_str) && strcasecmp(keycode_str, command) != 0)
+                    snprintf(keys, sizeof(keys), "%s\t%s", keycode_str, command);
+                else
+                    snprintf(keys, sizeof(keys), "%s", bt_code_may_be_key(keycode_str) ? keycode_str : command);
                 if (action == HW_BTN_ACTION_PRESS) {
-                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEYDOWN %s\n", command);
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEYDOWN %s\n", keys);
                 } else if (action == HW_BTN_ACTION_RELEASE) {
-                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEYUP %s\n", command);
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEYUP %s\n", keys);
                 } else if (action == HW_BTN_ACTION_REPEAT) {
                     pipe_cmd[0] = '\0';
                     ret = 0;
                 } else {
-                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEY %s\n", command);
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEY %s\n", keys);
                 }
             }
         }
@@ -1327,21 +1981,38 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                  * writer's command between the two. They were two unchecked writes: a full pipe
                  * could take the target and lose the command, and the key counted as sent.
                  * With debug logging on, a key from a remote also carries its times (key trace). */
-                char msg[320];
+                char msg[448];
                 int mlen;
-                if (g_key_trace_rx_ms && is_debug_log_enabled()) {
+                /* A request id when hub_btstack answers them (bt_ack.h): it replies ACK when the
+                 * report went to the host, NACK with the reason when not. Never waited for here: a
+                 * NACK of a press or tap is logged by the reader thread; a caller that wants the
+                 * answer (bt_ack_track_begin) waits outside s_hw_cmd_lock. Without a HELLO from
+                 * hub_btstack (an older one) the line is the same as before. */
+                char label[64];
+                snprintf(label, sizeof(label), "'%.24s' (%.30s)", command, dev_name[0] ? dev_name : actual_dev_id);
+                uint32_t req = bt_ack_begin(label, action != HW_BTN_ACTION_RELEASE);
+                dcmd_t *ev = req && !g_dry_run ? dcmd_take() : NULL;
+                if (ev) bt_ack_on_done(req, bt_event_done, ev);
+                char req_txt[24] = "";
+                if (req) snprintf(req_txt, sizeof(req_txt), " req=%u", (unsigned)req);
+                if (g_key_trace.rx_ms && is_debug_log_enabled()) {
                     struct timespec tts;
                     clock_gettime(CLOCK_MONOTONIC, &tts);
                     unsigned long long write_ms = (unsigned long long)tts.tv_sec * 1000ULL + (unsigned long long)tts.tv_nsec / 1000000ULL;
-                    mlen = snprintf(msg, sizeof(msg), "TARGET %s\nTS %llu %llu %llu\n%s", bdaddr,
-                                    g_key_trace_rx_ms, g_key_trace_daemon_ms, write_ms, pipe_cmd);
+                    mlen = snprintf(msg, sizeof(msg), "TARGET %s%s\nTS %llu %llu %llu\n%s", bdaddr, req_txt,
+                                    (unsigned long long)g_key_trace.rx_ms, (unsigned long long)g_key_trace.daemon_ms,
+                                    write_ms, pipe_cmd);
                 } else {
-                    mlen = snprintf(msg, sizeof(msg), "TARGET %s\n%s", bdaddr, pipe_cmd);
+                    mlen = snprintf(msg, sizeof(msg), "TARGET %s%s\n%s", bdaddr, req_txt, pipe_cmd);
                 }
                 ssize_t w = (mlen > 0 && mlen < (int)sizeof(msg)) ? write(bfd, msg, (size_t)mlen) : -1;
                 int werr = errno;
                 close(bfd);
                 ret = (w == mlen) ? 0 : -1;
+                /* the key went to hub_btstack: its start, for a press or tap (GET /api/latency) */
+                if (ret == 0 && (action == HW_BTN_ACTION_PRESS || action == HW_BTN_ACTION_TAP))
+                    key_trace_started(&g_key_trace, KEY_TRANSPORT_BT, 0);
+                if (ret != 0 && bt_ack_cancel(req)) dcmd_give(ev);
                 if (ret != 0) {
                     printf("[!] Bluetooth key not handed to hub_btstack (%s): %.*s\n", w < 0 ? strerror(werr) : "short write",
                            (int)strcspn(pipe_cmd, "\n"), pipe_cmd);
@@ -1373,8 +2044,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         const char *actual_dev_id_str = target_id_str[0] ? target_id_str : target;
         /* MQTT-type devices: the pulse on the device's own topic (handler registered by
          * hub_mqtt), plus the button event on the daemon's bus */
-        if (g_mqtt_button_handler && action != HW_BTN_ACTION_RELEASE) {
-            g_mqtt_button_handler(actual_dev_id_str, dev_name, command);
+        ret = 0;
+        if (g_mqtt_button_handler && action != HW_BTN_ACTION_RELEASE &&
+            g_mqtt_button_handler(actual_dev_id_str, dev_name, command) != 0) {
+            dcmd_note(DCMD_FAILED, "MQTT broker not connected");
+            if (g_macro_step) ret = HW_ERR_MQTT_OFF;
         }
         /* The event as POST /api/button-press emits it for this request (press and release only:
          * a held key's repeats are not events). It used to be an HTTP request to the daemon's own
@@ -1392,9 +2066,18 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                 hub_events_emit(HUB_EV_BUTTON, ev);
             }
         }
-        ret = 0;
     } else if (keycode_str[0]) {
         ret = send_ir_command(target_dev, target_cmd, keycode_str, ir_ports, actual_dev_id, command, action, 1);
+    } else {
+        /* an infrared command without a code: nothing went out. Not a press for the duplicate
+         * filter either: a retry within 90 ms answered 0 as if it had been sent. Only a tap or
+         * press set that record (above): a hold or release leaves another command's record, and
+         * logs nothing (one line per key press, not one per beat of a held key) */
+        if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
+            printf("[!] Command '%s' of device '%s' not sent: it has no code\n", command, dev_name[0] ? dev_name : target);
+            if (!g_macro_step) s_last_press_ms = 0;
+        }
+        ret = HW_ERR_NO_CODE;
     }
 
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -1405,6 +2088,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
     pthread_mutex_unlock(&s_hw_cmd_lock);
 
+    if (!g_dry_run && ret == 0 && (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)) {
+        hub_led_pulse_ack();
+    }
     return ret;
 }
 
@@ -1426,7 +2112,12 @@ int hw_device_command_needs_value_ref(const char *target, int match_mode,
     const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
     int ambiguous = 0;
     const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id_filter, 0, &ambiguous) : NULL;
-    if (c) {
+    ha_cmd_t hc;
+    if (c && routes_to_ha(dev, c)) {
+        /* a Home Assistant slider or select command takes its value from the caller (12.4) */
+        needs = (ha_resolve(devs, dev, c, &hc) == 0 &&
+                 (strcmp(hc.kind, "slider") == 0 || strcmp(hc.kind, "select") == 0)) ? 2 : 0;
+    } else if (c) {
         const cJSON *kc = cJSON_GetObjectItemCaseSensitive(c, "keyCode");
         if (!cJSON_IsString(kc)) kc = cJSON_GetObjectItemCaseSensitive(c, "raw");
         int plugin = device_is_combined(dev) ? device_command_transport(dev, c) == DEV_TR_PLUGIN
@@ -1447,6 +2138,275 @@ int hw_device_command_needs_value(const char *target, int match_mode, const char
     return hw_device_command_needs_value_ref(target, match_mode, NULL, command, NULL, NULL);
 }
 
+int hw_device_command_ha_check_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id_filter) {
+    if (!target || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int rc = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    char id[64] = "";
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, id, sizeof(id)) : NULL;
+    if (dev && device_is_home_assistant(dev) && strcmp(id, target) != 0) {
+        rc = HW_ERR_HA_BY_NAME;
+    } else if (dev) {
+        int ambiguous = 0;
+        const cJSON *c = find_device_command(dev, command_id, command, transport, plugin_id_filter, 0, &ambiguous);
+        ha_cmd_t hc;
+        if (c && routes_to_ha(dev, c)) {
+            rc = ha_resolve(devs, dev, c, &hc);
+            if (rc == 0) rc = ha_gates(devs, dev, c, &hc, HW_BTN_ACTION_TAP);
+        }
+    }
+    release_device_list(&snap);
+    return rc;
+}
+
+int hw_device_command_ha_class_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id_filter,
+                                   char *cls, size_t cls_len) {
+    if (cls && cls_len) cls[0] = '\0';
+    if (!target || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int is_ha = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambiguous = 0;
+    const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id_filter, 0, &ambiguous) : NULL;
+    if (c && routes_to_ha(dev, c)) {
+        is_ha = 1;
+        ha_cmd_t hc;
+        if (device_is_home_assistant(dev) && ha_resolve(devs, dev, c, &hc) == 0) {
+            if (cls && cls_len) snprintf(cls, cls_len, "%s", hc.cls);
+        } else {
+            /* exported false or gone: its own class still tells a power command from the rest. A
+             * Combined device's "ha" command has no class: its name, as the activity queue reads
+             * the device's power commands (config_store.c, orchestrator_queue.c) */
+            const cJSON *jc = cJSON_GetObjectItemCaseSensitive(c, "class");
+            const cJSON *jn = cJSON_GetObjectItemCaseSensitive(c, "name");
+            if (cls && cls_len)
+                ha_command_class(cJSON_IsString(jc) ? jc->valuestring : NULL, cJSON_IsString(jn) ? jn->valuestring : NULL,
+                                 cls, cls_len);
+        }
+    }
+    release_device_list(&snap);
+    return is_ha;
+}
+
+int hw_device_command_never_ir(const char *target, int match_mode,
+                               const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id_filter) {
+    if (!target) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int never = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    if (dev && device_is_home_assistant(dev)) {
+        never = 1;
+    } else if (dev && ((command_id && command_id[0]) || (command && command[0]))) {
+        int ambiguous = 0;
+        const cJSON *c = find_device_command(dev, command_id, command, transport, plugin_id_filter, 0, &ambiguous);
+        never = c && routes_to_ha(dev, c);
+    }
+    release_device_list(&snap);
+    return never;
+}
+
+int hw_device_command_value_check_ref(const char *target, int match_mode,
+                                      const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id_filter,
+                                      const cJSON *value, int at_save) {
+    if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
+    /* no value: the editors of today write none; such a binding saves, and at a press it sends
+     * nothing and is logged "value required" (12.4) */
+    if (!value || cJSON_IsNull(value)) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int rc = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambiguous = 0;
+    const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id_filter, 0, &ambiguous) : NULL;
+    if (c && routes_to_ha(dev, c)) {
+        ha_cmd_t hc;
+        int r = ha_resolve(devs, dev, c, &hc);
+        /* a command that is not exported is checked too: its value is saved with the binding. A
+         * save takes a select option a catalog could offer (at_save) */
+        if (r == 0 || r == HW_ERR_HA_NOT_EXPORTED) rc = ha_value_check(devs, dev, c, &hc, value, at_save);
+    }
+    release_device_list(&snap);
+    return rc;
+}
+
+/* The refusal text of a save: "<value out of range>: <where> (device <id>, command <name>)" */
+static void value_refusal_why(int rc, const char *where, const char *dev, const char *cmd, char *why, size_t len) {
+    if (!why || !len) return;
+    snprintf(why, len, "%s: %s (device %s, command %s)",
+             rc == HW_ERR_HA_VALUE_REQUIRED ? "value required" : "value out of range",
+             where && where[0] ? where : "binding", dev && dev[0] ? dev : "?", cmd && cmd[0] ? cmd : "?");
+}
+
+/* One step object of a sequence: 0, or the refusal of its value. With own_device (a power
+ * sequence) every step is that device's command, as parse_steps() stores it: its deviceId is not
+ * read. */
+static int step_value_problem(const cJSON *st, const char *own_device, int at_save, char *dev, size_t dev_len) {
+    if (!cJSON_IsObject(st)) return 0;
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
+    if (type && (strcasecmp(type, "Delay") == 0 || strcasecmp(type, "Switched") == 0 ||
+                 strcasecmp(type, "ActivitySwitched") == 0 || strcasecmp(type, "BTCommand") == 0))
+        return 0;
+    dev[0] = '\0';
+    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+    if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, dev_len, "%s", jd->valuestring);
+    else if (cJSON_IsNumber(jd)) snprintf(dev, dev_len, "%ld", (long)jd->valuedouble);
+    if (own_device) snprintf(dev, dev_len, "%s", own_device);
+    return hw_device_command_value_check_ref(
+        dev, 0, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "commandId")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "transport")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "plugin")),
+        cJSON_GetObjectItemCaseSensitive(st, "value"), at_save);
+}
+
+int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, int at_save, char *why,
+                         size_t why_len) {
+    const cJSON *st;
+    if (!cJSON_IsArray(steps)) return 0;
+    int i = 0;
+    cJSON_ArrayForEach(st, steps) {
+        char dev[32];
+        int rc = step_value_problem(st, own_device, at_save, dev, sizeof(dev));
+        if (rc != 0) {
+            char where[64];
+            snprintf(where, sizeof(where), "%s[%d]", seq ? seq : "steps", i);
+            value_refusal_why(rc, where, dev,
+                              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")), why, why_len);
+            return rc;
+        }
+        i++;
+    }
+    return 0;
+}
+
+/* 1 when the step's command is found and takes no fixed value (not a Home Assistant slider or
+ * select); 0 when it takes one or is not found (a command the same save adds keeps its value) */
+static int step_value_unused(const cJSON *devs, const cJSON *st, const char *own_device) {
+    char dev_id[32] = "";
+    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+    if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev_id, sizeof(dev_id), "%s", jd->valuestring);
+    else if (cJSON_IsNumber(jd)) snprintf(dev_id, sizeof(dev_id), "%ld", (long)jd->valuedouble);
+    if (own_device) snprintf(dev_id, sizeof(dev_id), "%s", own_device);
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
+    if (type && strcasecmp(type, "Command") != 0) return 1; /* delays, Switched, raw BTCommand */
+    const cJSON *dev = dev_id[0] ? find_device(devs, dev_id, 0, NULL, 0) : NULL;
+    if (!dev) return 0;
+    int ambiguous = 0;
+    const cJSON *c = find_device_command(dev, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "commandId")),
+                                         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")),
+                                         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "transport")),
+                                         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "plugin")), 0, &ambiguous);
+    if (!c) return 0;
+    if (!routes_to_ha(dev, c)) return 1;
+    ha_cmd_t hc;
+    int r = ha_resolve(devs, dev, c, &hc);
+    if (r != 0 && r != HW_ERR_HA_NOT_EXPORTED) return 0;
+    return strcmp(hc.kind, "slider") != 0 && strcmp(hc.kind, "select") != 0;
+}
+
+void hw_steps_drop_unused_values(cJSON *steps, const char *own_device) {
+    if (!cJSON_IsArray(steps)) return;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    const cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    cJSON *st;
+    cJSON_ArrayForEach(st, steps) {
+        if (!cJSON_IsObject(st) || !cJSON_GetObjectItemCaseSensitive(st, "value")) continue;
+        if (cJSON_IsArray(devs) && step_value_unused(devs, st, own_device))
+            cJSON_DeleteItemFromObjectCaseSensitive(st, "value");
+    }
+    if (root) release_device_list(&snap);
+}
+
+int hw_device_command_ha_kind(const char *target, int match_mode, const char *command, char *out, size_t len) {
+    if (out && len) out[0] = '\0';
+    if (!target || !target[0] || !command || !command[0]) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int found = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambiguous = 0;
+    const cJSON *c = dev ? find_device_command(dev, NULL, command, NULL, NULL, 0, &ambiguous) : NULL;
+    if (c && routes_to_ha(dev, c)) {
+        ha_cmd_t hc;
+        int r = ha_resolve(devs, dev, c, &hc);
+        if (r == 0 || r == HW_ERR_HA_NOT_EXPORTED) {
+            if (out && len) snprintf(out, len, "%s", hc.kind);
+            found = 1;
+        }
+    }
+    release_device_list(&snap);
+    return found;
+}
+
+/* path: where j sits ("activities.-1.VolumeUp"); page_dev: the device of a "devices.<id>"
+ * section, for its bindings without a deviceId (hub_rf's device page and its screen buttons) */
+static int bindings_check_rec(const cJSON *j, char *path, size_t plen, const char *page_dev, int depth,
+                              char *why, size_t why_len) {
+    if (!j || depth > 32) return 0;
+    if (cJSON_IsObject(j)) {
+        const cJSON *jd = cJSON_GetObjectItemCaseSensitive(j, "deviceId");
+        if (!jd) jd = cJSON_GetObjectItemCaseSensitive(j, "targetDevice"); /* the older name, as the remotes read it */
+        const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "command"));
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "commandId"));
+        char dev[32] = "";
+        if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, sizeof(dev), "%s", jd->valuestring);
+        else if (cJSON_IsNumber(jd)) snprintf(dev, sizeof(dev), "%ld", (long)jd->valuedouble);
+        else if (!jd && page_dev) snprintf(dev, sizeof(dev), "%s", page_dev);
+        if (dev[0] && strcmp(dev, "0") != 0 && ((cmd && cmd[0]) || (cid && cid[0]))) {
+            int rc = hw_device_command_value_check_ref(
+                dev, 0, cid, cmd, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "transport")),
+                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "plugin")),
+                cJSON_GetObjectItemCaseSensitive(j, "value"), 1);
+            if (rc != 0) {
+                value_refusal_why(rc, path, dev, cmd ? cmd : cid, why, why_len);
+                return rc;
+            }
+        }
+    }
+    if (!cJSON_IsObject(j) && !cJSON_IsArray(j)) return 0;
+    size_t base = strlen(path);
+    /* the children of a "devices" object are device pages: their key is the device */
+    int pages = base >= 7 && strcmp(path + base - 7, "devices") == 0 && (base == 7 || path[base - 8] == '.') &&
+                cJSON_IsObject(j);
+    const cJSON *c;
+    int i = 0;
+    cJSON_ArrayForEach(c, j) {
+        if (cJSON_IsArray(j)) snprintf(path + base, plen - base, "[%d]", i);
+        else snprintf(path + base, plen - base, "%s%s", base ? "." : "", c->string ? c->string : "");
+        const char *pd = pages && c->string ? c->string : page_dev;
+        int rc = bindings_check_rec(c, path, plen, pd, depth + 1, why, why_len);
+        path[base] = '\0';
+        if (rc != 0) return rc;
+        i++;
+    }
+    return 0;
+}
+
+int hw_bindings_value_check(const cJSON *j, char *why, size_t why_len) {
+    char path[160] = "";
+    return bindings_check_rec(j, path, sizeof(path), NULL, 0, why, why_len);
+}
+
 static int hw_device_command_send_match(const char *target, int match_mode,
                                         const char *command_id, const char *command,
                                         const char *transport, const char *plugin_id_filter,
@@ -1460,14 +2420,57 @@ static int hw_device_command_send_match(const char *target, int match_mode,
     const cJSON *root = get_device_list_acquire(&snap);
     if (!root) return -4;
     int ret = send_match_in(root, target, match_mode, command_id, command, transport, plugin_id_filter, strict_ambig, action, value);
+    event_end(ret);
     release_device_list(&snap);
     return ret;
+}
+
+void hw_device_command_skipped_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id,
+                                   int action, const char *reason) {
+    t_skip_reason = reason;
+    hw_device_command_send_match(target, match_mode, command_id, command, transport, plugin_id, 0, action, HW_VALUE_NONE);
+    t_skip_reason = NULL;
+}
+
+/* A key hub_btstack sends to a host itself (bt_ack_key_fn) */
+static void *bt_own_key_event(const char *device, const char *command_id, const char *command,
+                              const char *button, int action) {
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return NULL;
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_BT_REMOTE);
+    ctx.button = button;
+    ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+    const cJSON *dev = find_device(cJSON_GetObjectItemCaseSensitive(root, "devices"), device, 1, NULL, 0);
+    const cJSON *cmd = dev ? find_device_command(dev, command_id, command, NULL, NULL, 0, NULL) : NULL;
+    if (cmd) {
+        event_begin(dev, cmd, command, action);
+        dcmd_set_transport("bt", NULL);
+    }
+    ha_ctx_pop(prev);
+    release_device_list(&snap);
+    return dcmd_take();
+}
+
+void hw_bt_events_init(void) {
+    bt_ack_set_key_listener(bt_own_key_event, bt_event_done);
+}
+
+static __thread char t_last_plugin_req_id[PLUGIN_IPC_REQ_ID_MAX];
+
+void hw_plugin_last_req_id(char *out, size_t out_sz) {
+    if (!out || out_sz == 0) return;
+    snprintf(out, out_sz, "%s", t_last_plugin_req_id);
 }
 
 int hw_device_command_send_ref(const char *target, int match_mode,
                                const char *command_id, const char *command,
                                const char *transport, const char *plugin_id,
                                int action, int value) {
+    t_last_plugin_req_id[0] = '\0';
     return hw_device_command_send_match(target, match_mode, command_id, command, transport, plugin_id, 0, action, value);
 }
 
@@ -1475,6 +2478,7 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
                                    const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id,
                                    int action, int value) {
+    t_last_plugin_req_id[0] = '\0';
     return hw_device_command_send_match(target, match_mode, command_id, command, transport, plugin_id, 1, action, value);
 }
 
@@ -1593,46 +2597,55 @@ int hw_device_command_transport_off(const char *target, int match_mode, const ch
  * device by the command's transport; any other device as hw_device_command_send_action() picks it:
  * a plugin, network or BLE advertising command first, then a BT device, a HID: code or a link
  * command. An infrared device that names a Bluetooth host (bdaddr) is not Bluetooth, nor is a
- * command the device does not have (the sender refuses it). */
-static int device_command_is_bt(const cJSON *dev, const char *command) {
-    const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");
-    if (!cJSON_IsArray(cmds)) cmds = NULL;
-    const char *alt = command_alt_name(command);
-    const cJSON *cmd = NULL, *c = NULL;
-    cJSON_ArrayForEach(c, cmds) {
-        const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
-        if (!cJSON_IsString(cn) || !cn->valuestring) continue;
-        if (strcasecmp(cn->valuestring, command) == 0) { cmd = c; break; }
-        if (!cmd && alt && strcasecmp(cn->valuestring, alt) == 0) cmd = c;
-    }
+ * command the device does not have (cmd NULL: the sender refuses it). cmd is the command object
+ * find_device_command() gave, as the sender found it: with one name on two transports of a
+ * combined device, its name alone does not say which one goes out. */
+static int device_command_is_bt(const cJSON *dev, const cJSON *cmd) {
     /* a command the device does not have is refused by the sender (-6): nothing goes out */
-    if (!cmd) return 0;
+    if (!dev || !cmd) return 0;
+    /* a macro is run by hw_macro.c, step by step later: the command itself writes no key line */
+    if (device_command_is_macro(cmd)) return 0;
+    const cJSON *kc = cJSON_GetObjectItemCaseSensitive(cmd, "keyCode");
+    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cJSON_GetObjectItemCaseSensitive(cmd, "raw");
+    const char *code = cJSON_IsString(kc) && kc->valuestring ? kc->valuestring : "";
+    /* nor does a saved script: bt_script.c writes its lines */
+    if (strncmp(code, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0) return 0;
     if (device_is_combined(dev)) return device_command_transport(dev, cmd) == DEV_TR_BT;
 
     char plugin_id[64];
     if (plugin_mgr_device_plugin_id(dev, plugin_id, sizeof(plugin_id)) || net_device_kind(dev)) return 0;
-    const cJSON *kc = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "keyCode") : NULL;
-    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "raw") : NULL;
-    const char *code = cJSON_IsString(kc) && kc->valuestring ? kc->valuestring : "";
     if (strncasecmp(code, "PLUGIN:", 7) == 0 ||
         strncmp(code, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0) return 0;
 
     const cJSON *type = cJSON_GetObjectItemCaseSensitive(dev, "type");
     if (cJSON_IsString(type) && type->valuestring &&
         (strcasecmp(type->valuestring, "BT") == 0 || strcasestr(type->valuestring, "bluetooth"))) return 1;
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "name"));
+    if (!name) name = "";
     return strncasecmp(code, "HID:", 4) == 0 || strncasecmp(code, "G:HID", 5) == 0 ||
-           strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
-           strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0;
+           strncasecmp(code, "PS3:", 4) == 0 ||
+           strcasecmp(name, "Connect") == 0 || strcasecmp(name, "Disconnect") == 0 ||
+           strcasecmp(name, "BT_CONNECT") == 0 || strcasecmp(name, "BT_DISCONNECT") == 0;
 }
 
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
-    if (!target || !target[0] || !command || !command[0]) return 0;
+    return hw_device_command_is_bt_ref(target, match_mode, NULL, command, NULL, NULL);
+}
+
+int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id) {
+    int by_id = command_id && command_id[0];
+    if (!target || !target[0] || (!by_id && (!command || !command[0]))) return 0;
     struct cfg_snap *snap = NULL;
     const cJSON *root = get_device_list_acquire(&snap);
     if (!root) return 0;
     const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
     const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
-    int bt = dev ? device_command_is_bt(dev, command) : 0;
+    /* the command the sender takes: by id (its name, when the id is stale), else by name, with the
+     * request's transport and plugin as filters */
+    int ambig = 0;
+    const cJSON *cmd = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    int bt = device_command_is_bt(dev, cmd);
     release_device_list(&snap);
     return bt;
 }
@@ -1655,6 +2668,21 @@ int hw_device_command_exists_ref(const char *target, int match_mode,
     }
     release_device_list(&snap);
     return found;
+}
+
+cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                  const char *transport, const char *plugin_id) {
+    if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return NULL;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return NULL;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambig = 0;
+    const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    cJSON *copy = c ? cJSON_Duplicate(c, 1) : NULL;
+    release_device_list(&snap);
+    return copy;
 }
 
 int hw_device_command_ambiguous_ref(const char *target, int match_mode,
@@ -1801,8 +2829,16 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         return 0;
     }
 
+    char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
+    if (!g_dry_run && plugin_ipc_alloc_req(plugin_id, dev_id, command, req_id, sizeof(req_id)) == 0) {
+        snprintf(t_last_plugin_req_id, sizeof(t_last_plugin_req_id), "%s", req_id);
+    } else {
+        t_last_plugin_req_id[0] = '\0';
+    }
+
     cJSON *msg = cJSON_CreateObject();
     if (msg) {
+        if (req_id[0]) cJSON_AddStringToObject(msg, "id", req_id);
         cJSON_AddStringToObject(msg, "plugin_id", plugin_id);
         cJSON_AddStringToObject(msg, "hub_name", hub_name);
         cJSON_AddStringToObject(msg, "device_id", dev_id ? dev_id : "");
@@ -1815,12 +2851,13 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         clock_gettime(CLOCK_MONOTONIC, &ts);
         cJSON_AddNumberToObject(msg, "ts", (double)((uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL));
         if (config) {
-            /* A device with no "config" object goes as itself, but not its command list: the
-             * datagram outgrew the plugin's buffer and the fields after it were lost */
+            /* A device with no "config" object goes as itself, but not its command list nor its
+             * input list (up to 32 entries of 63-byte names): the datagram outgrew the plugin's
+             * 4 KB buffer and the fields after them were lost */
             cJSON *cfg = cJSON_CreateObject();
             const cJSON *it = NULL;
             cJSON_ArrayForEach(it, config) {
-                if (it->string && strcmp(it->string, "commands") != 0) {
+                if (it->string && strcmp(it->string, "commands") != 0 && strcmp(it->string, "inputs") != 0) {
                     cJSON_AddItemReferenceToObject(cfg, it->string, (cJSON *)it);
                 }
             }
@@ -1845,6 +2882,7 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
                 ssize_t sent = sendto(s, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
                 if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
                     printf("[!] Plugin '%s' busy (queue full): '%s' %s dropped\n", plugin_id, command, action_str);
+                    dcmd_note(DCMD_FAILED, "plugin busy");
                 }
                 ok = sent > 0;
                 close(s);

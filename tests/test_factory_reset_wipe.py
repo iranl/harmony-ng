@@ -319,7 +319,7 @@ class HubScript(unittest.TestCase):
 
 REMOTE_SECRETS = [
     "data/remote_settings.conf", "data/remote_rf_config.json", "data/remote_activity_usage.conf",
-    "data/remote_ui.bak", "data/remote_flightlog.txt", "data/remote_ui.conf", "data/elite_rf_config.json",
+    "data/remote_ui.bak", "data/remote_ui.static", "data/remote_flightlog.txt", "data/remote_ui.conf", "data/elite_rf_config.json",
     "data/crash.log", "data/harmony_crash.log", "data/last_kmsg.log", "data/flightlog_on",
     "data/debug_logging.conf", "data/rcS.local", "data/bin/dropbear", "data/dropbearmulti",
     "etc/dropbear/authorized_keys", "etc/dropbear/dropbear_rsa_host_key", "root/.ssh/authorized_keys",
@@ -402,7 +402,7 @@ class WebUiText(unittest.TestCase):
         self.assertNotIn("remain safely stored", modal)
         keys = re.findall(r'data-i18n="([^"]+)"', modal)
         self.assertIn("revert_factory_warn_2", keys)
-        for lang in ("en", "de", "fr", "nl", "es", "it"):
+        for lang in ("en", "de", "fr", "nl", "es", "it", "nb", "nn"):
             text = (REPO_DIR / "android-app" / "src" / "i18n" / f"{lang}.js").read_text()
             for key in keys:
                 self.assertRegex(text, rf'\n    "{key}": "', f"{key} missing in {lang}")

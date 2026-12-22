@@ -1,0 +1,9 @@
+{
+  "name": "Original Aurora",
+  "palette": {
+    "status_bg": "#081819",
+    "header": "#081819",
+    "divider": "#20404d",
+    "icon_well_sel": "#105450"
+  }
+}

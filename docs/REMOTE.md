@@ -15,7 +15,11 @@
   </table>
 </div>
 
-The screenshots come from the remote's framebuffer: with the remote on USB, run `python tools/capture_remote_fb.py -o shot.png` (`--scale 1` for 240x320, `--page` to pick a buffer page).
+These framebuffer captures show an earlier build. For the current layout, type sizes, transitions and a runnable screen example, see [Designing for the Harmony touchscreen](REMOTE_TOUCH_UI.md).
+
+To capture a new frame with the remote on USB, run `python tools/capture_remote_fb.py -o shot.png` (`--scale 1` for 240x320, `--page` to pick a buffer page).
+
+See [Remote themes](REMOTE_THEMES.md) for the built-in themes, Neon downloads, and icon priority.
 
 ## Serial Console & U-Boot (UART)
 Baud rate: `115200 8N1` on serial pad.
@@ -97,7 +101,7 @@ Other options:
 Builds before the elite -> remote rename used `elite_*` names. Nothing has to be done by hand:
 
 - On the remote, `remote_ui` renames them at start (`init.sh start` and `init.sh migrate` do the same): `/data/elite_ui`, `elite_sync`, `elite_watchdog.sh`, `elite_settings.conf`, `elite_ui.conf`, `elite_rf_config.json`, `elite_activity_usage.conf`, `elite_ui.bak` and `elite_conf_p/` become `remote_*`. A settings or data file that already exists under the new name is kept; a regular file `/data/elite_ui` or `/data/elite_sync` (put there by an older installer) replaces the new binary. The old file names stay as symlinks to the new ones, so an older supervisor or a rollback still finds them.
-- An RF update from a remote on an older build works: the package also carries the binary as `elite_ui`, the name older installers look for.
+- A remote older than 2.4.0 cannot take an RF update: its installer looks for `elite_ui`, which the package no longer carries. The Hub does not offer it the update (`POST /api/rf/ota-start` answers `409` `needs_usb`, and `/api/rf/status` shows `needs_usb` for its slot): update it once over USB with `remote/deploy_remote.py`, after which RF updates work again.
 - `deploy_remote.py` renames the files before it uploads.
 - On the Hub, `hub_rf` renames `elite_slot<N>_version.json`, `elite_slot<N>_config.json` and `elite_ui.version`, and deletes an update image left on flash under either name (`elite_ui.ota.gz`, `remote_ui.ota.gz` in `/data/harmony` and `/cache`): images are staged in `/tmp` only. The per-remote MQTT keys (`eliteRemoteTopic` / `eliteRemoteEvents`, and `remoteTopic` / `remoteEvents`) are ignored and removed at the next MQTT save: button events always go to `<base>/remote/<slot>/button` (API.md 8.1). Button events of an RF remote carry the source `remote_rf`; the Hub no longer sends or checks the older `elite_rf`.
 - The tools still accept `--target elite` and `compile_all.sh elite` as aliases of `remote`.
@@ -151,18 +155,45 @@ and from then on 300 s before the next one.
   `physical_nav`, `cap_buttons`, `haptic` (vibration length in ms, `0` off), `touch_sens`, `gyro`, `deep_standby` (`-1` at once,
   `0` never, or 15, 30, 60, 120, 240 minutes), `btn_backlight`, `clean_wake`, `night_start`, `night_end`,
   `timeout`, `brightness`, `no_screen`, `log_level`, `debug_logging`, `confirm_act`, `slot`,
-  `language`, `theme`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
-  `tz`), `remote_rf_config.json` (the config the Hub pushed), `remote_activity_usage.conf` (for
+  `language`, `theme`, `prefer_theme_icons`, `snap_rows`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
+  `clock_format` (`0` 24-hour, `1` 12-hour), `tz`), `remote_rf_config.json` (the config the Hub pushed), `remote_activity_usage.conf` (for
   the Most Used order), `debug_logging.conf` (exists while Debug Logging is on), `themes/<name>/`
   and `assets/custom/` (icons the Hub sent).
 - **Update package** (`remote_ui.ota.gz`, built by `build/compile_all.sh remote`): a gzipped tar
-  with `remote_ui` (also as `elite_ui` for installers of older builds), `remote_sync`, `rcS.local`,
-  `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. After an RF
+  with `remote_ui`, `remote_sync`, `rcS.local`,
+  `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. The same
+  build makes `remote_ui-shared.ota.gz` with `remote_ui` and `remote_sync` linked to the shared
+  C library (`remote/bin/shared/`, with `-z now`). The Linux 6.18 root file system ships that
+  library in `/lib` (`build/build_rootfs6_remote.sh`, which also links BusyBox and dropbear to
+  it). The Hub sends the shared package to a remote whose root file system reports that very
+  library version (`VERSION_REPORT` `payload[6]`, docs/HARMONY_RF_PROTOCOL.md), and the static
+  one to the others. A remote reports it only once it runs a `remote_ui` that knows the byte and
+  a root file system with the library: on an older 6.18 root file system, after
+  `tools/install_remote_kernel6.py` installs the new one, and the first RF update after that is
+  still the static package. The package sent over RF from a release has `remote_ui` and the
+  scripts only (`scripts/publish_ota.py`): the shared build saves about 180 KB in `/data` for
+  `remote_ui` and as much for `remote_ui.bak`. After an RF
   transfer the remote checks the SHA-256 digest, unpacks to `/tmp/remote_ota_pkg`, checks that
-  `remote_ui` is an ELF file, writes every file as `<target>.new` next to its target, replaces
+  `remote_ui` is an ELF file and, for a shared-library build, that its loader (`PT_INTERP`)
+  exists on this system and that it starts (`remote_ui --check`: it returns before anything
+  else, so getting there proves the libraries and, with `-z now`, every symbol), writes every
+  file as `<target>.new` next to its target, replaces
   the packaged themes, then renames each file into place and keeps the previous one as
   `<target>.bak`. It then reboots on the cradle or USB, and restarts `remote_ui` in place on
-  battery.
+  battery. When a shared-library `remote_ui` replaces a static one, that static one stays as
+  `/data/remote_ui.static` (a second name of the file, or a copy where no link can be made, which
+  later shared-library updates leave alone; installing a static build removes it). When
+  `remote_ui.bak` is what runs, because the installed build keeps failing, the backup is the one
+  kept. When no static build can be kept (no room, or none is there), the remote refuses the
+  shared-library one before it replaces any file, and the Hub sends the static image at the next
+  update (docs/API.md). `/data` outlives the root file system (an older
+  image booted as `rootfs.sqfs.old`, or put back by `tools/install_remote_kernel6.py`), and
+  without the C library no shared-library build starts: `init.sh` and `remote_watchdog.sh` start
+  `remote_ui.bak` when `remote_ui` cannot start here (`/lib/ld-uClibc.so.0` missing) or fails 3
+  times right after start, and `remote_ui.static` when that one cannot start either or fails
+  twice more. `install_remote_kernel6.py` puts the bundle's static `remote_ui` there when the
+  remote's `remote_ui` is a shared-library build without one; `deploy_remote.py` (a static
+  `remote_ui`), `rollback_remote_kernel6.py` and the factory reset remove it.
 
 ---
 
@@ -228,7 +259,7 @@ Each line is `ms screen theme layout render_us present_us flipped decodes scales
 - `flipped`: `1` when the frame was shown by page flipping, `0` when it was copied into every framebuffer page;
 - `decodes`, `scales`: PNG images decoded, and scaled to a new size, while drawing the frame. Both are 0 once a screen's images are cached.
 
-A screen change that slides or crossfades (`transition` lines) logs each frame of the transition with the time to composite it as `render_us`. The frame that started it logs the whole transition as its `present_us`.
+Each paced transition step logs a `transition` line. Its `render_us` measures composition, and `present_us` includes refresh pacing. The screen that started the transition logs its first step as part of its own `present_us`. Later steps run between input events. Do not add the first step twice. For a drag the screen line includes the cost of preparing the neighbour on the first movement.
 
 The log is in `/tmp`, so it is lost at reboot.
 
@@ -298,27 +329,37 @@ Live hardware telemetry was captured via battery ADC moving-average tracking (`/
 
 ---
 
+## Status Bar
+
+Settings > POWER > Battery display selects **Icon** (default) or **Percent**. The modes
+are mutually exclusive and use the same 21-pixel slot in the status bar, leaving the clock
+and connection warnings unchanged. Compact percentage digits use the charging/low-battery
+color of the icon. The choice is saved locally in `battery_display` (0 or 1); it does not
+change the battery estimate, sampling schedule or RF protocol.
+
 ## Physical Button Navigation
 
 The remote can be operated **100% via physical buttons**, allowing full control without touching the screen (e.g. if the touchscreen is disabled, broken, or when navigating blindly).
 
 ### Capacitive Fixed Buttons (Directly Below LCD)
 - **Left Button (`KEY_FAVORITES`, code 364)**: Jumps immediately to the **ACTIVITIES** view.
-- **Right Button (`KEY_HOME`, code 102)**: Jumps immediately to the **DEVICES** view.
+- **Right Button (`KEY_HOME`, code 102)**: Opens **DEVICES** by default in Harmony-NG and **ACTIVITIES** by default in Original. Change the destination in **Settings → Touch → Home key**.
 *These buttons never transmit over RF to the Hub; they exclusively control UI navigation.*
 
 ### Bottom Navigation Row (Dimmer & Smart Home Buttons)
-With touch enabled, these keys go to the Hub like every other button, except in the **SETTINGS** and **PAIRING** views. With touch disabled in Settings (`touch=0`), or with **Physical Button Nav** on (Settings, TOUCH; touch stays on and the home layout is locked to the list), they drive the screen everywhere. A NAV indicator shows in the status bar while touch is disabled:
+With touch enabled, these keys go to the Hub like every other button, except in the **SETTINGS** and **PAIRING** views. With touch disabled in Settings (`touch=0`), or with **Physical Button Nav** on (Settings, TOUCH; touch stays on and the home layout is locked to the list), they drive the screen everywhere. The D-pad and OK still go to the Hub, so with Physical Button Nav on they keep driving the running activity. The light keys (bulb icons) are on the left of the rocker and the plug keys on the right: Light On is the top bulb key and Plug Off the bottom plug key; Light Off and Plug On, the other two, both go back. The Harmony Ultimate (2013) and Touch have none of these keys.
 
 | Button Name | Linux Input Code | Function when driving the screen |
 | :--- | :---: | :--- |
 | **Rocker Up (Dimmer +)** | `78` (`KEY_KPPLUS`) | Cursor Up / Previous card or item |
 | **Rocker Down (Dimmer -)** | `74` (`KEY_KPMINUS`) | Cursor Down / Next card or item |
-| **Light On** | `148` (`KEY_PROG1`) | Select / OK / Execute / Confirm switch |
+| **Light On** (top bulb key) | `148` (`KEY_PROG1`) | Select / OK / Execute / Confirm switch |
 | **Light Off** | `149` (`KEY_PROG2`) | Previous tab; inside a Settings page or a device, one level up; cancels a confirmation |
 | **Plug On** | `202` (`KEY_PROG3`) | Same as Light Off |
-| **Plug Off** | `203` (`KEY_PROG4`) | Next tab (activity screen, its number pad, devices; from the gesture screen, the number pad); cancels a confirmation |
+| **Plug Off** (bottom plug key) | `203` (`KEY_PROG4`) | Next tab (activity screen, its number pad, devices; from the gesture screen, the number pad); cancels a confirmation |
 | **Back Key** | `158` (`KEY_BACK`) | Back / Cancel / Dismiss confirmation |
+
+At the Hub these keys are `RockerUp`, `RockerDown` and `Ha1` to `Ha4` (Light 1, Light 2, Plug 1, Plug 2) of the activity's key map. The stock config migration (`tools/migrate_hub_configs.py`) binds them from the stock keys `HomeControlPlus`, `HomeControlMinus` and `HomeControl1` to `HomeControl4`, with their hold and double press.
 
 ---
 
@@ -326,28 +367,31 @@ With touch enabled, these keys go to the Hub like every other button, except in 
 
 Every device configured on the Hub can be controlled directly, without starting an activity:
 
-- **Physical navigation keys**: the screen has no navigation dock; the keys below the display navigate:
+- **Physical navigation keys (Harmony-NG interface)**: the screen has no navigation dock; the keys below the display navigate:
   1. `Activities` key: the activity list. Holding it for 0.8 s opens the menu.
   2. `Devices` key: the Hub Device Browser, listing all devices configured on the Hub. Pressing it inside a device returns to the list.
   3. `Off` key: powers off the current activity.
-  4. Tapping the running activity on the activity list opens its screen buttons, as does starting an activity. An activity without screen buttons shows a card with its icon, name and devices.
-  5. **Number pad**: a right-to-left swipe on the running activity's screen opens its number pad (`remote_ui_numpad.c`), as on the stock remote; a left-to-right swipe returns. Two dots in the middle of the status bar show these two pages, the one shown filled, as the stock remote shows its activity pages, so the swipe can be found; they make room for the badges at the right (an update, NAV, USB) and are left out when there is none, and are not drawn over Help or the Sleep Timer, which cover the page. While touch is on, `Back` goes to the Hub as on the activity screen, also with Physical Nav on; it returns only with touch off, as `Prev Tab` does. With the bottom keys driving the screen, `Next Tab` goes from the activity's screen to the pad and then to the Device Browser, `Prev Tab` goes back the same way (the Device Browser, the pad, the activity's screen), the rocker moves the selection and `OK` presses the key. The twelve keys (`1` to `9`, `-`, `0`, `Enter`) are the number keys of the Companion: a tap sends one press and one release of `Number1` to `Number9`, `NumberPlus`, `Number0` or `NumberEnter` (`RF_MSG_BUTTON_PRESS`, codes `0x1E` to `0x28` and `0x56`), and the Hub sends what the running activity's key map binds to that key. A key bound to Help acts on the remote as the same hard key would (the Help screen); one bound to start or stop an activity does too (the Confirm activity question) when Off / Idle binds it the same way and no activity or layer binds it otherwise (`rf_button_list.c`). Bound in some activities only, as the editor does, it goes to the Hub, which starts or stops the activity from the raw key, without the question; binding it in Off / Idle keeps the question and the start from Off. The web UI edits them per activity in its **Number pad** section, below the remote's drawing, where **Auto-Map Number Keys** (legacy UI, under Presets & Auto-Mapping) or **Map automatically** (new UI) binds them to a device's commands named `0` to `9`, `Enter` and `Dash` (or `Number5`, `Num5`, `Digit5`...; for the dash key also `-`, `.` or `*`, for Enter `#` or `ENT`, the names of a migrated stock config). From this release on the stock config migration (`tools/migrate_hub_configs.py`) binds these keys per activity from the stock remote's own number pad, so the pad of a remote migrated then works without either; only the keys the stock pad had are bound (an activity without Enter there has none here). A Hub migrated before keeps its digits as screen buttons: the automatic mapping binds the pad then. On a touchscreen remote the number keys are bound per activity only: the pad is hidden in Off / Idle. The pad is always there while an activity runs: a key the activity does not bind does nothing. It stays up when the Hub reports the same activity again (a wake, a query reply); a switch to another activity ends on that activity's screen, and a stop goes home, also when the report comes during a config sync or an update.
-  6. **Gesture screen**: as on the stock Elite, a handle below the last row of the running activity's screen (a small upward chevron) pulls it up: tap it, or swipe up from it (`remote_ui_gestures.c`). The handle at its top (a downward chevron) pulls it down again: tap it, or swipe down from it. With the bottom keys driving the screen, `Prev Tab` goes back to the activity's screen and `Next Tab` on to the number pad; while touch is on, `Back` goes to the Hub as on the activity screen. Anywhere below the top handle, a swipe up, down, left or right, or a tap, is a key of the activity's key map: `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight` and `Tap` (`RF_MSG_BUTTON_PRESS`, codes `0x0FF6` to `0x0FFA`, the stock remote's names). Nothing on that area looks like a key, as on the stock remote: "Swipe or tap anywhere" above the stock drawing of a hand swiping (`gesture/gesturehand.png` of the stock assets; the themes replace it with a 96 px hand icon, drawn at that size; a remote without either gets a small drawing of the gestures), a translucent disc of the accent colour under the finger, and a large chevron in the accent colour for the swipe recognised. A swipe counts once the finger went 60 px (72 with Touch Sensitivity Low, 44 with High), along the axis it went furthest: its key goes down then, before the finger lifts, and up when the finger lifts. The stock remote recognises a swipe at the same distance but sends nothing then: its press goes out at the lift, or after the finger stayed 700 ms as the gesture's hold (its hold action when it has one, else its own action held); so a quick swipe goes out earlier here, and a gesture whose stock hold did something else repeats its own command here when the finger stays (holds get their own action with roadmap 2.5). A finger that stays on the screen after a swipe holds the key, so the Hub repeats the command (volume) until it lifts, as a held hard key: while it does the screen stays on and the remote does not suspend (for at most a minute), and a lift with the screen off still releases the key. One touch is one key, whatever the finger does after; the touch that wakes the screen sends nothing. A tap is a press and a release at once. A key bound to Help acts on the remote as the same hard key would; one bound to start or stop an activity does too only when Off / Idle binds it the same way and no activity or layer binds it otherwise (`rf_button_list.c`). Bound per activity, as the editor binds the gestures, it goes to the Hub, which maps it per activity and starts or stops the activity itself, without the Confirm activity question; bound in Off / Idle, it keeps the question and the start from Off. The screen is there while an activity runs and touch is on (the handle is hidden otherwise); a key the activity does not bind does nothing. It follows the Hub as the number pad does: it stays up when the Hub reports the same activity again, a switch to another activity ends on that activity's screen and a stop goes home, also during a config sync or an update. A swipe held when the Hub switches the activity is still released when the finger lifts. The remote reports the screen in its version report (`RF_CAP_GESTURES`, bit `0x02` of its second capability byte); `GET /api/rf/status` shows it as the slot's `gestures`. The legacy web UI edits the five keys per activity in its **Gestures** section, below the number pad; they are bound per activity only, so the section is hidden in Off / Idle. For a remote whose software reported no gesture screen it shows a note to update the remote instead of the keys (a slot with no remote yet shows the keys). The new web UI has no such section. The stock config migration (`tools/migrate_hub_configs.py`) binds the five keys per activity from the stock remote's gesture pad; a gesture's hold and the double tap are not imported, and it says so.
+  4. Tapping the running activity on the activity list opens its screen buttons, as does starting an activity. A right-to-left swipe on the activity list opens the running activity's screen buttons too (or the Device Browser when powered off), except in the **Carousel** layout with more than one activity, where sideways swipes page between activity cards (tap a card to open/start it). An activity without screen buttons shows a card with its icon, name and devices. An activity set to open on its number pad or its favourites (`startPage`, item 5) opens there instead when it starts and on a tap in the list; the swipe from the activity list still opens its screen buttons.
+  5. **Number pad**: a right-to-left swipe advances along the primary pages shown by the status-bar dots (`activities` → running activity's commands → number pad → favourites → Device Browser → Settings, or `activities` → Device Browser → Settings when powered off, and `Not Paired` → Settings when unpaired); from a device's own commands or Settings subpages it stays inside that page. A left-to-right swipe goes back along the same pages, one at a time (`ui_go_back()`, which `Back` uses too where it drives the screen); from a device's own commands or a Settings subpage it goes up one level. Dots in the middle of the status bar show the primary pages in that chain, the one shown filled, as the stock remote shows its activity pages (see **Status bar**). While touch is on, `Back` goes to the Hub as on the activity screen, also with Physical Nav on; it returns only with touch off, as `Prev Tab` does. With the bottom keys driving the screen, `Next Tab` goes from the activity's screen to the pad and then to the Device Browser, `Prev Tab` goes back the same way (the Device Browser, the pad, the activity's screen), the rocker moves the selection and `OK` presses the key. The twelve keys (`1` to `9`, `-`, `0`, `Enter`) are the number keys of the Companion: a tap sends one press and one release of `Number1` to `Number9`, `NumberPlus`, `Number0` or `NumberEnter` (`RF_MSG_BUTTON_PRESS`, codes `0x1E` to `0x28` and `0x56`), and the Hub sends what the running activity's key map binds to that key. A key bound to Help acts on the remote as the same hard key would (the Help screen); one bound to start or stop an activity does too (asking first when the key has `confirm`) when Off / Idle binds it the same way and no activity or layer binds it otherwise (`rf_button_list.c`). Bound in some activities only, as the editor does, it goes to the Hub, which starts or stops the activity from the raw key, without the question; binding it in Off / Idle keeps the start from Off, and the question when the key has `confirm`. The web UI edits them per activity in its **Number pad** section, below the remote's drawing, where **Auto-Map Number Keys** (legacy UI, under Presets & Auto-Mapping) or **Map automatically** (new UI) binds them to a device's commands named `0` to `9`, `Enter` and `Dash` (or `Number5`, `Num5`, `Digit5`...; for the dash key also `-`, `.` or `*`, for Enter `#` or `ENT`, the names of a migrated stock config). From this release on the stock config migration (`tools/migrate_hub_configs.py`) binds these keys per activity from the stock remote's own number pad, so the pad of a remote migrated then works without either; only the keys the stock pad had are bound (an activity without Enter there has none here). A Hub migrated before keeps its digits as screen buttons: the automatic mapping binds the pad then. On a touchscreen remote the number keys are bound per activity only: the pad is hidden in Off / Idle. The pad is always there while an activity runs: a key the activity does not bind does nothing. It stays up when the Hub reports the same activity again (a wake, a query reply); a switch to another activity ends on that activity's screen, and a stop goes home, also when the report comes during a config sync or an update. An activity can open on its pad or on its favourites instead of its commands, as the stock Elite opened a Watch TV activity on its favourite channels: **Opens on** (**Commands**, **Number pad** or **Favourites**) in the **Number pad** section of the web UI (both UIs; `startPage` of the activity in the remote map, `"numpad"` or `"favorites"`, bits 3..4 of `RF_MSG_ACT_FLAGS`, `RF_ACT_START_NUMPAD` and `RF_ACT_START_FAVORITES`; a map saved before it may say `"numpadFirst": true`, read as the pad). The remote then lands on that page after a switch to that activity (started on this remote, by a key, or by the Hub for another remote or the app), when the Hub reports it as already running at the remote's start, and on a tap on it in the activity list. The pages keep their order: a left-to-right swipe goes back from the favourites to the pad and from the pad to the commands, and a later report of the same activity leaves the user on the page they went to. A switch that the progress bar ends before the Hub reported it (an older Hub) ends on the commands. A page that is off opens the commands instead: the pad while it is off (the activity's own switch or the remote's **Number Pad** setting), the favourites while they are off or the activity has none. A remote whose software predates the option ignores it and opens the commands. The stock config migration sets it for an activity the stock remote opened on its favourite channels or number pad (`docs/FIRST_INSTALL_HUB.md`).
+  6. **Gesture screen**: as on the stock Elite, a handle below the last row of the running activity's screen (a small upward chevron) pulls it up: tap it, or swipe up from it (`remote_ui_gestures.c`). The handle at its top (a downward chevron) pulls it down again: tap it, or swipe down from it. With the bottom keys driving the screen, `Prev Tab` goes back to the activity's screen and `Next Tab` on to the number pad; while touch is on, `Back` goes to the Hub as on the activity screen. Anywhere below the top handle, a swipe up, down, left or right, or a tap, is a key of the activity's key map: `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight` and `Tap` (`RF_MSG_BUTTON_PRESS`, codes `0x0FF6` to `0x0FFA`, the stock remote's names). Nothing on that area looks like a key, as on the stock remote: "Swipe or tap anywhere" above the stock drawing of a hand swiping (`gesture/gesturehand.png` of the stock assets; the themes replace it with a 96 px hand icon, drawn at that size; a remote without either gets a small drawing of the gestures), a translucent disc of the accent colour under the finger, and a large chevron in the accent colour for the swipe recognised. A swipe counts once the finger went 60 px (72 with Touch Sensitivity Low, 44 with High), along the axis it went furthest: its key goes down then, before the finger lifts, and up when the finger lifts. The stock remote recognises a swipe at the same distance but sends nothing then: its press goes out at the lift, or after the finger stayed 700 ms as the gesture's hold (its hold action when it has one, else its own action held); so a quick swipe goes out earlier here, and a gesture whose stock hold did something else repeats its own command here when the finger stays (holds get their own action with roadmap 2.5). A finger that stays on the screen after a swipe holds the key, so the Hub repeats the command (volume) until it lifts, as a held hard key: while it does the screen stays on and the remote does not suspend (for at most a minute), and a lift with the screen off still releases the key. One touch is one key, whatever the finger does after; the touch that wakes the screen sends nothing. A tap is a press and a release at once. A key bound to Help acts on the remote as the same hard key would; one bound to start or stop an activity does too only when Off / Idle binds it the same way and no activity or layer binds it otherwise (`rf_button_list.c`). Bound per activity, as the editor binds the gestures, it goes to the Hub, which maps it per activity and starts or stops the activity itself, without the question; bound in Off / Idle, it keeps the start from Off, and the question when the key has `confirm`. The screen is there while an activity runs and touch is on (the handle is hidden otherwise); a key the activity does not bind does nothing. It follows the Hub as the number pad does: it stays up when the Hub reports the same activity again, a switch to another activity ends on that activity's screen and a stop goes home, also during a config sync or an update. A swipe held when the Hub switches the activity is still released when the finger lifts. The remote reports the screen in its version report (`RF_CAP_GESTURES`, bit `0x02` of its second capability byte); `GET /api/rf/status` shows it as the slot's `gestures`. The legacy web UI edits the five keys per activity in its **Gestures** section, below the number pad; they are bound per activity only, so the section is hidden in Off / Idle. For a remote whose software reported no gesture screen it shows a note to update the remote instead of the keys (a slot with no remote yet shows the keys). The new web UI has no such section. The stock config migration (`tools/migrate_hub_configs.py`) imports the five gestures per activity from the stock remote's gesture pad, including `ButtonLongPressAction` (`longPress`) and `ButtonDoublePressAction` (`doublePress`).
+- **[Original theme](ORIGINAL_INTERFACE.md)** — Swipe left from Activities to open the running activity’s commands, then left again for its number pad if enabled. Swipe right to go back. When no activity is running, swiping left keeps you on Activities. The left footer button toggles between Devices and Activities. The right footer menu includes Settings and, when enabled, Favourites.
+- **Held screen buttons & long/double press**: Holding an on-screen button or favourite for >= 150 ms (`RF_CAP_LONG_PRESS`) sends `RF_CMD_FLAG_PRESS`, `RF_CMD_FLAG_HOLD` every 300 ms, and `RF_CMD_FLAG_RELEASE` on lift; keys with `longPress` or `doublePress` bindings in the Hub's key map are disambiguated by the Hub (`key_disambig.h`), and Hub-side keys stay off the remote's local trigger table so short/long/double actions route consistently. Opt-in `keyAckEnabled` adds `RF_FLAG_ACK_REQ` + 1 retry on RF key frames.
 - **Activity changed elsewhere** (web UI, app, automation, another remote): on the activity list or an activity's screen the remote shows the switch and then the new activity's screen (the list after a power off). In Settings, pairing or the Device Browser it keeps the page the user is on and draws no progress bar over it; the new activity is there when the user goes back. A switch started on the remote itself always ends on its target screen.
-- **Status bar**: the gear at the left opens the menu (`Help` while an activity runs, and `Settings`); the time is at the right. On the running activity's screen and its number pad, two dots in the middle show which of the two pages is shown, but not over Help or the Sleep Timer. A NAV indicator appears while touch is disabled.
-- **Sleep Timer**: a screen button or a key bound to the Hub's sleep timer (`{"action": "sleep_timer"}`, docs/API.md 4.4a) opens it while an activity runs. It shows "Not set" or the minutes left, the durations 15 min to 4 h as a grid, and `Cancel timer` while a timer runs. Tap a button, or move with the D-pad and press `OK`; the Hub confirms the new state, shown for 1.5 s, then the activity screen. The back button at the left of the title, a swipe to the right, `Back`, `Activities` or `Devices` closes it, back to the view it opened over. If someone switched the Hub to another activity while the screen was open, a pick is refused with "The activity changed" rather than timing the other activity. When the timer runs out the Hub powers off the activity, as the `Off` key does. While a timer runs, whoever set it (this remote, the web UI, MQTT), a stopwatch shows in the status bar, left of the signal bars.
-- **Help**: re-sends the running activity's commands except power toggles, then asks "Is it on?" for each device whose only power command is a toggle; `No` sends the toggle. Answer by tapping `Yes` or `No`, or with the D-pad and `OK`; `Back`, `Activities` or `Devices` closes Help. A summary shows for 3 s, then the activity screen.
-- **RF link indicator**: four bars show the link to the Hub over the last 30 s, from the share of CC2544 link reports that say "established" and the share of the remote's sync queries (every 800 ms while the screen is on) that the Hub answers within 1 s; the lower share sets the bars (≥ 90 % four, ≥ 70 % three, ≥ 40 % two, otherwise one amber bar). A red `NO HUB` shows when the link has been lost for 6 s, and a red `HUB?` when the link is up in at least 90 % of reports but the Hub has answered none of the last 10 s of queries. Tapping the indicator opens a panel with both shares and the time since the last frame from the Hub; any tap or key closes it.
+- **Favourites**: an activity with favourites on (`favoritesEnabled` of the activity in the remote map, set in the web UI) has a grid of up to 48 favourite commands, three to a row, after its number pad: a right-to-left swipe from the number pad (or from the activity's screen when the pad is off) opens it, `Next Tab` too. A tap sends the favourite's command (`RF_MSG_DEVICE_CMD_REQUEST` with the favourite flag); with `favoritesIconOnly` the grid shows the icons without labels. The grid follows the Hub as the number pad does. The Hub sends favourites only to a remote whose software reports them (`RF_CAP_ACT_UI_OPTS`), and after the on-screen buttons of every activity: the button list holds 255 entries, and favourites that do not fit are left out (the Hub logs how many).
+- In the **status bar**, the gear opens the menu and the signal bars beside it open the RF panel. The page title stays centred on the screen. The battery and clock sit on the right, with USB, timer and update icons below them when needed. The short stroke under the title follows a swipe and stretches towards the next dot. Drag back to reverse it. Activities, Devices and Settings have distinct titles. A running activity shows its name on the command, number pad, gesture and favourites screens. An overview with no commands uses the Activity heading and puts the full name below the icon. Long titles step down in size, then end in an ellipsis if needed.
+- **Sleep Timer**: a screen button or a key bound to the Hub's sleep timer (`{"action": "sleep_timer"}`, docs/API.md 4.4a) opens it while an activity runs. It shows "Not set" or the minutes left, the durations 15 min to 4 h as a grid, and `Cancel timer` while a timer runs. Tap a button, or move with the D-pad and press `OK`; the Hub confirms the new state, shown for 1.5 s, then the activity screen. The back button at the left of the title, a swipe to the right, `Back`, `Activities` or `Devices` closes it, back to the view it opened over. If someone switched the Hub to another activity while the screen was open, a pick is refused with "The activity changed" rather than timing the other activity. When the timer runs out the Hub powers off the activity, as the `Off` key does. While a timer runs, whoever set it (this remote, the web UI, MQTT), a stopwatch appears below the battery and clock.
+- **Help**: re-sends the running activity's commands except power toggles, then asks "Is it on?" for each device whose only power command is a toggle and whose state the Hub does not know (a device with a state source that shows it on or off is handled without a question, `docs/API.md` 4.11); `No` sends the toggle. Answer by tapping `Yes` or `No`, or with the D-pad and `OK`; `Back`, `Activities` or `Devices` closes Help. A summary shows for 3 s, then the activity screen.
+- **RF link indicator**: four bars show the link to the Hub over the last 30 s, from the share of CC2544 link reports that say "established" and the share of the remote's sync queries (every 800 ms while the screen is on) that the Hub answers within 1 s; the lower share sets the bars (≥ 90 % four, ≥ 70 % three, ≥ 40 % two, otherwise one amber bar). Crossed red bars and `No Hub` appear when the link has been lost for 6 s. An amber exclamation mark and `Hub?` appear when the link is up in at least 90 % of reports but the Hub has answered none of the last 10 s of queries. Tapping the indicator opens a panel with both shares and the time since the last frame from the Hub; any tap or key closes it. A small dot right of the bars, centred on them, is the send light, like the LED of Logitech's remotes (tapping it opens the RF panel too; the page title keeps clear of its place). It lights green (a light green on dark and coloured status bars, a dark green on Light's white one) while the remote sends a command (a key or a screen button): until the Hub acknowledges the key frame when `keyAckEnabled` is on, while a key is held, and for at least 40 ms. With `keyAckEnabled` on, a key frame whose retry is not acknowledged either turns the dot red for 300 ms. Screen buttons and held-key repeats get no acknowledgement from the Hub, so they never turn it red.
 - **Docking**: putting the remote on the dock or plugging in USB wakes the screen and shows a full-screen `Charging` page with the battery level for 4 s; any key or tap closes it. While charging, the status bar battery fills teal.
 - **First start**: after the update, a card names the Activities, Devices and Off keys once; any key or tap dismisses it.
 - **Hub Device Browser**: Selecting a device lists all of its commands (6 per page) for touch execution, below the device's name.
 - **Physical Button Control in Device Browser**: When viewing any device in the Hub Device Browser, physical remote button presses (Volume, Mute, D-pad, Play/Pause, Channel, etc.) automatically transmit the target device ID to the Hub.
 - **Hub Mapping & Auto-Fallback**:
-  - The Hub WebUI provides a **Mapping Scope** toggle (`Per Activity` vs `Per Device (Device Browser)`) to configure custom physical button actions per device.
+  - The button map in the web app (**Settings**, **Remotes**, **Button map**) has a **Mapping scope** (**Activity**, **Device** or **Key layer**; `Per Activity` and `Per Device (Device Browser)` in the legacy web UI) to configure custom physical button actions per device.
   - If a physical button is not explicitly mapped for a device, the Hub automatically matches standard button names (e.g. `VolumeUp`, `Mute`, `Play`, `DirectionUp`, `Select`) against available device commands in `devices.json`.
-  - Outside the Device Browser a key uses the running activity's mapping. A key that activity does not map (or any key while nothing runs) uses the map's `-1` (all off) entry, then a `default` entry, then the map's only activity when it has exactly one. With several activities and none of those entries, the key does nothing: with everything off, a map without a `-1` entry sends nothing for ordinary hard keys, and an activity key of a Companion or Smart Control (`WatchTVActivity`, `MusicActivity`, `MovieActivity`) bound in one activity's entry starts nothing from Off or from the other activities. `Off` (`PowerOffActivity`) always works, and the activity and Off keys of a touchscreen remote are not affected. Keys that must work in every activity and with everything off (Companion activity keys, volume) belong under **Off / Idle (Default)** in the legacy web UI, **No activity (defaults for all activities)** in the new one (`-1`). The "only activity" counts the non-empty entries in the map, not the activities on the Hub.
-- **Shortened Device IDs**: Device IDs are automatically migrated and shortened (`"1"`, `"2"`, ...) across all config files, freeing RF payload space for longer device names. Names longer than the list chunk holds arrive in `RF_MSG_NAME_TAIL_CHUNK` frames, up to 39 characters.
-- **Back**: Swipe left-to-right; with touch disabled, press `Prev Tab` (`KEY_PROG2`) or `Back`. At the root device list, going back opens the running activity's screen, or the activity list when none is running.
+  - Outside the Device Browser a key uses the running activity's mapping. A key that activity does not map (or any key while nothing runs) uses the map's `-1` (all off) entry, then a `default` entry, then the map's only activity when it has exactly one. With several activities and none of those entries, the key does nothing: with everything off, a map without a `-1` entry sends nothing for ordinary hard keys, and an activity key of a Companion or Smart Control (`WatchTVActivity`, `MusicActivity`, `MovieActivity`) bound in one activity's entry starts nothing from Off or from the other activities. `Off` (`PowerOffActivity`) always works, and the activity and Off keys of a touchscreen remote are not affected. Keys that must work in every activity and with everything off (Companion activity keys, volume) belong under **Off / Idle (Default)** in the button map (`-1`). The "only activity" counts the non-empty entries in the map, not the activities on the Hub.
+- **Shortened Device IDs**: Device IDs are automatically migrated and shortened (`"1"`, `"2"`, ...) across all config files, freeing RF payload space for longer device names. Names longer than the list chunk holds arrive in `RF_MSG_NAME_TAIL_CHUNK` frames, up to 39 UTF-8 bytes (whole code points).
+- To go **back**, tap the device heading, swipe left to right or use the Back or Prev Tab key. Returning from commands restores the previous list position. At the root device list, going back goes to the page before it in the status bar's dots: the favourites, else the number pad, else the running activity's commands; the activity list when none is running.
 
 ---
 
@@ -357,69 +401,124 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
 
 ```
 [SETTINGS]
-  ├── 1. CONFIG          --> Confirm switch, language, sync config from Hub, activity order
-  ├── 2. DISPLAY         --> Brightness, timeout, button backlight, night start and end, theme, home layout
-  ├── 3. TOUCH           --> Touchscreen, capacitive buttons, sensitivity, physical button nav, vibration
-  ├── 4. POWER           --> Tilt / pickup wake, gyroscope rate, deep standby, battery, debug logging, suspend
-  ├── 5. SYSTEM          --> RF pairing & link, reboot, factory reset
-  └── 6. FIRMWARE UPDATE --> Pull firmware OTA from Hub, check for updates
+  ├── 1. Preferences   --> Switch activity, language, sync with Hub, activity order, number pad
+  ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
+  ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Home key
+  ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
+  ├── 5. System        --> Hub pairing, debug log, clock, restart, factory reset
+  └── 6. Updates       --> Install from Hub, check for updates
 ```
 
-Pages have no Back item: swipe left to right, or press `Back`, to return to the categories. From the categories the same goes back to the home screen. A change made on the remote is sent to the Hub as a settings backup while the RF link is up (`RF_MSG_REMOTE_CONFIG_BACKUP`, kept in `/data/harmony/remote_slot<slot>_config.json`).
+Tap the page heading, swipe left to right or press Back to return to the categories. The Theme subpage returns to Display. From the categories the same goes back to the Device Browser, the page before Settings. A change made on the remote is sent to the Hub as a settings backup while the RF link is up (`RF_MSG_REMOTE_CONFIG_BACKUP`, kept in `/data/harmony/remote_slot<slot>_config.json`).
 
-### 1. `CONFIG`
-- **`Confirm Switch`**: `[ PROMPT ]` or `[ INSTANT ]`. With `PROMPT`, an activity change or power off asks for confirmation first when the remote starts it itself: a tap on the activity list, and a start or stop key, number pad key or gesture that the Hub's fallback entry (`-1`, else `default`, else the map's only activity) binds with no activity or layer binding it otherwise. The remote shows a notice for 3 s ("Press OK or tap to confirm" after a tap on the list, "Press again or OK to confirm" after a start or stop key), and a second tap or press, or `OK`, within 4 s starts the switch. A start or stop key bound in the activities only is left to the Hub, which starts or stops the activity from the raw key without the question; binding the key in Off / Idle keeps the question and the start from Off.
-- **`Language`**: English, Deutsch, Francais, Nederlands, Espanol, Italiano.
+### 1. Preferences
+- **`Confirm Switch`**: `[ PROMPT ]` or `[ INSTANT ]`. With `PROMPT`, a tap on the activity list asks for confirmation first ("Press OK or tap to confirm" for 3 s); a second tap, or `OK`, within 4 s starts the switch. Keys no longer follow this setting (they did before this release): a hard key, number pad key, gesture, on-screen button or favourite asks only when it has `"confirm": true` in the remote map (set per key in the web UI, for an activity, the fallback `-1` that covers every activity not binding the key itself, or a device page; `RF_MSG_CONFIRM_KEY`, `RF_MSG_BUTTON_ICON`). It then shows "Press again to confirm" for 4 s, and a second press, or `OK`, within 4 s acts. A start or stop key that should ask needs that flag, also on a remote that had Confirm Switch on.
+- **`Language`**: English, Deutsch, Francais, Nederlands, Espanol, Italiano, עברית. Hebrew requires an updated Hub too; install the remote text support once over USB (`remote/deploy_remote.py`). The static
+  `remote_bidi_v1` helper and `remote_fonts_v1.bin` font asset stay in `/data` and are excluded
+  from remote OTA archives. Re-run USB deployment to update these versioned assets. If they are
+  absent, invalid or incompatible, menus fall back to English without overwriting the saved
+  language; unsupported label characters show `?`. Restart after installing the assets.
+  Device names and activity screen-button labels support UTF-8; device command rows remain
+  ASCII-only. Hebrew niqqud and Arabic shaping are not supported.
 - **`Sync Config from Hub`**: shows the config version (`[NEW]` when the Hub has a newer one) and asks the Hub for a full config push.
 - **`Activity Order`**: `[ YOURS ]` (the Hub's order) or `[ MOST USED ]`.
+- **`Number Pad`**: `[ ON ]` (default) or `[ OFF ]`: the number pad of every activity (an activity can also turn its own off in the web UI, `numpadDisabled`). Kept by the Hub as `numpadEnabled` of the remote settings.
+- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Text size gives them. Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
 
-### 2. `DISPLAY`
+### 2. Display
 - **`Display Brightness`**: `[ LVL 1 ]` to `[ LVL 5 ]`. Adjusts LCD backlight PWM duty cycle.
 - **`Display Timeout`**: `[ 10s ]`, `[ 15s ]`, `[ 30s ]`, `[ 60s ]`, `[ 120s ]`. Screen idle blanking timer. The Hub can set any value from 5 to 600 s.
+- **Fades**: the screen fades up from black at a wake and down to black at the idle blank. At a wake the backlight stays at 0 until the first frame has been shown (and a panel powered up again has settled, 130 ms from the start of the unblank, which the 6.18 panel driver waits out itself), then rises over 120 ms, from the lowest level on; at the idle blank it falls over 500 ms first. A touch or a key during the fade down keeps the screen on (the touch only does that) and brings it back to its level. Other blanks (a forced suspend, Settings, the Hub) are immediate. The level follows the square of the time, so the fade looks even to the eye.
 - **`Button Backlight`**: `[ OFF ]`, `[ ON ]`, `[ NIGHT ]`.
   - `OFF`: Keypad white LEDs disabled.
   - `ON`: Keypad LEDs illuminated while screen is awake.
-  - `NIGHT`: Keypad LEDs illuminated only during the night window below.
-- **`Night Starts`**, **`Night Ends`**: `[ HH:00 ]`, one hour per tap. The window of the `NIGHT` backlight.
-- **`Theme`**: cycles through Classic and the installed themes.
-- **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways). Shows `[ LIST ]` while Physical Button Nav is on.
-- **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the screen wakes without a flash of static; takes effect from the next blank.
-  - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again and lights the backlight while it still shows noise: a short flash of static before the first frame.
-  - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery.
+  - `NIGHT`: Keypad LEDs follow **Night starts** and **Night ends** under **Display → Theme**.
+- **`Text size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
+- **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways — with two or more activities, sideways swipes page between activity cards rather than opening commands; tap a card to open or start it). Shows `[ LIST ]` while Physical Button Nav is on.
+- **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the panel stays powered while the screen is off; takes effect from the next blank.
+  - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
+  - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume).
+- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Font Size gives them. Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
+- **`Snap to rows`**: `[ OFF ]` (default) or `[ ON ]`. With [Original](ORIGINAL_INTERFACE.md)'s footer and the Grid layout, a scroll comes to rest with three whole rows of tiles showing. Off, the grid scrolls freely like Original's list. Saved on the remote only.
+- **`Theme`**: opens the manual/day/night theme settings described below.
 
-### 3. `TOUCH`
+#### Day and night themes
+
+Display > Theme opens a subpage with Colour, Auto switch, Day theme, Night theme,
+Night starts, Night ends and Icon priority. Tap **Colour** to see the installed palettes. The
+check mark shows the saved choice. Tap a palette to use it now and turn off Auto
+switch, or go Back to leave everything unchanged. If more than eight themes are
+installed, swipe up or down to see another page.
+
+Auto switch is off by default. Pick **Day theme** and **Night theme** separately,
+then enable **Auto switch**. Each tap on a time advances it by one hour. Turning
+Auto switch off restores the last Colour choice. Back returns to Display.
+
+Colourful remains the default. Aurora (green and indigo), Dusk (plum and peach)
+and Tide (blue and teal) use its exact type sizes, icons and controls. See the
+[handset screen examples](REMOTE_TOUCH_UI.md). The three choices are also available
+as day and night themes. Use matching Hub and remote builds to select them from
+the Hub. Earlier builds only recognise Classic, Dark, Light and Colourful.
+
+The schedule shares the existing night hours with Button Backlight. Start is inclusive and
+end is exclusive, including windows across midnight. Equal hours mean no night period.
+The remote uses its local clock and time zone. An awake screen switches in the existing main
+loop; a sleeping remote is not woken to switch and chooses the current theme when it wakes.
+An automatic switch does not write flash, change font size, or replace the manual preference.
+**Icon priority** defaults to **Synced** for activities and devices. Set it to **Theme** to
+prefer matching per-item theme artwork. The choice applies to every theme and is stored on
+the handset as `prefer_theme_icons`. See [Remote themes](REMOTE_THEMES.md#icon-priority).
+
+A missing/invalid theme leaves the current theme displayed (restart after reinstalling it).
+
+`theme_auto`, `theme_day` and `theme_night` are local keys in `/data/remote_settings.conf`.
+They survive a runtime update but are not included in the Hub's RF settings backup. The
+existing `theme` key and RF theme backup retain the manual choice, not the scheduled theme.
+A settings push from the Hub can update that manual choice without disabling the local
+schedule. A full remote backup includes these local settings; restoring only the Hub's
+settings does not restore the schedule. The schedule itself uses no extra RF fields.
+
+### 3. Controls
 - **`Touchscreen`**: `[ ON ]` or `[ OFF ]`.
   - When `OFF`, the Synaptics Clearpad input device is ignored, and the remote operates exclusively via physical buttons; the bottom keys drive the screen.
 - **`Capacitive Buttons`**: `[ ON ]` or `[ OFF ]`: the two touch keys below the display.
 - **`Touch Sensitivity`**: `[ LOW ]`, `[ NORMAL ]`, `[ HIGH ]`. Adjusts tap slop tolerances and swipe thresholds.
-- **`Physical Button Nav`**: `[ ON ]` or `[ OFF ]`: drive the screen with the physical keys (see "Physical Button Navigation").
+- **`Physical Button Nav`**: `[ ON ]` or `[ OFF ]`: drive the screen with the physical keys (see "Physical Button Navigation"). Turning it on shows a 3 s notice with the keys that move and select (`+/-: move, top bulb: select`).
 - **`Vibration`**: `[ OFF ]` (default), `[ 20 ms ]`, `[ 40 ms ]` or `[ 80 ms ]`; each tap on the row steps to the next length and gives one pulse of it. A pulse of the vibration motor when an on-screen button sends a command (an activity, a command of a device or of the running activity) and on the two capacitive keys below the display; menus, swipes and the hard keys give none. The remote has a TI DRV2605 driving an LRA motor: `remote_ui` writes the driver's timed command to `/dev/drv2605` (`03`, then the length in ms, little endian), which returns at once.
+- **`Home key`**: `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where `KEY_HOME` (102) and the right half of the capacitive strip take you. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and Physical Button Nav off, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
 
-### 4. `POWER`
+### 4. Power
 - **`Tilt / Pickup Wake`**: `[ ON ]` or `[ OFF ]`. LIS3DH lift-to-wake while the screen is off. The
   sensor runs with the stock setup (`data_rate` 0x30 = 25 Hz, INT1 threshold 10, duration 3) and is
   powered down when this is `OFF`. The rate is not a setting: `data_rate` takes a raw `CTRL_REG1`
   byte, not Hz.
+- **Clean Wake** keeps the LCD powered while the screen is blank. It defaults to off and takes effect when the screen next goes dark.
+  - With Clean Wake off, the remote powers down the panel for the lowest idle draw. On wake, the backlight stays dark until the panel settles and displays its first frame.
+  - With Clean Wake on, only the backlight turns off. The display controller keeps running until deep standby. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume). See [battery behaviour](REMOTE_BATTERY_OPTIMIZATION.md).
 - **`Deep Standby`**: `[ AT ONCE ]` (default), `[ 15m ]`, `[ 30m ]`, `[ 60m ]`, `[ 120m ]`, `[ 240m ]`, `[ NEVER ]`: when the suspend to RAM starts after the screen blanks, on battery (see "Sleep Behavior").
-- **`Battery Level`**: `[ XX% XXXXmV ]`.
+- **Battery level** shows the percentage. Tap the row for voltage and charging state.
   - The percentage (`remote_battery.c`): the voltage maps to a curve through the stock firmware's points for this remote (3.55 V shutdown = 0 %, 3.70 V = 30 %, 3.85 V = 75 %, 3.90 V = 90 %, 3.95 V and up = 100 %, linear between them).
-- **`Debug Logging`**: `[ ON ]` or `[ OFF ]`. Verbose power and RF logging to `/tmp/power_debug.log` (RAM, lost at reboot). The Hub can set it in its settings push; the remote does not report it back.
-- **`Suspend to RAM`**: `[ SLEEP ]` opens a page that counts down 10 s and then suspends; its two buttons cancel or suspend at once. On USB power it refuses ("Unplug USB first!"), on the cradle it only blanks the screen, and it does not suspend while a sync, an update, a pairing or an activity switch runs.
+  - The voltage sags under load, so with the screen on the percentage falls by at most one point per 2 minutes; a reading after 30 s with the screen off sets it. A restart of `remote_ui` without a reboot (an update or **Restart remote** on battery, a crash) goes on from the last percentage, kept in `/tmp/remote_battery_state` for 10 minutes.
+- **Battery display** switches between an icon and a percentage in the status bar.
+- **Suspend** opens a 10-second countdown. Choose Cancel or Sleep now. On USB power it refuses ("Unplug USB first!"), on the cradle it only blanks the screen, and it does not suspend while a sync, an update, a pairing or an activity switch runs.
 
-### 5. `SYSTEM`
+### 5. System
 - **`RF Pairing & Link`**: `[ LINKED ]` or `[ OPEN ]`.
-  - Opens CC2544 pairing management: inspect remote address, paired Hub address, request pairing, or unpair.
-- **`Reboot Remote`**: Clean reboot confirmation -> flushes flash buffers and executes `reboot -f`.
+  - Opens CC2544 pairing management: inspect remote address, paired Hub address, request pairing, or unpair. The confirmation prompt places Cancel under the original button and selects it for the OK key. Choose the separate erase action to unpair.
+  - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
+  - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
+- **Debug log** enables verbose power and RF logging to `/tmp/power_debug.log`. The file lives in RAM until reboot. The Hub can set the option in a settings push. The remote omits it from its settings backup.
+- **`Clock`**: `24h` (default) or `12h`. With `12h` the status bar shows `9:30` or `11:59` (no leading zero and no AM/PM, so it fits the same slot as `00:00`), and Night starts / Night ends on the Theme page show `10 PM` / `7 AM`. A local key of the remote (`clock_format`, 0 or 1, in `/data/remote_settings.conf`): the Hub does not keep or push it, and the RF protocol is unchanged.
+- **Restart remote** opens a confirmation with Cancel selected.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.
 
 USB Ethernet and SSH need no setting: they start when the remote boots on USB power (see "Recovery").
-`Reboot Remote` reboots only on the cradle or USB; on battery it restarts `remote_ui` instead (a
-hardware reset on battery switches the remote off).
+On a cradle or USB power, Restart remote reboots the device. On battery it restarts `remote_ui` because a hardware reset on battery would switch the remote off.
 
-### 6. `FIRMWARE UPDATE`
+### 6. Updates
 The page shows the remote's version (`Remote SW`), whether the Hub offers a newer one (`Hub Image: <version> [READY]` or `[UP TO DATE]`) and the battery level.
-- **`Pull Firmware OTA from Hub`**: asks the Hub to start an RF update (`RF_MSG_OTA_REQUEST`); refused below 40 % battery unless charging.
+- **Install from Hub** requests an RF update (`RF_MSG_OTA_REQUEST`). The remote needs at least 40% battery or a charger.
 - **`Check for Updates`**: sends a version report and a sync query, so the Hub offers a waiting config or firmware.
 
 ---
@@ -523,13 +622,13 @@ Harmony-NG provides complete, native support for Logitech's button-only screenle
 Unlike the touchscreen remotes, Companion and Smart Control remotes do not run Linux and have no USB interface. They communicate directly with the Hub via the Texas Instruments CC2544 2.4 GHz RF link:
 
 1. **Start Pairing on Hub**:
-   - In the Harmony-NG Web UI, navigate to the **Remotes** tab and click **Pair** on the card of the slot (1 to 6).
+   - In the web app, open **Settings**, **Remotes** and click **Pair** on the card of the slot (1 to 6).
    - Alternatively, call the REST API: `POST /api/rf/pair?slot=N` (N = 1 to 6), or press the physical **Pair/Reset** button on the back of the Harmony Hub.
 2. **Put Remote into Pairing Mode**:
    - Hold **`Menu`** and **`Mute`** buttons simultaneously until the status LED at the top of the remote starts flashing rapidly.
 3. **Automatic Binding**:
    - The Hub radio exchanges pairing keys, assigns the remote to the selected slot, and persists the RF pairing table.
-   - The Web UI immediately detects the remote type, updates the status badge (e.g. `Harmony Companion (Slot 1)`), and loads the appropriate button layout.
+   - The web app detects the remote type, shows its name on the card of the slot (e.g. `Harmony Companion`), and loads the appropriate button layout.
 
 ### eQuad RF Framing & Key Dispatching
 
@@ -548,7 +647,7 @@ When a button is pressed or released on a Companion or Smart Control remote, it 
 - **Independent Mapping Files**:
   - The mappings of slot N (1 to 6) are stored in `/data/harmony/remote_slotN_map.json` (`hub_rf` reads only this name and reads it again after a save; only the copy route falls back to the old `elite_remote_map.json` for slot 1).
 - **Copy Mappings Between Slots**:
-  - If you use identical remotes or want to replicate mappings from one slot to another, use the **Copy from Slot** button in the Web UI, or invoke `POST /api/rf-mapping-copy?from=1&to=2`.
+  - If you use identical remotes or want to replicate mappings from one slot to another, use **Copy from a slot** in the button map of the web app, or invoke `POST /api/rf-mapping-copy?from=1&to=2`.
 - **Remotes Without a Screen**: a Companion or Smart Control cannot pick a device, so its keys use the activity mappings only: the Web UI offers no per-device scope for them. Unpairing one sends it no unpair notice (only a touchscreen remote handles it).
 - **Dynamic Feature Hiding**:
   - For screenless remotes, the Web UI automatically hides touchscreen configuration ("DEVICES" touch buttons) and over-the-air firmware updates (`/api/rf/ota-*`), focusing purely on physical button assignments.
@@ -575,3 +674,15 @@ The Elite firmware SquashFS filesystem contains about 1,350 official UI icons (a
 python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 ```
 The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is automatically staged to `/cache/icons.tar.gz` during `deploy_hub.py`.
+
+### Non-ASCII device command names
+
+The Devices command browser preserves UTF-8 command names received from the Hub,
+including Hebrew. Hebrew labels are right-aligned. Hebrew drawing requires the
+existing USB text assets. The RF protocol is unchanged: command names arrive as
+22-byte prefixes, and a command press returns the existing 20-byte identifying
+prefix. A character cut by the receive boundary is omitted from the drawing copy
+only; the raw prefix is retained for Hub matching and configuration persistence.
+Long names remain limited by this existing protocol, rather than being expanded.
+Update both the Hub and remote: the Hub must accept raw UTF-8 identifying prefixes.
+It also accepts the old ASCII-blanked prefixes so older remotes keep working.

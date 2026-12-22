@@ -40,7 +40,7 @@ export function createView() {
     const paired = n => {
       const s = st?.slots?.find(x => x.slot === n);
       const addr = s?.address || s?.rf_address || '';
-      return Boolean(s?.active && addr && addr !== 'None' && addr !== '00000000');
+      return Boolean(s?.active || (addr && addr !== 'None' && addr !== '00000000'));
     };
     const buttonsForSlots = [];
     for (let n = 1; n <= RF_SLOT_COUNT; n++) {
@@ -61,8 +61,12 @@ export function createView() {
   async function loadLinkStatus() {
     const st = await api.getRfStatus().catch(() => null);
     renderSlotButtons(st);
-    // a remote without a screen (Companion, Smart Control) cannot pick a device
-    if (st) buttons.setScreenless(st.slots?.find(s => s.slot === currentSlot)?.has_screen === false);
+    // a remote without a screen (Companion, Smart Control, Smart Keyboard) cannot pick a device
+    if (st) {
+      const cur = st.slots?.find(s => s.slot === currentSlot);
+      buttons.setScreenless(cur?.has_screen === false);
+      buttons.setModel?.(cur?.model || 'unknown');
+    }
     const link = st?.slots?.find(s => s.slot === currentSlot)?.link;
     if (!link) { linkStatus.textContent = ''; return; }
     const seen = link.last_seen_s < 0 ? t('rf_link_never', 'never') : t('seconds_ago', '{s} s ago', { s: link.last_seen_s });

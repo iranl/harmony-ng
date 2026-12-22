@@ -9,11 +9,14 @@
 #include "remote_ui.h"
 #include "remote_input.h"
 #include "remote_present.h"
+#include "remote_transition.h"
 #include "remote_ui_scroll.h"
 #include "harmony_version.h"
 #include "remote_migrate.h"
+#include "remote_platform.h"
 #include "remote_flightlog.h"
 #include "remote_battery.h"
+#include "ota_source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +32,9 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <dirent.h>
 #include <linux/fb.h>
 #include <linux/input.h>
 
@@ -167,6 +173,16 @@ static int start_thread(pthread_t *th, void *(*fn)(void *), const char *what) {
     return rc;
 }
 
+/* /data/platform: the platform this remote_ui is built for (remote_platform.h) */
+static void record_platform(void) {
+    char exe[256];
+    ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (len <= 0) return;
+    exe[len] = '\0';
+    if (remote_record_platform(exe, "/data", HARMONY_OTA_PLATFORM) > 0)
+        printf("[+] Recorded platform %s in /data/platform\n", HARMONY_OTA_PLATFORM);
+}
+
 static void sig_handler(int sig) {
     (void)sig;
     g_running = false;
@@ -236,10 +252,33 @@ static int touch_scale(int v, int max, int out) {
     return scaled;
 }
 
+/* A touch that began while the screen faded to sleep only keeps it on: the whole touch, down to
+ * the lift, goes to nothing else (no button, swipe, scroll or tap) */
+static bool s_touch_swallowed = false;
+static bool s_page_drag;
+
 /* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
  * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
+    /* An evdev read burst can include movement and lift. Present the
+     * newest pending position while the finger still owns the page. */
+    if (s_page_drag && g_screen_dirty) render_screen();
+    g_touch_is_down = false;
+    g_touch_need_down_latch = false;
+    ui_press_cancel();
+    bool was_drag = s_page_drag;
+    s_page_drag = false;
+    transition_drag(0);
     uint64_t ms = get_monotonic_ms();
+    if (s_touch_swallowed) {
+        s_touch_swallowed = false;
+        reset_idle_timer();
+        return;
+    }
+    if (screen_btn_touch_up()) {
+        reset_idle_timer();
+        return;
+    }
     if (gestures_touch_up(g_touch_cur_x, g_touch_cur_y)) {
         reset_idle_timer();
         return;
@@ -250,16 +289,132 @@ static void touch_released(void) {
         g_screen_dirty = true;
         return;
     }
+    /* Returning to the original key after a page preview is cancellation,
+     * never a tap on the key the finger started on. */
+    if (was_drag && abs(g_touch_cur_x - g_touch_down_x) <= touch_tap_slop() &&
+        abs(g_touch_cur_y - g_touch_down_y) <= touch_tap_slop()) {
+        reset_idle_timer();
+        return;
+    }
     handle_screen_touch_tap(g_touch_cur_x, g_touch_cur_y);
 }
 
+/* On Linux 6.18 the rootfs image omits /opt/luadraws/appscommon/asset; mount the untouched
+ * stock root UBI volume read-only (ubifs or squashfs via UBI_IOCVOLCRBLK) and bind-mount
+ * its asset tree so stock button/activity/device icons resolve without extra RF transfers. */
+static void mkdir_p_simple(const char *path) {
+    char tmp[128];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, 0755);
+}
+
+/* Whether a directory has any entry: the asset tree is there (the stock system's, or mounted).
+ * An empty one is the mount point an earlier boot left on the overlay of the data volume. */
+static bool dir_has_entries(const char *path) {
+    DIR *d = opendir(path);
+    if (!d) return false;
+    struct dirent *e;
+    bool any = false;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) { any = true; break; }
+    }
+    closedir(d);
+    return any;
+}
+
+/* Mounts the stock system's asset tree on Linux 6.18, at every boot when the stock root is
+ * squashfs: that needs a UBI block device, which only this program creates (the 6.18 root file
+ * system has no ubiblock tool). rcS mounts a UBIFS stock root itself; this covers that too on a
+ * 6.18 system from before that rcS (it is only updated over USB, remote_ui also over RF). */
+static void mount_stock_assets_if_needed(void) {
+    if (getenv("HARMONY_MOCK_DIR")) return;
+    if (dir_has_entries("/opt/luadraws/appscommon/asset")) return;
+
+    DIR *d = opendir("/sys/class/ubi");
+    if (!d) return;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strncmp(ent->d_name, "ubi0_", 5) != 0) continue;
+        char npath[96], vname[32] = {0};
+        snprintf(npath, sizeof(npath), "/sys/class/ubi/%s/name", ent->d_name);
+        FILE *f = fopen(npath, "r");
+        if (!f) continue;
+        if (fgets(vname, sizeof(vname), f)) {
+            vname[strcspn(vname, "\r\n")] = '\0';
+        }
+        fclose(f);
+        if (strcmp(vname, "root") != 0 && strcmp(vname, "rootfs") != 0 && strcmp(vname, "rom") != 0) continue;
+
+        mkdir_p_simple("/mnt/stock_root");
+        const char *vol_idx = ent->d_name + 5;
+        char blk_dev[64], ubi_dev[64];
+        snprintf(blk_dev, sizeof(blk_dev), "/dev/ubiblock0_%s", vol_idx);
+        snprintf(ubi_dev, sizeof(ubi_dev), "/dev/%s", ent->d_name);
+        /* The stock root is a squashfs image ("hsqs" at the start of the volume): mounted through
+         * a UBI block device. A mount attempt as UBIFS first failed with a UBIFS error and a stack
+         * dump in the kernel log at every boot; UBIFS only for a volume without that magic. */
+        bool mounted = false;
+        if (!remote_volume_is_squashfs(ubi_dev)) {
+            char src[64];
+            snprintf(src, sizeof(src), "ubi0:%s", vname);
+            mounted = (mount(src, "/mnt/stock_root", "ubifs", MS_RDONLY, NULL) == 0);
+        }
+        if (!mounted) {
+            if (access(blk_dev, F_OK) != 0) {
+                int ufd = open(ubi_dev, O_RDONLY | O_CLOEXEC);
+                if (ufd >= 0) {
+                    struct { int8_t padding[128]; } __attribute__((packed)) req;
+                    memset(&req, 0, sizeof(req));
+                    unsigned long crblk = _IOW('O', 7, req);
+                    (void)ioctl(ufd, crblk, &req);
+                    close(ufd);
+                    for (int t = 0; t < 50 && access(blk_dev, F_OK) != 0; t++) usleep(10000);
+                }
+            }
+            if (access(blk_dev, F_OK) == 0) {
+                mounted = (mount(blk_dev, "/mnt/stock_root", "squashfs", MS_RDONLY, NULL) == 0);
+            }
+        }
+        if (mounted) {
+            if (access("/mnt/stock_root/opt/luadraws/appscommon/asset", F_OK) == 0) {
+                mkdir_p_simple("/opt/luadraws/appscommon/asset");
+                if (mount("/mnt/stock_root/opt/luadraws/appscommon/asset",
+                          "/opt/luadraws/appscommon/asset", NULL, MS_BIND, NULL) == 0) {
+                    printf("[+] Mounted stock assets from %s (%s)\n", ent->d_name, vname);
+                } else {
+                    printf("[-] Stock assets: bind mount failed (%s): stock icons will be missing\n", strerror(errno));
+                }
+            } else {
+                printf("[-] Stock assets: no asset tree on the %s volume\n", vname);
+                umount("/mnt/stock_root");
+            }
+        } else {
+            printf("[-] Stock assets: the %s volume could not be mounted: stock icons will be missing\n", vname);
+        }
+        break;
+    }
+    closedir(d);
+}
+
 int main(int argc, char **argv) {
+    /* The RF installer's start test (remote_rf_ota.c ota_check_new_binary): getting here means the
+     * loader found every library and, built with -z now, resolved every symbol. Nothing else
+     * runs: no lock, no file, no device. */
+    if (argc == 2 && strcmp(argv[1], "--check") == 0) return 0;
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
     /* Builds before the elite -> remote rename kept /data/elite_* files, and an older installer
      * may have started this binary as /data/elite_ui: rename them before any config is read */
     remote_migrate_legacy("/data");
+    record_platform();
 
     /* Every long-lived fd is close-on-exec: dropbear and the other helpers started with system()
      * must not hold the lock (the execv restart would find it taken), /dev/rfspi (one user only),
@@ -269,6 +424,7 @@ int main(int argc, char **argv) {
         if (flock(lock_fd, LOCK_EX | LOCK_NB) < 0) {
             if (errno == EWOULDBLOCK || errno == EAGAIN) {
                 fprintf(stderr, "[-] FATAL: Another remote_ui instance is already running! Exiting.\n");
+                // cppcheck-suppress resourceLeak ; the process ends here
                 return 1;
             }
             fprintf(stderr, "[-] Warning: flock failed: %s (ignoring non-contention error)\n", strerror(errno));
@@ -306,21 +462,28 @@ int main(int argc, char **argv) {
         printf("[!] No skin id in the mfg partition: the Hub will show the model as unknown\n");
     }
 
+    mount_stock_assets_if_needed();
     load_settings_conf();
     load_activity_usage();
 
-    g_usb_connected = is_usb_hardware_connected();
-    log_power_debug("[*] remote_ui INIT: usb_cable_connected=%d\n", g_usb_connected);
-    if (!g_usb_connected) {
-        stop_usbeth_and_dropbear();
+    bool usb_known = read_usb_hardware_connected(&g_usb_connected);
+    if (!usb_known) {
+        g_usb_connected = true;
+        log_power_debug("[*] remote_ui INIT: powersource unreadable, keeping USB network up\n");
     } else {
-        start_usbeth_and_dropbear();
+        log_power_debug("[*] remote_ui INIT: usb_cable_connected=%d\n", g_usb_connected);
+        if (!g_usb_connected) {
+            stop_usbeth_and_dropbear();
+        } else {
+            start_usbeth_and_dropbear();
+        }
     }
 
     sync_time_from_rtc();
 
     /* After the clock is set, so the records carry the real time, and after a first battery
      * reading, so the BOOT and CONFIG records carry a measured voltage and not the defaults */
+    restore_remote_battery();
     read_remote_battery();
     flightlog_set_context(remote_flightlog_context);
     flightlog_init(HARMONY_REMOTE_VERSION);
@@ -347,7 +510,7 @@ int main(int argc, char **argv) {
         int bfd = open("/sys/class/backlight/ap3156_backlight/brightness", O_WRONLY);
         if (bfd >= 0) { write(bfd, "0\n", 2); close(bfd); }
     } else if (!g_touch_enabled) {
-        show_notice("Screen nav moved to bottom buttons", 4000);
+        show_notice(tr(STR_NOTICE_NAV_MOVED), 3000);
     }
 
     init_act_triggers();
@@ -406,7 +569,7 @@ int main(int argc, char **argv) {
      * thread. remote_ui must be the sole process accessing RFSPI_DEV; supervisor
      * scripts must killall -9 any previous instances prior to starting this process.
      */
-    g_rf_fd = open(RFSPI_DEV, O_RDWR | O_CLOEXEC);
+    g_rf_fd = rf_open_device(RFSPI_DEV, 30);
     if (g_rf_fd >= 0) {
         printf("[+] Opened %s for RF TX/RX\n", RFSPI_DEV);
         uint8_t pkt_init[7] = {0x10, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00};
@@ -417,13 +580,6 @@ int main(int argc, char **argv) {
          * test menu, and each one steps the CC2544 to its next test mode (reply byte = mode:
          * RX sweep, unmodulated carriers, modulated carriers, ...). Sent at every start, it left
          * the remote at "No Hub" from the fifth start since boot until a reboot. */
-        uint8_t pkt_pipe[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
-        if (write(g_rf_fd, pkt_pipe, sizeof(pkt_pipe)) < 0) {}
-        usleep(20000);
-        uint8_t pkt_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
-        if (write(g_rf_fd, pkt_hub, sizeof(pkt_hub)) < 0) {}
-        usleep(20000);
-
         uint8_t pkt_power[7] = {0x20, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00};
         if (write(g_rf_fd, pkt_power, sizeof(pkt_power)) < 0) {}
         usleep(30000);
@@ -431,6 +587,10 @@ int main(int argc, char **argv) {
         pthread_t th_rf_rx;
         start_thread(&th_rf_rx, rf_rx_worker, "RF receive"); /* without it: "No Hub" */
         usleep(30000);
+
+        /* Query own RF address (pipe 0x03) and paired Hub (pipe 0x20) after rf_rx_worker is
+         * running so the CC2544 replies are never missed before the reader starts. */
+        rf_query_device_info();
 
         if (do_pairing) {
             rf_start_pairing();
@@ -511,6 +671,12 @@ int main(int argc, char **argv) {
             FD_SET(g_touch_fd, &rfds);
             if (g_touch_fd > max_fd) max_fd = g_touch_fd;
         }
+        /* Another thread lit or ended the send indicator (remote_link.h) */
+        int tx_wake_fd = link_tx_wake_fd();
+        if (tx_wake_fd >= 0) {
+            FD_SET(tx_wake_fd, &rfds);
+            if (tx_wake_fd > max_fd) max_fd = tx_wake_fd;
+        }
         uint64_t standby_s = (s_last_blank_time_ms > 0) ? (get_boot_ms() - s_last_blank_time_ms) / 1000 : 0;
         bool is_docked = is_remote_docked();
         bool allow_gyro_wake = remote_gyro_wake_allowed();
@@ -520,9 +686,10 @@ int main(int argc, char **argv) {
         }
 
         struct timeval tv;
-        if (g_screen_on && (ui_scroll_settling() || g_screen_dirty)) {
+        bool in_deep = false;
+        if (g_screen_on && (ui_scroll_settling() || g_screen_dirty || transition_active())) {
             tv.tv_sec = 0;
-            tv.tv_usec = 0; /* draw now; settle frames are paced by fb_present() */
+            tv.tv_usec = 0; /* draw now; motion is paced by fb_present() */
         } else if (g_screen_on) {
             tv.tv_sec = 0;
             tv.tv_usec = 100000;
@@ -530,9 +697,18 @@ int main(int argc, char **argv) {
                 uint64_t now = get_monotonic_ms();
                 uint64_t wait_ms = s_nav_hold_next_ms > now ? s_nav_hold_next_ms - now : 0;
                 if (wait_ms < 100) tv.tv_usec = (suseconds_t)(wait_ms * 1000);
+            } else {
+                uint64_t held_ms = 0;
+                if (remote_held_key_info(NULL, &held_ms, NULL) && held_ms < 220) {
+                    uint64_t rem = held_ms < 200 ? (200 - held_ms) : 20;
+                    if (rem < 100) tv.tv_usec = (suseconds_t)(rem * 1000);
+                }
             }
+            /* wake when the send indicator goes out or turns back from red */
+            int tx_ms = link_tx_next_ms(get_monotonic_ms());
+            if (tx_ms >= 0 && tx_ms < tv.tv_usec / 1000) tv.tv_usec = (suseconds_t)(tx_ms * 1000);
         } else {
-            bool in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
+            in_deep = remote_deep_standby_due(standby_s) && get_monotonic_ms() >= g_suspend_hold_until_ms;
             tv.tv_sec = (!is_docked && in_deep) ? 30 : 2;
             tv.tv_usec = 0;
         }
@@ -544,12 +720,18 @@ int main(int argc, char **argv) {
 
         uint64_t now_ms = get_monotonic_ms();
         remote_wdt_ping();
+        if (tx_wake_fd >= 0 && FD_ISSET(tx_wake_fd, &rfds)) link_tx_wake_drain();
         /* the saved pairing too: after a boot the Hub's address is only learned over the link,
          * so requiring it left the remote one sync attempt to find the Hub */
         bool has_paired_hub = is_remote_paired();
-        if (g_screen_on && g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating && (now_ms - last_sync_query_ms >= 800)) {
-            rf_send_sync_query();
-            last_sync_query_ms = now_ms;
+        if (g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating) {
+            /* Keep the screen dark during background polls so docked/standby remotes sync silently.
+             * Off the dock, poll every 60 s in light standby to preserve Elite battery life. */
+            uint64_t sync_interval_ms = g_screen_on ? 800 : (is_docked ? 10000 : (!in_deep ? 60000 : 0));
+            if (sync_interval_ms > 0 && now_ms - last_sync_query_ms >= sync_interval_ms) {
+                rf_send_sync_query();
+                last_sync_query_ms = now_ms;
+            }
         }
 
         static uint64_t last_reconnect_pulse_ms = 0;
@@ -558,6 +740,9 @@ int main(int argc, char **argv) {
             last_reconnect_pulse_ms = now_ms;
         }
 
+
+        if (g_current_view == VIEW_PAIRING) rf_retry_device_info(now_ms);
+        pair_combo_check(now_ms);
 
         if (g_act_key_down_ms > 0 && !g_act_key_long_fired && now_ms - g_act_key_down_ms >= ACT_KEY_LONG_MS) {
             g_act_key_long_fired = true;
@@ -607,8 +792,8 @@ int main(int argc, char **argv) {
         uint32_t usb_check_interval = g_usb_connected ? 1000 : 2500;
         if (now_ms - last_usb_check_ms >= usb_check_interval) {
             last_usb_check_ms = now_ms;
-            bool usb_now = is_usb_hardware_connected();
-            if (usb_now != g_usb_connected) {
+            bool usb_now = g_usb_connected;
+            if (read_usb_hardware_connected(&usb_now) && usb_now != g_usb_connected) {
                 g_usb_connected = usb_now;
                 if (g_usb_connected) {
                     log_power_debug("[+] USB cable plugged: starting USB Ethernet and Dropbear...\n");
@@ -646,6 +831,16 @@ int main(int argc, char **argv) {
         ui_help_tick(now_ms);
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
+        if (g_touch_is_down) screen_btn_touch_tick(now_ms);
+        {
+            static bool s_hold_pill_drawn = false;
+            uint64_t p_held_ms = 0;
+            bool p_held_show = remote_held_key_info(NULL, &p_held_ms, NULL) && p_held_ms >= 200;
+            if (p_held_show != s_hold_pill_drawn) {
+                s_hold_pill_drawn = p_held_show;
+                g_screen_dirty = true;
+            }
+        }
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
@@ -654,6 +849,12 @@ int main(int argc, char **argv) {
         if (g_confirm_pending_rf_code != 0 && now_ms >= g_confirm_pending_rf_deadline_ms) {
             g_confirm_pending_rf_code = 0;
             g_confirm_pending_rf_deadline_ms = 0;
+            g_screen_dirty = true;
+        }
+        if (g_confirm_pending_btn_idx >= 0 && now_ms >= g_confirm_pending_btn_deadline_ms) {
+            g_confirm_pending_btn_ctype = 0;
+            g_confirm_pending_btn_idx = -1;
+            g_confirm_pending_btn_deadline_ms = 0;
             g_screen_dirty = true;
         }
 
@@ -705,16 +906,58 @@ int main(int argc, char **argv) {
         }
 
         static uint64_t last_ota_stall_sync_ms = 0;
+        static uint64_t last_ota_draw_ms = 0;
+        static bool ota_draw_valid = false;
+        static ota_stage_t last_ota_stage = OTA_RECEIVING;
+        static uint32_t last_ota_kb = 0;
+        static uint32_t last_ota_pct = 0;
+        static bool last_ota_waiting = false;
         if (g_is_ota_updating) {
             /* The receiver thread stamps each chunk; a chunk that arrived after now_ms was read
              * is newer than now_ms, and an unsigned now_ms - stamp wrapped to a "timeout" that
              * dropped the remote out of OTA mode mid-transfer */
-            uint64_t ota_quiet_ms = ms_since(now_ms, g_ota_last_packet_ms);
+            ota_progress_t progress = ota_progress();
+            uint64_t ota_quiet_ms = progress.stage == OTA_RECEIVING ? ms_since(now_ms, progress.last_packet_ms) : 0;
+            bool waiting = progress.stage == OTA_RECEIVING && progress.last_packet_ms != 0 && ota_quiet_ms > 4000;
+            if (g_screen_on) {
+                bool redraw = false;
+                if (progress.stage == OTA_RECEIVING && progress.total > 0) {
+                    uint32_t kb = progress.received / 1024;
+                    uint32_t pct = (uint32_t)((uint64_t)progress.received * 100 / progress.total);
+                    if (!ota_draw_valid || progress.stage != last_ota_stage || waiting != last_ota_waiting) {
+                        redraw = true;
+                    } else if ((kb != last_ota_kb || pct != last_ota_pct) &&
+                               ms_since(now_ms, last_ota_draw_ms) >= OTA_TRANSFER_REDRAW_MS) {
+                        redraw = true;
+                    }
+                    if (redraw) {
+                        last_ota_kb = kb;
+                        last_ota_pct = pct;
+                    }
+                } else if (progress.stage == OTA_CHECKING || progress.stage == OTA_INSTALLING ||
+                           (progress.stage == OTA_RECEIVING && progress.total == 0)) {
+                    if (!ota_draw_valid || progress.stage != last_ota_stage ||
+                        ms_since(now_ms, last_ota_draw_ms) >= OTA_FRAME_MS) {
+                        redraw = true;
+                    }
+                } else if (!ota_draw_valid || progress.stage != last_ota_stage) {
+                    redraw = true;
+                }
+                if (redraw) {
+                    last_ota_draw_ms = now_ms;
+                    last_ota_stage = progress.stage;
+                    last_ota_waiting = waiting;
+                    ota_draw_valid = true;
+                    g_screen_dirty = true;
+                }
+            }
             if (ota_quiet_ms >= 5000 && now_ms - last_ota_stall_sync_ms >= 10000) {
                 last_ota_stall_sync_ms = now_ms;
                 rf_wake_and_reconnect();
             }
             if (ota_quiet_ms >= 60000) ota_check_timeout();
+        } else {
+            ota_draw_valid = false;
         }
 
         /* Redraw once when the charging page times out */
@@ -754,8 +997,13 @@ int main(int argc, char **argv) {
 
         if (home_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
+        theme_schedule_tick(time(NULL));
+        ui_send_indicator_tick(get_monotonic_ms());
         if (g_screen_dirty && g_screen_on) {
             render_screen();
+        } else if (g_screen_on && sel == 0) {
+            /* A ready key or touch wins over the next flip. */
+            transition_tick();
         }
 
         frame_timing_poll();
@@ -811,6 +1059,7 @@ int main(int argc, char **argv) {
                      * change or a blank screen would drop it below, and the hold repeats would
                      * go on until the next key */
                     if (ev.value == 0) remote_key_held_reset();
+                    pair_combo_key_event(ev.code, ev.value);
                     if (ev.value == 0 && remote_release_held_rf_key(ev.code)) continue;
                     if (ev.value == 0 && ev.code == s_nav_hold_code) s_nav_hold_code = 0;
 
@@ -905,6 +1154,8 @@ int main(int argc, char **argv) {
                         (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
+                        ui_press_cancel();
+                        s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
                     continue;
@@ -922,15 +1173,14 @@ int main(int argc, char **argv) {
                     if (ev.code == 330) {
                         printf("[*] Touch BTN_TOUCH: val=%d at (%d, %d)\n", ev.value, g_touch_cur_x, g_touch_cur_y);
                         if (ev.value == 0) {
-                            if (g_touch_is_down) {
-                                g_touch_is_down = false;
-                                g_touch_need_down_latch = false;
-                                touch_released();
-                            }
+                            if (g_touch_is_down) touch_released();
                         } else {
+                            if (!g_touch_is_down) {
+                                s_touch_swallowed = g_screen_fading_out;
+                                g_touch_is_down = true;
+                                g_touch_need_down_latch = true;
+                            }
                             reset_idle_timer();
-                            g_touch_is_down = true;
-                            g_touch_need_down_latch = true;
                         }
                     }
                 } else if (ev.type == EV_ABS) {
@@ -941,39 +1191,51 @@ int main(int argc, char **argv) {
                         g_touch_cur_y = touch_scale(ev.value, s_touch_max_y, FB_HEIGHT);
                     } else if (ev.code == ABS_PRESSURE) {
                         if (ev.value > 0) {
+                            if (!g_touch_is_down) s_touch_swallowed = g_screen_fading_out;
                             reset_idle_timer();
                             if (!g_touch_is_down) {
                                 g_touch_is_down = true;
                                 g_touch_need_down_latch = true;
                             }
                         } else {
-                            if (g_touch_is_down) {
-                                g_touch_is_down = false;
-                                g_touch_need_down_latch = false;
-                                touch_released();
-                            }
+                            if (g_touch_is_down) touch_released();
                         }
                     }
                 } else if (ev.type == EV_SYN) {
-                    if (g_touch_need_down_latch && g_touch_is_down) {
+                    if (s_touch_swallowed) {
+                        g_touch_need_down_latch = false; /* the touch only keeps the screen on */
+                    } else if (g_touch_need_down_latch && g_touch_is_down) {
                         g_touch_down_x = g_touch_cur_x;
                         g_touch_down_y = g_touch_cur_y;
                         g_touch_down_ms = get_monotonic_ms();
+                        s_page_drag = false;
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
+                        ui_press_begin();
                         /* The gesture screen and the activity screen's handle take their touches
                          * whole: no list or page scrolls under them */
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
                             home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                             list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                            screen_btn_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                         }
                     } else if (g_touch_is_down && gestures_touch_active()) {
                         /* a swipe goes to the Hub while the finger moves, not when it lifts */
                         gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
-                        if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
-                        if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                        if (abs(g_touch_cur_x - g_touch_down_x) > touch_tap_slop() ||
+                            abs(g_touch_cur_y - g_touch_down_y) > touch_tap_slop()) ui_press_cancel();
+                        if (!s_page_drag) {
+                            screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
+                            if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                            if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
+                        }
+                        bool first = !s_page_drag;
+                        s_page_drag = transition_track_swipe(s_page_drag);
+                        /* Show the first preview promptly. Later reports in a
+                         * burst coalesce to the most recent finger position. */
+                        if (first && s_page_drag) break;
                     }
                 }
             }

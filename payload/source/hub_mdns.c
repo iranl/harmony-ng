@@ -1,6 +1,7 @@
 /* mDNS / DNS-SD responder, see hub_mdns.h. */
 #define _GNU_SOURCE
 #include "hub_mdns.h"
+#include "platform.h"
 #include "hub_info.h"
 #include "hub_mqtt.h"
 #include "http_auth.h"
@@ -174,8 +175,7 @@ int mdns_build_probe(const mdns_info_t *info, uint8_t *out, size_t cap) {
 size_t mdns_build_txt(char *out, size_t cap, const char *hub_id, const char *version, int api_version,
                       int auth, int mqtt, const char *topic, int legacy, const char *name) {
     size_t n = 0;
-    char item[160];
-    const char *items[8];
+    const char *items[9];
     int cnt = 0;
     char b_id[64], b_ver[48], b_api[16], b_auth[8], b_mqtt[8], b_topic[150], b_legacy[10], b_name[80];
     snprintf(b_id, sizeof(b_id), "id=%s", hub_id ? hub_id : "");
@@ -194,6 +194,11 @@ size_t mdns_build_txt(char *out, size_t cap, const char *hub_id, const char *ver
     if (mqtt) items[cnt++] = b_topic;
     items[cnt++] = b_legacy;
     items[cnt++] = b_name;
+    /* The optional estimate is last so earlier fields always take priority. */
+    switch (hub_info_ram_mb()) {
+        case 32: items[cnt++] = "ram_mb=32"; break;
+        case 64: items[cnt++] = "ram_mb=64"; break;
+    }
     for (int i = 0; i < cnt; i++) {
         size_t l = strlen(items[i]);
         if (l > 255) l = 255;
@@ -202,7 +207,6 @@ size_t mdns_build_txt(char *out, size_t cap, const char *hub_id, const char *ver
         memcpy(out + n, items[i], l);
         n += l;
     }
-    (void)item;
     return n;
 }
 
@@ -308,7 +312,8 @@ static void active_ip(uint8_t ip[4]) {
     char ipstr[32] = {0};
     net_get_network_details(iface, sizeof(iface), gw, sizeof(gw), mask, sizeof(mask), mac, sizeof(mac));
     if (iface[0]) net_get_iface_ip_mask_mac(iface, ipstr, sizeof(ipstr), mask, sizeof(mask), mac, sizeof(mac));
-    if (!ipstr[0]) net_get_iface_ip_mask_mac("ath0", ipstr, sizeof(ipstr), mask, sizeof(mask), mac, sizeof(mac));
+    char wifi_if[32];
+    if (!ipstr[0]) net_get_iface_ip_mask_mac(platform_wifi_iface(wifi_if, sizeof(wifi_if)), ipstr, sizeof(ipstr), mask, sizeof(mask), mac, sizeof(mac));
     struct in_addr a;
     if (ipstr[0] && inet_aton(ipstr, &a)) {
         memcpy(ip, &a.s_addr, 4);

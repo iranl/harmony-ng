@@ -1,0 +1,92 @@
+name: App Release
+
+# Releases of the web app (app/ui, tags ui-v<x.y.z>) and of the device tools' library (app/core,
+# tags hng-core-v<x.y.z>), for the apps built on them (docs/APP_RELEASES.md). The firmware's
+# releases are release.yml's, on v* tags, which these tags do not match.
+on:
+  push:
+    tags:
+      - 'ui-v*'
+      - 'hng-core-v*'
+
+permissions:
+  contents: read
+
+# A release should not restore caches at all (docs/DEV_BUILDS.md)
+cache-mode: none
+
+jobs:
+  plan:
+    name: Check the Tag
+    runs-on: ubuntu-latest
+    outputs:
+      component: ${{ steps.check.outputs.component }}
+      title: ${{ steps.check.outputs.title }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: The tag fits the version in the tree, on a commit of main
+        id: check
+        run: python scripts/app_release.py check "$GITHUB_REF_NAME"
+
+  check-ui:
+    name: Web App
+    needs: plan
+    if: needs.plan.outputs.component == 'ui'
+    uses: ./.github/workflows/app-ui.yml
+
+  check-core:
+    name: hng-core
+    needs: plan
+    if: needs.plan.outputs.component == 'hng-core'
+    uses: ./.github/workflows/app-rust.yml
+
+  publish:
+    name: Publish GitHub Release
+    needs: [plan, check-ui, check-core]
+    # one of the two is always skipped, which would skip this job too without a condition
+    if: ${{ !cancelled() && (needs.check-ui.result == 'success' || needs.check-core.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Download the web app the checks built
+        if: needs.plan.outputs.component == 'ui'
+        uses: actions/download-artifact@v8
+        with:
+          name: app-ui-dist
+          path: dist
+      # Same commit, same archive: its SHA-256 is pinned by the apps that use it
+      - name: Pack the web app
+        if: needs.plan.outputs.component == 'ui'
+        run: |
+          mkdir assets
+          archive="assets/harmony-ng-$GITHUB_REF_NAME.tar.gz"
+          tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner \
+            --mode='u=rwX,go=rX' -C dist -cf - . | gzip -9n > "$archive"
+          (cd assets && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+      # Always a pre-release: GitHub never names one its "latest" release, which the Hub's updater
+      # asks for when it cannot read its channel (payload/scripts/update.sh). A release that is
+      # there already is an error: its files are pinned and must not change.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ needs.plan.outputs.title }}
+        run: |
+          python scripts/app_release.py notes "$GITHUB_REF_NAME" > notes.md
+          cat notes.md
+          shopt -s nullglob
+          gh release create "$GITHUB_REF_NAME" assets/* --verify-tag --prerelease --latest=false \
+            --title "$TITLE" --notes-file notes.md

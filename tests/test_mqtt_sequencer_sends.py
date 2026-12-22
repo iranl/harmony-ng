@@ -13,6 +13,8 @@ mock broker; a thread follows the daemon log and stamps each line with its arriv
  3  a single command that arrives while a job runs waits behind it (sent after the job's last
     step, through the queue), not in the middle of the job
  4  hold_secs: PRESS step, then RELEASE step at least hold_secs later
+ 5  <base>/send_command with "action": "hold" on PowerToggle: a hold time holds it, without one the
+    command's class decides and it is one tap (docs/INPUT_MODEL.md section 4)
 
 The command channel tests in test_mqtt_v2.py check the replies only; a sequencer that sent
 nothing passed them.
@@ -23,12 +25,12 @@ import os
 import re
 import sys
 import tempfile
-import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness  # noqa: E402
+from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
+from wait_helpers import LogFollower  # noqa: E402
 
 PORT = 9267
 BASE = "harmony/seqtest"
@@ -46,44 +48,6 @@ def check(cond, name, detail=""):
         print("  FAIL %s %s" % (name, detail))
 
 
-class LogFollower(threading.Thread):
-    """Reads the daemon log as it grows and keeps (arrival time, line) pairs."""
-
-    def __init__(self, path):
-        threading.Thread.__init__(self, daemon=True)
-        self.path = path
-        self.lines = []
-        self.lock = threading.Lock()
-        self.stop_flag = False
-
-    def run(self):
-        pos, part = 0, b""
-        while not self.stop_flag:
-            try:
-                with open(self.path, "rb") as f:
-                    f.seek(pos)
-                    data = f.read()
-                    pos = f.tell()
-            except OSError:
-                data = b""
-            if data:
-                now = time.monotonic()
-                part += data
-                *full, part = part.split(b"\n")
-                with self.lock:
-                    for ln in full:
-                        self.lines.append((now, ln.decode("utf-8", "replace")))
-            time.sleep(0.01)
-
-    def mark(self):
-        with self.lock:
-            return len(self.lines)
-
-    def since(self, mark):
-        with self.lock:
-            return list(self.lines[mark:])
-
-
 def events(lines):
     """[(t, 'seq', cmd, tag) | (t, 'send', None, None)] in log order"""
     out = []
@@ -94,6 +58,15 @@ def events(lines):
         elif "[DRY-RUN] IR" in ln and "simulated" in ln:
             out.append((t, "send", None, None))
     return out
+
+
+def devices():
+    """The sample devices and a plugin one: the dry run logs the action a plugin gets"""
+    with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
+        d = json.load(f)
+    d["devices"].append({"id": "90", "name": "Box", "plugin": "roku-ecp",
+                         "commands": [{"name": "PowerToggle", "keyCode": "PLUGIN:roku-ecp:PowerToggle"}]})
+    return d
 
 
 def wait_events(log, mark, pred, timeout=6.0):
@@ -130,6 +103,7 @@ def main():
     log_path = tempfile.mktemp(prefix="mqtt_seq_", suffix=".log")
     try:
         with HubHarness(port=PORT, env={"HARMONY_MQTT_LIVE": "1"}, log_path=log_path,
+                        extra_config_files={"devices.json": devices()},
                         extra_data_files={"mqtt.json": mqtt_cfg}):
             log = LogFollower(log_path)
             log.start()
@@ -193,6 +167,18 @@ def main():
             if len(hold) == 2:
                 check(hold[1][0] - hold[0][0] >= 0.37, "RELEASE at least hold_secs after PRESS",
                       "%.3f s" % (hold[1][0] - hold[0][0]))
+
+            print("[-] 5  action hold on PowerToggle, with and without a hold time")
+            for extra, want in (({"hold": 0.7}, ["press", "repeat", "repeat", "release"]), ({}, ["tap"])):
+                time.sleep(0.6)
+                mark = log.mark()
+                cmd.publish(BASE + "/send_command", json.dumps(dict(
+                    {"deviceId": "90", "command": "PowerToggle", "action": "hold"}, **extra)), qos=1)
+                wait_events(log, mark, lambda ev: any(e[1] == "seq" and e[3] == "RELEASE" for e in ev))
+                time.sleep(0.2)
+                got = [m.group(1) for m in (re.search(r"Plugin command simulated.* action=(\w+)", ln)
+                                            for _, ln in log.since(mark)) if m]
+                check(got == want, "%s: %s" % (extra or "no hold time", " ".join(want)), str(got))
             log.stop_flag = True
             cmd.close()
     finally:

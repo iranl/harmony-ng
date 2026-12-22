@@ -68,5 +68,56 @@ int main(void) {
         }
     }
     printf("[+] test_remote_config_limits: 3 x 200 command names kept through the push, a save and a load\n");
+    /* Activities: pushing more than RF_MAX_ACTIVITIES caps cleanly at RF_MAX_ACTIVITIES (24)
+       and keeps every activity through save, load, and build_activity_list(). */
+    g_rf_activity_count = 0;
+    memset(g_rf_activities, 0, sizeof(g_rf_activities));
+    for (int a = 0; a < RF_MAX_ACTIVITIES + 6; a++) {
+        rf_frame_t f;
+        memset(&f, 0, sizeof(f));
+        f.msg_type = RF_MSG_ACTIVITY_LIST_CHUNK;
+        f.payload[0] = (uint8_t)a;
+        f.payload[1] = (uint8_t)RF_MAX_ACTIVITIES;
+        f.payload[2] = 0x01;
+        snprintf((char *)&f.payload[3], 3, "%d", a + 1);
+        snprintf((char *)&f.payload[6], 17, "Act%d", a + 1);
+        handle_hub_frame_remote(&f);
+    }
+    if (g_rf_activity_count != RF_MAX_ACTIVITIES) {
+        printf("[-] test_remote_config_limits: stored %d activities, want %d\n",
+               g_rf_activity_count, RF_MAX_ACTIVITIES);
+        return 1;
+    }
+    {
+        rf_frame_t af;
+        memset(&af, 0, sizeof(af));
+        af.msg_type = RF_MSG_ACT_FLAGS;
+        snprintf((char *)&af.payload[0], 12, "%d", RF_MAX_ACTIVITIES);
+        af.payload[12] = RF_ACT_FLAG_FAVORITES_ENABLED;
+        handle_hub_frame_remote(&af);
+    }
+    save_rf_config();
+    g_rf_activity_count = 0;
+    memset(g_rf_activities, 0, sizeof(g_rf_activities));
+    load_rf_config();
+    build_activity_list();
+    if (g_rf_activity_count != RF_MAX_ACTIVITIES || g_activity_count != RF_MAX_ACTIVITIES) {
+        printf("[-] test_remote_config_limits: after load/populate rf=%d ui=%d, want %d\n",
+               g_rf_activity_count, g_activity_count, RF_MAX_ACTIVITIES);
+        return 1;
+    }
+    {
+        char want_name[16];
+        snprintf(want_name, sizeof(want_name), "Act%d", RF_MAX_ACTIVITIES);
+        if (strcmp(g_activities[RF_MAX_ACTIVITIES - 1].name, want_name) != 0 ||
+            g_rf_activities[RF_MAX_ACTIVITIES - 1].ui_flags != RF_ACT_FLAG_FAVORITES_ENABLED) {
+            printf("[-] test_remote_config_limits: last activity mismatch (name=%s flags=0x%02x)\n",
+                   g_activities[RF_MAX_ACTIVITIES - 1].name,
+                   g_rf_activities[RF_MAX_ACTIVITIES - 1].ui_flags);
+            return 1;
+        }
+    }
+    printf("[+] test_remote_config_limits: %d activities kept through push, save, load, and UI populate\n",
+           RF_MAX_ACTIVITIES);
     return 0;
 }

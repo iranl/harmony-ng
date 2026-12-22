@@ -4,23 +4,31 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "cJSON.h"
+#include "rf_label.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* start/stop keys a push carries (the remote keeps MAX_ACT_TRIGGERS = 16 of them) */
+/* start/stop and Help keys a push carries; Sleep Timer keys come after them, at most
+ * RF_SLEEP_TRIGGERS_MAX (rf_proto.h). The remote keeps MAX_ACT_TRIGGERS = 1 + 15 + 24 of them (its own
+ * PwrOff first); one older than that keeps 16, so the Sleep Timer keys are the ones it drops. */
 #define RF_BUTTON_TRIGGERS_MAX 15
 
 /* One RF_MSG_BUTTON_LIST_CHUNK entry of the config push */
 typedef struct {
     char ctx[12];        /* activity of an on-screen button ("-1" = idle), a trigger's target, or
                             the activity a Help key belongs to */
-    char label[16];
-    uint8_t ctype;       /* 0x01 on-screen button, 0x00 hard key */
+    char label[RF_BUTTON_LABEL_SIZE];
+    uint8_t ctype;       /* 0x01 on-screen button, 0x00 hard key, 0x02 favorite grid button */
     uint8_t atype;       /* 0x01 device command, 0x02 activity start, 0x03 activity stop, 0x04 Help */
-    uint8_t idx;         /* position in the activity's on-screen list or hard-key map */
-    char icon[64];       /* an on-screen button's icon name ("bulb.png"), "" for none */
+    uint8_t idx;         /* position in the activity's on-screen/favorite list or hard-key map */
+    uint8_t width;       /* RF_BTN_WIDTH_FULL / _HALF / _THIRD (screen_buttons only) */
+    uint8_t icon_only;   /* 1 = hide label when icon present */
+    uint8_t confirm;     /* 1 = require second press within 4s */
+    uint8_t has_long;    /* 1 = button has a longPress binding */
+    uint8_t has_double;  /* 1 = button has a doublePress binding */
+    char icon[64];       /* an on-screen / favorite button's icon name ("bulb.png"), "" for none */
 } rf_button_entry_t;
 
 /*
@@ -44,7 +52,7 @@ typedef struct {
  * binding the name otherwise. On a touch remote this is moot for PwrOff, which it always plays as a
  * stop itself (remote_config.c init_act_triggers(), remote_input.c remote_key_down()), so a
  * layer's PwrOff binding is never reached from it. The list starts with these keys (at
- * most RF_BUTTON_TRIGGERS_MAX, the remote keeps 16) and a PwrOff stop key when no activity maps
+ * most RF_BUTTON_TRIGGERS_MAX) and a PwrOff stop key when no activity maps
  * PwrOff, then the on-screen buttons of every activity; at most max entries. A limit therefore only
  * ever cuts on-screen buttons, also on a remote with an older firmware that keeps 48 entries.
  * help_keys (the remote reports RF_CAP_HELP_KEY) adds the hard keys mapped to Help, with the
@@ -55,7 +63,7 @@ typedef struct {
  * "sleep_timer"} without minutes, a hard key or an on-screen button, with the action type
  * RF_ATYPE_SLEEP_MENU: the remote opens its Sleep Timer screen. Without it such a hard key stays
  * on the Hub and such an on-screen button is a plain one (the Hub does nothing for it). Such hard
- * keys come after the start/stop and Help keys and only take the room those leave, so they can
+ * keys come after the start/stop and Help keys, at most RF_SLEEP_TRIGGERS_MAX of them, so they can
  * never push one out.
  */
 int rf_build_button_list(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu);
@@ -85,6 +93,13 @@ static inline int rf_sleep_binding_minutes(const cJSON *b) {
  * activity. Without act_ids it keeps the layout's own context, as rf_build_button_list() does. */
 int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
                             const char *const *act_ids, int n_act_ids);
+int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
+                              int favorites_cap, const char *const *act_ids, int n_act_ids);
+
+/* The map entry the Hub's key lookup falls back to for a key the running activity does not bind,
+ * and with no activity running (rf_keymap.c fallback_activity_obj()): "-1", else "default", else
+ * the map's only activity that binds anything. NULL when there is none. */
+const cJSON *rf_map_fallback_entry(const cJSON *map);
 
 /*
  * Resolves the command list pushed as RF_MSG_DEVICE_CMD_CHUNK for dev_id: returns

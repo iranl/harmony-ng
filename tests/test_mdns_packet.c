@@ -17,6 +17,8 @@
 #include <string.h>
 
 /* Stubs for the responder's environment (not exercised here) */
+static unsigned test_ram_mb;
+unsigned hub_info_ram_mb(void) { return test_ram_mb; }
 const char *hub_info_id(void) { return "20140101120000-000001"; }
 void hub_info_init(const char *p) { (void)p; }
 int hub_info_id_is_fallback(void) { return 0; }
@@ -130,6 +132,24 @@ int main(void) {
         printf("    got %d bytes, expected %zu\n", len, n);
         if (len > 0) dump_diff(pkt, ref, (size_t)len < n ? (size_t)len : n);
     }
+    CHECK(!hub_ram_class(0) && !hub_ram_class(24575) && !hub_ram_class(32769) &&
+          !hub_ram_class(57343) && !hub_ram_class(65537) && !hub_ram_class(UINT32_MAX), "unknown totals");
+    CHECK(hub_ram_class(24576) == 32 && hub_ram_class(32768) == 32 &&
+          hub_ram_class(57344) == 64 && hub_ram_class(65536) == 64, "inclusive RAM boundaries");
+    for (test_ram_mb = 32; test_ram_mb <= 64; test_ram_mb *= 2) {
+        mdns_info_t h = info;
+        h.txt_len = mdns_build_txt(h.txt, sizeof(h.txt), "20140101120000-000001", "2.2.0", 2, 0, 1, "harmony/hub", 0, "Test Hub");
+        CHECK(h.txt_len == info.txt_len + 10 && !memcmp(h.txt, info.txt, info.txt_len) &&
+              !memcmp(h.txt + info.txt_len, test_ram_mb == 32 ? "\x09ram_mb=32" : "\x09ram_mb=64", 10),
+              "only exact capacity appended");
+        int bytes = mdns_build_response(&h, MDNS_R_PTR, MDNS_R_SRV | MDNS_R_TXT | MDNS_R_A, 0, 0, pkt, sizeof(pkt));
+        CHECK(bytes == len + 10 && bytes <= MDNS_MAX_PACKET, "bounded response");
+        printf("RAM %u: TXT %zu -> %zu/%d, DNS %d -> %d/%d bytes\n", test_ram_mb,
+               info.txt_len, h.txt_len, MDNS_TXT_MAX, len, bytes, MDNS_MAX_PACKET);
+        CHECK(mdns_build_txt(txt2, h.txt_len - 1, "20140101120000-000001", "2.2.0", 2, 0, 1, "harmony/hub", 0, "Test Hub")
+              == info.txt_len && !memcmp(txt2, info.txt, info.txt_len), "tight TXT omits entire hint");
+    }
+    test_ram_mb = 0;
     /* goodbye: every TTL 0 */
     int glen = mdns_build_response(&info, MDNS_R_ALL, 0, 1, 0, pkt, sizeof(pkt));
     CHECK(glen > 0, "goodbye packet built");

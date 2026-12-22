@@ -2,6 +2,7 @@
 # (moved from tests/run_mock_suite.sh; the suite sources this file)
 
 python3 "$SCRIPT_DIR/test_static_cache_key.py"
+python3 "$SCRIPT_DIR/test_static_cache_ram.py"
 python3 "$SCRIPT_DIR/test_ws_auth.py"
 python3 "$SCRIPT_DIR/test_ws_slow_frame.py"
 python3 "$SCRIPT_DIR/test_lan_request_guards.py"
@@ -13,7 +14,13 @@ python3 "$SCRIPT_DIR/test_ir_raw.py"
 python3 "$SCRIPT_DIR/test_command_port_order.py"
 python3 "$SCRIPT_DIR/test_request_body_limit.py"
 python3 "$SCRIPT_DIR/test_activity_help_answer.py"
+# 3.8: Help asks only about toggles whose power state is unknown
+python3 "$SCRIPT_DIR/test_activity_help_state.py"
+# 3.8: Help's list of single fixes and one device's fix
+python3 "$SCRIPT_DIR/test_activity_help_fix.py"
 python3 "$SCRIPT_DIR/test_mdns.py"
+# tools/hub_discovery.py against the daemon's own mDNS and SSDP responders
+python3 "$SCRIPT_DIR/test_hub_discovery_daemon.py"
 python3 "$SCRIPT_DIR/test_import_validate.py"
 python3 "$SCRIPT_DIR/test_auth_hardening.py"
 python3 "$SCRIPT_DIR/test_no_lan_responders.py"

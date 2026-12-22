@@ -46,22 +46,140 @@ fn version_command_prints_json_with_the_global_flag() {
     assert!(value["git_describe"].is_string());
 }
 
+/// A staging archive with the published v4.0.0 manifest and its signature
+/// (`app/core/tests/fixtures/release`), `edit` applied to the manifest, and
+/// none of its files.
+fn bundle_of_the_v4_0_0_manifest(edit: impl FnOnce(&mut Vec<u8>)) -> tempfile::TempDir {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/release");
+    let mut manifest = std::fs::read(fixtures.join("manifest-4.0.0.json")).expect("the manifest");
+    edit(&mut manifest);
+    let signature = std::fs::read(fixtures.join("manifest-4.0.0.json.sig")).expect("its signature");
+
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let file =
+        std::fs::File::create(dir.path().join("ota-staging-v4.0.0.tar.gz")).expect("the bundle");
+    let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
+        file,
+        flate2::Compression::fast(),
+    ));
+    for (name, content) in [
+        ("manifest.json", manifest),
+        ("manifest.json.sig", signature),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(content.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        archive
+            .append_data(&mut header, name, content.as_slice())
+            .expect("an entry");
+    }
+    archive.into_inner().expect("tar").finish().expect("gzip");
+    dir
+}
+
+fn release_error(args: &[&str], code: i32) -> Value {
+    let assert = hng()
+        .args(["--json", "release", "verify"])
+        .args(args)
+        .assert()
+        .code(code);
+    let output = assert.get_output();
+    assert!(output.stdout.is_empty());
+    serde_json::from_slice(&output.stderr).expect("the error is JSON")
+}
+
 #[test]
-fn hub_status_returns_the_not_implemented_exit_code() {
+fn release_verify_checks_the_project_signature_then_the_files() {
+    let dir = bundle_of_the_v4_0_0_manifest(|_| {});
+    let bundle = dir.path().join("ota-staging-v4.0.0.tar.gz");
+
+    let error = release_error(&[bundle.to_str().expect("UTF-8")], 10);
+
+    assert_eq!(error["kind"], "verification_failed");
+    assert_eq!(error["exit_code"], 10);
+    // the signature passed: the bundle only lacks the files
+    assert!(error["message"]
+        .as_str()
+        .expect("a message")
+        .starts_with("release.file_missing"));
+}
+
+#[test]
+fn release_verify_refuses_a_changed_manifest() {
+    let dir = bundle_of_the_v4_0_0_manifest(|manifest| {
+        let text = String::from_utf8(manifest.clone()).expect("UTF-8");
+        *manifest = text.replacen("4.0.0", "4.0.9", 1).into_bytes();
+    });
+    let bundle = dir.path().join("ota-staging-v4.0.0.tar.gz");
+
     hng()
-        .args(["hub", "status", "--usb"])
+        .args(["release", "verify"])
+        .arg(&bundle)
+        .assert()
+        .code(10)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains(
+            "hng: verification failed: release.signature_invalid",
+        ));
+}
+
+#[test]
+fn release_verify_reports_an_unreadable_bundle_and_invalid_arguments() {
+    let error = release_error(&["/nonexistent/ota-staging-v4.0.0.tar.gz"], 4);
+    assert_eq!(error["kind"], "io");
+
+    for args in [
+        &["--channel", "pr:0"][..],
+        &["--platform", "v3"],
+        &["--release", "4.0.0-beta"],
+        &["--release", "4.0.0", "--platform", "v4"],
+        &["--channel", "nightly", "--source", "https://mirror.example"],
+        &["bundle.tar.gz", "--source", "https://mirror.example"],
+    ] {
+        assert_eq!(
+            release_error(args, 2)["kind"],
+            "invalid_arguments",
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn hub_status_without_usb_is_not_implemented_yet() {
+    hng()
+        .args(["hub", "status"])
         .assert()
         .code(3)
         .stdout(predicate::str::is_empty())
         .stderr(predicate::str::contains("not implemented yet: hub status"));
 }
 
+/// The test machines have no Hub on USB; with one plugged in, the command
+/// reads it and succeeds instead.
+#[test]
+fn hub_status_over_usb_without_a_hub_says_none_was_found() {
+    let output = hng()
+        .args(["--json", "hub", "status", "--usb"])
+        .output()
+        .expect("run hng");
+    if output.status.code() == Some(0) {
+        let value: Value = serde_json::from_slice(&output.stdout).expect("status is JSON");
+        assert!(value["model"].is_string());
+        return;
+    }
+
+    assert_eq!(output.status.code(), Some(6), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "no_hub");
+    assert_eq!(value["exit_code"], 6);
+}
+
 #[test]
 fn hub_status_prints_a_json_error_with_the_global_flag_after_the_subcommand() {
-    let assert = hng()
-        .args(["hub", "status", "--json", "--ip", "192.168.1.10"])
-        .assert()
-        .code(3);
+    let assert = hng().args(["hub", "status", "--json"]).assert().code(3);
     let output = assert.get_output();
 
     assert!(output.stdout.is_empty());
@@ -69,7 +187,25 @@ fn hub_status_prints_a_json_error_with_the_global_flag_after_the_subcommand() {
     let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
     assert_eq!(value["kind"], "not_implemented");
     assert_eq!(value["exit_code"], 3);
-    assert_eq!(value["message"], "hub status at 192.168.1.10");
+    assert!(value["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("hub status without an address"));
+}
+
+// No test reaches a real network address: `--ip` is tested with addresses
+// that fail the check, before any connection.
+#[test]
+fn hub_status_refuses_a_url_or_a_port_as_the_address() {
+    for address in ["http://192.168.1.10", "192.168.1.10:8089", "two words"] {
+        let output = hng()
+            .args(["--json", "hub", "status", "--ip", address])
+            .output()
+            .expect("run hng");
+        assert_eq!(output.status.code(), Some(2), "{address}: {output:?}");
+        let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+        assert_eq!(value["kind"], "invalid_arguments");
+    }
 }
 
 #[test]
@@ -81,6 +217,18 @@ fn hub_status_rejects_usb_and_ip_together() {
         .stdout(predicate::str::is_empty())
         .stderr(predicate::str::contains("--usb"))
         .stderr(predicate::str::contains("--ip"));
+}
+
+#[test]
+fn hub_discover_rejects_a_wait_outside_one_to_sixty_seconds() {
+    for wait in ["0", "61"] {
+        hng()
+            .args(["hub", "discover", "--wait", wait])
+            .assert()
+            .code(2)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains("--wait"));
+    }
 }
 
 #[test]
@@ -234,7 +382,7 @@ mod output_failures {
             .open("/dev/full")
             .expect("open /dev/full");
         let output = hng()
-            .args(["--json", "hub", "status", "--usb"])
+            .args(["--json", "hub", "status"])
             .stderr(Stdio::from(sink))
             .output()
             .expect("run hng");

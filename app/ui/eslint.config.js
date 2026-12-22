@@ -17,7 +17,12 @@ export default defineConfig(
       parserOptions: {
         extraFileExtensions: ['.svelte'],
       },
-      globals: { ...globals.browser },
+      // Defined in vite.config.ts: the release the app is built from, and the renderer's hash.
+      globals: {
+        ...globals.browser,
+        __APP_VERSION__: 'readonly',
+        __REMOTE_RENDERER_VERSION__: 'readonly',
+      },
     },
   },
   {

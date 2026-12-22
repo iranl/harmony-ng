@@ -1,0 +1,16 @@
+{"v": 1, "type": "step", "id": "detect", "status": "start", "message": "Looking for the Hub"}
+{"v": 1, "type": "prompt", "id": "method", "kind": "choice", "label": "How is the Hub connected?", "choices": [{"value": "usb", "label": "USB cable (Harmony Hub)"}, {"value": "lan", "label": "Network only (Harmony Pro 2400, or a Hub USB does not see)"}], "default": "usb"}
+{"v": 1, "type": "step", "id": "detect", "status": "done", "message": "Hub on USB (the root tool finds it)"}
+{"v": 1, "type": "step", "id": "wifi", "status": "start", "message": "Wi-Fi settings"}
+{"v": 1, "type": "prompt", "id": "wifi_setup", "kind": "confirm", "label": "Set the Hub's Wi-Fi now? (No: it is already on your 2.4 GHz network)", "default": false}
+{"v": 1, "type": "step", "id": "wifi", "status": "skipped", "message": "The Hub keeps its Wi-Fi (the root tool checks that it is connected)"}
+{"v": 1, "type": "step", "id": "root", "status": "start", "message": "Rooting the Hub (SSH access, stock backup)"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "$ root_hub_usb.py --password-stdin"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "***"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": " LOGITECH HARMONY HUB USB ROOT & PERSISTENCE TOOL"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "***"}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[*] Searching for Harmony Hub over USB HID (046D:C129 / 046D:C132)..."}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "[-] Error: Harmony Hub not detected on USB."}
+{"v": 1, "type": "log", "level": "debug", "source": "tool", "message": "    Ensure the Hub is connected via micro-USB and powered ON."}
+{"v": 1, "type": "step", "id": "root", "status": "failed", "message": "The root tool stopped (exit status 1); see its output."}
+{"v": 1, "type": "result", "status": "failed", "error": {"step": "root", "code": "root_failed", "message": "The root tool stopped (exit status 1); see its output.", "hint": "Fix the cause it names, then run the install again."}}

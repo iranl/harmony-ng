@@ -207,5 +207,28 @@ await t.check('new UI: Clear Map is a draft edit, Revert brings the map back', a
   }
 });
 
+await t.check('new UI: Smart Keyboard shows its custom button layout and binds Media / PlayPause', async () => {
+  const editor = createButtonEditor();
+  body.appendChild(editor.element);
+  try {
+    await editor.load(3);
+    editor.setScreenless(true);
+    editor.setModel('smart_keyboard');
+    const kbWrap = editor.element.querySelector('.eb-smart-keyboard');
+    assert.ok(kbWrap, 'smart keyboard layout container exists');
+    assert.equal(kbWrap.style.display, '', 'smart keyboard layout is shown');
+    const mediaBtn = kbWrap.querySelector('[data-key="Media"]');
+    const playPauseBtn = kbWrap.querySelector('[data-key="PlayPause"]');
+    const keyABtn = kbWrap.querySelector('[data-key="KeyA"]');
+    const f1Btn = kbWrap.querySelector('[data-key="F1"]');
+    const spaceBtn = kbWrap.querySelector('[data-key="Space"]');
+    assert.ok(mediaBtn && playPauseBtn && keyABtn && f1Btn && spaceBtn, 'Smart Keyboard media and QWERTY hotspots are present');
+    editor.setModel('smart_control');
+    assert.equal(kbWrap.style.display, 'none', 'Smart Keyboard layout hides for non-keyboard remotes');
+  } finally {
+    editor.element.remove();
+  }
+});
+
 console.warn = quietWarn;
 t.finish();

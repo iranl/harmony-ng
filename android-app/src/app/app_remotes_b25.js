@@ -52,6 +52,7 @@ import {
   getRawDeviceIconSvg
 } from './app_icons_ui.js';
 import { HarmonyAppHarmonySearch } from './app_harmony_search.js';
+import { keptValue } from './binding_value.js';
 
 export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
   async loadRemotesView() {
@@ -76,9 +77,17 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
         this.client.getRemoteMappings(),
         this.client.getBtRemotePairStatus()
       ]);
+      // Save All posts the whole map and the Hub replaces its file with it: after a failed read
+      // (a map too large for the Hub answers 500) Save stays off, the editor's empty map would
+      // wipe the remote's
+      this.b25MapLoadError = mRes.status === 'fulfilled' ? null : (mRes.reason?.message || String(mRes.reason));
       if (mRes.status === 'fulfilled' && mRes.value) {
         this.b25MapData = mRes.value;
+      } else if (this.b25MapLoadError) {
+        showToast(tf('failed_to_load_error', { error: this.b25MapLoadError }), 'danger');
       }
+      const saveBtn = document.getElementById('b25SaveAllBtn');
+      if (saveBtn) saveBtn.disabled = Boolean(this.b25MapLoadError);
       const st = stRes.status === 'fulfilled' ? stRes.value : null;
       this.updateB25StatusUI(st);
 
@@ -120,6 +129,13 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
 
     if (pairedName) pairedName.textContent = name;
     if (pairedAddr) pairedAddr.textContent = bdaddr || t('val_none');
+    const unpairBtn = document.getElementById('b25UnpairBtn');
+    // hub_btstack not running cannot forget the remote: it would be pinned again at its next start
+    this.b25BtStopped = st?.running === false;
+    if (unpairBtn) {
+      unpairBtn.style.display = bdaddr ? '' : 'none';
+      unpairBtn.disabled = this.b25BtStopped;
+    }
 
     if (isScanning) {
       if (stateText) stateText.textContent = t('b25_scanning_ble');
@@ -185,26 +201,9 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const actId = actSel?.value || '-1';
     const mapping = this.b25MapData?.activities?.[actId]?.[btnId];
 
-    const typeSel = document.getElementById('b25ActionType');
-    if (typeSel) {
-      if (!mapping) typeSel.value = 'unmapped';
-      else if (mapping.action) typeSel.value = mapping.action;
-      else if (mapping.type) typeSel.value = mapping.type;
-      else if (mapping.command) typeSel.value = 'device_cmd';
-      this.toggleB25ActionFields();
-    }
-
-    const devId = mapping?.deviceId || mapping?.targetDevice;
-    if (devId) {
-      const devSel = document.getElementById('b25TargetDevice');
-      if (devSel) devSel.value = devId;
-    }
-    const actTargetId = mapping?.activityId || mapping?.targetActivity;
-    if (actTargetId) {
-      const actTargetSel = document.getElementById('b25TargetActivity');
-      if (actTargetSel) actTargetSel.value = actTargetId;
-    }
-    this.updateB25CommandDropdown(mapping?.command, mapping?.commandId || '');
+    this._b25Draft = mapping ? JSON.parse(JSON.stringify(mapping)) : {};
+    this._b25Stage = 'short';
+    this._renderB25StageForm(this._b25Draft);
 
     if (openModal) {
       const m = document.getElementById('b25BtnModal');
@@ -212,7 +211,163 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     }
   }
 
-  updateB25CommandDropdown(curVal, curCmdId = '') {
+  _b25StageTarget(draft, stage) {
+    if (!draft || typeof draft !== 'object') return null;
+    if (stage === 'longPress') return draft.longPress || null;
+    if (stage === 'doublePress') return draft.doublePress || null;
+    if (!draft.action && !draft.type && !draft.command && !draft.activityId && !draft.targetActivity) return null;
+    return draft;
+  }
+
+  _stashB25StageForm() {
+    if (!this._b25Draft) this._b25Draft = {};
+    const stage = this._b25Stage || 'short';
+    const type = document.getElementById('b25ActionType')?.value || 'unmapped';
+    let obj = null;
+    if (type === 'device_cmd') {
+      const devId = document.getElementById('b25TargetDevice')?.value;
+      const cmdSel = document.getElementById('b25TargetCommand');
+      const cmd = cmdSel?.value;
+      const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel?.selectedIndex];
+      const cmdId = selOpt?.dataset?.cmdId || '';
+      const tr = selOpt?.dataset?.tr || '';
+      const plug = selOpt?.dataset?.plug || '';
+      // The key's stored binding of this stage: the same device and command keep its fixed value
+      // (docs/API.md 12.4), also after the command was changed and changed back in the dialog.
+      const actId = document.getElementById('b25ActivitySelect')?.value || '-1';
+      const stored = this._b25StageTarget(this.b25MapData?.activities?.[actId]?.[this.b25SelectedBtn], stage);
+      obj = {
+        action: 'device_cmd',
+        type: 'device_cmd',
+        deviceId: devId,
+        targetDevice: devId,
+        command: cmd,
+        ...(cmdId ? { commandId: cmdId } : {}),
+        ...(tr ? { transport: tr } : {}),
+        ...(plug ? { plugin: plug } : {}),
+        ...keptValue(stored, devId, cmd)
+      };
+    } else if (type === 'activity_start') {
+      const actTarget = document.getElementById('b25TargetActivity')?.value;
+      obj = {
+        action: 'activity_start',
+        type: 'activity_start',
+        activityId: actTarget,
+        targetActivity: actTarget
+      };
+    } else if (type === 'activity_stop') {
+      obj = { action: 'activity_stop', type: 'activity_stop' };
+    }
+
+    if (stage === 'short') {
+      const lp = this._b25Draft.longPress;
+      const dp = this._b25Draft.doublePress;
+      const lpMs = this._b25Draft.longPressMs;
+      const dpMs = this._b25Draft.doublePressMs;
+      this._b25Draft = obj ? { ...obj } : {};
+      if (lp) this._b25Draft.longPress = lp;
+      if (dp) this._b25Draft.doublePress = dp;
+      if (lpMs) this._b25Draft.longPressMs = lpMs;
+      if (dpMs) this._b25Draft.doublePressMs = dpMs;
+    } else if (stage === 'longPress') {
+      if (obj) this._b25Draft.longPress = obj;
+      else delete this._b25Draft.longPress;
+    } else if (stage === 'doublePress') {
+      if (obj) this._b25Draft.doublePress = obj;
+      else delete this._b25Draft.doublePress;
+    }
+    const lpIn = Number(document.getElementById('b25BtnLongMs')?.value || 0);
+    const dpIn = Number(document.getElementById('b25BtnDoubleMs')?.value || 0);
+    if (lpIn >= 200 && lpIn <= 2000) this._b25Draft.longPressMs = lpIn;
+    else delete this._b25Draft.longPressMs;
+    if (dpIn >= 150 && dpIn <= 800) this._b25Draft.doublePressMs = dpIn;
+    else delete this._b25Draft.doublePressMs;
+  }
+
+  switchB25Stage(nextStage) {
+    this._stashB25StageForm();
+    this._b25Stage = nextStage;
+    this._renderB25StageForm(this._b25Draft);
+  }
+
+  _renderB25StageForm(draft) {
+    const stage = this._b25Stage || 'short';
+    document.querySelectorAll('.b25-stage-tab').forEach(btn => {
+      const st = btn.getAttribute('data-stage');
+      btn.classList.toggle('active', st === stage);
+    });
+    const timingRow = document.getElementById('b25BtnTimingRow');
+    if (timingRow) timingRow.style.display = stage === 'short' ? 'none' : 'grid';
+    const lpEl = document.getElementById('b25BtnLongMs');
+    const dpEl = document.getElementById('b25BtnDoubleMs');
+    if (lpEl) lpEl.value = draft?.longPressMs ? String(draft.longPressMs) : '';
+    if (dpEl) dpEl.value = draft?.doublePressMs ? String(draft.doublePressMs) : '';
+
+    const stageObj = this._b25StageTarget(draft, stage);
+    const typeSel = document.getElementById('b25ActionType');
+    if (typeSel) {
+      if (!stageObj) typeSel.value = 'unmapped';
+      else if (stageObj.action) typeSel.value = stageObj.action;
+      else if (stageObj.type) typeSel.value = stageObj.type;
+      else if (stageObj.command) typeSel.value = 'device_cmd';
+      else typeSel.value = 'unmapped';
+      this.toggleB25ActionFields();
+    }
+    const devId = stageObj?.deviceId || stageObj?.targetDevice;
+    if (devId) {
+      const devSel = document.getElementById('b25TargetDevice');
+      if (devSel) devSel.value = devId;
+    }
+    const actTargetId = stageObj?.activityId || stageObj?.targetActivity;
+    if (actTargetId) {
+      const actTargetSel = document.getElementById('b25TargetActivity');
+      if (actTargetSel) actTargetSel.value = actTargetId;
+    }
+    this.updateB25CommandDropdown(stageObj?.command, stageObj?.commandId || '', stageObj?.transport || '', stageObj?.plugin || '');
+  }
+
+  // The plugin a binding names for a device's command (docs/API.md 3.10), '' for a command that is
+  // not a plugin's. The Hub stores no plugin on most plugin commands: it finds it as
+  // commandPluginId() does (the command's plugin, else the PLUGIN:<id>: of its code, else the
+  // device's; device_command_plugin_id() in payload/source/net_device.h)
+  bindingCommandPlugin(c, dev) {
+    const code = `${c?.keyCode || ''} ${c?.raw || ''}`;
+    const isPlugin = c?.transport === 'plugin' || Boolean(c?.plugin) || /(^|\s)PLUGIN:/i.test(code);
+    return isPlugin ? this.commandPluginId(c, dev) : '';
+  }
+
+  // What picks one command among same-named ones of a device (docs/API.md 3.10): its id,
+  // transport and plugin, each when it has one. A binding of the key editors names its command
+  // with them, as the new app's do.
+  commandSlot(c, dev) {
+    const plugin = this.bindingCommandPlugin(c, dev);
+    return {
+      ...(c?.id ? { commandId: String(c.id) } : {}),
+      ...(c?.transport ? { transport: c.transport } : {}),
+      ...(plugin ? { plugin } : {})
+    };
+  }
+
+  // Which of a device's commands a binding names, as the Hub finds it (find_device_command() in
+  // payload/source/hw_action.c): by its id, else by its name (without case) with its transport
+  // and plugin, else the first of its name (when the transport or plugin names no command, the
+  // Hub sends nothing; the editor shows this one, and a save binds it); -1 when none
+  bindingCommandIndex(cmds, b, dev) {
+    const named = c => String(c?.name || '').toLowerCase() === String(b?.command || '').toLowerCase();
+    const tries = [
+      c => Boolean(b?.commandId) && String(c.id) === String(b.commandId),
+      c => Boolean(b?.transport || b?.plugin) && named(c) && (!b.transport || c.transport === b.transport) &&
+        (!b.plugin || this.bindingCommandPlugin(c, dev) === b.plugin),
+      c => named(c)
+    ];
+    for (const test of tries) {
+      const i = cmds.findIndex(test);
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
+
+  updateB25CommandDropdown(curVal, curCmdId = '', curTr = '', curPlug = '') {
     const devId = document.getElementById('b25TargetDevice')?.value;
     const cmdSel = document.getElementById('b25TargetCommand');
     if (!cmdSel) return;
@@ -220,15 +375,14 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const cmds = dev?.commands || [];
     const counts = {};
     cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
-    const hasIdMatch = Boolean(curCmdId && cmds.some(c => c.id === curCmdId));
-    let matched = false;
-    cmdSel.innerHTML = cmds.map(c => {
+    const selIdx = this.bindingCommandIndex(cmds, { command: curVal, commandId: curCmdId, transport: curTr, plugin: curPlug }, dev);
+    cmdSel.innerHTML = cmds.map((c, i) => {
       const dup = counts[String(c.name || '').toLowerCase()] > 1;
-      const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
+      const plug = this.bindingCommandPlugin(c, dev);
+      const badge = c.transport === 'plugin' && plug ? plug : (c.transport ? c.transport.toUpperCase() : '');
       const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
-      const sel = !matched && (hasIdMatch ? c.id === curCmdId : c.name === curVal);
-      if (sel) matched = true;
-      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(c.plugin || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      const sel = i === selIdx;
+      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(plug)}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');
   }
 
@@ -244,44 +398,18 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
   }
 
   applyB25Mapping() {
+    this._stashB25StageForm();
     const actId = document.getElementById('b25ActivitySelect')?.value || '-1';
-    const type = document.getElementById('b25ActionType')?.value;
     if (!this.b25MapData.activities) this.b25MapData.activities = {};
     if (!this.b25MapData.activities[actId]) this.b25MapData.activities[actId] = {};
 
-    if (type === 'unmapped') {
+    const d = this._b25Draft || {};
+    const hasShort = Boolean(d.action || d.type || d.command || d.activityId || d.targetActivity);
+    const hasExtra = Boolean(d.longPress || d.doublePress);
+    if (!hasShort && !hasExtra) {
       delete this.b25MapData.activities[actId][this.b25SelectedBtn];
-    } else if (type === 'device_cmd') {
-      const devId = document.getElementById('b25TargetDevice')?.value;
-      const cmdSel = document.getElementById('b25TargetCommand');
-      const cmd = cmdSel?.value;
-      const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel.selectedIndex];
-      const cmdId = selOpt?.dataset?.cmdId || '';
-      const tr = selOpt?.dataset?.tr || '';
-      const plug = selOpt?.dataset?.plug || '';
-      this.b25MapData.activities[actId][this.b25SelectedBtn] = {
-        action: 'device_cmd',
-        type: 'device_cmd',
-        deviceId: devId,
-        targetDevice: devId,
-        command: cmd,
-        ...(cmdId ? { commandId: cmdId } : {}),
-        ...(tr ? { transport: tr } : {}),
-        ...(plug ? { plugin: plug } : {})
-      };
-    } else if (type === 'activity_start') {
-      const actTarget = document.getElementById('b25TargetActivity')?.value;
-      this.b25MapData.activities[actId][this.b25SelectedBtn] = {
-        action: 'activity_start',
-        type: 'activity_start',
-        activityId: actTarget,
-        targetActivity: actTarget
-      };
-    } else if (type === 'activity_stop') {
-      this.b25MapData.activities[actId][this.b25SelectedBtn] = {
-        action: 'activity_stop',
-        type: 'activity_stop'
-      };
+    } else {
+      this.b25MapData.activities[actId][this.b25SelectedBtn] = d;
     }
     this.updateB25ButtonStates();
     const modal = document.getElementById('b25BtnModal');
@@ -304,14 +432,27 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const actMap = this.b25MapData?.activities?.[actId] || {};
     document.querySelectorAll('.b25-hotspot').forEach(b => {
       const id = b.getAttribute('data-btn');
-      b.classList.toggle('mapped', Boolean(actMap[id]));
+      const entry = actMap[id];
+      const mapped = Boolean(entry && (entry.action || entry.type || entry.command || entry.activityId || entry.targetActivity || entry.longPress || entry.doublePress));
+      b.classList.toggle('mapped', mapped);
+      b.classList.toggle('has-multi', Boolean(entry && (entry.longPress || entry.doublePress)));
     });
   }
 
   async saveAllB25Mappings() {
     const btn = document.getElementById('b25SaveAllBtn');
+    if (this.b25MapLoadError) {
+      // Save is off then; open the page again to read the map
+      showToast(tf('failed_to_load_error', { error: this.b25MapLoadError }), 'danger');
+      return;
+    }
     try {
       if (btn) btn.textContent = t('saving_ellipsis');
+      // With the remote the Hub has now: a pairing or unpairing writes its address into the same
+      // file, so this copy's address may be an older one
+      const { bdaddr: _old, ...map } = this.b25MapData || {};
+      const current = await this.client.getRemoteMappings();
+      this.b25MapData = { ...map, remote: current?.remote ?? map.remote };
       await this.client.saveRemoteMappings(this.b25MapData);
       alert(t("b25_saved_hub"));
     } catch (err) {
@@ -365,8 +506,12 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       for (const a of list) {
         const cmd = dev.commands.find(c => norm(c.name) === norm(a));
         if (cmd) {
-          this.b25MapData.activities[actId][btn] = { type: 'device_cmd', deviceId: devId, command: cmd.name };
+          // a key already bound to that command keeps its fixed value (docs/API.md 12.4)
+          const prev = this.b25MapData.activities[actId][btn];
+          this.b25MapData.activities[actId][btn] = { type: 'device_cmd', deviceId: devId, command: cmd.name,
+            ...keptValue(prev, devId, cmd.name) };
           mapped++;
+          Object.assign(this.b25MapData.activities[actId][btn], this.commandSlot(cmd, dev));
           break;
         }
       }
@@ -423,6 +568,27 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       if (log) log.textContent = tf('pairing_failed_error', { error: err.message });
     } finally {
       if (btn) btn.disabled = false;
+    }
+  }
+
+  async unpairB25Remote() {
+    const log = document.getElementById('b25PairLog');
+    const btn = document.getElementById('b25UnpairBtn');
+    const name = document.getElementById('b25PairedName')?.textContent || 'Homatics B25';
+    if (!await showConfirm(t('b25_unpair_confirm'), { title: tf('b25_unpair_title', { name }), okText: t('unpair', 'Unpair') })) return;
+    try {
+      if (btn) btn.disabled = true;
+      await this.client.unpairBtRemote();
+      // the editor's copy too: the status line falls back to it
+      if (this.b25MapData?.remote) delete this.b25MapData.remote.bdaddr;
+      if (this.b25MapData) delete this.b25MapData.bdaddr;
+      if (log) log.textContent = t('b25_unpaired');
+      const st = await this.client.getBtRemotePairStatus().catch(() => null);
+      if (st) this.updateB25StatusUI(st);
+    } catch (err) {
+      if (log) log.textContent = t('unpair_failed') + err.message;
+    } finally {
+      if (btn) btn.disabled = Boolean(this.b25BtStopped);
     }
   }
 

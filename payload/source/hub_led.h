@@ -16,9 +16,14 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define HUB_LED_SYSFS "/sys/class/input/input0/led"
+#define HUB_LED_BUSY_FILE "/tmp/hub_led_busy"
+/* Pairing and OTA own the LED temporarily; ignore a stale flag older than 5 minutes. */
+#define HUB_LED_BUSY_STALE_SEC 300
 
 /* A colour's mode */
 #define HUB_LED_UNLIT 0
@@ -62,5 +67,17 @@ static inline void hub_led_write(int value) {
     (void)w;
     close(fd);
 }
+
+static inline int hub_led_busy_active(void) {
+    struct stat st;
+    if (stat(HUB_LED_BUSY_FILE, &st) != 0) return 0;
+    time_t now = time(NULL);
+    if (now > st.st_mtime && (now - st.st_mtime) > HUB_LED_BUSY_STALE_SEC) return 0;
+    return 1;
+}
+
+/* Configured steady Hub LED mode (hub_led.h value), opt-in ack flag, and dark ack blink. */
+void hub_led_set_base_mode(int value, int ack_enabled);
+void hub_led_pulse_ack(void);
 
 #endif /* HARMONY_HUB_LED_H */

@@ -20,7 +20,10 @@ network commands replaced by shell functions. Checks:
   interrupt from an adapter never costs Ethernet); with neither, it waits USB_PC_WAIT seconds at
   most; without /proc/udc it does not wait; USB_WIFI_SETUP=0 skips the wait and keeps host mode;
   the mode is written to /tmp/harmony_usb_port_mode (device when kept, also with Ethernet off);
-  the onboard Ethernet of the Pro never looks at the USB port.
+  the onboard Ethernet of the Pro never looks at the USB port;
+- link monitor (issue #863): one poll without carrier neither moves the address to Wi-Fi nor
+  reaches the link pipe, two in a row do; with ETH_FALLBACK_WIFI=0 or no Wi-Fi network stored,
+  the address stays on Ethernet; moving to Wi-Fi in DHCP mode stops only the Wi-Fi DHCP client.
 """
 
 from __future__ import annotations
@@ -53,7 +56,9 @@ class NetworkManagerScript(unittest.TestCase):
         text = text[: text.rindex('case "$1" in')]
         self.lib = self.root / "nm_lib.sh"
         self.lib.write_text(text)
-        shutil.copy(SCRIPTS / "network_monitor.sh", self.root / "network_monitor.sh")
+        mon = (SCRIPTS / "network_monitor.sh").read_text()
+        mon = mon.replace("/tmp/", f"{self.root}/tmp/").replace("/sys/class/net", f"{self.root}/sys/class/net")
+        (self.root / "network_monitor.sh").write_text(mon)
         self.conf = self.root / "data" / "harmony" / "ethernet.conf"
 
     def tearDown(self):
@@ -478,6 +483,158 @@ class NetworkManagerScript(unittest.TestCase):
         out = self.run_sh(self.PORT_STUBS + "is_onboard_eth() { return 0; }\ndo_boot")
         self.assertIn("START_ETH", out)
 
+    def test_get_hub_hostname_sanitization_and_fallbacks(self):
+        cfg_dir = self.root / "data" / "harmony" / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        settings = cfg_dir / "settings.json"
+        etc_hostname = self.root / "etc" / "hostname"
+        # No settings.json and no /etc/hostname -> HarmonyHub
+        self.assertEqual(self.run_sh("get_hub_hostname").strip(), "HarmonyHub")
+        # Fallback to settings.json when /etc/hostname is absent
+        settings.write_text('{"hub_name": "Harmony Hub"}\n')
+        self.assertEqual(self.run_sh("get_hub_hostname").strip(), "HarmonyHub")
+        settings.write_text('{"hub_name": "Living/Room: Hub #1"}\n')
+        self.assertEqual(self.run_sh("get_hub_hostname").strip(), "Living-Room-Hub-1")
+        # /etc/hostname (written by hub_daemon) takes precedence over settings.json
+        etc_hostname.write_text("CustomFileHost\n")
+        self.assertEqual(self.run_sh("get_hub_hostname").strip(), "CustomFileHost")
+
+    def test_udhcpc_receives_configured_hostname(self):
+        cfg_dir = self.root / "data" / "harmony" / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "settings.json").write_text('{"hub_name": "Living Room Hub"}\n')
+        self.conf.write_text('ETH_ENABLED=0\nETH_MODE="dhcp"\n')
+        (self.root / "etc" / "wpa_supplicant.conf").write_text("network={}\n")
+        stubs = (
+            "load_config\n"
+            "ifconfig() { :; }\n"
+            "pidof() { return 0; }\n"
+            "sleep() { :; }\n"
+            "udhcpc() { echo \"UDHCPC:$*\" >> \"$LOG\"; }\n"
+            "ensure_wifi || true\n"
+            # udhcpc runs in the background (start_udhcpc_wifi): wait for its line in the log
+            "wait\n"
+        )
+        self.run_sh(stubs)
+        self.assertIn("-x hostname:Living-Room-Hub", self.netlog())
+
+    def test_renew_dhcp_restarts_only_when_hostname_differs(self):
+        cfg_dir = self.root / "data" / "harmony" / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "settings.json").write_text('{"hub_name": "Bedroom Hub"}\n')
+        self.conf.write_text('ETH_ENABLED=0\nETH_MODE="dhcp"\n')
+        pid_file = self.root / "run" / "udhcpc.ath0.pid"
+        pid_file.write_text("12345\n")
+        proc_dir = self.root / "proc_fake" / "12345"
+        proc_dir.mkdir(parents=True, exist_ok=True)
+        (proc_dir / "cmdline").write_bytes(b"udhcpc\x00-i\x00ath0\x00-x\x00hostname:HarmonyHub\x00")
+        stubs = (
+            f"PROC_DIR='{self.root / 'proc_fake'}'\n"
+            "hostname() { echo \"HOSTNAME:$*\"; }\n"
+            "kill() { echo \"KILL:$*\"; return 0; }\n"
+            "udhcpc() { echo \"UDHCPC:$*\" >> \"$LOG\"; }\n"
+            "do_renew_dhcp\n"
+            "wait\n"
+        )
+        out = self.run_sh(stubs)
+        self.assertIn("HOSTNAME:Bedroom-Hub", out)
+        self.assertIn("KILL:-9 12345", out)
+        self.assertIn("-x hostname:Bedroom-Hub", self.netlog())
+        # When already running with the target hostname, do_renew_dhcp skips restart
+        (self.root / "tmp" / "harmony-network.log").write_text("")
+        pid_file.write_text("12345\n")
+        (proc_dir / "cmdline").write_bytes(b"udhcpc\x00-i\x00ath0\x00-x\x00hostname:Bedroom-Hub\x00")
+        out_same = self.run_sh(stubs)
+        self.assertNotIn("KILL:-9", out_same)
+        self.assertNotIn("UDHCPC:", self.netlog())
+        # Static mode never starts udhcpc
+        (self.root / "tmp" / "harmony-network.log").write_text("")
+        (proc_dir / "cmdline").write_bytes(b"udhcpc\x00-i\x00ath0\x00-x\x00hostname:HarmonyHub\x00")
+        self.conf.write_text('ETH_ENABLED=0\nETH_MODE="static"\nETH_IP="192.168.1.50"\n')
+        self.run_sh(stubs)
+        self.assertNotIn("UDHCPC:", self.netlog())
+
+    # ---- link monitor: false carrier drops, no Wi-Fi to fall back to (issue #863) ----
+
+    MON_STUBS = (
+        "find_eth_interface() { echo eth1; }\n"
+        "ifconfig() { :; }\nroute() { :; }\nkillall() { :; }\nget_current_gw() { :; }\n"
+        "effective_netmask() { echo 255.255.255.0; }\nmonitor_wifi() { :; }\n"
+        "ensure_wifi() { echo ENSURE_WIFI; }\n"
+        "migrate_to_wifi() { echo \"MIGRATE_WIFI $*\"; }\n"
+        # each poll of the monitor starts with sleep 3: give it the next carrier value, stop at the end
+        "sleep() {\n"
+        "  _poll=$((${_poll:-0} + 1))\n"
+        "  _c=$(sed -n \"${_poll}p\" carriers)\n"
+        "  [ -n \"$_c\" ] || exit 0\n"
+        "  echo \"$_c\" > sys/class/net/eth1/carrier\n"
+        "}\n"
+    )
+
+    def monitor(self, carriers: str, conf: str, ssid: bool) -> str:
+        """run_monitor on eth1 holding 192.0.2.10, one poll per character of carriers."""
+        (self.root / "sys/class/net/eth1").mkdir(parents=True)
+        (self.root / "carriers").write_text("".join(c + "\n" for c in carriers))
+        (self.root / "etc" / "wpa_supplicant.conf").write_text(
+            'network={\n\tssid="example"\n}\n' if ssid else "ctrl_interface=/var/run/wpa_supplicant\n")
+        (self.root / "tmp" / "harmony_active_net_state").write_text("eth1:ethernet:192.0.2.10\n")
+        self.conf.write_text(conf)
+        return self.run_sh(self.MON_STUBS + "run_monitor")
+
+    def pipe(self) -> str:
+        return (self.root / "tmp" / "eth_conn_pipe").read_text()
+
+    def test_monitor_one_poll_without_carrier_keeps_ethernet(self):
+        out = self.monitor("101010", 'ETH_MODE="dhcp"\n', ssid=True)
+        self.assertNotIn("MIGRATE_WIFI", out, "a single poll without carrier (a 1 s blip) moved the address")
+        self.assertNotIn("ENSURE_WIFI", out)
+        self.assertEqual(self.pipe(), "1\n", "a single poll without carrier was reported as a lost link")
+
+    def test_monitor_two_polls_without_carrier_move_to_wifi(self):
+        out = self.monitor("100", 'ETH_MODE="dhcp"\n', ssid=True)
+        self.assertEqual(out.count("MIGRATE_WIFI eth1 192.0.2.10"), 1, out)
+        self.assertEqual(self.pipe(), "0\n")
+
+    def assert_stays_on_ethernet(self, out: str) -> None:
+        self.assertNotIn("MIGRATE_WIFI", out)
+        self.assertNotIn("ENSURE_WIFI", out)
+        state = (self.root / "tmp" / "harmony_active_net_state").read_text()
+        self.assertEqual(state, "eth1:ethernet:192.0.2.10\n", "the address left Ethernet")
+        self.assertEqual(self.netlog().count("the address stays on eth1"), 1, "logged once per outage")
+        self.assertEqual(self.pipe(), "0\n", "a lost link (two polls) is reported")
+
+    def test_monitor_no_wifi_network_keeps_ethernet(self):
+        # an Ethernet-only Pro 2400: no Wi-Fi network stored
+        self.assert_stays_on_ethernet(self.monitor("0000", 'ETH_MODE="dhcp"\n', ssid=False))
+
+    def test_monitor_fallback_off_keeps_ethernet(self):
+        self.assert_stays_on_ethernet(self.monitor("0000", 'ETH_FALLBACK_WIFI=0\nETH_MODE="dhcp"\n', ssid=True))
+
+    def migrate_to_wifi(self, conf: str) -> str:
+        run = self.root / "run"
+        (run / "udhcpc.ath0.pid").write_text("111\n")
+        (run / "udhcpc.eth1.pid").write_text("222\n")
+        self.conf.write_text(conf)
+        stubs = (
+            "load_config\n"
+            # route fails: the code clears default routes with "while route del default"
+            "ifconfig() { :; }\nroute() { return 1; }\nensure_wifi() { :; }\nsend_garp() { :; }\n"
+            "configure_arp_isolation() { :; }\nwrite_resolv_conf() { :; }\n"
+            "killall() { echo \"KILLALL $*\"; }\nkill() { echo \"KILL $*\"; }\n"
+        )
+        return self.run_sh(stubs + "migrate_to_wifi eth1 192.0.2.10 255.255.255.0 192.0.2.1")
+
+    def test_migrate_to_wifi_dhcp_keeps_the_ethernet_dhcp_client(self):
+        for conf in ('ETH_MODE="dhcp"\n',
+                     'ETH_MODE="static"\nETH_IP=""\n'):   # static without an address: the Hub runs DHCP
+            out = self.migrate_to_wifi(conf)
+            self.assertIn("KILL -9 111", out, "the Wi-Fi DHCP client is stopped")
+            self.assertNotIn("KILLALL", out, f"{conf!r}: every DHCP client was stopped, the Ethernet one too")
+            self.assertTrue((self.root / "run" / "udhcpc.eth1.pid").exists())
+
+    def test_migrate_to_wifi_static_stops_every_dhcp_client(self):
+        out = self.migrate_to_wifi('ETH_MODE="static"\nETH_IP="192.0.2.10"\n')
+        self.assertIn("KILLALL -9 udhcpc", out)
 
 if __name__ == "__main__":
     unittest.main()

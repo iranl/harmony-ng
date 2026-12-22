@@ -1,0 +1,237 @@
+{
+  "version": 0,
+  "slot": 1,
+  "activities": [
+    {
+      "id": "1",
+      "name": "Apple TV",
+      "icon": "appletv",
+      "devs": [
+        0,
+        2,
+        3
+      ],
+      "ui_flags": 2
+    },
+    {
+      "id": "2",
+      "name": "Shield TV",
+      "icon": "tv",
+      "devs": [
+        0,
+        2,
+        3
+      ],
+      "ui_flags": 2
+    },
+    {
+      "id": "3",
+      "name": "DVR",
+      "icon": "dvr",
+      "devs": [
+        0,
+        2,
+        3
+      ],
+      "ui_flags": 2
+    },
+    {
+      "id": "4",
+      "name": "Sonos Lounge",
+      "icon": "music",
+      "devs": [
+        0,
+        2,
+        3
+      ],
+      "ui_flags": 2
+    },
+    {
+      "id": "5",
+      "name": "DAB Radio",
+      "icon": "radio",
+      "devs": [
+        0,
+        2,
+        3
+      ],
+      "ui_flags": 2
+    }
+  ],
+  "devices": [
+    {
+      "id": "101",
+      "name": "Denon AVR-X1800H",
+      "icon": "receiver",
+      "commands": [
+        "PowerOn",
+        "PowerOff",
+        "PowerToggle",
+        "VolumeUp",
+        "VolumeDown",
+        "Mute",
+        "Input HDMI 1",
+        "Input HDMI 2",
+        "Input Media Player",
+        "Input Blu-ray",
+        "Surround Dolby Atmos",
+        "Surround Direct",
+        "Quick Select 1",
+        "Quick Select 2"
+      ]
+    },
+    {
+      "id": "102",
+      "name": "Studio receiver",
+      "icon": "receiver",
+      "commands": [
+        "PowerOn",
+        "PowerOff",
+        "PowerToggle",
+        "Mute",
+        "Input Zone 1 Audio",
+        "Input Zone 2 Audio",
+        "Input Zone 3 Audio",
+        "Input Zone 4 Audio",
+        "Input Zone 5 Audio",
+        "Input Zone 6 Audio",
+        "Input Zone 7 Audio",
+        "Input Zone 8 Audio",
+        "Input Zone 9 Audio",
+        "Input Zone 10 Audio",
+        "Input Zone 11 Audio",
+        "Input Zone 12 Audio",
+        "Input Zone 13 Audio",
+        "Input Zone 14 Audio",
+        "Input Zone 15 Audio",
+        "Input Zone 16 Audio",
+        "Input Zone 17 Audio",
+        "Input Zone 18 Audio",
+        "Input Zone 19 Audio",
+        "Input Zone 20 Audio",
+        "Input Zone 21 Audio",
+        "Input Zone 22 Audio",
+        "Input Zone 23 Audio",
+        "Input Zone 24 Audio",
+        "Input Zone 25 Audio",
+        "Input Zone 26 Audio",
+        "Input Zone 27 Audio",
+        "Input Zone 28 Audio",
+        "Input Zone 29 Audio",
+        "Input Zone 30 Audio",
+        "Input Zone 31 Audio",
+        "Input Zone 32 Audio",
+        "Input Zone 33 Audio",
+        "Input Zone 34 Audio",
+        "Input Zone 35 Audio",
+        "Input Zone 36 Audio",
+        "Input Zone 37 Audio",
+        "Input Zone 38 Audio",
+        "Input Zone 39 Audio",
+        "Input Zone 40 Audio",
+        "Input Zone 41 Audio",
+        "Input Zone 42 Audio",
+        "Input Zone 43 Audio",
+        "Input Zone 44 Audio",
+        "Input Zone 45 Audio",
+        "Input Zone 46 Audio",
+        "Input Zone 47 Audio",
+        "Input Zone 48 Audio"
+      ]
+    },
+    {
+      "id": "103",
+      "name": "Cinema display",
+      "icon": "tv",
+      "commands": [
+        "PowerOn",
+        "PowerOff",
+        "Input HDMI 1",
+        "Input HDMI 2"
+      ]
+    },
+    {
+      "id": "104",
+      "name": "Apple TV",
+      "icon": "appletv",
+      "commands": [
+        "Play",
+        "Pause",
+        "Stop"
+      ]
+    }
+  ],
+  "buttons": [
+    {
+      "ctx": "1",
+      "ctype": 1,
+      "atype": 1,
+      "bidx": 0,
+      "label": "Play"
+    },
+    {
+      "ctx": "1",
+      "ctype": 1,
+      "atype": 1,
+      "bidx": 1,
+      "label": "Pause"
+    },
+    {
+      "ctx": "1",
+      "ctype": 1,
+      "atype": 1,
+      "bidx": 2,
+      "label": "Menu"
+    },
+    {
+      "ctx": "1",
+      "ctype": 1,
+      "atype": 1,
+      "bidx": 3,
+      "label": "Subtitles"
+    },
+    {
+      "ctx": "1",
+      "ctype": 1,
+      "atype": 1,
+      "bidx": 4,
+      "label": "Audio track"
+    },
+    {
+      "ctx": "1",
+      "ctype": 1,
+      "atype": 1,
+      "bidx": 5,
+      "label": "Home"
+    },
+    {
+      "ctx": "1",
+      "ctype": 1,
+      "atype": 1,
+      "bidx": 6,
+      "label": "Skip"
+    },
+    {
+      "ctx": "1",
+      "ctype": 1,
+      "atype": 1,
+      "bidx": 7,
+      "label": "Replay"
+    },
+    {
+      "ctx": "1",
+      "ctype": 2,
+      "atype": 1,
+      "bidx": 0,
+      "label": "Cinema"
+    },
+    {
+      "ctx": "-1",
+      "ctype": 0,
+      "atype": 3,
+      "bidx": 0,
+      "label": "PwrOff"
+    }
+  ],
+  "steps": []
+}

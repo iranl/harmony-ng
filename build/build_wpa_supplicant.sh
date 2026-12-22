@@ -18,7 +18,11 @@ WOLF_VER=5.7.6
 WOLF_SHA256=cbb9da98a678156b1b294301ffd0139cfae19c60b46dff397418940690291a20
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-TC="$REPO_ROOT/build/toolchains/mips32--uclibc--stable/bin/mips-buildroot-linux-uclibc-"
+TC_ROOT=""
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1; do
+    [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
+done
+TC="${TC_ROOT}/bin/mips-buildroot-linux-uclibc-"
 WORK="${WORK:-$HOME/kbuild6/wpa}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/build/output/kernel6/bin}"
 # against the toolchain's shared uClibc-ng, for the Linux 6.18 root file system
@@ -69,10 +73,19 @@ CONFIG_NO_CONFIG_BLOBS=y
 CONFIG_NO_RANDOM_POOL=y
 CONFIG_ELOOP_POLL=y
 CONFIG_SMALL_PKG=y
+# not used on a home network: robust audio/video streams (IEEE 802.11aa), radio measurement
+# (802.11k neighbor reports), WMM admission control
+CONFIG_NO_ROBUST_AV=y
+CONFIG_NO_RRM=y
+CONFIG_NO_WMM_AC=y
 EOF
+# -flto=auto (compile and link, -Os at the link too; parallel link jobs): inlining and dead code
+# removal across the objects. With the three options above about 130 KB less (37 KB packed). Not
+# CONFIG_NO_STDOUT_DEBUG: it breaks the build with CONFIG_DEBUG_SYSLOG, and the syslog messages
+# are wanted.
 make -j"$(nproc)" CC="${TC}gcc" \
-    EXTRA_CFLAGS="-Os -ffunction-sections -fdata-sections -D_GNU_SOURCE -I$WORK/nl/include -I$WORK/wolf/include" \
-    LDFLAGS="$STATIC -Wl,--gc-sections -L$WORK/nl -L$WORK/wolf/lib" wpa_supplicant wpa_cli > build.log 2>&1 \
+    EXTRA_CFLAGS="-Os -flto=auto -ffunction-sections -fdata-sections -D_GNU_SOURCE -I$WORK/nl/include -I$WORK/wolf/include" \
+    LDFLAGS="$STATIC -Os -flto=auto -Wl,--gc-sections -L$WORK/nl -L$WORK/wolf/lib" wpa_supplicant wpa_cli > build.log 2>&1 \
     || { grep -n -m 20 -i "error\|undefined" build.log >&2; exit 1; }
 "${TC}strip" wpa_supplicant wpa_cli
 cp wpa_supplicant wpa_cli "$OUT_DIR/"

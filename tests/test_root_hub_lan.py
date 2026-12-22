@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import inspect
+import io
 import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 if str(REPO_DIR) not in sys.path:
@@ -112,6 +116,29 @@ class RootHubLanTest(unittest.TestCase):
         t = root_hub_lan.HttpPostTransport("10.0.0.10")
         self.assertEqual(t.host, "10.0.0.10")
         self.assertEqual(t.port, 8088)
+
+    def test_persistence_summary(self):
+        self.assertIn("persistence_summary(", inspect.getsource(root_hub_lan.main))
+        for rc, out, want in ((0, "CHECKED\n", None), (0, "MISSING:/etc/tdeenable\nCHECKED\n", "SESSION-ONLY"),
+                              (255, "", "NOT VERIFIED"), (0, "", "NOT VERIFIED")):
+            with self.subTest(rc=rc, out=out), \
+                 mock.patch.object(root_hub_lan.subprocess, "run", return_value=mock.Mock(returncode=rc, stdout=out)):
+                lines = "\n".join(root_hub_lan.persistence_summary("10.0.0.10", [], False))
+                self.assertIn(want, lines) if want else self.assertEqual(lines, "")
+                self.assertIn("SESSION-ONLY", "\n".join(root_hub_lan.persistence_summary("10.0.0.10", [], True)))
+
+    def test_open_root_shell_prints_exit_hint(self):
+        buf = io.StringIO()
+        with mock.patch.object(root_hub_lan.subprocess, "call", return_value=0) as call_mock, \
+             contextlib.redirect_stdout(buf):
+            rc = root_hub_lan.open_root_shell("192.168.1.128", pathlib.Path("/tmp/key"))
+        self.assertEqual(rc, 0)
+        call_mock.assert_called_once()
+        out = buf.getvalue()
+        self.assertIn("root@192.168.1.128", out)
+        self.assertIn("exit", out)
+        self.assertIn("computer's terminal", out)
+        self.assertIn("does not restart", out)
 
 
 if __name__ == "__main__":

@@ -132,7 +132,8 @@ export function createDevicesApi(client) {
             ...live
           });
           return { ok: true, ws: true };
-        } catch {
+        } catch (err) {
+          if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
           // Fall back to HTTP
         }
       }

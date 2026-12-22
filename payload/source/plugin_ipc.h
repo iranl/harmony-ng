@@ -1,0 +1,57 @@
+#ifndef HARMONY_PLUGIN_IPC_H
+#define HARMONY_PLUGIN_IPC_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Bidirectional plugin datagram IPC (roadmap 1.4 & 1.5, docs/ACTIVITY_FSM_DESIGN.md 5.4).
+ *
+ * hub_daemon binds HARMONY_HUB_SOCKET (<run_dir>/hub.sock, AF_UNIX SOCK_DGRAM, non-blocking)
+ * and exports its path to every plugin process. Plugins send:
+ *   1. Reply datagrams (1.4): {"id": "<req_id>", "ok": true|false, "reason": "..."}
+ *   2. State datagrams (1.5): {"reporter": "<plugin_id>", "session": N, "seq": N, "states": [...]}
+ */
+
+#define PLUGIN_IPC_SOCK_NAME "hub.sock"
+#define PLUGIN_IPC_REQ_ID_MAX 32
+#define PLUGIN_IPC_REASON_MAX 128
+
+int plugin_ipc_init(void);
+int plugin_ipc_fd(void);
+void plugin_ipc_poll(void);
+void plugin_ipc_tick(void);
+void plugin_ipc_shutdown(void);
+
+/* Mark/unmark the calling thread as waiting for the next plugin command reply so only
+ * callers that use "wait" consume a tracking slot in s_reqs[]. */
+void plugin_ipc_track_begin(void);
+void plugin_ipc_track_end(void);
+
+/* Allocates a unique request id for an outbound plugin command datagram.
+ * Returns 0 on success, -1 on invalid arguments. */
+int plugin_ipc_alloc_req(const char *plugin_id, const char *device_id, const char *command,
+                         char *out_id, size_t out_sz);
+
+/* Waits up to timeout_ms for a reply datagram matching req_id.
+ * Returns 0 if a reply arrived (*out_ok set to 1/0, out_reason filled if non-NULL),
+ * -1 on timeout or invalid req_id. */
+int plugin_ipc_wait_reply(const char *req_id, int timeout_ms, int *out_ok,
+                          char *out_reason, size_t reason_sz);
+
+/* The same without waiting, for the thread that runs plugin_ipc_poll() (the main loop): a wait
+ * there would keep out the reply it waits for. Returns 0 if the reply arrived (as above, the
+ * request is done with), 1 while it is outstanding, -1 for an unknown req_id. */
+int plugin_ipc_check_reply(const char *req_id, int *out_ok, char *out_reason, size_t reason_sz);
+
+/* Gives up on a tracked request: its slot is free again, a later reply is ignored. */
+void plugin_ipc_forget(const char *req_id);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* HARMONY_PLUGIN_IPC_H */

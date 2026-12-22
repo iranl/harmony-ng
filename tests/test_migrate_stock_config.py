@@ -34,12 +34,25 @@ def press(*names):
 DEVICE_LIST = {"DevicesWithFeatures": [
     {"Device": {"Id-": TV, "Name": "TV", "Transport": 33, "ControlPort": 7, "PressMinRepeats": 1},
      "Commands": [ir(n) for n in ("PowerOn", "PowerOff", "Exit", "InputTv", "InputHdmi2", "Mute", "VolumeUp",
-                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "0", "1", "2", "-", ".", "ENT")]
-     + [ir("HIDDirectionUp", 32)],
+                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "0", "1", "2", "-", ".", "ENT",
+                                  "InputHdmi1")]
+     + [ir("HIDDirectionUp", 32), ir("DongleHome", 2)],
      "DeviceFeatures": [
          {"__type": "InputFeature", "InputType": 1, "InputDelay": 0,
-          "Inputs": [{"InputName": "TV", "Actions": press("Exit", "InputTv")},
-                     {"InputName": "HDMI 2", "Actions": press("InputHdmi2", "InputHdmi2")}]},
+          # the real stock shapes of a Samsung TV: the selecting command last, Exit presses (and a
+          # delay) before it
+          "Inputs": [{"InputName": "TV", "Actions": press("Exit", "Exit", "InputTv")},
+                     {"InputName": "Smart Hub", "Actions": [
+                         {"__type": "IRPressAction", "IRCommandName": "Exit", "Order": 0, "Duration": None},
+                         {"__type": "IRDelayAction", "Order": 1, "Delay": 2000},
+                         {"__type": "IRPressAction", "IRCommandName": "Exit", "Order": 2, "Duration": None},
+                         {"__type": "IRPressAction", "IRCommandName": "SmartHub", "Order": 3, "Duration": None}]},
+                     {"InputName": "HDMI 2", "Actions": press("InputHdmi2", "InputHdmi2")},
+                     {"InputName": "Hdmi 2", "Actions": press("InputHdmi2")},
+                     {"InputName": "Keyboard", "Actions": press("HIDDirectionUp")},
+                     {"InputName": "Dongle", "Actions": press("DongleHome")},
+                     {"InputName": "Tuner", "Actions": None},
+                     {"InputName": "HDMI 1", "Actions": press("inputhdmi1")}]},
          {"__type": "PowerFeature", "PowerTypeId": 1, "PowerOnDelay": 5000, "IsPowerAlwaysOn": False,
           "PowerOnActions": press("PowerOn"), "PowerOffActions": press("PowerOff"), "PowerToggleActions": None}]},
     {"Device": {"Id-": SOUNDBAR, "Name": "Soundbar", "Transport": 1, "ControlPort": 7, "PressMinRepeats": 0},
@@ -57,13 +70,14 @@ DEVICE_LIST = {"DevicesWithFeatures": [
 ]}
 
 ACTIVITY_LIST = {"Activities": [
-    {"Id-": WATCH, "Name": "Watch TV", "Type": "VirtualTelevisionN", "ActivityOrder": 1, "EnterActions": [],
+    {"Id-": WATCH, "Name": "Watch TV", "Type": "VirtualTelevisionN", "ActivityOrder": 1, "StartScreen": "Favorites",
+     "EnterActions": [],
      "LeaveActions": [],
      "Roles": [
          {"__type": "DisplayActivityRole", "DeviceId-": TV, "SelectedInput": {"Name": "TV"}, "PowerOnOrder": 1},
          {"__type": "VolumeActivityRole", "DeviceId-": SOUNDBAR, "SelectedInput": {"Name": "eARC"},
           "PowerOnOrder": 2}]},
-    {"Id-": LISTEN, "Name": "Player", "Type": "VirtualGeneric", "ActivityOrder": 2,
+    {"Id-": LISTEN, "Name": "Player", "Type": "VirtualGeneric", "ActivityOrder": 2, "StartScreen": "Commands",
      "EnterActions": [{"__type": "CommandActivityAction", "DeviceId-": PLAYER, "CommandName": "Home",
                        "ActionOrder": 5}],
      "LeaveActions": [],
@@ -126,8 +140,8 @@ MAP_LIST = {"ButtonMaps": [
         # client action, one with a command the device lacks
         gesture("SwipeUp", SOUNDBAR, "VolumeUp"),
         gesture("SwipeDown", SOUNDBAR, "VolumeDown"),
-        gesture("SwipeLeft", None, None, hold=(TV, "SkipBack")),
-        gesture("Tap", PLAYER, "Play", hold=(TV, "Mute"), double=(PLAYER, "Pause")),
+        gesture("SwipeLeft", None, None, hold=(TV, "Return")),
+        gesture("Tap", PLAYER, "Play", hold=(TV, "Mute"), double=(PLAYER, "Home")),
         {"__type": "GestureRemoteButton", "ButtonKey": "SwipeRight", "ButtonState": 4, "ButtonAction": None},
         # cleared on the remote although it still carries a command: the stock pad ignores it too
         {**gesture("SwipeRight", SOUNDBAR, "VolumeUp"), "ButtonState": 4},
@@ -173,13 +187,25 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual([self.devices[n]["id"] for n in ("TV", "Soundbar", "Player")], ["1", "2", "3"])
 
     def test_transport_bitmask(self):
+        """Each command goes over its own TransportType: the IR + Bluetooth TV (33) becomes a
+        Combined device with IR first, its Bluetooth command kept; a command of a transport
+        Harmony-NG has none for (2, an RF dongle) is left out, with a warning"""
         tv = self.devices["TV"]
-        self.assertEqual(tv["type"], "IR")
-        names = [c["name"] for c in tv["commands"]]
-        self.assertNotIn("HIDDirectionUp", names)
-        self.assertIn("PowerOn", names)
-        self.assertTrue(self.warned("1 Bluetooth commands not migrated"))
+        self.assertEqual(tv["type"], "Combined")
+        self.assertEqual(tv["transports"], ["ir", "bt"])
+        cmds = {c["name"]: c for c in tv["commands"]}
+        self.assertEqual((cmds["PowerOn"]["transport"], cmds["PowerOn"]["port"]), ("ir", 7))
+        self.assertEqual(cmds["HIDDirectionUp"]["transport"], "bt")
+        self.assertNotIn("port", cmds["HIDDirectionUp"])
+        self.assertNotIn("DongleHome", cmds)
+        self.assertNotIn("Connect", cmds)  # the Hub adds Connect and Disconnect to a Combined with bt
+        self.assertTrue(self.warned("device 'TV': stock transport 33, migrated as a Combined device (ir, bt)"))
+        self.assertTrue(self.warned("device 'TV': 1 RF dongle commands not migrated"))
+        self.assertFalse(self.warned("Bluetooth commands not migrated"))
         self.assertEqual(self.devices["Player"]["type"], "BT")
+        self.assertNotIn("transports", self.devices["Player"])
+        self.assertEqual(self.devices["Soundbar"]["type"], "IR")
+        self.assertNotIn("transport", self.devices["Soundbar"]["commands"][0])
 
     def test_press_min_repeats(self):
         """The account's PressMinRepeats becomes the device's pressMinRepeats (0 kept); none
@@ -203,12 +229,79 @@ class StockMigrationTest(unittest.TestCase):
         watch = self.activities["Watch TV"]
         self.assertEqual(watch["deviceIds"], ["1", "2"])
         self.assertEqual([(s["deviceId"], s["command"]) for s in watch["startSequence"]],
-                         [("1", "Exit"), ("1", "InputTv")])
+                         [("1", "Exit"), ("1", "Exit"), ("1", "InputTv")])
         self.assertTrue(self.warned("input 'eARC' on 'Soundbar' not migrated"))
         player = self.activities["Player"]
         self.assertEqual([(s["deviceId"], s["command"]) for s in player["startSequence"]],
                          [("1", "InputHdmi2"), ("1", "InputHdmi2"), ("3", "Home")])
         self.assertEqual([s["order"] for s in player["startSequence"]], [0, 1, 2])
+
+    def test_stock_activity_run_order_and_delay_units(self):
+        actions = {
+            "EnterActions": [
+                {"CommandName": "Route", "ActionOrder": 10},
+                {"CommandName": "Output", "ActionOrder": 11},
+                {"CommandName": "Input", "ActionOrder": "2"},
+                {"__type": "DelayActivityAction", "ActionOrder": 3, "Duration": 5},
+            ],
+            "LeaveActions": [
+                {"CommandName": "Off", "ActionOrder": 2},
+                {"CommandName": "Exit", "ActionOrder": 0},
+                {"__type": "DelayActivityAction", "ActionOrder": 1, "Duration": "0.5"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ActivityList.json"
+            path.write_text(json.dumps({"Activities": [{**ACTIVITY_LIST["Activities"][0], **actions}]}))
+            devices = Path(tmp) / "DeviceList.json"
+            devices.write_text(json.dumps(DEVICE_LIST))
+            result, _ = mig.migrate_stock_activities(str(path), str(devices))
+        activity = result["activities"][0]
+        start = activity["startSequence"]
+        stop = activity["stopSequence"]
+        self.assertEqual([s["command"] for s in start], ["Exit", "Exit", "InputTv", "Input", "", "Route", "Output"])
+        self.assertEqual([s["command"] for s in stop], ["Exit", "", "Off"])
+        self.assertEqual([s["order"] for s in stop], [0, 1, 2])
+        self.assertEqual((start[4]["delay"], stop[1]["delay"]), (5000, 500))
+
+    def test_stock_fallback_and_canonical_steps(self):
+        actions = [{"CommandName": "B", "ActionOrder": None, "Order": 2},
+                   {"CommandName": "A", "ActionOrder": 1},
+                   {"CommandName": "C", "ActionOrder": 2}]
+        canonical = [{"type": "Delay", "delay": 250}, {"type": "Delay", "delay": 0}]
+        result, _ = mig.sanitize_activities_json({"activities": [
+            {"id": "1", "EnterActions": actions, "LeaveActions": [
+                {"__type": "DelayActivityAction", "Duration": 3, "delay": 120},
+                {"__type": "DelayActivityAction", "Duration": "invalid"},
+                {"__type": "DelayActivityAction", "Duration": 5, "delay_ms": 0}]},
+            {"id": "2", "startSequence": canonical, "EnterActions": actions},
+        ]})
+        first, second = result["activities"]
+        self.assertEqual([s["command"] for s in first["startSequence"]], ["A", "B", "C"])
+        self.assertEqual([s["delay"] for s in first["stopSequence"]], [120, 0, 0])
+        self.assertEqual([s["delay"] for s in second["startSequence"]], [250, 0])
+
+    def test_device_inputs(self):
+        """InputFeature.Inputs[] becomes the device's input list (docs/API.md 3.2): an input is an
+        entry, named as in stock, with the migrated name of its command (sent once or repeated), or
+        of its last command when it has several (the Exit presses before it are not kept, with a
+        warning); one without actions, of a command not migrated, a name listed twice and every
+        input of a device that cycles (InputType 4) are left out, with a warning"""
+        self.assertEqual(self.devices["TV"].get("inputs"), [{"name": "TV", "command": "InputTv"},
+                                                          {"name": "Smart Hub", "command": "SmartHub"},
+                                                          {"name": "HDMI 2", "command": "InputHdmi2"},
+                                                          {"name": "Keyboard", "command": "HIDDirectionUp"},
+                                                          {"name": "HDMI 1", "command": "InputHdmi1"}])
+        self.assertTrue(self.warned("input 'TV' takes its last command, InputTv (stock sends Exit, Exit, InputTv; "
+                                    "the commands before it are not kept)"))
+        self.assertTrue(self.warned("input 'Smart Hub' takes its last command, SmartHub (stock sends Exit, Exit, "
+                                    "SmartHub; the commands before it are not kept)"))
+        self.assertTrue(self.warned("input 'Dongle' not in its input list (command 'DongleHome' not migrated)"))
+        self.assertTrue(self.warned("input 'Tuner' not in its input list (no command)"))
+        self.assertFalse(self.warned("input 'Hdmi 2' listed twice"))  # the same input again (other case): silent
+        self.assertNotIn("inputs", self.devices["Soundbar"])
+        self.assertTrue(self.warned("device 'Soundbar': 1 inputs not migrated as its input list (stock InputType 4"))
+        self.assertNotIn("inputs", self.devices["Player"])
 
     def test_stock_activity_map(self):
         watch_id = self.activities["Watch TV"]["id"]
@@ -217,23 +310,28 @@ class StockMigrationTest(unittest.TestCase):
                                            "command": "Mute"})
         self.assertEqual(m["Back"]["command"], "Return")
         self.assertEqual(m["Menu"]["command"], "SmartHub")
+        self.assertEqual(m["Menu"]["longPress"], {"type": "command", "action": "device_cmd",
+                                                  "deviceId": "1", "command": "Exit"})
         self.assertNotIn("TelevisionPower", m)
         self.assertTrue(self.warned("stock key 'TelevisionPower' has no hub_rf button name"))
         self.assertEqual([b["label"] for b in m["screen_buttons"]], ["SmartHub", "Exit", "2", "Mute", "1", "-"])
-        self.assertTrue(self.warned("1 long/double presses"))
 
     def test_stock_gestures(self):
         watch_id = self.activities["Watch TV"]["id"]
         m = self.slot1["activities"][watch_id]
-        gestures = {k: (v["deviceId"], v["command"]) for k, v in m.items() if k.startswith("Swipe") or k == "Tap"}
-        # SwipeLeft had only a hold, SwipeRight was cleared or a client action: no key
-        bar, player = self.devices["Soundbar"]["id"], self.devices["Player"]["id"]
+        gestures = {k: (v.get("deviceId"), v.get("command")) for k, v in m.items() if k.startswith("Swipe") or k == "Tap"}
+        # SwipeLeft had only a hold (now longPress), SwipeRight was cleared or a client action: no key
+        bar, tv, player = self.devices["Soundbar"]["id"], self.devices["TV"]["id"], self.devices["Player"]["id"]
         self.assertEqual(gestures, {"SwipeUp": (bar, "VolumeUp"), "SwipeDown": (bar, "VolumeDown"),
-                                    "Tap": (player, "Play")})
-        # what hub_rf has no place for is said, not dropped quietly
+                                    "SwipeLeft": (None, None), "Tap": (player, "Play")})
+        self.assertEqual(m["SwipeLeft"]["longPress"],
+                         {"type": "command", "action": "device_cmd", "deviceId": tv, "command": "Return"})
+        self.assertEqual(m["Tap"]["longPress"],
+                         {"type": "command", "action": "device_cmd", "deviceId": tv, "command": "Mute"})
+        self.assertEqual(m["Tap"]["doublePress"],
+                         {"type": "command", "action": "device_cmd", "deviceId": player, "command": "Home"})
+        # what hub_rf still has no place for is said, not dropped quietly
         warning = next(w for w in self.stats["warnings"] if w.startswith(f"activity {watch_id}: not supported"))
-        self.assertIn("2 gesture holds", warning)
-        self.assertIn("1 gesture double taps", warning)
         self.assertIn("1 non-command gestures", warning)
         self.assertNotIn(" gestures,", warning.replace("non-command gestures", ""))
         # a gesture in a device map: reported, no key
@@ -257,6 +355,51 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(screen.count("2"), 1)
         self.assertEqual(screen.count("1"), 1, "the pad's 1, under the hard Number1, is lost")
         self.assertEqual(screen.count("-"), 1, "the first dash button is lost")
+
+    def test_number_pad_first(self):
+        """The stock remote opened Watch TV (StartScreen "Favorites", no favourite channels
+        imported) on its number pad: its map says so; Player (no stock map) does not, nor the
+        Companion's map"""
+        watch_id, player_id = self.activities["Watch TV"]["id"], self.activities["Player"]["id"]
+        self.assertEqual(self.slot1["activities"][watch_id].get("startPage"), "numpad")
+        self.assertNotIn("startPage", self.slot1["activities"][player_id])
+        self.assertFalse(any("startPage" in a for a in self.slot2["activities"].values()))
+        self.assertFalse(any("numpadFirst" in a for m in (self.slot1, self.slot2)
+                             for a in m["activities"].values()), "the old field is not written")
+
+    def test_number_pad_first_needs_pad_digits_and_start_screen(self):
+        """Only an activity whose stock start screen comes before its commands and whose digit
+        keys came from its number pad buttons opens on the pad"""
+        devices = {"devices": [{"id": "1", "name": "TV",
+                                "commands": [{"name": n} for n in ("1", "2", "ENT", "A")]}]}
+        acts = {str(10 + i): str(i) for i in range(6)}
+        maps = {
+            "0": [soft(0, TV, "1", group=2), soft(1, TV, "2", group=2)],   # Favorites, pad digits
+            "1": [soft(0, TV, "1", group=2)],                              # Commands
+            "2": [soft(0, TV, "ENT", group=2), soft(1, TV, "A")],          # Favorites, no digit
+            "3": [soft(0, TV, "1"), soft(1, TV, "2")],                     # digits outside the pad
+            "4": [soft(0, TV, "1", group=2), hard("Number1", TV, "A")],    # the hard key has the digit
+            "5": [soft(0, TV, "2", group=2)],                              # NumberPad
+        }
+        screens = {"0": "Favorites", "1": "Commands", "2": "Favorites", "3": "Favorites", "4": "favorites",
+                   "5": "NumberPad"}
+        stock = {"ButtonMaps": [{"ButtonMapIdentifier": f"16417Activity{sid}", "RemoteId-": 1, "Buttons": b}
+                                for sid, b in ((k, maps[v]) for k, v in acts.items())]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "MapList.json"
+            path.write_text(json.dumps(stock))
+            out = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, acts, [], screens)
+            no_screens = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, acts, [])
+        first = {aid: a["startPage"] for aid, a in out[0]["activities"].items() if "startPage" in a}
+        self.assertEqual(first, {"0": "numpad", "5": "numpad"})
+        self.assertFalse(any("startPage" in a for a in no_screens[0]["activities"].values()))
+
+    def test_stock_start_screens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ActivityList.json"
+            path.write_text(json.dumps(ACTIVITY_LIST))
+            screens = mig.stock_activity_start_screens(str(path), {str(WATCH): "1", str(LISTEN): "2"})
+        self.assertEqual(screens, {"1": "Favorites", "2": "Commands"})
 
     def test_default_map_number_pad(self):
         """An activity without a stock map gets the dash and Enter keys by the stock names too"""
@@ -339,6 +482,35 @@ class StockMigrationTest(unittest.TestCase):
         self.assertIn("activity 10: not supported by hub_rf, dropped: 2 gestures", warnings)
         self.assertFalse(any("has no hub_rf button name" in w for w in warnings))
 
+    def test_home_control_keys(self):
+        """The stock home control keys of an Elite or Companion (HomeControl1..4, HomeControlPlus,
+        HomeControlMinus) are bound to the keys hub_rf names Ha1..Ha4, RockerUp and RockerDown, with
+        their hold, in activity and device maps; none is skipped as a key without a hub_rf name"""
+        cmds = ("Mode1", "Mode2", "Mode3", "Mode4", "LevelUp", "LevelDown", "Dim")
+        devices = {"devices": [{"id": "1", "name": "Receiver", "commands": [{"name": n} for n in cmds]}]}
+        stock_keys = ("HomeControl1", "HomeControl2", "HomeControl3", "HomeControl4", "HomeControlPlus",
+                      "HomeControlMinus")
+        buttons = [hard(k, TV, c) for k, c in zip(stock_keys, cmds)]
+        buttons[4]["ButtonLongPressAction"] = {"__type": "ButtonCommandAction", "DeviceId-": TV, "CommandName": "Dim"}
+        stock = {"ButtonMaps": [
+            {"ButtonMapIdentifier": f"16417Activity{WATCH}", "RemoteId-": 1, "Buttons": buttons},
+            {"ButtonMapIdentifier": f"16422Device{TV}", "RemoteId-": 1, "Buttons": [hard("homecontrolminus", TV, "Dim")]},
+        ]}
+        warnings = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "MapList.json"
+            path.write_text(json.dumps(stock))
+            maps = {m["remote"]: m for m in mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"},
+                                                                           {str(WATCH): "10"}, warnings)}
+        act = maps["Stock remote 16417"]["activities"]["10"]
+        self.assertEqual({k: (v["deviceId"], v["command"]) for k, v in act.items()},
+                         {"Ha1": ("1", "Mode1"), "Ha2": ("1", "Mode2"), "Ha3": ("1", "Mode3"), "Ha4": ("1", "Mode4"),
+                          "RockerUp": ("1", "LevelUp"), "RockerDown": ("1", "LevelDown")})
+        self.assertEqual(act["RockerUp"]["longPress"],
+                         {"type": "command", "action": "device_cmd", "deviceId": "1", "command": "Dim"})
+        self.assertEqual(maps["Stock remote 16422"]["devices"]["1"]["RockerDown"]["command"], "Dim")
+        self.assertFalse(any("has no hub_rf button name" in w for w in warnings), warnings)
+
     def test_stock_device_map(self):
         self.assertEqual(self.slot1["devices"]["1"]["Back"]["command"], "Return")
         self.assertEqual(self.slot1["devices"]["1"]["VolumeMute"]["command"], "Mute")
@@ -358,6 +530,74 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(mig.convert_hid_code("G:HID(0x07, 0x0028)"), "HID:07:0028")
         self.assertEqual(mig.convert_hid_code("G:HID 16 Bit:()(07000027)():1"), "HID:07:0027")
         self.assertEqual(mig.convert_hid_code("G:HID 16 Bit:()(0C000041)():1"), "HID:0C:0041")
+
+    def test_convert_hid_code_keeps_modifiers(self):
+        """Issue #724: Win+1 and the like keep their modifier, as the key name the Hub sends."""
+        check = mig.convert_hid_code_checked
+        # a modifier usage (E0 to E7) beside the key, in its own bracket or the key's
+        self.assertEqual(check("G:HID 16 Bit:(070000E3)(0700001E)():1"), ("win+1", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(070000E00700001B)():1"), ("ctrl+x", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(0700001E)(070000E3):1"), ("win+1", ""))
+        # a modifier byte: right Alt and left Shift, written in hub_btstack's order
+        # (an unverified form: kept, and named for a check)
+        code, note = check("G:HID 16 Bit:(42)(0700003D)():1")
+        self.assertEqual(code, "shift+alt+f4")
+        self.assertIn("short bracket", note)
+        code, note = check("G:HID 16 Bit:(08)(07000052)():1")
+        self.assertEqual(code, "win+up")
+        self.assertIn("win", note)
+        # no modifier: unchanged
+        self.assertEqual(check("G:HID 16 Bit:()(0700001E)():1"), ("HID:07:001E", ""))
+        # a modifier the key-name form cannot carry is reported, not silently dropped
+        code, lost = check("G:HID 16 Bit:(01)(0C0000E9)():1")
+        self.assertEqual(code, "HID:0C:00E9")
+        self.assertIn("ctrl", lost)
+        code, lost = check("G:HID 16 Bit:(LGUI)(0700001E)():1")
+        self.assertEqual(code, "HID:07:001E")
+        self.assertTrue(lost)
+
+    def test_convert_hid_code_stock_middle_byte(self):
+        """Issue #724: stock codes carry the modifier byte in the middle of the eight-digit usage,
+        PP MM UUUU (codes from a real stock DeviceList.json)."""
+        check = mig.convert_hid_code_checked
+        self.assertEqual(check("G:HID 16 Bit:()(0708001E)():1"), ("win+1", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(07080022)():1"), ("win+5", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(07550026)():1"), ("ctrl+alt+9", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(07330004)():1"), ("ctrl+shift+a", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(07440058)():1"), ("alt+enter", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(0722002B)():1"), ("shift+tab", ""))
+        # a modifier alone: its own usage, sent as a key
+        self.assertEqual(check("G:HID 16 Bit:()(07080000)():1"), ("HID:07:00E3", ""))
+        self.assertEqual(check("G:HID 16 Bit:()(070000E2)():1"), ("HID:07:00E2", ""))
+        # Logitech's own "Win+Alt+Enter" holds 0x52: its bits are kept as they are
+        self.assertEqual(check("G:HID 16 Bit:()(07520058)():1"), ("ctrl+shift+alt+enter", ""))
+        # a modifier on a key without a name (Print Screen) is still reported, not dropped silently
+        code, lost = check("G:HID 16 Bit:()(07040046)():1")
+        self.assertEqual(code, "HID:07:0046")
+        self.assertIn("alt", lost)
+
+    def test_dropped_modifier_warns(self):
+        """A Bluetooth command whose modifier cannot be kept is named in a warning."""
+        warnings = []
+        stock = {"DevicesWithFeatures": [{
+            "Device": {"Id": "77", "Name": "PC", "Type": "Computer", "Transport": 32},
+            "Commands": [
+                {"Name": "Pinned1", "KeyCode": "G:HID 16 Bit:(070000E3)(0700001E)():1"},
+                {"Name": "CtrlVolUp", "KeyCode": "G:HID 16 Bit:(01)(0C0000E9)():1"},
+                {"Name": "AltF4", "KeyCode": "G:HID 16 Bit:(04)(0700003D)():1"},
+            ],
+        }]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "DeviceList.json"
+            path.write_text(json.dumps(stock))
+            dev = mig.migrate_stock_devices(str(path), warnings=warnings)["devices"][0]
+        codes = {c["name"]: c["keyCode"] for c in dev["commands"]}
+        self.assertEqual(codes["Pinned1"], "win+1")
+        self.assertEqual(codes["CtrlVolUp"], "HID:0C:00E9")
+        self.assertEqual(codes["AltF4"], "alt+f4")
+        # a dropped modifier and a guessed one are named; a modifier usage (E0 to E7) is not
+        self.assertTrue(any("CtrlVolUp" in w and "AltF4" in w and "Pinned1" not in w for w in warnings),
+                        warnings)
 
 
 if __name__ == "__main__":

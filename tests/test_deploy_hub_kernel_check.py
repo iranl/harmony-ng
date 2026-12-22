@@ -88,6 +88,8 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.hub_k_sha = self.k_sha
         self.hub_r_sha = self.r_sha
         self.hub_marked = False
+        self.rom_platform = ""
+        self.rom_ssh_fails = False
 
         def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
             self.ssh_cmds.append(cmd)
@@ -98,11 +100,23 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
             if "sha256sum" in cmd:
                 out = ("mark\n" if self.hub_marked else "") + f"{self.hub_k_sha}  -\n{self.hub_r_sha}  -\n"
                 return subprocess.CompletedProcess(cmd, 0, out, "")
+            if cmd.startswith("cat /rom/etc/harmony/platform"):
+                if self.rom_ssh_fails:
+                    return subprocess.CompletedProcess(cmd, 255, "", "ssh: connect to host hub.invalid: timed out")
+                # as the Hub's shell answers: a root without the mark fails the cat (status 1),
+                # and only "|| echo v4" turns that into v4 with status 0
+                if self.rom_platform:
+                    return subprocess.CompletedProcess(cmd, 0, self.rom_platform + "\n", "")
+                if "|| echo v4" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, "v4\n", "")
+                return subprocess.CompletedProcess(cmd, 1, "", "")
             if cmd.startswith("pidof"):
                 return subprocess.CompletedProcess(cmd, 0, "101 102\n", "")
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         d.run_ssh = fake_ssh
+        # the binaries' platform (bin/platform): v4, as the Hub's missing /rom/etc/harmony/platform
+        d.local_platform = lambda: "v4"
         d.finish_services = lambda: True
         d.deploy_file_if_changed = lambda *a, **k: True
         return d
@@ -152,6 +166,54 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(len(install_called), 1)
         self.assertIn("--no-deploy", install_called[0])
+        self.assertEqual(install_called[0][-2:], ["--key", "/nonexistent"])
+
+    def test_stock_kernel_switch_refusals(self):
+        """A failed install_kernel6.py, or a Hub still on the stock kernel after it: the deploy
+        stops before the services"""
+        for case, status, after in (("tool failed", 1, "6.18.65-harmony"),
+                                    ("still stock", 0, "2.6.31-g89d565c")):
+            with self.subTest(case=case):
+                d = self.make_deployer(release="2.6.31-g89d565c")
+
+                def fake_call(cmd: list[str]) -> int:
+                    self.remote_release = after
+                    return status
+
+                with mock.patch.object(deploy_hub.subprocess, "call", side_effect=fake_call) as call:
+                    ok, out = self.run_deploy(d, user_input="y")
+                self.assertFalse(ok)
+                call.assert_called_once()
+                self.assertIn("install_kernel6.py failed" if status else "still runs stock kernel", out)
+                self.assertFalse(any(c.startswith("pidof") or "init.sh" in c for c in self.ssh_cmds), self.ssh_cmds)
+
+    def test_stock_kernel_switch_not_offered_with_web_ui_only(self):
+        """--webui-only uploads only the web UI: after a switch the Hub would run 6.18 without
+        Harmony-NG's programs"""
+        d = self.make_deployer(release="2.6.31-g89d565c", webui_only=True)
+        with mock.patch.object(deploy_hub.subprocess, "call", return_value=0) as call:
+            ok, out = self.run_deploy(d, user_input="y")
+        self.assertFalse(ok)
+        call.assert_not_called()
+        self.assertIn("runs the stock kernel", out)
+
+    def test_stock_kernel_switch_waits_for_the_local_checks_and_the_build(self):
+        """The switch to 6.18 takes minutes and changes the Hub: a missing binary, binaries that name
+        no platform or a failed web UI build found after it would leave a Hub on 6.18 without
+        Harmony-NG's programs"""
+        for case in ("missing binary", "no platform", "failed build"):
+            with self.subTest(case=case):
+                d = self.make_deployer(release="2.6.31-g89d565c")
+                if case == "missing binary":
+                    d.bin_dir = self.tmp_path / "no-binaries"
+                elif case == "no platform":
+                    d.local_platform = lambda: ""
+                else:
+                    d.build_web = lambda: False
+                with mock.patch.object(deploy_hub.subprocess, "call", return_value=0) as call:
+                    ok, _ = self.run_deploy(d, user_input="y")
+                self.assertFalse(ok)
+                call.assert_not_called()
 
     def test_kernel6_matching_sha_proceeds_silently(self):
         d = self.make_deployer(release="6.18.65-harmony")
@@ -159,6 +221,40 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertTrue(ok)
         self.assertNotIn("differs", out)
         self.assertEqual(sum("sha256sum" in c for c in self.ssh_cmds), 1, "one SSH call reads both partitions")
+
+    def test_binaries_of_another_platform_refused(self):
+        # time64 binaries on a Hub whose root file system is v4 (no /rom/etc/harmony/platform),
+        # with the kernel check skipped: still refused, nothing deployed
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        d.local_platform = lambda: "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("root file system is for platform v4, these programs are for v4-time64", out)
+
+    def test_dry_run_reports_the_platform_refusal(self):
+        # a dry run only reads: it reports what the real run would refuse, and goes on
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True, dry_run=True)
+        d.local_platform = lambda: "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok, out)
+        self.assertIn("[dry-run] The Hub's root file system is for platform v4, these programs are for v4-time64", out)
+
+    def test_unreadable_hub_platform_refused(self):
+        # an SSH failure is not taken as v4: the message says what happened
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        ssh = d.run_ssh
+        d.run_ssh = lambda cmd: (subprocess.CompletedProcess(cmd, 255, "", "timeout") if "harmony/platform" in cmd
+                                 else ssh(cmd))
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("platform could not be read", out)
+
+    def test_binaries_without_a_platform_refused(self):
+        d = self.make_deployer(release="6.18.65-harmony")
+        d.local_platform = lambda: ""
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("name no platform", out)
 
     def test_kernel6_mismatched_kernel_sha_aborts_on_no(self):
         d = self.make_deployer(release="6.18.65-harmony")
@@ -225,6 +321,102 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         ok, out = self.run_deploy(d)
         self.assertTrue(ok)
         self.assertIn("[dry-run] The Hub's 6.18 system differs", out)
+
+
+    def test_root_of_another_platform_refused(self):
+        """A Hub that crossed to v4-time64: v4 programs would make init.sh start nothing"""
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        self.rom_platform = "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn(f"root file system is for platform v4-time64, these programs are for v4", out)
+        self.assertIn("Nothing was changed", out)
+        writes = [c for c in self.ssh_cmds if not c.startswith("cat /rom/etc/harmony/platform")]
+        self.assertFalse(any("init.sh" in c or "harmony/platform" in c and "echo" in c for c in writes), self.ssh_cmds)
+
+    def test_root_platform_unreadable_refused(self):
+        """A failed SSH call is no answer: it is not read as v4 (which would let v4 programs onto
+        a Hub that crossed)"""
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        self.rom_ssh_fails = True
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("platform could not be read", out)
+        self.assertFalse(any("init.sh" in c for c in self.ssh_cmds), self.ssh_cmds)
+
+    def test_root_without_a_mark_is_v4(self):
+        """Every v4 Hub: no /rom mark (cat fails), so the read must fall back to v4 in the shell"""
+        d = self.make_deployer(release="6.18.65-harmony")
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok, out)  # the fixture's binaries are v4 (local_platform)
+        self.assertNotIn("could not be read", out)
+
+    def test_root_platform_unreadable_dry_run_reports(self):
+        d = self.make_deployer(release="6.18.65-harmony", dry_run=True)
+        self.rom_ssh_fails = True
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok, out)
+        self.assertIn("[dry-run] The Hub's root file system platform could not be read", out)
+
+    def test_refusal_without_images_names_the_layouts_folder(self):
+        for bundle in (True, False):
+            with self.subTest(bundle=bundle):
+                d = self.make_deployer(release="6.18.65-harmony")
+                d.find_kernel_images = lambda: (None, None)
+                d.bundle_layout = bundle
+                d.script_dir = self.tmp_path / "bundle"
+                d.repo_root = self.tmp_path / "checkout"
+                self.rom_platform = "v4-time64"
+                ok, out = self.run_deploy(d)
+                self.assertFalse(ok)
+                want = (self.tmp_path / "bundle" / "kernel6") if bundle else (self.tmp_path / "checkout" / "build" / "output" / "kernel6")
+                self.assertIn(f"--files {want})", out)
+
+    def test_refusal_names_the_images_found(self):
+        d = self.make_deployer(release="6.18.65-harmony")
+        self.rom_platform = "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn(f"install_kernel6.py hub.invalid --files {self.kernel_dir}", out)
+
+    def test_other_platform_root_is_first_offered_the_images(self):
+        """The platform check comes after the system image step: a Hub that crossed is offered
+        this tree's images (the way out the refusal names); once written, /rom is this platform"""
+        d = self.make_deployer(release="6.18.65-harmony")
+        self.rom_platform = "v4-time64"
+        self.hub_k_sha = "0" * 64
+        install_called = []
+
+        def fake_call(cmd: list[str]) -> int:
+            install_called.append(cmd)
+            self.rom_platform = d.local_platform()   # the tree's root file system now
+            return 0
+
+        with mock.patch.object(deploy_hub.subprocess, "call", side_effect=fake_call):
+            ok, out = self.run_deploy(d, user_input="y")
+        self.assertEqual(len(install_called), 1, out)
+        self.assertTrue(ok, out)
+        self.assertNotIn("for platform", out)
+
+    def test_root_of_the_same_platform_deploys(self):
+        d = self.make_deployer(release="6.18.65-harmony")
+        self.rom_platform = d.local_platform()
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok, out)
+        self.assertNotIn("for platform", out)
+
+    def test_root_of_another_platform_dry_run_reports(self):
+        d = self.make_deployer(release="6.18.65-harmony", dry_run=True)
+        self.rom_platform = "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok)
+        self.assertIn("[dry-run] The Hub's root file system is for platform v4-time64", out)
+
+    def test_web_ui_only_deploys_on_any_platform(self):
+        d = self.make_deployer(release="6.18.65-harmony", webui_only=True)
+        self.rom_platform = "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertNotIn("for platform", out)
 
 
 class DeployHubImageFolders(unittest.TestCase):

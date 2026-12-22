@@ -316,6 +316,9 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       this.selectB25Button(this.b25SelectedBtn || 'power', false);
     });
     document.getElementById('b25ActionType')?.addEventListener('change', () => this.toggleB25ActionFields());
+    document.querySelectorAll('.b25-stage-tab').forEach(btn => {
+      btn.addEventListener('click', () => this.switchB25Stage(btn.getAttribute('data-stage')));
+    });
     document.getElementById('b25ApplyBtn')?.addEventListener('click', () => this.applyB25Mapping());
     document.getElementById('b25ClearBtn')?.addEventListener('click', () => this.clearB25Mapping());
     document.getElementById('b25ClearMapBtn')?.addEventListener('click', () => this.clearAllB25Mappings());
@@ -323,6 +326,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('b25RunPresetBtn')?.addEventListener('click', () => this.autoMapB25Preset());
     document.getElementById('b25ScanBtn')?.addEventListener('click', () => this.scanB25Remote());
     document.getElementById('b25PairBtn')?.addEventListener('click', () => this.pairB25Remote());
+    document.getElementById('b25UnpairBtn')?.addEventListener('click', () => this.unpairB25Remote());
     document.getElementById('b25RefreshBtn')?.addEventListener('click', () => this.loadRemotesView());
 
     // Harmony Remote Buttons
@@ -341,14 +345,30 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('remoteContextModeSelect')?.addEventListener('change', (e) => {
       this.remoteContextMode = e.target.value;
       const isDev = this.remoteContextMode === 'device';
+      const isLayer = this.remoteContextMode === 'layer';
       const aW = document.getElementById('remoteActivitySelectWrap');
       const dW = document.getElementById('remoteDeviceSelectWrap');
-      if (aW) aW.style.display = isDev ? 'none' : 'block';
+      const lW = document.getElementById('remoteLayerSelectWrap');
+      if (aW) aW.style.display = (!isDev && !isLayer) ? 'block' : 'none';
       if (dW) dW.style.display = isDev ? 'block' : 'none';
+      if (lW) lW.style.display = isLayer ? 'block' : 'none';
       this.updateRemoteButtonStates();
       this.selectRemoteButton(this.remoteSelectedBtn || 'Select', false);
       this.renderRemoteScreenButtons();
     });
+    document.getElementById('remoteLayerSelect')?.addEventListener('change', (e) => {
+      this.remoteSelectedLayer = e.target.value;
+      this.updateRemoteButtonStates();
+      this.selectRemoteButton(this.remoteSelectedBtn || 'Select', false);
+    });
+    document.getElementById('btnRemoteAddLayer')?.addEventListener('click', () => this.createRemoteLayer());
+    document.getElementById('btnRemoteRenameLayer')?.addEventListener('click', () => this.renameRemoteLayer());
+    document.getElementById('btnRemoteDelLayer')?.addEventListener('click', () => this.deleteRemoteLayer());
+    document.querySelectorAll('.remote-stage-tab').forEach(btn => {
+      btn.addEventListener('click', () => this.switchRemoteBtnStage(btn.getAttribute('data-stage')));
+    });
+    document.getElementById('remoteLayerOnDevice')?.addEventListener('change', () => this.updateRemoteLayerCommandDropdown('On'));
+    document.getElementById('remoteLayerOffDevice')?.addEventListener('change', () => this.updateRemoteLayerCommandDropdown('Off'));
     document.getElementById('remoteDeviceSelect')?.addEventListener('change', (e) => {
       this.remoteSelectedDeviceId = e.target.value;
       this.updateRemoteButtonStates();
@@ -387,6 +407,41 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     });
     document.getElementById('btnPushConfigToRemote')?.addEventListener('click', () => this.pushConfigToRemote());
     document.getElementById('rfCopySlotMappingBtn')?.addEventListener('click', () => this.copySlotMappings());
+    document.getElementById('rfCopySlotCloseBtn')?.addEventListener('click', () => this.closeCopySlotModal());
+    document.getElementById('rfCopySlotCancelBtn')?.addEventListener('click', () => this.closeCopySlotModal());
+    document.getElementById('rfCopySlotConfirmBtn')?.addEventListener('click', () => this.confirmCopySlotModal());
+    document.getElementById('rfCopySourceSelect')?.addEventListener('change', () => this.updateCopySlotNote());
+    document.getElementById('remoteActNumpadEnabled')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      if (e.target.checked) delete this.remoteMapData.activities[actId].numpadDisabled;
+      else this.remoteMapData.activities[actId].numpadDisabled = true;
+      this.updateRemoteButtonStates();
+    });
+    document.getElementById('remoteActStartPage')?.addEventListener('change', (e) => this.setRemoteStartPage(e.target.value));
+    document.getElementById('remoteActNumpadDevice')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      if (e.target.value) this.remoteMapData.activities[actId].numpadDevice = e.target.value;
+      else delete this.remoteMapData.activities[actId].numpadDevice;
+    });
+    document.getElementById('remoteFavEnabledChk')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      this.remoteMapData.activities[actId].favoritesEnabled = Boolean(e.target.checked);
+      this.renderRemoteFavorites();
+    });
+    document.getElementById('remoteFavIconOnlyChk')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      this.remoteMapData.activities[actId].favoritesIconOnly = Boolean(e.target.checked);
+      this.renderRemoteFavorites();
+    });
+    document.getElementById('btnRemoteAddFavorite')?.addEventListener('click', () => this.addRemoteFavorite());
 
     // MQTT Actions
     document.getElementById('mqttSaveBtn')?.addEventListener('click', () => this.saveMqttSettings());
@@ -443,6 +498,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       b.addEventListener('click', () => this.saveWifiConfig(b.getAttribute('data-apply')));
     });
     document.getElementById('btnWifiScan')?.addEventListener('click', () => this.scanWifiNetworks());
+    document.getElementById('btnWifiCountryApply')?.addEventListener('click', () => this.applyWifiCountry());
     document.getElementById('btnWifiTest')?.addEventListener('click', () => this.testWifiConfig());
     document.addEventListener('click', (e) => {
       const dd = document.getElementById('wifiScanDropdown');
@@ -697,27 +753,25 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       }
     };
 
-    const redrawCustomCanvas = () => {
-      const canvas = document.getElementById('customIconCanvas');
-      const invertCheck = document.getElementById('customIconInvertCheck');
-      const previewSz = document.getElementById('customIconPreviewSize');
-      if (!canvas || !rawIconImage) return;
-
+    const renderCanvasAtSize = (canvas, img, sz, invert) => {
+      canvas.width = sz;
+      canvas.height = sz;
       const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, 40, 40);
+      ctx.clearRect(0, 0, sz, sz);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
-      const nw = rawIconImage.naturalWidth || rawIconImage.width || 40;
-      const nh = rawIconImage.naturalHeight || rawIconImage.height || 40;
-      const scale = Math.min(40 / nw, 40 / nh);
+      const nw = img.naturalWidth || img.width || sz;
+      const nh = img.naturalHeight || img.height || sz;
+      const scale = Math.min(sz / nw, sz / nh);
       const w = Math.max(1, Math.round(nw * scale));
       const h = Math.max(1, Math.round(nh * scale));
-      const x = Math.round((40 - w) / 2);
-      const y = Math.round((40 - h) / 2);
+      const x = Math.round((sz - w) / 2);
+      const y = Math.round((sz - h) / 2);
+      ctx.drawImage(img, x, y, w, h);
 
-      ctx.drawImage(rawIconImage, x, y, w, h);
-
-      if (invertCheck && invertCheck.checked) {
-        const imgData = ctx.getImageData(0, 0, 40, 40);
+      if (invert) {
+        const imgData = ctx.getImageData(0, 0, sz, sz);
         const d = imgData.data;
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] > 15) {
@@ -731,9 +785,27 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
 
       const dataUrl = canvas.toDataURL('image/png');
       const approxBytes = Math.round((dataUrl.length * 3) / 4);
+      return { w, h, approxBytes };
+    };
+
+    const redrawCustomCanvas = () => {
+      const canvas = document.getElementById('customIconCanvas');
+      const invertCheck = document.getElementById('customIconInvertCheck');
+      const previewSz = document.getElementById('customIconPreviewSize');
+      if (!canvas || !rawIconImage) return;
+
+      const invert = Boolean(invertCheck && invertCheck.checked);
+      let res = renderCanvasAtSize(canvas, rawIconImage, 64, invert);
+      if (res.approxBytes > 12288) {
+        res = renderCanvasAtSize(canvas, rawIconImage, 48, invert);
+      }
+      if (res.approxBytes > 14336) {
+        res = renderCanvasAtSize(canvas, rawIconImage, 40, invert);
+      }
+
       if (previewSz) {
-        const mode = invertCheck && invertCheck.checked ? t('icon_mode_white_silhouette') : t('icon_mode_original_colors');
-        previewSz.textContent = tf('icon_preview_size', { width: w, height: h, bytes: approxBytes, mode: mode });
+        const mode = invert ? t('icon_mode_white_silhouette') : t('icon_mode_original_colors');
+        previewSz.textContent = tf('icon_preview_size', { width: res.w, height: res.h, bytes: res.approxBytes, mode: mode });
       }
     };
 
@@ -745,22 +817,11 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       const invertCheck = document.getElementById('customIconInvertCheck');
       const nameInput = document.getElementById('customIconNameInput');
       if (!canvas) return;
-      canvas.width = 40;
-      canvas.height = 40;
+      renderCanvasAtSize(canvas, img, 64, false);
       const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, 40, 40);
-
-      const nw = img.naturalWidth || img.width || 40;
-      const nh = img.naturalHeight || img.height || 40;
-      const scale = Math.min(40 / nw, 40 / nh);
-      const w = Math.max(1, Math.round(nw * scale));
-      const h = Math.max(1, Math.round(nh * scale));
-      const x = Math.round((40 - w) / 2);
-      const y = Math.round((40 - h) / 2);
-      ctx.drawImage(img, x, y, w, h);
 
       // Auto-detect if image is dark monochrome silhouette
-      const isDarkSil = analyzeIsDarkSilhouette(ctx, 40, 40);
+      const isDarkSil = analyzeIsDarkSilhouette(ctx, 64, 64);
       if (invertCheck) {
         invertCheck.checked = isDarkSil;
       }

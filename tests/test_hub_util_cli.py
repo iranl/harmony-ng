@@ -6,6 +6,8 @@
 - the recovery access point helpers are gone: "portal" and "dhcpd" are unknown commands (usage,
   exit 1, nothing listens) and the usage text does not list them.
 - removed applets (mknod, register_ehci, eth_fix, sync, hub_sync) are unknown commands.
+- restore: a JFFS2 the overlayfs root keeps rw has its garbage collection thread stopped, and
+  the write does not start while it runs (test-remount-ro on a stand-in /proc).
 """
 
 from __future__ import annotations
@@ -85,6 +87,66 @@ class HubUtilCli(unittest.TestCase):
             self.assertIn("Usage:", res.stderr)
         self.assertNotIn("portal", res.stderr)
         self.assertNotIn("dhcpd", res.stderr)
+
+    def _remount_ro(self, mounts, threads=(), busy="/:/overlay:/cache", unkillable=False):
+        """hub_util test-remount-ro on a stand-in /proc: mounts lines, kernel threads {pid: name}"""
+        import os
+        with tempfile.TemporaryDirectory() as root:
+            proc = pathlib.Path(root) / "proc"
+            proc.mkdir()
+            (proc / "mounts").write_text("".join(f"{ln}\n" for ln in mounts))
+            (proc / "mtd").write_text('dev:    size   erasesize  name\nmtd5: 00a00000 00010000 "root"\n'
+                                      'mtd6: 009f0000 00010000 "data"\n')
+            for pid, name in dict(threads).items():
+                (proc / str(pid)).mkdir()
+                (proc / str(pid) / "stat").write_text(f"{pid} ({name}) S 2 0 0\n")
+            env = dict(os.environ, HUB_UTIL_TEST_ROOT=root, HUB_UTIL_TEST_EBUSY=busy)
+            if unkillable:
+                env["HUB_UTIL_TEST_UNKILLABLE"] = "1"
+            res = subprocess.run([str(self.bin), "test-remount-ro"], capture_output=True, text=True,
+                                 timeout=30, env=env)
+            alive = {pid for pid in dict(threads) if (proc / str(pid) / "stat").exists()}
+        return res, alive
+
+    # as the 6.18 kernel lists them: the /cache bind mount under its device source
+    OVERLAY_618 = ["mtd:data /overlay jffs2 rw,relatime 0 0", "mtd:data /cache jffs2 rw,relatime 0 0",
+                   "overlay / overlay rw,lowerdir=/rom,upperdir=/overlay/upper,workdir=/overlay/work 0 0"]
+
+    def test_restore_stops_gc_of_busy_jffs2_under_overlay(self):
+        # the "data" JFFS2 stays rw under the overlayfs root: its GC thread is stopped, then go on
+        res, alive = self._remount_ro(self.OVERLAY_618, {57: "jffs2_gcd_mtd6", 58: "jffs2_gcd_mtd9"})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(alive, {58})
+        self.assertIn("stopped jffs2_gcd_mtd6", res.stderr)
+
+    def test_restore_refuses_when_gc_thread_survives(self):
+        res, alive = self._remount_ro(self.OVERLAY_618, {57: "jffs2_gcd_mtd6"}, unkillable=True)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("jffs2_gcd_mtd6 still runs", res.stderr)
+
+    def test_restore_goes_on_when_gc_already_stopped(self):
+        # an earlier run stopped it: nothing left that writes
+        res, _ = self._remount_ro(self.OVERLAY_618)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_restore_refuses_busy_jffs2_of_unknown_partition(self):
+        mounts = ["overlay / overlay rw 0 0", "ubi0:x /overlay jffs2 rw 0 0"]
+        res, _ = self._remount_ro(mounts)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("is unknown", res.stderr)
+
+    def test_restore_refuses_busy_jffs2_without_overlay(self):
+        # stock layout (no overlayfs): a busy JFFS2 stays fatal, as before
+        res, alive = self._remount_ro(["/dev/mtdblock6 /data jffs2 rw 0 0"], {57: "jffs2_gcd_mtd6"}, busy="/data")
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(alive, {57})
+        self.assertIn("cannot make /data read-only", res.stderr)
+
+    def test_restore_remounts_free_jffs2_read_only(self):
+        res, alive = self._remount_ro(["/dev/mtdblock6 /data jffs2 rw 0 0"], {57: "jffs2_gcd_mtd6"}, busy="")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(alive, {57})
+
 
 if __name__ == "__main__":
     unittest.main()

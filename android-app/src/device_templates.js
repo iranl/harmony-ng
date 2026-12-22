@@ -3,8 +3,8 @@
  * the templates come from GitHub through jsDelivr, else raw.githubusercontent. Template text is
  * untrusted: callers show it escaped, and the Hub checks the device it becomes.
  */
-export const TEMPLATES_CDN = 'https://cdn.jsdelivr.net/gh/iranl/harmony-ng-plugins@main/';
-export const TEMPLATES_RAW = 'https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/';
+export const TEMPLATES_CDN = 'https://cdn.jsdelivr.net/gh/Harmony-NG/harmony-ng-plugins@main/';
+export const TEMPLATES_RAW = 'https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/';
 export const TEMPLATE_TRANSPORTS = ['ir', 'bt', 'http', 'tcp', 'mqtt', 'plugin'];
 
 const cache = {};
@@ -172,6 +172,21 @@ export function uniqueDeviceName(name, taken) {
   }
 }
 
+/* A template's Bluetooth vendor or product id as the Hub stores it (0 to 0xFFFF): a number, a
+   "0x000D" hex string or decimal digits. Undefined when the template's value cannot be used. */
+function btSettingId(value) {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 0 && value <= 0xffff ? value : undefined;
+  }
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  const hex = /^0x([0-9a-f]{1,4})$/i.exec(trimmed);
+  if (hex) return parseInt(hex[1], 16);
+  if (!/^[0-9]{1,5}$/.test(trimmed)) return undefined;
+  const decimal = parseInt(trimmed, 10);
+  return decimal <= 0xffff ? decimal : undefined;
+}
+
 /* The combined device for the ticked transports (picked), in the template's order. Commands
    are taken transport by transport in that order, and of two with one name (case ignored: the
    Hub keeps one command per name) the earlier transport's is kept (harmony-ng-plugins
@@ -200,6 +215,18 @@ export function buildDeviceFromTemplate(t, picked, values, pluginDef = null, nam
     dev.mqttTopic = `{base_topic}/button/${slug}/{command}`;
     dev.mqttPulseMs = 1000;
   }
+  if (order.includes('bt')) {
+    const settings = t.transports.bt?.settings;
+    if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+      const filled = fillPlaceholders(settings, values);
+      const vendorId = btSettingId(filled.vendor_id);
+      if (vendorId !== undefined) dev.btVendorId = vendorId;
+      const productId = btSettingId(filled.product_id);
+      if (productId !== undefined) dev.btProductId = productId;
+      const name = typeof filled.name === 'string' ? filled.name.trim() : '';
+      if (name) dev.btName = name;
+    }
+  }
   const names = new Set();
   const commands = [];
   const add = (c, k) => {
@@ -217,8 +244,17 @@ export function buildDeviceFromTemplate(t, picked, values, pluginDef = null, nam
     if (k === 'plugin' && plug.default_commands && pluginDef) {
       for (const c of pluginDef.device_definition?.default_commands || []) {
         if (!c || typeof c.name !== 'string' || !c.name) continue;
-        add({ name: c.name, keyCode: c.keyCode || `PLUGIN:${plug.id}:${c.name}`,
-          ...(Array.isArray(c.range) ? { range: c.range } : {}) }, 'plugin');
+        if (c.transport === 'macro') {
+          add({
+            name: c.name,
+            ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
+            ...(Array.isArray(c.macroSteps) ? { macroSteps: c.macroSteps } : {}),
+          }, 'macro');
+        } else {
+          add({ name: c.name, keyCode: c.keyCode || `PLUGIN:${plug.id}:${c.name}`,
+            ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
+            ...(Array.isArray(c.range) ? { range: c.range } : {}) }, 'plugin');
+        }
       }
     }
   }

@@ -22,14 +22,18 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
+import json
 import os
 import pathlib
+import shlex
 import shutil
 import socket
 import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
+import urllib.request
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 REPO_DIR = SCRIPT_DIR.parent
@@ -39,12 +43,25 @@ DROPBEAR_MIPS_PATH = BIN_DIR / "dropbearmulti_mips"
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from tools.harmony_hid import HarmonyHid, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS, usb_open_failure_message
+from tools.harmony_hid import (HarmonyHid, HidErrorResponse, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS,
+                               usb_open_failure_message)
 
 # Shared SSH host key policy (tools/ssh_hostkeys.py, next to this file)
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.append(str(SCRIPT_DIR))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
+import backup_skip  # noqa: E402
+import progress  # noqa: E402
+
+# Decided by where this file is, once: tests move REPO_DIR to a temporary folder
+RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
+
+
+def backup_folder() -> pathlib.Path:
+    """backups/ of the checkout or release bundle; installed elsewhere, or with HNG_BACKUP_DIR set, the
+    folder tools/backup_location.py picks"""
+    return backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE)
 
 
 BOOTSTRAP_SCRIPT_TEMPLATE = b"""#!/bin/sh
@@ -99,9 +116,17 @@ exit 0
 WIFI_PASS_ENV = "HARMONY_WIFI_PASS"
 
 
+def ssh_failure_text(e: Exception) -> str:
+    """A failed ssh call in one line: a timeout names its limit, not the whole ssh command"""
+    if isinstance(e, subprocess.TimeoutExpired):
+        return f"timed out after {e.timeout:g} s"
+    return str(e)
+
+
 def wifi_password(args, ssid: str) -> str | None:
     """The Wi-Fi password: --wifi-pass, else $HARMONY_WIFI_PASS, else a prompt (open networks:
-    none). On the command line it lands in the shell history and the process list, so say so."""
+    none; --password-stdin: one line of stdin, for a caller with no console). On the command line
+    it lands in the shell history and the process list, so say so."""
     if args.wifi_pass is not None:
         print(f"[!] --wifi-pass puts the password in your shell history and the process list; "
               f"leave it out to be asked, or set {WIFI_PASS_ENV}.")
@@ -110,9 +135,13 @@ def wifi_password(args, ssid: str) -> str | None:
         return os.environ[WIFI_PASS_ENV]
     if args.wifi_enc.upper() in ("NONE", "OPEN"):
         return None
+    prompt = f"Enter Wi-Fi password for '{ssid}': "
+    if getattr(args, "password_stdin", False):   # restore_stock.py passes its own arguments, without it
+        print(prompt, end="", flush=True)
+        return sys.stdin.readline().rstrip("\r\n")
     import getpass
     print("Note: If password contains special characters (like $), interactive prompt preserves them literally.")
-    return getpass.getpass(f"Enter Wi-Fi password for '{ssid}': ")
+    return getpass.getpass(prompt)
 
 
 def parse_skin_id(value: object) -> int | None:
@@ -134,8 +163,9 @@ def latest_firmware_for_skin(skin: int, default_skin: int, query) -> tuple[int, 
     Returns the skin the answer is for and the answer (None when neither has one). The flash step
     still refuses a bundle whose skin list does not include the Hub's skin.
     """
+    from tools.harmony_firmware import service_unreachable
     res = query(skin, silent_on_empty=skin != default_skin)
-    if (res and res.get("Id")) or skin == default_skin:
+    if (res and res.get("Id")) or skin == default_skin or service_unreachable():
         return skin, res
     print(f"[*] No firmware listed for skin {skin}, checking skin {default_skin}...")
     return default_skin, query(default_skin)
@@ -159,8 +189,10 @@ def _ed25519_only(pub: pathlib.Path) -> str:
     return text
 
 
-def resolve_ssh_key(pubkey_path: str | None = None, authorize: bool = True) -> tuple[pathlib.Path, str]:
-    """Find existing harmony_owner key or generate a new ED25519 keypair."""
+def resolve_ssh_key(pubkey_path: str | None = None, authorize: bool = True,
+                    generate: bool = True) -> tuple[pathlib.Path, str]:
+    """Find existing harmony_owner key or generate a new ED25519 keypair (not with generate=False:
+    a new key cannot log in to a Hub rooted earlier; FileNotFoundError then)."""
     ssh_dir = pathlib.Path.home() / ".ssh"
     ssh_dir.mkdir(parents=True, exist_ok=True)
 
@@ -185,6 +217,9 @@ def resolve_ssh_key(pubkey_path: str | None = None, authorize: bool = True) -> t
         print(f"[*] Using existing SSH key: {chosen}")
         return chosen, _ed25519_only(chosen) if authorize else chosen.read_text(encoding="utf-8").strip()
 
+    if not generate:
+        raise FileNotFoundError(f"no owner key (harmony_owner_*.pub) in {ssh_dir}: pass the key the Hub was "
+                                "rooted with (--pubkey)")
     # Generate new ED25519 key
     new_priv = ssh_dir / "harmony_owner_ed25519"
     new_pub = ssh_dir / "harmony_owner_ed25519.pub"
@@ -209,6 +244,22 @@ def find_dropbear_binary() -> pathlib.Path:
         if c.is_file():
             return c
     raise FileNotFoundError(f"MIPS Dropbear binary missing. Checked: {[str(c) for c in candidates]}")
+
+
+def wifi_refused_message(ssid: str, err: HidErrorResponse) -> str:
+    """What a refused Wi-Fi write means. The stock firmware tries the network before it answers
+    the write of the settings and refuses the write when it cannot join: on 2026-12-10 a Hub on
+    4.15.330 refused a mistyped password so ("Write at offset 0/74 ... code 0x00"), and this tool
+    ended in a traceback. Other codes say nothing about the network. A refused open is a Hub that
+    offers no Wi-Fi setup over USB."""
+    if err.cmd == 0x03 and err.code == 0x00:
+        return (f"[-] The Hub could not join '{ssid}' and did not take the settings ({err}).\n"
+                "    The usual cause is the password: it is case-sensitive, and nothing shows as you\n"
+                "    type it. Also check that this is a 2.4 GHz network and that the Hub is in reach\n"
+                "    of the router, and that --wifi-enc matches it (an open network needs its own value).\n"
+                "    Nothing was rooted: run the same command again and type the password carefully.")
+    return (f"[-] The Hub refused the Wi-Fi setup over USB ({err}).\n"
+            "    Unplug it, wait five seconds, plug it in again and run the same command again.")
 
 
 def build_payload(pubkey_str: str) -> bytes:
@@ -240,27 +291,29 @@ def check_tcp_port(ip: str, port: int, timeout_s: float = 1.0) -> bool:
         return False
 
 
-def get_local_subnets() -> list[str]:
-    """Discover local IPv4 /24 subnet prefixes (e.g. ['192.168.1'])."""
-    subnets: set[str] = set()
+def local_ipv4_addresses() -> list[str]:
+    """This computer's IPv4 addresses on its networks (no loopback, no link-local), one per
+    interface the system names: the one of the default route first."""
+    found: list[str] = []
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        local_ip = s.getsockname()[0]
+        s.connect(("8.8.8.8", 80))   # a UDP connect sends nothing: it only picks the route
+        found.append(s.getsockname()[0])
         s.close()
-        if not local_ip.startswith("127.") and not local_ip.startswith("169.254."):
-            subnets.add(".".join(local_ip.split(".")[:3]))
     except Exception:
         pass
 
     try:
-        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
-            if not ip.startswith("127.") and not ip.startswith("169.254."):
-                subnets.add(".".join(ip.split(".")[:3]))
+        found += socket.gethostbyname_ex(socket.gethostname())[2]
     except Exception:
         pass
 
-    return sorted(list(subnets))
+    return [ip for ip in dict.fromkeys(found) if not ip.startswith(("127.", "169.254."))]
+
+
+def get_local_subnets() -> list[str]:
+    """Discover local IPv4 /24 subnet prefixes (e.g. ['192.168.1'])."""
+    return sorted({".".join(ip.split(".")[:3]) for ip in local_ipv4_addresses()})
 
 
 def scan_subnet_for_port(subnet_prefix: str, port: int = 8088, timeout_s: float = 0.25) -> list[str]:
@@ -281,18 +334,191 @@ def scan_subnet_for_port(subnet_prefix: str, port: int = 8088, timeout_s: float 
     return found
 
 
-def find_hub_lan_ip(preferred_ip: str | None = None, port: int = 8088) -> str | None:
-    """Verify preferred_ip or scan local subnets for Hub on port 8088."""
-    if preferred_ip and check_tcp_port(preferred_ip, port, timeout_s=1.5):
-        return preferred_ip
+# How long the LAN checks wait. The stock Hub can be slow to accept and to answer while it
+# works on USB: root_hub_lan.py waits 6 s for the same call, and the call itself lets the Hub
+# take 10 s.
+SCAN_CONNECT_TIMEOUT_S = 1.0
+HUB_HTTP_TIMEOUT_S = 6.0
+# A Hub can report Wi-Fi "connected" over USB with no address yet: read again this long.
+USB_ADDRESS_WAIT_S = 10.0
+# How long the Hub has to join the network after the Wi-Fi settings were sent over USB.
+WIFI_CONNECT_WAIT_S = 40
+
+# No proxy for the Hub: urlopen() would send the request through $http_proxy or, on Windows,
+# the system proxy, and the Hub would look like a host that does not answer.
+_LAN_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def usb_wifi_address(wifi_status: dict[str, str]) -> str:
+    """The LAN address in the Hub's /sys/wifi/connect status read over USB, "" when it gives none."""
+    ip = wifi_status.get("ip_address", "").strip()
+    return ip if ip and ip != "0.0.0.0" else ""
+
+
+def usb_wifi_connected(wifi_status: dict[str, str]) -> bool:
+    return wifi_status.get("connect_status", "").strip().lower() == "connected"
+
+
+# A Harmony-NG Hub on the Linux 6.18 system on its USB network (build/kernel6/usb_gadget.sh; the
+# computer gets 192.168.7.2 from the Hub's DHCP server)
+USB_NETWORK_HUB = "192.168.7.1"
+
+
+def runs_harmony_ng(wifi_status: dict[str, str]) -> bool:
+    """Whether the Wi-Fi status read over USB comes from Harmony-NG (hub_util usbwifi), not stock"""
+    return wifi_status.get("firmware", "").strip().lower() == "harmony-ng"
+
+
+def read_usb_wifi(hid, wait_s: float | None = None, interval_s: float = 1.0) -> dict[str, str]:
+    """Read /sys/wifi/connect over USB; while the Hub says "connected" but gives no address,
+    read it again for up to wait_s (a 4.15.600 Hub just plugged in gave its address later).
+    {} when the Hub does not answer."""
+    status = hid.get_wifi_status()
+    deadline = time.time() + (USB_ADDRESS_WAIT_S if wait_s is None else wait_s)
+    while status and usb_wifi_connected(status) and not usb_wifi_address(status) and time.time() < deadline:
+        time.sleep(interval_s)
+        status = hid.get_wifi_status() or status
+    return status
+
+
+def hub_lan_address(wifi_status: dict[str, str], cli_ip: str | None) -> tuple[str, bool]:
+    """(address, from_hub): the address the Hub reported over USB, or, when it reports
+    "connected" with none, the one given with --hub-ip (from_hub False: it is only taken when
+    a Hub answers there, verify_hub_address())."""
+    ip = usb_wifi_address(wifi_status)
+    if ip:
+        return ip, True
+    if usb_wifi_connected(wifi_status) and cli_ip and cli_ip.strip():
+        return cli_ip.strip(), False
+    return "", False
+
+
+def provision_info(ip: str, port: int = 8088, timeout_s: float = HUB_HTTP_TIMEOUT_S) -> dict | None:
+    """The Hub's answer to getProvisionInfo on ip:port (a JSON object with a "code"; with "data"
+    holding hubName and hubSwVersion when the engine answers), or None when ip:port does not
+    answer as the Hub's local API does.
+
+    The stock Hub answers every request this way: a command the engine refuses with
+    200 {"code":"417"}, a request its HTTP server refuses (no Origin, wrong Content-Type) with
+    that error as the HTTP status and the same kind of body. Harmony-NG's 8088 shim does the
+    same. Other servers on port 8088 (the default HTTP port of TP-Link's Omada controller, for
+    one) answer with a web page or a redirect to one."""
+    body = json.dumps({"id": 1, "cmd": "setup.account?getProvisionInfo", "timeout": 10000}).encode("utf-8")
+    req = urllib.request.Request(
+        f"http://{ip}:{port}/",
+        data=body,
+        method="POST",
+        headers={
+            "Origin": "http://sl.dhg.myharmony.com",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with _LAN_OPENER.open(req, timeout=timeout_s) as resp:
+            text = resp.read(65536).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        with exc:
+            text = exc.read(65536).decode("utf-8", "replace")
+    except Exception:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and "code" in data else None
+
+
+def is_stock_hub_http(ip: str, port: int = 8088, timeout_s: float = HUB_HTTP_TIMEOUT_S) -> bool:
+    """True when ip:port answers as the Hub's local API does (provision_info)."""
+    return provision_info(ip, port, timeout_s) is not None
+
+
+def answers_as_stock_hub(ip: str) -> bool:
+    """Whether a Hub with the stock firmware answers at ip: its local API on 8088.
+
+    The Hub on USB runs the stock firmware (both tools refuse a Hub that runs Harmony-NG), so
+    it answers on 8088, also when it was found on port 22 (a stock Hub rooted before). A host
+    that has only port 22, Dropbear included, is not that Hub: an OpenWrt router or another,
+    Harmony-NG Hub."""
+    return is_stock_hub_http(ip, 8088)
+
+
+# The ports the scan looks for: the stock Hub's local API, and SSH on a stock Hub rooted before.
+HUB_SCAN_PORTS = (8088, 22)
+
+
+def find_hub_lan_ips(preferred_ip: str | None = None, ports: tuple[int, ...] = HUB_SCAN_PORTS,
+                     identify=answers_as_stock_hub) -> list[str]:
+    """[preferred_ip] when a Hub answers there, else every Hub the local /24 networks have,
+    found with any of ports open (lowest address first).
+
+    Only a host that identify() takes for a Hub counts: an open port alone is not enough, other
+    devices (an Omada controller on 8088, any Linux machine on 22) have it too. A preferred_ip
+    whose connects all failed was not checked and is scanned again with the rest: a Hub busy on
+    USB can miss the first connects and answer a moment later."""
+    preferred_refused = False
+    if preferred_ip:
+        open_ports = [p for p in ports if check_tcp_port(preferred_ip, p, timeout_s=1.5)]
+        if open_ports:
+            if identify(preferred_ip):
+                return [preferred_ip]
+            preferred_refused = True
+            print(f"[*] {preferred_ip} has port {open_ports[0]} open but does not answer as a Harmony Hub.")
 
     subnets = get_local_subnets()
-    print(f"[*] Scanning local subnet(s) {subnets} for Hub on port {port}...")
-    for sub in subnets:
-        found = scan_subnet_for_port(sub, port)
-        if found:
-            return found[0]
+    print(f"[*] Scanning local subnet(s) {subnets} for a Hub on port(s) {', '.join(map(str, ports))}...")
+    candidates: list[str] = []
+    for port in ports:
+        for sub in subnets:
+            for ip in scan_subnet_for_port(sub, port, timeout_s=SCAN_CONNECT_TIMEOUT_S):
+                if ip not in candidates and not (preferred_refused and ip == preferred_ip):
+                    candidates.append(ip)
+    candidates.sort(key=lambda a: tuple(int(x) for x in a.split(".")))
+    if not candidates:
+        return []
+    with ThreadPoolExecutor(max_workers=min(16, len(candidates))) as executor:
+        verdicts = list(executor.map(identify, candidates))
+    hubs = []
+    for ip, is_hub in zip(candidates, verdicts):
+        if is_hub:
+            hubs.append(ip)
+        else:
+            print(f"[*] {ip} has an open port but does not answer as a Harmony Hub: skipped.")
+    return hubs
+
+
+def find_hub_lan_ip(preferred_ip: str | None = None, ports: tuple[int, ...] = HUB_SCAN_PORTS,
+                    identify=answers_as_stock_hub) -> str | None:
+    """The one Hub find_hub_lan_ips() finds. Two or more give None: the tool cannot tell which
+    one is on USB, and --hub-ip names it."""
+    hubs = find_hub_lan_ips(preferred_ip, ports, identify)
+    if len(hubs) > 1:
+        print(f"[-] More than one Harmony Hub answers: {', '.join(hubs)}.")
+        print("    Give the address of the Hub on USB with --hub-ip.")
+        return None
+    return hubs[0] if hubs else None
+
+
+def verify_hub_address(ip: str, from_hub: bool, identify=answers_as_stock_hub) -> int | None:
+    """The port (8088 or 22) at which the Hub answers at ip, None when it does not.
+
+    An address the Hub reported itself over USB needs only an open port. One that did not come
+    from the Hub (--hub-ip, taken when the Hub gave none) must answer as the stock Hub
+    (answers_as_stock_hub): it can be stale, the Hub may have a new lease."""
+    for port in (8088, 22):
+        if not check_tcp_port(ip, port, timeout_s=2.0):
+            continue
+        if from_hub or identify(ip):
+            return port
+        print(f"[*] {ip} has port {port} open but does not answer as a Harmony Hub.")
+        return None
     return None
+
+
+def lan_address_source(ip: str, from_hub: bool) -> str:
+    """How the messages name the address: the Hub's own, or the one given with --hub-ip."""
+    return f"the Hub's address {ip}" if from_hub else f"--hub-ip {ip}"
 
 
 def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60, wait_down_s: int = 20) -> bool:
@@ -321,13 +547,23 @@ def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60, wait_down_s: int 
     return False
 
 
+# The BusyBox for a stock Hub (2.6.31 kernel): built with the 2017.05 toolchain (32-bit time) as
+# payload/bin/busybox_stock in a git checkout, tools/bin/busybox in the release bundle. A
+# 2026.08-1 build (payload/bin/busybox, the Linux 6.18 rescue copy) calls statx and the 64-bit
+# time calls, which 2.6.31 does not have: its tar stops at the first file.
+STOCK_BUSYBOX_HINT = ("tools/bin/busybox of the release bundle; in a git checkout build it with "
+                      "TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips (payload/bin/busybox_stock)")
+# Run on the Hub with the staged BusyBox's path in front: its tar must read a file
+STOCK_BUSYBOX_PROBE = "tar -cf - /etc/passwd >/dev/null 2>&1"
+
+
 def find_busybox_binary() -> pathlib.Path | None:
-    """Find MIPS BusyBox binary with tar support."""
+    """Find the MIPS BusyBox for a stock Hub (with tar)."""
     candidates = [
         SCRIPT_DIR / "bin" / "busybox",
-        REPO_DIR / "payload" / "bin" / "busybox",
+        REPO_DIR / "payload" / "bin" / "busybox_stock",
         REPO_DIR / "bin" / "busybox",
-        SCRIPT_DIR.parent / "payload" / "bin" / "busybox",
+        SCRIPT_DIR.parent / "payload" / "bin" / "busybox_stock",
     ]
     for c in candidates:
         if c.is_file():
@@ -335,11 +571,85 @@ def find_busybox_binary() -> pathlib.Path | None:
     return None
 
 
-def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib.Path | None:
-    """Auto backup entire /cache and /data partitions over SSH to local backups/ directory."""
+# Where a BusyBox may already be on the Hub (printed path, or an empty line)
+HUB_BUSYBOX_LOOKUP = ("if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; "
+                      "then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi")
+
+
+def busybox_runs(target: str, ssh_opts: list[str], bb_bin: str, quiet: bool = False) -> bool:
+    """Whether BusyBox at bb_bin on the Hub can read a file with tar (a build for the Linux 6.18
+    system cannot on the stock kernel); says so when not (unless quiet). An ssh that does not
+    answer is a failed check, not a traceback."""
+    try:
+        res = subprocess.run(["ssh"] + ssh_opts + [target, f"{bb_bin} {STOCK_BUSYBOX_PROBE}"],
+                             capture_output=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        print(f"[-] The check of {bb_bin} on the Hub did not complete: {ssh_failure_text(e)}")
+        return False
+    if res.returncode == 0:
+        return True
+    if not quiet:
+        print(f"[-] {bb_bin} does not run on this Hub (its tar cannot read a file): it is not a BusyBox for the "
+              f"stock kernel. Use {STOCK_BUSYBOX_HINT}.")
+    return False
+
+
+def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[str, bool] | None:
+    """The BusyBox to use on a stock Hub: hub_bb (found on the Hub) when it passes the check,
+    otherwise the local stock build staged to /tmp/busybox and checked (a copy on the Hub that
+    fails, a wrong build staged by an earlier run for example, never blocks a good local one).
+    Returns (path, staged here) or None, having said why; a staged copy that fails is removed."""
+    if hub_bb:
+        if busybox_runs(target, ssh_opts, hub_bb, quiet=True):
+            return hub_bb, False
+        print(f"[-] {hub_bb} on the Hub does not run on this kernel (its tar cannot read a file): "
+              "staging the local stock BusyBox instead.")
+    local_bb = find_busybox_binary()
+    if not local_bb:
+        print(f"[-] No BusyBox for the stock Hub found locally. It is {STOCK_BUSYBOX_HINT}.")
+        return None
+    print(f"[*] Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to Hub /tmp/busybox...")
+    try:
+        ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, "/tmp/busybox", timeout=120, check=True)
+    except Exception as e:
+        print(f"[-] Failed to stage BusyBox on Hub: {ssh_failure_text(e)}")
+        return None
+    if not busybox_runs(target, ssh_opts, "/tmp/busybox"):
+        ssh_hostkeys._cleanup_remote_path(["ssh", *ssh_opts, target], "/tmp/busybox", 15)
+        return None
+    print("[+] Staged /tmp/busybox successfully.")
+    return "/tmp/busybox", True
+
+
+# --backup-only reaches a Hub rooted earlier: it must still be stock (no Harmony-NG in /data, the
+# stock 2.6 kernel). Prints one line per finding; None when it could not be checked.
+HUB_STOCK_CHECK = "uname -r; [ -e /data/harmony ] && echo harmony-ng; true"
+
+
+class HubNotStock(Exception):
+    """--backup-only refused: the Hub is no longer stock (said why already); running it again
+    cannot help, unlike a failed backup"""
+
+
+def hub_not_stock_reason(out: str) -> str | None:
+    """Why the answer of HUB_STOCK_CHECK is not a stock Hub, or None when it is"""
+    lines = out.split()
+    if "harmony-ng" in lines:
+        return "Harmony-NG is installed (/data/harmony)"
+    if lines and not lines[0].startswith("2."):
+        return f"it runs Linux {lines[0]}, not the stock 2.6 kernel"
+    return None
+
+
+def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_only: bool = False,
+                            pubkey: str | None = None) -> pathlib.Path | None:
+    """Auto backup entire /cache and /data partitions over SSH to local backups/ directory.
+    backup_only (--backup-only, a Hub rooted earlier): HubNotStock unless the Hub is still stock, and
+    an existing stock_hub_backup_latest.tar is kept (restore_stock.py takes that one first).
+    pubkey: the --pubkey the Hub was rooted with, named in the printed commands."""
     print("\n[*] Starting automated stock backup of entire /cache and /data partitions...")
-    backup_dir = REPO_DIR / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir = backup_folder()
+    backup_location.mkdir(backup_dir)
 
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     backup_path = backup_dir / f"stock_hub_backup_{timestamp}.tar"
@@ -360,60 +670,60 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
     target = f"root@{hub_ip}"
 
     # Determine busybox command on Hub (check if /cache/bin/busybox or /data/harmony/bin/busybox exists)
-    chk_cmd = ["ssh"] + ssh_opts + [
-        target,
-        "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi",
-    ]
+    key_opt = f" --key {shlex.quote(str(priv_key_path))}" if pubkey else ""
+    chk_cmd = ["ssh"] + ssh_opts + [target, HUB_BUSYBOX_LOOKUP]
     res = subprocess.run(chk_cmd, capture_output=True, text=True)
     if res.returncode != 0 and ssh_hostkeys.report_failure(res.stderr, hub_ip, hint=(
             f"the Hub is rooted, only the stock backup is missing. Record the new key with\n"
-            f"    `python tools/backup_hub.py {hub_ip} {ssh_hostkeys.RESET_OPTION}` (it also saves a backup of the Hub\n"
-            f"    as it is now). The stock backup of /cache and /data needs this tool again with {ssh_hostkeys.RESET_OPTION}.")):
+            f"    `python tools/backup_hub.py {hub_ip} {ssh_hostkeys.RESET_OPTION}{key_opt}` (it also saves a backup of\n"
+            f"    the Hub as it is now). Then take the stock backup of /cache and /data with\n"
+            f"    `python {backup_only_command(hub_ip, pubkey)} {ssh_hostkeys.RESET_OPTION}`.")):
         print("[-] No stock backup was taken.")
         return None
     if res.returncode != 0:
         print(f"[-] SSH to {hub_ip} failed: {res.stderr.strip() or f'exit status {res.returncode}'}")
         print("[-] No stock backup was taken.")
         return None
-    bb_bin = res.stdout.strip()
-    uploaded_temp_bb = False
-
-    if not bb_bin:
-        local_bb = find_busybox_binary()
-        if not local_bb:
-            print("[-] Error: BusyBox binary with tar support not found locally. Cannot take stock backup.")
-            print("    It is tools/bin/busybox in the release bundle; in a git checkout build it with LINK=static ./build/build_busybox.sh mips.")
-            return None
-        print(f"[*] Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to Hub /tmp/busybox...")
+    if backup_only:
         try:
-            with open(local_bb, "rb") as f_in:
-                subprocess.run(
-                    ["ssh"] + ssh_opts + [target, "cat > /tmp/busybox && chmod 755 /tmp/busybox"],
-                    input=f_in.read(),
-                    check=True,
-                    timeout=120,
-                )
-            bb_bin = "/tmp/busybox"
-            uploaded_temp_bb = True
-            print("[+] Staged /tmp/busybox successfully.")
-        except Exception as e:
-            print(f"[-] Failed to stage BusyBox on Hub: {e}")
+            st = subprocess.run(["ssh"] + ssh_opts + [target, HUB_STOCK_CHECK], capture_output=True, text=True,
+                                timeout=30)
+        except subprocess.TimeoutExpired:
+            st = subprocess.CompletedProcess([], 255, "", "timed out after 30 s")
+        except OSError as e:
+            st = subprocess.CompletedProcess([], 255, "", str(e))
+        # an answer without a kernel line (uname missing, a dropped connection) is no answer
+        if st.returncode != 0 or not st.stdout.split():
+            err = (st.stderr or "").strip() or f"exit status {st.returncode}, no kernel version"
+            print(f"[-] The check that the Hub is still stock did not complete ({err}).")
+            print("[-] No stock backup was taken.")
             return None
+        why = hub_not_stock_reason(st.stdout)
+        if why:
+            print(f"[-] This Hub is no longer stock: {why}. A backup now would not be a stock backup; nothing "
+                  "was saved, and running --backup-only again will not change that. The stock state is only in "
+                  f"archives taken before, if any ({backup_dir}: golden_hub_backup.tar, "
+                  "stock_hub_backup_<date>.tar; restore_stock.py --backup <file>).")
+            raise HubNotStock(why)
+    try:
+        picked = stage_stock_busybox(target, ssh_opts, res.stdout.strip())
+    except (subprocess.TimeoutExpired, OSError) as e:
+        print(f"[-] BusyBox for the backup could not be prepared on the Hub: {ssh_failure_text(e)}")
+        picked = None
+    if picked is None:
+        print("[-] No stock backup was made.")
+        return None
+    bb_bin, uploaded_temp_bb = picked
 
     # Stream tarball from Hub (plain tar, no gzip)
     print(f"[*] Streaming entire /cache and /data partitions to {backup_path.name}...")
     tar_cmd = f"{bb_bin} tar -cf - /cache /data 2>/dev/null"
     try:
         t0 = time.time()
-        with open(backup_path, "wb") as f_out:
-            proc = subprocess.Popen(
-                ["ssh"] + ssh_opts + [target, tar_cmd],
-                stdout=f_out,
-                stderr=subprocess.PIPE,
-            )
-            proc.wait(timeout=180)
-            if proc.returncode not in (0, 1):
-                print(f"[-] Tar process exited with code {proc.returncode}")
+        with open(backup_path, "wb") as f_out:   # a tar of files: its size is known once it ends
+            res = progress.stream(["ssh"] + ssh_opts + [target, tar_cmd], f_out, progress.Meter(None), timeout=180)
+            if res.returncode not in (0, 1):
+                print(f"[-] Tar process exited with code {res.returncode}")
 
         if not backup_path.is_file() or backup_path.stat().st_size < 1000:
             print(f"[-] Backup file is empty or corrupted ({backup_path.stat().st_size if backup_path.is_file() else 0} bytes).")
@@ -422,15 +732,25 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
 
         with tarfile.open(backup_path, "r:*") as tar:
             members = tar.getnames()
+        # a tar whose every path failed (BusyBox cannot stat on this kernel) still writes the
+        # end blocks: 1024 bytes that open as an archive with nothing in it
+        if not members:
+            print("[-] Backup archive has no entries: nothing was read from /cache and /data.")
+            backup_path.unlink(missing_ok=True)
+            return None
 
         elapsed = time.time() - t0
         size_mb = backup_path.stat().st_size / (1024 * 1024)
         print(f"[+] Stock backup verified successfully! ({size_mb:.2f} MB, {len(members)} entries in {elapsed:.1f}s)")
         print(f"    Saved to: {backup_path}")
 
-        # Update latest and golden
-        shutil.copyfile(backup_path, latest_path)
-        print(f"    Updated: {latest_path.name}")
+        # Update latest and golden (--backup-only keeps a latest taken earlier)
+        if backup_only and latest_path.is_file():
+            print(f"    Kept: {latest_path.name} (an earlier backup; restore this one with "
+                  f"restore_stock.py --backup {backup_path})")
+        else:
+            shutil.copyfile(backup_path, latest_path)
+            print(f"    Updated: {latest_path.name}")
         if not golden_path.is_file():
             shutil.copyfile(backup_path, golden_path)
             print(f"    Created golden baseline: {golden_path.name}")
@@ -441,9 +761,86 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         return None
     finally:
         if uploaded_temp_bb:
-            subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True)
+            ssh_hostkeys._cleanup_remote_path(["ssh", *ssh_opts, target], "/tmp/busybox", 15)
 
     return backup_path
+
+
+# The end warning when the stock backup failed: how to get the full one, and why backup_hub.py
+# is no substitute (it saves a few configuration paths, not /cache and /data whole)
+def no_stock_backup_warning(hub_ip: str, tool: str) -> str:
+    return (f"\n[!] WARNING: the Hub is rooted, but NO stock backup of /cache and /data was made (see the [-] lines "
+            f"above). restore_stock.py and a return to stock need it. Fix the cause above, then take it before "
+            f"deploying Harmony-NG:\n    python {tool}\n"
+            f"    (tools/backup_hub.py {hub_ip} saves only a few configuration paths: a copy in the meantime, not a "
+            "stock backup.)")
+
+
+def backup_only_command(ip: str | None, pubkey: str | None = None) -> str:
+    """The --backup-only command for this Hub; with the key it was rooted with when one was given
+    (the default key may be another one, which the Hub refuses)"""
+    cmd = f"tools/root_hub_usb.py --backup-only --hub-ip {ip or '<Hub IP>'}"
+    return cmd + (f" --pubkey {shlex.quote(str(pubkey))}" if pubkey else "")
+
+
+def backup_only(hub_ip: str, pubkey: str | None, reset_host_key: bool) -> int:
+    """--backup-only: the stock backup of a Hub rooted earlier; 0 when it was made"""
+    try:
+        pub_path, _ = resolve_ssh_key(pubkey, authorize=False, generate=False)
+    except (OSError, ValueError) as e:
+        print(f"[-] SSH key: {e}")
+        return 1
+    if reset_host_key:
+        ssh_hostkeys.reset_host(hub_ip)
+    try:
+        made = backup_stock_partitions(hub_ip, private_key_path(pub_path), backup_only=True, pubkey=pubkey)
+    except HubNotStock:
+        return 1
+    if made is None:
+        print(no_stock_backup_warning(hub_ip, backup_only_command(hub_ip, pubkey)))
+        return 1
+    return 0
+
+
+def deferred_reboot_note(ip: str | None, no_backup: bool, pubkey: str | None = None) -> str | None:
+    """--no-reboot: no stock backup was taken; what to run after the reboot (None with --no-backup)"""
+    if no_backup:
+        return None
+    return ("[!] No stock backup was taken (the Hub was not rebooted). After the reboot, before deploying "
+            f"anything: python {backup_only_command(ip, pubkey)}")
+
+
+def after_reboot(ip: str | None, pub_path: pathlib.Path, no_backup: bool, reset_host_key: bool,
+                 pubkey: str | None = None) -> str:
+    """After the rooting reboot: wait for SSH and take the stock backup. The outcome: "saved",
+    "NOT MADE", "skipped" or "no SSH"; every way without a backup (unless --no-backup) ends with
+    the warning that names --backup-only."""
+    tool = backup_only_command(ip, pubkey)
+    if not ip:
+        print("\n[+] Setup complete! Dropbear SSH will start on port 22 on your LAN IP.")
+        if no_backup:
+            return "skipped"
+        print("[-] The Hub's LAN address is unknown here: no stock backup was taken.")
+        print(no_stock_backup_warning("<Hub IP>", tool))
+        return "NOT MADE"
+    print(f"[*] Waiting for Dropbear SSH on {ip}:22...")
+    if not wait_for_ssh(ip, 22, timeout_s=60):
+        print(f"\n[-] No SSH server on {ip} after the reboot.")
+        if no_backup:
+            return "no SSH"
+        print(no_stock_backup_warning(ip, tool))
+        return "NOT MADE"
+    print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {ip}:22!")
+    priv_key_file = private_key_path(pub_path)
+    print(f"    Connect: ssh -i {ssh_hostkeys.format_ssh_path(priv_key_file)} root@{ip}")
+    if reset_host_key:
+        ssh_hostkeys.reset_host(ip)
+    if no_backup:
+        return "skipped"
+    if backup_stock_partitions(ip, priv_key_file, pubkey=pubkey) is None:
+        print(no_stock_backup_warning(ip, tool))
+        return "NOT MADE"
+    return "saved"
 
 
 def main() -> None:
@@ -452,17 +849,34 @@ def main() -> None:
     parser.add_argument("--wifi-ssid", help="Wi-Fi SSID to provision over USB")
     parser.add_argument("--wifi-pass", default=None,
                         help=f"Wi-Fi password (better: leave it out to be asked, or set ${WIFI_PASS_ENV})")
+    parser.add_argument("--password-stdin", action="store_true",
+                        help="read an asked Wi-Fi password as one line of stdin, not from the console "
+                             "(tools/install_hub.py --json: no console)")
     parser.add_argument("--wifi-enc", default="WPA2-PSK", help="Wi-Fi encryption (default: WPA2-PSK)")
     parser.add_argument("--wifi-only", action="store_true", help="Only configure Wi-Fi and reboot without restaging Dropbear")
     parser.add_argument("--hub-ip", help="Known Hub LAN IP address to verify SSH after reboot")
     parser.add_argument("--no-reboot", action="store_true", help="Do not reboot Hub after staging Dropbear")
-    parser.add_argument("--no-backup", action="store_true", help="Skip automatic stock backup on gaining root")
+    parser.add_argument("--no-backup", action="store_true",
+                        help="Skip automatic stock backup on gaining root (asked first, not with --yes: it is the only "
+                             "way back to Logitech's firmware)")
+    backup_skip.add_options(parser, skip_file=False)
+    parser.add_argument("--backup-only", action="store_true",
+                        help="Only take the stock backup of /cache and /data of a Hub rooted earlier (with --hub-ip): "
+                             "when the automatic one failed")
     parser.add_argument("--skip-fw-check", action="store_true", help="Skip firmware version check and upgrade prompt")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
+    if args.backup_only and not args.hub_ip:
+        parser.error("--backup-only needs --hub-ip (the rooted Hub's LAN address)")
     # Before any USB or device work: a stop here leaves the device untouched
     if not args.wifi_only:
         ssh_hostkeys.require_known_hosts()
+    if args.no_backup:
+        backup_skip.refuse_or_skip(backup_skip.HUB_STOCK_WHY, args.no_backup_without_rollback, args.backup_only)
+    if args.backup_only:
+        sys.exit(backup_only(args.hub_ip, args.pubkey, args.reset_host_key))
 
     print("=" * 70)
     print(" LOGITECH HARMONY HUB USB ROOT & PERSISTENCE TOOL")
@@ -505,13 +919,31 @@ def main() -> None:
                 print(f"[*] Hub reports firmware version: {current_fw} (Skin {target_skin})")
                 try:
                     from tools.harmony_firmware import (
+                        confirm_continue_without_check,
+                        known_latest_firmware,
                         query_latest_firmware,
+                        service_unreachable,
                         download_file,
                         parse_hfw2_bundle,
                         flash_firmware,
                     )
-                    target_skin, res = latest_firmware_for_skin(target_skin, default_skin, query_latest_firmware)
-                    if res and res.get("Id"):
+                    res = None
+                    known = known_latest_firmware(target_skin, current_fw)
+                    if known:
+                        # The newest firmware Logitech published: no need to wait for its update service
+                        print(f"[+] Hub is running the latest official firmware ({known}).")
+                    else:
+                        target_skin, res = latest_firmware_for_skin(target_skin, default_skin, query_latest_firmware)
+                    if known:
+                        pass
+                    elif not (res and res.get("Id")) and service_unreachable():
+                        # The query for the default skin prints its error; one for another skin is silent
+                        if not confirm_continue_without_check(service_unreachable(), "Hub", current=current_fw,
+                                                              skin_id=target_skin,
+                                                              error_shown=target_skin == default_skin):
+                            print("[-] Stopped before any change to the Hub.")
+                            sys.exit(1)
+                    elif res and res.get("Id"):
                         latest_fw = res["Id"]
                         if current_fw != latest_fw:
                             print(f"\n[!] Hub firmware is {current_fw}, but latest official firmware is {latest_fw}.")
@@ -552,20 +984,23 @@ def main() -> None:
 
         # 2. Check Wi-Fi Connection Status over USB HID
         print("[*] Checking Hub Wi-Fi connection over USB HID...")
-        wifi_status = hid.get_wifi_status()
+        wifi_status = read_usb_wifi(hid)
         if not wifi_status:
             print("[-] The Hub did not answer the Wi-Fi status request over USB HID.")
             print("    Wait for the Hub to finish booting and try again (or check with tools/set_wifi_usb.py --status).")
             sys.exit(1)
-        if wifi_status.get("firmware", "").lower() == "harmony-ng":
+        if runs_harmony_ng(wifi_status):
             print("[-] Hub is already running Harmony-NG (not stock firmware); USB HID rooting is for stock firmware only.")
-            print("    Use tools/set_wifi_usb.py --ssh-key <pubkey> (if no SSH key is installed) and SSH on 192.168.7.1.")
+            print("    tools/install_hub.py installs it over SSH; or use tools/set_wifi_usb.py --ssh-key <pubkey>")
+            print(f"    (if no SSH key is installed) and SSH on {USB_NETWORK_HUB}.")
             sys.exit(1)
         conn_status = wifi_status.get("connect_status", "").lower()
-        hub_ip = wifi_status.get("ip_address", "").strip()
+        hub_ip, ip_from_hub = hub_lan_address(wifi_status, args.hub_ip)
         ssid = wifi_status.get("ssid", "").strip()
+        if hub_ip and not ip_from_hub:
+            print(f"[*] Hub reports Wi-Fi connected but no address over USB; trying --hub-ip {hub_ip}.")
 
-        is_connected = conn_status == "connected" and hub_ip and hub_ip != "0.0.0.0"
+        is_connected = conn_status == "connected" and bool(hub_ip)
 
         # Force Wi-Fi setup if disconnected or if explicit SSID passed
         if not is_connected or args.wifi_ssid:
@@ -583,52 +1018,67 @@ def main() -> None:
             target_pass = wifi_password(args, target_ssid)
 
             print(f"[*] Provisioning Wi-Fi SSID '{target_ssid}' over USB HID...")
-            if not hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc):
+            try:
+                sent = hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc)
+            except HidErrorResponse as e:
+                print(wifi_refused_message(target_ssid, e))
+                sys.exit(1)
+            if not sent:
                 print("[-] Error: Failed to send Wi-Fi credentials over USB HID.")
                 sys.exit(1)
 
             print("[+] Wi-Fi credentials accepted by Hub.")
-            print(f"[*] Waiting for Hub to connect to '{target_ssid}' (up to 40s)...")
-            t_deadline = time.time() + 40
+            print(f"[*] Waiting for Hub to connect to '{target_ssid}' (up to {WIFI_CONNECT_WAIT_S}s)...")
+            t_deadline = time.time() + WIFI_CONNECT_WAIT_S
             is_connected = False
             while time.time() < t_deadline:
                 time.sleep(2)
                 wifi_status = hid.get_wifi_status()
                 conn_status = wifi_status.get("connect_status", "").lower()
-                hub_ip = wifi_status.get("ip_address", "").strip()
+                hub_ip, ip_from_hub = usb_wifi_address(wifi_status), True
                 ssid = wifi_status.get("ssid", "").strip()
-                if conn_status == "connected" and hub_ip and hub_ip != "0.0.0.0":
+                if conn_status == "connected" and hub_ip:
                     is_connected = True
                     print(f"\n[+] Wi-Fi connected! SSID='{ssid}', IP={hub_ip}")
                     break
                 print(".", end="", flush=True)
 
             if not is_connected:
-                print(f"\n[-] ERROR: Hub failed to connect to Wi-Fi within 40s (status: '{conn_status}').")
+                hub_ip, ip_from_hub = hub_lan_address(wifi_status, args.hub_ip)
+                if hub_ip:
+                    is_connected = True
+                    print(f"\n[*] Hub reports Wi-Fi connected but no address over USB; trying --hub-ip {hub_ip}.")
+
+            if not is_connected:
+                print(f"\n[-] ERROR: Hub failed to connect to Wi-Fi within {WIFI_CONNECT_WAIT_S}s (status: '{conn_status}').")
                 print("[-] ROOTING ABORTED: Will NOT install Dropbear or arm boot trigger without Wi-Fi.")
                 sys.exit(1)
-        else:
+        elif ip_from_hub:
             print(f"[+] Wi-Fi already connected: SSID='{ssid}', IP={hub_ip}")
+        else:
+            print(f"[+] Wi-Fi already connected: SSID='{ssid}', no address over USB")
 
         # 3. LAN Reachability & Port 8088 Scan
-        print(f"[*] Verifying LAN reachability on {hub_ip}...")
+        print(f"[*] Verifying LAN reachability on {lan_address_source(hub_ip, ip_from_hub)}...")
         lan_ip = None
-        if check_tcp_port(hub_ip, 8088, timeout_s=2.0):
+        hub_port = verify_hub_address(hub_ip, ip_from_hub)
+        if hub_port == 8088:
             print(f"[+] Hub verified on LAN at {hub_ip}:8088 (stock Luaworks active).")
             lan_ip = hub_ip
-        elif check_tcp_port(hub_ip, 22, timeout_s=2.0):
+        elif hub_port == 22:
             print(f"[+] Hub verified on LAN at {hub_ip}:22 (Dropbear SSH active).")
             lan_ip = hub_ip
         else:
-            print(f"[*] Direct probe to {hub_ip} did not respond. Scanning local network for port 8088...")
-            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=8088)
-            if not discovered:
-                discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=22)
+            print(f"[*] No Hub answers at {lan_address_source(hub_ip, ip_from_hub)}. Scanning local network...")
+            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip)
             if discovered:
                 print(f"[+] Discovered Hub on LAN at {discovered}!")
                 lan_ip = discovered
             else:
-                print(f"[-] ERROR: Hub Wi-Fi reports IP {hub_ip}, but Hub is NOT reachable from this PC on the local network.")
+                if ip_from_hub:
+                    print(f"[-] ERROR: Hub Wi-Fi reports IP {hub_ip}, but Hub is NOT reachable from this PC on the local network.")
+                else:
+                    print(f"[-] ERROR: Hub gives no address over USB, and no Hub on the local network could be taken for it (--hub-ip {hub_ip}).")
                 print("    Ensure this PC and the Hub are on the same Wi-Fi network/subnet and AP isolation is OFF.")
                 print("[-] ROOTING ABORTED: Will NOT install Dropbear or arm boot trigger without verified LAN reachability.")
                 sys.exit(1)
@@ -685,23 +1135,12 @@ def main() -> None:
             except Exception:
                 pass
 
-            target_verify_ip = lan_ip or args.hub_ip or hub_ip
-            if target_verify_ip:
-                print(f"[*] Waiting for Dropbear SSH on {target_verify_ip}:22...")
-                if wait_for_ssh(target_verify_ip, 22, timeout_s=60):
-                    print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {target_verify_ip}:22!")
-                    priv_key_file = private_key_path(pub_path)
-                    print(f"    Connect: ssh -i {priv_key_file} root@{target_verify_ip}")
-                    if args.reset_host_key:
-                        ssh_hostkeys.reset_host(target_verify_ip)
-                    if not args.no_backup:
-                        backup_stock_partitions(target_verify_ip, priv_key_file)
-                else:
-                    print(f"\n[-] No SSH server on {target_verify_ip} after the reboot.")
-            else:
-                print("\n[+] Setup complete! Dropbear SSH will start on port 22 on your LAN IP.")
+            after_reboot(lan_ip or args.hub_ip or hub_ip, pub_path, args.no_backup, args.reset_host_key, args.pubkey)
         else:
             print("[+] Setup complete (reboot deferred).")
+            note = deferred_reboot_note(lan_ip or args.hub_ip or hub_ip, args.no_backup, args.pubkey)
+            if note:
+                print(note)
 
     finally:
         hid.close()

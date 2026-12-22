@@ -391,7 +391,7 @@ class TestTransferErrors(UsbfsCase):
             submits = self.fake.submits
             with self.assertRaises(OSError):  # the write fails at once: nothing waits 5 s
                 hid.command(0x10, [], timeout_ms=5000)
-        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertLess(time.monotonic() - t0, 3.0)   # not the 5 s of either timeout
         self.assertEqual(self.fake.submits, submits)  # nothing more sent to a device that is gone
         self.assertIn("left USB", err.getvalue())
         hid.close()

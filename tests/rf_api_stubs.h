@@ -36,6 +36,19 @@ void rf_send_settings_push_slot(uint8_t slot, int bright, int timeout, int touch
     (void)night_start; (void)night_end; (void)usbeth; (void)no_screen;
     (void)cap_buttons; (void)power_debug; (void)language; (void)theme; (void)layout;
 }
+void rf_send_settings_push_slot_ex(uint8_t slot, int bright, int timeout, int touch, int gyro,
+                                  int nav_key, int nav_mode, int confirm_act, int touch_sens,
+                                  int remote_mode, int btn_backlight,
+                                  int night_start, int night_end, int usbeth, int no_screen,
+                                  int cap_buttons, int power_debug, int language, int theme, int layout,
+                                  int physical_nav, int font_size, int numpad_enabled) {
+    (void)slot; (void)bright; (void)timeout; (void)touch; (void)gyro;
+    (void)nav_key; (void)nav_mode; (void)confirm_act; (void)touch_sens;
+    (void)remote_mode; (void)btn_backlight;
+    (void)night_start; (void)night_end; (void)usbeth; (void)no_screen;
+    (void)cap_buttons; (void)power_debug; (void)language; (void)theme; (void)layout;
+    (void)physical_nav; (void)font_size; (void)numpad_enabled;
+}
 void rf_notify_update_available(int slot) { (void)slot; }
 void rf_push_custom_icon(const char *id, const char *type) { (void)id; (void)type; }
 void record_config_diff(void) {}
@@ -65,6 +78,34 @@ int rf_keymap_layer_set(uint8_t slot, int on, const char *name) {
     g_stub_layer_calls++;
     snprintf(g_stub_layer_name, sizeof(g_stub_layer_name), "%s", name ? name : "");
     return (name && strcmp(name, "refused") == 0) ? -1 : 0;
+}
+/* a client acting as a remote slot (POST /api/rf/key-run, key-list, favorite-list): no slot has a
+ * map. Loose types, as above: rf_api.c reads the result only when the reason is ok (0); 3 is
+ * RF_API_NO_MAP (rf_keymap.h) */
+const char *rf_api_reason_str(int r) { return r == 3 ? "no_map" : "invalid_slot"; }
+const char *rf_key_kind_str(int k) { (void)k; return "none"; }
+int rf_keymap_api_key(uint8_t slot, const char *button, const char *action, void *out) {
+    (void)slot; (void)button; (void)action; (void)out;
+    return 3;
+}
+int rf_keymap_api_favorite(uint8_t slot, const char *label, void *out) {
+    (void)slot; (void)label; (void)out;
+    return 3;
+}
+void *rf_keymap_api_favorites(uint8_t slot, const char *activity, int *reason) {
+    (void)slot; (void)activity;
+    *reason = 3;
+    return NULL;
+}
+void *rf_keymap_api_keys(uint8_t slot, int *reason) {
+    (void)slot;
+    *reason = 3;
+    return NULL;
+}
+void *rf_keymap_api_keys_ex(uint8_t slot, const char *activity, int detail, int *reason) {
+    (void)slot; (void)activity; (void)detail;
+    *reason = 3;
+    return NULL;
 }
 
 #endif

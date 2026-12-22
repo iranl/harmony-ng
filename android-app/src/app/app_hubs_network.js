@@ -1,5 +1,6 @@
+import { parseHubAddress } from '../hub_address.js';
 import { HarmonyClient } from '../api.js';
-import { DEFAULT_OTA_URL, setOtaSource, otaSource } from '../update_source.js';
+import { setOtaSource, otaSource, officialSource, isOfficialSource } from '../update_source.js';
 import { devInvolved, noWayBackText } from '../dev_builds.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { createAppToken, revokeAppToken, hubBaseUrl, loginFields, withLoginCheck, finishReplace } from '../app_token.js';
@@ -113,20 +114,20 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
     }
   }
 
-  /* The repo argument of an update request: '' for the default source (the Hub picks its own
-     branch), the field's value for a mirror */
+  /* The repo argument of an update request: '' for an official source (the Hub picks its own
+     branch: ota4 or ota4-time64 by its platform), the field's value for a mirror */
   explicitRepo(value) {
     const clean = (value || '').trim().replace(/\/+$/, '').replace(/\/bin\/mips$/, '').replace(/\/+$/, '');
-    return clean === DEFAULT_OTA_URL ? '' : clean;
+    return isOfficialSource(clean) ? '' : clean;
   }
 
   /* The update source field is the Hub's update_repo setting: the default URL is stored as
      empty, so the Hub follows the official source if it moves. */
   async saveUpdateRepo(value) {
     const clean = (value || '').trim().replace(/\/+$/, '').replace(/\/bin\/mips$/, '').replace(/\/+$/, '');
-    const stored = clean === DEFAULT_OTA_URL ? '' : clean;
+    const stored = isOfficialSource(clean) ? '' : clean;
     // unchanged: no settings write (a flash write and the settings applied again) per click
-    if ((clean || DEFAULT_OTA_URL) === otaSource()) return;
+    if ((stored || officialSource()) === otaSource()) return;
     try {
       await this.client.saveSettings({ update_repo: stored });
       setOtaSource(stored);
@@ -147,13 +148,21 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
       const remoteVer = await this.fetchOnlineHubVersion(tokenInput);
 
       // the default source goes as none: the Hub's own (update.sh maps it per system: a v3 Hub
-      // keeps its v3 branch), never the v4 URL the field shows
-      const res = await this.client.checkUpdate(true, this.explicitRepo(repoInput), tokenInput, remoteVer);
+      // keeps its v3 branch, a v4-time64 Hub reads ota4-time64), never the URL the field shows.
+      // Its version goes as none too: update.sh picks the branch and follows a v4 Hub across to
+      // v4-time64 (VERSION_TIME64), which no branch the browser reads says. A mirror's version
+      // is the browser's (the Hub may not reach it).
+      const repoArg = this.explicitRepo(repoInput);
+      const res = await this.client.checkUpdate(true, repoArg, tokenInput, repoArg ? remoteVer : '');
       const stat = await this.client.getUpdateStatus().catch(() => ({}));
       if (log) {
-        const displayRemote = remoteVer ? `v${remoteVer}` : (stat.remote_version || res.remote_version || t('unknown_lc'));
+        const hubVer = String(stat.remote_version || res.remote_version || '').replace(/^v/, '');
+        // official: the newer of the two (the Hub's may be the crossing; a failed check there
+        // leaves the installed version, and the browser's read still counts)
+        const targetVer = repoArg ? (remoteVer || hubVer)
+          : (hubVer && (!remoteVer || this.isVersionOlder(remoteVer, hubVer)) ? hubVer : remoteVer);
+        const displayRemote = targetVer ? `v${targetVer}` : t('unknown_lc');
         const curVer = stat.current_version || APP_VERSION;
-        const targetVer = remoteVer || (stat.remote_version ? stat.remote_version.replace(/^v/, '') : (res.remote_version ? res.remote_version.replace(/^v/, '') : ''));
         const hasUpdate = devInvolved(stat) ? Boolean(stat.update_available)
           : Boolean(targetVer && curVer && this.isVersionOlder(curVer, targetVer));
         // up to date: the next major version (v4, VERSION_V4 on the v3 branch), release bundle only
@@ -185,7 +194,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
     // a release for the release bundle only: the page instead of an install the Hub would refuse.
     // Not for a mirror: the banner is worked out from the official branch, the mirror may hold a
     // release of this major version (the Hub refuses what it has to, update_error says why).
-    const official = !repo || /^https:\/\/raw\.githubusercontent\.com\/iranl\/harmony-ng\/ota(4|-beta)?(\/bin\/mips)?\/?$/.test(repo);
+    const official = !repo || /^https:\/\/raw\.githubusercontent\.com\/(?:Harmony-NG|iranl)\/harmony-ng\/ota(4|-beta)?(-time64)?(\/bin\/mips)?\/?$/.test(repo);
     if (this.bannerReleaseUrl && official) {
       if (log) log.textContent = `${t('update_open_release')}: ${this.bannerReleaseUrl}`;
       window.open(this.bannerReleaseUrl, '_blank', 'noopener');
@@ -697,37 +706,55 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
     const close = () => { modal.style.display = 'none'; };
     modal.querySelector('#btnHubCancel').onclick = close;
 
+    const readAddress = () => {
+      const host = modal.querySelector('#hubFormHost');
+      const port = modal.querySelector('#hubFormPort');
+      const endpoint = parseHubAddress(host.value, port.value);
+      if (!endpoint) {
+        modal.querySelector('#hubTestStatus').textContent = tf('tpl_field_invalid', {
+          field: t('ip_address_host_lbl') + ' / ' + t('http_port_lbl')
+        });
+        return null;
+      }
+      host.value = endpoint.host;
+      port.value = String(endpoint.port);
+      return endpoint;
+    };
+
     modal.querySelector('#btnHubTest').onclick = async () => {
+      const address = readAddress();
+      if (!address) return;
       const stat = modal.querySelector('#hubTestStatus');
       stat.textContent = t('testing_connection');
       const c = new HarmonyClient({
-        host: modal.querySelector('#hubFormHost').value.trim(),
-        port: Number(modal.querySelector('#hubFormPort').value) || 8089,
+        ...address,
         username: modal.querySelector('#hubFormUser').value.trim(),
         password: modal.querySelector('#hubFormPass').value.trim()
       });
       // the app sends no password with requests: a typed one is checked with one login that is
       // ended at once (nothing is kept)
       c.testConnection = withLoginCheck(c, modal.querySelector('#hubFormUser').value.trim(), modal.querySelector('#hubFormPass').value);
-      const res = await c.testConnection();
+      const res = await c.testConnection().finally(() => c.disconnectWebSocket());
       if (res.ok) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('connected_excl')}</span>`;
       else stat.innerHTML = `<span style="color:var(--danger)">✗ ${escapeHtml(res.error)}</span>`;
     };
 
     modal.querySelector('#btnHubSave').onclick = async () => {
+      const address = readAddress();
+      if (!address) return;
       const stat = modal.querySelector('#hubTestStatus');
       const next = {
         ...h,
         name: modal.querySelector('#hubFormName').value.trim() || 'Harmony Hub',
-        host: modal.querySelector('#hubFormHost').value.trim() || '127.0.0.1',
-        port: Number(modal.querySelector('#hubFormPort').value) || 8089,
+        ...address,
         username: modal.querySelector('#hubFormUser').value.trim()
       };
+      if (!h.wsPort || h.wsPort === h.port) next.wsPort = address.port;
       delete next.password;
       // The login as stored now, in the profile this save replaces (the same id, or the same
       // address, as saveHub() matches): the dialog's copy can be older than a login made since
       const stored = await getSavedHubs();
-      const prev = stored.find(x => x.id === next.id || x.host === next.host) || null;
+      const prev = (next.id && stored.find(x => x.id === next.id)) || stored.find(x => x.host === next.host) || null;
       next.token = prev && prev.token ? prev.token : null;
       next.tokenId = prev && prev.tokenId ? prev.tokenId : null;
       const prevUser = prev ? (prev.username || '') : '';

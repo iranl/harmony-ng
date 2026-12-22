@@ -15,7 +15,8 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_s
 
 # Frame fields: DEVICE_CMD_REQUEST layouts, escaped request bodies, slots above 6, slot name, update source
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_frame_fields" "$SCRIPT_DIR/test_rf_frame_fields.c" \
-    -Wl,--wrap=enqueue_remote_device_cmd -Wl,--wrap=handle_companion_packet -Wl,--wrap=http_post_local \
+    -Wl,--wrap=enqueue_remote_device_cmd_slot -Wl,--wrap=handle_companion_packet -Wl,--wrap=http_post_local \
+    -Wl,--wrap=is_slot_direct_mode \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && \
     HARMONY_MOCK_DIR="$RF50_MOCK/frame_fields" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_frame_fields"
 
@@ -38,6 +39,15 @@ build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_slot_map" "$SCRIPT_DIR/test_rf_slot_map.c" \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_slot_map"
 
+# The pairing window: 30 s, its timer, the refusals and the Hub's button
+build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -DRF_API_PORT=9185 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_pairing_window" "$SCRIPT_DIR/test_rf_pairing_window.c" \
+    -Wl,--wrap=sleep -Wl,--wrap=pthread_create $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && \
+    HARMONY_MOCK_DIR="$RF50_MOCK/pairing_window" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_pairing_window"
+
+# #935: the CC2544's reports for a pipe it took out do not bring the slot back as an empty remote
+build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_released_slot" "$SCRIPT_DIR/test_rf_released_slot.c" \
+    $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_released_slot"
+
 # Sender retries: OTA_END sent again, a complete checkpoint gets only OTA_END, RF_CAP_DEVICE_CMDS
 mkdir -p "$RF50_MOCK/sender_tmp"
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_sender_retries" "$SCRIPT_DIR/test_rf_sender_retries.c" \
@@ -48,7 +58,7 @@ build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$
 mkdir -p "$RF50_MOCK/remote_tmp"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_rf_decoders" "$SCRIPT_DIR/test_remote_rf_decoders.c" \
     -Wl,--wrap=fopen,--wrap=open,--wrap=unlink,--wrap=stat,--wrap=statvfs,--wrap=system \
-    "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c \
+    "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c \
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c -lpthread -lm && \
     RF_TEST_TMP="$RF50_MOCK/remote_tmp" HARMONY_MOCK_DIR="$RF50_MOCK/remote" HARMONY_MOCK_ROLE=remote LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_rf_decoders"
 

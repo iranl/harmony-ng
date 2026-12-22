@@ -5,6 +5,7 @@
  *  - a device that is Bluetooth only by "transport": 32 stays Bluetooth over two passes
  *  - powerOnDelay, Delay steps, command port and repeats are kept in range
  *  - pressMinRepeats is kept (0..20, numeric text), dropped when not a count, never added
+ *  - repeatPerHold is kept when on, dropped when off, never added
  *  - an unknown Area/City timezone is reported as unknown (it ran as Central European time)
  *  - the infrared alternative of a plugin command (irKeyCode, irWhen) is kept when valid
  *
@@ -65,10 +66,40 @@ int main(void) {
     CHECK(cJSON_GetObjectItemCaseSensitive(d, "controlPort") == NULL, "no IR port added");
     cJSON_Delete(root);
 
+    printf("[-] Bluetooth advertised identity (btVendorId, btProductId, btName)\n");
+    root = cJSON_Parse("{\"devices\":[{\"id\":\"1\",\"name\":\"A\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:01\","
+                       "\"btVendorId\":\"0x000D\",\"btProductId\":\"0x5678\",\"btName\":\"  Harmony TV  \"},"
+                       "{\"id\":\"2\",\"name\":\"B\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:02\","
+                       "\"btVendorId\":4660,\"btProductId\":13,\"btName\":\"TV\"},"
+                       "{\"id\":\"3\",\"name\":\"C\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:03\","
+                       "\"btVendorId\":\"0x10000\",\"btProductId\":70000,\"btName\":\"a\\nb\"},"
+                       "{\"id\":\"4\",\"name\":\"D\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:04\","
+                       "\"btVendorId\":\"\",\"btProductId\":null,\"btName\":\"\"},"
+                       "{\"id\":\"5\",\"name\":\"E\",\"type\":\"IR\",\"btVendorId\":13}]}");
+    sanitize_devices_json(root);
+    d = dev_of(root, 0);
+    CHECK(num_of(d, "btVendorId") == 13 && num_of(d, "btProductId") == 0x5678, "0x strings stored as numbers");
+    CHECK(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "btName")) &&
+          strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "btName")), "Harmony TV") == 0,
+          "btName trimmed");
+    d = dev_of(root, 1);
+    CHECK(num_of(d, "btVendorId") == 4660 && num_of(d, "btProductId") == 13, "numbers kept");
+    d = dev_of(root, 2);
+    CHECK(cJSON_GetObjectItemCaseSensitive(d, "btVendorId") == NULL &&
+          cJSON_GetObjectItemCaseSensitive(d, "btProductId") == NULL &&
+          cJSON_GetObjectItemCaseSensitive(d, "btName") == NULL, "invalid identity fields left out");
+    d = dev_of(root, 3);
+    CHECK(cJSON_GetObjectItemCaseSensitive(d, "btVendorId") == NULL &&
+          cJSON_GetObjectItemCaseSensitive(d, "btProductId") == NULL &&
+          cJSON_GetObjectItemCaseSensitive(d, "btName") == NULL, "empty identity fields removed");
+    d = dev_of(root, 4);
+    CHECK(cJSON_GetObjectItemCaseSensitive(d, "btVendorId") == NULL, "an IR device keeps no identity");
+    cJSON_Delete(root);
+
     printf("[-] limits\n");
     root = cJSON_Parse("{\"commandPorts\":1,\"devices\":[{\"id\":\"1\",\"name\":\"TV\",\"controlPort\":3,\"powerOnDelay\":2000000000,"
                        "\"powerOnSequence\":[{\"type\":\"Delay\",\"delay\":2000000000}],"
-                       "\"commands\":[{\"name\":\"A\",\"keyCode\":\"x\",\"port\":99,\"repeats\":-7},"
+                       "\"commands\":[{\"name\":\"A\",\"keyCode\":\"x\",\"port\":200,\"repeats\":-7},"
                        "{\"name\":\"B\",\"keyCode\":\"x\",\"port\":5,\"repeats\":1}]}]}");
     sanitize_devices_json(root);
     d = dev_of(root, 0);
@@ -77,7 +108,7 @@ int main(void) {
     CHECK(num_of(step, "delay") == STEP_DELAY_MAX_MS, "Delay step lowered to its limit");
     cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
     CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cmds, 0), "port") == NULL,
-          "port 99 removed: the command uses the device port");
+          "port 200 removed (above 127): the command uses the device port");
     CHECK(num_of(cJSON_GetArrayItem(cmds, 0), "repeats") == 3, "repeats -7 becomes 3");
     CHECK(num_of(cJSON_GetArrayItem(cmds, 1), "port") == 5 && num_of(cJSON_GetArrayItem(cmds, 1), "repeats") == 1,
           "valid port and repeats kept");
@@ -166,6 +197,18 @@ int main(void) {
     CHECK(cJSON_GetObjectItemCaseSensitive(dev_of(root, 0), "hideInDevicesTab") == NULL, "hideInDevicesTab absent not added");
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev_of(root, 1), "hideInDevicesTab")),
           "hideInDevicesTab kept apart from hideOnRemote");
+    cJSON_Delete(root);
+
+    printf("[-] repeatPerHold (a held IR key steps once per hold)\n");
+    root = cJSON_Parse("{\"devices\":[{\"id\":\"1\",\"name\":\"AVR\",\"repeatPerHold\":true},"
+                       "{\"id\":\"2\",\"name\":\"TV\",\"repeatPerHold\":false},"
+                       "{\"id\":\"3\",\"name\":\"Amp\",\"repeatPerHold\":1},"
+                       "{\"id\":\"4\",\"name\":\"BD\"}]}");
+    sanitize_devices_json(root);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev_of(root, 0), "repeatPerHold")), "true kept");
+    CHECK(cJSON_GetObjectItemCaseSensitive(dev_of(root, 1), "repeatPerHold") == NULL, "false not stored");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev_of(root, 2), "repeatPerHold")), "1 kept as true");
+    CHECK(cJSON_GetObjectItemCaseSensitive(dev_of(root, 3), "repeatPerHold") == NULL, "none added to a device without it");
     cJSON_Delete(root);
 
     printf("[-] timezones\n");

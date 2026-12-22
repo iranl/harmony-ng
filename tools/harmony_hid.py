@@ -843,7 +843,8 @@ def open_usbfs_device(dev: LinuxUsbDevice) -> UsbfsHidDevice:
     return hid
 
 
-# udev rules for the Harmony devices (same text in docs/FIRST_INSTALL_HUB.md). The first gives the
+# udev rules for the Harmony devices (same text in docs/FIRST_INSTALL_HUB.md; the first one is
+# tools/udev/60-harmony.rules, tests/test_udev_rule.py). The first gives the
 # user logged in at the desktop access (uaccess). The second is for logins without a desktop on
 # Debian and Ubuntu: newer systemd drops a whole rule line that names a group the system lacks, so
 # GROUP="plugdev" is kept out of the first one.

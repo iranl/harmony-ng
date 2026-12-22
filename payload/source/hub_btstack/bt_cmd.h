@@ -37,6 +37,9 @@ void bt_set_pairing_profile(uint8_t profile);
 /* name, class of device and SDP records of a profile with these pages (BT_PAGE_*): served
  * before the Hub connects to a host, so a host that reads them again sees its own */
 void bt_serve_sdp(uint8_t profile, uint8_t pages);
+/* the same for host addr, with the btVendorId, btProductId and btName its device stores in
+ * devices.json (the defaults when it stores none) */
+void bt_serve_sdp_for_host(const bd_addr_t addr, uint8_t profile, uint8_t pages);
 /* bt_hid.c: a raw report (a1 <id> ...) of a page the target host gets; logs a drop */
 bool bt_pages_report_ok(const uint8_t *r, int len);
 void bt_pages_note_drop(const char *msg);
@@ -52,6 +55,17 @@ void bt_pin_command(const char *cmd);
 void bt_pin_pairing_end(void);
 /* Generic Classic BT page: called from HCI_EVENT_CONNECTION_COMPLETE */
 void bt_page_on_complete(const bd_addr_t addr, uint8_t status, hci_con_handle_t handle);
+
+/* The controller's own BD_ADDR from BT_BD_ADDR_FILE (one address, aa:bb:cc:dd:ee:ff): 1 and the
+ * address in out, or 0 when the file is missing, empty or not an address. A board whose controller
+ * has no address of its own (a Raspberry Pi's Broadcom chip starts with a placeholder that every
+ * such Pi shares) writes it there; the Hub has none. */
+int bt_bd_addr_conf_read(bd_addr_t out);
+/* BTstack's chipset set_bd_addr_command (sent at power on, after the local version is read, when
+ * hci_set_bd_addr was called): the controller's command that sets addr, built into cmd (the HCI
+ * packet buffer). A controller with no such command known here gets Read_BD_ADDR instead, so the
+ * init goes on with its own address, and the log says so. */
+void bt_bd_addr_set_command(bd_addr_t addr, uint8_t *cmd);
 
 #ifdef __cplusplus
 }

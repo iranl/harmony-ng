@@ -98,23 +98,45 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
         return idStr !== '-1' && idStr !== '-1.0' && a.id !== -1 && nameStr !== 'poweroff';
       });
 
-      cont.innerHTML = `
-        <div class="card" style="text-align: center; padding: 32px 16px;">
-          <h3 style="font-size: 16px; margin-bottom: 8px;">${t('hub_poweroff_state', 'Hub is in PowerOff State')}</h3>
-          <p class="muted" style="font-size: 13px; margin-bottom: 16px;">${t('hub_poweroff_hint')}</p>
-          <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
-            ${realActs.map(a => `
-              <button type="button" class="btn btn-sm btn-primary btn-start-act-idle" data-act-id="${escapeHtml(a.id)}" style="display:inline-flex; align-items:center; gap:6px;">${getActivityIconSvg(a.icon, a.type, 16)}<span>${escapeHtml(tf('start_activity_name', { name: a.name || a.label }))}</span></button>
-            `).join('')}
-          </div>
-        </div>
-      `;
-      cont.querySelectorAll('.btn-start-act-idle').forEach(b => {
-        b.addEventListener('click', async () => {
-          const actId = b.getAttribute('data-act-id');
-          await this.startActivity(actId);
-        });
-      });
+      const card = document.createElement('div');
+      card.className = 'card idle-activities';
+      const heading = document.createElement('h3');
+      heading.textContent = t('status_standby');
+      card.appendChild(heading);
+
+      if (!realActs.length) {
+        // Say there are none only when the list was read. After a failed load the heading stands
+        // alone: a sign-in failure opens the dialog and a lost Hub gets its own card, but one
+        // other failure (a 500, a timeout) says nothing until the next read.
+        if (this.activitiesRead) {
+          const empty = document.createElement('p');
+          empty.className = 'muted';
+          empty.textContent = t('no_activities_found');
+          card.appendChild(empty);
+        }
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'idle-activity-grid';
+        for (const a of realActs) {
+          const name = a.name || a.label;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn btn-start-act-idle';
+          button.dataset.actId = String(a.id);
+          button.setAttribute('aria-label', tf('start_activity_name', { name }));
+
+          const icon = document.createElement('span');
+          icon.setAttribute('aria-hidden', 'true');
+          icon.innerHTML = getActivityIconSvg(a.icon, a.type, 24);
+          const label = document.createElement('span');
+          label.textContent = name;
+          button.append(icon, label);
+          button.addEventListener('click', () => this.startActivity(button.dataset.actId));
+          grid.appendChild(button);
+        }
+        card.appendChild(grid);
+      }
+      cont.replaceChildren(card);
       return;
     }
 

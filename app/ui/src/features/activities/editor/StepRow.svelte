@@ -1,0 +1,315 @@
+<script lang="ts">
+  import downIcon from '@phosphor-icons/core/assets/regular/arrow-down.svg?raw';
+  import upIcon from '@phosphor-icons/core/assets/regular/arrow-up.svg?raw';
+  import trashIcon from '@phosphor-icons/core/assets/regular/trash.svg?raw';
+  import Icon from '../../../lib/components/Icon.svelte';
+  import IconButton from '../../../lib/components/IconButton.svelte';
+  import SelectField, { type SelectOption } from '../../../lib/components/SelectField.svelte';
+  import Stepper from '../../../lib/components/Stepper.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import { phosphorPaths } from '../../../lib/icons/phosphor';
+  import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
+  import type { ActivityStep, Device } from '../../../lib/services/types';
+  import HaValueField from '../../devices/HaValueField.svelte';
+  import { bindingValueSpec, formValue, valueText } from '../../devices/ha-value';
+  import { commandChoices } from '../../settings/remotes/command-options';
+  import {
+    commandStep,
+    DEFAULT_DELAY_MS,
+    DEFAULT_HOLD_MS,
+    delayStep,
+    MAX_DELAY_MS,
+    MAX_HOLD_MS,
+    stepKind,
+    switchedStep,
+    withCommand,
+    type StepKind,
+  } from '../sequence';
+
+  /**
+   * One step of a sequence (docs/UI_INVENTORY.md 6.10): a device command tapped or held, with the
+   * wait after it; a delay; or the Switched point. Every change goes out through `onchange` as a
+   * new step that keeps the fields this row does not show.
+   */
+  interface Props {
+    step: ActivityStep;
+    /** 1-based, for the names of the row's buttons. */
+    position: number;
+    count: number;
+    /** The devices a command step can use, the activity's first. */
+    devices: Device[];
+    /**
+     * Every device of the Hub, for the value a Combined device's `ha` command takes from the
+     * Home Assistant device it points at (3.10); `devices` when not given.
+     */
+    inventory?: readonly Device[];
+    /** Offers the Switched point, which only activity sequences have. */
+    switched?: boolean;
+    onchange: (step: ActivityStep) => void;
+    onmove: (delta: -1 | 1) => void;
+    ondelete: () => void;
+  }
+
+  let {
+    step,
+    position,
+    count,
+    devices,
+    inventory,
+    switched = true,
+    onchange,
+    onmove,
+    ondelete,
+  }: Props = $props();
+
+  const paths = {
+    up: phosphorPaths(upIcon),
+    down: phosphorPaths(downIcon),
+    trash: phosphorPaths(trashIcon),
+  };
+
+  const kind = $derived(stepKind(step));
+  const device = $derived(devices.find((candidate) => candidate.id === step.deviceId));
+  // A raw Bluetooth code (`HID:...`) is always tapped (docs/API.md 4.6).
+  const canHold = $derived(kind === 'command' && step.type !== 'BTCommand');
+  const held = $derived((step.hold ?? 0) > 0);
+  /** What value the step's command takes (docs/API.md 12.4): none for most commands. */
+  const valueSpec = $derived(
+    kind === 'command' ? bindingValueSpec(device, step, inventory ?? devices) : null,
+  );
+  // The field's own text while it is typed in: a step keeps a number, and "6" on the way to "60"
+  // or an emptied field must not be put back from it. It holds only for the step it made: the
+  // rows are kept by place, so a moved step comes with its own value.
+  const valueKey = (of: ActivityStep) => JSON.stringify([of.deviceId, of.command, of.value]);
+  let typed = $state<{ key: string; text: string } | null>(null);
+  const valueShown = $derived(
+    typed?.key === valueKey(step) ? typed.text : valueText(valueSpec, step.value),
+  );
+
+  /** The step with the value the field shows; none while the field is empty or out of range. */
+  function setValue(text: string): void {
+    const next: ActivityStep = { ...step };
+    delete next.value;
+    Object.assign(next, formValue(valueSpec, step.value, text));
+    typed = { key: valueKey(next), text };
+    onchange(next);
+  }
+
+  const kindOptions = $derived<SelectOption[]>([
+    { value: 'command', label: t('activity_editor.step_command') },
+    { value: 'delay', label: t('activity_editor.step_delay') },
+    ...(switched || kind === 'switched'
+      ? [{ value: 'switched', label: t('activity_editor.step_switched') }]
+      : []),
+  ]);
+  // A step with no device, or one the Hub no longer has, shows that rather than the first device.
+  const deviceOptions = $derived<SelectOption[]>([
+    ...(!step.deviceId
+      ? [{ value: '', label: t('activity_editor.pick_device') }]
+      : device
+        ? []
+        : [{ value: step.deviceId, label: t('activity_editor.deleted_device') }]),
+    ...devices.map((candidate) => ({ value: candidate.id, label: candidate.name })),
+  ]);
+  /**
+   * The device's commands, each picked by its place: one name can be on two transports (a
+   * combined device, docs/API.md 3.10), which the label then names.
+   */
+  const commands = $derived((device?.commands ?? []).map(commandOf));
+  /** The command the step names (commandIndex), -1 for none or one the device no longer has. */
+  const picked = $derived(step.command ? commandIndex(commands, step) : -1);
+  /** A command the device no longer has (or a raw code): its own entry until another is picked. */
+  const KEPT = 'kept';
+  const commandOptions = $derived.by<SelectOption[]>(() => {
+    const current = step.command ?? '';
+    const kept = current !== '' && picked < 0 ? [{ value: KEPT, label: current }] : [];
+    const empty = current === '' ? [{ value: '', label: t('activity_editor.pick_command') }] : [];
+    return [...empty, ...kept, ...commandChoices(commands)];
+  });
+  const commandShown = $derived(picked >= 0 ? String(picked) : step.command ? KEPT : '');
+
+  /**
+   * The step sending the command at that place. A command on a transport keeps its id, transport
+   * and plugin, so that the Hub sends that one and not the first of its name; another command,
+   * even of the same name, drops the old one's fixed value (docs/API.md 12.4).
+   */
+  function setCommand(choice: string): void {
+    if (choice === '' || choice === KEPT) return;
+    const index = Number(choice);
+    const command = commands[index];
+    if (!command) return;
+    const next = withCommand(step, step.deviceId ?? '', command.name);
+    if (index !== picked) delete next.value;
+    if (typeof command.transport === 'string' && command.transport !== '')
+      Object.assign(next, commandSlot(command));
+    onchange(next);
+  }
+
+  function setKind(next: string): void {
+    if (next === kind) return;
+    const first = devices[0];
+    const fresh: Record<StepKind, () => ActivityStep> = {
+      command: () => commandStep(first?.id ?? '', ''),
+      delay: () => delayStep(),
+      switched: () => switchedStep(),
+    };
+    onchange(fresh[next as StepKind]());
+  }
+
+  function setDevice(id: string): void {
+    onchange(withCommand(step, id, ''));
+  }
+
+  function setPress(press: string): void {
+    const tap = { ...step };
+    delete tap.hold;
+    onchange(press === 'hold' ? { ...step, hold: DEFAULT_HOLD_MS } : tap);
+  }
+
+  const seconds = (ms: number): number => Math.round(ms / 100) / 10;
+</script>
+
+<li class="step">
+  <div class="fields">
+    <SelectField
+      label={t('activity_editor.step_kind', { position })}
+      options={kindOptions}
+      value={kind}
+      onchange={setKind}
+    />
+    {#if kind === 'command'}
+      <div class="wide">
+        <SelectField
+          label={t('terms.device')}
+          options={deviceOptions}
+          value={step.deviceId ?? ''}
+          onchange={setDevice}
+        />
+      </div>
+      <div class="wide">
+        <SelectField
+          label={t('terms.command')}
+          options={commandOptions}
+          value={commandShown}
+          onchange={setCommand}
+        />
+      </div>
+      {#if valueSpec}
+        <div class="wide">
+          <HaValueField spec={valueSpec} value={valueShown} onchange={setValue} />
+        </div>
+      {/if}
+      {#if canHold}
+        <SelectField
+          label={t('activity_editor.press')}
+          options={[
+            { value: 'tap', label: t('activity_editor.press_tap') },
+            { value: 'hold', label: t('activity_editor.press_hold') },
+          ]}
+          value={held ? 'hold' : 'tap'}
+          onchange={setPress}
+        />
+      {/if}
+      {#if canHold && held}
+        <Stepper
+          label={t('activity_editor.hold_seconds')}
+          decrementLabel={t('activity_editor.less')}
+          incrementLabel={t('activity_editor.more')}
+          value={seconds(step.hold ?? DEFAULT_HOLD_MS)}
+          min={0.1}
+          max={MAX_HOLD_MS / 1000}
+          step={0.1}
+          onchange={(value) => onchange({ ...step, hold: Math.round(value * 1000) })}
+        />
+      {/if}
+      <Stepper
+        label={t('activity_editor.wait_after')}
+        decrementLabel={t('activity_editor.less')}
+        incrementLabel={t('activity_editor.more')}
+        value={step.delay ?? 0}
+        min={0}
+        max={MAX_DELAY_MS}
+        step={50}
+        onchange={(delay) => onchange({ ...step, delay })}
+      />
+    {:else if kind === 'delay'}
+      <Stepper
+        label={t('activity_editor.delay_ms')}
+        decrementLabel={t('activity_editor.less')}
+        incrementLabel={t('activity_editor.more')}
+        value={step.delay ?? DEFAULT_DELAY_MS}
+        min={50}
+        max={MAX_DELAY_MS}
+        step={50}
+        onchange={(delay) => onchange({ ...step, delay })}
+      />
+    {:else}
+      <p class="note">{t('activity_editor.switched_note')}</p>
+    {/if}
+  </div>
+  <div class="actions">
+    <IconButton
+      variant="ghost"
+      aria-label={t('activity_editor.step_up', { position })}
+      disabled={position === 1}
+      onclick={() => onmove(-1)}
+    >
+      {#snippet icon()}<Icon paths={paths.up} size={20} />{/snippet}
+    </IconButton>
+    <IconButton
+      variant="ghost"
+      aria-label={t('activity_editor.step_down', { position })}
+      disabled={position === count}
+      onclick={() => onmove(1)}
+    >
+      {#snippet icon()}<Icon paths={paths.down} size={20} />{/snippet}
+    </IconButton>
+    <IconButton
+      variant="ghost"
+      aria-label={t('activity_editor.step_delete', { position })}
+      onclick={ondelete}
+    >
+      {#snippet icon()}<Icon paths={paths.trash} size={20} />{/snippet}
+    </IconButton>
+  </div>
+</li>
+
+<style>
+  .step {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    background: var(--card);
+    list-style: none;
+  }
+
+  /* Two columns on a phone: the device and the command take a whole line, the short fields half. */
+  .fields {
+    display: grid;
+    flex: 1 1 320px;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    align-items: end;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .wide {
+    grid-column: span 2;
+    min-width: 0;
+  }
+
+  .note {
+    grid-column: span 2;
+    margin: 0;
+    font-size: var(--size-subtitle);
+    color: var(--text-variant);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-1);
+  }
+</style>

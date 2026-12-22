@@ -7,11 +7,27 @@ REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 SRC="$REPO_ROOT/payload/source/hub_btstack"
 BIN="$REPO_ROOT/payload/bin"
 OUT="$SCRIPT_DIR/output"
-# against the toolchain's shared uClibc-ng 1.0.24, the Linux 6.18 Hub system's C library
+# against the toolchain's shared uClibc-ng 1.0.59 (Bootlin 2026.08-1), the Linux 6.18 Hub system's C library
 TMP="$SCRIPT_DIR/tmp"
 BTSTACK_DIR="$TMP/btstack"
+# "host" (compile_all.sh host): a Linux host with glibc, the host gcc or the CC given, and that
+# target's output folder (HOST_OUT): payload/bin only ever holds the Hub's binaries
+HOST_BUILD=0
+if [ "${1:-}" = host ]; then
+    HOST_BUILD=1
+    OUT="${HOST_OUT:-$SCRIPT_DIR/output/host}"
+    BIN="$OUT/bin"
+    CC="${CC:-gcc}"
+fi
 
-for t in "$SCRIPT_DIR/toolchains"/mips32--uclibc--stable*; do
+if [ "$HOST_BUILD" = 1 ]; then
+    TC_CANDIDATES=""
+elif [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable"
+else
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-2026.08-1"
+fi
+for t in $TC_CANDIDATES; do
     if [ -d "$t/bin" ]; then
         export PATH="$t/bin:$PATH"
         break
@@ -19,16 +35,9 @@ for t in "$SCRIPT_DIR/toolchains"/mips32--uclibc--stable*; do
 done
 
 if [ -z "${CC:-}" ]; then
-    if command -v mips-buildroot-linux-uclibc-gcc >/dev/null 2>&1; then
-        CC="mips-buildroot-linux-uclibc-gcc"
-        STRIP="mips-buildroot-linux-uclibc-strip"
-    elif command -v mips-linux-gnu-gcc >/dev/null 2>&1; then
-        CC="mips-linux-gnu-gcc"
-        STRIP="mips-linux-gnu-strip"
-    else
-        CC="mips-buildroot-linux-uclibc-gcc"
-        STRIP="mips-buildroot-linux-uclibc-strip"
-    fi
+    # uClibc only: a glibc compiler (mips-linux-gnu-gcc) builds a binary the Hub cannot run
+    CC="mips-buildroot-linux-uclibc-gcc"
+    STRIP="mips-buildroot-linux-uclibc-strip"
 fi
 if ! command -v "$CC" >/dev/null 2>&1; then
     echo "[!] $CC not found. Extract the Bootlin mips32--uclibc--stable toolchain into build/toolchains/." >&2
@@ -36,6 +45,7 @@ if ! command -v "$CC" >/dev/null 2>&1; then
 fi
 if [ -z "${STRIP:-}" ]; then
     STRIP="strip"
+    [ "$HOST_BUILD" = 1 ] && STRIP="${CC%gcc}strip"
 fi
 
 mkdir -p "$BIN" "$OUT" "$TMP"
@@ -74,13 +84,23 @@ else
 fi
 # <<< patch step
 
-echo "=== Compiling hub_btstack for MIPS32 ==="
+if [ "$HOST_BUILD" = 1 ]; then
+    echo "=== Compiling hub_btstack for $("$CC" -dumpmachine) ==="
+else
+    echo "=== Compiling hub_btstack for MIPS32 ==="
+fi
 
 cd "$REPO_ROOT"
 
 INCLUDES="-Ipayload/source/hub_btstack -Ipayload/source -Ibuild/tmp/btstack/src -Ibuild/tmp/btstack/platform/posix -Ibuild/tmp/btstack/3rd-party/micro-ecc -Ibuild/tmp/btstack/3rd-party/rijndael -Ibuild/tmp/btstack/3rd-party/bluedroid/encoder/include -Ibuild/tmp/btstack/3rd-party/bluedroid/decoder/include -Ibuild/tmp/btstack/3rd-party/yxml"
 
-CFLAGS="-Os -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -static -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections"
+# -no-pie and the page size: gcc 15 (2026.08-1) defaults to PIE; gcc 5.4 (2017.05) knows neither
+NOPIE="-no-pie -Wl,-z,max-page-size=4096"
+[ "${TOOLCHAIN_VER:-}" = "2017.05" ] && NOPIE=""
+# A host build keeps the host's defaults: a 4 KB max page size would not load on a 16 KB-page
+# kernel (Raspberry Pi 5)
+[ "$HOST_BUILD" = 1 ] && NOPIE=""
+CFLAGS="-Os -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -static -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections $NOPIE"
 CFLAGS=$(echo "$CFLAGS" | sed "s/ -static//")
 
 BTSTACK_SRCS="
@@ -125,6 +145,7 @@ payload/source/cJSON.c
 payload/source/hub_btstack/hci_transport_linux.c
 payload/source/hub_btstack/bt_state.c
 payload/source/hub_btstack/bt_pairing.c
+payload/source/hub_btstack/bt_identity.c
 payload/source/hub_btstack/bt_status_json.c
 payload/source/hub_btstack/bt_hid.c
 payload/source/hub_btstack/bt_cmd.c
@@ -135,6 +156,8 @@ payload/source/hub_btstack/bt_main.c
 payload/source/hub_btstack/bt_reconnect_queue.c
 payload/source/hub_btstack/bt_le_pair_window.c
 payload/source/hub_btstack/bt_hid_queue.c
+payload/source/hub_btstack/bt_reply.c
+payload/source/hub_btstack/bt_wake_send.c
 payload/source/hub_btstack/bt_pin.c
 payload/source/hub_btstack/bt_pin_hci.c
 payload/source/hub_btstack/bt_ps3.c

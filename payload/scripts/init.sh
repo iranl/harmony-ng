@@ -122,8 +122,8 @@ case "$1" in
     ;;
 esac
 
-# Clear stop trigger flag
-rm -f /tmp/harmony_stop 2>/dev/null || true
+# Clear stop trigger flag and any stale LED busy flag from an interrupted pairing/update
+rm -f /tmp/harmony_stop /tmp/hub_led_busy 2>/dev/null || true
 
 # Avoid duplicate supervisor loop spawns
 if [ -f /tmp/harmony_supervisors.pid ]; then
@@ -140,6 +140,14 @@ if [ -f /tmp/harmony_supervisors.pid ]; then
   fi
 fi
 rm -f /tmp/harmony_supervisors.pid 2>/dev/null || true
+
+# An update cut while its new files took their place (update.sh switch_files) is finished before
+# anything starts, and the new files of one cut earlier go. This file may have been one of them:
+# the installed one starts over (once: the list is gone then).
+if [ -f /data/harmony/finish_install.sh ] && sh /data/harmony/finish_install.sh >> "$LOG" 2>&1; then
+  echo "$(date) the last update was cut while its files took their place: finished" >> "$LOG"
+  exec /bin/sh "$0" "$@"
+fi
 echo "$$" > /tmp/harmony_watchdog.pid
 
 # 5-minute stability timer in background
@@ -230,6 +238,10 @@ echo 32768 > /proc/sys/net/core/rmem_default 2>/dev/null || true
 echo 32768 > /proc/sys/net/core/wmem_default 2>/dev/null || true
 echo "4096 32768 131072" > /proc/sys/net/ipv4/tcp_rmem 2>/dev/null || true
 echo "4096 16384 131072" > /proc/sys/net/ipv4/tcp_wmem 2>/dev/null || true
+# Local datagram sockets (hub_btstack's replies to hub_daemon, hub_rf's key channel) hold 11 unread
+# lines by default: a burst lost the rest. 64 (about 43 short lines with the 32 KB buffers above).
+# Set before the daemons start: a socket takes the value it finds when it is made.
+echo 64 > /proc/sys/net/unix/max_dgram_qlen 2>/dev/null || true
 
 [ -f /data/harmony/bin/safe_reboot.sh ] && chmod +x /data/harmony/bin/safe_reboot.sh 2>/dev/null || true
 [ -f /data/harmony/safe_reboot.sh ] && link_if_changed /data/harmony/safe_reboot.sh /data/harmony/bin/safe_reboot.sh 2>/dev/null || true
@@ -277,16 +289,32 @@ if [ -n "$_sshd_bin" ] && [ -x "$_sshd_bin" ]; then
     # not with this script's ignored SIGHUP: SSH sessions would inherit it. The wrapper directly
     # when /usr/sbin/dropbear could not be written
     if [ -x /usr/sbin/dropbear ] && [ -s /usr/sbin/dropbear ]; then
-      (trap - HUP; /usr/sbin/dropbear)
+      (trap - HUP; /usr/sbin/dropbear -p 0.0.0.0:22)
     else
-      (trap - HUP; sh /data/harmony/hub_sshd)
+      (trap - HUP; sh /data/harmony/hub_sshd -p 0.0.0.0:22)
     fi
   fi
 fi
 
+# 4b. Platform check: the programs in /data/harmony (/data/harmony/platform, written by the
+# update, the deploy and the crossing's first boot) must be built for the running root file
+# system's C library (/rom/etc/harmony/platform, in the squashfs). "v4-time64" (uClibc-ng 1.0.59,
+# 64-bit time_t) and "v4" (1.0.24) are an ABI break both ways: a program of one on the other's
+# libc.so.0 reads garbage times and oversized structs. None: v4 (from before the markers). On a
+# mismatch no daemon starts; the network (network_manager.sh falls back to the root file system's
+# hub_util) and SSH (the root file system's server) stay, for a deploy or an update.
+PLATFORM_MISMATCH=""
+_pf_rom=$(tr -d '\r\n ' 2>/dev/null < /rom/etc/harmony/platform)
+_pf_data=$(tr -d '\r\n ' 2>/dev/null < /data/harmony/platform)
+[ "${_pf_rom:-v4}" = "${_pf_data:-v4}" ] || PLATFORM_MISMATCH="${_pf_data:-v4} on ${_pf_rom:-v4}"
+if [ -n "$PLATFORM_MISMATCH" ]; then
+  echo "$(date) The programs in /data/harmony are for platform ${_pf_data:-v4} but the root file system is ${_pf_rom:-v4}: no Hub service is started. Deploy the matching release (build/deploy_hub.py) or run the update again." >> "$LOG"
+  echo "init.sh: Hub programs for ${_pf_data:-v4} on a ${_pf_rom:-v4} root file system: no Hub service started" > /dev/kmsg 2>/dev/null || true
+fi
+
 # 5. Network Time Sync (SNTP)
 _sntp_bin=""
-[ -x /data/harmony/bin/hub_sntp ] && _sntp_bin=/data/harmony/bin/hub_sntp
+[ -z "$PLATFORM_MISMATCH" ] && [ -x /data/harmony/bin/hub_sntp ] && _sntp_bin=/data/harmony/bin/hub_sntp
 if [ -n "$_sntp_bin" ]; then
   (
     # no attempt before the network has a default route (each one would log a failure)
@@ -345,6 +373,9 @@ if [ -n "$_net_mgr" ]; then
     fi
   fi
 fi
+
+# Programs of another platform (4b): none of them is started
+[ -n "$PLATFORM_MISMATCH" ] && exit 0
 
 # 6. Unified Hub Daemon and Services Supervisor (hub_usbwifi, hub_daemon, hub_btstack, hub_rf, cap_log)
 # Consolidates all daemons into 1 supervisor loop saving ~1.2 MB RAM compared to 5 subshells.
@@ -562,14 +593,34 @@ cap_log() {
                   esac ;;
                   *) _pskeys="" ;;
                 esac
-                if [ -n "$_pskeys" ] && [ -f "/lib/firmware/$_pskeys" ]; then
-                  cat "/lib/firmware/$_pskeys" > /tmp/pskeys.psr.new
+                if [ -n "$_pskeys" ]; then
+                  if [ -f "/lib/firmware/$_pskeys" ]; then
+                    cat "/lib/firmware/$_pskeys" > /tmp/pskeys.psr.new
+                  else
+                    # The stock file is gone (a factory reset by the kernel of v4.0.0 erased it, #602):
+                    # its board settings alone (26 MHz clock, BCSP, 115200 baud, sleep, clock request,
+                    # TX power, crystal trim) are enough to attach; CSR's ROM patches are missing
+                    echo "$(date) Bluetooth: /lib/firmware/$_pskeys (stock firmware) is missing, starting with the basic settings, without the chip's patches (docs/FIRST_INSTALL_HUB.md)" >> "$LOG"
+                    case "$_pskeys" in
+                      *-a08.psr)     _keys="0x0021=0x0004 0x0017=0x0004 0x01f6=0x0019" ;;
+                      *-a08-pb1.psr) _keys="0x0021=0x0014 0x01f6=0x0035" ;;
+                      *)             _keys="0x0021=0x0014" ;;
+                    esac
+                    echo "&0x01ea = 0x0001 0xc200" > /tmp/pskeys.psr.new
+                    for _k in 0x01fe=0x6590 0x01f9=0x0001 0x2578=0x0008 0x0246=0x0000 $_keys; do
+                      echo "&${_k%=*} = ${_k#*=}" >> /tmp/pskeys.psr.new
+                    done
+                  fi
                   for _i in 1 2 3 4 5; do
                     [ -f /sys/class/net/ath0/address ] && break
                     sleep 1
                   done
                   cat /sys/class/net/ath0/address 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> /tmp/pskeys.psr.new
                   mv /tmp/pskeys.psr.new /tmp/pskeys.psr
+                elif [ -n "$_bname" ]; then
+                  echo "$(date) Bluetooth cannot start: no key file is known for this chip ($_bname)" >> "$LOG"
+                else
+                  echo "$(date) The Bluetooth chip does not answer (bccmd buildname)" >> "$LOG"
                 fi
               fi
               if [ -f /tmp/pskeys.psr ] && [ ! -f /tmp/hub_btstack.lock ]; then

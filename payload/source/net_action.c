@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "net_action.h"
 #include "net_device.h"
+#include "device_command.h"
 #include "http_client.h"
 #include "tls_client.h"
 #include "hw_action.h"
@@ -61,6 +62,8 @@ typedef struct {
     cJSON *result;
     uint64_t queued_ms;                     /* monotonic, set by enqueue() */
     int live_key;                           /* a remote key press: dropped when late */
+    key_trace_t trace;                      /* its key trace (key_trace.h), rx_ms 0 = none */
+    dcmd_t *event;                          /* its device_command event, NULL for a test */
 } net_job;
 
 /* The worker waits on s_work for a job, POST /api/device-net-test on s_done for its result
@@ -417,9 +420,22 @@ static void pin_key(const char *host, int port, char *out, size_t sz)
 
 /* ---- Running a job (worker thread only) ---- */
 
+static void job_event_done(net_job *j, const char *result, const char *reason)
+{
+    dcmd_done(j->event, result, reason);
+    j->event = NULL;
+}
+
 static void result_set(net_job *j, int ok, int status, const char *error, const char *response,
                        const char *pin, int pinned)
 {
+    char http[24];
+    if (j->kind == NET_KIND_HTTP && status > 0 && (status < 200 || status > 299)) {
+        snprintf(http, sizeof http, "HTTP %d", status);
+        job_event_done(j, DCMD_FAILED, http);
+    } else {
+        job_event_done(j, !ok ? DCMD_FAILED : j->kind == NET_KIND_HTTP ? DCMD_ACKED : DCMD_SENT, ok ? NULL : error);
+    }
     if (!j->sync) return;
     cJSON *r = cJSON_CreateObject();
     if (!r) return;
@@ -626,6 +642,12 @@ static int test_loopback_port_allowed(int port)
 #define test_loopback_port_allowed(port) ((void)(port), 0)
 #endif
 
+int net_ipv4_on_hub(uint32_t addr_be, int port)
+{
+    uint32_t a = ntohl(addr_be);
+    return ((a >> 24) == 127 || a == 0) && !test_loopback_port_allowed(port);
+}
+
 /* Resolves the device's host once per send. The check and the connection use the same
  * addresses: a second lookup took another resolver timeout (the device timeout does not cover
  * it) and could answer differently. 0 with the addresses, numeric and comma separated, in out;
@@ -636,7 +658,7 @@ static int resolve_checked(const net_job *j, char *out, size_t out_sz)
 {
     struct addrinfo hints, *res = NULL, *ai;
     memset(&hints, 0, sizeof hints);
-    /* IPv4 only (no IPv6 in the Hub kernel): AF_UNSPEC waited for AAAA answers too */
+    /* IPv4 only (IPv6 is off unless a plugin needs it): AF_UNSPEC waited for AAAA answers too */
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     out[0] = '\0';
@@ -666,6 +688,13 @@ static int resolve_checked(const net_job *j, char *out, size_t out_sz)
 }
 
 /* Returns 1 when the device did not answer in time (connect, handshake or reply) */
+static key_trace_hook_t s_key_start_hook;
+
+void net_action_set_key_start_hook(key_trace_hook_t hook)
+{
+    s_key_start_hook = hook;
+}
+
 static int job_run(net_job *j)
 {
     char addrs[NET_ADDRS_LEN];
@@ -682,6 +711,8 @@ static int job_run(net_job *j)
         result_set(j, 0, 0, rerr, NULL, NULL, 0);
         return 0;
     }
+    /* a key from a remote: its request starts now, the address checked (GET /api/latency) */
+    if (j->trace.rx_ms && s_key_start_hook) s_key_start_hook(&j->trace, KEY_TRANSPORT_IP, mono_ms());
     char pin_expect[NET_PIN_HEX_LEN + 1] = "";
     char key[300];
     pin_key(j->host, j->port, key, sizeof key);
@@ -795,11 +826,13 @@ static void *worker(void *arg)
         if (!j->sync && j->live_key) {
             /* a live key press: late or behind a device that just timed out, it is dropped */
             int si = slow_slot(j);
-            const char *why = now - j->queued_ms > NET_QUEUE_MAX_AGE_MS ? "waited too long in the queue" :
+            int late = now - j->queued_ms > NET_QUEUE_MAX_AGE_MS;
+            const char *why = late ? "waited too long in the queue" :
                               (si >= 0 && now < s_slow[si].until_ms) ? "the device timed out just before" : NULL;
             if (why) {
                 printf("[!] %s dropped: %s\n", j->label, why);
                 fflush(stdout);
+                job_event_done(j, DCMD_SKIPPED, late ? "late" : "device timed out");
                 job_free(j);
                 continue;
             }
@@ -866,13 +899,14 @@ static int enqueue(net_job *j)
     if (late) {
         printf("[!] %s dropped: waited too long in the queue (queue full)\n", late->label);
         fflush(stdout);
+        job_event_done(late, DCMD_SKIPPED, "late");
         job_free(late);
     }
     return 0;
 }
 
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name,
-                    const char *command, int live_key)
+                    const char *command, int live_key, key_trace_t *trace)
 {
     char err[160];
     net_job *j = job_build(dev, cmd, 0, dev_id, dev_name, command, err, sizeof err);
@@ -881,6 +915,7 @@ int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, cons
         net_device_conn(dev, cmd, 0, &kind);
         printf("[!] %s %s (%s) '%s' skipped: %s\n", kind == NET_KIND_TCP ? "TCP" : "HTTP",
                dev_name ? dev_name : "", dev_id ? dev_id : "", command, err);
+        dcmd_note(DCMD_FAILED, err);
         return -2;
     }
     if (g_dry_run) {
@@ -897,8 +932,14 @@ int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, cons
         return 0;
     }
     j->live_key = live_key;
+    if (trace && trace->rx_ms) {
+        j->trace = *trace; /* the worker hands it to the hook; counted once */
+        trace->rx_ms = 0;
+    }
+    j->event = dcmd_take();
     int rc = enqueue(j);
     if (rc != 0) {
+        dcmd_give(j->event); /* the sender ends it with this failure */
         printf("[!] %s: send queue full, command dropped\n", j->label);
         fflush(stdout);
         job_free(j);

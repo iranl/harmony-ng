@@ -5,8 +5,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <assert.h>
+#include <errno.h>
 #include <time.h>
 #include <unistd.h>
+#include "../payload/source/ir_i2s.h"
 #include "../payload/source/cJSON.h"
 #include "../payload/source/hw_action.h"
 #include "../payload/source/resource_cache.h"
@@ -24,7 +26,8 @@ const char *orch_get_current_activity(void) { return "1"; }
 /* the MQTT-type device path puts a button event on the daemon's bus */
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 /* HTTP/TCP devices (net_action.c): none in these tests */
-int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key) { (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
+int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace; (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
+int device_state_report(const cJSON *obj, int sender, cJSON **answer) { (void)obj; (void)sender; if (answer) *answer = NULL; return 200; }
 /* On-demand plugin stubs (plugin_mgr.c is not linked here) */
 static int s_od_calls = 0;
 static char s_od_last[512] = "";
@@ -65,13 +68,22 @@ const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
             /* Bluetooth, per command (hw_device_command_is_bt): a BT device, an infrared TV that
              * names a Bluetooth host, a combined device with an infrared and a Bluetooth command */
             "{\"id\":\"bt_box\",\"name\":\"BtBox\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:01\",\"commands\":["
-            "{\"name\":\"Home\",\"keyCode\":\"HID:KBD:HOME\"}]},"
+            "{\"name\":\"Home\",\"keyCode\":\"HID:KBD:HOME\"},"
+            "{\"id\":\"bt_movie\",\"name\":\"Movie\",\"transport\":\"macro\",\"macroSteps\":[{\"type\":\"command\",\"command\":\"Home\"}]}]},"
             "{\"id\":\"tv_linked\",\"name\":\"LinkedTv\",\"bdaddr\":\"AA:BB:CC:DD:EE:02\",\"commands\":["
             "{\"name\":\"VolumeUp\",\"raw\":\"0000 006d 0022 0003\"}]},"
             "{\"id\":\"combo\",\"name\":\"ComboBox\",\"type\":\"Combined\",\"transports\":[\"ir\",\"bt\"],\"bdaddr\":\"AA:BB:CC:DD:EE:03\",\"commands\":["
             "{\"name\":\"Power\",\"transport\":\"ir\",\"raw\":\"0000 006d 0022 0002\"},"
             "{\"name\":\"Select\",\"transport\":\"bt\",\"keyCode\":\"HID:KBD:ENTER\"},"
-            "{\"name\":\"Back\",\"transport\":\"bt\"}]}]}");
+            "{\"name\":\"Back\",\"transport\":\"bt\"}]},"
+            /* one name on two transports, in both orders (the "wait" answer of POST /api/ir-send
+             * follows the command the request names, not the first of that name) */
+            "{\"id\":\"combo_btfirst\",\"name\":\"ComboBtFirst\",\"type\":\"Combined\",\"transports\":[\"bt\",\"ir\"],\"bdaddr\":\"AA:BB:CC:DD:EE:04\",\"commands\":["
+            "{\"id\":\"c4bt\",\"name\":\"Home\",\"transport\":\"bt\",\"keyCode\":\"HID:0C:0223\"},"
+            "{\"id\":\"c4ir\",\"name\":\"Home\",\"transport\":\"ir\",\"raw\":\"0000 006d 0022 0002\"}]},"
+            "{\"id\":\"combo_irfirst\",\"name\":\"ComboIrFirst\",\"type\":\"Combined\",\"transports\":[\"ir\",\"bt\"],\"bdaddr\":\"AA:BB:CC:DD:EE:05\",\"commands\":["
+            "{\"id\":\"c5ir\",\"name\":\"Home\",\"transport\":\"ir\",\"raw\":\"0000 006d 0022 0002\"},"
+            "{\"id\":\"c5bt\",\"name\":\"Home\",\"transport\":\"bt\",\"keyCode\":\"HID:0C:0223\"}]}]}");
     }
     *snap = (struct cfg_snap *)&s_list_handle;
     s_list_held++;
@@ -154,6 +166,35 @@ int ir_i2s_blast_blob_part(const uint8_t *blob, size_t len, int part, uint8_t po
     usleep(20 * 1000);
     return 0;
 }
+
+struct ir_i2s_part { int part; };
+struct ir_i2s_tx { int dummy; };
+
+int ir_i2s_part_encode(const uint8_t *blob, size_t len, int part, ir_i2s_part_t **out) {
+    (void)blob; (void)len;
+    if (part == IR_BLOB_FINISH) return -ENOENT;
+    ir_i2s_part_t *p = (ir_i2s_part_t *)malloc(sizeof(*p));
+    if (!p) return -2;
+    p->part = part;
+    *out = p;
+    return 0;
+}
+void ir_i2s_part_free(ir_i2s_part_t *p) { free(p); }
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) { (void)p; return 0; }
+int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) {
+    (void)port_mask;
+    *out = (ir_i2s_tx_t *)calloc(1, sizeof(**out));
+    return *out ? 0 : -2;
+}
+int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
+    (void)tx;
+    if (p->part == IR_BLOB_START) __sync_fetch_and_add(&s_starts, 1);
+    else __sync_fetch_and_add(&s_repeats, 1);
+    usleep(20 * 1000);
+    return 0;
+}
+int ir_i2s_tx_drain(ir_i2s_tx_t *tx) { (void)tx; return 0; }
+void ir_i2s_tx_end(ir_i2s_tx_t *tx) { free(tx); }
 
 void ir_i2s_tx_hold(int on) { (void)on; }
 
@@ -480,9 +521,27 @@ int main(void) {
         assert(hw_device_command_is_bt("combo", 0, "OK") == 1);       /* by the other name, as the sender */
         assert(hw_device_command_is_bt("ComboBox", 0, "Back") == 1);  /* transport bt, no HID: code, by name */
         assert(hw_device_command_is_bt("bt_box", 0, "Missing") == 0); /* refused by the sender: no key */
+        assert(hw_device_command_is_bt("bt_box", 0, "Movie") == 0);   /* a macro: its steps go out later */
+        assert(hw_device_command_is_bt_ref("bt_box", 0, "bt_movie", NULL, NULL, NULL) == 0);
         assert(hw_device_command_is_bt("mock_dev", 0, "PowerToggle") == 0);
         assert(hw_device_command_is_bt("plug_dev", 0, "Home") == 0);
         assert(hw_device_command_is_bt("nobody", 0, "Home") == 0);
+        /* one name on two transports: the command the request names (its id, or its name with a
+         * transport), as the sender picks it, not the first command of that name */
+        assert(hw_device_command_is_bt_ref("combo_btfirst", 0, "c4ir", NULL, NULL, NULL) == 0);
+        assert(hw_device_command_is_bt_ref("combo_btfirst", 0, NULL, "Home", "ir", NULL) == 0);
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, "c5bt", NULL, NULL, NULL) == 1);
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, NULL, "Home", "bt", NULL) == 1);
+        assert(hw_device_command_is_bt_ref("combo_btfirst", 0, "c4bt", NULL, NULL, NULL) == 1);
+        assert(hw_device_command_is_bt_ref("combo_btfirst", 0, NULL, "Home", "bt", NULL) == 1);
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, "c5ir", NULL, NULL, NULL) == 0);
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, NULL, "Home", "ir", NULL) == 0);
+        /* the id first, as the sender: an id with another name's transport still names its command */
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, "c5bt", "Home", NULL, NULL) == 1);
+        /* a plugin filter on a combined device keeps plugin commands only: not Bluetooth */
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, NULL, "Home", NULL, "roku-ecp") == 0);
+        /* a transport the device's commands do not have: nothing goes out */
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, NULL, "Home", "plugin", NULL) == 0);
     }
     printf("[+] Bluetooth decided per command, by id or name.\n");
 

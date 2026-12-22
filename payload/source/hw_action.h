@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "cJSON.h"
+#include "key_trace.h"
 #include <unistd.h>
 
 #ifndef DEBUG_LOG_CONFIG
@@ -19,12 +20,27 @@
  * out at once */
 extern __thread int g_live_remote_key;
 
-/* Key trace (debug logging only): when hub_rf received the key this thread is sending and when
- * hub_daemon took it from the key channel, both CLOCK_MONOTONIC in ms; 0 = not a key from a
- * remote. With debug logging on they go to hub_btstack in a "TS" line before the command;
- * hub_btstack adds its own times and writes one line per key to /tmp/key_trace.log. */
-extern __thread unsigned long long g_key_trace_rx_ms;
-extern __thread unsigned long long g_key_trace_daemon_ms;
+/* Set while hw_macro_tick() sends a step of a command sequence. The 90 ms duplicate filter, which
+ * is for a remote's pulses, leaves the step alone, and a send that is skipped without an error for
+ * other callers (Bluetooth without a paired host, MQTT without a broker) returns one: stopOnError
+ * must know that nothing went out. */
+extern __thread int g_macro_step;
+
+/* Set while hw_hold.c sends the press, a beat or the release of a hold somebody gave a length: the
+ * key goes down and stays down whatever the command's class, which is for a key kept pressed. */
+extern __thread int g_timed_hold;
+
+/* Key trace (key_trace.h) of the key from a remote this thread is sending: when hub_rf received
+ * it, handed it over and when hub_daemon took it from the key channel; rx_ms 0 = not a key from
+ * a remote. The send that starts first hands it to the hook of hw_set_key_start_hook() (GET
+ * /api/latency) and clears it, so a key is counted once. With debug logging on the times also go
+ * to hub_btstack in a "TS" line before a Bluetooth command; hub_btstack adds its own times and
+ * writes one line per key to /tmp/key_trace.log. */
+extern __thread key_trace_t g_key_trace;
+
+/* The hook that gets each traced key when its command starts (key_latency_record in
+ * hub_daemon); NULL: none */
+void hw_set_key_start_hook(key_trace_hook_t hook);
 
 static inline int is_debug_log_enabled(void) {
     return (access(DEBUG_LOG_CONFIG, F_OK) == 0 || access(BT_DEBUG_FLAG, F_OK) == 0);
@@ -33,7 +49,13 @@ static inline int is_debug_log_enabled(void) {
 #define IR_PORT_INTERNAL  (1 << 0) /* 1 */
 #define IR_PORT_BLASTER1  (1 << 1) /* 2 */
 #define IR_PORT_BLASTER2  (1 << 2) /* 4 */
-#define IR_PORT_ALL       (IR_PORT_BLASTER1 | IR_PORT_BLASTER2 | IR_PORT_INTERNAL) /* 7 */
+/* Hub Pro 2400 only: jacks 3 to 6 (issue #827). A standard Hub has outputs 0 to 2. */
+#define IR_PORT_JACK3     (1 << 3) /* 8 */
+#define IR_PORT_JACK4     (1 << 4)
+#define IR_PORT_JACK5     (1 << 5)
+#define IR_PORT_JACK6     (1 << 6)
+/* Every output of the Hub: on a standard Hub the same three as 7 */
+#define IR_PORT_ALL       0x7f
 
 #ifdef __cplusplus
 extern "C" {
@@ -102,6 +124,10 @@ int hw_ir_cancel(uint8_t ports);
  * IR_PRESS_MIN_REPEATS_DEFAULT). A learned code (F<carrier>P...S...) goes out once.
  */
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats);
+/* 1 when code is one POST /api/ir-send's "pronto" (or "code") sends: Pronto hex, or a Harmony
+ * code (G:..., a learned F<carrier>P...S...) the encoder understands; 0 otherwise (400 there, not
+ * a failed send). Encodes only, sends nothing. */
+int hw_ir_code_encodes(const char *code);
 
 /* Button actions for hold/repeat normalization */
 #define HW_BTN_ACTION_TAP     0
@@ -140,6 +166,8 @@ typedef struct {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    int by_class;           /* set before the press: nobody gave the length, so a fire_once command
+                             * is still sent once (g_timed_hold) */
     uint64_t release_ms;    /* CLOCK_MONOTONIC */
     uint64_t next_beat_ms;
 } hw_hold_t;
@@ -182,6 +210,14 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
                                    const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id,
                                    int action, int value);
+/* A press or tap that is not sent on purpose (a remote's key that came too late): its
+ * device_command event only, "skipped" with this reason (docs/API.md 14.3) */
+void hw_device_command_skipped_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id,
+                                   int action, const char *reason);
+/* The device_command events of the keys hub_btstack sends to a host itself (bt_ack.h) */
+void hw_bt_events_init(void);
 #define HW_VALUE_NONE INT_MIN
 /* outside the errno range: the infrared senders return -errno codes (-7 is -E2BIG) */
 #define HW_ERR_VALUE_RANGE (-1007)
@@ -192,11 +228,110 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
 #define HW_ERR_TRANSPORT_OFF (-1010)
 /* multiple commands on a combined device match the given name without commandId/transport */
 #define HW_ERR_AMBIGUOUS_CMD (-1011)
+/* an infrared command without a code (keyCode and raw empty): nothing to send */
+#define HW_ERR_NO_CODE (-1030)
+#define HW_ERR_NO_CODE_TEXT "The command has no code to send"
+/* A saved Bluetooth script (bt_script.h) did not start: another runs on its host, or
+ * BT_SCRIPT_MAX_ACTIVE run (503); a line of it is no step (409) */
+#define HW_ERR_BT_SCRIPT_BUSY (-1033)
+#define HW_ERR_BT_SCRIPT_BAD (-1034)
+/* only with g_macro_step, 0 for any other caller: no host paired, no broker connected */
+#define HW_ERR_BT_NO_HOST (-1031)
+#define HW_ERR_MQTT_OFF (-1032)
+/* a Home Assistant device named by its name, not its id (docs/API.md 12.2): refused from the
+ * first use, so a caller never works until a rename and then breaks */
+#define HW_ERR_HA_BY_NAME (-1012)
+/* a Home Assistant device or command with exported false (an import took it, or it left the
+ * export): not sent until a catalog lists it (12.3) */
+#define HW_ERR_HA_NOT_EXPORTED (-1013)
+/* Home Assistant commands (12.1, 12.4): not sent */
+#define HW_ERR_HA_NO_BRIDGE (-1015)      /* 503: no bridge */
+#define HW_ERR_HA_AUTH_OFF (-1016)       /* 403: authentication is off */
+#define HW_ERR_HA_MQTT_LOGIN (-1017)     /* 403: over MQTT without a broker login */
+#define HW_ERR_HA_LEGACY (-1018)         /* 403: port 8088 */
+#define HW_ERR_HA_VALUE_REQUIRED (-1019) /* 400: a slider or select command without a value */
+#define HW_ERR_HA_TOO_MANY (-1020)       /* 503: a fifth REST request would wait for a result */
+/* 400: the caller's "value" is not an integer and the command is not a Home Assistant one */
+#define HW_ERR_VALUE_NOT_INT (-1021)
+#define HW_ERR_HA_NOT_EXPORTED_TEXT "not exported by Home Assistant"
+#define HW_ERR_HA_NO_BRIDGE_TEXT "Home Assistant not connected"
+#define HW_ERR_HA_AUTH_OFF_TEXT "Home Assistant devices need authentication"
+#define HW_ERR_HA_MQTT_LOGIN_TEXT "Home Assistant devices take commands over MQTT only when the Hub logs in to the broker " \
+                                  "with a user name and a password (MQTT settings)"
+#define HW_ERR_HA_LEGACY_TEXT "Home Assistant devices are not available on port 8088"
+#define HW_ERR_HA_TOO_MANY_TEXT "too many waiting Home Assistant commands"
+
+/* The HTTP status and the error text of a sender's result (0: 200 and NULL). One table for
+ * POST /api/ir-send and the send_command action (WebSocket, MQTT). */
+int hw_send_result_http(int rc, const char **text);
+
+/*
+ * Home Assistant commands (docs/API.md 12.4) leave through ha_command.c. hub_daemon installs
+ * these at start (ha_command_daemon.c); without them (the unit tests that link this file alone)
+ * a Home Assistant command answers HW_ERR_HA_NO_BRIDGE.
+ */
+#include "ha_command.h"
+typedef struct {
+    int (*send)(const ha_cmd_t *cmd, int action); /* ha_command_send */
+    int (*connected)(void);                       /* ha_command_bridge_connected */
+    int (*auth_enabled)(void);                    /* NULL: not checked */
+} hw_ha_hooks_t;
+void hw_set_ha_hooks(const hw_ha_hooks_t *hooks);
+/* The refusal a send of this command would get from the gates of 12.1 and 12.4 (by name, not
+ * exported, authentication off, port 8088, MQTT without a login, a value required, no bridge),
+ * with the calling thread's context; 0 for a command that is not a Home Assistant one, or one
+ * that would go out. For the senders that queue (lists, repeats, holds): checked when queued. */
+int hw_device_command_ha_check_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id);
+/* 1 when the command goes to Home Assistant (a HomeAssistant device, a Combined device's "ha"
+ * command); its class (ha_command_class) in cls */
+int hw_device_command_ha_class_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id,
+                                   char *cls, size_t cls_len);
+/* The fixed value of a binding or step that names a Home Assistant slider or select (12.4
+ * "Fixed values in bindings"): 0 (also for any other command, one not found, or no value given:
+ * such a binding saves and sends nothing at a press), or HW_ERR_VALUE_RANGE for a value the
+ * command does not take. at_save: checked as a save checks it, where a select option need only be
+ * one a catalog could offer (1 to HA_OPTION_MAX bytes, no '<', '>' or control characters), not one
+ * of the current catalog's: an option a later catalog drops stays saved, and its press sends
+ * nothing until a catalog offers it again. 0: as a send checks it (Test Live). */
+int hw_device_command_value_check_ref(const char *target, int match_mode,
+                                      const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id_filter,
+                                      const cJSON *value, int at_save);
+/* Every step of a sequence (JSON steps): the first refusal, or 0. own_device: a power sequence,
+ * whose steps are all that device's commands (its deviceIds are not read); NULL for an activity's.
+ * seq names the sequence in the refusal text written to why ("value out of range: seq[2] (device
+ * 4, command Input)"). at_save as for hw_device_command_value_check_ref(): 1 for a save, 0 for
+ * steps about to run (Test Live). */
+int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, int at_save, char *why,
+                         size_t why_len);
+/* Every binding at any depth of a key map, Bluetooth remote map or screen layout (keys, screen
+ * buttons, favourites, longPress / doublePress, layer bindings): an object with a command and a
+ * deviceId (or targetDevice), or, under "devices.<id>", one without them (the device comes from
+ * the section key, as hub_rf reads a device page). The first refusal (text with the binding's
+ * path in why), or 0. Checked as a save checks them (at_save). */
+int hw_bindings_value_check(const cJSON *j, char *why, size_t why_len);
+/* Removes the "value" of every step whose command is found and takes none (a command other than a
+ * Home Assistant slider or select, a delay): a save stores a value only where it is used. A step
+ * whose command is not found keeps it (a command the same device save adds). */
+void hw_steps_drop_unused_values(cJSON *steps, const char *own_device);
+/* The kind (12.2: button, switch, slider, select) of the Home Assistant command a send of command
+ * on target lands on: 1 and out filled, or 0 when it is no Home Assistant command */
+int hw_device_command_ha_kind(const char *target, int match_mode, const char *command, char *out, size_t len);
+/* 1 when a command of this device must never go out as an infrared code: the device is a
+ * HomeAssistant device (whatever the command), or the command is a Combined device's "ha" one
+ * (12.4). The activity steps' fallback for a command name that is itself a code asks this. */
+int hw_device_command_never_ir(const char *target, int match_mode,
+                               const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id);
 /* 1 when value fits the command's "range" (or the command has none) */
 int hw_command_value_in_range(const cJSON *cmd, int value);
 /* 1 when the device's command (exact name, any case) is a plugin command with a range, so a
  * send without a value would be refused. 0 while the command's infrared alternative is on: the
- * infrared send takes no value */
+ * infrared send takes no value. 2 for a Home Assistant slider or select command (12.4). */
 int hw_device_command_needs_value(const char *target, int match_mode, const char *command);
 int hw_device_command_needs_value_ref(const char *target, int match_mode,
                                       const char *command_id, const char *command,
@@ -215,6 +350,10 @@ int hw_device_command_transport_off_ref(const char *target, int match_mode,
  * code or a link command; for a combined device, its command's transport. The device by id or
  * name (match_mode as hw_device_command_send_action()). */
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command);
+/* The same, by command id (its name when the id is stale), or by name when command_id is empty;
+ * transport and plugin_id (NULL or empty: none) pick among commands of one name as the sender does */
+int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
 int hw_device_command_exists_ref(const char *target, int match_mode,
                                  const char *command_id, const char *command,
@@ -222,6 +361,12 @@ int hw_device_command_exists_ref(const char *target, int match_mode,
 int hw_device_command_ambiguous_ref(const char *target, int match_mode,
                                     const char *command_id, const char *command,
                                     const char *transport, const char *plugin_id);
+/* A copy of the command the sender takes for this reference (by command id, its name when the
+ * id is stale, else by name with transport and plugin_id as filters), or NULL when the device
+ * or the command is not found. The caller deletes it. An activity's steps read a macro's steps
+ * with it (orchestrator_queue.c). */
+cJSON *hw_device_command_copy_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                  const char *transport, const char *plugin_id);
 
 /* The Hub's name for plugins (settings hub_name), sent as "hub_name" in every plugin datagram: a
  * plugin that registers the Hub on its device (a Samsung TV's list of allowed devices) shows it.
@@ -233,11 +378,20 @@ void hw_get_hub_name(char *out, size_t len);
 
 /*
  * In-process handler for commands of MQTT-type devices: hub_mqtt publishes the device's pulse
- * (its topic template, "1" then "0" after mqttPulseMs). Registered by hub_mqtt_init(); the
+ * (its topic template, "1" then "0" after mqttPulseMs); not 0 when it could not (no broker).
+ * Registered by hub_mqtt_init(); the
  * command is also posted to /api/button-press so the bus gets the button event.
  */
 typedef int (*hw_mqtt_button_handler_t)(const char *device_id, const char *dev_name, const char *command);
 void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler);
+
+typedef int (*hw_macro_handler_t)(const char *device_id, const cJSON *macro_cmd);
+void hw_set_macro_handler(hw_macro_handler_t handler);
+
+/* Runs a saved Bluetooth script (bt_script.h) on the host bdaddr; hub_daemon registers
+ * bt_script_start(). Without a handler (the unit tests) such a command answers -1. */
+typedef int (*hw_bt_script_handler_t)(const char *device_id, const char *bdaddr, const char *script);
+void hw_set_bt_script_handler(hw_bt_script_handler_t handler);
 
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).
@@ -256,6 +410,9 @@ int hw_device_bt_disconnect(const char *device_id);
  */
 int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char *dev_name,
                           const char *command, int action, int value, const cJSON *config);
+/* Copies the request id ("id") of the last plugin command sent by the calling thread into out
+ * (empty string if none was sent in the last hw_device_command_send* call). */
+void hw_plugin_last_req_id(char *out, size_t out_sz);
 
 #ifdef __cplusplus
 }

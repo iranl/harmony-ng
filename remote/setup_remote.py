@@ -21,6 +21,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -46,11 +47,16 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR.parent / "tools"):
         if str(_hk_dir) not in sys.path:
             sys.path.append(str(_hk_dir))
         break
+import backup_skip  # noqa: E402
+import link_speed  # noqa: E402
+import progress  # noqa: E402
 import ssh_hostkeys  # noqa: E402
+from tools import backup_location  # noqa: E402
 
 from tools.usb_state import (
     detect_remote_usb_state,
     print_usb_state_banner,
+    probe_tcp_route,
     require_firmware_or_exit,
     UsbMode,
     UsbState,
@@ -87,9 +93,28 @@ DROPBEAR_PATH = find_candidate([
 ])
 DEFAULT_KEY_PATH = None
 
-# Backup of the rooted remote, before the Harmony-NG runtime is installed
-BACKUP_DIR = REPO_DIR / "backups" / "remote"
+# Backup of the rooted remote, before the Harmony-NG runtime is installed: backups/remote of the
+# checkout or release bundle (decided by where this file is)
+RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
 BACKUP_PATHS = ["data", "opt/luadraws", "etc"]
+# seconds without a byte of the backup stream: taken as dead
+BACKUP_STALL = 120
+# What going without the backup loses (tools/backup_skip.py): no backup of these files tells which
+# remote it is, so it is always asked
+NO_BACKUP_WHY = ("This remote's original files (/data, /opt/luadraws, /etc) are backed up only now, before "
+                 "Harmony-NG changes them, and no backup on this computer can be told to be this remote's: "
+                 "without one there is no way back to them.")
+# --skip-file and --no-backup-without-rollback (main)
+BACKUP_SKIP = backup_skip.SkipRequest(None)
+BACKUP_UNATTENDED = False
+
+
+def backup_folder() -> pathlib.Path:
+    """remote/ in backups/ of the checkout or release bundle; installed elsewhere, or with
+    HNG_BACKUP_DIR set, in the folder tools/backup_location.py picks"""
+    return backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE) / "remote"
+
+
 # BusyBox binaries on the remote that may have a tar applet (stock /bin/busybox has none)
 REMOTE_BUSYBOX_CANDIDATES = ["/data/busybox", "/tmp/busybox", "/bin/busybox"]
 
@@ -179,15 +204,8 @@ def printf_commands(data: bytes, dest: str, max_len: int = 3000) -> list[str]:
 
 
 def probe_remote(ip: str = REMOTE_IP, port: int = REMOTE_PORT, timeout: float = 1.0) -> bool:
-    """Check if remote HTTP port is reachable."""
-    s = socket.socket()
-    s.settimeout(timeout)
-    try:
-        s.connect((ip, port))
-        s.close()
-        return True
-    except Exception:
-        return False
+    """Check if remote HTTP port is reachable over the USB network."""
+    return probe_tcp(ip, port, timeout_s=timeout)
 
 
 BOOTSTRAP_SCRIPT_TEMPLATE = b"""#!/bin/sh
@@ -268,22 +286,33 @@ def build_payload(pubkey_str: str) -> bytes:
     return script + arm_binary
 
 
+def _is_usb_network_ip(ip: str) -> bool:
+    return ip.startswith("192.168.2.")
+
+
 def probe_tcp(ip: str, port: int, timeout_s: float = 1.0) -> bool:
-    s = socket.socket()
-    s.settimeout(timeout_s)
-    try:
-        s.connect((ip, port))
-        s.close()
-        return True
-    except Exception:
-        return False
+    ok, wrong_local_ip = probe_tcp_route(ip, port, timeout_s=timeout_s)
+    if wrong_local_ip:
+        print(
+            f"[!] TCP connection to {ip}:{port} used local address {wrong_local_ip} "
+            f"(not the USB network 192.168.2.0/24); ignoring."
+        )
+    return ok
 
 
 def wait_for_ssh(ip: str = REMOTE_IP, port: int = 22, timeout_s: int = 60) -> bool:
     t_end = time.time() + timeout_s
+    warned_wrong_route = False
     while time.time() < t_end:
-        if probe_tcp(ip, port, timeout_s=1.0):
+        ok, wrong_local_ip = probe_tcp_route(ip, port, timeout_s=1.0)
+        if ok:
             return True
+        if wrong_local_ip and not warned_wrong_route:
+            print(
+                f"\n[!] TCP connection to {ip}:{port} used local address {wrong_local_ip} "
+                f"(not the USB network 192.168.2.0/24); ignoring."
+            )
+            warned_wrong_route = True
         time.sleep(1.0)
         print(".", end="", flush=True)
     return False
@@ -320,8 +349,13 @@ def forget_remote_host_key() -> None:
 
 
 def find_local_arm_busybox() -> pathlib.Path | None:
-    """The project's static ARM BusyBox: build/build_busybox.sh arm, or bin/ of the remote release bundle."""
+    """The project's static ARM BusyBox: build/build_busybox.sh arm, or bin/ of the remote release bundle.
+    busybox_stock (2017.05, 32-bit time) first: it runs on the stock 2.6.37 kernel, the build's
+    busybox (64-bit time) does not."""
     for cand in (
+        REPO_DIR / "remote" / "bin" / "busybox_stock",
+        REPO_DIR / "bin" / "busybox_stock",
+        SCRIPT_DIR / "bin" / "busybox_stock",
         REPO_DIR / "remote" / "bin" / "busybox",
         REPO_DIR / "bin" / "busybox",
         SCRIPT_DIR / "bin" / "busybox",
@@ -353,10 +387,17 @@ def find_remote_tar_busybox(ssh: list[str], candidates: list[str] | None = None)
 def stage_busybox(ssh: list[str], local_bb: pathlib.Path) -> str:
     """Copy local_bb to /tmp/busybox (tmpfs, gone after a reboot); return its path or '' on failure."""
     print(f"[*] Staging the project's BusyBox ({local_bb.stat().st_size:,} bytes) as /tmp/busybox (RAM)...")
-    with open(local_bb, "rb") as f:
-        res = subprocess.run(ssh + ["cat > /tmp/busybox && chmod 755 /tmp/busybox"], stdin=f,
-                             capture_output=True, timeout=120, check=False)
-    if res.returncode != 0 or find_remote_tar_busybox(ssh, ["/tmp/busybox"]) != "/tmp/busybox":
+    try:
+        res = ssh_hostkeys.stage_busybox(ssh, local_bb, "/tmp/busybox", timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"[-] Could not stage /tmp/busybox on the remote: {e}")
+        return ""
+    if res.returncode != 0:
+        err = res.stderr.decode(errors="replace").strip()
+        msg = f": {err}" if err else "."
+        print(f"[-] Could not stage /tmp/busybox on the remote{msg}")
+        return ""
+    if find_remote_tar_busybox(ssh, ["/tmp/busybox"]) != "/tmp/busybox":
         print("[-] Could not stage /tmp/busybox on the remote.")
         subprocess.run(ssh + ["rm -f /tmp/busybox"], capture_output=True, timeout=30, check=False)
         return ""
@@ -377,6 +418,7 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
                 print(f"[-] Cannot log in to the remote over SSH: {(reach.stderr or '').strip()}")
             print("[-] Backup skipped.")
             return None
+        link_speed.check(ssh, ip)
         bb = find_remote_tar_busybox(ssh)
         if not bb:
             local_bb = find_local_arm_busybox()
@@ -391,30 +433,47 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
         else:
             print(f"[*] Using {bb} on the remote.")
 
-        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        out = BACKUP_DIR / f"remote_backup_{time.strftime('%Y%m%d_%H%M%S')}.tar"
+        backup_dir = backup_folder()
+        backup_location.mkdir(backup_dir.parent)
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        out = backup_dir / f"remote_backup_{time.strftime('%Y%m%d_%H%M%S')}.tar"
+        # read into .partial, named once checked: a stopped, cut or skipped backup never looks like one
+        part = out.with_name(out.name + ".partial")
         tar_cmd = (
             f"cd / && p=''; for d in {' '.join(BACKUP_PATHS)}; do [ -e \"$d\" ] && p=\"$p $d\"; done; "
             f"{bb} tar -cf - $p 2>/dev/null"
         )
         t0 = time.time()
-        with open(out, "wb") as f:
-            res = subprocess.run(ssh + [tar_cmd], stdout=f, stderr=subprocess.PIPE, timeout=900, check=False)
         try:
-            with tarfile.open(out, "r:") as t:
+            with open(part, "wb") as f:
+                rc = follow_stream(subprocess.Popen(ssh + [tar_cmd], stdin=subprocess.DEVNULL, stdout=f,
+                                                    stderr=subprocess.DEVNULL), part)
+            if rc is None:
+                part.unlink()
+                print(backup_skip.SKIPPED_NONE, flush=True)
+                return None
+            with tarfile.open(part, "r:") as t:
                 entries = len(t.getnames())
-        except (tarfile.TarError, OSError) as e:
+        except tarfile.TarError as e:
             print(f"[-] Backup is not a valid tar archive ({e}); removed.")
-            out.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
             return None
+        except OSError as e:
+            print(f"[-] Backup failed ({e}); removed.")
+            part.unlink(missing_ok=True)
+            return None
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
         if entries == 0:
             print("[-] Backup is empty; removed.")
-            out.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
             return None
+        os.replace(part, out)
         size_mb = out.stat().st_size / (1024 * 1024)
-        note = "" if res.returncode == 0 else f", tar exit code {res.returncode}: some files could not be read"
+        note = "" if rc == 0 else f", tar exit code {rc}: some files could not be read"
         print(f"[+] Backup saved: {out} ({size_mb:.1f} MB, {entries} entries, {time.time() - t0:.0f} s{note})")
-        golden = BACKUP_DIR / "golden_remote_backup.tar"
+        golden = backup_dir / "golden_remote_backup.tar"
         if not golden.exists():
             shutil.copyfile(out, golden)
             print(f"[+] First backup also kept as {golden.name}")
@@ -425,6 +484,36 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
     finally:
         if staged:
             subprocess.run(ssh + ["rm -f /tmp/busybox"], capture_output=True, timeout=30, check=False)
+
+
+def follow_stream(proc: subprocess.Popen, part: pathlib.Path) -> int | None:
+    """The exit status of the backup stream proc that writes part; None when a skip was asked
+    (--skip-file) and allowed. A stall of BACKUP_STALL seconds ends it with an error (OSError)."""
+    size, moved = 0, time.monotonic()
+    meter = progress.Meter(None)   # a tar of files: its size is known once it ends
+    try:
+        while True:
+            try:
+                rc = proc.wait(0.5)
+                meter.update(part.stat().st_size)
+                meter.end()
+                return rc
+            except subprocess.TimeoutExpired:
+                pass
+            if BACKUP_SKIP():
+                BACKUP_SKIP.clear()
+                print("[*] Skipping the backup was asked.", flush=True)
+                if backup_skip.confirmed(NO_BACKUP_WHY, BACKUP_UNATTENDED):
+                    return None
+            if (now_size := part.stat().st_size) != size:
+                size, moved = now_size, time.monotonic()
+                meter.update(size)
+            elif time.monotonic() - moved > BACKUP_STALL:
+                raise OSError(f"the stream stalled at {size} bytes")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
 
 
 # ==============================================================================
@@ -476,27 +565,37 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
             skin_name = SKIN_NAMES.get(target_skin, f"Harmony Remote (Skin {target_skin})")
             print(f"[*] Detected Remote Hardware: {skin_name}")
             print(f"[*] Current Firmware Version: {current_fw}")
-            print("[*] Checking official Logitech SUS update servers...")
             from tools.harmony_firmware import (
                 DEFAULT_ELITE_SKIN,
+                confirm_continue_without_check,
+                is_unreachable_error,
+                known_latest_firmware,
                 query_latest_firmware,
                 download_file,
                 parse_hfw2_bundle,
                 flash_firmware,
                 report_query_error,
             )
-            query_errors: list = []
-            res = query_latest_firmware(target_skin, silent_on_empty=True, record_error=query_errors)
+            res = None
             fallback_skin = None
-            if (not res or not res.get("Id")) and target_skin != DEFAULT_ELITE_SKIN:
-                # Some skins (e.g. 100, Harmony Ultimate 2013) have no entry of their own;
-                # the remote bundle published for skin 111 lists them as intended devices
-                print(f"[*] No firmware listed for skin {target_skin}, checking skin {DEFAULT_ELITE_SKIN} "
-                      f"(same remote firmware bundle)")
-                res = query_latest_firmware(DEFAULT_ELITE_SKIN)
-                fallback_skin = DEFAULT_ELITE_SKIN
+            query_errors: list = []
+            known = known_latest_firmware(target_skin, current_fw)
+            if known:
+                # The newest firmware Logitech published: no need to wait for its update service
+                print(f"[+] Remote is running the latest official firmware ({known}).")
+            else:
+                print("[*] Checking official Logitech SUS update servers...")
+                res = query_latest_firmware(target_skin, silent_on_empty=True, record_error=query_errors)
+                if ((not res or not res.get("Id")) and target_skin != DEFAULT_ELITE_SKIN
+                        and not (query_errors and is_unreachable_error(query_errors[-1]))):
+                    # Some skins (e.g. 100, Harmony Ultimate 2013) have no entry of their own;
+                    # the remote bundle published for skin 111 lists them as intended devices
+                    print(f"[*] No firmware listed for skin {target_skin}, checking skin {DEFAULT_ELITE_SKIN} "
+                          f"(same remote firmware bundle)")
+                    res = query_latest_firmware(DEFAULT_ELITE_SKIN, record_error=query_errors)
+                    fallback_skin = DEFAULT_ELITE_SKIN
+            unreachable = bool(query_errors) and is_unreachable_error(query_errors[-1])
             if res and res.get("Id"):
-
                 latest_fw = res["Id"]
                 if current_fw != latest_fw:
                     print(f"\n[!] Remote firmware is {current_fw}, but latest official firmware is {latest_fw}.")
@@ -528,6 +627,13 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
                                     sys.exit(1)
                 else:
                     print(f"[+] Remote is running the latest official firmware ({latest_fw}).")
+            elif unreachable:
+                # Only the fallback query of this step prints its error
+                if not confirm_continue_without_check(query_errors[-1], "remote", current=current_fw,
+                                                      skin_id=target_skin,
+                                                      error_shown=fallback_skin is not None):
+                    print("[-] Stopped before any change to the remote.")
+                    sys.exit(1)
             elif query_errors and fallback_skin is None:
                 # The query above is silent (the fallback query prints its own error)
                 report_query_error(query_errors[-1])
@@ -537,15 +643,14 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
         print(f"[+] Self-extracting ARM Dropbear payload built: {len(payload):,} bytes")
         print(f"[*] Staging Dropbear payload to /sys/dropbear ({len(payload):,} bytes)...")
         t0 = time.time()
-
-        def progress(sent: int, total: int) -> None:
-            pct = int(sent / total * 100)
-            print(f"\r    Uploaded {sent:,} / {total:,} bytes ({pct}%)", end="", flush=True)
-
-        if not hid.write_full_file("/sys/dropbear", payload, packets_per_chunk=5, progress_callback=progress):
-            print("\n[-] Staging /sys/dropbear failed: the payload on the device is incomplete; not arming the boot trigger or rebooting. Reconnect USB and run the tool again.")
+        meter = progress.Meter(len(payload))
+        staged = hid.write_full_file("/sys/dropbear", payload, packets_per_chunk=5,
+                                     progress_callback=lambda sent, _total: meter.update(sent))
+        meter.end()
+        if not staged:
+            print("[-] Staging /sys/dropbear failed: the payload on the device is incomplete; not arming the boot trigger or rebooting. Reconnect USB and run the tool again.")
             return False
-        print(f"\n[+] Dropbear staging complete in {time.time() - t0:.1f}s.")
+        print(f"[+] Dropbear staging complete in {time.time() - t0:.1f}s.")
 
         print("[*] Arming boot trigger (/tde/enable -> /etc/tdeenable)...")
         if hid.set_tde_enable(True):
@@ -699,22 +804,48 @@ def ensure_ssh_key(key_path: pathlib.Path | None = None) -> pathlib.Path:
 
 
 
+def _repair_unquoted_ssh_paths(config_text: str) -> str:
+    """Quote an unquoted IdentityFile path with spaces in the REMOTE_IP Host block, as older
+    versions of this tool wrote it (#482).
+
+    IdentityFile takes one path, so ssh refuses such a line and with it the whole file. Lines ssh
+    can read stay as they are: a quoted path, escaped spaces, a comment after the path, and
+    UserKnownHostsFile, which takes a list of files."""
+    lines = config_text.splitlines(keepends=True)
+    out: list[str] = []
+    in_remote_block = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.lower().startswith("host ") or stripped.lower().startswith("match "):
+            tokens = stripped.split()[1:]
+            in_remote_block = REMOTE_IP in tokens
+        elif in_remote_block:
+            m = re.match(r'^(\s*)(IdentityFile)(\s+)(.+?)(\r?\n?)$', line, re.IGNORECASE)
+            if m:
+                val = m.group(4).rstrip()
+                readable = '"' in val or "\\ " in val or val.startswith("=") or re.search(r"\s#", val)
+                if not readable and any(c.isspace() for c in val):
+                    line = f'{m.group(1)}{m.group(2)}{m.group(3)}"{val}"{m.group(5)}'
+        out.append(line)
+    return "".join(out)
+
+
 def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
     """Offer a Host entry for ~/.ssh/config; write it only when asked (--ssh-config).
 
-    The entry uses the host key policy of the project's tools: the key is recorded in the
-    project's known_hosts file and checked. Every remote answers at the same address and
-    gets a new host key when it is rooted; setup_remote.py forgets the old key when it
-    installs SSH, and the tools' --reset-host-key does it by hand."""
+    The entry uses the host key file of the project's tools for the remote's address (the
+    remotes' file, tools/ssh_hostkeys.py): the key is recorded and checked. Every remote
+    answers at the same address with its own key; any run of a remote tool replaces a
+    changed key of that address, and a plain ssh with this entry refuses one until then
+    (or until --reset-host-key)."""
     config_path = pathlib.Path.home() / ".ssh" / "config"
-    kh_val = ssh_hostkeys.known_hosts_value()
-    if " " in kh_val:
-        kh_val = f'"{kh_val}"'
+    kh_val = ssh_hostkeys.known_hosts_value(REMOTE_IP)
+    id_val = ssh_hostkeys.format_ssh_path(key_path)
     config_entry = (
         f"\nHost {REMOTE_IP} harmony-remote\n"
         f"    HostName {REMOTE_IP}\n"
         f"    User root\n"
-        f"    IdentityFile {key_path}\n"
+        f"    IdentityFile {id_val}\n"
         f"    StrictHostKeyChecking accept-new\n"
         f"    UserKnownHostsFile {kh_val}\n"
         f"    HostKeyAlias {ssh_hostkeys.entry_name(REMOTE_IP)}\n"
@@ -723,6 +854,18 @@ def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
     try:
         existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
         if REMOTE_IP in existing:
+            repaired = _repair_unquoted_ssh_paths(existing)
+            if repaired != existing:
+                if write:
+                    config_path.write_text(repaired, encoding="utf-8")
+                    print(f"[+] Quoted whitespace in '{REMOTE_IP}' entry in {config_path}")
+                else:
+                    print(f"[!] {config_path} has an unquoted path with spaces for '{REMOTE_IP}'. "
+                          f"Run with --ssh-config to fix it, or quote the path:")
+                    old_lines = set(existing.splitlines())
+                    for line in repaired.splitlines():
+                        if line not in old_lines:
+                            print(f"    {line.strip()}")
             return
         if not write:
             print(f"[*] To log in with 'ssh harmony-remote', add this to {config_path} (or run with --ssh-config):"
@@ -737,6 +880,7 @@ def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
 
 
 SETTINGS_CONF = "/data/remote_settings.conf"
+STOCK_KERNEL = False   # step2_install_permanent_ssh(): the remote runs the stock kernel (2.6.37)
 NO_SCREEN_CMD = (f"touch {SETTINGS_CONF} && sed -i '/^no_screen=/d' {SETTINGS_CONF} && "
                  f"echo 'no_screen=1' >> {SETTINGS_CONF} && grep -q '^no_screen=1' {SETTINGS_CONF}")
 
@@ -800,12 +944,12 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
     print(f"[*] Uploading musl Dropbear binary ({expected_sz:,} bytes in {total_chunks} chunks)...")
     rce("rm -f /tmp/dropbear.b64 /data/dropbearmulti")
     t0 = time.time()
+    meter = progress.Meter(len(db_b64))   # the base64 text sent, which the remote decodes
     for i in range(total_chunks):
         chunk = db_b64[i * chunk_sz : (i + 1) * chunk_sz]
         rce(f"echo -n '{chunk}' >> /tmp/dropbear.b64")
-        if (i + 1) % 15 == 0 or (i + 1) == total_chunks:
-            pct = int((i + 1) / total_chunks * 100)
-            print(f"    Uploaded {i + 1}/{total_chunks} chunks ({pct}%)")
+        meter.add(len(chunk))
+    meter.end()
 
     # 4. Decode binary on device in milliseconds
     print("[*] Decoding binary with native ARM decoder...")
@@ -881,8 +1025,9 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         return False
 
     # Back up the remote before the Harmony-NG runtime changes /data
+    backed_up = False
     if not no_backup:
-        backup_remote(pub_path.with_suffix(""))
+        backed_up = backup_remote(pub_path.with_suffix("")) is not None
 
     # 10. Deploy remote payload binaries & rcS.local (from deploy_remote.py)
     print("\n" + "=" * 70)
@@ -894,7 +1039,7 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         "-o", "BatchMode=yes",
         "-i", str(priv_path),
     ]
-    scp_opts = ["-O"] + ssh_opts
+    scp_opts = [*ssh_hostkeys.scp_legacy_options(), *ssh_opts]
     target = f"root@{REMOTE_IP}"
 
     # Upload ARM binaries to /data/
@@ -904,6 +1049,36 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         SCRIPT_DIR / "bin",
     ])
     binaries = ["remote_ui", "remote_sync", "scp", "dropbearkey"]
+    # remote_ui and remote_sync built for 64-bit time (platform v4-time64, or no platform file) do
+    # not run on the stock 2.6.37 kernel: then only what the switch to the Linux 6.18 system needs
+    # (tools/install_remote_kernel6.py), with a BusyBox for this kernel as /data/busybox
+    try:
+        platform = (bin_dir / "platform").read_text(encoding="utf-8").strip()
+    except OSError:
+        platform = ""
+    release = subprocess.run(["ssh"] + ssh_opts + [target, "uname -r"], capture_output=True, text=True).stdout.strip()
+    major = release.split(".")[0]
+    stock_only = (not major.isdigit() or int(major) < 5) and platform != "v4"
+    global STOCK_KERNEL
+    STOCK_KERNEL = stock_only
+    if stock_only:
+        binaries = ["scp", "dropbearkey"]
+        print(f"[!] The remote runs the stock kernel ({release or 'unknown'}): this runtime is built for the Linux 6.18 system and "
+              "cannot run there. remote_ui and remote_sync are not installed; run tools/install_remote_kernel6.py "
+              "next, then remote/deploy_remote.py.")
+        stock_bb = bin_dir / "busybox_stock"
+        if not stock_bb.is_file():
+            print(f"[-] {stock_bb} not found (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm): "
+                  "tools/install_remote_kernel6.py needs it as /data/busybox. The SSH setup "
+                  f"{'and the backup are' if backed_up else 'is'} done; the runtime was not installed. "
+                  "Build busybox_stock and run this step again.")
+            return False
+        print("    -> busybox (for the stock kernel)")
+        bb_res = subprocess.run(["scp"] + scp_opts + [str(stock_bb), f"{target}:/data/busybox"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        if bb_res.returncode != 0:
+            print("[-] Failed to upload busybox_stock to /data/busybox.")
+            return False
     print("[*] Uploading ARM runtime binaries to /data/...")
     for b in binaries:
         src = bin_dir / b
@@ -962,10 +1137,13 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
 
     # Finalize permissions, symlinks, and launch runtime (via watchdog if present)
     print("[*] Finalizing permissions and starting remote supervisor...")
+    pf_val = platform or "v4-time64"
+    pf_cmd = "" if stock_only else f"printf '%s\\n' '{pf_val}' > /data/platform 2>/dev/null || true; "
     post_cmds = (
         "sed -i 's/\r$//' /etc/init.d/rcS.local /data/*.sh 2>/dev/null || true; "
-        "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /etc/init.d/rcS.local 2>/dev/null || true; "
-        "chmod -x /usr/bin/usbhid /usr/bin/watchdog 2>/dev/null || true; "
+        "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /data/busybox /etc/init.d/rcS.local 2>/dev/null || true; "
+        + pf_cmd
+        + "chmod -x /usr/bin/usbhid /usr/bin/watchdog 2>/dev/null || true; "
         "ln -sf /data/remote_sync /data/sync 2>/dev/null || true; "
         "ln -sf /data/remote_sync /usr/bin/sync 2>/dev/null || true; "
         "ln -sf /data/dropbearmulti /data/dropbear 2>/dev/null || true; "
@@ -985,6 +1163,86 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
 # Main Orchestrator
 # ==============================================================================
 
+def verify_ssh_login(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> bool:
+    """Verify that SSH login to the remote succeeds with the owner key."""
+    ssh = remote_ssh_cmd(priv_path, ip)
+    try:
+        res = subprocess.run(ssh + ["true"], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[-] SSH login verification failed: {e}")
+        return False
+    if res.returncode != 0:
+        if not ssh_hostkeys.report_failure(res.stderr, ip):
+            print(f"[-] Cannot log in to the remote over SSH: {(res.stderr or '').strip()}")
+            print(f"    (Another device on your network may use {ip}.)")
+        return False
+    return True
+
+
+def _print_driver_error() -> None:
+    print("[-] Windows RNDIS driver error detected (remote bound as COM/serial or missing driver).")
+    print("    Install the RNDIS driver before continuing:")
+    print("        powershell -ExecutionPolicy Bypass -File tools/setup_remote_driver.ps1")
+
+
+def _print_driver_error_and_exit() -> None:
+    _print_driver_error()
+    sys.exit(1)
+
+
+def _poll_driver_settle(initial: UsbState, timeout_s: float = 25.0) -> UsbState:
+    """Poll USB state while Windows finishes setting up the RNDIS adapter."""
+    st = initial
+    deadline = time.time() + timeout_s
+    while st.mode == UsbMode.DRIVER_ERROR and time.time() < deadline:
+        time.sleep(2)
+        st = detect_remote_usb_state(check_firmware=False)
+    return st
+
+
+def wait_for_usb_transition() -> bool:
+    """Wait for the remote to reboot into USB Ethernet; offer Windows driver install if needed.
+
+    Returns False if the device ends in DRIVER_ERROR (caller should stop before SSH wait/backup).
+    """
+    print("[*] Monitoring device reboot and USB Ethernet enumeration...")
+    t_end = time.time() + 60
+    trans_state = None
+    while time.time() < t_end:
+        st = detect_remote_usb_state(check_firmware=False)
+        if st.mode in (UsbMode.USB_ETHERNET, UsbMode.DRIVER_ERROR):
+            if st.mode == UsbMode.DRIVER_ERROR:
+                st = _poll_driver_settle(st, timeout_s=25.0)
+            trans_state = st
+            print_usb_state_banner(trans_state, label="DEVICE TRANSITION DETECTED")
+            if sys.platform == "win32" and (trans_state.mode == UsbMode.DRIVER_ERROR or not trans_state.ip_valid):
+                if check_and_fix_windows_driver():
+                    trans_state = _poll_driver_settle(detect_remote_usb_state(check_firmware=False), timeout_s=25.0)
+            break
+        time.sleep(2)
+        print(".", end="", flush=True)
+
+    if trans_state is not None and trans_state.mode == UsbMode.DRIVER_ERROR:
+        print()
+        _print_driver_error()
+        return False
+    return True
+
+
+def _finish_ssh_setup(priv_path: pathlib.Path, no_backup: bool, no_screen: bool) -> bool:
+    if not verify_ssh_login(priv_path):
+        print("[-] SSH login to the remote failed; setup is NOT complete.")
+        return False
+    if not no_backup:
+        backup_remote(priv_path)
+    if no_screen:
+        write_no_screen(priv_path)
+    post_state = detect_remote_usb_state(check_firmware=False)
+    print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
+    print_success(priv_path)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description="Logitech Harmony remote all-in-one setup tool.")
     parser.add_argument("--step", type=int, choices=[1, 2], help="Run step 1 or 2 individually.")
@@ -994,14 +1252,19 @@ def main():
     parser.add_argument("--factory-reset", action="store_true", help="Revert the Harmony remote to official stock firmware with factory_reset.sh (deletes its settings, logs and SSH access).")
     parser.add_argument("--no-screen", action="store_true", help="Install in no-screen mode (for remotes with broken screens).")
     parser.add_argument("--backup", action="store_true", help="Only back up the rooted remote over SSH to backups/remote/ and exit.")
-    parser.add_argument("--no-backup", action="store_true", help="Do not back up the remote after SSH comes up.")
+    parser.add_argument("--no-backup", action="store_true",
+                        help="Do not back up the remote after SSH comes up (asked first, not with --yes: there is "
+                             "then no way back to its original files).")
+    backup_skip.add_options(parser)
     parser.add_argument("--ssh-config", action="store_true",
                         help="Add a 'harmony-remote' entry to ~/.ssh/config (otherwise it is only printed).")
-    ssh_hostkeys.add_reset_option(parser, f"the remote ({REMOTE_IP})")
+    ssh_hostkeys.add_reset_option(parser, f"the remote ({REMOTE_IP})", REMOTE_IP)
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
 
     # Pre-execution USB & Network State Detection
-    pre_state = detect_remote_usb_state(check_firmware=True)
+    pre_state = detect_remote_usb_state(check_firmware=True, query_service=not args.skip_fw_check)
     print_usb_state_banner(pre_state, label="CURRENT USB DEVICE & NETWORK STATE")
 
     if args.check_usb:
@@ -1053,6 +1316,10 @@ def main():
         sys.exit(0)
 
     # Before step 1 or 2 change the remote: a stop here leaves it untouched
+    global BACKUP_SKIP, BACKUP_UNATTENDED
+    BACKUP_SKIP, BACKUP_UNATTENDED = backup_skip.SkipRequest(args.skip_file), args.no_backup_without_rollback
+    if args.no_backup:
+        backup_skip.refuse_or_skip(NO_BACKUP_WHY, BACKUP_UNATTENDED, args.backup)
     ssh_hostkeys.require_known_hosts()
     if args.reset_host_key:
         ssh_hostkeys.reset_host(REMOTE_IP)
@@ -1064,6 +1331,8 @@ def main():
     pub_str = pub_path.read_text(encoding="utf-8").strip()
 
     if args.backup:
+        if pre_state.mode == UsbMode.DRIVER_ERROR:
+            _print_driver_error_and_exit()
         if not probe_tcp(REMOTE_IP, 22, timeout_s=2.0):
             print(f"[-] No SSH on {REMOTE_IP}:22. Root the remote first (setup_remote.py), then retry.")
             sys.exit(1)
@@ -1074,22 +1343,22 @@ def main():
             print(f"[!] Note: Device currently in {pre_state.mode} mode, Step 1 will attempt USB HID staging.")
         if not step1_enable_usb_debug(pub_str, skip_fw_check=args.skip_fw_check):
             sys.exit(1)
+        if not wait_for_usb_transition():
+            sys.exit(1)
         print(f"[*] Waiting for Dropbear SSH on {REMOTE_IP}:22...")
         if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
             print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-            if not args.no_backup:
-                backup_remote(priv_path)
-            if args.no_screen:
-                write_no_screen(priv_path)
-            post_state = detect_remote_usb_state(check_firmware=False)
-            print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-            print_success(priv_path)
+            if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+                sys.exit(1)
         else:
             print(f"\n[-] Timed out waiting for Dropbear SSH on {REMOTE_IP}:22.")
             print_step1_instructions()
+            sys.exit(1)
         return
 
     if args.step == 2:
+        if pre_state.mode == UsbMode.DRIVER_ERROR:
+            _print_driver_error_and_exit()
         if not probe_remote():
             print(f"[-] Cannot reach {REMOTE_IP}:{REMOTE_PORT}. Ensure USB Ethernet is enabled.")
             if pre_state.remediation_cmd:
@@ -1111,9 +1380,7 @@ def main():
         sys.exit(1)
 
     if pre_state.mode == UsbMode.DRIVER_ERROR:
-        print("[-] Windows RNDIS driver error detected.")
-        print("    Please follow driver installation instructions above before continuing.")
-        sys.exit(1)
+        _print_driver_error_and_exit()
 
     if pre_state.mode == UsbMode.USB_ETHERNET:
         if not pre_state.ip_valid and pre_state.remediation_cmd:
@@ -1122,11 +1389,8 @@ def main():
 
         if probe_tcp(REMOTE_IP, 22, timeout_s=0.5):
             print(f"[+] Remote is ALREADY online with SSH active at {REMOTE_IP}:22!")
-            if args.no_screen:
-                write_no_screen(priv_path)
-            post_state = detect_remote_usb_state(check_firmware=False)
-            print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-            print_success(priv_path)
+            if not _finish_ssh_setup(priv_path, no_backup=True, no_screen=args.no_screen):
+                sys.exit(1)
             return
 
         if probe_remote():
@@ -1144,28 +1408,14 @@ def main():
         print("[-] USB HID staging failed. Aborting.")
         sys.exit(1)
 
-    print("[*] Monitoring device reboot and USB Ethernet enumeration...")
-    t_end = time.time() + 60
-    while time.time() < t_end:
-        trans_state = detect_remote_usb_state(check_firmware=False)
-        if trans_state.mode in (UsbMode.USB_ETHERNET, UsbMode.DRIVER_ERROR):
-            print_usb_state_banner(trans_state, label="DEVICE TRANSITION DETECTED")
-            if sys.platform == "win32" and (trans_state.mode == UsbMode.DRIVER_ERROR or not trans_state.ip_valid):
-                check_and_fix_windows_driver()
-            break
-        time.sleep(2)
-        print(".", end="", flush=True)
+    if not wait_for_usb_transition():
+        sys.exit(1)
 
     print(f"\n[*] Waiting for Dropbear SSH on {REMOTE_IP}:22 (up to 60s)...")
     if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
         print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-        if not args.no_backup:
-            backup_remote(priv_path)
-        if args.no_screen:
-            write_no_screen(priv_path)
-        post_state = detect_remote_usb_state(check_firmware=False)
-        print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-        print_success(priv_path)
+        if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+            sys.exit(1)
         return
 
     print(f"\n[-] Timed out waiting for SSH. Network adapter may need static IP.")
@@ -1173,13 +1423,8 @@ def main():
     print("[*] Re-checking for SSH connection (press Ctrl+C to cancel)...")
     if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
         print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-        if not args.no_backup:
-            backup_remote(priv_path)
-        if args.no_screen:
-            write_no_screen(priv_path)
-        post_state = detect_remote_usb_state(check_firmware=False)
-        print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-        print_success(priv_path)
+        if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+            sys.exit(1)
         return
     sys.exit(1)
 
@@ -1194,12 +1439,19 @@ def print_success(priv_path: pathlib.Path):
     print("  + USB Ethernet & Dropbear auto-start on boot (/etc/init.d/rcS.local)")
     print()
     print(" Connect to your remote anytime over USB:")
-    print(f"    ssh -i {priv_path} root@{REMOTE_IP}")
+    priv_q = ssh_hostkeys.format_ssh_path(priv_path)
+    print(f"    ssh -i {priv_q} root@{REMOTE_IP}")
     print(" or simply:")
     print(f"    ssh root@{REMOTE_IP}")
     print()
-    print(" Next Step: Install Harmony-NG Custom Firmware & UI:")
-    print(f"    python remote/deploy_remote.py --key {priv_path}")
+    if STOCK_KERNEL:
+        print(" The stock UI starts at the next boot (restart the remote if it shows no UI).")
+        print(" Next Step: switch the remote to the Linux 6.18 system, then install the UI:")
+        print("    python tools/install_remote_kernel6.py")
+        print(f"    python remote/deploy_remote.py --key {priv_q}")
+    else:
+        print(" Next Step: Install Harmony-NG Custom Firmware & UI:")
+        print(f"    python remote/deploy_remote.py --key {priv_q}")
     print("=" * 70 + "\n")
 
 

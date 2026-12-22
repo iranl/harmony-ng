@@ -271,7 +271,7 @@ index 33e3214..ebf47ea 100644
              connection->bonding_flags |= BONDING_EMIT_COMPLETE_ON_DISCONNECT;
              connection->state = SENT_DISCONNECT;
 diff --git a/src/l2cap.c b/src/l2cap.c
-index 3f9b6a1..daac792 100644
+index 3f9b6a1..d7c73e2 100644
 --- a/src/l2cap.c
 +++ b/src/l2cap.c
 @@ -58,6 +58,7 @@
@@ -297,7 +297,34 @@ index 3f9b6a1..daac792 100644
              hci_disconnect_security_block(channel->con_handle);
              return;
          }
-@@ -3047,6 +3051,7 @@ static void l2cap_check_classic_timeout(hci_con_handle_t handle){
+@@ -2690,6 +2694,13 @@ static void l2cap_free_channel_entry(l2cap_channel_t * channel){
+  * @param local_cid
+  */
+ 
++/* Harmony-NG: peers the application lets open a service without authentication (a PlayStation 3
++ * host: it holds no link key for its BD Remote) */
++static bool (*l2cap_security_exempt_handler)(const uint8_t *addr, uint16_t psm);
++void l2cap_set_security_exempt_handler(bool (*handler)(const uint8_t *addr, uint16_t psm)){
++    l2cap_security_exempt_handler = handler;
++}
++
+ uint8_t l2cap_create_channel(btstack_packet_handler_t channel_packet_handler, bd_addr_t address, uint16_t psm, uint16_t mtu, uint16_t * out_local_cid){
+     if (channel_packet_handler == NULL){
+         return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
+@@ -2699,7 +2710,11 @@ uint8_t l2cap_create_channel(btstack_packet_handler_t channel_packet_handler, bd
+     uint16_t local_mtu = btstack_min(mtu, l2cap_max_mtu());
+ 
+ 	// determine security level based on psm
+-	const gap_security_level_t security_level = l2cap_security_level_0_allowed_for_PSM(psm) ? LEVEL_0 : gap_get_security_level();
++	gap_security_level_t security_level = l2cap_security_level_0_allowed_for_PSM(psm) ? LEVEL_0 : gap_get_security_level();
++    /* Harmony-NG: outgoing channels to an exempt peer (both HID channels) need no authentication either */
++    if (l2cap_security_exempt_handler && (*l2cap_security_exempt_handler)(address, psm)){
++        security_level = LEVEL_0;
++    }
+ 	log_info("create channel addr %s psm 0x%x mtu %u -> local mtu %u, sec level %u", bd_addr_to_str(address), psm, mtu, local_mtu, (int) security_level);
+ 
+     l2cap_channel_t * channel = l2cap_create_channel_entry(channel_packet_handler, L2CAP_CHANNEL_TYPE_CLASSIC, address, BD_ADDR_TYPE_ACL, psm, local_mtu, security_level);
+@@ -3047,6 +3062,7 @@ static void l2cap_check_classic_timeout(hci_con_handle_t handle){
      if (!hci_can_send_command_packet_now()) {
          return;
      }
@@ -305,3 +332,13 @@ index 3f9b6a1..daac792 100644
      hci_send_cmd(&hci_disconnect, handle, 0x13); // remote closed connection
  }
  
+@@ -3381,6 +3397,9 @@ static void l2cap_handle_connection_request(hci_con_handle_t handle, uint8_t sig
+ 
+     // if SC only mode is active and service requires encryption, reject connection if SC not active or use security level
+     gap_security_level_t required_level = service->required_security_level;
++    if (l2cap_security_exempt_handler && (*l2cap_security_exempt_handler)(hci_connection->address, psm)){
++        required_level = LEVEL_0;
++    }
+     if (gap_get_secure_connections_only_mode() && (required_level != LEVEL_0)){
+         if (gap_secure_connection(handle)){
+             required_level = LEVEL_4;

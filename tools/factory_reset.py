@@ -45,6 +45,7 @@ _HK_DIR = pathlib.Path(__file__).resolve().parent
 if str(_HK_DIR) not in sys.path:
     sys.path.append(str(_HK_DIR))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 REPO_DIR = SCRIPT_DIR.parent
@@ -222,8 +223,20 @@ def run_reset_script(target: str, device: str, ssh_opts: list[str]) -> bool:
         print(f"[-] The {device} reset script (factory_reset.sh) is not next to this tool; nothing was changed.")
         return False
     data = script.read_bytes()
-    res = subprocess.run(["ssh"] + ssh_opts + [target, reset_login_cmd(hashlib.md5(data).hexdigest())],
-                         input=data, capture_output=True, check=False)
+    try:
+        res = ssh_hostkeys.run_with_input(
+            ["ssh", *ssh_opts, target, reset_login_cmd(hashlib.md5(data).hexdigest())],
+            data,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired as e:
+        err = (e.stderr or b"").decode(errors="replace").strip()
+        suffix = f": {err}" if err else ""
+        print(f"[-] The factory reset of the {device} timed out after {e.timeout}s{suffix}")
+        print(f"    No answer within {e.timeout}s; the tool stopped waiting. The reset may still have finished: the {device} then reboots by itself")
+        print("    within a minute. If it does not come back with the stock firmware and SSH refuses the key,")
+        print(f"    power-cycle the {device}.")
+        return False
     finished = False
     for line in res.stdout.decode(errors="replace").splitlines():
         if line.strip() == RESET_DONE_MARK:
@@ -259,7 +272,10 @@ def main() -> None:
     parser.add_argument("--restore-backup", nargs="?", const="latest", help="Restore stock Hub configuration from backup using all-in-one restore tool")
     parser.add_argument("--force", action="store_true", help="Bypass interactive confirmation prompt")
     ssh_hostkeys.add_reset_option(parser, "each device the tool connects to")
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    # the backup before the reset and restore_stock.py (run from here) use this folder
+    backup_location.use_option(args.backup_dir)
     # Before any USB or device work: a stop here leaves the device untouched
     ssh_hostkeys.require_known_hosts()
 

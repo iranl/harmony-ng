@@ -3,9 +3,11 @@
 #include <sys/stat.h>
 #include <time.h>
 #include "bt_hid_queue.h"
+#include "bt_reply.h"
 #include "bt_pairing.h"
 #include "bt_ps3.h"
 #include "bt_pages.h"
+#include "../bt_hid_code.h"
 
 btstack_timer_source_t g_host_key_release_timer;
 
@@ -39,6 +41,8 @@ static bool s_hidq_ready;
 void bt_hid_queue_init(void) {
     if (s_hidq_ready) return;
     hidq_init(hidq_btstack_send, hid_device_request_can_send_now_event, log_msg);
+    /* a request's reply (ACK / NACK to hub_daemon) waits for its reports to leave the queue */
+    hidq_set_done(bt_req_report_done);
     s_hidq_ready = true;
 }
 
@@ -104,9 +108,36 @@ static void trace_report_sent(uint16_t cid) {
     s_trace_cmd[0] = '\0';
 }
 
+/* The address of the host on a channel, for the request reply */
+static void cid_addr(uint16_t cid, char *out, size_t n) {
+    out[0] = '\0';
+    for (int i = 0; cid && i < MAX_HOST_CONNS; i++) {
+        if (g_hosts[i].hid_cid == cid) {
+            const uint8_t *a = g_hosts[i].addr;
+            snprintf(out, n, "%02X:%02X:%02X:%02X:%02X:%02X", a[0], a[1], a[2], a[3], a[4], a[5]);
+            return;
+        }
+    }
+}
+
+/* Keep the actual channel, independent of the default host and command timers.
+ * Under backpressure only a neutral report may wait for the controller. */
+static uint16_t live_keyboard_cid;
+
 void bt_hid_send_report(uint16_t cid, const uint8_t *report, uint16_t len) {
+    /* A live snapshot owns just this keyboard page, including against raw
+     * commands and their delayed releases. Never replay a competing press. */
+    if (cid && cid == live_keyboard_cid && len >= 2 && report[0] == 0xa1 && report[1] == 1) return;
     bt_hid_queue_init(); /* a report sent before main() set it up must not be lost */
-    hidq_send(cid, report, len, btstack_run_loop_get_time_ms());
+    uint32_t tag = 0;
+    if (g_bt_req_cur) {
+        /* a report of the command being handled, on its host's channel: its request is answered
+         * when the queue hands this report to the stack (or drops it) */
+        char addr[18];
+        cid_addr(cid, addr, sizeof(addr));
+        tag = bt_req_note_report(cid == get_target_host_hid_cid(), addr);
+    }
+    hidq_send_tagged(cid, report, len, btstack_run_loop_get_time_ms(), tag);
     hidq_arm_timer();
     trace_report_sent(cid);
 }
@@ -116,7 +147,32 @@ void bt_hid_can_send_now(uint16_t cid) {
     hidq_arm_timer();
 }
 
+bool bt_hid_keyboard_active(void) {
+    return live_keyboard_cid != 0;
+}
+
+void bt_hid_keyboard_end(void) {
+    if (!live_keyboard_cid) return;
+    const uint8_t up[10] = {0xa1, 1};
+    uint16_t cid = live_keyboard_cid;
+    live_keyboard_cid = 0;
+    bt_hid_send_report(cid, up, sizeof(up));
+}
+
+bool bt_hid_keyboard_live(uint16_t cid, const uint8_t keys[8]) {
+    uint8_t report[10] = {0xa1, 1};
+    if (cid && cid == g_host_pending_cid &&
+        (g_host_pending_release_type == 1 ||
+         (g_host_pending_release_type == 3 && g_host_custom_release_len >= 2 &&
+          g_host_custom_release_buf[1] == 1))) send_host_release_all();
+    memcpy(report + 2, keys, 8);
+    if (!cid || hidq_pending(cid) || hidq_btstack_send(cid, report, sizeof(report))) return false;
+    live_keyboard_cid = cid;
+    return true;
+}
+
 void bt_hid_link_closed(uint16_t cid) {
+    if (live_keyboard_cid == cid) live_keyboard_cid = 0;
     hidq_drop(cid);
     hidq_arm_timer();
 }
@@ -453,6 +509,7 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
         host_link_down(wake);
         return;
     }
+    if (cid == live_keyboard_cid) return;
     if (g_host_pending_release_type != 0) {
         btstack_run_loop_remove_timer(&g_host_key_release_timer);
         host_key_release_timer_handler(NULL);
@@ -548,6 +605,15 @@ bool send_host_named_key(const char *name) {
         }
     }
 
+    /* The HID code of a saved command (the BLE remote, the web UIs' Test button, a script) */
+    unsigned int page = 0, usage = 0;
+    if (bt_hid_code_parse(name, &page, &usage)) {
+        if (page == 0x07) send_host_keyboard_report(0, (uint8_t)usage);
+        else send_host_consumer_report((uint16_t)usage);
+        return true;
+    }
+    if (strncasecmp(name, "HID:", 4) == 0 || strncasecmp(name, "G:HID", 5) == 0) return false;
+
     uint8_t mod = 0;
     const char *p = name;
     while (*p) {
@@ -617,6 +683,7 @@ bool send_host_named_key(const char *name) {
     if (strcasecmp(name, "space") == 0) { send_host_keyboard_report(mod, 0x2c); return true; }
     if (strcasecmp(name, "insert") == 0) { send_host_keyboard_report(mod, 0x49); return true; }
     if (strcasecmp(name, "delete") == 0) { send_host_keyboard_report(mod, 0x4c); return true; }
+    if (strcasecmp(name, "keyboardhome") == 0) { send_host_keyboard_report(mod, 0x4a); return true; }
     if (strcasecmp(name, "pageup") == 0) { send_host_keyboard_report(mod, 0x4b); return true; }
     if (strcasecmp(name, "pagedown") == 0) { send_host_keyboard_report(mod, 0x4e); return true; }
     if (strcasecmp(name, "end") == 0) { send_host_keyboard_report(mod, 0x4d); return true; }
@@ -709,7 +776,19 @@ static bool text_char_key(unsigned char c, uint8_t *mod, uint8_t *keycode) {
     return *keycode != 0;
 }
 
-/* Types the next character that has a key; true when one was sent */
+/* Whether a keyboard key reaches the target host (g_active_host_idx) as some report: a PS3 host
+ * only by its remote's key of the same meaning, a host without the keyboard page only by the
+ * media key of the same meaning (send_host_keyboard_report() drops the rest) */
+static bool text_key_goes_out(uint8_t keycode) {
+    if (target_host_profile() == BT_PROFILE_PS3) return ps3_key_from_keyboard(keycode) != NULL;
+    uint8_t pages = target_host_pages();
+    if (pages & BT_PAGE_KBD) return true;
+    return (pages & BT_PAGE_MEDIA) && bt_pages_kbd_to_consumer(keycode) != 0;
+}
+
+/* Types the next character that goes out to its host; true when one was sent. A character the
+ * host cannot take (a letter for a media-only host) is passed over at once, with the drop
+ * logged, so it costs no timer tick and the first one that goes out answers the request. */
 static bool text_type_next(void) {
     while (s_text_pos < s_text_len) {
         uint8_t mod, keycode;
@@ -721,9 +800,10 @@ static bool text_type_next(void) {
         int saved = g_active_host_idx;
         g_active_host_idx = host;
         bool up = get_target_host_hid_cid() != 0;
+        bool out = up && text_key_goes_out(keycode);
         if (up) send_host_keyboard_report(mod, keycode);
         g_active_host_idx = saved;
-        if (up) return true;
+        if (out) return true;
     }
     return false;
 }
@@ -752,11 +832,19 @@ void send_host_text(const char *text) {
         s_text_pos = 0;
     }
     size_t n = strlen(text), added = 0;
+    bool typable = false;
     while (added < n && s_text_len < HOST_TEXT_MAX) {
+        uint8_t mod, keycode;
+        if (text_char_key((unsigned char)text[added], &mod, &keycode) && text_key_goes_out(keycode)) typable = true;
         s_text_chars[s_text_len] = text[added++];
         s_text_host[s_text_len++] = (int8_t)g_active_host_idx;
     }
     if (added < n) hub_bt_log_debug("Host text: too much text waiting to be typed, the rest is dropped");
+    /* the command's request: answered when its first character goes out, or now when it waits
+     * behind earlier text (it is typed from the timer). A text with no character that has a key
+     * the target host takes (no key at all, or only letters for a host without the keyboard
+     * page) types nothing: not taken, so it is answered not_sent. */
+    if (typable) bt_req_note_taken();
     if (busy) return; /* the timer types it after the text before */
     text_timer_handler(&s_text_timer);
 }

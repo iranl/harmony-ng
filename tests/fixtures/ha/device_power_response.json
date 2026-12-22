@@ -1,0 +1,95 @@
+{
+  "rest_request": {
+    "device": "1",
+    "power": "on"
+  },
+  "rest_response": {
+    "ok": true,
+    "device": "1",
+    "name": "Living Room TV",
+    "power": "on",
+    "state": "started",
+    "jobId": 1,
+    "reason": null,
+    "powerState": "unknown",
+    "durationMs": 2000,
+    "steps": [
+      {
+        "description": "Power on Living Room TV",
+        "type": 2,
+        "deviceId": "1",
+        "command": "PowerOn",
+        "delayMs": 500
+      },
+      {
+        "description": "Warmup delay 1500ms",
+        "type": 0,
+        "delayMs": 1500
+      }
+    ]
+  },
+  "ws_request": {
+    "action": "device_power",
+    "device": "1",
+    "power": "off",
+    "msgId": 71
+  },
+  "ws_response": {
+    "type": "ack",
+    "action": "device_power",
+    "msgId": 71,
+    "ok": true,
+    "device": "1",
+    "name": "Living Room TV",
+    "power": "off",
+    "state": "started",
+    "jobId": 2,
+    "reason": null,
+    "powerState": "unknown",
+    "durationMs": 500,
+    "steps": [
+      {
+        "description": "Power off Living Room TV",
+        "type": 2,
+        "deviceId": "1",
+        "command": "PowerOff",
+        "delayMs": 500
+      }
+    ]
+  },
+  "mqtt_request": {
+    "id": "p1",
+    "action": "device_power",
+    "device": "2",
+    "power": "on",
+    "dry_run": true
+  },
+  "mqtt_response": {
+    "type": "cmd_response",
+    "id": "p1",
+    "action": "device_power",
+    "ok": true,
+    "device": "2",
+    "name": "Media Player",
+    "power": "on",
+    "state": "dry_run",
+    "jobId": null,
+    "reason": null,
+    "powerState": null,
+    "durationMs": 2000,
+    "steps": [
+      {
+        "description": "Power on Media Player",
+        "type": 2,
+        "deviceId": "2",
+        "command": "PowerToggle",
+        "delayMs": 500
+      },
+      {
+        "description": "Warmup delay 1500ms",
+        "type": 0,
+        "delayMs": 1500
+      }
+    ]
+  }
+}

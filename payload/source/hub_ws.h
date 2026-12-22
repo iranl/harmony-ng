@@ -10,6 +10,9 @@ extern "C" {
 
 /* Event bus sink that broadcasts every event to the WebSocket clients */
 void hub_ws_event_sink(const hub_event_t *ev, void *user);
+/* Closes the WebSocket clients whose credential ended (main loop, before the events of the pass
+ * go out, so such a client gets none of them) */
+void hub_ws_auth_check(void);
 /* Main loop, once per iteration after hub_events_dispatch(): sends the snapshot to clients that
  * upgraded since the last call (their first frame) */
 void hub_ws_tick(void);

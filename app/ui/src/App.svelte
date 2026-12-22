@@ -1,7 +1,5 @@
 <script lang="ts">
-  const appName = 'Harmony-NG';
+  import AppShell from './features/shell/AppShell.svelte';
 </script>
 
-<main>
-  <h1>{appName}</h1>
-</main>
+<AppShell />

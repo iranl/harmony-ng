@@ -35,7 +35,9 @@
  * the same file system), the staged root file system included.
  *
  * Factory reset: with /cache/kernel6/factory-reset present (rc.sh sets it when the Pair button is
- * held at boot) the data partition is erased before anything is mounted from it.
+ * held at boot) the data partition is erased before anything is mounted from it. The stock
+ * firmware's PSKEY files (kernel6/firmware) are put back: they are in no image, and without them
+ * the Bluetooth chip never starts again (#602).
  */
 #include <dirent.h>
 #include <errno.h>
@@ -59,6 +61,11 @@
 #define RESCUE_BUSYBOX "/cache/kernel6/busybox"
 #define RC "/cache/kernel6/rc.sh"
 #define RESET_FLAG "/cache/kernel6/factory-reset"
+/* the CSR8811 PSKEY files of the stock firmware (/lib/firmware points there), and where they are
+ * kept in RAM while a factory reset erases the data partition */
+#define PSKEY_DIR "/overlay/upper/kernel6/firmware"
+#define PSKEY_DIR_OLD "/overlay/kernel6/firmware"   /* before the first boot moved it to upper/ */
+#define PSKEY_KEEP "/tmp/pskeys-keep"
 #define PENDING_ROOT "/cache/kernel6/rootfs.sqfs"
 /* what tools/install_kernel6.py puts for /cache while the cache partition is still separate (a
  * stock Hub, or one on the old layout): moved into cache/ at the next boot */
@@ -175,11 +182,76 @@ static void merge_into(const char *from, const char *to) {
     if (rmdir(from) != 0) msg("left behind:", from, errno);
 }
 
+/* Copies one file whole: written under another name first, so a cut copy never has the real one.
+ * 0 when it is there. */
+static int copy_file(const char *from, const char *to) {
+    char buf[4096], part[520];
+    ssize_t n = -1;
+    int in = open(from, O_RDONLY), out, ok;
+    if (in < 0) return -1;
+    snprintf(part, sizeof(part), "%s.new", to);
+    out = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    ok = out >= 0;
+    while (ok && (n = read(in, buf, sizeof(buf))) > 0) ok = write(out, buf, n) == n;
+    ok = ok && n == 0;
+    if (out >= 0 && close(out) != 0) ok = 0;
+    close(in);
+    if (ok && rename(part, to) == 0) return 0;
+    msg("cannot copy", from, errno);
+    unlink(part);
+    return -1;
+}
+
+/* Copies the PSKEY files (*.psr) of one folder into another; returns how many */
+static int copy_pskeys(const char *from, const char *to) {
+    char a[512], b[512];
+    struct dirent *e;
+    int count = 0;
+    DIR *d = opendir(from);
+    if (!d) return 0;
+    while ((e = readdir(d))) {
+        size_t len = strlen(e->d_name);
+        if (len < 5 || strcmp(e->d_name + len - 4, ".psr") != 0) continue;
+        mkdir(to, 0755);
+        snprintf(a, sizeof(a), "%s/%s", from, e->d_name);
+        snprintf(b, sizeof(b), "%s/%s", to, e->d_name);
+        if (copy_file(a, b) == 0) count++;
+    }
+    closedir(d);
+    return count;
+}
+
+/* A factory reset: wipe() erases and mounts the data partition again (0 when it is mounted), the
+ * PSKEY files of dir (else of old_dir) are in RAM (keep) meanwhile and go back into dir, which
+ * is made again with its parent folders. */
+static void reset_keeping_pskeys(const char *dir, const char *old_dir, const char *keep, int (*wipe)(void)) {
+    char path[256];
+    int kept = copy_pskeys(dir, keep);
+    if (kept == 0) kept = copy_pskeys(old_dir, keep);
+    if (wipe() != 0 || kept == 0) return;
+    for (size_t i = 1; dir[i] && i < sizeof(path); i++) {
+        if (dir[i] != '/') continue;
+        snprintf(path, sizeof(path), "%.*s", (int)i, dir);
+        mkdir(path, 0755);
+    }
+    if (copy_pskeys(keep, dir) != kept)
+        msg("factory reset:", "not every Bluetooth PSKEY file could be kept", 0);
+    sync();
+}
+
 /* the data partition on /overlay, its cache/ bound on /cache */
 static int mount_flash(void) {
     if (mnt("mtd:data", "/overlay", "jffs2", 0, NULL) != 0) return -1;
     mkdir("/overlay/cache", 0755);
     return mnt("/overlay/cache", "/cache", NULL, MS_BIND, NULL);
+}
+
+static int wipe_data(void) {
+    msg("factory reset:", "erasing the data partition", 0);
+    umount("/cache");
+    umount("/overlay");
+    erase_mtd("data", 0);
+    return mount_flash();
 }
 
 /* the root partition holds a squashfs with XZ compression (ours, not the stock LZMA root) */
@@ -331,10 +403,13 @@ static void move_mount(const char *from, const char *to) {
 }
 
 /* the stick of USB_FLAG on /usb, through usb_storage.sh boot chrooted in /rom (its BusyBox,
- * modprobe and drivers): 0 when it is there, -1 when not */
+ * modprobe and drivers): 0 when it is there, -1 when not. The flash's /cache is bound there too:
+ * the drivers are a kernel module package in /cache/kernel6/pkg (docs/KERNEL_PACKAGES.md), and
+ * usb_storage.sh notes a missing package in /cache/kernel6 (usb-pkg-missing). */
 static int usb_storage(void) {
     static char *const env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL };
-    const char *binds[] = { "/proc", "/sys", "/dev" };
+    const char *binds[] = { "/proc", "/sys", "/dev", "/cache" };
+    enum { NBINDS = sizeof(binds) / sizeof(binds[0]) };
     char uuid[64] = "", dst[16];
     int st = -1, fd;
     pid_t pid;
@@ -347,7 +422,7 @@ static int usb_storage(void) {
     }
     uuid[strcspn(uuid, "\r\n")] = 0;
     if (!uuid[0]) return -1;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < NBINDS; i++) {
         snprintf(dst, sizeof(dst), "/rom%s", binds[i]);
         if (mount(binds[i], dst, NULL, MS_BIND, NULL) != 0) msg("cannot bind", dst, errno);
     }
@@ -358,7 +433,7 @@ static int usb_storage(void) {
         _exit(127);
     }
     if (pid > 0) waitpid(pid, &st, 0);
-    for (int i = 2; i >= 0; i--) {
+    for (int i = NBINDS - 1; i >= 0; i--) {
         snprintf(dst, sizeof(dst), "/rom%s", binds[i]);
         umount2(dst, MNT_DETACH);
     }
@@ -475,13 +550,8 @@ int main(void) {
         merge_into(CACHE_IMPORT, "/overlay/cache");
         sync();
     }
-    if (access(RESET_FLAG, F_OK) == 0) {
-        msg("factory reset:", "erasing the data partition", 0);
-        umount("/cache");
-        umount("/overlay");
-        erase_mtd("data", 0);
-        mount_flash();
-    }
+    if (access(RESET_FLAG, F_OK) == 0)
+        reset_keeping_pskeys(PSKEY_DIR, PSKEY_DIR_OLD, PSKEY_KEEP, wipe_data);
 
 #ifdef HARMONY_RECOVERY_SERIAL
     /* recovery build (RAM boot over U-Boot): keep the serial console, Bluetooth stays off it */

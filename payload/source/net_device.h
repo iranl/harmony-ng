@@ -40,8 +40,19 @@ static inline int net_device_kind(const cJSON *dev)
  * the HTTP and TCP connections sit in the objects "http" and "tcp", with the same keys as an
  * HTTP or TCP device (netHost, netPort, ...). */
 enum {
-    DEV_TR_IR = 1, DEV_TR_BT = 2, DEV_TR_HTTP = 4, DEV_TR_TCP = 8, DEV_TR_MQTT = 16, DEV_TR_PLUGIN = 32
+    DEV_TR_IR = 1, DEV_TR_BT = 2, DEV_TR_HTTP = 4, DEV_TR_TCP = 8, DEV_TR_MQTT = 16, DEV_TR_PLUGIN = 32,
+    DEV_TR_HA = 64, /* a Combined device's commands sent through a HomeAssistant device (12.3) */
+    DEV_TR_MACRO = 128 /* a virtual command-level macro combining commands of the same device */
 };
+
+static inline int device_command_is_macro(const cJSON *cmd)
+{
+    if (!cmd) return 0;
+    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(cmd, "transport");
+    if (cJSON_IsString(jt) && jt->valuestring && strcasecmp(jt->valuestring, "macro") == 0) return 1;
+    const cJSON *ms = cJSON_GetObjectItemCaseSensitive(cmd, "macroSteps");
+    return cJSON_IsArray(ms) != 0;
+}
 
 static inline int device_is_combined(const cJSON *dev)
 {
@@ -49,11 +60,27 @@ static inline int device_is_combined(const cJSON *dev)
     return cJSON_IsString(jt) && jt->valuestring && strcasecmp(jt->valuestring, "Combined") == 0;
 }
 
-/* DEV_TR_* of a name ("ir", "bt", "http", "tcp", "mqtt", "plugin"), 0 for anything else */
+/* type "HomeAssistant" (any case), with or without ha.key */
+static inline int device_is_ha_typed(const cJSON *dev)
+{
+    const cJSON *jt = dev ? cJSON_GetObjectItemCaseSensitive(dev, "type") : NULL;
+    return cJSON_IsString(jt) && jt->valuestring && strcasecmp(jt->valuestring, "HomeAssistant") == 0;
+}
+
+/* A device the Home Assistant catalog made: type "HomeAssistant" with a string ha.key (12.3;
+ * ha_catalog.c ha_is_device has the same rule). Without ha.key (a downgrade dropped it) the
+ * device is a plain one: 3.x applies to it, the remotes and port 8088 list it. */
+static inline int device_is_home_assistant(const cJSON *dev)
+{
+    const cJSON *ha = dev ? cJSON_GetObjectItemCaseSensitive(dev, "ha") : NULL;
+    return device_is_ha_typed(dev) && cJSON_IsString(cJSON_GetObjectItemCaseSensitive(ha, "key"));
+}
+
+/* DEV_TR_* of a name ("ir", "bt", "http", "tcp", "mqtt", "plugin", "ha"), 0 for anything else */
 static inline int device_transport_bit(const char *n)
 {
-    static const char *const names[] = { "ir", "bt", "http", "tcp", "mqtt", "plugin" };
-    for (int i = 0; n && i < 6; i++) {
+    static const char *const names[] = { "ir", "bt", "http", "tcp", "mqtt", "plugin", "ha" };
+    for (int i = 0; n && i < 7; i++) {
         if (strcasecmp(n, names[i]) == 0) return 1 << i;
     }
     return 0;
@@ -61,11 +88,17 @@ static inline int device_transport_bit(const char *n)
 
 static inline const char *device_transport_name(int bit)
 {
-    static const char *const names[] = { "ir", "bt", "http", "tcp", "mqtt", "plugin" };
-    for (int i = 0; i < 6; i++) {
+    static const char *const names[] = { "ir", "bt", "http", "tcp", "mqtt", "plugin", "ha", "macro" };
+    for (int i = 0; i < 8; i++) {
         if (bit == 1 << i) return names[i];
     }
     return "";
+}
+
+static inline int device_command_transport_bit(const char *n)
+{
+    if (n && strcasecmp(n, "macro") == 0) return DEV_TR_MACRO;
+    return device_transport_bit(n);
 }
 
 /* The DEV_TR_* bits a combined device lists; *first gets the first one (the default) */
@@ -86,9 +119,10 @@ static inline int device_transports(const cJSON *dev, int *first)
 /* The DEV_TR_* bit a command of a combined device is sent with: its own "transport" when the
  * device lists it; 0 when it names one the device no longer lists (the command is kept, but
  * not sent, until that transport is ticked again); without one the device's first transport
- * (0: the device lists none) */
+ * (0: the device lists none). A macro command returns DEV_TR_MACRO on any device. */
 static inline int device_command_transport(const cJSON *dev, const cJSON *cmd)
 {
+    if (device_command_is_macro(cmd)) return DEV_TR_MACRO;
     int first = 0;
     int mask = device_transports(dev, &first);
     const cJSON *jt = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "transport") : NULL;

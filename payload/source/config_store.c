@@ -1,15 +1,19 @@
 #define _GNU_SOURCE
 #include "config_store.h"
+#include "step_value.h"
 #include "ota_source.h"
 #include "atomic_file.h"
 #include "bt_migrate.h"
 #include "config_sanitize.h"
 #include "config_snap.h"
+#include "utf8_cut.h"
 #include "hub_led.h"
 #include "bt_common.h"
 #include "state_watch.h"
 #include "cJSON.h"
 #include "json_number.h"
+#include "net_device.h"
+#include "ha_command.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,8 +34,104 @@ static pthread_mutex_t g_cfg_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int g_cfg_depth = 0;        /* nesting of config_store_lock() by the thread holding it */
 static unsigned g_cfg_changed = 0; /* change notices to send at the outermost unlock */
 static size_t g_devices_bytes = 0; /* devices.json as last read or written (config_store_devices_bytes) */
+static void (*g_devices_listener)(void); /* config_store_set_devices_listener */
 #define CFG_CHANGED_DEVICES 1u
 #define CFG_CHANGED_ACTIVITIES 2u
+#define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, no remote sync */
+
+/* The id is local to this Hub. Device ids can be reused after deletion, so forget a
+ * position when the device disappears, its menu changes, or a backup is restored.
+ * The config lock protects both the published tree and these RAM-only estimates. */
+static struct input_position {
+    char id[32];
+    int index;
+    unsigned revision;
+} positions[MAX_IR_DEVICES];
+static unsigned input_revision;
+
+static const cJSON *find_device_node(const cJSON *tree, const char *id) {
+    const cJSON *dev;
+    cJSON_ArrayForEach(dev, cJSON_GetObjectItemCaseSensitive(tree, "devices")) {
+        const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, "id"));
+        if (key && !strcmp(key, id)) return dev;
+    }
+    return NULL;
+}
+
+static void forget_changed_inputs(const cJSON *tree) {
+    for (int i = 0; i < MAX_IR_DEVICES; i++) {
+        struct input_position *p = &positions[i];
+        if (!p->id[0]) continue;
+        const cJSON *old_dev = g_devices_snap.current ? find_device_node(g_devices_snap.current->tree, p->id) : NULL;
+        const cJSON *new_dev = find_device_node(tree, p->id);
+        const cJSON *old_p = old_dev ? cJSON_GetObjectItemCaseSensitive(old_dev, "inputSwitching") : NULL;
+        const cJSON *new_p = new_dev ? cJSON_GetObjectItemCaseSensitive(new_dev, "inputSwitching") : NULL;
+        const cJSON *old_i = old_dev ? cJSON_GetObjectItemCaseSensitive(old_dev, "inputs") : NULL;
+        const cJSON *new_i = new_dev ? cJSON_GetObjectItemCaseSensitive(new_dev, "inputs") : NULL;
+        if (!old_dev || !new_dev || !cJSON_Compare(old_p, new_p, 1) || !cJSON_Compare(old_i, new_i, 1))
+            p->id[0] = 0;
+    }
+}
+
+const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out) {
+    if (inputs_out) *inputs_out = NULL;
+    if (!id || !*id || strlen(id) >= sizeof(positions[0].id)) return NULL;
+    if (!g_devices_snap.current) config_store_init();
+    const cJSON *dev = g_devices_snap.current ? find_device_node(g_devices_snap.current->tree, id) : NULL;
+    const cJSON *profile = dev ? cJSON_GetObjectItemCaseSensitive(dev, "inputSwitching") : NULL;
+    const cJSON *inputs = dev ? cJSON_GetObjectItemCaseSensitive(dev, "inputs") : NULL;
+    if (!profile && !inputs) return NULL;
+    struct input_position *slot = NULL;
+    for (int i = 0; i < MAX_IR_DEVICES; i++) {
+        if (!strcmp(positions[i].id, id)) { slot = &positions[i]; break; }
+        if (!positions[i].id[0]) slot = &positions[i];
+    }
+    if (!slot) return NULL;
+    if (!slot->id[0]) {
+        snprintf(slot->id, sizeof(slot->id), "%s", id);
+        slot->index = -1;
+        slot->revision = ++input_revision;
+    }
+    *revision = slot->revision;
+    *position = slot->index;
+    if (inputs_out) *inputs_out = inputs;
+    return profile;
+}
+
+int config_input_position(const char *id, unsigned revision, int position) {
+    int found = 0;
+    config_store_lock();
+    for (int i = 0; i < MAX_IR_DEVICES; i++) {
+        if (positions[i].revision == revision && !strcmp(positions[i].id, id)) {
+            positions[i].index = position;
+            found = 1;
+            break;
+        }
+    }
+    config_store_unlock();
+    return found;
+}
+
+int config_sync_input(const char *id, const char *set, char current[64]) {
+    unsigned revision;
+    int index;
+    const cJSON *inputs = NULL;
+    config_store_lock();
+    const cJSON *profile = config_input_profile(id, &revision, &index, &inputs);
+    int ok = profile != NULL && cJSON_IsArray(inputs);
+    if (ok && set) {
+        index = input_index(inputs, set);
+        ok = (!*set || index >= 0) && config_input_position(id, revision, index);
+    }
+    current[0] = 0;
+    if (ok && index >= 0) {
+        const cJSON *item = cJSON_GetArrayItem(inputs, index);
+        const char *name = item ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "name")) : NULL;
+        if (name) snprintf(current, 64, "%s", name);
+    }
+    config_store_unlock();
+    return ok;
+}
 
 char *read_file_text(const char *path, size_t max_bytes) {
     if (!path) return NULL;
@@ -94,6 +194,7 @@ int config_store_init(void) {
 
     pthread_mutex_lock(&g_cfg_lock);
     /* a reader still holding the old trees keeps them until its release */
+    memset(positions, 0, sizeof(positions));
     cfg_snap_unpublish(&g_devices_snap);
     cfg_snap_unpublish(&g_activities_snap);
 
@@ -162,6 +263,43 @@ void config_store_lock(void) {
     g_cfg_depth++;
 }
 
+/* While the Home Assistant catalog thread applies a catalog (ha_bridge.c) it works on its own
+ * copy without the lock: a writer that asks through config_store_lock_for_write() meanwhile is
+ * refused at once (docs/API.md 12.1). The gate says whether one is being applied. */
+static int (*g_write_gate)(void);
+
+void config_store_set_write_gate(int (*busy)(void)) {
+    g_write_gate = busy;
+}
+
+int config_store_write_refused(void) {
+    return g_write_gate && g_write_gate();
+}
+
+int config_store_lock_for_write(void) {
+    for (;;) {
+        if (config_store_write_refused()) return -1;
+        if (pthread_mutex_trylock(&g_cfg_lock) == 0) {
+            /* the gate may have gone up between the look and the lock: the catalog thread then
+             * copies devices.json once this writer is done and works without the lock, so a
+             * writer that got the lock after that must not change anything */
+            if (config_store_write_refused()) {
+                pthread_mutex_unlock(&g_cfg_lock);
+                return -1;
+            }
+            g_cfg_depth++;
+            return 0;
+        }
+        /* another writer (or the catalog thread, which sets the gate before it takes the lock):
+         * look again shortly. Not a blocking lock: the gate can go up while this writer waits,
+         * and the writer must then be refused at once, not wait out the whole catalog. A
+         * condition variable would need every unlock and the gate to signal it, for a wait that
+         * lasts one save; a 2 ms look costs nothing next to that save. */
+        struct timespec ts = {0, 2 * 1000 * 1000};
+        nanosleep(&ts, NULL);
+    }
+}
+
 void config_store_unlock(void) {
     unsigned changed = 0;
     if (--g_cfg_depth == 0) {
@@ -170,8 +308,12 @@ void config_store_unlock(void) {
     }
     pthread_mutex_unlock(&g_cfg_lock);
     /* sent with the lock released: the event sinks may read the configuration themselves */
-    if (changed) notify_rf_push_config();
-    if (changed & CFG_CHANGED_DEVICES) state_watch_notify_config_changed("devices");
+    if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_ACTIVITIES)) notify_rf_push_config();
+    if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_DEVICES_HA)) {
+        state_watch_notify_config_changed("devices");
+        void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
+        if (listener) listener();
+    }
     if (changed & CFG_CHANGED_ACTIVITIES) state_watch_notify_config_changed("activities");
 }
 
@@ -261,7 +403,10 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
         config_store_unlock();
         return -1;
     }
-    if (slot == &g_devices_snap) g_devices_bytes = len;
+    if (slot == &g_devices_snap) {
+        forget_changed_inputs(tree);
+        g_devices_bytes = len;
+    }
     if (cfg_snap_publish(slot, tree) != 0) {
         /* out of memory: the file is saved, the next reader loads it again */
         cfg_snap_unpublish(slot);
@@ -277,9 +422,96 @@ int config_store_save_devices(cJSON *devices_json) {
                              HARMONY_DEVICES_FILE, CFG_CHANGED_DEVICES);
 }
 
+int config_store_save_devices_ha(cJSON *devices_json) {
+    return config_store_save(&g_devices_snap, devices_json, sanitize_devices_json,
+                             HARMONY_DEVICES_FILE, CFG_CHANGED_DEVICES_HA);
+}
+
+int config_store_save_devices_ha_gated(cJSON *tree) {
+    if (!tree) return -1;
+    sanitize_devices_json(tree); /* the caller's own copy: no lock needed */
+    char *out = cJSON_Print(tree);
+    if (!out) return -1;
+    size_t len = strlen(out);
+    if (len >= CONFIG_FILE_MAX_BYTES) {
+        /* as config_store_save(): a file that only shrinks may stay over the limit */
+        size_t old_len = 0;
+        cfg_snap_t *snap = NULL;
+        const cJSON *cur = config_store_devices_acquire(&snap);
+        char *old = cur ? cJSON_Print(cur) : NULL;
+        config_store_release(&snap);
+        if (old) old_len = strlen(old);
+        free(old);
+        if (old_len < len) {
+            fprintf(stderr, "[-] Not saved: %s would be %zu bytes (the limit is %d)\n", HARMONY_DEVICES_FILE, len,
+                    CONFIG_FILE_MAX_BYTES);
+            free(out);
+            return -2;
+        }
+    }
+    /* every other writer of devices.json is refused while the gate is up: the file and the
+     * published tree cannot change under this write */
+    int rc = write_file_atomic(HARMONY_DEVICES_FILE, out);
+    free(out);
+    if (rc != 0) {
+        fprintf(stderr, "[-] Could not save %s (flash full?)\n", HARMONY_DEVICES_FILE);
+        return -1;
+    }
+    config_store_lock();
+    g_devices_bytes = len;
+    if (cfg_snap_publish(&g_devices_snap, tree) != 0) {
+        cfg_snap_unpublish(&g_devices_snap);
+        cJSON_Delete(tree);
+    }
+    g_cfg_changed |= CFG_CHANGED_DEVICES_HA;
+    config_store_unlock();
+    return 0;
+}
+
 int config_store_save_activities(cJSON *activities_json) {
     return config_store_save(&g_activities_snap, activities_json, sanitize_activities_json,
                              HARMONY_ACTIVITIES_FILE, CFG_CHANGED_ACTIVITIES);
+}
+
+int config_store_widen_pro_ports(void) {
+    if (config_store_lock_for_write() != 0) return -1;
+    cJSON *root = config_store_devices_copy();
+    if (!root) {
+        config_store_unlock();
+        return -1;
+    }
+    if (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(root, "proPorts"))) {
+        cJSON_Delete(root);
+        config_store_unlock();
+        return 0;
+    }
+    int widened = 0;
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
+        cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
+        if (cJSON_IsNumber(cp) && cp->valueint == 7) {
+            cJSON_SetNumberValue(cp, 0x7f);
+            widened++;
+        }
+        cJSON *c = NULL;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+            cJSON *port = cJSON_GetObjectItemCaseSensitive(c, "port");
+            if (cJSON_IsNumber(port) && port->valueint == 7) {
+                cJSON_SetNumberValue(port, 0x7f);
+                widened++;
+            }
+        }
+    }
+    cJSON_AddNumberToObject(root, "proPorts", 1);
+    int rc = config_store_save_devices(root);
+    if (rc != 0) cJSON_Delete(root);
+    config_store_unlock();
+    if (rc != 0) {
+        fprintf(stderr, "[-] Hub Pro 2400: could not save devices.json with every output for \"All\"\n");
+        return -1;
+    }
+    printf("[+] Hub Pro 2400: %d IR port setting(s) of \"All\" (7) now take every output (127)\n", widened);
+    return 1;
 }
 
 size_t config_store_devices_bytes(void) {
@@ -313,9 +545,17 @@ void notify_rf_push_config(void) {
 
 void config_store_invalidate_cache(void) {
     pthread_mutex_lock(&g_cfg_lock);
+    memset(positions, 0, sizeof(positions));
     cfg_snap_unpublish(&g_devices_snap);
     cfg_snap_unpublish(&g_activities_snap);
     pthread_mutex_unlock(&g_cfg_lock);
+    /* an import wrote the files: the next reader loads them */
+    void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
+    if (listener) listener();
+}
+
+void config_store_set_devices_listener(void (*fn)(void)) {
+    __atomic_store_n(&g_devices_listener, fn, __ATOMIC_RELEASE);
 }
 
 static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_step **steps_out, int *count_out) {
@@ -336,7 +576,7 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         if (order && cJSON_IsNumber(order)) steps[cnt].order = order->valueint;
         const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(item, "command");
         if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
-            strncpy(steps[cnt].command, cmd->valuestring, sizeof(steps[cnt].command) - 1);
+            utf8_copy(steps[cnt].command, sizeof(steps[cnt].command), cmd->valuestring);
         }
         const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
         if (cid && cid[0]) strncpy(steps[cnt].command_id, cid, sizeof(steps[cnt].command_id) - 1);
@@ -344,6 +584,7 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         if (tr && tr[0]) strncpy(steps[cnt].transport, tr, sizeof(steps[cnt].transport) - 1);
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(steps[cnt].plugin, plug, sizeof(steps[cnt].plugin) - 1);
+        step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), steps[cnt].value, sizeof(steps[cnt].value));
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
             strncpy(steps[cnt].type, type->valuestring, sizeof(steps[cnt].type) - 1);
@@ -393,15 +634,15 @@ int load_ir_inventory(struct ir_inventory *inv) {
 
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(d, "name");
             if (name && cJSON_IsString(name) && name->valuestring) {
-                strncpy(dev->name, name->valuestring, sizeof(dev->name) - 1);
+                utf8_copy(dev->name, sizeof(dev->name), name->valuestring);
             }
             const cJSON *mfg = cJSON_GetObjectItemCaseSensitive(d, "manufacturer");
             if (mfg && cJSON_IsString(mfg) && mfg->valuestring) {
-                strncpy(dev->manufacturer, mfg->valuestring, sizeof(dev->manufacturer) - 1);
+                utf8_copy(dev->manufacturer, sizeof(dev->manufacturer), mfg->valuestring);
             }
             const cJSON *model = cJSON_GetObjectItemCaseSensitive(d, "model");
             if (model && cJSON_IsString(model) && model->valuestring) {
-                strncpy(dev->model, model->valuestring, sizeof(dev->model) - 1);
+                utf8_copy(dev->model, sizeof(dev->model), model->valuestring);
             }
             const cJSON *type = cJSON_GetObjectItemCaseSensitive(d, "type");
             if (type && cJSON_IsString(type) && type->valuestring) {
@@ -409,7 +650,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
             }
 
             const cJSON *cp = cJSON_GetObjectItemCaseSensitive(d, "controlPort");
-            dev->control_port = (cp && cJSON_IsNumber(cp)) ? cp->valueint : 7;
+            dev->control_port = (cp && cJSON_IsNumber(cp)) ? cp->valueint : 0x7f;
             const cJSON *tr = cJSON_GetObjectItemCaseSensitive(d, "transport");
             dev->transport = (tr && cJSON_IsNumber(tr)) ? tr->valueint : 1;
             const cJSON *idd = cJSON_GetObjectItemCaseSensitive(d, "interDeviceDelay");
@@ -473,6 +714,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
                 dev->mqtt_pulse_ms = (mqp && cJSON_IsNumber(mqp) && mqp->valueint > 0) ? mqp->valueint : 1000;
             }
 
+            dev->is_ha = device_is_home_assistant(d);
             const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
             if (cmds && cJSON_IsArray(cmds)) {
                 int csz = cJSON_GetArraySize(cmds);
@@ -497,6 +739,11 @@ int load_ir_inventory(struct ir_inventory *inv) {
                                 strncpy(cmd->raw, craw->valuestring, sizeof(cmd->raw) - 1);
                                 cmd->has_raw = 1;
                             }
+                            const cJSON *ccls = cJSON_GetObjectItemCaseSensitive(c, "class");
+                            ha_command_class(cJSON_IsString(ccls) ? ccls->valuestring : NULL, cmd->name, cmd->cls,
+                                             sizeof(cmd->cls));
+                            cmd->unexported = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(
+                                cJSON_GetObjectItemCaseSensitive(c, "ha"), "exported"));
                             dev->command_count++;
                         }
                     }
@@ -544,7 +791,7 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
 
         const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(item, "command");
         if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
-            strncpy(st->command, cmd->valuestring, sizeof(st->command) - 1);
+            utf8_copy(st->command, sizeof(st->command), cmd->valuestring);
         }
         const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
         if (cid && cid[0]) strncpy(st->command_id, cid, sizeof(st->command_id) - 1);
@@ -552,6 +799,7 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
         if (tr && tr[0]) strncpy(st->transport, tr, sizeof(st->transport) - 1);
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(st->plugin, plug, sizeof(st->plugin) - 1);
+        step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), st->value, sizeof(st->value));
 
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
@@ -625,7 +873,7 @@ int load_activity_inventory(struct activity_inventory *inv) {
 
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(a, "name");
             if (name && cJSON_IsString(name) && name->valuestring) {
-                strncpy(act->name, name->valuestring, sizeof(act->name) - 1);
+                utf8_copy(act->name, sizeof(act->name), name->valuestring);
             } else if (id == -1) {
                 strncpy(act->name, "PowerOff", sizeof(act->name) - 1);
             }
@@ -634,12 +882,21 @@ int load_activity_inventory(struct activity_inventory *inv) {
                 strncpy(act->type, type->valuestring, sizeof(act->type) - 1);
             }
 
+            const cJSON *targets = cJSON_GetObjectItemCaseSensitive(a, "inputTargets");
+            if (input_targets_valid(targets)) {
+                const cJSON *t;
+                cJSON_ArrayForEach(t, targets) {
+                    int j = act->input_count++;
+                    snprintf(act->input_targets[j].id, sizeof(act->input_targets[j].id), "%s", t->string);
+                    snprintf(act->input_targets[j].name, sizeof(act->input_targets[j].name), "%s", t->valuestring);
+                }
+            }
             const cJSON *devs = cJSON_GetObjectItemCaseSensitive(a, "deviceIds");
             if (devs && cJSON_IsArray(devs)) {
                 const cJSON *d = NULL;
                 cJSON_ArrayForEach(d, devs) {
-                    if (act->device_count >= 16) {
-                        fprintf(stderr, "[!] Config: activity %s lists more than 16 devices, the rest are not powered\n", id_str);
+                    if (act->device_count >= MAX_IR_DEVICES) {
+                        fprintf(stderr, "[!] Config: activity %s lists more than %d devices, the rest are not powered\n", id_str, MAX_IR_DEVICES);
                         break;
                     }
                     if (cJSON_IsString(d) && d->valuestring) {
@@ -657,7 +914,7 @@ int load_activity_inventory(struct activity_inventory *inv) {
             parse_activity_steps_array(stop_arr, act->stop_steps, MAX_ACTIVITY_STEPS, &act->stop_count);
 
             /* Extract any devices present in actions if not yet recorded */
-            for (int s = 0; s < act->start_count && act->device_count < 16; s++) {
+            for (int s = 0; s < act->start_count && act->device_count < MAX_IR_DEVICES; s++) {
                 if (act->start_steps[s].device_id[0] && strcmp(act->start_steps[s].device_id, "0") != 0) {
                     int dup = 0;
                     for (int di = 0; di < act->device_count; di++) {
@@ -725,9 +982,14 @@ int config_store_get_settings(struct hub_settings *settings) {
     settings->ntp_server[0] = '\0';
     strncpy(settings->timezone, "UTC", sizeof(settings->timezone) - 1);
     strncpy(settings->led_mode, HUB_LED_DEFAULT_MODE, sizeof(settings->led_mode) - 1);
+    settings->led_ack = 0;
     settings->mdns_enabled = 1;
     settings->legacy_enabled = 0;
     settings->update_repo[0] = '\0';
+    settings->auto_update_check = 1;
+    settings->custom_icon_max_bytes = 0;
+    settings->custom_icon_max_count = 0;
+    settings->custom_icon_max_total_bytes = 0;
 
     const char *settings_path = HARMONY_SETTINGS_FILE;
     char *raw = read_file_text(settings_path, 64 * 1024);
@@ -741,8 +1003,7 @@ int config_store_get_settings(struct hub_settings *settings) {
 
     cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "hub_name");
     if (item && cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
-        strncpy(settings->hub_name, item->valuestring, sizeof(settings->hub_name) - 1);
-        settings->hub_name[sizeof(settings->hub_name) - 1] = '\0';
+        utf8_copy(settings->hub_name, sizeof(settings->hub_name), item->valuestring);
     }
 
     item = cJSON_GetObjectItemCaseSensitive(root, "ntp_server");
@@ -762,6 +1023,11 @@ int config_store_get_settings(struct hub_settings *settings) {
         strncpy(settings->led_mode, item->valuestring, sizeof(settings->led_mode) - 1);
         settings->led_mode[sizeof(settings->led_mode) - 1] = '\0';
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "led_ack");
+    if (item) {
+        if (cJSON_IsBool(item)) settings->led_ack = cJSON_IsTrue(item) ? 1 : 0;
+        else if (cJSON_IsNumber(item)) settings->led_ack = item->valueint ? 1 : 0;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "mdns_enabled");
     if (item) {
         if (cJSON_IsBool(item)) settings->mdns_enabled = cJSON_IsTrue(item) ? 1 : 0;
@@ -772,12 +1038,29 @@ int config_store_get_settings(struct hub_settings *settings) {
         if (cJSON_IsBool(item)) settings->legacy_enabled = cJSON_IsTrue(item) ? 1 : 0;
         else if (cJSON_IsNumber(item)) settings->legacy_enabled = item->valueint ? 1 : 0;
     }
+    item = cJSON_GetObjectItemCaseSensitive(root, "auto_update_check");
+    if (item) {
+        if (cJSON_IsBool(item)) settings->auto_update_check = cJSON_IsTrue(item) ? 1 : 0;
+        else if (cJSON_IsNumber(item)) settings->auto_update_check = item->valueint ? 1 : 0;
+    }
     item = cJSON_GetObjectItemCaseSensitive(root, "update_repo");
     if (item && cJSON_IsString(item) && ota_source_url_ok(item->valuestring)) {
         snprintf(settings->update_repo, sizeof(settings->update_repo), "%s", item->valuestring);
         /* a settings.json from a backup or an import did not pass the API's normalisation */
         ota_source_normalize(settings->update_repo);
         if (!ota_source_url_ok(settings->update_repo)) settings->update_repo[0] = '\0';
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_bytes");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_bytes = item->valueint;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_count");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_count = item->valueint;
+    }
+    item = cJSON_GetObjectItemCaseSensitive(root, "custom_icon_max_total_bytes");
+    if (item && cJSON_IsNumber(item) && item->valueint > 0) {
+        settings->custom_icon_max_total_bytes = item->valueint;
     }
 
     cJSON_Delete(root);
@@ -795,9 +1078,20 @@ int config_store_save_settings(const struct hub_settings *settings) {
     cJSON_AddStringToObject(root, "ntp_server", settings->ntp_server);
     cJSON_AddStringToObject(root, "timezone", settings->timezone[0] ? settings->timezone : "UTC");
     cJSON_AddStringToObject(root, "led_mode", settings->led_mode[0] ? settings->led_mode : HUB_LED_DEFAULT_MODE);
+    cJSON_AddBoolToObject(root, "led_ack", settings->led_ack ? 1 : 0);
     cJSON_AddBoolToObject(root, "mdns_enabled", settings->mdns_enabled ? 1 : 0);
     cJSON_AddBoolToObject(root, "legacy_enabled", settings->legacy_enabled ? 1 : 0);
     cJSON_AddStringToObject(root, "update_repo", settings->update_repo);
+    cJSON_AddBoolToObject(root, "auto_update_check", settings->auto_update_check ? 1 : 0);
+    if (settings->custom_icon_max_bytes > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_bytes", settings->custom_icon_max_bytes);
+    }
+    if (settings->custom_icon_max_count > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_count", settings->custom_icon_max_count);
+    }
+    if (settings->custom_icon_max_total_bytes > 0) {
+        cJSON_AddNumberToObject(root, "custom_icon_max_total_bytes", settings->custom_icon_max_total_bytes);
+    }
 
     char *out = cJSON_Print(root);
     cJSON_Delete(root);

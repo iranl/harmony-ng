@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeChecker } from './webui_fake_dom.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -41,7 +41,7 @@ await t.check('the copied language files pass', async () => {
 await t.check('a German text without the English {placeholder} fails', async () => {
   const dir = makeApp();
   try {
-    const en = (await import(join(dir, 'src/i18n/en.js'))).default;
+    const en = (await import(pathToFileURL(join(dir, 'src/i18n/en.js')).href)).default;
     const key = Object.keys(en).find(k => /\{[a-z_]+\}/.test(en[k]));
     const de = join(dir, 'src/i18n/de.js');
     const lines = readFileSync(de, 'utf8').split('\n').map(l => (l.trimStart().startsWith(`"${key}":`) ? `    "${key}": "kaputt",` : l));
@@ -55,7 +55,7 @@ await t.check('a German text without the English {placeholder} fails', async () 
 await t.check('a German text with a {placeholder} twice fails (counts are compared)', async () => {
   const dir = makeApp();
   try {
-    const en = (await import(join(dir, 'src/i18n/en.js'))).default;
+    const en = (await import(pathToFileURL(join(dir, 'src/i18n/en.js')).href)).default;
     const key = Object.keys(en).find(k => /^[^{]*\{([a-z_]+)\}[^{]*$/.test(en[k]));
     const ph = en[key].match(/\{[a-z_]+\}/)[0];
     const de = join(dir, 'src/i18n/de.js');
@@ -96,7 +96,7 @@ await t.check('tf(), tfHtml(), t(cond ? a : b) and ui.t() keys are checked', asy
 await t.check('a call whose values do not match the {placeholders} of the English text fails', async () => {
   const dir = makeApp();
   try {
-    const en = (await import(join(dir, 'src/i18n/en.js'))).default;
+    const en = (await import(pathToFileURL(join(dir, 'src/i18n/en.js')).href)).default;
     const plain = Object.keys(en).find(k => !/\{/.test(en[k]));
     const one = Object.keys(en).find(k => /^[^{]*\{([a-z_]+)\}[^{]*$/.test(en[k]));
     const ph = en[one].match(/\{([a-z_]+)\}/)[1];

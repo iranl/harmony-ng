@@ -60,6 +60,16 @@ CAFE = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\
 CANDIDATE = 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="FarAway"\n\tpsk="unreachable1"\n}\n'
 
 
+class WifiHub(HubHarness):
+    """A Wi-Fi test, save or country change answers once it is over: it polls the link for
+    HARMONY_WIFI_TEST_WAIT seconds and runs wpa_cli at every step, and it holds the Wi-Fi lock
+    until then. The default 3 s cut a 2 s rollback short on a busy machine, and the next case
+    then found the lock taken. Waiting for the answer is waiting for the lock."""
+
+    def http_post(self, path, payload, headers=None, timeout=30.0, raw=None):
+        return super().http_post(path, payload, headers=headers, timeout=timeout, raw=raw)
+
+
 def make_root(base: pathlib.Path) -> pathlib.Path:
     for d in ("etc", "tmp", "usr/sbin", "var/run"):
         (base / d).mkdir(parents=True, exist_ok=True)
@@ -93,7 +103,7 @@ def main():
         dead.wait()
         (root / "tmp" / "harmony_wifi_test.lock").write_text(f"{dead.pid}\n")
         env = {"HARMONY_WIFI_ROOT": str(root), "HARMONY_WIFI_TEST_WAIT": "2"}
-        with HubHarness(port=PORT, env=env) as hub:
+        with WifiHub(port=PORT, env=env) as hub:
             check(conf.read_text() == OLD_CONF and ath0.read_text() == OLD_CONF,
                   "hub_daemon start puts the previous Wi-Fi files back", conf.read_text())
             check(not any("pretest" in p.name for p in etc.iterdir()), "copies and mark removed")
@@ -226,6 +236,162 @@ def main():
                 st, r = hub.http_post(path, {"ssid": "Elsewhere", "password": "", "keep_password": 1, "apply": "save"})
                 check(st == 400 and "No password is stored" in str(r), path + ": keep_password with no key stored: 400", (st, r))
 
+            # Wi-Fi country: set with live link check, rollback on disconnect, refused requests leave
+            # files untouched, ath0 fallback, stopping at network={, "00" clears, and no leftover file
+            cli.write_text(SCRIPTED_CLI.replace("@ROOT@", str(root)))
+            log.write_text("")
+            (root / "status").write_text("wpa_state=COMPLETED\nssid=NewNet\n")
+            st, r = hub.http_post("/api/wifi-country", {"country": "PT"})
+            cli_log = log.read_text()
+            check(st == 200 and r.get("country") == "PT" and "country=PT\n" in conf.read_text()
+                  and "set country PT" in cli_log and "reconfigure" in cli_log and "status" in cli_log,
+                  "wifi-country writes country=PT and verifies link via wpa_cli", (st, r, cli_log))
+            st, r = hub.http_get("/api/network-status")
+            check(st == 200 and r.get("wifi_country") == "PT", "network-status reports wifi_country=PT", r)
+
+            # A country that drops the link (connected before, status never COMPLETED after) is rolled back
+            cli.write_text(r'''#!/bin/sh
+ROOT="@ROOT@"
+echo "$*" >> "$ROOT/wpa_cli.log"
+case "$3" in
+  ping) echo PONG ;;
+  set)
+    [ "$5" = "US" ] && echo "wpa_state=SCANNING" > "$ROOT/status"
+    echo OK ;;
+  status) cat "$ROOT/status" 2>/dev/null ;;
+  *) echo OK ;;
+esac
+'''.replace("@ROOT@", str(root)))
+            log.write_text("")
+            (root / "status").write_text("wpa_state=COMPLETED\nssid=NewNet\n")
+            st, r = hub.http_post("/api/wifi-country", {"country": "US"})
+            cli_log = log.read_text()
+            check(st == 400 and "country=PT\n" in conf.read_text() and "country=PT\n" in ath0.read_text()
+                  and "set country PT" in cli_log and "reconfigure" in cli_log,
+                  "wifi-country rolls back when link fails to reconnect", (st, r, conf.read_text(), cli_log))
+            cli.write_text(SCRIPTED_CLI.replace("@ROOT@", str(root)))
+
+            # Refused or failed wifi-save / wifi-test must not store the country
+            before_conf = conf.read_text()
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "abc", "country": "FR"})
+            check(st == 400 and conf.read_text() == before_conf and ath0.read_text() == before_conf,
+                  "refused wifi-save (short password) leaves country unchanged", (st, r))
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "reconfigure", "country": "ES"})
+            check(st == 400 and conf.read_text() == before_conf and ath0.read_text() == before_conf,
+                  "failed wifi-save test leaves country unchanged", (st, r))
+
+            # Successful wifi-test with country stores it; wifi-save with country stores it;
+            # wifi-save without country preserves it
+            (root / "status").write_text("wpa_state=COMPLETED\nssid=Chan13Net\n")
+            st, r = hub.http_post("/api/wifi-test", {"ssid": "Chan13Net", "password": "goodpassword", "country": "GB"})
+            check(st == 200 and "country=GB\n" in conf.read_text() and "country=GB\n" in ath0.read_text(),
+                  "successful wifi-test stores country=GB in both files", (st, r, conf.read_text()))
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "save", "country": "DE"})
+            check(st == 400 and "POST /api/wifi-country" in str(r) and "country=GB\n" in conf.read_text(),
+                  "wifi-save apply=save refuses changed country=DE", (st, r))
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "reconfigure", "force": 1, "country": "DE"})
+            check(st == 400 and "POST /api/wifi-country" in str(r) and "country=GB\n" in conf.read_text(),
+                  "wifi-save force=1 refuses changed country=DE", (st, r))
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "save", "country": "GB"})
+            check(st == 200 and "country=GB\n" in conf.read_text(),
+                  "wifi-save apply=save accepts unchanged country=GB", (st, r))
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword", "apply": "save"})
+            check(st == 200 and "country=GB\n" in conf.read_text() and "country=GB\n" in ath0.read_text(),
+                  "wifi-save without country preserves country=GB in both files", conf.read_text())
+
+            # Repeated Apply of the same country is a no-op (no reconfigure)
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-country", {"country": "GB"})
+            check(st == 200 and "reconfigure" not in log.read_text() and "set country" not in log.read_text(),
+                  "repeated wifi-country with same value is a no-op", (st, r, log.read_text()))
+
+            # wifi-save with apply=reconfigure and country tests with that country; "00" on Test/Save clears it
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "reconfigure", "country": "PT"})
+            check(st == 200 and "set country PT" in log.read_text() and "country=PT\n" in conf.read_text(),
+                  "wifi-save apply=reconfigure tests with request country=PT", (st, r, log.read_text()))
+            st, r = hub.http_post("/api/wifi-test", {"ssid": "Chan13Net", "password": "goodpassword", "country": "00"})
+            check(st == 200 and "country=" not in conf.read_text() and "country=" not in ath0.read_text(),
+                  "wifi-test with country=00 leaves no country= line", conf.read_text())
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "reconfigure", "country": "PT"})
+            check(st == 200 and "country=PT\n" in conf.read_text(), "wifi-save sets country=PT", conf.read_text())
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "reconfigure", "country": "00"})
+            check(st == 200 and "country=" not in conf.read_text() and "country=" not in ath0.read_text(),
+                  "wifi-save with country=00 leaves no country= line", conf.read_text())
+            for empty_cc in ("00", ""):
+                st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                          "apply": "save", "country": empty_cc})
+                check(st == 200, "wifi-save apply=save accepts country=%r when none stored" % (empty_cc,), (st, r))
+
+            # Failed wifi-test keeping stored country sends no set country; changing country restores old one
+            (root / "status").write_text("wpa_state=SCANNING\n")
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-test", {"ssid": "MissingNet", "password": "goodpassword"})
+            check(st == 400 and "set country" not in log.read_text(),
+                  "failed wifi-test without country change sends no set country", (st, r, log.read_text()))
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-test", {"ssid": "MissingNet", "password": "goodpassword", "country": "FR"})
+            check(st == 400 and "set country FR" in log.read_text() and "set country 00" in log.read_text(),
+                  "failed wifi-test with different country restores 00", (st, r, log.read_text()))
+            (root / "status").write_text("wpa_state=COMPLETED\nssid=Chan13Net\n")
+
+            # Reading country from ath0 copy when main file is missing, and ignoring country= inside network={
+            hub.http_post("/api/wifi-country", {"country": "DE"})
+            conf.unlink()
+            st, r = hub.http_get("/api/network-status")
+            check(st == 200 and r.get("wifi_country") == "DE",
+                  "network-status reads wifi_country from ath0 copy when main file is missing", r)
+            ath0.write_text('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\n'
+                            'network={\n\tssid="Chan13Net"\n\tcountry=JP\n\tpsk="goodpassword"\n}\n')
+            st, r = hub.http_get("/api/network-status")
+            check(st == 200 and r.get("wifi_country") == "",
+                  "wifi_config_get_country stops at network={", r)
+
+            # "00" clears stored country, and failed wifi-test with country on empty Hub leaves no file
+            conf.write_text('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\ncountry=DE\n')
+            ath0.write_text(conf.read_text())
+            st, r = hub.http_post("/api/wifi-country", {"country": "00"})
+            check(st == 200 and r.get("country") == "" and "country=" not in conf.read_text(),
+                  "wifi-country 00 clears country= line", (st, r, conf.read_text()))
+
+            # Rollback on a >4096-byte file without country still sends set country 00
+            big_no_cc = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Chan13Net"\n'
+                         '\tpsk="goodpassword"\n' + "".join("\t# %s\n" % ("x" * 70) for _ in range(60)) + "}\n")
+            conf.write_text(big_no_cc)
+            ath0.write_text(big_no_cc)
+            cli.write_text(r'''#!/bin/sh
+ROOT="@ROOT@"
+echo "$*" >> "$ROOT/wpa_cli.log"
+case "$3" in
+  ping) echo PONG ;;
+  set)
+    [ "$5" = "US" ] && echo "wpa_state=SCANNING" > "$ROOT/status"
+    echo OK ;;
+  status) cat "$ROOT/status" 2>/dev/null ;;
+  *) echo OK ;;
+esac
+'''.replace("@ROOT@", str(root)))
+            log.write_text("")
+            (root / "status").write_text("wpa_state=COMPLETED\nssid=Chan13Net\n")
+            st, r = hub.http_post("/api/wifi-country", {"country": "US"})
+            check(st == 400 and "set country 00" in log.read_text() and conf.read_text() == big_no_cc,
+                  "wifi-country rollback on >4096-byte file sends set country 00", (st, r, log.read_text()))
+            cli.write_text(SCRIPTED_CLI.replace("@ROOT@", str(root)))
+            conf.unlink()
+            ath0.unlink()
+            (root / "status").write_text("wpa_state=SCANNING\n")
+            st, r = hub.http_post("/api/wifi-test", {"ssid": "MissingNet", "password": "goodpassword", "country": "FR"})
+            check(st == 400 and not conf.exists() and not ath0.exists(),
+                  "failed wifi-test with country on empty Hub leaves no wpa_supplicant files", (st, r))
+            cli.write_text(plain_cli)
+
     # the forget route under AddressSanitizer (it read the request's SSID after freeing it)
     build_hub_daemon_test(extra_cflags=["-O1", "-fno-omit-frame-pointer", "-fsanitize=address"], out=ASAN_BIN)
     lddout = subprocess.run(["ldd", ASAN_BIN], capture_output=True, text=True).stdout
@@ -237,7 +403,7 @@ def main():
         env = {"HARMONY_WIFI_ROOT": str(root), "HARMONY_WIFI_TEST_WAIT": "2",
                "LD_PRELOAD": (asan + ":" if asan else "") + MOCK_LIB,
                "ASAN_OPTIONS": "detect_leaks=0:log_path=" + os.path.join(d, "asan")}
-        with HubHarness(port=ASAN_PORT, hub_bin=ASAN_BIN, env=env) as hub:
+        with WifiHub(port=ASAN_PORT, hub_bin=ASAN_BIN, env=env) as hub:
             answers = [hub.http_post("/api/wifi-forget", body)[0]
                        for body in ({"ssid": "Nowhere"}, {"ssid": ""}, {}, {"ssid": "Nowhere"})]
             alive = hub.proc.poll() is None

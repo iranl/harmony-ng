@@ -20,6 +20,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <signal.h>
 #include <ctype.h>
 #include <time.h>
 #include <sys/types.h>
@@ -158,9 +159,22 @@ static int run_ota_channel(void) {
  * partitions are as they were: update.sh then keeps the old kernel); 1 failed after the flash
  * may have changed (the header block is erased first: no bootable kernel); 2 usage.
  * ========================================================================= */
+/* /proc, or under TEST_HARNESS a stand-in tree (HUB_UTIL_TEST_ROOT/proc/...) for
+ * tests/test_hub_util_cli.py */
+static FILE *proc_open(const char *rel) {
+    char path[160];
+#ifdef TEST_HARNESS
+    const char *root = getenv("HUB_UTIL_TEST_ROOT");
+    snprintf(path, sizeof(path), "%s/proc/%s", root ? root : "", rel);
+#else
+    snprintf(path, sizeof(path), "/proc/%s", rel);
+#endif
+    return fopen(path, "r");
+}
+
 /* partition name of /dev/mtdN from /proc/mtd ("mtdN: size erasesize \"name\"") */
 static int mtd_name(int num, char *name, size_t len) {
-    FILE *f = fopen("/proc/mtd", "r");
+    FILE *f = proc_open("mtd");
     if (!f) return -1;
     char line[128];
     int rc = -1;
@@ -180,22 +194,28 @@ static int mtd_name(int num, char *name, size_t len) {
     return rc;
 }
 
-/* a process with this name runs (/proc/PID/stat; the stock 2.6.31 kernel has no comm file) */
-static int process_running(const char *want) {
-    char path[64], buf[128];
-    for (int pid = 2; pid < 32768; pid++) {
-        snprintf(path, sizeof(path), "/proc/%d/stat", pid);
-        int fd = open(path, O_RDONLY);
-        if (fd < 0) continue;
-        ssize_t n = read(fd, buf, sizeof(buf) - 1);
-        close(fd);
-        if (n <= 0) continue;
-        buf[n] = '\0';
-        char *a = strchr(buf, '('), *b = strrchr(buf, ')');
-        if (a && b && (size_t)(b - a - 1) == strlen(want) && strncmp(a + 1, want, b - a - 1) == 0)
-            return 1;
-    }
+/* pid of a process (or kernel thread) with this name, 0 when none runs (/proc/PID/stat; the
+ * stock 2.6.31 kernel has no comm file) */
+static int pid_is(int pid, const char *want) {
+    char rel[32], buf[128];
+    snprintf(rel, sizeof(rel), "%d/stat", pid);
+    FILE *f = proc_open(rel);
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    char *a = strchr(buf, '('), *b = strrchr(buf, ')');
+    return a && b && (size_t)(b - a - 1) == strlen(want) && strncmp(a + 1, want, b - a - 1) == 0;
+}
+
+static int process_pid(const char *want) {
+    for (int pid = 2; pid < 32768; pid++)
+        if (pid_is(pid, want)) return pid;
     return 0;
+}
+
+static int process_running(const char *want) {
+    return process_pid(want) != 0;
 }
 
 /* the mtd partition is mounted (its mtdblock device is in /proc/mounts) */
@@ -333,12 +353,16 @@ out:
 /* =========================================================================
  * Subcommand: restore [--dry-run] <kernels.bin> <root.bin> <datacache.bin>
  * Back to the stock system (tools/rollback_kernel6.py): the backup tools/install_kernel6.py made
- * at the migration, written from RAM. kernels.bin (stock kernel + kernel2, a uImage first) goes
+ * at the migration. kernels.bin (stock kernel + kernel2, a uImage first) goes
  * over "kernel" + "kernel2", root.bin (the stock LZMA squashfs) over "root", datacache.bin (the
  * raw stock data then cache partitions, 10 MB) over "data" and the partition after it ("state"
- * on the merged layout, "cache" on the stock one). Run a static hub_util from /tmp: the files
- * are mapped, not copied (tmpfs pages), every JFFS2 mount is made read-only first (no garbage
- * collection writes into the restored data), and the Hub restarts right after.
+ * on the merged layout, "cache" on the stock one). Run a static hub_util from /tmp. The files
+ * are mapped, not copied: tmpfs pages from /tmp, or (32 MB Hubs, too little /tmp) page-cache
+ * reads of kernels.bin and root.bin from /data/rb on the "data" JFFS2. That works only because
+ * the kernels and root are written first: data + cache, which overwrites that JFFS2, comes last,
+ * after both mappings are fully read. Every JFFS2 mount is made read-only first; one the
+ * overlayfs root keeps busy (6.18) has its garbage collection thread stopped instead, so nothing
+ * writes or erases into the restored data. The Hub restarts right after.
  * ========================================================================= */
 #define STOCK_PART 0x500000u   /* the stock data and cache partitions */
 
@@ -391,20 +415,103 @@ static int restore_part(const char *name, struct flash_part *part, int dry, int 
     return -1;
 }
 
-/* every JFFS2 mount read-only; 0 when all of them are */
-static int restore_remount_ro(void) {
-    char line[256], src[96], dir[128], type[32];
-    int rc = 0;
-    FILE *f = fopen("/proc/mounts", "r");
-    if (!f) return -1;
-    while (fgets(line, sizeof(line), f)) {
-        if (sscanf(line, "%95s %127s %31s", src, dir, type) != 3 || strcmp(type, "jffs2") != 0) continue;
-        if (mount(NULL, dir, NULL, MS_REMOUNT | MS_RDONLY, NULL) != 0) {
-            fprintf(stderr, "restore: cannot make %s read-only: %s\n", dir, strerror(errno));
-            rc = -1;
+#ifdef TEST_HARNESS
+/* tests/test_hub_util_cli.py: the mount points in HUB_UTIL_TEST_EBUSY (":"-separated) are busy;
+ * a SIGKILL removes the stand-in thread's stat file unless HUB_UTIL_TEST_UNKILLABLE is set */
+static int restore_remount(const char *dir) {
+    const char *busy = getenv("HUB_UTIL_TEST_EBUSY");
+    size_t len = strlen(dir);
+    for (const char *p = busy; p && *p; p = strchr(p, ':') ? strchr(p, ':') + 1 : NULL)
+        if (strncmp(p, dir, len) == 0 && (p[len] == ':' || p[len] == '\0')) {
+            errno = EBUSY;
+            return -1;
         }
+    return 0;
+}
+
+static int restore_kill(int pid) {
+    char path[160];
+    const char *root = getenv("HUB_UTIL_TEST_ROOT");
+    if (getenv("HUB_UTIL_TEST_UNKILLABLE")) return 0;
+    snprintf(path, sizeof(path), "%s/proc/%d/stat", root ? root : "", pid);
+    return unlink(path);
+}
+#else
+static int restore_remount(const char *dir) {
+    return mount(NULL, dir, NULL, MS_REMOUNT | MS_RDONLY, NULL);
+}
+
+static int restore_kill(int pid) {
+    return kill(pid, SIGKILL);
+}
+#endif
+
+/* the mtd number of a mount source: /dev/mtdblockN, mtdN or mtd:NAME; -1 when unknown */
+static int mount_mtd(const char *src) {
+    char name[32];
+    int n;
+    if (sscanf(src, "/dev/mtdblock%d", &n) == 1 || sscanf(src, "mtd%d", &n) == 1) return n;
+    if (strncmp(src, "mtd:", 4) == 0)
+        for (n = 0; n < 32; n++)
+            if (mtd_name(n, name, sizeof(name)) == 0 && strcmp(name, src + 4) == 0) return n;
+    return -1;
+}
+
+/* A JFFS2 that stays rw: stop its garbage collection thread (jffs2_gcd_mtdN, which takes
+ * SIGKILL), the one writer left once the services are off. It also does the erases of blocks
+ * left obsolete by deleted files (the rollback deletes some for room), which would land in the
+ * middle of the restored data. 0 when it no longer runs. */
+static int restore_stop_gc(const char *src, const char *dir) {
+    char name[24];
+    int n = mount_mtd(src);
+    if (n < 0) {
+        fprintf(stderr, "restore: %s stayed rw and its partition (%s) is unknown\n", dir, src);
+        return -1;
     }
-    fclose(f);
+    snprintf(name, sizeof(name), "jffs2_gcd_mtd%d", n);
+    int pid = process_pid(name);
+    if (pid == 0) return 0;   /* already stopped (an earlier run) or never started */
+    if (restore_kill(pid) != 0) {
+        fprintf(stderr, "restore: cannot stop %s: %s\n", name, strerror(errno));
+        return -1;
+    }
+    for (int i = 0; i < 20 && pid_is(pid, name); i++) usleep(100000);
+    if (pid_is(pid, name)) {
+        fprintf(stderr, "restore: %s still runs\n", name);
+        return -1;
+    }
+    fprintf(stderr, "restore: %s stayed rw (overlayfs); stopped %s\n", dir, name);
+    return 0;
+}
+
+/* every overlay mount read-only first, then every jffs2 mount. On 6.18, / is an overlayfs with
+ * upperdir=/overlay/upper that returns EBUSY on remount,ro and keeps /overlay and /cache (both
+ * the "data" JFFS2) busy: then that JFFS2's garbage collection is stopped instead
+ * (restore_stop_gc()). 0 when nothing can write to the flash any more. */
+static int restore_remount_ro(void) {
+    static const char *const types[] = { "overlay", "jffs2" };
+    char line[256], src[96], dir[128], type[32];
+    int rc = 0, has_overlay = 0;
+    for (int i = 0; i < 2; i++) {
+        FILE *f = proc_open("mounts");
+        if (!f) return -1;
+        while (fgets(line, sizeof(line), f)) {
+            if (sscanf(line, "%95s %127s %31s", src, dir, type) != 3 ||
+                strcmp(type, types[i]) != 0)
+                continue;
+            if (i == 0) has_overlay = 1;
+            if (restore_remount(dir) != 0) {
+                if (i == 0 && errno == EBUSY) continue;
+                if (i == 1 && has_overlay && errno == EBUSY) {
+                    if (restore_stop_gc(src, dir) != 0) rc = -1;
+                    continue;
+                }
+                fprintf(stderr, "restore: cannot make %s read-only: %s\n", dir, strerror(errno));
+                rc = -1;
+            }
+        }
+        fclose(f);
+    }
     return rc;
 }
 
@@ -637,6 +744,10 @@ int main(int argc, char **argv) {
             return run_flash_image(argc - 1, argv + 1);
         if (strcmp(cmd, "restore") == 0)
             return run_restore(argc - 1, argv + 1);
+#ifdef TEST_HARNESS
+        if (strcmp(cmd, "test-remount-ro") == 0)
+            return restore_remount_ro() == 0 ? 0 : 1;
+#endif
         if (strcmp(cmd, "mfg") == 0)
             return run_mfg(argc - 1, argv + 1);
         if (strcmp(cmd, "df") == 0)

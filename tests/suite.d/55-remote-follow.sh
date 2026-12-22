@@ -6,6 +6,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap
     "$SCRIPT_DIR/test_rf_keymap_fallback.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
     -Wl,--wrap=fopen -lpthread -lm
 "$BUILD_DIR/test_rf_keymap_fallback"
+# hub_rf loads a key map below the size the API serves, saves and restores (REMOTE_MAP_FILE_MAX)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_map_size" \
+    "$SCRIPT_DIR/test_rf_keymap_map_size.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
+    -Wl,--wrap=fopen -lpthread -lm
+"$BUILD_DIR/test_rf_keymap_map_size"
 # The "sleep_timer" action of a key and of a screen button: the press asks for POST /api/sleep-timer (issue #338)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_sleep" \
     "$SCRIPT_DIR/test_rf_keymap_sleep.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
@@ -17,6 +22,21 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap
     "$SCRIPT_DIR/test_rf_keymap_layer.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
     -Wl,--wrap=fopen -lpthread -lm
 "$BUILD_DIR/test_rf_keymap_layer"
+# A client acting as a remote slot (docs/API.md 4.12, 4.13): the key and the favorite are looked up as the
+# remote's (fallback, layer, numpad), press only, the command handed back unsent; unbound sends nothing
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_api" \
+    "$SCRIPT_DIR/test_rf_keymap_api.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
+    -Wl,--wrap=fopen -lpthread -lm
+"$BUILD_DIR/test_rf_keymap_api"
+# hub_rf's internal routes of it on its real API server (port 9652), each request sent as hub_daemon sends it
+build_test -Wall -O2 -DRF_API_PORT=9652 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_api_keys" \
+    "$SCRIPT_DIR/test_rf_api_keys.c" "$REPO_ROOT"/payload/source/{rf_api,rf_state,rf_keymap,cJSON}.c \
+    -Wl,--wrap=fopen -Wl,--wrap=http_post_local -lpthread -lm
+timeout 60 "$BUILD_DIR/test_rf_api_keys"
+# and hub_daemon's side with a fake hub_rf: REST routes, WebSocket acks, button events, roles (ports 9650, 9651)
+python3 "$SCRIPT_DIR/test_activity_keys_api.py"
+# keys and favorites bound to a Home Assistant device: REST, WebSocket and MQTT acks (ports 9653, 9654)
+python3 "$SCRIPT_DIR/test_activity_keys_ha.py"
 # tests/run_tests.sh builds the RF loopback test with its own stubs for rf_api.c: it must still link (it is
 # not run here, it binds hub_rf's port)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_loopback_links" \
@@ -26,7 +46,7 @@ if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_frontend_key_fal
 
 # The remote follows a Hub activity change only on home and activity screens; Settings, pairing
 # and the device browser stay, and a switch started on the remote ends on its target screen
-FOLLOW_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c
+FOLLOW_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_activity_follow" \
     "$SCRIPT_DIR/test_remote_activity_follow.c" "${FOLLOW_SRCS[@]}" -lpthread -lm

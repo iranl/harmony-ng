@@ -8,9 +8,10 @@
 #include <stdio.h>
 #include <string.h>
 
-static struct { char target[128]; char command[64]; int match; int action; } s_sent[64];
+static struct { char target[128]; char command[64]; int match; int action; int timed; } s_sent[64];
 static int s_count = 0;
 static int s_press_rc = 0;
+__thread int g_timed_hold;
 /* the hold length the press hands to the infrared player, as it is at the send */
 static uint32_t s_until_ms = 0, s_until_at_press = 0;
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { s_until_ms = hold_ms; }
@@ -24,6 +25,7 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
         snprintf(s_sent[s_count].command, sizeof(s_sent[s_count].command), "%s", command);
         s_sent[s_count].match = match_mode;
         s_sent[s_count].action = action;
+        s_sent[s_count].timed = g_timed_hold;
         s_count++;
     }
     if (action == HW_BTN_ACTION_PRESS) s_until_at_press = s_until_ms;
@@ -49,6 +51,13 @@ static int count_of(int action) {
     int n = 0;
     for (int i = 0; i < s_count; i++) n += s_sent[i].action == action;
     return n;
+}
+
+/* the sends that carried g_timed_hold; -1 when it is still set after them */
+static int timed_count(void) {
+    int n = 0;
+    for (int i = 0; i < s_count; i++) n += s_sent[i].timed;
+    return g_timed_hold ? -1 : n;
 }
 
 /* drives h from t0 every 10 ms until it is released; returns the time of the release */
@@ -78,6 +87,16 @@ int main(void) {
           s_sent[4].match == 1, "the release is for the key that was pressed");
     check(!h.active && hw_hold_next_ms(&h) == 0, "nothing is held after the release");
     check(hw_hold_tick(&h, 2000) == 0 && s_count == 5, "a tick after the release sends nothing");
+
+    check(timed_count() == 5, "the press, the holds and the release all say they are a timed hold, no send after them");
+
+    /* 1b. a length nobody asked for (MQTT "action": "hold" alone): the command's class decides */
+    s_count = 0;
+    h.by_class = 1;
+    hw_hold_press(&h, "7", 1, "PowerToggle", 500, 0);
+    check(run_until_release(&h, 10, 5000) == 500 && s_count == 3 && timed_count() == 0,
+          "a hold by class sends press, hold and release without the mark");
+    h.by_class = 0;
 
     /* 2. a hold shorter than a beat: press, release, no hold */
     s_count = 0;
@@ -117,6 +136,7 @@ int main(void) {
     s_count = 0;
     s_press_rc = -5;
     check(hw_hold_press(&h, "9", 0, "Play", 1000, 0) == -5, "a failed press gives its error");
+    check(timed_count() == 1, "a failed press leaves no mark for the next send");
     check(!h.active && hw_hold_tick(&h, 500) == 0 && s_count == 1, "a failed press holds nothing and sends no release");
     s_press_rc = 0;
 

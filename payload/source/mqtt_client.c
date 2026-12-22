@@ -1,6 +1,7 @@
 #include "mqtt_client.h"
 
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <fcntl.h>
@@ -78,6 +79,11 @@ static void client_unlock(void) {
 
 static mqtt_sub_entry_t g_subs[MQTT_MAX_SUBS];
 static size_t g_sub_count = 0;
+
+/* the retain flag of the message being handed to the callbacks (mqtt_message_retained()) */
+static int g_msg_retained;
+
+int mqtt_message_retained(void) { return g_msg_retained; }
 
 /* Received bytes not processed yet (a packet split over several reads). Belongs to one
  * connection: emptied whenever the connection ends. */
@@ -210,6 +216,28 @@ void mqtt_disconnect(void) {
         close(fd);
     }
     client_unlock();
+}
+
+void mqtt_client_id_for_hub(const char *hub_id, char *out, size_t cap) {
+    if (!out || cap == 0) return;
+    /* 23 characters, the length every MQTT 3.1.1 broker must accept: 12 for "harmony_hub_", 11 left */
+    enum { TAIL = 11 };
+    char tail[TAIL];
+    int n = 0;
+    if (hub_id && strcmp(hub_id, "unknown") != 0) {
+        /* walk back from the end: the last 11 letters or digits, separators skipped (of a unit
+         * id, its serial counter and the end of its time: last digit of the hour, minutes, seconds) */
+        for (size_t i = strlen(hub_id); i > 0 && n < TAIL; i--) {
+            unsigned char c = (unsigned char)hub_id[i - 1];
+            if (isalnum(c)) tail[TAIL - 1 - n++] = (char)tolower(c);
+        }
+    }
+    if (n) snprintf(out, cap, "harmony_hub_%.*s", n, tail + TAIL - n);
+    else snprintf(out, cap, "harmony_hub");
+}
+
+int mqtt_short_session_warn(int streak) {
+    return streak > 0 && streak % 3 == 0;
 }
 
 static volatile int s_connecting = 0;
@@ -482,6 +510,22 @@ int mqtt_publishing_live(void) {
 }
 
 int mqtt_publish_ex(const char *topic, const char *payload, size_t plen, int qos, int retain) {
+#ifdef TEST_HARNESS
+    /* a test build fails publishes while the file HARMONY_TEST_MQTT_FAIL_FILE names exists (a send
+     * error with the link still counted as up): every one when the file is empty, else only those
+     * to the topic it holds */
+    const char *fail = getenv("HARMONY_TEST_MQTT_FAIL_FILE");
+    if (fail && fail[0] && access(fail, F_OK) == 0) {
+        char want[256] = "";
+        FILE *ff = fopen(fail, "r");
+        if (ff) {
+            if (!fgets(want, sizeof(want), ff)) want[0] = '\0';
+            fclose(ff);
+        }
+        want[strcspn(want, "\r\n")] = '\0';
+        if (!want[0] || (topic && strcmp(topic, want) == 0)) return -1;
+    }
+#endif
     if (!mqtt_publishing_live()) {
         printf("[DRY-RUN] MQTT Publish simulated: topic=%s payload=%.*s retain=%d\n", topic ? topic : "",
                (int)(plen > 200 ? 200 : plen), payload ? payload : "", retain);
@@ -715,11 +759,13 @@ static int mqtt_tick_locked(void) {
                     if (payload) {
                         memcpy(payload, p, plen);
                         payload[plen] = '\0';
+                        g_msg_retained = pkt[0] & 0x01;
                         for (size_t i = 0; i < g_sub_count; i++) {
                             if (mqtt_topic_matches(g_subs[i].topic, topic) && g_subs[i].cb) {
                                 g_subs[i].cb(topic, payload, plen, g_subs[i].user_data);
                             }
                         }
+                        g_msg_retained = 0;
                         free(payload);
                     }
                     /* A callback that ended the connection (settings saved over MQTT) also

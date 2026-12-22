@@ -9,7 +9,18 @@
  *
  * Stock U-Boot already starts the panel; the stock driver set it up again when the screen came
  * back from blanking (display_on: reset, registers, display on) and sent display off + sleep in
- * when it went dark. Here: prepare = display_on, unprepare = off.
+ * when it went dark. Here: prepare = reset, registers and sleep out, enable = display on,
+ * disable = display off, unprepare = sleep in.
+ *
+ * The panel loses its set-up in a suspend to RAM, and tilcdc's suspend and resume switch the
+ * display pipeline off and back to its saved state. So the panel is set up again at every resume
+ * with the pipeline on (Clean Wake on) and at every unblank after a powerdown blank (Clean Wake
+ * off: the resume leaves the pipeline off), and remote_ui lights the backlight right after. The
+ * atomic helpers turn the CRTC on first (the LCDC sends frames from then on), then call prepare,
+ * then enable. Display on used to come at the end of prepare, about 5 ms after sleep out, before
+ * the panel had settled, and the panel showed static under the backlight. Now prepare waits
+ * SLEEP_OUT_MS after sleep out (as the mainline ILI9341 drivers do), and display on comes in
+ * enable, followed by one frame.
  *
  * Mode: the timing a stock remote programs into the LCDC (228 MHz / 35 = 6.514 MHz pixel clock,
  * h 240+11+11+21, v 320+4+3+2, syncs active low, about 70 Hz).
@@ -61,13 +72,16 @@ static const u16 init_other[] = {
 	CMD(0x11),
 };
 
-/* RGB interface, porches, 16 bit, display on */
-static const u16 seq_on[] = {
+/* RGB interface, porches, 16 bit */
+static const u16 seq_rgb[] = {
 	CMD(0xf6), 0x01, 0x00, 0x06, CMD(0xb5), 0x04, 0x02, 0x09, 0x15, CMD(0xb0), 0xc2,
-	CMD(0x3a), 0x55, CMD(0x29),
+	CMD(0x3a), 0x55,
 };
 
-static const u16 seq_off[] = { CMD(0x28), CMD(0x10) };
+static const u16 cmd_display_on = CMD(0x29), cmd_display_off = CMD(0x28), cmd_sleep_in = CMD(0x10);
+
+#define SLEEP_OUT_MS	120	/* from sleep out to a steady panel (ILI9341 data sheet) */
+#define FRAME_MS	20	/* one frame at about 70 Hz, with margin */
 
 static const struct drm_display_mode juniper_mode = {
 	.clock = 6514,
@@ -158,7 +172,25 @@ static int ili_prepare(struct drm_panel *panel)
 	else
 		write_words(p, init_other, ARRAY_SIZE(init_other));
 	usleep_range(5000, 6000);
-	write_words(p, seq_on, ARRAY_SIZE(seq_on));
+	write_words(p, seq_rgb, ARRAY_SIZE(seq_rgb));
+	msleep(SLEEP_OUT_MS);
+	return 0;
+}
+
+static int ili_enable(struct drm_panel *panel)
+{
+	struct ili *p = container_of(panel, struct ili, panel);
+
+	write_words(p, &cmd_display_on, 1);
+	msleep(FRAME_MS);	/* a real frame on the panel before the backlight is lit */
+	return 0;
+}
+
+static int ili_disable(struct drm_panel *panel)
+{
+	struct ili *p = container_of(panel, struct ili, panel);
+
+	write_words(p, &cmd_display_off, 1);
 	return 0;
 }
 
@@ -166,7 +198,7 @@ static int ili_unprepare(struct drm_panel *panel)
 {
 	struct ili *p = container_of(panel, struct ili, panel);
 
-	write_words(p, seq_off, ARRAY_SIZE(seq_off));
+	write_words(p, &cmd_sleep_in, 1);
 	usleep_range(1000, 2000);
 	return 0;
 }
@@ -189,6 +221,8 @@ static int ili_get_modes(struct drm_panel *panel, struct drm_connector *connecto
 
 static const struct drm_panel_funcs ili_funcs = {
 	.prepare = ili_prepare,
+	.enable = ili_enable,
+	.disable = ili_disable,
 	.unprepare = ili_unprepare,
 	.get_modes = ili_get_modes,
 };

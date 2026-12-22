@@ -17,8 +17,10 @@ import {
   sourceLabel,
   safeImportName
 } from '../irdb.js';
-import { t, setLanguage, getInitialLanguage, tf } from '../i18n.js';
-import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, irAltBadgeHtml } from './plugin_fields.js';
+import { t, setLanguage, getInitialLanguage, tf, tfHtml } from '../i18n.js';
+import { deviceInputs, inputsReadOnly, renderInputRows, readInputRows, followCommandRenames, macroCommandNames } from './device_inputs.js';
+import { mqttCommandTopic } from './mqtt_topic.js';
+import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginCombinedCommand, pluginPresetRequest, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
   initIconCache,
@@ -470,6 +472,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     setInputVal('devPowerOnDelay', dev.power_on_delay !== undefined ? dev.power_on_delay : dev.powerOnDelay, 1500);
     // empty when the device has none: the Hub then uses 3 (the placeholder)
     setInputVal('devPressMinRepeats', dev.pressMinRepeats, '');
+    // every command of the device, also those of a combined device's other transports
+    this.renderDeviceInputs(fullDev);
     const pwrAlwaysCheck = document.getElementById('devIsPowerAlwaysOn');
     if (pwrAlwaysCheck) pwrAlwaysCheck.checked = Boolean(dev.is_power_always_on || dev.isPowerAlwaysOn);
     const hideCheck = document.getElementById('devHideOnRemote');
@@ -568,6 +572,40 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     this.updateStudioAddPanels(dev);
   }
 
+  // The device's inputs table (docs/API.md 3.2); rows: the rows to draw (default: the device's
+  // list, or the rows being edited when the same device is drawn again before its save, as after
+  // a command dialog or a live refresh: they follow a command renamed meanwhile, by its id). A Home
+  // Assistant device's list is shown read only.
+  renderDeviceInputs(dev, rows = null) {
+    const list = document.getElementById('devInputsList');
+    if (!list || !dev) return;
+    const same = this.devInputsDeviceId === String(dev.id);
+    const refs = (dev.commands || []).map(c => ({ id: c?.id, name: (c && c.name) || '' }));
+    if (!rows && same && this.devInputsDirty) rows = followCommandRenames(readInputRows(list), this.devInputsCommandRefs, refs);
+    this.devInputsCommandRefs = refs;
+    if (!same) this.devInputsDirty = false;
+    this.devInputsDeviceId = String(dev.id);
+    const readOnly = inputsReadOnly(dev);
+    this.devInputsReadOnly = readOnly;
+    this.devInputsCommands = (dev.commands || []).map(c => (c && c.name) || '').filter(Boolean);
+    this.devInputsMacros = macroCommandNames(dev);
+    list.innerHTML = renderInputRows(rows || deviceInputs(dev), this.devInputsCommands, readOnly, this.devInputsMacros);
+    const add = document.getElementById('btnAddDevInput');
+    if (add) add.style.display = readOnly ? 'none' : '';
+    const hint = document.getElementById('devInputsHint');
+    if (hint) {
+      const key = readOnly ? 'dev_inputs_ha' : 'dev_inputs_hint';
+      hint.setAttribute('data-i18n', key);
+      hint.textContent = t(key);
+    }
+    // an input reached by several commands names a sequence of the device
+    const macroHint = document.getElementById('devInputsMacroHint');
+    if (macroHint) {
+      macroHint.textContent = tf('dev_inputs_hint_macro', { button: t('dev_macro_new_btn') });
+      macroHint.style.display = readOnly ? 'none' : '';
+    }
+  }
+
   renderStudioCommandsList(dev) {
     const listEl = document.getElementById('curDevCmdsList');
     if (!listEl) return;
@@ -585,14 +623,20 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       const isLocked = isBt && (c.name === 'Connect' || c.name === 'Disconnect');
       const cPlug = this.commandPluginId(c, dev);
       const cCfg = (c.transport === 'plugin' && cPlug && dev.combined?.plugins?.[cPlug]) ? dev.combined.plugins[cPlug] : dev.config;
-      const trBadge = dev.combined && c.transport
-        ? (c.transport === 'plugin' && cPlug ? this.pluginLabel(cPlug) : c.transport.toUpperCase())
+      const trBadge = c.transport === 'macro'
+        ? t('macro_badge_short')
+        : (dev.combined && c.transport
+          ? (c.transport === 'plugin' && cPlug ? this.pluginLabel(cPlug) : c.transport.toUpperCase())
+          : '');
+      const clsBadge = (c.commandClass === 'repeatable' || c.commandClass === 'fire_once')
+        ? t(c.commandClass === 'repeatable' ? 'cmd_class_badge_repeat' : 'cmd_class_badge_once')
         : '';
       return `
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-card); border-radius: var(--radius-sm); margin-bottom: 4px; border: 1px solid var(--border);">
-          <div style="display: flex; align-items: center; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <strong style="font-size: 13px; color: var(--text-main);">${escapeHtml(c.name)}</strong>
             ${trBadge ? `<span class="badge subtle mini" style="font-size: 10px;" translate="no">${escapeHtml(trBadge)}</span>` : ''}
+            ${clsBadge ? `<span class="badge subtle mini" style="font-size: 10px;">${escapeHtml(clsBadge)}</span>` : ''}
             ${isLocked ? `<span class="badge subtle mini" style="font-size: 10px;">${t('badge_locked')}</span>` : ''}
             ${irAltBadgeHtml(c, cCfg)}
           </div>
@@ -674,6 +718,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
      editor would show it as a command of another transport and save it there, dropping its own
      fields. Returns whether it opened. */
   editStudioCommand(dev, c) {
+    if (c.transport === 'macro') {
+      this.openDevMacroModal(dev.combined || dev, c);
+      return true;
+    }
     const combined = dev.combined;
     if (combined && c.transport && !(combined.transports || []).includes(c.transport)) {
       showToast(tf('combined_tick_to_edit', { transport: this.transportLabel(c.transport, combined) }), 'warning', 6000);
@@ -696,6 +744,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
   }
 
   openCommandEditModal(dev, c) {
+    if (c?.transport === 'macro') {
+      this.openDevMacroModal(dev.combined || dev, c);
+      return;
+    }
     if (this.isNetDevice(dev)) {
       this.fillNetCommand(dev, c);
       return;
@@ -754,12 +806,17 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
     document.getElementById('editCmdRepeats').value = c.repeats || 3;
     document.getElementById('editCmdPort').value = String(c.port || 0);
+    const clsEl = document.getElementById('editCmdClass');
+    if (clsEl) clsEl.value = (c.commandClass === 'repeatable' || c.commandClass === 'fire_once') ? c.commandClass : 'auto';
 
     const stat = document.getElementById('cmdEditStatus');
     if (stat) stat.textContent = '';
 
     modal.dataset.deviceType = isPlugin ? 'PLUGIN' : (isBt ? 'BT' : (isMqtt ? 'MQTT' : 'IR'));
     modal.dataset.commandId = c.id || '';
+    // Test sends a changed Bluetooth code as typed (issue #725): the saved code, and the host
+    modal.dataset.savedCode = rawVal;
+    modal.dataset.btHost = isBt ? (dev.bdaddr || dev.btHost || '') : '';
     // a command of a combined device is saved over its own transport (and plugin)
     modal.dataset.transport = dev.combined ? (c.transport || dev.transport) : '';
     modal.dataset.plugin = dev.combined && (c.transport === 'plugin' || dev.transport === 'plugin')
@@ -1020,6 +1077,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (pMqtt) pMqtt.style.display = 'block';
 
       this.updateMqttTopicPreview(dev);
+      this.refreshMqttTopicPreview();
     } else if (isIr) {
       if (pBtPresets) pBtPresets.style.display = 'none';
       if (pBtCustom) pBtCustom.style.display = 'none';
@@ -1048,7 +1106,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     }
 
     const plug = (this.installedPlugins || []).find(p => p.id === pluginId);
-    const defCmds = plug?.device_definition?.default_commands || plug?.manifest?.device_definition?.default_commands || [];
+    const defCmds = pluginSelectableCommands(plug);
 
     const existingCmds = dev.commands || [];
     const existingNames = new Set(existingCmds.map(c => (typeof c === 'string' ? c : (c.name || '')).toLowerCase()));
@@ -1078,16 +1136,12 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     cont.querySelectorAll('.btn-plug-preset-add').forEach(btn => {
       btn.addEventListener('click', async () => {
         const name = btn.getAttribute('data-name');
-        const keyCode = btn.getAttribute('data-code');
         btn.textContent = '...';
         btn.disabled = true;
         try {
-          await this.client.saveLearnedCommand({
-            deviceId: dev.id,
-            name,
-            raw: keyCode,
-            mode: 'plugin'
-          });
+          const cmdObj = defCmds.find(x => x.name === name);
+          await this.client.postJson('/api/command-save',
+            pluginPresetRequest(cmdObj, dev, pluginId, d => this.client.withCommandTransport(d)));
           await this.refreshData();
           const updatedDev = (this.inventory.devices || []).find(d => String(d.id) === String(dev.id));
           if (updatedDev) this.updateStudioDeviceView(updatedDev);
@@ -1199,18 +1253,21 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     });
   }
 
+  // The base topic is a setting of the Hub: read each time the MQTT panel opens
+  async refreshMqttTopicPreview() {
+    const st = await this.client.getMqttStatus().catch(() => null);
+    this.mqttBaseTopic = st?.reportedBaseTopic || null;
+    const devId = document.getElementById('manageDeviceSelect')?.value;
+    const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+    if (dev) this.updateMqttTopicPreview(dev);
+  }
+
   updateMqttTopicPreview(dev) {
     const previewEl = document.getElementById('mqttCmdTopicPreview');
     if (!previewEl) return;
     const cmdName = document.getElementById('mqttNewCmdName')?.value.trim() || '<command>';
-    const template = dev.mqttTopic || '{base_topic}/button/{device}/{command}';
-    const devSlug = (dev.name || 'device').toLowerCase().replace(/\s+/g, '_');
-    const preview = template
-      .replace('{base_topic}', 'harmony')
-      .replace('{device}', devSlug)
-      .replace('{device_id}', dev.id)
-      .replace('{command}', cmdName);
-    previewEl.textContent = preview;
+    // without the Hub's base topic the placeholder stays, not a topic that may be wrong
+    previewEl.textContent = mqttCommandTopic(dev, this.mqttBaseTopic || '{base_topic}', cmdName);
   }
 
   /* ---- HTTP(S) and TCP devices (payload/source/net_device.h) ---- */
@@ -1387,6 +1444,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     set('netCmdHeaders', (c.httpHeaders || []).map(h => `${h.name}: ${h.value || ''}`).join('\n'));
     set('netCmdPayload', c.tcpPayload || '');
     set('netCmdFormat', c.tcpFormat || 'text');
+    set('netCmdClass', (c.commandClass === 'repeatable' || c.commandClass === 'fire_once') ? c.commandClass : 'auto');
     this.netStatus('netCmdStatus', true, '');
     document.getElementById('netCmdName')?.focus();
   }
@@ -1400,7 +1458,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       this.netStatus('netCmdStatus', false, t('net_cmd_name_required'));
       return;
     }
-    const data = { deviceId: String(dev.id), name, raw: '' };
+    const data = { deviceId: String(dev.id), name, raw: '', commandClass: val('netCmdClass') || 'auto' };
     if (dev.type === 'HTTP') {
       data.httpMethod = val('netCmdMethod') || 'GET';
       data.httpPath = val('netCmdPath').trim() || '/';
@@ -1417,7 +1475,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         data.httpHeaders = this.parseNetHeaders(val('netCmdHeaders'));
         res = await this.client.postJson('/api/command-save', this.client.withCommandTransport(data));
       } else {
-        res = await this.client.saveLearnedCommand(data);
+        res = await this.client.postJson('/api/command-save', this.client.withCommandTransport(data));
       }
       if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
       await this.refreshData();
@@ -1732,8 +1790,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
           payload.plugins[pid] = cfg;
           if (pid === plugs[0].pid) payload.config = cfg;
           for (const c of plug.device_definition?.default_commands || []) {
-            const kc = c.keyCode || `PLUGIN:${pid}:${c.name}`;
-            commands.push({ name: c.name, keyCode: kc, raw: kc, transport: 'plugin', plugin: pid, ...(Array.isArray(c.range) ? { range: c.range } : {}) });
+            commands.push(pluginCombinedCommand(c, pid));
           }
         }
       }
@@ -1940,6 +1997,248 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     } finally {
       this._tplCreating = false;
       if (btn) btn.disabled = false;
+    }
+  }
+
+  /* ---- Device Command Sequence / Macro Editor ---- */
+
+  _macroEligibleCommands(fullDev) {
+    const cmds = Array.isArray(fullDev?.commands) ? fullDev.commands : [];
+    return cmds.filter(x => x && x.transport !== 'macro');
+  }
+
+  openDevMacroModal(dev, c = null) {
+    const fullDev = (this.inventory?.devices || []).find(d => String(d.id) === String(dev?.combined?.id || dev?.id || this.selectedIrDeviceId)) || dev;
+    if (!fullDev) return;
+    const modal = document.getElementById('devMacroModal');
+    if (!modal) return;
+    this._macroDev = fullDev;
+    document.getElementById('macroCmdDevId').value = String(fullDev.id);
+    document.getElementById('macroCmdId').value = c?.id || '';
+    document.getElementById('macroCmdOldName').value = c?.name || '';
+    document.getElementById('macroCmdName').value = c?.name || '';
+    document.getElementById('macroCmdClass').value =
+      (c?.commandClass === 'repeatable' || c?.commandClass === 'fire_once') ? c.commandClass : 'auto';
+    this._macroSteps = Array.isArray(c?.macroSteps)
+      ? c.macroSteps.map(s => ({ ...s }))
+      : [];
+    if (this._macroSteps.length === 0) {
+      const elig = this._macroEligibleCommands(fullDev);
+      if (elig.length > 0) {
+        const first = elig[0];
+        this._macroSteps.push({
+          type: 'command',
+          command: first.name,
+          ...(first.id ? { commandId: first.id } : {}),
+          ...(first.transport ? { transport: first.transport } : {}),
+          ...(this.commandPluginId(first, fullDev) ? { plugin: this.commandPluginId(first, fullDev) } : {}),
+          hold: 0
+        });
+      }
+    }
+    const stat = document.getElementById('macroEditStatus');
+    if (stat) stat.textContent = '';
+    this.renderMacroStepsList();
+    modal.style.display = 'flex';
+  }
+
+  addMacroStep(kind) {
+    this._macroSteps = this._macroSteps || [];
+    if (this._macroSteps.length >= 32) {
+      return showToast(t('dev_macro_max_steps_err'), 'warning', 4000);
+    }
+    if (kind === 'delay') {
+      this._macroSteps.push({ type: 'delay', delay: 500 });
+    } else {
+      const elig = this._macroEligibleCommands(this._macroDev);
+      const first = elig[0];
+      if (!first) {
+        const stat = document.getElementById('macroEditStatus');
+        if (stat) stat.textContent = t('dev_macro_need_cmd_first');
+        return;
+      }
+      this._macroSteps.push({
+        type: 'command',
+        command: first.name,
+        ...(first.id ? { commandId: first.id } : {}),
+        ...(first.transport ? { transport: first.transport } : {}),
+        ...(this.commandPluginId(first, this._macroDev) ? { plugin: this.commandPluginId(first, this._macroDev) } : {}),
+        hold: 0
+      });
+    }
+    this.renderMacroStepsList();
+  }
+
+  renderMacroStepsList() {
+    const listEl = document.getElementById('macroStepsList');
+    if (!listEl) return;
+    const steps = this._macroSteps || [];
+    const elig = this._macroEligibleCommands(this._macroDev);
+    if (steps.length === 0) {
+      listEl.innerHTML = `<div class="muted mini" style="padding: 12px; text-align: center;">${t('dev_macro_empty_steps')}</div>`;
+      return;
+    }
+    listEl.innerHTML = steps.map((st, idx) => {
+      const isDelay = st.type === 'delay' || (!st.command && !st.commandId && Number(st.delay) > 0);
+      const navBtns = `
+        <button type="button" class="btn btn-xs btn-ghost btn-macro-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>▲</button>
+        <button type="button" class="btn btn-xs btn-ghost btn-macro-down" data-idx="${idx}" ${idx === steps.length - 1 ? 'disabled' : ''}>▼</button>
+        <button type="button" class="btn btn-xs btn-ghost btn-macro-del" data-idx="${idx}" style="color: var(--danger);">✕</button>
+      `;
+      if (isDelay) {
+        const dval = Math.max(1, Math.min(120000, Number(st.delay) || 500));
+        return `
+          <div class="card" style="padding: 8px; display: flex; align-items: center; gap: 8px; background: var(--bg-soft);">
+            <span class="badge subtle mini">#${idx + 1}</span>
+            <strong class="mini" style="min-width: 72px;">${t('dev_macro_wait_lbl')}</strong>
+            <input type="number" class="form-control form-control-sm macro-step-delay" data-idx="${idx}" value="${dval}" min="1" max="120000" step="50" style="width: 100px;">
+            <span class="mini muted">${t('ms_unit')}</span>
+            <div style="margin-left: auto; display: flex; gap: 4px;">${navBtns}</div>
+          </div>
+        `;
+      }
+      const optHtml = elig.map((cmdObj, ci) => {
+        const plug = this.commandPluginId(cmdObj, this._macroDev);
+        const trTag = cmdObj.transport ? (cmdObj.transport === 'plugin' && plug ? this.pluginLabel(plug) : cmdObj.transport.toUpperCase()) : '';
+        const label = trTag ? `[${trTag}] ${cmdObj.name}` : cmdObj.name;
+        const selected = (st.commandId && cmdObj.id === st.commandId) ||
+          (!st.commandId && st.command === cmdObj.name && (!st.transport || st.transport === cmdObj.transport));
+        return `<option value="${ci}" ${selected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      }).join('');
+      const hval = Math.max(0, Math.min(10000, Number(st.hold) || 0));
+      return `
+        <div class="card" style="padding: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="badge subtle mini">#${idx + 1}</span>
+          <select class="form-control form-control-sm macro-step-cmd" data-idx="${idx}" style="flex: 2; min-width: 170px;">${optHtml}</select>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <label class="mini muted" style="margin: 0;">${t('dev_macro_hold_lbl')}</label>
+            <input type="number" class="form-control form-control-sm macro-step-hold" data-idx="${idx}" value="${hval}" min="0" max="10000" step="50" style="width: 85px;">
+            <span class="mini muted">${t('ms_unit')}</span>
+          </div>
+          <div style="margin-left: auto; display: flex; gap: 4px;">${navBtns}</div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.macro-step-delay').forEach(inp => inp.addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.idx);
+      this._macroSteps[i].delay = Math.max(1, Math.min(120000, Number(e.target.value) || 500));
+    }));
+    listEl.querySelectorAll('.macro-step-hold').forEach(inp => inp.addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.idx);
+      this._macroSteps[i].hold = Math.max(0, Math.min(10000, Number(e.target.value) || 0));
+    }));
+    listEl.querySelectorAll('.macro-step-cmd').forEach(sel => sel.addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.idx);
+      const cmdObj = elig[Number(e.target.value)];
+      if (!cmdObj) return;
+      const plug = this.commandPluginId(cmdObj, this._macroDev);
+      this._macroSteps[i] = {
+        type: 'command',
+        command: cmdObj.name,
+        ...(cmdObj.id ? { commandId: cmdObj.id } : {}),
+        ...(cmdObj.transport ? { transport: cmdObj.transport } : {}),
+        ...(plug ? { plugin: plug } : {}),
+        hold: Number(this._macroSteps[i].hold) || 0,
+        ...(this._macroSteps[i].stopOnError ? { stopOnError: true } : {})
+      };
+    }));
+    listEl.querySelectorAll('.btn-macro-up').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.idx);
+      if (i > 0) {
+        [this._macroSteps[i - 1], this._macroSteps[i]] = [this._macroSteps[i], this._macroSteps[i - 1]];
+        this.renderMacroStepsList();
+      }
+    }));
+    listEl.querySelectorAll('.btn-macro-down').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.idx);
+      if (i < this._macroSteps.length - 1) {
+        [this._macroSteps[i + 1], this._macroSteps[i]] = [this._macroSteps[i], this._macroSteps[i + 1]];
+        this.renderMacroStepsList();
+      }
+    }));
+    listEl.querySelectorAll('.btn-macro-del').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.idx);
+      this._macroSteps.splice(i, 1);
+      this.renderMacroStepsList();
+    }));
+  }
+
+  _collectMacroPayload() {
+    const devId = document.getElementById('macroCmdDevId')?.value || '';
+    const cmdId = document.getElementById('macroCmdId')?.value || '';
+    const oldName = document.getElementById('macroCmdOldName')?.value || '';
+    const name = document.getElementById('macroCmdName')?.value.trim() || '';
+    const commandClass = document.getElementById('macroCmdClass')?.value || 'auto';
+    const steps = (this._macroSteps || []).map(st => {
+      if (st.type === 'delay') {
+        return { type: 'delay', delay: Math.max(1, Math.min(120000, Number(st.delay) || 500)) };
+      }
+      const out = { type: 'command', command: st.command };
+      if (st.commandId) out.commandId = st.commandId;
+      if (st.transport) out.transport = st.transport;
+      if (st.plugin) out.plugin = st.plugin;
+      const h = Math.max(0, Math.min(10000, Number(st.hold) || 0));
+      if (h > 0) out.hold = h;
+      if (st.stopOnError) out.stopOnError = true;
+      return out;
+    });
+    return { devId, cmdId, oldName, name, commandClass, steps };
+  }
+
+  async saveDevMacro(closeOnSuccess = true) {
+    const stat = document.getElementById('macroEditStatus');
+    const { devId, cmdId, oldName, name, commandClass, steps } = this._collectMacroPayload();
+    if (!name) {
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${t('enter_cmd_name')}</span>`;
+      return null;
+    }
+    if (!steps.length) {
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${t('dev_macro_empty_steps')}</span>`;
+      return null;
+    }
+    if (stat) stat.textContent = t('saving_changes');
+    const payload = {
+      deviceId: String(devId),
+      name,
+      ...(oldName ? { oldName } : {}),
+      ...(cmdId ? { commandId: cmdId } : {}),
+      transport: 'macro',
+      commandClass,
+      macroSteps: steps
+    };
+    const res = await this.client.postJson('/api/command-save', payload);
+    if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
+    if (res?.commandId) {
+      const cidEl = document.getElementById('macroCmdId');
+      if (cidEl) cidEl.value = res.commandId;
+    }
+    const oldEl = document.getElementById('macroCmdOldName');
+    if (oldEl) oldEl.value = name;
+    await this.refreshData();
+    this.renderIrView(devId);
+    if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('saved_status')}</span>`;
+    if (closeOnSuccess) {
+      setTimeout(() => {
+        const modal = document.getElementById('devMacroModal');
+        if (modal) modal.style.display = 'none';
+      }, 450);
+    }
+    return { devId, name, commandId: res?.commandId || cmdId };
+  }
+
+  async testDevMacro() {
+    const stat = document.getElementById('macroEditStatus');
+    try {
+      const saved = await this.saveDevMacro(false);
+      if (!saved) return;
+      if (stat) stat.textContent = t('testing_signal');
+      const opts = { transport: 'macro' };
+      if (saved.commandId) opts.commandId = saved.commandId;
+      await this.client.sendCommand(saved.devId, saved.name, 'tap', opts);
+      if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('blasted_successfully')}</span>`;
+    } catch (err) {
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${tfHtml('error_msg', { error: err.message })}</span>`;
     }
   }
 

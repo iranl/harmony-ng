@@ -1,0 +1,54 @@
+{
+  "ok": {
+    "request": {
+      "deviceId": "3",
+      "command": "PowerToggle"
+    },
+    "status": 200,
+    "body": {
+      "deviceId": "3",
+      "command": "PowerToggle",
+      "ok": true
+    }
+  },
+  "error": {
+    "request": {
+      "deviceId": "3",
+      "command": "Brightness",
+      "value": 0.6
+    },
+    "status": 502,
+    "body": {
+      "ok": false,
+      "deviceId": "3",
+      "command": "Brightness",
+      "error": "Entity light.living is unavailable"
+    }
+  },
+  "timeout": {
+    "request": {
+      "deviceId": "3",
+      "command": "PowerToggle"
+    },
+    "status": 504,
+    "body": {
+      "ok": false,
+      "deviceId": "3",
+      "command": "PowerToggle",
+      "error": "Home Assistant did not answer"
+    }
+  },
+  "no_bridge": {
+    "request": {
+      "deviceId": "3",
+      "command": "PowerToggle"
+    },
+    "status": 503,
+    "body": {
+      "ok": false,
+      "deviceId": "3",
+      "command": "PowerToggle",
+      "error": "Home Assistant not connected"
+    }
+  }
+}

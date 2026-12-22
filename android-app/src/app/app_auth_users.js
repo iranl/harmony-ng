@@ -72,6 +72,8 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
       this.renderSwitchCheckNotice(data, listEl);
 
       const admin = users.find(u => u.role === 'admin');
+      this._storedAdminUsername = admin ? admin.username : null;
+      this._storedUsernames = users.map(u => u.username);
       if (admin && adminUser) adminUser.value = admin.username;
 
       const nonAdmins = users.filter(u => u.role === 'user');
@@ -173,7 +175,10 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
       if (stat) stat.innerHTML = `<span style="color:var(--danger)">${t('user_pwd_required')}</span>`;
       return;
     }
-    const problem = credentialsError(username, password);
+    // An account already on the Hub keeps its name, also one from before the name rule: this form
+    // is the way to give it a new password.
+    const stored = this._storedUsernames?.includes(username);
+    const problem = credentialsError(stored ? 'user' : username, password);
     if (problem) {
       if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(problem)}</span>`;
       return;
@@ -197,8 +202,12 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
     const on = document.getElementById('authEnabledCheck')?.checked ? 1 : 0;
     const u = document.getElementById('authUsername')?.value.trim();
     const p = document.getElementById('authPassword')?.value;
-    // A name the Hub cannot keep would turn on authentication for an admin that can never log in
-    const problem = u ? credentialsError(u, p) : null;
+    // A name the Hub cannot keep would turn on authentication for an admin that can never log in.
+    // Skip the username charset check when keeping the stored admin's existing name.
+    const keepingStoredAdmin = Boolean(u && this._storedAdminUsername && u === this._storedAdminUsername);
+    const problem = keepingStoredAdmin
+      ? credentialsError('admin', p)
+      : (u ? credentialsError(u, p) : null);
     if (problem) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(problem)}</span>`;
       return;

@@ -1,0 +1,44 @@
+# Seconds each test group file takes on a CI machine (ubuntu-24.04), measured on main c1b23f6fb
+# (CI run 50415665055). tests/suite_groups.sh deals the files into the CI groups by these times,
+# longest first, each to the group that has the least so far. A file not listed counts as 60 s;
+# a line for a file that no longer exists fails tests/test_suite_groups.sh. Re-measure when a
+# group grows much longer than the others: the "[-] Test group" lines of a CI log start each file.
+01-unit-tests-a 148
+10-hub-server 88
+15-daemon-tests-a 77
+15-hub-guards 12
+16-ws-session-end 39
+17-ha-bridge 241
+18-device-state 66
+19-device-inputs 7
+20-orchestrator-ir 166
+26-unit-tests-b 440
+27-plugins 52
+28-command-api-edge-cases 10
+28-net-devices 33
+29-device-ranges-icon-pack 2
+29-net-queue-downloads 84
+30-hub-network 122
+31-network-status 2
+35-system 7
+36-update-state 19
+37-dev-ota 23
+40-bluetooth 48
+41-bt-listen 11
+45-bt-forget 16
+50-rf 86
+52-rf-slot-table 98
+55-remote-follow 38
+60-remote 113
+70-daemon-tests-b 112
+77-daemon-tests-c 274
+78-usb-wifi 103
+80-webui 73
+81-webui-power-seq 1
+84-webui-device-inputs 1
+85-app-token 2
+86-i18n 7
+90-tests-docs 31
+95-leftovers 1
+96-futex-openapi-scripts 15
+97-ci-workflow 1

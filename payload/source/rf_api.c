@@ -8,6 +8,7 @@
 #include "rf_config_push.h"
 #include "atomic_file.h"
 #include "hub_log.h"
+#include "key_disambig.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -141,6 +142,114 @@ char *rf_api_layer_json(int ok) {
     return body;
 }
 
+/* ---- Internal routes of hub_daemon's activity keys and favorites (docs/API.md 4.12, 4.13) ----
+ * POST /api/rf/key-run {"slot", "button", "action"} or {"slot", "label"}: the key or favorite
+ * looked up as the slot's remote's (rf_keymap_api_key(), rf_keymap_api_favorite()); what the
+ * binding asks for is answered, not run: hub_daemon runs it. POST /api/rf/key-list {"slot",
+ * "activity", "detail"} and POST /api/rf/favorite-list {"slot", "activity"}: the keys bound now
+ * (with what each runs when "detail" is true), the favorites. Each
+ * answers 200 with {"ok": false, "reason"} when it ran nothing. hub_daemon's /api/rf/ proxy does
+ * not pass these on (http_api_remotes.c). */
+static cJSON *rf_api_req_body(const char *buf) {
+    const char *body = strstr(buf, "\r\n\r\n");
+    cJSON *root = (body && body[4]) ? cJSON_Parse(body + 4) : NULL;
+    if (root && !cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        root = NULL;
+    }
+    return root;
+}
+
+static int rf_api_req_slot(const cJSON *req) {
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(req, "slot");
+    return (cJSON_IsNumber(js) && js->valuedouble == (double)js->valueint) ? js->valueint : 0;
+}
+
+static const char *rf_api_req_str(const cJSON *req, const char *name) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(req, name);
+    return cJSON_IsString(j) ? j->valuestring : NULL;
+}
+
+static cJSON *rf_api_refusal(rf_api_reason_t r) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddBoolToObject(o, "ok", 0);
+    cJSON_AddStringToObject(o, "reason", rf_api_reason_str(r));
+    return o;
+}
+
+cJSON *rf_api_key_run(const char *buf) {
+    cJSON *req = rf_api_req_body(buf);
+    int slot = req ? rf_api_req_slot(req) : 0;
+    const char *label = req ? rf_api_req_str(req, "label") : NULL;
+    const char *button = req ? rf_api_req_str(req, "button") : NULL;
+    const char *action = req ? rf_api_req_str(req, "action") : NULL;
+    rf_key_result_t res;
+    rf_api_reason_t r;
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) {
+        r = RF_API_INVALID_SLOT;
+        memset(&res, 0, sizeof(res));
+    } else if (label) {
+        r = rf_keymap_api_favorite((uint8_t)slot, label, &res);
+    } else {
+        r = rf_keymap_api_key((uint8_t)slot, button, action ? action : "tap", &res);
+    }
+    cJSON_Delete(req);
+    if (r != RF_API_OK) return rf_api_refusal(r);
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddBoolToObject(o, "ok", 1);
+    cJSON_AddStringToObject(o, "kind", rf_key_kind_str(res.kind));
+    if (res.kind == RF_KEY_COMMAND) {
+        cJSON_AddStringToObject(o, "deviceId", res.dev);
+        cJSON_AddStringToObject(o, "command", res.cmd);
+        if (res.cmd_id[0]) cJSON_AddStringToObject(o, "commandId", res.cmd_id);
+        if (res.tr[0]) cJSON_AddStringToObject(o, "transport", res.tr);
+        if (res.plug[0]) cJSON_AddStringToObject(o, "plugin", res.plug);
+        cJSON *v = res.value[0] ? cJSON_Parse(res.value) : NULL;
+        if (v) cJSON_AddItemToObject(o, "value", v);
+    } else if (res.kind == RF_KEY_ACTIVITY_START) {
+        cJSON_AddStringToObject(o, "activity", res.activity);
+    } else if (res.kind == RF_KEY_SLEEP_TIMER) {
+        cJSON_AddNumberToObject(o, "minutes", res.sleep_minutes);
+    }
+    return o;
+}
+
+cJSON *rf_api_key_list(const char *buf, int favorites) {
+    cJSON *req = rf_api_req_body(buf);
+    int slot = req ? rf_api_req_slot(req) : 0;
+    rf_api_reason_t r = RF_API_INVALID_SLOT;
+    cJSON *o = NULL;
+    if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) {
+        o = favorites ? rf_keymap_api_favorites((uint8_t)slot, rf_api_req_str(req, "activity"), &r)
+                      : rf_keymap_api_keys_ex((uint8_t)slot, rf_api_req_str(req, "activity"),
+                                              cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "detail")), &r);
+    }
+    cJSON_Delete(req);
+    if (!o) return rf_api_refusal(r);
+    cJSON_AddBoolToObject(o, "ok", 1);
+    return o;
+}
+
+static void rf_api_write_json(int cli, cJSON *o) {
+    char *body = o ? cJSON_PrintUnformatted(o) : NULL;
+    const char *b = body ? body : "{\"ok\":false,\"error\":\"out of memory\"}";
+    char hdr[160];
+    int hl = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %u\r\n"
+                      "Connection: close\r\n\r\n", body ? "200 OK" : "500 Internal Server Error", (unsigned)strlen(b));
+    if (hl > 0 && write(cli, hdr, (size_t)hl) == hl) {
+        size_t left = strlen(b);
+        while (left > 0) {
+            ssize_t w = write(cli, b, left);
+            if (w <= 0) break;
+            b += w;
+            left -= (size_t)w;
+        }
+    }
+    free(body);
+}
+
 /* Routes for which slot 0 (or none) means every remote */
 static bool route_takes_all_slots(const char *buf) {
     return route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair") ||
@@ -172,7 +281,13 @@ static void *icon_push_worker(void *arg) {
  * battery voltage out, giving a string that changes only when the status changed. */
 int rf_build_status_json(char *body, size_t len, unsigned flags) {
     bool is_comp[MAX_PAIRED_REMOTES];
-    for (int i = 0; i < MAX_PAIRED_REMOTES; i++) is_comp[i] = is_companion_slot((uint8_t)(i + 1));
+    bool no_screen[MAX_PAIRED_REMOTES];
+    for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
+        is_comp[i] = is_companion_slot((uint8_t)(i + 1));
+        no_screen[i] = is_comp[i] ||
+            g_paired_remotes[i].model == REMOTE_MODEL_USB_DONGLE ||
+            g_paired_remotes[i].equad_id == RF_EQUAD_USB_DONGLE;
+    }
 
     if ((flags & RF_STATUS_QUERY_RADIO) &&
         (g_hub_rf_addr[0] | g_hub_rf_addr[1] | g_hub_rf_addr[2] | g_hub_rf_addr[3]) == 0) {
@@ -195,10 +310,10 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
         if (!g_paired_remotes[i].active) continue;
         any_active = true;
-        if (!is_comp[i]) any_screen_active = true;
+        if (!no_screen[i]) any_screen_active = true;
     }
     if (sync_pending) {
-        if (pending_slot >= 1 && pending_slot <= MAX_PAIRED_REMOTES && is_comp[pending_slot - 1]) sync_pending = false;
+        if (pending_slot >= 1 && pending_slot <= MAX_PAIRED_REMOTES && no_screen[pending_slot - 1]) sync_pending = false;
         if (!any_screen_active) sync_pending = false;
     }
 
@@ -210,21 +325,23 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     uint32_t ota_tot_b = g_rf_ota.total_bytes;
     uint16_t ota_sent_c = g_rf_ota.sent_chunks;
     uint16_t ota_tot_c = g_rf_ota.total_chunks;
-    char ota_err[64];
+    char ota_err[sizeof(g_rf_ota.error_msg)];
     snprintf(ota_err, sizeof(ota_err), "%s", g_rf_ota.error_msg);
+    char ota_img[sizeof(g_rf_ota.image)];
+    snprintf(ota_img, sizeof(ota_img), "%s", g_rf_ota.image);
     pthread_mutex_unlock(&g_ota_lock);
 
     int blen = snprintf(body, len,
         "{\"running\":true,\"ok\":true,\"fw_version\":\"v%d.00\",\"paired\":%s,\"rf_address\":\"%s\",\"hub_rf_address\":\"%s\",\"pairing_active\":%s,"
         "\"sync_pending\":%s,\"sync_pending_slot\":%d,\"sync_pending_diff\":\"%s\",\"hub_config_version\":%d,"
-        "\"ota\":{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\"},"
+        "\"ota\":{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\",\"image\":\"%s\"},"
         "\"slots\":[",
         g_fw_version, (g_has_paired_device || any_active) ? "true" : "false",
         hub_rf_str, hub_rf_str,
         g_pairing_mode ? "true" : "false",
         sync_pending ? "true" : "false",
         pending_slot, pending_diff, g_config_version,
-        ota_in_prog ? "true" : "false", ota_slot, ota_status, ota_sent_b, ota_tot_b, ota_sent_c, ota_tot_c, ota_err);
+        ota_in_prog ? "true" : "false", ota_slot, ota_status, ota_sent_b, ota_tot_b, ota_sent_c, ota_tot_c, ota_err, ota_img);
     if (blen < 0 || (size_t)blen >= len) return -1;
 
     uint64_t now_ms = get_monotonic_ms();
@@ -257,13 +374,13 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
         if (g_remote_versions[i].skin) snprintf(skin_s, sizeof(skin_s), "%u", (unsigned)g_remote_versions[i].skin);
         if (r->equad_id) snprintf(equad_s, sizeof(equad_s), "%u", (unsigned)r->equad_id);
 
-        bool in_sync = is_comp[i] ? true : (g_remote_versions[i].config_version == g_config_version && r->active);
+        bool in_sync = no_screen[i] ? true : (g_remote_versions[i].config_version == g_config_version && r->active);
         /* remote_id is present only once the remote reported it since pairing */
         char rid_json[48] = "";
         if (g_remote_versions[i].remote_id[0]) {
             snprintf(rid_json, sizeof(rid_json), ",\"remote_id\":\"%s\"", g_remote_versions[i].remote_id);
         }
-        const char *ver_str = (is_comp[i] && strcmp(g_remote_versions[i].sw_version, "unknown") == 0)
+        const char *ver_str = (no_screen[i] && strcmp(g_remote_versions[i].sw_version, "unknown") == 0)
                               ? "N/A" : g_remote_versions[i].sw_version;
 
         /* Link counters; last_seen_s is -1 before the first frame. Left out of the
@@ -292,21 +409,25 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
         /* ota_available: the Hub's remote image is offered to this remote (rf_sync.c: newer, or
          * different when either side is a development build); ota_sent: the full version the
          * last RF update sent while the remote's three-field report matches it, else null */
-        bool ota_avail = !is_comp[i] && rf_remote_ota_available((uint8_t)slot);
+        bool ota_avail = !no_screen[i] && rf_remote_ota_available((uint8_t)slot);
+        /* needs_usb: older than RF_REMOTE_OTA_MIN_VERSION, updated once over USB */
+        bool needs_usb = !no_screen[i] && rf_remote_needs_usb_update((uint8_t)slot);
+        /* needs_kernel6: v4-time64 image and the remote does not report RF_CAP_TIME64_KERNEL */
+        bool needs_kernel6 = !no_screen[i] && !rf_remote_can_run_image((uint8_t)slot);
         char sent_json[48] = "null";
-        if (!is_comp[i] && strcmp(rf_state_remote_version_full(slot), g_remote_versions[i].sw_version) != 0)
+        if (!no_screen[i] && strcmp(rf_state_remote_version_full(slot), g_remote_versions[i].sw_version) != 0)
             snprintf(sent_json, sizeof(sent_json), "\"%s\"", rf_state_remote_version_full(slot));
         int n = snprintf(body + blen, len - (size_t)blen,
             "%s{\"slot\":%d,\"name\":\"%s\",\"model\":\"%s\",\"model_name\":%s,\"skin\":%s,\"equad_id\":%s,"
             "\"has_screen\":%s,\"gestures\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
-            "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"config_version\":%d,"
+            "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"needs_usb\":%s,\"needs_kernel6\":%s,\"config_version\":%d,"
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
-            is_comp[i] ? "false" : "true",
-            (!is_comp[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
-            is_comp[i] ? "false" : "true",
+            no_screen[i] ? "false" : "true",
+            (!no_screen[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
+            no_screen[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
-            ver_str, rid_json, sent_json, ota_avail ? "true" : "false", is_comp[i] ? 0 : g_remote_versions[i].config_version,
+            ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false", needs_kernel6 ? "true" : "false", no_screen[i] ? 0 : g_remote_versions[i].config_version,
             g_remote_batteries[i].percent, g_remote_batteries[i].charging ? "true" : "false",
             stable ? 0 : g_remote_batteries[i].voltage_mv,
             reported_json, g_remote_batteries[i].restored ? "true" : "false", link_json);
@@ -412,6 +533,13 @@ void *api_server_worker(void *arg) {
                 if (is_ota_busy()) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"RF OTA in progress\",\"ok\":false}";
                     write(cli, res, strlen(res));
+                } else if (qslot > 0 && g_paired_remotes[qslot - 1].active && rf_slot_pipe_known_empty((uint8_t)qslot)) {
+                    /* active, but the CC2544's table shows its pipe empty: nothing to unpair first */
+                    printf("[*] Slot %d is active with an empty pipe: released for the pairing\n", qslot);
+                    rf_slot_release((uint8_t)qslot);
+                    start_pairing_mode(qslot);
+                    const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"pairing_started\"}";
+                    write(cli, res, strlen(res));
                 } else if (qslot > 0 && g_paired_remotes[qslot - 1].active) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
                                       "{\"error\":\"The slot holds a remote: unpair it first\",\"ok\":false}";
@@ -516,6 +644,14 @@ void *api_server_worker(void *arg) {
                     "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"log_level\":%d,\"ok\":%s}",
                     bad ? "400 Bad Request" : "200 OK", g_log_level, bad ? "false" : "true");
                 write(cli, res, rlen);
+            } else if (route_is(buf, "POST /api/rf/key-run")) {
+                cJSON *o = rf_api_key_run(buf);
+                rf_api_write_json(cli, o);
+                cJSON_Delete(o);
+            } else if (route_is(buf, "POST /api/rf/key-list") || route_is(buf, "POST /api/rf/favorite-list")) {
+                cJSON *o = rf_api_key_list(buf, route_is(buf, "POST /api/rf/favorite-list"));
+                rf_api_write_json(cli, o);
+                cJSON_Delete(o);
             } else if (layer_route) {
                 /* The key layers (rf_keymap.h): POST ?slot=N&on=0|1[&name=] turns one off, or on in
                  * the running activity (the activity's own, or the named one), without sending
@@ -650,7 +786,7 @@ void *api_server_worker(void *arg) {
                         fclose(f);
                     } else {
                         snprintf(res_body, sizeof(res_body),
-                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"physicalNavEnabled\":false,\"physical_nav\":0,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0}",
+                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"physicalNavEnabled\":false,\"physical_nav\":0,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0,\"fontSize\":\"normal\",\"font_size\":0,\"numpadEnabled\":true}",
                             slot);
                     }
                 }
@@ -722,6 +858,29 @@ void *api_server_worker(void *arg) {
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "screen_nav_mode");
                             int physical_nav = (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0))) ? 1 : 0;
                             if (physical_nav) layout = rf_layout_id("list");
+                            cJSON *jfs = cJSON_GetObjectItem(root, "fontSize");
+                            if (!jfs) jfs = cJSON_GetObjectItem(root, "font_size");
+                            int font_size = RF_FONT_NORMAL;
+                            if (jfs) {
+                                if (cJSON_IsNumber(jfs)) {
+                                    font_size = jfs->valueint;
+                                } else if (cJSON_IsString(jfs)) {
+                                    if (strcasecmp(jfs->valuestring, "large") == 0) font_size = RF_FONT_LARGE;
+                                    else if (strcasecmp(jfs->valuestring, "xlarge") == 0 || strcasecmp(jfs->valuestring, "extra-large") == 0) font_size = RF_FONT_XLARGE;
+                                }
+                            }
+                            if (font_size < RF_FONT_NORMAL || font_size > RF_FONT_XLARGE) font_size = RF_FONT_NORMAL;
+                            const char *font_str = (font_size == RF_FONT_LARGE) ? "large" : (font_size == RF_FONT_XLARGE ? "xlarge" : "normal");
+                            cJSON *jnp = cJSON_GetObjectItem(root, "numpadEnabled");
+                            int numpad_enabled = (jnp && (cJSON_IsFalse(jnp) || (cJSON_IsNumber(jnp) && jnp->valueint == 0))) ? 0 : 1;
+                            cJSON *jka = cJSON_GetObjectItem(root, "keyAckEnabled");
+                            if (!jka) jka = cJSON_GetObjectItem(root, "key_ack_enabled");
+                            int key_ack = (jka && (cJSON_IsTrue(jka) || (cJSON_IsNumber(jka) && jka->valueint != 0))) ? 1 : 0;
+                            if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) g_slot_key_ack[slot - 1] = key_ack;
+                            cJSON *jlpm = cJSON_GetObjectItem(root, "longPressMs");
+                            cJSON *jdpm = cJSON_GetObjectItem(root, "doublePressMs");
+                            uint32_t long_press_ms = (jlpm && cJSON_IsNumber(jlpm)) ? kd_clamp_long_ms(jlpm->valueint) : KD_DEFAULT_LONG_MS;
+                            uint32_t double_press_ms = (jdpm && cJSON_IsNumber(jdpm)) ? kd_clamp_double_ms(jdpm->valueint) : KD_DEFAULT_DOUBLE_MS;
 
                             int bright = jb ? jb->valueint : 2;
                             int timeout = jt ? rf_clamp_screen_timeout(jt->valueint) : 10;
@@ -750,15 +909,17 @@ void *api_server_worker(void *arg) {
                                     else if (strcmp(jlang->valuestring, "nl") == 0) lang_id = 3;
                                     else if (strcmp(jlang->valuestring, "es") == 0) lang_id = 4;
                                     else if (strcmp(jlang->valuestring, "it") == 0) lang_id = 5;
+                                    else if (strcmp(jlang->valuestring, "he") == 0) lang_id = 6;
                                     else lang_id = 0;
                                 }
                             }
-                            if (lang_id < 0 || lang_id > 5) lang_id = 0;
+                            if (lang_id < 0 || lang_id > 6) lang_id = 0;
                             if (lang_id == 1) lang_str = "de";
                             else if (lang_id == 2) lang_str = "fr";
                             else if (lang_id == 3) lang_str = "nl";
                             else if (lang_id == 4) lang_str = "es";
                             else if (lang_id == 5) lang_str = "it";
+                            else if (lang_id == 6) lang_str = "he";
 
                             /* Create normalized JSON root saving all fields */
                             cJSON *norm = cJSON_CreateObject();
@@ -801,6 +962,12 @@ void *api_server_worker(void *arg) {
                             if (layout) cJSON_AddStringToObject(norm, "layout", rf_layout_name((uint8_t)layout));
                             cJSON_AddBoolToObject(norm, "physicalNavEnabled", physical_nav != 0);
                             cJSON_AddNumberToObject(norm, "physical_nav", physical_nav);
+                            cJSON_AddStringToObject(norm, "fontSize", font_str);
+                            cJSON_AddNumberToObject(norm, "font_size", font_size);
+                            cJSON_AddBoolToObject(norm, "numpadEnabled", numpad_enabled != 0);
+                            cJSON_AddBoolToObject(norm, "keyAckEnabled", key_ack != 0);
+                            cJSON_AddNumberToObject(norm, "longPressMs", (double)long_press_ms);
+                            cJSON_AddNumberToObject(norm, "doublePressMs", (double)double_press_ms);
 
                             char path[64];
                             snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);
@@ -823,10 +990,11 @@ void *api_server_worker(void *arg) {
                                 free(norm_str);
                             }
 
-                            int push_res = rf_send_settings_push_slot((uint8_t)slot, bright, timeout, touch, gyro, nav_key, nav_mode,
+                            int push_res = rf_send_settings_push_slot_ex((uint8_t)slot, bright, timeout, touch, gyro, nav_key, nav_mode,
                                                        confirm_act, touch_sens, remote_mode,
                                                        btn_backlight, night_start, night_end, usbeth, no_screen,
-                                                       cap_buttons, power_debug, lang_id, theme, layout, physical_nav);
+                                                       cap_buttons, power_debug, lang_id, theme, layout, physical_nav,
+                                                       font_size, numpad_enabled);
                             if (push_res == 0) {
                                 /* Successfully pushed and ACKed by remote: clear pending flag if it was for this slot */
                                 int cur_pending_slot = -1;
@@ -908,7 +1076,7 @@ void *api_server_worker(void *arg) {
                 pthread_mutex_lock(&g_ota_lock);
                 char res_body[512];
                 snprintf(res_body, sizeof(res_body),
-                    "{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\"}",
+                    "{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\",\"image\":\"%s\"}",
                     g_rf_ota.in_progress ? "true" : "false",
                     g_rf_ota.target_slot,
                     g_rf_ota.status_code,
@@ -916,7 +1084,8 @@ void *api_server_worker(void *arg) {
                     g_rf_ota.total_bytes,
                     g_rf_ota.sent_chunks,
                     g_rf_ota.total_chunks,
-                    g_rf_ota.error_msg);
+                    g_rf_ota.error_msg,
+                    g_rf_ota.image);
                 pthread_mutex_unlock(&g_ota_lock);
                 char header[256];
                 int hlen = snprintf(header, sizeof(header),
@@ -955,6 +1124,22 @@ void *api_server_worker(void *arg) {
                     char res[256];
                     int rlen = snprintf(res, sizeof(res),
                         "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"unsupported\",\"slot\":%d,\"error\":\"Companion remotes do not support OTA\",\"ok\":false}", slot);
+                    write(cli, res, rlen);
+                } else if (slot >= 1 && slot <= MAX_PAIRED_REMOTES && !rf_remote_can_run_image((uint8_t)slot)) {
+                    /* A "v4-time64" remote_ui (uClibc-ng 1.0.59, 64-bit time_t) on a remote still on
+                     * the stock 2.6.37 kernel is a binary its kernel cannot run: the remote would be
+                     * left without its UI. Refused until the remote reports RF_CAP_TIME64_KERNEL
+                     * (migrate it over USB first with tools/install_remote_kernel6.py). A remote
+                     * switched before its remote_ui reported the bit needs one deploy over USB. */
+                    char res[448];
+                    int rlen = snprintf(res, sizeof(res),
+                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_kernel6\",\"slot\":%d,\"error\":\"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF\",\"ok\":false}", slot);
+                    write(cli, res, rlen);
+                } else if (rf_remote_needs_usb_update((uint8_t)slot)) {
+                    char res[384];
+                    int rlen = snprintf(res, sizeof(res),
+                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_usb\",\"slot\":%d,\"error\":\"This remote runs a version older than %s, which cannot install an update over RF: update it once over USB (remote/deploy_remote.py), then RF updates work\",\"ok\":false}",
+                        slot, RF_REMOTE_OTA_MIN_VERSION);
                     write(cli, res, rlen);
                 } else {
                     int started = 0;

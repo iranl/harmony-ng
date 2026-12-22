@@ -15,6 +15,8 @@ int g_dry_run = 0;
 int g_log_level = 1;
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
+int config_input_position(const char *id, unsigned rev, int pos) { (void)id; (void)rev; (void)pos; return 0; }
+int config_sync_input(const char *id, const char *set, char current[64]) { (void)id; (void)set; (void)current; return 0; }
 /* the sending flag of the last state event, -1 before one */
 static int s_ev_sending = -1, s_ev_count = 0;
 void hub_events_emit(hub_event_type_t type, cJSON *payload) {
@@ -42,6 +44,22 @@ int hw_device_command_is_bt(const char *target, int match_mode, const char *comm
 int hw_device_command_send(const char *device_id, const char *command) { (void)device_id; (void)command; return 0; }
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 int hw_device_command_transport_off_ref(const char *target, int match_mode, const char *command_id, const char *command, const char *transport, const char *plugin_id) { (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id; return 0; }
+/* Home Assistant commands (12.4): none in these tests */
+__thread ha_send_ctx_t *g_ha_ctx;
+__thread int g_macro_step;
+int hw_device_command_ha_class_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id, char *cls, size_t cls_len) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    if (cls && cls_len) cls[0] = '\0';
+    return 0;
+}
+int ha_command_bridge_connected(void) { return 0; }
+int hw_device_command_never_ir(const char *target, int match_mode, const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return 0;
+}
+int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
 /* records what the holds send: "<device>/<command> <action>" */
 static char s_sent[64][96];
 static int s_count = 0;
@@ -60,6 +78,7 @@ int hw_device_command_send_ref(const char *target, int match_mode,
 }
 int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
+__thread int g_timed_hold;
 /* the gap the last press "waited" (the device's interDeviceDelay), set by the test */
 static uint32_t s_send_wait_ms = 0;
 uint32_t hw_last_send_wait_ms(void) { return s_send_wait_ms; }
@@ -71,6 +90,12 @@ int orch_build_steps(const char *current_id, const char *target_id,
                      uint32_t *switched_at_ms, uint32_t *true_end_ms) {
     (void)current_id; (void)target_id; (void)main_steps; (void)max_main; (void)main_count_out;
     (void)bg_steps; (void)max_bg; (void)bg_count_out; (void)switched_at_ms; (void)true_end_ms;
+    return -1;
+}
+void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
+                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+    (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info; (void)use_state;
     return -1;
 }
 int run_bt_saved_script(const char *type, const char *bdaddr, const char *script,
@@ -252,6 +277,22 @@ int main(void) {
         memset(g_bg_queue, 0, sizeof(g_bg_queue));
         g_bg_len = 0;
     }
+
+    /* background steps due together: 16 per pass, so their device_command events leave the bus'
+     * ring before the next ones (docs/API.md 14.6) */
+    memset(g_bg_queue, 0, sizeof(g_bg_queue));
+    for (int i = 0; i < 40; i++) {
+        g_bg_queue[i].step = held_step("7", "Ok", 0);
+        g_bg_queue[i].target_time_ms = get_now_ms() - 1;
+    }
+    g_bg_len = 40;
+    static const int per_pass[] = {16, 16, 8};
+    for (int p = 0; p < 3; p++) {
+        s_count = 0;
+        orch_tick_locked();
+        check(s_count == per_pass[p], "at most 16 background steps go out in one pass");
+    }
+    check(g_bg_len == 0, "and none is left behind");
 
     /* sending: the state event counts a held key like GET /api/activity, and the release of the
      * last key with nothing left to send publishes sending false */

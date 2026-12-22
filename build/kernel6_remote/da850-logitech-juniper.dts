@@ -30,7 +30,7 @@
 		 * the 6.18 root file system and pivots to it (build/kernel6_remote/init). The test
 		 * initramfs ignores root= and init=.
 		 */
-		bootargs = "console=ttyS2,115200n8 ubi.mtd=ubi,2048 root=ubi0:data rootfstype=ubifs rw init=/kernel6/init panic=10";
+		bootargs = "console=ttyS2,115200n8 ubi.mtd=ubi,2048 ubi.block=0,root root=ubi0:data rootfstype=ubifs rw init=/kernel6/init panic=10";
 	};
 
 	memory@c0000000 {

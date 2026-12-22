@@ -1,0 +1,20 @@
+{
+  "name": "Tide",
+  "palette": {
+    "bg": "#031317",
+    "card": "#0A1E31",
+    "card_sel": "#0B344E",
+    "card_border": "#668FAD",
+    "divider": "#17444D",
+    "outline": "#214B66",
+    "text_muted": "#B7D2E4",
+    "on_accent": "#062138",
+    "accent": "#66DEFF",
+    "info": "#19ECE1",
+    "header": "#0A3254",
+    "status_bg": "#0D437D",
+    "icon_well_sel": "#143F5F",
+    "success": "#5FF4C9",
+    "danger": "#FF7675"
+  }
+}

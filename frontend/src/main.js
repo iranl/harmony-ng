@@ -53,7 +53,8 @@ async function initApp() {
     try {
       const st = await api.getSettings().catch(() => null);
       // the update source the icon archive fallback uses, before the System page is opened
-      if (st) setOtaSource(st.update_repo);
+      // '': a Hub without update_repo_default (v3) resets the branch kept from another Hub
+      if (st) setOtaSource(st.update_repo, st.update_repo_default || '');
       if (st && (st.dry_run === true || st.dry_run === 1)) {
         dryRunBanner.style.display = 'flex';
       } else {

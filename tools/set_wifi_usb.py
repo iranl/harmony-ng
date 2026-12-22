@@ -128,7 +128,7 @@ def is_connected(st: dict[str, str]) -> bool:
 
 def set_wifi(hid: HarmonyHid, ssid: str, password: str, encryption: str, wait_s: int) -> int:
     print(f"[*] Sending the settings for '{ssid}' ({encryption}); the Hub tests the network first "
-          f"(up to about 15 s)...")
+          f"(up to about 26 s)...")
     try:
         if not hid.provision_wifi(ssid, password, encryption):
             print("[-] The settings did not reach the Hub (USB write failed). Reconnect the cable and try again.")

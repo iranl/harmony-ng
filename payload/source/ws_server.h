@@ -39,6 +39,44 @@ int ws_is_upgrade_req(const char *http_req);
  * sent, or send failure); the socket is then not registered and the caller closes it.
  */
 int ws_handle_upgrade(int client_fd, const char *http_req, int role, int legacy);
+/* The same for a port 8089 client, with the credential the role was given for (opaque here, at
+ * most WS_CRED_MAX - 1 bytes) and the auth generation read before that check:
+ * ws_recheck_clients() checks the client again whenever the generation moves. */
+#define WS_CRED_MAX 160
+int ws_handle_upgrade_cred(int client_fd, const char *http_req, int role, const char *cred, unsigned int auth_gen);
+/* The same with WS_FLAG_* bits kept with the client */
+#define WS_FLAG_ADMIN_TOKEN 1 /* upgraded with an admin token (session or access token) while
+                               * authentication was on: may be the Home Assistant bridge and send
+                               * frames of up to 65535 bytes (docs/API.md 12.1) */
+int ws_handle_upgrade_cred_flags(int client_fd, const char *http_req, int role, const char *cred,
+                                 unsigned int auth_gen, int flags);
+/* The WS_FLAG_* bits of the client on client_fd (0 when none or not a client) */
+int ws_client_flags(int client_fd);
+/* A keepalive period of its own for the client of generation gen (only a shorter one than
+ * WS_PING_INTERVAL_S counts; 0: the default) */
+void ws_set_client_ping_interval(int client_fd, unsigned int gen, int secs);
+/* Closes the client of generation gen with a close frame carrying code (as the recheck does) */
+void ws_close_client(int client_fd, unsigned int gen, int code);
+/* Status code of the close frame sent to a client whose credential ended (RFC 6455 1008,
+ * policy violation) */
+#define WS_CLOSE_POLICY 1008
+/* Main loop only. Checks again the clients upgraded with a credential (ws_handle_upgrade_cred)
+ * that were last checked against another generation than auth_gen, or all of them with force:
+ * roles_of(creds, n, roles) gives the role each credential has now (one call for the whole pass,
+ * so the account and token files are read once). A client whose credential ended (role 0)
+ * gets a close frame (WS_CLOSE_POLICY) and is closed; a lower role replaces the stored one; a
+ * higher one is not taken over. Returns the number of clients closed. */
+int ws_recheck_clients(unsigned int auth_gen, int force,
+                       void (*roles_of)(const char *const *creds, int n, int *roles));
+#ifdef TEST_HARNESS
+int ws_test_creds_left(void);
+/* called by a sender between the look-up of its client and the queueing (tests: a client that
+ * goes, and a new one that takes its fd number, right there) */
+extern void (*ws_test_after_lookup)(int client_fd);
+#endif
+/* Main loop: use(cred) with a copy of the credential the client upgraded with (wiped after);
+ * nothing for a client without one */
+void ws_client_use_cred(int client_fd, void (*use)(const char *cred));
 /* Generation of the client on client_fd, 0 when none (see ws_server.c) */
 unsigned int ws_client_gen(int client_fd);
 
@@ -46,6 +84,9 @@ unsigned int ws_client_gen(int client_fd);
  * is queued and sent on by ws_server_tick(). Returns -1 when client_fd is not a client or the
  * client does not keep up (queue over its limit or older than a few seconds): drop it. */
 int ws_send_text(int client_fd, const char *text);
+/* As ws_send_text, only while the client with generation gen (ws_client_gen) holds client_fd:
+ * the check and the queueing are one step, so a client that took the fd number since gets nothing */
+int ws_send_text_gen(int client_fd, unsigned int gen, const char *text);
 
 /* Broadcast a text frame to all active WebSocket clients */
 void ws_broadcast_text(const char *text);
@@ -63,8 +104,10 @@ int ws_read_frame(int client_fd, char *out_buf, size_t max_len, int *out_opcode)
 /* Retrieve active client socket descriptors for event loop polling */
 int ws_get_clients(int *out_fds, size_t max_count);
 /* Clients that upgraded since the last call and have not received their snapshot yet: they are
- * excluded from broadcasts until taken here (main loop). Returns the count. */
-int ws_take_pending_clients(int *out_fds, size_t max_count);
+ * excluded from broadcasts until taken here (main loop). A client with a credential that was not
+ * checked against auth_gen (the generation of the last ws_recheck_clients() pass) is left pending
+ * until a pass checked it. Returns the count. */
+int ws_take_pending_clients(int *out_fds, size_t max_count, unsigned int auth_gen);
 /* Legacy (Logitech protocol, port 8088) clients share the table but never receive the 8089
  * broadcasts; hbus_server.c talks to them. */
 int ws_is_client_legacy(int client_fd);

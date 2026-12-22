@@ -6,7 +6,9 @@
 #include "bt_status_json.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_reply.h"
 #include "bt_cmd.h"
+#include "bt_identity.h"
 #include "../atomic_file.h"
 #include "../net_device.h"
 
@@ -199,6 +201,49 @@ bool is_host_connected(const bd_addr_t addr) {
     return false;
 }
 
+static uint64_t link_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
+}
+
+void host_note_link(host_conn_t *h, uint8_t end) {
+    if (!h) return;
+    h->link_end = end;
+    h->link_ms = link_now_ms();
+    h->hub_close = false;
+}
+
+/* The link events of bt_main.c's packet handler, here so they are tested (test_bt_hub_btstack.c) */
+void host_link_up(host_conn_t *h) {
+    host_note_link(h, BT_LINK_END_NONE); /* the device state's "on" */
+}
+
+void host_link_hid_closed(host_conn_t *h) {
+    if (h) host_note_link(h, h->hub_close ? BT_LINK_END_HUB : BT_LINK_END_HOST);
+}
+
+void host_link_acl_dropped(host_conn_t *h, uint8_t reason) {
+    /* the link went without its HID close first (out of range, supervision timeout) */
+    if (h && h->connected) host_note_link(h, bt_link_end_acl(reason, h->hub_close));
+}
+
+void host_link_open_failed(host_conn_t *h, uint8_t status) {
+    if (!h) return;
+    uint8_t end = bt_link_end_open_failed(status, h->hub_close);
+    /* the device state: no answer = off; cancelled by the Hub = not known. A refused attempt says
+     * nothing about power: it must not hide how the link ended before (a host close, whose hold
+     * runs on, or the Hub's own close) from a reader that did not see that write */
+    if (end == BT_LINK_END_FAILED && (h->link_end == BT_LINK_END_HOST || h->link_end == BT_LINK_END_HUB)) return;
+    host_note_link(h, end);
+}
+
+void host_close_by_hub(host_conn_t *h) {
+    if (!h || !h->hid_cid) return;
+    h->hub_close = true;
+    hid_device_disconnect(h->hid_cid);
+}
+
 bool host_manual_disconnect(const bd_addr_t addr) {
     for (int i = 0; i < MAX_HOST_CONNS; i++) {
         if (!is_null_bd_addr(g_hosts[i].addr) && memcmp(g_hosts[i].addr, addr, 6) == 0) {
@@ -367,12 +412,25 @@ void update_status(const char *state_str) {
         snprintf(h->addr, sizeof(h->addr), "%s", bd_addr_to_str(g_hosts[i].addr));
         h->name = g_hosts[i].name;
         h->connected = g_hosts[i].connected;
-        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt);
+        /* a PS3 host never has one: it is paired once it registered the BD Remote */
+        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt) || g_hosts[i].profile == BT_PROFILE_PS3;
         h->cid = g_hosts[i].hid_cid;
         h->profile = bt_profile_name(g_hosts[i].profile);
         h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
         h->paired_pages = g_hosts[i].paired_pages ? g_hosts[i].paired_pages : BT_PAGES_ALL;
+        h->link_end = g_hosts[i].link_end; /* NONE since the link came up */
+        h->link_ms = (unsigned long long)g_hosts[i].link_ms;
     }
+    /* The links, also as events to hub_daemon (bt_reply.h), at the moments the file changes: its
+     * device state sees the same thing from either */
+    bt_reply_link_t links[BT_STATUS_MAX_HOSTS];
+    for (int i = 0; i < v.nhosts; i++) {
+        snprintf(links[i].addr, sizeof(links[i].addr), "%s", v.hosts[i].addr);
+        links[i].connected = v.hosts[i].connected;
+        links[i].end = v.hosts[i].link_end;
+        links[i].ms = v.hosts[i].link_ms;
+    }
+    bt_reply_links(links, v.nhosts);
     /* Written whole, then renamed over the old one: a reader (GET /api/bt-status) that came
      * between the truncation and the write saw an empty file and answered "no hosts" */
     FILE *f = fopen(STATUS_FILE ".new", "w");
@@ -806,7 +864,10 @@ void host_open_failed(const bd_addr_t conn_addr_in, uint16_t cid, uint8_t status
     bool known = false;
     for (int i = 0; i < MAX_HOST_CONNS; i++) {
         bool same = memcmp(g_hosts[i].addr, conn_addr, 6) == 0;
-        if (same && !is_null_bd_addr(conn_addr)) known = true;
+        if (same && !is_null_bd_addr(conn_addr)) {
+            known = true;
+            host_link_open_failed(&g_hosts[i], status);
+        }
         if (same || g_hosts[i].hid_cid == cid) {
             g_hosts[i].connected = false;
             g_hosts[i].hid_cid = 0;
@@ -950,10 +1011,18 @@ static bool json_id_str(const cJSON *j, char *out, size_t out_len) {
 }
 
 bool get_activity_host_target(const char *act_id, bd_addr_t out) {
+    return activity_device_host(act_id, NULL, out);
+}
+
+#ifndef ACTIVITIES_FILE
+#define ACTIVITIES_FILE "/data/harmony/config/activities.json"
+#endif
+
+bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t out) {
     if (!act_id || !act_id[0]) return false;
     bool found = false;
-    cJSON *acts = load_json_file("/data/harmony/config/activities.json", 1000000);
-    cJSON *devs = load_json_file("/data/harmony/config/devices.json", 1000000);
+    cJSON *acts = load_json_file(ACTIVITIES_FILE, 1000000);
+    cJSON *devs = load_json_file(DEVICES_FILE, 1000000);
     cJSON *alist = acts ? cJSON_GetObjectItemCaseSensitive(acts, "activities") : NULL;
     cJSON *dlist = devs ? cJSON_GetObjectItemCaseSensitive(devs, "devices") : NULL;
     cJSON *act = NULL;
@@ -967,6 +1036,7 @@ bool get_activity_host_target(const char *act_id, bd_addr_t out) {
                 cJSON_ArrayForEach(did, ids) {
                     char want[64];
                     if (!json_id_str(did, want, sizeof(want))) continue;
+                    if (device_id && strcmp(want, device_id)) continue;
                     cJSON *dev = NULL;
                     cJSON_ArrayForEach(dev, dlist) {
                         char have[64];
@@ -994,6 +1064,9 @@ bool get_activity_host_target(const char *act_id, bd_addr_t out) {
 }
 
 void init_known_hosts(void) {
+    /* btVendorId, btProductId and btName of each host (bt_identity.c): loaded now, and read again
+     * when config_store saves a new devices.json */
+    bt_identity_load(DEVICES_FILE);
     /* An empty default host file (cut by a power loss while it was written) would never be
      * rewritten: it is only written when missing or at a new pairing */
     struct stat hst;
@@ -1054,7 +1127,7 @@ static bool s_sdp_host_set;
 static void serve_host_sdp(const bd_addr_t addr, uint8_t profile, uint8_t pages) {
     memcpy(s_sdp_host, addr, sizeof(bd_addr_t));
     s_sdp_host_set = true;
-    bt_serve_sdp(profile, pages);
+    bt_serve_sdp_for_host(addr, profile, pages);
 }
 
 void bt_host_sdp_done(const bd_addr_t addr) {
@@ -1084,6 +1157,11 @@ void try_connect_host_addr(const bd_addr_t addr) {
     char msg[128];
     snprintf(msg, sizeof(msg), "Initiating connection to Classic HID Host: %s", bd_addr_to_str(addr));
     log_msg(msg);
+    /* a new attempt: a close the Hub asked for earlier (that may have given no event) no longer
+     * explains how this one ends */
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (memcmp(g_hosts[i].addr, addr, 6) == 0) g_hosts[i].hub_close = false;
+    }
     g_host_connecting = true;
     g_host_connecting_start = time(NULL);
 
@@ -1236,16 +1314,18 @@ static void host_reconnect_timer_handler(btstack_timer_source_t *ts) {
     btstack_run_loop_add_timer(&g_host_reconnect_timer);
 }
 
-void start_host_reconnect(const bd_addr_t target, int max_attempts) {
+static void start_host_reconnect_impl(const bd_addr_t target, int max_attempts, bool allow_poweroff) {
     (void)max_attempts;
-    char cur_act[64] = "-1";
-    read_current_activity(cur_act, sizeof(cur_act));
-    if (!g_host_pairing && (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0)) {
-        log_msg("Host reconnect: Suppressed while Activity is PowerOff");
-        /* No key waits for a connection while the Hub is off: a kept key (e.g. a power-off key
-         * that came after the link closed) went out at the next start in place of its own key */
-        wake_key_drop(NULL);
-        return;
+    if (!allow_poweroff) {
+        char cur_act[64] = "-1";
+        read_current_activity(cur_act, sizeof(cur_act));
+        if (!g_host_pairing && (strcmp(cur_act, "-1") == 0 || strcasecmp(cur_act, "poweroff") == 0)) {
+            log_msg("Host reconnect: Suppressed while Activity is PowerOff");
+            /* No key waits for a connection while the Hub is off: a kept key (e.g. a power-off key
+             * that came after the link closed) went out at the next start in place of its own key */
+            wake_key_drop(NULL);
+            return;
+        }
     }
 
     set_host_manual_disconnect(target, false);
@@ -1308,6 +1388,14 @@ void start_host_reconnect(const bd_addr_t target, int max_attempts) {
     btstack_run_loop_set_timer(&g_host_reconnect_timer, 1000);
     btstack_run_loop_set_timer_handler(&g_host_reconnect_timer, host_reconnect_timer_handler);
     btstack_run_loop_add_timer(&g_host_reconnect_timer);
+}
+
+void start_host_reconnect(const bd_addr_t target, int max_attempts) {
+    start_host_reconnect_impl(target, max_attempts, false);
+}
+
+void start_host_reconnect_forced(const bd_addr_t target, int max_attempts) {
+    start_host_reconnect_impl(target, max_attempts, true);
 }
 
 void stop_host_reconnect(void) {

@@ -8,7 +8,9 @@ otherwise keep restarting the daemon) is started and its pid recorded in
 /tmp/harmony_supervisors.pid, as init.sh does. When reboot -f runs, the loop must be
 gone and the stop flag set; otherwise the loop starts hub_rf again inside the reboot
 window. With /tmp/harmony_kernel_incomplete (a failed kernel write) it refuses and stops nothing,
-unless --force.
+unless --force. With a root file system staged for the restart it runs update.sh kpkg-sync first
+(the kernel module packages of that system, docs/KERNEL_PACKAGES.md), before anything stops; when
+that fails and the Hub's data are on a stick (or its Wi-Fi is a USB adapter), it does not restart.
 """
 
 from __future__ import annotations
@@ -126,6 +128,64 @@ class SafeReboot(unittest.TestCase):
         self.assertTrue(alive(pid), "the services were stopped although nothing restarts")
         self.run_script("--force")
         self.assertTrue(self.at_reboot.exists(), "--force must restart")
+
+
+    def fake_update(self) -> pathlib.Path:
+        log = pathlib.Path(self.tmp.name) / "update_calls"
+        u = self.root / "data/harmony/update.sh"
+        u.parent.mkdir(parents=True)
+        # the stop flag must not be there yet: the sync runs while the services still run
+        u.write_text(f"#!/bin/sh\n# kpkg-sync\nstop=no; [ -e '{self.root}/tmp/harmony_stop' ] && stop=yes\n"
+                     f"echo \"$* stop=$stop\" >> '{log}'\nexit 1\n")
+        u.chmod(0o755)
+        return log
+
+    def test_packages_of_a_staged_system_first(self):
+        log = self.fake_update()
+        (self.root / "cache/kernel6").mkdir(parents=True)
+        (self.root / "cache/kernel6/rootfs.sqfs").write_text("R")
+        self.run_script()
+        self.assertEqual(log.read_text().split("\n")[:1], ["kpkg-sync stop=no"])
+        self.assertTrue(self.at_reboot.exists(), "the Hub can do without the package: it restarts")
+
+    def test_no_restart_into_a_system_that_cannot_reach_the_stick(self):
+        for flag in ("cache/kernel6/usb-storage", "tmp/harmony_wifi_adapter"):
+            with self.subTest(flag=flag):
+                self.tearDown()
+                self.setUp()
+                self.fake_update()
+                u = self.root / "data/harmony/update.sh"
+                u.write_text(u.read_text().replace("exit 1\n", "echo '[*] x'\necho '[-] no network'\nexit 1\n"))
+                (self.root / "cache/kernel6").mkdir(parents=True)
+                (self.root / "cache/kernel6/rootfs.sqfs").write_text("R")
+                (self.root / flag).write_text("1234-abcd\n")
+                # the state the update left: services stopped for the kernel write, "restarting"
+                (self.root / "tmp/harmony_stop").write_text("")
+                (self.root / "tmp/hub_update.state").write_text("state=restarting\nversion=4.1.0\nrun=abc-1\n")
+                (self.root / "tmp/update_apply.log").write_text("[+] Update applied\n")
+                init = self.root / "data/harmony/init.sh"
+                init.write_text(f"#!/bin/sh\necho \"$*\" > '{self.root}/init_calls'\n")
+                init.chmod(0o755)
+                self.assertEqual(self.run_script(), 0, "any other code starts the API routes' own reboot")
+                self.assertFalse(self.at_reboot.exists())
+                for _ in range(50):
+                    if (self.root / "init_calls").exists():
+                        break
+                    time.sleep(0.05)
+                self.assertEqual((self.root / "init_calls").read_text().strip(), "restart", "the services run again")
+                self.assertFalse((self.root / "tmp/harmony_stop").exists())
+                self.assertEqual((self.root / "tmp/hub_update.state").read_text(), "state=failed\nrun=abc-1\n")
+                shown = (self.root / "tmp/update_apply.log").read_text()
+                self.assertTrue(shown.startswith("[-] Not restarted"), shown)
+                self.assertIn("no network", shown)
+                self.run_script("--force")
+                self.assertTrue(self.at_reboot.exists(), "--force restarts")
+
+    def test_no_sync_without_a_staged_system(self):
+        log = self.fake_update()
+        self.run_script()
+        self.assertFalse(log.exists())
+        self.assertTrue(self.at_reboot.exists())
 
 
 if __name__ == "__main__":

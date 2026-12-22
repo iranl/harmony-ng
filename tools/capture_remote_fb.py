@@ -121,7 +121,7 @@ def main():
     parser.add_argument("--output", "-o", default="screenshot.png", help="Output PNG path (default: screenshot.png)")
     parser.add_argument("--scale", "-s", type=int, default=2, choices=[1, 2, 3, 4], help="Image scaling factor (default: 2)")
     parser.add_argument("--page", "-p", type=int, default=-1, help="Force specific page index 0..2 (-1 for auto pan)")
-    ssh_hostkeys.add_reset_option(parser, "the remote")
+    ssh_hostkeys.add_reset_option(parser, "the remote", DEFAULT_REMOTE_IP)
     args = parser.parse_args()
     ssh_hostkeys.require_known_hosts()
     if args.reset_host_key:

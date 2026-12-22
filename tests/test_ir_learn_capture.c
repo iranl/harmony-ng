@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -55,10 +56,12 @@ static void reset_rx(void) {
     write_file(g_rx, quiet, sizeof(quiet));
 }
 
-/* One write(): the receiver thread must not read half a press */
+/* The receiver thread must not read half a press: one write() is not atomic for a reader, so it
+ * is made under an exclusive lock, which the mock's read takes shared */
 static void append_rx(const uint8_t *data, size_t len) {
     int fd = open(g_rx, O_WRONLY | O_APPEND);
     if (fd < 0) { perror(g_rx); exit(1); }
+    flock(fd, LOCK_EX);
     if (write(fd, data, len) != (ssize_t)len) { perror("write"); exit(1); }
     close(fd);
 }

@@ -36,6 +36,9 @@ class SetupRemoteBundle(unittest.TestCase):
         shutil.copy(REPO_DIR / "remote" / "setup_remote.py", bundle / "tools" / "setup_remote.py")
         shutil.copy(REPO_DIR / "tools" / "usb_state.py", bundle / "tools" / "usb_state.py")
         shutil.copy(REPO_DIR / "tools" / "ssh_hostkeys.py", bundle / "tools" / "ssh_hostkeys.py")
+        for name in ("backup_location.py", "backup_skip.py", "link_speed.py", "progress.py",
+                     "ssh_session.py"):
+            shutil.copy(REPO_DIR / "tools" / name, bundle / "tools" / name)
         for name in ("rcS.local", "init.sh", "remote_watchdog.sh"):
             shutil.copy(REPO_DIR / "remote" / name, bundle / name)
         shutil.copy(REPO_DIR / "remote" / "b64dec_tiny", bundle / "bin" / "b64dec_tiny")
@@ -52,6 +55,8 @@ class SetupRemoteBundle(unittest.TestCase):
     def fake_run(self, cmd, *args, **kwargs):
         if cmd and cmd[0] == "scp":
             self.copied.append(pathlib.Path(cmd[-2]).name)
+        if cmd and cmd[0] == "ssh" and cmd[-1] == "uname -r":
+            return subprocess.CompletedProcess(cmd, 0, "6.18.65-harmony\n" if kwargs.get("text") else b"6.18.65-harmony\n", "")
         return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n" if kwargs.get("text") else b"", "")
 
     def test_scripts_found_in_bundle_root(self):

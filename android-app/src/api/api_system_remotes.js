@@ -1,3 +1,4 @@
+import { hubFetch } from '../hub_http.js';
 import { t } from '../i18n.js';
 import { HarmonyClientActivitiesDevices } from './api_activities_devices.js';
 import { createAppToken, revokeAppToken, loginFields, finishReplace } from '../app_token.js';
@@ -58,7 +59,14 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson(`/api/rf-mapping-save?slot=${slot}`, data);
   }
 
-  async copyRFMapping(fromSlot, toSlot) {
+  async copyRFMapping(fromSlot, toSlot, opts = null) {
+    if (opts && typeof opts === 'object') {
+      return this.postJson(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, {
+        from: fromSlot,
+        to: toSlot,
+        ...opts,
+      });
+    }
     return this.request(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, { method: 'POST' });
   }
 
@@ -181,6 +189,10 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     if (data.commands && typeof data.commands === 'object') {
       payload.commands = JSON.stringify(data.commands);
     }
+    // a list as JSON text, as "commands" ("[]" removes it)
+    if (Array.isArray(data.inputs)) {
+      payload.inputs = JSON.stringify(data.inputs);
+    }
     return this.postForm('/ir/device', payload);
   }
 
@@ -222,13 +234,15 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       broker: data.broker || data.host || cfg.host || '',
       port: data.port || cfg.port || 1883,
       baseTopic: data.baseTopic || cfg.baseTopic || 'harmony/hub',
+      /* only what the Hub said, null without: no default to show as the Hub's topic */
+      reportedBaseTopic: data.baseTopic || cfg.baseTopic || null,
       config: {
         enabled: Boolean(cfg.enabled),
         host: data.broker || data.host || cfg.host || '',
         port: data.port || cfg.port || 1883,
         username: data.username || cfg.username || '',
         baseTopic: data.baseTopic || cfg.baseTopic || 'harmony/hub',
-        clientId: data.clientId || cfg.clientId || 'harmony_hub',
+        clientId: data.clientId || cfg.clientId || data.defaultClientId || '',
         discoveryPrefix: data.discoveryPrefix || cfg.discoveryPrefix || 'homeassistant',
         haDiscovery: data.haDiscovery !== undefined ? Boolean(data.haDiscovery) : (cfg.haDiscovery !== undefined ? Boolean(cfg.haDiscovery) : true),
         v2: Boolean(data.v2)
@@ -290,6 +304,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       wifi_mask: data.wifi_mask || '',
       wifi_mac: data.wifi_mac || '',
       wifi_ssid: data.wifi_ssid || '',
+      wifi_country: data.wifi_country !== undefined ? data.wifi_country : undefined,
       netmask: data.netmask || '255.255.255.0',
       gateway: data.gateway || '',
       mac: data.mac || '',
@@ -314,12 +329,25 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson('/api/usb-storage', { action, ...extra });
   }
 
+  /* Kernel module packages (docs/KERNEL_PACKAGES.md): drivers the Hub downloads on demand */
+  async getKernelPackages() {
+    return this.request('/api/kernel-packages');
+  }
+
+  async kernelPackageAction(action, name) {
+    return this.postJson('/api/kernel-packages', { action, name });
+  }
+
   async scanWifi() {
     return this.request('/api/wifi-scan');
   }
 
   async testWifi(data) {
     return this.postForm('/api/wifi-test', data);
+  }
+
+  async setWifiCountry(country) {
+    return this.postJson('/api/wifi-country', { country }, { timeout: 45000 });
   }
 
   /* a stored fallback network out of both wpa_supplicant files */
@@ -378,7 +406,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   async getWebUiHtml() {
-    return this.request('/');
+    return this.request('/index.html');
   }
 
   async saveSystemAction(action, extra = {}) {
@@ -470,7 +498,10 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   async deleteCustomIcon(id, type = 'activity') {
-    return this.request(`/api/custom-icons?id=${encodeURIComponent(id)}&type=${encodeURIComponent(type)}`, {
+    const qs = String(id).toLowerCase().endsWith('.png')
+      ? `filename=${encodeURIComponent(id)}`
+      : `id=${encodeURIComponent(id)}&type=${encodeURIComponent(type)}`;
+    return this.request(`/api/custom-icons?${qs}`, {
       method: 'DELETE'
     });
   }
@@ -479,7 +510,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     const url = this.buildUrl('/api/icons/archive');
     const headers = {};
     if (this.authHeader) headers['Authorization'] = this.authHeader;
-    const res = await fetch(url, { headers });
+    const res = await hubFetch(url, { headers, responseType: 'arraybuffer' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.arrayBuffer();
   }

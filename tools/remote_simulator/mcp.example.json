@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "hng-sim-mcp": {
+      "command": "/absolute/path/to/harmony-ng/tools/remote_simulator/target/debug/hng-sim-mcp",
+      "args": []
+    }
+  }
+}

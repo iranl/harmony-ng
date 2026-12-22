@@ -50,8 +50,12 @@ class UsbState:
     description: str = ""
     adapter_name: Optional[str] = None
     adapter_desc: Optional[str] = None
+    adapter_guid: Optional[str] = None   # Windows: the adapter's InterfaceGuid
     ip_address: Optional[str] = None
     ip_valid: bool = False
+    # the remote's own adapter is up and has no address but a self-assigned one (169.254.x.x): a static
+    # one may be set on it
+    needs_address: bool = False
     driver_ok: bool = True
     error_code: Optional[int] = None
     error_details: Optional[str] = None
@@ -64,16 +68,38 @@ class UsbState:
     remediation_cmd: Optional[str] = None
 
 
-def probe_tcp(ip: str, port: int, timeout_s: float = 0.5) -> bool:
-    """Probe if TCP port is open."""
+def _is_usb_network_ip(ip: str) -> bool:
+    return ip.startswith("192.168.2.")
+
+
+def _is_link_local_ip(ip: Optional[str]) -> bool:
+    """An address the computer gave itself, when no DHCP server answered"""
+    return (ip or "").startswith("169.254.")
+
+
+def probe_tcp_route(ip: str, port: int, timeout_s: float = 0.5) -> tuple[bool, Optional[str]]:
+    """Probe if TCP port is open; return (reachable_via_usb, non_usb_local_ip_if_routed_elsewhere)."""
     s = socket.socket()
     s.settimeout(timeout_s)
     try:
         s.connect((ip, port))
-        s.close()
-        return True
+        local_ip = s.getsockname()[0]
+        if _is_usb_network_ip(ip) and not _is_usb_network_ip(local_ip):
+            return False, local_ip
+        return True, None
     except Exception:
-        return False
+        return False, None
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
+def probe_tcp(ip: str, port: int, timeout_s: float = 0.5) -> bool:
+    """Probe if TCP port is open (and routed via USB network for 192.168.2.x targets)."""
+    ok, _ = probe_tcp_route(ip, port, timeout_s=timeout_s)
+    return ok
 
 
 def _query_windows_state() -> tuple[Optional[str], Optional[dict], list[dict], list[dict]]:
@@ -181,6 +207,15 @@ def _match_windows_adapter(pnp_dev: Optional[dict], adapters: list[dict]) -> Opt
     return None
 
 
+def _windows_needs_address(adapter: dict, adapters: list[dict], own_ips: list[dict]) -> bool:
+    """Whether a static address may be set on the adapter: it is up, its USB ids are the remote's, no other
+    adapter that is up has such ids (which one is the remote's is not known then), and it has nothing but a
+    self-assigned address."""
+    up = [ad for ad in adapters if ad.get("Status") == "Up" and _vid_pid(ad.get("PnPDeviceID", "")) in RNDIS_VID_PIDS]
+    return (up == [adapter] and bool(adapter.get("InterfaceGuid")) and bool(own_ips)
+            and all(_is_link_local_ip(e.get("IPAddress")) for e in own_ips))
+
+
 def _linux_usb_ids(if_path: pathlib.Path) -> Optional[tuple[int, int]]:
     """USB (VID, PID) of a network interface, from sysfs, or None when it has none."""
     dev = if_path / "device"
@@ -249,30 +284,43 @@ def _query_linux_network(net_dir: pathlib.Path = pathlib.Path("/sys/class/net"))
     return found_if, found_ip, (found_ip is not None and found_ip.startswith("192.168.2."))
 
 
+MACOS_NETWORK_SERVICES = ("RNDIS/Ethernet Gadget", "Harmony Remote")
+
+
 def _query_macos_network() -> tuple[Optional[str], Optional[str], bool]:
-    """Query macOS for RNDIS/Ethernet Gadget service and IP."""
+    """Query macOS for the remote's USB network service and IP."""
     try:
         res = subprocess.run(["networksetup", "-listallnetworkservices"], capture_output=True, text=True, timeout=3)
-        if "RNDIS/Ethernet Gadget" in res.stdout:
-            info_res = subprocess.run(
-                ["networksetup", "-getinfo", "RNDIS/Ethernet Gadget"],
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-            ip_match = re.search(r"^IP address:\s*([0-9.]+)", info_res.stdout, re.MULTILINE)
-            ip = ip_match.group(1) if ip_match else None
-            is_valid = bool(ip and ip.startswith("192.168.2."))
-            return "RNDIS/Ethernet Gadget", ip, is_valid
+        services = {line.strip() for line in res.stdout.splitlines()}
+        fallback: Optional[tuple[str, Optional[str], bool]] = None
+        for service in MACOS_NETWORK_SERVICES:
+            if service in services:
+                info_res = subprocess.run(
+                    ["networksetup", "-getinfo", service],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                )
+                ip_match = re.search(r"^IP address:\s*([0-9.]+)", info_res.stdout, re.MULTILINE)
+                ip = ip_match.group(1) if ip_match else None
+                is_valid = bool(ip and ip.startswith("192.168.2."))
+                if is_valid:
+                    return service, ip, True
+                if fallback is None:
+                    fallback = (service, ip, False)
+        if fallback is not None:
+            return fallback
     except Exception:
         pass
     return None, None, False
 
 
-def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
+def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = True) -> UsbState:
     """Detect remote connection state across Windows, Linux, and macOS.
 
     Returns a UsbState object describing USB mode, network, drivers, and firmware.
+    check_firmware: read the skin and firmware version in USB HID mode. query_service: also ask
+    Logitech's update service for the newest firmware (--skip-fw-check turns only this off).
     """
     state = UsbState(mode=UsbMode.DISCONNECTED)
 
@@ -337,8 +385,20 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
                 state.fw_version = sw_version if sw_version else None
                 state.fw_skin = skin_id
 
-                if state.fw_version:
-                    from tools.harmony_firmware import query_latest_firmware, query_latest_remote_firmware
+                from tools.harmony_firmware import (
+                    is_unreachable_error,
+                    known_latest_firmware,
+                    known_newest_firmware,
+                    query_latest_firmware,
+                    query_latest_remote_firmware,
+                )
+                newest = known_newest_firmware(skin_id)
+                known = known_latest_firmware(skin_id, state.fw_version)
+                if known:
+                    # already the newest firmware Logitech published: no need to ask its service
+                    state.fw_latest = known
+                    state.fw_up_to_date = True
+                elif state.fw_version and query_service:
                     query_errors: list = []
                     latest_res = query_latest_firmware(skin_id, silent_on_empty=True, record_error=query_errors)
                     if not latest_res or not latest_res.get("Id"):
@@ -346,8 +406,17 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
                     if latest_res and latest_res.get("Id"):
                         state.fw_latest = latest_res["Id"]
                         state.fw_up_to_date = (state.fw_version == state.fw_latest)
+                    elif query_errors and is_unreachable_error(query_errors[-1]):
+                        state.error_details = (f"Logitech's update service could not be reached ({query_errors[-1]}); "
+                                               + (f"newest official firmware {newest}" if newest
+                                                  else "newest firmware unknown"))
                     elif query_errors:
                         state.error_details = f"Firmware query error: {query_errors[-1]}"
+                if state.fw_version and not state.fw_latest and newest:
+                    # Not asked (--skip-fw-check) or no answer: the newest firmware Logitech published
+                    # for this skin is known, and this remote does not run it
+                    state.fw_latest = newest
+                    state.fw_up_to_date = False
             except Exception as e:
                 state.error_details = f"Firmware query error: {e}"
         hid_instance.close()
@@ -408,6 +477,7 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
             if matching_adapter:
                 state.adapter_name = matching_adapter.get("Name")
                 state.adapter_desc = matching_adapter.get("InterfaceDescription")
+                state.adapter_guid = matching_adapter.get("InterfaceGuid")
 
             # Windows can make a new adapter for each remote (or USB port), and the adapter of a
             # remote set up before keeps its address while hidden. Addresses held by other
@@ -417,16 +487,19 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
                      if e.get("InterfaceAlias") != (matching_adapter or {}).get("Name")}
 
             if matching_adapter:
-                for ip_entry in ips:
-                    if ip_entry.get("InterfaceAlias") == state.adapter_name:
-                        assigned_ip = ip_entry.get("IPAddress", "")
+                own_ips = [e for e in ips if e.get("InterfaceAlias") == state.adapter_name]
+                state.needs_address = _windows_needs_address(matching_adapter, adapters, own_ips)
+                for ip_entry in own_ips:
+                    assigned_ip = ip_entry.get("IPAddress", "")
+                    # a 192.168.2.x that is no good is the one to report and remove, not a 169.254.x.x beside it
+                    if not state.ip_address or assigned_ip.startswith("192.168.2."):
                         state.ip_address = assigned_ip
-                        # Bad when Windows marks it Duplicate or Invalid, or when another adapter
-                        # holds it and the remote does not answer. A working address is kept.
-                        if assigned_ip.startswith("192.168.2.") and assigned_ip != "192.168.2.1" and \
-                                ip_entry.get("AddressState") not in ("Duplicate", "Invalid") and \
-                                (assigned_ip not in used or state.http_reachable or state.ssh_reachable):
-                            state.ip_valid = True
+                    # Bad when Windows marks it Duplicate or Invalid, or when another adapter
+                    # holds it and the remote does not answer. A working address is kept.
+                    if assigned_ip.startswith("192.168.2.") and assigned_ip != "192.168.2.1" and \
+                            ip_entry.get("AddressState") not in ("Duplicate", "Invalid") and \
+                            (assigned_ip not in used or state.http_reachable or state.ssh_reachable):
+                        state.ip_valid = True
                         break
 
             if not state.ip_valid:
@@ -457,9 +530,11 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
             state.adapter_name = if_name
             state.ip_address = if_ip
             state.ip_valid = ip_ok
+            # no address at all: the service is listed while the remote is unplugged too
+            state.needs_address = _is_link_local_ip(if_ip)
             if not ip_ok:
                 state.remediation_cmd = (
-                    'sudo networksetup -setmanual "RNDIS/Ethernet Gadget" 192.168.2.2 255.255.255.0'
+                    f'sudo networksetup -setmanual "{if_name}" 192.168.2.2 255.255.255.0'
                 )
             return state
 
@@ -477,6 +552,7 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
             state.adapter_name = if_name
             state.ip_address = if_ip
             state.ip_valid = ip_ok
+            state.needs_address = not if_ip or _is_link_local_ip(if_ip)   # many systems assign themselves none
             if not ip_ok:
                 state.remediation_cmd = (
                     f"sudo ip addr add 192.168.2.2/24 dev {if_name} && sudo ip link set {if_name} up"
@@ -516,6 +592,9 @@ def print_usb_state_banner(state: UsbState, label: str = "USB DEVICE & NETWORK S
                 print(f" Firmware Status:  {status_str}")
         else:
             print(" Firmware Version: [-] NOT RETRIEVED (Device did not return sysinfo)")
+        if state.error_details:
+            # e.g. Logitech's update service could not be reached
+            print(f" Details:          {state.error_details}")
 
     elif state.mode == UsbMode.USB_ETHERNET:
         print(" Connection Mode:  [+] USB Ethernet (RNDIS Gadget)")

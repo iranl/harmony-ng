@@ -6,6 +6,7 @@ build_test -Wall -O2 -pthread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_
 # Wi-Fi and static Ethernet settings the Hub cannot use get 400 (daemon on a private mock root, port 9143)
 python3 "$SCRIPT_DIR/test_network_settings_api.py"
 python3 "$SCRIPT_DIR/test_usb_storage.py"
+python3 "$SCRIPT_DIR/test_kernel_packages.py"
 # network_manager.sh: Ethernet settings read, DNS list, wpa_supplicant configuration file
 python3 "$SCRIPT_DIR/test_network_manager_sh.py"
 # mDNS and SSDP answer unicast queries only from senders on the Hub's own links
@@ -31,3 +32,6 @@ python3 "$SCRIPT_DIR/test_usb_hid_relay.py"
 python3 "$SCRIPT_DIR/test_init_network_once.py"
 # hub_util CLI tests (subcommands validated; standalone mknod and eth_fix removed)
 python3 "$SCRIPT_DIR/test_hub_util_cli.py"
+# Hostname sanitization for SSH and DHCP leases (net_sanitize_hostname)
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hostname" "$SCRIPT_DIR/test_hostname.c" \
+    "$REPO_ROOT/payload/source/hub_network_util.c" "$REPO_ROOT/payload/source/wifi_config.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_hostname"

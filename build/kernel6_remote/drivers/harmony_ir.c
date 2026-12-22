@@ -14,9 +14,16 @@
  *
  * McBSP set up as stock: internal clock and frame (PCR 0xf00), one 32-bit word per frame
  * (XCR/RCR 0x00a000a0), frame period 32 bits, bit clock = functional clock / (CLKGDV + 1).
- * Stock linked the EDMA slots, so buffers followed without a gap; here each buffer is one
- * dmaengine transfer, started from the completion of the one before. In that gap the McBSP
- * sends its last word again: patterns should end in silence (zero bits), as IR frames do.
+ * Stock linked the EDMA slots, so buffers followed without a gap. Here IR_START joins the
+ * queued buffers into one dmaengine transfer (issue #786): a transfer started from the completion
+ * of the one before can miss the McBSP's transmit event (the EDMA clears the channel's pending
+ * event when it starts it), and the McBSP then sends its last word on and on. A buffer written
+ * while sending, and a repeat, are still transfers of their own; in that gap the McBSP sends its
+ * last word again: patterns should end in silence (zero bits), as IR frames do.
+ *
+ * Each transfer is watched: when it has not completed well after its length at the word rate,
+ * the DMA is stopped, the McBSP reset and IR_WAIT returns, so a lost event cannot leave the IR
+ * LED sending until a restart.
  */
 #include <linux/clk.h>
 #include <linux/delay.h>
@@ -25,6 +32,7 @@
 #include <linux/fs.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
+#include <linux/math64.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -82,6 +90,8 @@ struct harmony_ir {
 	bool repeat, busy;
 	wait_queue_head_t idle;
 	struct work_struct stop_work;
+	struct delayed_work stall_work;	/* the transfer at the head of sent did not complete */
+	unsigned long clk_hz;		/* functional clock (clk_get_rate() may sleep) */
 };
 
 static void mcbsp_rmw(struct harmony_ir *ir, u32 clear, u32 set)
@@ -96,6 +106,25 @@ static void free_buf(struct harmony_ir *ir, struct ir_buf *b)
 }
 
 static void ir_dma_done(void *data);
+
+/* How long a transfer of len bytes may take at the current word rate, with a margin */
+static unsigned long xfer_timeout(struct harmony_ir *ir, size_t len)
+{
+	u32 div = readl(ir->base + SRGR) & 0xff;
+	unsigned long word_hz = ir->clk_hz / (WORD_BITS * (div + 1));
+	u64 ms = div64_u64((u64)(len / 4) * 1000, word_hz ? word_hz : 1);
+
+	return msecs_to_jiffies(ms + ms / 4 + 500);
+}
+
+/* qlock held: watch the transfer the DMA is on now */
+static void arm_stall(struct harmony_ir *ir)
+{
+	struct ir_buf *b = list_first_entry_or_null(&ir->sent, struct ir_buf, node);
+
+	if (b)
+		mod_delayed_work(system_wq, &ir->stall_work, xfer_timeout(ir, b->len));
+}
 
 /* qlock held */
 static int submit(struct harmony_ir *ir, struct ir_buf *b)
@@ -151,6 +180,10 @@ static void ir_dma_done(void *data)
 	}
 	if (b)
 		list_add_tail(&b->node, &ir->done);
+	if (stop)
+		cancel_delayed_work(&ir->stall_work);
+	else
+		arm_stall(ir);
 	spin_unlock_irqrestore(&ir->qlock, flags);
 	if (b)
 		schedule_work(&ir->free_work);
@@ -187,6 +220,33 @@ static void ir_stop_work(struct work_struct *w)
 	ir->busy = false;
 	spin_unlock_irq(&ir->qlock);
 	wake_up_all(&ir->idle);
+}
+
+/* A transfer did not complete in time (a lost DMA event): stop sending, end IR_WAIT */
+static void ir_stall_work(struct work_struct *w)
+{
+	struct harmony_ir *ir = container_of(to_delayed_work(w), struct harmony_ir, stall_work);
+
+	mutex_lock(&ir->lock);
+	if (!READ_ONCE(ir->busy)) {
+		mutex_unlock(&ir->lock);
+		return;
+	}
+	dev_warn(ir->dev, "transfer did not complete: transmission stopped\n");
+	dmaengine_terminate_sync(ir->chan);
+	cancel_work_sync(&ir->stop_work);
+	cancel_delayed_work(&ir->stall_work);	/* a callback before the terminate may have armed it */
+	mcbsp_rmw(ir, SPCR_FRST, 0);
+	mcbsp_rmw(ir, SPCR_XRST, 0);
+	mcbsp_rmw(ir, SPCR_GRST, 0);
+	spin_lock_irq(&ir->qlock);
+	list_splice_tail_init(&ir->sent, &ir->done);
+	ir->repeat = false;
+	ir->busy = false;
+	spin_unlock_irq(&ir->qlock);
+	schedule_work(&ir->free_work);
+	wake_up_all(&ir->idle);
+	mutex_unlock(&ir->lock);
 }
 
 static ssize_t ir_write(struct file *f, const char __user *ubuf, size_t len, loff_t *off)
@@ -244,6 +304,51 @@ static int ir_set_freq(struct harmony_ir *ir, unsigned long word_hz)
 	return 0;
 }
 
+/* ir->lock held, not busy: the queued buffers become one, so they go out as one transfer. When
+ * no memory is free for it, they stay as they are. */
+static void join_queued(struct harmony_ir *ir)
+{
+	struct ir_buf *b, *n, *all;
+	LIST_HEAD(list);
+	size_t total = 0;
+	int count = 0;
+
+	spin_lock_irq(&ir->qlock);
+	list_splice_init(&ir->queued, &list);
+	spin_unlock_irq(&ir->qlock);
+	list_for_each_entry(b, &list, node) {
+		total += b->len;
+		count++;
+	}
+	if (count > 1) {
+		all = kzalloc(sizeof(*all), GFP_KERNEL);
+		if (all) {
+			all->len = total;
+			all->cpu = dma_alloc_coherent(ir->dev, total, &all->dma, GFP_KERNEL);
+			if (!all->cpu) {
+				kfree(all);
+				all = NULL;
+			}
+		}
+		if (all) {
+			total = 0;
+			list_for_each_entry_safe(b, n, &list, node) {
+				memcpy(all->cpu + total, b->cpu, b->len);	/* already swapped */
+				total += b->len;
+				list_del(&b->node);
+				free_buf(ir, b);
+			}
+			list_add(&all->node, &list);
+		} else {
+			dev_warn(ir->dev, "no memory to join %d buffers: sent one by one\n", count);
+		}
+	}
+	/* before anything written meanwhile */
+	spin_lock_irq(&ir->qlock);
+	list_splice(&list, &ir->queued);
+	spin_unlock_irq(&ir->qlock);
+}
+
 static int ir_start(struct harmony_ir *ir, bool repeat)
 {
 	spin_lock_irq(&ir->qlock);
@@ -253,6 +358,11 @@ static int ir_start(struct harmony_ir *ir, bool repeat)
 		spin_unlock_irq(&ir->qlock);
 		return ret;
 	}
+	spin_unlock_irq(&ir->qlock);
+
+	join_queued(ir);
+
+	spin_lock_irq(&ir->qlock);
 	ir->busy = true;
 	ir->repeat = repeat;
 	spin_unlock_irq(&ir->qlock);
@@ -268,6 +378,7 @@ static int ir_start(struct harmony_ir *ir, bool repeat)
 
 	spin_lock_irq(&ir->qlock);
 	submit_queued(ir);
+	arm_stall(ir);
 	spin_unlock_irq(&ir->qlock);
 
 	/* out of reset: the first DMA event, then frame sync */
@@ -331,6 +442,7 @@ static int harmony_ir_probe(struct platform_device *pdev)
 	INIT_WORK(&ir->free_work, ir_free_work);
 	init_waitqueue_head(&ir->idle);
 	INIT_WORK(&ir->stop_work, ir_stop_work);
+	INIT_DELAYED_WORK(&ir->stall_work, ir_stall_work);
 
 	ir->base = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
 	if (IS_ERR(ir->base))
@@ -338,6 +450,7 @@ static int harmony_ir_probe(struct platform_device *pdev)
 	ir->clk = devm_clk_get_enabled(dev, NULL);
 	if (IS_ERR(ir->clk))
 		return dev_err_probe(dev, PTR_ERR(ir->clk), "clock\n");
+	ir->clk_hz = clk_get_rate(ir->clk);
 	ir->chan = dma_request_chan(dev, "tx");
 	if (IS_ERR(ir->chan))
 		return dev_err_probe(dev, PTR_ERR(ir->chan), "DMA channel\n");
@@ -378,6 +491,7 @@ static void harmony_ir_remove(struct platform_device *pdev)
 	struct ir_buf *b, *n;
 
 	misc_deregister(&ir->misc);
+	cancel_delayed_work_sync(&ir->stall_work);
 	dmaengine_terminate_sync(ir->chan);
 	cancel_work_sync(&ir->stop_work);
 	cancel_work_sync(&ir->free_work);

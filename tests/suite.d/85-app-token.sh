@@ -6,6 +6,7 @@ python3 "$SCRIPT_DIR/test_app_token.py"
 python3 "$SCRIPT_DIR/test_hub_user_tokens.py"
 if command -v node >/dev/null 2>&1; then
     node "$SCRIPT_DIR/test_app_token_login.mjs"
+    node "$SCRIPT_DIR/test_android_hub_http.mjs"
 else
     echo "    (node not found, test_app_token_login.mjs skipped)"
 fi

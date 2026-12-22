@@ -6,7 +6,9 @@
  *   - the target line and the command go in ONE write. They were two writes: another writer's
  *     command could land between the two, and a full pipe could take the target and lose the key.
  *   - a write the pipe refuses is reported (return value, log line). The result of both writes
- *     was ignored and the key counted as sent. */
+ *     was ignored and the key counted as sent.
+ *   - a timed hold (hw_hold.c: a sequence step with "hold") of a fire_once command keeps its key
+ *     down for the hold; the same key pressed on a remote is still one tap. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -27,13 +29,16 @@ int g_log_level = 3; /* hub_log.h: every line, as before the levels */
 
 #define PIPE_PATH "/tmp/bthid_input"
 #define HOST_ADDR "00:11:22:33:44:55"
+#define A16 "aaaaaaaaaaaaaaaa"
+#define A64 A16 A16 A16 A16
 
 /* ---- what hw_action.c needs from the rest of hub_daemon ---- */
 orch_state_t orch_get_state(void) { return ORCH_STATE_RUNNING; }
 const char *orch_get_current_activity(void) { return "1"; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 /* HTTP/TCP devices (net_action.c): none in these tests */
-int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key) { (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
+int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace; (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
+int device_state_report(const cJSON *obj, int sender, cJSON **answer) { (void)obj; (void)sender; if (answer) *answer = NULL; return 200; }
 int plugin_mgr_is_on_demand(const char *plugin_id) { (void)plugin_id; return 0; }
 int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload) { (void)plugin_id; (void)json_payload; return -1; }
 /* The device list: hw_action.c takes a copy today; with the shared-snapshot change it takes a
@@ -43,7 +48,16 @@ static cJSON *device_list_new(void) {
     return cJSON_Parse("{\"devices\":[{\"id\":\"2\",\"name\":\"Box\",\"type\":\"BT\",\"bdaddr\":\"" HOST_ADDR "\","
                        "\"btAutoReconnect\":0,\"interDeviceDelay\":0,\"interKeyDelay\":0,\"holdInterKeyDelay\":0,"
                        "\"commands\":[{\"name\":\"DirectionRight\",\"keyCode\":\"HID:07:4F\"},"
-                       "{\"name\":\"Home\",\"keyCode\":\"HID:0C:223\"}]}]}");
+                       "{\"name\":\"Home\",\"keyCode\":\"HID:0C:223\"},"
+                       "{\"name\":\"PowerToggle\",\"keyCode\":\"HID:0C:0030\"},"
+                       "{\"name\":\"Once\",\"keyCode\":\"HID:07:4F\",\"commandClass\":\"fire_once\"},"
+                       "{\"name\":\"Seek Backward\",\"keyCode\":\"comma\"},"
+                       "{\"name\":\"Menu\",\"keyCode\":\"HID:01:0082\"},"
+                       "{\"name\":\"Enter\",\"keyCode\":\"enter\"},"
+                       "{\"name\":\"Long64\",\"keyCode\":\"" A64 "\"},"
+                       "{\"name\":\"Long65\",\"keyCode\":\"" A64 "a\"},"
+                       "{\"name\":\"Stock\",\"keyCode\":\"G:HID 16 Bit:()(0C000223)():1\"},"
+                       "{\"name\":\"Login\",\"keyCode\":\"BT:SCRIPT:KEY tab\\nTEXT me\"}]}]}");
 }
 cJSON *get_device_list_copy(void);
 cJSON *get_device_list_copy(void) { return device_list_new(); }
@@ -96,10 +110,16 @@ int ir_press_waits_for_hold(const char *keycode, const uint8_t *blob, size_t blo
     return 0;
 }
 int ir_i2s_blast_blob(const uint8_t *blob, size_t len, uint8_t port_mask) { (void)blob; (void)len; (void)port_mask; return 0; }
-/* The held-key IR player change adds these two to the transmitter; unused here */
-int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8_t port_mask);
+/* The held-key IR player change adds these to the transmitter; unused here */
+#include "ir_i2s.h"
 int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8_t port_mask) { (void)blob; (void)blob_len; (void)part; (void)port_mask; return -1; }
-void ir_i2s_tx_hold(int on);
+int ir_i2s_part_encode(const uint8_t *blob, size_t blob_len, int part, ir_i2s_part_t **out) { (void)blob; (void)blob_len; (void)part; if (out) *out = NULL; return -1; }
+void ir_i2s_part_free(ir_i2s_part_t *p) { (void)p; }
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) { (void)p; return 0; }
+int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) { (void)port_mask; if (out) *out = NULL; return -1; }
+int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) { (void)tx; (void)p; return -1; }
+int ir_i2s_tx_drain(ir_i2s_tx_t *tx) { (void)tx; return 0; }
+void ir_i2s_tx_end(ir_i2s_tx_t *tx) { (void)tx; }
 void ir_i2s_tx_hold(int on) { (void)on; }
 void ir_free_encoded(uint8_t *bin) { free(bin); }
 
@@ -146,13 +166,38 @@ static int take_writes(char out[4][256]) {
     return n;
 }
 
-static void one_key(const char *command, int action, const char *want) {
+static char s_script[128];
+static int s_scripts;
+static int s_script_rc;
+static int take_script(const char *device_id, const char *bdaddr, const char *script) {
+    s_scripts++;
+    snprintf(s_script, sizeof(s_script), "%s %s %s", device_id, bdaddr, script);
+    return s_script_rc;
+}
+
+/* what one send wrote, its result being ret: want in one write, nothing when want is NULL */
+static void check_key(int ret, const char *command, int action, const char *want) {
     char got[4][256] = {{0}};
-    int ret = hw_device_command_send_action("2", 0, command, action);
     int n = take_writes(got);
     CHECK(ret == 0, "%s (action %d): returned %d", command, action, ret);
-    CHECK(n == 1, "%s (action %d): %d write(s) to the key pipe, expected 1", command, action, n);
-    CHECK(n >= 1 && strcmp(got[0], want) == 0, "%s (action %d): the write does not hold target and command", command, action);
+    CHECK(n == (want ? 1 : 0), "%s (action %d): %d write(s) to the key pipe, the first '%s'", command, action, n, got[0]);
+    CHECK(!want || strcmp(got[0], want) == 0, "%s (action %d): the write does not hold target and command", command, action);
+}
+
+static void one_key(const char *command, int action, const char *want) {
+    check_key(hw_device_command_send_action("2", 0, command, action), command, action, want);
+}
+
+/* A hold of 400 ms as a sequence step drives it, on the test's clock: down, nothing at the beat, up */
+static void timed_hold(const char *command, const char *down, const char *up) {
+    hw_hold_t h;
+    memset(&h, 0, sizeof(h));
+    check_key(hw_hold_press(&h, "2", 0, command, 400, 0), command, HW_BTN_ACTION_PRESS, down);
+    uint64_t beat = hw_hold_next_ms(&h), end = h.release_ms;
+    CHECK(beat < end && hw_hold_tick(&h, beat) == 1, "%s is not held after its beat", command);
+    check_key(0, command, HW_BTN_ACTION_REPEAT, NULL);
+    CHECK(hw_hold_tick(&h, end) == 0, "%s is still held after its time", command);
+    check_key(0, command, HW_BTN_ACTION_RELEASE, up);
 }
 
 int main(void) {
@@ -169,6 +214,55 @@ int main(void) {
     one_key("DirectionRight", HW_BTN_ACTION_PRESS, "TARGET " HOST_ADDR "\nKBD_DOWN 4F\n");
     one_key("DirectionRight", HW_BTN_ACTION_RELEASE, "TARGET " HOST_ADDR "\nRELEASE\n");
     one_key("Home", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nCONSUMER 223\n");
+
+    /* 1a. A code that is a key name is sent, with the command's name for a code that is none (#680);
+     * a code that cannot be sent leaves the name alone */
+    one_key("Seek Backward", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY comma\tSeek Backward\n");
+    one_key("Seek Backward", HW_BTN_ACTION_RELEASE, "TARGET " HOST_ADDR "\nKEYUP comma\tSeek Backward\n");
+    one_key("Menu", HW_BTN_ACTION_PRESS, "TARGET " HOST_ADDR "\nKEYDOWN Menu\n");
+    one_key("Enter", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY enter\n");
+
+    /* a key name has at most 64 characters, as the bt_key action */
+    one_key("Long64", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY " A64 "\tLong64\n");
+    one_key("Long65", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY Long65\n");
+    one_key("Stock", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nCONSUMER 223\n");
+
+    /* 1b. PowerToggle fires once for a key kept pressed on a remote, and is held for a timed hold;
+     * so is a command whose class is fire_once by choice. A timed hold leaves nothing behind. */
+    for (int i = 0; i < 2; i++) {
+        one_key("PowerToggle", HW_BTN_ACTION_PRESS, "TARGET " HOST_ADDR "\nCONSUMER 30\n");
+        one_key("PowerToggle", HW_BTN_ACTION_REPEAT, NULL);
+        one_key("PowerToggle", HW_BTN_ACTION_RELEASE, NULL);
+        usleep(100 * 1000); /* past the 90 ms same-button filter */
+        if (i == 0) timed_hold("PowerToggle", "TARGET " HOST_ADDR "\nCONSUMER_DOWN 30\n", "TARGET " HOST_ADDR "\nCONSUMER_UP\n");
+        usleep(100 * 1000);
+    }
+    timed_hold("Once", "TARGET " HOST_ADDR "\nKBD_DOWN 4F\n", "TARGET " HOST_ADDR "\nRELEASE\n");
+
+    /* 1c. A saved script: once per press, nothing on the pipe from here */
+    char none[4][256];
+    hw_set_bt_script_handler(take_script);
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_PRESS) == 0, "a script's press failed");
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_REPEAT) == 0, "a script's hold failed");
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_RELEASE) == 0, "a script's release failed");
+    CHECK(s_scripts == 1 && strcmp(s_script, "2 " HOST_ADDR " KEY tab\nTEXT me") == 0, "%d script(s) started, last '%s'", s_scripts, s_script);
+    CHECK(take_writes(none) == 0, "a script's press wrote a key line");
+    /* it sends nothing itself, so a caller does not wait for its answer (hw_device_command_is_bt) */
+    CHECK(!hw_device_command_is_bt("2", 0, "Login") && hw_device_command_is_bt("2", 0, "Home"), "a script counts as a Bluetooth key");
+
+    /* a script that did not start: its own error, also for a retry at once */
+    static const struct { int rc, http; } refused[] = { { HW_ERR_BT_SCRIPT_BUSY, 503 }, { HW_ERR_BT_SCRIPT_BAD, 409 } };
+    for (int i = 0; i < 2; i++) {
+        const char *text = NULL;
+        usleep(100 * 1000); /* past the 90 ms same-button filter */
+        s_script_rc = refused[i].rc;
+        for (int n = 0; n < 2; n++) {
+            int rc = hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_TAP);
+            CHECK(rc == refused[i].rc, "a refused script, try %d: %d, expected %d", n + 1, rc, refused[i].rc);
+        }
+        CHECK(hw_send_result_http(refused[i].rc, &text) == refused[i].http && text && strstr(text, "Bluetooth script"),
+              "%d answers '%s'", refused[i].rc, text ? text : "(none)");
+    }
 
     /* 2. A pipe that refuses the write: the key is not reported as sent, and the log says so */
     char got[4][256] = {{0}};

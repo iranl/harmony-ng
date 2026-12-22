@@ -293,7 +293,11 @@ export function createView() {
       marketplacePlugins.forEach(p => {
         const installed = installedPlugins.find(ip => ip.id === p.id);
         // only a newer catalog release is an update, never an older one
-        const hasUpdate = installed && installed.version && p.version && versionOlder(installed.version, p.version);
+        // or the same version built for this Hub's platform: an installed plugin the Hub does not
+        // start (compatible false: built for the other platform) takes this Hub's build without
+        // a version bump
+        const hasUpdate = installed && p.version && ((installed.version && versionOlder(installed.version, p.version))
+          || (installed.compatible === false && p.compatible !== false));
 
         const cardItem = h('div', {
           className: 'card',

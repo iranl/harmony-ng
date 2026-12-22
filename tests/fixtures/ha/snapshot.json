@@ -3,7 +3,7 @@
   "hub": {
     "hub_name": "Test Hub",
     "hub_id": "20140101120000-000001",
-    "version": "3.1.1",
+    "version": "4.0.0",
     "api_version": 2,
     "capabilities": [
       "events",
@@ -17,21 +17,32 @@
       "mqtt_v2",
       "rf_wake",
       "update_state",
-      "sleep_timer"
+      "sleep_timer",
+      "device_state",
+      "device_state_reports",
+      "plugin_reply",
+      "plugin_state",
+      "bt_ack",
+      "device_inputs",
+      "device_power",
+      "activity_keys",
+      "favorites",
+      "ha_bridge",
+      "sleep_timer_actions"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
-    "boot_time": 1795741276,
+    "boot_time": 1797345825,
     "ir_capture": false,
     "updating": false,
     "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 174729
+    "uptime_sec": 99156
   },
   "activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1795916003,
+    "ts": 1797444979,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -41,8 +52,8 @@
   },
   "bt_status": {
     "type": "bt_status",
-    "seq": 3,
-    "ts": 1795916004,
+    "seq": 4,
+    "ts": 1797444979,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -110,8 +121,8 @@
   },
   "rf_status": {
     "type": "rf_status",
-    "seq": 4,
-    "ts": 1795916005,
+    "seq": 5,
+    "ts": 1797444980,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",
@@ -131,7 +142,8 @@
       "total_bytes": 0,
       "sent_chunks": 0,
       "total_chunks": 0,
-      "error": ""
+      "error": "",
+      "image": ""
     },
     "slots": [
       {
@@ -148,8 +160,11 @@
         "in_sync": true,
         "address": "E5F60718",
         "rf_address": "E5F60718",
-        "sw_version": "3.1.1",
+        "sw_version": "4.0.0",
         "remote_id": "20141001120000-000002",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 7,
         "battery": {
           "percent": 87,
@@ -187,6 +202,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -224,6 +242,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -261,6 +282,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -298,6 +322,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -335,6 +362,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -359,10 +389,25 @@
       }
     ]
   },
+  "sleep_timer": {
+    "active": false,
+    "activity": null,
+    "minutes": null,
+    "endsAt": null,
+    "remainingS": null
+  },
+  "ha_bridge": {
+    "connected": false,
+    "instance": null,
+    "name": null,
+    "since": null,
+    "devices": 0,
+    "notExported": 0
+  },
   "mqtt_status": {
     "type": "mqtt_status",
     "seq": 2,
-    "ts": 1795916003,
+    "ts": 1797444979,
     "enabled": false,
     "connected": false,
     "broker": "",
@@ -370,14 +415,30 @@
     "baseTopic": "harmony/hub",
     "haDiscovery": true
   },
+  "device_state": [
+    {
+      "device": "1",
+      "source": "ha",
+      "available": false,
+      "power": "unknown",
+      "input": null,
+      "volume": null,
+      "muted": null,
+      "playing": null,
+      "app": null,
+      "level": null,
+      "since": 1797444979,
+      "age": null
+    }
+  ],
   "config": {
     "files": {
-      "devices": 1795916003,
-      "activities": 1795916003,
-      "settings": 1795916003,
-      "remote_map": 1795916003
+      "devices": 1797444979,
+      "activities": 1797444979,
+      "settings": 1797444979,
+      "remote_map": 1797444979
     }
   },
-  "seq": 4,
-  "ts": 1795916005
+  "seq": 5,
+  "ts": 1797444981
 }

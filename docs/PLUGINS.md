@@ -2,19 +2,20 @@
 
 Harmony-NG features a lightweight, decentralized **Plugin System & Community Marketplace**. This allows adding community-maintained device integrations (such as **Roku ECP**, **PlayStation 5 Bluetooth Wake**, and **Android TV / Google TV**).
 
-Official plugin repository: [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins)
+Official plugin repository: [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins)
 
 ---
 
 ## Table of Contents
 
 1. [Architecture & Design Principles](#architecture--design-principles)
-2. [User Guide](#user-guide)
+2. [Where a Change Belongs: Core, Template or Plugin](#where-a-change-belongs-core-template-or-plugin)
+3. [User Guide](#user-guide)
    - [Accessing the Marketplace](#accessing-the-marketplace)
    - [Installing & Managing Plugins](#installing--managing-plugins)
    - [Adding Community Repositories](#adding-community-repositories)
    - [Creating a Plugin Device in Device Studio](#creating-a-plugin-device-in-device-studio)
-3. [Developer Guide](#developer-guide)
+4. [Developer Guide](#developer-guide)
    - [Plugin Package Structure](#plugin-package-structure)
    - [Manifest Specification (`manifest.json`)](#manifest-specification-manifestjson)
    - [Process Lifecycle & Supervisor](#process-lifecycle--supervisor)
@@ -26,7 +27,7 @@ Official plugin repository: [**https://github.com/iranl/harmony-ng-plugins**](ht
    - [Packaging & Testing](#packaging--testing)
    - [Publishing to a Repository](#publishing--distribution)
    - [Security](#security)
-4. [Reference Plugins](#reference-plugins)
+5. [Reference Plugins](#reference-plugins)
 
 ---
 
@@ -58,26 +59,84 @@ The Hub uses JFFS2 on SPI NOR flash, which is shared with the CC2544 RF transcei
 
 ---
 
+## Where a Change Belongs: Core, Template or Plugin
+
+Core generally takes code that many kinds of devices can use. What one brand or model needs goes in a device template or a plugin. When neither can do what a device needs, core gets the smallest generic hook that lets them.
+
+| What it is | Where it goes | Examples |
+|---|---|---|
+| Values for one model: ports, command payloads, IR codes known to work, the Bluetooth identity a host expects, setup text | A **device template** in [harmony-ng-plugins](https://github.com/Harmony-NG/harmony-ng-plugins) (`devices/<id>.json`, format in its `devices/README.md`) | The Hisense M2SE Pro template sets `bt.settings` (`vendor_id`, `product_id`, `name`) |
+| Code for one kind of device: a network protocol, pairing, polling, state reports | A **plugin** (this guide) | `samsung-tv`, `denon-avr`, `ps5-wake` |
+| A mechanism many devices can use: a transport, a device setting, an event, a field a template or plugin fills in | **Core**, in a way that changes nothing for Hubs that do not use it | `btVendorId`, `btProductId` and `btName` on a Bluetooth device ([API.md 3.2](API.md#32-save-device)); Consumer usages without a name passed on as `consumer_0x00ab` |
+| The Hub's own radios and what they speak: IR, RF, the Bluetooth stack, pairing, and standard HID input (keyboards, Consumer Control remotes) | **Core**, documented so users can pair and map such an input themselves | A BLE remote or keyboard as a Hub input ([README](../README.md#supported-remote-hardware)); numbered Bluetooth input slots, agreed in [#906](https://github.com/Harmony-NG/harmony-ng/issues/906) and not built yet |
+
+An input that does not send standard HID reports needs an issue first. We decide there where its decoder goes.
+
+A change to core, the web app and the legacy web UI included, follows these rules:
+
+1. **No new values for one brand or model in core.** A new core pull request carries no names, vendor or product ids or key lists that only one brand or model needs: a template, a plugin or the user's settings bring them. Names from published standards, such as the HID usage tables, are not brand values. Core has such code from before this rule (the PS3 BD Remote profile, the default Harmony identity). It stays, and it is not a precedent. When something for one brand can only run inside a core daemon, we decide in the issue how much of it goes in core.
+2. **What works today keeps working.** A new setting changes nothing on a Hub that does not set it. Names, maps and stored settings keep their meaning. A value in a stored file that cannot be used is left out, and the default applies.
+3. **Pass on, do not drop.** A value the Hub has no name for, such as a button code, is passed on under a generic name built from the code (`consumer_0x00ab`: four lowercase hex digits), which a key map, Home Assistant or a plugin can use. Names the Hub already gives stay. When a code gets a proper name later, the lookup accepts both names, so saved maps keep working.
+4. **A setting lives with what it describes.** What a Bluetooth host must see is a setting of that host's device in `devices.json`; what a remote sends belongs to that remote's input slot (agreed in [#906](https://github.com/Harmony-NG/harmony-ng/issues/906), not built yet). A setting is Hub-wide only when it is the same for every device.
+5. **Users can set it without a template.** A field a template fills in can also be set in the web app and through the API. The API answers `400` for a value it refuses, also when a template sent it.
+6. **Both sides are documented.** The core pull request updates `docs/API.md` and `docs/openapi.yaml` as [CONTRIBUTING.md](../CONTRIBUTING.md#code-and-documentation) asks. The template or plugin pull request documents the new field and says which Hub releases read it (before that release exists: the last release that does not), since older Hubs ignore it. A plugin that needs the hook sets `min_harmony_version`.
+7. **No screen for one brand or model.** The web app and the legacy web UI draw a plugin's settings from its manifest (`config_fields`), its pairing dialog from `pairing`, and a template's setup form from `setup.fields`. A core hook gets a generic screen, as the advertised identity of [#932](https://github.com/Harmony-NG/harmony-ng/pull/932) did under **Device settings → Bluetooth**. The web app has such screens from before this rule (the Homatics B25 pages under **Settings → Bluetooth → Bluetooth remote**). They stay, and they are not a precedent.
+
+To propose one:
+
+1. Open an issue that says what the device needs, why a template or plugin cannot do it today, and the smallest generic hook that would let it. Agree on it there.
+2. Send the core pull request, then the template or plugin pull request that uses it, each linking the other. The second one is merged after the core one.
+3. Say in both pull requests what was tested. A hook made for one device is tested with that device before the merge, by you or by someone who has it.
+
+**Example:** [#893](https://github.com/Harmony-NG/harmony-ng/issues/893) (a Hisense projector and its BLE remote). We split it in two: what the Hub advertises to the projector (output) and what the remote sends (input). Neither needed a plugin. The core pull request [#932](https://github.com/Harmony-NG/harmony-ng/pull/932) added the per-host Bluetooth identity as device settings and passes Consumer usages without a name on as `consumer_0x00ab`. The Hisense values went into a device template ([harmony-ng-plugins#59](https://github.com/Harmony-NG/harmony-ng-plugins/pull/59)). The Consumer map of each remote comes with the Bluetooth input slots of [#906](https://github.com/Harmony-NG/harmony-ng/issues/906).
+
+---
+
 ## User Guide
 
 ### Accessing the Marketplace
-Open the Harmony-NG Web UI or Android Companion App:
-1. Tap the **Menu Drawer** in the upper left.
-2. Select **Plugins & Marketplace** (or tap the **Plugins & Marketplace** card on the Settings Overview screen).
+Open the web app (`http://<YOUR_HUB_IP>:8089`) and go to **Settings**, **Plugins**.
+
+In the legacy web UI (`/index.html`) and the Android companion app: tap the **Menu Drawer** in the upper left and select **Plugins & Marketplace** (or the card on the Settings Overview screen).
 
 ### Installing & Managing Plugins
-The Plugins view has three tabs:
+The Plugins page has three tabs, **Installed**, **Marketplace** and **Repositories**:
 - **Installed**: Shows all installed plugin daemons, their running state, PID, version, and controls:
-  - **Enable / Disable Toggle**: Disabling a plugin prevents it from starting on boot.
+  - **Enabled** (Starts with the Hub): Disabling a plugin prevents it from starting on boot.
   - **Start / Stop / Restart**: Instantly control the live process.
   - **Uninstall**: Stops the daemon and removes its folder, its state in `/data/harmony/plugin-data/<id>` (pairing keys) and its log. Refused while a device uses the plugin.
 - **Marketplace**: Browse community plugins from configured repositories.
   - Click **Install** for 1-click installation.
-  - If a newer version is released, an **Update** button appears automatically.
-  - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the WebUI downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
-- **Upload Archive**: Click **Upload Archive (.tar.gz)** in the top bar to install a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
+  - If a newer version is released, an **Update to v…** button appears automatically.
+  - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the web app downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
+- **Repositories**: The catalogs the marketplace reads. Paste the address of a `repository.json` and click **Add repository**.
+- **Upload an archive**: In the web app, use **Upload an archive** under **Install another way**; in the legacy web UI, click **Upload Archive (.tar.gz)** in the top bar. It installs a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
 - **Authentication**: a plugin runs as root on the Hub. Install, pull and repository changes are refused (HTTP 403) while authentication is off. All plugin routes, `GET /api/plugins` included, need the admin role.
-- **Space**: the Hub checks the unpacked size against the free space of `/data` (256 KB stay free for the configuration) and of `/tmp` (RAM) before it unpacks. The new version is copied next to the installed one and swapped in only when every file was written: a failed install leaves the installed version as it was. One install runs at a time (HTTP 409 for a second one).
+- **Space**. The complete download and unpacked files still have to fit in temporary storage. The Hub stages the replacement beside the installed version and keeps a 256 KiB reserve on the plugin partition. Only one install can run at a time (HTTP 409 for a second one).
+
+#### Which release gets installed
+
+The Hub matches a marketplace download to its repository, plugin ID, version and SHA-256. A pull uses the installed plugin's repository. Several catalog entries may list the same archive under different plugin IDs or versions: the ID and version in its manifest pick the entry. When the same release appears under two mirrored repositories, an already-installed plugin uses its recorded repository as a tie-breaker; a fresh install stops before choosing a repository by catalog order. When one address is listed with two different checksums and the caller sends no `sha256`, the Hub stops (an explicit `sha256` selects the matching entry). While an installed plugin's repository is still configured, installs from another repository are refused; removing the old repository allows switching to a new configured repository. Uncataloged checksum-only installs or uploads are always refused for a plugin installed from a repository. A browser upload with only a checksum recovers its source from the matching entry in the cached catalog (using the installed repository as a tie-breaker on mirrors). Development pulls keep the original plugin ID.
+
+#### Updating a plugin with little free space
+
+Use **Update** to keep the plugin's data, including its pairings. Uninstalling first deletes that data. An update keeps a disabled plugin disabled and a manually stopped plugin stopped. If space runs out during staging, the installed plugin stays in place. Free space elsewhere and try again.
+
+The Hub can share identical regular files at the same path between the two versions. It compares the bytes again after the old process stops. A file that cannot be shared needs room for a full copy. When the plugin partition is JFFS2, the Hub can also check the remaining space as it writes an update in batches of up to 64 KiB. On the 6.18 Hub this is the flash under the root overlay, which the Hub finds through the mount table. A plugin folder on a USB stick (ext4) has no batches. This can help with compressible files. A smaller download does not guarantee the update will fit. A first install always needs room for a full copy.
+
+If the new version of an update cannot start, the Hub puts the installed version back and starts it again, and the update answers an error. A first install that cannot start stays installed and not running; the watchdog tries again, as before.
+
+An update that was cut (power loss) or that failed to put either version back leaves hidden `.<id>.new` or `.<id>.old` folders. The Hub puts a version back in place at start-up and before the next install of that plugin (and uninstall removes those leftovers too), so installing again is enough. Non-directory leftovers are removed automatically; if a recovery rename still fails or the `<id>` entry is not a directory (for which uninstall answers 404), the install answers "A previous plugin update could not be recovered; check the plugin folder and try again".
+
+The existing admin-only `GET /api/plugins` response adds optional fields under `storage` for clients that show space estimates.
+
+| Field | Meaning |
+| --- | --- |
+| `reserve_bytes` | Space the installer sets aside for other data. |
+| `reuse_unchanged` | The installer can try to share identical files. Every Hub with this field answers `true`; actual savings depend on the installed files and filesystem. |
+| `update_window_bytes` | Maximum batch size for low-space updates. Present only when the plugin partition supports batches (JFFS2). The total space needed can be much larger. |
+
+Older Hubs may omit these fields. Let the Hub make the final space check. A successful switch means the files were staged and the requested start was accepted. It does not confirm that a plugin stays healthy or that it understands the previous version's data.
 
 ### Adding Community Repositories
 1. Go to the **Repositories** tab in the Plugins view.
@@ -117,7 +176,7 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
   "version": "1.0.0",
   "author": "Harmony-NG Community",
   "description": "Control Roku streaming boxes and Roku TVs over local Wi-Fi via External Control Protocol (ECP)",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins",
   "entrypoint": "bin/roku_ecp",
   "device_definition": {
     "device_type": "roku",
@@ -155,7 +214,7 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `id` | `string` | **Required.** Unique identifier (alphanumeric, hyphens, underscores; 1–63 chars). Must match directory name. |
+| `id` | `string` | **Required.** Unique identifier (alphanumeric, hyphens, underscores; 1–63 chars). Must match directory name. `ha` and `hub` are reserved: `ha` names Home Assistant as the reporter of device state reports (docs/API.md 13.4), and `hub.sock` is the Hub's own socket (`HARMONY_HUB_SOCKET`). No install takes them, and a plugin with such an id installed by an older firmware is not started. |
 | `name` | `string` | Human-readable plugin title. |
 | `version` | `string` | **Required.** Semantic version string (e.g. `1.0.0`). |
 | `author` | `string` | Author or organization name. |
@@ -165,11 +224,14 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `on_demand` | `boolean` | *(Optional)* When `true`, the plugin is not started at boot or restarted by the watchdog; it is started on demand when a command or pairing request arrives and exits when done. |
 | `files` | `array` | *(Dev installs)* Relative paths the dev install downloads next to `manifest.json`. |
 | `pairing` | `object` | *(Optional)* Pairing: `supported`, `type` (`pin_display`, the default, `confirm` or `listen`), `requires_host` (default true; false for `listen`), `timeout_s` (default 15, at most 60) and the dialog texts (`title`, `button_label`, `description`, `instructions`, `host_label`, `prompt`, `pin_length`). See [Pairing Protocol](#pairing-protocol). |
-| `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. A `default_commands` entry may have `"range": [min, max]`: the integer values the command takes (see `value` below), and an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
+| `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. `default_commands` are added to newly created devices and shown in the legacy web UI's device editor picker; `optional_commands` are selectable in the legacy web UI's device editor picker without being added to new devices by default. Firmware older than this feature ignores `optional_commands`, so they do not appear there; also note `manifest.json` is capped at 32 KB (a larger one is refused with "manifest.json is larger than 32 KB"; a development install downloads at most 256 KB of it, and a larger download fails with "Failed to download manifest.json from URL"). Entries in either list may have `"range": [min, max]` (see `value` below) and an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
 | `requires_libs` | `array` | *(Optional)* File names of the Hub's shared libraries the binary links, e.g. `["libbearssl.so.0"]` (see "Using TLS: the shared BearSSL" below). |
+| `needs` | `array` | *(Optional)* Parts of the Hub that are off until a plugin needs them. `"ipv6"`: IPv6 is not loaded on a Hub until a plugin that needs it starts. The start then writes `/data/harmony/ipv6`, so IPv6 loads at every boot, and loads it at once (addresses come with the next router advertisement). Its addresses are random and new at each boot (and when a USB network adapter is plugged in again), not built from the MAC: do not count on a fixed address. When no enabled plugin needs it any more (the last one is disabled, uninstalled, or updated to a version without the need), the marker goes and IPv6 is off from the next boot. A Hub Pro 2400 gets IPv6 only from the next boot after the first start (its Ethernet bridge loads the module disabled). Harmony-NG itself stays on IPv4, but once IPv6 is on any installed plugin that listens on `[::]` is reachable over it too, also one that does not need it (see [Security](#security)). A Hub that cannot load IPv6 (stock or older firmware, or programs newer than its kernel) refuses the plugin at install, as it does any other value. A Hub from before this field ignores it and starts the plugin without IPv6, so set `min_harmony_version` to the first release with `needs`. |
 | `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
+| `platform` | `string` | *(Optional)* The platform the plugin's binaries were built for: `"v4"` (Bootlin 2017.05, uClibc-ng 1.0.24, 32-bit `time_t`) or `"v4-time64"` (Bootlin 2026.08-1, uClibc-ng 1.0.59, 64-bit `time_t`); no field means `"v4"`. The Hub installs and starts only a plugin of its own platform, so after an update to the other platform an installed plugin is not started until it is updated. The marketplace offers the build for the Hub's platform as that update also at the same version, so a rebuild for the other platform needs no version bump. The 64-bit `time_t` is an ABI break the loader cannot catch (the library names are unchanged). A plugin with no binary of its own (shell only) sets `"any"`. Put the field in the repository entry's release block too, with `min_harmony_version`: Hubs from before this field ignore it and check only the version. |
+| `kind` | `string` | *(Optional)* What the plugin is for: `"device"`, a plugin that controls equipment through the commands of its `device_definition` (a manifest without the field is one), or `"remote"`, reserved for plugins whose purpose is to take button presses from a remote. The Hub does not read the field, and has no separate input path for `"remote"` yet: it installs and runs such a plugin like any other, and sends it nothing a device plugin would not get (a device plugin already receives `tap`, `press`, `repeat` and `release` for a remote button mapped to one of its commands). A client reads the field from the manifest of an installed plugin (`GET /api/plugins`, `manifest`) to group and label it, and treats any other value as unknown; marketplace entries of the official repository do not carry it, and its plugins do not set it yet. |
 
-The Hub refuses an install whose manifest has no safe `id`, no `version`, no valid `entrypoint` (or one not in the archive), a non-boolean `on_demand`, a malformed `config_fields`, a `default_commands` range that is not two integers with min <= max, a `default_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first).
+The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha`, `hub`), no `version`, no valid `entrypoint` (or one not in the archive), a non-boolean `on_demand`, a malformed `config_fields`, a `default_commands` or `optional_commands` range that is not two integers with min <= max, a `default_commands` or `optional_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), a sequence with wrong steps (see [Command sequences](#command-sequences-macrosteps)), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first), or a `platform` that is not the Hub's own (or `any`), or a `needs` entry the Hub does not provide.
 
 #### Config Field Types
 
@@ -177,7 +239,7 @@ The Hub refuses an install whose manifest has no safe `id`, no `version`, no val
 | :--- | :--- | :--- |
 | `"string"` | Text value (e.g. IP address, host, MAC) | `<input type="text">` |
 | `"number"` | Numeric integer value (e.g. port, timeout) | `<input type="number">` |
-| `"password"` | Sensitive string (e.g. auth token, PIN) | `<input type="password">` |
+| `"password"` | Sensitive string (e.g. auth token, PIN); a backup leaves its value out unless asked for it (`docs/API.md` 9.1) | `<input type="password">` |
 | `"boolean"` | True / false toggle, saved as a JSON `true` / `false` (a new device gets `false` unless the field has a `default`) | `<input type="checkbox">` |
 
 ---
@@ -213,9 +275,10 @@ The plugin directory (`/data/harmony/plugins/<id>`) is replaced on every install
 
 - `HARMONY_PLUGIN_ID`: The unique plugin ID (e.g. `roku-ecp`).
 - `HARMONY_SOCKET`: The absolute path for the UNIX domain datagram socket (`/tmp/plugins/<id>.sock`).
+- `HARMONY_HUB_SOCKET`: The absolute path for the Hub's inbound UNIX domain datagram socket (`/tmp/plugins/hub.sock`), used for optional command reply datagrams and device state datagrams.
 - `HARMONY_PLUGIN_DATA`: A directory for state that must survive updates (`/data/harmony/plugin-data/<id>`, created before the start). An install keeps a plugin's disabled state.
 - `HARMONY_ON_DEMAND`: Set to `"1"` when starting a plugin with `"on_demand": true`; unset for persistent plugins and on older Hubs. A plugin may check this to exit after handling a single command or pairing session while staying a persistent daemon when unset.
-- `PATH`: Extended with `/cache/bin:/data/harmony/bin:$PATH` to access modern BusyBox applets.
+- `PATH`: Extended with `/cache/bin:/data/harmony/bin:$PATH` to access modern BusyBox applets. `/cache/bin/busybox --list` prints them. Not every BusyBox applet is there: to save flash the Hub's build leaves out, among others, `rev`, `tsort`, `dos2unix`, `unix2dos`, `base32`, `uuencode`, `uudecode`, `crc32`, `sha3sum`, `xz`, `bzip2`, `diff` and `patch`.
 
 #### On-Demand Lifecycle (`"on_demand": true`)
 Plugins that only handle occasional one-shot actions (e.g. Wake-on-LAN or console wake) can set `"on_demand": true` in `manifest.json` so they do not occupy RAM while idle:
@@ -234,6 +297,7 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 
 ```json
 {
+  "id": "42",
   "plugin_id": "roku-ecp",
   "device_id": "1",
   "device_name": "Living Room Roku",
@@ -253,6 +317,7 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 
 | Key | Type | Description |
 | :--- | :--- | :--- |
+| `id` | `string` | Optional unique request ID for this command datagram. A plugin that supports reply datagrams echoes this `id` back to `HARMONY_HUB_SOCKET`. Legacy plugins ignore it. |
 | `plugin_id` | `string` | Target plugin ID receiving the command. |
 | `device_id` | `string` | Hub internal device ID. |
 | `device_name` | `string` | User-defined display name of the device. |
@@ -261,10 +326,59 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 | `action` | `string` | Action lifecycle verb: `"tap"`, `"press"`, `"repeat"`, or `"release"`. |
 | `value` | `number` | Numeric argument of the command, 0 when none was given. Set by `POST /api/ir-send` (`"value"`) and by an MQTT `command/<device>/<command>` payload that is a plain integer. A command with `"range": [min, max]` only receives values in that range: the Hub refuses others. |
 | `ts` | `number` | When `hub_daemon` queued the datagram: `CLOCK_MONOTONIC` in milliseconds (same clock in the plugin). A plugin may drop a `repeat` that waited too long. |
-| `config` | `object` | Configuration dictionary defined by the user in Device Studio. A device without a `config` object sends its own fields here, except `commands`. |
+| `config` | `object` | Configuration dictionary defined by the user in Device Studio. A device without a `config` object sends its own fields here, except `commands` and `inputs`. |
 
 #### Delivery
 `hub_daemon` sends with `MSG_DONTWAIT` and never waits for a plugin: when the plugin's socket queue is full (a plugin stuck on a slow or unreachable device), the datagram is dropped and logged as `Plugin '<id>' busy (queue full)`. A plugin must keep its receive loop short and must not block on network I/O for long.
+
+#### Optional Reply Datagram (to `HARMONY_HUB_SOCKET`)
+A plugin may confirm or refuse a command by sending an `AF_UNIX` `SOCK_DGRAM` JSON datagram to `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`):
+
+```json
+{
+  "id": "42",
+  "ok": true,
+  "reason": ""
+}
+```
+
+| Key | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `string` | **Required.** The `id` from the command datagram being acknowledged. |
+| `ok` | `boolean` | **Required.** `true` if the device accepted the command, `false` if refused or failed. |
+| `reason` | `string` | Optional human-readable error/refusal reason (max 127 bytes, control characters stripped). |
+
+#### Optional Device State Datagram (to `HARMONY_HUB_SOCKET`)
+A plugin whose device has `"stateSource": "plugin"` may report device state (`available`, `power`, `input`, and display fields) to `HARMONY_HUB_SOCKET` using the exact `device_state` report format documented in `docs/API.md` section 13.4:
+
+```json
+{
+  "reporter": "roku-ecp",
+  "session": 1764769912000,
+  "seq": 17,
+  "states": [
+    {
+      "device": "1",
+      "available": true,
+      "power": "on",
+      "input": "HDMI 2",
+      "volume": 0.35,
+      "muted": false,
+      "playing": "playing",
+      "app": "Netflix",
+      "title": "Pilot",
+      "artist": null,
+      "album": null,
+      "elapsed": 42,
+      "duration": 2700
+    }
+  ]
+}
+```
+
+Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID (never `"ha"`), `session` increases on each plugin start, `seq` increases per report, reports are rate-limited to at most 1/sec per plugin, a heartbeat is expected at least every 30 s, and 90 s of silence marks the plugin's devices `unknown`. Optional media metadata fields (`title`, `artist`, `album`, up to 127 bytes UTF-8 without control characters; `elapsed`, `duration`, integers 0 to 2147483647 seconds; capability `device_state_media`) travel inside the same `states[]` entry so rate limiting, heartbeat, and stale expiry stay in one place. The Hub stamps `elapsedAt` (wall-clock ms, output only) alongside `elapsed` and suppresses events/MQTT republishes for smooth `elapsed` progression (emitting only when `elapsed` jumps by more than 2 s from the extrapolated position, or when another field changes).
+
+**The reported `input` is checked against the device's inputs** (`docs/API.md` 3.2, capability `device_inputs`). When the device has an input list, `input` must be one of its names, compared without case for ASCII letters, and it is stored as the list spells it. Any other name is dropped: the entry is applied with `input` null, `power` and the display fields as reported (the Hub logs the device and the reason, `"input is not one of the device's inputs"`; a datagram gets no answer). An `input` that is empty, longer than 63 bytes or not UTF-8 text still rejects that device's whole entry: the device goes to `unknown` until a report the Hub takes. A device without a list takes any name of 1 to 63 bytes. The user sets the names, so a plugin reads them instead of assuming its own: `GET http://127.0.0.1:8089/api/inventory` gives each device with its `inputs` (`[{"name", "command"}]`). A request from `127.0.0.1` needs no token, with or without authentication. Map the device's own input to one of those names (for example by the command the entry names), and send `"input": null` when none of them matches; read the list at each plugin start, and again when the configuration changes (the WebSocket event `config_changed`, `docs/API.md` 10.10).
 
 #### KeyCode Overrides
 For custom keybindings, commands can specify a direct keycode override in the format:
@@ -277,7 +391,7 @@ When present, `hub_daemon` routes the command directly to `<plugin_id>` and sets
 A plugin device in `devices.json` (and in `POST /api/device-save`) has `"plugin": "<id>"` and a `"config"` object with the values of the plugin's `config_fields`. A top-level key is copied into `config` only when the plugin's `config_fields` declare it; the UIs send `config` as one JSON field. A `plugin` that is not a safe id is refused (HTTP 400).
 
 #### Infrared alternative of a command (`irKeyCode`, `irWhen`)
-Some devices ignore some commands over their network API: Samsung TVs from 2018 on ignore the HDMI 1-4 keys. A command of a plugin device (in `default_commands` and in the device's `commands`) may name an infrared code the Hub sends instead:
+Some devices ignore some commands over their network API: Samsung TVs from 2018 on ignore the HDMI 1-4 keys. A command of a plugin device (in `default_commands`, `optional_commands`, and in the device's `commands`) may name an infrared code the Hub sends instead:
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
@@ -297,7 +411,28 @@ While the device's `config[irWhen]` is on (JSON `true`, a number other than 0, o
 ]
 ```
 
-The Hub keeps both fields through device saves, command saves and reloads (a save that sends a command back without them keeps the stored ones; `null` or `""` removes them) and copies them from the manifest when a device or a preset command is created from `default_commands`. Firmware older than this feature ignores the two fields: the command then goes to the plugin, so a plugin should still handle it (or report it as unsupported).
+The Hub keeps both fields through device saves, command saves and reloads (a save that sends a command back without them keeps the stored ones; `null` or `""` removes them) and copies them from the manifest when a device is created from `default_commands`, or when a preset command is added from `default_commands` or `optional_commands` (a new device never gets `optional_commands`). Firmware older than this feature ignores the two fields: the command then goes to the plugin, so a plugin should still handle it (or report it as unsupported).
+
+#### Command sequences (`macroSteps`)
+A `default_commands` or `optional_commands` entry with `"transport": "macro"` is a sequence of the plugin's own commands (docs/API.md 3.5 has the step fields). It has no `keyCode`:
+
+```json
+"default_commands": [
+  { "name": "PortCheck" },
+  { "name": "Home" },
+  { "name": "WakeAndHome", "transport": "macro", "macroSteps": [
+    { "type": "command", "command": "PortCheck", "stopOnError": true },
+    { "type": "delay", "delay": 500 },
+    { "type": "command", "command": "Home" }
+  ] }
+]
+```
+
+- 1 to 32 steps. A command step names an entry of `default_commands` that is not a sequence itself; leave `transport`, `plugin` and `commandId` out, the Hub fills them in. The install is refused otherwise.
+- `"stopOnError": true` ends the sequence when the command cannot be sent to the plugin or the plugin replies `"ok": false` (see [the reply datagram](#optional-reply-datagram-to-harmony_hub_socket)) within 2 s. Without a reply in that time the sequence goes on, so a command made to guard the following steps must reply.
+- On a device made from a template, a command name exists once: when the template has its own command (infrared, HTTP) with the name of one of yours, that one can take its place, and a step with that name sends it. `stopOnError` then waits for no reply.
+- A `delay` is 1 to 120000 ms.
+- Firmware older than this feature sends the entry to the plugin as a plain command: set `min_harmony_version`. Development builds made after v4.0.0 that have sequences but not this feature run the sequence without `stopOnError`.
 
 ---
 
@@ -345,7 +480,7 @@ For a device that asks the user to accept the Hub on its own screen (a Samsung o
   ```
   Repeats are not filtered: the plugin drops what it saw already. The scan runs at 50 % (interval 60 ms, window 30 ms) and pauses while a Bluetooth host is paged. One plugin listens at a time; a listen is refused while a remote scan or pairing runs, and a remote scan or pairing started by the user ends a listen. Meanwhile the BLE remote reconnect waits; when the paired remote advertises (a key pressed), the listen ends so it can connect, and a new listen is refused until it is connected (15 s at most). If it is not ready once in those 15 s (it cannot connect: bond lost, or another device sends from its address), its advertising does not end the next listen, until that listen ends (60 s at most, renewals included) or the remote is ready: such a remote ends every second listen, not every one.
 - **Older firmware** answers neither: it ignores `adv_listen`, and sends an `adv ... addr=` from the Hub's own address. With `addr=` the address must be six hex pairs with `:` (not all zero); a broadcast from another address waits while the BLE remote connects or a remote pairing window is open (plain broadcasts queued behind it go first), and is dropped after 10 s of waiting.
-- **`bt_page <target_mac> [spoof_mac]`**: a text datagram a plugin may send to `/tmp/hub_btstack.sock`. `bt_page` pages the target (optionally from a spoofed BD_ADDR, restored afterwards) and disconnects at once. One page runs at a time; a page with no answer ends after 10 s.
+- **`bt_page <target_mac> [spoof_mac]`**: a text datagram a plugin may send to `/tmp/hub_btstack.sock`. `bt_page` pages the target (optionally from a spoofed BD_ADDR, restored afterwards) and disconnects at once. The spoof needs a controller whose address hub_btstack can change (CSR, as in the Hub, or Broadcom/Cypress/Infineon); on any other controller a page with a spoof address is dropped and logged. One page runs at a time; a page with no answer ends after 10 s.
 - **`/tmp/hub_btstack.lock`**: a helper that needs the radio alone (the `ps5-wake` cold wake restarts the CSR8811) creates this file; while it exists the `init.sh` supervisor does not restart `hub_btstack`. Remove it when done. A lock older than 120 s is taken as stale and removed.
 
 ---
@@ -364,21 +499,21 @@ For a device that asks the user to accept the Hub on its own screen (a Samsung o
 
 ### Target Architecture & Cross-Compilation
 
-The Harmony Hub CPU is an **Atheros AR9330 (MIPS 24Kc, big-endian)**. Harmony-NG runs on the **Linux 6.18** Hub system (`build/build_kernel6.sh`, `build/build_rootfs6.sh`), whose C library is the toolchain's shared **uClibc-ng 1.0.24**. The stock Linux 2.6.31 with uClibc 0.9.30 is no longer supported.
+The Harmony Hub CPU is an **Atheros AR9330 (MIPS 24Kc, big-endian)**. Harmony-NG runs on the **Linux 6.18** Hub system (`build/build_kernel6.sh`, `build/build_rootfs6.sh`), whose C library is the toolchain's shared **uClibc-ng 1.0.59** (64-bit `time_t`). The stock Linux 2.6.31 with uClibc 0.9.30 is no longer supported.
 
 #### Cross-Compiler Toolchain
-The MIPS Buildroot toolchain (`mips32--uclibc--stable`, uClibc-ng 1.0.24 / GCC 5.4.0) is found by `build/compile_all.sh` in `build/toolchains/`; it is not downloaded. Get it from the Buildroot toolchain archives (bootlin `mips32--uclibc--stable`).
+The MIPS Buildroot toolchain (`mips32--uclibc--stable-2026.08-1`, uClibc-ng 1.0.59 / GCC 15.3.0) is found by `build/compile_all.sh` in `build/toolchains/`; it is not downloaded. Get it from the Bootlin toolchain archives (`mips32--uclibc--stable-2026.08-1`).
 
 ```bash
 # Add MIPS toolchain to PATH
-export PATH="$(pwd)/build/toolchains/mips32--uclibc--stable/bin:$PATH"
+export PATH="$(pwd)/build/toolchains/mips32--uclibc--stable-2026.08-1/bin:$PATH"
 
 # Compile a dynamically linked executable against the Hub's uClibc-ng
 mips-buildroot-linux-uclibc-gcc -Wall -Os -s -o my_daemon main.c -lm
 ```
 
 #### Binary Guidelines
-1. **Link dynamically** against the Hub's `libc.so.0` (uClibc-ng merges libpthread and libm into it), as the Hub's own binaries do: a static binary is much larger, and `/data` has about 5 MB for everything. The headers and the library on the Hub are the same uClibc-ng 1.0.24, so whatever links runs (`<ctype.h>` included).
+1. **Link dynamically** against the Hub's `libc.so.0` (uClibc-ng merges libpthread and libm into it), as the Hub's own binaries do: a static binary is much larger, and `/data` has about 5 MB for everything. The headers and the library on the Hub are the same uClibc-ng 1.0.59, so whatever links runs (`<ctype.h>` included).
 2. **Threads**: the 6.18 kernel has futexes, so condition variables, semaphores and `pthread_join` block as they should. One thread with a `poll()` loop is still the smallest design.
 3. **Prefer POSIX shell scripts** using BusyBox applets (`sed`, `awk`, `wget`, `nc`) when network protocols allow (such as HTTP REST APIs). A script entrypoint must also stay in the foreground (`exec` the last command).
 4. **TLS: link the Hub's BearSSL**, do not bundle one (next section).
@@ -450,7 +585,7 @@ There are two ways to publish your plugin:
 
 #### Option A: Submit a PR to Official `harmony-ng-plugins` (Recommended)
 To make your plugin visible to all Harmony-NG users out-of-the-box:
-1. Fork [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins).
+1. Fork [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins).
 2. Add your plugin folder `<plugin_id>/` at the repository root and its build to `build_plugins.sh`.
 3. Open a Pull Request: CI builds it for the Hub and runs the host tests. Once merged, the release workflow publishes `<plugin_id>-v<version>` and adds the plugin, with its SHA-256, to `repository.json`. Bump `version` in `manifest.json` to release a change.
 
@@ -476,6 +611,7 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
       "homepage": "https://github.com/username/my-plugin",
       "download_url": "https://github.com/username/my-plugin/releases/download/v1.0.0/my-plugin.tar.gz",
       "sha256": "<64 hex characters: SHA-256 of the archive at download_url>",
+      "unpacked_bytes": 58858,
       "device_definition": {
         "device_type": "my_device",
         "display_name": "My Device",
@@ -491,7 +627,28 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
 }
 ```
 
-Users can simply paste your repository URL into the **Repositories** tab in their WebUI or Android App to install your plugin.
+Users paste your repository URL into the **Repositories** tab (web app: **Settings**, **Plugins**) and then install your plugin from the **Marketplace** tab.
+
+**Unpacked size** *(optional)*: `unpacked_bytes` (a non-negative integer, in bytes) is the total
+size of the files in the archive at `download_url`, the figure the Hub adds up from `tar -tvzf`
+before an install. The official repository does not write it yet. The Hub does not use the value
+for its own checks; its marketplace rows carry it, for a client that wants to warn before a
+download. The Hub passes the repository's value through without checking its type; a client
+treats a value that is not a non-negative integer as unknown.
+
+To install, the Hub needs the unpacked size plus 256 KiB free on the plugin partition, and plus
+2 MiB free in `/tmp`, where the downloaded archive is at the same time. The `storage` object of
+`GET /api/plugins` covers the first check only. The second depends on free RAM on a Hub whose
+`/tmp` is a ramfs (`MemFree` plus half of `Cached`), which no route returns, so a client can say
+that a plugin does not fit on the partition, but not that an install will succeed.
+
+The value describes one exact archive: give each release block in `next` its own, never one copied
+from another release. A `next` release that stands in brings its own value to the row, or none
+when its block has none. Older firmware (`v3.1.2` and `v4.0.0` beta-3 among them) keeps the top
+level's value next to the stand-in's `version` and `download_url`, and no field in `/api/status`
+tells those builds apart from a newer build. Without a capability for this, a client whose row has
+a different `version` than the entry's top level reads the size from the matching release block of
+`repository.json` or treats the row's value as unknown, on every Hub.
 
 **Releases for a newer Harmony-NG**: the top level of an entry is the release every Hub can run
 (Hubs on 3.0.0 and older read nothing else). A release that raises `min_harmony_version` goes
@@ -506,13 +663,15 @@ into `next`, a release block or a list of them:
     "version": "1.3.0",
     "min_harmony_version": "4.0.0",
     "download_url": "https://github.com/username/my-plugin/releases/download/v1.3.0/my-plugin.tar.gz",
-    "sha256": "<64 hex characters>"
+    "sha256": "<64 hex characters>",
+    "unpacked_bytes": 61440
   }
 ]
 ```
 
 A Hub takes the newest `next` release whose `min_harmony_version` it meets in place of the entry
-(its `version`, `download_url`, `sha256` and minimum) for the marketplace, installs and pulls by
+(its `version`, `download_url`, `sha256`, minimum, `platform` and `unpacked_bytes`) for the
+marketplace, installs and pulls by
 id, when it is newer than the top level, or when the Hub cannot run the top level (its own
 `min_harmony_version` is higher than the Hub's version): then even an older `next` release
 stands in. Any other Hub keeps the top level. `gen_repository.py`
@@ -525,14 +684,15 @@ an older one than the installed plugin.
 ### Security
 
 - A plugin runs as root. Installing one runs its code as root, so the install, pull and repository routes need authentication to be on and the admin role.
+- **IPv6 (`"needs": ["ipv6"]`)**: the Hub gets a global IPv6 address, with no NAT in front of it, and its kernel has no firewall (no netfilter). Whatever the plugin listens on with `[::]` can then be reached from the internet wherever the router does not filter IPv6, and so can any other installed plugin's `[::]` listener (or one opened with `getaddrinfo(NULL, ...)`, `AF_UNSPEC` and `AI_PASSIVE`), also a plugin that does not need IPv6. Listen on IPv6 only for what needs it, protect it (Matter's PASE and CASE sessions are encrypted and authenticated), and say in the plugin's documentation what it opens.
 - **What the authentication gate does not stop**: while authentication is off, any client on the LAN can turn it on with an account of its own (`POST /api/system-action`, action `auth`), sign in and install a plugin. The gate makes that visible (the owner is locked out of the Hub afterwards), it does not prevent it. Turn authentication on yourself before the Hub is on a network you do not control. Real protection against an untrusted LAN needs signed catalogs and archives (roadmap task 1.3).
-- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. It does not prove the archive is the published one: `repository.json`, which carries the checksums, comes over the same channel (`http://` is accepted, and an `https://` certificate is only as good as the CAs in the bundle). Someone who can change the traffic between the Hub and the repository can replace both. Signing `repository.json` in the release workflow and verifying it on the Hub (as firmware updates are verified) is planned (roadmap task 1.3); until then, add only repositories you trust, on a network you trust.
+- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. For the official `Harmony-NG/harmony-ng-plugins` repository, the Hub also fetches `repository.json.sig` and verifies its Ed25519 signature against the firmware's release keys (`ota_verify_signature()`). A catalog whose signature is missing or wrong is refused, and the last verified one since the Hub started stays. The repository's former URL (`iranl/harmony-ng-plugins`) is read as this one: it needs the signature too, and the repository list shows only the new URL. Community repositories without a signature are still accepted (`"verified": false`); add only community repositories you trust.
 
 ---
 
 ## Reference Plugins
 
 The plugins the marketplace offers are in the **harmony-ng-plugins** repository, with a `template/` to start from:
-👉 [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins)
+👉 [**https://github.com/Harmony-NG/harmony-ng-plugins**](https://github.com/Harmony-NG/harmony-ng-plugins)
 
 Two to read first: **`roku-ecp`**, the smallest one (plain HTTP to a Roku), and **`android-tv`**, which pairs (`pin_display`) and talks TLS with the shared BearSSL. The repository's README lists the others (TVs, consoles, Wake-on-LAN, ...).

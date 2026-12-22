@@ -54,6 +54,155 @@ static void i2s_lock_release(int lfd) {
 
 static int s_i2s_tx_fd = -1;
 
+/* ---- Hub Pro 2400: the IR port controller (issue #827) ------------------------------------
+ * On a Pro the I2S signal reaches its 7 outputs (built-in emitters, jacks 1 to 6) only through
+ * an STM32 on the internal USB hub, "Harmony Moosehead Port" (046d:c12e), which powers up with
+ * every output off. The stock hal switched them before each send over the 4th CDC-ACM function
+ * (/dev/ttyACM3); here over usbfs (no cdc_acm in the kernel): interfaces 6 + 7, bulk OUT 0x05,
+ * IN 0x85. One command per output, 80 <pin> 01 <state>, state 00 on and 01 off; the STM32
+ * answers each with a byte. Output bit i of the mask is pin s_mh_pins[i]. A standard Hub has no
+ * such device: nothing is done. */
+#include <dirent.h>
+#include <linux/usbdevice_fs.h>
+
+#define MH_VENDOR  "046d"
+#define MH_PRODUCT "c12e"
+#define MH_IF_COMM 6
+#define MH_IF_DATA 7
+#define MH_EP_OUT  0x05
+#define MH_EP_IN   0x85
+#define MH_OUTPUTS 7
+#define MH_ALL     0x7f
+
+static const uint8_t s_mh_pins[MH_OUTPUTS] = { 0x01, 0x03, 0x10, 0x11, 0x1f, 0x2d, 0x2e };
+static int s_mh_fd = -1;
+static int s_mh_state = -1;        /* the outputs last set, -1 unknown */
+static time_t s_mh_next_scan;      /* no device: when to look again */
+static int s_mh_required;          /* a Hub Pro 2400: no IR without the controller */
+static time_t s_mh_missing_logged; /* a Pro's missing controller, last logged */
+
+void ir_i2s_set_port_controller(int required) { s_mh_required = required ? 1 : 0; }
+
+static int mh_read_attr(const char *dir, const char *name, char *buf, size_t len) {
+    char path[300];
+    snprintf(path, sizeof(path), "/sys/bus/usb/devices/%s/%s", dir, name);
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    int ok = fgets(buf, (int)len, f) != NULL;
+    fclose(f);
+    if (!ok) return -1;
+    buf[strcspn(buf, "\r\n")] = '\0';
+    return 0;
+}
+
+static void mh_close(void) {
+    if (s_mh_fd >= 0) close(s_mh_fd);
+    s_mh_fd = -1;
+    s_mh_state = -1;
+}
+
+static int mh_bulk(unsigned int ep, void *data, unsigned int len, unsigned int timeout_ms) {
+    struct usbdevfs_bulktransfer bt = { .ep = ep, .len = len, .timeout = timeout_ms, .data = data };
+    return ioctl(s_mh_fd, USBDEVFS_BULK, &bt);
+}
+
+/* Finds and opens the controller: 0, or -1 when there is none (scanned again after 10 s) */
+static int mh_open(void) {
+    if (s_mh_fd >= 0) return 0;
+    time_t now = time(NULL);
+    if (now < s_mh_next_scan) return -1;
+    s_mh_next_scan = now + 10;
+    DIR *d = opendir("/sys/bus/usb/devices");
+    if (!d) return -1;
+    struct dirent *e;
+    char path[64] = "";
+    while ((e = readdir(d)) != NULL) {
+        char v[16], p[16], bus[16], dev[16];
+        if (e->d_name[0] == '.' || strchr(e->d_name, ':')) continue;
+        if (mh_read_attr(e->d_name, "idVendor", v, sizeof(v)) || strcmp(v, MH_VENDOR)) continue;
+        if (mh_read_attr(e->d_name, "idProduct", p, sizeof(p)) || strcmp(p, MH_PRODUCT)) continue;
+        if (mh_read_attr(e->d_name, "busnum", bus, sizeof(bus)) ||
+            mh_read_attr(e->d_name, "devnum", dev, sizeof(dev))) continue;
+        snprintf(path, sizeof(path), "/dev/bus/usb/%03d/%03d", atoi(bus), atoi(dev));
+        break;
+    }
+    closedir(d);
+    if (!path[0]) return -1;
+    s_mh_fd = open(path, O_RDWR | O_CLOEXEC);
+    if (s_mh_fd < 0) {
+        fprintf(stderr, "[-] IR port controller %s: %s\n", path, strerror(errno));
+        return -1;
+    }
+    unsigned int ifs[2] = { MH_IF_COMM, MH_IF_DATA };
+    for (int i = 0; i < 2; i++) {
+        if (ioctl(s_mh_fd, USBDEVFS_CLAIMINTERFACE, &ifs[i]) < 0) {
+            fprintf(stderr, "[-] IR port controller: interface %u: %s\n", ifs[i], strerror(errno));
+            mh_close();
+            return -1;
+        }
+    }
+    /* as cdc_acm would: 115200 8N1 (SET_LINE_CODING), DTR and RTS (SET_CONTROL_LINE_STATE) */
+    uint8_t coding[7] = { 0x00, 0xc2, 0x01, 0x00, 0x00, 0x00, 0x08 };
+    struct usbdevfs_ctrltransfer ct = { .bRequestType = 0x21, .bRequest = 0x20, .wValue = 0,
+                                        .wIndex = MH_IF_COMM, .wLength = sizeof(coding),
+                                        .timeout = 200, .data = coding };
+    if (ioctl(s_mh_fd, USBDEVFS_CONTROL, &ct) < 0)
+        fprintf(stderr, "[!] IR port controller: line coding: %s\n", strerror(errno));
+    struct usbdevfs_ctrltransfer cl = { .bRequestType = 0x21, .bRequest = 0x22, .wValue = 3,
+                                        .wIndex = MH_IF_COMM, .wLength = 0, .timeout = 200, .data = NULL };
+    if (ioctl(s_mh_fd, USBDEVFS_CONTROL, &cl) < 0)
+        fprintf(stderr, "[!] IR port controller: control lines: %s\n", strerror(errno));
+    uint8_t junk[64];
+    for (int i = 0; i < 8 && mh_bulk(MH_EP_IN, junk, sizeof(junk), 10) > 0; i++) {}
+    printf("[+] IR port controller (Hub Pro 2400) at %s\n", path);
+    return 0;
+}
+
+/* One output on or off; its answer read (3 tries of 100 ms, as stock) */
+static int mh_set_pin(int i, int on) {
+    uint8_t cmd[4] = { 0x80, s_mh_pins[i], 0x01, (uint8_t)(on ? 0x00 : 0x01) };
+    if (mh_bulk(MH_EP_OUT, cmd, sizeof(cmd), 200) != (int)sizeof(cmd)) return -1;
+    uint8_t reply[64];
+    for (int t = 0; t < 3; t++) {
+        if (mh_bulk(MH_EP_IN, reply, sizeof(reply), 100) > 0) return 0;
+    }
+    return -1;
+}
+
+/* The outputs of a send: mask bit i is output i. Only those that change are sent. 0 also when
+ * there is no controller on a standard Hub; -1 when a Pro's controller is missing or did not
+ * take them. */
+static int mh_select(uint8_t mask) {
+    if (mh_open() != 0) {
+        if (!s_mh_required) return 0;
+        time_t now = time(NULL);
+        if (s_mh_missing_logged == 0 || now - s_mh_missing_logged >= 60) {
+            s_mh_missing_logged = now;
+            fprintf(stderr, "[-] IR port controller (Hub Pro 2400, 046d:c12e) not found: no IR sent "
+                            "(is the internal USB hub up?)\n");
+        }
+        return -1;
+    }
+    for (int attempt = 0; attempt < 2; attempt++) {
+        int failed = 0;
+        for (int i = 0; i < MH_OUTPUTS && !failed; i++) {
+            int on = (mask >> i) & 1;
+            if (s_mh_state >= 0 && ((s_mh_state >> i) & 1) == on) continue;
+            if (mh_set_pin(i, on) != 0) failed = 1;
+        }
+        if (!failed) {
+            s_mh_state = mask;
+            return 0;
+        }
+        /* unplugged or re-enumerated: open again and send every output */
+        mh_close();
+        s_mh_next_scan = 0;
+        if (mh_open() != 0) break;
+    }
+    fprintf(stderr, "[-] IR port controller (Hub Pro 2400) did not take the outputs %02x: no IR sent\n", mask);
+    return -1;
+}
+
 /* the capture mode drops what it reads during a send (defined with the receive code) */
 static void ir_rx_tx_begin(void);
 static void ir_rx_tx_end(void);
@@ -76,6 +225,7 @@ void ir_i2s_shutdown(void) {
         close(s_i2s_tx_fd);
         s_i2s_tx_fd = -1;
     }
+    mh_close();
 }
 
 /* Largest bit stream one send may build: the Linux 6.18 I2S driver's TX ring (512 x 768
@@ -83,6 +233,9 @@ void ir_i2s_shutdown(void) {
  * 6.9 s of IR at a 38 kHz carrier; real frames need a few KB. Without a limit a high carrier
  * or long durations built one of tens of MB (or GB) on the Hub's 64 MB, one bit at a time. */
 #define IR_I2S_MAX_STREAM_BYTES (512 * 768)
+/* Keep total TX air time (including lead-in, 45 ms final-mark silence, and 500 carrier cycles
+ * of trailing silence) below harmony_i2s.c's 10 s I2S_DRAIN timeout even for slow carriers. */
+#define IR_I2S_MAX_AIR_NS 9500000000ULL
 
 static inline uint32_t get_spp(uint32_t period_ns) {
     if (period_ns >= 12000) return 12;
@@ -110,20 +263,44 @@ static int bs_init(bit_stream_t *bs, size_t initial_cap) {
     return 0;
 }
 
+static int bs_grow(bit_stream_t *bs, size_t need) {
+    if (bs->len + need <= bs->cap) return 0;
+    size_t ncap = bs->cap ? bs->cap * 2 : 4096;
+    while (ncap < bs->len + need) ncap *= 2;
+    uint8_t *nbuf = (uint8_t *)realloc(bs->buf, ncap);
+    if (!nbuf) return -1;
+    bs->buf = nbuf;
+    bs->cap = ncap;
+    return 0;
+}
+
 static inline void bs_push_bits(bit_stream_t *bs, int bit, uint32_t count) {
+    if (!bit && count >= 8) {
+        while (count > 0 && bs->mask != 0x80) {
+            bs->mask >>= 1;
+            count--;
+            if (bs->mask == 0) {
+                if (bs_grow(bs, 1) != 0) return;
+                bs->buf[bs->len++] = bs->cur;
+                bs->cur = 0;
+                bs->mask = 0x80;
+            }
+        }
+        size_t zbytes = count / 8;
+        if (zbytes > 0) {
+            if (bs_grow(bs, zbytes) != 0) return;
+            memset(bs->buf + bs->len, 0, zbytes);
+            bs->len += zbytes;
+            count %= 8;
+        }
+    }
     for (uint32_t i = 0; i < count; i++) {
         if (bit) {
             bs->cur |= bs->mask;
         }
         bs->mask >>= 1;
         if (bs->mask == 0) {
-            if (bs->len >= bs->cap) {
-                size_t ncap = bs->cap * 2;
-                uint8_t *nbuf = (uint8_t *)realloc(bs->buf, ncap);
-                if (!nbuf) return;
-                bs->buf = nbuf;
-                bs->cap = ncap;
-            }
+            if (bs_grow(bs, 1) != 0) return;
             bs->buf[bs->len++] = bs->cur;
             bs->cur = 0;
             bs->mask = 0x80;
@@ -133,13 +310,13 @@ static inline void bs_push_bits(bit_stream_t *bs, int bit, uint32_t count) {
 
 static void bs_finish(bit_stream_t *bs) {
     if (bs->mask != 0x80) {
-        if (bs->len < bs->cap) {
+        if (bs_grow(bs, 1) == 0) {
             bs->buf[bs->len++] = bs->cur;
         }
     }
     /* Hardware consumes 16-bit samples; ensure even length */
     if (bs->len % 2 != 0) {
-        if (bs->len < bs->cap) {
+        if (bs_grow(bs, 1) == 0) {
             bs->buf[bs->len++] = 0;
         }
     }
@@ -156,17 +333,28 @@ static void bs_finish(bit_stream_t *bs) {
     }
 }
 
-static int ir_i2s_blast_locked(const bit_stream_t *bsp, uint8_t port_mask, uint32_t stereo_clk, uint32_t pulse_bclk_ns);
+struct ir_i2s_part {
+    bit_stream_t bs;
+    uint32_t stereo_clk;
+};
+
+struct ir_i2s_tx {
+    int lock_fd;
+    uint8_t port_mask;
+    uint32_t cur_clk;
+    int clk_valid;
+    int queued;
+};
 
 /* Set while a stalled receive session is being closed in the background (see the receive
  * code below): the driver may hang in that close, so nothing else touches /dev/i2s meanwhile */
 static volatile int s_rx_closing_stalled;
 
-int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
-                       const uint16_t *words, size_t num_words,
-                       uint8_t port_mask) {
-    if (!words || num_words == 0) return -1;
-    if (s_rx_closing_stalled) return -EBUSY; /* a stalled receiver close may hang the driver */
+static int ir_i2s_build_words(uint32_t carrier_hz, uint8_t duty,
+                              const uint16_t *words, size_t num_words,
+                              ir_i2s_part_t **out) {
+    if (!words || num_words == 0 || !out) return -1;
+    *out = NULL;
     if (carrier_hz == 0) carrier_hz = 38000;
     if (duty < 1) duty = 1;
     if (duty > 50) duty = 50;
@@ -175,7 +363,9 @@ int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
     if (period_ns == 0) return -1; /* above 1 GHz */
     uint32_t spp = get_spp(period_ns);
     uint32_t pulse_bclk_ns = (period_ns + spp - 1) / spp;
-    uint32_t stereo_clk = (uint32_t)(((uint64_t)pulse_bclk_ns * 65536ULL) / 40ULL);
+    uint64_t stereo_clk64 = ((uint64_t)pulse_bclk_ns * 65536ULL) / 40ULL;
+    if (stereo_clk64 > UINT32_MAX) return -E2BIG;
+    uint32_t stereo_clk = (uint32_t)stereo_clk64;
 
     uint32_t on_bits = ((uint32_t)duty * spp + 99) / 100;
     uint32_t off_bits = spp - on_bits;
@@ -188,9 +378,15 @@ int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
     }
     uint64_t total_bytes = total_bits / 8 + 2;
     if (total_bytes > IR_I2S_MAX_STREAM_BYTES) return -E2BIG;
+    uint64_t air_ns = (total_bits * ((uint64_t)stereo_clk * 40ULL)) / 65536ULL;
+    if (air_ns > IR_I2S_MAX_AIR_NS) return -E2BIG;
 
-    bit_stream_t bs;
-    if (bs_init(&bs, (size_t)total_bytes) != 0) return -2;
+    ir_i2s_part_t *p = (ir_i2s_part_t *)calloc(1, sizeof(*p));
+    if (!p) return -2;
+    if (bs_init(&p->bs, (size_t)total_bytes) != 0) {
+        free(p);
+        return -2;
+    }
 
     for (size_t i = 0; i < num_words; i++) {
         uint16_t w = words[i];
@@ -200,95 +396,188 @@ int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
         uint32_t cycles = (uint32_t)(((uint64_t)us * 1000ULL + ((uint64_t)period_ns / 2ULL)) / (uint64_t)period_ns);
         for (uint32_t c = 0; c < cycles; c++) {
             if (is_mark) {
-                bs_push_bits(&bs, 1, on_bits);
-                bs_push_bits(&bs, 0, off_bits);
+                bs_push_bits(&p->bs, 1, on_bits);
+                bs_push_bits(&p->bs, 0, off_bits);
             } else {
-                bs_push_bits(&bs, 0, spp);
+                bs_push_bits(&p->bs, 0, spp);
             }
         }
     }
 
     /* Append trailing silence (idle level) to guarantee DMA FIFO flushes on quiet level */
-    bs_push_bits(&bs, 0, spp * 500);
-    bs_finish(&bs);
+    bs_push_bits(&p->bs, 0, spp * 500);
+    bs_finish(&p->bs);
+    p->stereo_clk = stereo_clk;
+    *out = p;
+    return 0;
+}
+
+void ir_i2s_part_free(ir_i2s_part_t *p) {
+    if (!p) return;
+    free(p->bs.buf);
+    free(p);
+}
+
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) {
+    if (!p) return 0;
+    /* a bit lasts stereo_clk * 40 / 65536 ns (ir_i2s_build_words()) */
+    uint64_t us = (uint64_t)p->bs.len * 8ULL * (uint64_t)p->stereo_clk * 40ULL / 65536ULL / 1000ULL;
+    return us > UINT32_MAX ? UINT32_MAX : (uint32_t)us;
+}
+
+int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) {
+    if (!out) return -1;
+    *out = NULL;
+    if (s_rx_closing_stalled) return -EBUSY; /* a stalled receiver close may hang the driver */
 
     int lock_fd = i2s_lock_acquire();
-    if (lock_fd < 0) {
-        free(bs.buf);
-        return -EBUSY;
-    }
+    if (lock_fd < 0) return -EBUSY;
     if (s_rx_closing_stalled) { /* a capture stalled while this send waited for the lock */
         i2s_lock_release(lock_fd);
-        free(bs.buf);
         return -EBUSY;
     }
+
+    ir_i2s_tx_t *tx = (ir_i2s_tx_t *)calloc(1, sizeof(*tx));
+    if (!tx) {
+        i2s_lock_release(lock_fd);
+        return -2;
+    }
+    tx->lock_fd = lock_fd;
+    tx->port_mask = port_mask;
     ir_rx_tx_begin();
-    int rc = ir_i2s_blast_locked(&bs, port_mask, stereo_clk, pulse_bclk_ns);
-    ir_rx_tx_end();
-    i2s_lock_release(lock_fd);
-    free(bs.buf);
+    *out = tx;
+    return 0;
+}
+
+int ir_i2s_tx_drain(ir_i2s_tx_t *tx) {
+    if (!tx || !tx->queued || s_i2s_tx_fd < 0) {
+        if (tx) tx->queued = 0;
+        return 0;
+    }
+    /* Complete transmission and stop DMA ring loop (matches stock hal hornet_i2s_write_complete).
+     * DO NOT call close(fd): ath_i2s_close enters an infinite while (desc->own) loop locking CPU core. */
+    int rc = 0;
+    while (ioctl(s_i2s_tx_fd, I2S_DRAIN, 0) < 0) {
+        if (errno == EINTR) continue;
+        rc = -errno;
+        break;
+    }
+    tx->queued = 0;
     return rc;
 }
 
-/* The send itself, with the I2S lock held: 0 or -3..-6 */
-static int ir_i2s_blast_locked(const bit_stream_t *bsp, uint8_t port_mask, uint32_t stereo_clk, uint32_t pulse_bclk_ns) {
-    const bit_stream_t bs = *bsp;
+/* When this thread's last ir_i2s_tx_queue() started its stream (ir_i2s_last_start_ms()) */
+static __thread uint64_t s_tx_start_ms;
+
+int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
+    if (!tx || !p) return -1;
+    if (s_rx_closing_stalled) return -EBUSY;
+
     if (s_i2s_tx_fd < 0) {
         s_i2s_tx_fd = open(I2S_DEVICE, O_WRONLY);
         if (s_i2s_tx_fd >= 0) fcntl(s_i2s_tx_fd, F_SETFD, FD_CLOEXEC);
     }
     int fd = s_i2s_tx_fd;
-    if (fd < 0) {
-        return -3;
+    if (fd < 0) return -3;
+
+    if (!tx->clk_valid || tx->cur_clk != p->stereo_clk) {
+        if (tx->queued) {
+            /* Changing ST_CLK_DIV resets the stereo block; drain the running stream first */
+            ir_i2s_tx_drain(tx);
+        }
+        if (ioctl(fd, I2S_FREQ, (int)p->stereo_clk) < 0) {
+            close(s_i2s_tx_fd);
+            s_i2s_tx_fd = -1;
+            tx->clk_valid = 0;
+            tx->queued = 0;
+            return -4;
+        }
+        tx->cur_clk = p->stereo_clk;
+        tx->clk_valid = 1;
     }
 
-    if (ioctl(fd, I2S_FREQ, (int)stereo_clk) < 0) {
-        close(s_i2s_tx_fd);
-        s_i2s_tx_fd = -1;
-        return -4;
+    /* Bits 0 to 2: the built-in emitters and jacks 1 and 2; 3 to 6: a Pro's jacks 3 to 6. None:
+     * every output. On a Hub Pro 2400 the controller switches the outputs (mh_select); a standard
+     * Hub picks its emitters with I2S_START, and a mask of only a Pro's jacks sends on all three. */
+    uint8_t outputs = (uint8_t)(tx->port_mask & MH_ALL);
+    if (outputs == 0) outputs = MH_ALL;
+    uint32_t sel = outputs & IR_I2S_EMITTER_ALL;
+    if (sel == 0) sel = IR_I2S_EMITTER_ALL;
+    /* a Pro's outputs are the controller's: its I2S reaches them whatever the standard Hub's
+     * emitter lines (GPIO 16/28/13) are, so those are left off (tested on a Pro, #840) */
+    if (s_mh_required) sel = 0;
+    if (mh_select(outputs) != 0) {
+        return -7;
     }
 
-    uint32_t samples = (uint32_t)(bs.len / 2);
-    uint32_t duration_us = (uint32_t)(((uint64_t)samples * (uint64_t)pulse_bclk_ns) / 1000ULL);
-    if (duration_us < 25000) duration_us = 25000;
-    if (duration_us > 1500000) duration_us = 1500000;
-
-    ssize_t written = write(fd, bs.buf, bs.len);
-    if (written != (ssize_t)bs.len) {
+    ssize_t written = write(fd, p->bs.buf, p->bs.len);
+    if (written != (ssize_t)p->bs.len) {
         close(fd);
         s_i2s_tx_fd = -1;
+        tx->clk_valid = 0;
+        tx->queued = 0;
         return -5;
     }
 
-    uint32_t sel = (port_mask & 0x07);
-    if (sel == 0) sel = IR_I2S_EMITTER_ALL;
-
     /* START's low word is a flag, not a length: 0 plays what was written once, anything else
      * makes ath_i2s play it again and again from where the last drain left off until the next
-     * drain (the stock hal's held-key mode). With the length there, a stream shorter than the
-     * wait below went out twice or more. */
+     * drain (the stock hal's held-key mode). */
     int start_arg = (int)((sel & 0xffff) << 16);
     if (ioctl(fd, I2S_START, start_arg) < 0) {
         close(fd);
         s_i2s_tx_fd = -1;
+        tx->clk_valid = 0;
+        tx->queued = 0;
         return -6;
     }
+    struct timespec st;
+    clock_gettime(CLOCK_MONOTONIC, &st);
+    s_tx_start_ms = (uint64_t)st.tv_sec * 1000ULL + (uint64_t)st.tv_nsec / 1000000ULL;
 
-    /* Wait for transmission duration calculated from sample rate and word count */
-    usleep(duration_us + 20000);
-
-    /* Complete transmission and stop DMA ring loop (matches stock hal hornet_i2s_write_complete).
-     * DO NOT call close(fd): ath_i2s_close enters an infinite while (desc->own) loop locking CPU core. */
-    ioctl(fd, I2S_DRAIN, 0);
-
+    tx->queued = 1;
     return 0;
 }
 
-/* Sends one timing sequence of a blob: the word count at loc, then that many duration words.
- * chained: the lead-in and the tail silence every stream carries are taken out of the
- * sequence's last space, so the stream lasts as long as the sequence itself and the next part
- * of a held key follows with the code's own timing. */
-static int ir_i2s_blast_blob_sequence(const uint8_t *blob, size_t blob_len, uint16_t loc, int chained, uint8_t port_mask) {
+uint64_t ir_i2s_last_start_ms(void) {
+    return s_tx_start_ms;
+}
+
+void ir_i2s_tx_end(ir_i2s_tx_t *tx) {
+    if (!tx) return;
+    ir_i2s_tx_drain(tx);
+    ir_rx_tx_end();
+    i2s_lock_release(tx->lock_fd);
+    free(tx);
+}
+
+static int ir_i2s_blast_part(const ir_i2s_part_t *p, uint8_t port_mask) {
+    ir_i2s_tx_t *tx = NULL;
+    int rc = ir_i2s_tx_begin(&tx, port_mask);
+    if (rc != 0) return rc;
+    rc = ir_i2s_tx_queue(tx, p);
+    if (rc == 0) rc = ir_i2s_tx_drain(tx);
+    ir_i2s_tx_end(tx);
+    return rc;
+}
+
+int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
+                       const uint16_t *words, size_t num_words,
+                       uint8_t port_mask) {
+    if (s_rx_closing_stalled) return -EBUSY; /* a stalled receiver close may hang the driver */
+    ir_i2s_part_t *p = NULL;
+    int rc = ir_i2s_build_words(carrier_hz, duty, words, num_words, &p);
+    if (rc != 0) return rc;
+    rc = ir_i2s_blast_part(p, port_mask);
+    ir_i2s_part_free(p);
+    return rc;
+}
+
+/* Encodes one timing sequence of a blob into a DMA bitstream: the word count at loc, then that
+ * many duration words. chained: the lead-in and the tail silence every stream carries are taken out
+ * of the sequence's last space, so the stream lasts as long as the sequence itself and the next
+ * part of a held key follows with the code's own timing. */
+static int ir_i2s_build_blob_sequence(const uint8_t *blob, size_t blob_len, uint16_t loc, int chained,
+                                        ir_i2s_part_t **out) {
     /* Parse 16-byte Logitech IR header */
     uint32_t period_ns = ((uint32_t)blob[1] << 24) |
                          ((uint32_t)blob[2] << 16) |
@@ -330,7 +619,7 @@ static int ir_i2s_blast_blob_sequence(const uint8_t *blob, size_t blob_len, uint
     }
 
     if (chained && carrier_hz > 0) {
-        /* the lead-in above and the 500 carrier periods of silence ir_i2s_blast_words() appends */
+        /* the lead-in above and the 500 carrier periods of silence ir_i2s_build_words() appends */
         uint32_t cut_us = pre_silence_us + (uint32_t)((1000000000ULL / carrier_hz) * 500ULL / 1000ULL);
         while (cut_us > 0 && w_idx > 1 && !(words[w_idx - 1] & 0x8000)) {
             uint16_t us = words[w_idx - 1] & 0x7FFF;
@@ -344,7 +633,7 @@ static int ir_i2s_blast_blob_sequence(const uint8_t *blob, size_t blob_len, uint
         }
     }
 
-    int rc = ir_i2s_blast_words(carrier_hz, duty, words, w_idx, port_mask);
+    int rc = ir_i2s_build_words(carrier_hz, duty, words, w_idx, out);
     free(words);
     return rc;
 }
@@ -357,13 +646,8 @@ static uint16_t ir_blob_start_loc(const uint8_t *blob, size_t blob_len) {
     return start_loc;
 }
 
-int ir_i2s_blast_blob(const uint8_t *blob, size_t blob_len, uint8_t port_mask) {
-    if (!blob || blob_len < 16) return -1;
-    return ir_i2s_blast_blob_sequence(blob, blob_len, ir_blob_start_loc(blob, blob_len), 0, port_mask);
-}
-
-int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8_t port_mask) {
-    if (!blob || blob_len < 16) return -1;
+static int ir_blob_part_loc(const uint8_t *blob, size_t blob_len, int part, uint16_t *loc_out) {
+    if (!blob || blob_len < 16 || !loc_out) return -1;
     uint16_t loc = ir_blob_start_loc(blob, blob_len);
     if (part == IR_BLOB_REPEAT) {
         /* the code's repeat sequence; a code without one repeats its whole frame */
@@ -382,7 +666,41 @@ int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8
     } else if (part != IR_BLOB_START) {
         return -1;
     }
-    return ir_i2s_blast_blob_sequence(blob, blob_len, loc, 1, port_mask);
+    *loc_out = loc;
+    return 0;
+}
+
+int ir_i2s_part_encode(const uint8_t *blob, size_t blob_len, int part, ir_i2s_part_t **out) {
+    if (!out) return -1;
+    *out = NULL;
+    uint16_t loc = 0;
+    int rc = ir_blob_part_loc(blob, blob_len, part, &loc);
+    if (rc != 0) return rc;
+    return ir_i2s_build_blob_sequence(blob, blob_len, loc, 1, out);
+}
+
+int ir_i2s_blast_blob(const uint8_t *blob, size_t blob_len, uint8_t port_mask) {
+    if (!blob || blob_len < 16) return -1;
+    if (s_rx_closing_stalled) return -EBUSY;
+    ir_i2s_part_t *p = NULL;
+    int rc = ir_i2s_build_blob_sequence(blob, blob_len, ir_blob_start_loc(blob, blob_len), 0, &p);
+    if (rc != 0) return rc;
+    rc = ir_i2s_blast_part(p, port_mask);
+    ir_i2s_part_free(p);
+    return rc;
+}
+
+int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8_t port_mask) {
+    uint16_t loc = 0;
+    int rc = ir_blob_part_loc(blob, blob_len, part, &loc);
+    if (rc != 0) return rc;
+    if (s_rx_closing_stalled) return -EBUSY;
+    ir_i2s_part_t *p = NULL;
+    rc = ir_i2s_build_blob_sequence(blob, blob_len, loc, 1, &p);
+    if (rc != 0) return rc;
+    rc = ir_i2s_blast_part(p, port_mask);
+    ir_i2s_part_free(p);
+    return rc;
 }
 
 /*

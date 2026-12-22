@@ -1,0 +1,76 @@
+{
+  "version": 0,
+  "slot": 2,
+  "activities": [
+    {
+      "id": "2",
+      "name": "Watch Apple TV",
+      "icon": "apple",
+      "devs": [0, 1, 2],
+      "ui_flags": 0
+    },
+    {
+      "id": "9",
+      "name": "Cinema 4-Device",
+      "icon": "movie",
+      "devs": [0, 1, 2, 3],
+      "ui_flags": 0
+    },
+    {
+      "id": "4",
+      "name": "Custom Controls",
+      "icon": "apple",
+      "devs": [0, 1, 2],
+      "ui_flags": 2
+    }
+  ],
+  "devices": [
+    {
+      "id": "5",
+      "name": "BenQ Projector",
+      "icon": "projector",
+      "commands": ["Power On", "Power Off", "HDMI 1", "HDMI 2", "Menu"]
+    },
+    {
+      "id": "8",
+      "name": "Apple TV (network)",
+      "icon": "apple",
+      "commands": [
+        "Home",
+        "App Switcher",
+        "Menu",
+        "Skip Back",
+        "Play/Pause",
+        "Skip Fwd",
+        "Subtitles",
+        "Audio",
+        "Sleep"
+      ]
+    },
+    {
+      "id": "4",
+      "name": "Receiver",
+      "icon": "receiver",
+      "commands": ["Power", "Volume Up", "Volume Down", "Mute", "HDMI 1", "HDMI 2"]
+    },
+    {
+      "id": "7",
+      "name": "Matter buttons",
+      "icon": "light",
+      "commands": ["Movie Lights", "All On", "All Off"]
+    }
+  ],
+  "buttons": [
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 0, "label": "Home", "width": 1 },
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 1, "label": "App Switcher", "width": 1 },
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 2, "label": "Skip Back", "width": 2 },
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 3, "label": "Play/Pause", "width": 2 },
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 4, "label": "Skip Fwd", "width": 2 },
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 5, "label": "Vol -", "width": 1 },
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 6, "label": "Vol +", "width": 1 },
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 7, "label": "Subtitles", "width": 0 },
+    { "ctx": "4", "ctype": 1, "atype": 1, "bidx": 8, "label": "Audio Output", "width": 0 },
+    { "ctx": "-1", "ctype": 0, "atype": 3, "bidx": 0, "label": "PwrOff" }
+  ],
+  "steps": []
+}

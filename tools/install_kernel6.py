@@ -32,7 +32,11 @@ build/deploy_hub.py (Harmony-NG for 6.18) unless --no-deploy. Only this tool swi
 
 Files, from the build (build/output/kernel6) or a release bundle (kernel6/ next to
 deploy_hub.py): harmony-hub-flash.uImage (build/build_kernel6.sh), harmony-hub-rootfs.sqfs
-(build/build_rootfs6.sh), static/hub_util (LINK=static sh build/compile_all.sh util), and the
+(build/build_rootfs6.sh), kpkg/<name>.tar.gz (the kernel module packages of that build, which
+an update puts beside the root file system for the drivers the Hub uses: docs/KERNEL_PACKAGES.md)
+with kpkg/index and kbuild-id (which packages the build has, and the kernel build they fit),
+static/hub_util (LINK=static TOOLCHAIN_VER=2017.05 sh build/compile_all.sh
+util: it runs on the stock kernel too), and the
 rescue boot's scripts (build/kernel6/*.sh). The CSR8811 PSKEY files come from the Hub's own
 stock root (on a stock Hub) or from --stock-root.
 """
@@ -40,18 +44,39 @@ stock root (on a stock Hub) or from --stock-root.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import contextlib
 import datetime
 import hashlib
 import os
 import pathlib
+import re
+import socket
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
+import ssh_session  # noqa: E402
+import link_speed  # noqa: E402
+import backup_location  # noqa: E402
+import progress  # noqa: E402
+import uncut  # noqa: E402
+
+# Decided by where this file is: backups/ of the checkout or release bundle as before
+RUNS_IN_PLACE = backup_location.runs_in_place(HERE.parent)
+
+
+def backup_folder() -> pathlib.Path:
+    """backups/ of the checkout or release bundle; installed elsewhere, or with HNG_BACKUP_DIR set,
+    the folder tools/backup_location.py picks"""
+    return backup_location.resolve(HERE.parent / "backups", in_place=RUNS_IN_PLACE)
+
 
 RESCUE_SCRIPTS = ("rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh")
 # stock firmware the 6.18 system loads from /kernel6/firmware (data partition): the CSR8811
@@ -91,6 +116,32 @@ KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
 # the switch's backup: the partitions, and the mark (RAM) that names it for a run after it
 BACKUP_PARTS = ("kernel", "kernel2", "root", "mfg", "data", "cache")
 BACKUP_MARK = "/tmp/k6_backup_done"
+# Kernel module packages (docs/KERNEL_PACKAGES.md): /cache/kernel6/pkg/<build>/<name>. The ones a
+# Hub uses, as update.sh kpkg_wanted: installed for the running system (except usb-storage when
+# not on a stick), asked for (/cache/kernel6/kpkg-wanted), usb-storage when the data are on a
+# stick (init needs it at the next boot), usb-wifi while the USB Wi-Fi adapter switch is on
+KPKG = "/cache/kernel6/pkg"
+KPKG_WANTED_CMD = ("b=$(cat /usr/lib/kernel6/kpkg.build 2>/dev/null); "
+                   "if [ -n \"$b\" ]; then for f in /cache/kernel6/pkg/$b/*/PACKAGE; do "
+                   "[ -f \"$f\" ] && { n=$(sed -n 's/^name=//p' \"$f\"); "
+                   "[ \"$n\" = usb-storage ] && [ ! -s /cache/kernel6/usb-storage ] || echo \"$n\"; }; done; fi; "
+                   "cat /cache/kernel6/kpkg-wanted 2>/dev/null; "
+                   "[ -s /cache/kernel6/usb-storage ] && echo usb-storage; "
+                   "[ -f /data/harmony/ethernet.conf ] && tr -d '\\r\"' < /data/harmony/ethernet.conf | "
+                   "grep -qx 'USB_WIFI_ADAPTER=1' && echo usb-wifi; true")
+
+
+def package_info(path: pathlib.Path) -> dict[str, str]:
+    """The PACKAGE file of a kernel module package (build/build_rootfs6.sh): name, build, ..."""
+    import tarfile
+    with tarfile.open(path, "r:gz") as tar:
+        f = tar.extractfile("PACKAGE")
+        text = f.read().decode("ascii", "replace") if f else ""
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+
+
+def package_ok(info: dict[str, str], name: str) -> bool:
+    return info.get("name") == name and re.fullmatch(r"[0-9a-f]{1,64}", info.get("build", "")) is not None
 
 
 def complete_backup(d: pathlib.Path) -> bool:
@@ -182,50 +233,195 @@ def find_key(explicit: str | None) -> str | None:
     return str(owners[0]) if owners else None   # else ssh's own choice
 
 
+BACKUP_STREAM_TIMEOUT = 900
+BACKUP_BLOCK_BYTES = 1024 * 1024
+BACKUP_BLOCK_TIMEOUT = 120
+# seconds without a byte of a backup stream (pull_volumes): taken as dead
+BACKUP_STALL = 120
+
+
 class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
 
     def __init__(self, host: str, key: str | None):
-        self.host = host
+        self._host = host
         self.key = key
+        # the short commands: one login for the run (tools/ssh_session.py); transfers have their own
+        self.session = ssh_session.Session(self._base())
 
-    def _cmd(self, remote: str, timeout: int = 8) -> list[str]:
-        cmd = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}", "-o", "LogLevel=ERROR",
-               *ssh_hostkeys.ssh_options(self.host)]
+    @property
+    def host(self) -> str:
+        return self._host
+
+    @host.setter
+    def host(self, host: str) -> None:
+        """The device moved to another address: the next command logs in there"""
+        self.close()
+        self._host = host
+        self.session = ssh_session.Session(self._base())
+
+    def close(self) -> None:
+        """Ends the session; the next command logs in again"""
+        self.session.close()
+
+    def _base(self) -> list[str]:
+        # A session kept between commands (and a long backup stream) must notice a target that is gone
+        # without a word (a restart, a cut cable): no answer to a keepalive for a minute ends it. Lenient,
+        # as a busy remote answers late.
+        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "LogLevel=ERROR",
+               "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", *ssh_hostkeys.ssh_options(self.host)]
         if self.key:
             cmd += ["-i", self.key]
-        return cmd + [f"root@{self.host}", remote]
+        return cmd + [f"root@{self.host}"]
+
+    def _cmd(self, remote: str) -> list[str]:
+        return self._base() + [remote]
 
     def run(self, remote: str, check: bool = True, timeout: int = 600) -> str:
         """Runs a shell command on the Hub (its /bin/sh), returns stdout."""
-        r = subprocess.run(self._cmd(remote), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        r = self.session.run(remote, timeout=timeout)
         if check and r.returncode != 0:
             ssh_hostkeys.report_failure(r.stderr, self.host)
             raise SystemExit(f"Error: on the {self.name}: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
         return r.stdout
 
+    def check_link(self) -> None:
+        """Before a backup over USB: the link's speed, and what to try when it is slow (tools/link_speed.py)"""
+        link_speed.check(self._base(), self.host)
+
     def reachable(self) -> bool:
+        """Whether root logs in; the session it opens stays for the commands that follow"""
         try:
-            return subprocess.run(self._cmd("true", timeout=5), stdin=subprocess.DEVNULL, capture_output=True, timeout=20).returncode == 0
+            return self.session.run("true", timeout=20).returncode == 0
         except subprocess.TimeoutExpired:
             return False
 
     def push(self, local: pathlib.Path | bytes, remote: str) -> None:
         """Copies a file (or bytes) to the Hub and checks its MD5 there."""
         data = local if isinstance(local, bytes) else local.read_bytes()
-        r = subprocess.run(self._cmd(f"cat > '{remote}'"), input=data, capture_output=True, timeout=900)
+        meter = progress.Meter(len(data))
+        r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900, sent=meter.add)
+        meter.end()
         if r.returncode != 0:
             raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
             raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
-    def pull(self, remote: str, local: pathlib.Path) -> None:
-        with open(local, "wb") as f:
-            r = subprocess.run(self._cmd(f"cat '{remote}'"), stdout=f, stderr=subprocess.PIPE, timeout=900)
-        if r.returncode != 0:
-            raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
-        if self.run(f"md5sum '{remote}'").split()[0] != md5_file(local):
-            raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
+    def pull(self, remote: str, local: pathlib.Path, size: int | None = None) -> None:
+        """Copies a file or a partition (/dev/mtdN, whose size the Hub says) from the device and
+        checks its MD5. size: the bytes it holds, when the caller knows them (a progress count)."""
+        # Never let a short final transfer make an incomplete set look complete.
+        part = local.with_suffix(local.suffix + ".partial")
+        f = part.open("xb")
+        mtd = re.fullmatch(r"/dev/mtd[0-9]+", remote)
+        try:
+            try:
+                meter = progress.Meter(self.mtd_size(remote) if mtd else size)
+                r = progress.stream(self._cmd(f"cat '{remote}'"), f, meter, BACKUP_STREAM_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                if not mtd:
+                    raise
+                if BACKUP_BLOCK_BYTES >= 1024 * 1024 and BACKUP_BLOCK_BYTES % (1024 * 1024) == 0:
+                    block_label = f"{BACKUP_BLOCK_BYTES // (1024 * 1024)} MiB"
+                else:
+                    block_label = f"{BACKUP_BLOCK_BYTES // 1024} KiB"
+                print(f"Reading {remote} timed out. Retrying in {block_label} blocks.", flush=True)
+                f.seek(0)
+                f.truncate()
+                self._pull_blocks(remote, f)
+            else:
+                if r.returncode != 0:
+                    raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
+            f.close()
+            checksum = self.run(f"md5sum '{remote}'").split()
+            if not part.stat().st_size or not checksum or checksum[0] != md5_file(part):
+                raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
+            if os.name == 'nt':
+                part.rename(local)  # Windows refuses an existing destination
+            else:
+                os.link(part, local)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"Error: reading {remote} timed out. Backup incomplete. Check the connection and retry.") from None
+        finally:
+            f.close()
+            part.unlink(missing_ok=True)
+
+    def pull_volumes(self, parts: list[tuple[str, int, pathlib.Path]],
+                     stop: Callable[[], bool] = lambda: False, bb: str = "") -> list[str] | None:
+        """Every (device, bytes, local file) of parts in one ssh stream (one login, issue #805 section
+        8.6), cut at their sizes; then each device's MD5 on the target against its copy. The devices
+        whose copy differs; None when stop() asked to end it (the files are then incomplete: the
+        caller deletes them). An error when the stream ends short or stalls BACKUP_STALL seconds. bb:
+        the BusyBox prefix of md5sum."""
+        total = sum(size for _, size, _ in parts)
+        proc = subprocess.Popen(self._cmd("cat " + " ".join(f"'{dev}'" for dev, _, _ in parts)),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        done, err = [0], bytearray()
+
+        def errors() -> None:   # read apart: a process left on the pipe never holds the end up
+            with proc.stderr:
+                while chunk := proc.stderr.read1(4096):
+                    err.extend(chunk[:max(0, 4096 - len(err))])
+
+        def copy() -> None:
+            for _, size, local in parts:
+                with local.open("xb") as f:
+                    while (left := size - f.tell()) and (chunk := proc.stdout.read1(min(left, 65536))):
+                        f.write(chunk)
+                        done[0] += len(chunk)
+
+        reader = threading.Thread(target=copy, daemon=True)
+        reader.start()
+        threading.Thread(target=errors, daemon=True).start()
+        moved, moved_at, meter = 0, time.monotonic(), progress.Meter(total)
+        try:
+            while reader.is_alive():
+                reader.join(0.5)
+                if stop():
+                    return None
+                now, have = time.monotonic(), done[0]
+                if have != moved:
+                    moved, moved_at = have, now
+                    meter.update(have)
+                elif now - moved_at > BACKUP_STALL:
+                    raise SystemExit(f"Error: the backup stream stalled ({have} of {total} bytes). Backup "
+                                     "incomplete. Check the connection and retry.")
+            meter.update(done[0])
+            meter.end()
+        finally:
+            proc.kill()
+            proc.wait()
+            reader.join(5)
+            if not reader.is_alive():
+                proc.stdout.close()
+        if done[0] != total:
+            said = bytes(err).decode(errors="replace").strip()
+            raise SystemExit(f"Error: the backup stream ended at {done[0]} of {total} bytes. Backup incomplete."
+                             + (f" {said}" if said else ""))
+        return [dev for dev, _, local in parts
+                if self.run(f"{bb}md5sum '{dev}'").split()[:1] != [md5_file(local)]]
+
+    def mtd_size(self, remote: str) -> int:
+        """The bytes of partition /dev/mtdN, as the Hub's /proc/mtd says"""
+        device = remote.removeprefix("/dev/")
+        sizes = [int(row[1], 16) for line in self.run("cat /proc/mtd").splitlines()
+                 if len(row := line.split()) >= 2 and row[0] == device + ":" and re.fullmatch("[0-9a-fA-F]{1,8}", row[1])]
+        if len(sizes) != 1 or not 0 < sizes[0] <= 128 * 1024 * 1024 or sizes[0] % 4096:
+            raise SystemExit(f"Error: cannot verify the size of {remote}")
+        return sizes[0]
+
+    def _pull_blocks(self, remote, out):
+        size = self.mtd_size(remote)
+        meter = progress.Meter(size)
+        for start in range(0, size, BACKUP_BLOCK_BYTES):
+            length = min(BACKUP_BLOCK_BYTES, size - start)
+            cmd = f"dd if={remote} bs=4096 skip={start // 4096} count={length // 4096}"
+            r = subprocess.run(self._cmd(cmd), stdin=subprocess.DEVNULL, capture_output=True, timeout=BACKUP_BLOCK_TIMEOUT)
+            if r.returncode or len(r.stdout) != length:
+                raise SystemExit(f"Error: incomplete read of {remote} at byte {start}")
+            out.write(r.stdout)
+            meter.add(length)
+        meter.end()
 
     def mtd(self, name: str) -> str:
         n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
@@ -245,6 +441,8 @@ class Installer:
         self.force = force
         self.flash = files / "harmony-hub-flash.uImage"
         self.rootfs = files / "harmony-hub-rootfs.sqfs"
+        self.kpkg = files / "kpkg"
+        self.kpkg_plan: list[tuple[str, pathlib.Path, str]] = []   # (name, tarball, build): plan_packages
         self.hub_util = files / "static" / "hub_util"
         # the static BusyBox the fallback boot runs (build/kernel6/init.c): bundle tools/bin, or a
         # checkout's LINK=static build
@@ -257,6 +455,7 @@ class Installer:
         self.backup_dir: pathlib.Path | None = None   # the stock-mode backup of this run
         # where write_kernel copies the kernel image: RAM, or /cache when the switch from stock emptied it
         self.kernel_path = "/tmp/k6_flash.uImage"
+        self.unsafe = contextlib.ExitStack()   # the part a stop must not cut (stop_services)
 
     def same_as_hub(self) -> tuple[bool, bool]:
         """(the kernel partitions hold this kernel and no failed write is marked, the root partition
@@ -276,6 +475,10 @@ class Installer:
     # --- steps shared by the modes ---
 
     def stop_services(self) -> None:
+        """Harmony-NG and the stock services stopped. From here to the Hub's return on the new system
+        nothing stops the run (uncut.section, closed by main()): a cut would leave the Hub without
+        services, half emptied or with a half-written kernel."""
+        self.unsafe.enter_context(uncut.section("installing the Linux 6.18 system, then restarting the Hub on it"))
         # hub_rf first, gracefully: the CC2544 shares the SPI bus with the flash (AGENTS.md)
         self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
                      "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
@@ -411,6 +614,77 @@ class Installer:
             self.busybox_later = True
             print(f"[!] The rescue BusyBox could not be staged ({e}): it goes to /cache/kernel6 after the first boot.")
 
+    def plan_packages(self) -> int:
+        """The kernel module packages of this build that the Hub uses (KPKG_WANTED_CMD), to put
+        beside the root file system (push_packages); returns the KB they need on flash. Which
+        packages the build has: kpkg/index beside the images. One it does not have: its root file
+        system has those drivers. Every other one the Hub uses must be there and fit this build,
+        else nothing is changed: the new system would lose those features, with the data on a USB
+        stick the data too. Images without an index: a build from before the packages, or an
+        incomplete copy, which nothing tells apart; refused too (--force goes on without)."""
+        local = {p.name[:-len(".tar.gz")]: p for p in sorted(self.kpkg.glob("*.tar.gz"))} if self.kpkg.is_dir() else {}
+        self.kpkg_plan = []
+        wanted = {n for n in self.hub.run(KPKG_WANTED_CMD, check=False).split() if re.fullmatch(r"[a-z0-9][a-z0-9-]*", n)}
+        if not wanted:
+            return 0
+        index, kbuild = self.kpkg / "index", self.rootfs.parent / "kbuild-id"
+        has = ({line.split()[0] for line in index.read_text().splitlines() if line.strip()}
+               if index.is_file() else None)
+        missing = sorted((wanted if has is None else wanted & has) - set(local))
+        if missing:
+            why = (f"{self.kpkg} lacks {', '.join(n + '.tar.gz' for n in missing)}" if has is not None else
+                   f"{index} is missing, so it is not known whether this build has the drivers of "
+                   f"{', '.join(missing)} in its root file system")
+            if not self.force:
+                raise SystemExit(f"Error: {why}, and the Hub uses {'it' if len(missing) == 1 else 'them'}. Nothing was "
+                                 "changed: copy kpkg/ and kbuild-id of the build with the images (--force goes on "
+                                 "without: a USB stick with the Hub's data or a USB Wi-Fi adapter may then not work).")
+            print(f"[!] {why}: going on without (--force)")
+        build = kbuild.read_text().strip() if kbuild.is_file() else ""
+        for name in sorted((wanted if has is None else wanted & has) & set(local)):
+            info = package_info(local[name])
+            if not package_ok(info, name):
+                raise SystemExit(f"Error: {local[name]} is not the {name} package. Nothing was changed.")
+            builds = {build or info["build"], info["build"], *(b for _, _, b in self.kpkg_plan)}
+            if len(builds) != 1:
+                raise SystemExit(f"Error: {local[name]} is for another kernel build ({info['build']}) than the images "
+                                 f"or the other packages ({', '.join(sorted(builds - {info['build']}))}). Nothing was changed.")
+            self.kpkg_plan.append((name, local[name], info["build"]))
+        return sum(p.stat().st_size * 5 // 4 // 1024 + 32 for _, p, _ in self.kpkg_plan)
+
+    def push_packages(self) -> None:
+        """The planned packages to KPKG/<build>/<name> (unpacked beside an installed one, which is
+        renamed away and goes only when the new one is in its place, as kpkg_unpack of update.sh
+        does), with the SHA-256 of their tarball as update.sh writes it, and the mark
+        that the staged root file system has its packages (update.sh kpkg-sync then has nothing
+        to do). A failure: the staged root file system goes and nothing is written (the new
+        system would lack a driver the Hub uses)."""
+        for name, path, build in self.kpkg_plan:
+            d, tmp, sha = f"{KPKG}/{build}", f"/tmp/kpkg-{name}.tar.gz", sha256_file(path)
+            if self.hub.run(f"cat '{d}/{name}/.sha256' 2>/dev/null; true", check=False).strip() == sha:
+                continue
+            print(f"  kernel module package {name} (build {build})")
+            try:
+                self.hub.push(path, tmp)
+                new, old, dst = f"'{d}/.{name}.new'", f"'{d}/.{name}.old'", f"'{d}/{name}'"
+                self.hub.run(f"mkdir -p '{d}' && rm -rf {new} {old} && mkdir {new} && "
+                             f"tar -xzf '{tmp}' -C {new} && echo {sha} > {new}/.sha256 && "
+                             f"{{ [ ! -d {dst} ] || mv {dst} {old}; }} && "
+                             f"if mv {new} {dst}; then rm -rf {old}; "
+                             f"else [ ! -d {old} ] || mv {old} {dst}; false; fi; "
+                             f"r=$?; rm -rf '{tmp}' {new}; exit $r")
+            except SystemExit as e:
+                self.hub.run("rm -f /cache/kernel6/rootfs.sqfs; true", check=False)
+                self.start_services()
+                raise SystemExit(f"{e}\nError: the Hub uses the {name} package, and the new system's could not be "
+                                 "stored: the staged root file system was removed and the kernel not written. "
+                                 "Nothing else was changed: free space and run this again.") from None
+        if self.kpkg_plan:
+            # also for an image an earlier run staged (it may have stopped before this mark); no
+            # image is staged when the root partition holds it already
+            self.hub.run(f"[ ! -f /cache/kernel6/rootfs.sqfs ] || echo {md5_file(self.rootfs)} > "
+                         "/cache/kernel6/rootfs.sqfs.kpkg; true", check=False)
+
     def push_busybox(self, kernel6_dir: str) -> None:
         """The rescue BusyBox as busybox.new, then renamed: a cut copy never replaces a good one."""
         self.hub.push(self.rescue_bb, f"{kernel6_dir}/busybox.new")
@@ -503,10 +777,80 @@ class Installer:
                      "/bin/sh -c true && (sleep 1; echo b > /proc/sysrq-trigger 2>/dev/null; reboot -f) >/dev/null 2>&1 &",
                      check=False, timeout=30)
 
+    def _probe_relocated_candidate(self, ip: str, pinned_keys: list[str]) -> tuple[str, str, str] | None:
+        """Verify candidate IP matches the pinned SSH host key. Returns ('ok', rel, ip) on the
+        expected Linux 6.18 overlay root, ('unexpected', rel, ip) when the pinned key matches on
+        another system, or None if unreachable / host key differs."""
+        pin_file = ssh_hostkeys.write_temp_known_hosts(ip, pinned_keys)
+        try:
+            check_cmd = (
+                "uname -r; echo ---MTD---; cat /proc/mtd; echo ---OVR---; "
+                "grep -c '^overlay / overlay' /proc/mounts; true"
+            )
+            cmd = ssh_hostkeys.pinned_probe_command(ip, pin_file, key_file=self.hub.key, command=check_cmd)
+            try:
+                r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+            except (subprocess.TimeoutExpired, OSError):
+                return None
+            if r.returncode != 0:
+                return None
+            parts_mtd = r.stdout.split("---MTD---", 1)
+            if len(parts_mtd) != 2:
+                return None
+            rel = parts_mtd[0].strip()
+            parts_ovr = parts_mtd[1].split("---OVR---", 1)
+            if len(parts_ovr) != 2:
+                return None
+            mtd = parts_ovr[0]
+            ovr = parts_ovr[1].strip().splitlines()[0].strip() if parts_ovr[1].strip() else ""
+            try:
+                if detect_mode(rel, mtd) == CURRENT and ovr == "1":
+                    return "ok", rel, ip
+            except SystemExit:
+                pass
+            return "unexpected", rel, ip
+        finally:
+            try:
+                pin_file.unlink()
+            except OSError:
+                pass
+
+    def _find_relocated_hub(self, orig_ip: str, pinned_keys: list[str]) -> tuple[str, str, str] | None:
+        """Scan nearby private /24 IPs for port 22 and verify pinned SSH host key + 6.18 state."""
+        candidates = ssh_hostkeys.nearby_lan_ips(orig_ip)
+        if not candidates or not pinned_keys:
+            return None
+
+        def _port_open(ip: str) -> str | None:
+            try:
+                with socket.create_connection((ip, 22), timeout=0.25):
+                    return ip
+            except OSError:
+                return None
+
+        for i in range(0, len(candidates), 16):
+            chunk = candidates[i:i + 16]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunk)) as pool:
+                open_ips = [ip for ip in pool.map(_port_open, chunk) if ip is not None]
+            for ip in open_ips:
+                hit = self._probe_relocated_candidate(ip, pinned_keys)
+                if hit is not None:
+                    return hit
+        return None
+
     def wait_back(self) -> None:
         print("=== Waiting for the Hub (the first boot writes the root file system: a few minutes) ===")
+        with progress.waiting(20 + 600):   # the pause, then the tries: the first boot's limit
+            self._wait_back()
+
+    def _wait_back(self) -> None:
+        orig_ip = self.hub.host
+        pinned_keys = ssh_hostkeys.pinned_keys_for_host(orig_ip)
+        announced_scan = False
+        self.hub.close()   # the restart ends it, maybe without a word: the tries start with a new login
         time.sleep(20)
         end = time.time() + 600
+        attempts = 0
         while time.time() < end:
             if self.hub.reachable():
                 rel = self.hub.run("uname -r").strip()
@@ -516,6 +860,25 @@ class Installer:
                     return
                 raise SystemExit(f"Error: the Hub is back but not as expected ({rel}; root file system boot: no). "
                                  "Over SSH: cat /tmp/rc.log, ls /cache/kernel6")
+            attempts += 1
+            if attempts >= 3 and attempts % 2 == 1 and pinned_keys:
+                if not announced_scan:
+                    subnet = ".".join(orig_ip.split(".")[:3]) + ".0/24"
+                    print(f"  not at {orig_ip}: looking for the Hub on {subnet}")
+                    announced_scan = True
+                hit = self._find_relocated_hub(orig_ip, pinned_keys)
+                if hit is not None:
+                    state, rel, new_ip = hit
+                    ssh_hostkeys.record_pinned_keys(new_ip, pinned_keys)
+                    self.hub.host = new_ip
+                    if state != "ok":
+                        raise SystemExit(
+                            f"Error: the Hub is back at {new_ip} but not as expected ({rel}; root file system boot: no). "
+                            "Over SSH: cat /tmp/rc.log, ls /cache/kernel6"
+                        )
+                    print(f"  back: {rel}, one data partition, root file system boot (Hub moved to {new_ip})")
+                    print(f"HUB_RELOCATED_IP={new_ip}")
+                    return
             time.sleep(10)
         raise SystemExit("Error: the Hub did not come back within 10 minutes. Check the light; the serial "
                          "console shows the boot. If the Hub will not boot, recover over serial with "
@@ -551,6 +914,10 @@ class Installer:
             raise SystemExit("Error: the stock PSKEY files are missing from /lib/firmware")
         self.prepare_staged("/cache-import/kernel6")
         need = self.from_stock_room()
+        # Stop hal, luaworks, and Harmony-NG before reading mtd4/mtd5: a live daemon writing to
+        # /data or /cache changes the partition between cat and md5sum in pull()
+        print("=== Stopping Harmony-NG and stock services ===")
+        self.stop_services()
         # A run before this one in the same boot took the backup (BACKUP_MARK, in RAM: a restart
         # clears it) and may have removed files since: that backup is the stock one, if it is here
         # and Harmony-NG is not back (STOCK_ERA_BIN removed hub_daemon, a deploy puts it back)
@@ -570,14 +937,14 @@ class Installer:
                       + (": " + ", ".join(older) if older else " (none found in this folder)") + ".")
             bk = self.backups / f"{h.host}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
             print(f"=== Backing up to {bk} ===")
+            backup_location.mkdir(self.backups)
             bk.mkdir(parents=True)
             for part in BACKUP_PARTS:
                 h.pull(h.mtd(part), bk / f"{part}.bin")
                 print(f"  {part}: {(bk / f'{part}.bin').stat().st_size} bytes")
             h.run(f"echo '{bk.name}' > {BACKUP_MARK}")
         self.backup_dir = bk
-        print("=== Stopping Harmony-NG, making room in the data partition ===")
-        self.stop_services()
+        print("=== Making room in the data partition ===")
         self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN + "; " + STOCK_COPIES_RM)
         # The 6.18 system makes a new /cache: empty the stock one, so the kernel image is staged
         # there and not in RAM. /cache/bin (BusyBox: sync for restart()) stays until the restart.
@@ -648,7 +1015,7 @@ class Installer:
             # the root partition holds this image: only the rescue scripts are staged (a different
             # image staged earlier is removed by stage(), prepare_staged counted it as stale)
             self.rootfs_staged = True
-        need = 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128
+        need = (32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128) + self.plan_packages()
         free = self.room_kb("/cache/kernel6")
         if free < need:
             raise SystemExit((f"Error: /cache has {free} KB free, the root file system image needs {need} KB"
@@ -658,6 +1025,7 @@ class Installer:
         self.stop_services()
         print("=== Staging the root file system and the rescue scripts ===")
         self.stage("/cache/kernel6", "/cache/kernel6")
+        self.push_packages()
         self.firmware_from_stock_root("/kernel6/firmware")
         if kernel_same:
             print("  The Hub's kernel partitions hold this kernel: not written again (--force writes it)")
@@ -669,17 +1037,24 @@ class Installer:
         return True
 
 
+def cache_note(mode: str) -> str:
+    """What the install takes from /cache, for the question before it ("" when nothing)"""
+    if mode == OLD_LAYOUT:
+        return "Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back)."
+    if mode == STOCK:
+        return ("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
+                "Harmony-NG's files back).")
+    return ""
+
+
 def confirm_install(mode: str) -> None:
     print("WARNING: Powering off or disconnecting the Hub during kernel installation or its first")
     print("reboot can soft-brick the device and require serial UART recovery")
     print("(docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
     print("Strongly advised: only proceed when the Hub is powered from a battery-backed device")
     print("(such as a power bank or a laptop) until the installation and reboot finish.")
-    if mode == OLD_LAYOUT:
-        print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
-    elif mode == STOCK:
-        print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
-              "Harmony-NG's files back).")
+    if cache_note(mode):
+        print(cache_note(mode))
     try:
         ans = input("Is the Hub connected to a battery-backed power source and ready to continue? [y/N] ")
     except (EOFError, RuntimeError, OSError):
@@ -708,9 +1083,14 @@ def main() -> None:
     ap.add_argument("--force", "-f", action="store_true",
                     help="update: write the kernel and root file system also when the Hub's partitions hold them")
     ap.add_argument("--no-deploy", action="store_true", help="do not run build/deploy_hub.py afterwards")
+    ap.add_argument("--start-fresh", action="store_true",
+                    help="passed to build/deploy_hub.py: leave out the Logitech setup already on the Hub "
+                         "(a second-hand Hub's devices and activities)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation before installing or updating")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
+    backup_location.add_option(ap)
     a = ap.parse_args()
+    backup_location.use_option(a.backup_dir)
     if getattr(a, "reset_host_key", False):
         ssh_hostkeys.reset_host(a.host)
 
@@ -720,7 +1100,7 @@ def main() -> None:
     scripts = repo / "build" / "kernel6" if (repo / "build" / "kernel6").is_dir() else files
     stock_root = a.stock_root or repo / "background" / "hub_firmware_extracted" / "squashfs-root"
     inst = Installer(Hub(a.host, find_key(a.key)), files, scripts, stock_root if stock_root.is_dir() else None,
-                     repo / "backups", force=a.force)
+                     backup_folder(), force=a.force)
     inst.check_files()
 
     h = inst.hub
@@ -731,23 +1111,32 @@ def main() -> None:
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
-    if mode == CURRENT:
-        changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
-    else:
-        if not a.yes:
-            confirm_install(mode)
-        changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
-    if changed:
-        inst.wait_back()
-    inst.push_rescue_busybox()
+    with inst.unsafe:
+        if mode == CURRENT:
+            changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
+        else:
+            if not a.yes:
+                confirm_install(mode)
+            changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
+        if changed:
+            inst.wait_back()
+        inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
-        print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install Harmony-NG."))
+        flag = " --start-fresh" if a.start_fresh else ""
+        if a.no_deploy and a.start_fresh:
+            print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG without the stock setup.")
+        elif a.no_deploy:
+            print("Done.")
+        else:
+            print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG.")
         return
     print("=== Harmony-NG (build/deploy_hub.py) ===")
     # the Hub holds these images now (or held them already): no second comparison by the deploy,
     # which would compare with its own folder, not with --files
-    cmd = [sys.executable, str(deploy), a.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
+    cmd = [sys.executable, str(deploy), inst.hub.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
+    if a.start_fresh:
+        cmd.append("--start-fresh")
     sys.exit(subprocess.call(cmd))
 
 

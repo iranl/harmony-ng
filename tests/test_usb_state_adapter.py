@@ -114,6 +114,13 @@ class WindowsAdapter(unittest.TestCase):
         self.assertFalse(state.ip_valid)
         self.assertIn("-IPAddress 192.168.2.2 -Confirm", state.remediation_cmd)
 
+    def test_duplicate_after_a_self_assigned_address(self):
+        duplicate = {"InterfaceAlias": "Ethernet 3", "IPAddress": "192.168.2.2", "AddressState": "Duplicate"}
+        state = self._state("169.254.12.34", "Preferred", set(), extra_ips=[duplicate])
+        self.assertEqual((state.ip_address, state.ip_valid, state.needs_address), ("192.168.2.2", False, False))
+        self.assertIn("Remove-NetIPAddress -InterfaceAlias \"Ethernet 3\" -IPAddress 192.168.2.2 ",
+                      state.remediation_cmd)
+
     def test_remote_address_is_not_a_host_address(self):
         state = self._state("192.168.2.1", "Preferred", set(), reachable=True)
         self.assertFalse(state.ip_valid)
@@ -122,6 +129,38 @@ class WindowsAdapter(unittest.TestCase):
         lan = {"InterfaceAlias": "Ethernet", "IPAddress": "192.168.2.2", "AddressState": "Preferred"}
         state = self._state("192.168.2.2", "Duplicate", set(), extra_ips=[lan])
         self.assertIn("New-NetIPAddress -InterfaceAlias \"Ethernet 3\" -IPAddress 192.168.2.3 ", state.remediation_cmd)
+
+    def _needs_address(self, *own_ips, adapters=(), **fields):
+        remote = dict(REMOTE, Status="Up", InterfaceGuid="{NEW}", **fields)
+        ips = [*IPS[:1], *({"InterfaceAlias": "Ethernet 3", "IPAddress": ip} for ip in own_ips)]
+        with patch("tools.harmony_hid.HarmonyHid.open", return_value=False), \
+                patch("tools.usb_state._windows_static_ips", return_value=set()), \
+                patch("tools.usb_state._query_windows_state",
+                      return_value=(None, REMOTE_PNP, [PHONE | {"Status": "Up"}, remote, *adapters], ips)), \
+                patch("tools.usb_state.probe_tcp", return_value=False), patch("sys.platform", "win32"):
+            state = detect_remote_usb_state(check_firmware=False)
+        self.assertEqual((state.adapter_name, state.adapter_guid), ("Ethernet 3", "{NEW}"))
+        return state
+
+    def test_needs_an_address_with_only_a_self_assigned_one(self):
+        self.assertTrue(self._needs_address("169.254.12.34").needs_address)
+        self.assertFalse(self._needs_address().needs_address, "DHCP still runs")
+
+    def test_a_usable_address_stays(self):
+        for own in (["192.168.2.5"], ["10.0.0.5"], ["169.254.12.34", "10.0.0.5"]):
+            self.assertFalse(self._needs_address(*own).needs_address, own)
+        state = self._needs_address("169.254.12.34", "192.168.2.5")
+        self.assertEqual((state.needs_address, state.ip_valid, state.ip_address), (False, True, "192.168.2.5"))
+
+    def test_needs_an_address_among_several_adapters(self):
+        old = dict(REMOTE, Name="Ethernet 4", InterfaceGuid="{OLD}", Status="Disconnected")
+        self.assertTrue(self._needs_address("169.254.12.34", adapters=[old]).needs_address)
+        self.assertFalse(self._needs_address("169.254.12.34", adapters=[old | {"Status": "Up"}]).needs_address,
+                         "two gadgets that are up: which one is the remote's is not known")
+
+    def test_no_address_for_an_adapter_found_by_its_name(self):
+        ad = {"Name": "Ethernet 3", "Status": "Up", "InterfaceGuid": "{NEW}", "InterfaceDescription": "USB adapter"}
+        self.assertFalse(usb_state._windows_needs_address(ad, [ad], IPS[1:]))
 
     def test_windows_static_ips_reads_registry(self):
         """Fake winreg: the own adapter is left out, only the IPAddress value counts."""
@@ -201,6 +240,25 @@ class LinuxAdapter(unittest.TestCase):
         found_if, ip, ok = self.query({"enx001122334455": "192.168.1.20"})
         self.assertEqual(found_if, "usb0")
         self.assertFalse(ok)
+
+
+class NeedsAddress(unittest.TestCase):
+    """Linux and macOS: the adapter found, with no address the remote could be reached from"""
+
+    def needs_address(self, platform: str, query: str, ip: str | None) -> bool:
+        ok = bool(ip and ip.startswith("192.168.2."))
+        with patch("tools.harmony_hid.HarmonyHid.open", return_value=False), \
+                patch("tools.usb_state.probe_tcp", return_value=False), patch("sys.platform", platform), \
+                patch(f"tools.usb_state.{query}", return_value=("usb0", ip, ok)):
+            return detect_remote_usb_state(check_firmware=False).needs_address
+
+    def test_linux(self):
+        for ip, want in ((None, True), ("169.254.3.4", True), ("10.0.0.5", False), ("192.168.2.2", False)):
+            self.assertEqual(self.needs_address("linux", "_query_linux_network", ip), want, ip)
+
+    def test_macos(self):
+        for ip, want in ((None, False), ("169.254.3.4", True), ("10.0.0.5", False), ("192.168.2.2", False)):
+            self.assertEqual(self.needs_address("darwin", "_query_macos_network", ip), want, ip)
 
 
 if __name__ == "__main__":

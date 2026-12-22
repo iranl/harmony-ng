@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "hw_action.h"
+#include "cJSON.h"
 
 #define ORCH_MAX_STEPS 128
 #define ORCH_POWEROFF_ID "-1"
@@ -21,8 +22,20 @@ typedef enum {
     STEP_ACT_DEVICE_CMD,
     STEP_ACT_BTHID,
     STEP_ACT_SWITCHED,
-    STEP_ACT_STOP_SWITCHED
+    STEP_ACT_STOP_SWITCHED,
+    STEP_ACT_INPUT_UNAVAILABLE
 } step_action_type_t;
+
+/* Who asked for a device-power job (3.13), for its Home Assistant steps (12.1, 12.4): a job is a
+ * person's request, not an activity, so its steps go out with the request's origin, and the
+ * request's route and broker login decide the refusals, as for a direct command from there.
+ * set 0: an activity's step (origin activity, or repair for Help). */
+typedef struct {
+    uint8_t set;
+    uint8_t origin;     /* HA_ORIGIN_API (REST, WebSocket) or HA_ORIGIN_MQTT (ha_command.h) */
+    uint8_t route;      /* the request's route (ha_send_ctx_t.route) */
+    uint8_t mqtt_login; /* the broker login when asked; over MQTT it counts again when a step goes out */
+} orch_caller_t;
 
 typedef struct {
     step_action_type_t type;
@@ -31,12 +44,26 @@ typedef struct {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    char value[33]; /* STEP_VALUE_MAX (step_value.h): the step's fixed value (12.4), "" none */
     char pronto_hex[512];
     uint8_t ir_ports;
     uint8_t ir_repeats;
     uint32_t delay_ms;
     uint32_t hold_ms; /* STEP_ACT_DEVICE_CMD: the key is held this long (0 = a tap), then the delay */
     char description[128];
+    unsigned input_revision; /* generated input commands only */
+    int input_end;           /* final command carries the one-based destination */
+    uint8_t repair;   /* a Help step (4.11): a Home Assistant command goes out with origin repair */
+    /* a device-power job's step (3.13) that is a power command of the job's direction: by name,
+     * and for a HomeAssistant device by its class (cmd_is_power() in orchestrator_queue.c) */
+    uint8_t power_cmd;
+    orch_caller_t caller; /* a device-power job's step: who asked for the job */
+    /* a step of a device macro the builder sent in place of the macro (orchestrator_queue.c):
+     * the steps of one macro share a group (never 0), and go out as the macro runner sends
+     * them (g_macro_step); macro_stop: the macro step had stopOnError, and when it cannot be
+     * sent the rest of its group is not sent either */
+    uint16_t macro_group;
+    uint8_t macro_stop;
 } orch_step_t;
 
 typedef struct {
@@ -52,6 +79,52 @@ typedef struct {
     char device_id[32];
     char command[64];
 } orch_toggle_t;
+
+/* How a step or a device powers on: not at all, a discrete power on, a toggle */
+enum { ORCH_POWER_NONE = 0, ORCH_POWER_ON = 1, ORCH_POWER_TOGGLE = 2 };
+
+/* What Help did with a device's power-on step, from its state (docs/ACTIVITY_FSM_DESIGN.md 10
+ * and 5.3) */
+typedef enum {
+    ORCH_HELP_SENT = 0,    /* sent: a discrete power on without a known "on", a toggle known "off" */
+    ORCH_HELP_SKIPPED = 1, /* left out: the state says the device is on */
+    ORCH_HELP_ASK = 2      /* a toggle without a known state: left out, the caller asks */
+} orch_help_action_t;
+
+typedef struct {
+    char device_id[32];
+    char command[64];
+    char power[8]; /* the device state (docs/API.md 13.5): on, off, unknown; "" without a state source */
+    orch_help_action_t action;
+} orch_help_device_t;
+
+/* A request to power one device (orch_power_device, POST /api/device-power, roadmap 3.13) */
+typedef struct {
+    char name[128];
+    /* "" or why steps are left out: power_always_on, no_power_commands, already_on, already_off */
+    char reason[32];
+    /* the device state (docs/API.md 13.5): on, off, unknown; "" without a state source */
+    char power_state[8];
+    uint32_t duration_ms; /* the steps' delays and holds together; for a running job, the time
+                           * it still runs */
+    size_t step_count;    /* 0: nothing to send */
+    uint32_t warmup_ms;   /* the device's own warm-up at the end of the steps, 0 when none */
+    size_t power_steps;   /* the first steps that are the device's power commands and their waits
+                           * (before the warm-up and the close of the Bluetooth link) */
+    /* the job that runs the request: a new one ("started"), or, when the device already goes that
+     * way in the running job or a job it took over, the running job (running = 1, nothing new is
+     * sent). 0: no job. */
+    uint32_t job_id;
+    int running;
+    /* when refused as busy: "activity_switch" (an activity switch or Help, or the commands of one
+     * still going out) or "device_power" (another device's job), and that activity or device */
+    char busy[16];
+    char busy_id[32];
+    /* refused (-6): a Home Assistant step the request may not send, as a direct command from its
+     * route would be refused (12.1: authentication off, MQTT without a broker login): the
+     * sender's result (HW_ERR_HA_*, hw_send_result_http() gives the answer) */
+    int refused;
+} orch_device_power_info_t;
 
 /* Progress callback for WebSocket broadcasts. step_error: 0, or the negative result of the step
  * the frame reports (its command could not be sent). failed_steps: -1 when the frame does not
@@ -77,6 +150,9 @@ int orch_is_busy(void);
 /* Steps of the last switch or Help still to send, including background steps */
 int orch_is_sending(void);
 
+/* No command sent. Returns an HTTP status. NULL reads the estimate, "" forgets it. */
+int orch_input_position(const char *id, const char *set, char current[64]);
+
 /* Current activity ID string ("-1" = PowerOff): a per-thread copy, valid until the same
  * thread calls again */
 const char *orch_get_current_activity(void);
@@ -90,8 +166,10 @@ orch_state_t orch_get_state(void);
  * is not queued). If dry_run != 0, does not execute; populates preview_json with the step list
  * (dry runs are refused while busy).
  * Returns 0 when started (or already in that activity), 1 when queued, -2 when a dry run finds the
- * orchestrator busy, -1 on error.
+ * orchestrator busy, ORCH_ERR_UNKNOWN_ACTIVITY when no activity has that id (nothing is sent or
+ * queued; a dry run does not check it), -1 on error.
  */
+#define ORCH_ERR_UNKNOWN_ACTIVITY (-4)
 int orch_switch_activity(const char *target_activity_id, int dry_run,
                          char *preview_json, size_t preview_len);
 
@@ -125,14 +203,55 @@ int orch_power_off(int dry_run, char *preview_json, size_t preview_len);
 int orch_power_off_if_in(const char *act_id);
 
 /*
- * Help: re-send the running activity's start sequence as if starting from Power
- * Off, except power toggles, which could turn a device off. toggles receives the devices whose
- * power control is a toggle, for the caller to ask about. With dry_run, nothing is sent,
- * preview_json gets the steps, and act_id need not be running. Returns 0, -2 if busy, -3 if
- * act_id is not the running activity, -1 on error.
+ * Help: re-send the running activity's start sequence as if starting from Power Off. Its power-on
+ * steps follow the device state (docs/ACTIVITY_FSM_DESIGN.md 10 and 5.3): a device the state
+ * shows on keeps none (toggle or discrete power on); a toggle the state shows off is sent; a
+ * toggle without a known state (no state source, or unknown) is left out, since it could turn the
+ * device off, and toggles receives it for the caller to ask about. devices (may be NULL) receives
+ * one entry per device with a power-on step: its state and what was done. With dry_run, nothing
+ * is sent, preview_json gets the steps, and act_id need not be running. Returns 0, -2 if busy,
+ * -3 if act_id is not the running activity, -1 on error.
  */
 int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
-                         size_t *toggle_count, char *preview_json, size_t preview_len);
+                         size_t *toggle_count, orch_help_device_t *devices, size_t max_devices,
+                         size_t *device_count, char *preview_json, size_t preview_len);
+
+/*
+ * Power one device on (on = 1) or off with the steps an activity switch would send for it
+ * (orch_build_device_power: its power sequence or the fallback commands, the warm-up, the close
+ * of a Bluetooth link). The steps run through the main queue in the activity the Hub is in: the
+ * activity and the state do not change, and no activity_progress frames are sent for them. An
+ * activity switch requested meanwhile waits behind the job (queued as during a transition).
+ * With dry_run nothing is sent, at any time. steps_out (may be NULL) receives the steps as the
+ * dry runs list them (the caller deletes it).
+ * Returns 0 (queued, or nothing to send: info->step_count 0, info->reason), -5 unknown device,
+ * -2 refused: an activity switch or Help runs or its commands are still going out, or another
+ * device-power job runs (info->busy, info->busy_id), -6 refused: a Home Assistant step the caller
+ * may not send (info->refused; not for a dry run), -1 on error.
+ * The caller is the calling thread's Home Assistant context (g_ha_ctx: REST and WebSocket origin
+ * api, MQTT origin mqtt with its broker login; none: api): the job's Home Assistant steps go out
+ * with it (12.4 origin), not as an activity's.
+ */
+int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                      cJSON **steps_out);
+/* As orch_power_device; use_state 0: the device state leaves no power step out (it is still
+ * reported in info). Help's power fix for one device (roadmap 3.8): the user says the device is
+ * off, which overrides a state that says on (it can lag the device or be wrong). */
+int orch_power_device_ex(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                         cJSON **steps_out, int use_state);
+
+/* How the device's own power-on steps (its power-on sequence, else PowerOn, else the toggle)
+ * switch it on, for the Help list (roadmap 3.8): ORCH_POWER_TOGGLE when one of them is a toggle,
+ * ORCH_POWER_ON when one is a discrete power on, else ORCH_POWER_NONE (orchestrator_queue.h);
+ * -1 for an unknown device or on error. inv: the IR inventory already loaded (load_ir_inventory),
+ * so the Help list loads it once per request, not once per device */
+struct ir_inventory;
+int orch_device_power_on_kind_inv(const struct ir_inventory *inv, const char *device_id);
+
+/* Whether the Hub logs in to the broker now (hub_mqtt_broker_has_login): read when each step of
+ * a device-power job asked over MQTT goes out, as for a queued MQTT job and a macro. NULL (the
+ * unit tests): the login when the job was asked. */
+void orch_set_mqtt_login(int (*fn)(void));
 
 /*
  * Directly enqueue a step sequence for execution.

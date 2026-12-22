@@ -115,7 +115,7 @@ export function installFakeDom() {
     getElementById: id => [...body.walk()].find(n => n.id === id) || null,
     querySelector: sel => body.querySelector(sel),
     querySelectorAll: sel => body.querySelectorAll(sel),
-    addEventListener() {},
+    addEventListener() {}, removeEventListener() {},
     execCommand: () => false,
   };
   const store = new Map();

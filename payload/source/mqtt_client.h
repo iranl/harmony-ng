@@ -10,6 +10,10 @@ typedef void (*mqtt_msg_cb)(const char *topic, const char *payload, size_t paylo
 extern "C" {
 #endif
 
+/* In a message callback: 1 when the message came with the retain flag, i.e. the broker replays a
+ * retained message at a subscribe (MQTT 3.1.1 3.3.1.3); a live message is 0 */
+int mqtt_message_retained(void);
+
 /* Initialize MQTT client parameters */
 int mqtt_init(const char *host, int port, const char *client_id, const char *user, const char *pass);
 
@@ -51,6 +55,15 @@ int mqtt_tick(void);
 
 /* Disconnect from broker */
 void mqtt_disconnect(void);
+
+/* Client id of one Hub: "harmony_hub_" and the last 11 letters or digits of hub_id (lower case),
+ * or "harmony_hub" alone when hub_id is empty, NULL or "unknown" */
+void mqtt_client_id_for_hub(const char *hub_id, char *out, size_t cap);
+
+/* Whether to warn about the client id after `streak` short connections in a row: at every third
+ * one (3, 6, 9, ...), not only at the first three. A Hub that keeps losing the connection never
+ * ends its streak, and the log cap drops an early warning. */
+int mqtt_short_session_warn(int streak);
 
 #ifdef __cplusplus
 }

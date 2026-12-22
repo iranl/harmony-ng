@@ -40,15 +40,44 @@ int ir_i2s_blast_blob(const uint8_t *blob, size_t blob_len, uint8_t port_mask);
 #define IR_BLOB_FINISH 2   /* sent at the release, when the code has one */
 
 /**
- * Blast one part of a blob, timed for a held key: the stream lasts as long as the sequence
- * itself (its own lead-in and tail silence come out of the sequence's last space), so the part
- * sent right after it follows with the code's own repeat period.
+ * One-shot blast of one blob part (used by tests; held keys use ir_i2s_part_encode() and
+ * ir_i2s_tx_*() so the repeat bitstream is built once and the TX session stays open).
  *
  * @param part IR_BLOB_START, IR_BLOB_REPEAT or IR_BLOB_FINISH
  * @return 0 on success, -ENOENT for IR_BLOB_FINISH on a code without one, else negative as
  *         ir_i2s_blast_blob()
  */
 int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8_t port_mask);
+
+typedef struct ir_i2s_part ir_i2s_part_t;
+typedef struct ir_i2s_tx ir_i2s_tx_t;
+
+/**
+ * Pre-encode one part of a blob (chained=1) into a ready-to-write DMA bitstream so
+ * repeated frames of a held key do not re-generate the bitstream on every iteration.
+ *
+ * @return 0 on success, -ENOENT for IR_BLOB_FINISH without a finish sequence, else <0.
+ */
+int ir_i2s_part_encode(const uint8_t *blob, size_t blob_len, int part, ir_i2s_part_t **out);
+void ir_i2s_part_free(ir_i2s_part_t *p);
+/* How long a part takes on air in microseconds: its whole stream, trailing silence included, at
+ * its clock (the drain after it returns when that time is up); 0 for NULL */
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p);
+
+/**
+ * Reusable TX session: holds the I2S lock, capture TX mark, and I2S_FREQ across
+ * consecutive frames of a press or hold, draining each frame via ir_i2s_tx_drain().
+ */
+int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask);
+int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p);
+int ir_i2s_tx_drain(ir_i2s_tx_t *tx);
+void ir_i2s_tx_end(ir_i2s_tx_t *tx);
+
+/**
+ * CLOCK_MONOTONIC ms when the last stream this thread queued started (the I2S start ioctl
+ * returned), 0 before the first: the moment a key's first frame goes on air (GET /api/latency).
+ */
+uint64_t ir_i2s_last_start_ms(void);
 
 /**
  * Marks a held key from its first frame to its last (on 1, then 0): the capture mode treats
@@ -87,6 +116,9 @@ int ir_i2s_capture(char *out, size_t outlen, unsigned int timeout_sec);
 /* As ir_i2s_capture, the timeout in milliseconds */
 int ir_i2s_capture_ms(char *out, size_t outlen, unsigned int timeout_ms);
 
+/* 1 on a Hub Pro 2400: its outputs need the IR port controller (046d:c12e), a send fails without
+ * it and the standard Hub's emitter lines are left off. 0 (the default): a standard Hub. */
+void ir_i2s_set_port_controller(int required);
 int ir_i2s_init(void);
 void ir_i2s_shutdown(void);
 int ir_i2s_decode_capture(const uint8_t *raw_buf, size_t raw_len, char *out, size_t outlen);

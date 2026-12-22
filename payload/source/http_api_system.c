@@ -1,4 +1,5 @@
 #include "http_api_system.h"
+#include "platform.h"
 #include "ota_source.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
@@ -21,6 +22,7 @@
 #include "http_api_ota.h"
 #include "hub_cmd.h"
 #include "hub_log.h"
+#include "utf8_cut.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,13 +86,56 @@ static void write_file_if_changed(const char *path, const char *text) {
     }
 }
 
+static void apply_hub_hostname(const char *hub_name) {
+#ifdef TEST_HARNESS
+    (void)hub_name;
+#else
+    if (g_dry_run) return;
+    if (PLATFORM_OS_MANAGED) return; /* the operating system's hostname */
+    char host[64];
+    net_sanitize_hostname(hub_name, host, sizeof(host));
+    char cur[64];
+    cur[0] = '\0';
+    if (gethostname(cur, sizeof(cur)) == 0) {
+        cur[sizeof(cur) - 1] = '\0';
+    } else {
+        cur[0] = '\0';
+    }
+    int changed = (strcmp(cur, host) != 0);
+    if (changed && sethostname(host, strlen(host)) != 0) {
+        fprintf(stderr, "[-] Could not set hostname to %s: %s\n", host, strerror(errno));
+    }
+    char line[80];
+    snprintf(line, sizeof(line), "%s\n", host);
+    write_file_if_changed("/etc/hostname", line);
+    if (changed) {
+        const char *nm = (access("/data/harmony/network_manager.sh", X_OK) == 0)
+                         ? "/data/harmony/network_manager.sh"
+                         : (access("/data/harmony/bin/network_manager.sh", X_OK) == 0
+                            ? "/data/harmony/bin/network_manager.sh" : NULL);
+        if (nm) {
+            char cmd[192];
+            snprintf(cmd, sizeof(cmd), "/bin/sh -c 'sleep 1; %s renew_dhcp' >/dev/null 2>&1 &", nm);
+            if (system(cmd) < 0) {
+                /* best-effort background DHCP renewal */
+            }
+        }
+    }
+#endif
+}
+
 void apply_hub_settings(const struct hub_settings *s) {
     if (!s) return;
     hw_set_hub_name(s->hub_name);   /* sent to plugins as "hub_name" */
+    apply_hub_hostname(s->hub_name);
     hub_mdns_apply_settings(s);
     hbus_apply_settings(s);
     hub_ssdp_apply_settings(s);
-    hub_led_write(hub_led_mode_value(s->led_mode));
+    int led_val = hub_led_mode_value(s->led_mode);
+    hub_led_set_base_mode(led_val, s->led_ack);
+    if (!hub_led_busy_active()) {
+        hub_led_write(led_val);
+    }
     if (s->timezone[0]) {
         char posix_tz[64];
         timezone_to_posix(s->timezone, posix_tz, sizeof(posix_tz));
@@ -122,6 +167,8 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         char fw_now[128];
         hub_info_firmware(fw_now, sizeof(fw_now));
         cJSON_AddStringToObject(st, "firmware", fw_now);
+        uint32_t kib = hub_info_mem_total_kb();
+        if (kib) cJSON_AddNumberToObject(st, "mem_total_kb", kib);
         hub_info_add_status_fields(st, &cs);
         cJSON_AddStringToObject(st, "activity", orch_get_current_activity());
         cJSON_AddNumberToObject(st, "state", (int)orch_get_state());
@@ -210,6 +257,10 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddNumberToObject(resp, "port", mport);
         cJSON_AddStringToObject(resp, "baseTopic", mbase);
         cJSON_AddBoolToObject(resp, "v2", 1);
+        /* what a first save stores when it sends no client id: the forms show it */
+        char def_cid[64];
+        hub_mqtt_default_client_id(def_cid, sizeof(def_cid));
+        cJSON_AddStringToObject(resp, "defaultClientId", def_cid);
 
         cJSON *cfg = config_store_get_mqtt_json();
         if (cfg) {
@@ -219,6 +270,12 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             int has_pw = cJSON_IsString(pw) && pw->valuestring && pw->valuestring[0];
             cJSON_DeleteItemFromObjectCaseSensitive(cfg, "password");
             cJSON_AddBoolToObject(cfg, "has_password", has_pw);
+            /* the id the Hub connects with when the file has none */
+            cJSON *cid = cJSON_GetObjectItemCaseSensitive(cfg, "clientId");
+            if (!cJSON_IsString(cid) || !cid->valuestring || !cid->valuestring[0]) {
+                cJSON_DeleteItemFromObject(cfg, "clientId");
+                cJSON_AddStringToObject(cfg, "clientId", HUB_MQTT_LEGACY_CLIENT_ID);
+            }
             cJSON_AddItemToObject(resp, "config", cfg);
         }
         send_cjson_resp(client_fd, 200, resp);
@@ -381,6 +438,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(st, "firmware", fw_str);
         cJSON_AddStringToObject(st, "version", HARMONY_VERSION);
         cJSON_AddStringToObject(st, "commit", HARMONY_COMMIT);
+        cJSON_AddStringToObject(st, "platform", PLATFORM_NAME); /* platform.h */
         cJSON_AddStringToObject(st, "build_time", __DATE__ " " __TIME__);
         cJSON_AddStringToObject(st, "memory", mem_str);
         cJSON_AddNumberToObject(st, "mem_total_kb", total);
@@ -450,6 +508,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON *params = parse_request_params(body);
         if (params) {
             cJSON *cfg = config_store_get_mqtt_json();
+            int had_cfg = cfg != NULL;
             if (!cfg) cfg = cJSON_CreateObject();
 
             cJSON *p_en = cJSON_GetObjectItemCaseSensitive(params, "enabled");
@@ -503,9 +562,26 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             }
 
             cJSON *p_cid = cJSON_GetObjectItemCaseSensitive(params, "clientId");
+            /* an older cached form fills in the id all Hubs once shared: on a first save that one
+             * counts as none, so the Hub gets its own below */
+            if (!had_cfg && p_cid && cJSON_IsString(p_cid) && strcmp(p_cid->valuestring, HUB_MQTT_SHARED_CLIENT_ID) == 0)
+                p_cid = NULL;
             if (p_cid && cJSON_IsString(p_cid) && p_cid->valuestring[0]) {
                 cJSON_DeleteItemFromObject(cfg, "clientId");
                 cJSON_AddStringToObject(cfg, "clientId", p_cid->valuestring);
+            }
+            /* Still no client id: a new configuration gets one of this Hub's own (the broker drops
+             * a connection when another client connects with the same id, so two Hubs with one
+             * shared default take the connection from each other every few seconds). A stored
+             * configuration without one keeps the id it connects with, which the discovery ids
+             * are built from. */
+            cJSON *s_cid = cJSON_GetObjectItemCaseSensitive(cfg, "clientId");
+            if (!cJSON_IsString(s_cid) || !s_cid->valuestring || !s_cid->valuestring[0]) {
+                char cid[64];
+                if (had_cfg) snprintf(cid, sizeof(cid), "%s", HUB_MQTT_LEGACY_CLIENT_ID);
+                else hub_mqtt_default_client_id(cid, sizeof(cid));
+                cJSON_DeleteItemFromObject(cfg, "clientId");
+                cJSON_AddStringToObject(cfg, "clientId", cid);
             }
 
             cJSON *p_disc = cJSON_GetObjectItemCaseSensitive(params, "discoveryPrefix");
@@ -593,6 +669,13 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 printf("[*] reboot (test build, not run)\n"); /* never reboot the test host */
 #endif
                 return 1;
+            } else if (p_act && cJSON_IsString(p_act) && strcmp(p_act->valuestring, "factory_reset") == 0 &&
+                       PLATFORM_OS_MANAGED) {
+                /* factory_reset.sh writes the Hub's stock firmware back: not where the OS is someone else's */
+                cJSON_Delete(params);
+                send_json_error(client_fd, 501, "Not available on this platform: the operating system manages it");
+                close(client_fd);
+                return 1;
             } else if (p_act && cJSON_IsString(p_act) && strcmp(p_act->valuestring, "factory_reset") == 0) {
                 cJSON *p_conf = cJSON_GetObjectItemCaseSensitive(params, "confirm");
                 if (p_conf && cJSON_IsString(p_conf) && strcmp(p_conf->valuestring, "RESET") == 0) {
@@ -654,9 +737,9 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 cJSON *j_p = cJSON_GetObjectItemCaseSensitive(params, "authPassword");
                 const char *uname = (j_u && cJSON_IsString(j_u)) ? j_u->valuestring : "";
                 const char *pass = (j_p && cJSON_IsString(j_p)) ? j_p->valuestring : "";
-                if (strlen(uname) >= MAX_USERNAME_LEN || strchr(uname, ':') || strchr(uname, '\n') || strlen(pass) > 128) {
+                if (strlen(pass) > MAX_PASSWORD_BYTES || strchr(pass, '\r') || strchr(pass, '\n')) {
                     cJSON_Delete(params);
-                    send_json_error(client_fd, 400, "Username must be shorter than 32 bytes (no ':' or line breaks), password at most 128 bytes");
+                    send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -), password at most 128 bytes without line breaks");
                     close(client_fd);
                     return 1;
                 }
@@ -684,6 +767,15 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                         admin_idx = i;
                         break;
                     }
+                }
+
+                /* Apply the charset rule only when creating a new admin or renaming the existing one. */
+                int renaming_or_new = uname[0] && (admin_idx < 0 || strcmp(uname, ulist[admin_idx].username) != 0);
+                if (renaming_or_new && !http_auth_valid_username(uname)) {
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -), password at most 128 bytes without line breaks");
+                    close(client_fd);
+                    return 1;
                 }
 
                 if (admin_idx >= 0) {
@@ -774,6 +866,9 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 cJSON *resp = cJSON_CreateObject();
                 cJSON_AddBoolToObject(resp, "ok", 1);
                 cJSON_AddBoolToObject(resp, "auth_enabled", new_auth_enabled);
+                if (admin_idx >= 0) {
+                    cJSON_AddStringToObject(resp, "username", ulist[admin_idx].username);
+                }
                 cJSON_AddStringToObject(resp, "message", "Authentication settings updated");
                 if (!curr_auth_enabled && new_auth_enabled) {
                     /* turned on: the accounts and tokens to check, but the admin set here */
@@ -859,10 +954,18 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(resp, "ntp_server", s.ntp_server);
         cJSON_AddStringToObject(resp, "timezone", s.timezone[0] ? s.timezone : "UTC");
         cJSON_AddStringToObject(resp, "led_mode", s.led_mode[0] ? s.led_mode : HUB_LED_DEFAULT_MODE);
+        cJSON_AddBoolToObject(resp, "led_ack", s.led_ack ? 1 : 0);
         cJSON_AddBoolToObject(resp, "mdns_enabled", s.mdns_enabled ? 1 : 0);
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
         cJSON_AddStringToObject(resp, "update_repo_default", HARMONY_OTA_DEFAULT_URL);
+        cJSON_AddBoolToObject(resp, "auto_update_check", s.auto_update_check ? 1 : 0);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_bytes",
+                                s.custom_icon_max_bytes > 0 ? s.custom_icon_max_bytes : 16384);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_count",
+                                s.custom_icon_max_count > 0 ? s.custom_icon_max_count : 128);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_total_bytes",
+                                s.custom_icon_max_total_bytes > 0 ? s.custom_icon_max_total_bytes : 512 * 1024);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
@@ -883,8 +986,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "hub_name");
             if (item && cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
-                strncpy(s.hub_name, item->valuestring, sizeof(s.hub_name) - 1);
-                s.hub_name[sizeof(s.hub_name) - 1] = '\0';
+                utf8_copy(s.hub_name, sizeof(s.hub_name), item->valuestring);
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "ntp_server");
             if (item && cJSON_IsString(item) && item->valuestring) {
@@ -908,6 +1010,11 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 strncpy(s.led_mode, item->valuestring, sizeof(s.led_mode) - 1);
                 s.led_mode[sizeof(s.led_mode) - 1] = '\0';
             }
+            item = cJSON_GetObjectItemCaseSensitive(p, "led_ack");
+            if (item) {
+                if (cJSON_IsBool(item)) s.led_ack = cJSON_IsTrue(item) ? 1 : 0;
+                else if (cJSON_IsNumber(item)) s.led_ack = item->valueint ? 1 : 0;
+            }
             item = cJSON_GetObjectItemCaseSensitive(p, "mdns_enabled");
             if (item) {
                 if (cJSON_IsBool(item)) s.mdns_enabled = cJSON_IsTrue(item) ? 1 : 0;
@@ -917,6 +1024,11 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             if (item) {
                 if (cJSON_IsBool(item)) s.legacy_enabled = cJSON_IsTrue(item) ? 1 : 0;
                 else if (cJSON_IsNumber(item)) s.legacy_enabled = item->valueint ? 1 : 0;
+            }
+            item = cJSON_GetObjectItemCaseSensitive(p, "auto_update_check");
+            if (item) {
+                if (cJSON_IsBool(item)) s.auto_update_check = cJSON_IsTrue(item) ? 1 : 0;
+                else if (cJSON_IsNumber(item)) s.auto_update_check = item->valueint ? 1 : 0;
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "update_repo");
             if (item && cJSON_IsString(item) && item->valuestring) {
@@ -932,6 +1044,50 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                     return 1;
                 }
                 snprintf(s.update_repo, sizeof(s.update_repo), "%s", repo);
+            }
+            struct stat usb_sb;
+            int usb_active = stat("/cache/kernel6/usb-storage", &usb_sb) == 0 && usb_sb.st_size > 0;
+            item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_bytes");
+            if (item && cJSON_IsNumber(item)) {
+                int v = (int)item->valuedouble;
+                if (v <= 0) s.custom_icon_max_bytes = 0;
+                else if (v < 4096) s.custom_icon_max_bytes = 4096;
+                else if (v > 262144) s.custom_icon_max_bytes = 262144;
+                else s.custom_icon_max_bytes = v;
+                if (!usb_active && s.custom_icon_max_bytes > 16384) {
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
+                    close(client_fd);
+                    return 1;
+                }
+            }
+            item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_count");
+            if (item && cJSON_IsNumber(item)) {
+                int v = (int)item->valuedouble;
+                if (v <= 0) s.custom_icon_max_count = 0;
+                else if (v < 16) s.custom_icon_max_count = 16;
+                else if (v > 2048) s.custom_icon_max_count = 2048;
+                else s.custom_icon_max_count = v;
+                if (!usb_active && s.custom_icon_max_count > 128) {
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
+                    close(client_fd);
+                    return 1;
+                }
+            }
+            item = cJSON_GetObjectItemCaseSensitive(p, "custom_icon_max_total_bytes");
+            if (item && cJSON_IsNumber(item)) {
+                int v = (int)item->valuedouble;
+                if (v <= 0) s.custom_icon_max_total_bytes = 0;
+                else if (v < 128 * 1024) s.custom_icon_max_total_bytes = 128 * 1024;
+                else if (v > 64 * 1024 * 1024) s.custom_icon_max_total_bytes = 64 * 1024 * 1024;
+                else s.custom_icon_max_total_bytes = v;
+                if (!usb_active && s.custom_icon_max_total_bytes > 512 * 1024) {
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 400, "Custom icon limits above flash defaults require USB storage");
+                    close(client_fd);
+                    return 1;
+                }
             }
             int save_rc = config_store_save_settings(&s);
             cJSON_Delete(p);
@@ -949,10 +1105,18 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(resp, "ntp_server", s.ntp_server);
         cJSON_AddStringToObject(resp, "timezone", s.timezone[0] ? s.timezone : "UTC");
         cJSON_AddStringToObject(resp, "led_mode", s.led_mode[0] ? s.led_mode : HUB_LED_DEFAULT_MODE);
+        cJSON_AddBoolToObject(resp, "led_ack", s.led_ack ? 1 : 0);
         cJSON_AddBoolToObject(resp, "mdns_enabled", s.mdns_enabled ? 1 : 0);
         cJSON_AddBoolToObject(resp, "legacy_enabled", s.legacy_enabled ? 1 : 0);
         cJSON_AddStringToObject(resp, "update_repo", s.update_repo);
         cJSON_AddStringToObject(resp, "update_repo_default", HARMONY_OTA_DEFAULT_URL);
+        cJSON_AddBoolToObject(resp, "auto_update_check", s.auto_update_check ? 1 : 0);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_bytes",
+                                s.custom_icon_max_bytes > 0 ? s.custom_icon_max_bytes : 16384);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_count",
+                                s.custom_icon_max_count > 0 ? s.custom_icon_max_count : 128);
+        cJSON_AddNumberToObject(resp, "custom_icon_max_total_bytes",
+                                s.custom_icon_max_total_bytes > 0 ? s.custom_icon_max_total_bytes : 512 * 1024);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);

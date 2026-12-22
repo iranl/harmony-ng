@@ -10,6 +10,7 @@ python3 "$SCRIPT_DIR/test_webui_hardcoded_text_cases.py"
 if command -v node >/dev/null 2>&1; then
     node "$SCRIPT_DIR/test_frontend_views_translated.mjs"
     node "$SCRIPT_DIR/test_i18n_checker.mjs"
+    node "$SCRIPT_DIR/test_webui_packed_locales.mjs"
     node "$SCRIPT_DIR/test_webui_lang_switch.mjs"
     node "$SCRIPT_DIR/test_webui_rows_translated.mjs"
     node "$SCRIPT_DIR/test_webui_i18n_fill.mjs"

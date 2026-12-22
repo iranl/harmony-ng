@@ -5,7 +5,7 @@ signature check.
 The sandbox of tests/test_update_apply.py (paths moved into a temporary root, a fake flash), but
 hub_util is a host build of the real one (-DTEST_HARNESS) with the test release key (seed 1..32)
 and the test development key (seed 33..64), and the manifests are signed by tools/ota_sign.c. The
-downloads come from a fake hub_fetch that serves <root>/serve/<path after iranl/harmony-ng/> and
+downloads come from a fake hub_fetch that serves <root>/serve/<path after Harmony-NG/harmony-ng/> and
 logs every URL.
 
 Checks: the build of the Hub's own channel installs, from the official development folder whatever
@@ -36,9 +36,9 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SRC = REPO_DIR / "payload" / "source"
 REL_SEED = "".join("%02x" % i for i in range(1, 33))
 DEV_SEED = "".join("%02x" % i for i in range(33, 65))
-GH = "https://raw.githubusercontent.com/iranl/harmony-ng/"
+GH = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/"
 
-# hub_fetch stand-in: --probe works; a download copies <serve>/<path after iranl/harmony-ng/>
+# hub_fetch stand-in: --probe works; a download copies <serve>/<path after Harmony-NG/harmony-ng/>
 # (the old test layout http://pkg.invalid/ota/<path> is served from <serve>/<path>)
 FAKE_FETCH = """#!/bin/sh
 [ "$1" = "--probe" ] && exit 0
@@ -54,7 +54,7 @@ done
 url="${url%%\\?*}"
 echo "$url" >> "$UPD_FETCH_LOG"
 case "$url" in
-  https://raw.githubusercontent.com/iranl/harmony-ng/*) rel="${url#https://raw.githubusercontent.com/iranl/harmony-ng/}"; f="$UPD_SERVE/gh/$rel" ;;
+  https://raw.githubusercontent.com/Harmony-NG/harmony-ng/*) rel="${url#https://raw.githubusercontent.com/Harmony-NG/harmony-ng/}"; f="$UPD_SERVE/gh/$rel" ;;
   http://pkg.invalid/ota/*) f="$UPD_SERVE/${url#http://pkg.invalid/ota/}" ;;
   *) echo "hub_fetch: $url: not found" >&2; exit 1 ;;
 esac
@@ -127,7 +127,8 @@ class DevChannel(unittest.TestCase):
         (self.data / "VERSION").write_text(v + "\n")
 
     def publish(self, folder: str, version: str, key: str = "dev", dev_channel: str | None = None,
-                platform: str | None = "v4", dev_sha: str | None = None) -> None:
+                platform: str | None = "v4", dev_sha: str | None = None,
+                extra_files: tuple[str, ...] = ()) -> None:
         """A build at <serve>/<folder>: folder "gh/ota-dev/pr/317" or "" (the old layout)"""
         d = self.root / "serve" / folder if folder else self.root / "serve"
         d.mkdir(parents=True, exist_ok=True)
@@ -140,7 +141,8 @@ class DevChannel(unittest.TestCase):
             sha_part = f', "sha": "{dev_sha}"' if dev_sha else ""
             parts.append(f'"dev": {{"channel": "{dev_channel}", "kind": "x"{sha_part}}}')
         sha = hashlib.sha256(self.pkg).hexdigest()
-        parts.append(f'"files": {{"hub_ota.tar.gz": {{"size": {len(self.pkg)}, "sha256": "{sha}"}}}}')
+        extra = "".join(f', "{n}": {{"size": 1, "sha256": "{"0" * 64}"}}' for n in extra_files)
+        parts.append(f'"files": {{"hub_ota.tar.gz": {{"size": {len(self.pkg)}, "sha256": "{sha}"}}{extra}}}')
         text = "{" + ", ".join(parts) + "}\n"
         (d / "manifest.json").write_text(text)
         seed = DEV_SEED if key == "dev" else REL_SEED
@@ -196,12 +198,12 @@ class DevChannel(unittest.TestCase):
                          f"version=2.9.9.58\nchannel=branch:feat-x\nsha={commit}\n")
         self.real_hub_util()
         c = self.run_cmd("check")
-        self.assertIn(f'"release_url":"https://github.com/iranl/harmony-ng/commit/{commit}"', c.stdout, c.stdout + c.stderr)
+        self.assertIn(f'"release_url":"https://github.com/Harmony-NG/harmony-ng/commit/{commit}"', c.stdout, c.stdout + c.stderr)
         # another branch's channel, or an installed version that differs: the branch list
         self.channel("branch:other")
         self.publish("gh/ota-dev/branch/other", "2.9.9.59", dev_channel="branch:other")
         c = self.run_cmd("check")
-        self.assertIn('"release_url":"https://github.com/iranl/harmony-ng/branches"', c.stdout, c.stdout + c.stderr)
+        self.assertIn('"release_url":"https://github.com/Harmony-NG/harmony-ng/branches"', c.stdout, c.stdout + c.stderr)
         self.assertNotIn("/tree/", c.stdout)
         # a release installed afterwards: the record goes
         self.real_hub_util()
@@ -368,7 +370,7 @@ class DevChannel(unittest.TestCase):
         conf = (self.data / "update_state.conf").read_text()
         self.assertIn("source=" + GH + "ota-dev/pr/317\n", conf)
         self.assertIn("channel=pr:317\n", conf)
-        self.assertIn("release_url=https://github.com/iranl/harmony-ng/pull/317\n", conf)
+        self.assertIn("release_url=https://github.com/Harmony-NG/harmony-ng/pull/317\n", conf)
         self.assertIn("available=1\n", conf)
         self.assertFalse(any("api.github.com" in u or "VERSION_V4" in u for u in self.fetched()), self.fetched())
 
@@ -385,6 +387,46 @@ class DevChannel(unittest.TestCase):
         self.assertTrue(self.fetched(), "nothing fetched")
         self.assertFalse(any("ota-dev" in u for u in self.fetched()), self.fetched())
         self.assertIn(GH + "ota4/manifest.json", self.fetched())
+
+    def test_fetch_remote_ota_image_names(self):
+        """hub_rf names the remote image (REMOTE_OTA_IMAGE, rf_ota.h): the static one by default,
+        the shared-library one when asked, and no other name"""
+        self.channel(None)
+        self.publish("gh/ota4", "2.9.9", key="rel",
+                     extra_files=("bin/arm/remote_ui.ota.gz", "bin/arm/remote_ui-shared.ota.gz"))
+        arm = self.root / "serve" / "gh" / "ota4" / "bin" / "arm"
+        arm.mkdir(parents=True)
+        for name in ("remote_ui.ota.gz", "remote_ui-shared.ota.gz"):
+            (arm / name).write_bytes(name.encode())
+        for image in (None, "remote_ui-shared.ota.gz"):
+            with self.subTest(image=image):
+                self.log.unlink(missing_ok=True)
+                env = {"REMOTE_OTA_IMAGE": image} if image else {}
+                c = subprocess.run(["sh", str(self.u.script), "fetch-remote-ota"], capture_output=True, text=True, timeout=60,
+                                   env={"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve"),
+                                        **self.env(**env)})
+                name = image or "remote_ui.ota.gz"
+                self.assertTrue(any(u.split("?")[0] == GH + "ota4/bin/arm/" + name for u in self.fetched()),
+                                c.stdout + c.stderr + str(self.fetched()))
+                other = "remote_ui.ota.gz" if image else "remote_ui-shared.ota.gz"
+                self.assertFalse(any(u.split("?")[0].endswith("/" + other) for u in self.fetched()), self.fetched())
+        # a release whose manifest lists no shared-library image: exit 3, nothing downloaded for it
+        self.publish("gh/ota4", "2.9.9", key="rel", extra_files=("bin/arm/remote_ui.ota.gz",))
+        self.log.unlink(missing_ok=True)
+        c = subprocess.run(["sh", str(self.u.script), "fetch-remote-ota"], capture_output=True, text=True, timeout=60,
+                           env={"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve"),
+                                **self.env(REMOTE_OTA_IMAGE="remote_ui-shared.ota.gz")})
+        self.assertEqual(c.returncode, 3, c.stdout + c.stderr)
+        self.assertIn("lists no remote_ui-shared.ota.gz", c.stdout)
+        self.assertFalse([u for u in self.fetched() if "/bin/arm/" in u], self.fetched())
+        self.log.unlink(missing_ok=True)
+        c = subprocess.run(["sh", str(self.u.script), "fetch-remote-ota"], capture_output=True, text=True, timeout=60,
+                           env={"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve"),
+                                **self.env(REMOTE_OTA_IMAGE="../../etc/passwd")})
+        self.assertNotEqual(c.returncode, 0)
+        self.assertIn("Unknown remote image", c.stdout)
+        self.assertFalse([u for u in self.fetched() if "/bin/arm/" in u or "manifest.json" in u],
+                         "no remote image (nor its manifest) fetched for an unknown name")
 
     def test_hub_util_without_ota_channel_follows_stable(self):
         self.u.write(self.data / "bin" / "hub_util", tua.FAKE_HUB_UTIL, 0o755)

@@ -78,6 +78,7 @@ void hub_bt_log_debug(const char *msg) { UNUSED(msg); }
 #include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
+#include "../payload/source/hub_btstack/bt_reply.c"
 
 static int s_fail;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("[-] FAIL: " __VA_ARGS__); printf("\n"); s_fail = 1; } } while (0)

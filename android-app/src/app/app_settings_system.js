@@ -85,7 +85,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
         document.getElementById('mqttPort').value = st.config.port || 1883;
         document.getElementById('mqttUsername').value = st.config.username || '';
         document.getElementById('mqttBaseTopic').value = st.config.baseTopic || 'harmony/hub';
-        document.getElementById('mqttClientId').value = st.config.clientId || 'harmony_hub';
+        document.getElementById('mqttClientId').value = st.config.clientId || '';
         const discEl = document.getElementById('mqttDiscoveryPrefix');
         if (discEl) discEl.value = st.config.discoveryPrefix || 'homeassistant';
         const haEl = document.getElementById('mqttHaDiscovery');
@@ -481,6 +481,23 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       this.renderNetworkStatus(st);
       this.renderWifiFallbacks(st.wifi_fallbacks);
 
+      const countrySel = document.getElementById('wifiCountrySelect');
+      if (countrySel) {
+        if (st.wifi_country !== undefined) {
+          const cc = String(st.wifi_country || '').toUpperCase();
+          if (cc && !Array.from(countrySel.options).some((o) => o.value === cc)) {
+            const opt = document.createElement('option');
+            opt.value = cc;
+            opt.textContent = cc;
+            countrySel.appendChild(opt);
+          }
+          countrySel.value = cc;
+          countrySel.dataset.loaded = '1';
+        } else {
+          countrySel.dataset.loaded = '';
+        }
+      }
+
       // Pre-fill Ethernet & IP configuration form
       if (st.config) {
         const modeSel = document.getElementById('ethModeSelect');
@@ -520,6 +537,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
         if (adpBlock) adpBlock.style.display = 'none';
         if (adpState) adpState.textContent = '';
       }
+      this.refreshUsbWifiPackage();
 
       // Ensure IP assignment mode select toggles static fields
       const modeSel = document.getElementById('ethModeSelect');
@@ -599,8 +617,10 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     if (adpToggle && adpToggle.dataset.loaded === '1') data.usb_wifi_adapter = adpToggle.checked ? 1 : 0;
     try {
       if (status) status.textContent = t('saving_ip_settings');
-      await this.client.saveEthernet(data);
+      const res = await this.client.saveEthernet(data);
       if (status) status.innerHTML = `<span style="color:var(--success)">${t('saved_status')}</span>`;
+      // the adapter switch on: the Hub installs the usb-wifi package in the background
+      if (res && res.package_install) this.refreshUsbWifiPackage();
     } catch (err) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;
     }
@@ -704,6 +724,27 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     }
   }
 
+  async applyWifiCountry() {
+    const countrySel = document.getElementById('wifiCountrySelect');
+    const status = document.getElementById('wifiSaveStatus');
+    const btn = document.getElementById('btnWifiCountryApply');
+    if (!countrySel) return;
+    if (btn) btn.disabled = true;
+    try {
+      if (status) status.innerHTML = `<span class="subtle">${t('wifi_country_saving')}</span>`;
+      const res = await this.client.setWifiCountry(countrySel.value);
+      if (res && res.ok === false) {
+        throw new Error(res.error || t('failed_save_wifi'));
+      }
+      countrySel.dataset.loaded = '1';
+      if (status) status.innerHTML = `<span style="color:var(--success); font-weight:600;">${t('wifi_country_saved')}</span>`;
+    } catch (err) {
+      if (status) status.innerHTML = `<span style="color:var(--danger); font-weight:600;">${escapeHtml(err.message)}</span>`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async testWifiConfig() {
     const status = document.getElementById('wifiSaveStatus');
     const ssid = document.getElementById('wifiSsidInput')?.value.trim();
@@ -719,6 +760,10 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       hidden: document.getElementById('wifiHidden')?.checked ? 1 : 0,
       open: document.getElementById('wifiOpen')?.checked ? 1 : 0
     };
+    const countrySel = document.getElementById('wifiCountrySelect');
+    if (countrySel && countrySel.dataset.loaded === '1') {
+      data.country = countrySel.value;
+    }
     const passError = wifiPassphraseError(data.password, { open: data.open });
     if (passError) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${passError}</span>`;
@@ -760,13 +805,16 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       hidden: document.getElementById('wifiHidden')?.checked ? 1 : 0,
       open: document.getElementById('wifiOpen')?.checked ? 1 : 0
     };
+    const isApplying = (applyMode === 'reconfigure' || applyMode === 'reboot' || applyMode === 'apply');
+    const countrySel = document.getElementById('wifiCountrySelect');
+    if (isApplying && countrySel && countrySel.dataset.loaded === '1') {
+      data.country = countrySel.value;
+    }
     const passError = wifiPassphraseError(data.password, { open: data.open });
     if (passError) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${passError}</span>`;
       return;
     }
-
-    const isApplying = (applyMode === 'reconfigure' || applyMode === 'reboot' || applyMode === 'apply');
 
     try {
       if (status) {
@@ -892,7 +940,8 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
             tzEl.value = st.timezone;
           }
         }
-        setOtaSource(st.update_repo);
+        // a Hub without update_repo_default (v3) has the v4 branch: '' resets one kept from another Hub
+        setOtaSource(st.update_repo, st.update_repo_default || '');
         const repoInp = document.getElementById('updateRepo');
         if (repoInp) repoInp.value = otaSource();
         const mdnsCb = document.getElementById('hubMdnsEnabled');
@@ -923,6 +972,80 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       this.refreshUsbStorage()
     ]);
     this.updateIconCacheUI();
+  }
+
+  /* A button in an action row; after its action the row is refreshed */
+  kpkgButton(actions, label, run, refresh) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-sm btn-secondary';
+    btn.textContent = label;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await run();
+      } catch (err) {
+        showToast(tf('error_msg', { error: err.message }), 'error');
+      }
+      refresh();
+    });
+    actions.appendChild(btn);
+  }
+
+  /* Removes a package and waits for the end: the Hub refuses one whose driver is loaded */
+  async removeKernelPackage(name) {
+    await this.client.kernelPackageAction('remove', name);
+    let st;
+    for (let i = 0; i < 30; i++) {
+      st = await this.client.getKernelPackages();
+      if (!st.busy) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (st.failed) throw new Error(st.message || 'kpkg-remove');
+  }
+
+  /* The USB Wi-Fi adapter's drivers: the usb-wifi kernel module package (GET /api/kernel-packages).
+   * The Hub installs it by itself (switch turned on, adapter found at boot); shown while it does,
+   * when it failed (retry), when the update source holds a newer system (update installs it) and
+   * when a restart takes the adapter; with the switch off, installed ones can be removed. Nothing
+   * for a Hub without packages. */
+  async refreshUsbWifiPackage() {
+    const box = document.getElementById('usbWifiPackage');
+    const state = document.getElementById('usbWifiPackageState');
+    const actions = document.getElementById('usbWifiPackageActions');
+    if (!box || !state || !actions) return;
+    clearTimeout(this._usbWifiPkgPoll);
+    let st;
+    try {
+      st = await this.client.getKernelPackages();
+    } catch {
+      box.style.display = 'none';   // an older Hub: no packages
+      return;
+    }
+    const pkg = (st.packages || []).find((p) => p.name === 'usb-wifi');
+    const adapterOn = document.getElementById('usbWifiAdapterToggle')?.checked;
+    actions.innerHTML = '';
+    const removable = pkg && pkg.installed && pkg.used === false;
+    if (!pkg || (!adapterOn && !pkg.needed && !st.busy && !removable)) {
+      box.style.display = 'none';
+      return;
+    }
+    box.style.display = '';
+    const refresh = () => this.refreshUsbWifiPackage();
+    if (st.busy) {
+      state.textContent = t('kpkg_wifi_installing');
+      this._usbWifiPkgPoll = setTimeout(refresh, 3000);
+    } else if (pkg.installed) {
+      state.textContent = pkg.restart_needed ? t('kpkg_wifi_restart') : t('kpkg_wifi_installed');
+      if (removable) this.kpkgButton(actions, t('kpkg_remove_btn'), () => this.removeKernelPackage('usb-wifi'), refresh);
+    } else if (st.update_required) {
+      state.textContent = t('kpkg_update_required');
+      this.kpkgButton(actions, t('kpkg_update_btn'), () => this.installSoftwareUpdate(), refresh);
+    } else {
+      state.textContent = pkg.needed ? tf('kpkg_wifi_needed', { driver: pkg.driver || '' }) : t('kpkg_wifi_missing');
+      if (st.failed && st.message) state.textContent += ' ' + tf('usb_storage_failed', { message: st.message });
+      this.kpkgButton(actions, t('kpkg_install_btn'), () => this.client.kernelPackageAction('install', 'usb-wifi'), refresh);
+    }
   }
 
   /* Data and cache on a USB stick (GET /api/usb-storage); actions run on the Hub in the background */
@@ -986,7 +1109,17 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       if (!(st.disks || []).length) text += ' ' + t('usb_storage_scan_note');
       button(t('usb_storage_scan_btn'), () => this.client.usbStorageAction('scan'));
     }
-    if (st.failed && st.message) text += ' ' + tf('usb_storage_failed', { message: st.message });
+    // its drivers: the usb-storage package, which scan and setup install first
+    if (st.mode === 'flash' && st.package === 'missing') text += ' ' + t('kpkg_storage_missing');
+    if (st.mode === 'flash' && st.package === 'installed' && !(st.disks || []).length) {
+      this.kpkgButton(actions, t('kpkg_remove_btn'), () => this.removeKernelPackage('usb-storage'), () => this.refreshUsbStorage());
+    }
+    if (st.update_required) {
+      text += ' ' + t('kpkg_update_required');
+      this.kpkgButton(actions, t('kpkg_update_btn'), () => this.installSoftwareUpdate(), () => this.refreshUsbStorage());
+    } else if (st.failed && st.message) {
+      text += ' ' + tf('usb_storage_failed', { message: st.message });
+    }
     status.textContent = text;
   }
 

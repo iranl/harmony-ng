@@ -19,6 +19,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
+#include "../bt_sockets.h"
 #include "btstack_config.h"
 #include "btstack.h"
 #include "btstack_event.h"
@@ -60,7 +61,7 @@ extern "C" {
 #define BT_DEBUG_FLAG       "/data/harmony/bt_remote_debug"
 
 #define CMD_FILE            "/tmp/hub_btstack_cmd"
-#define CMD_SOCK            "/tmp/hub_btstack.sock"
+#define CMD_SOCK            HUB_BTSTACK_SOCK /* ../bt_sockets.h, shared with hub_daemon */
 #define SCAN_RESULT_FILE    "/tmp/hub_btstack_scan.json"
 #define BTHID_FIFO          "/tmp/bthid_input"
 #define BTHID_STATUS_FILE   "/tmp/bthid_status"
@@ -103,6 +104,12 @@ typedef struct {
      * both is sent; a key of another page is translated or dropped (host_pages_effective). */
     uint8_t pages;
     uint8_t paired_pages;
+    /* The device state's bt_link source (hub_daemon, docs/API.md 13.2): the Hub asked for the
+     * close now running (disconnect_host, pairing mode), why the last link ended (BT_LINK_END_*,
+     * bt_status_json.h) and when (CLOCK_MONOTONIC ms of the last link up or end) */
+    bool hub_close;
+    uint8_t link_end;
+    uint64_t link_ms;
 } host_conn_t;
 
 #define MAX_HOST_RECONNECT_ATTEMPTS 25

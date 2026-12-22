@@ -10,6 +10,7 @@ Features:
 - Creates an initial GOLDEN backup per Hub (never overwritten)
 - Creates timestamped rolling backups of /data/harmony, configs, and system files
 - File names carry the Hub's id (its Wi-Fi MAC), so several Hubs can share one folder
+- Leaves nothing out, unlike the web app's backup: the archives hold the passwords and keys too
 - Rotates each Hub's rolling backups: the newest 5, plus the newest of each of the
   8 weeks before them
 """
@@ -33,6 +34,10 @@ _HK_DIR = pathlib.Path(__file__).resolve().parent
 if str(_HK_DIR) not in sys.path:
     sys.path.append(str(_HK_DIR))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
+
+# Decided by where this file is (a checkout or a release bundle), not by repo_root of the tests
+RUNS_IN_PLACE = backup_location.runs_in_place(_HK_DIR.parent)
 
 
 def find_default_ssh_key() -> str | None:
@@ -156,14 +161,17 @@ def stock_copies(backup_dir: pathlib.Path, tag: str) -> list[pathlib.Path]:
 
 
 def default_backup_dir(repo_root: pathlib.Path | None = None) -> pathlib.Path:
-    """backups/ of the checkout, or of the release bundle this tool is part of."""
+    """backups/ of the checkout, or of the release bundle this tool is part of. Installed
+    elsewhere, or with HNG_BACKUP_DIR set, the folder tools/backup_location.py picks."""
     script_dir = pathlib.Path(__file__).resolve().parent
     root = repo_root or script_dir.parent
     if (root / "payload").is_dir():
-        return root / "backups"
-    if (script_dir / "bin").is_dir():
-        return script_dir / "backups"
-    return script_dir.parent / "backups"
+        in_place = root / "backups"
+    elif (script_dir / "bin").is_dir():
+        in_place = script_dir / "backups"
+    else:
+        in_place = script_dir.parent / "backups"
+    return backup_location.resolve(in_place, in_place=RUNS_IN_PLACE)
 
 
 # Rotation: the newest KEEP_RECENT rolling backups of a Hub, plus the newest one of each of
@@ -239,6 +247,21 @@ def save_archive(ssh_base: list[str], remote_cmd: str, dest: pathlib.Path) -> bo
     return True
 
 
+
+def find_stock_busybox(repo_root: pathlib.Path) -> pathlib.Path | None:
+    """The MIPS BusyBox to stage on a stock Hub (2.6.31 kernel, 32-bit time): the release bundle's
+    tools/bin/busybox or a checkout's payload/bin/busybox_stock (TOOLCHAIN_VER=2017.05
+    LINK=static). Never payload/bin/busybox: the Linux 6.18 rescue copy cannot stat a file there."""
+    for cand in [
+        repo_root / "build" / "bin" / "busybox",
+        repo_root / "payload" / "bin" / "busybox_stock",
+        repo_root / "tools" / "bin" / "busybox",   # release bundle
+        repo_root / "bin" / "busybox",
+    ]:
+        if cand.is_file():
+            return cand
+    return None
+
 def backup_hub(
     hub_host: str,
     hub_user: str = "root",
@@ -255,7 +278,7 @@ def backup_hub(
     if backup_dir is None:
         backup_dir = default_backup_dir(repo_root)
 
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_location.mkdir(backup_dir)
 
     if ssh_key is None:
         ssh_key = find_default_ssh_key()
@@ -288,42 +311,36 @@ def backup_hub(
         if res.returncode == 0:
             tar_cmd = "/data/harmony/bin/busybox tar"
 
-    # Test if tar works
-    res = subprocess.run(ssh_base + [f"{tar_cmd} --help"], capture_output=True)
+    # Test if tar works: it must read a file (a BusyBox built for the Linux 6.18 system answers
+    # --help on the stock kernel, but cannot stat a file there)
+    tar_probe = "-cf - /etc/passwd >/dev/null 2>&1"
+    res = subprocess.run(ssh_base + [f"{tar_cmd} {tar_probe}"], capture_output=True)
     staged_ram_bb = False
     if res.returncode != 0:
         # Stock BusyBox lacks tar: stage local MIPS BusyBox in RAM (/tmp)
-        local_bb = None
-        for cand in [
-            repo_root / "build" / "bin" / "busybox",
-            repo_root / "payload" / "bin" / "busybox",
-            repo_root / "tools" / "bin" / "busybox",   # release bundle
-            repo_root / "bin" / "busybox",
-        ]:
-            if cand.is_file():
-                local_bb = cand
-                break
+        local_bb = find_stock_busybox(repo_root)
 
         if local_bb and not dry_run:
             print(f"[*] Hub BusyBox has no tar: staging {local_bb.name} to /tmp/busybox (RAM)...")
             try:
-                with open(local_bb, "rb") as f_in:
-                    stage_res = subprocess.run(
-                        ssh_base + ["cat > /tmp/busybox && chmod 755 /tmp/busybox"],
-                        stdin=f_in,
-                        capture_output=True,
-                    )
+                stage_res = ssh_hostkeys.stage_busybox(ssh_base, local_bb, "/tmp/busybox", timeout=120)
                 if stage_res.returncode == 0:
-                    test_tar = subprocess.run(ssh_base + ["/tmp/busybox tar --help"], capture_output=True)
+                    test_tar = subprocess.run(ssh_base + [f"/tmp/busybox tar {tar_probe}"], capture_output=True, timeout=30)
                     if test_tar.returncode == 0:
                         tar_cmd = "/tmp/busybox tar"
                         staged_ram_bb = True
+                    else:
+                        # a copy that does not run here must not stay in /tmp: the root tools
+                        # would find it there and use it until the Hub reboots
+                        subprocess.run(ssh_base + ["rm -f /tmp/busybox 2>/dev/null || true"],
+                                       capture_output=True, timeout=15, check=False)
             except Exception as e:
                 print(f"[!] Warning during RAM BusyBox staging: {e}")
 
         if not staged_ram_bb and not dry_run:
-            print("[-] No backup made: the Hub's BusyBox has no tar applet and no MIPS BusyBox could be staged")
-            print("    (build one with LINK=static build/build_busybox.sh mips, or put it in payload/bin/busybox).")
+            print("[-] No backup made: the Hub's BusyBox has no working tar and no MIPS BusyBox that runs here could be staged")
+            print("    (tools/bin/busybox of the release bundle; in a git checkout build payload/bin/busybox_stock with")
+            print("    TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips).")
             return False
 
     try:
@@ -369,6 +386,8 @@ def backup_hub(
             else:
                 print("[!] Rolling backup failed; older backups were kept.")
                 return False
+        print("[i] This is a full copy, passwords and keys included (Wi-Fi, accounts, MQTT, devices, Bluetooth): "
+              "keep it private.")
 
         # 3. Rotate this Hub's rolling backups (only archives that passed the check exist)
         stale = backups_to_remove(list(backup_dir.glob(f"hub_backup_{tag}_*.tar")))
@@ -391,7 +410,7 @@ def main() -> None:
     parser.add_argument("host", nargs="?", default="192.168.1.1", help="Harmony Hub IP address (default: 192.168.1.1)")
     parser.add_argument("--user", default="root", help="SSH username (default: root)")
     parser.add_argument("--key", help="Path to SSH private key")
-    parser.add_argument("--backup-dir", type=pathlib.Path, help="Custom local backup directory")
+    backup_location.add_option(parser)
     parser.add_argument("--dry-run", action="store_true", help="Report what would be backed up without saving files")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
     args = parser.parse_args()

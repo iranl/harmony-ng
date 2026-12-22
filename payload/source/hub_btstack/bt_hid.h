@@ -18,7 +18,12 @@ extern uint8_t g_host_mouse_buttons;
 
 void send_host_release_all(void);
 
-/* Every HID report to a host goes through here: in order, and a report the stack refuses waits
+/* Live keyboard snapshots cannot wait across activity changes. */
+bool bt_hid_keyboard_live(uint16_t cid, const uint8_t keys[8]);
+void bt_hid_keyboard_end(void);
+bool bt_hid_keyboard_active(void);
+
+/* Queued HID reports go out in order. A report the stack refuses waits
  * and is sent again instead of being lost (bt_hid_queue.c) */
 void bt_hid_queue_init(void);
 void bt_hid_send_report(uint16_t cid, const uint8_t *report, uint16_t len);

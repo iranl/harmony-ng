@@ -116,12 +116,12 @@ static const tz_entry_t s_iana_mappings[] = {
     { "America/Toronto",            "EST5EDT,M3.2.0,M11.1.0" },
     { "America/Montreal",           "EST5EDT,M3.2.0,M11.1.0" },
     { "America/Chicago",            "CST6CDT,M3.2.0,M11.1.0" },
-    { "America/Winnipeg",           "CST6CDT,M3.2.0,M11.1.0" },
+    { "America/Winnipeg",           "EST5" }, /* UTC-5 all year since fall 2026 (tzdata 2026e) */
     { "America/Denver",             "MST7MDT,M3.2.0,M11.1.0" },
-    { "America/Edmonton",           "MST7MDT,M3.2.0,M11.1.0" },
+    { "America/Edmonton",           "CST6" }, /* UTC-6 all year since 2026 (tzdata 2026c) */
     { "America/Phoenix",            "MST7" },
     { "America/Los_Angeles",        "PST8PDT,M3.2.0,M11.1.0" },
-    { "America/Vancouver",          "PST8PDT,M3.2.0,M11.1.0" },
+    { "America/Vancouver",          "MST7" }, /* UTC-7 all year since 2026 (tzdata 2026b) */
     { "America/Anchorage",          "AKST9AKDT,M3.2.0,M11.1.0" },
     { "America/Juneau",             "AKST9AKDT,M3.2.0,M11.1.0" },
     { "Pacific/Honolulu",           "HST10" },
@@ -131,7 +131,7 @@ static const tz_entry_t s_iana_mappings[] = {
     { "America/St_Johns",           "NST3:30NDT,M3.2.0,M11.1.0" },
     { "America/Mexico_City",        "CST6" },
     { "America/Cancun",             "EST5" },
-    { "America/Havana",             "CST5CDT,M3.2.0/0,M11.1.0/1" },
+    { "America/Havana",             "CDT4" }, /* summer time all winter 2026-27; the rule CST5CDT,M3.2.0/0,M11.1.0/1 is right again from 2027-11-07 */
 
     /* Central & South America */
     { "America/Costa_Rica",         "CST6" },
@@ -143,7 +143,7 @@ static const tz_entry_t s_iana_mappings[] = {
     { "America/Caracas",            "VET4" },
     { "America/La_Paz",             "BOT4" },
     { "America/Santiago",           "CLT4CLST,M9.1.6/24,M4.1.6/24" },
-    { "America/Asuncion",           "PYT4PYST,M10.1.0,M3.4.0" },
+    { "America/Asuncion",           "PYT3" }, /* UTC-3 all year since 2025 (tzdata 2025a) */
     { "America/Sao_Paulo",          "BRT3" },
     { "America/Rio_de_Janeiro",     "BRT3" },
     { "America/Buenos_Aires",       "ART3" },
@@ -172,7 +172,7 @@ static const tz_entry_t s_iana_mappings[] = {
     { "Asia/Colombo",               "IST-5:30" },
     { "Asia/Kathmandu",             "NPT-5:45" },
     { "Asia/Dhaka",                 "BST-6" },
-    { "Asia/Almaty",                "BST-6" },
+    { "Asia/Almaty",                "ALMT-5" }, /* UTC+5 since March 2024 (tzdata 2024a) */
     { "Asia/Yangon",                "MMT-6:30" },
     { "Asia/Bangkok",               "ICT-7" },
     { "Asia/Jakarta",               "WIB-7" },

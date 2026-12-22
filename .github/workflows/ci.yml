@@ -6,13 +6,27 @@ on:
   pull_request:
     branches: [ '**' ]
 
+# A new push to a pull request cancels the run of its older head, which nobody reads any more.
+# Runs on main are never cancelled: each push to main keeps its own group (its commit).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
-    # A pull request that only changes Markdown files no test reads (the roadmap, guides) skips
-    # the builds and the firmware tests; every other change, and every push to main, runs them.
-    # The rule is in .github/scripts/code_changed.sh (tested by tests/test_ci_code_changed.sh).
+    # A change that only touches Markdown files no test reads (the roadmap, guides) skips the
+    # builds and the firmware tests; every other change runs them. A pull request is compared with
+    # main, a push to main with the commit main was on before it (all the commits it brought);
+    # a push skips only when CI passed on that commit (.github/scripts/previous_run.sh). The
+    # kernels build when a commit of the change touched them (.github/scripts/kernel_changed.sh),
+    # whatever that run did: a failed kernel build shows on its own commit only, as before.
+    # The lists are .github/scripts/changed_files.sh, the rule .github/scripts/code_changed.sh
+    # (tests/test_ci_changed_files.sh, test_ci_code_changed.sh).
     name: Changed Files
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       code: ${{ steps.check.outputs.code }}
       kernel: ${{ steps.kernel.outputs.kernel }}
@@ -20,30 +34,61 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - name: Docs-only change?
-        id: check
+      - name: Changed files
         env:
           EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # the checkout is the merge of the pull request into main: its first parent is main
-          files=$(git diff --name-only HEAD^1 HEAD) || files=""
-          code=$(printf '%s\n' "$files" | sh .github/scripts/code_changed.sh)
+          # Two lists, each empty when there is none (the check then runs everything): changed.txt,
+          # every file of the change, for the kernel check; docs.txt, the same but on a push only
+          # when the CI run of the commit before it succeeded, for the docs-only skip
+          # (.github/scripts/changed_files.sh).
+          previous=$(sh .github/scripts/previous_run.sh "$EVENT" "$REPO" "$BEFORE")
+          sh .github/scripts/changed_files.sh "$EVENT" "$BEFORE" > "$RUNNER_TEMP/changed.txt"
+          sh .github/scripts/changed_files.sh --docs "$EVENT" "$BEFORE" "$previous" > "$RUNNER_TEMP/docs.txt"
+          cat "$RUNNER_TEMP/changed.txt"
+      - name: Docs-only change?
+        id: check
+        run: |
+          code=$(sh .github/scripts/code_changed.sh < "$RUNNER_TEMP/docs.txt")
           echo "code=$code" >> "$GITHUB_OUTPUT"
       - name: Kernel sources changed?
         id: kernel
         run: |
-          # the Linux 6.18 kernels (Hub and remote) and their out-of-tree drivers; on a push the
-          # last commit, on a pull request the whole change (the merge's first parent is main)
-          files=$(git diff --name-only HEAD^1 HEAD) || files="build/kernel6/"
-          if printf '%s\n' "$files" | grep -qE '^build/(kernel6|kernel6_remote)/|^build/build_(kernel6|kernel6_remote|rootfs6|rootfs6_remote)\.sh$'; then
-            echo "kernel=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "kernel=false" >> "$GITHUB_OUTPUT"
-          fi
+          # the Linux 6.18 kernels (Hub and remote) and their out-of-tree drivers
+          kernel=$(sh .github/scripts/kernel_changed.sh < "$RUNNER_TEMP/changed.txt")
+          echo "kernel=$kernel" >> "$GITHUB_OUTPUT"
+
+  ui-inventory:
+    # A pull request that changes the legacy UI changes its row of docs/UI_INVENTORY.md, the
+    # parity list of roadmap phase 5; one that changes no function carries no-inventory-change.
+    name: UI Inventory
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Legacy UI changed without the inventory?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # the checkout is the merge of the pull request into main: its first parent is main
+          files=$(git diff --name-only HEAD^1 HEAD)
+          grep -qE '^android-app/(src/|index\.html$)' <<< "$files" || exit 0
+          grep -qx 'docs/UI_INVENTORY.md' <<< "$files" && exit 0
+          # the labels as they are now, not as the event had them: a label set later counts on a re-run
+          labels=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
+          grep -qx 'no-inventory-change' <<< "$labels" && exit 0
+          echo "::error::This pull request changes android-app/src or android-app/index.html but not docs/UI_INVENTORY.md. Change the row of the function (or add one); if no function changed, say so in the pull request: a maintainer sets the label no-inventory-change and re-runs this job."
+          exit 1
 
   check-version-sync:
     name: Check Version Consistency
@@ -87,6 +132,8 @@ jobs:
       - name: Compile frontend bundle
         working-directory: android-app
         run: npm run build
+      - name: Check the packed translations in a real build
+        run: node tests/test_webui_packed_locales.mjs
       - name: Verify WebUI build output
         run: |
           test -f android-app/dist/index.html
@@ -106,8 +153,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install kernel build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools
+          # a failing source of the runner image (packages.microsoft.com 403, 2026-12-13) does not stop
+          # the step: the packages come from Ubuntu, and one that apt could not list stops the install
+          sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
+          sudo apt-get -o Acquire::Retries=3 install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools
       - name: Cache kernel source
         id: cache-kernel-src
         uses: actions/cache@v5
@@ -125,18 +174,60 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/toolchains
-          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
-      - name: Install Bootlin MIPS uClibc Toolchain (the Hub's flash init)
+          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622
+      - name: Install Bootlin MIPS uClibc Toolchain (the Hub's flash init, as the release builds it)
         if: steps.cache-mips-toolchain.outputs.cache-hit != 'true'
         run: |
           mkdir -p build/toolchains
-          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
-          echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C build/toolchains/
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz"
+          echo "bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C build/toolchains/
+      - name: Cache Bootlin ARM Toolchain
+        id: cache-arm-toolchain-k
+        uses: actions/cache@v5
+        with:
+          path: build/toolchains/armv5-eabi--uclibc--stable-2026.08-1
+          key: bootlin-armv5-uclibc-2026.08-1-2e78440c4b37-dir
+      - name: Install Bootlin ARMv5 uClibc Toolchain (the remote root file system's C library)
+        if: steps.cache-arm-toolchain-k.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/toolchains
+          curl -fsSL -o "$RUNNER_TEMP/arm-toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz"
+          echo "2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce  $RUNNER_TEMP/arm-toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/arm-toolchain.tar.xz" -C build/toolchains/
       - name: Remote kernel (uImage size checked against the stock volume)
         run: WORK="$RUNNER_TEMP/kwork-remote" bash build/build_kernel6_remote.sh
+      - name: Remote root file system (shared BusyBox and dropbear, the C library and its check), as the release builds it
+        run: |
+          LINK=shared bash build/build_busybox.sh arm
+          bash build/build_minimal_dropbear.sh arm
+          STAGE="$RUNNER_TEMP/rootfs" bash build/build_rootfs6_remote.sh
+          ls -l build/output/kernel6_remote/harmony-remote-rootfs.sqfs
       - name: Hub kernel
         run: WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
+      - name: Modules of the last releases load in these kernels (the fallback root file systems)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The newest full release and the newest pre-release with a Linux 6.18 system: a device on
+          # the stable channel has the first, also once a newer pre-release is out
+          tags=$(gh release list --exclude-drafts --limit 200 --json tagName,isPrerelease -q '
+            [.[] | select(.tagName | test("^v([4-9]|[1-9][0-9])[.]"))]
+            | (map(select(.isPrerelease | not))[:1] + map(select(.isPrerelease))[:1])[].tagName')
+          [ -n "$tags" ] || { echo "No v4 release: nothing to check"; exit 0; }
+          rc=0
+          for tag in $tags; do
+            echo "Release $tag"
+            last="$RUNNER_TEMP/last/$tag"
+            mkdir -p "$last/hub" "$last/remote"
+            gh release download "$tag" --dir "$last" --pattern 'harmony-hub-v*.tar.gz' --pattern 'harmony-remote-v*.tar.gz'
+            for k in hub remote; do
+              tar -xzf "$last/harmony-$k-$tag.tar.gz" -C "$last/$k"
+            done
+            python3 build/check_fallback_modules.py build/output/kernel6 "$last/hub/kernel6/harmony-hub-rootfs.sqfs" || rc=1
+            python3 build/check_fallback_modules.py build/output/kernel6_remote "$last/remote/kernel6/harmony-remote-rootfs.sqfs" || rc=1
+          done
+          exit $rc
 
   build-remote:
     name: Compile Remote ARM Binaries
@@ -151,21 +242,22 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/toolchains
-          key: bootlin-armv5-uclibc-2017.05-9afe6d92b2fd
+          key: bootlin-armv5-uclibc-2026.08-1-2e78440c4b37
       - name: Install Bootlin ARMv5 uClibc Toolchain
         if: steps.cache-arm-toolchain.outputs.cache-hit != 'true'
         run: |
           mkdir -p build/toolchains
           # Pinned by SHA-256 as well as by name (the cache step keeps whatever was fetched once)
-          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
-          echo "9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C build/toolchains/
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz"
+          echo "2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C build/toolchains/
       - name: Compile remote_ui
         run: |
           chmod +x build/*.sh
           ./build/compile_all.sh remote
-          file remote/bin/remote_ui
-          ls -lh remote/bin/remote_ui remote/bin/remote_sync
+          file remote/bin/remote_ui remote/bin/shared/remote_ui
+          ls -lh remote/bin/remote_ui remote/bin/remote_sync remote/bin/shared/remote_ui remote/bin/shared/remote_sync \
+                 remote/bin/remote_ui.ota.gz remote/bin/remote_ui-shared.ota.gz
       - name: Build host screen renderer and render the empty home screen
         run: |
           tools/remote_render/build.sh
@@ -186,15 +278,15 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/toolchains
-          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
+          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622
       - name: Install Bootlin MIPS uClibc Toolchain
         if: steps.cache-mips-toolchain.outputs.cache-hit != 'true'
         run: |
           mkdir -p build/toolchains
           # Pinned by SHA-256 as well as by name (the cache step keeps whatever was fetched once)
-          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
-          echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C build/toolchains/
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz"
+          echo "bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C build/toolchains/
       - name: Compile Hub MIPS Binaries
         run: |
           chmod +x build/*.sh
@@ -206,9 +298,11 @@ jobs:
     # Firmware code (Hub daemons, remote UI, device scripts, web UI) built and run on the host
     # against mock hardware; Python only drives the tests. Runs on every change except one made of
     # Markdown files no test reads (job "changes" above). The host tools
-    # have their own workflow (host-tools.yml). The tests are split in four groups that run on
-    # separate machines at the same time (tests/run_mock_suite.sh, SUITE_GROUP).
-    name: Firmware Tests (group ${{ matrix.group }} of 4)
+    # have their own workflow (host-tools.yml). The tests are split in six groups of about the
+    # same length that run on separate machines at the same time (tests/suite_groups.sh deals the
+    # files by their times in tests/suite.d/times.txt; tests/test_suite_groups.sh checks that the
+    # matrix below runs groups 1 to SUITE_GROUPS).
+    name: Firmware Tests (group ${{ matrix.group }} of 6)
     needs: changes
     # a failed or missing check runs the job anyway; only "false" skips it
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -218,7 +312,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4]
+        group: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - name: Set up Python
@@ -229,9 +323,12 @@ jobs:
         run: python -m pip install pyyaml aioharmony==1.0.8
       - name: Show the host compiler
         run: gcc --version
-      - name: Run Firmware Test Suite (group ${{ matrix.group }} of 4)
+      - name: Run Firmware Test Suite (group ${{ matrix.group }} of 6)
         env:
           SUITE_GROUP: ${{ matrix.group }}
+          SUITE_GROUPS: 6
         run: |
+          # in every group: a matrix that leaves a group out must not also leave this check out
+          sh tests/test_suite_groups.sh
           chmod +x tests/run_mock_suite.sh
           ./tests/run_mock_suite.sh

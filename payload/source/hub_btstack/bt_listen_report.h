@@ -8,6 +8,21 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Standard six-key keyboard input. HIDS prepends the report ID, the bonded
+ * notification path delivers the characteristic value directly. Never forward
+ * rollover/error usages or interpret a consumer report as a keyboard. */
+static inline const uint8_t *ble_keyboard_report(const uint8_t *p, uint16_t len, int hids) {
+    if (!p) return NULL;
+    if (hids) {
+        if (len != 9 || p[0] > 1) return NULL;
+        ++p;
+    } else if (len != 8) return NULL;
+    if (p[1]) return NULL;
+    for (int i = 2; i < 8; ++i)
+        if (p[i] && (p[i] < 4 || p[i] > 0xa4)) return NULL;
+    return p;
+}
+
 #define ADV_LISTEN_FILTER_MAX 16
 
 static inline int adv_listen_hex_nibble(char c) {

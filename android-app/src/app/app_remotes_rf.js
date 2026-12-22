@@ -1,5 +1,5 @@
 import { HarmonyClient } from '../api.js';
-import { otaSource, setOtaSource, githubReleasesApi, DEFAULT_OTA_URL, BETA_OTA_URL, V3_OTA_URL } from '../update_source.js';
+import { otaSource, setOtaSource, githubReleasesApi, officialSource, officialBetaSource, V3_OTA_URL } from '../update_source.js';
 import { channelKind, channelSelectValue, devInvolved, channelRequest, fillDevBuildSelect, installedBuildText } from '../dev_builds.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
@@ -162,14 +162,16 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       const active = Boolean(s.active || hasValidAddr || (s.sw_version && s.sw_version !== 'unknown' && s.sw_version !== 'N/A'));
       const isNonLinux = active && (
         s.model === 'smart_control' ||
+        s.model === 'smart_keyboard' ||
         s.model === 'companion' ||
+        s.model === 'usb_dongle' ||
         s.has_screen === false ||
         s.sw_version === 'N/A' ||
         !s.sw_version ||
         s.sw_version === 'unknown' ||
-        (s.name && (s.name.includes('Companion') || s.name.includes('Smart')))
+        (s.name && (s.name.includes('Companion') || s.name.includes('Smart') || s.name.includes('k400')))
       );
-      const isSmart = s.model === 'smart_control' || (s.name && s.name.includes('Smart'));
+      const isSmart = s.model === 'smart_control' || (s.model === 'unknown' && s.name && s.name.includes('Smart'));
       const badgeEl = document.getElementById(`rfSlot${n}Badge`);
       const titleEl = document.getElementById(`rfSlot${n}Title`);
       const addrEl = document.getElementById(`rfSlot${n}Addr`);
@@ -234,7 +236,21 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         const latestRemote = this.latestRemoteVersion || '1.3.0';
         const needsOta = !isNonLinux && active && s.sw_version && s.sw_version !== 'unknown' &&
           (typeof s.ota_available === 'boolean' ? s.ota_available : this.isVersionOlder(s.sw_version, latestRemote));
-        otaWrap.style.display = needsOta ? 'block' : 'none';
+        // a remote older than 2.4.0: no RF update (its installer wants elite_ui), USB once
+        const needsUsb = !isNonLinux && active && s.needs_usb === true;
+        otaWrap.style.display = (needsOta || needsUsb) ? 'block' : 'none';
+        const updBtn = document.getElementById(`rfSlot${n}UpdateBtn`);
+        if (updBtn) updBtn.style.display = needsUsb ? 'none' : '';
+        const otaNote = document.getElementById(`rfSlot${n}OtaStatus`);
+        if (otaNote && needsUsb) {
+          otaNote.textContent = t('remote_needs_usb_update');
+          otaNote.style.display = 'block';
+          otaNote.dataset.needsUsb = '1';
+        } else if (otaNote && otaNote.dataset.needsUsb) {
+          otaNote.textContent = '';
+          otaNote.style.display = 'none';
+          delete otaNote.dataset.needsUsb;
+        }
       }
   }
 
@@ -283,7 +299,7 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       if (!cfg || typeof cfg !== 'object') throw new Error(t('no_settings_in_reply'));
       let langCode = cfg.language || 'en';
       if (typeof cfg.language_id !== 'undefined') {
-        const map = ['en', 'de', 'fr', 'nl', 'es', 'it'];
+        const map = ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'];
         if (cfg.language_id >= 0 && cfg.language_id < map.length) langCode = map[cfg.language_id];
       }
       if (document.getElementById('rfCfgLanguage')) {
@@ -348,6 +364,24 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
 
       const powerDebug = typeof cfg.power_debug !== 'undefined' ? cfg.power_debug : (typeof cfg.powerDebug !== 'undefined' ? (cfg.powerDebug ? 1 : 0) : 0);
       if (document.getElementById('rfCfgPowerDebug')) document.getElementById('rfCfgPowerDebug').value = String(powerDebug ? 1 : 0);
+
+      const fontSize = ['normal', 'large', 'xlarge'].includes(cfg.fontSize) ? cfg.fontSize
+        : (cfg.font_size === 1 ? 'large' : (cfg.font_size === 2 ? 'xlarge' : 'normal'));
+      if (document.getElementById('rfCfgFontSize')) document.getElementById('rfCfgFontSize').value = fontSize;
+
+      const numpadEnabled = (cfg.numpadEnabled === false || cfg.numpad_enabled === 0) ? '0' : '1';
+      if (document.getElementById('rfCfgNumpadEnabled')) document.getElementById('rfCfgNumpadEnabled').value = numpadEnabled;
+
+      const keyAckEnabled = (cfg.keyAckEnabled === true || cfg.key_ack === 1) ? '1' : '0';
+      if (document.getElementById('rfCfgKeyAck')) document.getElementById('rfCfgKeyAck').value = keyAckEnabled;
+      const lpMs = parseInt(cfg.longPressMs || cfg.long_press_ms || 500, 10);
+      if (document.getElementById('rfCfgLongPressMs')) {
+        document.getElementById('rfCfgLongPressMs').value = String(lpMs >= 200 && lpMs <= 2000 ? lpMs : 500);
+      }
+      const dpMs = parseInt(cfg.doublePressMs || cfg.double_press_ms || 280, 10);
+      if (document.getElementById('rfCfgDoublePressMs')) {
+        document.getElementById('rfCfgDoublePressMs').value = String(dpMs >= 150 && dpMs <= 800 ? dpMs : 280);
+      }
     } catch (e) {
       console.warn('Could not fetch existing remote config:', e);
       alert(t('rf_config_load_failed', 'Could not load the remote settings from the Hub (nothing was changed): ') + e.message);
@@ -379,8 +413,16 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     const night_end = parseInt(document.getElementById('rfCfgNightEnd')?.value || '7', 10);
     const power_debug = parseInt(document.getElementById('rfCfgPowerDebug')?.value || '0', 10);
     const language = document.getElementById('rfCfgLanguage')?.value || 'en';
-    const langMap = ['en', 'de', 'fr', 'nl', 'es', 'it'];
+    const langMap = ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'];
     const language_id = langMap.indexOf(language) >= 0 ? langMap.indexOf(language) : 0;
+    const fontSize = document.getElementById('rfCfgFontSize')?.value || 'normal';
+    const font_size = fontSize === 'large' ? 1 : (fontSize === 'xlarge' ? 2 : 0);
+    const numpad_enabled = document.getElementById('rfCfgNumpadEnabled')?.value === '0' ? 0 : 1;
+    const key_ack_enabled = document.getElementById('rfCfgKeyAck')?.value === '1';
+    const rawLp = parseInt(document.getElementById('rfCfgLongPressMs')?.value || '500', 10);
+    const long_press_ms = Math.max(200, Math.min(2000, Number.isFinite(rawLp) ? rawLp : 500));
+    const rawDp = parseInt(document.getElementById('rfCfgDoublePressMs')?.value || '280', 10);
+    const double_press_ms = Math.max(150, Math.min(800, Number.isFinite(rawDp) ? rawDp : 280));
 
     let no_screen = parseInt(document.getElementById('rfCfgNoScreen')?.value || '0', 10);
     if (no_screen === 1) {
@@ -433,7 +475,13 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       no_screen: no_screen,
       noScreen: no_screen === 1,
       language: language,
-      language_id: language_id
+      language_id: language_id,
+      fontSize: fontSize,
+      font_size: font_size,
+      numpadEnabled: numpad_enabled === 1,
+      keyAckEnabled: key_ack_enabled,
+      longPressMs: long_press_ms,
+      doublePressMs: double_press_ms
     };
 
     const saveBtn = document.getElementById('rfConfigSaveBtn');
@@ -621,7 +669,9 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         return res.ok ? plain((await res.text()).trim().replace(/^v/, '')) : '';
       } catch (_) { return ''; }
     };
-    // a v4 branch (ota4, ota-beta) has only the plain VERSION (scripts/publish_ota.py)
+    // a v4 branch (ota4, ota-beta, and their -time64 branches) has only the plain VERSION
+    // (scripts/publish_ota.py). The official branches are those of the Hub's platform
+    // (update_repo_default): a v4-time64 Hub reads ota4-time64 and ota-beta-time64.
     const base = otaSource();
     let src = base;
     let ver = await read(`${base}/VERSION`);
@@ -629,11 +679,11 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     // (ota-beta may not exist; a full release goes to ota4 only), as update.sh does. A
     // pre-release of another major version is never followed: before the first v4 full release
     // only a v4 one (a v3 pre-release there says 1.14.0 in VERSION).
-    if (this.updateChannel === 'beta' && base === DEFAULT_OTA_URL) {
-      const betaVer = await read(`${BETA_OTA_URL}/VERSION`);
+    if (this.updateChannel === 'beta' && base === officialSource()) {
+      const betaVer = await read(`${officialBetaSource()}/VERSION`);
       const major = (v) => String(v).split('.')[0];
       if (betaVer && major(betaVer) === major(ver || '4') && (!ver || !this.isVersionOlder(betaVer, ver))) {
-        src = BETA_OTA_URL;
+        src = officialBetaSource();
         ver = betaVer;
       }
     }
@@ -676,7 +726,7 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     const clean = (v) => String(v || '').replace(/^v/, '').trim();
     const tv = clean(target);
     if (!tv) return '';
-    const url = `https://github.com/iranl/harmony-ng/releases/tag/v${tv}`;
+    const url = `https://github.com/Harmony-NG/harmony-ng/releases/tag/v${tv}`;
     const rel = this.onlineRelease;
     // the page is always the project's release: release.json is not signed
     if (!/^\d+(\.\d+)*$/.test(tv)) return '';
@@ -815,7 +865,8 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
 
   async checkOnlineVersions() {
     const st = await this.client.getSettings().catch(() => null);
-    if (st) setOtaSource(st.update_repo);
+    // '': a Hub without update_repo_default (v3) resets the branch kept from another Hub
+    if (st) setOtaSource(st.update_repo, st.update_repo_default || '');
     // the channel decides the branch: at page load checkBanners has not read it yet
     if (!this.updateChannel) {
       const us = await this.client.getUpdateStatus().catch(() => null);
@@ -868,7 +919,12 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       const hubBanner = document.getElementById('hubUpdateBanner');
       if (hubBanner) {
         const localVer = updateStat?.current_version || updateStat?.version || '';
-        const targetRemote = this.onlineVersion || updateStat?.remote_version || '';
+        // the official source: the browser reads the branch, but only update.sh follows a v4 Hub
+        // across to v4-time64 (VERSION_TIME64): an update the Hub found itself counts when newer
+        const hubFound = otaSource() === officialSource() && updateStat?.update_available
+          ? String(updateStat?.remote_version || '').replace(/^v/, '') : '';
+        const browserVer = this.onlineVersion || updateStat?.remote_version || '';
+        const targetRemote = hubFound && (!browserVer || this.isVersionOlder(browserVer, hubFound)) ? hubFound : browserVer;
         // a development channel or build: the Hub's answer (a way back is a lower version)
         const hasOnlineUpdate = Boolean(targetRemote && localVer && this.isVersionOlder(localVer, targetRemote));
         const isUpdateAvail = this.devInvolved ? Boolean(updateStat?.update_available)

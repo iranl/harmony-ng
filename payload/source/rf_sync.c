@@ -113,19 +113,37 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     /* p[18]: 1 on, 2 off, 0 not reported (what remotes send today): then the stored value stays */
     if (p[18] == 1 || p[18] == 2) cJSON_AddBoolToObject(root, "powerDebug", p[18] == 1);
 
-    int lang_id = (p[19] <= 5) ? p[19] : 0;
+    int lang_id = (p[19] <= 6) ? p[19] : 0;
     const char *lang_str = "en";
     if (lang_id == 1) lang_str = "de";
     else if (lang_id == 2) lang_str = "fr";
     else if (lang_id == 3) lang_str = "nl";
     else if (lang_id == 4) lang_str = "es";
     else if (lang_id == 5) lang_str = "it";
+    else if (lang_id == 6) lang_str = "he";
     cJSON_AddStringToObject(root, "language", lang_str);
     if (rf_theme_name(p[20])) cJSON_AddStringToObject(root, "theme", rf_theme_name(p[20]));
     if (rf_layout_name(p[21])) cJSON_AddStringToObject(root, "layout", rf_layout_name(p[21]));
     int phys_nav = (p[22] == 1) ? 1 : 0;
     cJSON_AddBoolToObject(root, "physicalNavEnabled", phys_nav != 0);
     cJSON_AddNumberToObject(root, "physical_nav", phys_nav);
+
+    int has_ui_opts = (slot >= 1 && slot <= MAX_PAIRED_REMOTES &&
+                       (g_remote_versions[slot - 1].caps & RF_CAP_ACT_UI_OPTS));
+    if (has_ui_opts) {
+        int fsz = p[23] & RF_SET_FONT_MASK;
+        if (fsz > RF_FONT_XLARGE) fsz = RF_FONT_NORMAL;
+        const char *fsz_str = (fsz == RF_FONT_LARGE) ? "large" : (fsz == RF_FONT_XLARGE ? "xlarge" : "normal");
+        cJSON_AddStringToObject(root, "fontSize", fsz_str);
+        cJSON_AddNumberToObject(root, "font_size", fsz);
+        cJSON_AddBoolToObject(root, "numpadEnabled", (p[23] & RF_SET_NUMPAD_DISABLED) == 0);
+    }
+
+    int has_key_ack = (slot >= 1 && slot <= MAX_PAIRED_REMOTES &&
+                       (g_remote_versions[slot - 1].caps & RF_CAP_KEY_ACK));
+    if (has_key_ack) {
+        cJSON_AddBoolToObject(root, "keyAckEnabled", (p[23] & RF_SET_KEY_ACK_ENABLED) != 0);
+    }
 
     /* The remote answers every settings push with this backup, which has no no-screen byte and
      * no power debug value: keep what the settings API stored for them. Replacing the file with
@@ -139,15 +157,22 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
         old_txt[on] = '\0';
         cJSON *old = cJSON_Parse(old_txt);
         static const char *const keep[] = { "noScreen", "no_screen", "powerDebug", "power_debug",
-                                            "debugLogging", "debug_logging", NULL };
+                                            "debugLogging", "debug_logging", "fontSize", "font_size",
+                                            "numpadEnabled", "keyAckEnabled",
+                                            "longPressMs", "doublePressMs", NULL };
         for (int k = 0; old && keep[k]; k++) {
-            if (k >= 2 && (p[18] == 1 || p[18] == 2)) continue; /* the frame carried power debug */
+            if (k >= 2 && k <= 5 && (p[18] == 1 || p[18] == 2)) continue; /* the frame carried power debug */
+            if (k >= 6 && k <= 8 && has_ui_opts) continue; /* the frame carried fontSize + numpadEnabled */
+            if (k == 9 && has_key_ack) continue; /* the frame carried keyAckEnabled */
             cJSON *ov = cJSON_GetObjectItem(old, keep[k]);
             if (ov) cJSON_AddItemToObject(root, keep[k], cJSON_Duplicate(ov, 1));
         }
         cJSON_Delete(old);
     }
     if (!cJSON_GetObjectItem(root, "powerDebug")) cJSON_AddBoolToObject(root, "powerDebug", 0);
+    if (!cJSON_GetObjectItem(root, "fontSize")) cJSON_AddStringToObject(root, "fontSize", "normal");
+    if (!cJSON_GetObjectItem(root, "numpadEnabled")) cJSON_AddBoolToObject(root, "numpadEnabled", 1);
+    if (!cJSON_GetObjectItem(root, "keyAckEnabled")) cJSON_AddBoolToObject(root, "keyAckEnabled", 0);
 
     char *txt = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -183,12 +208,12 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     }
 }
 
-void rf_build_settings_push(rf_frame_t *f, uint8_t slot, int bright, int timeout, int touch, int gyro,
-                            int nav_key, int nav_mode, int confirm_act, int touch_sens,
-                            int remote_mode, int btn_backlight,
-                            int night_start, int night_end, int usbeth, int no_screen,
-                            int cap_buttons, int power_debug, int language, int theme, int layout,
-                            int physical_nav) {
+void rf_build_settings_push_ex(rf_frame_t *f, uint8_t slot, int bright, int timeout, int touch, int gyro,
+                               int nav_key, int nav_mode, int confirm_act, int touch_sens,
+                               int remote_mode, int btn_backlight,
+                               int night_start, int night_end, int usbeth, int no_screen,
+                               int cap_buttons, int power_debug, int language, int theme, int layout,
+                               int physical_nav, int font_size, int numpad_enabled) {
     uint8_t payload[26] = {0};
     payload[0] = (uint8_t)(bright < 1 ? 1 : (bright > 5 ? 5 : bright));
     payload[1] = (uint8_t)(touch ? 1 : 0);
@@ -212,11 +237,42 @@ void rf_build_settings_push(rf_frame_t *f, uint8_t slot, int bright, int timeout
     payload[17] = (uint8_t)(no_screen ? 1 : 0);
     payload[18] = (uint8_t)(cap_buttons ? 1 : 2);
     payload[19] = (uint8_t)(power_debug ? 1 : 2);
-    payload[20] = (uint8_t)(language >= 0 && language <= 5 ? language : 0);
+    payload[20] = (uint8_t)(language >= 0 && language <= 6 ? language : 0);
     payload[21] = (uint8_t)(rf_theme_name((uint8_t)theme) ? theme : 0);
     payload[22] = (uint8_t)(rf_layout_name((uint8_t)layout) ? layout : 0);
     payload[23] = (uint8_t)(physical_nav ? 1 : 0);
-    rf_build_frame(f, slot, RF_MSG_SETTINGS_PUSH, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 24);
+    int fsz = (font_size >= RF_FONT_NORMAL && font_size <= RF_FONT_XLARGE) ? font_size : RF_FONT_NORMAL;
+    int key_ack = (slot >= 1 && slot <= MAX_PAIRED_REMOTES && g_slot_key_ack[slot - 1]) ? RF_SET_KEY_ACK_ENABLED : 0;
+    payload[24] = (uint8_t)((fsz & RF_SET_FONT_MASK) | (numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
+                            key_ack | RF_SET_UI_OPTS_VALID);
+    rf_build_frame(f, slot, RF_MSG_SETTINGS_PUSH, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
+}
+
+void rf_build_settings_push(rf_frame_t *f, uint8_t slot, int bright, int timeout, int touch, int gyro,
+                            int nav_key, int nav_mode, int confirm_act, int touch_sens,
+                            int remote_mode, int btn_backlight,
+                            int night_start, int night_end, int usbeth, int no_screen,
+                            int cap_buttons, int power_debug, int language, int theme, int layout,
+                            int physical_nav) {
+    rf_build_settings_push_ex(f, slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act,
+                              touch_sens, remote_mode, btn_backlight, night_start, night_end, usbeth,
+                              no_screen, cap_buttons, power_debug, language, theme, layout,
+                              physical_nav, RF_FONT_NORMAL, 1);
+}
+
+int rf_send_settings_push_slot_ex(uint8_t slot, int bright, int timeout, int touch, int gyro,
+                                  int nav_key, int nav_mode, int confirm_act, int touch_sens,
+                                  int remote_mode, int btn_backlight,
+                                  int night_start, int night_end, int usbeth, int no_screen,
+                                  int cap_buttons, int power_debug, int language, int theme, int layout,
+                                  int physical_nav, int font_size, int numpad_enabled) {
+    if (g_rf_fd < 0 || !g_has_paired_device) return -1;
+    rf_frame_t f;
+    rf_build_settings_push_ex(&f, slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act, touch_sens,
+                              remote_mode, btn_backlight, night_start, night_end, usbeth, no_screen,
+                              cap_buttons, power_debug, language, theme, layout, physical_nav,
+                              font_size, numpad_enabled);
+    return rf_send_frame_acked(&f, 300);
 }
 
 int rf_send_settings_push_slot(uint8_t slot, int bright, int timeout, int touch, int gyro,
@@ -225,12 +281,10 @@ int rf_send_settings_push_slot(uint8_t slot, int bright, int timeout, int touch,
                                int night_start, int night_end, int usbeth, int no_screen,
                                int cap_buttons, int power_debug, int language, int theme, int layout,
                                int physical_nav) {
-    if (g_rf_fd < 0 || !g_has_paired_device) return -1;
-    rf_frame_t f;
-    rf_build_settings_push(&f, slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act, touch_sens,
-                           remote_mode, btn_backlight, night_start, night_end, usbeth, no_screen,
-                           cap_buttons, power_debug, language, theme, layout, physical_nav);
-    return rf_send_frame_acked(&f, 300);
+    return rf_send_settings_push_slot_ex(slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act,
+                                         touch_sens, remote_mode, btn_backlight, night_start, night_end,
+                                         usbeth, no_screen, cap_buttons, power_debug, language, theme, layout,
+                                         physical_nav, RF_FONT_NORMAL, 1);
 }
 
 void rf_send_hub_activity_sync_slot(const char *act_id, uint8_t seq, uint8_t slot, uint8_t state) {
@@ -403,6 +457,8 @@ uint8_t rf_check_update_flags(uint8_t slot) {
 bool rf_remote_ota_available(uint8_t slot) {
     ota_version_cache_refresh();
     if (slot < 1 || slot > MAX_PAIRED_REMOTES || !s_cached_ota_avail || !s_cached_ota_ver[0]) return false;
+    if (!rf_remote_can_run_image(slot)) return false;   /* no update mark it could never install */
+    if (rf_remote_needs_usb_update(slot)) return false; /* not offered: it cannot install it over RF */
     const char *rv = rf_state_remote_version_full(slot);
     int cmp = harmony_version_compare(s_cached_ota_ver, rv);
     if (ota_version_is_dev(s_cached_ota_ver) || ota_version_is_dev(rv)) return cmp != 0;

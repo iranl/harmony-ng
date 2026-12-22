@@ -5,10 +5,13 @@
 #include <stdint.h>
 #include "cJSON.h"
 
-#define MAX_IR_DEVICES 32
+/* The activity engine's device table (struct ir_inventory). 96 since the Home Assistant bridge
+ * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones) */
+#define MAX_IR_DEVICES 96
 #define MAX_IR_COMMANDS 512
 #define MAX_ACTIVITIES 24
 #define MAX_ACTIVITY_STEPS 64
+#define MAX_INPUT_TARGETS 8
 
 #define BT_TEXT_FIFO "/tmp/bthid_input"
 
@@ -27,6 +30,7 @@ struct activity_step {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    char value[33]; /* STEP_VALUE_MAX (step_value.h): a Home Assistant slider's or select's fixed value, "" none */
     int delay_ms;
     int hold_ms; /* a Command step: how long the key is held (0 = a tap), at most HW_HOLD_MAX_MS */
     int order;
@@ -40,6 +44,8 @@ struct ir_command {
     int protocol_id;
     int learned;
     int has_raw;
+    char cls[16];   /* its class (ha_command_class): a HomeAssistant device's power commands go by it */
+    int unexported; /* a Home Assistant command with ha.exported false: never the one to power by */
 };
 
 struct ir_device {
@@ -50,6 +56,7 @@ struct ir_device {
     char type[80];
     int control_port;
     int transport;
+    int is_ha;      /* a HomeAssistant device (12.3): power and input by class, never by name alone */
     int command_count;
     int command_cap;
     struct ir_command *commands;
@@ -85,8 +92,10 @@ struct activity_item {
     char name[128];
     char type[64];
     int order;
-    char device_ids[16][32];
+    char device_ids[MAX_IR_DEVICES][32];
     int device_count;
+    struct { char id[32], name[64]; } input_targets[MAX_INPUT_TARGETS];
+    int input_count;
     struct activity_step start_steps[MAX_ACTIVITY_STEPS];
     int start_count;
     struct activity_step stop_steps[MAX_ACTIVITY_STEPS];
@@ -107,9 +116,14 @@ struct hub_settings {
     char ntp_server[128];           /* Custom NTP server hostname/IP (default: empty = use pools) */
     char timezone[64];              /* Timezone string e.g. "CET-1CEST,M3.5.0,M10.5.0/3" (default: empty) */
     char led_mode[32];              /* "green", "amber", "red", "off" (default: "green"); see hub_led.h */
+    int led_ack;                    /* Brief dark LED blink on accepted commands (default: 0) */
     int mdns_enabled;               /* mDNS responder for _harmony-ng._tcp (default: 1) */
     int legacy_enabled;             /* Logitech protocol shim on port 8088 + SSDP (default: 0) */
     char update_repo[256];          /* Update source URL (default: empty = HARMONY_OTA_DEFAULT_URL) */
+    int auto_update_check;          /* the Hub checks for a new release once a day (default: 1) */
+    int custom_icon_max_bytes;      /* 0 = flash default (16 KB); USB-mode override (4 KB..256 KB) */
+    int custom_icon_max_count;      /* 0 = flash default (128); USB-mode override (16..2048) */
+    int custom_icon_max_total_bytes;/* 0 = flash default (512 KB); USB-mode override (128 KB..64 MB) */
 };
 
 #ifdef __cplusplus
@@ -124,6 +138,12 @@ int load_ir_inventory(struct ir_inventory *inv);
 void free_ir_inventory(struct ir_inventory *inv);
 
 int load_activity_inventory(struct activity_inventory *inv);
+
+/* Volatile source positions, zero-based. Caller holds the config lock for a plan
+ * or correction. A changed profile invalidates even a previously queued plan. */
+const cJSON *config_input_profile(const char *id, unsigned *revision, int *position, const cJSON **inputs_out);
+int config_input_position(const char *id, unsigned revision, int position);
+int config_sync_input(const char *id, const char *set, char current[64]);
 
 int run_bt_saved_script(const char *type, const char *bdaddr, const char *script,
                         int gap_ms, char *out, size_t outlen);
@@ -152,6 +172,16 @@ int config_store_init(void);
  */
 void config_store_lock(void);
 void config_store_unlock(void);
+/* For a route that writes devices.json (or a save that may remove a Home Assistant device or
+ * command): takes the lock like config_store_lock() and returns 0, or returns -1 at once, without
+ * the lock, while a Home Assistant catalog is being applied (the route then answers 409 "catalog
+ * being applied" and changes nothing; docs/API.md 12.1). Never waits for the catalog. */
+int config_store_lock_for_write(void);
+/* 1 while such a writer would be refused (a catalog is being applied) */
+int config_store_write_refused(void);
+/* ha_bridge.c: busy() is 1 while a catalog is being applied */
+void config_store_set_write_gate(int (*busy)(void));
+#define CATALOG_APPLYING_MSG "catalog being applied"
 typedef struct cfg_snap cfg_snap_t;
 const cJSON *config_store_devices_acquire(cfg_snap_t **snap);
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap);
@@ -169,7 +199,21 @@ cJSON *config_store_activities_copy(void);
  * caller still owns it) when the file would grow to CONFIG_FILE_MAX_BYTES or more: nothing is
  * written. A file already that large may still shrink. */
 int config_store_save_devices(cJSON *devices_json);
+/* A save that changed only Home Assistant devices (a catalog, a removal, a forget): the same as
+ * config_store_save_devices(), with the config_changed event, but no remote sync is started
+ * (docs/API.md 12.3 "Remotes") */
+int config_store_save_devices_ha(cJSON *devices_json);
+/* The same, for the Home Assistant catalog thread, which holds the write gate instead of the
+ * lock (every writer is refused while it applies): sanitizes, prints and writes the file without
+ * the lock, and takes the lock only to compare the size and publish the tree, so readers on the
+ * main loop never wait for the flash (docs/API.md 12.1). Do not call with the lock held. */
+int config_store_save_devices_ha_gated(cJSON *devices_json);
 int config_store_save_activities(cJSON *activities_json);
+/* Hub Pro 2400 only, once (issue #827): before the Pro's jacks 3 to 6 had bits, 7 was "every
+ * output", the default of a device and a command's "All". A controlPort or command port of 7 is
+ * made 0x7f and devices.json gets "proPorts": 1, so a 7 picked after that keeps its three
+ * outputs. Returns 1 when devices.json was changed, 0 when nothing was to do, -1 on an error. */
+int config_store_widen_pro_ports(void);
 /* The HTTP answer to a failed save (rc from config_store_save_devices/_activities, not 0):
  * 413 when the file would be too large, else 500. what: "devices" or "activities". */
 int config_store_save_http_code(int rc);
@@ -181,6 +225,9 @@ int config_store_save_settings(const struct hub_settings *settings);
 cJSON *config_store_get_mqtt_json(void);
 int config_store_save_mqtt_json(cJSON *mqtt_json);
 void config_store_invalidate_cache(void);
+/* Called (any thread, without the lock) whenever the devices list changed: a save, or the cache
+ * dropped after an import (the device state rebuilds its table, device_state.c). One listener. */
+void config_store_set_devices_listener(void (*fn)(void));
 void notify_rf_push_config(void);
 
 #ifdef __cplusplus

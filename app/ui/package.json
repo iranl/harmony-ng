@@ -1,6 +1,6 @@
 {
   "name": "harmony-ng-ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,18 +12,22 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
     "lint": "eslint .",
+    "i18n:check": "node scripts/i18n-check.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "size": "node scripts/size-budget.mjs"
+    "size": "node scripts/size-budget.mjs",
+    "contract:hub": "node scripts/contract-hub.mjs"
   },
   "dependencies": {
     "svelte": "5.60.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
+    "@phosphor-icons/core": "2.1.1",
     "@playwright/test": "1.65.2",
     "@sveltejs/vite-plugin-svelte": "7.3.2",
     "@testing-library/jest-dom": "8.0.0",

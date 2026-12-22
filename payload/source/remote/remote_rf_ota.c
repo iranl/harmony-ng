@@ -1,4 +1,5 @@
 #include "remote_rf_ota.h"
+#include "remote_config.h"
 #include "remote_fb.h"
 #include "remote_rf.h"
 #include "remote_power.h"
@@ -16,6 +17,8 @@
 #include <time.h>
 #include <errno.h>
 #include <dirent.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 #define OTA_MAX_CHUNKS 65536 /* every 16-bit chunk index; OTA_START rejects larger images */
 #define OTA_BITMAP_SIZE (OTA_MAX_CHUNKS / 8)
@@ -104,52 +107,38 @@ static bool ota_load_meta(uint32_t tot_b, uint32_t crc, uint16_t *out_contig) {
     return true;
 }
 
-void render_ota_overlay(void) {
-    /* Header */
-    fb_fill_rect(0, 0, FB_WIDTH, 34, RGB_HEADER);
-    fb_draw_text_aa(14, 9, tr(STR_OTA_TITLE), RGB_YELLOW, &g_font_title);
-    fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
+/* Never take g_ota_lock from a draw. The RF thread also presents the last
+ * frame before exec, and an install can spend several seconds holding it.
+ * This lock protects a small copy only, with no drawing, file or RF work. */
+static pthread_mutex_t s_progress_lock = PTHREAD_MUTEX_INITIALIZER;
+static ota_progress_t s_progress;
 
-    int card_y = 52;
+void ota_publish_progress(ota_stage_t stage) {
+    uint32_t total = g_ota_total_bytes;
+    uint32_t received = g_ota_received_bytes;
+    /* A resumed final chunk may contain fewer than chunk_bytes. Once the
+     * complete bitmap is checked, the transfer really is complete. */
+    if (received > total || stage != OTA_RECEIVING) received = total;
+    pthread_mutex_lock(&s_progress_lock);
+    s_progress = (ota_progress_t){stage, received, total, g_ota_last_packet_ms};
+    pthread_mutex_unlock(&s_progress_lock);
+}
 
-    /* Title */
-    fb_draw_text_aa(8, card_y + 18, tr(STR_UPDATING_FIRMWARE), RGB_WHITE, &g_font_title);
-    fb_draw_text_aa(8, card_y + 40, tr(STR_RECEIVING_OVER_RF), RGB_TEXT_MUTED, &g_font_main);
+ota_progress_t ota_progress(void) {
+    pthread_mutex_lock(&s_progress_lock);
+    ota_progress_t copy = s_progress;
+    pthread_mutex_unlock(&s_progress_lock);
+    return copy;
+}
 
-    /* Progress Stats */
-    char prog_str[48];
-    int pct = (g_ota_total_bytes > 0) ? (int)((g_ota_received_bytes * 100ULL) / g_ota_total_bytes) : 0;
-    if (pct > 100) pct = 100;
-    snprintf(prog_str, sizeof(prog_str), "Progress: %d%% (%u / %u KB)",
-             pct, g_ota_received_bytes / 1024, g_ota_total_bytes / 1024);
-    fb_draw_text_aa(8, card_y + 72, prog_str, RGB_YELLOW, &g_font_main);
+static void ota_stage(ota_stage_t stage) {
+    ota_publish_progress(stage);
+    g_screen_dirty = true;
+}
 
-    char chunk_str[48];
-    snprintf(chunk_str, sizeof(chunk_str), "Chunks: %u / %u",
-             g_ota_received_chunks, g_ota_total_chunks);
-    fb_draw_text_aa(8, card_y + 96, chunk_str, RGB_TEXT_MUTED, &g_font_main);
-
-    /* Progress Bar */
-    int bar_x = 8;
-    int max_w = FB_WIDTH - 16;
-    int bar_w = (int)((pct * max_w) / 100);
-    fb_fill_rect(bar_x, card_y + 124, max_w, 10, RGB_BG);
-    fb_draw_rect(bar_x, card_y + 124, max_w, 10, g_theme.pal.outline);
-    if (bar_w > 0) {
-        fb_fill_rect(bar_x, card_y + 124, bar_w, 10, RGB_YELLOW);
-    }
-
-    fb_draw_text_aa(8, card_y + 148, tr(STR_DO_NOT_POWER_OFF), RGB_RED, &g_font_main);
-    fb_draw_text_aa(8, card_y + 172, tr(STR_KEEP_CLOSE_TO_HUB), RGB_TEXT_MUTED, &g_font_main);
-
-    /* Lock banner / stall indication */
-    fb_fill_rect(0, FB_HEIGHT - 30, FB_WIDTH, 30, RGB_HEADER);
-    uint64_t quiet_ms = (g_ota_last_packet_ms > 0) ? ms_since(get_monotonic_ms(), g_ota_last_packet_ms) : 0;
-    if (quiet_ms > 4000) {
-        fb_draw_text_aa(18, FB_HEIGHT - 22, "Waiting for Hub...", RGB_YELLOW, &g_font_main);
-    } else {
-        fb_draw_text_aa(18, FB_HEIGHT - 22, tr(STR_UPDATE_IN_PROGRESS), RGB_YELLOW, &g_font_main);
-    }
+static void ota_failed(remote_str_id_t reason) {
+    ota_set_updating(false);
+    show_notice(tr(reason), 5000);
 }
 
 void remote_rf_set_power_mode(uint8_t mode) {
@@ -210,12 +199,14 @@ static void ota_send_chunk_ack(uint8_t seq) {
     }
 }
 
-static void ota_mark_progress_render(void) {
-    static uint64_t last_ota_render_ms = 0;
-    uint64_t now_ms = get_monotonic_ms();
-    if (now_ms - last_ota_render_ms >= 500) {
-        last_ota_render_ms = now_ms;
-        g_screen_dirty = true;
+/* The radio can deliver hundreds of frames a second. Sample at most once
+ * per transfer redraw interval. The main loop also ticks when the Hub falls silent. */
+static uint64_t s_last_progress_ms = 0;
+static void ota_sample_progress(void) {
+    uint64_t now = g_ota_last_packet_ms;
+    if (ms_since(now, s_last_progress_ms) >= OTA_TRANSFER_REDRAW_MS || g_ota_received_bytes >= g_ota_total_bytes) {
+        s_last_progress_ms = now;
+        ota_publish_progress(OTA_RECEIVING);
     }
 }
 
@@ -257,13 +248,11 @@ void handle_ota_data_frame(const uint8_t *pkt) {
         g_ota_received_chunks++;
     }
     if (pkt[4] & RF_OTA_HDR_ACK) ota_send_chunk_ack(pkt[4] & 0x0F);
-    ota_mark_progress_render();
+    ota_sample_progress();
 }
 
 /* Free space kept on /data besides the new binary when it is staged */
 #define OTA_INSTALL_FREE_MARGIN (64 * 1024)
-/* ACK status of OTA_END when the image was good but could not be installed (old binary kept) */
-#define OTA_STATUS_INSTALL_FAILED 0x07
 
 int ota_sync_file(const char *path) {
     int fd = open(path, O_RDONLY);
@@ -360,14 +349,20 @@ int ota_replace_file(const char *new_path, const char *path, const char *bak_pat
     return 0;
 }
 
+/* self_exe (/proc/self/exe) is the backup file: the supervisor started it because the installed
+ * binary is missing or keeps failing. Decided from the running file itself (same inode), whatever
+ * name or link it was started through. */
+static bool ota_runs_backup(const char *bak_path, const char *self_exe) {
+    struct stat run_st, bak_st;
+    return bak_path && self_exe && stat(self_exe, &run_st) == 0 && stat(bak_path, &bak_st) == 0 &&
+           run_st.st_dev == bak_st.st_dev && run_st.st_ino == bak_st.st_ino;
+}
+
 int ota_install_binary(const char *new_path, const char *path, const char *bak_path, const char *self_exe) {
     /* The previous version is started by the supervisor when the installed one keeps failing.
      * If that previous version is what runs now, the installed binary is the failing one: keep
-     * the backup instead of replacing it with it. Decided from the running file itself (same
-     * inode), whatever name or link it was started through. */
-    struct stat run_st, bak_st;
-    if (bak_path && self_exe && stat(self_exe, &run_st) == 0 && stat(bak_path, &bak_st) == 0 &&
-        run_st.st_dev == bak_st.st_dev && run_st.st_ino == bak_st.st_ino) {
+     * the backup instead of replacing it with it. */
+    if (ota_runs_backup(bak_path, self_exe)) {
         printf("[*] OTA install: running the backup %s, it is kept (the replaced %s is not backed up)\n",
                bak_path, path);
         bak_path = NULL;
@@ -410,6 +405,159 @@ int ota_package_files(const char *pkg_dir, const char *data_dir, const char *ini
     return n;
 }
 
+/* ELF32 little-endian fields (the remote is ARM little-endian; read byte by byte, so the test
+ * host's own order does not matter) */
+static uint32_t ota_le32(const uint8_t *b) {
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+static uint16_t ota_le16(const uint8_t *b) { return (uint16_t)(b[0] | (b[1] << 8)); }
+
+int ota_elf_interp(const char *path, char *interp, size_t interp_sz) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    uint8_t eh[52];
+    if (fread(eh, 1, sizeof(eh), f) != sizeof(eh) || memcmp(eh, "\177ELF", 4) != 0 ||
+        eh[4] != 1 /* ELFCLASS32 */ || eh[5] != 1 /* ELFDATA2LSB */) {
+        fclose(f);
+        return -1;
+    }
+    uint32_t phoff = ota_le32(eh + 28);
+    uint16_t phentsize = ota_le16(eh + 42), phnum = ota_le16(eh + 44);
+    if (phentsize < 32 || phnum == 0 || phnum > 64) {
+        fclose(f);
+        return -1;
+    }
+    int rc = 0; /* no PT_INTERP: a static program */
+    for (uint16_t i = 0; i < phnum; i++) {
+        uint8_t ph[32];
+        if (fseek(f, (long)phoff + (long)i * phentsize, SEEK_SET) != 0 || fread(ph, 1, sizeof(ph), f) != sizeof(ph)) {
+            rc = -1;
+            break;
+        }
+        if (ota_le32(ph) != 3 /* PT_INTERP */) continue;
+        uint32_t off = ota_le32(ph + 4), sz = ota_le32(ph + 16);
+        char buf[128];
+        if (sz < 2 || sz > sizeof(buf) || fseek(f, (long)off, SEEK_SET) != 0 || fread(buf, 1, sz, f) != sz ||
+            buf[sz - 1] != '\0' || buf[0] != '/') {
+            rc = -1;
+            break;
+        }
+        if (interp && interp_sz) snprintf(interp, interp_sz, "%s", buf);
+        rc = 1;
+        break;
+    }
+    fclose(f);
+    return rc;
+}
+
+bool ota_elf_loader_present(const char *path, const char *root) {
+    char interp[128];
+    int rc = ota_elf_interp(path, interp, sizeof(interp));
+    if (rc <= 0) return rc == 0;
+    char full[256];
+    snprintf(full, sizeof(full), "%s%s", root ? root : "", interp);
+    if (access(full, R_OK) == 0) return true;
+    printf("[-] OTA install: the new remote_ui needs %s, which this system does not have\n", interp);
+    return false;
+}
+
+bool ota_program_check_runs(const char *path, int timeout_ms) {
+    pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        int nul = open("/dev/null", O_RDWR);
+        if (nul >= 0) {
+            dup2(nul, STDIN_FILENO);
+            dup2(nul, STDOUT_FILENO);
+            if (nul > STDERR_FILENO) close(nul);
+        }
+        execl(path, path, "--check", (char *)NULL);
+        _exit(127);
+    }
+    int status = 0;
+    for (int waited = 0;; waited += 50) {
+        pid_t r = waitpid(pid, &status, WNOHANG);
+        if (r == pid) break;
+        if (r < 0 && errno != EINTR) return false;
+        if (waited >= timeout_ms) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            printf("[-] OTA install: %s --check did not end within %d ms\n", path, timeout_ms);
+            return false;
+        }
+        usleep(50000);
+    }
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return true;
+    printf("[-] OTA install: %s --check failed (%s %d): it would not start here\n", path,
+           WIFEXITED(status) ? "exit" : "signal", WIFEXITED(status) ? WEXITSTATUS(status) : WTERMSIG(status));
+    return false;
+}
+
+int ota_check_new_binary(const char *path, const char *root, int timeout_ms) {
+    char interp[128];
+    int rc = ota_elf_interp(path, interp, sizeof(interp));
+    if (rc < 0) {
+        /* not a 32-bit little-endian ELF, or its program headers cannot be read: a corrupt transfer */
+        FILE *f = fopen(path, "rb");
+        uint8_t hdr[4] = {0};
+        bool elf = f && fread(hdr, 1, 4, f) == 4 && memcmp(hdr, "\177ELF", 4) == 0;
+        if (f) fclose(f);
+        return elf ? OTA_BIN_WONT_RUN : OTA_BIN_NOT_ELF;
+    }
+    if (rc == 0) return OTA_BIN_OK; /* static: starts on every system of its platform */
+    /* a shared-library build: its loader, then one start of it, which with -z now (build/compile_all.sh)
+     * loads every library and resolves every symbol before main() returns at --check */
+    if (!ota_elf_loader_present(path, root)) return OTA_BIN_WONT_RUN;
+    return ota_program_check_runs(path, timeout_ms) ? OTA_BIN_OK : OTA_BIN_WONT_RUN;
+}
+
+int ota_keep_static(const char *new_path, const char *path, const char *bak_path, const char *static_path,
+                    const char *self_exe) {
+    /* A shared-library build replaces a static one: the static one stays as static_path, which no
+     * later shared-library update replaces. /data outlives the root file system (an older image
+     * booted as rootfs.sqfs.old, one put back over USB), and without its C library no
+     * shared-library build starts: init.sh and remote_watchdog.sh start static_path then. When
+     * the backup runs, the installed build is the one that fails: the backup is the one to keep. */
+    if (ota_elf_interp(new_path, NULL, 0) != 1) return 0;
+    const char *src = NULL;
+    if (ota_runs_backup(bak_path, self_exe) && ota_elf_interp(bak_path, NULL, 0) == 0) src = bak_path;
+    else if (ota_elf_interp(path, NULL, 0) == 0) src = path;
+    else if (ota_elf_interp(static_path, NULL, 0) == 0) return 0; /* made when the first shared-library build came */
+    else if (bak_path && ota_elf_interp(bak_path, NULL, 0) == 0) src = bak_path; /* static_path is missing */
+    if (!src) {
+        /* Refused: the Hub sends the static image next, which the shared-library update after it keeps */
+        printf("[-] OTA install: no static remote_ui to keep as %s: no shared-library build without it\n", static_path);
+        return -1;
+    }
+    char tmp[OTA_PATH_MAX + 8];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", static_path);
+    unlink(tmp);
+    /* a second name of the file: no copy, the space is the one remote_ui.bak would hold */
+    if (link(src, tmp) != 0) {
+        printf("[!] OTA install: hard link %s -> %s failed (%s), copying\n", src, tmp, strerror(errno));
+        if (ota_stage_file(src, tmp, OTA_INSTALL_FREE_MARGIN) != 0) tmp[0] = '\0';
+    }
+    if (!tmp[0] || rename(tmp, static_path) != 0) {
+        if (tmp[0]) unlink(tmp);
+        printf("[-] OTA install: could not keep the static %s as %s: no shared-library build without it\n", src,
+               static_path);
+        return -1;
+    }
+    unlink(tmp); /* rename() leaves it when both names already were the same file */
+    printf("[*] OTA install: the static %s kept as %s\n", src, static_path);
+    return 0;
+}
+
+int ota_install_remote_ui(const char *new_path, const char *path, const char *bak_path, const char *static_path,
+                          const char *self_exe) {
+    int new_kind = ota_elf_interp(new_path, NULL, 0);
+    if (ota_install_binary(new_path, path, bak_path, self_exe) != 0) return -1;
+    /* a static build installed: it is the fallback itself */
+    if (new_kind == 0 && static_path && unlink(static_path) == 0)
+        printf("[*] OTA install: a static remote_ui is installed, %s removed\n", static_path);
+    return 0;
+}
+
 static void ota_drop_staged(const ota_file_t *files, int from, int to) {
     char neu[OTA_PATH_MAX + 8];
     for (int i = from; i < to; i++) {
@@ -443,14 +591,48 @@ int ota_commit_files(const ota_file_t *files, int n) {
     return 0;
 }
 
+int ota_prepare_install(const char *bin_path, const char *pkg_dir, const char *data_dir, const char *initd_dir,
+                        const char *root, const char *self_exe, ota_file_t *files, int *count) {
+    char path[OTA_PATH_MAX], neu[OTA_PATH_MAX + 8], bak[OTA_PATH_MAX + 8], stat_path[OTA_PATH_MAX + 8];
+    *count = 0;
+    if (snprintf(path, sizeof(path), "%s/remote_ui", data_dir) >= (int)sizeof(path)) return OTA_BIN_NOT_STAGED;
+    snprintf(neu, sizeof(neu), "%s.new", path);
+    snprintf(bak, sizeof(bak), "%s.bak", path);
+    snprintf(stat_path, sizeof(stat_path), "%s.static", path);
+    /* An ELF file, and one that starts on this system: a shared-library build needs its loader and
+     * the C library it was built with */
+    int check = ota_check_new_binary(bin_path, root, OTA_CHECK_TIMEOUT_MS);
+    if (check != OTA_BIN_OK) return check;
+    /* The new binary is written to /data first, next to its target, and checked: the switch is
+     * then a single rename, so /data/remote_ui is always the old binary or the whole new one, and
+     * a copy that fails (no space left) keeps the old one in place */
+    if ((pkg_dir ? ota_stage_file(bin_path, neu, OTA_INSTALL_FREE_MARGIN) : ota_sync_file(neu)) != 0)
+        return OTA_BIN_NOT_STAGED;
+    /* The boot hook, the scripts and remote_sync of a package are staged the same way, each as
+     * <target>.new next to its target, before any of them replaces a file: a copy that fails
+     * leaves every installed file as it was */
+    int n = pkg_dir ? ota_package_files(pkg_dir, data_dir, initd_dir, files, OTA_MAX_PKG_FILES) : 0;
+    if (n < 0) printf("[-] OTA install: cannot list the files of the package\n");
+    if (n < 0 || ota_stage_files(files, n, OTA_INSTALL_FREE_MARGIN) != 0) {
+        unlink(neu);
+        return OTA_BIN_NOT_STAGED;
+    }
+    if (ota_keep_static(neu, path, bak, stat_path, self_exe) != 0) {
+        ota_drop_staged(files, 0, n);
+        unlink(neu);
+        return OTA_BIN_NOT_STAGED;
+    }
+    *count = n;
+    return OTA_BIN_OK;
+}
+
 static void ota_install_failed(uint8_t seq) {
     printf("[-] OTA install failed: the current binary is kept\n");
     system("rm -rf /tmp/remote_ota_pkg /data/remote_ui.new /tmp/remote_ui.ota.gz 2>/dev/null || true");
     rf_frame_t ack;
-    rf_build_ack(&ack, g_remote_slot, seq, OTA_STATUS_INSTALL_FAILED);
+    rf_build_ack(&ack, g_remote_slot, seq, RF_OTA_INSTALL_FAILED);
     rf_send_frame(&ack);
-    ota_set_updating(false);
-    g_screen_dirty = true;
+    ota_failed(STR_OTA_INSTALL_FAILED);
 }
 
 bool handle_ota_frame(const rf_frame_t *f) {
@@ -545,17 +727,17 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 }
             }
 
-            ota_set_updating(true);
-            g_last_activity_time = time(NULL);
-            if (!g_screen_on) {
-                fb_set_blank(false);
-            }
             g_ota_start_ms = get_monotonic_ms();
             g_ota_last_packet_ms = g_ota_start_ms;
             g_ota_total_bytes = tot_b;
             g_ota_total_chunks = tot_c;
             g_ota_received_chunks = resume_chunk;
             g_ota_received_bytes = (uint32_t)resume_chunk * (can_resume ? s_chunk_bytes : 0);
+            s_last_progress_ms = 0;
+            ota_publish_progress(OTA_RECEIVING);
+            ota_set_updating(true);
+            g_last_activity_time = time(NULL);
+            if (!g_screen_on) fb_set_blank(false);
             g_screen_dirty = true;
 
             /* The resume chunk goes in the field of its kind: payload[2..3] for a stop-and-wait
@@ -614,7 +796,7 @@ bool handle_ota_frame(const rf_frame_t *f) {
             } else if (f->flags & RF_FLAG_ACK_REQ) {
                 ota_send_chunk_ack(f->seq);
             }
-            ota_mark_progress_render();
+            ota_sample_progress();
             return true;
         }
 
@@ -631,8 +813,7 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 rf_frame_t ack;
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x03);
                 rf_send_frame(&ack);
-                ota_set_updating(false);
-                g_screen_dirty = true;
+                ota_failed(STR_OTA_INSTALL_FAILED);
                 return true;
             }
 
@@ -645,14 +826,14 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 rf_send_frame(&ack);
                 /* The file is closed: leave OTA mode (and the transfer power mode) now instead of
                  * after the 60 s timeout; the checkpoint stays, so the Hub can resume */
-                ota_set_updating(false);
-                g_screen_dirty = true;
+                ota_failed(STR_OTA_INTERRUPTED);
                 return true;
             }
 
             printf("[+] RF OTA END received! Received %u bytes (%u chunks). Verifying file from disk...\n",
                    g_ota_received_bytes, g_ota_received_chunks);
 
+            ota_stage(OTA_CHECKING);
             /* Compute SHA-256 of the complete file on disk (tmpfs in RAM) */
             uint8_t actual_digest[32] = {0};
             FILE *vfile = fopen("/tmp/remote_ui.ota.gz", "rb");
@@ -679,14 +860,14 @@ bool handle_ota_frame(const rf_frame_t *f) {
                     rf_frame_t ack;
                     rf_build_ack(&ack, g_remote_slot, f->seq, 0x06);
                     rf_send_frame(&ack);
-                    ota_set_updating(false);
-                    g_screen_dirty = true;
+                    ota_failed(STR_OTA_CHECK_FAILED);
                     return true;
                 }
                 printf("[+] OTA SHA-256 digest verified successfully!\n");
             }
 
             unlink("/tmp/remote_ui.ota.meta");
+            ota_stage(OTA_INSTALLING);
 
             system("rm -rf /tmp/remote_ota_pkg && mkdir -p /tmp/remote_ota_pkg");
             int tar_rc = system("tar -xzf /tmp/remote_ui.ota.gz -C /tmp/remote_ota_pkg 2>/dev/null || "
@@ -697,10 +878,8 @@ bool handle_ota_frame(const rf_frame_t *f) {
             char bin_path[128] = {0};
 
             if (tar_rc == 0) {
-                /* remote_ui; elite_ui in packages built before the elite -> remote rename */
                 static const char *const k_pkg_bins[] = {
-                    "/tmp/remote_ota_pkg/remote_ui", "/tmp/remote_ota_pkg/bin/remote_ui",
-                    "/tmp/remote_ota_pkg/elite_ui", "/tmp/remote_ota_pkg/bin/elite_ui", NULL };
+                    "/tmp/remote_ota_pkg/remote_ui", "/tmp/remote_ota_pkg/bin/remote_ui", NULL };
                 for (int bi = 0; k_pkg_bins[bi]; bi++) {
                     if (access(k_pkg_bins[bi], F_OK) == 0) {
                         snprintf(bin_path, sizeof(bin_path), "%s", k_pkg_bins[bi]);
@@ -716,42 +895,18 @@ bool handle_ota_frame(const rf_frame_t *f) {
             }
             system("chmod +x /tmp/remote_ota_pkg/* /data/remote_ui.new 2>/dev/null || true");
 
-            bool valid_elf = false;
-            FILE *felf = fopen(bin_path, "rb");
-            if (felf) {
-                uint8_t hdr[4] = {0};
-                if (fread(hdr, 1, 4, felf) == 4) {
-                    if (hdr[0] == 0x7F && hdr[1] == 'E' && hdr[2] == 'L' && hdr[3] == 'F') {
-                        valid_elf = true;
-                    }
-                }
-                fclose(felf);
+            /* checked (it starts here) and staged next to its targets; nothing is replaced yet */
+            ota_file_t pkg_files[OTA_MAX_PKG_FILES];
+            int pkg_count = 0;
+            int prepared = ota_prepare_install(bin_path, is_pkg ? "/tmp/remote_ota_pkg" : NULL, "/data", "/etc/init.d",
+                                               "", "/proc/self/exe", pkg_files, &pkg_count);
+            if (prepared == OTA_BIN_WONT_RUN || prepared == OTA_BIN_NOT_STAGED) {
+                ota_install_failed(f->seq); /* the Hub is told, the working binary stays */
+                return true;
             }
 
             rf_frame_t ack;
-            if (valid_elf) {
-                /* The new binary is written to /data first, next to its target, and checked: the
-                 * switch below is then a single rename, so /data/remote_ui is always the old
-                 * binary or the whole new one, and a copy that fails (no space left) keeps the old
-                 * one in place and tells the Hub */
-                int staged = is_pkg ? ota_stage_file(bin_path, "/data/remote_ui.new", OTA_INSTALL_FREE_MARGIN)
-                                    : ota_sync_file("/data/remote_ui.new");
-                /* The boot hook, the scripts and remote_sync of a package are staged the same way,
-                 * each as <target>.new next to its target, before any of them replaces a file: a
-                 * copy that fails leaves every installed file as it was */
-                ota_file_t pkg_files[OTA_MAX_PKG_FILES];
-                int pkg_count = is_pkg ? ota_package_files("/tmp/remote_ota_pkg", "/data", "/etc/init.d",
-                                                           pkg_files, OTA_MAX_PKG_FILES) : 0;
-                if (staged == 0 && pkg_count < 0) {
-                    printf("[-] OTA install: cannot list the files of the package\n");
-                    staged = -1;
-                }
-                if (staged == 0 && pkg_count > 0 && ota_stage_files(pkg_files, pkg_count, OTA_INSTALL_FREE_MARGIN) != 0)
-                    staged = -1;
-                if (staged != 0) {
-                    ota_install_failed(f->seq);
-                    return true;
-                }
+            if (prepared == OTA_BIN_OK) {
                 printf("[+] ELF header verified! Replacing binary and installing scripts...\n");
 
                 if (is_pkg) {
@@ -764,19 +919,21 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 /* One rename per file, the previous version kept as <target>.bak. A script that
                  * is running (init.sh) keeps reading its old copy. */
                 if (ota_commit_files(pkg_files, pkg_count) != 0 ||
-                    ota_install_binary("/data/remote_ui.new", "/data/remote_ui", "/data/remote_ui.bak", "/proc/self/exe") != 0) {
+                    ota_install_remote_ui("/data/remote_ui.new", "/data/remote_ui", "/data/remote_ui.bak",
+                                          "/data/remote_ui.static", "/proc/self/exe") != 0) {
                     ota_install_failed(f->seq);
                     return true;
                 }
 
                 system("rm -rf /tmp/remote_ota_pkg /tmp/remote_ui.ota.gz /data/remote_ui.new 2>/dev/null || true");
-                /* /data/elite_ui stays a link to the new binary for supervisors of older builds */
-                system("[ -L /data/elite_ui ] || rm -f /data/elite_ui; ln -sf remote_ui /data/elite_ui 2>/dev/null || true");
 
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
                 rf_send_frame(&ack);
 
-                ota_set_updating(false);
+                /* The last frame must survive the restart. Keep input locked
+                 * until exec/exit and return the radio to its normal mode. */
+                remote_rf_set_power_mode(RF_PM_ACTIVE);
+                ota_stage(OTA_RESTARTING);
                 render_screen();
                 if (g_rf_fd >= 0) {
                     close(g_rf_fd);
@@ -811,8 +968,7 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 system("rm -rf /tmp/remote_ota_pkg /data/remote_ui.new /tmp/remote_ui.ota.gz 2>/dev/null || true");
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x05);
                 rf_send_frame(&ack);
-                ota_set_updating(false);
-                g_screen_dirty = true;
+                ota_failed(STR_OTA_CHECK_FAILED);
             }
             return true;
         }
@@ -1009,17 +1165,11 @@ bool handle_icon_frame(const rf_frame_t *f) {
             if (ack_status == 0x00) {
                 fb_invalidate_png_cache(g_icon_rx_id);
 
-                /* An icon also belongs to the activities whose custom icon number it is, but only
-                 * when the id is a number: atoi() of a name is 0, the icon number of activities
-                 * without a custom icon. */
-                uint16_t icon_num = 0;
-                if (strspn(g_icon_rx_id, "0123456789") == strlen(g_icon_rx_id)) icon_num = (uint16_t)atoi(g_icon_rx_id);
-                for (int i = 0; i < g_activity_count; i++) {
-                    if (strcmp(g_activities[i].id, g_icon_rx_id) == 0 ||
-                        (icon_num != 0 && i < g_rf_activity_count && g_rf_activities[i].icon_id == icon_num)) {
-                        copy_str(g_activities[i].icon_path, sizeof(g_activities[i].icon_path), plain_path);
-                    }
-                }
+                /* Re-resolve the sorted list using the same priority as a config or theme change. */
+                pthread_mutex_lock(&g_render_mutex);
+                if (g_has_hub_config) build_activity_list();
+                else load_activities();
+                pthread_mutex_unlock(&g_render_mutex);
                 g_screen_dirty = true;
                 printf("[+] Custom Icon saved to %s and active screen dirtied!\n", dst_path);
             }
@@ -1043,7 +1193,7 @@ void ota_check_timeout(void) {
      * read its clock is a new transfer, and its file must not be closed under it */
     if (g_is_ota_updating && ms_since(get_monotonic_ms(), g_ota_last_packet_ms) >= 60000) {
         printf("[!] OTA update timed out (60s without packets). UI unlocked (progress saved for resume).\n");
-        ota_set_updating(false);
+        ota_failed(STR_OTA_INTERRUPTED);
         if (g_ota_file) {
             fflush(g_ota_file);
             fclose(g_ota_file);

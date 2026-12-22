@@ -10,6 +10,9 @@
 #include <time.h>
 #include <stdarg.h>
 #include <pthread.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/ioctl.h>
@@ -604,6 +607,31 @@ FILE *fopen64(const char *path, const char *mode) {
     return f;
 }
 
+/* Consumes one optional "<errno> [skip]" trigger file in <mock>; returns errno (> 0) when
+ * skip reaches 0, or 0 while skipping/absent. */
+static int consume_i2s_mock_err(const char *name, int default_err) {
+    char p[512];
+    snprintf(p, sizeof(p), "%s/%s", get_mock_dir(), name);
+    FILE *ef = real_fopen ? real_fopen(p, "r") : NULL;
+    if (!ef) return 0;
+    int err = default_err, skip = 0;
+    int n = fscanf(ef, "%d %d", &err, &skip);
+    if (n < 1 || err <= 0) err = default_err;
+    if (n < 2 || skip < 0) skip = 0;
+    fclose(ef);
+    if (skip > 0) {
+        FILE *wf = real_fopen(p, "w");
+        if (wf) {
+            fprintf(wf, "%d %d\n", err, skip - 1);
+            fclose(wf);
+        }
+        return 0;
+    }
+    if (real_unlink) real_unlink(p);
+    else unlink(p);
+    return err;
+}
+
 int ioctl(int fd, unsigned long request, ...) {
     init_real_functions();
 
@@ -637,20 +665,37 @@ int ioctl(int fd, unsigned long request, ...) {
         long long now_us = (long long)ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
         if (request == 0x80044e21UL) {
             tx_clk = (unsigned long)arg;
-        } else if (request == 0x80044e30UL && realtime) {
-            off_t written = lseek(fd, 0, SEEK_CUR);
-            unsigned long bytes = written > g_i2s_tx_played ? (unsigned long)(written - g_i2s_tx_played) : 0;
-            if (written >= 0) g_i2s_tx_played = written;
-            tx_start_us = now_us;
-            tx_len_us = (long long)((unsigned long long)bytes * 8ULL * tx_clk * 40ULL / 65536ULL / 1000ULL);
-            snprintf(p, sizeof(p), "%s/i2s_tx_log", get_mock_dir());
-            FILE *f = real_fopen ? real_fopen(p, "a") : NULL;
-            if (f) {
-                fprintf(f, "%lld %lu %lld\n", now_us, bytes, tx_len_us);
-                fclose(f);
+        } else if (request == 0x80044e30UL) {
+            int start_err = consume_i2s_mock_err("i2s_tx_start_err", EIO);
+            if (start_err) {
+                errno = start_err;
+                return -1;
+            }
+            if (realtime) {
+                off_t written = lseek(fd, 0, SEEK_CUR);
+                unsigned long bytes = written > g_i2s_tx_played ? (unsigned long)(written - g_i2s_tx_played) : 0;
+                if (written >= 0) g_i2s_tx_played = written;
+                tx_start_us = now_us;
+                tx_len_us = (long long)((unsigned long long)bytes * 8ULL * tx_clk * 40ULL / 65536ULL / 1000ULL);
+                snprintf(p, sizeof(p), "%s/i2s_tx_log", get_mock_dir());
+                FILE *f = real_fopen ? real_fopen(p, "a") : NULL;
+                if (f) {
+                    fprintf(f, "%lld %lu %lld\n", now_us, bytes, tx_len_us);
+                    fclose(f);
+                }
             }
         }
         if (request == 0x80044e31UL) {
+            snprintf(p, sizeof(p), "%s/i2s_tx_eintr", get_mock_dir());
+            if ((real_unlink ? real_unlink(p) : unlink(p)) == 0) {
+                errno = EINTR;
+                return -1;
+            }
+            int drain_err = consume_i2s_mock_err("i2s_tx_drain_err", ETIMEDOUT);
+            if (drain_err) {
+                errno = drain_err;
+                return -1;
+            }
             snprintf(p, sizeof(p), "%s/i2s_tx_ms", get_mock_dir());
             FILE *f = real_fopen ? real_fopen(p, "r") : NULL;
             if (f) {
@@ -738,10 +783,31 @@ static int i2s_rx_stalled(void) {
 ssize_t read(int fd, void *buf, size_t count) {
     init_real_functions();
     if (fd >= 0 && fd == g_i2s_rx_mock_fd && i2s_rx_stalled()) {
+        /* As the driver's interruptible sleep, a signal that comes at any time ends the read:
+         * signals stay blocked between the waits and ppoll() takes one that came meanwhile
+         * (a signal handled between two nanosleep() calls was lost, and the read slept on) */
         struct timespec ts = { 0, 50 * 1000 * 1000 };
-        while (i2s_rx_stalled()) {
-            if (nanosleep(&ts, NULL) != 0 && errno == EINTR) return 0;
+        sigset_t all, old;
+        sigfillset(&all);
+        pthread_sigmask(SIG_BLOCK, &all, &old);
+        int woke = 0;
+        while (!woke && i2s_rx_stalled()) {
+            if (ppoll(NULL, 0, &ts, &old) < 0 && errno == EINTR) woke = 1;
         }
+        pthread_sigmask(SIG_SETMASK, &old, NULL);
+        if (woke) return 0;
+    }
+    if (fd >= 0 && fd == g_i2s_rx_mock_fd) {
+        /* One write() is not atomic for a reader: the receiver could read the first pages of a
+         * signal, take the end of the file for its end and lose the press. A test appends a
+         * signal under an exclusive lock (tests/ir_rx_signal.py append_rx()), a read takes it
+         * shared. */
+        int locked = flock(fd, LOCK_SH) == 0;
+        ssize_t n = real_read(fd, buf, count);
+        int err = errno;
+        if (locked) flock(fd, LOCK_UN);
+        errno = err;
+        return n;
     }
     return real_read(fd, buf, count);
 }

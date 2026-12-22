@@ -15,11 +15,31 @@ void rf_wake_for_key(void);
 int rf_send_frame(rf_frame_t *frame);
 extern bool g_rf_mute_acks;
 void rf_send_button_event(uint16_t key_code, int value);
+void remote_rf_note_key_ack(uint8_t seq);
+bool rf_kernel_has_time64(const char *release);
+extern const char *g_rf_libc_dir;
+uint8_t rf_rootfs_libc_id(void);
 void rf_send_sync_query(void);
 void rf_send_full_sync_request(void);
+/* Opens the radio, up to <tries> times 100 ms apart (its driver can be late at boot). -1 when it
+ * does not open: g_rf_open_errno says why, the log and the pairing screen show it */
+int rf_open_device(const char *path, int tries);
+/* Asks the CC2544 for the remote's own RF address and the paired Hub's */
+void rf_query_device_info(void);
+/* The same again, every 2 s at most, while the own address is not known */
+void rf_retry_device_info(uint64_t now_ms);
 void rf_start_pairing(void);
 void rf_stop_pairing(void);
+/* Zeroes the radio's stored Hub pipes (0x20, 0x30) and asks for pipe 0x20 back; while the
+ * answer still names a Hub, rf_note_pipe20_reply() clears again, twice at most */
 void cc2544_clear_bonding(void);
+/* RF receive thread: a pipe 0x20 reply (11 FF 83 B5 20 ...), Hub address at addr */
+void rf_note_pipe20_reply(const uint8_t addr[4]);
+/* The radio reports the Hub this remote was last unpaired from, and nothing paired it since */
+bool rf_hub_addr_is_stale(const uint8_t addr[4]);
+/* A pairing was accepted or a Hub frame came in: no address is stale any more. Not on a link
+ * status alone, which a radio that kept the old pipes can still report. */
+void rf_forget_unpaired_hub(void);
 void rf_perform_unpair_cleanup(bool notify_hub);
 void rf_unpair(void);
 void send_battery_status_rf(void);
@@ -36,6 +56,8 @@ void rf_send_help_answer(const char *dev_id, bool on);
 /* Sleep Timer: minutes 1..240 start it, 0 cancels it, RF_SLEEP_QUERY asks for the state */
 void rf_send_sleep_request(const char *act_id, uint16_t minutes);
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label);
+void rf_send_favorite_button_press(const char *act_id, uint8_t btn_idx, const char *label);
+void rf_send_screen_button_action(const char *act_id, uint8_t btn_idx, const char *label, bool is_fav, uint8_t action_flag);
 int build_combined_activity_sequence(const char *from_id, const char *to_id, rf_act_step_t *out_steps, int max_steps, uint32_t *out_total_ms);
 
 #ifdef __cplusplus

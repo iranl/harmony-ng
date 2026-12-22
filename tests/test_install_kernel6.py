@@ -17,6 +17,52 @@ OLD_MTD = 'mtd4: 00500000 00010000 "data"\nmtd5: 00500000 00010000 "cache"\n'
 NEW_MTD = 'mtd4: 009f0000 00010000 "data"\nmtd5: 00010000 00010000 "state"\n'
 
 
+class BackupTransfer(unittest.TestCase):
+    def test_stalled_partition_restarts_and_only_publishes_verified_bytes(self):
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        import hashlib
+        import io
+        import subprocess
+
+        block = ik.BACKUP_BLOCK_BYTES
+        data = b"a" * block + b"b" * 4096
+        hub = ik.Hub("example", None)
+        for failure in ("short", "timeout", "checksum", None):
+            def stream(cmd, dst, meter, timeout):
+                self.assertEqual((cmd, meter.total), ("cat '/dev/mtd4'", len(data)))
+                dst.write(b"partial")
+                raise subprocess.TimeoutExpired(cmd, timeout)
+
+            def run(cmd, **kwargs):
+                if cmd == f"dd if=/dev/mtd4 bs=4096 skip=0 count={block // 4096}":
+                    return subprocess.CompletedProcess(cmd, 0, data[:block])
+                self.assertEqual(cmd, f"dd if=/dev/mtd4 bs=4096 skip={block // 4096} count=1")
+                if failure == "timeout":
+                    raise subprocess.TimeoutExpired(cmd, ik.BACKUP_BLOCK_TIMEOUT)
+                return subprocess.CompletedProcess(cmd, 0, b"x" if failure == "short" else data[block:])
+
+            digest = "wrong" if failure == "checksum" else hashlib.md5(data).hexdigest()
+            buf = io.StringIO()
+            with tempfile.TemporaryDirectory() as tmp, patch.object(hub, "_cmd", side_effect=lambda c: c), \
+                    patch.object(hub, "run", side_effect=[f"mtd4: {len(data):08x} 00010000"] * 2 + [digest]), \
+                    patch.object(ik.progress, "stream", side_effect=stream), \
+                    patch.object(ik.progress, "INTERVAL", 0), \
+                    patch.object(ik.subprocess, "run", side_effect=run), \
+                    redirect_stdout(buf):
+                path = pathlib.Path(tmp) / "data.bin"
+                if failure:
+                    with self.assertRaises(SystemExit):
+                        hub.pull("/dev/mtd4", path)
+                    self.assertEqual(list(path.parent.iterdir()), [])
+                else:
+                    hub.pull("/dev/mtd4", path)
+                    self.assertEqual(path.read_bytes(), data)
+                    out = buf.getvalue()
+                    self.assertIn("1 MiB blocks", out)
+                    self.assertEqual(out.splitlines()[-1], f"[progress] {len(data)} / {len(data)} bytes")
+
+
 class DetectMode(unittest.TestCase):
     def test_modes(self):
         self.assertEqual(ik.detect_mode("2.6.31-g89d565c\n", OLD_MTD), ik.STOCK)
@@ -39,6 +85,9 @@ class FakeHub:
 
     def push(self, local, remote):
         self.pushed.append(remote)
+
+    def close(self):
+        self.cmds.append("(session closed)")
 
 
 class StockHubWithoutHarmonyNG(unittest.TestCase):
@@ -685,6 +734,278 @@ class RunAgain(unittest.TestCase):
         self.assertIn("removed already", str(ctx.exception))
 
 
+class KernelPackages(unittest.TestCase):
+    """An update puts the kernel module packages of the new build that the Hub uses beside the
+    root file system (docs/KERNEL_PACKAGES.md): a Hub with its data on a USB stick needs the
+    usb-storage package at the next boot."""
+    BUILD = "5d939b7ffad8d448"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        (self.root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 4096)
+        (self.root / "kpkg").mkdir()
+        for name in ("usb-storage", "usb-wifi"):
+            self.package(name, f"name={name}\nbuild={self.BUILD}\nkernel=6.18\nplatform=v4\n")
+
+    def package(self, name: str, info: str) -> pathlib.Path:
+        import io
+        import tarfile
+        p = self.root / "kpkg" / f"{name}.tar.gz"
+        with tarfile.open(p, "w:gz") as tar:
+            for member, data in (("PACKAGE", info.encode()), ("modules/x.ko", b"k" * 20000)):
+                ti = tarfile.TarInfo(member)
+                ti.size = len(data)
+                tar.addfile(ti, io.BytesIO(data))
+        return p
+
+    def hub(self, wanted: str, installed_sha: str = "", fail_push: bool = False):
+        class Pkg(FakeHub):
+            def __init__(self):
+                super().__init__()
+                self.cmds, self.pushed = [], []
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote == ik.KPKG_WANTED_CMD:
+                    return wanted
+                if remote.startswith("cat '/cache/kernel6/pkg/"):
+                    return installed_sha
+                return ""
+
+            def push(self, local, remote):
+                if fail_push:
+                    raise SystemExit(f"Error: copying to {remote}: no space")
+                self.pushed.append(remote)
+        return Pkg()
+
+    def installer(self, hub):
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.start_services = lambda: hub.cmds.append("start")
+        return inst
+
+    def test_only_the_packages_the_hub_uses(self):
+        hub = self.hub("usb-storage\n")
+        inst = self.installer(hub)
+        kb = inst.plan_packages()
+        self.assertEqual([n for n, _, _ in inst.kpkg_plan], ["usb-storage"])
+        size = (self.root / "kpkg" / "usb-storage.tar.gz").stat().st_size
+        self.assertEqual(kb, size * 5 // 4 // 1024 + 32)
+        inst.push_packages()
+        self.assertEqual(hub.pushed, ["/tmp/kpkg-usb-storage.tar.gz"])
+        unpack = next(c for c in hub.cmds if "tar -xzf" in c)
+        self.assertIn(f"'/cache/kernel6/pkg/{self.BUILD}/.usb-storage.new'", unpack)
+        self.assertIn(f"mv '/cache/kernel6/pkg/{self.BUILD}/.usb-storage.new' '/cache/kernel6/pkg/{self.BUILD}/usb-storage'", unpack)
+        self.assertTrue(any("rootfs.sqfs.kpkg" in c for c in hub.cmds), hub.cmds)
+
+    def test_kpkg_wanted_cmd_skips_unused_usb_storage(self):
+        import subprocess
+        box = self.root / "wanted_box"
+        (box / "usr/lib/kernel6").mkdir(parents=True)
+        (box / "cache/kernel6/pkg" / self.BUILD / "usb-storage").mkdir(parents=True)
+        (box / "cache/kernel6/pkg" / self.BUILD / "usb-wifi").mkdir(parents=True)
+        (box / "data/harmony").mkdir(parents=True)
+        (box / "usr/lib/kernel6/kpkg.build").write_text(self.BUILD + "\n")
+        (box / "cache/kernel6/pkg" / self.BUILD / "usb-storage/PACKAGE").write_text("name=usb-storage\n")
+        (box / "cache/kernel6/pkg" / self.BUILD / "usb-wifi/PACKAGE").write_text("name=usb-wifi\n")
+        cmd = (ik.KPKG_WANTED_CMD
+               .replace("/usr/lib/kernel6/", f"{box}/usr/lib/kernel6/")
+               .replace("/cache/kernel6/", f"{box}/cache/kernel6/")
+               .replace("/data/harmony/", f"{box}/data/harmony/"))
+        out = subprocess.check_output(["sh", "-c", cmd], text=True).splitlines()
+        self.assertEqual(sorted(set(out)), ["usb-wifi"])
+        (box / "cache/kernel6/usb-storage").write_text("1234-abcd\n")
+        out = subprocess.check_output(["sh", "-c", cmd], text=True).splitlines()
+        self.assertEqual(sorted(set(out)), ["usb-storage", "usb-wifi"])
+
+    def sandbox_hub(self, mv: str = ""):
+        """A hub whose commands run in self.root/hub; mv: a shell function in place of mv"""
+        import shutil
+        import subprocess
+        box = self.root / "hub"
+        (box / "tmp").mkdir(parents=True)
+        (box / "cache/kernel6").mkdir(parents=True)
+        hub = self.hub("usb-storage\n")
+
+        def run(remote, check=True, timeout=600):
+            if remote == ik.KPKG_WANTED_CMD:
+                return "usb-storage\n"
+            cmd = remote.replace("/cache/", f"{box}/cache/").replace("/tmp/kpkg-", f"{box}/tmp/kpkg-")
+            res = subprocess.run(["sh", "-c", mv + cmd], capture_output=True, text=True)
+            if check and res.returncode:
+                raise SystemExit(f"Error: {res.stderr}")
+            return res.stdout
+        hub.run = run
+        hub.push = lambda local, remote: shutil.copy(local, f"{box}{remote}")
+        return hub, box / "cache/kernel6"
+
+    def test_replaced_package_stays_until_the_new_one_is_there(self):
+        # the second rename fails: the installed package is back in its place
+        for mv, kept in (("", False), ('mv() { case "$1" in *.new) return 1 ;; esac; command mv "$@"; }; ', True)):
+            with self.subTest(kept=kept):
+                hub, k6 = self.sandbox_hub(mv)
+                d = k6 / "pkg" / self.BUILD
+                (d / "usb-storage").mkdir(parents=True)
+                (d / "usb-storage" / "installed").write_text("before\n")
+                inst = self.installer(hub)
+                inst.plan_packages()
+                if kept:
+                    with self.assertRaises(SystemExit):
+                        inst.push_packages()
+                else:
+                    inst.push_packages()
+                self.assertEqual((d / "usb-storage" / "installed").exists(), kept)
+                self.assertEqual((d / "usb-storage" / "PACKAGE").exists(), not kept)
+                self.assertEqual([p.name for p in d.iterdir()], ["usb-storage"], "no .new or .old left")
+                self.assertEqual(list((self.root / "hub/tmp").iterdir()), [])
+                import shutil
+                shutil.rmtree(self.root / "hub")
+
+    def test_an_image_staged_by_an_earlier_run_is_marked(self):
+        # that run may have stopped before the mark: kpkg-sync would look for the release again
+        hub, k6 = self.sandbox_hub()
+        inst = self.installer(hub)
+        inst.rootfs_staged = True
+        inst.plan_packages()
+        inst.push_packages()
+        self.assertFalse((k6 / "rootfs.sqfs.kpkg").exists(), "no staged image: the root partition holds it")
+        (k6 / "rootfs.sqfs").write_bytes(inst.rootfs.read_bytes())
+        inst.push_packages()
+        self.assertEqual((k6 / "rootfs.sqfs.kpkg").read_text().strip(), ik.md5_file(inst.rootfs))
+
+    def refused(self, wanted: str) -> str:
+        hub = self.hub(wanted)
+        with self.assertRaises(SystemExit) as cm:
+            self.installer(hub).plan_packages()
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+        self.assertEqual(hub.pushed, [])
+        return str(cm.exception.code)
+
+    def test_a_build_whose_root_has_the_drivers(self):
+        # kpkg/index does not name the package: its root file system has the drivers
+        (self.root / "kpkg" / "usb-storage.tar.gz").unlink()
+        (self.root / "kpkg" / "index").write_text("usb-wifi kernel/b.ko\n")
+        hub = self.hub("usb-storage\n")
+        inst = self.installer(hub)
+        self.assertEqual(inst.plan_packages(), 0)
+        inst.push_packages()
+        self.assertEqual(hub.pushed, [])
+
+    def test_images_copied_without_their_packages_refused(self):
+        # no kpkg/ beside the images: also when the Hub runs a system from before the packages,
+        # which has no kpkg.build (KPKG_WANTED_CMD names the stick's package there too)
+        import shutil
+        shutil.rmtree(self.root / "kpkg")
+        self.assertIn("not known", self.refused("usb-storage\n"))
+        self.assertNotIn("kpkg.build ]", ik.KPKG_WANTED_CMD.split(";")[0])
+        # nothing used: nothing to ask for; --force: on the user's word
+        self.assertEqual(self.installer(self.hub("")).plan_packages(), 0)
+        inst = self.installer(self.hub("usb-storage\n"))
+        inst.force = True
+        self.assertEqual(inst.plan_packages(), 0)
+
+    def test_a_partial_copy_refused(self):
+        # kpkg/ is there, the package the Hub uses is not; with and without the index
+        (self.root / "kpkg" / "usb-storage.tar.gz").unlink()
+        self.refused("usb-storage\nusb-wifi\n")
+        (self.root / "kpkg" / "index").write_text("usb-storage kernel/a.ko\nusb-wifi kernel/b.ko\n")
+        self.assertIn("lacks usb-storage.tar.gz", self.refused("usb-storage\nusb-wifi\n"))
+
+    def test_packages_of_another_build_refused(self):
+        (self.root / "kbuild-id").write_text("0123456789abcdef\n")
+        self.assertIn("another kernel build", self.refused("usb-wifi\n"))
+        (self.root / "kbuild-id").write_text(self.BUILD + "\n")
+        self.assertGreater(self.installer(self.hub("usb-wifi\n")).plan_packages(), 0)
+        self.package("usb-storage", "name=usb-storage\nbuild=0123456789abcdef\n")
+        (self.root / "kbuild-id").unlink()
+        self.assertIn("another kernel build", self.refused("usb-storage\nusb-wifi\n"))
+
+    def test_update_counts_and_pushes_them(self):
+        """update() itself: the packages count in the room check before the services stop, and are
+        on the Hub before the kernel is written"""
+        hub = self.hub("usb-storage\n")
+        inst = self.installer(hub)
+        inst.rescue_bb = None
+        order = []
+        inst.same_as_hub = lambda: (False, False)
+        inst.prepare_staged = lambda d: None
+        inst.stop_services = lambda: order.append("stop")
+        inst.stage = lambda *a: order.append("stage")
+        inst.firmware_from_stock_root = lambda d: 0
+        inst.write_kernel = lambda staged_root="": order.append("kernel")
+        inst.restart = lambda: order.append("restart")
+        push = hub.push
+        hub.push = lambda local, remote: (push(local, remote), order.append("package"))
+        root_kb = 4096 // 1024 + 128
+        inst.room_kb = lambda d: root_kb
+        with self.assertRaises(SystemExit) as cm:
+            inst.update()
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+        self.assertEqual(order, [])
+        inst.room_kb = lambda d: root_kb + 200
+        inst.update()
+        self.assertEqual(order, ["stop", "stage", "package", "kernel", "restart"])
+
+    def test_installed_copy_kept(self):
+        sha = ik.sha256_file(self.root / "kpkg" / "usb-wifi.tar.gz")
+        hub = self.hub("usb-wifi\n", installed_sha=sha + "\n")
+        inst = self.installer(hub)
+        inst.plan_packages()
+        inst.push_packages()
+        self.assertEqual(hub.pushed, [])
+
+    def test_a_package_of_another_name_refused(self):
+        self.package("usb-wifi", f"name=usb-storage\nbuild={self.BUILD}\n")
+        with self.assertRaises(SystemExit) as cm:
+            self.installer(self.hub("usb-wifi\n")).plan_packages()
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+
+    def test_usb_storage_failure_on_a_stick_hub_removes_the_staged_root(self):
+        hub = self.hub("usb-storage\n", fail_push=True)
+        inst = self.installer(hub)
+        inst.plan_packages()
+        with self.assertRaises(SystemExit) as cm:
+            inst.push_packages()
+        self.assertIn("kernel not written", str(cm.exception.code))
+        self.assertIn("rm -f /cache/kernel6/rootfs.sqfs; true", hub.cmds)
+        self.assertIn("start", hub.cmds)
+
+    def test_any_package_failure_writes_nothing(self):
+        # the adapter's package too: the new system would lose the USB Wi-Fi the Hub has now
+        hub = self.hub("usb-wifi\n", fail_push=True)
+        inst = self.installer(hub)
+        inst.plan_packages()
+        with self.assertRaises(SystemExit) as cm:
+            inst.push_packages()
+        self.assertIn("kernel not written", str(cm.exception.code))
+        self.assertIn("rm -f /cache/kernel6/rootfs.sqfs; true", hub.cmds)
+
+    def test_wanted_command_on_the_hub_shell(self):
+        import subprocess
+        sandbox = self.root / "hub"
+        build = sandbox / "usr/lib/kernel6"
+        build.mkdir(parents=True)
+        (build / "kpkg.build").write_text(self.BUILD + "\n")
+        d = sandbox / "cache/kernel6/pkg" / self.BUILD / "usb-wifi"
+        d.mkdir(parents=True)
+        (d / "PACKAGE").write_text("name=usb-wifi\nbuild=x\n")
+        (sandbox / "cache/kernel6/usb-storage").write_text("/dev/sda1\n")
+        (sandbox / "data/harmony").mkdir(parents=True)
+        (sandbox / "data/harmony/ethernet.conf").write_text('USB_WIFI_ADAPTER="1"\r\n')
+        (sandbox / "cache/kernel6/kpkg-wanted").write_text("usb-storage\n")
+        cmd = ik.KPKG_WANTED_CMD
+        for prefix in ("/usr/", "/cache/", "/data/"):
+            cmd = cmd.replace(prefix, f"{sandbox}{prefix}")
+        out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(sorted(set(out)), ["usb-storage", "usb-wifi"])
+        (build / "kpkg.build").unlink()   # a system with every driver: the adapter switch counts
+        (sandbox / "cache/kernel6/kpkg-wanted").unlink()
+        (sandbox / "cache/kernel6/usb-storage").unlink()
+        out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(out, ["usb-wifi"])
+
+
 class UpdateDuringOta(unittest.TestCase):
     def test_refused_while_an_update_runs(self):
         class Busy(FakeHub):
@@ -816,6 +1137,49 @@ class RollbackWait(unittest.TestCase):
         self.assertLess(t[0], 60 + 600 + 20)
         self.assertIn("did not restart", str(ctx.exception))
 
+    def test_alt_hub_answers_stock_after_usb_reboot(self):
+        import contextlib
+        import io
+        n = [0]
+
+        class UsbHub:
+            host = "192.168.7.1"
+
+            def reachable(self):
+                return n[0] == 0
+
+            def run(self, remote, check=True, timeout=600):
+                n[0] += 1
+                return "state=run\nrel=6.18.65-harmony\nwrote=1\nlast=restore: writing root\n"
+
+        class WifiHub:
+            host = "10.234.234.96"
+
+            def reachable(self):
+                return n[0] > 0
+
+            def run(self, remote, check=True, timeout=600):
+                return "state=gone\nrel=2.6.31-g89d565c\nnolog=1\n"
+
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rk.wait_restore(UsbHub(), "123", "b", sleep=sleep, now=lambda: t[0], alt_hubs=[WifiHub()])
+        self.assertIn("2.6.31-g89d565c (at 10.234.234.96)", out.getvalue())
+
+    def test_hub_ips_filters_self_and_loopback(self):
+        class Hub:
+            host = "192.168.7.1"
+
+            def run(self, remote, check=False, timeout=600):
+                return "127.0.0.1\n192.168.7.1\n10.234.234.96\n10.234.234.96\n"
+
+        self.assertEqual(rk.hub_ips(Hub()), ["10.234.234.96"])
+
 
 class DatacacheImage(unittest.TestCase):
     def test_backup_and_factory_fresh(self):
@@ -831,6 +1195,217 @@ class DatacacheImage(unittest.TestCase):
             (bk / "cache.bin").write_bytes(b"C")
             with self.assertRaises(SystemExit):
                 rk.datacache_image(bk, False)
+
+
+class StageImages(unittest.TestCase):
+    def _run_stage(self, tmp_free_kb, data_free_kb):
+        class Hub:
+            def __init__(self):
+                self.pushed = []
+                self.cmds = []
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if "df -k '/tmp'" in remote:
+                    return f"{tmp_free_kb}\n"
+                if "df -k '/data'" in remote:
+                    return f"{data_free_kb}\n"
+                return ""
+
+            def push(self, local, remote):
+                self.pushed.append(remote)
+
+        hub = Hub()
+        with tempfile.TemporaryDirectory() as d:
+            hu = pathlib.Path(d) / "hub_util"
+            hu.write_bytes(b"U" * 200_000)
+            imgs = rk.stage_images(hub, hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760)
+        return imgs, hub.pushed, hub.cmds
+
+    def test_large_tmp_stages_all_in_tmp(self):
+        imgs, pushed, _ = self._run_stage(30000, 8000)
+        self.assertEqual(imgs, "/tmp/rb/kernels.bin /tmp/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/tmp/rb/kernels.bin", "/tmp/rb/root.bin"
+        ])
+
+    def test_small_tmp_32mb_hub_stages_kernels_and_root_on_data(self):
+        imgs, pushed, cmds = self._run_stage(13964, 8000)
+        self.assertEqual(imgs, "/data/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertTrue(any("mkdir -p /data/rb" in c for c in cmds))
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/data/rb/kernels.bin", "/data/rb/root.bin"
+        ])
+
+    def test_small_tmp_and_full_data_raises(self):
+        with self.assertRaises(SystemExit):
+            self._run_stage(13964, 1000)
+
+    def test_tmp_too_small_for_datacache_deletes_nothing(self):
+        # datacache.bin always goes to RAM: with /tmp below hub_util + datacache.bin no room on
+        # /data helps, so nothing is deleted, also when /data has room for kernels + root
+        for data_free in (1000, 8000):
+            cmds = []
+
+            class Hub:
+                def run(self, remote, check=True, timeout=600):
+                    cmds.append(remote)
+                    if "df -k '/tmp'" in remote:
+                        return "9000\n"
+                    if "df -k '/data'" in remote:
+                        return f"{data_free}\n"
+                    return ""
+
+                def push(self, local, remote):
+                    cmds.append(f"push {remote}")
+
+            with tempfile.TemporaryDirectory() as d:
+                hu = pathlib.Path(d) / "hub_util"
+                hu.write_bytes(b"U" * 200_000)
+                with self.assertRaises(SystemExit) as cm:
+                    rk.stage_images(Hub(), hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760, [])
+            self.assertIn("hub_util + datacache.bin", str(cm.exception))
+            self.assertFalse([c for c in cmds if "rm -rf" in c or c.startswith("push")], cmds)
+
+    def test_rescue_files_are_never_deleted(self):
+        # the fallback boot's BusyBox and the kernel module packages stay, also when nothing fits
+        for p in rk.REDEPLOYABLE:
+            self.assertFalse(p.startswith("/cache/kernel6"), p)
+
+    def test_small_tmp_frees_redeployable_on_data(self):
+        # neither layout fits as it is (/tmp too small even for kernels.bin): files go one at a
+        # time, least needed first, until kernels + root fit on /data
+        class Hub:
+            def __init__(self):
+                self.pushed = []
+                self.data_free = 4080
+
+            def run(self, remote, check=True, timeout=600):
+                if "df -k '/tmp'" in remote:
+                    return "12000\n"
+                if "df -k '/data'" in remote:
+                    return f"{self.data_free}\n"
+                if "rm -rf '/data/harmony/www'" in remote:
+                    self.data_free += 3000
+                return ""
+
+            def push(self, local, remote):
+                self.pushed.append(remote)
+
+        hub = Hub()
+        with tempfile.TemporaryDirectory() as d:
+            hu = pathlib.Path(d) / "hub_util"
+            hu.write_bytes(b"U" * 200_000)
+            deleted = []
+            imgs = rk.stage_images(hub, hu, b"K" * 3_000_000, b"R" * 3_500_000, b"D" * 10_485_760, deleted)
+        self.assertEqual(imgs, "/data/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertEqual(deleted, ["/data/harmony/crashlogs", "/data/harmony/www"])
+        self.assertIn("/data/harmony/www", rk.abort_message(deleted))
+
+    def test_small_tmp_splits_kernels_to_tmp_before_deleting_anything(self):
+        imgs, pushed, cmds = self._run_stage(13944, 4920)
+        self.assertFalse([c for c in cmds if "rm -rf" in c], cmds)
+        self.assertEqual(imgs, "/tmp/rb/kernels.bin /data/rb/root.bin /tmp/rb/datacache.bin")
+        self.assertEqual(pushed, [
+            "/tmp/rb/datacache.bin", "/tmp/rb/hub_util", "/tmp/rb/kernels.bin", "/data/rb/root.bin"
+        ])
+
+
+class AbortMessage(unittest.TestCase):
+    def test_says_services_are_stopped(self):
+        msg = rk.abort_message([])
+        self.assertIn("services are stopped", msg)
+        self.assertNotIn("Removed", msg)
+
+
+class RollbackAbort(unittest.TestCase):
+    def test_timeout_while_staging_cleans_up_and_says_services_are_stopped(self):
+        # a copy that hangs (subprocess.TimeoutExpired) takes the same abort path as an error
+        import contextlib
+        import io
+        import subprocess
+        from unittest import mock
+
+        cmds = []
+
+        class StubHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def run(self, remote, check=True, timeout=600):
+                cmds.append(remote)
+                return "6.18.0-harmony\n" if remote == "uname -r" else ""
+
+        def hang(*_a, **_k):
+            raise subprocess.TimeoutExpired("ssh", 900)
+
+        with tempfile.TemporaryDirectory() as d:
+            bk = pathlib.Path(d)
+            (bk / "kernel.bin").write_bytes(b"k")
+            (bk / "kernel2.bin").write_bytes(b"k")
+            (bk / "root.bin").write_bytes(b"hsqs" + b"r" * 16)
+            hu = bk / "hub_util"
+            hu.write_bytes(b"u")
+            err = io.StringIO()
+            with mock.patch.object(rk, "Hub", StubHub), \
+                 mock.patch.object(rk, "find_key", return_value=None), \
+                 mock.patch.object(rk.backup_location, "find", return_value=bk), \
+                 mock.patch.object(rk, "stage_images", hang), \
+                 mock.patch.object(sys, "argv", ["rollback_kernel6.py", "10.0.0.1", str(bk), "--hub-util", str(hu),
+                                                 "--factory-fresh", "--yes"]), \
+                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    rk.main()
+        self.assertIn("rm -rf /tmp/rb /data/rb", cmds[-1])
+        self.assertIn("services are stopped", err.getvalue())
+
+
+class UncutPart(unittest.TestCase):
+    """From the stop of the Hub's services to its return on the new system, nothing stops the tool
+    (tools/uncut.py): tools/install_hub.py and the installer app wait for that part to end"""
+
+    def run_main(self, update) -> list[str]:
+        import contextlib
+        import io
+        from unittest import mock
+
+        class StubHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                return {"uname -r": "6.18.65-harmony", "cat /proc/mtd": NEW_MTD}.get(remote, "")
+
+        with tempfile.TemporaryDirectory() as d:
+            files = pathlib.Path(d)
+            (files / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (files / name).write_bytes(b"x")
+            out = io.StringIO()
+            with mock.patch.object(ik, "Hub", StubHub), mock.patch.object(ik.Installer, "update", update), \
+                    mock.patch.object(ik.Installer, "wait_back", lambda s: print("BACK")), \
+                    mock.patch.object(ik.Installer, "push_rescue_busybox", lambda s: print("RESCUE")), \
+                    mock.patch.object(sys, "argv", ["install_kernel6.py", "10.0.0.1", "--files", str(files), "--yes",
+                                                    "--no-deploy"]), \
+                    contextlib.redirect_stdout(out):
+                ik.main()
+        return [ln.split(":")[0] if ln.startswith(ik.uncut.START[:3]) else ln for ln in out.getvalue().splitlines()]
+
+    def test_from_the_stop_of_the_services_to_the_hub_back(self):
+        def update(inst, confirm=None):
+            inst.stop_services()
+            print("WRITING")
+            return True
+        lines = self.run_main(update)
+        start = ik.uncut.START.split(":")[0]
+        self.assertEqual([ln for ln in lines if ln in (start, "WRITING", "BACK", "RESCUE", ik.uncut.END)],
+                         [start, "WRITING", "BACK", "RESCUE", ik.uncut.END])
+
+    def test_nothing_uncut_when_nothing_is_written(self):
+        self.assertNotIn(ik.uncut.END, self.run_main(lambda inst, confirm=None: False))
 
 
 class ConfirmPrompt(unittest.TestCase):
@@ -1082,6 +1657,59 @@ class KernelSha256Check(unittest.TestCase):
             self.assertIn('[ "$p" = /cache/bin ] ||', wipe[0], "BusyBox (sync) stays until the restart")
             self.assertEqual(called, ["/cache/k6_flash.uImage"])
 
+    def test_from_stock_stops_services_before_backup_and_after_room_check(self):
+        events = []
+
+        class Stop(Exception):
+            pass
+
+        class Hub(FakeHub):
+            host = "hub.invalid"
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote.startswith("ls /lib/firmware"):
+                    return "ok\n"
+                return ""
+
+            def pull(self, remote, local):
+                events.append(("pull", remote))
+                local.write_bytes(b"")
+
+            def mtd(self, name):
+                return f"/dev/mtd_{name}"
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            inst = ik.Installer(Hub(), root, root, None, root / "bk")
+            inst.prepare_staged = lambda _p: events.append("prepare_staged")
+            inst.from_stock_room = lambda: events.append("room") or 100
+            inst.stop_services = lambda: events.append("stop")
+            inst.make_room = lambda *a, **kw: (_ for _ in ()).throw(Stop())
+            with self.assertRaises(Stop):
+                inst.from_stock()
+        self.assertEqual(events[:3], ["prepare_staged", "room", "stop"])
+        self.assertEqual(events[3:], [("pull", f"/dev/mtd_{p}") for p in ik.BACKUP_PARTS])
+
+    def test_from_stock_room_refusal_does_not_stop_services(self):
+        stopped = []
+
+        class Hub(FakeHub):
+            host = "hub.invalid"
+
+            def run(self, remote, check=True, timeout=600):
+                return "ok\n" if remote.startswith("ls /lib/firmware") else ""
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            inst = ik.Installer(Hub(), root, root, None, root / "bk")
+            inst.prepare_staged = lambda _p: None
+            inst.from_stock_room = lambda: (_ for _ in ()).throw(SystemExit("no room"))
+            inst.stop_services = lambda: stopped.append(True)
+            with self.assertRaises(SystemExit):
+                inst.from_stock()
+        self.assertEqual(stopped, [])
+
     def test_kernel_goes_to_tmp_when_cache_takes_no_copy(self):
         class Hub(FakeHub):
             def push(self, local, remote):
@@ -1116,6 +1744,116 @@ class HubImagesCommand(unittest.TestCase):
         self.assertEqual(ik.parse_hub_images(""), (False, "", ""))
         self.assertEqual(ik.parse_hub_images("sh: sha256sum: not found\n"), (False, "", ""))
 
+
+class RelocatedHubWait(unittest.TestCase):
+    def test_wait_back_relocates_with_pinned_key_and_records_it(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class MovedHub(FakeHub):
+            host = "192.168.1.128"
+            key = None
+
+            def reachable(self):
+                return False
+
+        hub = MovedHub()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            buf = io.StringIO()
+            with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+                 mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys") as record_mock, \
+                 mock.patch.object(inst, "_find_relocated_hub", return_value=("ok", "6.18.65-harmony", "192.168.1.127")), \
+                 mock.patch.object(ik.time, "sleep"), \
+                 contextlib.redirect_stdout(buf):
+                inst.wait_back()
+            self.assertEqual(hub.host, "192.168.1.127")
+            record_mock.assert_called_once_with("192.168.1.127", ["ssh-ed25519 AAAA1"])
+            self.assertIn("not at 192.168.1.128: looking for the Hub on 192.168.1.0/24", buf.getvalue())
+            self.assertIn("HUB_RELOCATED_IP=192.168.1.127", buf.getvalue())
+
+    def test_commands_after_the_move_go_to_the_new_address(self):
+        """The real Hub class with a fake ssh: main() goes on with push_rescue_busybox at the new address"""
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = pathlib.Path(d)
+            log = tmp / "log"
+            # the old address no longer answers; the target is the argument before the command
+            (tmp / "ssh").write_text('#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\necho "$1" >> "$FAKE_LOG"\n'
+                                     '[ "$1" = root@192.168.1.128 ] && [ -e "$FAKE_LOG.moved" ] && exit 255\n'
+                                     'exec sh -c "$2"\n')
+            (tmp / "ssh").chmod(0o755)
+            env = {"PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(log),
+                   "HARMONY_KNOWN_HOSTS": str(tmp / "known_hosts")}
+            with mock.patch.dict(os.environ, env):
+                os.environ.pop("HNG_SSH_SESSION", None)
+                hub = ik.Hub("192.168.1.128", None)
+                self.addCleanup(hub.close)
+                self.assertEqual(hub.run("echo before"), "before\n")
+                (tmp / "log.moved").touch()
+                inst = ik.Installer(hub, tmp, tmp, None, tmp)
+                with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+                     mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys"), \
+                     mock.patch.object(inst, "_find_relocated_hub",
+                                       return_value=("ok", "6.18.65-harmony", "192.168.1.127")), \
+                     mock.patch.object(ik.time, "sleep"), \
+                     contextlib.redirect_stdout(io.StringIO()):
+                    inst.wait_back()
+                self.assertEqual(hub.run("echo after"), "after\n")
+                self.assertEqual(log.read_text().splitlines()[-1], "root@192.168.1.127")
+
+    def test_wait_back_fails_fast_when_relocated_hub_not_expected_system(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class MovedHub(FakeHub):
+            host = "192.168.1.128"
+            key = None
+
+            def reachable(self):
+                return False
+
+        hub = MovedHub()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+                 mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys"), \
+                 mock.patch.object(inst, "_find_relocated_hub", return_value=("unexpected", "2.6.31", "192.168.1.127")), \
+                 mock.patch.object(ik.time, "sleep"), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "back at 192.168.1.127 but not as expected"):
+                    inst.wait_back()
+
+    def test_probe_relocated_candidate_uses_strict_pinned_key(self):
+        import subprocess
+        from unittest import mock
+
+        hub = FakeHub()
+        hub.host = "192.168.1.128"
+        hub.key = None
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            good_out = f"6.18.65-harmony\n---MTD---\n{NEW_MTD}---OVR---\n1\n"
+            bad_out = "2.6.31\n---MTD---\n---OVR---\n0\n"
+            with mock.patch.object(ik.subprocess, "run", return_value=subprocess.CompletedProcess(["ssh"], 0, bad_out, "")):
+                self.assertEqual(
+                    inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"]),
+                    ("unexpected", "2.6.31", "192.168.1.127"),
+                )
+            with mock.patch.object(ik.subprocess, "run", return_value=subprocess.CompletedProcess(["ssh"], 0, good_out, "")) as run_mock:
+                self.assertEqual(
+                    inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"]),
+                    ("ok", "6.18.65-harmony", "192.168.1.127"),
+                )
+                cmd = run_mock.call_args[0][0]
+                self.assertIn("StrictHostKeyChecking=yes", cmd)
+                self.assertNotIn("StrictHostKeyChecking=no", cmd)
 
 if __name__ == "__main__":
     unittest.main()

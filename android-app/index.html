@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#0c0f14">
   <title data-i18n="app_title">Harmony-NG</title>
   <link rel="icon" type="image/png" href="./favicon.png">
@@ -29,6 +29,8 @@
       </div>
 
       <div style="display: flex; align-items: center; gap: 8px;">
+        <a id="newAppLink" class="btn btn-xs btn-ghost" href="/app/" target="_blank" rel="noopener" style="display: none;"
+          title="The Hub's new web app, which replaces this interface" data-i18n-title="new_app_title" data-i18n="new_app">New app</a>
         <select id="langSelect" class="lang-select" translate="no" aria-label="Select Language" data-i18n-aria-label="select_language">
           <option value="en">EN</option>
           <option value="de">DE</option>
@@ -36,6 +38,8 @@
           <option value="nl">NL</option>
           <option value="es">ES</option>
           <option value="it">IT</option>
+          <option value="nb">NB</option>
+          <option value="nn">NN</option>
         </select>
         <div class="hub-status-pill" id="hubStatusPill" title="Hub Status" data-i18n-title="hub_status_title">
           <span id="activeHubStatusDot" class="hub-status-dot online"></span>
@@ -268,6 +272,8 @@
         <option value="nl">Nederlands (NL)</option>
         <option value="es">Español (ES)</option>
         <option value="it">Italiano (IT)</option>
+        <option value="nb">Norsk bokmål (NB)</option>
+        <option value="nn">Norsk nynorsk (NN)</option>
       </select>
     </div>
 
@@ -1237,6 +1243,20 @@
                 </div>
               </div>
 
+              <!-- Inputs (every device type): a name and the command that selects it (docs/API.md 3.2).
+                   A Home Assistant device's inputs come from its input select: shown, not edited. -->
+              <div id="devEditInputsBox" style="margin-top: 10px; border-top: 1px dotted var(--border); padding-top: 8px;">
+                <strong
+                  style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent);" data-i18n="dev_inputs_title">Inputs</strong>
+                <div class="mini subtle" id="devInputsHint" style="margin-top: 2px; font-size: 10px;" data-i18n="dev_inputs_hint">The device's inputs: a
+                  name and the command that selects it. Activities and Home Assistant use these names.</div>
+                <!-- filled by renderDeviceInputs(): names the translated "+ Sequence / Macro" button -->
+                <div class="mini subtle" id="devInputsMacroHint" style="margin-top: 2px; font-size: 10px;"></div>
+                <div id="devInputsList"></div>
+                <button type="button" id="btnAddDevInput" class="btn btn-xs btn-outline" style="width: 100%; margin-top: 6px;"
+                  data-i18n="dev_inputs_add">+ Add Input</button>
+              </div>
+
               <!-- Visibility (every device type) -->
               <div style="margin-top: 10px; border-top: 1px dotted var(--border); padding-top: 8px;">
                 <div>
@@ -1390,7 +1410,7 @@
 
               <!-- HID Code Documentation Link -->
               <div style="margin-top: 8px; padding-top: 6px; border-top: 1px dotted var(--border);">
-                <a href="https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md" target="_blank"
+                <a href="https://github.com/Harmony-NG/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md" target="_blank"
                   rel="noopener noreferrer"
                   style="font-size: 11px; color: var(--accent); text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
                   <span>📖</span>
@@ -1420,6 +1440,10 @@
 
         <!-- Right Panel: Add Commands Studio -->
         <div id="irStudioColRight" class="card" style="display: flex; flex-direction: column; gap: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="mini muted" data-i18n="dev_macro_hint">Combine device commands across transports with delays and holds.</span>
+            <button type="button" id="btnNewDevMacro" class="btn btn-xs btn-secondary" data-i18n="dev_macro_new_btn">+ Sequence / Macro</button>
+          </div>
           <!-- Combined device: the transport the panels below add and edit commands for -->
           <div id="combinedTransportRow" style="display: none; flex-wrap: wrap; gap: 6px; align-items: center;">
             <span class="mini muted" data-i18n="combined_send_over">Commands sent over:</span>
@@ -1752,7 +1776,7 @@
               </div>
 
               <div style="margin-top: 10px;">
-                <a href="https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md" target="_blank"
+                <a href="https://github.com/Harmony-NG/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md" target="_blank"
                   rel="noopener noreferrer" style="font-size: 11px; color: var(--accent); text-decoration: none;" data-i18n="view_bt_hid_ref">
                   📖 View Complete Bluetooth HID Code Reference
                 </a>
@@ -1948,6 +1972,14 @@
                 <div class="mini muted" style="margin-top: 4px;" data-i18n="net_tcp_escapes_hint">In text, \r \n \t and \xHH send those bytes.</div>
               </div>
               <div class="mini muted" style="margin-top: 6px;" data-i18n="net_placeholders_hint">{device} and {command} are replaced with the device and command name.</div>
+              <div style="margin-top: 8px;">
+                <label for="netCmdClass" data-i18n="cmd_class_lbl">Hold Behavior</label>
+                <select id="netCmdClass" class="form-control">
+                  <option value="auto" data-i18n="cmd_class_auto">Auto (Protocol default)</option>
+                  <option value="repeatable" data-i18n="cmd_class_repeatable">Repeatable (Repeat while held)</option>
+                  <option value="fire_once" data-i18n="cmd_class_fire_once">Fire once (Single trigger)</option>
+                </select>
+              </div>
               <div id="netCmdStatus" class="subtle" style="margin-top: 8px;"></div>
               <div class="actions" style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px;">
                 <button id="btnNetTestCmd" type="button" class="btn btn-sm btn-secondary" data-i18n="net_save_test_cmd_btn">▶ Save and Test</button>
@@ -1966,7 +1998,7 @@
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
               <input type="text" id="plugPresetsFilter" class="form-control form-control-sm"
                 placeholder="Filter commands..." data-i18n-placeholder="plg_filter_cmds" style="flex: 1; font-size: 11px;">
-              <button type="button" id="btnPlugAddAllPresets" class="btn btn-xs btn-secondary" style="font-size: 11px; white-space: nowrap;" data-i18n="plg_add_all">+ Add All</button>
+              <button type="button" id="btnPlugAddAllPresets" class="btn btn-xs btn-secondary" style="font-size: 11px; white-space: nowrap;" data-i18n="plg_add_all">+ Add defaults</button>
             </div>
 
             <div id="plugPresetsContainer"
@@ -2069,7 +2101,7 @@
                   style="font-family: monospace; font-size: 11px;"
                   placeholder="0000 006d ... or HID:07:0028 or KEY_ENTER" data-i18n-placeholder="ph_cmd_payload_formats"></textarea>
                 <div id="editCmdBtHint" style="display: none; margin-top: 4px;">
-                  <a href="https://github.com/iranl/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md" target="_blank"
+                  <a href="https://github.com/Harmony-NG/harmony-ng/blob/main/docs/BLUETOOTH_HID_CODES.md" target="_blank"
                     rel="noopener noreferrer" style="font-size: 11px; color: var(--accent); text-decoration: none;" data-i18n="view_bt_hid_code_ref_full">
                     📖 View Bluetooth HID Code Reference (e.g. HID:0C:0223 for Home, HID:07:0028 for Enter)
                   </a>
@@ -2091,6 +2123,14 @@
                   </select>
                 </div>
               </div>
+              <div>
+                <label for="editCmdClass" data-i18n="cmd_class_lbl">Hold Behavior</label>
+                <select id="editCmdClass" class="form-control">
+                  <option value="auto" data-i18n="cmd_class_auto">Auto (Protocol default)</option>
+                  <option value="repeatable" data-i18n="cmd_class_repeatable">Repeatable (Repeat while held)</option>
+                  <option value="fire_once" data-i18n="cmd_class_fire_once">Fire once (Single trigger)</option>
+                </select>
+              </div>
               <div id="cmdEditStatus" class="subtle" style="font-size: 12px;"></div>
             </div>
             <div class="modal-sheet-footer">
@@ -2098,6 +2138,50 @@
               <div style="display: flex; gap: 6px;">
                 <button type="button" id="btnCmdEditCancel" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
                 <button type="button" id="btnCmdEditSave" class="btn btn-sm btn-primary" data-i18n="save_changes">Save Changes</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Device Command Macro / Sequence Modal -->
+        <div id="devMacroModal" class="modal-sheet-backdrop" style="display: none;">
+          <div class="modal-sheet-dialog" style="max-width: 620px;">
+            <div class="sheet-drag-handle"></div>
+            <div class="modal-sheet-header">
+              <h3 style="font-size: 16px; margin: 0;" data-i18n="dev_macro_modal_title">Command Sequence / Macro</h3>
+              <button type="button" id="btnMacroEditClose" class="btn btn-xs btn-ghost">✕</button>
+            </div>
+            <div class="modal-sheet-body" style="gap: 10px;">
+              <input type="hidden" id="macroCmdDevId">
+              <input type="hidden" id="macroCmdId">
+              <input type="hidden" id="macroCmdOldName">
+              <div class="row" style="gap: 8px;">
+                <div style="flex: 2;">
+                  <label for="macroCmdName" data-i18n="cmd_name_lbl">Command Name</label>
+                  <input type="text" id="macroCmdName" class="form-control" data-i18n-placeholder="ph_macro_cmd_name">
+                </div>
+                <div style="flex: 1;">
+                  <label for="macroCmdClass" data-i18n="cmd_class_lbl">Hold Behavior</label>
+                  <select id="macroCmdClass" class="form-control">
+                    <option value="auto" data-i18n="cmd_class_auto">Auto (Protocol default)</option>
+                    <option value="repeatable" data-i18n="cmd_class_repeatable">Repeatable (Repeat while held)</option>
+                    <option value="fire_once" data-i18n="cmd_class_fire_once">Fire once (Single trigger)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="callout mini" data-i18n="dev_macro_steps_desc">Add device commands (across any transport) and waits. Hold runs the step command as press, hold duration, and release before the next step.</div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" id="btnMacroAddCmdStep" class="btn btn-xs btn-primary" data-i18n="dev_macro_add_cmd_step">+ Add Command Step</button>
+                <button type="button" id="btnMacroAddDelayStep" class="btn btn-xs btn-secondary" data-i18n="dev_macro_add_delay_step">+ Add Wait / Delay</button>
+              </div>
+              <div id="macroStepsList" style="display: flex; flex-direction: column; gap: 8px; max-height: 290px; overflow-y: auto;"></div>
+              <div id="macroEditStatus" class="subtle" style="font-size: 12px;"></div>
+            </div>
+            <div class="modal-sheet-footer">
+              <button type="button" id="btnMacroTest" class="btn btn-sm btn-secondary" data-i18n="test_signal_btn">▶ Test Signal</button>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" id="btnMacroEditCancel" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
+                <button type="button" id="btnMacroSave" class="btn btn-sm btn-primary" data-i18n="save_changes">Save Changes</button>
               </div>
             </div>
           </div>
@@ -2620,6 +2704,7 @@
             Remotes</button>
           <button id="b25PairBtn" type="button" class="btn btn-sm btn-secondary" data-i18n="pair_selected">Pair
             Selected</button>
+          <button id="b25UnpairBtn" type="button" class="btn btn-sm btn-danger" style="display: none;" data-i18n="unpair_remote_btn">Unpair Remote</button>
           <select id="b25DiscoveredList" class="form-control" style="width: auto; max-width: 220px; font-size: 12px;">
             <option value="" data-i18n="discovered_remotes_opt">(Discovered remotes)</option>
           </select>
@@ -2811,6 +2896,11 @@
             </div>
 
             <div class="modal-sheet-body">
+              <div id="b25StageTabs" class="segmented-nav" style="margin-bottom: 10px;">
+                <button type="button" class="segmented-btn active b25-stage-tab" data-stage="short" data-i18n="btn_stage_short">Short Press</button>
+                <button type="button" class="segmented-btn b25-stage-tab" data-stage="longPress" data-i18n="btn_stage_long">Long Press</button>
+                <button type="button" class="segmented-btn b25-stage-tab" data-stage="doublePress" data-i18n="btn_stage_double">Double Press</button>
+              </div>
               <div>
                 <label for="b25ActionType" data-i18n="action_type">Action Type</label>
                 <select id="b25ActionType" class="form-control">
@@ -2833,6 +2923,16 @@
                 <div id="b25WrapTargetActivity" style="display: none;">
                   <label for="b25TargetActivity" data-i18n="activity_to_start">Activity to Start</label>
                   <select id="b25TargetActivity" class="form-control"></select>
+                </div>
+              </div>
+              <div id="b25BtnTimingRow" class="row" style="margin-top: 8px; display: none;">
+                <div>
+                  <label for="b25BtnLongMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
+                  <input type="number" id="b25BtnLongMs" class="form-control" min="200" max="2000" step="50" data-i18n-placeholder="ph_500_default">
+                </div>
+                <div>
+                  <label for="b25BtnDoubleMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
+                  <input type="number" id="b25BtnDoubleMs" class="form-control" min="150" max="800" step="20" data-i18n-placeholder="ph_280_default">
                 </div>
               </div>
             </div>
@@ -2989,13 +3089,21 @@
                   <option value="nl">Nederlands</option>
                   <option value="es">Español</option>
                   <option value="it">Italiano</option>
+                  <option value="he">עברית</option>
                 </select>
               </div>
               <div>
-                <label for="rfCfgConfirmAct" data-i18n="confirm_activity_switch">Confirm Activity Switch</label>
+                <label for="rfCfgConfirmAct" data-i18n="confirm_activity_switch">Confirm Activity Switch (Touchscreen)</label>
                 <select id="rfCfgConfirmAct" class="form-control">
                   <option value="0" data-i18n="opt_off_immediate">Off (Immediate switch on click)</option>
                   <option value="1" selected data-i18n="opt_prompt_confirm">Prompt (Requires second tap or OK button to confirm) (Default)</option>
+                </select>
+              </div>
+              <div>
+                <label for="rfCfgNumpadEnabled" data-i18n="numpad_remote_enable_lbl">On-Screen Number Pad</label>
+                <select id="rfCfgNumpadEnabled" class="form-control">
+                  <option value="1" selected data-i18n="opt_enabled_default">Enabled (Default)</option>
+                  <option value="0" data-i18n="disabled">Disabled</option>
                 </select>
               </div>
               <div>
@@ -3004,6 +3112,21 @@
                   <option value="0" selected data-i18n="opt_disabled_normal">Disabled (Normal Screen)</option>
                   <option value="1" data-i18n="opt_headless_mode">Enabled (Headless - screen/touch/gyro disabled)</option>
                 </select>
+              </div>
+              <div>
+                <label for="rfCfgKeyAck" data-i18n="rf_key_ack_lbl">Key Delivery ACK & Retry</label>
+                <select id="rfCfgKeyAck" class="form-control">
+                  <option value="0" selected data-i18n="opt_disabled_default">Disabled (Default)</option>
+                  <option value="1" data-i18n="rf_key_ack_enabled_opt">Enabled (Acknowledge key press/release)</option>
+                </select>
+              </div>
+              <div>
+                <label for="rfCfgLongPressMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
+                <input type="number" id="rfCfgLongPressMs" class="form-control" min="200" max="2000" step="50" value="500">
+              </div>
+              <div>
+                <label for="rfCfgDoublePressMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
+                <input type="number" id="rfCfgDoublePressMs" class="form-control" min="150" max="800" step="20" value="280">
               </div>
             </div>
 
@@ -3059,6 +3182,14 @@
                   <option value="carousel" data-i18n="opt_layout_carousel">Carousel</option>
                 </select>
               </div>
+              <div>
+                <label for="rfCfgFontSize" data-i18n="remote_font_size_lbl">Remote Font Size</label>
+                <select id="rfCfgFontSize" class="form-control">
+                  <option value="normal" selected data-i18n="font_size_normal">Normal (Default)</option>
+                  <option value="large" data-i18n="font_size_large">Large</option>
+                  <option value="xlarge" data-i18n="font_size_xlarge">Extra-Large</option>
+                </select>
+              </div>
             </div>
 
             <!-- Touch Category -->
@@ -3094,7 +3225,7 @@
                 <label for="rfCfgPhysicalNav" data-i18n="physical_button_nav_lbl">Physical Button Navigation</label>
                 <select id="rfCfgPhysicalNav" class="form-control">
                   <option value="0" selected data-i18n="opt_disabled_default">Disabled (Default)</option>
-                  <option value="1" data-i18n="opt_physical_nav_enabled">Enabled (Physical buttons navigate UI; locks layout to List)</option>
+                  <option value="1" data-i18n="opt_physical_nav_enabled">Enabled (Dimmer +/- moves, top bulb key selects, bottom plug key: next tab, other two: back; D-pad stays on the activity; layout locked to List)</option>
                 </select>
               </div>
             </div>
@@ -3165,6 +3296,7 @@
                 <select id="remoteContextModeSelect" class="form-control" style="margin-top: 6px;">
                   <option value="activity" selected data-i18n="per_activity_scope">Per Activity</option>
                   <option value="device" data-i18n="per_device_scope">Per Device (Device Browser)</option>
+                  <option value="layer" data-i18n="per_layer_scope">Key Layer</option>
                 </select>
               </div>
               <div id="remoteActivitySelectWrap" style="flex: 1; min-width: 180px;">
@@ -3178,8 +3310,18 @@
                 <select id="remoteDeviceSelect" class="form-control" style="margin-top: 6px;">
                 </select>
               </div>
+              <div id="remoteLayerSelectWrap" style="flex: 1; min-width: 210px; display: none;">
+                <label for="remoteLayerSelect" style="font-weight: 600; font-size: 13px;" data-i18n="layer_context_lbl">Key Layer:</label>
+                <div style="display: flex; gap: 6px; align-items: center; margin-top: 6px;">
+                  <select id="remoteLayerSelect" class="form-control" style="flex: 1;"></select>
+                  <button type="button" id="btnRemoteAddLayer" class="btn btn-xs btn-secondary" data-i18n-title="layer_new_btn" title="New Layer">+</button>
+                  <button type="button" id="btnRemoteRenameLayer" class="btn btn-xs btn-ghost" data-i18n-title="layer_rename_btn" title="Rename Layer">✎</button>
+                  <button type="button" id="btnRemoteDelLayer" class="btn btn-xs btn-ghost" style="color: var(--danger);" data-i18n-title="layer_delete_btn" title="Delete Layer">✕</button>
+                </div>
+              </div>
             </div>
             <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
+              <div id="rfEmptyMapNotice" role="status" style="display:none" data-i18n="setup_empty_map"></div>
               <button id="rfCopySlotMappingBtn" type="button" class="btn btn-sm btn-outline" style="display: none;" data-i18n="copy_mappings_btn">📋
                 Copy Mappings</button>
               <button id="remoteClearMapBtn" type="button" class="btn btn-sm btn-danger" data-i18n="clear_remote_map_btn">Clear Map</button>
@@ -3335,11 +3477,11 @@
                   data-btn="RockerUp" title="Dimmer +" data-i18n-title="btn_dimmer_plus">+</button>
                 <button type="button" class="remote-hotspot"
                   style="left:63.0%;top:74.4%;width:25.5%;height:2.8%;font-size:13px;letter-spacing:1px;line-height:1;"
-                  data-btn="Ha2" title="Socket 1 (••)" data-i18n-title="btn_socket_1">••</button>
+                  data-btn="Ha3" title="Socket 1 (••)" data-i18n-title="btn_socket_1">••</button>
 
                 <!-- Row 2: Light 2 / Scene (∴), Brightness (-), Socket 2 (::) -->
                 <button type="button" class="remote-hotspot"
-                  style="left:11.5%;top:78.0%;width:25.5%;height:2.8%;font-size:12px;line-height:1;" data-btn="Ha3"
+                  style="left:11.5%;top:78.0%;width:25.5%;height:2.8%;font-size:12px;line-height:1;" data-btn="Ha2"
                   title="Light 2 (∴)" data-i18n-title="btn_light_2">∴</button>
                 <button type="button" class="remote-hotspot rect"
                   style="left:42.5%;top:78.0%;width:15.0%;height:2.8%;font-size:12px;font-weight:700;"
@@ -3353,7 +3495,28 @@
                  left). Its keys are the hard keys Number0..9, NumberPlus and NumberEnter of the
                  activity's key map, as on the Companion. -->
             <div class="remote-numpad-panel" id="remoteNumpadPanel">
-              <div class="remote-numpad-title" data-i18n="numpad_title">Number pad</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <div class="remote-numpad-title" style="margin:0;" data-i18n="numpad_title">Number pad</div>
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;cursor:pointer;margin:0;">
+                  <input type="checkbox" id="remoteActNumpadEnabled" checked>
+                  <span data-i18n="enabled_lbl">Enabled</span>
+                </label>
+              </div>
+              <div id="remoteActNumpadCtrlRow" style="margin-bottom:8px;">
+                <label for="remoteActNumpadDevice" style="font-size:11px;display:block;margin-bottom:3px;" data-i18n="numpad_controls_device_lbl">Controls Device:</label>
+                <select id="remoteActNumpadDevice" class="form-control" style="font-size:12px;padding:4px 6px;"></select>
+              </div>
+              <!-- The page the activity opens on (startPage): its commands, this pad or its favourites -->
+              <div id="remoteActStartPageRow" style="margin-bottom:8px;">
+                <label for="remoteActStartPage" style="font-size:11px;display:block;margin-bottom:3px;" data-i18n="start_page_lbl">Opens on:</label>
+                <select id="remoteActStartPage" class="form-control" style="font-size:12px;padding:4px 6px;" aria-describedby="remoteActStartPageHint">
+                  <option value="commands" data-i18n="start_page_commands_opt">Commands</option>
+                  <option value="numpad" data-i18n="start_page_numpad_opt">Number pad</option>
+                  <option value="favorites" data-i18n="start_page_favorites_opt">Favorites</option>
+                </select>
+                <div class="remote-numpad-hint" id="remoteActStartPageHint" style="margin-top:3px;" data-i18n="start_page_hint">A number pad or favorites that are off or empty open the commands.</div>
+              </div>
+              <div class="remote-numpad-hint" id="remoteNumpadDisabledHint" style="display:none;color:var(--warning);" data-i18n="numpad_disabled_hint">Number pad is disabled for this activity or remote.</div>
               <div class="remote-numpad-hint" data-i18n="numpad_hint">On the remote, swipe left on the activity screen to open it.</div>
               <div class="remote-numpad-grid" translate="no">
                 <button type="button" class="remote-hotspot rect" data-btn="Number1" title="1">1</button>
@@ -3420,12 +3583,12 @@
                   style="left:41.0%;top:9.6%;width:18.0%;height:3.0%;font-size:11px;font-weight:700;"
                   data-btn="RockerUp" title="Dimmer +" data-i18n-title="btn_dimmer_plus">+</button>
                 <button type="button" class="remote-hotspot comp-ha-row"
-                  style="left:64.0%;top:9.6%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha2"
+                  style="left:64.0%;top:9.6%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha3"
                   title="Socket 1 (••)" data-i18n-title="btn_socket_1">🔌 1</button>
 
                 <!-- Row 2: Light 2, Dimmer -, Socket 2 -->
                 <button type="button" class="remote-hotspot comp-ha-row"
-                  style="left:14.0%;top:13.2%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha3"
+                  style="left:14.0%;top:13.2%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha2"
                   title="Light 2 (∴)" data-i18n-title="btn_light_2">💡 2</button>
                 <button type="button" class="remote-hotspot rect comp-ha-row"
                   style="left:41.0%;top:13.2%;width:18.0%;height:3.0%;font-size:11px;font-weight:700;"
@@ -3593,6 +3756,145 @@
                   data-btn="NumberEnter" title="Enter" data-i18n-title="btn_enter_title">E</button>
               </div>
             </div>
+
+            <!-- Harmony Smart Keyboard Shell & Hotspots -->
+            <div class="smart-keyboard-shell" id="smartKeyboardShell" translate="no" style="display: none; justify-content: center; width: 100%;">
+              <div class="smart-keyboard-skin" style="width: 100%; max-width: 560px; padding: 14px; border-radius: 14px; background: linear-gradient(180deg, #2b2f3a 0%, #1c1f27 100%); border: 1px solid rgba(255,255,255,0.1); display: flex; flex-direction: column; gap: 8px;">
+                <div style="display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 5px;">
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Media" title="Media">Media</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Home" title="Home">Home</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="MusicActivity" title="Music Activity">🎵</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="Dvr" title="DVR">DVR</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Back" title="Back">↩</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Search" title="Search">🔍</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="Guide" title="Guide">Guide</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="Menu" title="Menu">Menu</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="Info" title="Info">Info</button>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px;">
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="SkipBackward" title="Previous Track">⏮</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="PlayPause" title="Play / Pause">⏯</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="SkipForward" title="Next Track">⏭</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="VolumeMute" title="Mute">🔇</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="VolumeDown" title="Volume Down">Vol −</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="VolumeUp" title="Volume Up">Vol +</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="Exit" title="Exit">Exit</button>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px;">
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Record" title="Record"><span style="color:#ef476f;">⏺</span></button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Rewind" title="Rewind">⏪</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Play" title="Play">▶</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="FastForward" title="Fast Forward">⏩</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Pause" title="Pause">⏸</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;" data-btn="Stop" title="Stop">⏹</button>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 3px;">
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="Escape" title="Esc">Esc</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F1" title="F1">F1</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F2" title="F2">F2</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F3" title="F3">F3</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F4" title="F4">F4</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F5" title="F5">F5</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F6" title="F6">F6</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F7" title="F7">F7</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F8" title="F8">F8</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F9" title="F9">F9</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F10" title="F10">F10</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F11" title="F11">F11</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="F12" title="F12">F12</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="Insert" title="Insert">Ins</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:28px;font-size:9px;" data-btn="Delete" title="Delete">Del</button>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px;">
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Grave" title="Grave">`</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number1" title="1">1</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number2" title="2">2</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number3" title="3">3</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number4" title="4">4</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number5" title="5">5</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number6" title="6">6</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number7" title="7">7</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number8" title="8">8</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number9" title="9">9</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Number0" title="0">0</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Minus" title="Minus">-</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Equal" title="Equal">=</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:9px;" data-btn="UpArrow" title="Page Up">PgUp</button>
+                </div>
+                <div style="display: grid; grid-template-columns: 1.4fr repeat(13, 1fr); gap: 3px;">
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:9px;" data-btn="Tab" title="Tab">Tab</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyQ" title="Q">Q</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyW" title="W">W</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyE" title="E">E</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyR" title="R">R</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyT" title="T">T</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyY" title="Y">Y</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyU" title="U">U</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyI" title="I">I</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyO" title="O">O</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyP" title="P">P</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="BracketLeft" title="[">[</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="BracketRight" title="]">]</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Backslash" title="\">\</button>
+                </div>
+                <div style="display: grid; grid-template-columns: 1.6fr repeat(11, 1fr) 1.8fr; gap: 3px;">
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:9px;" data-btn="CapsLock" title="Caps Lock">Caps</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyA" title="A">A</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyS" title="S">S</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyD" title="D">D</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyF" title="F">F</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyG" title="G">G</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyH" title="H">H</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyJ" title="J">J</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyK" title="K">K</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyL" title="L">L</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Semicolon" title=";">;</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Apostrophe" title="'">'</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:9px;" data-btn="NumberEnter" title="Enter">Enter</button>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(10, 1fr) 2.5fr 1fr 1fr; gap: 3px;">
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyZ" title="Z">Z</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyX" title="X">X</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyC" title="C">C</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyV" title="V">V</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyB" title="B">B</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyN" title="N">N</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="KeyM" title="M">M</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Comma" title=",">,</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Period" title=".">.</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="Slash" title="/">/</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:9px;" data-btn="Space" title="Space">Space</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:9px;" data-btn="End" title="End">End</button>
+                  <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:9px;" data-btn="DownArrow" title="Page Down">PgDn</button>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; align-items: center; margin-top: 4px;">
+                  <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;">
+                    <div></div>
+                    <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="DirectionUp" title="Up">▲</button>
+                    <div></div>
+                    <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="DirectionLeft" title="Left">◀</button>
+                    <button type="button" class="remote-hotspot btn-remote-dpad-ok" style="position:static;height:30px;font-size:10px;font-weight:700;" data-btn="Select" title="OK">OK</button>
+                    <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="DirectionRight" title="Right">▶</button>
+                    <div></div>
+                    <button type="button" class="remote-hotspot" style="position:static;height:30px;font-size:10px;" data-btn="DirectionDown" title="Down">▼</button>
+                    <div></div>
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 6px;">
+                    <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="ChannelUp" title="Channel Up">Ch +</button>
+                    <button type="button" class="remote-hotspot" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="ChannelDown" title="Channel Down">Ch −</button>
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 6px;">
+                    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;">
+                      <button type="button" class="remote-hotspot remote-color-red" style="position:static;height:28px;" data-btn="Red" title="Red"></button>
+                      <button type="button" class="remote-hotspot remote-color-green" style="position:static;height:28px;" data-btn="Green" title="Green"></button>
+                      <button type="button" class="remote-hotspot remote-color-yellow" style="position:static;height:28px;" data-btn="Yellow" title="Yellow"></button>
+                      <button type="button" class="remote-hotspot remote-color-blue" style="position:static;height:28px;" data-btn="Blue" title="Blue"></button>
+                    </div>
+                    <button type="button" class="remote-hotspot btn-remote-power" style="position:static;height:34px;font-size:10px;font-weight:700;" data-btn="PowerOffActivity" title="Power Off (All Off)">Off</button>
+                  </div>
+                </div>
+              </div>
+            </div>
             <div class="help" style="margin-top: 8px;" data-i18n="tap_button_configure_hint">💡 Tap any button to configure its mapping.</div>
           </div>
 
@@ -3612,6 +3914,29 @@
                 style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
                 <!-- Dynamically populated per activity -->
               </div>
+            </div>
+
+            <!-- 3b. Activity Favorites Grid (3x4) -->
+            <div id="remoteSectionFavorites" class="card" style="margin-bottom: 14px; display: none;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                <div>
+                  <h3 style="font-size: 15px; margin: 0;" data-i18n="favorites_section_title">Favorites Grid (3×4)</h3>
+                  <div class="help" style="margin-top: 2px;" data-i18n="favorites_section_help">Customizable 3×4 favorites grid for this activity (scrolls if more than 12 buttons).</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;margin:0;">
+                    <input type="checkbox" id="remoteFavEnabledChk">
+                    <span data-i18n="enabled_lbl">Enabled</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;margin:0;">
+                    <input type="checkbox" id="remoteFavIconOnlyChk">
+                    <span data-i18n="icon_only_all_lbl">Icon only</span>
+                  </label>
+                  <button id="btnRemoteAddFavorite" type="button" class="btn btn-xs btn-primary" data-i18n="add_favorite_btn">+ Add Favorite</button>
+                </div>
+              </div>
+              <div id="remoteFavGridPreview" class="remote-fav-grid-preview" style="margin-bottom: 10px;"></div>
+              <div id="remoteFavoritesList" style="display: flex; flex-direction: column; gap: 8px;"></div>
             </div>
 
             <!-- 4. Presets & Automap -->
@@ -3659,6 +3984,11 @@
           </div>
 
           <div class="modal-sheet-body">
+            <div id="remoteBtnStageTabs" class="segmented-nav" style="margin-bottom: 10px;">
+              <button type="button" class="segmented-btn active remote-stage-tab" data-stage="short" data-i18n="btn_stage_short">Short Press</button>
+              <button type="button" class="segmented-btn remote-stage-tab" data-stage="longPress" data-i18n="btn_stage_long">Long Press</button>
+              <button type="button" class="segmented-btn remote-stage-tab" data-stage="doublePress" data-i18n="btn_stage_double">Double Press</button>
+            </div>
             <div>
               <label for="remoteActionType" data-i18n="action_type">Action Type:</label>
               <select id="remoteActionType" class="form-control">
@@ -3668,7 +3998,7 @@
                 <option value="activity_stop" data-i18n="stop_activity_power_off">Stop Activity (Power Off)</option>
                 <option value="help" data-i18n="map_action_help">Activity Help (Repair)</option>
                 <option value="sleep_timer" data-i18n="map_action_sleep_timer">Sleep Timer</option>
-                <option value="sequence" data-i18n="opt_run_sequence">Run Sequence</option>
+                <option value="layer_toggle" data-i18n="map_action_layer_toggle">Toggle Key Layer</option>
                 <option value="script" data-i18n="opt_custom_script">Custom Script</option>
               </select>
             </div>
@@ -3699,17 +4029,57 @@
               <select id="remoteSleepMinutes" class="form-control"></select>
             </div>
 
-            <!-- Sequence Fields -->
-            <div id="remoteSequenceFields" style="display: none;">
-              <label for="remoteTargetSequence" data-i18n="sequence_lbl">Sequence:</label>
-              <select id="remoteTargetSequence" class="form-control"></select>
-            </div>
-
             <!-- Script Fields -->
             <div id="remoteScriptFields" style="display: none;">
               <label for="remoteTargetScript" data-i18n="script_lbl">Script:</label>
               <textarea id="remoteTargetScript" class="form-control" rows="2"
                 placeholder="e.g. KEY PowerToggle" data-i18n-placeholder="ph_script_key_example"></textarea>
+            </div>
+
+            <!-- Layer Toggle Fields -->
+            <div id="remoteLayerFields" style="display: none; gap: 8px; flex-direction: column;">
+              <div>
+                <label for="remoteTargetLayer" data-i18n="layer_target_lbl">Target Layer:</label>
+                <select id="remoteTargetLayer" class="form-control"></select>
+              </div>
+              <div class="row" style="gap: 8px;">
+                <div>
+                  <label for="remoteLayerOnDevice" data-i18n="layer_on_dev_lbl">Feedback Device (On)</label>
+                  <select id="remoteLayerOnDevice" class="form-control"></select>
+                </div>
+                <div>
+                  <label for="remoteLayerOnCommand" data-i18n="layer_on_cmd_lbl">Feedback Command (On)</label>
+                  <select id="remoteLayerOnCommand" class="form-control"></select>
+                </div>
+              </div>
+              <div class="row" style="gap: 8px;">
+                <div>
+                  <label for="remoteLayerOffDevice" data-i18n="layer_off_dev_lbl">Feedback Device (Off)</label>
+                  <select id="remoteLayerOffDevice" class="form-control"></select>
+                </div>
+                <div>
+                  <label for="remoteLayerOffCommand" data-i18n="layer_off_cmd_lbl">Feedback Command (Off)</label>
+                  <select id="remoteLayerOffCommand" class="form-control"></select>
+                </div>
+              </div>
+            </div>
+
+            <div id="remoteBtnTimingRow" class="row" style="margin-top: 8px; display: none; gap: 8px;">
+              <div>
+                <label for="remoteBtnLongMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
+                <input type="number" id="remoteBtnLongMs" class="form-control" min="200" max="2000" step="50" data-i18n-placeholder="ph_500_default">
+              </div>
+              <div>
+                <label for="remoteBtnDoubleMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
+                <input type="number" id="remoteBtnDoubleMs" class="form-control" min="150" max="800" step="20" data-i18n-placeholder="ph_280_default">
+              </div>
+            </div>
+
+            <div id="remoteBtnConfirmWrap" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);">
+              <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; margin: 0;">
+                <input type="checkbox" id="remoteBtnConfirmChk">
+                <span data-i18n="require_confirm_press_lbl">Require second press to confirm</span>
+              </label>
             </div>
           </div>
 
@@ -3718,6 +4088,38 @@
               style="margin-right: auto; color: var(--danger);" data-i18n="clear">Clear</button>
             <button id="remoteCancelBtn" type="button" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
             <button id="remoteApplyBtn" type="button" class="btn btn-sm btn-primary" data-i18n="apply_mapping">Apply to Button</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Copy From Remote Slot Modal -->
+      <div id="rfCopySlotModal" class="modal-sheet-backdrop" style="display: none;">
+        <div class="modal-sheet-dialog">
+          <div class="sheet-drag-handle"></div>
+          <div class="modal-sheet-header">
+            <h3 style="font-size: 16px; margin: 0;" data-i18n="copy_from_slot_title">Copy From Remote Slot</h3>
+            <button type="button" id="rfCopySlotCloseBtn" class="btn btn-xs btn-ghost">✕</button>
+          </div>
+          <div class="modal-sheet-body" style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <label for="rfCopySourceSelect" data-i18n="copy_source_slot_lbl">Source Remote Slot:</label>
+              <select id="rfCopySourceSelect" class="form-control"></select>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
+              <input type="checkbox" id="rfCopyMappingsChk" checked>
+              <span data-i18n="copy_option_mappings">Button mappings &amp; layout</span>
+            </label>
+            <label id="rfCopySettingsWrap" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
+              <input type="checkbox" id="rfCopySettingsChk">
+              <span data-i18n="copy_option_settings">Remote display &amp; system settings</span>
+            </label>
+            <div id="rfCopyNonComparableNote" class="callout" style="display:none;font-size:12px;margin:0;" data-i18n="copy_non_comparable_note">
+              Target remote has no screen: touchscreen buttons, favorites, gestures, and display settings will be omitted automatically.
+            </div>
+          </div>
+          <div class="modal-sheet-footer">
+            <button type="button" id="rfCopySlotCancelBtn" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
+            <button type="button" id="rfCopySlotConfirmBtn" class="btn btn-sm btn-primary" data-i18n="copy_now_btn">Copy</button>
           </div>
         </div>
       </div>
@@ -3786,7 +4188,7 @@
           <div class="row" style="margin-top: 8px;">
             <div>
               <label for="mqttClientId" data-i18n="client_id">Client ID</label>
-              <input id="mqttClientId" name="clientId" class="form-control" value="harmony_hub">
+              <input id="mqttClientId" name="clientId" class="form-control" value="">
             </div>
             <div>
               <label for="mqttDiscoveryPrefix" data-i18n="discovery_prefix">Discovery Prefix</label>
@@ -4091,6 +4493,10 @@ harmony_send_command:
             </label>
             <div class="help" style="margin-top: 4px;" data-i18n="usb_wifi_adapter_desc">A USB Wi-Fi 5 adapter plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks.</div>
             <div id="usbWifiAdapterState" class="subtle" style="margin-top: 4px;"></div>
+            <div id="usbWifiPackage" style="margin-top: 4px; display: none;">
+              <span id="usbWifiPackageState" class="subtle"></span>
+              <div id="usbWifiPackageActions" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px;"></div>
+            </div>
           </div>
 
           <div class="actions" style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px;">
@@ -4147,6 +4553,41 @@ harmony_send_command:
               <input type="checkbox" id="wifiOpen" name="open" value="1">
               <span data-i18n="open_network">No password / open network</span>
             </label>
+          </div>
+
+          <div style="margin-top: 10px;">
+            <label for="wifiCountrySelect" data-i18n="wifi_country_lbl">Wi-Fi Country / Region</label>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <select id="wifiCountrySelect" name="country" class="form-control" style="flex: 1;">
+              <option value="" data-i18n="wifi_country_default">Default (World)</option>
+              <option value="AU" translate="no">AU - Australia</option>
+              <option value="AT" translate="no">AT - Austria</option>
+              <option value="BE" translate="no">BE - Belgium</option>
+              <option value="BR" translate="no">BR - Brazil</option>
+              <option value="CA" translate="no">CA - Canada</option>
+              <option value="CH" translate="no">CH - Switzerland</option>
+              <option value="CN" translate="no">CN - China</option>
+              <option value="CZ" translate="no">CZ - Czechia</option>
+              <option value="DE" translate="no">DE - Germany</option>
+              <option value="DK" translate="no">DK - Denmark</option>
+              <option value="ES" translate="no">ES - Spain</option>
+              <option value="FI" translate="no">FI - Finland</option>
+              <option value="FR" translate="no">FR - France</option>
+              <option value="GB" translate="no">GB - United Kingdom</option>
+              <option value="IE" translate="no">IE - Ireland</option>
+              <option value="IT" translate="no">IT - Italy</option>
+              <option value="JP" translate="no">JP - Japan</option>
+              <option value="NL" translate="no">NL - Netherlands</option>
+              <option value="NO" translate="no">NO - Norway</option>
+              <option value="NZ" translate="no">NZ - New Zealand</option>
+              <option value="PL" translate="no">PL - Poland</option>
+              <option value="PT" translate="no">PT - Portugal</option>
+              <option value="SE" translate="no">SE - Sweden</option>
+              <option value="US" translate="no">US - United States</option>
+              </select>
+              <button type="button" id="btnWifiCountryApply" class="btn btn-sm btn-secondary" data-i18n="wifi_country_apply">Apply Country</button>
+            </div>
+            <div class="help" style="margin-top: 4px;" data-i18n="wifi_country_desc">Set your country to enable local Wi-Fi channels (such as 12 and 13 outside the US).</div>
           </div>
 
           <div class="actions" style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
@@ -4401,7 +4842,7 @@ harmony_send_command:
                 <option value="EST5EDT,M3.2.0,M11.1.0">America/New York, Toronto, Miami (Eastern)</option>
                 <option value="CST6CDT,M3.2.0,M11.1.0">America/Chicago, Dallas, Mexico City (Central)</option>
                 <option value="MST7MDT,M3.2.0,M11.1.0">America/Denver, Salt Lake City (Mountain)</option>
-                <option value="PST8PDT,M3.2.0,M11.1.0">America/Los Angeles, Vancouver, Seattle (Pacific)</option>
+                <option value="PST8PDT,M3.2.0,M11.1.0">America/Los Angeles, San Francisco, Seattle (Pacific)</option>
               </optgroup>
               <optgroup label="Europe">
                 <option value="GMT0BST,M3.5.0/1,M10.5.0">United Kingdom / Ireland (GMT/BST)</option>
@@ -4419,23 +4860,23 @@ harmony_send_command:
                 <option value="AST4ADT,M3.2.0,M11.1.0">Atlantic - Halifax, Bermuda, Puerto Rico (AST/ADT)</option>
                 <option value="EST5EDT,M3.2.0,M11.1.0">Eastern - New York, Boston, Atlanta, Detroit, Toronto (EST/EDT)
                 </option>
-                <option value="CST6CDT,M3.2.0,M11.1.0">Central - Chicago, Houston, Minneapolis, Winnipeg (CST/CDT)
+                <option value="CST6CDT,M3.2.0,M11.1.0">Central - Chicago, Houston, Minneapolis (CST/CDT)
                 </option>
-                <option value="MST7MDT,M3.2.0,M11.1.0">Mountain - Denver, Calgary, Edmonton (MST/MDT)</option>
-                <option value="MST7">Mountain (No DST) - Phoenix, Arizona, Sonora</option>
-                <option value="PST8PDT,M3.2.0,M11.1.0">Pacific - Los Angeles, San Francisco, Seattle, Vancouver
-                  (PST/PDT)</option>
+                <option value="MST7MDT,M3.2.0,M11.1.0">Mountain - Denver, Salt Lake City (MST/MDT)</option>
+                <option value="EST5">Canada (No DST, UTC-5) - Winnipeg</option>
+                <option value="MST7">Mountain (No DST) - Phoenix, Arizona, Sonora, Vancouver</option>
+                <option value="PST8PDT,M3.2.0,M11.1.0">Pacific - Los Angeles, San Francisco, Seattle (PST/PDT)</option>
                 <option value="AKST9AKDT,M3.2.0,M11.1.0">Alaska - Anchorage, Fairbanks, Juneau (AKST/AKDT)</option>
                 <option value="HST10">Hawaii - Honolulu, Aleutian (HST)</option>
-                <option value="CST5CDT,M3.2.0/0,M11.1.0/1">Cuba - Havana (CST/CDT)</option>
+                <option value="CDT4">Cuba - Havana (CDT)</option>
               </optgroup>
               <optgroup label="Central & South America">
-                <option value="CST6">Central America - Costa Rica, Guatemala, Managua (CST)</option>
+                <option value="CST6">Canada / Central America (No DST, UTC-6) - Calgary, Edmonton, Regina, Costa Rica, Guatemala, Managua</option>
                 <option value="COT5">Colombia / Peru / Ecuador - Bogota, Lima, Quito (COT/PET)</option>
                 <option value="VET4:30">Venezuela - Caracas (VET)</option>
                 <option value="BOT4">Bolivia - La Paz, Sucre (BOT)</option>
                 <option value="CLT4CLST,M9.1.6/24,M4.1.6/24">Chile - Santiago (CLT/CLST)</option>
-                <option value="PYT4PYST,M10.1.0,M3.4.0">Paraguay - Asuncion (PYT/PYST)</option>
+                <option value="PYT3">Paraguay - Asuncion (PYT)</option>
                 <option value="BRT3BRST,M10.3.0/0,M2.3.0/0">Brazil - Sao Paulo, Rio de Janeiro, Brasilia (BRT/BRST)
                 </option>
                 <option value="ART3">Argentina / Uruguay - Buenos Aires, Montevideo (ART)</option>
@@ -4447,10 +4888,10 @@ harmony_send_command:
                 <option value="IRST-3:30IRDT,M3.3.4,M9.3.4">Iran - Tehran (IRST/IRDT)</option>
                 <option value="GST-4">Gulf - Dubai, Abu Dhabi, Muscat (GST)</option>
                 <option value="AFT-4:30">Afghanistan - Kabul (AFT)</option>
-                <option value="PKT-5">Pakistan / Uzbekistan - Karachi, Islamabad, Tashkent (PKT)</option>
+                <option value="PKT-5">Pakistan / Uzbekistan / Kazakhstan - Karachi, Tashkent, Almaty (PKT)</option>
                 <option value="IST-5:30">India / Sri Lanka - New Delhi, Mumbai, Colombo (IST)</option>
                 <option value="NPT-5:45">Nepal - Kathmandu (NPT)</option>
-                <option value="BST-6">Bangladesh / Kazakhstan - Dhaka, Almaty (BST)</option>
+                <option value="BST-6">Bangladesh - Dhaka (BST)</option>
                 <option value="MMT-6:30">Myanmar - Yangon (MMT)</option>
                 <option value="ICT-7">Indochina - Bangkok, Jakarta, Hanoi (ICT)</option>
                 <option value="CST-8">China / Singapore / Taiwan - Beijing, Hong Kong, Singapore, Taipei (CST)</option>
@@ -4629,7 +5070,7 @@ harmony_send_command:
             <div class="row">
               <div>
                 <label for="authUsername" class="mini muted" data-i18n="admin_username">Admin Username</label>
-                <input id="authUsername" maxlength="31" class="form-control form-control-sm" value="admin">
+                <input id="authUsername" maxlength="63" class="form-control form-control-sm" value="admin">
               </div>
               <div>
                 <label for="authPassword" class="mini muted" data-i18n="admin_password">Admin Password</label>
@@ -4662,7 +5103,7 @@ harmony_send_command:
               <div class="row" style="gap: 8px;">
                 <div>
                   <label for="newUserName" class="mini muted" data-i18n="username">Username</label>
-                  <input id="newUserName" maxlength="31" class="form-control form-control-sm" placeholder="e.g. family or guest"
+                  <input id="newUserName" maxlength="63" class="form-control form-control-sm" placeholder="e.g. family or guest"
                     data-i18n-placeholder="placeholder_user_example">
                 </div>
                 <div>
@@ -4740,7 +5181,7 @@ harmony_send_command:
             <div>
               <label for="updateRepo" data-i18n="update_mirror_url">Update Mirror URL</label>
               <input id="updateRepo" class="form-control"
-                value="https://raw.githubusercontent.com/iranl/harmony-ng/ota4">
+                value="https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4">
             </div>
             <div>
               <label for="updateToken" data-i18n="github_token">GitHub Token (Private repos only)</label>
@@ -5054,7 +5495,7 @@ harmony_send_command:
             <div style="display: flex; align-items: center; gap: 8px;">
               <div
                 style="width: 36px; height: 36px; background: #000; border: 1px solid #333; border-radius: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                <canvas id="customIconCanvas" width="40" height="40" style="width: 32px; height: 32px;"></canvas>
+                <canvas id="customIconCanvas" width="64" height="64" style="width: 40px; height: 40px;"></canvas>
               </div>
               <div style="flex: 1; min-width: 0;">
                 <div
@@ -5172,7 +5613,7 @@ harmony_send_command:
         <div style="margin-bottom: 14px;">
           <label for="loginUsername"
             style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px;" data-i18n="username">Username</label>
-          <input type="text" id="loginUsername" maxlength="31" class="form-control" placeholder="admin" required
+          <input type="text" id="loginUsername" maxlength="63" class="form-control" placeholder="admin" required
             autocomplete="username" style="width: 100%;">
         </div>
         <div style="margin-bottom: 16px;">

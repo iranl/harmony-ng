@@ -5,6 +5,8 @@ import fr from './fr.js';
 import nl from './nl.js';
 import es from './es.js';
 import it from './it.js';
+import nb from './nb.js';
+import nn from './nn.js';
 
 export const SUPPORTED_LANGUAGES = [
   { code: 'en', name: 'English', label: 'EN' },
@@ -13,9 +15,11 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'nl', name: 'Nederlands', label: 'NL' },
   { code: 'es', name: 'Español', label: 'ES' },
   { code: 'it', name: 'Italiano', label: 'IT' },
+  { code: 'nb', name: 'Norsk bokmål', label: 'NB' },
+  { code: 'nn', name: 'Norsk nynorsk', label: 'NN' },
 ];
 
-export const TRANSLATIONS = { en, de, fr, nl, es, it };
+export const TRANSLATIONS = { en, de, fr, nl, es, it, nb, nn };
 
 let currentLang = 'en';
 
@@ -28,7 +32,9 @@ export function getInitialLanguage() {
   }
 
   if (typeof navigator !== 'undefined' && navigator.language) {
-    const code = navigator.language.substring(0, 2).toLowerCase();
+    let code = navigator.language.substring(0, 2).toLowerCase();
+    // "no" (Norwegian without a written standard) is shown in Bokmål, the more common one
+    if (code === 'no') code = 'nb';
     if (TRANSLATIONS[code]) return code;
   }
 

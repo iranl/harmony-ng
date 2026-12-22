@@ -20,11 +20,13 @@ static uint8_t g_rgba[FB_WIDTH * FB_HEIGHT * 4];
 EMSCRIPTEN_KEEPALIVE
 uint8_t *er_render(const char *root, const char *view, int select, const char *active, const char *icons,
                    int battery, int usb, int charging, int no_hub, int minutes, const char *theme,
-                   const char *layout, int list_top) {
+                   const char *layout, int list_top,
+                   const char *font_size, const char *language) {
     render_options_t o = {
         .root = root, .view = view, .select = select, .active = active, .icons = icons, .theme = theme, .layout = layout,
         .battery = battery, .usb = usb != 0, .charging = charging != 0, .no_hub = no_hub != 0, .minutes = minutes,
         .list_top = list_top, .has_list_top = list_top >= 0,
+        .font_size = font_size, .language = language,
     };
     render_load(&o);
     render_frame();
@@ -52,7 +54,10 @@ EMSCRIPTEN_KEEPALIVE
 const char *er_hit(int x, int y) {
     static char hit[48];
     hit[0] = '\0';
-    if (g_menu_open || g_key_hint_pending || g_link_panel_open || ui_help_active() || ui_sleep_active() || g_is_syncing_config) return hit;
+    if (x < 0 || x >= FB_WIDTH || y < 0 || y >= FB_HEIGHT ||
+        g_menu_open || g_key_hint_pending || g_link_panel_open || ui_help_active() || ui_sleep_active() ||
+        g_is_syncing_config || g_is_switching_activity || g_is_ota_updating || ui_charging_page_active())
+        return hit;
     int dev = -1;
     if (g_current_view == VIEW_ACTIVITIES) {
         dev = home_card_device_at(y);
@@ -60,7 +65,7 @@ const char *er_hit(int x, int y) {
         if (idx >= 0) snprintf(hit, sizeof(hit), "activity %s", g_activities[idx].id);
     } else if (g_current_view == VIEW_DEVICES && get_active_dev_cmd_count() <= 0) {
         const rf_activity_t *act = rf_activity_by_id(g_active_activity_id);
-        if (act) dev = activity_card_device_at(act, FB_HEIGHT, y);
+        if (act) dev = activity_card_device_at(act, activity_screen_bottom(), y);
     } else if (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev < 0) {
         dev = list_row_at(y);
     }

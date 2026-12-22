@@ -21,6 +21,13 @@ int rf_api_layer_post(const char *buf);
  * JSON string, whatever it holds. The caller frees it; NULL without memory. */
 char *rf_api_layer_json(int ok);
 
+/* POST /api/rf/key-run (internal, hub_daemon's activity keys and favorites): the answer for the
+ * whole request buf, {"ok", "kind", "deviceId", "command", ...} or {"ok": false, "reason"}; the
+ * caller frees it */
+cJSON *rf_api_key_run(const char *buf);
+/* POST /api/rf/key-list (favorites 0) and POST /api/rf/favorite-list (favorites 1) */
+cJSON *rf_api_key_list(const char *buf, int favorites);
+
 #define RF_STATUS_QUERY_RADIO  0x1
 #define RF_STATUS_STABLE_ONLY  0x2
 /* Writes the GET /api/rf/status object to body; returns its length or -1 */

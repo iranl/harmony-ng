@@ -1,0 +1,1330 @@
+{
+  "013A19AA-DFB1-40E8-80A3-773C7A0AE986.png": ["Vudu (Large)", "activity", "movie streaming"],
+  "013A19AA-DFB1-40E8-80A3-773C7A0AE986_small.png": ["Vudu", "activity", "movie streaming"],
+  "013A19AA-DFB1-40E8-80A3-773C7A0AE986_smallon.png": [
+    "Vudu (Active)",
+    "activity",
+    "movie streaming"
+  ],
+  "01D34356-613C-45F3-935D-4BF763AE4F4B.png": ["Smart Desk Lamp (Large)", "home", "light"],
+  "01D34356-613C-45F3-935D-4BF763AE4F4B_small.png": ["Smart Desk Lamp", "home", "light"],
+  "01D34356-613C-45F3-935D-4BF763AE4F4B_smallon.png": ["Smart Desk Lamp (Active)", "home", "light"],
+  "053FA80A-458F-4EA9-85E5-B2F7DB1C7052.png": ["Speaker / Sound (Large)", "activity", "audio"],
+  "053FA80A-458F-4EA9-85E5-B2F7DB1C7052_small.png": ["Speaker / Sound", "activity", "audio"],
+  "053FA80A-458F-4EA9-85E5-B2F7DB1C7052_smallon.png": [
+    "Speaker / Sound (Active)",
+    "activity",
+    "audio"
+  ],
+  "085A8031-090D-4052-BB5F-C7809DCE8665.png": ["Cloud (Large)", "activity", "streaming"],
+  "085A8031-090D-4052-BB5F-C7809DCE8665_small.png": ["Cloud", "activity", "streaming"],
+  "085A8031-090D-4052-BB5F-C7809DCE8665_smallon.png": ["Cloud (Active)", "activity", "streaming"],
+  "0D75B8C1-3EE5-40C2-995E-34C8ADEDAAA4.png": ["Bath (Large)", "activity", "bathroom relax"],
+  "0D75B8C1-3EE5-40C2-995E-34C8ADEDAAA4_small.png": ["Bath", "activity", "bathroom relax"],
+  "0D75B8C1-3EE5-40C2-995E-34C8ADEDAAA4_smallon.png": [
+    "Bath (Active)",
+    "activity",
+    "bathroom relax"
+  ],
+  "0DF1488A-EEDB-40EC-8BC7-B87E16E13DC2.png": ["Pencil / Custom (Large)", "activity", "edit"],
+  "0DF1488A-EEDB-40EC-8BC7-B87E16E13DC2_small.png": ["Pencil / Custom", "activity", "edit"],
+  "0DF1488A-EEDB-40EC-8BC7-B87E16E13DC2_smallon.png": [
+    "Pencil / Custom (Active)",
+    "activity",
+    "edit"
+  ],
+  "0E588723-18DA-4DF7-978F-0306F601FE28.png": ["Ceiling Fan with Light (Large)", "home", "cooling"],
+  "0E588723-18DA-4DF7-978F-0306F601FE28_small.png": ["Ceiling Fan with Light", "home", "cooling"],
+  "0E588723-18DA-4DF7-978F-0306F601FE28_smallon.png": [
+    "Ceiling Fan with Light (Active)",
+    "home",
+    "cooling"
+  ],
+  "0F40F257-68C8-4F24-9561-3CB3441DA395.png": ["Apple TV (Large)", "activity", "streaming"],
+  "0F40F257-68C8-4F24-9561-3CB3441DA395_small.png": ["Apple TV", "activity", "streaming"],
+  "0F40F257-68C8-4F24-9561-3CB3441DA395_smallon.png": [
+    "Apple TV (Active)",
+    "activity",
+    "streaming"
+  ],
+  "1.png": ["Television", "commands", "button command"],
+  "10.png": ["Yellow Y Button (Xbox)", "commands", "command"],
+  "101.png": ["Refresh / Circular Arrow", "commands", "button command"],
+  "104.png": ["Page Down (vv)", "commands", "button command"],
+  "105.png": ["Page Up (^^)", "commands", "button command"],
+  "106.png": ["Pause (||)", "commands", "button command"],
+  "112.png": ["Picture in Picture (PiP)", "commands", "button command"],
+  "113.png": ["Play (Solid Triangle)", "commands", "button command"],
+  "114.png": ["Blue Solid Circle", "commands", "button command"],
+  "115.png": ["Record (Red Circle)", "commands", "button command"],
+  "116.png": ["Power Off (Standby)", "commands", "button command"],
+  "123.png": ["Numeric Keypad (123)", "commands", "button command"],
+  "125.png": ["Red Solid Circle", "commands", "button command"],
+  "127.png": ["Solid Square", "commands", "button command"],
+  "128.png": ["Return / Curve Arrow", "commands", "button command"],
+  "130.png": ["Replay / Loop Arrow", "commands", "button command"],
+  "131.png": ["Rewind (<<)", "commands", "button command"],
+  "135.png": ["Search / Magnifier", "commands", "button command"],
+  "14.png": ["Play (Triangle)", "commands", "button command"],
+  "141.png": ["Skip Backward (|<)", "commands", "button command"],
+  "142.png": ["Fullscreen / Expand", "commands", "button command"],
+  "143.png": ["Slow Rewind (<|)", "commands", "button command"],
+  "144.png": ["Slow Forward (|>) ", "commands", "button command"],
+  "145.png": ["Sleep Timer (Moon)", "commands", "button command"],
+  "147.png": ["Record / Red Dot", "commands", "button command"],
+  "149.png": ["Subtitles / Speech Bubble", "commands", "button command"],
+  "150.png": ["Aspect Ratio (16:9)", "commands", "button command"],
+  "158.png": ["Yellow Dot", "commands", "button command"],
+  "159.png": ["Audio Track / Music Note", "commands", "button command"],
+  "16.png": ["Cable / Satellite STB", "commands", "button command"],
+  "160.png": ["Live Broadcast", "commands", "button command"],
+  "161.png": ["DVR / Recorded TV", "commands", "button command"],
+  "162.png": ["TV Guide (Calendar)", "commands", "button command"],
+  "163.png": ["Info (i)", "commands", "button command"],
+  "166.png": ["Volume Down (-)", "commands", "button command"],
+  "171.png": ["Volume Up (+)", "commands", "button command"],
+  "172.png": ["Yellow Solid Circle", "commands", "button command"],
+  "173.png": ["Aspect Ratio / Wide", "commands", "button command"],
+  "1861D98D-B831-4DD7-96DD-58FD0EA1B045.png": [
+    "Retro TV / TV Guide (Large)",
+    "activity",
+    "antenna"
+  ],
+  "1861D98D-B831-4DD7-96DD-58FD0EA1B045_small.png": ["Retro TV / TV Guide", "activity", "antenna"],
+  "1861D98D-B831-4DD7-96DD-58FD0EA1B045_smallon.png": [
+    "Retro TV / TV Guide (Active)",
+    "activity",
+    "antenna"
+  ],
+  "193.png": ["Home House", "commands", "button command"],
+  "195.png": ["Light Bulb (Outline)", "commands", "button command"],
+  "196.png": ["Padlock (Locked)", "commands", "button command"],
+  "197.png": ["Padlock (Unlocked)", "commands", "button command"],
+  "1978F30F-E27F-4126-B622-FC230936AE2F.png": ["Projector (Large)", "activity", "movie cinema"],
+  "1978F30F-E27F-4126-B622-FC230936AE2F_small.png": ["Projector", "activity", "movie cinema"],
+  "1978F30F-E27F-4126-B622-FC230936AE2F_smallon.png": [
+    "Projector (Active)",
+    "activity",
+    "movie cinema"
+  ],
+  "2.png": ["Fast Forward (>>)", "commands", "button command"],
+  "200.png": ["Door / Exit", "commands", "button command"],
+  "201.png": ["Fan / Airflow", "commands", "button command"],
+  "203.png": ["Thermostat / Temperature", "commands", "button command"],
+  "204.png": ["Radiator / Heater", "commands", "button command"],
+  "204F0071-4B64-4577-BDA9-E726D6480ABF.png": [
+    "AV Receiver (Large)",
+    "activity",
+    "amplifier audio"
+  ],
+  "204F0071-4B64-4577-BDA9-E726D6480ABF_small.png": ["AV Receiver", "activity", "amplifier audio"],
+  "204F0071-4B64-4577-BDA9-E726D6480ABF_smallon.png": [
+    "AV Receiver (Active)",
+    "activity",
+    "amplifier audio"
+  ],
+  "207.png": ["Water Droplet / Moisture", "commands", "button command"],
+  "209.png": ["Flame / Heating", "commands", "button command"],
+  "212.png": ["Window Blinds", "commands", "button command"],
+  "215.png": ["Power Socket / Plug", "commands", "button command"],
+  "21AA7D88-E238-49B3-9933-276232B7DC6C.png": [
+    "Game Console with Controller (Large)",
+    "activity",
+    "xbox"
+  ],
+  "21AA7D88-E238-49B3-9933-276232B7DC6C_small.png": [
+    "Game Console with Controller",
+    "activity",
+    "xbox"
+  ],
+  "21AA7D88-E238-49B3-9933-276232B7DC6C_smallon.png": [
+    "Game Console with Controller (Active)",
+    "activity",
+    "xbox"
+  ],
+  "223.png": ["Angled Power Plug", "commands", "button command"],
+  "225.png": ["Motion Sensor", "commands", "button command"],
+  "226.png": ["Light Bulb (Off)", "commands", "button command"],
+  "227.png": ["Light Bulb (On)", "commands", "button command"],
+  "257C953F-B575-4F4D-8429-F8EAA1DE8241.png": ["Floor Lamp / Reading Light (Large)", "home"],
+  "257C953F-B575-4F4D-8429-F8EAA1DE8241_off.png": ["Floor Lamp / Reading Light (Inactive)", "home"],
+  "257C953F-B575-4F4D-8429-F8EAA1DE8241_on.png": ["Floor Lamp / Reading Light (Active)", "home"],
+  "257C953F-B575-4F4D-8429-F8EAA1DE8241_small.png": ["Floor Lamp / Reading Light", "home"],
+  "257C953F-B575-4F4D-8429-F8EAA1DE8241_smallon.png": [
+    "Floor Lamp / Reading Light (Active)",
+    "home"
+  ],
+  "259.png": ["Timer Preset 1", "commands", "button command"],
+  "260.png": ["Timer Preset 2", "commands", "button command"],
+  "261.png": ["Timer Preset 3", "commands", "button command"],
+  "262.png": ["Timer Preset 4", "commands", "button command"],
+  "267.png": ["Timer Preset 5", "commands", "button command"],
+  "268.png": ["Timer Preset 6", "commands", "button command"],
+  "269.png": ["Timer Preset 7", "commands", "button command"],
+  "270.png": ["Timer Preset 8", "commands", "button command"],
+  "27BBF517-B5EA-46CE-8155-08F6D48E0BCE.png": ["Nintendo Wii (Large)", "activity", "game console"],
+  "27BBF517-B5EA-46CE-8155-08F6D48E0BCE_small.png": ["Nintendo Wii", "activity", "game console"],
+  "27BBF517-B5EA-46CE-8155-08F6D48E0BCE_smallon.png": [
+    "Nintendo Wii (Active)",
+    "activity",
+    "game console"
+  ],
+  "29281B8D-FC8D-4C13-89C4-60705B8429F9.png": [
+    "Blu-ray / DVD Player (Large)",
+    "activity",
+    "bluray disc movie"
+  ],
+  "29281B8D-FC8D-4C13-89C4-60705B8429F9_small.png": [
+    "Blu-ray / DVD Player",
+    "activity",
+    "bluray disc movie"
+  ],
+  "29281B8D-FC8D-4C13-89C4-60705B8429F9_smallon.png": [
+    "Blu-ray / DVD Player (Active)",
+    "activity",
+    "bluray disc movie"
+  ],
+  "31179E2F-BD17-48E9-95C0-22CEB36C6188.png": ["Wii U GamePad (Large)", "activity", "nintendo"],
+  "31179E2F-BD17-48E9-95C0-22CEB36C6188_small.png": ["Wii U GamePad", "activity", "nintendo"],
+  "31179E2F-BD17-48E9-95C0-22CEB36C6188_smallon.png": [
+    "Wii U GamePad (Active)",
+    "activity",
+    "nintendo"
+  ],
+  "311D40B5-6CF9-4DA2-8820-E17012B852A1.png": [
+    "Stereo System (Large)",
+    "activity",
+    "hifi speakers music audio"
+  ],
+  "311D40B5-6CF9-4DA2-8820-E17012B852A1_small.png": [
+    "Stereo System",
+    "activity",
+    "hifi speakers music audio"
+  ],
+  "311D40B5-6CF9-4DA2-8820-E17012B852A1_smallon.png": [
+    "Stereo System (Active)",
+    "activity",
+    "hifi speakers music audio"
+  ],
+  "32.png": ["Square A Button", "commands", "command"],
+  "33.png": ["Plus (+)", "commands", "button command"],
+  "349826B4-FA41-4AF4-B032-D5280B1363AC.png": ["Smart Speaker Waves (Large)", "home", "audio"],
+  "349826B4-FA41-4AF4-B032-D5280B1363AC_off.png": [
+    "Smart Speaker Waves (Inactive)",
+    "home",
+    "audio"
+  ],
+  "349826B4-FA41-4AF4-B032-D5280B1363AC_on.png": ["Smart Speaker Waves (Active)", "home", "audio"],
+  "349826B4-FA41-4AF4-B032-D5280B1363AC_small.png": ["Smart Speaker Waves", "home", "audio"],
+  "349826B4-FA41-4AF4-B032-D5280B1363AC_smallon.png": [
+    "Smart Speaker Waves (Active)",
+    "home",
+    "audio"
+  ],
+  "36.png": ["Aspect Ratio / Scale", "commands", "button command"],
+  "363CE48C-B589-48FA-99D9-6AE5056C1E9C.png": ["Skype (Large)", "activity", "call video"],
+  "363CE48C-B589-48FA-99D9-6AE5056C1E9C_small.png": ["Skype", "activity", "call video"],
+  "363CE48C-B589-48FA-99D9-6AE5056C1E9C_smallon.png": ["Skype (Active)", "activity", "call video"],
+  "36D512D1-9F0B-4084-89A1-63B6947E9587.png": ["Alarm Clock (Large)", "activity", "wake morning"],
+  "36D512D1-9F0B-4084-89A1-63B6947E9587_small.png": ["Alarm Clock", "activity", "wake morning"],
+  "36D512D1-9F0B-4084-89A1-63B6947E9587_smallon.png": [
+    "Alarm Clock (Active)",
+    "activity",
+    "wake morning"
+  ],
+  "37.png": ["Headphones / Audio", "commands", "button command"],
+  "38.png": ["Square B Button", "commands", "command"],
+  "39.png": ["Replay / Loop Arrow", "commands", "button command"],
+  "3AEBFA09-DE9A-46F5-86FB-AC5E585295FB.png": ["3D Glasses (Large)", "activity", "movie cinema"],
+  "3AEBFA09-DE9A-46F5-86FB-AC5E585295FB_small.png": ["3D Glasses", "activity", "movie cinema"],
+  "3AEBFA09-DE9A-46F5-86FB-AC5E585295FB_smallon.png": [
+    "3D Glasses (Active)",
+    "activity",
+    "movie cinema"
+  ],
+  "3BF99E7B-9904-4AFA-8D3D-7337CD8E9BFD.png": ["TV (Large)", "activity", "television watch"],
+  "3BF99E7B-9904-4AFA-8D3D-7337CD8E9BFD_small.png": ["TV", "activity", "television watch"],
+  "3BF99E7B-9904-4AFA-8D3D-7337CD8E9BFD_smallon.png": [
+    "TV (Active)",
+    "activity",
+    "television watch"
+  ],
+  "3D057F31-87AD-4AD5-BCFD-453403A21D29.png": [
+    "Smart Home Hub / Mesh Wi-Fi (Large)",
+    "home",
+    "wifi network"
+  ],
+  "3D057F31-87AD-4AD5-BCFD-453403A21D29_small.png": [
+    "Smart Home Hub / Mesh Wi-Fi",
+    "home",
+    "wifi network"
+  ],
+  "3D057F31-87AD-4AD5-BCFD-453403A21D29_smallon.png": [
+    "Smart Home Hub / Mesh Wi-Fi (Active)",
+    "home",
+    "wifi network"
+  ],
+  "3D423017-BA9E-4132-A885-69222CFE4842.png": ["Coffee Cup (Large)", "activity", "tea morning"],
+  "3D423017-BA9E-4132-A885-69222CFE4842_small.png": ["Coffee Cup", "activity", "tea morning"],
+  "3D423017-BA9E-4132-A885-69222CFE4842_smallon.png": [
+    "Coffee Cup (Active)",
+    "activity",
+    "tea morning"
+  ],
+  "3FB5EEAD-419D-472F-8232-3BBBED1F4874.png": ["Wii Remote (Large)", "activity", "nintendo game"],
+  "3FB5EEAD-419D-472F-8232-3BBBED1F4874_small.png": ["Wii Remote", "activity", "nintendo game"],
+  "3FB5EEAD-419D-472F-8232-3BBBED1F4874_smallon.png": [
+    "Wii Remote (Active)",
+    "activity",
+    "nintendo game"
+  ],
+  "4.png": ["Play (>)", "commands", "button command"],
+  "40.png": ["Square Icon", "commands", "button command"],
+  "41.png": ["TV Guide / Open Book", "commands", "button command"],
+  "41BF3AA6-DA1D-4115-A225-E99F475D7DC7.png": ["Wall Sconce / Ambient Light (Large)", "home"],
+  "41BF3AA6-DA1D-4115-A225-E99F475D7DC7_small.png": ["Wall Sconce / Ambient Light", "home"],
+  "41BF3AA6-DA1D-4115-A225-E99F475D7DC7_smallon.png": [
+    "Wall Sconce / Ambient Light (Active)",
+    "home"
+  ],
+  "42.png": ["Brightness / Sun", "commands", "button command"],
+  "43.png": ["Settings / Cogwheel", "commands", "button command"],
+  "44.png": ["Search Document / Find", "commands", "button command"],
+  "46700828-34B6-42B9-9D6A-968BC681172A.png": ["Media Box (Large)", "activity", "streaming player"],
+  "46700828-34B6-42B9-9D6A-968BC681172A_small.png": ["Media Box", "activity", "streaming player"],
+  "46700828-34B6-42B9-9D6A-968BC681172A_smallon.png": [
+    "Media Box (Active)",
+    "activity",
+    "streaming player"
+  ],
+  "468668AB-2587-4662-9E89-CF66BD70F314.png": ["PC / Computer (Large)", "activity", "monitor"],
+  "468668AB-2587-4662-9E89-CF66BD70F314_small.png": ["PC / Computer", "activity", "monitor"],
+  "468668AB-2587-4662-9E89-CF66BD70F314_smallon.png": [
+    "PC / Computer (Active)",
+    "activity",
+    "monitor"
+  ],
+  "49.png": ["Square C Button", "commands", "command"],
+  "4A703D51-717D-4BD3-8457-3442879A7DCC.png": ["Sonos (Large)", "activity", "speaker music audio"],
+  "4A703D51-717D-4BD3-8457-3442879A7DCC_small.png": ["Sonos", "activity", "speaker music audio"],
+  "4A703D51-717D-4BD3-8457-3442879A7DCC_smallon.png": [
+    "Sonos (Active)",
+    "activity",
+    "speaker music audio"
+  ],
+  "4AE30392-221F-4718-9E17-ACE55F27CD3D.png": ["Smart Ceiling Light (Large)", "home", "lamp"],
+  "4AE30392-221F-4718-9E17-ACE55F27CD3D_off.png": [
+    "Smart Ceiling Light (Inactive)",
+    "home",
+    "lamp"
+  ],
+  "4AE30392-221F-4718-9E17-ACE55F27CD3D_on.png": ["Smart Ceiling Light (Active)", "home", "lamp"],
+  "4AE30392-221F-4718-9E17-ACE55F27CD3D_small.png": ["Smart Ceiling Light", "home", "lamp"],
+  "4AE30392-221F-4718-9E17-ACE55F27CD3D_smallon.png": [
+    "Smart Ceiling Light (Active)",
+    "home",
+    "lamp"
+  ],
+  "4D002443-A954-47C3-98C5-F24E53B1E628.png": [
+    "Salt and Pepper / Dinner (Large)",
+    "activity",
+    "kitchen food"
+  ],
+  "4D002443-A954-47C3-98C5-F24E53B1E628_small.png": [
+    "Salt and Pepper / Dinner",
+    "activity",
+    "kitchen food"
+  ],
+  "4D002443-A954-47C3-98C5-F24E53B1E628_smallon.png": [
+    "Salt and Pepper / Dinner (Active)",
+    "activity",
+    "kitchen food"
+  ],
+  "5.png": ["Rewind (<<)", "commands", "button command"],
+  "50EA2DE1-D490-4C34-BDA9-F93B5B4342FC.png": ["Padlock (Large)", "activity", "security"],
+  "50EA2DE1-D490-4C34-BDA9-F93B5B4342FC_small.png": ["Padlock", "activity", "security"],
+  "50EA2DE1-D490-4C34-BDA9-F93B5B4342FC_smallon.png": ["Padlock (Active)", "activity", "security"],
+  "5180221E-8F0C-459E-A61C-6D6E02BB2A0C.png": [
+    "Two Padlocks, One Locked (Large)",
+    "activity",
+    "security"
+  ],
+  "5180221E-8F0C-459E-A61C-6D6E02BB2A0C_small.png": [
+    "Two Padlocks, One Locked",
+    "activity",
+    "security"
+  ],
+  "5180221E-8F0C-459E-A61C-6D6E02BB2A0C_smallon.png": [
+    "Two Padlocks, One Locked (Active)",
+    "activity",
+    "security"
+  ],
+  "5248477C-D901-49E0-A8A6-24F212443817.png": ["Smart Doorbell / Camera (Large)", "home", "entry"],
+  "5248477C-D901-49E0-A8A6-24F212443817_small.png": ["Smart Doorbell / Camera", "home", "entry"],
+  "5248477C-D901-49E0-A8A6-24F212443817_smallon.png": [
+    "Smart Doorbell / Camera (Active)",
+    "home",
+    "entry"
+  ],
+  "53.png": ["Red Circle Button (PlayStation)", "commands", "command"],
+  "53469038-7E1C-4241-B9BD-BAE95CC0509C.png": ["Film / Movie (Large)", "activity", "video"],
+  "53469038-7E1C-4241-B9BD-BAE95CC0509C_small.png": ["Film / Movie", "activity", "video"],
+  "53469038-7E1C-4241-B9BD-BAE95CC0509C_smallon.png": [
+    "Film / Movie (Active)",
+    "activity",
+    "video"
+  ],
+  "56887e6f-3c8c-4fb5-b25f-ca027e8cbc3c_small.png": ["Table Lamp with Shade", "home"],
+  "57.png": ["Blue Cross Button (PlayStation)", "commands", "command"],
+  "58.png": ["Square D Button", "commands", "command"],
+  "58DF2164-056E-4965-A911-CAE9621E0885.png": ["Smart Thermostat Dial (Large)", "home", "climate"],
+  "58DF2164-056E-4965-A911-CAE9621E0885_small.png": ["Smart Thermostat Dial", "home", "climate"],
+  "58DF2164-056E-4965-A911-CAE9621E0885_smallon.png": [
+    "Smart Thermostat Dial (Active)",
+    "home",
+    "climate"
+  ],
+  "5BBC2BC3-551A-493B-B374-3EC77EB5B1EB.png": ["Smart Socket Outlet (Large)", "home", "plug"],
+  "5BBC2BC3-551A-493B-B374-3EC77EB5B1EB_small.png": ["Smart Socket Outlet", "home", "plug"],
+  "5BBC2BC3-551A-493B-B374-3EC77EB5B1EB_smallon.png": [
+    "Smart Socket Outlet (Active)",
+    "home",
+    "plug"
+  ],
+  "5BE0F80A-D144-40B0-A467-B67A7633282A.png": [
+    "Two Padlocks, Unlocked (Large)",
+    "activity",
+    "security"
+  ],
+  "5BE0F80A-D144-40B0-A467-B67A7633282A_small.png": [
+    "Two Padlocks, Unlocked",
+    "activity",
+    "security"
+  ],
+  "5BE0F80A-D144-40B0-A467-B67A7633282A_smallon.png": [
+    "Two Padlocks, Unlocked (Active)",
+    "activity",
+    "security"
+  ],
+  "5F5E0C9D-1D5A-4F6F-9DD4-243AFCCD8285.png": [
+    "Amazon / Fire TV (Large)",
+    "activity",
+    "firetv streaming"
+  ],
+  "5F5E0C9D-1D5A-4F6F-9DD4-243AFCCD8285_small.png": [
+    "Amazon / Fire TV",
+    "activity",
+    "firetv streaming"
+  ],
+  "5F5E0C9D-1D5A-4F6F-9DD4-243AFCCD8285_smallon.png": [
+    "Amazon / Fire TV (Active)",
+    "activity",
+    "firetv streaming"
+  ],
+  "6.png": ["Stop ([])", "commands", "button command"],
+  "62.png": ["Chevron Down (v)", "commands", "button command"],
+  "6231922F-AB2E-4AE1-A111-41B09B6F3E08.png": ["Smart Window Shades (Large)", "home", "blinds"],
+  "6231922F-AB2E-4AE1-A111-41B09B6F3E08_off.png": [
+    "Smart Window Shades (Inactive)",
+    "home",
+    "blinds"
+  ],
+  "6231922F-AB2E-4AE1-A111-41B09B6F3E08_on.png": ["Smart Window Shades (Active)", "home", "blinds"],
+  "6231922F-AB2E-4AE1-A111-41B09B6F3E08_small.png": ["Smart Window Shades", "home", "blinds"],
+  "6231922F-AB2E-4AE1-A111-41B09B6F3E08_smallon.png": [
+    "Smart Window Shades (Active)",
+    "home",
+    "blinds"
+  ],
+  "63.png": ["Chevron Left (<)", "commands", "button command"],
+  "63677E44-C3AC-46CB-873D-E948BB64A727.png": ["Pendant Hanging Light (Large)", "home"],
+  "63677E44-C3AC-46CB-873D-E948BB64A727_small.png": ["Pendant Hanging Light", "home"],
+  "63677E44-C3AC-46CB-873D-E948BB64A727_smallon.png": ["Pendant Hanging Light (Active)", "home"],
+  "64.png": ["Chevron Right (>)", "commands", "button command"],
+  "64657363-41A2-4EBD-A5FD-BA7CF83DE4D3.png": ["Mug (Large)", "activity", "cup coffee tea"],
+  "64657363-41A2-4EBD-A5FD-BA7CF83DE4D3_small.png": ["Mug", "activity", "cup coffee tea"],
+  "64657363-41A2-4EBD-A5FD-BA7CF83DE4D3_smallon.png": [
+    "Mug (Active)",
+    "activity",
+    "cup coffee tea"
+  ],
+  "65.png": ["Chevron Up (^)", "commands", "button command"],
+  "66.png": ["OK / Select Bullseye", "commands", "button command"],
+  "67.png": ["Disc 1", "commands", "button command"],
+  "68.png": ["Disc 2", "commands", "button command"],
+  "68AA6991-A06F-49FA-9BE6-FE882E03D979.png": ["Smart Door Lock (Large)", "home", "security"],
+  "68AA6991-A06F-49FA-9BE6-FE882E03D979_off.png": [
+    "Smart Door Lock (Inactive)",
+    "home",
+    "security"
+  ],
+  "68AA6991-A06F-49FA-9BE6-FE882E03D979_on.png": ["Smart Door Lock (Active)", "home", "security"],
+  "68AA6991-A06F-49FA-9BE6-FE882E03D979_small.png": ["Smart Door Lock", "home", "security"],
+  "68AA6991-A06F-49FA-9BE6-FE882E03D979_smallon.png": [
+    "Smart Door Lock (Active)",
+    "home",
+    "security"
+  ],
+  "69.png": ["Disc 3", "commands", "button command"],
+  "6D621A24-72D6-4CCD-8ED8-1114B52952AE.png": ["Moon / Night (Large)", "activity", "sleep bedtime"],
+  "6D621A24-72D6-4CCD-8ED8-1114B52952AE_small.png": ["Moon / Night", "activity", "sleep bedtime"],
+  "6D621A24-72D6-4CCD-8ED8-1114B52952AE_smallon.png": [
+    "Moon / Night (Active)",
+    "activity",
+    "sleep bedtime"
+  ],
+  "6E24F18E-EA94-4A87-A4AE-1F2FAF1A1099.png": ["Hot Drink (Large)", "activity", "mug coffee tea"],
+  "6E24F18E-EA94-4A87-A4AE-1F2FAF1A1099_small.png": ["Hot Drink", "activity", "mug coffee tea"],
+  "6E24F18E-EA94-4A87-A4AE-1F2FAF1A1099_smallon.png": [
+    "Hot Drink (Active)",
+    "activity",
+    "mug coffee tea"
+  ],
+  "6EBD03B8-C815-48BE-ADBB-D36E06CAAC5E.png": ["Roku (Large)", "activity", "streaming"],
+  "6EBD03B8-C815-48BE-ADBB-D36E06CAAC5E_small.png": ["Roku", "activity", "streaming"],
+  "6EBD03B8-C815-48BE-ADBB-D36E06CAAC5E_smallon.png": ["Roku (Active)", "activity", "streaming"],
+  "7.png": ["Green A Button (Xbox)", "commands", "command"],
+  "70.png": ["Disc 4", "commands", "button command"],
+  "71.png": ["Disc 5", "commands", "button command"],
+  "718B691B-DF39-4787-989D-EAB9D39D595E.png": [
+    "Sunrise / Sunset (Large)",
+    "activity",
+    "morning evening"
+  ],
+  "718B691B-DF39-4787-989D-EAB9D39D595E_small.png": [
+    "Sunrise / Sunset",
+    "activity",
+    "morning evening"
+  ],
+  "718B691B-DF39-4787-989D-EAB9D39D595E_smallon.png": [
+    "Sunrise / Sunset (Active)",
+    "activity",
+    "morning evening"
+  ],
+  "72.png": ["Disc 6", "commands", "button command"],
+  "72D0AAB4-2ED8-4644-84D2-0031BDAE356E.png": ["Music (Large)", "activity", "audio listen"],
+  "72D0AAB4-2ED8-4644-84D2-0031BDAE356E_small.png": ["Music", "activity", "audio listen"],
+  "72D0AAB4-2ED8-4644-84D2-0031BDAE356E_smallon.png": [
+    "Music (Active)",
+    "activity",
+    "audio listen"
+  ],
+  "74.png": ["Eject Disc", "commands", "button command"],
+  "75.png": ["Exit / Door", "commands", "button command"],
+  "76.png": ["Fast Forward (>>)", "commands", "button command"],
+  "77.png": ["Favorite (Star)", "commands", "button command"],
+  "7A38712D-0BB0-4D3C-B9AF-D54FF86CC9CC.png": ["Home (Large)", "activity", "house"],
+  "7A38712D-0BB0-4D3C-B9AF-D54FF86CC9CC_small.png": ["Home", "activity", "house"],
+  "7A38712D-0BB0-4D3C-B9AF-D54FF86CC9CC_smallon.png": ["Home (Active)", "activity", "house"],
+  "7B7FF0C6-CC71-498D-8B1E-C029CBB07CF3.png": [
+    "Air Conditioner / AC Unit (Large)",
+    "home",
+    "cooling climate"
+  ],
+  "7B7FF0C6-CC71-498D-8B1E-C029CBB07CF3_small.png": [
+    "Air Conditioner / AC Unit",
+    "home",
+    "cooling climate"
+  ],
+  "7B7FF0C6-CC71-498D-8B1E-C029CBB07CF3_smallon.png": [
+    "Air Conditioner / AC Unit (Active)",
+    "home",
+    "cooling climate"
+  ],
+  "8.png": ["Red B Button (Xbox)", "commands", "command"],
+  "80.png": ["Step Forward / Slow (|>) ", "commands", "button command"],
+  "818AD711-EAC5-42E8-80DC-D5ED9F1046F4.png": ["Smart Power Strip (Large)", "home", "plugs"],
+  "818AD711-EAC5-42E8-80DC-D5ED9F1046F4_small.png": ["Smart Power Strip", "home", "plugs"],
+  "818AD711-EAC5-42E8-80DC-D5ED9F1046F4_smallon.png": [
+    "Smart Power Strip (Active)",
+    "home",
+    "plugs"
+  ],
+  "818D06A7-7821-4380-8A62-719A9D6B9C9B.png": ["Spotlight / Track Lighting (Large)", "home"],
+  "818D06A7-7821-4380-8A62-719A9D6B9C9B_small.png": ["Spotlight / Track Lighting", "home"],
+  "818D06A7-7821-4380-8A62-719A9D6B9C9B_smallon.png": [
+    "Spotlight / Track Lighting (Active)",
+    "home"
+  ],
+  "819ABAB3-94AD-4798-8B71-BD98C829EB89.png": [
+    "Game Console with Controller (2) (Large)",
+    "activity"
+  ],
+  "819ABAB3-94AD-4798-8B71-BD98C829EB89_small.png": [
+    "Game Console with Controller (2)",
+    "activity"
+  ],
+  "819ABAB3-94AD-4798-8B71-BD98C829EB89_smallon.png": [
+    "Game Console with Controller (2) (Active)",
+    "activity"
+  ],
+  "83.png": ["Green Solid Button", "commands", "command"],
+  "835B9806-A8F5-4395-9AE7-A1086D75F5D3.png": ["Smart Roller Shutters (Large)", "home", "blinds"],
+  "835B9806-A8F5-4395-9AE7-A1086D75F5D3_small.png": ["Smart Roller Shutters", "home", "blinds"],
+  "835B9806-A8F5-4395-9AE7-A1086D75F5D3_smallon.png": [
+    "Smart Roller Shutters (Active)",
+    "home",
+    "blinds"
+  ],
+  "840AD7C6-5295-465F-A6AE-9BC9154B6549.png": ["Smart Thermostat Flame (Heating) (Large)", "home"],
+  "840AD7C6-5295-465F-A6AE-9BC9154B6549_off.png": [
+    "Smart Thermostat Flame (Heating) (Inactive)",
+    "home"
+  ],
+  "840AD7C6-5295-465F-A6AE-9BC9154B6549_on.png": [
+    "Smart Thermostat Flame (Heating) (Active)",
+    "home"
+  ],
+  "840AD7C6-5295-465F-A6AE-9BC9154B6549_small.png": ["Smart Thermostat Flame (Heating)", "home"],
+  "840AD7C6-5295-465F-A6AE-9BC9154B6549_smallon.png": [
+    "Smart Thermostat Flame (Heating) (Active)",
+    "home"
+  ],
+  "85.png": ["Target / Dial", "commands", "button command"],
+  "86D46E83-04EA-460A-B3DC-70A0246C7794.png": ["Smart Dimmer Slider (Large)", "home", "light"],
+  "86D46E83-04EA-460A-B3DC-70A0246C7794_small.png": ["Smart Dimmer Slider", "home", "light"],
+  "86D46E83-04EA-460A-B3DC-70A0246C7794_smallon.png": [
+    "Smart Dimmer Slider (Active)",
+    "home",
+    "light"
+  ],
+  "88.png": ["Audio / Cassette", "commands", "button command"],
+  "89.png": ["Compass / Dial", "commands", "button command"],
+  "897101B2-567B-11E7-907B-A6006AD3DBA0.png": ["Smart Scene Mode (Large)", "home", "routine"],
+  "897101B2-567B-11E7-907B-A6006AD3DBA0_small.png": ["Smart Scene Mode", "home", "routine"],
+  "897101B2-567B-11E7-907B-A6006AD3DBA0_smallon.png": [
+    "Smart Scene Mode (Active)",
+    "home",
+    "routine"
+  ],
+  "8A4CC6CD-16E8-40E4-8C91-2917076F967D.png": ["Smart LED Light Strip (Large)", "home"],
+  "8A4CC6CD-16E8-40E4-8C91-2917076F967D_off.png": ["Smart LED Light Strip (Inactive)", "home"],
+  "8A4CC6CD-16E8-40E4-8C91-2917076F967D_on.png": ["Smart LED Light Strip (Active)", "home"],
+  "8A4CC6CD-16E8-40E4-8C91-2917076F967D_small.png": ["Smart LED Light Strip", "home"],
+  "8A4CC6CD-16E8-40E4-8C91-2917076F967D_smallon.png": ["Smart LED Light Strip (Active)", "home"],
+  "8B271ADA-D2ED-477B-BFF2-D2450245C3B0.png": ["Peq (Large)", "activity", "home automation"],
+  "8B271ADA-D2ED-477B-BFF2-D2450245C3B0_small.png": ["Peq", "activity", "home automation"],
+  "8B271ADA-D2ED-477B-BFF2-D2450245C3B0_smallon.png": [
+    "Peq (Active)",
+    "activity",
+    "home automation"
+  ],
+  "8C07FD25-A715-4A64-A4F9-46B0B7A0C1EF.png": ["Chandelier / Luxury Light (Large)", "home"],
+  "8C07FD25-A715-4A64-A4F9-46B0B7A0C1EF_small.png": ["Chandelier / Luxury Light", "home"],
+  "8C07FD25-A715-4A64-A4F9-46B0B7A0C1EF_smallon.png": [
+    "Chandelier / Luxury Light (Active)",
+    "home"
+  ],
+  "9.png": ["Blue X Button (Xbox)", "commands", "command"],
+  "90.png": ["Menu Grid", "commands", "button command"],
+  "91.png": ["Mute / Sound Off", "commands", "button command"],
+  "92.png": ["Antenna / Live TV", "commands", "button command"],
+  "93.png": ["Teletext / Page", "commands", "button command"],
+  "93CE3ABA-5FED-4374-ADC1-D5CD36DEDB36.png": ["Smart Radiator Valve (Large)", "home", "heat"],
+  "93CE3ABA-5FED-4374-ADC1-D5CD36DEDB36_small.png": ["Smart Radiator Valve", "home", "heat"],
+  "93CE3ABA-5FED-4374-ADC1-D5CD36DEDB36_smallon.png": [
+    "Smart Radiator Valve (Active)",
+    "home",
+    "heat"
+  ],
+  "94.png": ["Previous / Back Arrow", "commands", "button command"],
+  "9532487A-4FBF-4BEF-ADD3-3CDE6EE8DB16.png": ["Smart Color Bulb (RGB) (Large)", "home"],
+  "9532487A-4FBF-4BEF-ADD3-3CDE6EE8DB16_off.png": ["Smart Color Bulb (RGB) (Inactive)", "home"],
+  "9532487A-4FBF-4BEF-ADD3-3CDE6EE8DB16_on.png": ["Smart Color Bulb (RGB) (Active)", "home"],
+  "9532487A-4FBF-4BEF-ADD3-3CDE6EE8DB16_small.png": ["Smart Color Bulb (RGB)", "home"],
+  "9532487A-4FBF-4BEF-ADD3-3CDE6EE8DB16_smallon.png": ["Smart Color Bulb (RGB) (Active)", "home"],
+  "96.png": ["Number Keypad (3x3 Grid)", "commands", "button command"],
+  "970C1E6E-9E37-48F1-BAF0-EABDDB9E989B.png": ["Smart Security Alarm (Large)", "home", "sensor"],
+  "970C1E6E-9E37-48F1-BAF0-EABDDB9E989B_small.png": ["Smart Security Alarm", "home", "sensor"],
+  "970C1E6E-9E37-48F1-BAF0-EABDDB9E989B_smallon.png": [
+    "Smart Security Alarm (Active)",
+    "home",
+    "sensor"
+  ],
+  "974D2E15-D103-463A-8386-36B9EBD4037F.png": [
+    "Smart Scene / Moon & Stars (Large)",
+    "home",
+    "night sleep"
+  ],
+  "974D2E15-D103-463A-8386-36B9EBD4037F_small.png": [
+    "Smart Scene / Moon & Stars",
+    "home",
+    "night sleep"
+  ],
+  "974D2E15-D103-463A-8386-36B9EBD4037F_smallon.png": [
+    "Smart Scene / Moon & Stars (Active)",
+    "home",
+    "night sleep"
+  ],
+  "9B0478B4-CB51-4CC8-B58E-682033DFC8EF.png": [
+    "Game Console with Controller (3) (Large)",
+    "activity",
+    "playstation"
+  ],
+  "9B0478B4-CB51-4CC8-B58E-682033DFC8EF_small.png": [
+    "Game Console with Controller (3)",
+    "activity",
+    "playstation"
+  ],
+  "9B0478B4-CB51-4CC8-B58E-682033DFC8EF_smallon.png": [
+    "Game Console with Controller (3) (Active)",
+    "activity",
+    "playstation"
+  ],
+  "9C0B36C2-F503-41FA-B957-4A0BCC7E4D8F.png": ["Smart Light Switch (Large)", "home", "wall"],
+  "9C0B36C2-F503-41FA-B957-4A0BCC7E4D8F_small.png": ["Smart Light Switch", "home", "wall"],
+  "9C0B36C2-F503-41FA-B957-4A0BCC7E4D8F_smallon.png": [
+    "Smart Light Switch (Active)",
+    "home",
+    "wall"
+  ],
+  "9CCF9A96-B984-4AEB-9227-9B565FF74E06.png": ["Ceiling Fan (Large)", "activity", "cooling"],
+  "9CCF9A96-B984-4AEB-9227-9B565FF74E06_off.png": [
+    "Karaoke Machine / Jukebox (Inactive)",
+    "activity",
+    "sing"
+  ],
+  "9CCF9A96-B984-4AEB-9227-9B565FF74E06_on.png": [
+    "Karaoke Machine / Jukebox (Active)",
+    "activity",
+    "sing"
+  ],
+  "9CCF9A96-B984-4AEB-9227-9B565FF74E06_small.png": ["Ceiling Fan", "activity", "cooling"],
+  "9CCF9A96-B984-4AEB-9227-9B565FF74E06_smallon.png": [
+    "Ceiling Fan (Active)",
+    "activity",
+    "cooling"
+  ],
+  "9CEC604E-B876-4953-88D2-7CD6283D3275.png": ["Smart Garage Door Opener (Large)", "home", "motor"],
+  "9CEC604E-B876-4953-88D2-7CD6283D3275_small.png": ["Smart Garage Door Opener", "home", "motor"],
+  "9CEC604E-B876-4953-88D2-7CD6283D3275_smallon.png": [
+    "Smart Garage Door Opener (Active)",
+    "home",
+    "motor"
+  ],
+  "9D24EB35-468B-4148-A6A2-BB764AA9609C.png": ["Gamepad (Large)", "activity", "controller play"],
+  "9D24EB35-468B-4148-A6A2-BB764AA9609C_small.png": ["Gamepad", "activity", "controller play"],
+  "9D24EB35-468B-4148-A6A2-BB764AA9609C_smallon.png": [
+    "Gamepad (Active)",
+    "activity",
+    "controller play"
+  ],
+  "9D3EA5D0-9E27-4488-922E-F706C7FA1A8C.png": [
+    "Game Console with Controller (4) (Large)",
+    "activity"
+  ],
+  "9D3EA5D0-9E27-4488-922E-F706C7FA1A8C_small.png": [
+    "Game Console with Controller (4)",
+    "activity"
+  ],
+  "9D3EA5D0-9E27-4488-922E-F706C7FA1A8C_smallon.png": [
+    "Game Console with Controller (4) (Active)",
+    "activity"
+  ],
+  "9D6B957C-8A14-4C92-ADEE-DD0C8FBB2366.png": [
+    "Smart Garden Sprinkler (Large)",
+    "home",
+    "irrigation"
+  ],
+  "9D6B957C-8A14-4C92-ADEE-DD0C8FBB2366_off.png": [
+    "Smart Garden Sprinkler (Inactive)",
+    "home",
+    "irrigation"
+  ],
+  "9D6B957C-8A14-4C92-ADEE-DD0C8FBB2366_on.png": [
+    "Smart Garden Sprinkler (Active)",
+    "home",
+    "irrigation"
+  ],
+  "9D6B957C-8A14-4C92-ADEE-DD0C8FBB2366_small.png": [
+    "Smart Garden Sprinkler",
+    "home",
+    "irrigation"
+  ],
+  "9D6B957C-8A14-4C92-ADEE-DD0C8FBB2366_smallon.png": [
+    "Smart Garden Sprinkler (Active)",
+    "home",
+    "irrigation"
+  ],
+  "A1164C5F-1D7A-4B7F-BBEC-E9F5ACF303B7.png": [
+    "Honeywell / Thermostat (Large)",
+    "activity",
+    "heating climate"
+  ],
+  "A1164C5F-1D7A-4B7F-BBEC-E9F5ACF303B7_small.png": [
+    "Honeywell / Thermostat",
+    "activity",
+    "heating climate"
+  ],
+  "A1164C5F-1D7A-4B7F-BBEC-E9F5ACF303B7_smallon.png": [
+    "Honeywell / Thermostat (Active)",
+    "activity",
+    "heating climate"
+  ],
+  "A12FF2BE-5C15-4E5D-8E51-1F328716EF3D.png": ["Netflix (Large)", "activity", "movie streaming"],
+  "A12FF2BE-5C15-4E5D-8E51-1F328716EF3D_small.png": ["Netflix", "activity", "movie streaming"],
+  "A12FF2BE-5C15-4E5D-8E51-1F328716EF3D_smallon.png": [
+    "Netflix (Active)",
+    "activity",
+    "movie streaming"
+  ],
+  "A181D535-D966-4178-91F9-57278BE8D7EA.png": ["Smart Outdoor Floodlight (Large)", "home"],
+  "A181D535-D966-4178-91F9-57278BE8D7EA_off.png": ["Smart Outdoor Floodlight (Inactive)", "home"],
+  "A181D535-D966-4178-91F9-57278BE8D7EA_on.png": ["Smart Outdoor Floodlight (Active)", "home"],
+  "A181D535-D966-4178-91F9-57278BE8D7EA_small.png": ["Smart Outdoor Floodlight", "home"],
+  "A181D535-D966-4178-91F9-57278BE8D7EA_smallon.png": ["Smart Outdoor Floodlight (Active)", "home"],
+  "A3A7FE08-E4DD-4B05-B0A9-945CD717A09B.png": ["Smart Air Purifier (Large)", "home", "clean"],
+  "A3A7FE08-E4DD-4B05-B0A9-945CD717A09B_off.png": [
+    "Smart Air Purifier (Inactive)",
+    "home",
+    "clean"
+  ],
+  "A3A7FE08-E4DD-4B05-B0A9-945CD717A09B_on.png": ["Smart Air Purifier (Active)", "home", "clean"],
+  "A3A7FE08-E4DD-4B05-B0A9-945CD717A09B_small.png": ["Smart Air Purifier", "home", "clean"],
+  "A3A7FE08-E4DD-4B05-B0A9-945CD717A09B_smallon.png": [
+    "Smart Air Purifier (Active)",
+    "home",
+    "clean"
+  ],
+  "A54AB6F8-8FBE-4A90-A43E-2C9993961EFD.png": ["HD TV (Large)", "activity", "television"],
+  "A54AB6F8-8FBE-4A90-A43E-2C9993961EFD_small.png": ["HD TV", "activity", "television"],
+  "A54AB6F8-8FBE-4A90-A43E-2C9993961EFD_smallon.png": ["HD TV (Active)", "activity", "television"],
+  "A648AC27-8B04-4CAD-A2B2-82A83BCDB741.png": [
+    "Smart Humidifier (Large)",
+    "home",
+    "moisture climate"
+  ],
+  "A648AC27-8B04-4CAD-A2B2-82A83BCDB741_small.png": [
+    "Smart Humidifier",
+    "home",
+    "moisture climate"
+  ],
+  "A648AC27-8B04-4CAD-A2B2-82A83BCDB741_smallon.png": [
+    "Smart Humidifier (Active)",
+    "home",
+    "moisture climate"
+  ],
+  "AB95C212-7B27-4118-8CD3-0E595EA061D5.png": ["Fireplace (Large)", "activity", "cosy relax"],
+  "AB95C212-7B27-4118-8CD3-0E595EA061D5_small.png": ["Fireplace", "activity", "cosy relax"],
+  "AB95C212-7B27-4118-8CD3-0E595EA061D5_smallon.png": [
+    "Fireplace (Active)",
+    "activity",
+    "cosy relax"
+  ],
+  "AC921110-8F9C-40A3-B51C-06F3B1E18C92.png": ["Smart Security Camera (Large)", "home", "cctv"],
+  "AC921110-8F9C-40A3-B51C-06F3B1E18C92_off.png": [
+    "Smart Security Camera (Inactive)",
+    "home",
+    "cctv"
+  ],
+  "AC921110-8F9C-40A3-B51C-06F3B1E18C92_on.png": ["Smart Security Camera (Active)", "home", "cctv"],
+  "AC921110-8F9C-40A3-B51C-06F3B1E18C92_small.png": ["Smart Security Camera", "home", "cctv"],
+  "AC921110-8F9C-40A3-B51C-06F3B1E18C92_smallon.png": [
+    "Smart Security Camera (Active)",
+    "home",
+    "cctv"
+  ],
+  "B25A8282-30CE-4EA3-9F92-3E25474B076B.png": ["Light Bulb (Large)", "activity", "lamp lights"],
+  "B25A8282-30CE-4EA3-9F92-3E25474B076B_small.png": ["Light Bulb", "activity", "lamp lights"],
+  "B25A8282-30CE-4EA3-9F92-3E25474B076B_smallon.png": [
+    "Light Bulb (Active)",
+    "activity",
+    "lamp lights"
+  ],
+  "B4241984-3855-46C7-A940-3604743297BD.png": ["Smart Water Heater Boiler (Large)", "home"],
+  "B4241984-3855-46C7-A940-3604743297BD_off.png": ["Smart Water Heater Boiler (Inactive)", "home"],
+  "B4241984-3855-46C7-A940-3604743297BD_on.png": ["Smart Water Heater Boiler (Active)", "home"],
+  "B4241984-3855-46C7-A940-3604743297BD_small.png": ["Smart Water Heater Boiler", "home"],
+  "B4241984-3855-46C7-A940-3604743297BD_smallon.png": [
+    "Smart Water Heater Boiler (Active)",
+    "home"
+  ],
+  "BAB09C4A-E61D-4284-B1F3-84135F562217.png": ["Movie on TV (Large)", "activity", "film video"],
+  "BAB09C4A-E61D-4284-B1F3-84135F562217_small.png": ["Movie on TV", "activity", "film video"],
+  "BAB09C4A-E61D-4284-B1F3-84135F562217_smallon.png": [
+    "Movie on TV (Active)",
+    "activity",
+    "film video"
+  ],
+  "BF4C747E-C437-423E-9801-535E0EA55848.png": [
+    "Smart Vacuum Cleaner / Robot (Large)",
+    "home",
+    "cleaning"
+  ],
+  "BF4C747E-C437-423E-9801-535E0EA55848_small.png": [
+    "Smart Vacuum Cleaner / Robot",
+    "home",
+    "cleaning"
+  ],
+  "BF4C747E-C437-423E-9801-535E0EA55848_smallon.png": [
+    "Smart Vacuum Cleaner / Robot (Active)",
+    "home",
+    "cleaning"
+  ],
+  "C45B3641-9CE3-43D8-907F-F87838A86C84.png": [
+    "SmartThings (Large)",
+    "activity",
+    "home automation"
+  ],
+  "C45B3641-9CE3-43D8-907F-F87838A86C84_small.png": ["SmartThings", "activity", "home automation"],
+  "C45B3641-9CE3-43D8-907F-F87838A86C84_smallon.png": [
+    "SmartThings (Active)",
+    "activity",
+    "home automation"
+  ],
+  "C4D124B8-F851-4200-86C0-B38494FE6167.png": [
+    "Retro Console with Controller (Large)",
+    "activity",
+    "game"
+  ],
+  "C4D124B8-F851-4200-86C0-B38494FE6167_small.png": [
+    "Retro Console with Controller",
+    "activity",
+    "game"
+  ],
+  "C4D124B8-F851-4200-86C0-B38494FE6167_smallon.png": [
+    "Retro Console with Controller (Active)",
+    "activity",
+    "game"
+  ],
+  "C62C7998-D6BF-4C2D-9E6C-47440E28A113.png": ["Smart Home Door Sensor (Large)", "home", "contact"],
+  "C62C7998-D6BF-4C2D-9E6C-47440E28A113_small.png": ["Smart Home Door Sensor", "home", "contact"],
+  "C62C7998-D6BF-4C2D-9E6C-47440E28A113_smallon.png": [
+    "Smart Home Door Sensor (Active)",
+    "home",
+    "contact"
+  ],
+  "C83A52E3-5615-4A0B-987E-58C3D85FFCCD.png": [
+    "Smart Window Open Sensor (Large)",
+    "home",
+    "contact"
+  ],
+  "C83A52E3-5615-4A0B-987E-58C3D85FFCCD_off.png": [
+    "Smart Window Open Sensor (Inactive)",
+    "home",
+    "contact"
+  ],
+  "C83A52E3-5615-4A0B-987E-58C3D85FFCCD_on.png": [
+    "Smart Window Open Sensor (Active)",
+    "home",
+    "contact"
+  ],
+  "C83A52E3-5615-4A0B-987E-58C3D85FFCCD_small.png": ["Smart Window Open Sensor", "home", "contact"],
+  "C83A52E3-5615-4A0B-987E-58C3D85FFCCD_smallon.png": [
+    "Smart Window Open Sensor (Active)",
+    "home",
+    "contact"
+  ],
+  "CB589261-82DB-4113-BC1B-C09EC6E17B2C.png": [
+    "Smart Outdoor Weather Station (Large)",
+    "home",
+    "temperature"
+  ],
+  "CB589261-82DB-4113-BC1B-C09EC6E17B2C_small.png": [
+    "Smart Outdoor Weather Station",
+    "home",
+    "temperature"
+  ],
+  "CB589261-82DB-4113-BC1B-C09EC6E17B2C_smallon.png": [
+    "Smart Outdoor Weather Station (Active)",
+    "home",
+    "temperature"
+  ],
+  "CD78E011-E7FD-42EA-B6D8-FAFCA64B9C09.png": [
+    "Smart Siren / Alarm Bell (Large)",
+    "home",
+    "security"
+  ],
+  "CD78E011-E7FD-42EA-B6D8-FAFCA64B9C09_small.png": [
+    "Smart Siren / Alarm Bell",
+    "home",
+    "security"
+  ],
+  "CD78E011-E7FD-42EA-B6D8-FAFCA64B9C09_smallon.png": [
+    "Smart Siren / Alarm Bell (Active)",
+    "home",
+    "security"
+  ],
+  "CEDA3F57-1D34-48F0-852D-EC9C425B2733.png": [
+    "Smart Water Leak Detector (Large)",
+    "home",
+    "flood"
+  ],
+  "CEDA3F57-1D34-48F0-852D-EC9C425B2733_small.png": ["Smart Water Leak Detector", "home", "flood"],
+  "CEDA3F57-1D34-48F0-852D-EC9C425B2733_smallon.png": [
+    "Smart Water Leak Detector (Active)",
+    "home",
+    "flood"
+  ],
+  "CEDD3F0F-932A-4135-8F2D-1670550F20EE.png": ["Soundbar (Large)", "activity", "speaker audio"],
+  "CEDD3F0F-932A-4135-8F2D-1670550F20EE_small.png": ["Soundbar", "activity", "speaker audio"],
+  "CEDD3F0F-932A-4135-8F2D-1670550F20EE_smallon.png": [
+    "Soundbar (Active)",
+    "activity",
+    "speaker audio"
+  ],
+  "CFA819F4-DB13-4F04-985D-D59087108D62.png": ["Smart Keypad Door Entry (Large)", "home"],
+  "CFA819F4-DB13-4F04-985D-D59087108D62_small.png": ["Smart Keypad Door Entry", "home"],
+  "CFA819F4-DB13-4F04-985D-D59087108D62_smallon.png": ["Smart Keypad Door Entry (Active)", "home"],
+  "D1D5E928-D0AD-488A-A43E-56FD6D17209B.png": [
+    "Smart Smoke Detector (Large)",
+    "home",
+    "alarm fire"
+  ],
+  "D1D5E928-D0AD-488A-A43E-56FD6D17209B_small.png": ["Smart Smoke Detector", "home", "alarm fire"],
+  "D1D5E928-D0AD-488A-A43E-56FD6D17209B_smallon.png": [
+    "Smart Smoke Detector (Active)",
+    "home",
+    "alarm fire"
+  ],
+  "D22A587C-E45C-4B4A-9396-19396EB8E32B.png": ["Satellite Receiver (Large)", "activity", "dish tv"],
+  "D22A587C-E45C-4B4A-9396-19396EB8E32B_small.png": ["Satellite Receiver", "activity", "dish tv"],
+  "D22A587C-E45C-4B4A-9396-19396EB8E32B_smallon.png": [
+    "Satellite Receiver (Active)",
+    "activity",
+    "dish tv"
+  ],
+  "D4F91D44-F634-41FB-A9BE-FC8F63ABCED2.png": ["Smart Window Curtains (Large)", "home", "drapes"],
+  "D4F91D44-F634-41FB-A9BE-FC8F63ABCED2_small.png": ["Smart Window Curtains", "home", "drapes"],
+  "D4F91D44-F634-41FB-A9BE-FC8F63ABCED2_smallon.png": [
+    "Smart Window Curtains (Active)",
+    "home",
+    "drapes"
+  ],
+  "D636FD4E-016C-447F-BA4A-25E8943E23F4.png": ["Smart Gas Leak Detector (Large)", "home", "safety"],
+  "D636FD4E-016C-447F-BA4A-25E8943E23F4_small.png": ["Smart Gas Leak Detector", "home", "safety"],
+  "D636FD4E-016C-447F-BA4A-25E8943E23F4_smallon.png": [
+    "Smart Gas Leak Detector (Active)",
+    "home",
+    "safety"
+  ],
+  "D70209CE-A536-4194-84D5-1648087BB060.png": [
+    "Smart Thermostat Snowflake (Cooling) (Large)",
+    "home",
+    "ac"
+  ],
+  "D70209CE-A536-4194-84D5-1648087BB060_small.png": [
+    "Smart Thermostat Snowflake (Cooling)",
+    "home",
+    "ac"
+  ],
+  "D70209CE-A536-4194-84D5-1648087BB060_smallon.png": [
+    "Smart Thermostat Snowflake (Cooling) (Active)",
+    "home"
+  ],
+  "D7F21109-8F71-4EDB-990A-BCAB435EFB92.png": ["Smart Motion Floodlight (Large)", "home"],
+  "D7F21109-8F71-4EDB-990A-BCAB435EFB92_off.png": ["Smart Motion Floodlight (Inactive)", "home"],
+  "D7F21109-8F71-4EDB-990A-BCAB435EFB92_on.png": ["Smart Motion Floodlight (Active)", "home"],
+  "D7F21109-8F71-4EDB-990A-BCAB435EFB92_small.png": ["Smart Motion Floodlight", "home"],
+  "D7F21109-8F71-4EDB-990A-BCAB435EFB92_smallon.png": ["Smart Motion Floodlight (Active)", "home"],
+  "DEC07396-B858-47E8-AE50-4AB346AF1D98.png": [
+    "Gaming PC (Large)",
+    "activity",
+    "computer game gamepad"
+  ],
+  "DEC07396-B858-47E8-AE50-4AB346AF1D98_small.png": [
+    "Gaming PC",
+    "activity",
+    "computer game gamepad"
+  ],
+  "DEC07396-B858-47E8-AE50-4AB346AF1D98_smallon.png": [
+    "Gaming PC (Active)",
+    "activity",
+    "computer game gamepad"
+  ],
+  "DFF3A4B7-B2A5-41F6-8347-77CAC20A7DD0.png": ["Smart Pool Heater / Pump (Large)", "home", "water"],
+  "DFF3A4B7-B2A5-41F6-8347-77CAC20A7DD0_small.png": ["Smart Pool Heater / Pump", "home", "water"],
+  "DFF3A4B7-B2A5-41F6-8347-77CAC20A7DD0_smallon.png": [
+    "Smart Pool Heater / Pump (Active)",
+    "home",
+    "water"
+  ],
+  "E816D949-6F22-4FA2-A278-17FABE2CFCC9.png": ["Smart Window Sensor (Large)", "home", "security"],
+  "E816D949-6F22-4FA2-A278-17FABE2CFCC9_small.png": ["Smart Window Sensor", "home", "security"],
+  "E816D949-6F22-4FA2-A278-17FABE2CFCC9_smallon.png": [
+    "Smart Window Sensor (Active)",
+    "home",
+    "security"
+  ],
+  "E942EDFA-826D-4B06-9E8F-073F8895E69C.png": ["Smart Irrigation Valve (Large)", "home", "water"],
+  "E942EDFA-826D-4B06-9E8F-073F8895E69C_small.png": ["Smart Irrigation Valve", "home", "water"],
+  "E942EDFA-826D-4B06-9E8F-073F8895E69C_smallon.png": [
+    "Smart Irrigation Valve (Active)",
+    "home",
+    "water"
+  ],
+  "EAC61C29-ABB4-4545-9F69-85010B4CCAD5.png": ["Smart Light Bulb Globe (Large)", "home"],
+  "EAC61C29-ABB4-4545-9F69-85010B4CCAD5_off.png": ["Smart Light Bulb Globe (Inactive)", "home"],
+  "EAC61C29-ABB4-4545-9F69-85010B4CCAD5_on.png": ["Smart Light Bulb Globe (Active)", "home"],
+  "EAC61C29-ABB4-4545-9F69-85010B4CCAD5_small.png": ["Smart Light Bulb Globe", "home"],
+  "EAC61C29-ABB4-4545-9F69-85010B4CCAD5_smallon.png": ["Smart Light Bulb Globe (Active)", "home"],
+  "EB6113E5-431D-4642-9348-F1FD23207B69.png": [
+    "Smart Thermostat Schedule (Large)",
+    "home",
+    "heat timer"
+  ],
+  "EB6113E5-431D-4642-9348-F1FD23207B69_small.png": [
+    "Smart Thermostat Schedule",
+    "home",
+    "heat timer"
+  ],
+  "EB6113E5-431D-4642-9348-F1FD23207B69_smallon.png": [
+    "Smart Thermostat Schedule (Active)",
+    "home",
+    "heat timer"
+  ],
+  "EC6648B8-49EE-4457-95E4-F31B242D989A.png": ["Smart Wall Switch Dual (Large)", "home"],
+  "EC6648B8-49EE-4457-95E4-F31B242D989A_off.png": ["Smart Wall Switch Dual (Inactive)", "home"],
+  "EC6648B8-49EE-4457-95E4-F31B242D989A_on.png": ["Smart Wall Switch Dual (Active)", "home"],
+  "EC6648B8-49EE-4457-95E4-F31B242D989A_small.png": ["Smart Wall Switch Dual", "home"],
+  "EC6648B8-49EE-4457-95E4-F31B242D989A_smallon.png": ["Smart Wall Switch Dual (Active)", "home"],
+  "EDCD349E-0BB5-4320-A1AE-D409BCFBA325.png": ["Smart Garage Sensor (Large)", "home", "tilt"],
+  "EDCD349E-0BB5-4320-A1AE-D409BCFBA325_small.png": ["Smart Garage Sensor", "home", "tilt"],
+  "EDCD349E-0BB5-4320-A1AE-D409BCFBA325_smallon.png": [
+    "Smart Garage Sensor (Active)",
+    "home",
+    "tilt"
+  ],
+  "EFD06B84-DCE8-4BF7-AF0C-AFAC990862B5.png": ["Smart Awning Motor (Large)", "home", "shade"],
+  "EFD06B84-DCE8-4BF7-AF0C-AFAC990862B5_small.png": ["Smart Awning Motor", "home", "shade"],
+  "EFD06B84-DCE8-4BF7-AF0C-AFAC990862B5_smallon.png": [
+    "Smart Awning Motor (Active)",
+    "home",
+    "shade"
+  ],
+  "F30D50E9-96A2-4A44-92D5-9A42431F83DA.png": ["Smart Window Motor (Large)", "home", "shutter"],
+  "F30D50E9-96A2-4A44-92D5-9A42431F83DA_off.png": [
+    "Smart Window Motor (Inactive)",
+    "home",
+    "shutter"
+  ],
+  "F30D50E9-96A2-4A44-92D5-9A42431F83DA_on.png": ["Smart Window Motor (Active)", "home", "shutter"],
+  "F30D50E9-96A2-4A44-92D5-9A42431F83DA_small.png": ["Smart Window Motor", "home", "shutter"],
+  "F30D50E9-96A2-4A44-92D5-9A42431F83DA_smallon.png": [
+    "Smart Window Motor (Active)",
+    "home",
+    "shutter"
+  ],
+  "FA224AD1-A6B0-4FB3-84A1-9EE204C0DCD9.png": ["Smart Scent Diffuser (Large)", "home", "aroma"],
+  "FA224AD1-A6B0-4FB3-84A1-9EE204C0DCD9_small.png": ["Smart Scent Diffuser", "home", "aroma"],
+  "FA224AD1-A6B0-4FB3-84A1-9EE204C0DCD9_smallon.png": [
+    "Smart Scent Diffuser (Active)",
+    "home",
+    "aroma"
+  ],
+  "FAD05710-2621-4042-9DD4-B3466665A584.png": [
+    "Smart Air Quality Monitor (Large)",
+    "home",
+    "co2 sensor"
+  ],
+  "FAD05710-2621-4042-9DD4-B3466665A584_off.png": [
+    "Smart Air Quality Monitor (Inactive)",
+    "home",
+    "co2 sensor"
+  ],
+  "FAD05710-2621-4042-9DD4-B3466665A584_on.png": [
+    "Smart Air Quality Monitor (Active)",
+    "home",
+    "co2 sensor"
+  ],
+  "FAD05710-2621-4042-9DD4-B3466665A584_small.png": [
+    "Smart Air Quality Monitor",
+    "home",
+    "co2 sensor"
+  ],
+  "FAD05710-2621-4042-9DD4-B3466665A584_smallon.png": [
+    "Smart Air Quality Monitor (Active)",
+    "home",
+    "co2 sensor"
+  ],
+  "FCF344CE-4029-406C-8E11-582D7A7BFB08.png": [
+    "Smart Light Bulb Filament (Large)",
+    "home",
+    "vintage"
+  ],
+  "FCF344CE-4029-406C-8E11-582D7A7BFB08_small.png": [
+    "Smart Light Bulb Filament",
+    "home",
+    "vintage"
+  ],
+  "FCF344CE-4029-406C-8E11-582D7A7BFB08_smallon.png": [
+    "Smart Light Bulb Filament (Active)",
+    "home",
+    "vintage"
+  ],
+  "FDC89D40-DBBF-469B-9FC9-B24A6651FE6A.png": [
+    "Smart Temperature Sensor (Large)",
+    "home",
+    "thermometer"
+  ],
+  "FDC89D40-DBBF-469B-9FC9-B24A6651FE6A_small.png": [
+    "Smart Temperature Sensor",
+    "home",
+    "thermometer"
+  ],
+  "FDC89D40-DBBF-469B-9FC9-B24A6651FE6A_smallon.png": [
+    "Smart Temperature Sensor (Active)",
+    "home",
+    "thermometer"
+  ],
+  "Uparrow.png": ["Uparrow", "other"],
+  "activitygreyline.png": ["Activitygreyline", "other"],
+  "add.png": ["Add", "ui"],
+  "album1.png": ["Album1", "other"],
+  "alert.png": ["Alert", "other"],
+  "alert_big.png": ["Alert Warning", "ui"],
+  "alert_small.png": ["Alert Warning", "ui"],
+  "apple.png": ["Apple", "other"],
+  "arrow_off.png": ["Arrow Off", "other"],
+  "arrow_on.png": ["Arrow On", "other"],
+  "arrowdown.png": ["Arrowdown", "other"],
+  "back.png": ["Back", "other"],
+  "bg_check_box.png": ["Bg Check Box", "other"],
+  "black_line.png": ["Black Line", "other"],
+  "blinds_off.png": ["Window Blinds (Closed)", "home"],
+  "blinds_on.png": ["Window Blinds (Open)", "home"],
+  "bri.png": ["Brightness", "ui"],
+  "bulb.png": ["Light Bulb", "home"],
+  "bulb_off.png": ["Light Bulb (Off)", "home"],
+  "bulb_on.png": ["Light Bulb (On)", "home"],
+  "bulb_small.png": ["Light Bulb (Small)", "home"],
+  "cd.png": ["CD Player / Disc", "device"],
+  "charging.png": ["Battery Charging", "ui"],
+  "checkbox.png": ["Checkbox (Empty)", "ui"],
+  "checkbox_true.png": ["Checkbox (Checked)", "ui"],
+  "checkmark.png": ["Checkmark", "ui"],
+  "close.png": ["Close", "ui"],
+  "collapse.png": ["Collapse View", "device"],
+  "color1.png": ["Color1", "other"],
+  "color2.png": ["Color2", "other"],
+  "color3.png": ["Color3", "other"],
+  "color4.png": ["Color4", "other"],
+  "color5.png": ["Color5", "other"],
+  "commands_preview.png": ["Commands Preview", "other"],
+  "covering_off.png": ["Covering Off", "other"],
+  "covering_on.png": ["Covering On", "other"],
+  "ct.png": ["Color Temperature", "ui"],
+  "default.png": ["Default", "other"],
+  "device_bg.png": ["Device Bg", "other"],
+  "devicelock_lock.png": ["Devicelock Lock", "other"],
+  "devicelock_unlock.png": ["Devicelock Unlock", "other"],
+  "devices.png": ["Devices", "other"],
+  "divline.png": ["Divline", "other"],
+  "divline_02.png": ["Divline 02", "other"],
+  "doorlock_lock.png": ["Door Lock (Locked)", "home"],
+  "doorlock_unlock.png": ["Door Lock (Unlocked)", "home"],
+  "downarrow.png": ["Downarrow", "other"],
+  "edit.png": ["Edit", "ui"],
+  "edit_lock.png": ["Edit Locked", "ui"],
+  "expand.png": ["Expand View", "ui"],
+  "favorites_preview.png": ["Favorites Preview", "other"],
+  "firetv.png": ["Amazon Fire TV", "device"],
+  "flip.png": ["Page Flip", "ui"],
+  "flip_device.png": ["Switch Device View", "ui"],
+  "footermenu.png": ["Bottom Bar Menu", "ui"],
+  "footermenu_sleeptimer.png": ["Sleep Timer Menu", "ui"],
+  "forward.png": ["Forward", "other"],
+  "fwUpdate.png": ["Fwupdate", "other"],
+  "game.png": ["Game", "other"],
+  "generic.png": ["Generic Device", "device"],
+  "gesture_cue.png": ["Gesture Guide", "ui"],
+  "gesture_preview.png": ["Touch Gestures", "ui"],
+  "gesture_pulldown.png": ["Gesture Pulldown", "other"],
+  "help.png": ["Help Support", "ui"],
+  "help2.png": ["Help Assistant", "ui"],
+  "heos.png": ["Denon HEOS Audio", "device"],
+  "hopscharging.png": ["Hopscharging", "other"],
+  "hopscommands_preview.png": ["Hopscommands Preview", "other"],
+  "hopsfavorites_preview.png": ["Hopsfavorites Preview", "other"],
+  "hopsgesture_preview.png": ["Hopsgesture Preview", "other"],
+  "hopslevel10.png": ["Hopslevel10", "other"],
+  "hopslevel100.png": ["Hopslevel100", "other"],
+  "hopslevel20.png": ["Hopslevel20", "other"],
+  "hopslevel30.png": ["Hopslevel30", "other"],
+  "hopslevel40.png": ["Hopslevel40", "other"],
+  "hopslevel50.png": ["Hopslevel50", "other"],
+  "hopslevel60.png": ["Hopslevel60", "other"],
+  "hopslevel70.png": ["Hopslevel70", "other"],
+  "hopslevel80.png": ["Hopslevel80", "other"],
+  "hopslevel90.png": ["Hopslevel90", "other"],
+  "hopsmenu.png": ["Activity Navigation Menu", "device"],
+  "hopsmenu_sleeptimer.png": ["Sleep Timer", "device"],
+  "lamp.png": ["Lamp", "other"],
+  "lamp_off.png": ["Lamp Off", "other"],
+  "lamp_on.png": ["Lamp On", "other"],
+  "less.png": ["Decrease", "ui"],
+  "level100.png": ["Battery 100%", "ui"],
+  "level25.png": ["Battery 25%", "ui"],
+  "level50.png": ["Battery 50%", "ui"],
+  "light.png": ["Light", "other"],
+  "lock-icon.png": ["Lock Icon", "other"],
+  "lock.png": ["Lock", "other"],
+  "lock_lock.png": ["Lock Lock", "other"],
+  "lock_unlock.png": ["Lock Unlock", "other"],
+  "low-battery.png": ["Low Battery Alert", "ui"],
+  "menu.png": ["Menu", "other"],
+  "menu_sleeptimer.png": ["Menu Sleeptimer", "other"],
+  "menubg.png": ["Menubg", "other"],
+  "minus_hover.png": ["Minus Hover", "other"],
+  "minus_normal.png": ["Minus Button", "ui"],
+  "more.png": ["Increase", "ui"],
+  "movie.png": ["Movie", "other"],
+  "music.png": ["Music / Audio", "ui"],
+  "nest_away.png": ["Nest Thermostat (Away)", "home"],
+  "nestprotect_off.png": ["Nestprotect Off", "other"],
+  "nestprotect_on.png": ["Nestprotect On", "other"],
+  "nofavoriteconfig.png": ["Nofavoriteconfig", "other"],
+  "nofavorites.png": ["Nofavorites", "other"],
+  "numpad.png": ["Numeric Keypad", "ui"],
+  "numpad_preview.png": ["Keypad Preview", "ui"],
+  "pc.png": ["Computer / PC", "device"],
+  "playpause.png": ["Playpause", "other"],
+  "plug_off.png": ["Smart Plug (Off)", "home"],
+  "plug_on.png": ["Smart Plug (On)", "home"],
+  "pluggroup_off.png": ["Pluggroup Off", "other"],
+  "pluggroup_on.png": ["Pluggroup On", "other"],
+  "plus_hover.png": ["Plus Hover", "other"],
+  "plus_normal.png": ["Plus Normal", "other"],
+  "power_off.png": ["Power Off", "other"],
+  "power_on.png": ["Power On", "other"],
+  "poweroff.png": ["Power Off All", "ui"],
+  "presence_off.png": ["Presence Sensor (Away)", "home"],
+  "presence_on.png": ["Presence Sensor (Present)", "home"],
+  "ps.png": ["Sony PlayStation", "device"],
+  "pull_down.png": ["Pull Down Sheet", "ui"],
+  "pull_up.png": ["Pull Up Sheet", "ui"],
+  "pulldown_arrow.png": ["Pulldown Arrow", "other"],
+  "pullup_arrow.png": ["Pullup Arrow", "other"],
+  "receiver.png": ["AV Receiver / Amplifier", "device"],
+  "red.png": ["Red", "other"],
+  "roku.png": ["Roku", "other"],
+  "scene-default_hops.png": ["Scene Default Hops", "other"],
+  "scene-default_jrf.png": ["Scene Default Jrf", "other"],
+  "scene_icon.png": ["Smart Scene", "home"],
+  "sensor_off.png": ["Motion Sensor (Idle)", "home"],
+  "sensor_on.png": ["Motion Sensor (Triggered)", "home"],
+  "separator.png": ["Separator", "other"],
+  "sequence.png": ["Sequence", "other"],
+  "settings.png": ["Settings", "ui"],
+  "shield.png": ["NVIDIA Shield TV", "device"],
+  "slidelock.png": ["Slide to Unlock", "ui"],
+  "slideunlock.png": ["Slideunlock", "other"],
+  "sonos.png": ["Sonos Speaker", "device"],
+  "switch.png": ["Nintendo Switch", "device"],
+  "text_btn_hover.png": ["Text Btn Hover", "other"],
+  "thermostat_big.png": ["Thermostat Big", "other"],
+  "thermostat_off.png": ["Thermostat (Idle)", "home"],
+  "thermostat_on.png": ["Thermostat (Active)", "home"],
+  "tick.png": ["Tick Mark", "ui"],
+  "tips.png": ["Tips", "other"],
+  "toolbarBG.png": ["Toolbarbg", "other"],
+  "toolbarBGwithBlackLine.png": ["Toolbarbgwithblackline", "other"],
+  "toolbarBlackLine.png": ["Toolbarblackline", "other"],
+  "tv.png": ["Television / Smart TV", "device"],
+  "usb.png": ["Usb", "other"],
+  "watchtv.png": ["Watch TV", "device"],
+  "waterheater_off.png": ["Water Heater (Off)", "home"],
+  "white_line.png": ["White Line", "other"],
+  "wiihome.png": ["Nintendo Wii Home", "ui"],
+  "xbox.png": ["Microsoft Xbox", "device"]
+}

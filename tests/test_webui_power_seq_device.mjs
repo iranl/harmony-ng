@@ -83,7 +83,7 @@ await t.check('closing the dialog forgets its device, and the section headings m
   const power = html.slice(html.indexOf('id="devEditPowerBox"'));
   assert.ok(power.indexOf('data-i18n="device_power"') > 0 && power.indexOf('data-i18n="device_power"') < power.indexOf('devPowerOnDelay'),
     'the power section has no heading');
-  for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl']) {
+  for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn']) {
     const src = readFileSync(new URL(`../android-app/src/i18n/${lang}.js`, import.meta.url), 'utf8');
     assert.ok(src.includes('"device_timings":') && src.includes('"device_power":'), `${lang}: heading strings missing`);
   }

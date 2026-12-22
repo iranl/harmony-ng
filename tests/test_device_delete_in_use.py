@@ -4,7 +4,8 @@ Deleting a device that is still used is refused (as agreed in #220): POST /api/d
 (and /ir/delete-device) answers 409 with the list of users and changes nothing.
 - users are activities (start/stop sequences, deviceIds; with id, name and the fields), other
   devices whose Bluetooth trigger names it, and key bindings of the touchscreen remote maps
-  (slot) and of the Bluetooth remote map ("activities/10/VolumeUp")
+  (slot) and of the Bluetooth remote map ("activities/10/VolumeUp"), and an activity's
+  numpadDevice ("activities/10")
 - the map's own page for the device ("devices/<id>") does not count
 - a device nothing uses is deleted as before (200, ok true); an unknown device is not a 409
 - a device never becomes undeletable: key layers (no editor shows them yet) and bindings in a map section whose activity no longer exists
@@ -62,6 +63,7 @@ def config_dir():
     # device 7's page binds a key to device 4
     m["devices"]["7"] = {"Z": {"type": "command", "action": "device_cmd", "deviceId": "4", "command": "Menu"}}
     m["activities"]["11"]["screen_buttons"] = [{"label": "Old", "deviceId": "4", "command": "Menu"}]
+    m["activities"]["10"]["numpadDevice"] = "7"  # the device its number pad sends to
     m["activities"]["12"] = {"A": {"type": "command", "action": "device_cmd", "deviceId": "3", "command": "Play"}}
     m["activities"]["99"] = {"X": {"type": "command", "action": "device_cmd", "deviceId": "4", "command": "Menu"}}
     # the page of a device deleted before pages went with their device
@@ -121,6 +123,12 @@ def map_file(hub, slot):
 def main():
     cfg = config_dir()
     ble_map = {"activities": {"10": {"OK": {"action": "device_cmd", "deviceId": "7", "command": "Select"}}}}
+    ble_map["keyboard"] = {"source": "11:22:33:44:55:66", "targets": {"12": "3", "11": "6", "10": "6"}}
+
+    def bluetooth_map():
+        with open(os.path.join(hub.data_dir, "bt_remote_map.json")) as f:
+            return json.load(f)
+
     rf = http.server.ThreadingHTTPServer(("127.0.0.1", RF_PORT), FakeRf)
     rf.daemon_threads = True
     threading.Thread(target=rf.serve_forever, daemon=True).start()
@@ -156,6 +164,8 @@ def main():
             print("[-] deleting the activity removes its map sections; then the device goes")
             st, r = hub.http_post("/api/activity-delete", {"id": "12"})
             check(st == 200 and r.get("ok") is True, "activity 12 deleted", "%s %s" % (st, r))
+            check(bluetooth_map().get("keyboard", {}).get("targets") == {"11": "6", "10": "6"},
+                  "reusing activity 12 cannot inherit host 3, host 6 stays selected elsewhere")
             check("12" not in map_file(hub, 1).get("activities", {}), "its section left the slot 1 map",
                   str(map_file(hub, 1).get("activities", {}).keys()))
             check(sorted(map_file(hub, 1).get("layers", {})) == ["amp"],
@@ -183,10 +193,14 @@ def main():
             ble = users_of(r, "bt_remote_map")
             check(st == 409 and len(ble) == 1 and ble[0].get("keys") == ["activities/10/OK"] and "slot" not in ble[0],
                   "Bluetooth remote map listed", "%s %s" % (st, r))
+            maps = users_of(r, "remote_map")
+            check(len(maps) == 1 and maps[0].get("keys") == ["activities/10"],
+                  "an activity's numpadDevice counts as a use", str(maps))
 
             print("[-] devices nothing uses")
             st, r = hub.http_post("/api/device-delete", {"deviceId": "6"})
             check(st == 200 and isinstance(r, dict) and r.get("ok") is True, "only its own map page: deleted", "%s %s" % (st, r))
+            check("keyboard" not in bluetooth_map(), "deleting host 6 clears both targets and restores mappings")
             check("6" not in device_ids(hub), "device 6 gone")
             check("6" not in map_file(hub, 1).get("devices", {}), "its own page left the map")
             check("98" not in map_file(hub, 1).get("devices", {}), "the leftover page of a deleted device went too")
@@ -194,6 +208,7 @@ def main():
             new_id = str(r.get("deviceId", r.get("id")))
             check(st == 200 and new_id in ("3", "6") and new_id not in map_file(hub, 1).get("devices", {}),
                   "a new device given a freed id has no inherited page", "%s %s" % (st, r))
+            check("keyboard" not in bluetooth_map(), "reused device id has no typing permission")
             st, r = hub.http_post("/api/device-delete", {"deviceId": "99"})
             check(st == 200 and isinstance(r, dict) and r.get("ok") is False, "unknown device: not found as before",
                   "%s %s" % (st, r))

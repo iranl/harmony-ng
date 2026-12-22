@@ -26,6 +26,7 @@
 #endif
 
 #include "cJSON.h"
+#include "rf_label.h"
 #include "rf_proto.h"
 #include "font_aa.h"
 #include "remote_theme.h"
@@ -99,6 +100,7 @@ typedef enum {
     VIEW_NOT_PAIRED,
     VIEW_DEVICE_BROWSER, /* all Hub devices, then one device's commands */
     VIEW_NUMPAD,         /* the running activity's number pad, right of its commands */
+    VIEW_FAVORITES,      /* the running activity's 3x4 favorites grid */
     VIEW_GESTURES,       /* the running activity's gesture screen, pulled up from its commands */
     VIEW_COUNT
 } ui_view_t;
@@ -113,7 +115,9 @@ typedef enum {
     SETTINGS_VIEW_UPDATE,
     SETTINGS_VIEW_FACTORY_RESET,
     SETTINGS_VIEW_REBOOT,
-    SETTINGS_VIEW_SUSPEND
+    SETTINGS_VIEW_SUSPEND,
+    SETTINGS_VIEW_THEME_SCHEDULE,
+    SETTINGS_VIEW_THEME_PICKER
 } settings_subview_t;
 
 
@@ -125,12 +129,14 @@ typedef struct {
     char icon_path[128];
 } activity_item_t;
 
-#define MAX_ACTIVITIES 16
-#define MAX_RF_ACTIVITIES 16
-#define MAX_RF_DEVICES    16
+#define MAX_ACTIVITIES    RF_MAX_ACTIVITIES
+#define MAX_RF_ACTIVITIES RF_MAX_ACTIVITIES
+#define MAX_RF_DEVICES    RF_MAX_DEVICES
 #define MAX_RF_BUTTONS    RF_BUTTON_LIST_MAX   /* rf_proto.h: the most a push can carry */
 #define MAX_RF_STEPS      64
-#define MAX_ACT_TRIGGERS  16
+/* PwrOff, the Hub's start/stop and Help keys (RF_BUTTON_TRIGGERS_MAX, 15), then its Sleep Timer keys */
+#define MAX_ACT_TRIGGERS  (1 + 15 + RF_SLEEP_TRIGGERS_MAX)
+#define MAX_CONFIRM_KEYS  RF_CONFIRM_KEYS_MAX /* rf_proto.h: the Hub sends no more */
 
 typedef struct {
     char id[13];
@@ -139,6 +145,7 @@ typedef struct {
     uint16_t icon_id;
     uint8_t dev_count;            /* devices the activity uses, from RF_MSG_ACT_DEVICES_CHUNK */
     uint8_t devs[MAX_RF_DEVICES]; /* indexes into g_rf_devices */
+    uint8_t ui_flags;             /* RF_ACT_FLAG_* | RF_ACT_START_* */
 } rf_activity_t;
 
 typedef struct {
@@ -161,13 +168,24 @@ typedef struct {
 
 typedef struct {
     char context_id[13];  /* activity context ID, e.g. "53591842" or "-1" */
-    char label[16];       /* short button label */
-    uint8_t context_type; /* 0=physical, 1=screen/dev button */
+    char label[RF_BUTTON_LABEL_SIZE];       /* short button label */
+    uint8_t context_type; /* RF_CTYPE_HARD_KEY / RF_CTYPE_SCREEN_BTN / RF_CTYPE_FAVORITE */
     uint8_t action_type;  /* 1=device_cmd, 2=activity_start, 3=activity_stop */
-    uint8_t btn_index;    /* index in activity screen_buttons */
+    uint8_t btn_index;    /* index in activity screen_buttons / favorites */
+    uint8_t width;        /* RF_BTN_WIDTH_FULL / _HALF / _THIRD */
+    uint8_t icon_only;    /* 1 = hide text label */
+    uint8_t confirm;      /* 1 = require second tap/press to execute */
+    uint8_t has_long;     /* 1 = button has a longPress binding */
+    uint8_t has_double;   /* 1 = button has a doublePress binding */
     char icon_key[24];    /* optional icon key / function id / semantic name */
     uint16_t icon_id;     /* RF_MSG_BUTTON_ICON: a stock icon id, or a custom one (0x8000 set); 0 = none */
 } rf_button_t;
+
+typedef struct {
+    char ctx[13];
+    uint16_t code;
+    bool off;             /* RF_CONFIRM_KEY_OFF: ctx overrides a confirm of the "-1" fallback */
+} rf_confirm_key_t;
 
 typedef struct {
     char act_id[12];
@@ -296,6 +314,14 @@ extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
 extern bool g_physical_nav_enabled;
 extern bool g_cap_buttons_enabled;
+/* Local interface preference; never changes RF command mappings. */
+extern bool g_home_key_activities;
+extern bool g_original_home_activities;
+
+/* Switching interfaces keeps each Home destination, including its own default. */
+static inline bool home_opens_activities(void) {
+    return g_theme.footer_navigation ? g_original_home_activities : g_home_key_activities;
+}
 extern int g_haptic_ms;
 extern int g_touch_sensitivity;
 extern uint64_t g_last_switch_completed_ms;
@@ -307,7 +333,16 @@ extern int g_act_trigger_count;
 extern bool g_gyro_enabled;
 extern int g_deep_standby_min;
 extern int g_btn_backlight_mode;
+enum { BATTERY_DISPLAY_ICON, BATTERY_DISPLAY_PERCENT, BATTERY_DISPLAY_COUNT };
+extern int g_battery_display;
+enum { CLOCK_FORMAT_24H, CLOCK_FORMAT_12H, CLOCK_FORMAT_COUNT };
+extern int g_clock_format;
 extern bool g_clean_wake;
+extern bool g_theme_auto;
+extern bool g_prefer_theme_icons;
+/* Display → Snap to rows: Original's footer grid comes to rest with whole rows showing */
+extern bool g_snap_rows;
+extern char g_theme_day[32], g_theme_night[32], g_theme_manual[32];
 extern int g_night_start_hour;
 extern int g_night_end_hour;
 extern int g_timeout_seconds;
@@ -315,10 +350,25 @@ extern int g_brightness_val;
 extern bool g_confirm_activity;
 extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user's choice */
 extern int g_activity_order;         /* ACTIVITY_ORDER_*: the web UI's order, or most used first */
+extern int g_font_size;              /* RF_FONT_NORMAL / _LARGE / _XLARGE */
+enum { ROW_SIZE_NORMAL, ROW_SIZE_LARGE, ROW_SIZE_XLARGE, ROW_SIZE_COUNT };
+extern int g_row_size;               /* ROW_SIZE_*: height added to list rows and screen buttons */
+extern bool g_numpad_enabled;        /* global RF remote number pad enable */
+extern bool g_key_ack_enabled;       /* Task 2.13: ACK + 1 retry on RF_MSG_BUTTON_PRESS */
+extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */
+extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
+extern int g_confirm_key_count;
 extern int g_confirm_pending_idx;
 extern uint64_t g_confirm_pending_deadline_ms;
+/* Outside the RF code space so OK cannot resolve this as a physical key. */
+enum { CONFIRM_TILE_OFF = -1 };
+bool power_tile_pending(uint64_t now);
+void power_tile_arm(uint64_t deadline);
 extern int g_confirm_pending_rf_code;
 extern uint64_t g_confirm_pending_rf_deadline_ms;
+extern uint8_t g_confirm_pending_btn_ctype;
+extern int g_confirm_pending_btn_idx;
+extern uint64_t g_confirm_pending_btn_deadline_ms;
 extern bool g_settings_dirty;
 
 extern remote_battery_info_t g_battery_info;
@@ -347,6 +397,7 @@ extern int g_btn_fd;
 extern int g_touch_fd;
 extern int g_gyro_fd;
 extern int g_rf_fd;
+extern int g_rf_open_errno; /* why the radio did not open at the start (rf_open_device); 0: it did */
 extern time_t g_last_activity_time;
 extern uint64_t s_last_blank_time_ms;
 extern uint64_t s_last_wake_ms;
@@ -416,6 +467,19 @@ void show_notice(const char *msg, int duration_ms);
 void log_remote_debug(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define log_power_debug log_remote_debug
 bool has_configured_activities(void);
+bool remote_activity_running(void);
+/* whether a key asks for a second press: in the device the remote browses, else in the activity */
+bool rf_key_requires_confirm(uint16_t rf_code);
+/* the same in the activity (or its "-1" fallback) only: for keys that act on activities */
+bool rf_activity_key_requires_confirm(uint16_t rf_code);
+bool activity_numpad_enabled(void);
+/* the page the running activity opens on, RF_ACT_START_* (startPage in the remote map); the
+   caller falls back to the commands when that page is off */
+uint8_t activity_start_page(void);
+bool activity_favorites_enabled(void);
+bool activity_favorites_icon_only(void);
+int get_active_btn_count(uint8_t ctype);
+int get_active_btn_item(uint8_t ctype, int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id, uint8_t *out_width, uint8_t *out_icon_only, uint8_t *out_confirm);
 int get_active_dev_cmd_count(void);
 int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id);
 

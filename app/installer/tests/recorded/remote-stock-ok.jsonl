@@ -1,0 +1,18 @@
+{"v": 1, "type": "step", "id": "detect", "status": "start", "message": "Looking for the remote on USB", "key": "detect.remote_looking"}
+{"v": 1, "type": "step", "id": "detect", "status": "done", "message": "Harmony Elite / Touch / Ultimate Remote on USB, original firmware 4.15.330", "key": "detect.remote_hid", "params": {"model": "Harmony Elite / Touch / Ultimate Remote", "version": "4.15.330"}}
+{"v": 1, "type": "step", "id": "network", "status": "skipped", "message": "The remote's USB network comes up once it is opened", "key": "network.remote_after_root"}
+{"v": 1, "type": "step", "id": "root", "status": "start", "message": "Opening the remote (SSH access, backup of its original files)", "key": "root.remote_rooting"}
+{"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ uname -r"}
+{"v": 1, "type": "step", "id": "root", "status": "done", "message": "Root SSH works at 192.168.2.1", "key": "root.done", "params": {"ip": "192.168.2.1"}}
+{"v": 1, "type": "step", "id": "backup", "status": "start", "message": "Backup of the remote's /data, /opt/luadraws and /etc", "key": "backup.remote_saving"}
+{"v": 1, "type": "step", "id": "backup", "status": "done", "message": "Saved and checked: /home/user/harmony-ng/backups/remote/remote_backup_0000.tar", "key": "backup.saved", "params": {"path": "/home/user/harmony-ng/backups/remote/remote_backup_0000.tar"}}
+{"v": 1, "type": "prompt", "id": "switch", "kind": "confirm", "label": "The remote restarts on the Linux 6.18 system. Keep it charged and on its USB cable until it is back (about 20 minutes with its backup). Continue?", "key": "prompt.remote_switch", "default": false}
+{"v": 1, "type": "step", "id": "kernel6", "status": "start", "message": "Installing what the switch needs on the original kernel", "key": "kernel6.remote_preparing"}
+{"v": 1, "type": "step", "id": "kernel6", "status": "progress", "message": "Switching to the Linux 6.18 system", "key": "kernel6.switching"}
+{"v": 1, "type": "step", "id": "kernel6", "status": "done", "message": "The remote runs the Linux 6.18 system", "key": "kernel6.remote_done"}
+{"v": 1, "type": "step", "id": "deploy", "status": "start", "message": "Deploying Harmony-NG", "key": "deploy.deploying"}
+{"v": 1, "type": "step", "id": "deploy", "status": "done", "message": "Harmony-NG deployed", "key": "deploy.done"}
+{"v": 1, "type": "step", "id": "verify", "status": "start", "message": "Checking that remote_ui runs", "key": "verify.remote_checking"}
+{"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ echo pid=$(pidof remote_ui); md5sum /data/remote_ui; [ -f /data/remote_rf_config.json ] && echo paired"}
+{"v": 1, "type": "step", "id": "verify", "status": "done", "message": "remote_ui 4.0.0 runs; the remote is paired with a Hub", "key": "verify.remote_paired", "params": {"version": "4.0.0"}}
+{"v": 1, "type": "result", "status": "ok", "remote": {"address": "192.168.2.1", "version": "4.0.0", "paired": true}, "backup": "/home/user/harmony-ng/backups/remote/remote_backup_0000.tar"}

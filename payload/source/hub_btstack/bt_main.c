@@ -17,77 +17,18 @@
 #include <arpa/inet.h>
 
 #include "bt_le_pair_window.h"
+#include "bt_identity.h"
 #include "bt_state.h"
+#include "bt_packet_dump.h"
 #include "../atomic_file.h"
 #include "bt_pairing.h"
+#include "bt_status_json.h"
 #include "bt_hid.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_reply.h"
+#include "bt_wake_send.h"
 
-/* A key for a host whose link is down is kept (g_pending_wake_btn) and used to be sent the instant
- * the HID channel opened. An Android TV box is not ready for input at that instant and drops it, so
- * the wake only happened on the next key, seconds later. The key now goes out once the host has
- * settled; a second key 1.75 s after the open was measured to wake the box at once. */
-#define WAKE_KEY_SETTLE_MS 1500
-static btstack_timer_source_t s_wake_key_timer;
-static char s_wake_key_btn[64];
-static uint16_t s_wake_key_cid;
-
-static bool host_cid_connected(uint16_t cid) {
-    for (int i = 0; i < MAX_HOST_CONNS; i++) {
-        if (g_hosts[i].connected && g_hosts[i].hid_cid == cid) return true;
-    }
-    return false;
-}
-
-static void wake_key_timer_handler(btstack_timer_source_t *ts) {
-    UNUSED(ts);
-    char pbtn[64];
-    strncpy(pbtn, s_wake_key_btn, sizeof(pbtn) - 1);
-    pbtn[sizeof(pbtn) - 1] = 0;
-    s_wake_key_btn[0] = 0;
-    if (!pbtn[0]) return;
-    if (!host_cid_connected(s_wake_key_cid)) {
-        log_msg("Buffered wake report dropped: the host disconnected before it settled");
-        return;
-    }
-    /* Sent to the host that opened (the one it was kept for), not to whatever host is the
-     * target by now: a key for another host may have come in the meantime */
-    int saved_idx = g_active_host_idx;
-    for (int i = 0; i < MAX_HOST_CONNS; i++) {
-        if (g_hosts[i].connected && g_hosts[i].hid_cid == s_wake_key_cid) g_active_host_idx = i;
-    }
-    uint8_t mod = 0, kc = 0;
-    unsigned int ps3 = 0;
-    if (sscanf(pbtn, "KEY %hhx %hhx", &mod, &kc) == 2) {
-        send_host_keyboard_report(mod, kc);
-        log_msg("Dispatched buffered wake keyboard report to host");
-    } else if (sscanf(pbtn, "PS3 %x", &ps3) == 1) {
-        if (send_host_ps3_code(ps3)) log_msg("Dispatched buffered wake BD Remote key to host");
-    } else if (strncmp(pbtn, "CONSUMER ", 9) == 0) {
-        unsigned int usage = 0;
-        if (sscanf(pbtn + 9, "%x", &usage) == 1) {
-            send_host_consumer_report((uint16_t)usage);
-            log_msg("Dispatched buffered wake consumer report to host");
-        }
-    }
-    g_active_host_idx = saved_idx;
-}
-
-/* Called when the HID channel of host addr opened: the key kept for that host (if fresh) goes out
- * after WAKE_KEY_SETTLE_MS; a key kept for another host stays for that host's own open */
-static void wake_key_schedule(uint16_t cid, const bd_addr_t addr) {
-    if (wake_key_take(addr, s_wake_key_btn, sizeof(s_wake_key_btn))) {
-        s_wake_key_cid = cid;
-        btstack_run_loop_remove_timer(&s_wake_key_timer);
-        btstack_run_loop_set_timer_handler(&s_wake_key_timer, wake_key_timer_handler);
-        btstack_run_loop_set_timer(&s_wake_key_timer, WAKE_KEY_SETTLE_MS);
-        btstack_run_loop_add_timer(&s_wake_key_timer);
-        char msg[96];
-        snprintf(msg, sizeof(msg), "Buffered wake report queued, sent in %d ms once the host has settled", WAKE_KEY_SETTLE_MS);
-        log_msg(msg);
-    }
-}
 #include "bt_cmd.h"
 
 /* ---- What the Hub pairs as: the keyboard (with the chosen HID pages, bt_pages.h), or the BD
@@ -98,12 +39,14 @@ static void wake_key_schedule(uint16_t cid, const bd_addr_t addr) {
 static uint32_t s_hid_sdp_handle, s_did_sdp_handle;
 static uint8_t s_sdp_profile = 0xff; /* none registered yet */
 static uint8_t s_sdp_pages = 0;
+static uint16_t s_sdp_vendor_id, s_sdp_product_id; /* keyboard identity last registered */
+static char s_sdp_name[64];
 static uint8_t s_ps3_hid_sdp[512];
 static uint8_t s_ps3_did_sdp[128];
 static uint8_t s_kbd_hid_desc[256];
 
 /* The keyboard's HID record with these pages, in hid_service_buffer (not registered) */
-static void build_keyboard_hid_sdp(uint8_t pages) {
+static void build_keyboard_hid_sdp(uint8_t pages, const char *name) {
     size_t len = bt_pages_descriptor(pages, s_kbd_hid_desc, sizeof(s_kbd_hid_desc));
     btstack_assert(len > 0);
     hid_sdp_record_t p = {
@@ -119,18 +62,32 @@ static void build_keyboard_hid_sdp(uint8_t pages) {
         .hid_supervision_timeout = 3200,
         .hid_descriptor = s_kbd_hid_desc,
         .hid_descriptor_size = (uint16_t)len,
-        .device_name = g_host_name
+        .device_name = name
     };
     memset(hid_service_buffer, 0, sizeof(hid_service_buffer));
     hid_create_sdp_record(hid_service_buffer, s_hid_sdp_handle, &p);
     btstack_assert(de_get_len(hid_service_buffer) <= sizeof(hid_service_buffer));
 }
 
-static void sdp_register_hid(uint8_t profile, uint8_t pages) {
+static void default_host_identity(bt_identity_t *id) {
+    bt_identity_defaults(id);
+    if (g_host_name[0]) snprintf(id->name, sizeof(id->name), "%s", g_host_name);
+}
+
+static void sdp_register_hid(uint8_t profile, uint8_t pages, const bt_identity_t *id) {
     pages &= BT_PAGES_ALL;
     if (profile == BT_PROFILE_PS3) pages = 0;
     else if (!pages) pages = BT_PAGES_ALL;
-    if (profile == s_sdp_profile && pages == s_sdp_pages) return;
+    bt_identity_t fallback;
+    if (!id) {
+        default_host_identity(&fallback);
+        id = &fallback;
+    }
+    if (profile == s_sdp_profile && pages == s_sdp_pages) {
+        if (profile == BT_PROFILE_PS3 ||
+            (id->vendor_id == s_sdp_vendor_id && id->product_id == s_sdp_product_id &&
+             strcmp(id->name, s_sdp_name) == 0)) return;
+    }
     if (s_sdp_profile != 0xff) {
         sdp_unregister_service(s_hid_sdp_handle);
         sdp_unregister_service(s_did_sdp_handle);
@@ -163,10 +120,18 @@ static void sdp_register_hid(uint8_t profile, uint8_t pages) {
         hid_buf = s_ps3_hid_sdp;
         did_buf = s_ps3_did_sdp;
     } else {
-        /* the Device ID record is built once in main(), with the same handle */
-        build_keyboard_hid_sdp(pages);
+        /* the keyboard's Device ID record: the default Logitech ids, or the host's btVendorId and
+         * btProductId (bt_identity.c), rebuilt with the same handle */
+        build_keyboard_hid_sdp(pages, id->name);
+        memset(device_id_sdp_service_buffer, 0, sizeof(device_id_sdp_service_buffer));
+        device_id_create_sdp_record(device_id_sdp_service_buffer, s_did_sdp_handle,
+                                    DEVICE_ID_VENDOR_ID_SOURCE_USB, id->vendor_id, id->product_id, 0x0100);
+        btstack_assert(de_get_len(device_id_sdp_service_buffer) <= sizeof(device_id_sdp_service_buffer));
         hid_buf = hid_service_buffer;
         did_buf = device_id_sdp_service_buffer;
+        s_sdp_vendor_id = id->vendor_id;
+        s_sdp_product_id = id->product_id;
+        snprintf(s_sdp_name, sizeof(s_sdp_name), "%s", id->name);
     }
     sdp_register_service(hid_buf);
     sdp_register_service(did_buf);
@@ -191,17 +156,65 @@ static void gap_identity(const char *name, uint32_t cod) {
     }
 }
 
-void bt_serve_sdp(uint8_t profile, uint8_t pages) {
+/* The identity served while pairing, and the one put back when a host's attempt ends: the
+ * keyboard with every page, named as pairing named it and with the default ids */
+static void serve_default_sdp(uint8_t profile, uint8_t pages) {
     if (profile != BT_PROFILE_PS3) profile = BT_PROFILE_KEYBOARD;
-    sdp_register_hid(profile, pages);
+    bt_identity_t id;
+    default_host_identity(&id);
+    sdp_register_hid(profile, pages, &id);
     if (profile == BT_PROFILE_PS3) gap_identity(PS3_REMOTE_NAME, PS3_REMOTE_COD);
-    else gap_identity(g_host_name, bt_pages_cod(s_sdp_pages));
+    else gap_identity(id.name, bt_pages_cod(s_sdp_pages));
+}
+
+void bt_serve_sdp(uint8_t profile, uint8_t pages) {
+    serve_default_sdp(profile, pages);
+}
+
+/* A host's own records before the Hub connects to it: its btVendorId, btProductId and btName
+ * from devices.json when it has them, the defaults otherwise */
+void bt_serve_sdp_for_host(const bd_addr_t addr, uint8_t profile, uint8_t pages) {
+    if (profile != BT_PROFILE_PS3) profile = BT_PROFILE_KEYBOARD;
+    bt_identity_t base, id;
+    default_host_identity(&base);
+    bt_identity_for(bd_addr_to_str(addr), &base, &id);
+    sdp_register_hid(profile, pages, &id);
+    if (profile == BT_PROFILE_PS3) gap_identity(PS3_REMOTE_NAME, PS3_REMOTE_COD);
+    else gap_identity(id.name, bt_pages_cod(s_sdp_pages));
 }
 
 void bt_set_pairing_profile(uint8_t profile) {
     if (profile != BT_PROFILE_PS3) profile = BT_PROFILE_KEYBOARD;
     g_pairing_profile = profile;
     bt_serve_sdp(profile, g_pairing_pages);
+}
+
+/* build/patches/btstack.patch: peers whose L2CAP channels need no authentication */
+void l2cap_set_security_exempt_handler(bool (*handler)(const uint8_t *addr, uint16_t psm));
+
+/* A PlayStation 3 registers its BD Remote (Settings > Accessory Settings > Register BD Remote
+ * Control) by opening the HID channels without authentication, and keeps no link key. So the HID
+ * channels of a PS3 host, and of any host while the Hub pairs as the BD Remote, are opened in both
+ * directions without it: at the default (authenticated) level the PS3 refuses the interrupt
+ * channel (0x66) and never connects again. Every other host keeps the stack's level. */
+static bool ps3_security_exempt(const uint8_t *addr, uint16_t psm) {
+    if (psm != PSM_HID_CONTROL && psm != PSM_HID_INTERRUPT) return false;
+    if (g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) return true;
+    return host_profile_load(addr) == BT_PROFILE_PS3;
+}
+
+/* The inquiry access codes the Hub answers while discoverable: the limited one (LIAC) too, not
+ * only the general one (GIAC). A PlayStation 3 looks for a BD Remote with a limited inquiry: a
+ * device that answers only the general one is never listed. Set once the controller works. */
+#define IAC_LAP_LIAC 0x9E8B00
+#define IAC_LAP_GIAC 0x9E8B33
+static bool s_iac_pending = false;
+
+static void iac_send_if_pending(void) {
+    if (!s_iac_pending || !hci_can_send_command_packet_now()) return;
+    s_iac_pending = false;
+    hci_send_cmd(&hci_write_current_iac_lap_two_iacs, 2, IAC_LAP_LIAC, IAC_LAP_GIAC);
+    log_msg("Classic GAP: answering limited (LIAC) and general (GIAC) inquiries");
 }
 
 #include "bt_remote.h"
@@ -212,17 +225,30 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
     UNUSED(size);
     if (packet_type != HCI_EVENT_PACKET) return;
 
+    /* the IAC write waits for a free command slot; any event may bring one */
+    iac_send_if_pending();
+
     uint8_t event = hci_event_packet_get_type(packet);
     switch (event) {
         case BTSTACK_EVENT_STATE:
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 log_msg("BTstack HCI state: WORKING");
+                {
+                    bd_addr_t local;
+                    char amsg[96];
+                    gap_local_bd_addr(local);
+                    snprintf(amsg, sizeof(amsg), "Controller BD_ADDR %s (manufacturer 0x%04x)",
+                             bd_addr_to_str(local), hci_get_manufacturer());
+                    log_msg(amsg);
+                }
+                s_iac_pending = true;
 
                 // Classic GAP configuration: the served records' name and class (keyboard +
                 // pointing device with every page), set again on a controller that (re)started
                 s_gap_name[0] = '\0';
                 s_gap_cod = 0xffffffff;
-                gap_identity(s_sdp_profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME : g_host_name,
+                gap_identity(s_sdp_profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME
+                                                             : (s_sdp_name[0] ? s_sdp_name : g_host_name),
                              s_sdp_profile == BT_PROFILE_PS3 ? PS3_REMOTE_COD : bt_pages_cod(s_sdp_pages ? s_sdp_pages : BT_PAGES_ALL));
                 gap_set_default_link_policy_settings(LM_LINK_POLICY_ENABLE_ROLE_SWITCH | LM_LINK_POLICY_ENABLE_SNIFF_MODE);
                 gap_set_allow_role_switch(true);
@@ -474,6 +500,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 for (int i = 0; i < MAX_HOST_CONNS; i++) {
                     if (disconn_handle != HCI_CON_HANDLE_INVALID && g_hosts[i].acl_handle == disconn_handle) {
                         bt_pin_link_dropped(g_hosts[i].addr, disconn_reason);
+                        host_link_acl_dropped(&g_hosts[i], disconn_reason);
                         g_hosts[i].connected = false;
                         g_hosts[i].hid_cid = 0;
                         g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
@@ -509,7 +536,11 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_PIN_CODE_REQUEST: {
             bd_addr_t pin_addr;
             hci_event_pin_code_request_get_bd_addr(packet, pin_addr);
-            if (g_host_pairing) {
+            if (host_profile_load(pin_addr) == BT_PROFILE_PS3) {
+                /* a PS3 authenticates its BD Remote with the remote's fixed legacy PIN */
+                log_msg("Classic BT: the PS3 asks for the BD Remote PIN, answering 0000");
+                gap_pin_code_response(pin_addr, "0000");
+            } else if (g_host_pairing) {
                 bt_pin_request(pin_addr);
             } else {
                 log_msg("Classic BT: PIN code requested but pairing mode is disabled -> rejecting");
@@ -616,6 +647,16 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                      * used to end pairing mode and take the pending device link. */
                     bool new_pairing = g_host_pairing && g_pairing_new_key_valid &&
                                        memcmp(g_pairing_new_key_addr, conn_addr, 6) == 0;
+                    /* A PlayStation 3 registers the BD Remote without a link key: during BD Remote
+                     * pairing, a host that opens the HID channels and has no link key with the
+                     * Hub (a known keyboard host has one) is the new pairing. A PS3 registered
+                     * before has no link key either, so one that reconnects meanwhile is not. */
+                    if (!new_pairing && g_host_pairing && g_pairing_profile == BT_PROFILE_PS3 &&
+                        host_profile_load(conn_addr) != BT_PROFILE_PS3) {
+                        link_key_t ps3_lk;
+                        link_key_type_t ps3_lkt;
+                        new_pairing = !gap_get_link_key_for_bd_addr(conn_addr, ps3_lk, &ps3_lkt);
+                    }
                     uint8_t paired_profile = g_pairing_profile;
                     uint8_t paired_pages = g_pairing_pages;
                     if (new_pairing) {
@@ -641,6 +682,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         h->connected = true;
                         h->hid_cid = cid;
                         h->manual_disconnect = false;
+                        host_link_up(h);
                         h->acl_handle = hid_subevent_connection_opened_get_con_handle(packet);
                     }
                     /* Keep the active link on the chosen target, as everywhere else: a second host
@@ -709,17 +751,14 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     g_host_connecting = false;
                     uint16_t cid = hid_subevent_connection_closed_get_hid_cid(packet);
                     bt_hid_link_closed(cid);
-                    if (cid != 0 && cid == s_wake_key_cid) {
-                        /* the buffered wake key was meant for this channel: never send it on a later one */
-                        btstack_run_loop_remove_timer(&s_wake_key_timer);
-                        s_wake_key_btn[0] = '\0';
-                    }
+                    wake_key_link_closed(cid);
                     char msg[64];
                     snprintf(msg, sizeof(msg), "Classic HID Host DISCONNECTED (cid=0x%04x)", cid);
                     log_msg(msg);
                     bool matched = false;
                     for (int i = 0; i < MAX_HOST_CONNS; i++) {
                         if (cid != 0 && g_hosts[i].hid_cid == cid) {
+                            host_link_hid_closed(&g_hosts[i]);
                             g_hosts[i].connected = false;
                             g_hosts[i].hid_cid = 0;
                             g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
@@ -729,6 +768,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     }
                     if (!matched && cid == 0) {
                         for (int i = 0; i < MAX_HOST_CONNS; i++) {
+                            if (g_hosts[i].connected) host_link_hid_closed(&g_hosts[i]);
                             g_hosts[i].connected = false;
                             g_hosts[i].hid_cid = 0;
                             g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
@@ -966,9 +1006,26 @@ int main(int argc, const char *argv[]) {
     btstack_run_loop_init(btstack_run_loop_posix_get_instance());
 
     // 2. Initialize Linux HCI Transport & Stack FIRST
+    unsigned int hci_dev = 0;
+    const char *hci_env = getenv("BT_HCI_DEV");
+    if (hci_env && hci_env[0]) {
+        const char *p = (strncmp(hci_env, "hci", 3) == 0) ? (hci_env + 3) : hci_env;
+        char *end = NULL;
+        long id = strtol(p, &end, 10);
+        if (end && end != p && *end == '\0' && id >= 0 && id <= 15) {
+            hci_dev = (unsigned int)id;
+            char hmsg[64];
+            snprintf(hmsg, sizeof(hmsg), "HCI device selected: hci%u (BT_HCI_DEV)", hci_dev);
+            log_msg(hmsg);
+        } else {
+            char hmsg[96];
+            snprintf(hmsg, sizeof(hmsg), "Invalid BT_HCI_DEV='%s', defaulting to hci0", hci_env);
+            log_msg(hmsg);
+        }
+    }
     hci_transport_config_linux_t transport_config = {
         .type = HCI_TRANSPORT_CONFIG_LINUX,
-        .device_id = 0
+        .device_id = (uint8_t)hci_dev
     };
     hci_init(hci_transport_linux_instance(), &transport_config);
 
@@ -989,7 +1046,10 @@ int main(int argc, const char *argv[]) {
 
     // Enable packet dump only if explicit packet dump flag exists
     if (access("/data/harmony/bt_packet_dump.conf", F_OK) == 0) {
-        hci_dump_init(hci_dump_posix_stdout_get_instance());
+        static hci_dump_t dump;
+        dump = *hci_dump_posix_stdout_get_instance();
+        dump.log_packet = bt_dump_control_packet;
+        hci_dump_init(&dump);
     }
 
     // 4. Initialize L2CAP and GATT Client
@@ -1008,15 +1068,12 @@ int main(int argc, const char *argv[]) {
     // 7a. HID Device SDP record: built with its pages by sdp_register_hid() below
     s_hid_sdp_handle = sdp_create_service_record_handle();
 
-    // 7b. Device ID SDP record (Logitech 0x046D)
+    // 7b. Device ID SDP record (built by sdp_register_hid() with the keyboard's or the host's ids)
     memset(device_id_sdp_service_buffer, 0, sizeof(device_id_sdp_service_buffer));
     s_did_sdp_handle = sdp_create_service_record_handle();
-    device_id_create_sdp_record(device_id_sdp_service_buffer, s_did_sdp_handle,
-                               DEVICE_ID_VENDOR_ID_SOURCE_USB, 0x046D, 0xC52B, 0x0100);
-    btstack_assert(de_get_len(device_id_sdp_service_buffer) <= sizeof(device_id_sdp_service_buffer));
     /* both registered; pairing (bt_set_pairing_profile) and a connect to a host (bt_serve_sdp)
-     * swap them for the BD Remote's or the keyboard with other pages */
-    sdp_register_hid(BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
+     * swap them for the BD Remote's or the keyboard with other pages or ids */
+    sdp_register_hid(BT_PROFILE_KEYBOARD, BT_PAGES_ALL, NULL);
 
     char sdp_msg[96];
     snprintf(sdp_msg, sizeof(sdp_msg), "SDP registered: HID %u bytes, DeviceID %u bytes",
@@ -1026,6 +1083,7 @@ int main(int argc, const char *argv[]) {
     // 8. Classic HID Device service
     hid_device_init(1, hid_descriptor_composite_len, hid_descriptor_composite);
     hid_device_register_packet_handler(&packet_handler);
+    l2cap_set_security_exempt_handler(ps3_security_exempt);
     bt_hid_queue_init();
 
     // 9. BLE HID Service Host (for physical remote)
@@ -1038,7 +1096,13 @@ int main(int argc, const char *argv[]) {
     sm_event_callback_registration.callback = &sm_packet_handler;
     sm_add_event_handler(&sm_event_callback_registration);
 
-    // 11. Command & FIFO polling timer (100ms) and IPC socket
+    // 11. IPC socket, command & FIFO polling timer (100ms). The socket first: a hub_daemon that
+    // gets the HELLO below may answer it with link_sync at once. The HELLO (bt_reply.h) makes
+    // hub_daemon forget the links of the hub_btstack before and ask for replies from now on; the
+    // hosts are loaded once the controller is up, and the status written then sends their links.
+    init_cmd_socket();
+    bt_reply_log = log_msg;
+    bt_reply_init();
     poll_bthid_fifo();
     update_status("initializing");
     update_bthid_status();
@@ -1046,11 +1110,23 @@ int main(int argc, const char *argv[]) {
     btstack_run_loop_set_timer_handler(&cmd_poll_timer, &cmd_poll_timeout);
     btstack_run_loop_add_timer(&cmd_poll_timer);
 
-    init_cmd_socket();
     signal(SIGTERM, sig_handler);
     signal(SIGINT, sig_handler);
 
-    // 12. Power on
+    // 12. Power on, with the controller's own address from BT_BD_ADDR_FILE if a board gives one:
+    // BTstack sends it (bt_bd_addr_set_command) after reading the local version, before it reads
+    // BD_ADDR, so the stack and its link keys see the new address from the start
+    {
+        static bd_addr_t conf_addr;
+        static const btstack_chipset_t bd_addr_chipset = {
+            .name = "hub (BD_ADDR only)",
+            .set_bd_addr_command = bt_bd_addr_set_command,
+        };
+        if (bt_bd_addr_conf_read(conf_addr)) {
+            hci_set_chipset(&bd_addr_chipset);
+            hci_set_bd_addr(conf_addr);
+        }
+    }
     app_state = APP_W4_WORKING;
     int pwr_err = hci_power_control(HCI_POWER_ON);
     if (pwr_err != 0) {

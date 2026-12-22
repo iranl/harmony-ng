@@ -587,7 +587,7 @@ class TestOpenApiCompliance(unittest.TestCase):
 
         # 2. POST /api/update-check with custom override
         status2, j2, _, _ = self.driver.request("POST", "/api/update-check", data={
-            "repo": "iranl/harmony-ng",
+            "repo": "Harmony-NG/harmony-ng",
             "remote_version": "2.1.1"
         })
         self.assertEqual(status2, 200)

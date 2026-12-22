@@ -36,6 +36,11 @@ export class HubError extends Error {
   }
 }
 
+/** The request never got an answer: the Hub is out of reach, or restarting. */
+export function hubUnreachable(error: unknown): boolean {
+  return error instanceof HubError && (error.kind === 'network' || error.kind === 'timeout');
+}
+
 /** The part of `fetch` the client uses, so a test or a Tauri host can supply its own. */
 export type HubFetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -52,8 +57,9 @@ export interface HubHttpOptions {
   /** Custom fetch implementation (tests, Tauri); defaults to the global `fetch`. */
   fetch?: HubFetch;
   /**
-   * Called once for every 401 before the request rejects. An exception from the hook is reported
-   * as an uncaught error and never replaces the request's `HubError`.
+   * Called once for every 401 for the current Hub and token before the request rejects. An
+   * exception from the hook is reported as an uncaught error and never replaces the request's
+   * `HubError`.
    */
   onUnauthorized?: (() => void) | null;
 }
@@ -69,6 +75,8 @@ export interface HubRequestOptions {
   timeoutMs?: number;
   /** Set to false for `/health`, which needs no credentials (docs/API.md 1.1). */
   auth?: boolean;
+  /** Lets the request finish after the page is closed, for a last word to the Hub. */
+  keepalive?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 12000;
@@ -108,6 +116,8 @@ function errorMessage(data: unknown, text: string, status: number): string {
 
 /** JSON client for one Hub. `baseUrl` and `token` can change when the active Hub or login does. */
 export class HubHttpClient {
+  private readonly tokenListeners = new Set<(token: string | null) => void>();
+  private contextVersion = 0;
   private base: string;
   private bearerToken: string | null;
   private readonly timeoutMs: number;
@@ -127,7 +137,23 @@ export class HubHttpClient {
   }
 
   setBaseUrl(baseUrl: string): void {
-    this.base = baseUrl.replace(/\/+$/, '');
+    const next = baseUrl.replace(/\/+$/, '');
+    if (next === this.base) return;
+    this.base = next;
+    this.contextVersion += 1;
+    // Never carry a bearer token across Hub origins. Defer token listeners until
+    // the caller supplies the new Hub's token or calls selectHub().
+    this.bearerToken = null;
+  }
+
+  /** Switch a running client to another Hub atomically, including an open Hub (`token = null`). */
+  selectHub(baseUrl: string, token: string | null = null): void {
+    const previous = this.base;
+    this.setBaseUrl(baseUrl);
+    this.setToken(token);
+    if (previous !== this.base && !token) {
+      for (const listener of this.tokenListeners) listener(null);
+    }
   }
 
   get token(): string | null {
@@ -135,7 +161,16 @@ export class HubHttpClient {
   }
 
   setToken(token: string | null): void {
-    this.bearerToken = token ? normalizeBearerToken(token) : null;
+    const next = token ? normalizeBearerToken(token) : null;
+    if (next === this.bearerToken) return;
+    this.bearerToken = next;
+    this.contextVersion += 1;
+    for (const listener of this.tokenListeners) listener(next);
+  }
+
+  onTokenChange(listener: (token: string | null) => void): () => void {
+    this.tokenListeners.add(listener);
+    return () => this.tokenListeners.delete(listener);
   }
 
   setOnUnauthorized(hook: (() => void) | null): void {
@@ -148,6 +183,54 @@ export class HubHttpClient {
    * is parsed and other bodies stay as text. Text callers ask for `string`.
    */
   async request<T = unknown>(path: string, options: HubRequestOptions = {}): Promise<T> {
+    const {
+      response,
+      body: text,
+      contextVersion,
+    } = await this.exchange(path, options, (r) => r.text());
+    const bodyData = this.parseJson(text);
+    this.throwIfFailed(response, text, bodyData, contextVersion);
+
+    if (text.trim().length === 0) return undefined as T;
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.trim()) return (bodyData === undefined ? text : bodyData) as T;
+    if (!isJsonContentType(contentType)) return text as T;
+    if (bodyData === undefined) {
+      throw new HubError('parse', 'The Hub answered with invalid JSON', {
+        status: response.status,
+        data: text,
+      });
+    }
+    return bodyData as T;
+  }
+
+  /** A GET whose answer is a file (an image the Hub fetched), with the errors of `request`. */
+  async getBlob(
+    path: string,
+    options: Omit<HubRequestOptions, 'method' | 'body'> = {},
+  ): Promise<Blob> {
+    const { response, body, contextVersion } = await this.exchange(
+      path,
+      { ...options, method: 'GET' },
+      (r) => r.blob(),
+    );
+    if (!response.ok) {
+      const text = await body.text();
+      this.throwIfFailed(response, text, this.parseJson(text), contextVersion);
+    }
+    return body;
+  }
+
+  /**
+   * Sends one request and reads its body with `read`, under the timeout: a Hub that sends
+   * headers then stalls fails the same way as one that never answers.
+   */
+  private async exchange<B>(
+    path: string,
+    options: HubRequestOptions,
+    read: (response: Response) => Promise<B>,
+  ): Promise<{ response: Response; body: B; contextVersion: number }> {
+    const contextVersion = this.contextVersion;
     const method = options.method ?? 'GET';
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
     const caller = options.signal;
@@ -165,9 +248,9 @@ export class HubHttpClient {
       headers.set('Authorization', this.bearerToken);
     }
 
-    let body: string | undefined;
+    let payload: string | undefined;
     if (options.body !== undefined) {
-      body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+      payload = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
       if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     }
 
@@ -185,17 +268,17 @@ export class HubHttpClient {
     }
 
     let response: Response;
-    let text: string;
+    let body: B;
     try {
       response = await this.fetchImpl(joinUrl(this.base, path), {
+        redirect: 'error',
         method,
         headers,
-        body,
+        body: payload,
         signal: controller.signal,
+        ...(options.keepalive && { keepalive: true }),
       });
-      // Keep the timeout armed while reading the body: a Hub that sends headers then stalls must
-      // fail the same way as one that never answers.
-      text = await response.text();
+      body = await read(response);
     } catch (error) {
       if (timedOut) {
         throw new HubError('timeout', `The Hub did not answer within ${timeoutMs} ms`, {
@@ -215,11 +298,18 @@ export class HubHttpClient {
       if (timer !== undefined) clearTimeout(timer);
       caller?.removeEventListener('abort', forwardAbort);
     }
+    return { response, body, contextVersion };
+  }
 
-    const bodyData = this.parseJson(text);
-
+  /** Throws the HubError of a 401 or another failed status; a success passes. */
+  private throwIfFailed(
+    response: Response,
+    text: string,
+    bodyData: unknown,
+    contextVersion: number,
+  ): void {
     if (response.status === 401) {
-      this.notifyUnauthorized();
+      if (contextVersion === this.contextVersion) this.notifyUnauthorized();
       throw new HubError('unauthorized', errorMessage(bodyData, text, 401), {
         status: 401,
         data: bodyData,
@@ -232,22 +322,14 @@ export class HubHttpClient {
         data: bodyData,
       });
     }
-
-    if (text.trim().length === 0) return undefined as T;
-    const contentType = response.headers.get('content-type') ?? '';
-    if (!contentType.trim()) return (bodyData === undefined ? text : bodyData) as T;
-    if (!isJsonContentType(contentType)) return text as T;
-    if (bodyData === undefined) {
-      throw new HubError('parse', 'The Hub answered with invalid JSON', {
-        status: response.status,
-        data: text,
-      });
-    }
-    return bodyData as T;
   }
 
   get<T = unknown>(path: string, options: Omit<HubRequestOptions, 'method'> = {}): Promise<T> {
     return this.request<T>(path, { ...options, method: 'GET' });
+  }
+
+  delete<T = unknown>(path: string, options: Omit<HubRequestOptions, 'method'> = {}): Promise<T> {
+    return this.request<T>(path, { ...options, method: 'DELETE' });
   }
 
   post<T = unknown>(

@@ -7,7 +7,7 @@
  *   remote_render sheet     --root DIR [--icons DIR] [--title T] -o out.png
  *   remote_render compare   --root DIR --set "Label=ICONDIR" ... -o out.png
  *   remote_render rasterize --svg in.svg --size N [--color #RRGGBB] [--pad F] -o out.png
- *   remote_render font      --ttf in.ttf --px N --height H --baseline B -o out.faa
+ *   remote_render font      --ttf in.ttf --px N --height H --baseline B [--chars TEXT] -o out.faa
  *
  * ICONDIR is a path on the remote's filesystem (for example /data/themes/phosphor) holding
  * <keyword>.png for the activity icon keywords; "classic" means the stock assets.
@@ -16,6 +16,8 @@
 #include "render_state.h"
 #include "remote_fb.h"
 #include "remote_ui.h"
+#include "remote_transition.h"
+#include "remote_ui_scroll.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -28,13 +30,16 @@
 
 static void usage(void) {
     fprintf(stderr,
-        "usage: remote_render render|sheet|compare|rasterize|font [options] -o out.png\n"
+        "usage: remote_render render|demo|sheet|compare|rasterize|font [options] -o out.png\n"
+        "  --language CODE   remote UI language (en, de, fr, nl, es, it, he)\n"
+        "  --settings-page N settings subpage 0..11 (10 schedule, 11 colour)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
-        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|not-paired|sync|numpad|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
+        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|not-paired|switching|power-off|ota|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
         "  --select N        selected list row (render)\n"
         "  --active ID       running activity ID\n"
         "  --theme NAME      theme in /data/themes under the root (default classic)\n"
         "  --layout L        home layout: list, grid or carousel (default: the theme's)\n"
+        "  --font-size SIZE  normal|large|xlarge (default normal)\n"
         "  --scroll PX       home pages or a list dragged PX pixels, as mid-drag (negative: towards the\n"
         "                    next page or rows; sideways in the carousel)\n"
         "  --icons DIR       activity icon directory on the remote's filesystem, or 'classic'\n"
@@ -107,6 +112,57 @@ static void write_backbuffer(const char *path, int scale) {
     free(rgb);
 }
 
+/* A deterministic demonstration built with the real screen and transition renderers.
+ * This is a host illustration at 30 fps, not a hardware performance measurement. */
+static void demo_frame(const char *dir, int *frame) {
+    char path[512];
+    int n = snprintf(path, sizeof(path), "%s/frame-%04d.png", dir, (*frame)++);
+    if (n < 0 || (size_t)n >= sizeof(path)) { fprintf(stderr, "demo output path too long\n"); exit(1); }
+    write_backbuffer(path, 1);
+}
+
+static void demo_hold(const char *dir, int *frame, int count) {
+    while (count-- > 0) demo_frame(dir, frame);
+}
+
+static void demo_view(render_options_t *o, const char *view, transition_t transition,
+                      const char *dir, int *frame) {
+    static uint16_t from[FB_WIDTH * FB_HEIGHT], to[FB_WIDTH * FB_HEIGHT];
+    memcpy(from, g_backbuffer, sizeof(from));
+    o->view = view; o->scroll = 0;
+    render_load(o); render_frame();
+    memcpy(to, g_backbuffer, sizeof(to));
+    for (int step = 1; step <= 8; step++) {
+        transition_compose(transition, from, to, g_backbuffer, step * 32);
+        demo_frame(dir, frame);
+    }
+}
+
+static void demo_scroll(const char *dir, int *frame, int start, int end) {
+    for (int step = 1; step <= 20; step++) {
+        list_scroll_to(start + (end - start) * step / 20);
+        render_frame(); demo_frame(dir, frame);
+    }
+}
+
+static void cmd_demo(render_options_t *o, const char *dir) {
+    int frame = 0;
+    o->view = "activities"; o->scroll = 0;
+    render_load(o); render_frame(); demo_hold(dir, &frame, 30);
+    demo_scroll(dir, &frame, 0, 180); demo_hold(dir, &frame, 20);
+    demo_scroll(dir, &frame, 180, 0); demo_hold(dir, &frame, 15);
+    demo_view(o, "commands", TRANSITION_PUSH, dir, &frame); demo_hold(dir, &frame, 25);
+    demo_scroll(dir, &frame, 0, 140); demo_hold(dir, &frame, 15);
+    demo_view(o, "numpad", TRANSITION_PUSH, dir, &frame); demo_hold(dir, &frame, 35);
+    demo_view(o, "activities", TRANSITION_POP, dir, &frame); demo_hold(dir, &frame, 15);
+    demo_view(o, "menu", TRANSITION_MENU_UP, dir, &frame); demo_hold(dir, &frame, 20);
+    demo_scroll(dir, &frame, 0, 42); demo_hold(dir, &frame, 15);
+    demo_view(o, "activities", TRANSITION_MENU_DOWN, dir, &frame); demo_hold(dir, &frame, 10);
+    demo_view(o, "devices", TRANSITION_FADE, dir, &frame); demo_hold(dir, &frame, 25);
+    demo_view(o, "activities", TRANSITION_FADE, dir, &frame); demo_hold(dir, &frame, 20);
+    fprintf(stderr, "Wrote %d frames at 30 fps to %s\n", frame, dir);
+}
+
 static int cmd_rasterize(const char *svg, int size, const char *color, float pad, const char *out) {
     char *buf = (char *)read_whole_file(svg, NULL);
     if (!buf) return 1;
@@ -140,17 +196,18 @@ static int cmd_rasterize(const char *svg, int size, const char *color, float pad
 /* Writes a font in the .faa format themes use (read by load_font in remote_theme.c): ASCII
    32..126 at px pixels per em, in lines height pixels tall with the baseline baseline pixels
    below the top, the layout of the built-in fonts (main: 15/12, title: 19/15) */
-static int cmd_font(const char *ttf, float px, int height, int baseline, const char *out) {
+static int cmd_font(const char *ttf, float px, int height, int baseline, const char *chars, const char *out) {
     unsigned char *data = read_whole_file(ttf, NULL);
     if (!data) return 1;
     stbtt_fontinfo info;
     if (!stbtt_InitFont(&info, data, stbtt_GetFontOffsetForIndex(data, 0))) { fprintf(stderr, "[-] not a font: %s\n", ttf); return 1; }
     float scale = stbtt_ScaleForMappingEmToPixels(&info, px);
 
-    uint8_t head[10 + 95 * 7];
+    uint8_t head[10 + 95 * 7] = {0};
     uint8_t *alpha = NULL;
     uint32_t len = 0;
     for (int c = 32; c <= 126; c++) {
+        if (chars && !strchr(chars, c)) continue;
         int adv, lsb, w = 0, h = 0, xoff = 0, yoff = 0;
         stbtt_GetCodepointHMetrics(&info, c, &adv, &lsb);
         unsigned char *bmp = stbtt_GetCodepointBitmap(&info, 0, scale, c, &w, &h, &xoff, &yoff);
@@ -188,7 +245,7 @@ int main(int argc, char **argv) {
     if (argc < 2) usage();
     const char *cmd = argv[1];
     render_options_t o = { .battery = 80, .minutes = 21 * 60 + 30 };
-    const char *out = NULL, *svg = NULL, *color = NULL, *title = NULL, *ttf = NULL;
+    const char *out = NULL, *svg = NULL, *color = NULL, *title = NULL, *ttf = NULL, *chars = NULL;
     float px = 0;
     int height = 0, baseline = 0;
     const char *sets[16];
@@ -201,12 +258,15 @@ int main(int argc, char **argv) {
         int hh, mm;
 #define TAKE() do { if (!v) usage(); i++; } while (0)
         if (!strcmp(a, "-o")) { TAKE(); out = v; }
+        else if (!strcmp(a, "--language")) { TAKE(); o.language = v; }
+        else if (!strcmp(a, "--settings-page")) { TAKE(); o.settings_page = atoi(v); }
         else if (!strcmp(a, "--root")) { TAKE(); o.root = v; }
         else if (!strcmp(a, "--view")) { TAKE(); o.view = v; }
         else if (!strcmp(a, "--select")) { TAKE(); o.select = atoi(v); }
         else if (!strcmp(a, "--active")) { TAKE(); o.active = v; }
         else if (!strcmp(a, "--theme")) { TAKE(); o.theme = v; }
         else if (!strcmp(a, "--layout")) { TAKE(); o.layout = v; }
+        else if (!strcmp(a, "--font-size")) { TAKE(); o.font_size = v; }
         else if (!strcmp(a, "--scroll")) { TAKE(); o.scroll = atoi(v); }
         else if (!strcmp(a, "--icons")) { TAKE(); o.icons = v; }
         else if (!strcmp(a, "--title")) { TAKE(); title = v; }
@@ -227,6 +287,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--ttf")) { TAKE(); ttf = v; }
         else if (!strcmp(a, "--px")) { TAKE(); px = (float)atof(v); }
         else if (!strcmp(a, "--height")) { TAKE(); height = atoi(v); }
+        else if (!strcmp(a, "--chars")) { TAKE(); chars = v; }
         else if (!strcmp(a, "--baseline")) { TAKE(); baseline = atoi(v); }
         else usage();
 #undef TAKE
@@ -239,14 +300,16 @@ int main(int argc, char **argv) {
     }
     if (!strcmp(cmd, "font")) {
         if (!ttf || px <= 0 || height <= 0 || baseline <= 0 || height > 255) usage();
-        return cmd_font(ttf, px, height, baseline, out);
+        return cmd_font(ttf, px, height, baseline, chars, out);
     }
     if (!o.root) usage();
 
     setenv("TZ", "UTC0", 1);
     tzset();
 
-    if (!strcmp(cmd, "render")) {
+    if (!strcmp(cmd, "demo")) {
+        cmd_demo(&o, out);
+    } else if (!strcmp(cmd, "render")) {
         render_load(&o);
         render_frame();
         write_backbuffer(out, scale);

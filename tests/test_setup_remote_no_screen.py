@@ -56,6 +56,8 @@ class SetupRemoteNoScreen(unittest.TestCase):
     def fake_run(self, cmd, *args, **kwargs):
         if cmd and cmd[0] == "ssh":
             self.ssh_cmds.append(cmd[-1])
+            if cmd[-1] == "uname -r":
+                return subprocess.CompletedProcess(cmd, 0, "6.18.65-harmony\n" if kwargs.get("text") else b"6.18.65-harmony\n", "")
         return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n" if kwargs.get("text") else b"", "")
 
     def run_step2(self, no_screen: bool) -> None:

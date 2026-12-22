@@ -93,6 +93,13 @@ def main():
         st, r = hub.http_post("/api/ethernet-save", {"eth_mode": "dhcp", "usb_wifi_adapter": 0})
         check("USB_WIFI_ADAPTER=1" not in open(conf).read(), "usb_wifi_adapter turned off", open(conf).read())
 
+        for bad_cc in ("us", "USA", "1A", "D\n", "X"):
+            st, r = hub.http_post("/api/wifi-country", {"country": bad_cc})
+            check(st == 400, "invalid wifi country %r refused" % (bad_cc,), (st, r))
+        for path in ("/api/wifi-save", "/api/wifi-test"):
+            st, r = hub.http_post(path, {"ssid": "Home", "password": "password123", "country": "bad"})
+            check(st == 400, path + ": invalid wifi country refused", (st, r))
+
     if failures:
         print("network settings API: %d FAILED" % len(failures))
         return 1

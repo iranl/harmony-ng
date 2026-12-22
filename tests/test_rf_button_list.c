@@ -388,23 +388,23 @@ static void test_sleep_menu_fallback(void) {
 
 static void test_sleep_menu_fallback_room(void) {
     printf("Sleep Timer key in the fallback layout listed first: the activity start keys all stay\n");
-    /* "-1" with the Sleep key first, then 10 keys that each start one of 12 activities (a start
-       key is sent from the fallback entry only) */
-    char json[4096];
+    /* "-1" with the Sleep key first, then 15 keys that each start one of RF_MAX_ACTIVITIES
+       activities (a start key is sent from the fallback entry only) */
+    char json[8192];
     int len = snprintf(json, sizeof(json), "{\"-1\":{\"Red\":{\"action\":\"sleep_timer\"}");
-    const char *ids[12];
-    char idbuf[12][8];
-    for (int i = 0; i < 12; i++) {
+    const char *ids[RF_MAX_ACTIVITIES];
+    char idbuf[RF_MAX_ACTIVITIES][8];
+    for (int i = 0; i < RF_MAX_ACTIVITIES; i++) {
         snprintf(idbuf[i], sizeof(idbuf[i]), "%d", 100 + i);
         ids[i] = idbuf[i];
-        if (i < 10) {
+        if (i < RF_BUTTON_TRIGGERS_MAX) {
             len += snprintf(json + len, sizeof(json) - len,
                             ",\"Num%d\":{\"action\":\"activity_start\",\"activityId\":\"%d\"}", i, 101 + i);
         }
     }
     snprintf(json + len, sizeof(json) - len, "}}");
     cJSON *a = acts(json);
-    int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, 12);
+    int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, RF_MAX_ACTIVITIES);
     int starts = 0, sleeps = 0, stops = 0;
     for (int i = 0; i < n; i++) {
         if (g_out[i].ctype != 0x00) continue;
@@ -412,14 +412,115 @@ static void test_sleep_menu_fallback_room(void) {
         if (g_out[i].atype == RF_ATYPE_SLEEP_MENU) sleeps++;
         if (g_out[i].atype == 0x03) stops++;
     }
-    CHECK(starts == 10, "every one of the 10 start keys is sent (%d)", starts);
+    CHECK(starts == RF_BUTTON_TRIGGERS_MAX, "every one of the %d start keys is sent (%d)", RF_BUTTON_TRIGGERS_MAX, starts);
     CHECK(stops == 1, "and the PwrOff stop key (%d)", stops);
-    CHECK(sleeps == RF_BUTTON_TRIGGERS_MAX - 10, "the Sleep key fills only the room left: %d of 12 activities", sleeps);
+    CHECK(sleeps == RF_MAX_ACTIVITIES, "the Sleep key reaches all %d activities (%d)", RF_MAX_ACTIVITIES, sleeps);
+    CHECK(n >= RF_BUTTON_TRIGGERS_MAX + RF_MAX_ACTIVITIES && g_out[RF_BUTTON_TRIGGERS_MAX + RF_MAX_ACTIVITIES - 1].atype == RF_ATYPE_SLEEP_MENU &&
+          strcmp(g_out[RF_BUTTON_TRIGGERS_MAX + RF_MAX_ACTIVITIES - 1].ctx, ids[RF_MAX_ACTIVITIES - 1]) == 0,
+          "the last Sleep entry is for the %dth activity", RF_MAX_ACTIVITIES);
     CHECK(n >= 1 && g_out[0].atype == 0x02, "start keys come first, the Sleep entries after them");
     cJSON_Delete(a);
 }
 
+static void test_visual_improvements(void) {
+    printf("Visual improvements: screen_buttons widths/flags, favorites gating, RF_MAX_DEVICES=32\n");
+    cJSON *a = acts("{\"10\":{"
+                    "\"numpadDevice\":\"7\","
+                    "\"favoritesEnabled\":true,"
+                    "\"favoritesIconOnly\":true,"
+                    "\"screen_buttons\":["
+                    "{\"label\":\"Netflix\",\"icon\":\"app\",\"width\":50,\"iconOnly\":true,\"confirm\":true},"
+                    "{\"label\":\"Guide\",\"width\":33},"
+                    "{\"label\":\"Menu\",\"width\":100}"
+                    "],"
+                    "\"favorites\":["
+                    "{\"label\":\"CNN\",\"icon\":\"cnn\",\"confirm\":true},"
+                    "{\"label\":\"ESPN\"}"
+                    "]},"
+                    "\"20\":{"
+                    "\"favoritesEnabled\":false,"
+                    "\"favorites\":[{\"label\":\"Hidden\"}]"
+                    "}}");
+    int n_nofav = rf_build_button_list_opts(a, g_out, RF_BUTTON_LIST_MAX, 0, 0, 0, NULL, 0);
+    int sbtns = 0, favs = 0;
+    for (int i = 0; i < n_nofav; i++) {
+        if (g_out[i].ctype == RF_CTYPE_SCREEN_BTN) sbtns++;
+        if (g_out[i].ctype == RF_CTYPE_FAVORITE) favs++;
+    }
+    CHECK(sbtns == 3 && favs == 0, "favorites_cap=0 suppresses RF_CTYPE_FAVORITE entries");
+    CHECK(g_out[1].ctype == RF_CTYPE_SCREEN_BTN && g_out[1].width == RF_BTN_WIDTH_HALF &&
+          g_out[1].icon_only == 1 && g_out[1].confirm == 1,
+          "screen button 0 carries width=50(HALF), icon_only=1, confirm=1");
+    CHECK(g_out[2].width == RF_BTN_WIDTH_THIRD && g_out[3].width == RF_BTN_WIDTH_FULL,
+          "widths 33(THIRD) and 100(FULL) decoded accurately");
+
+    int n_fav = rf_build_button_list_opts(a, g_out, RF_BUTTON_LIST_MAX, 0, 0, 1, NULL, 0);
+    favs = 0;
+    const rf_button_entry_t *f0 = NULL, *f1 = NULL;
+    for (int i = 0; i < n_fav; i++) {
+        if (g_out[i].ctype == RF_CTYPE_FAVORITE) {
+            if (favs == 0) f0 = &g_out[i];
+            else if (favs == 1) f1 = &g_out[i];
+            favs++;
+        }
+    }
+    CHECK(favs == 2, "favorites_cap=1 emits favorites only for activities with favoritesEnabled=true (%d)", favs);
+    CHECK(f0 && strcmp(f0->ctx, "10") == 0 && strcmp(f0->label, "CNN") == 0 &&
+          f0->width == RF_BTN_WIDTH_THIRD && f0->icon_only == 1 && f0->confirm == 1,
+          "favorite 0 carries CTYPE_FAVORITE, THIRD width, iconOnly and confirm");
+    CHECK(f1 && strcmp(f1->label, "ESPN") == 0 && f1->icon_only == 1 && f1->confirm == 0,
+          "activity favoritesIconOnly applies across favorites without explicit confirm");
+    CHECK(RF_MAX_DEVICES == 32, "RF_MAX_DEVICES raised to 32");
+    CHECK(rf_button_name_to_code("Number5") == 0x22 && rf_button_name_to_code("Ha1") == 0x0FF2,
+          "rf_button_name_to_code maps Number5 and Ha1 OK button");
+    cJSON_Delete(a);
+}
+
+/* Favourites share the list with the on-screen buttons: six activities with 30 on-screen buttons
+ * and 48 favourites each are 468 entries. Every on-screen button gets in (and the start/stop
+ * key); favourites fill only the room that is left, and none of them pushes a button out. */
+static void test_favorites_after_every_on_screen_button(void) {
+    cJSON *root = cJSON_CreateObject();
+    for (int a = 0; a < 6; a++) {
+        cJSON *act = cJSON_CreateObject();
+        cJSON *sb = cJSON_AddArrayToObject(act, "screen_buttons");
+        cJSON *fv = cJSON_AddArrayToObject(act, "favorites");
+        char lbl[16];
+        for (int i = 0; i < 30; i++) {
+            cJSON *b = cJSON_CreateObject();
+            snprintf(lbl, sizeof(lbl), "B%d", i);
+            cJSON_AddStringToObject(b, "label", lbl);
+            cJSON_AddItemToArray(sb, b);
+        }
+        for (int i = 0; i < 48; i++) {
+            cJSON *b = cJSON_CreateObject();
+            snprintf(lbl, sizeof(lbl), "F%d", i);
+            cJSON_AddStringToObject(b, "label", lbl);
+            cJSON_AddItemToArray(fv, b);
+        }
+        cJSON_AddBoolToObject(act, "favoritesEnabled", 1);
+        char id[8];
+        snprintf(id, sizeof(id), "%d", 40 + a);
+        cJSON_AddItemToObject(root, id, act);
+    }
+    cJSON *map = cJSON_CreateObject();
+    cJSON_AddItemToObject(map, "activities", root);
+    int n = rf_build_button_list_opts(map, g_out, RF_BUTTON_LIST_MAX, 0, 0, 1, NULL, 0);
+    int screen = 0, favs = 0, last_screen = -1, first_fav = -1;
+    for (int i = 0; i < n; i++) {
+        if (g_out[i].ctype == RF_CTYPE_SCREEN_BTN) { screen++; last_screen = i; }
+        if (g_out[i].ctype == RF_CTYPE_FAVORITE) { favs++; if (first_fav < 0) first_fav = i; }
+    }
+    CHECK(n == RF_BUTTON_LIST_MAX && screen == 180 && favs == RF_BUTTON_LIST_MAX - 1 - 180,
+          "all 180 on-screen buttons, then %d favourites in the room left (%d entries)", favs, n);
+    CHECK(first_fav > last_screen, "every favourite after every on-screen button");
+    int n2 = rf_build_button_list_opts(map, g_out, RF_BUTTON_LIST_MAX, 0, 0, 0, NULL, 0);
+    CHECK(n2 == 181, "without the capability no favourite at all (%d entries)", n2);
+    cJSON_Delete(map);
+}
+
 int main(void) {
+    test_visual_improvements();
     test_help_keys();
     test_sleep_menu();
     test_sleep_menu_fallback();
@@ -436,6 +537,7 @@ int main(void) {
     test_flat_map_screen_buttons();
     test_flat_map_sections_are_no_activities();
     test_key_unbound_elsewhere();
+    test_favorites_after_every_on_screen_button();
     if (failures) {
         printf("test_rf_button_list: %d FAILED\n", failures);
         return 1;

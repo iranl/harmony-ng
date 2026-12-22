@@ -29,6 +29,7 @@ bool g_initial_sync_received = false;
 
 int g_selected_device_cmd = 0;
 int g_numpad_sel = 0;
+int g_fav_sel = 0;
 rf_activity_t g_rf_activities[MAX_RF_ACTIVITIES];
 int g_rf_activity_count = 0;
 rf_device_t g_rf_devices[MAX_RF_DEVICES];
@@ -104,6 +105,8 @@ int g_selected_pair_opt = 0;
 bool g_touch_enabled = true;
 bool g_physical_nav_enabled = false;
 bool g_cap_buttons_enabled = true;
+bool g_original_home_activities = true;
+bool g_home_key_activities = false;
 int g_haptic_ms = 0;   /* the Vibration setting: pulse length in ms (0 off, 20, 40 or 80) */
 int g_touch_sensitivity = 2;   /* 1 = Low, 2 = Normal, 3 = High */
 uint64_t g_last_switch_completed_ms = 0;
@@ -115,7 +118,13 @@ int g_act_trigger_count = 0;
 bool g_gyro_enabled = true;
 int g_deep_standby_min = -1;   /* -1 = at once (2 s after the screen blanks, as stock), 15, 30, 60, 120, 240, 0 = never */
 int g_btn_backlight_mode = 2;  /* 0 = OFF, 1 = ON, 2 = NIGHT_SCHEDULE */
+int g_battery_display = BATTERY_DISPLAY_ICON;
+int g_clock_format = CLOCK_FORMAT_24H;
 bool g_clean_wake = false;     /* keeps the panel powered while the screen is off (see fb_set_blank) */
+bool g_theme_auto = false;
+bool g_prefer_theme_icons = false;
+bool g_snap_rows = false;
+char g_theme_day[32] = "light", g_theme_night[32] = "dark", g_theme_manual[32] = "colourful";
 int g_night_start_hour = 22;   /* 10 PM */
 int g_night_end_hour = 7;      /* 7 AM */
 int g_timeout_seconds = 10;
@@ -123,10 +132,19 @@ int g_brightness_val = 2; /* 1..5 */
 bool g_confirm_activity = true;
 int g_home_layout = HOME_LAYOUT_THEME;
 int g_activity_order = ACTIVITY_ORDER_YOURS;
+int g_font_size = RF_FONT_NORMAL;
+int g_row_size = ROW_SIZE_NORMAL;
+bool g_numpad_enabled = true;
+bool g_key_ack_enabled = false;
+rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
+int g_confirm_key_count = 0;
 int g_confirm_pending_idx = -1;
 uint64_t g_confirm_pending_deadline_ms = 0;
 int g_confirm_pending_rf_code = 0;
 uint64_t g_confirm_pending_rf_deadline_ms = 0;
+uint8_t g_confirm_pending_btn_ctype = 0;
+int g_confirm_pending_btn_idx = -1;
+uint64_t g_confirm_pending_btn_deadline_ms = 0;
 bool g_settings_dirty = false;
 
 remote_battery_info_t g_battery_info = { 100, 0, 4100, "battery" };
@@ -153,6 +171,7 @@ int g_btn_fd = -1;
 int g_touch_fd = -1;
 int g_gyro_fd = -1;
 int g_rf_fd = -1;
+int g_rf_open_errno = 0;
 time_t g_last_activity_time = 0;
 uint64_t s_last_blank_time_ms = 0;
 pthread_mutex_t g_render_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -274,33 +293,105 @@ bool has_configured_activities(void) {
     return false;
 }
 
-int get_active_dev_cmd_count(void) {
+static char tile_activity[sizeof(g_active_activity_id)];
+
+bool power_tile_pending(uint64_t now) {
+    return g_confirm_pending_rf_code == CONFIRM_TILE_OFF &&
+           now < g_confirm_pending_rf_deadline_ms &&
+           !strcmp(tile_activity, g_active_activity_id);
+}
+
+void power_tile_arm(uint64_t deadline) {
+    snprintf(tile_activity, sizeof(tile_activity), "%s", g_active_activity_id);
+    g_confirm_pending_rf_code = CONFIRM_TILE_OFF;
+    g_confirm_pending_rf_deadline_ms = deadline;
+}
+
+bool remote_activity_running(void) {
+    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
+}
+
+static const rf_activity_t *active_rf_act(void) {
+    if (!remote_activity_running()) return NULL;
+    for (int i = 0; i < g_rf_activity_count; i++) {
+        if (strcmp(g_rf_activities[i].id, g_active_activity_id) == 0) return &g_rf_activities[i];
+    }
+    return NULL;
+}
+
+bool rf_activity_key_requires_confirm(uint16_t rf_code) {
+    if (!rf_code) return false;
+    const char *ctx = (g_active_activity_id[0]) ? g_active_activity_id : "-1";
+    /* the activity's own entry for the code, else the fallback's ("-1"): the Hub sends the
+     * fallback's keys once, not in every activity */
+    int fallback = 0;
+    for (int i = 0; i < g_confirm_key_count; i++) {
+        if (g_confirm_keys[i].code != rf_code) continue;
+        if (strcmp(g_confirm_keys[i].ctx, ctx) == 0) return !g_confirm_keys[i].off;
+        if (strcmp(g_confirm_keys[i].ctx, "-1") == 0 && !g_confirm_keys[i].off) fallback = 1;
+    }
+    return fallback;
+}
+
+bool rf_key_requires_confirm(uint16_t rf_code) {
+    if (!rf_code) return false;
+    /* While the remote browses a device its keys send that device's commands (rf_send_button_event()
+     * names the device): only that device's entries ("d:<id>") count, no activity's */
+    if (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0 && g_browse_dev < g_rf_device_count) {
+        char ctx[10];
+        snprintf(ctx, sizeof(ctx), "d:%s", g_rf_devices[g_browse_dev].id);
+        for (int i = 0; i < g_confirm_key_count; i++) {
+            if (g_confirm_keys[i].code == rf_code && strcmp(g_confirm_keys[i].ctx, ctx) == 0)
+                return !g_confirm_keys[i].off;
+        }
+        return false;
+    }
+    return rf_activity_key_requires_confirm(rf_code);
+}
+
+bool activity_numpad_enabled(void) {
+    if (!g_numpad_enabled || !remote_activity_running()) return false;
+    const rf_activity_t *a = active_rf_act();
+    return !(a && (a->ui_flags & RF_ACT_FLAG_NUMPAD_DISABLED));
+}
+
+uint8_t activity_start_page(void) {
+    const rf_activity_t *a = active_rf_act();
+    return a ? (uint8_t)(a->ui_flags & RF_ACT_START_PAGE_MASK) : RF_ACT_START_COMMANDS;
+}
+
+bool activity_favorites_enabled(void) {
+    const rf_activity_t *a = active_rf_act();
+    if (!a) return false;
+    return (a->ui_flags & RF_ACT_FLAG_FAVORITES_ENABLED) != 0 && get_active_btn_count(RF_CTYPE_FAVORITE) > 0;
+}
+
+bool activity_favorites_icon_only(void) {
+    const rf_activity_t *a = active_rf_act();
+    return a && (a->ui_flags & RF_ACT_FLAG_FAVORITES_ICON_ONLY) != 0;
+}
+
+int get_active_btn_count(uint8_t ctype) {
     if (!g_has_hub_config || g_rf_button_count == 0) {
         return 0;
     }
     const char *target_ctx = g_active_activity_id;
     int count = 0;
     for (int i = 0; i < g_rf_button_count; i++) {
-        if (g_rf_buttons[i].context_type != 0x01) {
-            continue;
-        }
-        if (strcmp(g_rf_buttons[i].context_id, target_ctx) == 0) {
-            count++;
-        }
+        if (g_rf_buttons[i].context_type != ctype) continue;
+        if (strcmp(g_rf_buttons[i].context_id, target_ctx) == 0) count++;
     }
     return count;
 }
 
-int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id) {
+int get_active_btn_item(uint8_t ctype, int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id, uint8_t *out_width, uint8_t *out_icon_only, uint8_t *out_confirm) {
     if (!g_has_hub_config || g_rf_button_count == 0) {
         return -1;
     }
     const char *target_ctx = g_active_activity_id;
     int cur = 0;
     for (int i = 0; i < g_rf_button_count; i++) {
-        if (g_rf_buttons[i].context_type != 0x01) {
-            continue;
-        }
+        if (g_rf_buttons[i].context_type != ctype) continue;
         if (strcmp(g_rf_buttons[i].context_id, target_ctx) == 0) {
             if (cur == filtered_idx) {
                 if (out_label && label_len > 0) {
@@ -314,12 +405,23 @@ int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len,
                     out_icon[icon_len - 1] = '\0';
                 }
                 if (out_icon_id) *out_icon_id = g_rf_buttons[i].icon_id;
+                if (out_width) *out_width = g_rf_buttons[i].width;
+                if (out_icon_only) *out_icon_only = g_rf_buttons[i].icon_only;
+                if (out_confirm) *out_confirm = g_rf_buttons[i].confirm;
                 return 0;
             }
             cur++;
         }
     }
     return -1;
+}
+
+int get_active_dev_cmd_count(void) {
+    return get_active_btn_count(RF_CTYPE_SCREEN_BTN);
+}
+
+int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id) {
+    return get_active_btn_item(RF_CTYPE_SCREEN_BTN, filtered_idx, out_label, label_len, out_btn_index, out_atype, out_icon, icon_len, out_icon_id, NULL, NULL, NULL);
 }
 
 bool remote_log_rotate(const char *path, long max_bytes) {

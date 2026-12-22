@@ -334,7 +334,7 @@ await t.check('both UIs: the dash key of the pad has one name in every language'
   const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
   const panel = html.slice(html.indexOf('id="remoteNumpadPanel"'), html.indexOf('id="remoteScreenViewBar"'));
   assert.match(panel, /data-btn="NumberPlus" title="Dash \(-\)" data-i18n-title="numpad_dash_title">-</);
-  for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl']) {
+  for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn']) {
     const legacy = (await import(`../android-app/src/i18n/${lang}.js`)).default;
     const fresh = (await import(`../frontend/src/i18n/${lang}.js`)).default;
     assert.ok(legacy.numpad_dash_title, `${lang}: no numpad_dash_title`);

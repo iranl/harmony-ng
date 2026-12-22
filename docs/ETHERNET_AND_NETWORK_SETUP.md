@@ -18,7 +18,8 @@ Stock Logitech firmware permanently restricts the Harmony Hub to 2.4 GHz Wi-Fi (
   - `network_manager.sh` detects onboard `eth1` automatically, manages routing and DNS transitions, and keeps the stock Logitech HAL notified via `/tmp/eth_conn_pipe`.
 - **Automatic Hotplug & Dynamic Failover**: The built-in network monitor (`network_manager.sh`) checks Ethernet PHY carrier state every 3 seconds:
   - **Ethernet Connected (Link Up)**: All traffic immediately migrates to Ethernet (`eth1` on Pro 2400; on a standard Hub the USB adapter's interface, usually `eth2`: `network_manager.sh` never takes `eth0` or `eth1` as a USB adapter). Subnet routes and default gateway are switched to the wired interface.
-  - **Ethernet Disconnected (Cable Unplugged / Switch Off)**: Traffic automatically falls back to 2.4 GHz Wi-Fi (`ath0`) without dropping daemon services or activities: within a few seconds with a static address (the monitor notices the lost link at its next 3-second check), and after a new DHCP lease in DHCP mode (the monitor waits up to 10 more seconds for it).
+  - **Ethernet Disconnected (Cable Unplugged / Switch Off)**: Traffic automatically falls back to 2.4 GHz Wi-Fi (`ath0`) without dropping daemon services or activities: within 3 to 6 seconds with a static address (the monitor acts on two checks in a row without link; a single one, such as a link drop of about a second, changes nothing), and after a new DHCP lease in DHCP mode (the monitor waits up to 10 more seconds for it).
+  - **No Wi-Fi to fall back to**: when the link is lost while the Hub runs with `ETH_FALLBACK_WIFI=0`, or with no Wi-Fi network stored (a Pro 2400 set up for Ethernet only), the address and the DHCP client stay on Ethernet. The Hub is offline until the link is back, and reachable again as soon as it is while its DHCP lease lasts (after a longer outage, once the DHCP client gets a new lease). A Hub that starts without an Ethernet link still uses Wi-Fi.
 - **Unified Static IP Handover**: When configured with a static IP, the Hub maintains the **exact same IP address** across both Ethernet and Wi-Fi. Upon link handover, gratuitous ARP frames (`arping -U -A`) notify your home router and switches instantly, keeping all open Home Assistant, MQTT, WebSocket, and REST connections alive with zero reconnection delay.
 - **MIPS Big-Endian Offload Correction (`eth_fix`)**: On legacy Linux 2.6.31, the Hub's MIPS 24Kc big-endian architecture causes hardware TX checksum corruption in vendor USB Ethernet drivers (such as Realtek `r8152.ko`). Harmony-NG includes a dedicated userspace helper (`eth_fix`) that automatically disables buggy hardware offloads via `SIOCETHTOOL` ioctl so that the Linux kernel computes 100% compliant TCP/UDP checksums in software. (On Linux 6.18, upstream drivers manage offloads natively without requiring `eth_fix`).
 
@@ -53,7 +54,7 @@ Because the Hub requires power through its Micro-USB connector, you need an **OT
 ```
 
 ### Supported USB Ethernet Chipsets
-The Linux 6.18 Hub system carries these drivers in its root file system (`build/kernel6/modules.list`): nothing is downloaded. With the Hub's USB port in host mode, `start_usb_eth.sh` reads the adapter's USB ID and loads its driver (`modprobe`, with the modules it needs). The kernel's drivers bind every ID of their family, so the list below is wider than the old stock-kernel builds.
+The Linux 6.18 Hub system carries these drivers in its root file system (`build/kernel6/modules.list`): nothing is downloaded (an adapter can be the Hub's only network; USB sticks and USB Wi-Fi adapters are downloaded packages, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.md)). With the Hub's USB port in host mode, `start_usb_eth.sh` reads the adapter's USB ID and loads its driver (`modprobe`, with the modules it needs). The kernel's drivers bind every ID of their family, so the list below is wider than the old stock-kernel builds.
 
 > [!WARNING]
 > **Use a high-speed (USB 2.0, 480 Mbps) adapter, hub or OTG cable.** On the stock kernel a network adapter at full or low speed (USB 1.1, or behind a USB 1.1 hub as in some OTG cables) froze the Hub as soon as its driver waited for received data. Until this is tested on Linux 6.18, `start_usb_eth.sh` loads no network driver while such a device is on the bus and logs `runs at full or low speed (USB 1.1)`. Check the speed with `cat /sys/bus/usb/devices/*/speed` (`480` is high speed, `12` full speed).
@@ -73,18 +74,20 @@ The Linux 6.18 Hub system carries these drivers in its root file system (`build/
 ## 3. Configuration & Web Console
 
 ### Viewing Network Status
-Open the Web Console at `http://<YOUR_HUB_IP>:8089` and navigate to the **Network** view:
+Open the web app at `http://<YOUR_HUB_IP>:8089` and go to **Settings**, **Network**:
 
-- **Active Connection**: Displays `Ethernet` or `Dual (Ethernet Active + Wi-Fi Standby)`.
-- **Active Interface**: Shows the active network device (e.g., `eth2` or `ath0`).
-- **Ethernet Adapter**: Shows connection state, speed (`100Base-TX Link Up`), interface name, and IP address.
-- **Wi-Fi Status**: Shows `Connected` with the SSID and the IP address, or `Disconnected`. Which link is on standby is shown in the Active Interface row.
+- **Connection**: the link in use and its interface, for example `Ethernet (eth2), Wi-Fi standing by`.
+- **IP address**, **Subnet mask**, **Gateway** and **MAC address** of that link.
+- **Ethernet**: the port or USB adapter, whether a cable is in, and its address.
+- **Wi-Fi**: `Connected to <SSID>` with the address, or `Not connected`.
+
+The legacy web UI (`http://<YOUR_HUB_IP>:8089/index.html`) shows the same in its **Network** view.
 
 ### Configuring IP Assignment (DHCP vs. Static IP)
 
-You can configure IP assignment directly in the Web Console under **Network Configuration**
+You can configure IP assignment in the web app under **Settings**, **Network**, **Ethernet and IP address** (**Network Configuration** in the legacy web UI)
 
-The settings are stored on the Hub in `/data/harmony/ethernet.conf`, one `KEY=value` per line: `ETH_ENABLED` (`1` or `0`; with `0` the USB port stays in device mode), `ETH_FALLBACK_WIFI` (`1` or `0`), `ETH_MODE` (`dhcp` or `static`), `ETH_IP`, `ETH_NETMASK`, `ETH_GATEWAY` and `ETH_DNS` (one or several servers, separated by commas or spaces), and `USB_WIFI_SETUP` (`1` or `0`, Wi-Fi setup over USB, section 5). Without the file the Hub uses Ethernet with DHCP, falls back to Wi-Fi, and offers the USB setup.
+The settings are stored on the Hub in `/data/harmony/ethernet.conf`, one `KEY=value` per line: `ETH_ENABLED` (`1` or `0`; with `0` the USB port stays in device mode), `ETH_FALLBACK_WIFI` (`1` or `0`; with `0` a lost Ethernet link does not move the address to Wi-Fi), `ETH_MODE` (`dhcp` or `static`), `ETH_IP`, `ETH_NETMASK`, `ETH_GATEWAY` and `ETH_DNS` (one or several servers, separated by commas or spaces), and `USB_WIFI_SETUP` (`1` or `0`, Wi-Fi setup over USB, section 5). Without the file the Hub uses Ethernet with DHCP, falls back to Wi-Fi, and offers the USB setup.
 
 > [!TIP]
 > **Static IP Recommended**: Configuring a **Static IP** matching your Hub's Wi-Fi IP address provides zero-drop failover. When you plug in or unplug the Ethernet cable, the Hub switches interfaces and announces its MAC via Gratuitous ARP without waiting for a DHCP server lease.

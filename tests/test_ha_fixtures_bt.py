@@ -15,6 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bt_status_seed  # noqa: E402
 
 FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ha")
+# Fields of the status file that hub_daemon reads itself (device state, docs/API.md 13.2) and
+# removes before it passes the object on (state_watch.c bt_status_normalize()).
+INTERNAL = {"hosts[].link_end", "hosts[].link_ms"}
 
 
 def paths(obj, prefix=""):
@@ -31,7 +34,7 @@ def paths(obj, prefix=""):
 
 
 def main():
-    writer = paths(json.loads(bt_status_seed.sample_text(pid=1)))
+    writer = paths(json.loads(bt_status_seed.sample_text(pid=1))) - INTERNAL
     fixtures = [
         ("bt_status.json", lambda j: j),
         ("snapshot.json", lambda j: j["bt_status"]),

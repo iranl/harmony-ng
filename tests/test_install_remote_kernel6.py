@@ -3,13 +3,19 @@ a fake remote that keeps files in memory and understands the commands the tools 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
+import json
+import os
 import pathlib
 import re
+import shlex
 import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -35,12 +41,18 @@ class FakeRemote:
                  release: str = "2.6.37-ge384483", mounts: str = "", df_kb: int = 100000,
                  unreadable: tuple[str, ...] = ()):
         self.files = dict(files or {})
+        # the executable bit: push writes with cat > (not executable), chmod 755 sets it
+        self.executable: set[str] = set()
+        self.pushed: list[str] = []
         self.ubi_fails = ubi_fails
         self.release, self.mounts, self.df_kb, self.unreadable = release, mounts, df_kb, unreadable
         self.log: list[str] = []
+        self.log_to: io.StringIO | None = None   # also says the volume writes and reads back there, in order
 
     def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
         self.log.append(cmd)
+        if self.log_to is not None and (m := re.match(r"(?:\S+ )?(ubiupdatevol |dd if=)(\S+)", cmd)):
+            self.log_to.write(f"$ {'read back ' if m[1] == 'dd if=' else m[1]}{m[2]}\n")
         if cmd == "uname -r":
             return self.release + "\n"
         if cmd == "cat /proc/mounts":
@@ -62,8 +74,13 @@ class FakeRemote:
         if m := re.fullmatch(r"(?:\S+ )?wc -c < (\S+)( 2>/dev/null; true)?", cmd):
             f = self.files.get(m.group(1))
             return f"{len(f)}\n" if f is not None else "\n"
-        if m := re.fullmatch(r"chmod \d+ '([^']+)\.tmp' && mv -f '\1\.tmp' '\1'", cmd):
-            self.files[m.group(1)] = self.files.pop(m.group(1) + ".tmp")
+        if m := re.fullmatch(r"chmod (\d+) '([^']+)\.tmp' && mv -f '\2\.tmp' '\2'", cmd):
+            self.files[m.group(2)] = self.files.pop(m.group(2) + ".tmp")
+            self.executable.discard(m.group(2) + ".tmp")
+            if int(m.group(1), 8) & 0o100:
+                self.executable.add(m.group(2))
+            else:
+                self.executable.discard(m.group(2))
             return ""
         if m := re.match(r"(?:\S+ )?ubiupdatevol (\S+) (\S+) 2>&1", cmd):
             if self.ubi_fails:
@@ -75,6 +92,18 @@ class FakeRemote:
         if m := re.fullmatch(r"rm -f '?([^' ]+)'?; (?:true|sync)", cmd):
             self.files.pop(m.group(1), None)
             return ""
+        if m := re.fullmatch(r"rm -f ((?:'[^']+' ?)+); true", cmd):   # several files
+            for f in re.findall(r"'([^']+)'", m.group(1)):
+                self.files.pop(f, None)
+            return ""
+        if cmd == irk.ED25519_USER_KEY_CHECK:
+            keys = self.files.get(irk.AUTHORIZED_KEYS, b"").decode()
+            return "yes\n" if any(line.startswith("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI")
+                                   for line in keys.splitlines()) else "no\n"
+        if cmd == irk.SHARED_REMOTE_UI_CHECK:
+            return f"{int(b'ld-uClibc' in self.files.get('/data/remote_ui', b'')[:1024])}\n"
+        if cmd == "[ -x /data/remote_ui.static ] && echo yes; true":
+            return "yes\n" if "/data/remote_ui.static" in self.executable else ""
         if cmd.startswith("grep -c '^overlay / overlay'"):
             return "1\n"
         for part in cmd.split("; "):   # stage(): "rm -f 'a'; mv -f 'b' 'c'; true"
@@ -87,13 +116,29 @@ class FakeRemote:
     def reachable(self) -> bool:
         return True
 
+    def check_link(self) -> None:
+        self.log.append("check_link")
+
+    def close(self) -> None:
+        self.log.append("close")
+
     def push(self, local, remote: str) -> None:
         self.files[remote] = local if isinstance(local, bytes) else local.read_bytes()
+        self.executable.discard(remote)
+        self.pushed.append(remote)
 
-    def pull(self, remote: str, local: pathlib.Path) -> None:
+    def pull(self, remote: str, local: pathlib.Path, size: int | None = None) -> None:
         local.write_bytes(self.files[remote])   # as Hub.pull: copied, then compared
         if remote in self.unreadable:
             raise SystemExit(f"Error: the copy of {remote} does not match the remote")
+
+    def pull_volumes(self, parts, stop=lambda: False, bb=""):
+        """As Hub.pull_volumes: stop() is asked after each volume (the real one asks twice a second)"""
+        for dev, _, local in parts:
+            local.write_bytes(self.files[dev])
+            if stop():
+                return None
+        return [dev for dev, _, _ in parts if dev in self.unreadable]
 
 
 class Base(unittest.TestCase):
@@ -172,6 +217,21 @@ class Stage(Base):
         self.assertEqual(r.files["/kernel6/rootfs.sqfs.new"], b"rootfs-new")
         self.assertNotIn("/kernel6/rootfs.sqfs", r.files)
         self.assertNotIn("/kernel6/rootfs.sqfs.old", r.files)
+
+    def test_first_switch_holds_old_ui_without_changing_owner_no_ui(self):
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        for owner_mark in (None, b"owner debug setting\n"):
+            with self.subTest(owner_mark=owner_mark):
+                files = {} if owner_mark is None else {"/kernel6/no-ui": owner_mark}
+                r = self.inst.r = FakeRemote(files)
+                self.inst.stage()
+                self.assertIn("/kernel6/ui-upgrade-pending", r.files)
+                self.assertEqual(r.files.get("/kernel6/no-ui"), owner_mark)
+
+    def test_current_system_update_does_not_hold_working_ui(self):
+        r = self.inst.r = FakeRemote()
+        self.inst.stage()
+        self.assertNotIn("/mnt/data/kernel6/ui-upgrade-pending", r.files)
 
     def test_switch_with_another_image_drops_the_old_one(self):
         self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
@@ -261,6 +321,199 @@ class Backup(Base):
         with self.assertRaises(SystemExit):
             self.inst.backup()
 
+    def test_a_backup_is_named_once_every_volume_is_there(self):
+        """A backup that fails is deleted; a complete one gets its name and its record"""
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 10), "data": ("/dev/ubi0_3", 10)}
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"k", "/dev/ubi0_3": b"d"}, unreadable=("/dev/ubi0_3",))
+        with self.assertRaises(SystemExit):
+            self.inst.backup()
+        self.assertEqual(list(self.inst.backups.iterdir()), [])
+        self.inst.r.unreadable = ()
+        bk = self.inst.backup()
+        self.assertFalse(bk.name.endswith(".partial"))
+        self.assertEqual(sorted(p.name for p in bk.iterdir()), [irk.MANIFEST, "ubi0_0-kernel.img", "ubi0_3-data.img"])
+
+    def test_a_stopped_backup_is_deleted(self):
+        """Ctrl+C or the installer's stop in the middle: nothing is left that could look like a backup"""
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 1), "data": ("/dev/ubi0_3", 1)}
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"k", "/dev/ubi0_3": b"d"})
+        with mock.patch.object(self.inst.r, "pull_volumes", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.inst.backup()
+        self.assertEqual(list(self.inst.backups.iterdir()), [])
+
+
+class SwitchBackup(Base):
+    """Which backup the switch keeps for a rollback (issue #805 section 8.4): it is the only chance to
+    save the remote's original kernel2, so going without one is always asked unless a complete backup
+    of this very remote is on the computer."""
+
+    STOCK = uimage("Linux-2.6.37-ge384483", pad=36)   # 164 bytes of kernel, 200 of volume
+    VOLS = {"/dev/ubi0_0": STOCK, "/dev/ubi0_1": b"original-kernel2", "/dev/ubi0_5": b"mfg of this remote"}
+
+    def setUp(self):
+        super().setUp()
+        self.inst.mode, self.inst.k6, self.inst.bb = irk.STOCK, "/kernel6", "/data/busybox "
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 200), "kernel2": ("/dev/ubi0_1", 16), "mfg": ("/dev/ubi0_5", 18)}
+        self.inst.r = FakeRemote(dict(self.VOLS))
+        skip_file = pathlib.Path(self.tmp.name) / "skip"
+        self.inst.skip = irk.backup_skip.SkipRequest(skip_file)
+        self.skip_file = skip_file
+
+    def earlier(self, name: str = "remote-20260101-000000", **changed: bytes) -> pathlib.Path:
+        d = self.inst.backups / name
+        d.mkdir(parents=True)
+        for node, data in self.VOLS.items():
+            vol = next(n for n, (dev, _) in self.inst.vols.items() if dev == node)
+            (d / f"{node[5:]}-{vol}.img").write_bytes(changed.get(vol, data))
+        return d
+
+    def switch(self, *answers: str, kept: bool = False, **kw) -> tuple[pathlib.Path | None, str]:
+        """The backup the switch keeps, and what it printed and asked"""
+        out = io.StringIO()
+        replies = iter(answers)
+
+        def answer(prompt: str) -> str:
+            out.write(prompt + "\n")
+            return next(replies)   # none left: StopIteration, never the end of the input asked for
+
+        with mock.patch("builtins.input", answer if answers else mock.Mock(side_effect=EOFError)), \
+                contextlib.redirect_stdout(out):
+            bk = self.inst.switch_backup(kept, **kw)
+        return bk, out.getvalue()
+
+    def new_backups(self) -> list[pathlib.Path]:
+        return [d for d in self.inst.backups.iterdir() if d.name != "remote-20260101-000000"]
+
+    def test_a_complete_backup_of_this_remote_is_kept_without_asking(self):
+        old = self.earlier()
+        bk, out = self.switch()
+        self.assertEqual(bk, old)
+        self.assertIn(irk.backup_skip.SKIPPED_KEPT + str(old), out)
+        self.assertEqual(self.new_backups(), [])
+
+    def test_older_backups_without_a_record_count_too(self):
+        """Folders of earlier versions have no device.json: the "mfg" image and the sizes still tell"""
+        old = self.earlier()
+        self.assertFalse((old / irk.MANIFEST).exists())
+        self.assertEqual(self.switch()[0], old)
+
+    def test_another_remotes_backup_does_not_count(self):
+        self.earlier(mfg=b"mfg of another one!")
+        bk, _ = self.switch()
+        self.assertEqual(bk, self.new_backups()[0])
+
+    def test_a_blank_mfg_tells_no_remote(self):
+        """Two remotes whose "mfg" was never written have the same MD5: the backup may be the other's"""
+        for blank in (b"\xff" * 18, b"\0" * 18):
+            self.inst.r.files["/dev/ubi0_5"] = blank
+            old = self.earlier(mfg=blank)
+            with self.assertRaises(SystemExit):   # going without one is asked, although a folder is here
+                self.switch("n", none=True)
+            self.assertNotEqual(self.switch()[0], old)
+            shutil.rmtree(self.inst.backups)
+
+    def test_a_backup_with_another_kernel_does_not_count(self):
+        other = uimage("Linux-2.6.37-ge384483", b"K" * 100, pad=36)
+        for kernel in (other, b"\xff" * 200):
+            old = self.earlier(kernel=kernel)
+            self.assertNotEqual(self.switch()[0], old)
+            shutil.rmtree(self.inst.backups)
+
+    def test_a_kernel_written_back_by_a_rollback_still_counts(self):
+        """The rollback writes the kernel without the padding the volume had"""
+        old = self.earlier(kernel=self.STOCK[:164] + b"\0" * 36)
+        self.assertEqual(self.switch()[0], old)
+
+    def test_after_a_cut_kernel_write_the_kept_kernel_tells(self):
+        self.inst.r.files.update({"/dev/ubi0_0": b"cut", "/kernel6/stock.uImage": self.STOCK[:164],
+                                  "/kernel6/stock.uImage.md5": md5(self.STOCK[:164]).encode()})
+        old = self.earlier()
+        self.assertEqual(self.switch(kept=True)[0], old)
+        shutil.rmtree(old)
+        new, _ = self.switch(kept=True)   # its kernel image is the kept one, shorter than the volume
+        self.assertEqual((new / "ubi0_0-kernel.img").read_bytes(), self.STOCK[:164])
+        self.assertEqual(self.switch(kept=True)[0], new)
+
+    def test_a_backup_missing_a_volume_or_cut_does_not_count(self):
+        old = self.earlier(kernel2=b"cut")
+        self.assertNotEqual(self.switch()[0], old)
+        shutil.rmtree(self.inst.backups)
+        old = self.earlier()
+        (old / "ubi0_1-kernel2.img").unlink()
+        self.assertNotEqual(self.switch()[0], old)
+
+    def test_an_image_that_changed_since_its_record_does_not_count(self):
+        first, _ = self.switch()
+        first = first.rename(first.with_name("remote-20250101-000000"))   # the next one may take the same second
+        (first / "ubi0_1-kernel2.img").write_bytes(b"ORIGINAL-KERNEL2")   # same size, other bytes
+        second, _ = self.switch()
+        self.assertNotEqual(second, first)
+
+    def test_a_new_backup_records_this_remote(self):
+        bk, _ = self.switch()
+        record = json.loads((bk / irk.MANIFEST).read_text())
+        self.assertEqual(record["mfg_md5"], md5(self.VOLS["/dev/ubi0_5"]))
+        self.assertEqual(record["files"]["ubi0_1-kernel2.img"], {"bytes": 16, "md5": md5(b"original-kernel2")})
+        self.assertEqual(self.switch()[0], bk)   # and is found by the next run
+
+    def test_backup_option_takes_a_new_one_all_the_same(self):
+        old = self.earlier()
+        bk, _ = self.switch(new=True)
+        self.assertNotEqual(bk, old)
+        self.assertEqual(len(self.new_backups()), 1)
+
+    def test_no_backup_without_any_is_asked_and_refused_by_default(self):
+        for answers in ((), ("",), ("n",)):
+            with self.assertRaises(SystemExit) as cm:
+                self.switch(*answers, none=True)
+            self.assertIn("Nothing was changed", str(cm.exception.code))
+        self.assertFalse(self.inst.backups.exists() and list(self.inst.backups.iterdir()))
+
+    def test_no_backup_without_any_goes_on_when_agreed(self):
+        bk, out = self.switch("y", none=True)
+        self.assertIsNone(bk)
+        self.assertIn("kernel2", out)
+        self.assertIn(irk.backup_skip.SKIPPED_NONE, out)
+
+    def test_no_backup_without_rollback_option_does_not_ask(self):
+        self.inst.unattended = True
+        bk, out = self.switch(none=True)   # input() would raise EOFError: a no
+        self.assertIsNone(bk)
+        self.assertIn(irk.backup_skip.SKIPPED_NONE, out)
+
+    def test_no_backup_with_a_complete_one_is_not_asked(self):
+        old = self.earlier()
+        self.assertEqual(self.switch(none=True)[0], old)
+
+    def test_skip_while_it_runs_deletes_what_was_read(self):
+        self.skip_file.touch()
+        bk, out = self.switch("y")
+        self.assertIsNone(bk)
+        self.assertEqual(list(self.inst.backups.iterdir()), [])
+        self.assertFalse(self.skip_file.exists())
+        self.assertIn(irk.backup_skip.SKIPPED_NONE, out)
+
+    def test_skip_while_it_runs_refused_finishes_the_backup(self):
+        self.skip_file.touch()
+        bk, _ = self.switch("n")
+        self.assertTrue((bk / "ubi0_5-mfg.img").is_file())
+        self.assertFalse(self.skip_file.exists())
+
+    def test_skip_of_a_forced_backup_keeps_the_complete_one_without_asking(self):
+        old = self.earlier()
+        self.skip_file.touch()
+        bk, out = self.switch(new=True)
+        self.assertEqual(bk, old)
+        self.assertEqual(self.new_backups(), [])
+        self.assertIn(irk.backup_skip.SKIPPED_KEPT, out)
+
+    def test_an_old_skip_file_never_skips(self):
+        """The tool deletes the skip file when it starts"""
+        self.skip_file.touch()
+        irk.backup_skip.SkipRequest(self.skip_file)
+        self.assertFalse(self.skip_file.exists())
+
 
 class RollbackRelease(unittest.TestCase):
     def test_kernel2_of_another_release_refused(self):
@@ -314,6 +567,21 @@ class EnsureStockFallback(Base):
         self.inst.ensure_stock_fallback()
         self.assertEqual(r.files["/dev/ubi0_1"], self.stock)
 
+    def test_the_write_to_kernel2_is_never_cut(self):
+        """Its write and read back in a part a stop must not cut (tools/uncut.py), also when it fails"""
+        for fails in (False, True):
+            with self.subTest(fails=fails):
+                r = self.inst.r = FakeRemote(dict(self.kept, **{"/dev/ubi0_1": b"old-kernel2"}), ubi_fails=fails)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+                    r.log_to = out
+                    self.inst.ensure_stock_fallback()
+                lines = out.getvalue().splitlines()
+                start = next(i for i, ln in enumerate(lines) if ln.startswith(irk.uncut.START))
+                self.assertLess(start, lines.index("$ ubiupdatevol /dev/ubi0_1"))
+                last_read = len(lines) - 1 - lines[::-1].index("$ read back /dev/ubi0_1")
+                self.assertLess(last_read, lines.index(irk.uncut.END))
+
     def test_skipped_when_kernel2_already_matches(self):
         r = self.inst.r = FakeRemote(dict(self.kept, **{"/dev/ubi0_1": self.stock}))
         self.inst.ensure_stock_fallback()
@@ -329,6 +597,37 @@ class EnsureStockFallback(Base):
         self.inst.r = FakeRemote({"/dev/ubi0_1": b"old-kernel2"})
         with self.assertRaises(SystemExit):
             self.inst.ensure_stock_fallback()
+
+
+class SystemCurrent(Base):
+    """An update writes nothing and does not restart only when the remote runs this very system"""
+
+    def remote(self, **changes: bytes | str) -> FakeRemote:
+        files = {"/sys/class/block/loop*/loop/backing_file": b"/mnt/data/kernel6/rootfs.sqfs\n",
+                 "/dev/ubi0_0": self.inst.kernel.read_bytes() + b"\xff" * 50,
+                 "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"}
+        release = str(changes.pop("release", "6.18.65-harmony"))
+        files.update(changes)
+        return FakeRemote(files, release=release)
+
+    def test_this_system(self):
+        self.inst.r = self.remote()
+        self.assertTrue(self.inst.system_current())
+
+    def test_anything_else(self):
+        for why, remote in (
+                ("another kernel in the volume", self.remote(**{"/dev/ubi0_0": uimage("Linux-6.18.65-harmony", b"o")})),
+                ("another image", self.remote(**{"/mnt/data/kernel6/rootfs.sqfs": b"rootfs-old"})),
+                ("the fallback image booted", self.remote(**{"/sys/class/block/loop*/loop/backing_file":
+                                                              b"/mnt/data/kernel6/rootfs.sqfs.old\n"})),
+                ("another release runs", self.remote(release="6.18.64-harmony"))):
+            with self.subTest(why):
+                self.inst.r = remote
+                self.assertFalse(self.inst.system_current())
+
+    def test_never_on_the_stock_kernel(self):
+        self.inst.mode, self.inst.r = irk.STOCK, self.remote()
+        self.assertFalse(self.inst.system_current())
 
 
 class Confirm(Base):
@@ -457,6 +756,299 @@ class RollbackOnStock(unittest.TestCase):
         self.assertFalse(rrk.is_stock_kernel(uimage("Linux-2.6.37-ge384483")[:100]))
 
 
+def remote_bundle(platform: str | None = None, skip: str = "") -> bytes:
+    """A remote release bundle (.tar.gz bytes) with bin/ as release.yml packs it."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        files = {f"./bin/{n}": b"\x7fELF" + n.encode() for n in rrk.RUNTIME_FILES + ("dropbear",) if n != skip}
+        files["./init.sh"] = b"#!/bin/sh\n"
+        if platform:
+            files["./bin/platform"] = platform.encode() + b"\n"
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+class RollbackRemote(FakeRemote):
+    """A remote on 6.18 that comes back on the stock kernel after the restart."""
+
+    def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
+        if cmd == "printf 'v4\\n' > /data/platform":
+            self.log.append(cmd)
+            self.files["/data/platform"] = b"v4\n"
+            return ""
+        if "reboot" in cmd:
+            self.release = "2.6.37-ge384483"
+        return super().run(cmd, check, timeout)
+
+
+class UserKey(Base):
+    """The new image's dropbear takes Ed25519 keys only: no install without one."""
+
+    def test_rsa_only_refused_before_anything_changes(self):
+        r = self.inst.r = FakeRemote({irk.AUTHORIZED_KEYS: b"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ me\n"})
+        with self.assertRaises(SystemExit) as e:
+            self.inst.check_user_key()
+        self.assertIn("Ed25519", str(e.exception))
+        self.assertIn("Nothing was changed", str(e.exception))
+        self.assertEqual(r.pushed, [])
+
+    def test_no_file_refused(self):
+        self.inst.r = FakeRemote()
+        with self.assertRaises(SystemExit):
+            self.inst.check_user_key()
+
+    def test_ed25519_key_passes(self):
+        self.inst.r = FakeRemote({irk.AUTHORIZED_KEYS: b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + b"A" * 43 + b" me\n"})
+        self.inst.check_user_key()
+
+    def test_patterns_are_the_hubs(self):
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "build"))
+        import deploy_hub  # noqa: E402
+        self.assertEqual(irk.ED25519_KEY_SKIP, deploy_hub.ED25519_KEY_SKIP)
+        self.assertEqual(irk.ED25519_KEY_LINE, deploy_hub.ED25519_KEY_LINE)
+
+
+class StaticFallback(Base):
+    """A shared-library /data/remote_ui gets a static fallback before another image goes in."""
+
+    def setUp(self):
+        super().setUp()
+        (pathlib.Path(self.tmp.name) / "remote_ui").write_bytes(b"\x7fELF static")
+
+    def test_shared_remote_ui_without_fallback_gets_the_bundles_static_one(self):
+        r = self.inst.r = FakeRemote({"/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0"})
+        self.inst.keep_static_fallback()
+        self.assertEqual(r.files["/data/remote_ui.static"], b"\x7fELF static")
+        self.assertIn("/data/remote_ui.static", r.executable)
+
+    def test_existing_fallback_kept(self):
+        r = self.inst.r = FakeRemote({"/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0",
+                                      "/data/remote_ui.static": b"older static"})
+        r.executable.add("/data/remote_ui.static")
+        self.inst.keep_static_fallback()
+        self.assertEqual(r.files["/data/remote_ui.static"], b"older static")
+        self.assertEqual(r.pushed, [])
+
+    def test_static_remote_ui_needs_none(self):
+        r = self.inst.r = FakeRemote({"/data/remote_ui": b"\x7fELF static build"})
+        self.inst.keep_static_fallback()
+        self.assertNotIn("/data/remote_ui.static", r.files)
+
+    def test_not_on_the_stock_system(self):
+        self.inst.mode = irk.STOCK
+        r = self.inst.r = FakeRemote({"/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0"})
+        self.inst.keep_static_fallback()
+        self.assertNotIn("/data/remote_ui.static", r.files)
+
+
+class ToolMain(Base):
+    """main() itself on a remote that runs the 6.18 system: the key check stops it before any
+    change, and a shared-library remote_ui has its static fallback before the image is staged."""
+
+    ED25519 = b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + b"A" * 43 + b" me\n"
+
+    def run_main(self, keys: bytes, *args: str, files: dict[str, bytes] | None = None) -> FakeRemote:
+        """main() on a 6.18 remote with files on top of its own; self.out: what it printed, with RESTART and
+        BACK where it restarted the remote and saw it back"""
+        d = pathlib.Path(self.tmp.name)
+        (d / "tools").mkdir()
+        (d / "build").mkdir()
+        (d / "build" / "kernel6_remote").mkdir()
+        (d / "remote" / "bin").mkdir(parents=True)
+        for n in ("init", "usb_gadget.sh"):
+            shutil.copy(d / n, d / "build" / "kernel6_remote" / n)
+        for n in ("busybox", "dropbearmulti_musl"):
+            shutil.copy(d / n, d / "remote" / "bin" / n)
+        shutil.copy(d / "factory_reset.sh", d / "remote" / "factory_reset.sh")
+        (d / "remote" / "bin" / "remote_ui").write_bytes(b"\x7fELF static")
+        r = FakeRemote({irk.AUTHORIZED_KEYS: keys, "/data/init.sh": b"factory_reset_pending",
+                        "/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0",
+                        "/sys/class/block/loop*/loop/backing_file": b"/kernel6/rootfs.sqfs\n", **(files or {})},
+                       release="6.18.65-harmony")
+        self.out = io.StringIO()
+        with mock.patch.object(irk, "HERE", d / "tools"), mock.patch.object(irk, "Remote", lambda *a: r), \
+                mock.patch.object(irk, "find_key", lambda k: None), \
+                mock.patch.object(irk.ssh_hostkeys, "require_known_hosts", lambda: None), \
+                mock.patch.object(irk.Installer, "restart", lambda s: print("RESTART")), \
+                mock.patch.object(irk.Installer, "wait_back", lambda s: print("BACK")), \
+                mock.patch.object(sys, "argv", ["install_remote_kernel6.py", "--yes", "--files", str(d / "out"), *args]), \
+                contextlib.redirect_stdout(self.out):
+            try:
+                irk.main()
+            finally:
+                self.r = r
+        return r
+
+    def current_system(self) -> dict[str, bytes]:
+        """The remote's files when it runs this release's 6.18 system"""
+        d = pathlib.Path(self.tmp.name)
+        return {"/dev/ubi0_0": (d / "out" / "harmony-remote.uImage").read_bytes() + b"\xff" * 50,
+                "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"}
+
+    def test_a_remote_on_this_system_is_neither_written_nor_restarted(self):
+        """Issue #805, section 9"""
+        r = self.run_main(self.ED25519, files=self.current_system())
+        self.assertFalse(any("ubiupdatevol /dev/ubi0_0" in c for c in r.log))
+        self.assertNotIn("RESTART", self.out.getvalue())
+        self.assertIn(irk.SYSTEM_CURRENT, self.out.getvalue())
+        self.assertNotIn(irk.uncut.START, self.out.getvalue())
+
+    def test_force_writes_and_restarts_all_the_same(self):
+        r = self.run_main(self.ED25519, "--force", files=self.current_system())
+        self.assertTrue(any("ubiupdatevol /dev/ubi0_0" in c for c in r.log))
+        self.assertIn("RESTART", self.out.getvalue())
+
+    def test_from_the_kernel_write_to_the_remote_back_nothing_stops_it(self):
+        self.run_main(self.ED25519)
+        lines = self.out.getvalue().splitlines()
+        start = next(i for i, ln in enumerate(lines) if ln.startswith(irk.uncut.START))
+        self.assertLess(start, lines.index('=== Writing the 6.18 kernel to the "kernel" volume ==='))
+        self.assertLess(lines.index("BACK"), lines.index("Done."))
+        self.assertLess(lines.index("Done."), lines.index(irk.uncut.END))
+
+    def test_rsa_key_only_stops_before_any_change(self):
+        with self.assertRaises(SystemExit) as e:
+            self.run_main(b"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ me\n")
+        self.assertIn("no Ed25519 key", str(e.exception))
+        self.assertEqual(self.r.pushed, [])
+
+    def test_static_fallback_before_the_image(self):
+        r = self.run_main(self.ED25519)
+        self.assertEqual(r.files["/data/remote_ui.static"], b"\x7fELF static")
+        fallback = next(i for i, p in enumerate(r.pushed) if "remote_ui.static" in p)
+        image = next(i for i, p in enumerate(r.pushed) if "rootfs.sqfs" in p)
+        self.assertLess(fallback, image)
+
+    def upper_check(self, *args: str) -> list[tuple[bool, bool]]:
+        """(keep, kernel written before) of each clear_stale_upper call of a run"""
+        calls = []
+        with mock.patch.object(irk.Installer, "clear_stale_upper", autospec=True,
+                               side_effect=lambda inst, keep: calls.append(
+                                   (keep, any("ubiupdatevol" in c for c in inst.r.log)))):
+            self.run_main(self.ED25519, *args)
+        return calls
+
+    def test_upper_layer_checked_after_the_kernel_write(self):
+        self.assertEqual(self.upper_check(), [(False, True)])
+
+    def test_keep_upper_reaches_the_check(self):
+        self.assertEqual(self.upper_check("--keep-upper"), [(True, True)])
+
+
+class RollbackRuntime(unittest.TestCase):
+    """A remote on v4-time64 programs gets the v4 ones back before its kernel is written."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = pathlib.Path(self.tmp.name)
+        (self.d / "bk").mkdir()
+        (self.d / "bk" / "ubi0_0-kernel.img").write_bytes(uimage("Linux-2.6.37-ge384483", pad=10))
+
+    def rollback(self, platform: bytes | None, *args: str, release: str = "6.18.65-harmony") -> RollbackRemote:
+        files = {"/data/remote_ui": b"t64-ui", "/data/remote_ui.bak": b"t64-ui-old", "/data/busybox": b"t64-bb",
+                 "/data/remote_ui.static": b"t64-ui-static",
+                 "/dev/ubi0_0": b"\xff" * 200}   # the kernel volume: cut
+        if platform is not None:
+            files["/data/platform"] = platform
+        r = RollbackRemote(files, release=release)
+        argv = ["rollback_remote_kernel6.py", "--backup", str(self.d / "bk"), "--yes", *args]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(rrk, "Remote", return_value=r), \
+                mock.patch.object(rrk, "find_key", return_value=None), \
+                mock.patch.object(rrk.ssh_hostkeys, "require_known_hosts"), \
+                mock.patch.object(rrk.time, "sleep"):
+            try:
+                rrk.main()
+            finally:
+                self.log = r.log
+        return r
+
+    def test_time64_remote_gets_the_bundles_v4_programs_first(self):
+        (self.d / "b.tar.gz").write_bytes(remote_bundle())   # a 4.0.x bundle: no bin/platform
+        r = self.rollback(b"v4-time64\n", "--runtime", str(self.d / "b.tar.gz"))
+        for n in rrk.RUNTIME_FILES:
+            self.assertEqual(r.files[f"/data/{n}"], b"\x7fELF" + n.encode())
+            # init.sh starts no remote_ui that is not executable: chmod, then the rename
+            self.assertIn(f"/data/{n}", r.executable, f"{n} is executable")
+            self.assertNotIn(f"/data/{n}", r.pushed, f"{n} is written only by the rename")
+        self.assertEqual(r.files["/data/platform"], b"v4\n")
+        self.assertNotIn("/data/remote_ui.bak", r.files, "no time64 fallback left for the stock kernel")
+        self.assertNotIn("/data/remote_ui.static", r.files, "no time64 static fallback left either")
+        self.assertNotIn("/data/dropbear", r.files)
+        first_write = next(i for i, c in enumerate(self.log) if "ubiupdatevol" in c)
+        self.assertGreater(first_write, self.log.index("printf 'v4\\n' > /data/platform"))
+
+    def test_on_stock_the_nodes_are_made_again_with_the_v4_busybox(self):
+        # stock from kernel2 after a cut write: MKNODS_CMD ran the v4-time64 /data/busybox first
+        (self.d / "b.tar.gz").write_bytes(remote_bundle())
+        r = self.rollback(b"v4-time64\n", "--runtime", str(self.d / "b.tar.gz"), release="2.6.37-ge384483")
+        busybox_in = self.log.index("chmod 755 '/data/busybox.tmp' && mv -f '/data/busybox.tmp' '/data/busybox'")
+        write = next(i for i, c in enumerate(self.log) if "ubiupdatevol" in c)
+        again = [i for i, c in enumerate(self.log) if c == rrk.MKNODS_CMD and busybox_in < i < write]
+        self.assertTrue(again, "MKNODS_CMD after the v4 BusyBox, before the kernel write")
+        self.assertEqual(r.files["/dev/ubi0_0"][:4], uimage("Linux-2.6.37-ge384483")[:4])
+        self.assertIn("/data/busybox", r.executable)
+
+    def test_folder_bundle_with_v4_platform(self):
+        (self.d / "f" / "bin").mkdir(parents=True)
+        for n in rrk.RUNTIME_FILES:
+            (self.d / "f" / "bin" / n).write_bytes(b"\x7fELF" + n.encode())
+        (self.d / "f" / "bin" / "platform").write_text("v4\n")
+        self.assertEqual(set(rrk.runtime_files(self.d / "f", "f")), set(rrk.RUNTIME_FILES))
+
+    def test_unusable_bundles_change_nothing(self):
+        for bundle, why in ((remote_bundle("v4-time64"), "v4-time64 build"),
+                            (remote_bundle(skip="remote_sync"), "no bin/remote_sync"),
+                            (b"not a tar", "no remote release bundle")):
+            (self.d / "b.tar.gz").write_bytes(bundle)
+            with self.assertRaises(SystemExit) as cm:
+                self.rollback(b"v4-time64\n", "--runtime", str(self.d / "b.tar.gz"))
+            self.assertIn(why, str(cm.exception.code))
+            self.assertIn("Nothing was changed", str(cm.exception.code))
+            self.assertFalse([c for c in self.log if "ubiupdatevol" in c or "mv -f" in c])
+
+    def test_v4_remote_downloads_nothing(self):
+        for platform in (b"v4\n", None):
+            with mock.patch.object(rrk, "download", side_effect=AssertionError("downloaded")):
+                r = self.rollback(platform)
+            self.assertEqual(r.files["/data/remote_ui"], b"t64-ui")
+            self.assertEqual(r.files["/data/remote_ui.bak"], b"t64-ui-old", "a v4 remote keeps its fallback")
+
+    def test_default_is_the_kept_v4_bundle_checked_by_its_sums(self):
+        import hashlib as h
+        data = remote_bundle()
+        base = f"{rrk.RELEASES}/{rrk.STOCK_REMOTE_TAG}"
+        good = f"{h.sha256(data).hexdigest()}  harmony-remote-v4.0.0.tar.gz\n"
+        other = "1" * 64 + "  harmony-hub-v4.0.0.tar.gz\n"   # other files of the release are skipped
+        for sums, ok in ((other + good, True), ("0" * 64 + "  harmony-remote-v4.0.0.tar.gz\n", False)):
+            pages = {f"{base}/harmony-remote-v4.0.0.tar.gz": data, f"{base}/sha256sums.txt": sums.encode()}
+            with mock.patch.object(rrk, "download", side_effect=pages.__getitem__):
+                if ok:
+                    r = self.rollback(b"v4-time64\n")
+                    self.assertEqual(r.files["/data/platform"], b"v4\n")
+                else:
+                    with self.assertRaises(SystemExit) as cm:
+                        self.rollback(b"v4-time64\n")
+                    self.assertIn("sha256sums.txt", str(cm.exception.code))
+        # no bundle listed, or two: which one is meant is unknown
+        for sums in (other, good + good.replace("v4.0.0", "v4.0.1")):
+            with mock.patch.object(rrk, "download", return_value=sums.encode()):
+                with self.assertRaises(SystemExit) as cm:
+                    self.rollback(b"v4-time64\n")
+                self.assertIn("--runtime", str(cm.exception.code))
+        # a v4-time64 bundle put there by mistake is refused by its bin/platform
+        t64 = remote_bundle(platform="v4-time64")
+        pages = {f"{base}/harmony-remote-v4.0.0.tar.gz": t64,
+                 f"{base}/sha256sums.txt": f"{h.sha256(t64).hexdigest()}  harmony-remote-v4.0.0.tar.gz\n".encode()}
+        with mock.patch.object(rrk, "download", side_effect=pages.__getitem__):
+            with self.assertRaises(SystemExit) as cm:
+                self.rollback(b"v4-time64\n")
+            self.assertIn("stock kernel cannot run", str(cm.exception.code))
+
+
 INIT = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6_remote" / "init"
 SH = shutil.which("sh")
 
@@ -576,12 +1168,337 @@ ubiupdatevol() {{
         self.assertTrue((self.k / "rootfs.unconfirmed").exists())
 
 
+    def test_hidden_c_library_is_the_rescue_shell(self):
+        # a file of the image's C library that a whiteout in upper/lib hides: no pivot
+        libs = ("ld-uClibc.so.0", "ld-uClibc.so.1", "libc.so.0")
+        src = INIT.read_bytes().decode().replace("\r\n", "\n")
+        part = src[src.index('    hidden=""\n'):src.index("        umount /sys\n")] + "        echo PIVOT\n    fi\n"
+        for image, hidden, pivots in ((libs, None, True), ((), None, True), *((libs, name, False) for name in libs)):
+            with self.subTest(image=image, hidden=hidden), tempfile.TemporaryDirectory() as tmp:
+                for tree in ("rom", "root"):
+                    lib = pathlib.Path(tmp) / tree / "lib"
+                    lib.mkdir(parents=True)
+                    for name in image:
+                        if tree == "rom" or name != hidden:
+                            (lib / name).write_bytes(b"")
+                script = f'K={pathlib.Path(tmp).as_posix()}\nsay() {{ echo "say: $*"; }}\numount() {{ :; }}\n{part}'
+                out = subprocess.run([SH, "-c", script], capture_output=True, text=True, check=True).stdout
+                self.assertEqual("PIVOT" in out, pivots, out)
+                self.assertEqual(f"({hidden})" in out, not pivots, out)
+
+
+@unittest.skipUnless(SH, "no sh")
+class RuntimeBootGate(unittest.TestCase):
+    """Run the actual rcS UI gate against a temporary data volume and a fake UI."""
+    def test_migration_and_owner_holds_prevent_old_ui_start(self):
+        rcs = INIT.with_name("rcS").read_text()
+        gate = rcs[rcs.index('if [ ! -f $D/kernel6/no-ui ]'):]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "kernel6").mkdir()
+            script = root / "init.sh"
+            script.write_text("#!/bin/sh\necho UI_STARTED\n")
+            script.chmod(0o755)
+            gate = gate.replace("/data/init.sh", script.as_posix())
+            power = root / "powersource"
+            power.write_text("usb\n")
+            gate = gate.replace("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", power.as_posix())
+            for owner, migration, starts in ((False, False, True), (False, True, False),
+                                              (True, False, False), (True, True, False)):
+                with self.subTest(owner=owner, migration=migration):
+                    for name, present in (("no-ui", owner), ("ui-upgrade-pending", migration)):
+                        mark = root / "kernel6" / name
+                        if present:
+                            mark.touch()
+                        else:
+                            mark.unlink(missing_ok=True)
+                    run = subprocess.run([SH, "-c", f'D="{tmp}"; logo_at=; up() {{ :; }};\n' + gate],
+                                         text=True, capture_output=True, check=True)
+                    self.assertEqual("UI_STARTED" in run.stdout, starts)
+
+
 class NodeCleanup(unittest.TestCase):
     def test_only_the_nodes_this_run_made_are_removed(self):
         self.assertIn(irk.MADE_NODES, irk.MKNODS_CMD)
         self.assertIn("[ -c $n ] ||", irk.MKNODS_CMD)     # an existing node is not listed
         self.assertEqual(irk.UNMKNODS_CMD, f"[ -f {irk.MADE_NODES} ] && rm -f $(cat {irk.MADE_NODES}) "
                                            f"{irk.MADE_NODES}; true")
+
+
+MODULES = "lib/modules/6.18.65-harmony"   # the release of Base's kernel
+
+
+class StaleUpperRules(unittest.TestCase):
+    """stale_upper: which upper-layer entries are removed, which are listed, which are left alone."""
+
+    def check(self, *lines: str) -> tuple[list[str], list[str]]:
+        return irk.stale_upper("".join(f"{ln}\n" for ln in lines) + irk.UPPER_LISTED + "\n", "6.18.65-harmony")
+
+    def test_module_of_the_release_removed_whether_the_image_has_it_or_not(self):
+        self.assertEqual(self.check(f"1 f - ./{MODULES}/extra/harmony_ili9340.ko",
+                                    f"0 f - ./{MODULES}/updates/harmony_ili9340.ko"),
+                         ([f"{MODULES}/extra/harmony_ili9340.ko", f"{MODULES}/updates/harmony_ili9340.ko"], []))
+
+    def test_depmod_output_removed(self):
+        self.assertEqual(self.check(f"0 f - ./{MODULES}/modules.dep.bb", f"1 l - ./{MODULES}/modules.dep"),
+                         ([f"{MODULES}/modules.dep.bb", f"{MODULES}/modules.dep"], []))
+
+    def test_other_release_and_lookalike_folders_not_removed(self):
+        self.assertEqual(self.check("0 f - ./lib/modules/6.18.60-harmony/x.ko",
+                                    "0 f - ./lib/modules/6.18.65-harmony-old/x.ko",
+                                    "0 f - ./usr/lib/modules/6.18.65-harmony/x.ko"), ([], []))
+
+    def test_other_file_that_hides_the_image_listed(self):
+        self.assertEqual(self.check("1 f - ./etc/usb_gadget.sh", "1 l - ./etc/dropbear"),
+                         ([], ["etc/usb_gadget.sh", "etc/dropbear"]))
+
+    def test_file_the_image_lacks_not_listed(self):
+        self.assertEqual(self.check("0 f - ./etc/my_notes", "0 l - ./usr/bin/mine"), ([], []))
+
+    def test_expected_files_not_listed(self):
+        self.assertEqual(self.check(*(f"1 f - ./{p}" for p in sorted(irk.EXPECTED_UPPER))), ([], []))
+
+    def test_whiteouts_ignored(self):
+        self.assertEqual(self.check("1 c 0:0 ./etc/usb_gadget.sh", f"1 c 0:0 ./{MODULES}/kernel/x.ko"), ([], []))
+
+    def test_a_real_device_node_is_no_whiteout(self):
+        self.assertEqual(self.check("1 c 1:3 ./dev/null"), ([], ["dev/null"]))
+
+    def test_nothing_to_do(self):
+        self.assertEqual(self.check(), ([], []))
+
+    def test_other_lines_skipped(self):
+        self.assertEqual(self.check("find: ./x: Permission denied", "1 f - etc/no_dot", "2 f - ./etc/a"), ([], []))
+
+    def test_path_with_spaces_kept_whole(self):
+        self.assertEqual(self.check("1 f - ./etc/a b"), ([], ["etc/a b"]))
+
+
+class UpperRemote(FakeRemote):
+    """Gives check_out to the upper-layer check and rm_out to the removal of the modules folder;
+    None does not answer (the SSH timeout)."""
+
+    def __init__(self, check_out: str | None, rm_out: str | None = ""):
+        super().__init__(release="6.18.65-harmony")
+        self.check_out, self.rm_out, self.removed = check_out, rm_out, False
+
+    def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
+        if cmd == irk.upper_check_cmd("/mnt/data/kernel6", "6.18.65-harmony"):
+            return self.answer(cmd, timeout, self.check_out)
+        if cmd == irk.remove_modules_cmd("/mnt/data/kernel6", "6.18.65-harmony"):
+            out = self.answer(cmd, timeout, self.rm_out)
+            self.removed = not out
+            return out
+        return super().run(cmd, check, timeout)
+
+    def answer(self, cmd: str, timeout: int, out: str | None) -> str:
+        self.log.append(cmd)
+        assert timeout == irk.UPPER_TIMEOUT, timeout
+        if out is None:
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return out
+
+
+@unittest.skipUnless(SH, "no sh")
+class ClearStaleUpper(Base):
+    MODULES_FOLDER = f"/mnt/data/kernel6/upper/{MODULES}"
+    LISTING = (f"{irk.UPPER_MODULES}\n0 f - ./{MODULES}/updates/harmony_ili9340.ko\n"
+               f"0 f - ./{MODULES}/updates/modules.dep.bb\n1 f - ./etc/usb_gadget.sh\n1 f - ./etc/TZ\n"
+               "1 c 0:0 ./etc/inittab\n0 f - ./etc/nowatchdog\n")
+
+    def clear(self, listing: str | None, keep: bool = False, rm_out: str | None = "",
+              listed: bool = True) -> tuple[UpperRemote, str]:
+        """clear_stale_upper on a listing (the listing mark added when listed; None: no answer)"""
+        mark = irk.UPPER_LISTED + "\n" if listed else ""
+        r = self.inst.r = UpperRemote(None if listing is None else listing + mark, rm_out)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.inst.clear_stale_upper(keep)
+        return r, out.getvalue()
+
+    def hint(self, out: str, path: str) -> list[str]:
+        """The removal hint printed for path, run by a local sh (with an ssh that prints the remote
+        command it gets), then split as the remote shell splits it."""
+        line = next(ln for ln in out.splitlines() if ln.startswith(f"  [!] {path} "))
+        cmd = line.split("To remove it once the remote is back: ", 1)[1]
+        self.assertTrue(cmd.startswith("ssh root@192.168.2.1 "), cmd)
+        run = subprocess.run([SH, "-c", 'ssh() { shift; printf %s "$*"; }; ' + cmd], text=True, capture_output=True,
+                             check=True)
+        return shlex.split(run.stdout)
+
+    def test_modules_folder_removed_and_others_listed(self):
+        r, out = self.clear(self.LISTING)
+        self.assertTrue(r.removed)
+        self.assertIn(f"removed /mnt/data/kernel6/upper/{MODULES}/updates/harmony_ili9340.ko", out)
+        self.assertIn(f"removed /mnt/data/kernel6/upper/{MODULES}/updates/modules.dep.bb", out)
+        self.assertIn(f"removed {self.MODULES_FOLDER}\n", out)
+        self.assertIn("[!] /mnt/data/kernel6/upper/etc/usb_gadget.sh hides the new image's /etc/usb_gadget.sh", out)
+        self.assertEqual(self.hint(out, "/mnt/data/kernel6/upper/etc/usb_gadget.sh"),
+                         ["rm", "/mnt/data/kernel6/upper/etc/usb_gadget.sh", "&&", "reboot"])
+        self.assertEqual(out.count("[!]"), 1, "TZ, the whiteout and nowatchdog are not listed")
+
+    def test_empty_or_whiteout_only_modules_folder_removed(self):
+        # an opaque updates/ emptied, or a whiteout over an image module, still hides the image's
+        for listing in (f"{irk.UPPER_MODULES}\n", f"{irk.UPPER_MODULES}\n1 c 0:0 ./{MODULES}/updates/x.ko\n"):
+            with self.subTest(listing=listing):
+                r, out = self.clear(listing)
+                self.assertTrue(r.removed)
+                self.assertIn(f"removed {self.MODULES_FOLDER}\n", out)
+
+    def test_keep_upper_removes_nothing_and_lists_the_modules_folder(self):
+        r, out = self.clear(self.LISTING, keep=True)
+        self.assertFalse(any("rm -rf" in c for c in r.log))
+        self.assertNotIn("removed", out)
+        self.assertIn(f"[!] {self.MODULES_FOLDER} is from an earlier kernel build", out)
+        self.assertEqual(self.hint(out, self.MODULES_FOLDER), ["rm", "-rf", self.MODULES_FOLDER, "&&", "reboot"])
+        self.assertEqual(out.count("[!]"), 2)
+
+    def test_failed_removal_lists_instead_and_goes_on(self):
+        r, out = self.clear(self.LISTING, rm_out="sh: cd: can't cd to /mnt/data/kernel6/upper\n")
+        self.assertNotIn("removed", out)
+        self.assertIn("[!] sh: cd: can't cd", out)
+        self.assertIn(f"[!] {self.MODULES_FOLDER} is from an earlier kernel build", out)
+
+    def test_removal_that_does_not_answer_lists_instead_and_goes_on(self):
+        r, out = self.clear(self.LISTING, rm_out=None)
+        self.assertNotIn("removed", out)
+        self.assertIn(f"[!] no answer within {irk.UPPER_TIMEOUT} s", out)
+        self.assertIn(f"[!] {self.MODULES_FOLDER} is from an earlier kernel build", out)
+
+    def test_nothing_to_do(self):
+        r, out = self.clear("1 c 0:0 ./etc/inittab\n0 f - ./etc/nowatchdog\n")
+        self.assertFalse(any("rm -rf" in c for c in r.log))
+        self.assertEqual(out, "")
+
+    def test_check_that_did_not_run_or_answer_only_warns(self):
+        for listing, listed in ((self.LISTING, False), (None, True)):   # no listing mark; the SSH timeout
+            with self.subTest(listed=listed):
+                r, out = self.clear(listing, listed=listed)
+                self.assertFalse(any("rm -rf" in c for c in r.log))
+                self.assertIn("[!] could not compare /mnt/data/kernel6/upper with the new image", out)
+
+    def test_hint_survives_shell_characters_in_the_path(self):
+        r, out = self.clear("1 f - ./etc/a $(b) `c`\n")
+        self.assertEqual(self.hint(out, "/mnt/data/kernel6/upper/etc/a $(b) `c`"),
+                         ["rm", "/mnt/data/kernel6/upper/etc/a $(b) `c`", "&&", "reboot"])
+
+    def test_not_on_the_stock_system(self):
+        self.inst.mode = irk.STOCK
+        r, out = self.clear(self.LISTING)
+        self.assertEqual((r.log, out), ([], ""))
+
+
+@unittest.skipUnless(SH, "no sh")
+class UpperCheckShell(unittest.TestCase):
+    """upper_check_cmd run by sh on a folder tree, with a mount that unpacks a tar "image"."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = pathlib.Path(self.tmp.name)
+        self.k6, self.bin = self.d / "kernel6", self.d / "bin"
+        self.bin.mkdir()
+        (self.bin / "mount").write_text('#!/bin/sh\necho "mount $5 $6" >> "$LOG"\n'
+                                        '[ -n "$MOUNT_FAILS" ] && exit 1\ntar -xf "$5" -C "$6"\n')
+        (self.bin / "umount").write_text('#!/bin/sh\necho "umount $1" >> "$LOG"\nrm -rf "$1"/* "$1"/.[!.]*\n')
+        for f in ("mount", "umount"):
+            (self.bin / f).chmod(0o755)
+        self.log = self.d / "log"
+        self.upper = self.k6 / "upper"
+        (self.upper / "etc").mkdir(parents=True)
+        (self.upper / MODULES / "updates").mkdir(parents=True)
+
+    def image(self, name: str, files: dict[str, str | None]) -> None:
+        """A tar standing for a squashfs image: path -> content, or -> link target for "@target"."""
+        with tarfile.open(self.k6 / name, "w") as tar:
+            for path, data in files.items():
+                info = tarfile.TarInfo(path)
+                if data.startswith("@"):
+                    info.type, info.linkname = tarfile.SYMTYPE, data[1:]
+                    tar.addfile(info)
+                else:
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data.encode()))
+
+    def run_check(self, mount_fails: bool = False) -> str:
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "LOG": str(self.log)} | ({"MOUNT_FAILS": "1"} if mount_fails else {})
+        return subprocess.run([SH, "-c", irk.upper_check_cmd(str(self.k6), "6.18.65-harmony")], text=True,
+                              capture_output=True, env=env, check=False).stdout
+
+    def test_listing_against_the_new_image(self):
+        self.image("rootfs.sqfs.new", {"etc/usb_gadget.sh": "new", "etc/dropbear": "@/mnt/data/etc/dropbear",
+                                       "etc/a b": "x", f"{MODULES}/kernel/x.ko": "m"})
+        self.image("rootfs.sqfs", {"etc/my_notes": "the running image's"})
+        (self.upper / "etc" / "usb_gadget.sh").write_text("old")
+        (self.upper / "etc" / "dropbear").symlink_to("/nowhere")
+        (self.upper / "etc" / "a b").write_text("old")
+        (self.upper / "etc" / "my_notes").write_text("mine")
+        (self.upper / MODULES / "updates" / "harmony_ili9340.ko").write_text("old build")
+        out = self.run_check()
+        self.assertEqual(sorted(out.splitlines()), sorted([
+            "1 f - ./etc/usb_gadget.sh", "1 l - ./etc/dropbear", "1 f - ./etc/a b", "0 f - ./etc/my_notes",
+            f"0 f - ./{MODULES}/updates/harmony_ili9340.ko", irk.UPPER_MODULES, irk.UPPER_LISTED]))
+        remove, warn = irk.stale_upper(out, "6.18.65-harmony")
+        self.assertEqual((remove, sorted(warn)), ([f"{MODULES}/updates/harmony_ili9340.ko"],
+                                                  ["etc/a b", "etc/dropbear", "etc/usb_gadget.sh"]))
+        mounted = self.log.read_text().split()
+        self.assertEqual(mounted[:2], ["mount", str(self.k6 / "rootfs.sqfs.new")])
+        self.assertEqual(mounted[3:], ["umount", mounted[2]])
+        self.assertFalse(pathlib.Path(mounted[2]).exists(), "the temporary folder is removed")
+
+    def test_current_image_when_nothing_is_staged(self):
+        self.image("rootfs.sqfs", {"etc/usb_gadget.sh": "x"})
+        (self.upper / "etc" / "usb_gadget.sh").write_text("old")
+        self.assertIn("1 f - ./etc/usb_gadget.sh", self.run_check())
+        self.assertIn(f"mount {self.k6 / 'rootfs.sqfs'} ", self.log.read_text())
+
+    def test_modules_folder_reported_even_empty_and_only_that_release(self):
+        self.image("rootfs.sqfs", {})
+        self.assertIn(irk.UPPER_MODULES, self.run_check().splitlines(), "empty (an opaque folder lists nothing)")
+        shutil.rmtree(self.upper / "lib" / "modules")
+        (self.upper / "lib" / "modules" / "6.18.60-harmony").mkdir(parents=True)
+        out = self.run_check()
+        self.assertNotIn(irk.UPPER_MODULES, out.splitlines())
+        self.assertIn(irk.UPPER_LISTED, out.splitlines())
+
+    def test_modules_folder_removed_whole_and_nothing_else(self):
+        (self.upper / MODULES / "updates" / "harmony_ili9340.ko").write_text("old build")
+        (self.upper / "lib" / "modules" / "6.18.60-harmony").mkdir()
+        (self.upper / "etc" / "usb_gadget.sh").write_text("old")
+        run = subprocess.run([SH, "-c", irk.remove_modules_cmd(str(self.k6), "6.18.65-harmony")], text=True,
+                             capture_output=True, check=False)
+        self.assertEqual((run.stdout, run.stderr), ("", ""))
+        self.assertFalse((self.upper / MODULES).exists())
+        self.assertTrue((self.upper / "lib" / "modules" / "6.18.60-harmony").is_dir())
+        self.assertTrue((self.upper / "etc" / "usb_gadget.sh").is_file())
+
+    def test_failed_removal_says_so_on_stdout(self):
+        shutil.rmtree(self.upper)   # the cd fails: its error must reach stdout (Hub.run returns only that)
+        run = subprocess.run([SH, "-c", irk.remove_modules_cmd(str(self.k6), "6.18.65-harmony")], text=True,
+                             capture_output=True, check=False)
+        self.assertNotEqual(run.stdout.strip(), "")
+
+    def test_no_upper_layer(self):
+        shutil.rmtree(self.upper)
+        self.assertEqual(self.run_check(), irk.UPPER_LISTED + "\n")
+        self.assertFalse(self.log.exists(), "nothing mounted")
+
+    def test_failed_listing_gives_no_listing_mark(self):
+        self.image("rootfs.sqfs", {})
+        self.upper.chmod(0)   # cd fails (as root it would not: skipped then)
+        self.addCleanup(self.upper.chmod, 0o755)
+        if os.access(self.upper, os.X_OK):
+            self.skipTest("runs as root")
+        self.assertNotIn(irk.UPPER_LISTED, self.run_check())
+        self.assertIn("umount", self.log.read_text())
+
+    def test_mount_failure_gives_no_listing(self):
+        self.image("rootfs.sqfs", {})
+        out = self.run_check(mount_fails=True)
+        self.assertNotIn(irk.UPPER_LISTED, out)
+        tmp = self.log.read_text().split()[2]
+        self.assertNotIn("umount", self.log.read_text())
+        self.assertFalse(pathlib.Path(tmp).exists(), "the temporary folder is removed")
 
 
 if __name__ == "__main__":

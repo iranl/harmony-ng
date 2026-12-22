@@ -22,20 +22,36 @@
 #include "rf_ota.h"
 #include "rf_api.h"
 #include "cJSON.h"
+#include "wait_until.h"
 
 static int s_failures;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("  [FAIL] " __VA_ARGS__); printf("\n"); s_failures++; } } while (0)
 
 static int s_cmds;
 static char s_cmd_dev[64], s_cmd_cmd[64];
-void __wrap_enqueue_remote_device_cmd(const char *dev, const char *cmd) {
+static uint8_t s_cmd_slot;
+static char s_cmd_value[80];
+void __wrap_enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev, const char *cmd, const char *cmd_id,
+                                           const char *tr, const char *plug, const char *value) {
+    (void)cmd_id; (void)tr; (void)plug;
+    snprintf(s_cmd_value, sizeof(s_cmd_value), "%s", value ? value : "");
     s_cmds++;
+    s_cmd_slot = slot;
     snprintf(s_cmd_dev, sizeof(s_cmd_dev), "%s", dev);
     snprintf(s_cmd_cmd, sizeof(s_cmd_cmd), "%s", cmd);
 }
 
-static int s_companion;
-void __wrap_handle_companion_packet(const uint8_t *pkt, size_t len) { (void)pkt; (void)len; s_companion++; }
+/* a slot in direct mode (no release of hub_rf turns it on today: the path is kept for it) */
+static int s_direct;
+int __wrap_is_slot_direct_mode(uint8_t slot) { (void)slot; return s_direct; }
+
+/* key reports that reached the key handler, in all and per slot (rx_worker's thread writes them) */
+static volatile int s_companion, s_companion_slot[16];
+void __wrap_handle_companion_packet(const uint8_t *pkt, size_t len) {
+    (void)len;
+    s_companion_slot[pkt[1] & 0x0F]++;
+    s_companion++;
+}
 
 static char s_post_body[1024];
 int __wrap_http_post_local(int port, const char *endpoint, const char *body) {
@@ -59,10 +75,10 @@ static void frame(uint8_t slot, uint8_t type, uint8_t flags, const uint8_t *payl
 }
 
 static int s_radio = -1;
-static void radio_report(const uint8_t *r, size_t len) {
-    send(s_radio, r, len, 0);
-    usleep(50000); /* rx_worker handles it */
-}
+/* a report from the radio: rx_worker's thread handles it, in the order sent; the checks wait for
+ * its effect, and a report that must have none is followed by one whose effect is waited for */
+static void radio_report(const uint8_t *r, size_t len) { send(s_radio, r, len, 0); }
+#define RX_WAIT_MS 2000
 
 static const char *body_str(const char *key) {
     static char out[256];
@@ -105,6 +121,61 @@ int main(void) {
     frame(1, RF_MSG_DEVICE_CMD_REQUEST, 0x00, dc, sizeof(dc));
     CHECK(s_cmds == 1 && strcmp(s_cmd_dev, "7") == 0 && strcmp(s_cmd_cmd, "PowerOn") == 0,
           "a direct device command was read as device '%s' command '%s' (%d sent)", s_cmd_dev, s_cmd_cmd, s_cmds);
+    CHECK(s_cmd_slot == 1, "a direct device command of slot 1 was queued as slot %u", s_cmd_slot);
+
+    /* ... with the slot of the remote that sent it (the origin of a Home Assistant command, 12.4) */
+    s_cmds = 0;
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x00, dc, sizeof(dc));
+    CHECK(s_cmds == 1 && s_cmd_slot == 2, "a direct device command of slot 2 was queued as slot %u (%d sent)",
+          s_cmd_slot, s_cmds);
+
+    /* ... and a screen button and a favorite of a slot 2 remote go with slot 2 (they went as slot 1) */
+    FILE *mf = fopen("/data/harmony/remote_slot2_map.json", "w");
+    if (mf) {
+        fputs("{\"activities\":{\"a1\":{"
+              "\"screen_buttons\":[{\"label\":\"Up\",\"deviceId\":\"8\",\"command\":\"Up\"}],"
+              "\"favorites\":[{\"label\":\"Fav\",\"deviceId\":\"9\",\"command\":\"Down\",\"value\":\"HDMI 2\"}]}}}", mf);
+        fclose(mf);
+    }
+    rf_keymap_invalidate_map(2);
+    uint8_t sb2[25] = {0};
+    memcpy(sb2, "a1", 2);
+    sb2[10] = 0;
+    s_cmds = 0;
+    s_cmd_slot = 0;
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, sb2, sizeof(sb2));
+    CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_dev, "8") == 0 && strcmp(s_cmd_cmd, "Up") == 0,
+          "a slot 2 screen button was queued as slot %u device '%s' command '%s' (%d sent)", s_cmd_slot, s_cmd_dev,
+          s_cmd_cmd, s_cmds);
+    sb2[23] = RF_CMD_FLAG_FAVORITE;
+    s_cmds = 0;
+    s_cmd_slot = 0;
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, sb2, sizeof(sb2));
+    CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_dev, "9") == 0 && strcmp(s_cmd_cmd, "Down") == 0,
+          "a slot 2 favorite was queued as slot %u device '%s' command '%s' (%d sent)", s_cmd_slot, s_cmd_dev,
+          s_cmd_cmd, s_cmds);
+    CHECK(strcmp(s_cmd_value, "\"HDMI 2\"") == 0, "a favorite's fixed value was queued as '%s'", s_cmd_value);
+    unlink("/data/harmony/remote_slot2_map.json");
+    rf_keymap_invalidate_map(2);
+
+    /* ... and a direct mode page button sends its fixed value with slot 2 */
+    FILE *df = fopen("/data/harmony/remote_slot2_direct_buttons.json", "w");
+    if (df) {
+        fputs("{\"page1\":[{\"deviceId\":\"8\",\"command\":\"Input\",\"value\":\"HDMI 3\"}]}", df);
+        fclose(df);
+    }
+    uint8_t dp[25] = {0};
+    memcpy(dp, "page1", 5);
+    dp[10] = 0;
+    s_direct = 1;
+    s_cmds = 0;
+    s_cmd_slot = 0;
+    s_cmd_value[0] = '\0';
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, dp, sizeof(dp));
+    s_direct = 0;
+    CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_value, "\"HDMI 3\"") == 0,
+          "a direct page button was queued as slot %u value '%s' (%d sent)", s_cmd_slot, s_cmd_value, s_cmds);
+    unlink("/data/harmony/remote_slot2_direct_buttons.json");
 
     /* 2. Ids and names from frames are escaped in the bodies posted to hub_daemon */
     dispatch_activity_to_daemon("12\"34\\");
@@ -116,27 +187,31 @@ int main(void) {
     /* 3. A key report from a CC2544 slot above MAX_PAIRED_REMOTES is not a key of the remote in
      * slot 1; one from slot 3 is a remote of its own */
     uint8_t key7[8] = {0x20, 0x07, 0x01, 0x00, 0x00, 0x52, 0x00, 0x00};
+    uint8_t key1[8] = {0x20, 0x01, 0x01, 0x00, 0x00, 0x52, 0x00, 0x00};
     s_companion = 0;
     radio_report(key7, sizeof(key7));
-    CHECK(s_companion == 0, "a key report from slot 7 went to the key handler");
+    radio_report(key1, sizeof(key1)); /* handled after key7 */
+    CHECK(WAIT_UNTIL(s_companion_slot[1] == 1, RX_WAIT_MS), "control: a key report from slot 1 must reach the key handler (%d)",
+          s_companion_slot[1]);
+    CHECK(s_companion == 1, "a key report from slot 7 went to the key handler (%d reports)", s_companion);
     uint8_t key3[8] = {0x20, 0x03, 0x01, 0x00, 0x00, 0x52, 0x00, 0x00};
     radio_report(key3, sizeof(key3));
-    CHECK(s_companion == 1, "a key report from slot 3 must reach the key handler (%d)", s_companion);
-    s_companion = 0;
-    uint8_t key1[8] = {0x20, 0x01, 0x01, 0x00, 0x00, 0x52, 0x00, 0x00};
-    radio_report(key1, sizeof(key1));
-    CHECK(s_companion == 1, "control: a key report from slot 1 must reach the key handler (%d)", s_companion);
+    CHECK(WAIT_UNTIL(s_companion_slot[3] == 1, RX_WAIT_MS) && s_companion == 2,
+          "a key report from slot 3 must reach the key handler (%d)", s_companion_slot[3]);
 
     /* ... and a link report from slot 7 does not make slot 7 the default for sends */
     g_remote_slot = 1;
     uint8_t link7[7] = {0x10, 0x07, 0x41, 0x04, 0x00, 0x00, 0x00};
     radio_report(link7, sizeof(link7));
-    CHECK(g_remote_slot == 1, "a link report from slot 7 made slot %u the default", g_remote_slot);
 
-    /* 4. The CC2544 slot name keeps the RF status object valid JSON */
+    /* 4. The CC2544 slot name keeps the RF status object valid JSON (its report, handled after
+     * link7, is also the mark that link7 was handled) */
     uint8_t name[20] = {0x11, 0xFF, 0x83, 0xB5, 0x40, 6, 'A', '"', 'B', '\\', 'C', 'D'};
     radio_report(name, sizeof(name));
-    static char status[4096];
+    CHECK(WAIT_UNTIL(((volatile char *)g_paired_remotes[0].name)[0] != '\0', RX_WAIT_MS),
+          "the slot name report was not handled in %d ms", RX_WAIT_MS);
+    CHECK(g_remote_slot == 1, "a link report from slot 7 made slot %u the default", g_remote_slot);
+    static char status[8192]; /* as hub_rf's own buffers (rf_main.c, rf_api.c): 6 slots */
     int blen = rf_build_status_json(status, sizeof(status), 0);
     cJSON *st = blen > 0 ? cJSON_Parse(status) : NULL;
     CHECK(st != NULL, "the RF status object is not valid JSON with slot name '%s'", g_paired_remotes[0].name);

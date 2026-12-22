@@ -91,11 +91,14 @@ class CompanionMapsTest(unittest.TestCase):
 
     def test_activity_keys_from_the_root_map(self):
         keys = self.slot2["activities"]["-1"]
-        self.assertEqual(keys["WatchTVActivity"], {"action": "activity_start", "activityId": self.activities["Watch TV"]})
+        self.assertEqual(keys["WatchTVActivity"], {
+            "action": "activity_start",
+            "activityId": self.activities["Watch TV"],
+            "longPress": {"action": "activity_start", "activityId": self.activities["Player"]},
+        })
         self.assertEqual(keys["MovieActivity"], {"action": "activity_start", "activityId": self.activities["Player"]})
         self.assertNotIn("MusicActivity", keys)
         self.assertTrue(self.warned("key 'MusicActivity' starts unknown activity 99999999"))
-        self.assertTrue(self.warned("root map: not supported by hub_rf, dropped: 1 long/double presses"))
 
     def test_a_root_map_keeps_only_its_activity_keys(self):
         self.assertNotIn("-1", self.slot1["activities"])

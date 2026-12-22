@@ -15,6 +15,7 @@ bool remote_on_external_power(void) { return is_remote_docked(); }
 void expand_timezone(const char *in, char *out, size_t out_sz) { snprintf(out, out_sz, "%s", in); }
 void fb_set_blank(bool blank) { (void)blank; }
 bool fb_present(const uint16_t *frame, bool wait_vsync) { (void)frame; (void)wait_vsync; return false; }
+void fb_present_rect(const uint16_t *frame, int x, int y, int w, int h) { (void)frame; (void)x; (void)y; (void)w; (void)h; }
 bool fb_can_animate(void) { return false; }
 bool frame_timing_enabled(void) { return false; }
 void frame_timing_record(const frame_timing_t *t) { (void)t; }
@@ -23,6 +24,10 @@ void trigger_manual_suspend_to_ram(void) {}
 void remote_hardware_cleanup(void) {}
 void init_gyro_interrupt(void) {}
 void remote_haptic_tap(void) {}
+bool remote_held_key_info(uint16_t *code_out, uint64_t *held_ms_out, unsigned *ticks_out) {
+    (void)code_out; (void)held_ms_out; (void)ticks_out;
+    return false;
+}
 
 int build_combined_activity_sequence(const char *from_id, const char *to_id, rf_act_step_t *out_steps,
                                      int max_steps, uint32_t *out_total_ms) {
@@ -39,11 +44,18 @@ void rf_send_full_sync_request(void) {}
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
     (void)act_id; (void)btn_idx; (void)label;
 }
+void rf_send_favorite_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
+    (void)act_id; (void)btn_idx; (void)label;
+}
+void rf_send_screen_button_action(const char *act_id, uint8_t btn_idx, const char *label, bool is_fav, uint8_t action_flag) {
+    (void)act_id; (void)btn_idx; (void)label; (void)is_fav; (void)action_flag;
+}
 void rf_send_button_event(uint16_t key_code, int value) { (void)key_code; (void)value; }
 void remote_key_tap(uint16_t rf_code) { (void)rf_code; }
 bool remote_key_down(uint16_t rf_code) { (void)rf_code; return false; }
 void remote_key_up(uint16_t rf_code) { (void)rf_code; }
 void rf_send_sync_query(void) {}
+void rf_query_device_info(void) {}
 void rf_start_pairing(void) {}
 void rf_stop_pairing(void) {}
 void rf_unpair(void) {}

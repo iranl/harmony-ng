@@ -43,7 +43,10 @@ char *ota_load_signed_manifest_class(const char *manifest_path, const char *sig_
 
 /* Whether a verified manifest of key class klass installs on channel ch. Returns 0 when it does;
  * -1 with err set otherwise. Rules:
- *   - a "platform" other than this firmware's (HARMONY_OTA_PLATFORM) is refused on every channel;
+ *   - a "platform" other than this firmware's (HARMONY_OTA_PLATFORM) is refused on every channel,
+ *     except HARMONY_OTA_CROSS_PLATFORM for a Hub package that carries the Linux 6.18 kernel and
+ *     root file system (hub_ota.tar.gz, kernel6/harmony-hub-flash.uImage and
+ *     kernel6/harmony-hub-rootfs.sqfs in "files"); hub_rf still refuses its remote image;
  *   - release key: accepted on every channel (a Hub can always go back to a release), unless the
  *     manifest carries a "dev" object (the release pipeline never writes one);
  *   - development key: only on a development channel, with "platform" present and a signed

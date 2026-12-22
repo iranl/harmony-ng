@@ -14,6 +14,14 @@ on:
       - 'tests/run_host_tools.sh'
       - 'tests/suite.d/*host-tools*'
       - '.github/workflows/host-tools.yml'
+      # tests/test_release_bundle_docs.py packs the bundles with these, and their documents link
+      # to files all over docs/
+      - '.github/workflows/release.yml'
+      - 'LICENSE'
+      - 'README.md'
+      - 'docs/**'
+      # tests/test_release_checklist.py
+      - '.github/ISSUE_TEMPLATE/release_test.yml'
   pull_request:
     branches: [ main ]
     paths:
@@ -25,6 +33,20 @@ on:
       - 'tests/run_host_tools.sh'
       - 'tests/suite.d/*host-tools*'
       - '.github/workflows/host-tools.yml'
+      # tests/test_release_bundle_docs.py packs the bundles with these, and their documents link
+      # to files all over docs/
+      - '.github/workflows/release.yml'
+      - 'LICENSE'
+      - 'README.md'
+      - 'docs/**'
+      # tests/test_release_checklist.py
+      - '.github/ISSUE_TEMPLATE/release_test.yml'
+
+# A new push to a pull request cancels the run of its older head; runs on main are never
+# cancelled (each push to main keeps its own group, its commit). Same rule as ci.yml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test-host-tools:

@@ -25,6 +25,8 @@ The script will automatically:
 4. Assign static IP `192.168.2.2/24` (leaving the default gateway empty so internet routing is not affected).
 5. Verify connectivity to `192.168.2.1`.
 
+With `-AdapterGuid <guid>` (the adapter's `InterfaceGuid` from `Get-NetAdapter`) it does only step 4, on that adapter, and only when the adapter has no address but a self-assigned 169.254.x.x one. `tools/install_remote.py` runs it so when the driver is there and the address is missing.
+
 > [!TIP]
 > A run of `python remote/setup_remote.py` without `--step` (`python tools/setup_remote.py` in the release bundle) launches this setup tool for you on Windows, right after it rebooted the remote from USB HID mode into USB network mode, when it finds a missing driver, a serial port binding or no `192.168.2.x` address. In every other case run the tool yourself: `--step 1` never starts it, and a run that finds the driver problem already at its start stops and asks you to install the driver.
 

@@ -1,4 +1,5 @@
 #include "http_api_network.h"
+#include "platform.h"
 #include "hub_network_util.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -12,6 +13,7 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <stdint.h>
 #include <time.h>
 #include <arpa/inet.h>
@@ -144,7 +146,7 @@ static int usb_disk_name_ok(const char *s) {
 }
 
 /* GET /api/usb-storage: usb_storage.sh status (mode flash, usb or usb-missing; the stick and its
- * space) and devices (the USB disks, in host mode), the job running, and the last line the last
+ * space; package: the usb-storage kernel module package installed, missing or builtin) and devices (the USB disks, in host mode), the job running, and the last line the last
  * job printed (its result or why it failed) */
 static cJSON *usb_storage_json(void) {
     char path[256], line[256], cmd[320];
@@ -160,7 +162,8 @@ static cJSON *usb_storage_json(void) {
         char *v = strchr(line, '=');
         if (v) {
             *v++ = '\0';
-            if ((strcmp(line, "mode") == 0 || strcmp(line, "device") == 0) && is_safe_param(v, "/")) {
+            if ((strcmp(line, "mode") == 0 || strcmp(line, "device") == 0 || strcmp(line, "package") == 0) &&
+                is_safe_param(v, "/")) {
                 cJSON_DeleteItemFromObjectCaseSensitive(o, line);
                 cJSON_AddStringToObject(o, line, v);
             } else if ((strcmp(line, "total_kb") == 0 || strcmp(line, "free_kb") == 0) && v[0]) {
@@ -181,7 +184,6 @@ static cJSON *usb_storage_json(void) {
     cJSON_AddItemToObject(o, "disks", disks);
     int rc, busy = bg_job_state("usb_storage", &rc);
     cJSON_AddBoolToObject(o, "busy", busy);
-    if (!busy && rc > 0) cJSON_AddBoolToObject(o, "failed", 1);
     char last[256] = "";
     f = fopen(job_path(path, sizeof(path), "usb_storage.log"), "r");
     if (f) {
@@ -192,7 +194,177 @@ static cJSON *usb_storage_json(void) {
         fclose(f);
     }
     cJSON_AddStringToObject(o, "message", last);
+    /* update_required: the package came with a newer system (usb_storage.sh, update.sh
+     * kpkg-install exit 4). That failure is over once the package is there, installed another way
+     * since (POST /api/kernel-packages) */
+    const char *pkg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "package"));
+    int wants_update = strstr(last, "update_required") != NULL;
+    int missing = pkg && strcmp(pkg, "missing") == 0;
+    if (!busy && rc > 0 && (!wants_update || missing)) {
+        cJSON_AddBoolToObject(o, "failed", 1);
+        if (wants_update) cJSON_AddBoolToObject(o, "update_required", 1);
+    }
     return o;
+}
+
+/* Kernel module packages (docs/KERNEL_PACKAGES.md): drivers the Linux 6.18 root file system leaves
+ * out, downloaded on demand by update.sh kpkg-install. The root file system names its kernel build
+ * (kpkg.build) and which package holds which module (kpkg.index, "<package> <module>"); an
+ * installed package is /cache/kernel6/pkg/<build>/<name>/PACKAGE. The test build moves both. */
+static const char *kpkg_lib(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_KPKG_LIB");
+    if (t && t[0]) return t;
+#endif
+    return "/usr/lib/kernel6";
+}
+
+static const char *kpkg_dir(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_KPKG_DIR");
+    if (t && t[0]) return t;
+#endif
+    return "/cache/kernel6/pkg";
+}
+
+static const char *update_script(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_UPDATE_SH");
+    if (t && t[0]) return t;
+#endif
+    return "/data/harmony/update.sh";
+}
+
+#define KPKG_MAX 8
+#define KPKG_NAME_MAX 32
+
+/* 1 to 32 of a-z, 0-9 and '-', not starting with '-' (update.sh kpkg_name_ok) */
+static int kpkg_name_ok(const char *s) {
+    size_t n = s ? strlen(s) : 0;
+    if (n == 0 || n > KPKG_NAME_MAX || s[0] == '-') return 0;
+    for (size_t i = 0; i < n; i++)
+        if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '-')) return 0;
+    return 1;
+}
+
+/* the root file system's kernel build (hex digits), "" when it has no packages */
+static void kpkg_build(char *out, size_t sz) {
+    char path[256], line[64] = "";
+    out[0] = '\0';
+    snprintf(path, sizeof(path), "%s/kpkg.build", kpkg_lib());
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    if (!fgets(line, sizeof(line), f)) line[0] = '\0';
+    fclose(f);
+    line[strcspn(line, "\r\n ")] = '\0';
+    for (const char *c = line; *c; c++)
+        if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'f'))) return;
+    snprintf(out, sz, "%s", line);
+}
+
+/* the package names of kpkg.index, each once, in their order there; returns how many */
+static int kpkg_names(char names[KPKG_MAX][KPKG_NAME_MAX + 1]) {
+    char path[256], line[256];
+    int n = 0;
+    snprintf(path, sizeof(path), "%s/kpkg.index", kpkg_lib());
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    while (n < KPKG_MAX && fgets(line, sizeof(line), f)) {
+        line[strcspn(line, " \t\r\n")] = '\0';
+        if (!kpkg_name_ok(line)) continue;
+        int seen = 0;
+        for (int i = 0; i < n; i++)
+            if (strcmp(names[i], line) == 0) seen = 1;
+        if (!seen) snprintf(names[n++], KPKG_NAME_MAX + 1, "%s", line);
+    }
+    fclose(f);
+    return n;
+}
+
+static int kpkg_installed(const char *build, const char *name) {
+    char path[384];
+    if (!build[0]) return 0;
+    snprintf(path, sizeof(path), "%s/%s/%s/PACKAGE", kpkg_dir(), build, name);
+    return access(path, F_OK) == 0;
+}
+
+/* GET /api/kernel-packages: the build, each package (installed; needed: the Hub uses it and it is
+ * missing, with why), the job running (install or remove) and the last line it printed */
+static cJSON *kpkg_json(void) {
+    char build[64], names[KPKG_MAX][KPKG_NAME_MAX + 1], path[384], line[256];
+    kpkg_build(build, sizeof(build));
+    int n = build[0] ? kpkg_names(names) : 0;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", 1);
+    cJSON_AddStringToObject(o, "build", build);
+    /* the adapter rc.sh found at boot without the usb-wifi package (its driver's name) */
+    char adapter[64] = "";
+    FILE *f = fopen(job_path(path, sizeof(path), "harmony_usb_wifi_pkg_missing"), "r");
+    if (f) {
+        if (fgets(adapter, sizeof(adapter), f)) adapter[strcspn(adapter, "\r\n")] = '\0';
+        fclose(f);
+        if (!is_safe_param(adapter, "_-")) adapter[0] = '\0';
+    }
+    /* /cache/kernel6/usb-storage: the data are on a stick. Not through "pkg/..": that folder does
+     * not exist before the first package */
+    snprintf(path, sizeof(path), "%s", kpkg_dir());
+    char *slash = strrchr(path, '/');
+    if (slash) snprintf(slash, sizeof(path) - (size_t)(slash - path), "/usb-storage");
+    struct stat sb;
+    int usb_data = slash && stat(path, &sb) == 0 && sb.st_size > 0;
+    int adapter_on = wifi_usb_adapter_setting(config_store_path("ethernet.conf"));
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; i < n; i++) {
+        cJSON *p = cJSON_CreateObject();
+        int inst = kpkg_installed(build, names[i]);
+        cJSON_AddStringToObject(p, "name", names[i]);
+        cJSON_AddBoolToObject(p, "installed", inst);
+        const char *why = NULL;
+        if (!inst && strcmp(names[i], "usb-storage") == 0 && usb_data) why = "usb-data";
+        if (!inst && strcmp(names[i], "usb-wifi") == 0 && adapter[0]) why = "adapter";
+        cJSON_AddBoolToObject(p, "needed", why != NULL);
+        /* the Hub cannot do without it (update.sh kpkg_required): not removable */
+        cJSON_AddBoolToObject(p, "used", (strcmp(names[i], "usb-storage") == 0 && usb_data) ||
+                                         (strcmp(names[i], "usb-wifi") == 0 && adapter_on));
+        if (why) cJSON_AddStringToObject(p, "reason", why);
+        if (why && strcmp(why, "adapter") == 0) cJSON_AddStringToObject(p, "driver", adapter);
+        /* installed after the boot found the adapter without it: taken at the next restart */
+        if (inst && strcmp(names[i], "usb-wifi") == 0 && adapter[0]) cJSON_AddBoolToObject(p, "restart_needed", 1);
+        cJSON_AddItemToArray(arr, p);
+    }
+    cJSON_AddItemToObject(o, "packages", arr);
+    int rc, busy = bg_job_state("kernel_pkg", &rc);
+    cJSON_AddBoolToObject(o, "busy", busy);
+    if (!busy && rc > 0) cJSON_AddBoolToObject(o, "failed", 1);
+    /* exit 4: the update source holds a newer system; an update installs the package with it */
+    if (!busy && rc == 4) cJSON_AddBoolToObject(o, "update_required", 1);
+    char last[256] = "";
+    f = fopen(job_path(path, sizeof(path), "kernel_pkg.log"), "r");
+    if (f) {
+        while (fgets(line, sizeof(line), f)) {
+            line[strcspn(line, "\r\n")] = '\0';
+            if (line[0]) snprintf(last, sizeof(last), "%s", line);
+        }
+        fclose(f);
+    }
+    cJSON_AddStringToObject(o, "message", last);
+    return o;
+}
+
+/* Installs a package of this system in the background (the job kernel_pkg) when it is not
+ * installed and no package job runs: the USB Wi-Fi adapter switch turned on. 1 when started. */
+static int kpkg_auto_install(const char *name) {
+    char build[64], names[KPKG_MAX][KPKG_NAME_MAX + 1], args[400];
+    kpkg_build(build, sizeof(build));
+    if (!build[0] || kpkg_installed(build, name)) return 0;
+    int n = kpkg_names(names), known = 0, rc;
+    for (int i = 0; i < n; i++)
+        if (strcmp(names[i], name) == 0) known = 1;
+    if (!known || bg_job_state("kernel_pkg", &rc)) return 0;
+    /* name: a fixed package name of the callers */
+    snprintf(args, sizeof(args), "%s kpkg-install %s", update_script(), name);
+    start_bg_job("kernel_pkg", args);
+    return 1;
 }
 
 int http_api_network_handle(int client_fd, const char *method, const char *clean_path,
@@ -217,8 +389,9 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             net_get_iface_ip_mask_mac(eth_if, eth_ip, sizeof(eth_ip), eth_mask, sizeof(eth_mask), eth_mac, sizeof(eth_mac));
         }
 
-        char wifi_ip[32] = {0}, wifi_mask[32] = {0}, wifi_mac[32] = {0}, wifi_ssid[64] = {0};
-        net_get_iface_ip_mask_mac("ath0", wifi_ip, sizeof(wifi_ip), wifi_mask, sizeof(wifi_mask), wifi_mac, sizeof(wifi_mac));
+        char wifi_ip[32] = {0}, wifi_mask[32] = {0}, wifi_mac[32] = {0}, wifi_ssid[64] = {0}, wifi_if[32];
+        platform_wifi_iface(wifi_if, sizeof(wifi_if));
+        net_get_iface_ip_mask_mac(wifi_if, wifi_ip, sizeof(wifi_ip), wifi_mask, sizeof(wifi_mask), wifi_mac, sizeof(wifi_mac));
         int wifi_connected = (wifi_ip[0] != '\0');
         if (wifi_connected) {
             net_get_wifi_ssid(wifi_ssid, sizeof(wifi_ssid));
@@ -228,7 +401,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         char mask_dummy[64] = "", mac_dummy[64] = "";
         net_get_network_details(default_iface, sizeof(default_iface), gw, sizeof(gw), mask_dummy, sizeof(mask_dummy), mac_dummy, sizeof(mac_dummy));
 
-        const char *active_if = default_iface[0] ? default_iface : (eth_carrier && eth_ip[0] ? eth_if : "ath0");
+        const char *active_if = default_iface[0] ? default_iface : (eth_carrier && eth_ip[0] ? eth_if : wifi_if);
         cJSON_AddStringToObject(st, "active_interface", active_if);
 
         const char *conn_type = "Disconnected";
@@ -272,11 +445,14 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_AddStringToObject(st, "eth_mac", eth_mac);
 
         cJSON_AddBoolToObject(st, "wifi_connected", wifi_connected);
-        cJSON_AddStringToObject(st, "wifi_interface", "ath0");
+        cJSON_AddStringToObject(st, "wifi_interface", wifi_if);
         cJSON_AddStringToObject(st, "wifi_ip", wifi_ip);
         cJSON_AddStringToObject(st, "wifi_mask", wifi_mask);
         cJSON_AddStringToObject(st, "wifi_mac", wifi_mac);
         cJSON_AddStringToObject(st, "wifi_ssid", wifi_ssid);
+        char wifi_country[8] = {0};
+        wifi_config_get_country(wifi_country, sizeof(wifi_country));
+        cJSON_AddStringToObject(st, "wifi_country", wifi_country);
 
         cJSON *cfg = cJSON_CreateObject();
         int usb_wifi = 1; /* Wi-Fi setup over USB (hub_util usbwifi): on unless USB_WIFI_SETUP=0 */
@@ -355,6 +531,15 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             cJSON *p_open = cJSON_GetObjectItemCaseSensitive(params, "open");
             cJSON *p_hid = cJSON_GetObjectItemCaseSensitive(params, "hidden");
             cJSON *p_keep = cJSON_GetObjectItemCaseSensitive(params, "keep_password");
+            cJSON *p_cc = cJSON_GetObjectItemCaseSensitive(params, "country");
+            const char *req_cc = (p_cc && cJSON_IsString(p_cc)) ? p_cc->valuestring : NULL;
+
+            if (req_cc && !wifi_country_valid(req_cc)) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, "country must be empty, 00, or a 2-letter ISO code (e.g. US, GB, DE)");
+                close(client_fd);
+                return 1;
+            }
 
             const char *raw_ssid = (p_ssid && cJSON_IsString(p_ssid)) ? p_ssid->valuestring : "";
             char pass_buf[128] = {0};
@@ -374,7 +559,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             char err_buf[256] = {0};
             const char *bad = wpa_conf_value_error(raw_ssid, 0);
             if (!bad && !is_open) bad = wpa_conf_value_error(pass_buf, 1);
-            int res = bad ? -1 : net_test_wifi_connection(raw_ssid, pass_buf, is_open, is_hidden, err_buf, sizeof(err_buf));
+            int res = bad ? -1 : net_test_wifi_connection_country(raw_ssid, pass_buf, is_open, is_hidden, req_cc, err_buf, sizeof(err_buf));
             if (bad) snprintf(err_buf, sizeof(err_buf), "%s", bad);
             cJSON_Delete(params);
 
@@ -420,6 +605,39 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Route: POST /api/wifi-country */
+    if (strcmp(clean_path, "/api/wifi-country") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *p_cc = params ? cJSON_GetObjectItemCaseSensitive(params, "country") : NULL;
+        const char *cc = (p_cc && cJSON_IsString(p_cc)) ? p_cc->valuestring : "";
+        if (!p_cc || !cJSON_IsString(p_cc) || !wifi_country_valid(cc)) {
+            if (params) cJSON_Delete(params);
+            send_json_error(client_fd, 400, "country must be empty, 00, or a 2-letter ISO code (e.g. US, GB, DE)");
+            close(client_fd);
+            return 1;
+        }
+        char cc_copy[8] = {0};
+        snprintf(cc_copy, sizeof(cc_copy), "%s", strcmp(cc, "00") == 0 ? "" : cc);
+        cJSON_Delete(params);
+        char err_buf[256] = {0};
+        int rc = wifi_config_set_country(cc_copy, 1, err_buf, sizeof(err_buf));
+        if (rc == 0) {
+            cJSON *resp = cJSON_CreateObject();
+            cJSON_AddBoolToObject(resp, "ok", 1);
+            cJSON_AddStringToObject(resp, "country", cc_copy);
+            send_cjson_resp(client_fd, 200, resp);
+            cJSON_Delete(resp);
+        } else if (rc == WIFI_COUNTRY_CONN_FAILED) {
+            send_json_error(client_fd, 400, err_buf[0] ? err_buf : "Wi-Fi connection failed with this country setting; previous country restored");
+        } else if (rc == WIFI_SAVE_BUSY) {
+            send_json_error(client_fd, 409, "Another Wi-Fi test or save is running, try again in a few seconds");
+        } else {
+            send_json_error(client_fd, 500, err_buf[0] ? err_buf : "Could not save Wi-Fi country (flash full?)");
+        }
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: POST /wifi or POST /api/wifi-save */
     if ((strcmp(clean_path, "/wifi") == 0 || strcmp(clean_path, "/api/wifi-save") == 0) && strcmp(method, "POST") == 0) {
         cJSON *params = parse_request_params(body);
@@ -431,6 +649,15 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             cJSON *p_keep = cJSON_GetObjectItemCaseSensitive(params, "keep_password");
             cJSON *p_force = cJSON_GetObjectItemCaseSensitive(params, "force");
             cJSON *p_app = cJSON_GetObjectItemCaseSensitive(params, "apply");
+            cJSON *p_cc = cJSON_GetObjectItemCaseSensitive(params, "country");
+            const char *req_cc = (p_cc && cJSON_IsString(p_cc)) ? p_cc->valuestring : NULL;
+
+            if (req_cc && !wifi_country_valid(req_cc)) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, "country must be empty, 00, or a 2-letter ISO code (e.g. US, GB, DE)");
+                close(client_fd);
+                return 1;
+            }
 
             const char *raw_ssid = (p_ssid && cJSON_IsString(p_ssid)) ? p_ssid->valuestring : "";
             if (raw_ssid[0]) {
@@ -470,9 +697,21 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                     return 1;
                 }
 
+                if (req_cc && (!should_apply || force_save)) {
+                    const char *norm_cc = (req_cc[0] && strcmp(req_cc, "00") != 0) ? req_cc : "";
+                    char cur_cc[8] = {0};
+                    (void)wifi_config_get_country(cur_cc, sizeof(cur_cc));
+                    if (strcmp(norm_cc, cur_cc) != 0) {
+                        cJSON_Delete(params);
+                        send_json_error(client_fd, 400, "apply the country with POST /api/wifi-country");
+                        close(client_fd);
+                        return 1;
+                    }
+                }
+
                 if (should_apply && !force_save) {
                     char err_buf[256] = {0};
-                    int res = net_test_wifi_connection(raw_ssid, esc_pass, is_open, is_hidden, err_buf, sizeof(err_buf));
+                    int res = net_test_wifi_connection_country(raw_ssid, esc_pass, is_open, is_hidden, req_cc, err_buf, sizeof(err_buf));
                     if (res != 0) {
                         cJSON_Delete(params);
                         cJSON *resp = cJSON_CreateObject();
@@ -489,7 +728,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 /* both files or neither (wifi_config.c); a failed save keeps the old ones */
                 int reboot_after = strcmp(app_mode, "reboot") == 0;
-                int saved = wifi_config_save(raw_ssid, esc_pass, is_open, is_hidden, should_apply && !reboot_after);
+                int saved = wifi_config_save_country(raw_ssid, esc_pass, is_open, is_hidden, req_cc, should_apply && !reboot_after);
                 if (saved != 0) {
                     cJSON_Delete(params);
                     if (saved == WIFI_SAVE_BUSY)
@@ -608,6 +847,66 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Route: GET /api/kernel-packages: the drivers the Hub downloads on demand (USB storage, USB
+     * Wi-Fi), installed or not */
+    if (strcmp(clean_path, "/api/kernel-packages") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *st = kpkg_json();
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/kernel-packages {action: install|remove, name}: update.sh kpkg-install
+     * (download from the update source, checked against the signed release manifest) or
+     * kpkg-remove, in the background; GET shows busy until it ends and its last line */
+    if (strcmp(clean_path, "/api/kernel-packages") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *ja = params ? cJSON_GetObjectItemCaseSensitive(params, "action") : NULL;
+        cJSON *jn = params ? cJSON_GetObjectItemCaseSensitive(params, "name") : NULL;
+        char action[16] = "", name[KPKG_NAME_MAX + 1] = "", build[64];
+        if (cJSON_IsString(ja) && (strcmp(ja->valuestring, "install") == 0 || strcmp(ja->valuestring, "remove") == 0))
+            snprintf(action, sizeof(action), "%s", ja->valuestring);
+        if (cJSON_IsString(jn) && kpkg_name_ok(jn->valuestring))
+            snprintf(name, sizeof(name), "%s", jn->valuestring);
+        cJSON_Delete(params);
+        if (!action[0]) {
+            send_json_error(client_fd, 400, "action must be install or remove");
+            close(client_fd);
+            return 1;
+        }
+        /* only a package of this system (kpkg.index) */
+        char names[KPKG_MAX][KPKG_NAME_MAX + 1];
+        kpkg_build(build, sizeof(build));
+        int n = build[0] ? kpkg_names(names) : 0, known = 0;
+        for (int i = 0; i < n; i++)
+            if (name[0] && strcmp(names[i], name) == 0) known = 1;
+        if (!known) {
+            send_json_error(client_fd, 400, "name must be a package of this system (GET /api/kernel-packages)");
+            close(client_fd);
+            return 1;
+        }
+        int rc;
+        if (bg_job_state("kernel_pkg", &rc)) {
+            send_json_error(client_fd, 409, "A kernel package action is already running");
+            close(client_fd);
+            return 1;
+        }
+        char args[400];
+        /* action is a fixed word, name a listed package name (a-z, 0-9, -) */
+        snprintf(args, sizeof(args), "%s kpkg-%s %s", update_script(), action, name);
+        start_bg_job("kernel_pkg", args);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddStringToObject(resp, "status", "running");
+        cJSON_AddStringToObject(resp, "action", action);
+        cJSON_AddStringToObject(resp, "name", name);
+        send_cjson_resp(client_fd, 202, resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: POST /ethernet or POST /api/ethernet-save */
     if ((strcmp(clean_path, "/ethernet") == 0 || strcmp(clean_path, "/api/ethernet-save") == 0) && strcmp(method, "POST") == 0) {
         cJSON *params = parse_request_params(body);
@@ -716,9 +1015,12 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             }
             cJSON_Delete(params);
 
+            /* the switch on: its drivers come as the usb-wifi package (GET /api/kernel-packages) */
+            int pkg_started = usb_adapter ? kpkg_auto_install("usb-wifi") : 0;
             cJSON *resp = cJSON_CreateObject();
             cJSON_AddBoolToObject(resp, "ok", 1);
             cJSON_AddStringToObject(resp, "message", "Ethernet configuration saved");
+            if (pkg_started) cJSON_AddBoolToObject(resp, "package_install", 1);
             send_cjson_resp(client_fd, 200, resp);
             cJSON_Delete(resp);
             close(client_fd);

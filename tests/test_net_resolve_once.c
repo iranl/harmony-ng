@@ -11,8 +11,12 @@
  * Before the fix the send resolved the name a second time and connected to 127.0.0.1.
  */
 #include "../payload/source/net_action.c"
+#include "ha_command.h"
+#include "hub_events.h"
 
 int g_dry_run = 0;
+__thread ha_send_ctx_t *g_ha_ctx;
+void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 
 static int s_lookups;           /* lookups of "rebind.test" / "local.test" */
 static int s_loopback_connects; /* connect() calls to 127.x */

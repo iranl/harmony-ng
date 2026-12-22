@@ -5,7 +5,20 @@ Measured on a Hub (and matching stock hal): the IR sensor's raw output with the 
 Used by test_co_simulation.py (one-shot capture) and test_ws_events.py / test_mqtt_v2.py (capture mode).
 """
 
+import fcntl
+
 IR_RX_US_PER_BIT = 1.5
+
+
+def append_rx(path, data):
+    """Appends receiver data to <mock>/i2s_rx in one piece. One write() is not atomic for a
+    reader: the Hub's receiver thread could read the first pages of a signal, take the end of the
+    file for its end and lose the press. The mock library's read takes a shared lock on the file;
+    this holds it exclusively while it writes (closing the file releases it)."""
+    with open(path, "ab") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(data)
+        f.flush()
 
 
 def ir_rx_bitstream(timings_us, idle_before_bytes=2048, idle_after_us=30000, carrier_hz=38000, duty=1.0 / 3):

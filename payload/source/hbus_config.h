@@ -26,6 +26,9 @@ int hbus_resolve_id(const char *numeric, char *out, size_t cap);
 void hbus_inventory_version(char out[9]);
 /* Device ids an activity uses: its sequences' steps plus its deviceIds list; at most 16 */
 int hbus_activity_devices(const cJSON *act, char ids[16][32]);
+/* The channel device of activity cur (activities aroot, devices droot): the first of its devices
+ * with a digit command, Home Assistant devices skipped (12.1). 1 with its id in out, else 0. */
+int hbus_channel_device_in(const cJSON *aroot, const cJSON *droot, const char *cur, char *out, size_t cap);
 
 /* The configuration object (activity, device, global, content, sequence). remote_id is the
  * activeRemoteId; version the inventory version for global.timeStampHash. */

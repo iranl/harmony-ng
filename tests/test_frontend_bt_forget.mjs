@@ -141,7 +141,7 @@ await check('legacy UI: the API client posts the address', async () => {
 
 const KEYS = ['bt_forget_host', 'bt_forget_host_title', 'bt_forget_host_confirm', 'bt_host_forgotten', 'bt_forget_failed'];
 for (const app of ['frontend', 'android-app']) {
-  for (const lang of ['en', 'de', 'fr', 'nl', 'es', 'it']) {
+  for (const lang of ['en', 'de', 'fr', 'nl', 'es', 'it', 'nb', 'nn']) {
     await check(`${app} ${lang}: the Forget texts exist`, async () => {
       const dict = (await import(`../${app}/src/i18n/${lang}.js`)).default;
       for (const k of KEYS) assert.ok(typeof dict[k] === 'string' && dict[k].length, `missing ${k}`);

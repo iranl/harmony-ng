@@ -83,6 +83,9 @@ export function createView() {
     h('div', { id: 'tokens-list-mount', className: 'text-dim', text: t('loading_tokens', 'Loading tokens...') }),
   ]);
 
+  // Accounts on the Hub, also ones named before the name rule: the dialog gives them a new password.
+  let storedNames = [];
+
   async function loadUsers() {
     const mount = container.querySelector('#users-list-mount');
     if (!mount) return;
@@ -90,6 +93,7 @@ export function createView() {
       const users = await api.getUsers();
       mount.innerHTML = '';
       const list = Array.isArray(users) ? users : (users?.users || []);
+      storedNames = list.map(u => u.username || u);
       if (list.length === 0) {
         mount.textContent = t('no_user_accounts', 'No user accounts configured.');
         return;
@@ -213,7 +217,7 @@ export function createView() {
             const username = userInput.value.trim();
             const password = passInput.value;
             if (!username || !password) { toast.warn(t('all_fields_required', 'All fields required')); return false; }
-            const problem = credentialsError(username, password);
+            const problem = credentialsError(storedNames.includes(username) ? 'user' : username, password);
             if (problem) { toast.warn(problem); return false; }
             await api.saveUser({ username, password, role: roleSelect.value });
             toast.success(t('user_created', 'User {name} created!', { name: username }));

@@ -1,26 +1,39 @@
 #define _GNU_SOURCE
 #include "config_store.h"
+#include "platform.h"
 #include "orchestrator.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
+#include "hw_macro.h"
+#include "bt_script.h"
 #include "http_server.h"
 #include "plugin_mgr.h"
+#include "plugin_ipc.h"
 #include "ws_server.h"
 #include "state_watch.h"
+#include "device_state.h"
 #include "hub_events.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
 #include "hbus_server.h"
 #include "hub_ssdp.h"
 #include "hub_ws.h"
+#include "ha_bridge.h"
+#include "ha_command.h"
+#include "http_auth.h"
 #include "sleep_timer.h"
 #include "hub_mqtt.h"
 #include "hub_cmd.h"
 #include "hub_ntp.h"
 #include "http_api_system.h"
 #include "http_api_remotes.h"
+#include "remote_map_compact.h"
 #include "http_api_ota.h"
+#include "ota_autocheck.h"
 #include "hub_key_channel.h"
+#include "key_latency.h"
+#include "net_action.h"
+#include "bt_ack.h"
 #include "harmony_version.h"
 #include "wifi_config.h"
 #include "http_util.h"
@@ -175,6 +188,27 @@ static void sntp_tick_async(const char *host) {
     pthread_mutex_unlock(&g_sntp_lock);
 }
 
+/* The authentication switch for the Home Assistant gate (12.1), read from users.json only when
+ * the account generation moved (http_auth.c moves it for every change, also one made outside the
+ * daemon): the gate runs for every key press, hold beat and step, on the key thread and the main
+ * loop, which must not read and parse the account file each time */
+static int ha_auth_enabled_cached(void) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static int have;
+    static unsigned int seen_gen;
+    static int enabled;
+    unsigned int gen = http_auth_generation();
+    pthread_mutex_lock(&lock);
+    if (!have || gen != seen_gen) {
+        enabled = http_auth_is_enabled();
+        seen_gen = gen;
+        have = 1;
+    }
+    int r = enabled;
+    pthread_mutex_unlock(&lock);
+    return r;
+}
+
 int main(int argc, char **argv) {
     /* hub_fetch (run for every TLS download and HTTPS device command) and the plugins load
      * libbearssl.so.0 from here: the stock ld-uClibc ignores rpath. Set before any thread. */
@@ -191,8 +225,10 @@ int main(int argc, char **argv) {
     int ssdp_port = SSDP_PORT;   /* test harness: --ssdp-port N */
 #ifdef TEST_HARNESS
     const char *key_sock = NULL; /* test harness: off unless --key-socket PATH */
+    const char *bt_reply_sock = NULL; /* test harness: off unless --bt-reply-socket PATH */
 #else
     const char *key_sock = HUB_KEY_SOCK;
+    const char *bt_reply_sock = HUB_BT_REPLY_SOCK;
 #endif
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--dry-run") == 0) {
@@ -209,6 +245,8 @@ int main(int argc, char **argv) {
             ssdp_port = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--key-socket") == 0 && i + 1 < argc) {
             key_sock = argv[++i];
+        } else if (strcmp(argv[i], "--bt-reply-socket") == 0 && i + 1 < argc) {
+            bt_reply_sock = argv[++i];
         } else if (isdigit((unsigned char)argv[i][0])) {
             port = atoi(argv[i]);
         }
@@ -232,10 +270,25 @@ int main(int argc, char **argv) {
 
     /* 1. Hardware, Config Store & Orchestrator Core */
     config_store_init();
+    /* Home Assistant bridge: its stored instance, and the write gate of the config store */
+    ha_bridge_daemon_init();
+    /* its commands (12.4): the table of results, and the senders' way to it (hw_action.c) */
+    ha_command_daemon_init();
+    {
+        hw_ha_hooks_t hh;
+        memset(&hh, 0, sizeof(hh));
+        hh.send = ha_command_send;
+        hh.connected = ha_command_bridge_connected;
+        hh.auth_enabled = ha_auth_enabled_cached;
+        hw_set_ha_hooks(&hh);
+    }
+    /* the keys of RF remotes: their times when their command starts (GET /api/latency) */
+    hw_set_key_start_hook(key_latency_record);
+    net_action_set_key_start_hook(key_latency_record);
     ota_update_state_init();
     ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */
-    wifi_config_recover();
+    if (!PLATFORM_OS_MANAGED) wifi_config_recover();
     /* Rewrite VERSION only when it differs: every daemon start wrote it to flash */
     char cur_ver[64] = {0};
     FILE *cvf = fopen("/data/harmony/VERSION", "r");
@@ -249,7 +302,18 @@ int main(int argc, char **argv) {
             fprintf(stderr, "[-] Could not write /data/harmony/VERSION\n");
         }
     }
+    /* a remote map over the size the Hub reads, from an older version that wrote maps indented:
+     * rewritten compact when it then fits (remote_map_compact.c), before hub_daemon serves it;
+     * hub_rf and hub_btstack, started at the same time, load a rewritten map at their next read */
+    remote_maps_compact_stored(HARMONY_DIR, NULL);
     hub_info_init(mfg_file);
+    ota_autocheck_daemon_init();   /* the daily time comes from the Hub's id */
+    if (hub_info_ir_outputs() == 7) {
+        /* Hub Pro 2400 (issue #827): a send fails when the IR port controller is missing, and the
+         * old "All" (7) takes jacks 3 to 6 too, once */
+        ir_i2s_set_port_controller(1);
+        config_store_widen_pro_ports();
+    }
     struct hub_settings settings;
     config_store_get_settings(&settings);
     apply_hub_settings(&settings);
@@ -260,6 +324,10 @@ int main(int argc, char **argv) {
 
     hub_events_init();
     orch_init();
+    hw_set_macro_handler(hw_macro_start);
+    hw_set_bt_script_handler(bt_script_start);
+    hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
+    orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);
@@ -279,6 +347,18 @@ int main(int argc, char **argv) {
     /* The sleep timer ends with its activity (a stop, or another activity started) */
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
+    }
+    /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
+     * which feeds it the Bluetooth links */
+    if (device_state_init() != 0) {
+        fprintf(stderr, "[-] Could not start the device state probe thread\n");
+    }
+    /* hub_btstack's replies and link events (bt_ack.h, roadmap 3.3): its links drive the
+     * bt_link device state from here on; without it the state watcher reads its status file */
+    bt_ack_set_links_listener(device_state_feed_bt_links);
+    hw_bt_events_init();
+    if (bt_reply_sock && bt_ack_start(bt_reply_sock) != 0) {
+        fprintf(stderr, "[-] Bluetooth reply socket not started: Bluetooth commands go unacknowledged\n");
     }
     if (state_watch_start() != 0) {
         fprintf(stderr, "[-] Could not start the state watcher: web UIs will not update live\n");
@@ -310,7 +390,10 @@ int main(int argc, char **argv) {
     /* 3. MQTT Client */
     hub_mqtt_init();
 
-    /* 4. Plugin Lifecycle Manager */
+    /* 4. Plugin IPC & Lifecycle Manager */
+    if (plugin_ipc_init() != 0) {
+        fprintf(stderr, "[-] Plugin IPC socket not bound\n");
+    }
     plugin_mgr_init();
 
     HUB_LOG_NOTICE("Entering master non-blocking event loop...");
@@ -345,6 +428,11 @@ int main(int argc, char **argv) {
             FD_SET(ssdp_fd, &rset);
             if (ssdp_fd > max_fd) max_fd = ssdp_fd;
         }
+        int pipc_fd = plugin_ipc_fd();
+        if (pipc_fd >= 0 && pipc_fd < FD_SETSIZE) {
+            FD_SET(pipc_fd, &rset);
+            if (pipc_fd > max_fd) max_fd = pipc_fd;
+        }
 
         int client_fds[WS_MAX_CLIENTS];
         int client_count = ws_get_clients(client_fds, WS_MAX_CLIENTS);
@@ -373,6 +461,7 @@ int main(int argc, char **argv) {
             }
             if (mdns_fd >= 0 && FD_ISSET(mdns_fd, &rset)) hub_mdns_handle();
             if (ssdp_fd >= 0 && FD_ISSET(ssdp_fd, &rset)) hub_ssdp_handle();
+            if (pipc_fd >= 0 && FD_ISSET(pipc_fd, &rset)) plugin_ipc_poll();
         }
 
         if (!bt_release_done && time(NULL) != bt_release_last) {
@@ -387,14 +476,24 @@ int main(int argc, char **argv) {
 
         /* Tick Activity Orchestrator state machine & delays */
         orch_tick();
+        /* Tick device command macros (hw_macro.c) */
+        hw_macro_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
         sleep_timer_tick();
+        /* Device state: a rebuild after a config change, Bluetooth holds, its events */
+        device_state_tick();
+        /* WebSocket clients whose credential ended are closed before this pass's events go out */
+        hub_ws_auth_check();
         /* Deliver queued events to the sinks (WebSocket, later MQTT) on this thread */
         hub_events_dispatch();
         /* Snapshot for clients that upgraded since the last iteration */
         hub_ws_tick();
         /* Keepalive pings and dead-client reaping */
         ws_server_tick();
+        /* Home Assistant bridge: acks of applied catalogs, connections that lost their place */
+        ha_bridge_tick();
+        /* Home Assistant commands: the 2 s limit, the replies of the WebSocket and MQTT senders */
+        ha_command_tick();
         /* mDNS probing, announcements, IP and TXT changes */
         hub_mdns_tick();
         /* Logitech shim: digest for new clients, channel digits; SSDP periodic alive */
@@ -402,15 +501,17 @@ int main(int argc, char **argv) {
         hub_ssdp_tick();
 
         /* Tick SNTP network time sync (the round itself runs on a thread) */
-        sntp_tick_async(ntp_host);
+        if (!PLATFORM_OS_MANAGED) sntp_tick_async(ntp_host); /* else the OS keeps the time */
 
         /* Tick MQTT client packet reader, keepalive, and periodic state poll */
         hub_mqtt_tick();
         hub_cmd_poll();     /* replies of slow command-channel actions (update_check) */
+        ota_autocheck_tick(); /* the Hub's own update check: at start, then once a day */
 
         static time_t s_last_plug_tick = 0;
         if (time(NULL) != s_last_plug_tick) {
             s_last_plug_tick = time(NULL);
+            plugin_ipc_tick();
             plugin_mgr_tick();
         }
         static time_t s_last_plug_wd = 0;
@@ -422,6 +523,9 @@ int main(int argc, char **argv) {
 
     HUB_LOG_NOTICE("Shutting down hub_daemon...");
     plugin_mgr_shutdown();
+    plugin_ipc_shutdown();
+    hw_macro_cancel_all();
+    bt_script_cancel(NULL);
     orch_cancel();
     hub_mdns_shutdown();
     hub_ssdp_shutdown();

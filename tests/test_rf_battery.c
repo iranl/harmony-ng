@@ -25,7 +25,7 @@ static time_t g_fake_now;
 static time_t fake_time(time_t *t) { if (t) *t = g_fake_now; return g_fake_now; }
 
 static cJSON *battery_json(int slot) {
-    static char body[4096];
+    static char body[8192]; /* 6 slots, as hub_rf */
     if (rf_build_status_json(body, sizeof(body), 0) <= 0) return NULL;
     cJSON *root = cJSON_Parse(body);
     if (!root) return NULL;

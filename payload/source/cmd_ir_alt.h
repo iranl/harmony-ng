@@ -63,19 +63,22 @@ static inline int cmd_has_ir_alt(const cJSON *cmd) {
     return cmd_ir_keycode_ok(cJSON_GetObjectItemCaseSensitive(cmd, "irKeyCode"));
 }
 
-/* A command without irKeyCode and irWhen takes those of the manifest's default_commands entry
- * of the same name (dev_def: the plugin's device_definition) */
+/* A command without irKeyCode and irWhen takes those of the manifest's default_commands or
+ * optional_commands entry of the same name (dev_def: the plugin's device_definition) */
 static inline void cmd_ir_alt_fill_from_manifest(cJSON *cmd, const cJSON *dev_def) {
+    static const char *const keys[2] = { "default_commands", "optional_commands" };
     const cJSON *cn = cJSON_GetObjectItemCaseSensitive(cmd, "name");
     if (!cJSON_IsString(cn) || !dev_def || cJSON_GetObjectItemCaseSensitive(cmd, "irKeyCode") ||
         cJSON_GetObjectItemCaseSensitive(cmd, "irWhen")) return;
-    const cJSON *dc = cJSON_GetObjectItemCaseSensitive(dev_def, "default_commands");
-    const cJSON *d = NULL;
-    cJSON_ArrayForEach(d, (cJSON_IsArray(dc) ? dc : NULL)) {
-        const cJSON *dn = cJSON_GetObjectItemCaseSensitive(d, "name");
-        if (cJSON_IsString(dn) && strcmp(dn->valuestring, cn->valuestring) == 0) {
-            cmd_ir_alt_copy(cmd, d);
-            return;
+    for (int i = 0; i < 2; i++) {
+        const cJSON *dc = cJSON_GetObjectItemCaseSensitive(dev_def, keys[i]);
+        const cJSON *d = NULL;
+        cJSON_ArrayForEach(d, (cJSON_IsArray(dc) ? dc : NULL)) {
+            const cJSON *dn = cJSON_GetObjectItemCaseSensitive(d, "name");
+            if (cJSON_IsString(dn) && strcmp(dn->valuestring, cn->valuestring) == 0) {
+                cmd_ir_alt_copy(cmd, d);
+                return;
+            }
         }
     }
 }

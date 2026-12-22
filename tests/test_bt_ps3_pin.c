@@ -20,6 +20,7 @@
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
+#include "../payload/source/hub_btstack/bt_reply.c"
 #include "../payload/source/hub_btstack/bt_pairing.c"
 #include "../payload/source/hub_btstack/bt_pin_hci.c"
 

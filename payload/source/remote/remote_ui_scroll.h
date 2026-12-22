@@ -1,6 +1,7 @@
 #ifndef HARMONY_REMOTE_UI_SCROLL_H
 #define HARMONY_REMOTE_UI_SCROLL_H
 
+#include "remote_state.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -44,10 +45,17 @@ void home_scroll_set_offset(int px);
 #define LIST_ROW_PITCH (LIST_ROW_H + LIST_ROW_GAP)
 
 /* The list on screen: which list, its top, the rows that fit, its length and the selection */
-typedef struct { int key, y, rows, count, sel; } list_geom_t;
+typedef struct {
+    int key, y, rows, count, sel;
+    int view_h, row_pitch, total_h;
+} list_geom_t;
 
 /* Returns false when the screen shows no scrolling list */
 bool list_geometry(list_geom_t *g);
+/* Drawing a neighbour must not take the scroll or selection from this page. */
+int list_render_offset(ui_view_t page, list_geom_t *g);
+int list_device_offset(list_geom_t *g, int parent_scroll);
+void render_scroll_thumb(const list_geom_t *g, int scroll);
 void list_scroll_touch_down(int x, int y, uint64_t ms);
 bool list_scroll_touch_move(int x, int y, uint64_t ms);
 /* Returns whether the touch was a drag, or stopped a fling: a tap handler should ignore it */
@@ -62,8 +70,9 @@ int list_scroll_offset(void);
 void list_scroll_set_drag(int px);
 /* Opens the list on screen afresh, scrolled px pixels down, within its ends */
 void list_scroll_to(int px);
-/* The row at screen y, or -1 */
+/* The row/item at screen (x, y) or y, or -1 */
 int list_row_at(int y);
+int list_item_at(int x, int y);
 bool list_scroll_active(void);
 bool list_scroll_settling(void);
 void list_scroll_cancel(void);
