@@ -174,6 +174,22 @@ describe('binding-source', () => {
     expect(resolveBinding(off, inActivity('10'), 'Number5', devices).source).toBe('default');
   });
 
+  it("takes the fallback's number pad only for an entry with nothing but navigation keys", () => {
+    const pad = { numpadDevice: '1' };
+    // Navigation keys alone bind nothing: the fallback's pad still sends the digits.
+    const navOnly = map({ '-1': pad, '10': { navKeys: { select: 'Select' } } });
+    expect(resolveBinding(navOnly, inActivity('10'), 'Number5', devices)).toEqual({
+      source: 'name',
+      binding: { action: 'device_cmd', deviceId: '1', command: '5' },
+    });
+    // An entry that binds a key of its own has no pad unless it names one, as before.
+    const own = map({ '-1': pad, '10': { VolumeUp: amp, navKeys: { select: 'Select' } } });
+    expect(resolveBinding(own, inActivity('10'), 'Number5', devices).source).toBe('none');
+    // An empty entry is not "only navigation keys": it ends the number pad, as hub_rf does.
+    const empty = map({ '-1': pad, '10': {} });
+    expect(resolveBinding(empty, inActivity('10'), 'Number5', devices).source).toBe('none');
+  });
+
   it('keeps the fallback where it was when an edit would move it', () => {
     // The only activity is the fallback: filling a second one writes it out as -1 first.
     const only = map({ '10': { Back: tv, screen_buttons: [] } });

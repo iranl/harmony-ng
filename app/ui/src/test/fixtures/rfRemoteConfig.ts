@@ -24,8 +24,6 @@ export const remoteConfigFixture: RfRemoteConfig = {
   language: 'fr',
   theme: 'colourful',
   layout: 'grid',
-  physicalNavEnabled: false,
-  physical_nav: 0,
   fontSize: 'normal',
   font_size: 0,
   numpadEnabled: true,

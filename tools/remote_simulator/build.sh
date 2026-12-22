@@ -72,6 +72,10 @@ sources=(motion.o "$R"/remote_{fb,config,ui,ui_activities,ui_devices,ui_numpad,u
 for src in "$R"/remote_{ui_netpair,layouts,ui_btpair}.c; do
     if [[ -f "$src" ]]; then sources+=("$src"); fi
 done
+# Remote plugins (themes and apps): remote_input.c, remote_rf.c and the Settings actions call them
+for src in "$R"/remote_plugin{,_app,_view}.c payload/source/remote_plugin_pkg.c; do
+    if [[ -f "$src" ]]; then sources+=("$src"); fi
+done
 # 4.1.1 moved Back into the Settings actions unit. Keep its navigation and
 # visual preferences, but route all requests through the host allowlist.
 settings=()

@@ -526,12 +526,15 @@ static bool get_remote_list_button_ref(uint8_t slot, const char *act_or_dev, con
                 if (sbtns && cJSON_IsArray(sbtns)) {
                     cJSON *item = cJSON_GetArrayItem(sbtns, btn_idx);
                     if (item && cJSON_IsObject(item)) {
+                        /* the device as the hold finds it (dispatch_screen_stage()): deviceId,
+                         * else targetDevice when there is none; only a string names one */
                         cJSON *jdev = cJSON_GetObjectItemCaseSensitive(item, "deviceId");
+                        if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
                         cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(item, "command");
                         cJSON *jcid = cJSON_GetObjectItemCaseSensitive(item, "commandId");
                         cJSON *jtr = cJSON_GetObjectItemCaseSensitive(item, "transport");
                         cJSON *jplug = cJSON_GetObjectItemCaseSensitive(item, "plugin");
-                        if (jdev && jdev->valuestring && jcmd && jcmd->valuestring) {
+                        if (cJSON_IsString(jdev) && jdev->valuestring && jcmd && jcmd->valuestring) {
                             strncpy(out_dev, jdev->valuestring, dev_sz - 1);
                             strncpy(out_cmd, jcmd->valuestring, cmd_sz - 1);
                             if (out_cmd_id && cmd_id_sz && jcid && cJSON_IsString(jcid) && jcid->valuestring) {
@@ -1052,7 +1055,10 @@ static cJSON *resolve_hard_btn_cfg_at_unlocked(uint8_t slot, const char *button_
     if (!btn_cfg && act_obj) btn_cfg = cJSON_GetObjectItemCaseSensitive(act_obj, button_name);
 
     if (!btn_cfg && is_numpad_key_name(button_name)) {
-        cJSON *nd_src = act_obj ? act_obj : fallback_activity_obj(acts, map);
+        /* the activity's number pad, or the fallback's when the activity has no entry, or one that
+         * holds only its navigation keys (rf_map_entry_nav_only()): such an entry binds nothing of
+         * its own, so a map keeps the number pad it had before the keys were added */
+        cJSON *nd_src = (act_obj && !rf_map_entry_nav_only(act_obj)) ? act_obj : fallback_activity_obj(acts, map);
         cJSON *jnd_dis = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDisabled") : NULL;
         cJSON *jnd_dev = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDevice") : NULL;
         if (!(jnd_dis && cJSON_IsTrue(jnd_dis)) && jnd_dev && cJSON_IsString(jnd_dev) &&

@@ -33,6 +33,7 @@ describe('commandForm', () => {
       repeats: 15,
       port: 4,
       commandClass: 'repeatable',
+      icon: '',
       httpMethod: 'GET',
       httpPath: '',
       httpBody: '',
@@ -277,6 +278,17 @@ describe('commandFields', () => {
       name: 'Home',
       commandClass: 'auto',
     });
+  });
+
+  it('sends the icon only when it changed, and null to remove it', () => {
+    const withIcon = commandForm({ name: 'Power', icon: 'power' });
+    expect(withIcon.icon).toBe('power');
+    expect(commandFields('ha', withIcon, withIcon)).not.toHaveProperty('icon');
+    expect(commandFields('ha', { ...withIcon, icon: 'mute' }, withIcon)).toMatchObject({
+      icon: 'mute',
+    });
+    expect(commandFields('ir', { ...withIcon, icon: '' }, withIcon)).toMatchObject({ icon: null });
+    expect(commandFields('ir', { ...opened, icon: 'tv' }, opened)).toMatchObject({ icon: 'tv' });
   });
 
   it('keeps repeats above the legacy editor’s 10', () => {

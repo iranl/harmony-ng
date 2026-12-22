@@ -269,6 +269,9 @@ int main(void) {
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": [\"zigbee\"]}", "does not provide" },
         /* the reporter name of Home Assistant state reports (docs/API.md 13.4) */
         { "{\"id\": \"ha\", \"version\": \"1\", \"entrypoint\": \"bin/drv\"}", "reserved" },
+        /* a remote plugin package (docs/REMOTE_PLUGINS.md) goes through /api/remote-plugins */
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"target\": \"remote\"}", "for the screen remotes" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"target\": 1}", "for the screen remotes" },
     };
     for (size_t i = 0; i < sizeof(bad_manifests) / sizeof(bad_manifests[0]); i++) {
         make_src("ok", "1", "exec sleep 300");

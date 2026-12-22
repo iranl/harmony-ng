@@ -1,0 +1,16 @@
+{
+  "target": "remote",
+  "type": "app",
+  "api": 1,
+  "id": "snake",
+  "name": "Snake",
+  "version": "1.0.0",
+  "platform": "v4-time64",
+  "libc": "static",
+  "entrypoint": "bin/snake",
+  "draw": "canvas",
+  "entries": ["apps"],
+  "keys": ["dpad", "ok", "back"],
+  "memory_kb": 1024,
+  "permissions": []
+}

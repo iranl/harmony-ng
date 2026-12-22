@@ -299,6 +299,7 @@ export interface RfSlot {
   equad_id?: number | null;
   has_screen?: boolean;
   gestures?: boolean;
+  device_icons?: boolean;
   supports_ota?: boolean;
   active: boolean;
   in_sync?: boolean;
@@ -316,6 +317,11 @@ export interface RfSlot {
   /** The Hub's remote image needs the Linux 6.18 system and this remote runs its original kernel:
    *  switched over USB first, never offered an RF update. */
   needs_kernel6?: boolean;
+  /** The remote plugin (app) API the remote runs, 0 = none (docs/REMOTE_PLUGINS.md); left out by
+   *  older Hubs. */
+  plugin_api?: number;
+  /** The theme package API the remote runs, 0 = none: only Linux 6.18 remotes take themes. */
+  theme_api?: number;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
@@ -732,6 +738,7 @@ export interface DeviceCommand {
   raw?: string;
   port?: number;
   repeats?: number;
+  icon?: string;
   transport?: string;
   plugin?: string;
   commandClass?: CommandClass;
