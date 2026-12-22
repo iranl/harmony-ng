@@ -195,6 +195,17 @@
     overflow-x: visible;
   }
 
+  /* A name longer than the line wraps in its button, or it would run under the actions. */
+  .wide .switcher li {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .wide .switcher :global(.button) {
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
   /* Sleep timer and Power Off: one under the other when a long language leaves no room. */
   .actions {
     display: flex;
