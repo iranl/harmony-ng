@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
@@ -18,17 +18,17 @@ async function setup({
   state = activityState('-1', 0),
   canRepair = true,
   details = true,
-  wrap = false,
+  wide = false,
 }: {
   state?: ReturnType<typeof activityState>;
   canRepair?: boolean;
   details?: boolean;
-  wrap?: boolean;
+  wide?: boolean;
 } = {}) {
   const harness = activityHarness({ state });
   stops.push(harness.stop);
   const snackbar = { show: vi.fn() };
-  render(ActivityBanner, { control: harness.control, canRepair, details, wrap, snackbar });
+  render(ActivityBanner, { control: harness.control, canRepair, details, wide, snackbar });
   await screen.findByRole('region', { name: 'Activities' });
   return { ...harness, snackbar, user: userEvent.setup() };
 }
@@ -59,16 +59,17 @@ describe('ActivityBanner', () => {
     expect(http.post).toHaveBeenCalledWith('/api/activity-start', { activity: '1001' });
   });
 
-  it('keeps the activities on one scrolling line by default', async () => {
+  it('names Power Off by its text, or by its tooltip and label as an icon on a wide bar', async () => {
     await setup();
+    const text = screen.getByRole('button', { name: 'Power Off' });
+    expect(text).toHaveTextContent('Power Off');
+    expect(text).not.toHaveAttribute('title');
+    cleanup();
 
-    expect(screen.getByRole('list')).not.toHaveClass('wrap');
-  });
-
-  it('wraps the activities on as many lines as they take when asked to', async () => {
-    await setup({ wrap: true });
-
-    expect(screen.getByRole('list')).toHaveClass('wrap');
+    await setup({ wide: true });
+    const icon = screen.getByRole('button', { name: 'Power Off' });
+    expect(icon).toHaveTextContent('');
+    expect(icon).toHaveAttribute('title', 'Power Off');
   });
 
   it('marks the running activity and turns it off at once, without asking', async () => {
@@ -223,8 +224,8 @@ describe('ActivityBanner', () => {
       });
     }
 
-    async function running() {
-      const harness = await setup({ state: activityState('1001', 2) });
+    async function running({ wide = false } = {}) {
+      const harness = await setup({ state: activityState('1001', 2), wide });
       withSleepTimer(harness);
       return harness;
     }
@@ -237,6 +238,22 @@ describe('ActivityBanner', () => {
       expect(screen.getByRole('button', { name: 'Sleep timer' })).toBeInTheDocument();
       harness.push({ activityState: activityState('-1', 0) });
       expect(screen.queryByRole('button', { name: 'Sleep timer' })).toBeNull();
+    });
+
+    it('is an icon on a wide bar until it runs, then says the time left', async () => {
+      const { push } = await running({ wide: true });
+      const trigger = screen.getByRole('button', { name: 'Sleep timer' });
+      expect(trigger).toHaveTextContent('');
+      expect(trigger).toHaveAttribute('title', 'Sleep timer');
+
+      push({ sleepTimer: { ...sleepTimerStartedFixture, activity: '1001', remainingS: 1800 } });
+      await waitFor(() => expect(trigger).toHaveAccessibleName('Off in 30 minutes'));
+      expect(trigger).toHaveTextContent('Off in 30 minutes');
+      expect(trigger).not.toHaveAttribute('title');
+
+      push({ sleepTimer: null });
+      await waitFor(() => expect(trigger).toHaveAccessibleName('Sleep timer'));
+      expect(trigger).toHaveTextContent('');
     });
 
     it('starts the timer for a picked delay', async () => {

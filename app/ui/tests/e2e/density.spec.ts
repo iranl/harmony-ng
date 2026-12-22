@@ -56,10 +56,110 @@ for (const size of desktops) {
       expect(await shownWhole(page, chip, switcher(page))).toBe(true);
       lines.add((await box(chip)).y);
     }
-    // On lines as wide as the bar, not in the narrow room the actions leave beside them.
-    expect(lines.size).toBe(2);
+    expect(lines.size).toBeLessThanOrEqual(3);
   });
 }
+
+for (const width of [840, 1440]) {
+  test(`has the sleep timer and Power Off as icons beside the activities at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const hub = await fakeHub(page, activityState('1001', 2), { more });
+    await page.goto('/#/remote');
+    const bar = page.getByRole('region', { name: 'Activities' });
+    const timer = bar.getByRole('button', { name: 'Sleep timer' });
+    const powerOff = bar.getByRole('button', { name: 'Power Off' });
+    for (const [button, name] of [
+      [timer, 'Sleep timer'],
+      [powerOff, 'Power Off'],
+    ] as const) {
+      await expect(button).toHaveText('');
+      await expect(button).toHaveAttribute('title', name);
+    }
+
+    // On the first line of the activities, at least 32 px clear of every one of them.
+    const chips = await switcher(page).getByRole('button').all();
+    const [first, sleep, power] = [await box(chips[0]!), await box(timer), await box(powerOff)];
+    const middle = ({ y, height }: { y: number; height: number }) => y + height / 2;
+    expect(Math.abs(middle(sleep) - middle(first))).toBeLessThanOrEqual(1);
+    expect(Math.abs(middle(power) - middle(first))).toBeLessThanOrEqual(1);
+    for (const chip of chips) {
+      const { x, width: chipWidth } = await box(chip);
+      expect(sleep.x - (x + chipWidth)).toBeGreaterThanOrEqual(32);
+    }
+    expect(power.x - (sleep.x + sleep.width)).toBeGreaterThanOrEqual(16);
+
+    // Round 40 px buttons, whose hit area is 48 px: 3 px past every edge is still the button.
+    for (const [{ x, y, width: w, height: h }, name] of [
+      [sleep, 'Sleep timer'],
+      [power, 'Power Off'],
+    ] as const) {
+      expect([w, h]).toEqual([40, 40]);
+      for (const point of [
+        [x + w / 2, y - 3],
+        [x + w / 2, y + h + 3],
+        [x - 3, y + h / 2],
+        [x + w + 3, y + h / 2],
+      ]) {
+        const hit = await page.evaluate(
+          ([left, top]) => document.elementFromPoint(left!, top!)?.closest('button')?.title,
+          point,
+        );
+        expect(hit).toBe(name);
+      }
+    }
+
+    // By keyboard, in reading order: the last activity, the timer, Power Off.
+    await chips.at(-1)!.focus();
+    await page.keyboard.press('Tab');
+    await expect(timer).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(powerOff).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => hub.posts.at(-1)).toEqual({ path: 'activity-stop', body: {} });
+  });
+}
+
+for (const textSize of ['100%', '200%']) {
+  test(`wraps a long activity name 32 px clear of the actions with text at ${textSize}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 840, height: 900 });
+    const hub = await fakeHub(page, activityState('1001', 2));
+    const name = 'Watch a film with the projector, the big speakers and the lights turned down';
+    const activity = { id: '1001', name, type: 'WatchTV', order: 1, deviceIds: [] };
+    await page.route('**/api/activities', (route) =>
+      route.fulfill({ json: { activities: [activity], currentId: '1001', state: 2 } }),
+    );
+    await page.goto('/#/remote');
+    await page.addStyleTag({ content: `html { font-size: ${textSize}; }` });
+    hub.send({
+      type: 'sleep_timer',
+      active: true,
+      activity: '1001',
+      minutes: 240,
+      remainingS: 14340,
+    });
+    const timer = page.getByRole('button', { name: 'Off in 239 minutes' });
+    await expect(timer).toBeVisible();
+
+    // The name takes all the room there is, so the distance is the bar's gap itself.
+    const chip = await box(switcher(page).getByRole('button', { name }));
+    expect((await box(timer)).x - (chip.x + chip.width)).toBeCloseTo(32, 0);
+  });
+}
+
+test('keeps the text of the sleep timer and Power Off on phones and tablets', async ({ page }) => {
+  await fakeHub(page, activityState('1001', 2), { more });
+  await page.goto('/#/remote');
+  const bar = page.getByRole('region', { name: 'Activities' });
+  for (const width of [390, 700]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(bar.getByRole('button', { name: 'Sleep timer' })).toHaveText('Sleep timer');
+    await expect(bar.getByRole('button', { name: 'Power Off' })).toHaveText('Power Off');
+  }
+});
 
 test('keeps the activities on one line that scrolls on a phone, each one within reach', async ({
   page,
