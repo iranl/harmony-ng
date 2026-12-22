@@ -172,7 +172,12 @@ themes and apps the Hub installed on that remote, and installs from a file.
 ## 5. App runtime
 
 `remote_ui` runs one app at a time (`payload/source/remote/remote_plugin_app.c`), opened from
-the status bar menu > Apps, or by the Hub (`POST /api/remote-plugins/launch`).
+the status bar menu > Apps, from Settings > Apps, or by the Hub (`POST /api/remote-plugins/launch`).
+Settings shows the Apps row (a seventh category, below Updates) while an app is installed, so a
+remote driven by its hard keys only (touch and the capacitive keys off, where the menu cannot be
+opened) reaches it with the keys that drive the screen: next tab to Settings, down to Apps,
+select to open. The picker takes the rocker and the D-pad to choose, Light On and OK to start,
+and Back, Light Off and Plug On to go back (the keys these roles fall back to with touch off).
 
 - **Process.** Its own session and process group, its own uid (20000 + a hash of the id), no
   supplementary groups, nice 10. Limits: `RLIMIT_AS` = `memory_kb`, files of at most 4 MB, 16

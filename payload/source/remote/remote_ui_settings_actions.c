@@ -6,6 +6,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "harmony_version.h"
+#include "remote_plugin_app.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -108,7 +109,10 @@ bool settings_go_back(void) {
 
 void execute_settings_action(int idx) {
     if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-        if (idx >= 0 && idx < 6) {
+        if (idx == SETTINGS_CATEGORY_APPS && idx < settings_category_count()) {
+            g_selected_category = idx;
+            ui_apps_open(); /* the picker over Settings; closing it comes back here */
+        } else if (idx >= 0 && idx < SETTINGS_CATEGORY_APPS) {
             g_selected_category = idx;
             g_settings_subview = (settings_subview_t)(SETTINGS_VIEW_ACTIVITIES + idx);
             g_selected_sub_item = 0;

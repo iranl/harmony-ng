@@ -35,6 +35,7 @@
 #include "remote_plugin.h"
 #include "remote_plugin_app.h"
 #include "remote_state.h"
+#include "remote_ui.h"
 
 #ifndef TEST_ROOT
 #error "build with -DTEST_ROOT=\"/tmp/...\" and the RPLUGIN_*_DIR inside it"
@@ -220,6 +221,22 @@ int main(void) {
     manifest("\"dpad\",\"ok\"");
     g_screen_on = true;
     g_remote_slot = 1;
+
+    /* a remote driven by its hard keys only reaches the apps through Settings */
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    CHECK(settings_category_count() == 7 && get_settings_sub_count() == 7, "with an app installed, Settings has an Apps row");
+    execute_settings_action(SETTINGS_CATEGORY_APPS);
+    CHECK(ui_apps_active() && g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES,
+          "the Apps row opens the picker over Settings");
+    CHECK(ui_apps_handle_key(149) && !ui_apps_active(), "Light Off closes the picker, back to Settings");
+    execute_settings_action(SETTINGS_CATEGORY_APPS);
+    CHECK(ui_apps_handle_key(148) && !ui_apps_active() && remote_plugin_app_running("game"),
+          "Light On starts the chosen app");
+    CHECK(remote_plugin_app_stop_id("game") == 0, "stopped again");
+    RUN_UNTIL(!remote_plugin_app_running("game"), 4000);
+    clear_events();
+    s_nsent = 0;
 
     /* the start */
     CHECK(remote_plugin_app_launch("nothing", 0, NULL, true) == RF_PLUGIN_ERR_NOT_FOUND, "an unknown app is refused");

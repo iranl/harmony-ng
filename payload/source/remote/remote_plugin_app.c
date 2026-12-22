@@ -845,7 +845,7 @@ bool ui_apps_handle_key(int code) {
         case 28: case 352: case 148:
             pick(s_pick.sel);
             break;
-        case 158: case 202: case 174:
+        case 158: case 149: case 202: case 174: /* Back, Light Off, Plug On, Exit */
             ui_apps_close();
             break;
         default:

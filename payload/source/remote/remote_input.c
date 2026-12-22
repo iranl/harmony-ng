@@ -528,7 +528,7 @@ void handle_screen_touch_tap(int x, int y) {
                 else if (activity_list_count() > 0) g_selected_activity = activity_list_count() - 1;
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 1) % 6;
+                    g_selected_category = (g_selected_category + 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + 1) % count;
@@ -545,7 +545,7 @@ void handle_screen_touch_tap(int x, int y) {
                 else g_selected_activity = 0;
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 5) % 6;
+                    g_selected_category = (g_selected_category + settings_category_count() - 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + count - 1) % count;
@@ -801,7 +801,7 @@ void handle_navigation_key(int code, int value) {
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 5) % 6;
+                    g_selected_category = (g_selected_category + settings_category_count() - 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + count - 1) % count;
@@ -835,7 +835,7 @@ void handle_navigation_key(int code, int value) {
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
-                    g_selected_category = (g_selected_category + 1) % 6;
+                    g_selected_category = (g_selected_category + 1) % settings_category_count();
                 } else {
                     int count = get_settings_sub_count();
                     if (count > 0) g_selected_sub_item = (g_selected_sub_item + 1) % count;
