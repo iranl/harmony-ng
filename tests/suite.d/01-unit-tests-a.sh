@@ -121,25 +121,28 @@ build_test -Wall -O2 -Wl,--wrap=uname -I"$REPO_ROOT/payload/source" -I"$REPO_ROO
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_remote_plugin_pkg" "$SCRIPT_DIR/test_remote_plugin_pkg.c" \
     "$REPO_ROOT/payload/source/remote_plugin_pkg.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_remote_plugin_pkg"
 # Remote plugins on the remote: theme and app installs, bundled themes and their removal mark, the
-# room check and the plugin list with the free space (the plugin folders in a test folder)
+# room check and the plugin list with the free space, the archive checks before root unpacks, file
+# modes, the owner of the work folder and of a USB request (the plugin folders in a test folder)
 RPT="$BUILD_DIR/rplugin_root"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     -DTEST_ROOT="\"$RPT\"" -DRPLUGIN_THEME_DIR="\"$RPT/themes\"" -DRPLUGIN_APP_DIR="\"$RPT/plugins\"" -DRPLUGIN_DATA_DIR="\"$RPT/plugin-data\"" -DRPLUGIN_OTA_PKG_THEMES="\"$RPT/ota/themes\"" \
-    -Wl,--wrap=statvfs,--wrap=uname,--wrap=rf_send_frame,--wrap=remote_plugin_app_install_check,--wrap=remote_plugin_app_running,--wrap=remote_plugin_app_prepare_data \
+    -DRPLUGIN_WORK_DIR="\"$RPT/work\"" -DRPLUGIN_TRIGGER_DIR="\"$RPT\"" \
+    -Wl,--wrap=statvfs,--wrap=uname,--wrap=rf_send_frame,--wrap=remote_plugin_app_install_check,--wrap=remote_plugin_app_running,--wrap=remote_plugin_app_prepare_data,--wrap=lstat \
     -o "$BUILD_DIR/test_remote_plugin" "$SCRIPT_DIR/test_remote_plugin.c" \
     "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav,remote_plugin,remote_plugin_app,remote_plugin_view,../remote_plugin_pkg}.c \
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c -lpthread -lm && "$BUILD_DIR/test_remote_plugin"
 # The app runtime with a real app (the test binary itself): start, fds and environment, keys by
-# class, touch, pause on screen off, stop, crash and exit; the uid switch is wrapped
+# class, touch, pause on screen off, stop, crash and exit, a child that left the app's group, a uid
+# per app, the free space while it runs; the uid switch, the free space and RLIMIT_NPROC are wrapped
 RPA="$BUILD_DIR/rplugin_app_root"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     -DTEST_ROOT="\"$RPA\"" -DRPLUGIN_THEME_DIR="\"$RPA/themes\"" -DRPLUGIN_APP_DIR="\"$RPA/plugins\"" -DRPLUGIN_DATA_DIR="\"$RPA/plugin-data\"" \
-    -Wl,--wrap=uname,--wrap=rf_send_frame,--wrap=setgroups,--wrap=setgid,--wrap=setuid,--wrap=getuid,--wrap=geteuid,--wrap=fchown,--wrap=chown \
+    -Wl,--wrap=uname,--wrap=rf_send_frame,--wrap=setgroups,--wrap=setgid,--wrap=setuid,--wrap=getuid,--wrap=geteuid,--wrap=fchown,--wrap=chown,--wrap=statvfs,--wrap=setrlimit \
     -o "$BUILD_DIR/test_remote_plugin_app" "$SCRIPT_DIR/test_remote_plugin_app.c" \
     "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav,remote_plugin,remote_plugin_app,remote_plugin_view,../remote_plugin_pkg}.c \
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c -lpthread -lm && "$BUILD_DIR/test_remote_plugin_app"
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_remote_plugin_gateway" "$SCRIPT_DIR/test_remote_plugin_gateway.c" \
-    "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_remote_plugin_gateway"
+    "$REPO_ROOT/payload/source/cJSON.c" "$REPO_ROOT/payload/source/mqtt_client.c" "$REPO_ROOT/payload/source/hub_mqtt_topics.c" -lpthread -lm && "$BUILD_DIR/test_remote_plugin_gateway"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_cjson_nesting" "$SCRIPT_DIR/test_cjson_nesting.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_cjson_nesting"
 
 # The remote's main loop (the real remote_main.c) on the mock: a hard key pressed with the screen

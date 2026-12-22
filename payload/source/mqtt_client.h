@@ -46,6 +46,9 @@ int mqtt_publishing_live(void);
 
 /* Subscribe to topic with callback */
 int mqtt_subscribe(const char *topic, mqtt_msg_cb cb, void *user_data);
+/* Whether a message on topic would reach one of the client's subscriptions (the Hub's command
+ * topics among them): the remote plugin gateway refuses such a topic to apps */
+int mqtt_topic_subscribed(const char *topic);
 
 /*
  * Non-blocking tick called from main event loop.

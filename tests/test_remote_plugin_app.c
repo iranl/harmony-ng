@@ -13,7 +13,10 @@
  *   - the screen off pauses the app (SIGSTOP after HNG_UI_PAUSE), on resumes it
  *   - stop: HNG_UI_STOP, the app exits, "stopped" reported; an app that exits on its own with an
  *     error is "crashed"; an app that says exit is stopped
- *   - one app at a time, and an unknown id is refused */
+ *   - one app at a time, and an unknown id is refused
+ *   - a child of the app that left its process group (setsid()) ends with the app
+ *   - every app its own uid: ids that shared one under the old hash ("a34", "qay") do not
+ *   - an app that leaves too little room on /data or /tmp is stopped */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -22,9 +25,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/wait.h>
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
@@ -80,6 +85,57 @@ int __wrap_fchown(int fd, uid_t u, gid_t g) { (void)fd; (void)u; (void)g; return
 static uid_t s_data_uid = (uid_t)-1;
 int __wrap_chown(const char *path, uid_t u, gid_t g) { (void)path; (void)g; s_data_uid = u; return 0; }
 
+/* RLIMIT_NPROC counts the processes of the real uid, here the test's user with its others: the
+ * app's limit of 16 is left out (the other limits are set) */
+int __real_setrlimit(int res, const struct rlimit *r);
+int __wrap_setrlimit(int res, const struct rlimit *r) { return res == RLIMIT_NPROC ? 0 : __real_setrlimit(res, r); }
+
+/* the free space the runtime sees: real, or almost none */
+static bool s_space_low;
+int __real_statvfs(const char *path, struct statvfs *v);
+int __wrap_statvfs(const char *path, struct statvfs *v) {
+    int rc = __real_statvfs(path, v);
+    if (rc == 0 && s_space_low) v->f_bavail = 0;
+    return rc;
+}
+
+/* The fake app's processes run as the test's user: those with the test's data folder in their
+ * environment count as the uid the child switched to */
+static uid_t s_child_uid_seen(void);
+uid_t remote_plugin_proc_uid(pid_t pid) {
+    char path[64], env[4096], st[256];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return (uid_t)-1;
+    size_t n = fread(st, 1, sizeof(st) - 1, f);
+    fclose(f);
+    st[n] = '\0';
+    const char *close_paren = strrchr(st, ')');
+    if (!close_paren || close_paren[1] != ' ' || close_paren[2] == 'Z') return (uid_t)-1;
+    snprintf(path, sizeof(path), "/proc/%d/environ", (int)pid);
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return (uid_t)-1;
+    ssize_t len = read(fd, env, sizeof(env) - 1);
+    close(fd);
+    if (len <= 0) return (uid_t)-1;
+    for (ssize_t i = 0; i < len; i++) if (!env[i]) env[i] = '\n';
+    env[len] = '\0';
+    return strstr(env, "HNG_DATA_DIR=" RPLUGIN_DATA_DIR "/") ? s_child_uid_seen() : (uid_t)-1;
+}
+
+/* a process that is gone, or a zombie */
+static bool gone(pid_t pid) {
+    char path[64], st[256];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return true;
+    size_t n = fread(st, 1, sizeof(st) - 1, f);
+    fclose(f);
+    st[n] = '\0';
+    const char *p = strrchr(st, ')');
+    return p && p[1] == ' ' && p[2] == 'Z';
+}
+
 /* ---------------------------------------------------------------- the app */
 
 static void app_log(const char *line) {
@@ -111,6 +167,17 @@ static int app_main(void) {
     uint8_t hello[2] = { HNG_APP_HELLO, HNG_APP_PROTO };
     send(HNG_APP_FD, hello, 2, MSG_NOSIGNAL);
     if (args && strcmp(args, "crash") == 0) { usleep(300000); return 3; }
+    if (args && strcmp(args, "escape") == 0) {
+        /* a child that leaves the app's process group and stays */
+        pid_t c = fork();
+        if (c == 0) {
+            setsid();
+            signal(SIGTERM, SIG_IGN);
+            FILE *pf = fopen(TEST_ROOT "/escaped.pid", "w");
+            if (pf) { fprintf(pf, "%d\n", (int)getpid()); fclose(pf); }
+            for (;;) pause();
+        }
+    }
     if (args && strcmp(args, "exit") == 0) {
         usleep(300000);
         uint8_t bye = HNG_APP_EXIT;
@@ -319,6 +386,47 @@ int main(void) {
     CHECK(remote_plugin_app_launch("game", 0, "exit", true) == 0, "an app that will say exit starts");
     RUN_UNTIL(!remote_plugin_app_running("game"), 4000);
     CHECK(!remote_plugin_app_running("game") && last_state("game") == RF_APP_STATE_STOPPED, "it is stopped, not crashed");
+
+    /* a child that left the app's process group ends with the app */
+    unlink(TEST_ROOT "/escaped.pid");
+    CHECK(remote_plugin_app_launch("game", 0, "escape", true) == 0, "an app whose child leaves its group starts");
+    pid_t escaped = 0;
+    for (int i = 0; i < 100 && !escaped; i++) {
+        FILE *pf = fopen(TEST_ROOT "/escaped.pid", "r");
+        int v = 0;
+        if (pf) { if (fscanf(pf, "%d", &v) != 1) v = 0; fclose(pf); }
+        escaped = v;
+        remote_plugin_app_tick();
+        usleep(20000);
+    }
+    CHECK(escaped > 0 && !gone(escaped), "its child runs in a session of its own");
+    CHECK(remote_plugin_app_stop_id("game") == 0, "the Hub stops the app");
+    RUN_UNTIL(!remote_plugin_app_running("game"), 4000);
+    for (int i = 0; i < 50 && escaped > 0 && !gone(escaped); i++) usleep(20000);
+    CHECK(!remote_plugin_app_running("game") && escaped > 0 && gone(escaped), "the child is gone too");
+    if (escaped > 0 && !gone(escaped)) kill(escaped, SIGKILL);
+
+    /* every app its own uid */
+    uid_t game = remote_plugin_app_uid("game"), a34 = remote_plugin_app_uid("a34"), qay = remote_plugin_app_uid("qay");
+    CHECK(game == s_child_uid_seen(), "the uid an app ran as is the one it keeps");
+    CHECK(a34 >= 20000 && a34 < 30000 && qay >= 20000 && qay < 30000 && a34 != qay && a34 != game && qay != game,
+          "two ids that shared a uid under the old hash get one each");
+    CHECK(remote_plugin_app_uid("a34") == a34, "an app keeps its uid");
+    struct stat ut;
+    CHECK(stat(RPLUGIN_DATA_DIR "/.uids", &ut) == 0 && (ut.st_mode & 0777) == 0600, "the uid table is root's only");
+    remote_plugin_app_forget("a34");
+    CHECK(remote_plugin_app_uid("hnw") == a34, "a removed app's uid goes to the next one");
+    CHECK(remote_plugin_app_uid("Bad/Id") == (uid_t)-1, "a bad id gets none");
+
+    /* too little room on /data or /tmp stops the app */
+    s_nsent = 0;
+    CHECK(remote_plugin_app_launch("game", 0, NULL, true) == 0, "an app starts");
+    RUN_UNTIL(has("msg 81"), 3000);
+    s_space_low = true;
+    RUN_UNTIL(!remote_plugin_app_running("game"), 6000);
+    s_space_low = false;
+    CHECK(!remote_plugin_app_running("game") && last_state("game") == RF_APP_STATE_CRASHED,
+          "with the storage nearly full it is stopped, and that is no normal end");
 
     if (system("rm -rf '" TEST_ROOT "'") != 0) { /* nothing to remove */ }
     if (failed) {

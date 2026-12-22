@@ -1,7 +1,8 @@
 /* Remote plugins on the remote (payload/source/remote/remote_plugin.c): installing, updating and
  * removing themes (plugin and bundled ones, the removal marker firmware updates honour), apps
  * staged beside the installed version, the room check, and the list the Hub asks for (with the
- * remote's free space at its end).
+ * remote's free space at its end), the archive checks before root unpacks a package (no link,
+ * no "../" or absolute name), file modes, and the owner of the work folder and of a USB request.
  *
  * Built with the plugin folders in a test folder (-DRPLUGIN_THEME_DIR=... see the suite) and
  * -Wl,--wrap= for statvfs (the free space), uname (a Linux 6.18 kernel), rf_send_frame (what goes
@@ -70,6 +71,15 @@ int __wrap_remote_plugin_app_install_check(const char *dir, const rpkg_manifest_
     return s_check_rc;
 }
 bool __wrap_remote_plugin_app_running(const char *id) { (void)id; return s_running; }
+
+/* a path that lstat reports as another uid's (an app made it) */
+static const char *s_foreign;
+int __real_lstat(const char *path, struct stat *st);
+int __wrap_lstat(const char *path, struct stat *st) {
+    int rc = __real_lstat(path, st);
+    if (rc == 0 && s_foreign && strcmp(path, s_foreign) == 0) st->st_uid = geteuid() + 1;
+    return rc;
+}
 void __wrap_remote_plugin_app_prepare_data(const char *dir) { (void)dir; }
 
 /* ---------------------------------------------------------------- files */
@@ -148,6 +158,45 @@ static int install(const char *dir, char *err, size_t sz) {
     int rc = remote_plugin_install_dir(dir, err, sz);
     if (rc) printf("    (install: %d %s)\n", rc, err);
     return rc;
+}
+
+/* A package archive in the work folder, written with Python's tarfile: a valid theme "evil"
+ * plus what kind adds (a symbolic or hard link, a "../" or an absolute name) */
+static void archive(const char *kind) {
+    char cmd[2048];
+    snprintf(cmd, sizeof(cmd),
+             "python3 - '%s' '%s' <<'PY'\n"
+             "import io, sys, tarfile\n"
+             "kind = sys.argv[2]\n"
+             "def add(t, name, data=b'', typ=None, link=''):\n"
+             "    i = tarfile.TarInfo(name); i.size = len(data); i.mode = 0o644\n"
+             "    if typ: i.type = typ; i.linkname = link\n"
+             "    t.addfile(i, io.BytesIO(data) if data else None)\n"
+             "with tarfile.open(sys.argv[1], 'w:gz') as t:\n"
+             "    add(t, 'manifest.json', b'{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"evil\",\"name\":\"E\",\"version\":\"1.0.0\",\"theme_api\":1}')\n"
+             "    add(t, 'theme.json', b'{}')\n"
+             "    if kind == 'symlink': add(t, 'look', typ=tarfile.SYMTYPE, link='" TEST_ROOT "/outside')\n"
+             "    if kind == 'hardlink': add(t, 'same', typ=tarfile.LNKTYPE, link='theme.json')\n"
+             "    if kind == 'dotdot': add(t, '../../dotdot.txt', b'x')\n"
+             "    if kind == 'absolute': add(t, '" TEST_ROOT "/absolute.txt', b'x')\n"
+             "PY",
+             RPLUGIN_WORK_DIR "/pkg.tar.gz", kind);
+    if (system(cmd) != 0) { printf("  FAIL python3 tarfile for %s\n", kind); failed++; }
+}
+
+/* A request over USB, as tools/remote_plugin.py makes it; the result file's text */
+static const char *usb_install(void) {
+    static char res[256];
+    unlink(RPLUGIN_RESULT_PATH);
+    put(RPLUGIN_TRIGGER_DIR "/trigger_plugin_install", RPLUGIN_WORK_DIR "/pkg.tar.gz\n");
+    remote_plugin_local_triggers();
+    res[0] = '\0';
+    FILE *f = fopen(RPLUGIN_RESULT_PATH, "r");
+    if (f) {
+        if (!fgets(res, sizeof(res), f)) res[0] = '\0';
+        fclose(f);
+    }
+    return res;
 }
 
 static uint32_t le32(const uint8_t *p) {
@@ -299,6 +348,60 @@ int main(void) {
           "a removed theme does not come back");
     CHECK(file_has(RPLUGIN_THEME_DIR "/dark/theme.json", "\"v\":2"), "a built-in theme is updated");
     CHECK(!exists(RPLUGIN_THEME_DIR "/stray.tmp"), "loose files go");
+
+    /* the archive checks before root unpacks: a valid package goes through, and each unsafe one
+     * is refused by the listing check itself ("archive refused"; the remote's BusyBox tar would
+     * unpack what GNU tar refuses), with nothing written outside the unpack folder */
+    mkdir(RPLUGIN_WORK_DIR, 0700);
+    chmod(RPLUGIN_WORK_DIR, 0700);
+    char refused[64];
+    snprintf(refused, sizeof(refused), "error %d ", RF_PLUGIN_ERR_ARCHIVE);
+    archive("plain");
+    CHECK(strcmp(usb_install(), "ok\n") == 0 && remote_plugin_theme_installed("evil"),
+          "over USB, a package in the work folder installs");
+    CHECK(remote_plugin_remove("evil") == 0, "and goes again");
+    static const char *const unsafe[] = { "symlink", "hardlink", "dotdot", "absolute" };
+    for (int i = 0; i < 4; i++) {
+        archive(unsafe[i]);
+        const char *r = usb_install();
+        char what[96];
+        snprintf(what, sizeof(what), "an archive with a %s entry is refused before it is unpacked", unsafe[i]);
+        CHECK(strncmp(r, refused, strlen(refused)) == 0 && strstr(r, ": archive refused") && !remote_plugin_theme_installed("evil"),
+              what);
+    }
+    CHECK(!exists(TEST_ROOT "/dotdot.txt") && !exists(RPLUGIN_WORK_DIR "/dotdot.txt") && !exists(TEST_ROOT "/absolute.txt") &&
+              !exists(TEST_ROOT "/outside") && !exists(RPLUGIN_WORK_DIR "/unpack"),
+          "nothing landed outside the unpack folder, which is gone");
+
+    /* the modes of an installed file: 0755 or 0644, never setuid, setgid or writable by others */
+    theme_pkg(pkg, "modes", "1.0.0", NULL);
+    put(TEST_ROOT "/pkg/run.sh", "#!/bin/sh\n");
+    chmod(TEST_ROOT "/pkg/run.sh", 06777);
+    put(TEST_ROOT "/pkg/data.bin", "x");
+    chmod(TEST_ROOT "/pkg/data.bin", 0666);
+    struct stat mst;
+    CHECK(install(pkg, err, sizeof(err)) == 0, "a theme with a setuid file installs");
+    CHECK(stat(RPLUGIN_THEME_DIR "/modes/run.sh", &mst) == 0 && (mst.st_mode & 07777) == 0755,
+          "the setuid program is 0755");
+    CHECK(stat(RPLUGIN_THEME_DIR "/modes/data.bin", &mst) == 0 && (mst.st_mode & 07777) == 0644,
+          "a file others could write is 0644");
+
+    /* the work folder and a USB request must be remote_ui's own: an app (another uid) may write /tmp */
+    archive("plain");
+    s_foreign = RPLUGIN_WORK_DIR;
+    usb_install();
+    s_foreign = NULL;
+    CHECK(!remote_plugin_theme_installed("evil"), "a work folder of another uid: nothing is installed");
+    chmod(RPLUGIN_WORK_DIR, 0755);
+    usb_install();
+    chmod(RPLUGIN_WORK_DIR, 0700);
+    CHECK(!remote_plugin_theme_installed("evil"), "a work folder others can read: nothing is installed");
+    s_foreign = RPLUGIN_TRIGGER_DIR "/trigger_plugin_install";
+    usb_install();
+    s_foreign = NULL;
+    CHECK(!remote_plugin_theme_installed("evil") && !exists(RPLUGIN_TRIGGER_DIR "/trigger_plugin_install"),
+          "a request file of another uid is ignored, and removed");
+    CHECK(strcmp(usb_install(), "ok\n") == 0 && remote_plugin_theme_installed("evil"), "remote_ui's own request installs");
 
     snprintf(p, sizeof(p), "%s", TEST_ROOT);
     rmrf(p);

@@ -6,11 +6,16 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
 #include "rf_proto.h"
 #include "remote_plugin_pkg.h"
 
 /* An app package that passed the common checks: can this remote run it? 0 or RF_PLUGIN_ERR_* */
 int remote_plugin_app_install_check(const char *dir, const rpkg_manifest_t *m, char *err, size_t err_sz);
+/* The app's own uid, given at its first install or start (APP_UID_TABLE); (uid_t)-1 none */
+uid_t remote_plugin_app_uid(const char *id);
+/* The app is removed: its processes end and its uid is free again */
+void remote_plugin_app_forget(const char *id);
 /* Makes the app's data folder its own (its uid) */
 void remote_plugin_app_prepare_data(const char *data_dir);
 /* The app with this id runs (any app when id is NULL) */

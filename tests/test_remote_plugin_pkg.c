@@ -103,6 +103,11 @@ int main(void) {
         CHECK(rpkg_check_tree(root, &bm, &total, err, sizeof(err)) == RF_PLUGIN_ERR_MANIFEST);
         CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"x\",\"name\":\"X\","
                                   "\"version\":\"1.0.0\",\"bundled\":true}", &bm, err, sizeof(err)) != 0);
+        /* the update's grep finds "bundled": true anywhere: nested, it is refused */
+        CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"tide\",\"name\":\"T\","
+                                  "\"version\":\"1.0.0\",\"theme_api\":1,\"x\":{\"bundled\" :  true}}", &bm, err, sizeof(err)) != 0);
+        CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"theme\",\"api\":1,\"id\":\"tide\",\"name\":\"T\","
+                                  "\"version\":\"1.0.0\",\"theme_api\":1,\"bundled\":false,\"about\":\"not bundled\"}", &bm, err, sizeof(err)) == 0);
     }
     uint8_t v[3];
     CHECK(rpkg_parse_version("1.2.3", v) == 0 && v[0] == 1 && v[1] == 2 && v[2] == 3);
@@ -181,14 +186,32 @@ int main(void) {
     /* ... unless the fonts come from a built-in theme */
     put_str("theme.json", "{\"assets\":\"original\",\"fonts\":{\"body\":\"fonts/none.faa\"}}");
     CHECK(check(&m, err, sizeof(err)) == 0);
-    /* never another plugin theme's */
+    /* never another plugin theme's, nor a reserved name that is no theme with files */
     put_str("theme.json", "{\"assets\":\"other\"}");
     CHECK(check(&m, err, sizeof(err)) == RF_PLUGIN_ERR_FILES);
+    static const char *const not_assets[] = { "classic", "icons", "custom", "default", "harmony", "logitech" };
+    for (size_t i = 0; i < sizeof(not_assets) / sizeof(not_assets[0]); i++) {
+        char tj[96];
+        snprintf(tj, sizeof(tj), "{\"assets\":\"%s\"}", not_assets[i]);
+        put_str("theme.json", tj);
+        CHECK(check(&m, err, sizeof(err)) == RF_PLUGIN_ERR_FILES);
+    }
+    put_str("theme.json", "{\"assets\":\"dark\"}");
+    CHECK(check(&m, err, sizeof(err)) == 0);
     put_str("theme.json", "{}");
 
     /* JSON that does not parse */
     put_str("locale/en.json", "{");
     CHECK(check(&m, err, sizeof(err)) == RF_PLUGIN_ERR_FILES);
+    /* a locale file over what the view reads */
+    {
+        static char big[RPKG_MAX_LOCALE + 32];
+        int n = snprintf(big, sizeof(big), "{\"pad\":\"");
+        while (n < RPKG_MAX_LOCALE) big[n++] = 'x';
+        snprintf(big + n, sizeof(big) - n, "\"}");
+        put_str("locale/en.json", big);
+        CHECK(check(&m, err, sizeof(err)) == RF_PLUGIN_ERR_FILES && strstr(err, "larger than 8 KB"));
+    }
     put_str("locale/en.json", "{}");
     CHECK(check(&m, err, sizeof(err)) == 0);
 
@@ -226,8 +249,9 @@ int main(void) {
     for (int t = RF_MSG_BLOB_START; t <= RF_MSG_PLUGIN_DATA; t++) {
         uint8_t hub[30] = { 0x12, 1, 0x40, (uint8_t)t };
         uint8_t rem[32] = { RF_REPORT_ID, 1, 0x12, 1, 0x40, (uint8_t)t };
-        CHECK(rf_is_valid_frame(hub, sizeof(hub)));
-        CHECK(rf_is_valid_frame(rem, sizeof(rem)));
+        /* 0x43 is used by none of them: it stays refused */
+        CHECK(rf_is_valid_frame(hub, sizeof(hub)) == (t != 0x43));
+        CHECK(rf_is_valid_frame(rem, sizeof(rem)) == (t != 0x43));
     }
     CHECK(4 + RF_PLUGIN_DATA_BYTES == 25); /* the 25-byte message payload */
     CHECK(RF_BLOB_MAX_BYTES / RF_BLOB_CHUNK_BYTES < 65536);

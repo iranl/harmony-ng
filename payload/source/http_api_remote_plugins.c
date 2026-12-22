@@ -447,7 +447,7 @@ static void *watch_worker(void *arg) {
 
 /* Checks the package at tar_path and hands it to hub_rf. On success *resp is the 202 answer.
  * Returns the HTTP status; err carries the reason of a refusal. */
-int remote_plugins_install_file(int slot, const char *tar_path, const char *want_sha, bool dev, bool accept,
+int remote_plugins_install_file(int slot, const char *tar_path, const char *want_sha, const char *want_id, bool dev, bool accept,
                                 cJSON **resp, char *err, size_t err_sz) {
     *resp = NULL;
     if (pthread_mutex_trylock(&s_install_lock) != 0) {
@@ -499,6 +499,12 @@ int remote_plugins_install_file(int slot, const char *tar_path, const char *want
     }
     if (unpack_checked(tar_path, dir, err, err_sz) != 0) goto out;
     if (rpkg_read_manifest(dir, &m, err, err_sz) != 0) goto out;
+    /* a catalog entry installs the package it names: an entry "foo" never brings "tide" */
+    if (want_id && strcmp(m.id, want_id) != 0) {
+        snprintf(err, err_sz, "the package is %s, not the catalog's %s", m.id, want_id);
+        status = 409;
+        goto out;
+    }
     uint64_t total = 0;
     if (rpkg_check_tree(dir, &m, &total, err, err_sz) != 0) goto out;
     if (m.min_harmony_version[0] && harmony_version_compare(HARMONY_VERSION, m.min_harmony_version) < 0) {
@@ -823,7 +829,7 @@ int http_api_remote_plugins_handle(int client_fd, const char *method, const char
                 snprintf(tmp, sizeof(tmp), "/tmp/rplugin_dl_%d.tar.gz", (int)getpid());
                 char want[65] = "";
                 code = remote_plugin_catalog_download(cat, tmp, want, err, sizeof(err));
-                if (code == 0) code = remote_plugins_install_file(slot, tmp, want, false, accept, &resp, err, sizeof(err));
+                if (code == 0) code = remote_plugins_install_file(slot, tmp, want, cat, false, accept, &resp, err, sizeof(err));
             }
         } else if (b64) {
             if (strlen(b64) > (size_t)(RF_BLOB_MAX_BYTES / 3 * 4 + 4)) {
@@ -835,7 +841,7 @@ int http_api_remote_plugins_handle(int client_fd, const char *method, const char
                 snprintf(tmp, sizeof(tmp), "/tmp/rplugin_up_%d.tar.gz", (int)getpid());
                 if (!data || !len || len > RF_BLOB_MAX_BYTES) snprintf(err, sizeof(err), "archive_base64 does not decode, or is larger than 1 MB");
                 else if (atomic_file_write(tmp, data, len) != 0) { snprintf(err, sizeof(err), "no RAM left in /tmp"); code = 507; }
-                else code = remote_plugins_install_file(slot, tmp, sha, dev, accept, &resp, err, sizeof(err));
+                else code = remote_plugins_install_file(slot, tmp, sha, NULL, dev, accept, &resp, err, sizeof(err));
                 free(data);
             }
         } else {
@@ -869,6 +875,7 @@ int http_api_remote_plugins_handle(int client_fd, const char *method, const char
             char key[40];
             record_key(slot, &si, key, sizeof(key));
             record_drop(key, idc); /* also when the remote had it no more */
+            remote_plugin_gateway_storage_drop(key, idc); /* and what the app kept on the Hub */
         }
         ctrl_reply(client_fd, rs, rr, "removed");
         return 1;

@@ -124,11 +124,13 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_migrat
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DOTA_EXTRA_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_pubkey.txt")" -o "$BUILD_DIR/test_rf_ota_lifecycle" "$SCRIPT_DIR/test_rf_ota_lifecycle.c" "$REPO_ROOT/payload/source/rf_state.c" "$REPO_ROOT/payload/source/rf_sync.c" "$REPO_ROOT/payload/source/rf_sleep.c" "$REPO_ROOT/payload/source/rf_ota.c" "$REPO_ROOT/payload/source/ota_verify.c" "$REPO_ROOT/payload/source/tweetnacl.c" "$REPO_ROOT/payload/source/sha256.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && HARMONY_MOCK_DIR="/tmp/harmony_mock" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_ota_lifecycle"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DOTA_EXTRA_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_pubkey.txt")" -DOTA_EXTRA_CATALOG_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_catalog_pubkey.txt")" -o "$BUILD_DIR/test_ota_verify" "$SCRIPT_DIR/test_ota_verify.c" "$REPO_ROOT/payload/source/ota_verify.c" "$REPO_ROOT/payload/source/tweetnacl.c" "$REPO_ROOT/payload/source/sha256.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_ota_verify"
 # The remote plugin catalog: the catalog key or a release key signs it, the remote-plugins mark,
-# the entries kept, added repositories (unverified, never shadowing an official id), the download
+# the entries kept, added repositories (unverified, never shadowing an official id, also with the
+# official catalog unread), the download
 RPC="$BUILD_DIR/rplugin_catalog"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DOTA_EXTRA_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_pubkey.txt")" \
     -DOTA_EXTRA_CATALOG_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_catalog_pubkey.txt")" -DTEST_DIR="\"$RPC\"" \
-    -DREMOTE_PLUGIN_REPOS_FILE="\"$RPC/repos.json\"" -DREMOTE_PLUGIN_CATALOG_CACHE="\"$RPC/cache.json\"" \
+    -DOTA_EXTRA_DEV_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_dev_pubkey.txt")" \
+    -DREMOTE_PLUGIN_REPOS_FILE="\"$RPC/repos.json\"" -DREMOTE_PLUGIN_CATALOG_CACHE="\"$RPC/cache.json\"" -DREMOTE_PLUGIN_OFFICIAL_IDS="\"$RPC/official_ids.json\"" \
     -o "$BUILD_DIR/test_remote_plugin_catalog" "$SCRIPT_DIR/test_remote_plugin_catalog.c" \
     "$REPO_ROOT"/payload/source/{remote_plugin_catalog,remote_plugin_pkg,ota_verify,tweetnacl,sha256,cJSON}.c -lpthread -lm \
     && "$BUILD_DIR/test_remote_plugin_catalog"

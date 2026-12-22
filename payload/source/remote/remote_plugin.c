@@ -92,6 +92,8 @@ static int copy_file(const char *src, const char *dst, mode_t mode) {
         if (rc) break;
     }
     if (n < 0) rc = -1;
+    /* exactly the mode asked for, whatever the umask and the source had */
+    if (rc == 0 && fchmod(out, mode) != 0) rc = -1;
     if (rc == 0 && fsync(out) != 0) rc = -1;
     close(in);
     if (close(out) != 0) rc = -1;
@@ -155,11 +157,12 @@ static int run_tar(const char *const args[], const char *out_path) {
     return -1;
 }
 
-/* RPLUGIN_WORK_DIR, made if missing; refused when it is not root's own folder */
+/* RPLUGIN_WORK_DIR, made if missing; refused when it is not remote_ui's (root's) own private
+ * folder: an app could have made it, or put a link there */
 static bool work_dir_ok(void) {
     struct stat st;
     if (mkdir(RPLUGIN_WORK_DIR, 0700) != 0 && errno != EEXIST) return false;
-    if (lstat(RPLUGIN_WORK_DIR, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0 || (st.st_mode & 077)) {
+    if (lstat(RPLUGIN_WORK_DIR, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 077)) {
         printf("[!] %s is not root's private folder: plugin transfers refused\n", RPLUGIN_WORK_DIR);
         return false;
     }
@@ -366,6 +369,7 @@ int remote_plugin_remove(const char *id) {
         if (rplugin_remove_tree(path) != 0) return RF_PLUGIN_ERR_IO;
         snprintf(path, sizeof(path), RPLUGIN_DATA_DIR "/%s", id);
         rplugin_remove_tree(path);
+        remote_plugin_app_forget(id); /* after its data: the next app with that uid finds none */
         sync();
         printf("[*] Remote plugin: app %s removed\n", id);
         g_screen_dirty = true;
@@ -584,7 +588,7 @@ static int blob_install(char *err, size_t err_sz) { return install_archive(RPLUG
 static bool local_trigger(const char *path, char *arg, size_t arg_sz) {
     struct stat st;
     if (lstat(path, &st) != 0) return false;
-    bool ok = S_ISREG(st.st_mode) && st.st_uid == 0 && st.st_size < (off_t)arg_sz;
+    bool ok = S_ISREG(st.st_mode) && st.st_uid == geteuid() && st.st_size < (off_t)arg_sz;
     arg[0] = '\0';
     FILE *f = ok ? fopen(path, "r") : NULL;
     if (f) {
@@ -606,9 +610,9 @@ static void local_result(int rc, const char *err) {
     rename(RPLUGIN_RESULT_PATH ".tmp", RPLUGIN_RESULT_PATH);
 }
 
-static void local_triggers(void) {
+void remote_plugin_local_triggers(void) {
     char arg[160], err[160] = "";
-    if (local_trigger("/tmp/trigger_plugin_install", arg, sizeof(arg))) {
+    if (local_trigger(RPLUGIN_TRIGGER_DIR "/trigger_plugin_install", arg, sizeof(arg))) {
         int rc;
         char real[PATH_MAX];
         /* only a package root put in its own folder */
@@ -624,11 +628,11 @@ static void local_triggers(void) {
         printf("[*] Remote plugin over USB: install %s: %s %s\n", arg, rc ? rpkg_err_text(rc) : "ok", err);
         if (work_dir_ok()) local_result(rc, err);
     }
-    if (local_trigger("/tmp/trigger_plugin_remove", arg, sizeof(arg)))
+    if (local_trigger(RPLUGIN_TRIGGER_DIR "/trigger_plugin_remove", arg, sizeof(arg)))
         local_result(remote_plugin_remove(arg), NULL);
-    if (local_trigger("/tmp/trigger_plugin_run", arg, sizeof(arg)))
+    if (local_trigger(RPLUGIN_TRIGGER_DIR "/trigger_plugin_run", arg, sizeof(arg)))
         local_result(remote_plugin_app_launch(arg, RF_PLUGIN_ENTRY_APPS, NULL, false), NULL);
-    if (local_trigger("/tmp/trigger_plugin_stop", arg, sizeof(arg)))
+    if (local_trigger(RPLUGIN_TRIGGER_DIR "/trigger_plugin_stop", arg, sizeof(arg)))
         local_result(remote_plugin_app_stop_id(arg[0] ? arg : NULL), NULL);
 }
 
@@ -828,9 +832,14 @@ bool remote_plugin_handle_frame(const rf_frame_t *f) {
 void remote_plugin_tick(void) {
     static uint64_t s_trigger_ms;
     uint64_t now = get_monotonic_ms();
+    static bool s_work_made;
+    if (!s_work_made && remote_theme_api_version()) {
+        s_work_made = true;
+        work_dir_ok(); /* before any app runs: an app cannot take the name first */
+    }
     if (remote_theme_api_version() && ms_since(now, s_trigger_ms) >= 1000) {
         s_trigger_ms = now;
-        local_triggers();
+        remote_plugin_local_triggers();
     }
     if (s_blob.open && ms_since(get_monotonic_ms(), s_blob.last_ms) > RPLUGIN_BLOB_IDLE_MS) {
         printf("[*] Remote plugin blob: no data for %d s, closed (kept for a resume)\n", RPLUGIN_BLOB_IDLE_MS / 1000);

@@ -435,7 +435,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
-                   (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) ||
+                   (t >= RF_MSG_BLOB_START && t <= RF_MSG_BLOB_END) || t == RF_MSG_PLUGIN_CTRL || t == RF_MSG_PLUGIN_DATA ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -446,7 +446,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
-                   (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) ||
+                   (t >= RF_MSG_BLOB_START && t <= RF_MSG_BLOB_END) || t == RF_MSG_PLUGIN_CTRL || t == RF_MSG_PLUGIN_DATA ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

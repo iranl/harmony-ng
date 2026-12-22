@@ -16,6 +16,7 @@
 #include "remote_input.h"
 
 #include <dirent.h>
+#include <ftw.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -30,6 +31,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -42,6 +44,11 @@
 #define APP_NOFILE_MAX      32
 #define APP_CHECK_MS        3000                /* "--check" before an install */
 #define APP_CANVAS_PATH     "/tmp/rplugin.canvas"
+#define APP_UID_TABLE       RPLUGIN_DATA_DIR "/.uids"   /* "<id> <uid>" lines, root only */
+#define APP_UID_TABLE_MAX   64
+#define APP_SPACE_CHECK_MS  2000                /* free space on /data and /tmp while an app runs */
+#define APP_DATA_KEEP       (RPLUGIN_DATA_RESERVE / 2)
+#define APP_TMP_KEEP        (RPLUGIN_TMP_RESERVE / 2)
 #define APP_LIST_MAX        24
 #define TX_QUEUE            4
 
@@ -51,13 +58,15 @@ static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
     app_phase_t phase;
     pid_t pid;
+    uid_t uid;                    /* its own (app_uid()) */
     int fd;                       /* our end of the socket */
     char id[RF_PLUGIN_ID_MAX + 1];
     rpkg_manifest_t m;
     bool foreground;
     bool paused;
     bool stop_asked;              /* by us: its end is no crash */
-    uint64_t started_ms, last_msg_ms, paused_ms, stop_ms;
+    bool failed;                  /* stopped by us for what it did (the storage it filled): a crash */
+    uint64_t started_ms, last_msg_ms, paused_ms, stop_ms, space_ms;
     uint16_t *canvas;             /* HNG_CANVAS_BUFFERS images, shared with the app */
     int ready;                    /* the buffer the app finished last, -1 none */
     bool hello;
@@ -67,10 +76,132 @@ static uint8_t s_keys_taken[KEY_CNT / 8 + 1];  /* presses the app (or leaving it
 
 /* ---------------------------------------------------------------- helpers */
 
-static uid_t app_uid(const char *id) {
-    uint32_t h = 2166136261u;
-    for (const char *c = id; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
-    return (uid_t)(APP_UID_BASE + h % APP_UID_SPAN);
+/* Each installed app has a uid of its own, the first free one of the range, kept in a table
+ * (APP_UID_TABLE): no two apps share a uid, and so neither their data nor their processes.
+ * assign: give the id one when it has none. (uid_t)-1 when the table cannot be read or written. */
+typedef struct { char id[RF_PLUGIN_ID_MAX + 1]; uid_t uid; } uid_row_t;
+
+static int uid_table_read(uid_row_t *rows, int max) {
+    FILE *f = fopen(APP_UID_TABLE, "re");
+    if (!f) return errno == ENOENT ? 0 : -1;
+    int n = 0;
+    char id[64];
+    unsigned u;
+    while (n < max && fscanf(f, "%63s %u", id, &u) == 2) {
+        size_t len = strlen(id);
+        if (len > RF_PLUGIN_ID_MAX || !rf_plugin_id_valid(id) || u < APP_UID_BASE || u >= APP_UID_BASE + APP_UID_SPAN)
+            continue;
+        memcpy(rows[n].id, id, len + 1);
+        rows[n++].uid = (uid_t)u;
+    }
+    fclose(f);
+    return n;
+}
+
+static int uid_table_write(const uid_row_t *rows, int n) {
+    mkdir(RPLUGIN_DATA_DIR, 0755);
+    char tmp[sizeof(APP_UID_TABLE) + 8];
+    snprintf(tmp, sizeof(tmp), "%s.new", APP_UID_TABLE);
+    unlink(tmp);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    FILE *f = fdopen(fd, "w");
+    if (!f) { close(fd); unlink(tmp); return -1; }
+    for (int i = 0; i < n; i++) fprintf(f, "%s %u\n", rows[i].id, (unsigned)rows[i].uid);
+    bool ok = fflush(f) == 0 && fsync(fd) == 0;
+    if (fclose(f) != 0) ok = false;
+    if (!ok || rename(tmp, APP_UID_TABLE) != 0) { unlink(tmp); return -1; }
+    return 0;
+}
+
+static uid_t app_uid_lookup(const char *id, bool assign) {
+    uid_row_t rows[APP_UID_TABLE_MAX];
+    int n = uid_table_read(rows, APP_UID_TABLE_MAX);
+    if (n < 0) return (uid_t)-1;
+    for (int i = 0; i < n; i++)
+        if (strcmp(rows[i].id, id) == 0) return rows[i].uid;
+    if (!assign || n >= APP_UID_TABLE_MAX) return (uid_t)-1;
+    uid_t uid = APP_UID_BASE;
+    for (bool taken = true; taken && uid < APP_UID_BASE + APP_UID_SPAN;) {
+        taken = false;
+        for (int i = 0; i < n; i++)
+            if (rows[i].uid == uid) { taken = true; uid++; break; }
+    }
+    if (uid >= APP_UID_BASE + APP_UID_SPAN) return (uid_t)-1;
+    snprintf(rows[n].id, sizeof(rows[n].id), "%s", id);
+    rows[n].uid = uid;
+    return uid_table_write(rows, n + 1) == 0 ? uid : (uid_t)-1;
+}
+
+static uid_t app_uid(const char *id) { return app_uid_lookup(id, true); }
+
+uid_t remote_plugin_app_uid(const char *id) { return rf_plugin_id_valid(id) ? app_uid(id) : (uid_t)-1; }
+
+/* The uid of a process, (uid_t)-1 when it is gone or a zombie (what is left of it can do
+ * nothing). Weak: the host test tells its fake app's processes apart. */
+__attribute__((weak)) uid_t remote_plugin_proc_uid(pid_t pid) {
+    char path[48], line[128];
+    snprintf(path, sizeof(path), "/proc/%d/status", (int)pid);
+    FILE *f = fopen(path, "re");
+    if (!f) return (uid_t)-1;
+    uid_t uid = (uid_t)-1;
+    bool zombie = false;
+    unsigned u;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "State:", 6) == 0) zombie = strchr(line, 'Z') != NULL;
+        else if (sscanf(line, "Uid: %u", &u) == 1) { uid = (uid_t)u; break; }
+    }
+    fclose(f);
+    return zombie ? (uid_t)-1 : uid;
+}
+
+/* Sends sig to every process of an app's uid (0: only counts them). A child of the app that
+ * left its process group (setsid()) is one of them. Returns how many there were. */
+static int uid_signal(uid_t uid, int sig) {
+    if (uid < APP_UID_BASE || uid >= APP_UID_BASE + APP_UID_SPAN) return 0;
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    int n = 0;
+    pid_t self = getpid();
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        char *end;
+        long pid = strtol(e->d_name, &end, 10);
+        if (*end || pid <= 1 || pid == self) continue;
+        if (remote_plugin_proc_uid((pid_t)pid) != uid) continue;
+        n++;
+        if (sig) kill((pid_t)pid, sig);
+    }
+    closedir(d);
+    return n;
+}
+
+/* Kills every process of the uid; true when none is left */
+static bool uid_kill_all(uid_t uid) {
+    for (int round = 0; round < 50; round++) {
+        if (uid_signal(uid, SIGKILL) == 0) return true;
+        usleep(4000); /* a fork in between shows in the next round; RLIMIT_NPROC bounds them */
+    }
+    return uid_signal(uid, 0) == 0;
+}
+
+static uint64_t app_free_bytes(const char *path) {
+    struct statvfs vfs;
+    if (statvfs(path, &vfs) != 0) return UINT64_MAX; /* unknown: no reason to stop */
+    return (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
+}
+
+/* An app removed: its processes end and its uid is free again */
+void remote_plugin_app_forget(const char *id) {
+    uid_row_t rows[APP_UID_TABLE_MAX];
+    int n = uid_table_read(rows, APP_UID_TABLE_MAX);
+    for (int i = 0; i < n; i++) {
+        if (strcmp(rows[i].id, id) != 0) continue;
+        uid_kill_all(rows[i].uid);
+        rows[i] = rows[--n];
+        if (uid_table_write(rows, n) != 0) printf("[-] Remote app %s: uid table not written\n", id);
+        return;
+    }
 }
 
 static void send_ui(const uint8_t *msg, size_t len) {
@@ -108,6 +239,12 @@ static void child_exec(const char *exe, const char *cwd, uid_t uid, unsigned mem
                        const char *log_path, char *const envp[], const char *arg) {
     setsid();
     setpriority(PRIO_PROCESS, 0, APP_NICE);
+    /* the kernel picks an app first when the remote runs out of memory, never remote_ui */
+    int oom = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+    if (oom >= 0) {
+        if (write(oom, "1000", 4) != 4) { /* the limits still hold */ }
+        close(oom);
+    }
     struct rlimit r;
     r.rlim_cur = r.rlim_max = (rlim_t)memory_kb * 1024;
     setrlimit(RLIMIT_AS, &r);
@@ -183,6 +320,10 @@ int remote_plugin_app_install_check(const char *dir, const rpkg_manifest_t *m, c
     if (system(cmd) != 0) { /* the check below tells */ }
     /* "--check": the program starts here (its C library, its loader) and exits 0 */
     uid_t uid = app_uid(m->id);
+    if (uid == (uid_t)-1 || !uid_kill_all(uid)) {
+        snprintf(err, err_sz, "no uid for the app");
+        return RF_PLUGIN_ERR_IO;
+    }
     char *envp[] = { "PATH=/bin:/usr/bin", "HNG_CHECK=1", NULL };
     pid_t pid = fork();
     if (pid < 0) {
@@ -194,6 +335,7 @@ int remote_plugin_app_install_check(const char *dir, const rpkg_manifest_t *m, c
     uint64_t t0 = get_monotonic_ms();
     pid_t w;
     while ((w = waitpid(pid, &status, WNOHANG)) == 0 && ms_since(get_monotonic_ms(), t0) < APP_CHECK_MS) usleep(20000);
+    uid_kill_all(uid); /* anything the check started */
     if (w == 0) {
         kill(pid, SIGKILL);
         waitpid(pid, &status, 0);
@@ -208,13 +350,30 @@ int remote_plugin_app_install_check(const char *dir, const rpkg_manifest_t *m, c
     return 0;
 }
 
+static uid_t s_chown_from, s_chown_to;
+/* Only what the previous uid of this app owned moves: lchown never follows a link, and a file
+ * another uid owns (a hard link to one of root's) stays as it is */
+static int chown_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw) {
+    (void)flag;
+    (void)ftw;
+    if (st->st_uid == s_chown_from && lchown(path, s_chown_to, s_chown_to) != 0)
+        printf("[-] Remote app: %s not given to uid %u\n", path, (unsigned)s_chown_to);
+    return 0;
+}
+
 void remote_plugin_app_prepare_data(const char *data_dir) {
     const char *id = strrchr(data_dir, '/');
     id = id ? id + 1 : data_dir;
     if (!rf_plugin_id_valid(id)) return;
     uid_t uid = app_uid(id);
     struct stat st;
-    if (lstat(data_dir, &st) != 0 || !S_ISDIR(st.st_mode)) return;
+    if (uid == (uid_t)-1 || lstat(data_dir, &st) != 0 || !S_ISDIR(st.st_mode)) return;
+    /* a folder of the app's former uid (before the uid table) */
+    if (st.st_uid != uid && st.st_uid >= APP_UID_BASE && st.st_uid < APP_UID_BASE + APP_UID_SPAN) {
+        s_chown_from = st.st_uid;
+        s_chown_to = uid;
+        nftw(data_dir, chown_entry, 8, FTW_PHYS | FTW_MOUNT);
+    }
     if (chown(data_dir, uid, uid) != 0 || chmod(data_dir, 0700) != 0)
         printf("[-] Remote app %s: data folder not given to uid %u\n", id, (unsigned)uid);
 }
@@ -301,6 +460,15 @@ static int launch_locked(const char *id, int entry, const char *args) {
     char log_path[64];
     snprintf(log_path, sizeof(log_path), "/tmp/rplugin-%s.log", id);
     uid_t uid = app_uid(id);
+    /* no process of the app's uid may be left from before (one that left its group) */
+    if (uid == (uid_t)-1 || !uid_kill_all(uid)) {
+        printf("[-] Remote app %s: %s\n", id, uid == (uid_t)-1 ? "no uid" : "processes of its uid do not end");
+        close(sv[0]);
+        close(sv[1]);
+        if (canvas >= 0) close(canvas);
+        canvas_free_locked();
+        return RF_PLUGIN_ERR_BUSY;
+    }
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -319,12 +487,15 @@ static int launch_locked(const char *id, int entry, const char *args) {
     fcntl(sv[0], F_SETFL, fcntl(sv[0], F_GETFL) | O_NONBLOCK);
     s_app.phase = APP_STARTING;
     s_app.pid = pid;
+    s_app.uid = uid;
+    s_app.space_ms = 0;
     s_app.fd = sv[0];
     snprintf(s_app.id, sizeof(s_app.id), "%s", id);
     s_app.m = m;
     s_app.foreground = true;
     s_app.paused = false;
     s_app.stop_asked = false;
+    s_app.failed = false;
     s_app.hello = false;
     s_app.ready = -1;
     rview_clear();
@@ -357,7 +528,10 @@ static void stop_locked(void) {
     s_app.phase = APP_STOPPING;
     s_app.stop_ms = get_monotonic_ms();
     s_app.foreground = false;
-    if (s_app.paused) kill(-s_app.pid, SIGCONT);
+    if (s_app.paused) {
+        kill(-s_app.pid, SIGCONT);
+        uid_signal(s_app.uid, SIGCONT);
+    }
     send_ui_type(HNG_UI_STOP);
     kill(-s_app.pid, SIGTERM);
     g_screen_dirty = true;
@@ -689,15 +863,30 @@ void remote_plugin_app_tick(void) {
         if (!s_app.paused && !g_screen_on && s_app.phase != APP_STOPPING) {
             send_ui_type(HNG_UI_PAUSE);
             kill(-s_app.pid, SIGSTOP);
+            uid_signal(s_app.uid, SIGSTOP); /* those that left its group too */
             s_app.paused = true;
             s_app.paused_ms = now;
         } else if (s_app.paused && g_screen_on) {
             kill(-s_app.pid, SIGCONT);
+            uid_signal(s_app.uid, SIGCONT);
             s_app.paused = false;
             s_app.last_msg_ms = now;
             send_ui_type(HNG_UI_RESUME);
         }
         if (s_app.paused && ms_since(now, s_app.paused_ms) > HNG_PAUSED_MAX_MS) stop_locked();
+        /* an app fills neither /data (the remote's settings and themes) nor /tmp (transfers):
+         * RLIMIT_FSIZE bounds one file, not how many */
+        if (s_app.phase != APP_STOPPING && (!s_app.space_ms || ms_since(now, s_app.space_ms) >= APP_SPACE_CHECK_MS)) {
+            s_app.space_ms = now;
+            uint64_t data_free = app_free_bytes("/data"), tmp_free = app_free_bytes("/tmp");
+            if (data_free < APP_DATA_KEEP || tmp_free < APP_TMP_KEEP) {
+                printf("[-] Remote app %s: stopped, %s has %llu KB free\n", s_app.id,
+                       data_free < APP_DATA_KEEP ? "/data" : "/tmp",
+                       (unsigned long long)((data_free < APP_DATA_KEEP ? data_free : tmp_free) / 1024));
+                stop_locked();
+                s_app.failed = true; /* the user sees it fail, the log says why */
+            }
+        }
         /* silent too long: hung */
         if (!s_app.paused && s_app.phase != APP_STOPPING &&
             ms_since(now, s_app.last_msg_ms) > HNG_HEARTBEAT_TIMEOUT_MS) {
@@ -707,12 +896,18 @@ void remote_plugin_app_tick(void) {
             s_app.phase = APP_STOPPING;
             s_app.stop_ms = now;
         }
-        if (s_app.phase == APP_STOPPING && ms_since(now, s_app.stop_ms) > HNG_STOP_GRACE_MS) kill(-s_app.pid, SIGKILL);
+        if (s_app.phase == APP_STOPPING && ms_since(now, s_app.stop_ms) > HNG_STOP_GRACE_MS) {
+            kill(-s_app.pid, SIGKILL);
+            uid_signal(s_app.uid, SIGKILL);
+        }
         int status = 0;
         pid_t w = waitpid(s_app.pid, &status, WNOHANG);
         if (w == s_app.pid || (w < 0 && errno == ECHILD)) {
-            kill(-s_app.pid, SIGKILL); /* anything it started */
-            bool crashed = !s_app.stop_asked && !(w == s_app.pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+            kill(-s_app.pid, SIGKILL); /* anything it started, */
+            if (!uid_kill_all(s_app.uid))  /* also what left its group */
+                printf("[-] Remote app %s: processes of uid %u do not end\n", s_app.id, (unsigned)s_app.uid);
+            bool crashed = s_app.failed ||
+                           (!s_app.stop_asked && !(w == s_app.pid && WIFEXITED(status) && WEXITSTATUS(status) == 0));
             printf("[*] Remote app %s ended (%s %d)\n", s_app.id, WIFSIGNALED(status) ? "signal" : "status",
                    WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
             snprintf(ended_id, sizeof(ended_id), "%s", s_app.id);

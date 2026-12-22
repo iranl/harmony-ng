@@ -288,6 +288,7 @@ build_daemon() {
         payload/source/orchestrator_queue.c \
         payload/source/sleep_timer.c \
         payload/source/hub_mqtt.c \
+        payload/source/hub_mqtt_topics.c \
         payload/source/hub_mqtt_ha.c \
         payload/source/hub_ws.c \
         payload/source/hub_ntp.c \

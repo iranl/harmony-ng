@@ -19,9 +19,11 @@ int http_api_remote_plugins_handle(int client_fd, const char *method, const char
 #include <stddef.h>
 #include "cJSON.h"
 
-/* Checks the package at tar_path and starts its transfer to the remote in slot. Returns the HTTP
- * status (202 started); *resp gets the answer when there is one, else err the reason. */
-int remote_plugins_install_file(int slot, const char *tar_path, const char *want_sha, bool dev, bool accept,
+/* Checks the package at tar_path and starts its transfer to the remote in slot. want_id: the
+ * catalog id the package was downloaded for, which its manifest must name (NULL: an upload).
+ * Returns the HTTP status (202 started); *resp gets the answer when there is one, else err the
+ * reason. */
+int remote_plugins_install_file(int slot, const char *tar_path, const char *want_sha, const char *want_id, bool dev, bool accept,
                                 cJSON **resp, char *err, size_t err_sz);
 /* The Hub's record of plugin id on the remote with record key key (its unit id, or "slot<N>"),
  * NULL when not installed. The caller frees it. */

@@ -2,6 +2,7 @@
 #include "cJSON.h"
 
 #include <dirent.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -139,6 +140,18 @@ static int permission_ok(const char *p) {
     return 1;
 }
 
+/* "bundled", blanks, ':', blanks and true anywhere in the text (what a grep for it finds) */
+static bool bundled_text(const char *json) {
+    for (const char *p = strstr(json, "\"bundled\""); p; p = strstr(p + 1, "\"bundled\"")) {
+        const char *q = p + 9;
+        while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+        if (*q++ != ':') continue;
+        while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+        if (strncmp(q, "true", 4) == 0) return true;
+    }
+    return false;
+}
+
 int rpkg_parse_manifest(const char *json, rpkg_manifest_t *m, char *err, size_t err_sz) {
     memset(m, 0, sizeof(*m));
     if (!json) { SET_ERR("manifest.json missing"); return RF_PLUGIN_ERR_MANIFEST; }
@@ -198,6 +211,12 @@ int rpkg_parse_manifest(const char *json, rpkg_manifest_t *m, char *err, size_t 
 
     m->bundled = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "bundled"));
     if (m->bundled && m->type != RF_PLUGIN_TYPE_THEME) { SET_ERR("manifest.json: only a theme can be bundled"); goto out; }
+    /* a firmware update keeps or replaces a theme folder by grepping its manifest for
+     * "bundled": true (RPLUGIN_OTA_THEME_SYNC_SH): the text appears nowhere but as that mark */
+    if (!m->bundled && bundled_text(json)) {
+        SET_ERR("manifest.json: \"bundled\": true is only the firmware's own mark");
+        goto out;
+    }
 
     if (m->type == RF_PLUGIN_TYPE_THEME) {
         const cJSON *ta = cJSON_GetObjectItemCaseSensitive(root, "theme_api");
@@ -407,6 +426,10 @@ static int walk(const char *root, const char *rel, int depth, walk_t *w) {
             char *txt = read_small(full, RPKG_MAX_JSON, NULL);
             cJSON *j = txt ? cJSON_Parse(txt) : NULL;
             if (!j) { SET_ERR("%s: not JSON, or larger than %d KB", sub, RPKG_MAX_JSON / 1024); rc = RF_PLUGIN_ERR_FILES; }
+            else if (strncmp(sub, "locale/", 7) == 0 && strlen(txt) >= RPKG_MAX_LOCALE) {
+                SET_ERR("%s: larger than %d KB", sub, RPKG_MAX_LOCALE / 1024);
+                rc = RF_PLUGIN_ERR_FILES;
+            }
             cJSON_Delete(j);
             free(txt);
         }
@@ -433,13 +456,14 @@ static int check_theme_json(const char *dir, const char *id, char *err, size_t e
     int rc = RF_PLUGIN_ERR_FILES;
     if (!cJSON_IsObject(root)) { SET_ERR("theme.json missing or not a JSON object"); goto out; }
     const char *assets = json_str(root, "assets");
-    /* the fonts and icons of another theme: a built-in one (always there) or its own */
-    if (assets && strcmp(assets, id) != 0 && !rpkg_theme_reserved(assets)) {
-        SET_ERR("theme.json: \"assets\" may name only a built-in theme");
-        goto out;
-    }
-    if (assets && strcmp(assets, "classic") == 0) {
-        SET_ERR("theme.json: \"assets\" cannot be classic");
+    /* the fonts and icons of another theme: a built-in theme with files (always there, never
+     * removed) or its own; not "classic" (drawn without files), nor the other reserved names
+     * (shared folders such as icons, names that are no theme) */
+    static const char *const builtin_assets[] = { "colourful", "dark", "light", "original", NULL };
+    bool builtin = false;
+    for (int i = 0; assets && builtin_assets[i]; i++) builtin = builtin || strcmp(assets, builtin_assets[i]) == 0;
+    if (assets && strcmp(assets, id) != 0 && !builtin) {
+        SET_ERR("theme.json: \"assets\" may name only a built-in theme (colourful, dark, light, original)");
         goto out;
     }
     int own_assets = !assets || strcmp(assets, id) == 0;

@@ -783,7 +783,8 @@ void send_version_report_rf(void) {
         payload[6] = rf_rootfs_libc_id();
     }
     /* payload[10]: the remote plugin (app) API, payload[11]: the theme package API; 0 on the
-     * stock kernel. Bytes 7 to 9 stay 0 here (payload[7] is the third capability byte). */
+     * stock kernel. Bytes 7 to 9 belong to other capabilities (HARMONY_RF_PROTOCOL.md 5.1): this
+     * code does not set them, and a change that does keeps the frame at 12 bytes. */
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);

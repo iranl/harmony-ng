@@ -14,13 +14,15 @@ static char g_storage_dir[128];
 #define GW_STORAGE_DIR g_storage_dir
 
 #include "../payload/source/remote_plugin_gateway.c"
+#include "../payload/source/hub_mqtt_topics.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 /* ---------------------------------------------------------------- stubs */
 
-char g_mqtt_base_topic[128] = "harmony";
+char g_mqtt_base_topic[128] = "harmony/hub"; /* the default (hub_mqtt.c) */
+int g_dry_run; /* mqtt_client.c (its subscription list is real) */
 static cJSON *s_entry;          /* the Hub's record of the app, NULL: unknown */
 static char s_sent[8192];       /* the last answer sent to the app */
 static int s_sent_slot;
@@ -96,8 +98,13 @@ int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)use
 
 const char *hub_event_type_name(hub_event_type_t type) {
     static const char *const n[HUB_EV_COUNT] = { [HUB_EV_ACTIVITY_STATE] = "activity_state",
+                                                 [HUB_EV_ACTIVITY_PROGRESS] = "activity_progress",
                                                  [HUB_EV_BT_STATUS] = "bt_status",
-                                                 [HUB_EV_IR_RECEIVED] = "ir_received" };
+                                                 [HUB_EV_RF_STATUS] = "rf_status",
+                                                 [HUB_EV_IR_RECEIVED] = "ir_received",
+                                                 [HUB_EV_SLEEP_TIMER] = "sleep_timer",
+                                                 [HUB_EV_HA_BRIDGE] = "ha_bridge",
+                                                 [HUB_EV_DEVICE_STATE] = "device_state" };
     return (type < HUB_EV_COUNT && n[type]) ? n[type] : "other";
 }
 
@@ -215,20 +222,26 @@ static void test_rf_own_slot(void) {
 }
 
 static void test_mqtt(void) {
+    /* the topics the Hub takes commands on, registered as hub_mqtt.c registers them */
+    hub_mqtt_subscribe_own_topics(g_mqtt_base_topic, "homeassistant", NULL, NULL, NULL);
     app(true, "mqtt");
-    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/remote_plugins/demo/score\",\"payload\":\"7\"}}") == 200);
-    CHECK(strcmp(s_published, "harmony/remote_plugins/demo/score=7") == 0);
-    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/remote_plugins/other/x\"}}") == 403);
+    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/hub/remote_plugins/demo/score\",\"payload\":\"7\"}}") == 200);
+    CHECK(strcmp(s_published, "harmony/hub/remote_plugins/demo/score=7") == 0);
+    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/hub/remote_plugins/other/x\"}}") == 403);
     CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"home/lamp\"}}") == 403);
     CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"home/#\"}}") == 403);
     app(true, "mqtt,mqtt.any");
     CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"home/lamp\",\"payload\":\"on\"}}") == 200);
     s_published[0] = '\0';
-    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/cmd\",\"payload\":\"{}\"}}") == 403);
-    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony\"}}") == 403);
+    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/hub/cmd\",\"payload\":\"{}\"}}") == 403);
+    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/hub\"}}") == 403);
+    /* outside the base, yet the Hub's: any IR code, and its discovery announcement */
+    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/ir/pronto\",\"payload\":\"0000 006D\"}}") == 403);
+    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"homeassistant/status\",\"payload\":\"online\"}}") == 403);
     CHECK(s_published[0] == '\0');
     /* another tree that only starts with the base's letters is not the Hub's */
-    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmonyx/a\"}}") == 200);
+    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"harmony/hubx/a\"}}") == 200);
+    CHECK(call("{\"id\":1,\"call\":\"mqtt.publish\",\"args\":{\"topic\":\"homeassistant/light/x/set\"}}") == 200);
 }
 
 static void test_rate_limit(void) {
@@ -262,11 +275,28 @@ static void test_storage(void) {
     memset(s_buckets, 0, sizeof(s_buckets));
     CHECK(call(big) == 413);
     CHECK(call("{\"id\":1,\"call\":\"storage.set\",\"args\":{\"key\":\"k\"}}") == 400);
+    /* the app removed from that remote: its storage goes, another remote's stays */
+    memset(s_buckets, 0, sizeof(s_buckets));
+    CHECK(call("{\"id\":1,\"call\":\"storage.set\",\"args\":{\"key\":\"best\",\"value\":7}}") == 200);
+    remote_plugin_gateway_storage_drop("unit3", "demo");
+    CHECK(call("{\"id\":1,\"call\":\"storage.get\",\"args\":{\"key\":\"best\"}}") == 200 && strstr(s_sent, "\"value\":7"));
+    remote_plugin_gateway_storage_drop("unit2", "demo");
+    CHECK(call("{\"id\":1,\"call\":\"storage.get\",\"args\":{\"key\":\"best\"}}") == 200 && strstr(s_sent, "\"value\":null"));
 }
 
 static void test_events(void) {
+    /* each event needs the permission that gates the same data as a call */
     app(true, "events");
     CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[\"ir_received\"]}}") == 400);
+    CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[\"activity_state\"]}}") == 403);
+    CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[\"bt_status\"]}}") == 403);
+    CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[\"device_state\"]}}") == 403);
+    CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[\"sleep_timer\",\"rf_status\"]}}") == 200);
+    app(true, "events,devices.read,bt");
+    CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[\"device_state\",\"bt_status\"]}}") == 200);
+    CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[\"activity_progress\"]}}") == 403);
+    CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[]}}") == 200);
+    app(true, "events,activity.read");
     CHECK(call("{\"id\":1,\"call\":\"events.subscribe\",\"args\":{\"events\":[\"activity_state\"]}}") == 200);
     hub_event_t ev = { .type = HUB_EV_ACTIVITY_STATE, .seq = 1, .payload = cJSON_Parse("{\"activity\":\"7\"}") };
     s_started = true; /* no worker in the test: the sink only queues */

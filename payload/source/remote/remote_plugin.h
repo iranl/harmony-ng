@@ -21,8 +21,15 @@
 #define RPLUGIN_DATA_DIR      "/data/plugin-data"
 #endif
 /* remote_ui's own work folder: root's, mode 0700, never a link (apps run under other uids and
- * may write /tmp: a link there would make root write through it) */
+ * may write /tmp: a link there would make root write through it). Made at the first tick, before
+ * an app can run. A test build puts it, and the trigger files, in a folder of its own. */
+#ifndef RPLUGIN_WORK_DIR
 #define RPLUGIN_WORK_DIR      "/tmp/.rplugin"
+#endif
+/* The requests of tools/remote_plugin.py over USB: <dir>/trigger_plugin_{install,remove,run,stop} */
+#ifndef RPLUGIN_TRIGGER_DIR
+#define RPLUGIN_TRIGGER_DIR   "/tmp"
+#endif
 #define RPLUGIN_BLOB_PATH     RPLUGIN_WORK_DIR "/blob"
 #define RPLUGIN_LIST_PATH     RPLUGIN_WORK_DIR "/list"
 #define RPLUGIN_UNPACK_DIR    RPLUGIN_WORK_DIR "/unpack"
@@ -59,6 +66,8 @@ bool remote_plugin_blob_data(const uint8_t *pkt);
 bool remote_plugin_blob_active(void);
 /* Main loop: drops a blob that went quiet */
 void remote_plugin_tick(void);
+/* The requests over USB (RPLUGIN_TRIGGER_DIR); remote_plugin_tick() runs them each second */
+void remote_plugin_local_triggers(void);
 
 /* VERSION_REPORT payload[10] and [11] (0 on the stock kernel) */
 uint8_t remote_plugin_api_version(void);

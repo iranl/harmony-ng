@@ -19,6 +19,7 @@
  */
 
 #include "remote_plugin_view.h"
+#include "remote_plugin_pkg.h"
 #include "remote_app_proto.h"
 #include "remote_fb.h"
 #include "remote_i18n.h"
@@ -69,10 +70,16 @@ static int item_h(const vi_t *it) {
 static cJSON *load_json(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
-    char buf[8192];
+    char buf[RPKG_MAX_LOCALE];
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    bool more = fgetc(f) != EOF;
     fclose(f);
     buf[n] = '\0';
+    if (more) {
+        /* the package check refuses such a file: this one came in another way */
+        printf("[-] Remote app: %s is larger than %d KB, not read\n", path, RPKG_MAX_LOCALE / 1024);
+        return NULL;
+    }
     cJSON *o = cJSON_Parse(buf);
     if (!cJSON_IsObject(o)) {
         cJSON_Delete(o);

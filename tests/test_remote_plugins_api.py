@@ -6,13 +6,18 @@ hub_rf (HARMONY_TEST_RF_PORT):
     remote's own list, its running app and its free space ("space") on
  2  a slot out of range, and hub_rf's own plugin routes from outside: refused
  3  an install: the sha256 is checked, a remote without a screen or without theme support is
-    refused, a package the remote has no room for is refused with 507 before anything is sent
+    refused, a package the remote has no room for is refused with 507 before anything is sent; an
+    archive with a symbolic or hard link, a "../" or an absolute name is refused by the listing
+    check before the Hub unpacks it, and nothing lands outside
  4  an install that fits: staged in hub_rf's folder and handed over; when hub_rf reports it done
     the Hub records it, and the progress says so
  5  an app needs authentication on the Hub (an app reaches the Hub through its permissions)
  6  remove, theme, launch and stop are passed to hub_rf with the remote's answer; a removal
     drops the record also when the remote had it no more
  7  repository changes need authentication
+ 8  a catalog install: an entry of an added repository installs only the package it names (an
+    entry "foo" carrying "tide" is refused), and never an official id, also while the official
+    catalog cannot be read (the downloads go to a fake hub_fetch)
 """
 
 import hashlib
@@ -20,8 +25,10 @@ import http.server
 import io
 import json
 import os
+import stat
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -120,6 +127,28 @@ def package(files):
     return buf.getvalue()
 
 
+def unsafe_theme(kind, mark):
+    """A valid theme plus one unsafe entry; mark names the file it would write outside"""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, data in (("manifest.json", json.dumps({"target": "remote", "type": "theme", "api": 1, "id": "evil",
+                                                          "name": "E", "version": "1.0.0", "theme_api": 1})),
+                           ("theme.json", "{}")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data.encode()))
+        info = tarfile.TarInfo({"symlink": "look", "hardlink": "same", "dotdot": "../" + os.path.basename(mark),
+                                "absolute": mark}[kind])
+        if kind == "symlink":
+            info.type, info.linkname = tarfile.SYMTYPE, mark
+        elif kind == "hardlink":
+            info.type, info.linkname = tarfile.LNKTYPE, "theme.json"
+        if kind in ("dotdot", "absolute"):
+            info.size = 1
+        tar.addfile(info, io.BytesIO(b"x") if kind in ("dotdot", "absolute") else None)
+    return buf.getvalue()
+
+
 def theme(tid="neon", version="1.0.0", extra=b""):
     manifest = {"target": "remote", "type": "theme", "api": 1, "id": tid, "name": "Neon", "version": version,
                 "theme_api": 1}
@@ -145,6 +174,67 @@ def install_body(data, **kw):
     body = {"slot": 1, "archive_base64": b64(data), "sha256": hashlib.sha256(data).hexdigest()}
     body.update(kw)
     return body
+
+
+# A stand-in for hub_fetch: "-T t --max n --ca file -o out url"; serves the files named in
+# FAKE_FETCH_MAP (a JSON object url -> file), fails for any other address
+FAKE_FETCH = """#!/usr/bin/env python3
+import json, os, shutil, sys
+a = sys.argv[1:]
+out, url = a[a.index("-o") + 1], a[-1]
+files = json.load(open(os.environ["FAKE_FETCH_MAP"]))
+if url not in files:
+    sys.exit(1)
+shutil.copy(files[url], out)
+"""
+
+
+def fake_fetch(work, served):
+    """served: url -> bytes. Returns the env that makes the daemon fetch through the fake."""
+    files = {}
+    for i, (url, data) in enumerate(served.items()):
+        path = os.path.join(work, "served%d" % i)
+        with open(path, "wb") as f:
+            f.write(data)
+        files[url] = path
+    with open(os.path.join(work, "map.json"), "w") as f:
+        json.dump(files, f)
+    script = os.path.join(work, "fake_fetch.py")
+    with open(script, "w") as f:
+        f.write(FAKE_FETCH)
+    os.chmod(script, os.stat(script).st_mode | stat.S_IXUSR)
+    return {"HARMONY_HUB_FETCH": script, "FAKE_FETCH_MAP": os.path.join(work, "map.json")}
+
+
+def catalog_install(rf_port):
+    """8: a Hub of its own, with an added repository and the official catalog unreadable"""
+    repo = "https://x.invalid/r.json"
+    tide = theme(tid="tide")
+    listing = {"catalog": "remote-plugins", "plugins": [
+        {"id": "foo", "type": "theme", "version": "1.0.0", "url": "https://x.invalid/foo.tar.gz",
+         "sha256": hashlib.sha256(tide).hexdigest(), "theme_api": 1},
+        {"id": "tide", "type": "theme", "version": "9.0.0", "url": "https://x.invalid/tide.tar.gz",
+         "sha256": hashlib.sha256(tide).hexdigest(), "theme_api": 1}]}
+    work = tempfile.mkdtemp(prefix="rplugin_fetch_")
+    env = fake_fetch(work, {repo: json.dumps(listing).encode(), "https://x.invalid/foo.tar.gz": tide,
+                            "https://x.invalid/tide.tar.gz": tide})
+    env["HARMONY_TEST_RF_PORT"] = str(rf_port)
+    if os.path.exists("/tmp/remote_plugin_catalog.json"):
+        os.unlink("/tmp/remote_plugin_catalog.json")  # the daemon's cache from another run
+    with HubHarness(port=PORT, env=env) as hub:
+        for name, content in (("cacert.pem", "test\n"), ("remote_plugin_repos.json", json.dumps([repo])),
+                              ("remote_plugin_official_ids.json", json.dumps(["tide", "neon"]))):
+            with open(os.path.join(hub.data_dir, name), "w") as f:
+                f.write(content)
+        Rf.installs.clear()
+        st, r = hub.http_post("/api/remote-plugins/install", {"slot": 1, "catalog_id": "foo"})
+        check(st == 409 and "the package is tide, not the catalog's foo" in str(r) and not Rf.installs,
+              "8 an entry \"foo\" whose package is \"tide\" is refused", str(r))
+        st, r = hub.http_post("/api/remote-plugins/install", {"slot": 1, "catalog_id": "tide"})
+        check(st == 409 and "official id" in str(r) and not Rf.installs,
+              "8 an official id from an added repository is refused while the official catalog is unread", str(r))
+    if os.path.exists("/tmp/remote_plugin_catalog.json"):
+        os.unlink("/tmp/remote_plugin_catalog.json")
 
 
 def wait_progress(hub, state, seconds=8):
@@ -201,6 +291,14 @@ def main():
         st, r = hub.http_post("/api/remote-plugins/install", install_body(pkg))
         check(st == 409, "3 a remote without theme support is refused", str(r))
         Rf.slot = dict(Rf.slot, theme_api=1)
+        for kind in ("symlink", "hardlink", "dotdot", "absolute"):
+            mark = "/tmp/rplugin_escape_%d_%s" % (os.getpid(), kind)
+            if os.path.exists(mark):
+                os.unlink(mark)
+            bad = unsafe_theme(kind, mark)
+            st, r = hub.http_post("/api/remote-plugins/install", install_body(bad))
+            check(st == 400 and "not a package archive" in str(r) and not Rf.installs and not os.path.lexists(mark),
+                  "3 an archive with a %s entry is refused before it is unpacked" % kind, str(r))
         Rf.space = {"data_free_kb": 4200, "data_keep_kb": 4096, "tmp_free_kb": 29356, "tmp_need_kb": 5120}
         big = theme(extra=os.urandom(200 * 1024))
         st, r = hub.http_post("/api/remote-plugins/install", install_body(big))
@@ -273,6 +371,9 @@ def main():
         # 7 repositories
         st, r = hub.http_post("/api/remote-plugins/repositories", {"action": "add", "url": "https://x.invalid/r.json"})
         check(st == 403, "7 repositories need authentication", str(r))
+
+    # 8 catalog installs
+    catalog_install(RF_PORT)
     rf.shutdown()
 
     if failures:

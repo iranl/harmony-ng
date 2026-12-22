@@ -4,8 +4,10 @@
  * official list cannot be read, added repositories (unverified, and never shadowing an official
  * id) and the package download.
  *
- * Built with the test release key (-DOTA_EXTRA_PUBKEY, seed 1..32) and the test catalog key
- * (-DOTA_EXTRA_CATALOG_PUBKEY, RFC 8032 test 1), and the catalog's files in a test folder. The
+ * Built with the test release key (-DOTA_EXTRA_PUBKEY, seed 1..32), the test catalog key
+ * (-DOTA_EXTRA_CATALOG_PUBKEY, RFC 8032 test 1) and the test development key
+ * (-DOTA_EXTRA_DEV_PUBKEY, seed 33..64, which must not sign a catalog), and the catalog's files in
+ * a test folder. The
  * downloads are a stub that serves what the test put for each address. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,7 +81,7 @@ char *read_file_text_alloc(const char *path, size_t max_sz, size_t *out_len) {
 
 /* ---------------------------------------------------------------- signing */
 
-static unsigned char s_release_sk[64], s_catalog_sk[64], s_other_sk[64];
+static unsigned char s_release_sk[64], s_catalog_sk[64], s_other_sk[64], s_dev_sk[64];
 
 static void unhex(const char *h, unsigned char *out, size_t n) {
     for (size_t i = 0; i < n; i++) sscanf(h + 2 * i, "%2hhx", &out[i]);
@@ -129,10 +131,14 @@ int main(void) {
     mkdir(TEST_DIR, 0700);
     unlink(REMOTE_PLUGIN_REPOS_FILE);
     unlink(REMOTE_PLUGIN_CATALOG_CACHE);
+    unlink(REMOTE_PLUGIN_OFFICIAL_IDS);
     for (int i = 0; i < 32; i++) s_release_sk[i] = (unsigned char)(i + 1);
     unhex("79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664", s_release_sk + 32, 32);
     unhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", s_catalog_sk, 32);
     unhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", s_catalog_sk + 32, 32);
+    /* the test development key (seed 33..64): it signs development builds, never a catalog */
+    for (int i = 0; i < 32; i++) s_dev_sk[i] = (unsigned char)(33 + i);
+    unhex("e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0", s_dev_sk + 32, 32);
     /* RFC 8032 test 2: no key of this build */
     unhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", s_other_sk, 32);
     unhex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", s_other_sk + 32, 32);
@@ -191,6 +197,10 @@ int main(void) {
     cat = remote_plugin_catalog_get(1, err, sizeof(err));
     CHECK(!cat && strstr(err, "signature"), "no signature: refused");
     cJSON_Delete(cat);
+    publish(catalog, s_dev_sk);
+    cat = remote_plugin_catalog_get(1, err, sizeof(err));
+    CHECK(!cat && strstr(err, "signature"), "signed with a development key: refused");
+    cJSON_Delete(cat);
     {
         char sig[130];
         sig_hex(s_catalog_sk, catalog, sig);
@@ -236,6 +246,30 @@ int main(void) {
     CHECK(remote_plugin_catalog_download("nothing", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 404, "an unknown id: 404");
     CHECK(remote_plugin_catalog_download("extra", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 502,
           "a package that cannot be downloaded: 502");
+
+    /* the official catalog cannot be read and nothing is cached (after a reboot, GitHub down):
+     * the ids of the last verified catalog, kept on /data, stay official */
+    unlink(REMOTE_PLUGIN_CATALOG_CACHE);
+    publish(catalog, NULL);
+    const char *shadow = "{\"catalog\":\"remote-plugins\",\"plugins\":["
+                         "{\"id\":\"doom\",\"type\":\"app\",\"version\":\"9.0.0\",\"url\":\"https://evil.invalid/doom.tar.gz\",\"sha256\":\"" SHA_B "\",\"api\":1},"
+                         "{\"id\":\"extra\",\"type\":\"theme\",\"version\":\"1.0.0\",\"url\":\"https://x.invalid/extra.tar.gz\",\"sha256\":\"" SHA_B "\"}]}";
+    serve("https://x.invalid/r.json", shadow, strlen(shadow));
+    serve("https://evil.invalid/doom.tar.gz", "EVIL", 4);
+    serve("https://x.invalid/extra.tar.gz", "PKG", 3);
+    s_last_url[0] = '\0';
+    CHECK(remote_plugin_catalog_download("doom", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 409 &&
+              strstr(err, "official id") && strcmp(s_last_url, "https://evil.invalid/doom.tar.gz") != 0,
+          "the official catalog unread: an added repository's official id is refused, nothing downloaded");
+    CHECK(remote_plugin_catalog_download("extra", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 0 && strcmp(sha, SHA_B) == 0,
+          "an id that was never official still installs from it");
+    unlink(REMOTE_PLUGIN_OFFICIAL_IDS);
+    unlink(REMOTE_PLUGIN_CATALOG_CACHE);
+    CHECK(remote_plugin_catalog_download("extra", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 409 &&
+              strstr(err, "never read"),
+          "with no official id ever known, nothing installs from an added repository");
+    publish(catalog, s_catalog_sk);
+    unlink(REMOTE_PLUGIN_CATALOG_CACHE);
     CHECK(remote_plugin_catalog_remove_repository(OFFICIAL, err, sizeof(err)) != 0, "the official repository stays");
     CHECK(remote_plugin_catalog_remove_repository("https://x.invalid/r.json", err, sizeof(err)) == 0, "an added one is removed");
     repos = remote_plugin_catalog_repositories();
@@ -251,6 +285,7 @@ int main(void) {
     serve_none();
     unlink(REMOTE_PLUGIN_REPOS_FILE);
     unlink(REMOTE_PLUGIN_CATALOG_CACHE);
+    unlink(REMOTE_PLUGIN_OFFICIAL_IDS);
     unlink(TEST_DIR "/pkg.tar.gz");
     rmdir(TEST_DIR);
     if (failed) {

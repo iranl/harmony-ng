@@ -4187,8 +4187,11 @@ library against the remote's), stages it in `/tmp`, and hub_rf sends it over the
   "expected_seconds"}`: follow it with `GET /api/remote-plugins/progress`.
 - `409` `{"status": "needs_acceptance", "permissions": [...], "sensitive": [...]}`: an app asks for
   permissions; show them and send again with `accept_permissions`.
-- `400` a package the checks refuse (`error` says which), `403` an app with authentication off,
-  `409` the remote cannot take it (stock kernel, older firmware, another transfer), `413` larger
+- `400` a package the checks refuse (`error` says which; an archive with a link, a `../` or an
+  absolute name is refused before the Hub unpacks it), `403` an app with authentication off,
+  `409` the remote cannot take it (stock kernel, older firmware, another transfer), or a catalog
+  install whose package id is not the entry's, or an added repository's entry under an official
+  id (also while the official catalog cannot be read; docs/REMOTE_PLUGINS.md 4), `413` larger
   than 1 MB, `503` hub_rf does not answer, `507` no RAM left on the Hub, or no room on the remote
   (the Hub asks it first, as `live=1`; a remote that does not report its room checks it itself).
 
@@ -4203,7 +4206,8 @@ library against the remote's), stages it in `/tmp`, and hub_rf sends it over the
 install as hub_daemon saw it end; the Hub's record is updated when it is `done`.
 
 #### POST `/api/remote-plugins/remove`
-`{"slot": 1, "id": "neon"}`. A theme in use (now, by day or by night) becomes Classic first. `200`
+`{"slot": 1, "id": "neon"}`. A theme in use (now, by day or by night) becomes Classic first. An
+app's Hub storage for that remote (gateway `storage.*`) is deleted with its record. `200`
 `{"ok": true, "message": "removed"}`; `409` with `remote_error` (`10` not installed, `4` a built-in
 theme); `504` the remote did not answer.
 

@@ -7,6 +7,7 @@
 
 #include <ctype.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -244,6 +245,63 @@ static int read_repository(const char *repo, cJSON *catalog, char *err, size_t e
     return n;
 }
 
+static bool entry_official(const cJSON *e) {
+    const char *rp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "repository"));
+    return rp && strcmp(rp, REMOTE_PLUGIN_OFFICIAL_REPO) == 0 && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(e, "verified"));
+}
+
+/* REMOTE_PLUGIN_OFFICIAL_IDS: the official entries' ids, sorted, written only when they change */
+static cJSON *official_ids_of(const cJSON *catalog) {
+    cJSON *ids = cJSON_CreateArray();
+    const cJSON *e;
+    cJSON_ArrayForEach(e, catalog) {
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "id"));
+        if (id && entry_official(e)) cJSON_AddItemToArray(ids, cJSON_CreateString(id));
+    }
+    return ids;
+}
+
+static cJSON *read_official_ids(void) {
+    size_t len = 0;
+    char *txt = read_all(REMOTE_PLUGIN_OFFICIAL_IDS, CATALOG_MAX_BYTES, &len);
+    cJSON *ids = txt ? cJSON_Parse(txt) : NULL;
+    free(txt);
+    if (!cJSON_IsArray(ids)) {
+        cJSON_Delete(ids);
+        return NULL;
+    }
+    return ids;
+}
+
+static void save_official_ids(const cJSON *catalog) {
+    cJSON *ids = official_ids_of(catalog);
+    if (cJSON_GetArraySize(ids) > 0) {
+        /* the ids ever official stay: one dropped from the catalog is still not for others */
+        cJSON *old = read_official_ids();
+        const cJSON *o;
+        cJSON_ArrayForEach(o, old) {
+            bool have = false;
+            const cJSON *n;
+            cJSON_ArrayForEach(n, ids) have = have || (cJSON_IsString(o) && strcmp(n->valuestring, o->valuestring) == 0);
+            if (!have && cJSON_IsString(o) && rf_plugin_id_valid(o->valuestring) && cJSON_GetArraySize(ids) < 1000)
+                cJSON_AddItemToArray(ids, cJSON_CreateString(o->valuestring));
+        }
+        bool same = old && cJSON_GetArraySize(old) == cJSON_GetArraySize(ids);
+        cJSON_Delete(old);
+        char *txt = same ? NULL : cJSON_PrintUnformatted(ids);
+        if (txt && atomic_file_write_str(REMOTE_PLUGIN_OFFICIAL_IDS, txt) != 0)
+            printf("[-] Remote plugin catalog: the official ids could not be kept\n");
+        free(txt);
+    }
+    cJSON_Delete(ids);
+}
+
+static bool id_in(const cJSON *ids, const char *id) {
+    const cJSON *n;
+    cJSON_ArrayForEach(n, ids) if (cJSON_IsString(n) && strcmp(n->valuestring, id) == 0) return true;
+    return false;
+}
+
 static cJSON *read_cache(int max_age) {
     struct stat st;
     if (stat(REMOTE_PLUGIN_CATALOG_CACHE, &st) != 0) return NULL;
@@ -298,6 +356,7 @@ cJSON *remote_plugin_catalog_get(int refresh, char *err, size_t err_sz) {
     char *txt = cJSON_PrintUnformatted(catalog);
     if (txt) atomic_file_write_str(REMOTE_PLUGIN_CATALOG_CACHE, txt);
     free(txt);
+    save_official_ids(catalog);
     pthread_mutex_unlock(&s_lock);
     return catalog;
 }
@@ -317,6 +376,23 @@ int remote_plugin_catalog_download(const char *id, const char *out_path, char sh
         cJSON_Delete(cat);
         snprintf(err, err_sz, "%s is not in the remote plugin catalog", id);
         return 404;
+    }
+    if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pick, "verified"))) {
+        /* an official id never comes from an added repository: the official catalog loaded now
+         * would have won above; without it, the ids of the last verified one decide, and with
+         * none ever known nothing unverified installs */
+        bool official_loaded = false;
+        cJSON_ArrayForEach(e, cat) official_loaded = official_loaded || entry_official(e);
+        cJSON *known = read_official_ids();
+        const char *why = id_in(known, id) ? "it is an official id; the official catalog cannot be read now"
+                          : (!official_loaded && !known) ? "the official catalog was never read, so its ids are not known"
+                          : NULL;
+        cJSON_Delete(known);
+        if (why) {
+            cJSON_Delete(cat);
+            snprintf(err, err_sz, "%s is not installed from an added repository: %s", id, why);
+            return 409;
+        }
     }
     char url[512];
     snprintf(url, sizeof(url), "%s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pick, "url")));

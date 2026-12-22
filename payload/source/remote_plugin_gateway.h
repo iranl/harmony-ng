@@ -17,4 +17,7 @@ void remote_plugin_gateway_init(void);
 /* The app ended (plugin NULL: any app on that remote): its subscriptions end */
 void remote_plugin_gateway_app_ended(int slot, const char *plugin);
 
+/* The app was removed from that remote (remote_key: its record key): its storage goes too */
+void remote_plugin_gateway_storage_drop(const char *remote_key, const char *plugin);
+
 #endif

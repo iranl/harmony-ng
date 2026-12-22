@@ -37,6 +37,7 @@
 #include "http_api_remotes.h"
 #include "http_auth.h"
 #include "http_util.h"
+#include "mqtt_client.h"
 #include "hub_cmd.h"
 #include "hub_events.h"
 #include "hub_mqtt.h"
@@ -480,7 +481,9 @@ static bool topic_ok(const gw_ctx_t *c, const char *topic, char *e, size_t es) {
     if (strncmp(topic, own, strlen(own)) == 0) return true;
     size_t bl = strlen(g_mqtt_base_topic);
     bool in_base = bl && strncmp(topic, g_mqtt_base_topic, bl) == 0 && (topic[bl] == '/' || topic[bl] == '\0');
-    if (in_base) {
+    /* under the base, and every topic the Hub takes commands on (harmony/ir/pronto sends any IR
+     * code, <discovery prefix>/status makes the Hub announce itself again) */
+    if (in_base || mqtt_topic_subscribed(topic)) {
         snprintf(e, es, "the Hub's own topics are refused; use %.120s", own);
         return false;
     }
@@ -502,10 +505,13 @@ static int svc_mqtt_publish(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, siz
     return 200;
 }
 
-/* The bus events an app may follow */
-static const hub_event_type_t EVENTS_ALLOWED[] = {
-    HUB_EV_ACTIVITY_STATE, HUB_EV_ACTIVITY_PROGRESS, HUB_EV_BT_STATUS, HUB_EV_RF_STATUS,
-    HUB_EV_SLEEP_TIMER, HUB_EV_HA_BRIDGE, HUB_EV_DEVICE_STATE,
+/* The bus events an app may follow, each with the permission that gates the same data as a
+ * call (NULL: "events" alone): bt_status carries the paired hosts and the pairing state */
+static const struct { hub_event_type_t type; const char *perm; } EVENTS_ALLOWED[] = {
+    { HUB_EV_ACTIVITY_STATE, "activity.read" }, { HUB_EV_ACTIVITY_PROGRESS, "activity.read" },
+    { HUB_EV_BT_STATUS, "bt" },                 { HUB_EV_DEVICE_STATE, "devices.read" },
+    { HUB_EV_RF_STATUS, NULL },                 { HUB_EV_SLEEP_TIMER, NULL },
+    { HUB_EV_HA_BRIDGE, NULL },
 };
 
 static void sub_clear(gw_sub_t *s) {
@@ -521,10 +527,13 @@ static int svc_events_subscribe(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e,
     cJSON_ArrayForEach(n, cJSON_GetObjectItemCaseSensitive(a, "events")) {
         bool ok = false;
         for (size_t i = 0; cJSON_IsString(n) && i < sizeof(EVENTS_ALLOWED) / sizeof(EVENTS_ALLOWED[0]); i++) {
-            if (strcmp(n->valuestring, hub_event_type_name(EVENTS_ALLOWED[i])) == 0) {
-                mask |= 1u << EVENTS_ALLOWED[i];
-                ok = true;
+            if (strcmp(n->valuestring, hub_event_type_name(EVENTS_ALLOWED[i].type)) != 0) continue;
+            if (EVENTS_ALLOWED[i].perm && !permitted(c, EVENTS_ALLOWED[i].perm)) {
+                snprintf(e, es, "events: %.32s needs the permission %s", n->valuestring, EVENTS_ALLOWED[i].perm);
+                return 403;
             }
+            mask |= 1u << EVENTS_ALLOWED[i].type;
+            ok = true;
         }
         if (!ok) {
             snprintf(e, es, "events: unknown or not allowed: %.64s", cJSON_IsString(n) ? n->valuestring : "?");
@@ -564,16 +573,18 @@ static int svc_events_subscribe(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e,
 }
 
 /* storage.*: a small JSON object the Hub keeps for each app on each remote */
-static void storage_path(const gw_ctx_t *c, char *out, size_t sz) {
+static void storage_path_of(const char *remote_key, const char *plugin, char *out, size_t sz) {
     char key[48];
     size_t j = 0;
-    for (size_t i = 0; c->key[i] && j + 1 < sizeof(key); i++) {
-        char ch = c->key[i];
+    for (size_t i = 0; remote_key[i] && j + 1 < sizeof(key); i++) {
+        char ch = remote_key[i];
         key[j++] = (isalnum((unsigned char)ch) || ch == '-' || ch == '_') ? ch : '_';
     }
     key[j] = '\0';
-    snprintf(out, sz, "%s/%s_%s.json", GW_STORAGE_DIR, key, c->plugin);
+    snprintf(out, sz, "%s/%s_%s.json", GW_STORAGE_DIR, key, plugin);
 }
+
+static void storage_path(const gw_ctx_t *c, char *out, size_t sz) { storage_path_of(c->key, c->plugin, out, sz); }
 
 static cJSON *storage_load(const char *path) {
     cJSON *all = read_json_file(path, GW_STORAGE_MAX + 1);
@@ -602,6 +613,15 @@ static int svc_storage_get(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size
 }
 
 static pthread_mutex_t s_storage_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void remote_plugin_gateway_storage_drop(const char *remote_key, const char *plugin) {
+    if (!remote_key || !plugin || !rf_plugin_id_valid(plugin)) return;
+    char path[256];
+    storage_path_of(remote_key, plugin, path, sizeof(path));
+    pthread_mutex_lock(&s_storage_lock);
+    unlink(path);
+    pthread_mutex_unlock(&s_storage_lock);
+}
 
 static int storage_change(gw_ctx_t *c, const cJSON *a, bool set, cJSON **r, char *e, size_t es) {
     const char *k = arg_str(a, "key");

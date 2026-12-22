@@ -345,7 +345,8 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     and sends their values (5.3).
   - `0x08`: reserved for a proposal not on main yet (avias8's Now Playing, #959); not
     to be used for anything else.
-- `payload[8]`, `payload[9]`: not defined; a remote that sends `payload[10..11]` sends `0` in them.
+- `payload[8]`, `payload[9]`: belong to other capabilities (see the table in 5.1); a remote
+  that sends `payload[10..11]` sends the frame at 12 bytes with whatever those define, or `0`.
 - `payload[10]`: the remote plugin (app) API the remote runs (`RF_REMOTE_PLUGIN_API`), `0` = none.
 - `payload[11]`: the theme package API (`RF_REMOTE_THEME_API`), `0` = none. Both are `0` on the
   stock kernel (read from `uname` at each report, like `RF_CAP_TIME64_KERNEL`): the Hub offers

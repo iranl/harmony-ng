@@ -136,7 +136,7 @@ admin --POST /api/remote-plugins/install--> hub_daemon: check, stage in /tmp/rpl
 
 `GET /api/remote-plugins/catalog` reads the repositories, the official one first:
 `https://raw.githubusercontent.com/Harmony-NG/harmony-ng-remote-plugins/main/repository.json`
-(the GitHub repository is to be created). The Hub keeps the catalog for 10 minutes in `/tmp`.
+The Hub keeps the catalog for 10 minutes in `/tmp`.
 
 ```json
 { "catalog": "remote-plugins",
@@ -162,7 +162,13 @@ admin --POST /api/remote-plugins/install--> hub_daemon: check, stage in /tmp/rpl
   also refuses any package whose manifest has a `target` other than `hub`.
 - An admin may add up to 7 more repositories (`POST /api/remote-plugins/repositories`, sign-in
   on): read unsigned, their entries are marked `"verified": false`, and an id the official
-  catalog has always installs from the official catalog.
+  catalog has always installs from the official catalog. The Hub keeps the official catalog's
+  ids in `/data/harmony/remote_plugin_official_ids.json` (each verified read adds the new ones),
+  so while the official catalog cannot be read an added repository still cannot install under
+  an official id: that install is refused with 409, as is any unverified install before the
+  official catalog was ever read.
+- The package's manifest id must be the catalog entry's id: a package under another id is
+  refused with 409, so an entry cannot carry an official app or theme under a name of its own.
 - Every install from a catalog is checked against the entry's `sha256` before anything else.
 - Entries need `id`, `type`, `version`, an `https://` `url` and `sha256`; others are dropped.
 
@@ -179,13 +185,19 @@ opened) reaches it with the keys that drive the screen: next tab to Settings, do
 select to open. The picker takes the rocker and the D-pad to choose, Light On and OK to start,
 and Back, Light Off and Plug On to go back (the keys these roles fall back to with touch off).
 
-- **Process.** Its own session and process group, its own uid (20000 + a hash of the id), no
-  supplementary groups, nice 10. Limits: `RLIMIT_AS` = `memory_kb`, files of at most 4 MB, 16
+- **Process.** Its own session and process group, its own uid, no supplementary groups, nice 10,
+  and `oom_score_adj` 1000 (the kernel's first choice when memory runs out). The uid is the first
+  free one from 20000, kept for the id in `/data/plugin-data/.uids` (root's, mode 0600), so two apps
+  never share one; removing the app frees it. At its stop, every process of that uid is killed,
+  also one that left the group with `setsid()`, and the next start waits until none is left. Limits: `RLIMIT_AS` = `memory_kb`, files of at most 4 MB, 16
   processes, 32 descriptors, no core files. The working directory is its data folder
   `/data/plugin-data/<id>` (its own, mode 0700); the package folder is read-only to it. stdout
   and stderr go to `/tmp/rplugin-<id>.log`. The radio, input and display stay closed to it: the
   kernel has no namespaces or seccomp, so the uid and the limits are the isolation (docs: the
   official catalog is reviewed and signed; other repositories show a warning).
+- **Room.** The free space on `/data` and `/tmp` is checked every 2 s while the app runs: below
+  half the room an install keeps free, the app is stopped and reported as crashed, and the log
+  says which filesystem filled.
 - **Install check.** The entrypoint must be a 32-bit ARM ELF program, and `bin/<entry> --check`
   must exit 0 within 3 s, run as the app's uid; else the install is refused and the old version
   stays.
@@ -208,8 +220,9 @@ and Back, Light Off and Plug On to go back (the keys these roles fall back to wi
 - **Gateway messages.** `HUB` messages go to the Hub in `RF_MSG_PLUGIN_DATA` fragments, sent by a
   thread that holds back while a key is down; `remote_ui` puts the app's id in front, so an app
   cannot pose as another one. The services behind them are in section 8.
-- **Trigger files.** `remote_ui` obeys `/tmp/trigger_*` only when root made them (apps can write
-  `/tmp`); its own work files are in `/tmp/.rplugin`, root's folder, mode 0700.
+- **Trigger files.** `remote_ui` obeys `/tmp/trigger_*` only when it made them, as root (apps
+  can write `/tmp`); its own work files are in `/tmp/.rplugin`, root's folder, mode 0700, made at
+  start before any app runs, and refused when another uid owns it or others may read it.
 
 ## 6. Writing an app
 
@@ -307,14 +320,19 @@ so an app cannot reach users, tokens, network settings or updates.
 - Only the listed args reach the Hub's command code; anything else is left out.
 - Sensitive permissions, marked at install: `bt.pair`, `ir.raw`, `mqtt.any`, `rf.sleep`.
 - **MQTT.** An app may always publish under `<base>/remote_plugins/<id>/`. With `mqtt.any` it may
-  also publish on any topic outside the Hub's own `<base>/` tree. The Hub's own topics, its
-  command topics among them, are refused for every app. No wildcards.
+  also publish on any topic outside the Hub's own `<base>/` tree that the Hub does not subscribe
+  to itself: `harmony/ir/pronto`, `<discovery>/status` and every other topic of
+  `hub_mqtt_topics.c` are refused for every app. No wildcards.
 - **Events.** `activity_state`, `activity_progress`, `bt_status`, `rf_status`, `sleep_timer`,
-  `ha_bridge`, `device_state`. A new list replaces the old one; an empty list ends it. A
+  `ha_bridge`, `device_state`. An event that carries what a read permission covers needs it too:
+  `activity_state` and `activity_progress` need `activity.read`, `bt_status` needs `bt`,
+  `device_state` needs `devices.read` (403 otherwise). A new list replaces the old one; an empty
+  list ends it. A
   subscription lasts 10 minutes unless renewed, and ends when the app ends or its remote stops
   taking messages. Only the latest event of each type waits to be sent, and answers go first.
 - **Storage.** One JSON object for each app on each remote, at most 16 KB, in
-  `/data/harmony/remote_plugin_storage`.
+  `/data/harmony/remote_plugin_storage/<remote>_<id>.json`. Removing the app from that remote
+  (`POST /api/remote-plugins/remove`) deletes it; an update keeps it.
 - Not yet: `ha.*`, `plugin.send`/`plugin.on` (messages to Hub plugins) and `plugin.pair.*`. Each
   is one more row (section 10).
 
@@ -385,13 +403,14 @@ the apps with the remote's toolchain, packs each plugin, releases it and signs
 
 | What | Test |
 | --- | --- |
-| Packages: manifest, tree, versions, bundled names | `tests/test_remote_plugin_pkg.c` |
-| The remote: install, update, remove, bundled themes, room, list frames, the RF update's theme step | `tests/test_remote_plugin.c` |
-| The app runtime with a real app: start, fds, keys by class, touch, pause, stop, crash | `tests/test_remote_plugin_app.c` |
+| Packages: manifest, tree, versions, bundled names, `assets`, locale size, frame types | `tests/test_remote_plugin_pkg.c` |
+| The remote: install, update, remove, bundled themes, room, list frames, the RF update's theme step, unsafe archives (links, `../`, absolute names), file modes, the work folder's and a request's owner | `tests/test_remote_plugin.c` |
+| The app runtime with a real app: start, fds, keys by class, touch, pause, stop, crash, a `setsid()` child, the uid table, a full filesystem | `tests/test_remote_plugin_app.c` |
 | hub_rf: control requests, the plugin list and the remote's room, app state | `tests/test_rf_plugin.c` |
-| The catalog: signature (catalog or release key), entries, added repositories, download | `tests/test_remote_plugin_catalog.c` |
-| The Hub routes against a fake hub_rf: install checks, 507, records, controls | `tests/test_remote_plugins_api.py` |
-| The gateway | `tests/test_remote_plugin_gateway.c` |
+| The catalog: signature (catalog or release key; a development key refused), entries, added repositories, official ids, download | `tests/test_remote_plugin_catalog.c` |
+| The Hub routes against a fake hub_rf: install checks, unsafe archives, 507, records, controls, catalog installs (id mismatch, official ids) | `tests/test_remote_plugins_api.py` |
+| The gateway: permissions, MQTT topics (the Hub's own subscriptions refused), events, storage | `tests/test_remote_plugin_gateway.c` |
+| The Hub plugin manager refuses a `"target": "remote"` package | `tests/test_plugin_mgr.c` |
 | `tools/remote_plugin.py` pack and put, the deploy's theme command | `tests/test_remote_plugin_tools.py` |
 | The /app screen | `app/ui/src/features/settings/remotes/RemotePluginsScreen.svelte.test.ts` |
 

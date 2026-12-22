@@ -660,6 +660,15 @@ static int mqtt_topic_matches(const char *sub, const char *pub) {
     return (*sub == '\0' && *pub == '\0');
 }
 
+int mqtt_topic_subscribed(const char *topic) {
+    if (!topic) return 0;
+    client_lock();
+    int hit = 0;
+    for (size_t i = 0; i < g_sub_count && !hit; i++) hit = mqtt_topic_matches(g_subs[i].topic, topic);
+    client_unlock();
+    return hit;
+}
+
 static int mqtt_tick_locked(void);
 
 int mqtt_tick(void) {
