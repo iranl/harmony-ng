@@ -195,7 +195,15 @@ export async function fakeHub(
     route.fulfill({ json: { ok: true, auth_enabled: false, authenticated: false } }),
   );
   await page.route('**/api/settings', (route) =>
-    route.fulfill({ json: { ok: true, hub_name: 'Test Hub', dry_run: false } }),
+    route.fulfill({
+      json: {
+        ok: true,
+        hub_name: 'Test Hub',
+        dry_run: false,
+        update_repo: '',
+        update_repo_default: 'https://example.com/ota',
+      },
+    }),
   );
   await page.route('**/api/services', (route) =>
     route.fulfill({
@@ -215,6 +223,22 @@ export async function fakeHub(
     if (url.pathname === '/api/rf/remote-config') return route.fulfill({ json: config });
     return route.fulfill({ json: status });
   });
+  // The Updates screen: the Hub is current, no plugin is installed.
+  await page.route('**/api/update-status', (route) =>
+    route.fulfill({
+      json: {
+        current_version: '4.0.0.24',
+        remote_version: '4.0.0.24',
+        update_available: false,
+        update_state: 'idle',
+        channel: 'stable',
+      },
+    }),
+  );
+  await page.route('**/api/plugins', (route) => route.fulfill({ json: { ok: true, plugins: [] } }));
+  await page.route('**/api/plugins/marketplace*', (route) =>
+    route.fulfill({ json: { marketplace: [] } }),
+  );
   await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices } }));
   await page.route('**/api/devices', (route) => route.fulfill({ json: { devices } }));
   await page.route('**/api/activities', (route) => route.fulfill({ json: { activities } }));
