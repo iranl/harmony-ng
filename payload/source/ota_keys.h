@@ -38,10 +38,11 @@
  * catalog key never verifies a firmware manifest or the Hub plugin catalog, so that repository's
  * secret cannot sign a Hub update. The release keys above also sign a remote catalog.
  *
- * Empty: only a release key signs the remote catalog. Same key generator as above (the printed
- * public key line goes here). A test build can add one more key with
+ * Same key generator as above (the printed public key line goes here). A test build can add one more key with
  * -DOTA_EXTRA_CATALOG_PUBKEY=0x..,0x.. (32 bytes). */
 
-#define OTA_CATALOG_PUBKEYS
+#define OTA_CATALOG_PUBKEYS \
+    { 0x30, 0xed, 0x9d, 0x85, 0xeb, 0x98, 0x2b, 0x1e, 0x4d, 0xa8, 0x05, 0x1a, 0xca, 0xcc, 0xf8, 0x3a, \
+      0xdd, 0xb7, 0xd1, 0x91, 0x7d, 0x75, 0x0a, 0x18, 0xd9, 0x7f, 0xbb, 0x9b, 0x59, 0x80, 0x21, 0x07 },
 
 #endif /* OTA_KEYS_H */
