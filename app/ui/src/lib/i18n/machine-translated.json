@@ -2694,7 +2694,13 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "device_settings.output_remote",
+    "device_settings.output_remote_hint",
+    "command_add.remote_learned",
+    "command_add.remote_learned_item",
+    "command_add.remote_learned_use",
+    "command_add.remote_learned_refresh"
   ],
   "es": [
     "b25.typing",
@@ -5392,7 +5398,13 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "device_settings.output_remote",
+    "device_settings.output_remote_hint",
+    "command_add.remote_learned",
+    "command_add.remote_learned_item",
+    "command_add.remote_learned_use",
+    "command_add.remote_learned_refresh"
   ],
   "fr": [
     "b25.typing",
@@ -8091,7 +8103,13 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "device_settings.output_remote",
+    "device_settings.output_remote_hint",
+    "command_add.remote_learned",
+    "command_add.remote_learned_item",
+    "command_add.remote_learned_use",
+    "command_add.remote_learned_refresh"
   ],
   "it": [
     "b25.typing",
@@ -10789,7 +10807,13 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "device_settings.output_remote",
+    "device_settings.output_remote_hint",
+    "command_add.remote_learned",
+    "command_add.remote_learned_item",
+    "command_add.remote_learned_use",
+    "command_add.remote_learned_refresh"
   ],
   "nl": [
     "b25.typing",
@@ -13488,7 +13512,13 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "device_settings.output_remote",
+    "device_settings.output_remote_hint",
+    "command_add.remote_learned",
+    "command_add.remote_learned_item",
+    "command_add.remote_learned_use",
+    "command_add.remote_learned_refresh"
   ],
   "nb": [
     "b25.typing",
@@ -16283,7 +16313,13 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "device_settings.output_remote",
+    "device_settings.output_remote_hint",
+    "command_add.remote_learned",
+    "command_add.remote_learned_item",
+    "command_add.remote_learned_use",
+    "command_add.remote_learned_refresh"
   ],
   "nn": [
     "b25.typing",
@@ -19078,6 +19114,12 @@
     "remote_map.activity_devices",
     "remote_map.activity_devices_help",
     "remote_map.activity_devices_reset",
-    "remote_map.activity_devices_none"
+    "remote_map.activity_devices_none",
+    "device_settings.output_remote",
+    "device_settings.output_remote_hint",
+    "command_add.remote_learned",
+    "command_add.remote_learned_item",
+    "command_add.remote_learned_use",
+    "command_add.remote_learned_refresh"
   ]
 }

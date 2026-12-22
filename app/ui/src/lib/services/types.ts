@@ -295,6 +295,10 @@ export interface RfSlot {
   equad_id?: number | null;
   has_screen?: boolean;
   gestures?: boolean;
+  /** The remote sends IR from its own emitter ("RF remote" output, port bit 0x80). */
+  ir_tx?: boolean;
+  /** The remote learns IR codes (Settings > System > Learn infrared). */
+  ir_rx?: boolean;
   supports_ota?: boolean;
   active: boolean;
   in_sync?: boolean;
