@@ -387,6 +387,22 @@ def main():
         Rf.ctrl_status, Rf.ctrl_answer = 409, {"ok": False, "remote_error": 0x0B}
         st, r = hub.http_post("/api/remote-plugins/launch", {"slot": 1, "id": "snake"})
         check(st == 409 and r.get("error"), "6 the remote's refusal is passed on with its text", str(r))
+        # what an app kept on the Hub goes with it; another app's storage stays
+        sdir = os.path.join(hub.data_dir, "remote_plugin_storage")
+        os.makedirs(sdir, exist_ok=True)
+        for pid in ("snake", "other"):
+            with open(os.path.join(sdir, "%s_%s.json" % (REMOTE_ID, pid)), "w") as f:
+                f.write('{"best":3}')
+        Rf.ctrl_status, Rf.ctrl_answer = 200, {"ok": True, "remote_status": 0}
+        st, r = hub.http_post("/api/remote-plugins/remove", {"slot": 1, "id": "snake"})
+        check(st == 200 and Rf.ctrls[-1].get("op") == "remove"
+              and not os.path.exists(os.path.join(sdir, "%s_snake.json" % REMOTE_ID))
+              and os.path.exists(os.path.join(sdir, "%s_other.json" % REMOTE_ID)),
+              "6 /remove drops the app's storage on the Hub, not another app's", "%s %s" % (r, os.listdir(sdir)))
+        Rf.ctrl_status, Rf.ctrl_answer = 409, {"ok": False, "remote_error": 0x0B}
+        st, r = hub.http_post("/api/remote-plugins/remove", {"slot": 1, "id": "other"})
+        check(st == 409 and os.path.exists(os.path.join(sdir, "%s_other.json" % REMOTE_ID)),
+              "6 a removal the remote refuses keeps the storage", str(r))
         Rf.ctrl_status, Rf.ctrl_answer = 404, {"ok": False, "remote_error": 0x0A}
         st, r = hub.http_post("/api/remote-plugins/remove", {"slot": 1, "id": "neon"})
         st2, r2 = hub.http_get("/api/remote-plugins?slot=1")

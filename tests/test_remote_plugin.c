@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "rf_proto.h"
+#include "sha256.h"
 #include "remote_plugin.h"
 #include "remote_plugin_pkg.h"
 
@@ -245,6 +246,15 @@ int main(void) {
     CHECK(remote_plugin_api_version() == RF_REMOTE_PLUGIN_API && remote_theme_api_version() == RF_REMOTE_THEME_API,
           "a Linux 6.18 remote reports the plugin and theme API");
 
+    /* the private work folder is made at the first tick, before any app runs and can take its name */
+    {
+        struct stat ws;
+        rmrf(RPLUGIN_WORK_DIR);
+        remote_plugin_tick();
+        CHECK(lstat(RPLUGIN_WORK_DIR, &ws) == 0 && S_ISDIR(ws.st_mode) && (ws.st_mode & 0777) == 0700,
+              "the first tick makes the private work folder (0700)");
+    }
+
     /* the /proc reader the uid-wide kill uses, as it ships: a process's uid, none for a zombie */
     {
         CHECK(remote_plugin_proc_uid(getpid()) == getuid(), "the /proc reader finds the uid of a process");
@@ -423,6 +433,85 @@ int main(void) {
     CHECK(!exists(TEST_ROOT "/dotdot.txt") && !exists(RPLUGIN_WORK_DIR "/dotdot.txt") && !exists(TEST_ROOT "/absolute.txt") &&
               !exists(TEST_ROOT "/outside") && !exists(RPLUGIN_WORK_DIR "/unpack"),
           "nothing landed outside the unpack folder, which is gone");
+
+    /* A package over RF (RF_MSG_BLOB_*, 22-byte chunks): a damaged chunk, its retry, an END with
+     * chunks missing (refused, kept for the resume), the START again resuming at the first missing
+     * chunk, then the END with the right digest installs it */
+    {
+        archive("plain");
+        static uint8_t pkgbuf[16384];
+        FILE *af = fopen(RPLUGIN_WORK_DIR "/pkg.tar.gz", "rb");
+        size_t plen = af ? fread(pkgbuf, 1, sizeof(pkgbuf), af) : 0;
+        if (af) fclose(af);
+        unlink(RPLUGIN_WORK_DIR "/pkg.tar.gz");
+        uint32_t chunks = (uint32_t)((plen + RF_BLOB_CHUNK_BYTES - 1) / RF_BLOB_CHUNK_BYTES);
+        CHECK(plen > 0 && chunks >= 3, "a package to send");
+        uint32_t crc = rf_crc32(pkgbuf, plen);
+        uint8_t digest[32];
+        sha256_hash(pkgbuf, plen, digest);
+        rf_frame_t f;
+        uint8_t seq = 0x30;
+        uint8_t sp[25] = { RF_BLOB_KIND_PLUGIN, RF_BLOB_FMT_TGZ };
+        for (int i = 0; i < 4; i++) {
+            sp[2 + i] = (uint8_t)((uint32_t)plen >> (8 * i));
+            sp[6 + i] = (uint8_t)(crc >> (8 * i));
+        }
+#define BLOB_ACK() (s_sent[s_nsent - 1])
+#define SEND_CHUNK(c, corrupt) do { \
+            uint8_t cp[25] = { 0 }; \
+            size_t off = (size_t)(c) * RF_BLOB_CHUNK_BYTES; \
+            size_t k = plen - off < RF_BLOB_CHUNK_BYTES ? plen - off : RF_BLOB_CHUNK_BYTES; \
+            cp[0] = (uint8_t)(c); cp[1] = (uint8_t)((c) >> 8); cp[2] = (uint8_t)k; \
+            memcpy(&cp[3], pkgbuf + off, k); \
+            if (corrupt) cp[3] ^= 0xFF; \
+            rf_build_frame(&f, 1, RF_MSG_BLOB_CHUNK, seq++, RF_FLAG_ACK_REQ, cp, 3 + k); \
+            remote_plugin_handle_frame(&f); \
+        } while (0)
+        uint8_t ep[25] = { 1 };
+        memcpy(&ep[1], digest, 20);
+
+        s_nsent = 0;
+        rf_build_frame(&f, 1, RF_MSG_BLOB_START, seq++, RF_FLAG_ACK_REQ, sp, 10);
+        remote_plugin_handle_frame(&f);
+        CHECK(s_nsent == 1 && BLOB_ACK().payload[1] == RF_BLOB_OK, "the remote takes a package START");
+        SEND_CHUNK(0u, true);  /* damaged on the air */
+        SEND_CHUNK(0u, false); /* the retry overwrites it */
+        for (uint32_t c = 1; c + 1 < chunks; c++) SEND_CHUNK(c, false);
+        CHECK(BLOB_ACK().payload[1] == RF_BLOB_OK && BLOB_ACK().payload[2] == (uint8_t)(chunks - 1),
+              "each chunk is acknowledged with the count received in a row");
+        rf_build_frame(&f, 1, RF_MSG_BLOB_END, seq++, RF_FLAG_ACK_REQ, ep, 21);
+        remote_plugin_handle_frame(&f);
+        CHECK(BLOB_ACK().payload[1] == RF_BLOB_BAD_DIGEST && !remote_plugin_theme_installed("evil"),
+              "an END with the last chunk missing is refused");
+        rf_build_frame(&f, 1, RF_MSG_BLOB_START, seq++, RF_FLAG_ACK_REQ, sp, 10);
+        remote_plugin_handle_frame(&f);
+        uint32_t resume = (uint32_t)BLOB_ACK().payload[2] | (uint32_t)BLOB_ACK().payload[3] << 8;
+        CHECK(BLOB_ACK().payload[1] == RF_BLOB_OK && resume == chunks - 1,
+              "the START again resumes at the first missing chunk, the retried one kept");
+        SEND_CHUNK(chunks - 1, false);
+        uint8_t bad[25] = { 1 };
+        memcpy(&bad[1], digest, 20);
+        bad[1] ^= 1;
+        rf_build_frame(&f, 1, RF_MSG_BLOB_END, seq++, RF_FLAG_ACK_REQ, bad, 21);
+        remote_plugin_handle_frame(&f);
+        CHECK(BLOB_ACK().payload[1] == RF_BLOB_BAD_DIGEST && !remote_plugin_theme_installed("evil"),
+              "a wrong SHA-256 in the END is refused");
+        /* a complete blob whose digest failed is not kept: it is sent whole again */
+        rf_build_frame(&f, 1, RF_MSG_BLOB_START, seq++, RF_FLAG_ACK_REQ, sp, 10);
+        remote_plugin_handle_frame(&f);
+        for (uint32_t c = 0; c < chunks; c++) SEND_CHUNK(c, false);
+        rf_build_frame(&f, 1, RF_MSG_BLOB_END, seq++, RF_FLAG_ACK_REQ, ep, 21);
+        remote_plugin_handle_frame(&f);
+        CHECK(BLOB_ACK().payload[1] == RF_BLOB_OK && remote_plugin_theme_installed("evil"),
+              "with every chunk and the right digest the package installs");
+        rf_build_frame(&f, 1, RF_MSG_BLOB_END, seq++, RF_FLAG_ACK_REQ, ep, 21);
+        remote_plugin_handle_frame(&f);
+        CHECK(BLOB_ACK().payload[1] == RF_BLOB_OK, "a repeated END (its ACK lost) gets the same answer");
+        CHECK(!exists(RPLUGIN_BLOB_PATH), "the received blob is gone after the install");
+        CHECK(remote_plugin_remove("evil") == 0, "and the theme goes again");
+#undef SEND_CHUNK
+#undef BLOB_ACK
+    }
 
     /* the modes of an installed file: 0755 or 0644, never setuid, setgid or writable by others */
     theme_pkg(pkg, "modes", "1.0.0", NULL);

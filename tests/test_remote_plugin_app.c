@@ -16,9 +16,15 @@
  *   - one app at a time, and an unknown id is refused
  *   - a child of the app that left its process group (setsid()) ends with the app
  *   - every app its own uid: ids that shared one under the old hash ("a34", "qay") do not
- *   - an app that leaves too little room on /data or /tmp is stopped */
+ *   - an app that leaves too little room on /data or /tmp is stopped
+ *   - its limits as the app sees them (oom_score_adj 1000, RLIMIT_AS), a process of its uid left
+ *     from before ends at the start, a former uid's data folder is handed over files first
+ *   - the uid table: a refused install gives its row back, a damaged table gives out no uid,
+ *     a removal takes the data, the log and then the row */
+#define _GNU_SOURCE /* nftw(), struct FTW */
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -84,6 +90,39 @@ int __wrap_fchown(int fd, uid_t u, gid_t g) { (void)fd; (void)u; (void)g; return
 /* the data folder handed to the app's uid: recorded */
 static uid_t s_data_uid = (uid_t)-1;
 int __wrap_chown(const char *path, uid_t u, gid_t g) { (void)path; (void)g; s_data_uid = u; return 0; }
+
+/* The hand-over of a data folder from an app's former uid, without root: lstat() and the walk
+ * show what the test's own user owns as the former uid s_fake_from (a file named "rootfile"
+ * excepted, as another uid's), and lchown() records what it is asked, in order */
+static uid_t s_me = (uid_t)-1, s_fake_from = (uid_t)-1;
+static char s_lchowned[2048];
+static uid_t s_lchown_to = (uid_t)-1;
+int __real_lstat(const char *path, struct stat *st);
+int __wrap_lstat(const char *path, struct stat *st) {
+    int r = __real_lstat(path, st);
+    if (r == 0 && s_fake_from != (uid_t)-1 && st->st_uid == s_me) st->st_uid = s_fake_from;
+    return r;
+}
+int __wrap_lchown(const char *path, uid_t u, gid_t g) {
+    (void)g;
+    const char *rel = strstr(path, "/plugin-data/");
+    size_t n = strlen(s_lchowned);
+    snprintf(s_lchowned + n, sizeof(s_lchowned) - n, "%s;", rel ? rel + 13 : path);
+    s_lchown_to = u;
+    return 0;
+}
+typedef int (*nftw_fn)(const char *, const struct stat *, int, struct FTW *);
+static nftw_fn s_walk_fn;
+static int fake_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw) {
+    struct stat f = *st;
+    if (s_fake_from != (uid_t)-1 && f.st_uid == s_me && !strstr(path, "rootfile")) f.st_uid = s_fake_from;
+    return s_walk_fn(path, &f, flag, ftw);
+}
+int __real_nftw(const char *dir, nftw_fn fn, int fds, int flags);
+int __wrap_nftw(const char *dir, nftw_fn fn, int fds, int flags) {
+    s_walk_fn = fn;
+    return __real_nftw(dir, fake_entry, fds, flags);
+}
 
 /* RLIMIT_NPROC counts the processes of the real uid, here the test's user with its others: the
  * app's limit of 16 is left out (the other limits are set). Under ASan the shadow mapping needs
@@ -442,15 +481,54 @@ int main(void) {
     CHECK(remote_plugin_app_uid("hnw") == a34, "a removed app's uid goes to the next one");
     CHECK(remote_plugin_app_uid("Bad/Id") == (uid_t)-1, "a bad id gets none");
 
+    /* a process of the app's uid left from before (remote_ui restarted while it ran) ends
+     * before the app starts again */
+    pid_t left = fork();
+    if (left == 0) {
+        char *envp[] = { "HNG_DATA_DIR=" RPLUGIN_DATA_DIR "/game", NULL };
+        execle("/bin/sleep", "sleep", "30", (char *)NULL, envp);
+        _exit(127);
+    }
+    for (int i = 0; i < 50 && remote_plugin_proc_uid(left) != game; i++) usleep(20000);
+    CHECK(left > 0 && remote_plugin_proc_uid(left) == game, "a process of the app's uid is left over");
+
     /* too little room on /data or /tmp stops the app */
     s_nsent = 0;
     CHECK(remote_plugin_app_launch("game", 0, NULL, true) == 0, "an app starts");
+    for (int i = 0; i < 50 && left > 0 && !gone(left); i++) usleep(20000);
+    CHECK(left > 0 && gone(left), "the start ended the leftover process of its uid");
+    if (left > 0) { kill(left, SIGKILL); waitpid(left, NULL, 0); }
     RUN_UNTIL(has("msg 81"), 3000);
     s_space_low = true;
     RUN_UNTIL(!remote_plugin_app_running("game"), 6000);
     s_space_low = false;
     CHECK(!remote_plugin_app_running("game") && last_state("game") == RF_APP_STATE_CRASHED,
           "with the storage nearly full it is stopped, and that is no normal end");
+
+    /* a data folder of the app's former uid (before the uid table) is handed to its uid now:
+     * what that uid owned, files before their folder; another uid's file stays */
+    {
+        struct stat me;
+        __real_lstat(TEST_ROOT, &me);
+        s_me = me.st_uid;
+        mkdir(RPLUGIN_DATA_DIR "/game", 0700);
+        mkdir(RPLUGIN_DATA_DIR "/game/sub", 0700);
+        put(RPLUGIN_DATA_DIR "/game/sub/level.dat", "x");
+        put(RPLUGIN_DATA_DIR "/game/rootfile", "x");
+        s_lchowned[0] = '\0';
+        s_fake_from = game + 1;
+        s_data_uid = (uid_t)-1;
+        remote_plugin_app_prepare_data(RPLUGIN_DATA_DIR "/game");
+        const char *lv = strstr(s_lchowned, "game/sub/level.dat;"), *sb = strstr(s_lchowned, "game/sub;");
+        CHECK(lv && sb && lv < sb && s_lchown_to == game && s_data_uid == game,
+              "the former uid's files go to the app's uid, each file before its folder");
+        CHECK(!strstr(s_lchowned, "rootfile"), "a file another uid owns is not handed over");
+        s_lchowned[0] = '\0';
+        s_fake_from = 0; /* root's, not an app uid */
+        remote_plugin_app_prepare_data(RPLUGIN_DATA_DIR "/game");
+        CHECK(s_lchowned[0] == '\0', "a folder of a uid outside the app range is not walked");
+        s_fake_from = (uid_t)-1;
+    }
 
     /* a refused install gives back the uid its check took; an installed app keeps its own */
     {

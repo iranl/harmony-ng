@@ -385,7 +385,8 @@ int remote_plugin_catalog_download(const char *id, const char *out_path, char sh
         bool official_loaded = false;
         cJSON_ArrayForEach(e, cat) official_loaded = official_loaded || entry_official(e);
         cJSON *known = read_official_ids();
-        const char *why = id_in(known, id) ? "it is an official id; the official catalog cannot be read now"
+        const char *why = id_in(known, id) ? (official_loaded ? "it is an official id (no longer in the official catalog)"
+                                                              : "it is an official id; the official catalog cannot be read now")
                           : (!official_loaded && !known) ? "the official catalog was never read, so its ids are not known"
                           : NULL;
         cJSON_Delete(known);

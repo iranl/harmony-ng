@@ -247,6 +247,31 @@ int main(void) {
     CHECK(remote_plugin_catalog_download("extra", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 502,
           "a package that cannot be downloaded: 502");
 
+    /* an id the official catalog drops stays official: the verified catalog now lists only neon,
+     * and an added repository still cannot install doom */
+    {
+        const char *fewer = "{\"catalog\":\"remote-plugins\",\"plugins\":["
+                            "{\"id\":\"neon\",\"type\":\"theme\",\"version\":\"1.0.0\",\"url\":\"https://x.invalid/neon.tar.gz\","
+                            "\"sha256\":\"" SHA_A "\",\"theme_api\":1}]}";
+        const char *dropped = "{\"catalog\":\"remote-plugins\",\"plugins\":["
+                              "{\"id\":\"doom\",\"type\":\"app\",\"version\":\"9.0.0\",\"url\":\"https://evil.invalid/doom.tar.gz\",\"sha256\":\"" SHA_B "\",\"api\":1}]}";
+        publish(fewer, s_catalog_sk);
+        serve("https://x.invalid/r.json", dropped, strlen(dropped));
+        serve("https://evil.invalid/doom.tar.gz", "EVIL", 4);
+        cat = remote_plugin_catalog_get(1, err, sizeof(err));
+        const cJSON *d = cat ? find(cat, "doom") : NULL;
+        CHECK(cat && find(cat, "neon") && d && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(d, "verified")),
+              "the official catalog no longer lists doom; an added repository does");
+        cJSON_Delete(cat);
+        s_last_url[0] = '\0';
+        CHECK(remote_plugin_catalog_download("doom", TEST_DIR "/pkg.tar.gz", sha, err, sizeof(err)) == 409 &&
+                  strstr(err, "no longer in the official catalog") && strcmp(s_last_url, "https://evil.invalid/doom.tar.gz") != 0,
+              "an id dropped from the official catalog is still refused from an added repository");
+        publish(catalog, s_catalog_sk);
+        cat = remote_plugin_catalog_get(1, err, sizeof(err));
+        cJSON_Delete(cat);
+    }
+
     /* the official catalog cannot be read and nothing is cached (after a reboot, GitHub down):
      * the ids of the last verified catalog, kept on /data, stay official */
     unlink(REMOTE_PLUGIN_CATALOG_CACHE);
