@@ -271,7 +271,8 @@ enum { OTA_OFFER_NO = 0, OTA_OFFER_NEWER, OTA_OFFER_RETURN, OTA_OFFER_SWITCH };
  *   OTA_OFFER_SWITCH  a build of a development channel chosen right after the change (the
  *                     marker names it): any other version, also an older one;
  *   OTA_OFFER_NO      anything else (an older build, the same one).
- * The same rule is in payload/scripts/update.sh (update_offered). */
+ * The same rule is in payload/scripts/update.sh (update_offered), except x.y.z-N: only host builds
+ * (PLATFORM_OTA_REVISION) have those, and they bring their own updater, not update.sh. */
 static inline int ota_offer_rule(const char *installed, const char *candidate, int kind, int switch_matches) {
     if (!ota_version_fields(candidate)) return OTA_OFFER_NO;
     if (!ota_version_fields(installed) || ota_version_compare(candidate, installed) > 0) return OTA_OFFER_NEWER;

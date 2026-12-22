@@ -140,7 +140,8 @@ static int installed_build_sha(const ota_channel_t *ch, char sha[41]) {
     return 1;
 }
 
-/* v without a leading v when it is a plain version (digits and dots, or a release's x.y.z-N), else "" */
+/* v without a leading v when it is a plain version (digits and dots, or x.y.z-N: a host build's
+ * own release, PLATFORM_OTA_REVISION; a Hub never sees one), else "" */
 static const char *plain_version(const char *v) {
     if (v[0] == 'v' || v[0] == 'V') v++;
     if (!v[0]) return "";
@@ -421,7 +422,7 @@ void ota_update_state_fields(cJSON *obj) {
 cJSON *ota_update_status(void) {
     char fw_str[128];
     hub_info_firmware(fw_str, sizeof(fw_str));
-    char remote_ver[64] = "v" HARMONY_VERSION;
+    char remote_ver[64] = "v" HARMONY_OTA_VERSION;
     int has_update = (access("/data/harmony/update_available.flag", F_OK) == 0);
     FILE *rf = fopen(config_store_path("latest_version"), "r");
     if (rf) {
@@ -449,7 +450,7 @@ cJSON *ota_update_status(void) {
 
     cJSON *st = cJSON_CreateObject();
     cJSON_AddBoolToObject(st, "ok", 1);
-    cJSON_AddStringToObject(st, "current_version", HARMONY_VERSION);
+    cJSON_AddStringToObject(st, "current_version", HARMONY_OTA_VERSION);
     cJSON_AddStringToObject(st, "version", HARMONY_VERSION);
     cJSON_AddStringToObject(st, "local_version", "v" HARMONY_VERSION " (" HARMONY_COMMIT ")");
     cJSON_AddStringToObject(st, "remote_version", remote_ver);
@@ -505,9 +506,10 @@ cJSON *ota_update_check(const cJSON *params) {
         const char *src = client_remote_ver;
         if (src[0] == 'v' || src[0] == 'V') src++;
         strncpy(clean_ver, src, sizeof(clean_ver) - 1);
-        const char *save_ver = (harmony_version_compare(clean_ver, HARMONY_VERSION) > 0) ? clean_ver : HARMONY_VERSION;
-        write_latest_version(save_ver);
-        set_flag_file("/data/harmony/update_available.flag", harmony_version_compare(clean_ver, HARMONY_VERSION) > 0);
+        /* HARMONY_OTA_VERSION: a host build's x.y.z-N compares its revision too */
+        int newer = ota_version_compare(clean_ver, HARMONY_OTA_VERSION) > 0;
+        write_latest_version(newer ? clean_ver : HARMONY_OTA_VERSION);
+        set_flag_file("/data/harmony/update_available.flag", newer);
     } else {
         char cmd[512] = {0};
         if (access("/data/harmony/update.sh", X_OK) == 0) {
@@ -530,7 +532,7 @@ cJSON *ota_update_check(const cJSON *params) {
 #endif
     }
 
-    char remote_ver[64] = HARMONY_VERSION;
+    char remote_ver[64] = HARMONY_OTA_VERSION;
     int has_update = 0;
     FILE *rf = fopen(config_store_path("latest_version"), "r");
     if (rf) {
@@ -559,21 +561,21 @@ cJSON *ota_update_check(const cJSON *params) {
         snprintf(msg, sizeof(msg), "v%s is available. It is not installed as an online update: install it with the "
                  "release bundle (%s).", remote_ver, cJSON_GetObjectItem(notice, "release_url")->valuestring);
     } else if (has_update) {
-        snprintf(msg, sizeof(msg), "Update available: v%s (Current: v%s)", remote_ver, HARMONY_VERSION);
+        snprintf(msg, sizeof(msg), "Update available: v%s (Current: v%s)", remote_ver, HARMONY_OTA_VERSION);
     } else if (ota_no_way_back(HARMONY_VERSION, now.kind, has_update)) {
         /* a development build on stable or beta, nothing offered: not "up to date" */
         ota_no_way_back_message(HARMONY_VERSION, now.kind, msg, sizeof(msg));
     } else if (cJSON_GetObjectItem(notice, "next_major_version")->valuestring[0]) {
         const char *nv = cJSON_GetObjectItem(notice, "next_major_version")->valuestring;
         snprintf(msg, sizeof(msg), "Hub binaries and WebUI are up to date (v%s). v%s is available: install it with the "
-                 "release bundle (https://github.com/Harmony-NG/harmony-ng/releases/tag/v%s).", HARMONY_VERSION, nv, nv);
+                 "release bundle (https://github.com/Harmony-NG/harmony-ng/releases/tag/v%s).", HARMONY_OTA_VERSION, nv, nv);
     } else {
-        snprintf(msg, sizeof(msg), "Hub binaries and WebUI are up to date (v%s).", HARMONY_VERSION);
+        snprintf(msg, sizeof(msg), "Hub binaries and WebUI are up to date (v%s).", HARMONY_OTA_VERSION);
     }
 
     cJSON *st = cJSON_CreateObject();
     cJSON_AddBoolToObject(st, "ok", 1);
-    cJSON_AddStringToObject(st, "current_version", HARMONY_VERSION);
+    cJSON_AddStringToObject(st, "current_version", HARMONY_OTA_VERSION);
     cJSON_AddStringToObject(st, "remote_version", remote_ver);
     cJSON_AddStringToObject(st, "message", msg);
     cJSON_AddBoolToObject(st, "has_update", has_update);
