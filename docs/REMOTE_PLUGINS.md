@@ -116,3 +116,37 @@ admin --POST /api/remote-plugins/install--> hub_daemon: check, stage in /tmp/rpl
 - The Hub keeps what it installed per remote by unit id (`/data/harmony/remote_plugins.json`);
   `GET /api/remote-plugins?live=1` compares it with the remote's own list.
 - Factory reset of the remote removes every plugin, the apps' data and the themes.
+
+## 4. Marketplace
+
+`GET /api/remote-plugins/catalog` reads the repositories, the official one first:
+`https://raw.githubusercontent.com/Harmony-NG/harmony-ng-remote-plugins/main/repository.json`
+(the GitHub repository is to be created). The Hub keeps the catalog for 10 minutes in `/tmp`.
+
+```json
+{ "catalog": "remote-plugins",
+  "plugins": [
+    { "id": "neon", "type": "theme", "name": "Neon", "version": "1.0.0",
+      "description": "Dark with neon accents", "author": "...",
+      "url": "https://github.com/Harmony-NG/harmony-ng-remote-plugins/releases/download/neon-v1.0.0/neon.tar.gz",
+      "sha256": "<64 hex>", "size": 182340, "preview": "https://.../neon.png",
+      "theme_api": 1, "min_harmony_version": "4.1.0" },
+    { "id": "snake", "type": "app", "name": "Snake", "version": "1.0.0", "url": "...", "sha256": "...",
+      "api": 1, "platform": "v4-time64", "libc": "static", "permissions": [] }
+  ] }
+```
+
+- The official `repository.json` is signed like the Hub plugin catalog: `repository.json.sig`
+  beside it, the Ed25519 signature (128 hex characters) with the release key that also signs the
+  firmware. A catalog whose signature does not match is refused; the last verified entries stay.
+- `"catalog": "remote-plugins"` is required in every repository: the same key signs the Hub
+  plugin catalog, and this field keeps one from passing for the other. The Hub plugin manager
+  also refuses any package whose manifest has a `target` other than `hub`.
+- An admin may add up to 7 more repositories (`POST /api/remote-plugins/repositories`, sign-in
+  on): read unsigned, their entries are marked `"verified": false`, and an id the official
+  catalog has always installs from the official catalog.
+- Every install from a catalog is checked against the entry's `sha256` before anything else.
+- Entries need `id`, `type`, `version`, an `https://` `url` and `sha256`; others are dropped.
+
+The web app shows the catalog under Settings > Remotes > a remote > Themes and apps, with the
+themes and apps the Hub installed on that remote, and installs from a file.
