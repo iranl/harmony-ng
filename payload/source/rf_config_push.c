@@ -213,7 +213,8 @@ static const cJSON *find_dev_obj(const cJSON *dev_root, const char *dev_id) {
 /* The icon of the command a binding (an on-screen button, favourite or device-page entry) sends,
  * found as the press finds it. The device: on a device page (page_dev, its id) a string
  * "deviceId", else the page's device, as get_remote_device_screen_button_ref() (rf_keymap.c);
- * elsewhere "deviceId", else "targetDevice". The command: find_device_command()
+ * elsewhere a string "deviceId", else a string "targetDevice" when there is no "deviceId", as
+ * the tap (get_remote_list_button_ref()) and the hold (dispatch_screen_stage()). The command: find_device_command()
  * (device_cmd_find.h, the sender's own lookup) with the binding's "commandId", "command",
  * "transport" and "plugin". NULL if there is none or the command has no icon. */
 static const char *find_entry_cmd_icon(const cJSON *item, const char *page_dev, const cJSON *dev_root) {
@@ -225,7 +226,9 @@ static const char *find_entry_cmd_icon(const cJSON *item, const char *page_dev, 
         else snprintf(dev_id, sizeof(dev_id), "%s", page_dev);
     } else {
         if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(item, "targetDevice");
-        if (!order_entry_id(jdev, dev_id, sizeof(dev_id))) return NULL;
+        /* only a string names the device, as for the tap and the hold */
+        if (!cJSON_IsString(jdev) || !jdev->valuestring[0]) return NULL;
+        snprintf(dev_id, sizeof(dev_id), "%s", jdev->valuestring);
     }
     const cJSON *dev = find_dev_obj(dev_root, dev_id);
     if (!dev) return NULL;

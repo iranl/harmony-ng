@@ -400,6 +400,17 @@ int main(void) {
             device_browser_move(-1);
             CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
                   "OK after the selection moved does not send the entry that asked");
+            device_browser_activate(2);
+            device_browser_activate(1);
+            CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "a tap on another entry sends that one");
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK after a tap on another entry does not send the entry that asked");
+            device_browser_activate(2);
+            device_browser_back();
+            g_current_view = VIEW_DEVICE_BROWSER;
+            g_browse_dev = 0;
+            CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                  "OK after Back and the same page again does not send the entry that asked");
 
             /* a held Confirm entry does not send without asking; a held plain one does */
             {
@@ -421,6 +432,13 @@ int main(void) {
                 screen_btn_touch_tick(t0 + 1000);
                 screen_btn_touch_up();
                 CHECK(sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL), "holding an entry without Confirm sends it");
+                device_browser_activate(2);
+                screen_btn_touch_down(FB_WIDTH / 2, y1, t0);
+                screen_btn_touch_tick(t0 + 1000);
+                screen_btn_touch_up();
+                sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL);
+                CHECK(!device_browser_ok_confirm() && !sent_type(RF_MSG_DEVICE_CMD_INDEX, NULL),
+                      "OK after holding another entry does not send the entry that asked");
                 g_key_hint_pending = hint;
             }
             g_browse_dev = -1;

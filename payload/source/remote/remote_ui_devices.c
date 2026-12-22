@@ -533,7 +533,18 @@ void open_device_from_card(int dev) {
 }
 
 /* From a device back to the card it was opened from, or to the device list */
+/* A pending "Press again to confirm" belongs to the entry that asked: once the selection moves,
+ * another entry is sent, or the page is left, OK no longer sends it */
+static void device_confirm_drop(void) {
+    if (g_confirm_pending_btn_ctype != 0xFE) return;
+    g_confirm_pending_btn_ctype = 0;
+    g_confirm_pending_btn_idx = -1;
+    g_confirm_pending_btn_deadline_ms = 0;
+    show_notice(NULL, 0);
+}
+
 void device_browser_back(void) {
+    device_confirm_drop();
     if (g_browse_dev >= 0 && s_card_view >= 0) {
         g_current_view = (ui_view_t)s_card_view;
         g_browse_dev = -1;
@@ -548,20 +559,14 @@ void device_browser_back(void) {
 void device_browser_move(int delta) {
     int n = browser_item_count();
     if (n > 0) g_browse_sel = ((g_browse_sel + delta) % n + n) % n;
-    /* a pending "Press again to confirm" belongs to the entry that asked: OK after the
-     * selection moved does not send it */
-    if (g_confirm_pending_btn_ctype == 0xFE) {
-        g_confirm_pending_btn_ctype = 0;
-        g_confirm_pending_btn_idx = -1;
-        g_confirm_pending_btn_deadline_ms = 0;
-        show_notice(NULL, 0);
-    }
+    device_confirm_drop();
 }
 
 static void device_browser_send_cmd(int n, uint8_t dev_flags) {
     if (g_browse_dev < 0 || g_browse_dev >= g_rf_device_count) return;
     const rf_dev_cmd_t *c = browser_cmd(n);
     if (!c || g_rf_fd < 0) return;
+    device_confirm_drop(); /* a tap, hold or OK that sends: no earlier question stays open */
     uint8_t payload[25] = {0};
     memcpy(payload, g_rf_devices[g_browse_dev].id, strnlen(g_rf_devices[g_browse_dev].id, 4));
     payload[4] = c->cmd_idx;

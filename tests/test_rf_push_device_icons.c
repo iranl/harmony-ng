@@ -13,7 +13,9 @@
  *   entry in front of them does not shift the lookup.
  * - Device "5" (Combined, tcp and ir) and "6" (hidden from the remote): the icon is the one of the
  *   command find_device_command() sends, with the binding's transport, OK as Select, the first
- *   name in any case, no targetDevice on a device page, and a hidden device's command.
+ *   name in any case, no targetDevice on a device page, and a hidden device's command; device
+ *   "7" (hidden): one name on two plugins, the binding's plugin decides. A number deviceId names
+ *   no device. An activity button with targetDevice only: its icon and its tap name that device.
  * - A VERSION_REPORT whose payload[9] changed raises the config version once; the version file
  *   keeps caps9, a load reads it back, and GET /api/rf/status shows device_icons.
  * Same harness as test_rf_push_device_scopes.c: the real hub_rf sources, /dev/rfspi a socket
@@ -30,6 +32,7 @@
 #include "rf_spi.h"
 #include "rf_api.h"
 #include "rf_config_push.h"
+#include "rf_keymap.h"
 #include "remote_stock_icons.h"
 
 #define MAX_FRAMES 1024
@@ -180,7 +183,10 @@ int main(void) {
                "{\"name\": \"Select\", \"icon\": \"mute\"},"
                "{\"name\": \"power\", \"icon\": \"mute\"}, {\"name\": \"Power\", \"icon\": \"power\"}]},"
                "{\"id\": \"6\", \"name\": \"Hidden\", \"hideOnRemote\": true, \"commands\": ["
-               "{\"name\": \"Power\", \"icon\": \"mute\"}]}"
+               "{\"name\": \"Power\", \"icon\": \"mute\"}]},"
+               "{\"id\": \"7\", \"name\": \"Lights\", \"hideOnRemote\": true, \"commands\": ["
+               "{\"name\": \"Light\", \"plugin\": \"hue\", \"icon\": \"power\"},"
+               "{\"name\": \"Light\", \"plugin\": \"lifx\", \"icon\": \"mute\"}]}"
                "]}");
     write_file("/data/harmony/config/activities.json",
                "{\"activities\": [{\"id\": \"10\", \"name\": \"Watch\", \"deviceIds\": [\"2\", \"3\", \"4\"]}]}");
@@ -188,7 +194,9 @@ int main(void) {
         "{\"activities\": {\"10\": {\"screen_buttons\": [\"junk\","
         "{\"label\": \"Tv\", \"deviceId\": \"3\", \"command\": \"Power\", \"commandId\": \"p2\"},"
         "{\"label\": \"Mt\", \"deviceId\": \"3\", \"command\": \"Power\"},"
-        "{\"label\": \"Hb\", \"deviceId\": \"6\", \"command\": \"Power\"}]}},"
+        "{\"label\": \"Hb\", \"deviceId\": \"6\", \"command\": \"Power\"},"
+        "{\"label\": \"Ta\", \"targetDevice\": \"4\", \"command\": \"Power\"},"
+        "{\"label\": \"Nb\", \"deviceId\": 4, \"command\": \"Power\"}]}},"
         " \"devices\": {\"4\": {\"screen_buttons\": ["
         "{\"label\": \"Lamp\", \"deviceId\": \"3\", \"command\": \"Power\"},"
         "{\"label\": \"Lamp2\", \"deviceId\": \"3\", \"command\": \"Power\", \"commandId\": \"p2\"},"
@@ -200,7 +208,9 @@ int main(void) {
         "{\"label\": \"Ok\", \"command\": \"OK\"},"
         "{\"label\": \"Pc\", \"command\": \"Power\"},"
         "{\"label\": \"Tg\", \"targetDevice\": \"4\", \"command\": \"Power\"},"
-        "{\"label\": \"Hd\", \"deviceId\": \"6\", \"command\": \"Power\"}]}}}";
+        "{\"label\": \"Hd\", \"deviceId\": \"6\", \"command\": \"Power\"},"
+        "{\"label\": \"Pl\", \"deviceId\": \"7\", \"command\": \"Light\", \"plugin\": \"lifx\"},"
+        "{\"label\": \"Nd\", \"deviceId\": 4, \"command\": \"Power\"}]}}}";
     write_file("/data/harmony/remote_slot1_map.json", map);
     write_file("/data/harmony/remote_slot2_map.json", map);
 
@@ -244,21 +254,34 @@ int main(void) {
 
     /* device 5's page: every entry's icon is mute, and each wrong lookup gives another one */
     icon_frames(1, 3, got, sizeof(got));
-    snprintf(want, sizeof(want), "0:%u/0,%u/0,%u/0,%u/0,%u/0", mute, mute, mute, mute, mute);
+    snprintf(want, sizeof(want), "0:%u/0,%u/0,%u/0,%u/0,%u/0,%u/0,%u/0", mute, mute, mute, mute, mute, mute, mute);
     CHECK(strcmp(got, want) == 0,
           "slot 1, device 5's page: as find_device_command(): the binding's transport on a Combined device, "
-          "Select for OK, the first name in any case, targetDevice not read on a device page, a hidden device");
+          "Select for OK, the first name in any case, targetDevice not read on a device page, a hidden device, "
+          "the binding's plugin, a number deviceId taken as no device (the page's own)");
     if (strcmp(got, want) != 0) printf("    got  %s\n    want %s\n", got, want);
 
     CHECK(icons_follow_chunks(1), "slot 1: each 0x46 after the 0x12 of every entry it covers, none after it");
-    CHECK(count_type(1, RF_MSG_DEVICE_CMD_CHUNK) == 22, "slot 1: every device-page entry still has its 0x12");
+    CHECK(count_type(1, RF_MSG_DEVICE_CMD_CHUNK) == 24, "slot 1: every device-page entry still has its 0x12");
 
     CHECK(count_type(2, RF_MSG_DEVICE_CMD_ICONS) == 0, "slot 2 (no RF_CAP9_DEVICE_ICONS): no 0x46");
-    CHECK(count_type(2, RF_MSG_DEVICE_CMD_CHUNK) == 22, "slot 2: the same 0x12 frames");
+    CHECK(count_type(2, RF_MSG_DEVICE_CMD_CHUNK) == 24, "slot 2: the same 0x12 frames");
 
     CHECK(button_icon(1, "Tv") == power, "activity button without an icon: its command's (commandId p2), past a non-object entry");
     CHECK(button_icon(1, "Mt") == mute, "activity button without an icon: its command's by name");
     CHECK(button_icon(1, "Hb") == mute, "activity button without an icon: a device hidden from the remote has one too");
+    CHECK(button_icon(1, "Ta") == power, "activity button with targetDevice only: that device's command icon");
+    CHECK(button_icon(1, "Nb") == 0, "activity button with a number deviceId: no device, no icon (as its tap)");
+    /* the tap finds the same device as the icon (get_remote_list_button_ref(), rf_keymap.c) */
+    {
+        char d[32], c[64], ci[64], tr[32], pl[64], v[64];
+        bool ok = get_remote_screen_button_ref(1, "10", 4, d, sizeof(d), c, sizeof(c), ci, sizeof(ci), tr, sizeof(tr),
+                                               pl, sizeof(pl), v, sizeof(v));
+        CHECK(ok && strcmp(d, "4") == 0 && strcmp(c, "Power") == 0, "the tap of a button with targetDevice only goes to that device");
+        ok = get_remote_screen_button_ref(1, "10", 5, d, sizeof(d), c, sizeof(c), ci, sizeof(ci), tr, sizeof(tr),
+                                          pl, sizeof(pl), v, sizeof(v));
+        CHECK(!ok || d[0] == '\0', "the tap of a button with a number deviceId finds no device");
+    }
     CHECK(button_icon(2, "Tv") == power, "the activity button fallback needs no RF_CAP9_DEVICE_ICONS");
 
     /* VERSION_REPORT payload[9] (rf_main.c) */
