@@ -512,6 +512,8 @@ bash tests/run_mock_suite.sh  # firmware tests
 ./tests/run_host_tools.sh     # host tools tests
 ```
 
+For changes to C code, CI also runs the C tests under sanitizers and a static analysis; [`tests/suite.d/README.md`](tests/suite.d/README.md#sanitizers-and-static-analysis) says how to run them locally.
+
 CI runs both test suites on Python 3.13 against mock hardware; neither needs a Hub or a remote.
 
 The web app and the legacy web UI come in eight languages; see [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md) for how texts are translated and how to check them.

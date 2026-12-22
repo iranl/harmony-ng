@@ -424,6 +424,7 @@ int main(int argc, char **argv) {
         if (flock(lock_fd, LOCK_EX | LOCK_NB) < 0) {
             if (errno == EWOULDBLOCK || errno == EAGAIN) {
                 fprintf(stderr, "[-] FATAL: Another remote_ui instance is already running! Exiting.\n");
+                // cppcheck-suppress resourceLeak ; the process ends here
                 return 1;
             }
             fprintf(stderr, "[-] Warning: flock failed: %s (ignoring non-contention error)\n", strerror(errno));

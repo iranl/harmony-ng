@@ -2,7 +2,8 @@
 """
 POST /import must not lock the owner out of the Hub (docs/API.md 9.2):
 - accounts that turn authentication on without an admin who can sign in are refused, nothing
-  written; that includes the {"users": []} a Hub without accounts exports
+  written; that includes the {"users": []} a Hub without accounts exported before it said that
+  authentication is off (what it exports now is imported)
 - a bundle's Wi-Fi and Ethernet settings are left out unless the request has restore_network
 - a bundle with Bluetooth keys that are not base64 is refused, nothing written
 Clients bind to 127.0.0.2 (not trusted as loopback). Port 9205, private mock roots.
@@ -48,7 +49,7 @@ def run_accounts():
         st, exported = hub.http_get("/export/users")
         check(st == 200, "a Hub without accounts exports its users", str(st))
         for name, users in (
-                ("what a Hub without accounts exports", exported),
+                ("what a Hub without accounts exported before", {"users": []}),
                 ("no list of accounts", {}),
                 ("accounts that are not a list", {"users": {"owner": admin}}),
                 ("only operators", {"auth_enabled": True, "users": [dict(admin, role="user")]}),
@@ -61,8 +62,8 @@ def run_accounts():
         check((read(users_json), read(hub_id)) == before, "the refused imports wrote nothing")
         check(hub.http_get("/api/settings")[0] == 200, "the Hub is still open to its owner")
 
-        st, r = hub.http_post("/import", {"target": "users", "payload": {"auth_enabled": False, "users": []}})
-        check(st == 200 and hub.http_get("/api/settings")[0] == 200, "no accounts with authentication off", "%s %s" % (st, r))
+        st, r = hub.http_post("/import", {"target": "users", "payload": exported})
+        check(st == 200 and hub.http_get("/api/settings")[0] == 200, "what a Hub without accounts exports is imported", "%s %s" % (st, r))
         st, r = hub.http_post("/import", {"target": "users", "payload": {"users": [admin]}})
         check(st == 200 and hub.http_get("/api/settings")[0] == 401
               and hub.http_get("/api/settings", headers=basic("owner", "pw-owner"))[0] == 200,

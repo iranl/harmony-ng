@@ -471,7 +471,7 @@ To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are 
 - **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
 - **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
 - **From the backup of the switch**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
-  1. In the web app, download the full backup bundle (**Settings**, **Backup**, **Full backup**, **Download**; **Backup & Restore** in the legacy web UI). It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
+  1. In the web app, download the full backup bundle with its passwords and keys (**Settings**, **Backup**, turn on **Include passwords and keys**, then **Full backup**; the legacy web UI downloads it without them). Keep the file private. It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
   2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
   3. Switch again: `python tools/install_kernel6.py <hub-ip>`. It copies the files from the stock system and deploys Harmony-NG.
   4. Restore the bundle in the web app (**Settings**, **Backup**, **Restore**) and install your plugins again.

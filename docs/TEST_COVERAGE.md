@@ -119,8 +119,9 @@ The number is the section of API.md.
 | 8.2 Wi-Fi: test, fall back, forget, country | `test_wifi_test_recover.py`, `test_network_settings_api.py`, `test_wpa_conf.c`, `test_usb_wifi.py` | asserted | |
 | 8.2 Wi-Fi: scan | | none | the list of networks from `/api/wifi-scan` |
 | 8.3 Ethernet | `test_network_settings_api.py`, `test_ethernet_apply.py`, `test_network_manager_sh.py`, `test_usb_eth_ifname.c` | asserted | |
-| 9.1 Export | `test_backup_bundle_all.py`, `test_backup_busy_release.py` | asserted | |
+| 9.1 Export | `test_backup_bundle_all.py`, `test_backup_busy_release.py`, `test_backup_secrets.py` | asserted | |
 | 9.2 Import: every part checked, all or nothing | `test_import_validate.py`, `test_backup_bundle_all.py`, `test_import_slot_map.py`, `test_request_body_limit.py` | asserted | |
+| 9.2 Import: secrets left out are kept, and never go to another address | `test_backup_secrets.py` | asserted | |
 | 9.2 Import: does not lock the owner out (network, accounts) | `test_import_lockout.py` | partly | an `auth` text section with only a `user` account |
 | 10 WebSocket messages and events | `test_ws_events.py`, `test_ws_keepalive.py`, `test_cmd_actions.py`, `test_hub_events.c` | asserted | |
 | 11.1 Accounts, Basic authentication | `test_auth_hardening.py`, `test_auth_switch_on_list.py`, `test_auth_lifecycle_metadata.py` | asserted | |
@@ -134,7 +135,7 @@ The number is the section of API.md.
 | 12.4 Home Assistant commands | `test_ha_command.c`, `test_ha_transport.py`, `test_ha_values.py`, `test_ha_refused_press.c` | asserted | |
 | 12.5, 12.7 Home Assistant state, changed sections | `test_ha_bridge_api.py`, `test_device_state_reports.py` | asserted | |
 | 13.1, 13.2, 13.3, 13.4, 13.5, 13.6 Device state | `test_device_state.c`, `test_device_state_hub.py`, `test_device_state_reports.py` | asserted | |
-| 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7, 14.8 Device command events | | none | proposed, not implemented |
+| 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7 Device command events | `test_device_command.py`, `test_device_command.c`, `test_bt_ack_e2e.c`, `test_ha_command.c`, `test_orch_holds.c` | asserted | |
 
 Not in API.md:
 
