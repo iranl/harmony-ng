@@ -257,11 +257,14 @@ describe('BtRemoteScreen', () => {
     await waitFor(() => expect(key('Power: Turn off')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /^Consumer/ })).toBeNull();
 
-    // An app's event is no key of the remote, and a name of another form is no key either.
+    // An app's event is no key of the remote, and a name of another form is no key either: the Hub
+    // writes and looks up four lower-case digits.
     events.lastButton = btPress('consumer_0x00ab', 'api');
     await Promise.resolve();
-    events.lastButton = btPress('consumer_0xAB');
-    await Promise.resolve();
+    for (const name of ['consumer_0xAB', 'consumer_0x00AB']) {
+      events.lastButton = btPress(name);
+      await Promise.resolve();
+    }
     expect(screen.queryByRole('button', { name: /^Consumer/ })).toBeNull();
 
     events.lastButton = btPress('consumer_0x00ab');
@@ -282,7 +285,10 @@ describe('BtRemoteScreen', () => {
     const stop = { action: 'activity_stop' };
     setup({
       map: {
-        activities: { '-1': { consumer_0x01fd: stop }, '1001': { consumer_0x01fd: stop } },
+        activities: {
+          '-1': { consumer_0x01fd: stop, consumer_0x00AB: stop },
+          '1001': { consumer_0x01fd: stop },
+        },
         layers: { menu: { consumer_0x002d: stop } },
       },
     });
@@ -296,6 +302,26 @@ describe('BtRemoteScreen', () => {
     await userEvent.click(otherKey(/^Consumer 0x01FD/));
     await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
     expect(otherKey('Consumer 0x01FD: not mapped')).toBeInTheDocument();
+  });
+
+  it('keeps the keys without a name listed when another is pressed, and after a save', async () => {
+    const { events, hub, snackbar } = setup({
+      map: { activities: { '-1': { consumer_0x01fd: { action: 'activity_stop' } } } },
+    });
+    await waitFor(() => expect(otherKey('Consumer 0x01FD: Turn off')).toBeInTheDocument());
+
+    events.lastButton = btPress('consumer_0x00ab');
+    await waitFor(() => expect(otherKey('Consumer 0x00AB: not mapped')).toHaveClass('pressed'));
+    expect(otherKey('Consumer 0x01FD: Turn off')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(otherKey(/^Consumer 0x01FD/));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear key' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    await waitFor(() => expect(snackbar.show).toHaveBeenCalled());
+    expect(hub.map.activities?.['-1']).toEqual({});
+    expect(otherKey('Consumer 0x01FD: not mapped')).toBeInTheDocument();
+    expect(otherKey('Consumer 0x00AB: not mapped')).toBeInTheDocument();
   });
 
   it('shows a key saved under its generic name once, under the name it has now', async () => {
